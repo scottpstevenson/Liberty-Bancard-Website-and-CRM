@@ -1,3 +1,5 @@
+import {sanitizeAuditPayload} from "../services/audit-sanitizer";
+import {registerAgentSplitApprovalRoutes} from './agent-split-approval';
 import {isUsableSenderIdentity} from "../services/sdr/sender-identity-state";
 import type { Express } from "express";
 import { claimPublicInbound } from "../services/public-inbound-intake";
@@ -12,7 +14,7 @@ import { storage } from "../storage";
 import { db, pool } from "../db";
 import { auditChange } from "../services/audit-change";
 import { z } from "zod";
-import { insertAgentMerchantSchema, insertAgentQuotaSchema, insertAgentSchema, insertConsentAuditLogSchema, insertDataDeleteRequestSchema, insertHealthAlertSchema, insertResidualReportSchema, insertReviewRequestSchema, insertSendingIdentitySchema, ALLOWED_SENDING_DOMAINS, users, contacts, deals, auditLogs, automationRegistry, merchantMids, insertMerchantMidSchema } from "@shared/schema";
+import { agents, consentAuditLogs, insertAgentMerchantSchema, insertAgentQuotaSchema, insertAgentSchema, insertConsentAuditLogSchema, insertDataDeleteRequestSchema, insertHealthAlertSchema, insertResidualReportSchema, insertReviewRequestSchema, insertSendingIdentitySchema, ALLOWED_SENDING_DOMAINS, users, contacts, deals, auditLogs, automationRegistry, merchantMids, insertMerchantMidSchema } from "@shared/schema";
 import { createMerchantMid, MerchantMidTransitionError, updateMerchantMid, writeMidAccessReceipt } from "../services/merchant-mid-service";
 import { desc, eq, isNull, and, gte, or, like, count, not, sql } from "drizzle-orm";
 import { parse } from "csv-parse/sync";
@@ -32,6 +34,7 @@ import {registerImportLockDiagnosticRoutes} from "./import-lock-diagnostics";
 import {registerTestimonialRoutes} from "./testimonials";
 
 export function registerAdminRoutes(app: Express) {
+  registerAgentSplitApprovalRoutes(app);
   registerContactLinkCoverageRoutes(app);
   registerImportLockDiagnosticRoutes(app);
 
@@ -300,7 +303,11 @@ export function registerAdminRoutes(app: Express) {
         accountVersion: users.accountVersion,
         createdAt: users.createdAt,
       }).from(users).orderBy(desc(users.createdAt));
-      res.json(allUsers);
+      const directory=await pool.query(`SELECT u.id,d.team,coalesce(d.is_test,false) AS "isTest",
+        (SELECT max(last_active_at) FROM user_sessions s WHERE s.user_id=u.id) AS "lastActiveAt"
+        FROM users u LEFT JOIN crm_staff_directory d ON d.user_id=u.id`);
+      const meta=new Map(directory.rows.map(row=>[row.id,row]));
+      res.set("Cache-Control","private, no-store").json(allUsers.map(row=>({...row,...meta.get(row.id)})));
     } catch (err: any) {
       serverError(res, err);
     }
@@ -445,13 +452,15 @@ export function registerAdminRoutes(app: Express) {
         if (!agent.userId) {
           reasons.push("unbound");
         } else {
-          const [userRow] = await db.select({ role: users.role })
+          const [userRow] = await db.select({ role: users.role, email: users.email, accountState: users.accountState, agentId: users.agentId })
             .from(users).where(eq(users.id, agent.userId)).limit(1);
           if (!userRow) {
             reasons.push("user_missing");
           } else {
             userRole = userRow.role ?? null;
             if (userRow.role !== "agent") reasons.push("wrong_role");
+            else if (userRow.accountState !== "active" || userRow.email?.toLowerCase() !== agent.email.toLowerCase()
+              || (userRow.agentId && userRow.agentId !== String(agent.id))) reasons.push("login_conflict");
           }
         }
         // 2. Quota check
@@ -725,6 +734,7 @@ export function registerAdminRoutes(app: Express) {
     try {
       const body = { ...req.body };
       if (body.hireDate && typeof body.hireDate === 'string') { body.hireDate = new Date(body.hireDate); }
+      if("userId" in body)return res.status(400).json({message:"Create the rep first and review their login separately."});
       const input = insertAgentSchema.parse(body);
       const agent = await storage.createAgent(input);
       res.status(201).json(agent);
@@ -736,9 +746,41 @@ export function registerAdminRoutes(app: Express) {
 
   app.patch("/api/agents/:id", requireRole('admin', 'manager'), async (req, res) => {
     try {
-      const body = { ...req.body };
-      if (body.hireDate && typeof body.hireDate === 'string') { body.hireDate = new Date(body.hireDate); }
-      const updated = await storage.updateAgent(Number(String(req.params.id)), body);
+      const id = z.coerce.number().int().positive().safeParse(req.params.id);
+      const {expectedUpdatedAt,...changes}=req.body ?? {};
+      if (!z.string().datetime().nullable().safeParse(expectedUpdatedAt).success) return res.status(400).json({message:"Reload the agent before editing."});
+      const patch = z.object({
+        firstName:z.string().trim().min(1).max(120), lastName:z.string().trim().min(1).max(120),
+        email:z.string().email().max(254), phone:z.string().max(50), territory:z.string().max(250),
+        status:z.enum(["active","inactive","pending"]), role:z.enum(["sales_rep","manager","iso_agent"]),
+        managerId:z.number().int().positive().nullable(),
+        hireDate:z.string().datetime().transform(value=>new Date(value)), notes:z.string().max(5000),
+        commissionSplitPercent:z.number().int().min(0).max(100), vestingMonths:z.number().int().min(0).max(120),
+      }).partial().strict().safeParse(changes);
+      if (!id.success || !patch.success || !Object.keys(patch.data).length) return res.status(400).json({message:"Invalid agent changes"});
+      const updated = await db.transaction(async tx => {
+        const [before]=await tx.select().from(agents).where(eq(agents.id,id.data)).for("update");
+        if (!before) return null;
+        if ((before.updatedAt?.toISOString() ?? null)!==expectedUpdatedAt) return "stale" as const;
+        if(patch.data.commissionSplitPercent!==undefined&&patch.data.commissionSplitPercent!==before.commissionSplitPercent)return "split" as const;
+        if (before.userId && patch.data.email !== undefined && patch.data.email !== before.email) return "linked" as const;
+        if(patch.data.managerId!==undefined&&patch.data.managerId!==null){
+          if(patch.data.managerId===before.id) return "manager" as const;
+          const manager=await tx.select({id:agents.id}).from(agents).where(and(eq(agents.id,patch.data.managerId),eq(agents.status,"active"),eq(agents.role,"manager"))).for("share");
+          if(!manager.length)return "manager" as const;
+        }
+        const updatedAt=new Date(Math.max(Date.now(),(before.updatedAt?.getTime()??0)+1));
+        const [after]=await tx.update(agents).set({...patch.data,updatedAt}).where(eq(agents.id,id.data)).returning();
+        const snapshot=(row:typeof before)=>Object.fromEntries(Object.keys(patch.data).map(key=>
+          [key,["notes","phone","email"].includes(key) ? "[redacted]" : row[key as keyof typeof row]]));
+        await tx.insert(auditLogs).values({userId:(req.user as any).id, action:"agent.update",entityType:"agent",entityId:id.data,
+          beforeState:sanitizeAuditPayload(snapshot(before)),afterState:sanitizeAuditPayload(snapshot(after))});
+        return after;
+      });
+      if(updated==="split")return res.status(409).json({message:"Commission split changes require a request approved by a different administrator.",code:"SECOND_ADMIN_APPROVAL_REQUIRED"});
+      if(updated==="manager") return res.status(409).json({message:"Choose another active manager agent profile."});
+      if (updated==="linked") return res.status(409).json({message:"The linked login sets this rep’s email. Review the login before changing it."});
+      if (updated==="stale") return res.status(409).json({message:"Another user changed this agent. Reload and review the latest values."});
       if (!updated) return res.status(404).json({ message: "Not found" });
       res.json(updated);
     } catch (err: any) {
@@ -746,17 +788,17 @@ export function registerAdminRoutes(app: Express) {
     }
   });
 
-  app.delete("/api/agents/:id", requireRole('admin', 'manager'), async (req, res) => {
-    try {
-      const agent = await storage.getAgent(Number(String(req.params.id)));
-      if (!agent) return res.status(404).json({ message: "Not found" });
-      res.status(409).json({ message: "Rep profile retirement does not deactivate its login. Use User Management's recoverable account controls.", code: "ACCOUNT_LIFECYCLE_COMMAND_REQUIRED" });
-    } catch (err: any) {
-      serverError(res, err);
-    }
-  });
-
   // === AGENT BINDING (Rep Identity) ===
+
+  app.get("/api/agent-login-options",requireRole("admin","manager"),async(req,res)=>{
+    try{
+      const q=z.string().trim().max(100).parse(req.query.q??"");
+      const result=await db.execute(sql`SELECT id,email,trim(concat_ws(' ',first_name,last_name)) AS name
+        FROM users WHERE account_state='active' AND role='agent' AND nullif(trim(email),'') IS NOT NULL
+        AND strpos(lower(concat_ws(' ',first_name,last_name,email)),lower(${q}))>0 ORDER BY first_name,last_name,email,id LIMIT 26`);
+      res.set("Cache-Control","no-store").json({items:result.rows.slice(0,25),more:result.rows.length>25});
+    }catch(e){if(e instanceof z.ZodError)return res.status(400).json({message:"Shorten the search."});serverError(res,e)}
+  });
 
   /** GET /api/agents/:id/binding-status — returns binding state for a single agent */
   app.get("/api/agents/:id/binding-status", requireRole('admin', 'manager'), async (req, res) => {
@@ -766,10 +808,10 @@ export function registerAdminRoutes(app: Express) {
       const agent = await storage.getAgent(agentId);
       if (!agent) return res.status(404).json({ message: "Not found" });
       if (!agent.userId) return res.json({ status: "unbound" });
-      const [userRow] = await db.select({ id: users.id, email: users.email, role: users.role })
+      const [userRow] = await db.select({ id: users.id, email: users.email, role: users.role,accountState:users.accountState,agentId:users.agentId })
         .from(users).where(eq(users.id, agent.userId)).limit(1);
       if (!userRow) return res.json({ status: "conflict", reason: "user_missing" });
-      const status = userRow.role === "agent" ? "bound" : "conflict";
+      const status = userRow.role === "agent" && userRow.accountState==="active" && userRow.email?.toLowerCase()===agent.email.toLowerCase() && (!userRow.agentId||userRow.agentId===String(agentId)) ? "bound" : "conflict";
       res.json({
         status,
         userEmail: userRow.email,
@@ -784,52 +826,38 @@ export function registerAdminRoutes(app: Express) {
     try {
       const agentId = Number(String(req.params.id));
       if (!Number.isInteger(agentId) || agentId <= 0) return res.status(400).json({ message: "Invalid agent id" });
-      const schema = z.object({ userId: z.string().min(1), previewOnly: z.boolean() });
-      const { userId, previewOnly } = schema.parse(req.body);
-      const [agent, userRow] = await Promise.all([
-        storage.getAgent(agentId),
-        db.select({ id: users.id, email: users.email, role: users.role })
-          .from(users).where(eq(users.id, userId)).limit(1).then(r => r[0] ?? null),
-      ]);
-      if (!agent) return res.status(404).json({ message: "Agent not found" });
-      if (!userRow) return res.status(400).json({ message: "User not found" });
-      if (userRow.role !== "agent") return res.status(400).json({ message: `User role is '${userRow.role}'; must be 'agent' to bind` });
-      // Check for conflicting active binding on another agent
-      const conflictRows = await db.execute(sql`
-        SELECT id, first_name, last_name FROM agents
-        WHERE user_id = ${userId} AND status = 'active' AND id != ${agentId}
-        LIMIT 1
-      `);
-      const conflict = (conflictRows as any).rows?.[0];
-      if (conflict) {
-        return res.status(409).json({
-          message: `User ${userRow.email} is already bound to active agent #${conflict.id} (${conflict.first_name} ${conflict.last_name}). Deactivate that agent first or rebind to a different user.`,
-          conflictAgentId: conflict.id,
-        });
-      }
-      if (previewOnly) {
-        return res.json({
-          preview: true,
-          agentId,
-          userId,
-          userEmail: userRow.email,
-          agentName: `${agent.firstName} ${agent.lastName}`,
-          currentUserId: agent.userId ?? null,
-          valid: true,
-        });
-      }
-      // Commit
-      await storage.updateAgent(agentId, { userId } as any);
-      await auditChange({
-        actorType: "user",
-        userId: (req.user as any)?.id ?? null,
-        action: "agent_user_bound",
-        entityType: "agent",
-        entityId: agentId,
-        before: { userId: agent.userId ?? null },
-        after: { userId },
+      const input=z.object({userId:z.string().min(1),previewOnly:z.boolean(),review:z.object({
+        actorId:z.string(),agentId:z.number(),userId:z.string(),agentVersion:z.string(),userVersion:z.number(),
+        prior:z.string().nullable(),email:z.string()
+      }).strict().optional()}).strict().parse(req.body);
+      const {userId,previewOnly,review}=input;
+      const actor=req.user as {id:string;accountVersion:number;authEpoch:number};
+      const result=await db.transaction(async tx=>{
+        const allowed=(await tx.execute(sql`SELECT id FROM users WHERE id=${actor.id} AND account_version=${actor.accountVersion}
+          AND auth_epoch=${actor.authEpoch} AND account_state='active' AND role IN ('admin','manager') FOR SHARE`)).rows[0];
+        if(!allowed)return;
+        const member=(await tx.execute(sql`SELECT id,email,account_version,agent_id FROM users WHERE id=${userId} AND role='agent'
+          AND account_state='active' AND nullif(trim(email),'') IS NOT NULL FOR UPDATE`)).rows[0];
+        if(!member)return;
+        const agent=(await tx.execute(sql`SELECT id,user_id,email,first_name,last_name,xmin::text AS version FROM agents
+          WHERE id=${agentId} AND status='active' FOR UPDATE`)).rows[0];
+        if(!agent||String(agent.email).trim().toLowerCase()!==String(member.email).trim().toLowerCase()||
+          (member.agent_id&&String(member.agent_id)!==String(agentId)))return;
+        const conflict=(await tx.execute(sql`SELECT id FROM agents WHERE user_id=${userId} AND id<>${agentId} LIMIT 1`)).rows[0];
+        if(conflict)return;
+        const captured={actorId:actor.id,agentId,userId,agentVersion:agent.version,userVersion:member.account_version,prior:agent.user_id,email:member.email};
+        if(previewOnly)return {valid:true,preview:true,agentId,userId,userEmail:member.email,currentUserId:agent.user_id,
+          agentName:[agent.first_name,agent.last_name].join(" "),review:captured};
+        if(!review||Object.entries(captured).some(([key,v])=>review[key as keyof typeof review]!==v))return;
+        if(agent.user_id!==userId){
+          await tx.execute(sql`UPDATE agents SET user_id=${userId},updated_at=clock_timestamp() WHERE id=${agentId}`);
+          await auditChange({actorType:"user",userId:actor.id,action:"agent_user_bound",entityType:"agent",
+            entityId:agentId,before:{userId:agent.user_id},after:{userId}},tx);
+        }
+        return {success:true,agentId,userId,userEmail:member.email};
       });
-      res.json({ success: true, agentId, userId, userEmail: userRow.email });
+      if(!result)return res.status(409).json({message:"The login or agent is unavailable, already linked elsewhere, or changed. Review the selection again."});
+      res.set("Cache-Control","no-store").json(result);
     } catch (err: any) {
       if (err instanceof z.ZodError) return res.status(400).json({ message: err.issues[0].message });
       if ((err as any)?.code === "23505") return res.status(409).json({ message: "This user is already bound to an active agent." });
@@ -1157,8 +1185,22 @@ export function registerAdminRoutes(app: Express) {
   // === CONSENT AUDIT LOGS ===
   app.get("/api/consent-audit", requireRole('admin', 'manager'), async (req, res) => {
     try {
-      const logs = await storage.getConsentAuditLogs();
-      res.json(logs);
+      const query = z.object({page:z.coerce.number().int().min(0).max(1000000).default(0),
+        channel:z.enum(["all","sms","email"]).default("all"), action:z.enum(["all","opt_in","opt_out"]).default("all"),
+        contact:z.coerce.number().int().positive().max(2147483647).optional()}).strict().safeParse(req.query);
+      if (!query.success) return res.status(400).json({message:"Invalid consent filters"});
+      const {page,channel,action,contact}=query.data;
+      const c=consentAuditLogs;
+      const where=and(channel==="all"?undefined:eq(c.channel,channel),action==="all"?undefined:eq(c.action,action),
+        contact===undefined?undefined:eq(c.contactId,contact));
+      const [items,[totals]]=await Promise.all([
+        db.select().from(c).where(where).orderBy(desc(c.createdAt),desc(c.id)).limit(51).offset(page*50),
+        db.select({optIns:sql<number>`count(*) filter(where ${c.action}='opt_in')::int`,
+          optOuts:sql<number>`count(*) filter(where ${c.action}='opt_out')::int`,
+          sms:sql<number>`count(*) filter(where ${c.action}='opt_in' and ${c.channel}='sms')::int`,
+          email:sql<number>`count(*) filter(where ${c.action}='opt_in' and ${c.channel}='email')::int`}).from(c)
+      ]);
+      res.set("Cache-Control","no-store").json({items:items.slice(0,50),hasMore:items.length>50,totals});
     } catch (err: any) {
       serverError(res, err);
     }
@@ -1287,7 +1329,7 @@ export function registerAdminRoutes(app: Express) {
     try {
       const { getAllAdapterStatuses } = await import("../services/processors/registry");
       const statuses = getAllAdapterStatuses();
-      res.json({ adapters: statuses });
+      res.set("Cache-Control","private, no-store").json({ adapters: statuses });
     } catch (err: any) {
       serverError(res, err);
     }

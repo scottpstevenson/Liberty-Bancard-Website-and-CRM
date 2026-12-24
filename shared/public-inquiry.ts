@@ -161,6 +161,8 @@ export function inquiryConsentIssues(input: { phone?: string; pewcConsent?: bool
 export const INQUIRY_CONTEXT_SCHEMA = "wc-inquiry-v1" as const;
 export interface InquiryContext {
   schema: typeof INQUIRY_CONTEXT_SCHEMA;
+  submittedName?: string;
+  submittedPhone?: string;
   mode: InquiryMode;
   offer: { id: string; version: string; intent: string } | null;
   businessName: string;

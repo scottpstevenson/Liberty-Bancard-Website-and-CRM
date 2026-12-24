@@ -1,7 +1,9 @@
+import {populatedDealOpenSelector,populatedDealVisibleExpression} from './fixtures/populated-journey-selectors';
 import assert from "node:assert/strict";
 import path from "node:path";
 import pg from "pg";
-import { mkdir, writeFile } from "node:fs/promises";
+import {tmpdir} from "node:os";
+import { mkdir, writeFile, mkdtemp } from "node:fs/promises";
 import { stage3BHttpFixture } from "./fixtures/stage3-b-http";
 import { privateStage3Browser } from "./fixtures/private-stage3-browser";
 import { verifyCandidateIdentity } from "./fixtures/candidate-build-identity";
@@ -16,7 +18,7 @@ import { verifyCandidateIdentity } from "./fixtures/candidate-build-identity";
  * action is never pressed because it enrolls a contact in a sequence. Fixture scale only; WebKit and real phones cannot run here.
  */
 await verifyCandidateIdentity();
-const dir = "docs/certification/phase6-closure/populated-journeys";
+const dir = process.env.PHASE6_JOURNEY_OUTPUT_DIR ?? await mkdtemp(path.join(tmpdir(),"crm-phase6-populated-"));
 const clientRoot = path.resolve("dist/public");
 const queueStandIn = { enabled: true, rows: [] as number[] };
 const h = await stage3BHttpFixture(async (app) => {
@@ -30,6 +32,7 @@ const h = await stage3BHttpFixture(async (app) => {
     ["analytics", "registerAnalyticsRoutes"], ["conversation-ai-config", "registerConversationAiConfigRoutes"],
     ["nba", "registerNbaRoutes"], ["partner-orgs", "registerPartnerOrgsRoutes"],
   ]) { const module = await import(`../server/routes/${file}.ts`); module[fn](app); }
+  await (await import("./qa/communications-mailbox-fixture")).registerCommunicationsMailboxFixture(app);
   const { isDashboardUser } = await import("../server/replit_integrations/auth");
   const { pool } = await import("../server/db");
   // Stand-in for the CR04 ready projection, behind the real dashboard-user guard and ahead of the real owner.
@@ -296,7 +299,7 @@ try {
       }
       throw new Error(`No proposal read observed for deal ${id}`);
     };
-    const openDeal = async (id: number) => { await asAgent.click(cardSel(id)); await proposalReadDone(id); await sleep(400); };
+    const openDeal = async (id: number) => { await until(asAgent,populatedDealVisibleExpression(id),`Visible deal opener ${id}`,300); await asAgent.click(populatedDealOpenSelector(id)); await proposalReadDone(id); await sleep(400); };
 
     await asAgent.navigate("/dashboard/pipeline");
     await until(asAgent, `!!document.querySelector('${cardSel(dealAlert)}')`, "Pipeline with proposal deals", 300);
@@ -353,7 +356,7 @@ try {
     for (const width of [1280, 768, 454, 390, 320]) {
       await setWidth(asAgent, width);
       await asAgent.navigate("/dashboard/pipeline");
-      await until(asAgent, `!!document.querySelector('${cardSel(dealAlert)}')`, `Pipeline @${width}`, 300);
+      await until(asAgent, populatedDealVisibleExpression(dealAlert), `Pipeline @${width}`, 300);
       await sleep(600);
       if (width <= 454) await asAgent.screenshot(`pipeline-board-${width}`);
       await openDeal(dealAlert);
@@ -407,14 +410,19 @@ try {
     const admin = await open(h.sessions.get("admin")!.cookie);
     await setWidth(admin, 1280);
     await admin.navigate("/dashboard/comms-hub");
+    await until(admin,`document.querySelectorAll('[aria-label="Authorized loaded messages"] article').length>=4`,"All conversations queue contains the retained fixtures",300);
+    await until(admin,`(()=>{const status=document.querySelector('[data-testid="mailbox-read-status"]');return !!status&&!/Loading|Read failed|unavailable/.test(status.textContent??'');})()`,"Synthetic mailbox reads settled without failure",300);
+    await until(admin,`document.querySelector('[aria-label="Authorized loaded messages"]')?.textContent?.includes('Synthetic mailbox observation')`,"Real Sales reader supplies the native fake-transport observation",300);
+    check(true,"All conversations loads its synthetic retained and native mailbox messages without source errors");
+    await admin.click('nav[aria-label="Communications"] a[href="/dashboard/comms-hub?view=inbox"]');
     await until(admin, `!!document.querySelector('${rowSel(rUnread)}')`, "Inbox populated for administrator", 300);
     for (const [label, id] of [["mapped unread", rUnread], ["unmapped", rUnmapped], ["foreign-owner", rForeign], ["mapped read", rRead]] as const)
       check(await exists(admin, rowSel(id)), `the administrator's Inbox lists the ${label} message`);
     check(String(await admin.evaluate(`document.querySelector('${rowSel(rUnmapped)}')?.getAttribute('data-open-state')`)) === "openable"
       && /No CRM contact/.test(await text(admin, rowSel(rUnmapped))), "an unlinked email is openable and identifies the missing contact");
     check(String(await admin.evaluate(`document.querySelector('${rowSel(rUnread)}')?.getAttribute('data-open-state')`)) === "openable", "a mapped message is openable");
-    check(await exists(admin, '[data-testid="inbox-partial-state"]') && !(await exists(admin, '[data-testid="inbox-failed-sources"]')),
-      "unconfigured provider sources are labeled as a partial window, not as an all-clear and not as a failure");
+    check(/retained CRM messages/i.test(await text(admin,'[data-testid="inbox-stored-scope"]')) && !(await exists(admin,'[data-testid="inbox-failed-sources"]')),
+      "a complete stored page visibly limits its scope to retained CRM messages without claiming complete provider history or inventing a source failure");
     check(/\d+ on page/.test(await text(admin, '[data-testid="badge-unread-count"]')), "the unread badge says how many are on the loaded page, not a total");
     await admin.evaluate(`document.querySelector('${rowSel(rUnmapped)}').click()`);
     await until(admin, `decodeURIComponent(location.search).includes(${JSON.stringify(inboxId(rUnmapped))})`, "unlinked email selected", 100);
@@ -476,7 +484,7 @@ try {
     for (const failure of await auditWidths(admin, "Inbox (populated, selected thread)", `/dashboard/comms-hub?thread=${encodeURIComponent(inboxId(rUnread))}`, `!!document.querySelector('[data-testid="comms-hub"]') && !!document.querySelector('[data-testid="card-thread-panel"]')`)) failures.push(failure);
     const zoomed = await open(h.sessions.get("admin")!.cookie, 2);
     for (const [label, url, ready] of [
-      ["Inbox", `/dashboard/comms-hub`, `!!document.querySelector('${rowSel(rUnread)}')`],
+      ["Inbox", `/dashboard/comms-hub?view=inbox`, `!!document.querySelector('${rowSel(rUnread)}')`],
       ["Outreach queue", "/dashboard/outreach-queue", `[...document.querySelectorAll('a[href^="/dashboard/contacts/"]')].length>=2`],
     ] as const) {
       await zoomed.navigate(url);

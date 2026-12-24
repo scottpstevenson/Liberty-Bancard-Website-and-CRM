@@ -1,3 +1,4 @@
+import { Link as DashboardLink } from "wouter";
 import { useState, useEffect, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -413,14 +414,14 @@ export default function LiveChat() {
                   <p className="text-xs text-muted-foreground">
                     {selectedChat?.visitorEmail || "No email"}
                     {selectedChat?.contactId && (
-                      <a
+                      <DashboardLink
                         href={`/dashboard/contacts/${selectedChat.contactId}`}
                         className="ml-2 text-sky-600 hover:underline inline-flex items-center gap-0.5"
                         data-testid="contact-link"
                       >
                         <UserCheck className="w-3 h-3" />
                         View Contact →
-                      </a>
+                      </DashboardLink>
                     )}
                   </p>
                 </div>

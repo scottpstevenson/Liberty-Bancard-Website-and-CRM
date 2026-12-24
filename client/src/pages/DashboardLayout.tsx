@@ -1,3 +1,9 @@
+import {HeaderUtilities} from "@/components/crm/HeaderUtilities";
+import { confirmedCount, attentionTitle } from "@/lib/crm-attention";
+import { MobileDock } from "@/components/crm/LibertyNavigation";
+import { Ellipsis } from "lucide-react";
+import { WorkflowHelp } from "@/components/crm/WorkflowHelp";
+import { apiRequest as readInbox } from "@/lib/queryClient";
 import { ReactNode, useState, useMemo, useEffect, useCallback } from "react";
 import { Link, useLocation, useSearch } from "wouter";
 import { peopleHubState } from "@/lib/crm-destination-state";
@@ -7,6 +13,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import Forbidden from "@/pages/Forbidden";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
+import { readLiveChatSessions, type LiveChatAttentionSession } from "@/lib/read-live-chat-sessions";
 import { countUnreadSessions } from "@/lib/chatNotifications";
 import logoBlue from "@/assets/logo-blue.png";
 import logoWhite from "@/assets/logo-white.png";
@@ -108,12 +115,12 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
-import { activeSidebarId, employeeSidebarFor, type SidebarIconKey } from "@/lib/employee-sidebar";
+import { WorkspaceTabs, LibertyNavigation } from "@/components/crm/LibertyNavigation";
 import { PageHeadingOwnerProvider } from "@/components/ui/page-header";
 import { WorkspaceTitle } from "@/components/crm/WorkspaceTitle";
 import { noteRouteChange } from "@/lib/record-origin";
 import { EmployeeCrmProvider } from "@/components/crm/employee-crm-context";
-import { canShowMerchantOperationsNav, MerchantOperationsLayout } from "@/components/crm/MerchantOperationsNav";
+
 
 export interface DashboardLayoutProps {
   children: ReactNode;
@@ -142,12 +149,6 @@ interface MenuItem {
 }
 
 const DEV_MODE_KEY = "sidebar_dev_mode";
-
-const employeeSidebarIcons: Record<SidebarIconKey, any> = {
-  today: LayoutDashboard, records: Users, pipeline: TrendingUp, inbox: Inbox, work: ClipboardList,
-  merchant: Briefcase, prospecting: Target, campaigns: Megaphone, reports: BarChart3,
-  administration: UserCog, resources: BookOpen,
-};
 
 // ─── DAILY WORK ────────────────────────────────────────────────────────────────
 const dailyWorkItems: MenuItem[] = [
@@ -304,30 +305,7 @@ function GhlAlertBanner({ role }: { role: UserRole }) {
     >
       <Workflow className="w-4 h-4 shrink-0 mt-0.5 text-red-600 dark:text-red-400" />
       <span className="flex-1">
-        {isUnconfigured ? (
-          <>
-            <strong>GHL not configured.</strong>{" "}
-            Set <code className="text-xs bg-red-100 dark:bg-red-900 px-1 rounded">GHL_PRIVATE_INTEGRATION_TOKEN</code> and{" "}
-            <code className="text-xs bg-red-100 dark:bg-red-900 px-1 rounded">GHL_LOCATION_ID</code> in Replit Secrets to enable sync.
-          </>
-        ) : (
-          <>
-            <strong>GHL token expired or rejected.</strong>{" "}
-            {data.error && <span className="opacity-80">{data.error}. </span>}
-            To fix: go to{" "}
-            <a
-              href="https://app.gohighlevel.com"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline font-semibold hover:opacity-80"
-              data-testid="link-ghl-ext-regen"
-            >
-              app.gohighlevel.com
-            </a>
-            {" "}→ Settings → Private Integrations → regenerate token → update{" "}
-            <code className="text-xs bg-red-100 dark:bg-red-900 px-1 rounded">GHL_PRIVATE_INTEGRATION_TOKEN</code>.
-          </>
-        )}
+        <strong>{isUnconfigured?"GHL is not connected.":"GHL sync needs attention."}</strong><span className="hidden sm:inline"> Messages and activity may be incomplete.</span>
       </span>
       <Link
         href="/dashboard/ghl-integration"
@@ -373,9 +351,7 @@ function TwoFaBanner({ role }: { role: UserRole }) {
     >
       <ShieldOff className="w-4 h-4 shrink-0" />
       <span className="flex-1">
-        {isAdmin
-          ? "Security warning: Your admin account does not have two-factor authentication enabled. Enable 2FA immediately to protect your account."
-          : "Protect your account by enabling two-factor authentication (2FA)."}
+        Two-factor authentication is off<span className="hidden sm:inline">{isAdmin?" for this admin account":""}</span>.
       </span>
       <Link
         href="/dashboard/security"
@@ -407,6 +383,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
   const { openTour } = useTour();
   const [location, setLocation] = useLocation();
   const isMobile = useIsMobile();
+  const compactHeader=useIsMobile(1024);
   const [, setDesktopChoiceVersion] = useState(0);
   const mobileDesktopOptOut = typeof window !== "undefined" && localStorage.getItem("prefer_desktop") === "true";
   const { logout, user } = useAuth();
@@ -415,7 +392,8 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
   // A mobile-width browser goes to the equivalent mobile record or workspace (same contact, inbox selection, task list),
   // replacing this history entry so Back does not return here. Views the mobile app cannot reproduce exactly are not
   // swapped for the mobile home page: the address stays and the person chooses (see MobileDestinationNotice).
-  const mobileDestination = isMobile && !mobileDesktopOptOut && !location.startsWith("/dashboard/mobile")
+  // Merchant pages are responsive in place. The employee PWA cannot represent merchant support.
+  const mobileDestination = isMobile && user && !["admin","manager","agent","merchant"].includes(user.role??"") && !mobileDesktopOptOut && !location.startsWith("/dashboard/mobile")
     ? mobileDestinationFor(location, layoutSearch, typeof window !== "undefined" ? window.location.hash : "")
     : null;
   const mobileRedirectHref = mobileDestination?.kind === "redirect" ? mobileDestination.href : null;
@@ -430,8 +408,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
   const isEmployeeCrm = ["admin", "manager", "agent"].includes(role)
     && location.startsWith("/dashboard")
     && !location.startsWith("/dashboard/merchant-portal")
-    && !location.startsWith("/dashboard/mobile")
-    && (!isMobile || mobileDesktopOptOut);
+    && !location.startsWith("/dashboard/mobile");
   const isContactRecordRoute = /^\/dashboard\/contacts\/[^/]+/.test(location);
   const adoptedSearch=useSearch();
   const isPeopleRoute = location === "/dashboard/contacts" || (location === "/dashboard/contacts-leads"
@@ -467,58 +444,55 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
     };
   }, []);
 
-  const { data: smsUnreadData } = useQuery<{ count: number }>({
-    queryKey: ["/api/sms-inbox/unread-count"],
-    refetchInterval: 60000,
-    enabled: ["admin", "manager", "agent"].includes(role),
+  // One exact stored population, shared with the Inbox drill-through on every employee workspace.
+  const inboxAttention=useQuery<{count:number;href:string}>({
+    queryKey:['/api/inbox/count?channel=all&filter=unread'],
+    queryFn:async({signal})=>{
+      const body=await(await readInbox('GET','/api/inbox/count?channel=all&filter=unread',undefined,undefined,signal)).json();
+      if(!Number.isSafeInteger(body.count)||body.count<0||typeof body.href!=='string'||!body.href.startsWith('/dashboard/comms-hub?'))throw Error('Unread message count unavailable');
+      return body;
+    },enabled:['admin','manager','agent'].includes(role),staleTime:30000,refetchInterval:60000,
   });
-  const smsUnreadCount = smsUnreadData?.count || 0;
+  const smsUnreadCount=inboxAttention.isError?null:inboxAttention.data?.count??null;
 
-  const { data: pendingAppsData } = useQuery<{ count: number }>({
+  const { data: pendingAppsData, isError: pendingAppsDataFailed } = useQuery<{ count: number }>({
     queryKey: ["/api/merchant-applications/pending-count"],
     refetchInterval: 60000,
     enabled: ["admin", "manager"].includes(role),
   });
-  const pendingApplicationsCount = pendingAppsData?.count || 0;
+  const pendingApplicationsCount = confirmedCount(pendingAppsData?.count, pendingAppsDataFailed);
 
-  const { data: notifCountData } = useQuery<{ unread: number }>({
+  const { data: notifCountData, isError: notifCountDataFailed } = useQuery<{ unread: number }>({
     queryKey: ["/api/notifications/count"],
     refetchInterval: 30000,
     enabled: ["admin", "manager", "agent"].includes(role),
   });
-  const notificationsUnreadCount = notifCountData?.unread || 0;
+  const notificationsUnreadCount = confirmedCount(notifCountData?.unread, notifCountDataFailed);
 
-  const { data: liveChatSessions = [] } = useQuery<Array<{ id: number; lastMessageAt: string; status: string }>>({
+  const liveChatAttention = useQuery<LiveChatAttentionSession[]>({
     queryKey: ["/api/live-chat/sessions", "active"],
-    queryFn: async () => {
-      const res = await fetch("/api/live-chat/sessions?status=active", { credentials: "include" });
-      if (!res.ok) return [];
-      return res.json();
-    },
+    queryFn: ({signal}) => readLiveChatSessions(signal),
     refetchInterval: 8000,
     enabled: ["admin", "manager", "agent"].includes(role),
   });
-
-  const [liveChatUnreadCount, setLiveChatUnreadCount] = useState(0);
-  useEffect(() => {
-    setLiveChatUnreadCount(countUnreadSessions(liveChatSessions));
-  }, [liveChatSessions]);
+  const liveChatUnreadCount = liveChatAttention.isError || !liveChatAttention.data
+    ? null : countUnreadSessions(liveChatAttention.data);
 
   // #385 — Overdue task badge in sidebar
-  const { data: overdueTasksData } = useQuery<{ count: number }>({
+  const { data: overdueTasksData, isError: overdueError } = useQuery<{ count: number }>({
     queryKey: ["/api/tasks/overdue-count"],
     refetchInterval: 60000,
     enabled: ["admin", "manager", "agent"].includes(role),
   });
-  const overdueTaskCount = overdueTasksData?.count || 0;
+  const overdueTaskCount = confirmedCount(overdueTasksData?.count, overdueError);
 
   // #1493 — Ready-for-Outreach queue badge
-  const { data: outreachQueueData } = useQuery<{ count: number }>({
+  const { data: outreachQueueData, isError: outreachQueueDataFailed } = useQuery<{ count: number }>({
     queryKey: ["/api/outreach-queue/count"],
     refetchInterval: 120000,
     enabled: ["admin", "manager", "agent"].includes(role),
   });
-  const outreachQueueCount = outreachQueueData?.count || 0;
+  const outreachQueueCount = confirmedCount(outreachQueueData?.count, outreachQueueDataFailed);
 
   // Remember which area opened a record (contact, company) so its Back control returns there. This runs while rendering, not in
   // an effect, because the record page reads the origin in its own first render and children render after this component.
@@ -529,11 +503,10 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
 
   // #487 — Update page title with unread count (after counts are declared)
   useEffect(() => {
-    const total = (notificationsUnreadCount || 0) + (smsUnreadCount || 0);
-    document.title = total > 0 ? `(${total}) Liberty Bancard` : "Liberty Bancard";
+    document.title = attentionTitle(notificationsUnreadCount, smsUnreadCount);
   }, [notificationsUnreadCount, smsUnreadCount]);
 
-  const badges: Record<string, number> = {
+  const badges: Record<string, number | null> = {
     smsUnread: smsUnreadCount,
     notificationsUnread: notificationsUnreadCount,
     liveChatUnread: liveChatUnreadCount,
@@ -588,7 +561,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
   ], []);
 
   const style = {
-    "--sidebar-width": "16rem",
+    "--sidebar-width": "14.25rem",
     "--sidebar-width-icon": "3rem",
   };
 
@@ -607,7 +580,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
               const Icon = item.icon;
               const isActive = location === item.href ||
                 (item.href !== "/dashboard" && location.startsWith(item.href + "?"));
-              const badgeCount = item.badgeKey ? (badges[item.badgeKey] || 0) : 0;
+              const badgeCount = item.badgeKey ? badges[item.badgeKey] : null;
               return (
                 <SidebarMenuItem key={item.href + item.label}>
                   <SidebarMenuButton
@@ -618,7 +591,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
                     <Link href={item.href}>
                       <Icon className="w-4 h-4" />
                       <span className="flex-1">{item.label}</span>
-                      {badgeCount > 0 && (
+                      {badgeCount != null && badgeCount > 0 && (
                         <span
                           className="ml-auto flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-medium text-destructive-foreground"
                           data-testid={`badge-sidebar-${item.badgeKey}`}
@@ -723,41 +696,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
     );
   };
 
-  // Final employee shell: eleven destinations in fixed order, filtered by role.
-  const isEmployeeRole = role === "admin" || role === "manager" || role === "agent";
-  const renderEmployeeNav = () => {
-    const items = employeeSidebarFor(role);
-    const activeId = activeSidebarId(role, location);
-    return (
-      <SidebarGroup>
-        <SidebarGroupContent>
-          <SidebarMenu aria-label="Employee navigation" data-testid="nav-employee-sidebar">
-            {items.map(({ entry, href }) => {
-              const Icon = employeeSidebarIcons[entry.icon];
-              const badgeCount = entry.badgeKey ? (badges[entry.badgeKey] || 0) : 0;
-              const isActive = activeId === entry.id;
-              return (
-                <SidebarMenuItem key={entry.id}>
-                  <SidebarMenuButton asChild isActive={isActive} data-testid={`link-sidebar-${entry.id}`}>
-                    <Link href={href} aria-current={isActive ? "page" : undefined}>
-                      <Icon className="w-4 h-4" />
-                      <span className="flex-1">{entry.label}</span>
-                      {badgeCount > 0 && (
-                        <span className="ml-auto flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-medium text-destructive-foreground"
-                          data-testid={`badge-sidebar-${entry.badgeKey}`} aria-label={`${badgeCount} need attention`}>
-                          {badgeCount > 99 ? "99+" : badgeCount}
-                        </span>
-                      )}
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              );
-            })}
-          </SidebarMenu>
-        </SidebarGroupContent>
-      </SidebarGroup>
-    );
-  };
+  const isEmployeeRole = ["admin","manager","agent"].includes(role);
 
   // Agent daily work includes their VT if permitted
   const agentDailyWork = useMemo(
@@ -765,6 +704,28 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
     [role, filteredAgentTools]
   );
 
+  useEffect(()=>{
+    const close=(event:Event)=>{
+      document.querySelectorAll<HTMLDetailsElement>(".liberty-top details[open]").forEach(panel=>{
+        if(panel.matches(".liberty-utilities") && !window.matchMedia("(max-width: 1023px)").matches)return;
+        if(event instanceof KeyboardEvent){
+          if(event.key!=="Escape") return;
+          panel.querySelector("summary")?.focus();
+        }else if(event.target instanceof Node && panel.contains(event.target))return;
+        panel.open=false;
+      });
+    };
+    document.addEventListener("pointerdown",close);
+    document.addEventListener("keydown",close);
+    return ()=>{document.removeEventListener("pointerdown",close);document.removeEventListener("keydown",close)};
+  },[]);
+  useEffect(()=>{
+    const main=document.getElementById("liberty-main");
+    if(main && !document.querySelector('[role="dialog"]')){
+      main.scrollTop=0;
+      main.focus({preventScroll:true});
+    }
+  },[location]);
   if (mobileDestination?.kind === "choose") {
     return <MobileDestinationNotice destination={mobileDestination} onOpenDesktop={() => {
       localStorage.setItem("prefer_desktop", "true");
@@ -774,25 +735,19 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
 
   return (
     <EmployeeCrmProvider enabled={isEmployeeCrm}>
-    <SidebarProvider style={style as React.CSSProperties}>
-      <div className={`flex h-screen w-full${isEmployeeCrm ? " crm-theme" : ""}`}>
-        <Sidebar>
+    <SidebarProvider mobileBreakpoint={isEmployeeRole?1024:768} style={style as React.CSSProperties}>
+      <div className={`flex h-dvh w-full${isEmployeeCrm || role==="merchant" ? " crm-theme" : ""}`}>
+        <a className="liberty-skip" href="#liberty-main">Skip to workspace</a>
+        <Sidebar className={isEmployeeRole?"liberty-rail":undefined}>
           <SidebarHeader className="p-4 border-b">
-            <Link href="/" data-testid="link-sidebar-logo">
-              {isEmployeeCrm ? (
-                <>
-                  {/* Approved inverse wordmark for the dark employee sidebar; the navy one disappears on navy. */}
-                  <img src={logoBlue} alt="Liberty Bancard" className="h-8 w-auto dark:hidden" data-testid="img-sidebar-logo-light" />
-                  <img src={logoWhite} alt="Liberty Bancard" className="hidden h-8 w-auto dark:block" data-testid="img-sidebar-logo-dark" />
-                </>
-              ) : (
-                <img src={logoBlue} alt="Liberty Bancard" className="h-8 w-auto" />
-              )}
+            <Link href={isEmployeeRole ? (role==="agent"?"/dashboard/my-day":"/dashboard") : "/"} data-testid="link-sidebar-logo">
+              <img src={logoBlue} alt="Liberty Bancard" className="h-8 w-auto dark:hidden" data-testid="img-sidebar-logo-light" />
+              <img src={logoWhite} alt="Liberty Bancard" className="hidden h-8 w-auto dark:block" data-testid="img-sidebar-logo-dark" />
             </Link>
           </SidebarHeader>
 
           <SidebarContent>
-            {isEmployeeRole ? renderEmployeeNav() : (
+            {isEmployeeRole ? <LibertyNavigation role={role} sms={smsUnreadCount} overdue={overdueTaskCount} inboxLoading={inboxAttention.isLoading} inboxHref={inboxAttention.data?.href??"/dashboard/comms-hub?channel=all&filter=unread"}/> : (
               <>
                 {renderGroup("MERCHANT OPS", merchantOpsItems)}
                 {renderResourcesGroup()}
@@ -816,7 +771,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
             )}
           </SidebarContent>
 
-          <SidebarFooter className="p-4 border-t">
+          <SidebarFooter className="p-3 border-t max-h-[32dvh] overflow-y-auto">
             <div className="flex items-center gap-3 px-2 mb-3">
               <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center text-primary font-bold text-sm">
                 {user?.firstName?.[0] || "U"}
@@ -837,7 +792,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
                 <button
                   onClick={toggleDevMode}
                   data-testid="button-sidebar-dev-mode"
-                  title={devMode ? "Dev mode on — showing all pages. Click to hide advanced items." : "Dev mode off — click to show all pages including legacy tools."}
+                  title={devMode ? "Legacy links shown. Click to hide advanced items." : "Show legacy links and advanced tools."}
                   className={`flex items-center gap-2 w-full rounded-md px-2 py-1.5 text-xs transition-colors ${
                     devMode
                       ? "bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-200 hover:bg-amber-200 dark:hover:bg-amber-900"
@@ -845,34 +800,13 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
                   }`}
                 >
                   <Wrench className="w-3.5 h-3.5 shrink-0" />
-                  <span className="flex-1 text-left">{devMode ? "Dev Mode: On" : "Dev Mode"}</span>
+                  <span className="flex-1 text-left">{devMode ? "Hide legacy links" : "Legacy links"}</span>
                   <span className={`w-2 h-2 rounded-full shrink-0 ${devMode ? "bg-amber-500" : "bg-muted-foreground/40"}`} />
                 </button>
               </div>
             )}
 
             <SidebarMenu>
-              {isEmployeeRole && (
-                <>
-                  <SidebarMenuItem>
-                    <SidebarMenuButton asChild data-testid="link-sidebar-ai-advisor">
-                      <Link href="/dashboard/chat"><Brain className="w-4 h-4" /><span>AI Advisor</span></Link>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                  {role === "agent" && (
-                    <SidebarMenuItem>
-                      <SidebarMenuButton asChild data-testid="link-sidebar-my-leads">
-                        <Link href="/dashboard/my-leads"><Target className="w-4 h-4" /><span>My Leads</span></Link>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  )}
-                  <SidebarMenuItem>
-                    <SidebarMenuButton asChild data-testid="link-sidebar-security">
-                      <Link href="/dashboard/security"><ShieldCheck className="w-4 h-4" /><span>Account security</span></Link>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                </>
-              )}
               {["admin", "manager", "agent"].includes(role) && (
                 <SidebarMenuItem>
                   <SidebarMenuButton onClick={openTour} data-testid="button-sidebar-replay-tour">
@@ -892,21 +826,21 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
         </Sidebar>
 
         <div className="flex flex-col flex-1 overflow-hidden">
-          <header className="min-h-14 shrink-0 bg-background border-b flex flex-wrap items-center justify-between gap-2 sm:gap-4 px-3 py-2 lg:h-14 lg:flex-nowrap sm:px-6 lg:py-0 sticky top-0 z-50">
+          <header className="liberty-top min-h-14 shrink-0 bg-background border-b flex flex-wrap items-center justify-between gap-2 sm:gap-4 px-3 py-2 lg:h-14 lg:flex-nowrap sm:px-6 lg:py-0 sticky top-0 z-50">
             <div className="flex items-center gap-2 sm:gap-3 min-w-0">
               <SidebarTrigger data-testid="button-sidebar-toggle" className="shrink-0" />
               <WorkspaceTitle role={role} location={location} search={layoutSearch} fallbackLabel={currentLabel} className="font-display font-semibold text-base sm:text-lg truncate" />
             </div>
             <div className="flex w-full flex-wrap items-center justify-between gap-1 lg:w-auto lg:flex-nowrap sm:gap-2 min-w-0">
-              {isMobile && mobileDesktopOptOut && (
+              {isMobile && !isEmployeeRole && role!=="merchant" && mobileDesktopOptOut && (
                 <Button variant="ghost" className="h-11 w-11 shrink-0 p-0" aria-label="Use mobile layout" title="Use mobile layout" data-testid="button-use-mobile-layout"
                   onClick={() => { localStorage.removeItem("prefer_desktop"); window.location.reload(); }}>
                   <Smartphone className="h-4 w-4" />
                 </Button>
               )}
-              <div className="min-w-0">
-                <UniversalSearch />
-              </div>
+              {isEmployeeRole && <div className="liberty-search min-w-0">
+                <UniversalSearch key={user?.id} />
+              </div>}
               <div className="flex items-center gap-1 sm:gap-2 shrink-0">
                 {/* #348 — Online/offline badge */}
                 {!isOnline && (
@@ -922,11 +856,11 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
                 <Link
                   href="/dashboard/notifications"
                   className="relative inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring hover:bg-accent hover:text-accent-foreground h-9 w-9"
-                  aria-label={`Notifications (${notificationsUnreadCount} unread)`}
+                  aria-label={notificationsUnreadCount===null ? (notifCountDataFailed ? "Notifications, unread count unavailable" : "Notifications") : `Notifications (${notificationsUnreadCount} unread)`}
                   data-testid="button-topbar-notifications"
                 >
                   <Bell className="w-4 h-4" />
-                  {notificationsUnreadCount > 0 && (
+                  {notificationsUnreadCount !== null && notificationsUnreadCount > 0 && (
                     <span
                       className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-medium text-destructive-foreground"
                       data-testid="badge-topbar-notifications"
@@ -935,18 +869,10 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
                     </span>
                   )}
                 </Link>
+                <HeaderUtilities compact={compactHeader} persistent={isEmployeeRole?<DashboardDataAgent/>:null}>
                 <ThemeToggle />
                 {["admin", "manager", "agent"].includes(role) && (
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    onClick={openTour}
-                    aria-label="Open onboarding tour"
-                    title="Help — replay onboarding tour"
-                    data-testid="button-tour-help"
-                  >
-                    <HelpCircle className="w-4 h-4" />
-                  </Button>
+                  <WorkflowHelp role={role} openTour={openTour}/>
                 )}
                 <Button size="icon" variant="ghost" onClick={() => setEmailOpen(true)} aria-label="Compose email" data-testid="button-compose-email">
                   <Mail className="w-4 h-4" />
@@ -962,20 +888,29 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
                     <Bot className="w-4 h-4" />
                   </Button>
                 )}
+                </HeaderUtilities>
+                {isEmployeeRole && <details className="relative liberty-create">
+                  <summary className="cursor-pointer list-none rounded-md bg-primary text-primary-foreground px-4 py-2.5 text-sm font-semibold">+ New</summary>
+                  <div className="absolute right-0 top-full mt-2 w-52 rounded-lg border bg-popover p-1 shadow-lg">
+                    {([["Task","tasks-appointments?tab=tasks&create=task"],["Contact","contacts-leads?tab=people&create=contact"],["Deal","pipeline?create=deal"]]).map(([name,to])=>
+                      <Link key={name} className="block rounded p-3 text-sm hover:bg-muted" href={"/dashboard/"+to} onClick={e=>e.currentTarget.closest("details")?.removeAttribute("open")}>{name}</Link>)}
+                  </div>
+                </details>}
               </div>
             </div>
           </header>
           <EmailComposer open={emailOpen} onClose={() => setEmailOpen(false)} />
+          {isEmployeeRole && location!=="/dashboard" && <WorkspaceTabs role={role}/>}
+          <div className="flex flex-1 overflow-hidden min-h-0">
+            <main tabIndex={-1} id="liberty-main" className={`flex-1 overflow-y-auto overflow-x-hidden max-w-[1600px] mx-auto w-full${isContactRecordRoute || isPeopleRoute || location === "/dashboard/reporting" ? "" : " p-3 sm:p-6"}`} data-testid="dashboard-main" style={{ scrollPaddingBottom: "5rem", paddingBottom: "4rem" }}>
+          <div className="liberty-alerts" aria-label="Account notices">
           {user && !user.totpEnabled && (
             <TwoFaBanner role={role} />
           )}
           <GhlAlertBanner role={role} />
-          <div className="flex flex-1 overflow-hidden min-h-0">
-            <main className={`flex-1 overflow-y-auto overflow-x-hidden max-w-7xl mx-auto w-full${isContactRecordRoute || isPeopleRoute || location === "/dashboard/reporting" ? "" : " p-3 sm:p-6"}`} data-testid="dashboard-main" style={{ scrollPaddingBottom: "6rem", paddingBottom: "6rem" }}>
+          </div>
               <ErrorBoundary key={location}>
-                {canShowMerchantOperationsNav(role, location) ? (
-                  <MerchantOperationsLayout role={role} path={location}>{children}</MerchantOperationsLayout>
-                ) : children}
+                {children}
               </ErrorBoundary>
             </main>
             {aiChatOpen && (
@@ -985,8 +920,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
               />
             )}
           </div>
-          {/* Floating data & reporting AI assistant — bottom-right, dashboard-only */}
-          <DashboardDataAgent />
+          {isEmployeeRole && <MobileDock role={role}/>}
         </div>
       </div>
     </SidebarProvider>

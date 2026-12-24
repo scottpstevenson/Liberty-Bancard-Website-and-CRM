@@ -9,7 +9,7 @@
  * so their portability debt cannot be mistaken for a clean graph.
  */
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, realpathSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 type Json = Record<string, any>;
@@ -31,7 +31,7 @@ function dependencySections(pkg: Json): Record<string, string> {
   };
 }
 
-export function inspectLock(packageJson: Json, lock: Json, strictSources = false): Finding[] {
+export function inspectLock(packageJson: Json, lock: Json, strictSources = false, cwd = process.cwd()): Finding[] {
   const findings: Finding[] = [];
   if (lock.lockfileVersion !== 3) {
     findings.push({ severity: "error", code: "LOCKFILE_VERSION", detail: "package-lock.json must use lockfileVersion 3" });
@@ -54,7 +54,32 @@ export function inspectLock(packageJson: Json, lock: Json, strictSources = false
   }
 
   for (const [location, record] of Object.entries<Json>(lock.packages ?? {})) {
-    if (!location || record.link) continue;
+    if (!location) continue;
+    if (record.link === true) {
+      const target = record.resolved;
+      const workspace = lock.packages[target];
+      let valid = false;
+      try {
+        const base = realpathSync(cwd);
+        if (typeof target === "string" && /^[a-zA-Z0-9_@-][a-zA-Z0-9_@./-]*$/.test(target)
+          && target.split("/").every(part => part && part !== "." && part !== ".." && part !== "node_modules")
+          && Array.isArray(packageJson.workspaces) && packageJson.workspaces.includes(target)
+          && Array.isArray(root.workspaces) && root.workspaces.includes(target)
+          && workspace && !workspace.link && !workspace.resolved && !workspace.integrity
+          && location === "node_modules/" + workspace.name) {
+          const manifest = path.join(base, target, "package.json");
+          if (realpathSync(manifest) === manifest) {
+            const pkg = readJson(manifest);
+            valid = pkg.name === workspace.name && pkg.version === workspace.version && !!pkg.version;
+          }
+        }
+      } catch { /* Missing, malformed or inaccessible manifests fail validation. */ }
+      if (!valid) findings.push({severity:"error",code:"WORKSPACE_LINK_INVALID",detail:location+" is not a verified workspace link"});
+      continue;
+    }
+    if (Array.isArray(packageJson.workspaces) && packageJson.workspaces.includes(location)
+      && lock.packages["node_modules/"+record.name]?.link === true
+      && lock.packages["node_modules/"+record.name]?.resolved === location) continue;
     if (!record.version) {
       findings.push({ severity: "error", code: "PACKAGE_VERSION_MISSING", detail: `${location} has no locked version` });
     }
@@ -134,7 +159,8 @@ export function buildEvidence(cwd = process.cwd(), strictSources = false): Json 
   const lockText = readFileSync(lockPath, "utf8");
   const lock = JSON.parse(lockText) as Json;
   const packages = Object.entries<Json>(lock.packages ?? {}).filter(([location]) => location !== "");
-  const sourceHosts = [...new Set(packages.map(([, item]) => {
+  const sourceHosts = [...new Set(packages.map(([location, item]) => {
+    if (item.link === true || pkg.workspaces?.includes(location)) return "workspace";
     if (item.inBundle === true) return "bundled";
     try { return item.resolved ? new URL(item.resolved).host : "missing"; } catch { return "invalid"; }
   }))].sort();
@@ -145,7 +171,7 @@ export function buildEvidence(cwd = process.cwd(), strictSources = false): Json 
     toolchain: { node: process.version, npmUserAgent: process.env.npm_config_user_agent ?? null },
     installPolicy: { command: "npm ci --include=dev --ignore-scripts --no-audit --no-fund", lifecycleHooksExecuted: false },
     nativeAndLifecycleEvidence: evidence,
-    findings: inspectLock(pkg, lock, strictSources),
+    findings: inspectLock(pkg, lock, strictSources, cwd),
   };
 }
 

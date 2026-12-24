@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -6,7 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ShieldCheck, ShieldOff, MessageSquare, Mail } from "lucide-react";
-import { useState, useMemo } from "react";
+import { useState } from "react";
 import type { ConsentAuditLog } from "@shared/schema";
 import { consentEventLabel } from "@shared/consent-event-label";
 import { Button } from "@/components/ui/button";
@@ -16,29 +16,19 @@ export default function ConsentAudit() {
   const [actionFilter, setActionFilter] = useState("all");
   const [contactSearch, setContactSearch] = useState("");
 
-  const { data: logs, isLoading, isError, refetch } = useQuery<ConsentAuditLog[]>({
-    queryKey: ["/api/consent-audit"],
+  const [page,setPage]=useState(0);
+  const params=new URLSearchParams({page:String(page),channel:channelFilter,action:actionFilter});
+  if(contactSearch) params.set("contact",contactSearch);
+  const {data,isLoading,isError,refetch}=useQuery<{items:ConsentAuditLog[];hasMore:boolean;totals:{optIns:number;optOuts:number;sms:number;email:number}}>({
+    queryKey:["/api/consent-audit?"+params], staleTime:0,
   });
+  const filtered=data?.items ?? [];
+  const {optIns:totalOptIns,optOuts:totalOptOuts,sms:smsConsents,email:emailConsents}=data?.totals??{};
 
-  const filtered = useMemo(() => {
-    if (!logs) return [];
-    return logs.filter((log) => {
-      if (channelFilter !== "all" && log.channel !== channelFilter) return false;
-      if (actionFilter !== "all" && log.action !== actionFilter) return false;
-      if (contactSearch && log.contactId?.toString() !== contactSearch) return false;
-      return true;
-    });
-  }, [logs, channelFilter, actionFilter, contactSearch]);
-
-  const totalOptIns = logs?.filter((l) => l.action === "opt_in").length ?? 0;
-  const totalOptOuts = logs?.filter((l) => l.action === "opt_out").length ?? 0;
-  const smsConsents = logs?.filter((l) => l.channel === "sms" && l.action === "opt_in").length ?? 0;
-  const emailConsents = logs?.filter((l) => l.channel === "email" && l.action === "opt_in").length ?? 0;
-
-  if (isLoading) {
+  if (isLoading && !contactSearch && page===0 && actionFilter==="all" && channelFilter==="all") {
     return (
       <div className="p-6 space-y-6" data-testid="consent-audit-loading">
-        <h2 className="text-2xl font-bold" data-testid="text-page-title">TCPA Consent Audit Trail</h2>
+        <h2 className="text-2xl font-bold" data-testid="text-page-title">TCPA Consent Audit Trail</h2><p className="text-sm text-muted-foreground">Totals cover all history. Filters apply to the event list.</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {Array.from({ length: 4 }).map((_, i) => (
             <Card key={i}>
@@ -61,6 +51,7 @@ export default function ConsentAudit() {
   }
 
   if (isError) return <div role="alert" className="p-6 space-y-3">
+    <Button variant="outline" onClick={()=>{setContactSearch("");setChannelFilter("all");setActionFilter("all");setPage(0)}}>Reset filters</Button>
     <p>Consent history unavailable. No consent conclusion can be drawn.</p>
     <Button variant="outline" onClick={() => void refetch()}>Retry consent history</Button>
   </div>;
@@ -110,7 +101,7 @@ export default function ConsentAudit() {
 
       <div className="flex flex-wrap items-center gap-4">
         <div className="w-48">
-          <Select value={channelFilter} onValueChange={setChannelFilter} data-testid="select-channel-filter">
+          <Select value={channelFilter} onValueChange={v=>{setPage(0);setChannelFilter(v)}} data-testid="select-channel-filter">
             <SelectTrigger data-testid="select-trigger-channel">
               <SelectValue placeholder="Channel" />
             </SelectTrigger>
@@ -122,7 +113,7 @@ export default function ConsentAudit() {
           </Select>
         </div>
         <div className="w-48">
-          <Select value={actionFilter} onValueChange={setActionFilter} data-testid="select-action-filter">
+          <Select value={actionFilter} onValueChange={v=>{setPage(0);setActionFilter(v)}} data-testid="select-action-filter">
             <SelectTrigger data-testid="select-trigger-action">
               <SelectValue placeholder="Action" />
             </SelectTrigger>
@@ -136,7 +127,7 @@ export default function ConsentAudit() {
         <Input
           placeholder="Search by Contact ID"
           value={contactSearch}
-          onChange={(e) => setContactSearch(e.target.value)}
+          inputMode="numeric" onChange={(e) => {setPage(0);const value=e.target.value.replace(/\D/g,"").replace(/^0+/,"");if(Number(value)<=2147483647)setContactSearch(value)}}
           className="w-48"
           data-testid="input-contact-search"
         />
@@ -144,6 +135,11 @@ export default function ConsentAudit() {
 
       <Card>
         <CardContent className="p-0">
+          <div className="flex items-center justify-between gap-2 p-3">
+            <Button variant="outline" disabled={!page} onClick={()=>setPage(page-1)}>Previous</Button>
+            <span role="status">Page {page+1} · {filtered.length} events</span>
+            <Button variant="outline" disabled={isLoading||!data?.hasMore} onClick={()=>setPage(page+1)}>Next</Button>
+          </div>
           <Table data-testid="table-consent-audit">
             <TableHeader>
               <TableRow>
@@ -157,7 +153,7 @@ export default function ConsentAudit() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filtered.length === 0 ? (
+              {isLoading ? <TableRow><TableCell colSpan={7} role="status">Loading events…</TableCell></TableRow> : filtered.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={7} className="text-center text-muted-foreground py-8" data-testid="text-no-results">
                     No consent audit logs found

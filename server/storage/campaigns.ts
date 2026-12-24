@@ -108,7 +108,7 @@ import { eq, desc, and, lt, isNull, ne, sql, asc, gte, lte, inArray, or, ilike, 
     return await db.select({
       ...getTableColumns(campaigns),
       totalSteps: sql<number>`COALESCE((SELECT COUNT(*) FROM campaign_steps cs WHERE cs.campaign_id = "campaigns"."id"), 0)::int`,
-    }).from(campaigns).orderBy(desc(campaigns.createdAt));
+    }).from(campaigns).where(sql`coalesce(${campaigns.status},'')<>'trashed'`).orderBy(desc(campaigns.createdAt));
   }
 
 

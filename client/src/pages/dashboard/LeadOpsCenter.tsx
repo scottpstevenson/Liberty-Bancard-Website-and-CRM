@@ -1,3 +1,7 @@
+import { Link as DashboardLink } from "wouter";
+import { readDeadline } from "@/lib/read-deadline";
+import {isPreparingLeadHealth,type PreparingLeadHealth} from '@shared/lead-health-read';
+import {ReadStatus} from "@/components/ui/data-state";
 import ScheduledDiscoveryPanel from "@/components/discovery/ScheduledDiscoveryPanel";
 import { PageHeadingLevel } from "@/components/ui/page-header";
 import { PageTitle } from "@/components/ui/page-header";
@@ -452,14 +456,14 @@ function ContactBusinessReconciliationPanel({ contactId }: { contactId?: number 
                             />
                           </TableCell>
                           <TableCell className="min-w-[220px]">
-                            <a href={`/dashboard/contacts/${candidate.contactId}`} className="font-medium text-blue-700 hover:underline">
+                            <DashboardLink href={`/dashboard/contacts/${candidate.contactId}`} className="font-medium text-blue-700 hover:underline">
                               Contact #{candidate.contactId}
-                            </a>
+                            </DashboardLink>
                             <div className="text-xs text-muted-foreground">{candidate.contactCompanyName ?? "Company name unavailable"}</div>
                             <div className="font-mono text-[11px]">{maskContactEmail(candidate.contactEmail)}</div>
-                            <div className="mt-1 text-xs">Candidate: <a href={`/dashboard/lead-ops/business/${candidate.businessId}`} className="text-blue-700 hover:underline">
+                            <div className="mt-1 text-xs">Candidate: <DashboardLink href={`/dashboard/lead-ops/business/${candidate.businessId}`} className="text-blue-700 hover:underline">
                               {candidate.businessName ?? `Business #${candidate.businessId}`}
-                            </a></div>
+                            </DashboardLink></div>
                             <div className="text-[11px] text-muted-foreground">{candidate.businessDomain ?? "Domain unavailable"}</div>
                           </TableCell>
                           <TableCell className="min-w-[180px] text-xs">
@@ -1509,7 +1513,7 @@ function EnrichmentQueuePanel() {
 
 // ─── Main component ───────────────────────────────────────────────────────────
 // ─── MI-08: Businesses Tab ────────────────────────────────────────────────────
-function BusinessesTab({ userRole }: { userRole: string }) {
+export function BusinessesTab({ userRole }: { userRole: string }) {
   const inventoryActorId = useAuth().user?.id;
   // List context lives in the address (replace, not push) so Back from a business restores the same page.
   const initialList = new URLSearchParams(window.location.search);
@@ -1710,14 +1714,15 @@ function BusinessesTab({ userRole }: { userRole: string }) {
     ...(emailStatusFilter ? { emailStatus: emailStatusFilter } : {}),
   });
 
-  const { data, isLoading, isError, error } = useQuery<{ businesses: BusinessListItem[]; total: number }>({
+  const { data, isLoading, isError, error,refetch,dataUpdatedAt,isFetching } = useQuery<{ businesses: BusinessListItem[]; total: number }>({
     queryKey: ["/api/lead-ops/businesses", search, verticalFilter, emailStatusFilter, offset],
-    queryFn: async () => {
-      const r = await fetch(`/api/lead-ops/businesses?${params}`, { credentials: "include" });
+    queryFn: async ({signal}) => {
+      const r = await fetch(`/api/lead-ops/businesses?${params}`, { credentials: "include",signal:readDeadline(signal, 10000) });
       if (!r.ok) throw new Error(await r.text());
       return r.json();
     },
-    placeholderData: (prev) => prev,
+    placeholderData: undefined,
+    retry:false,
   });
 
   const businesses = data?.businesses ?? [];
@@ -1730,6 +1735,7 @@ function BusinessesTab({ userRole }: { userRole: string }) {
 
   return (
     <div className="space-y-4">
+      <ReadStatus query={{data,isLoading,isError,refetch,dataUpdatedAt,isFetching}} source="Business inventory" scope="Current business filters"/>
       {/* Detail panel removed — clicking a row navigates to /dashboard/lead-ops/business/:id */}
 
       {/* Filters */}
@@ -1777,7 +1783,7 @@ function BusinessesTab({ userRole }: { userRole: string }) {
       {isError && (
         <div className="text-sm text-destructive flex items-center gap-2">
           <XCircle className="h-4 w-4" />
-          {error instanceof Error ? error.message : "Failed to load businesses"}
+          Business inventory is unavailable. No empty result is assumed.
         </div>
       )}
 
@@ -1785,7 +1791,7 @@ function BusinessesTab({ userRole }: { userRole: string }) {
       <div className="md:hidden space-y-3">
         {isLoading
           ? Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-32 w-full rounded-lg" />)
-          : businesses.length === 0
+          : isError ? <p role="alert">Business records unavailable.</p> : businesses.length === 0
             ? <p className="text-sm text-muted-foreground py-8 text-center">No businesses match your filters.</p>
             : businesses.map((b) => (
                 <MobileBusinessCard key={b.id} business={b} onTap={(biz) => navigateTo(`/dashboard/lead-ops/business/${biz.id}`)} />
@@ -1819,7 +1825,7 @@ function BusinessesTab({ userRole }: { userRole: string }) {
                         ))}
                       </TableRow>
                     ))
-                  : businesses.length === 0
+                  : isError ? <TableRow><TableCell colSpan={8}>Business records unavailable.</TableCell></TableRow> : businesses.length === 0
                     ? (
                       <TableRow>
                         <TableCell colSpan={8} className="h-24 text-center text-muted-foreground">
@@ -1960,7 +1966,8 @@ function BusinessesTab({ userRole }: { userRole: string }) {
         </div>
       )}
       {userRole === "admin" && (
-        <section aria-labelledby="business-tools-heading" className="space-y-4 border-t pt-6" data-testid="business-privileged-tools">
+        <details className="space-y-4 border-t pt-6" data-testid="business-privileged-tools">
+          <summary className="min-h-11 cursor-pointer py-2 font-semibold">Admin details and repair tools</summary>
           <div>
             <h2 id="business-tools-heading" className="text-lg font-semibold">Privileged reconciliation and repair tools</h2>
             <p className="text-sm text-muted-foreground">Administrator-only. Opening this page runs none of them; each action needs its own confirmation.</p>
@@ -2156,7 +2163,7 @@ function BusinessesTab({ userRole }: { userRole: string }) {
           </CardContent>
         </Card>
       )}
-        </section>
+        </details>
       )}
     </div>
   );
@@ -2249,12 +2256,13 @@ export default function LeadOpsCenter() {
     refetchOnWindowFocus: false,
   });
 
-  const healthQuery = useCrmQuery<LeadOpsHealth>({
+  const healthQuery = useCrmQuery<LeadOpsHealth|PreparingLeadHealth>({
     queryKey: ["/api/lead-ops/health"],
     queryFn: ({ signal }) => crmFetch("/api/lead-ops/health", signal),
     enabled: onPipeline,
     staleTime: 60_000,
     refetchOnWindowFocus: false,
+    retry:false,
   });
 
   const freeLaneHealthQuery = useCrmQuery<any>({
@@ -2399,7 +2407,8 @@ export default function LeadOpsCenter() {
     { label: "Hot Leads",          value: stats?.hot?.toLocaleString()                       || "—", icon: TrendingUp,   color: "text-red-600 dark:text-red-400" },
   ];
 
-  const health = healthQuery.data;
+  const healthPending=isPreparingLeadHealth(healthQuery.data);
+  const health=healthPending?undefined:healthQuery.data as LeadOpsHealth|undefined;
   const config = configQuery.data;
   const showSerperBanner = !serperBannerDismissed && config !== undefined && !config.serperConfigured;
 
@@ -2447,7 +2456,7 @@ export default function LeadOpsCenter() {
         </div>
         {/* Occasional repair actions live behind a named disclosure so the first screen is for prospecting work. The actions,
             their role checks and their server routes are unchanged; only where they are offered moved. */}
-        <details className="rounded-md border bg-card px-3 text-sm sm:max-w-sm" data-testid="lead-ops-maintenance">
+        <details className="rounded-md border bg-card text-card-foreground px-3 text-sm sm:max-w-sm" data-testid="lead-ops-maintenance">
           <summary className="flex min-h-11 cursor-pointer items-center gap-1.5 font-medium" data-testid="lead-ops-maintenance-summary">
             Maintenance tools
           </summary>
@@ -2458,7 +2467,7 @@ export default function LeadOpsCenter() {
             variant="outline" size="sm"
             onClick={() => writebackMutation.mutate()}
             disabled={writebackMutation.isPending}
-            className="gap-1.5"
+            className="gap-1.5 bg-card text-card-foreground"
           >
             {writebackMutation.isPending ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
             Sync Owner Data
@@ -2752,12 +2761,14 @@ export default function LeadOpsCenter() {
               }
             </div>
             <span className="text-[10px] text-muted-foreground">
-              Auto-refreshes every 2m
+              Refreshes on entry or explicit request
             </span>
           </div>
         </CardHeader>
         <CardContent className="pt-0">
-          {healthQuery.isLoading ? (
+          {healthPending&&!healthQuery.isError&&<p role="status" data-testid="health-snapshot-preparing" className="mb-3 text-sm text-muted-foreground">Preparing the health snapshot. No counters are assumed while the read completes. <Button variant="outline" disabled={healthQuery.isFetching} onClick={()=>void healthQuery.refetch()}>Check snapshot</Button></p>}
+          {healthQuery.isError&&<p role="alert" className="mb-3 text-sm">Health snapshot unavailable. <Button variant="outline" onClick={()=>void healthQuery.refetch()}>Retry health</Button></p>}
+          {healthQuery.isLoading||(healthPending&&!healthQuery.isError) ? (
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
               {Array.from({ length: 5 }).map((_, i) => (
                 <Skeleton key={i} className="h-14 rounded-lg" />

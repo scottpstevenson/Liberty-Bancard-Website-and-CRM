@@ -99,7 +99,7 @@ import {
   roleplayExchanges, type RoleplayExchange, type InsertRoleplayExchange,
   leaderboardSettings, type LeaderboardSettings,
 } from "@shared/schema";
-import { eq, desc, and, lt, isNull, ne, sql, asc, gte, lte, inArray, or, ilike, count } from "drizzle-orm";
+import { getTableColumns, eq, desc, and, lt, isNull, ne, sql, asc, gte, lte, inArray, or, ilike, count } from "drizzle-orm";
   import { type PaginationParams, type PaginatedResult, normalizePagination } from "./_shared";
 
   export class ResidualsStorage {
@@ -298,14 +298,14 @@ import { eq, desc, and, lt, isNull, ne, sql, asc, gte, lte, inArray, or, ilike, 
     if (filters?.status) conditions.push(eq(agentPayouts.status, filters.status));
     if (filters?.periodMonth) conditions.push(eq(agentPayouts.periodMonth, filters.periodMonth));
     const query = conditions.length
-      ? db.select().from(agentPayouts).where(and(...conditions as any))
-      : db.select().from(agentPayouts);
+      ? db.select({...getTableColumns(agentPayouts),agentName:sql<string|null>`(SELECT nullif(trim(concat_ws(' ',first_name,last_name)),'') FROM users WHERE users.id=${agentPayouts.agentUserId})`}).from(agentPayouts).where(and(...conditions as any))
+      : db.select({...getTableColumns(agentPayouts),agentName:sql<string|null>`(SELECT nullif(trim(concat_ws(' ',first_name,last_name)),'') FROM users WHERE users.id=${agentPayouts.agentUserId})`}).from(agentPayouts);
     return await query.orderBy(desc(agentPayouts.periodMonth));
   }
 
   async getAgentPayoutsForUser(agentUserId: string) {
     const { agentPayouts } = await import("@shared/schema");
-    return await db.select().from(agentPayouts)
+    return await db.select({...getTableColumns(agentPayouts),agentName:sql<string|null>`(SELECT nullif(trim(concat_ws(' ',first_name,last_name)),'') FROM users WHERE users.id=${agentPayouts.agentUserId})`}).from(agentPayouts)
       .where(eq(agentPayouts.agentUserId, agentUserId))
       .orderBy(desc(agentPayouts.periodMonth));
   }

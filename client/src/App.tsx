@@ -202,6 +202,7 @@ const LiveChatDashboard = lazy(() => import("@/pages/dashboard/LiveChat"));
 const DocumentVault = lazy(() => import("@/pages/dashboard/DocumentVault"));
 // VirtualTerminal removed — feature decommissioned (#1473)
 const PartnerOrgs = lazy(() => import("@/pages/dashboard/PartnerOrgs"));
+const PartnerRecruitment = lazy(() => import("@/pages/dashboard/PartnerRecruitment"));
 const PartnerReferralPipeline = lazy(() => import("@/pages/dashboard/PartnerReferralPipeline"));
 const PartnerPortalAdmin = lazy(() => import("@/pages/dashboard/PartnerPortalAdmin"));
 const CoBrandedProposals = lazy(() => import("@/pages/dashboard/CoBrandedProposals"));
@@ -247,8 +248,11 @@ const SupportHub = lazy(() => import("@/pages/dashboard/SupportHub"));
 const CommsHub = lazy(() => import("@/pages/dashboard/CommsHub"));
 const SDRHub = lazy(() => import("@/pages/dashboard/SDRHub"));
 const DeliverabilityHub = lazy(() => import("@/pages/dashboard/DeliverabilityHub"));
+const FinanceWorkspace = lazy(() => import("@/pages/dashboard/FinanceWorkspace"));
 const FinancialHub = lazy(() => import("@/pages/dashboard/FinancialHub"));
 const SystemHealthHub = lazy(() => import("@/pages/dashboard/SystemHealthHub"));
+const SharedWork = lazy(() => import("@/components/crm/Collaboration"));
+const LocalArchive = lazy(() => import("@/pages/dashboard/LocalArchive"));
 const AdminHub = lazy(() => import("@/pages/dashboard/AdminHub"));
 const AutomationRegistry = lazy(() => import("@/pages/dashboard/AutomationRegistry"));
 const NbaPriorityPage = lazy(() => import("@/pages/dashboard/NbaPriorityPage"));
@@ -568,16 +572,16 @@ function Router() {
 
         {/* Compatibility redirects — /dashboard/mobile/* was never a valid route */}
         <Route path="/dashboard/mobile/contacts/:id">
-          {(params) => { window.location.replace(`/mobile/contacts/${params.id}`); return null; }}
+          {params => <Redirect to={`/mobile/contacts/${encodeURIComponent(params.id)}${window.location.search}${window.location.hash}`} replace />}
         </Route>
         <Route path="/dashboard/mobile/pipeline">
-          {() => { window.location.replace("/mobile/pipeline"); return null; }}
+          <Redirect to={"/mobile/pipeline"+window.location.search+window.location.hash} replace />
         </Route>
         <Route path="/dashboard/mobile/tasks">
-          {() => { window.location.replace("/mobile/tasks"); return null; }}
+          <Redirect to={"/mobile/tasks"+window.location.search+window.location.hash} replace />
         </Route>
         <Route path="/dashboard/mobile">
-          {() => { window.location.replace("/mobile"); return null; }}
+          <Redirect to={"/mobile"+window.location.search+window.location.hash} replace />
         </Route>
 
         {/* Sales Tools Hub */}
@@ -801,6 +805,9 @@ function Router() {
         <Route path="/dashboard/referral-program">
           <ProtectedRoute component={ReferralProgram} />
         </Route>
+        <Route path="/dashboard/partner-recruitment">
+          <ProtectedRoute component={PartnerRecruitment} allowedRoles={["admin","manager"]} />
+        </Route>
         <Route path="/dashboard/partner-referral-pipeline">
           <ProtectedRoute component={PartnerReferralPipeline} allowedRoles={["admin", "manager"]} />
         </Route>
@@ -847,7 +854,7 @@ function Router() {
           <LegacyAlias from="/dashboard/pci-assessment" />
         </Route>
         <Route path="/dashboard/data-requests">
-          <ProtectedRoute component={DataRequests} />
+          <ProtectedRoute component={DataRequests} allowedRoles={["admin"]} />
         </Route>
         <Route path="/dashboard/audit-logs">
           <LegacyAlias from="/dashboard/audit-logs" />
@@ -977,11 +984,20 @@ function Router() {
         <Route path="/dashboard/deliverability-hub">
           <ProtectedRoute component={DeliverabilityHub} allowedRoles={["admin", "manager"]} />
         </Route>
+        <Route path="/dashboard/finance">
+          <ProtectedRoute component={FinanceWorkspace} allowedRoles={["admin", "manager"]} />
+        </Route>
         <Route path="/dashboard/financial-hub">
           <ProtectedRoute component={LegacyFinancialRedirect} allowedRoles={["admin", "manager"]} />
         </Route>
         <Route path="/dashboard/system-health">
           <ProtectedRoute component={SystemHealthHub} allowedRoles={["admin", "manager"]} />
+        </Route>
+        <Route path="/dashboard/shared">
+          <ProtectedRoute component={SharedWork} allowedRoles={["admin","manager","agent"]} />
+        </Route>
+        <Route path="/dashboard/trash">
+          <ProtectedRoute component={LocalArchive} allowedRoles={["admin","manager","agent"]} />
         </Route>
         <Route path="/dashboard/admin-hub">
           <ProtectedRoute component={AdminHub} allowedRoles={["admin", "manager"]} />
@@ -1047,7 +1063,7 @@ function Router() {
           <ProtectedRoute component={ExecutiveDashboard} allowedRoles={["admin", "manager"]} />
         </Route>
         <Route path="/dashboard/sequence-report">
-          <ProtectedRoute component={SequenceReport} allowedRoles={["admin", "manager"]} />
+          <ProtectedRoute component={SequenceReport} allowedRoles={["admin"]} />
         </Route>
         {/* ─── Alias Redirects (legacy deep-links) ─────────────────────────── */}
         <Route path="/dashboard/ghl-workflow-ids">

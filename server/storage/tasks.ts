@@ -4,6 +4,7 @@
 import type { InternalTaskInsert } from "../types/task-types";
 import { legacyTaskStatusToAuthorityState, authorityStateToLegacyTaskStatus } from "@shared/work-item-commands";
 export { legacyTaskStatusToAuthorityState, authorityStateToLegacyTaskStatus } from "@shared/work-item-commands";
+import { revenuePredicateSql } from "../services/revenue-read-authority";
 import { taskReadPredicate, taskStateSql, type TaskReadScope } from "../services/task-read-authority";
 import {
   liveChats, liveChatMessages,
@@ -107,7 +108,19 @@ import { eq, desc, and, lt, isNull, ne, sql, asc, gte, lte, inArray, or, ilike, 
 
 export const TASK_AUTHORITY_STATES = ["open", "in_progress", "completed", "cancelled"] as const;
 type TaskReadRow = typeof tasks.$inferSelect & { effectiveState: typeof TASK_AUTHORITY_STATES[number] };
-const taskReadColumns = { ...getTableColumns(tasks), effectiveState: sql<TaskReadRow["effectiveState"]>`${taskStateSql}` };
+// Keep machine consumers unchanged. A related name requires both the task
+// predicate and the corresponding record-list permission, in the same read.
+function taskReadColumns(actor: TaskReadScope["actor"]) {
+  const base = { ...getTableColumns(tasks), effectiveState: sql<TaskReadRow["effectiveState"]>`${taskStateSql}` };
+  if (!actor) return base;
+  return {
+    ...base,
+    contactName: sql<string | null>`(SELECT nullif(trim(concat_ws(' ', contacts.first_name, contacts.last_name)), '')
+      FROM contacts WHERE contacts.id=tasks.contact_id AND ${revenuePredicateSql(actor,"contact")})`,
+    dealName: sql<string | null>`(SELECT nullif(trim(deals.name), '')
+      FROM deals WHERE deals.id=tasks.deal_id AND ${revenuePredicateSql(actor,"deal")})`,
+  };
+}
 // Compatibility status is an output of the existing read authority. Never let
 // a stale legacy column override the effective state in a desktop/mobile row.
 const projectTaskRead = (row: TaskReadRow) => ({
@@ -123,14 +136,14 @@ export type TaskAuthorityState = typeof TASK_AUTHORITY_STATES[number];
       taskReadPredicate({ asOf: new Date(), timezone: "UTC", ...opts?.scope, source: opts?.source ?? opts?.scope?.source }),
       opts?.taskId !== undefined ? eq(tasks.id, opts.taskId) : undefined,
     );
-    let query = db.select(taskReadColumns).from(tasks).where(whereClause).orderBy(desc(tasks.createdAt)) as any;
+    let query = db.select(taskReadColumns(opts?.scope?.actor)).from(tasks).where(whereClause).orderBy(desc(tasks.createdAt)) as any;
     if (opts?.limit) query = query.limit(opts.limit);
     if (opts?.offset) query = query.offset(opts.offset);
     return (await query as TaskReadRow[]).map(projectTaskRead);
   }
 
   async getTasksByDeal(dealId: number, scope?: TaskReadScope) {
-    const rows = await db.select(taskReadColumns).from(tasks).where(taskReadPredicate({ asOf: new Date(), timezone: "UTC", ...scope, dealId })).orderBy(asc(tasks.createdAt));
+    const rows = await db.select(taskReadColumns(scope?.actor)).from(tasks).where(taskReadPredicate({ asOf: new Date(), timezone: "UTC", ...scope, dealId })).orderBy(asc(tasks.createdAt));
     return rows.map(projectTaskRead);
   }
 
@@ -150,7 +163,8 @@ export type TaskAuthorityState = typeof TASK_AUTHORITY_STATES[number];
 
   async getTicketsForActor(email: string, params?: PaginationParams) {
     const { limit, offset } = normalizePagination(params);
-    const scope = or(isNull(contacts.assignedTo), eq(contacts.assignedTo, email));
+    if (!email?.trim()) return {data:[],total:0,limit,offset};
+    const scope = and(sql`crm_work_is_active('ticket',${tickets.id})`,isNull(contacts.archivedAt),eq(contacts.assignedTo, email));
     const [totalResult] = await db.select({ count: count() }).from(tickets)
       .innerJoin(contacts, eq(tickets.contactId, contacts.id)).where(scope);
     const data = await db.select({ ticket: tickets }).from(tickets)
@@ -175,14 +189,14 @@ export type TaskAuthorityState = typeof TASK_AUTHORITY_STATES[number];
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${identityKey}))`);
       if (authority.commandKey) {
         const [replay] = await tx.select().from(tickets).where(eq(tickets.commandKey, authority.commandKey)).for("update");
-        if (replay) return replay;
+        if(replay){if(!(await tx.execute(sql`SELECT crm_work_is_active('ticket',${replay.id}) active`)).rows[0].active)throw new Error('Original ticket is in local Trash. Restore it before continuing.');return replay;}
       }
       const [active] = await tx.select().from(tickets).where(and(
         eq(tickets.producer, producer), eq(tickets.issueKey, issueKey),
         eq(tickets.subjectType, subjectType), eq(tickets.subjectId, subjectId),
         inArray(tickets.authorityState, ["open", "in_progress"]),
       )).limit(1).for("update");
-      if (active) return active;
+      if(active){if(!(await tx.execute(sql`SELECT crm_work_is_active('ticket',${active.id}) active`)).rows[0].active)throw new Error('Original ticket is in local Trash. Restore it before continuing.');return active;}
       const [generationRow] = await tx.select({
         generation: sql<number>`coalesce(max(${tickets.generation}), -1) + 1`,
       }).from(tickets).where(and(
@@ -215,7 +229,7 @@ export type TaskAuthorityState = typeof TASK_AUTHORITY_STATES[number];
   ) {
     return db.transaction(async tx => {
       const [current] = await tx.select().from(tickets).where(eq(tickets.id, id));
-      if (!current || current.authorityFence !== input.expectedFence) return null;
+      if (!current || current.authorityFence !== input.expectedFence || !(await tx.execute(sql`SELECT crm_work_is_active('ticket',${id}) active`)).rows[0].active) return null;
       const terminal = input.toState === "completed" || input.toState === "cancelled";
       const [updated] = await tx.update(tickets).set({
         authorityState: input.toState, authorityFence: input.expectedFence + 1,
@@ -262,14 +276,14 @@ export type TaskAuthorityState = typeof TASK_AUTHORITY_STATES[number];
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${identityKey}))`);
       if (authority.commandKey) {
         const [replay] = await tx.select().from(tasks).where(eq(tasks.commandKey, authority.commandKey));
-        if (replay) return replay;
+        if(replay){if(!(await tx.execute(sql`SELECT crm_work_is_active('task',${replay.id}) active`)).rows[0].active)throw new Error('Original task is in local Trash. Restore it before continuing.');return replay;}
       }
       const [active] = await tx.select().from(tasks).where(and(
         eq(tasks.producer, producer), eq(tasks.issueKey, issueKey),
         eq(tasks.subjectType, subjectType), eq(tasks.subjectId, subjectId),
         inArray(tasks.authorityState, ["open", "in_progress"]), isNull(tasks.deletedAt),
       )).limit(1);
-      if (active) return active;
+      if(active){if(!(await tx.execute(sql`SELECT crm_work_is_active('task',${active.id}) active`)).rows[0].active)throw new Error('Original task is in local Trash. Restore it before continuing.');return active;}
       const [generationRow] = await tx.select({
         generation: sql<number>`coalesce(max(${tasks.generation}), -1) + 1`,
       }).from(tasks).where(and(
@@ -316,7 +330,7 @@ export type TaskAuthorityState = typeof TASK_AUTHORITY_STATES[number];
   ) {
     return db.transaction(async tx => {
       const [current] = await tx.select().from(tasks).where(eq(tasks.id, id));
-      if (!current || current.authorityFence !== input.expectedFence) return null;
+      if (!current || current.authorityFence !== input.expectedFence || !(await tx.execute(sql`SELECT crm_work_is_active('task',${id}) active`)).rows[0].active) return null;
       const terminal = input.toState === "completed" || input.toState === "cancelled";
       const [updated] = await tx.update(tasks).set({
         authorityState: input.toState, status: authorityStateToLegacyTaskStatus(input.toState),
@@ -444,7 +458,15 @@ export type TaskAuthorityState = typeof TASK_AUTHORITY_STATES[number];
   }
 
   async bulkAssignTasks(taskIds: number[], assignedTo: string): Promise<void> {
-    await db.update(tasks).set({ assignedTo }).where(inArray(tasks.id, taskIds));
+    const ids=[...new Set(taskIds.filter(id=>Number.isInteger(id)&&id>0&&id<=2147483647))];
+    if(!ids.length)return;
+    const rows=await db.select({id:tasks.id,authorityFence:tasks.authorityFence}).from(tasks)
+      .where(and(inArray(tasks.id,ids),isNull(tasks.deletedAt),sql`crm_work_is_active('task',${tasks.id})`));
+    if(!rows.length)return;
+    const {commandWorkItems}=await import('../services/work-item-command');
+    const {randomUUID}=await import('node:crypto');
+    await commandWorkItems({kind:'task',producer:'legacy_bulk_assignment',commandId:randomUUID(),
+      items:rows.map(row=>({id:row.id,expectedFence:row.authorityFence})),updates:{assignedTo}});
   }
 
   async getTaskByGhlTaskId(ghlTaskId: string) {

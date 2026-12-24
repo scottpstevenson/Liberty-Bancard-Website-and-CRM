@@ -1,3 +1,4 @@
+import { Link as DashboardLink } from "wouter";
 import { useEffect, useState } from "react";
 import { apiRequest } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
@@ -67,7 +68,7 @@ export default function CallAssistPanel({ contactId, className = "" }: { contact
         </div>
       )}
       <Textarea aria-label="Optional question" maxLength={1000} placeholder="Optional question" value={question} onChange={(e) => setQuestion(e.target.value)} />
-      <a className="block text-sm font-medium text-primary underline underline-offset-2" href="/dashboard/training?tab=scripts">Open the script library</a>
+      <DashboardLink className="block text-sm font-medium text-primary underline underline-offset-2" href="/dashboard/training?tab=scripts">Open the script library</DashboardLink>
       <Button onClick={submit} disabled={loading || (phase === "objection" && !category.trim())}>
         {loading ? "Preparing…" : "Get guidance"}
       </Button>

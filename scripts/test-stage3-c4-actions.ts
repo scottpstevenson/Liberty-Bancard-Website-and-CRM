@@ -130,7 +130,9 @@ try {
   const {CLOSED_WON_SLA_TASKS}=await import("../server/services/deal-stage-service");
   const {eq,and,sql}=await import("drizzle-orm");
   const [principal]=await h.db.select().from(users).where(eq(users.id,h.userId("agent")));
-  const won=async()=> (await h.db.insert(deals).values({contactId:contact.id,pipeline:"sales",stage:"Closed Won",
+  const business=(await h.pool.query("insert into companies(legal_name,record_class) values($1,'production') returning id",[h.prefix+" C4"])).rows[0];
+  await h.pool.query("insert into contact_companies(contact_id,company_id) values($1,$2)",[contact.id,business.id]);
+  const won=async()=> (await h.db.insert(deals).values({contactId:contact.id,companyId:business.id,pipeline:"sales",stage:"Closed Won",
     owner:h.email("agent"),recordClass:"production",updatedAt:new Date("2026-10-01T13:14:15.000Z")}).returning())[0];
   const fields=async(id:number)=>{
     const descriptor=await check("agent","GET",`/api/deals/${id}/onboarding-preparation`,undefined,200,"exact lossless linked preparation descriptor");
@@ -379,10 +381,13 @@ try {
     const result=await h.pool.query(`INSERT INTO live_chats(session_id,contact_id,created_at,last_message_at)
       VALUES($1,$2,$3,$3) RETURNING id`,[`${h.prefix}-session-${n}`,contact.id,`2026-10-07T12:00:0${n}.123Z`]);
     sessionIds.push(result.rows[0].id);
+    // Only visitor messages enter the stored Inbox. An empty session is not a message.
+    await h.pool.query("INSERT INTO live_chat_messages(chat_id,sender_type,content,created_at) VALUES($1,'visitor',$2,$3)",[result.rows[0].id,'Visitor fixture '+n,`2026-10-07T12:00:0${n}.123Z`]);
   }
   const siteFirst=await check("admin","GET","/api/inbox/items?channel=site&limit=2",undefined,200,"stable local session cursor first window");
   assert.equal(siteFirst.items.length,2);assert.ok(siteFirst.nextCursor);
-  await h.pool.query(`INSERT INTO live_chats(session_id,contact_id) VALUES($1,$2)`,[`${h.prefix}-after-pin`,contact.id]);
+  await h.pool.query(`WITH new_chat AS (INSERT INTO live_chats(session_id,contact_id) VALUES($1,$2) RETURNING id)
+   INSERT INTO live_chat_messages(chat_id,sender_type,content) SELECT id,'visitor','New arrival' FROM new_chat`,[`${h.prefix}-after-pin`,contact.id]);
   await h.pool.query(`UPDATE live_chats SET last_message_at=NOW() WHERE id=$1`,[sessionIds[0]]);
   await h.pool.query(`INSERT INTO live_chat_messages(chat_id,sender_type,content) VALUES($1,'visitor','Captured after pin')`,[sessionIds[0]]);
   const siteSecond=await check("admin","GET",`/api/inbox/items?channel=site&limit=2&cursor=${encodeURIComponent(siteFirst.nextCursor)}`,undefined,200,"stable local session window under insertion and activity");
@@ -574,7 +579,7 @@ try {
     const present=new Set(read.submissions.map((row:any)=>row.dealId));
     assert.equal(boarded.filter(row=>present.has(row.id)).length,role==="other"?0:2050);
     assert.equal(present.has(exceptional[0].id),role!=="agent");
-    assert.equal(present.has(exceptional[1].id),true,"Existing A unassigned visibility retained");
+    assert.equal(present.has(exceptional[1].id),role==="admin"||role==="manager","Unassigned submissions are staff-only");
     for(const excluded of exceptional.slice(2))assert.equal(present.has(excluded.id),false);
     assert.equal(read.counts.submitted,read.submissions.length);
     assert.equal(read.total,read.submissions.length);
@@ -616,6 +621,9 @@ try {
       storageKey:`${h.prefix}-document-proof/observation.txt`,
       category:"Processing Statement",accessScope:"merchant",status:"approved",
     }).returning())[0];
+    const emailOnly=await h.request("merchant","GET",`/api/merchant-documents/${previewDocument.id}/access-token`);
+    assert.equal(emailOnly.status,403,"A matching email alone cannot authorize a document");
+    await h.pool.query("INSERT INTO merchant_profiles (user_id,contact_id) VALUES ($1,$2)",[h.userId("merchant"),previewContact.id]);
     for(const role of ["admin","manager","agent","merchant"]){
       const access=await h.request(role as any,"GET",`/api/merchant-documents/${previewDocument.id}/access-token`);
       assert.equal(access.status,200,`${role} document capability respects current object and document scope`);
@@ -895,12 +903,12 @@ try {
   await check("merchant","GET","/api/churn-scores",undefined,403,"Merchant cannot mount employee score observations");
   await check("partner","GET","/api/churn-scores/summary",undefined,403,"Partner cannot read employee summary");
   const agentHealth=await check(ticketRole,"GET","/api/churn-scores",undefined,200,"A contact authority scopes production/nonarchived score rows");
-  assert.deepEqual(agentHealth.map((r:any)=>r.id),[healthObservations[0].id,healthObservations[2].id]);
+  assert.deepEqual(agentHealth.map((r:any)=>r.id),[healthObservations[0].id]);
   assert.ok(agentHealth.every((r:any)=>r.contact?.id===r.contactId));
   const adminHealth=await check("admin","GET","/api/churn-scores",undefined,200,"Privileged health read still excludes archived/test observations");
   assert.deepEqual(adminHealth.map((r:any)=>r.id),healthObservations.slice(0,3).map(r=>r.id));
-  assert.deepEqual(await check(ticketRole,"GET","/api/churn-scores/summary",undefined,200,"Agent summary shares the existing A population boundary"),
-    [{tier:"High",count:2}]);
+  assert.deepEqual(await check(ticketRole,"GET","/api/churn-scores/summary",undefined,200,"Agent summary only includes assigned contacts"),
+    [{tier:"High",count:1}]);
   assert.deepEqual(await check("admin","GET","/api/churn-scores/summary",undefined,200,"Admin summary counts the actual authorized stored score records"),
     [{tier:"High",count:3}]);
   assert.deepEqual(await check(ticketRole,"GET","/api/churn-scores?riskTier=Low",undefined,200,"Server-owned stored-tier selection has truthful empty results"),[]);

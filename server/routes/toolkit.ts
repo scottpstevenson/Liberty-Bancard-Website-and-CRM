@@ -221,7 +221,7 @@ export function registerToolkitRoutes(app: Express, readerDependencies?: {
   app.get("/api/sms-inbox/unread-count", requireRole("admin", "manager"), async (req, res) => {
     try {
       const config = getGhlConfig();
-      if (!config) return res.json({ count: 0 });
+      if (!config) return res.status(503).json({ message: "SMS unread count unavailable" });
       let totalUnread = 0;
       let lastId: string | null = null;
       const MAX_PAGES = 5;
@@ -230,15 +230,16 @@ export function registerToolkitRoutes(app: Express, readerDependencies?: {
           ? `/conversations/search?locationId=${config.locationId}&limit=100&type=SMS&startAfterId=${lastId}`
           : `/conversations/search?locationId=${config.locationId}&limit=100&type=SMS`;
         const result = await ghlFetch(qs);
-        const conversations: any[] = result?.conversations || result?.data || [];
+        const conversations: any[] = result?.conversations || result?.data;
+        if (!Array.isArray(conversations)) throw new Error("Invalid response");
         totalUnread += conversations.reduce((acc: number, c: any) => acc + (c.unreadCount || (c.unread ? 1 : 0)), 0);
         if (!result?.nextPage || conversations.length === 0) break;
         lastId = result?.lastId || conversations[conversations.length - 1]?.id || null;
-        if (!lastId) break;
+        if (!lastId || page === MAX_PAGES - 1) throw new Error("Incomplete SMS count");
       }
       res.json({ count: totalUnread });
     } catch {
-      res.json({ count: 0 });
+      res.status(503).json({ message: "SMS unread count unavailable" });
     }
   });
 

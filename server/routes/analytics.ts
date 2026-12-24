@@ -1,3 +1,5 @@
+import {operationalReportContract} from "@shared/operational-report-contract";
+import {comparableMonthWindows,percentageChange} from "@shared/metric-contract";
 import {easternDate,easternDayStart} from "../../shared/conversion-funnel";
 import {registerConversionFunnelRoutes} from "./conversion-funnel";
 import { storedAmountNumericRawSql } from "../utils/amount-sql";
@@ -111,6 +113,8 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
       const dealPredicate = dealReadPredicate(actor, {}, dealValues);
       const contactValues: unknown[] = [thirtyDaysAgo, sevenDaysAgo, now];
       const contactPredicate = contactReadPredicate(actor, { limit: 1, offset: 0, recordClass: "production" }, contactValues);
+      const ticketValues:unknown[]=[now,thirtyDaysAgo];
+      const ticketPredicate=contactReadPredicate(actor,{limit:1,offset:0,recordClass:"production"},ticketValues);
       const repValues: unknown[] = [];
       const repPredicate = dealReadPredicate(actor, {}, repValues);
 
@@ -121,7 +125,7 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
             stage: string; pipeline: string; cnt: string;
             closed_won_30d: string; closed_lost_30d: string;
             new_leads_30d: string; new_leads_7d: string;
-            total_volume: string; total_residual: string;
+            total_volume: string;
             total_profit: string; deal_count: string;
           }>(`
             SELECT
@@ -135,7 +139,6 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
               COUNT(*) FILTER (WHERE pipeline='sales' AND created_at >= $1)::text            AS new_leads_30d,
               COUNT(*) FILTER (WHERE pipeline='sales' AND created_at >= $2)::text            AS new_leads_7d,
               COALESCE(SUM(${storedAmountNumericRawSql("total_volume")}),0)::text                  AS total_volume,
-              COALESCE(SUM(0),0)::text                                                        AS total_residual,
               COALESCE(SUM(${storedAmountNumericRawSql("estimated_gross_profit_monthly")}),0)::text AS total_profit,
               COUNT(*)::text                                                                  AS deal_count
             FROM deals d
@@ -166,9 +169,9 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
             open: string; breached: string; avg_hours: string | null;
           }>(`
             SELECT
-              COUNT(*) FILTER (WHERE t.status NOT IN ('Resolved','Closed'))::text            AS open,
-              COUNT(*) FILTER (WHERE t.sla_deadline < $1 AND t.resolved_at IS NULL
-                AND t.status NOT IN ('Resolved','Closed'))::text                             AS breached,
+              COUNT(*) FILTER (WHERE COALESCE(t.status,'New Ticket') NOT IN ('Resolved','Closed'))::text            AS open,
+              COUNT(*) FILTER (WHERE t.sla_deadline < $1
+                AND COALESCE(t.status,'New Ticket') NOT IN ('Resolved','Closed'))::text                             AS breached,
               CASE WHEN COUNT(*) FILTER (WHERE t.status IN ('Resolved','Closed')
                                               AND resolved_at IS NOT NULL
                                               AND resolved_at >= $2) > 0
@@ -183,7 +186,8 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
               END                                                                            AS avg_hours
             FROM tickets t
             LEFT JOIN contacts c ON c.id = t.contact_id
-          `, [now, thirtyDaysAgo]),
+            WHERE crm_work_is_active('ticket',t.id) AND ((${ticketPredicate}) OR (t.contact_id IS NULL AND ${["admin","manager"].includes(actor.role) ? "TRUE" : "FALSE"}))
+          `, ticketValues),
 
           // Query 4 — task aggregates (was 2 separate queries)
           // Only count tasks linked to production contacts (or unlinked tasks).
@@ -208,7 +212,7 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
       const stagesCount: Record<string, number> = {};
       let totalActiveSales = 0;
       let closedWon30d = 0, closedLost30d = 0, recentDealsCount = 0, newLeads7d = 0;
-      let totalVolume = 0, totalResidual = 0, totalProfit = 0, dealCount = 0;
+      let totalVolume = 0, totalProfit = 0, dealCount = 0;
       const onboardingStages: Record<string, number> = {};
 
       for (const row of dealsAggRow.rows) {
@@ -227,7 +231,6 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
         recentDealsCount += parseInt(row.new_leads_30d ?? "0", 10);
         newLeads7d     += parseInt(row.new_leads_7d    ?? "0", 10);
         totalVolume   += parseFloat(row.total_volume  ?? "0");
-        totalResidual += parseFloat(row.total_residual ?? "0");
         totalProfit   += parseFloat(row.total_profit  ?? "0");
         dealCount     += cnt;
       }
@@ -252,7 +255,7 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
           totalActive: totalActiveSales,
           // Scope of totalActive: every owner for admin/manager; owned-or-unassigned deals for other roles.
           // Outreach Command's openSalesProduction counts the same deals for ALL owners regardless of role.
-          totalActiveScope: actor?.role === "admin" || actor?.role === "manager" ? "all_owners" : "owned_or_unassigned",
+          totalActiveScope: actor?.role === "admin" || actor?.role === "manager" ? "all_owners" : "owned",
           closedWon30d,
           closedLost30d,
           conversionRate: recentDealsCount > 0 ? Math.round((closedWon30d / recentDealsCount) * 100) : 0,
@@ -286,7 +289,7 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
         topRepsByPipeline: topRepsRow.rows.map(r => ({ owner: r.owner, openDeals: parseInt(r.cnt, 10) })),
         revenue: {
           totalEstVolume:   totalVolume,
-          totalEstResidual: totalResidual,
+          totalEstResidual: null,
           totalEstProfit,
           avgDealProfit: dealCount > 0 ? Math.round(totalEstProfit / dealCount) : 0,
         },
@@ -301,44 +304,50 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
   app.get("/api/kpi/comparative", isDashboardUser, async (req, res) => {
     try {
       const now = new Date();
-      const thisMonthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-      const lastMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-      const lastMonthEnd = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999);
+      const windows=comparableMonthWindows(now);
+      const thisMonthStart=new Date(windows.currentFrom),lastMonthStart=new Date(windows.previousFrom);
 
+      const actor=req.user as any;
+      const dealDates:unknown[]=[thisMonthStart,lastMonthStart,new Date(windows.currentUntil),new Date(windows.previousUntil)];
+      const contactDates:unknown[]=[...dealDates];
+      const dealWhere=dealReadPredicate(actor,{},dealDates);
+      const contactWhere=contactReadPredicate(actor,{limit:1,offset:0,recordClass:"production"},contactDates);
       const [dealsRows, contactsRows, wonRows, ticketsRows] = await Promise.all([
         pool.query<{ period: string; cnt: string }>(`
           SELECT
             CASE WHEN created_at >= $1 THEN 'current' ELSE 'previous' END AS period,
             COUNT(*)::text AS cnt
-          FROM deals
-          WHERE archived_at IS NULL AND record_class = 'production' AND created_at >= $2 AND created_at <= $3
+          FROM deals d
+          WHERE ${dealWhere} AND ((created_at >= $1 AND created_at < $3) OR (created_at >= $2 AND created_at < $4))
           GROUP BY period
-        `, [thisMonthStart, lastMonthStart, now]),
+        `, dealDates),
         pool.query<{ period: string; cnt: string }>(`
           SELECT
             CASE WHEN created_at >= $1 THEN 'current' ELSE 'previous' END AS period,
             COUNT(*)::text AS cnt
-          FROM contacts
-          WHERE archived_at IS NULL AND record_class = 'production' AND created_at >= $2 AND created_at <= $3
+          FROM contacts c
+          WHERE ${contactWhere} AND ((created_at >= $1 AND created_at < $3) OR (created_at >= $2 AND created_at < $4))
           GROUP BY period
-        `, [thisMonthStart, lastMonthStart, now]),
+        `, contactDates),
         pool.query<{ period: string; cnt: string }>(`
           SELECT
-            CASE WHEN updated_at >= $1 THEN 'current' ELSE 'previous' END AS period,
+            CASE WHEN closed_at >= $1 THEN 'current' ELSE 'previous' END AS period,
             COUNT(*)::text AS cnt
-          FROM deals
-          WHERE archived_at IS NULL AND record_class = 'production' AND stage = 'Closed Won'
-            AND updated_at >= $2 AND updated_at <= $3
+          FROM deals d
+          WHERE ${dealWhere} AND stage = 'Closed Won'
+            AND ((closed_at >= $1 AND closed_at < $3) OR (closed_at >= $2 AND closed_at < $4))
           GROUP BY period
-        `, [thisMonthStart, lastMonthStart, now]),
+        `, dealDates),
         pool.query<{ period: string; cnt: string }>(`
           SELECT
             CASE WHEN created_at >= $1 THEN 'current' ELSE 'previous' END AS period,
             COUNT(*)::text AS cnt
-          FROM tickets
-          WHERE created_at >= $2 AND created_at <= $3
+          FROM tickets t
+          WHERE crm_work_is_active('ticket',t.id) AND ((created_at >= $1 AND created_at < $3) OR (created_at >= $2 AND created_at < $4)) AND
+          (EXISTS (SELECT 1 FROM contacts c WHERE c.id=t.contact_id AND ${contactWhere})
+           OR (t.contact_id IS NULL AND ${["admin","manager"].includes(actor.role) ? "TRUE" : "FALSE"}))
           GROUP BY period
-        `, [thisMonthStart, lastMonthStart, now]),
+        `, contactDates),
       ]);
 
       const tally = (rows: { period: string; cnt: string }[]) => {
@@ -350,21 +359,17 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
         return { current, previous };
       };
 
-      const calcChange = (current: number, previous: number) => {
-        if (previous === 0) return current > 0 ? 100 : 0;
-        return Math.round(((current - previous) / previous) * 100);
-      };
-
       const deals = tally(dealsRows.rows);
       const contacts = tally(contactsRows.rows);
       const won = tally(wonRows.rows);
       const tickets = tally(ticketsRows.rows);
 
       res.json({
-        newDeals: { ...deals, change: calcChange(deals.current, deals.previous) },
-        newContacts: { ...contacts, change: calcChange(contacts.current, contacts.previous) },
-        closedWon: { ...won, change: calcChange(won.current, won.previous) },
-        tickets: { ...tickets, change: calcChange(tickets.current, tickets.previous) },
+        windows,eventDates:{newDeals:"deals.created_at",newContacts:"contacts.created_at",closedWon:"deals.closed_at",tickets:"tickets.created_at"},source:["deals","contacts","tickets"],scope:"Current canonical production ownership; each period uses equal elapsed UTC time",
+        newDeals: percentageChange(deals.current, deals.previous),
+        newContacts: percentageChange(contacts.current, contacts.previous),
+        closedWon: percentageChange(won.current, won.previous),
+        tickets: percentageChange(tickets.current, tickets.previous),
       });
     } catch (err: any) {
       serverError(res, err);
@@ -376,8 +381,8 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
   // Reporting management aggregates intentionally exclude agent sessions.
   app.get("/api/analytics/pipeline", requireRole("admin", "manager"), async (req, res) => {
     try {
-      const { data } = await readPipelineAnalytics(req.user as any);
-      res.json(data);
+      const {data,metadata}=await readPipelineAnalytics(req.user as any);
+      res.json({...data,contract:operationalReportContract({kind:'pipeline',asOf:metadata.asOf,ownerScope:metadata.scope,sampleSize:data.sales.total+data.onboarding.total})});
     } catch (err: any) {
       serverError(res, err);
     }
@@ -385,43 +390,22 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
 
   app.get("/api/analytics/support", requireRole("admin", "manager"), async (req, res) => {
     try {
-      const now = new Date();
-      const [summaryRows, categoryRows, priorityRows] = await Promise.all([
-        pool.query<{ total: string; open: string; resolved: string; breaches: string; avg_resolution_hours: string | null }>(`
-          SELECT
-            COUNT(*)::text AS total,
-            COUNT(*) FILTER (WHERE COALESCE(status, 'New Ticket') NOT IN ('Resolved', 'Closed'))::text AS open,
-            COUNT(*) FILTER (WHERE status IN ('Resolved', 'Closed'))::text AS resolved,
-            COUNT(*) FILTER (WHERE sla_deadline < $1 AND COALESCE(status, 'New Ticket') NOT IN ('Resolved', 'Closed'))::text AS breaches,
-            ROUND(AVG(EXTRACT(EPOCH FROM (resolved_at - created_at)) / 3600)
-              FILTER (WHERE resolved_at IS NOT NULL AND created_at IS NOT NULL))::text AS avg_resolution_hours
-          FROM tickets
-        `, [now]),
-        pool.query<{ category: string; count: string }>(`
-          SELECT COALESCE(category, 'Other') AS category, COUNT(*)::text AS count
-          FROM tickets GROUP BY COALESCE(category, 'Other')
-        `),
-        pool.query<{ priority: string; count: string }>(`
-          SELECT COALESCE(priority, 'Normal') AS priority, COUNT(*)::text AS count
-          FROM tickets GROUP BY COALESCE(priority, 'Normal')
-        `),
-      ]);
-      // The resolution average intentionally covers resolved tickets only; the
-      // remaining aggregates and breakdowns cover the complete tickets table.
-      const summary = summaryRows.rows[0];
-      const categoryBreakdown = Object.fromEntries(categoryRows.rows.map(row => [row.category, parseInt(row.count, 10)]));
-      const priorityBreakdown = Object.fromEntries(priorityRows.rows.map(row => [row.priority, parseInt(row.count, 10)]));
-
-      res.json({
-        total: parseInt(summary?.total ?? "0", 10),
-        open: parseInt(summary?.open ?? "0", 10),
-        resolved: parseInt(summary?.resolved ?? "0", 10),
-        slaBreaches: parseInt(summary?.breaches ?? "0", 10),
-        avgResolutionHours: summary?.avg_resolution_hours == null ? null : parseFloat(summary.avg_resolution_hours),
-        categoryBreakdown,
-        priorityBreakdown,
-        meta: { exact: true, asOf: now.toISOString(), scope: "all tickets" },
-      });
+      const values:unknown[]=[];
+      const scope=contactReadPredicate(req.user as any,{limit:1,offset:0,recordClass:'production'},values);
+      const result=await pool.query(`WITH eligible AS MATERIALIZED(SELECT t.* FROM tickets t LEFT JOIN contacts c ON c.id=t.contact_id WHERE crm_work_is_active('ticket',t.id) AND ((${scope}) OR t.contact_id IS NULL)),
+      summary AS(SELECT count(*)::int total,count(*) FILTER(WHERE coalesce(status,'New Ticket') NOT IN ('Resolved','Closed'))::int open,
+       count(*) FILTER(WHERE status IN ('Resolved','Closed'))::int resolved,
+       count(*) FILTER(WHERE sla_deadline<statement_timestamp() AND coalesce(status,'New Ticket') NOT IN ('Resolved','Closed'))::int breaches,
+       count(*) FILTER(WHERE status IN ('Resolved','Closed') AND resolved_at>=created_at)::int resolution_n,
+       round(avg(extract(epoch from(resolved_at-created_at))/3600) FILTER(WHERE status IN ('Resolved','Closed') AND resolved_at>=created_at))::float avg_hours FROM eligible)
+      SELECT summary.*,statement_timestamp() AS as_of,
+       (SELECT coalesce(jsonb_object_agg(category,n),'{}'::jsonb) FROM(SELECT coalesce(category,'Other') category,count(*)::int n FROM eligible GROUP BY coalesce(category,'Other'))c) AS categories,
+       (SELECT coalesce(jsonb_object_agg(priority,n),'{}'::jsonb) FROM(SELECT coalesce(priority,'Normal') priority,count(*)::int n FROM eligible GROUP BY coalesce(priority,'Normal'))p) AS priorities FROM summary`,values);
+      const row=result.rows[0],asOf=new Date(row.as_of).toISOString();
+      res.json({total:row.total,open:row.open,resolved:row.resolved,slaBreaches:row.breaches,avgResolutionHours:row.avg_hours,
+       avgResolutionBasis:{sampleSize:row.resolution_n,available:row.resolution_n>0},categoryBreakdown:row.categories,priorityBreakdown:row.priorities,
+       meta:{exact:true,asOf,scope:'visible active production contacts plus unlinked staff tickets'},
+       contract:operationalReportContract({kind:'support',asOf,ownerScope:'all authorized staff tickets',sampleSize:row.total})});
     } catch (err: any) {
       serverError(res, err);
     }
@@ -449,6 +433,7 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
         overdue: Number(summary?.overdue),
         priorityBreakdown,
         meta: summaryRows.meta,
+        contract:operationalReportContract({kind:'tasks',asOf:now.toISOString(),ownerScope:'current task authority',sampleSize:Number(summary?.total),snapshot:'separate_statements'}),
       });
     } catch (err: any) {
       serverError(res, err);

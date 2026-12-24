@@ -1,3 +1,4 @@
+import { boundedCrmRead } from "./crm-read-budget";
 import { useQuery, skipToken, type UseQueryOptions, type QueryKey, type QueryFunction } from "@tanstack/react-query";
 import { getQueryFn, protectedScope } from "@/lib/queryClient";
 import { useAuth } from "./use-auth";
@@ -17,11 +18,11 @@ export function useCrmQuery<T = unknown, E = Error, D = T>(
   const originalKey = options.queryKey;
   const fn = options.queryFn;
   const enabled = options.enabled;
-  const queryFn: QueryFunction<T, QueryKey> = context => {
-    const unscoped = {...context, queryKey: originalKey};
+  const queryFn: QueryFunction<T, QueryKey> = context => boundedCrmRead<T>(context.signal, signal => {
+    const unscoped = {...context,signal,queryKey: originalKey};
     if (typeof fn === "function") return fn(unscoped);
     return getQueryFn<T>({on401:"throw"})(unscoped);
-  };
+  });
   return useQuery<T,E,D,QueryKey>({
     ...options,
     queryKey:[...originalKey, protectedScope(user)],

@@ -147,11 +147,11 @@ export async function computeChurnScore(contactId: number): Promise<ChurnScoreRe
     const recentTickets = await db
       .select({ id: tickets.id })
       .from(tickets)
-      .where(and(eq(tickets.contactId, contactId), gte(tickets.createdAt, thirtyDaysAgo)));
+      .where(and(sql`crm_work_is_active('ticket',${tickets.id})`,eq(tickets.contactId, contactId), gte(tickets.createdAt, thirtyDaysAgo)));
     const prevTickets = await db
       .select({ id: tickets.id })
       .from(tickets)
-      .where(and(eq(tickets.contactId, contactId), gte(tickets.createdAt, sixtyDaysAgo)));
+      .where(and(sql`crm_work_is_active('ticket',${tickets.id})`,eq(tickets.contactId, contactId), gte(tickets.createdAt, sixtyDaysAgo)));
     const recentCount = recentTickets.length;
     const prevCount = prevTickets.filter(t => !recentTickets.find(r => r.id === t.id)).length;
     if (recentCount >= 4) {

@@ -79,6 +79,11 @@ export async function getRecordClassReviewCohorts() {
     };
   });
 
+  const likelyTestRecords=await bounded(async tx=>{
+    const candidates=rowsOf(await tx.execute(sql`SELECT id,concat_ws(' ',first_name,last_name) AS name,record_class,count(*) OVER()::int AS total FROM contacts WHERE archived_at IS NULL AND record_class IN ('production','unknown') AND lower(concat_ws(' ',first_name,last_name,company_name)) ~ '(^|[^a-z])(qa|qatest|test|demo|synthetic|fixture)([^a-z]|$)' ORDER BY id DESC LIMIT ${limit}`));
+    return {contactCount:Number(candidates[0]?.total??0),sample:candidates.map(r=>({contactId:r.id,name:r.name,recordClass:r.record_class,reason:'Name contains a QA or test marker. A person must verify the source evidence; the classification is unchanged.'}))};
+  });
+
   const directoryDomainBusinesses = await bounded(async tx => {
     const host = `regexp_replace(lower(b.website_domain),'^www\\.','')`;
     const match = sourceDomainMatchSql(host);
@@ -115,6 +120,7 @@ export async function getRecordClassReviewCohorts() {
     note: "Nothing here changes a record. Corrections to record class go through the reviewed classification command; website-source holds release only when independent ownership evidence is recorded.",
     nonProductionRecords,
     legacyQaSignatureInProduction,
+    likelyTestRecords,
     directoryDomainBusinesses,
   };
 }

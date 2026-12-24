@@ -53,7 +53,8 @@ try {
   const foreignCompany=(await h.pool.query(`INSERT INTO companies(legal_name,created_by_user_id) VALUES('Foreign company fixture',$1) RETURNING id`,[h.userId("other")])).rows[0].id;
   assert.equal((await h.request("agent","POST",`/api/contacts/${own}/companies`,{companyId:foreignCompany})).status,404);
   assert.equal((await h.request("agent","GET",`/api/companies/${foreignCompany}`)).status,404);
-  assert.equal((await h.request("agent","PUT",`/api/companies/${foreignCompany}`,{dba:"forged"})).status,404);
+  assert.equal((await h.request("agent","PUT",`/api/companies/${foreignCompany}`,{dba:"forged"})).status,400);
+  assert.equal((await h.request("agent","PUT",`/api/companies/${foreignCompany}`,{dba:"forged",expectedVersion:1})).status,404);
   const linkBody={companyId:company.body.id,role:"Owner",isPrimary:false};
   const links=await Promise.all([h.request("agent","POST",`/api/contacts/${own}/companies`,linkBody),h.request("agent","POST",`/api/contacts/${own}/companies`,linkBody)]);
   assert.ok(links.every(row=>[200,201].includes(row.status)),JSON.stringify(links));assert.equal(links[0].body.id,links[1].body.id);

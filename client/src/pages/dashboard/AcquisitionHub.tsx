@@ -1,3 +1,4 @@
+import { Link as DashboardLink } from "wouter";
 import { PageTitle } from "@/components/ui/page-header";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -609,7 +610,7 @@ function StatementSlaAlert() {
                     <Badge variant="destructive" className="text-xs">{a.hoursStuck}h</Badge>
                   </td>
                   <td className="py-2 text-right">
-                    <a href={`/dashboard/pipeline?id=${a.dealId}`} className="text-xs text-primary hover:underline" data-testid={`link-deal-${a.dealId}`}>View</a>
+                    <DashboardLink href={`/dashboard/pipeline?id=${a.dealId}`} className="text-xs text-primary hover:underline" data-testid={`link-deal-${a.dealId}`}>View</DashboardLink>
                   </td>
                 </tr>
               ))}

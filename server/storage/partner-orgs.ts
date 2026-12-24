@@ -130,17 +130,19 @@ import { eq, desc, and, lt, isNull, ne, sql, asc, gte, lte, inArray, or, ilike, 
 
   async updatePartnerOrg(id: number, updates: Partial<import("@shared/schema").InsertPartnerOrganization>) {
     const { partnerOrganizations } = await import("@shared/schema");
-    const [org] = await db.update(partnerOrganizations)
-      .set({ ...updates, updatedAt: new Date() })
-      .where(eq(partnerOrganizations.id, id))
-      .returning();
-    return org || null;
+    return db.transaction(async tx=>{
+      const [before]=await tx.select().from(partnerOrganizations).where(eq(partnerOrganizations.id,id)).for('update');
+      if(!before)return null;
+      if(before.archivedAt){const {WorkCommandError}=await import('../services/work-item-command');throw new WorkCommandError('Restore the archived organization before editing.',409)}
+      const [org]=await tx.update(partnerOrganizations).set({...updates,updatedAt:new Date()}).where(eq(partnerOrganizations.id,id)).returning();return org;
+    });
   }
 
 
   async deletePartnerOrg(id: number) {
     const { partnerOrganizations } = await import("@shared/schema");
-    await db.delete(partnerOrganizations).where(eq(partnerOrganizations.id, id));
+    const {WorkCommandError}=await import("../services/work-item-command");
+    throw new WorkCommandError("Use the reviewed local organization archive action.",409);
   }
 
   // ── Partner Org Users ─────────────────────────────────────────────────────

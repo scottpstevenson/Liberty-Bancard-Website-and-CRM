@@ -210,7 +210,7 @@ async function prepareCanonicalRecipientPass(input: CanonicalPreparationInput) {
         FROM sfp_programs p
         JOIN follow_up_sequences sequence ON sequence.id=${input.sequenceId}
         LEFT JOIN sfp_campaign_package_versions package ON package.sequence_id=sequence.id
-          AND package.lifecycle_state='current'
+          AND (package.lifecycle_state='current' OR crm_future_package_admitted(package.id,${input.contactId},${Number(contact.email_mutation_generation)},${createHash('sha256').update(String(contact.email??'').trim().toLowerCase()).digest('hex')}))
           AND ${sql.raw(contactTargetVerticalSql("package.vertical"))}=${business.vertical}
        WHERE p.is_active=TRUE AND ${geography.countyFips}::text=ANY(p.county_fips)
          AND p.taxonomy_version=2
@@ -516,7 +516,7 @@ export function preparedFactsCurrentSql(options: PreparedFactsReadOptions = {}):
        AND (i.preparation_snapshot->>'packageVersionId' IS NOT NULL AND EXISTS (
          SELECT 1 FROM sfp_campaign_package_versions pkg
           WHERE pkg.id=(i.preparation_snapshot->>'packageVersionId')::uuid
-            AND pkg.sequence_id=seq.id AND pkg.lifecycle_state='current'
+            AND pkg.sequence_id=seq.id AND (pkg.lifecycle_state='current' OR crm_future_package_admitted(pkg.id,c.id,c.email_mutation_generation,encode(sha256(convert_to(lower(trim(c.email)),'UTF8')),'hex')))
             AND pkg.content_hash=i.preparation_snapshot->>'contentHash'
        ) OR NOT EXISTS (SELECT 1 FROM sfp_campaign_package_versions cur
              WHERE cur.sequence_id=seq.id AND cur.lifecycle_state='current')

@@ -1,3 +1,4 @@
+import {ContactProfileEditor} from "@/components/crm/ContactProfileEditor";
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
@@ -47,28 +48,7 @@ function Field({ label, value }: { label: string; value?: string | null }) {
   );
 }
 
-function EditField({
-  label, value, onChange, type = "text", placeholder,
-}: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  type?: string;
-  placeholder?: string;
-}) {
-  return (
-    <div>
-      <label className="text-xs text-gray-400 uppercase tracking-wide block mb-1">{label}</label>
-      <input
-        type={type}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder || label}
-        className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-      />
-    </div>
-  );
-}
+
 
 // ─── Enroll Sequence Bottom Sheet ────────────────────────────────────────────
 
@@ -263,7 +243,6 @@ function MobileContactRecord() {
   const [selectedOutcome, setSelectedOutcome] = useState("");
   const [callNotes, setCallNotes] = useState("");
   const [editing, setEditing] = useState(false);
-  const [editForm, setEditForm] = useState<Record<string, string>>({});
 
   const contactId = Number(params.id);
 
@@ -315,18 +294,6 @@ function MobileContactRecord() {
     enabled: !!contactId,
   });
 
-  const updateMutation = useMutation({
-    mutationFn: async (data: Record<string, string>) => {
-      const res = await apiRequest("PUT", `/api/contacts/${contactId}`, data);
-      if (!res.ok) throw new Error("Update failed");
-      return res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/contacts", contactId] });
-      setEditing(false);
-    },
-  });
-
   const logCallMutation = useMutation({
     mutationFn: async (data: { outcome: string; notes: string }) => {
       const res = await apiRequest("POST", "/api/call-logs", {
@@ -345,29 +312,7 @@ function MobileContactRecord() {
     },
   });
 
-  function startEdit() {
-    setEditForm({
-      firstName: contact?.firstName || "",
-      lastName: contact?.lastName || "",
-      email: contact?.email || "",
-      phone: contact?.phone || "",
-      companyName: contact?.companyName || "",
-      vertical: contact?.vertical || "",
-      city: contact?.city || "",
-      state: contact?.state || "",
-      monthlyVolume: contact?.monthlyVolume || "",
-      website: contact?.website || "",
-    });
-    setEditing(true);
-  }
-
-  function field(key: string) {
-    return editForm[key] ?? "";
-  }
-
-  function set(key: string) {
-    return (v: string) => setEditForm((f) => ({ ...f, [key]: v }));
-  }
+  function startEdit(){setEditing(true)}
 
   if (isLoading) {
     return (
@@ -400,6 +345,7 @@ function MobileContactRecord() {
 
   return (
     <div className="pb-4">
+      <ContactProfileEditor contact={contact} open={editing} onOpenChange={setEditing}/>
       {/* Header */}
       <div className="bg-blue-600 px-4 pb-6" style={{ paddingTop: "calc(env(safe-area-inset-top) + 12px)" }}>
         <div className="flex items-center justify-between mb-4 pr-14">
@@ -411,7 +357,7 @@ function MobileContactRecord() {
             <ChevronLeft className="w-5 h-5" />
             <span className="text-sm">Contacts</span>
           </button>
-          {!editing ? (
+          {(
             <button
               data-testid="button-edit-contact"
               onClick={startEdit}
@@ -420,25 +366,6 @@ function MobileContactRecord() {
               <Edit2 className="w-3.5 h-3.5" />
               Edit
             </button>
-          ) : (
-            <div className="flex items-center gap-2">
-              <button
-                data-testid="button-cancel-edit"
-                onClick={() => setEditing(false)}
-                className="text-blue-200 text-sm px-3 py-1.5 active:opacity-70"
-              >
-                Cancel
-              </button>
-              <button
-                data-testid="button-save-contact"
-                disabled={updateMutation.isPending}
-                onClick={() => updateMutation.mutate(editForm)}
-                className="flex items-center gap-1.5 bg-white text-blue-600 font-semibold text-sm px-3 py-1.5 rounded-full active:scale-95 transition-transform disabled:opacity-50"
-              >
-                {updateMutation.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-                Save
-              </button>
-            </div>
           )}
         </div>
 
@@ -477,7 +404,7 @@ function MobileContactRecord() {
           </div>
         </div>
 
-        {!editing && (
+        {(
           <div className="flex gap-2 mt-4">
             {contact.phone && (
               <a data-testid="link-call-contact" href={outbound.blocked ? undefined : `tel:${contact.phone}`}
@@ -507,50 +434,7 @@ function MobileContactRecord() {
 
       <div className="px-4 mt-4 space-y-3">
         {/* Edit form */}
-        {editing ? (
-          <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-4 space-y-3">
-            <h3 className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Edit Contact</h3>
-            <div className="grid grid-cols-2 gap-3">
-              <EditField label="First Name" value={field("firstName")} onChange={set("firstName")} />
-              <EditField label="Last Name" value={field("lastName")} onChange={set("lastName")} />
-            </div>
-            <EditField label="Company Name" value={field("companyName")} onChange={set("companyName")} />
-            <EditField label="Email" value={field("email")} onChange={set("email")} type="email" />
-            <EditField label="Phone" value={field("phone")} onChange={set("phone")} type="tel" />
-            <div>
-              <label className="text-xs text-gray-400 uppercase tracking-wide block mb-1">Industry / Vertical</label>
-              <select
-                value={field("vertical")}
-                onChange={(e) => set("vertical")(e.target.value)}
-                data-testid="select-edit-vertical"
-                className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-              >
-                <option value="">Select vertical…</option>
-                {VERTICALS.map((v) => (
-                  <option key={v} value={v}>{v}</option>
-                ))}
-              </select>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <EditField label="City" value={field("city")} onChange={set("city")} />
-              <EditField label="State" value={field("state")} onChange={set("state")} />
-            </div>
-            <EditField label="Monthly Volume ($)" value={field("monthlyVolume")} onChange={set("monthlyVolume")} placeholder="e.g. 50000" />
-            <EditField label="Website" value={field("website")} onChange={set("website")} type="url" />
-            {updateMutation.isError && (
-              <p className="text-xs text-red-500">Failed to save. Please try again.</p>
-            )}
-            <button
-              data-testid="button-save-contact-bottom"
-              disabled={updateMutation.isPending}
-              onClick={() => updateMutation.mutate(editForm)}
-              className="w-full bg-blue-600 disabled:opacity-50 text-white font-semibold py-3 rounded-xl flex items-center justify-center gap-2 text-sm"
-            >
-              {updateMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-              Save Changes
-            </button>
-          </div>
-        ) : (
+        {(
           <>
             {/* Contact Info */}
             <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-4">

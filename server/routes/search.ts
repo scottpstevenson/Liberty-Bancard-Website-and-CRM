@@ -1,91 +1,89 @@
+import {searchPreviewFacts} from '../services/search-preview';
+import {z} from "zod";
+import {searchWorkspaceEntities} from "../services/workspace-search-entities";
+import {WorkCommandError} from "../services/work-item-command";
+import { registerLibertyMcp } from "./liberty-mcp";
 import type { Express } from "express";
 import { isAuthenticated, isDashboardUser, requireRole } from "../replit_integrations/auth";
 import { storage } from "../storage";
-import { contacts } from "@shared/schema";
+import { searchWorkspace,workspaceQuery } from "../services/workspace-search";
+import { searchCompanies } from "../services/company-authority";
+import { bindWorkActor } from "../services/work-item-command";
 import { serverError } from "../utils/server-error";
 
-const SEARCH_TYPE_LIMIT = 500;
+
 
 /** Exact Work destination for a task; the destination authorizes the id itself. */
 const taskSelectionHref = (id: number) => `/dashboard/tasks-appointments?tab=tasks&taskId=${id}`;
 
 export function registerSearchRoutes(app: Express) {
+  registerLibertyMcp(app);
+  // Search selections reuse the same role/record projection as discovery; no raw MID detail endpoint.
+  app.get("/api/search/records/:type/:id",isDashboardUser,async(req,res)=>{
+    res.set("Cache-Control","no-store");
+    try{
+      const type=z.enum(["location","mid"]).parse(req.params.type),id=z.coerce.number().int().positive().max(2147483647).parse(req.params.id);
+      const businessId=req.query.businessId===undefined?undefined:z.coerce.number().int().positive().max(2147483647).parse(req.query.businessId);
+      const [record]=await searchWorkspaceEntities(bindWorkActor(req.user),"",{type,id,businessId});
+      res.json(record);
+    }catch(error){
+      if(error instanceof WorkCommandError)return void res.status(error.status).json({message:"Search record unavailable"});
+      if(error instanceof z.ZodError)return void res.status(400).json({message:"Invalid search selection"});
+      serverError(res,error);
+    }
+  });
   // === UNIVERSAL SMART SEARCH ===
   app.get("/api/search", isDashboardUser, async (req, res) => {
+    res.set("Cache-Control","no-store");
     try {
-      const q = (req.query.q as string || "").toLowerCase().trim();
-      if (!q || q.length < 2) return res.json({ results: [] });
+      if(req.query.q!==undefined&&typeof req.query.q!=="string")return res.status(400).json({message:"Use a single search query."});
+      const rawQuery=(typeof req.query.q==="string"?req.query.q:"").trim();
+      const q=rawQuery.toLowerCase();
+      if (!q || (q.length < 2 && !/^[1-9]\d*$/.test(q))) return res.json({ results: [] });
 
       const user = req.user as any;
       const role = user?.role;
       const isPrivileged = role === "admin" || role === "manager";
-      const canSearchProspects = isPrivileged;
-      // Agents get object-level filtering on every entity type; prospects have no
-      // per-agent ownership model so they're excluded from agent search entirely (#2021).
-      const [contactsResult, dealsResult, ticketsResult, tasks, prospectsResult] = await Promise.all([
-        storage.getContacts({ limit: SEARCH_TYPE_LIMIT }),
-        storage.getDeals({ limit: SEARCH_TYPE_LIMIT }),
-        storage.getTickets({ limit: SEARCH_TYPE_LIMIT }),
-        storage.getTasks(),
-        canSearchProspects ? storage.getProspects(undefined, { limit: SEARCH_TYPE_LIMIT }) : Promise.resolve({ data: [] }),
-      ]);
-      let contacts = contactsResult.data;
-      let deals = dealsResult.data;
-      let tickets = ticketsResult.data;
-      let allTasks: any[] = tasks;
-      const prospects = prospectsResult.data;
-
-      if (!isPrivileged && role === "agent") {
-        const email = user?.email;
-        contacts = contacts.filter(c => c.assignedTo === email || c.assignedTo == null);
-        deals = deals.filter(d => !d.archivedAt && d.owner === email);
-        const contactMap = new Map(contacts.map(c => [c.id, c]));
-        tickets = tickets.filter(t => t.contactId != null && contactMap.has(t.contactId));
-        allTasks = allTasks.filter((t: any) => {
-          if (t.contactId) return contactMap.has(t.contactId);
-          if (t.dealId) return deals.some(d => d.id === t.dealId);
-          return false;
-        });
-      } else if (!isPrivileged) {
-        // Unknown/other staff roles get no CRM object visibility from search.
-        contacts = []; deals = []; tickets = []; allTasks = [];
+      if (!isPrivileged && (role !== "agent" || typeof user.email !== "string" || !user.email.trim())) {
+        return res.json({ results: [] });
       }
+      if(q.length>250)return res.status(400).json({message:"Use a shorter search."});
+      const [{contacts,deals,tickets,tasks:allTasks,prospects},companies,entities]=await Promise.all([
+        searchWorkspace(user,{q},true),searchCompanies(bindWorkActor(user),{q,limit:5}),searchWorkspaceEntities(bindWorkActor(user),rawQuery)
+      ]);
+      const results: Array<{ type: string; id: number|string; title: string; subtitle: string; href: string;ownerName?:string|null;lastAction?:{label:string;at:string|null} }> = [];
 
-      const results: Array<{ type: string; id: number; title: string; subtitle: string; href: string }> = [];
-
+      const {searchShares}=await import("./collaboration");
+      for(const share of await searchShares(bindWorkActor(user),q)){
+        results.push({type:"shared record",id:Number(share.id),title:String(share.label),...searchPreviewFacts(typeof share.owner==='string'&&!share.owner.includes('@')?share.owner:null,true,'Sharing granted',share.grantedAt as string),subtitle:'Shared with me · '+searchPreviewFacts(typeof share.owner==='string'&&!share.owner.includes('@')?share.owner:null,true,'Sharing granted',share.grantedAt as string).summary,href:"/dashboard/shared?grantId="+share.id});
+      }
+      for (const company of companies.items) {
+        const preview=searchPreviewFacts(company.workspaceSteward,!!company.workspaceSteward,'Opportunity updated',company.lastActionAt);
+        results.push({type:'company',id:company.id,title:company.legalName,...preview,
+          subtitle:[company.dba?`DBA ${company.dba}`:'Company',company.latestOpportunityStage?`Latest opportunity ${company.latestOpportunityStage}`:null,preview.summary].filter(Boolean).join(' · '),href:'/dashboard/companies/'+company.id});
+      }
       contacts.forEach(c => {
-        const searchStr = `${c.firstName} ${c.lastName} ${c.email} ${c.companyName || ""} ${c.phone || ""}`.toLowerCase();
-        if (searchStr.includes(q)) results.push({ type: "contact", id: c.id, title: `${c.firstName} ${c.lastName}`, subtitle: c.companyName || c.email || c.phone || "", href: `/dashboard/contacts/${c.id}` });
+        results.push({ type: "contact", id: c.id, title: `${c.firstName} ${c.lastName}`, ...searchPreviewFacts(c.ownerName,c.hasOwner,'Contact updated',c.lastActionAt),subtitle: [c.companyName||c.email||c.phone,searchPreviewFacts(c.ownerName,c.hasOwner,'Contact updated',c.lastActionAt).summary].filter(Boolean).join(' · '), href: `/dashboard/contacts/${c.id}` });
       });
 
       deals.forEach(d => {
-        const searchStr = `${d.offerPath || ""} ${d.stage} ${d.pipeline} deal #${d.id}`.toLowerCase();
-        if (searchStr.includes(q)) results.push({ type: "deal", id: d.id, title: `Deal #${d.id}`, subtitle: `${d.stage} - ${d.offerPath || d.pipeline}`, href: `/dashboard/pipeline?id=${d.id}` });
+        results.push({ type: "deal", id: d.id, title: d.name||`Deal #${d.id}`, ...searchPreviewFacts(d.ownerName,d.hasOwner,'Opportunity updated',d.lastActionAt),subtitle: `${d.stage} · ${d.offerPath || d.pipeline} · ${searchPreviewFacts(d.ownerName,d.hasOwner,'Opportunity updated',d.lastActionAt).summary}`, href: `/dashboard/pipeline?id=${d.id}` });
       });
 
       tickets.forEach(t => {
-        const searchStr = `${t.subject} ${t.category || ""} ${t.status}`.toLowerCase();
-        if (searchStr.includes(q)) results.push({ type: "ticket", id: t.id, title: t.subject, subtitle: `${t.status} - ${t.category || "General"}`, href: `/dashboard/tickets?id=${t.id}` });
+        results.push({ type: "ticket", id: t.id, title: t.subject, ...searchPreviewFacts(t.ownerName,t.hasOwner,'Ticket updated',t.lastActionAt),subtitle: `${t.status} · ${t.category || 'General'} · ${searchPreviewFacts(t.ownerName,t.hasOwner,'Ticket updated',t.lastActionAt).summary}`, href: `/dashboard/tickets?id=${t.id}` });
       });
 
       allTasks.forEach((t: any) => {
-        const searchStr = `${t.title} ${t.description || ""} ${t.status}`.toLowerCase();
-        if (searchStr.includes(q)) results.push({ type: "task", id: t.id, title: t.title, subtitle: t.status || "pending", href: taskSelectionHref(t.id) });
+        results.push({ type: "task", id: t.id, title: t.title, ...searchPreviewFacts(t.ownerName,t.hasOwner,'Task action recorded',t.lastActionAt),subtitle: `${t.status||'pending'} · ${searchPreviewFacts(t.ownerName,t.hasOwner,'Task action recorded',t.lastActionAt).summary}`, href: taskSelectionHref(t.id) });
       });
 
       prospects.forEach(p => {
-        const searchStr = `${p.companyName || ""} ${p.ownerFirstName || ""} ${p.ownerLastName || ""} ${p.email || ""} ${p.vertical || ""}`.toLowerCase();
-        if (searchStr.includes(q)) results.push({ type: "prospect", id: p.id, title: p.companyName || "Unknown", subtitle: `${p.vertical || "Unknown"} - ${p.score || "unscored"}`, href: "/dashboard/prospects" });
+        results.push({ type: "prospect", id: p.id, title: p.companyName || "Unknown", ...searchPreviewFacts(null,false,'Prospect updated',p.lastActionAt),subtitle: `${p.vertical||'Unknown'} · ${p.score||'unscored'} · ${searchPreviewFacts(null,false,'Prospect updated',p.lastActionAt).summary}`, href: "/dashboard/prospects" });
       });
 
-      // Each type reads at most SEARCH_TYPE_LIMIT rows, so say so rather than imply a whole-population search.
-      res.json({
-        results: results.slice(0, 20),
-        coverage: {
-          perTypeLimit: SEARCH_TYPE_LIMIT,
-          note: `Search reads the first ${SEARCH_TYPE_LIMIT} contacts, deals, tickets and prospects you can access. Use the page filters to find older records.`,
-        },
-      });
+      results.push(...entities);
+      res.set("Cache-Control","no-store").json({results,coverage:{perTypeLimit:5,note:"Up to five matches per type. Conversation results include saved messages and site chats."}});
     } catch (err: any) {
       serverError(res, err);
     }
@@ -93,94 +91,16 @@ export function registerSearchRoutes(app: Express) {
 
   // === ADVANCED SEARCH ===
   app.get("/api/search/advanced", isDashboardUser, async (req, res) => {
-    const { q, dateFrom, dateTo, assignedTo, entityType, tags } = req.query;
-    const query = String(q || '').toLowerCase().trim();
-    const results: any = { contacts: [], deals: [], tickets: [], tasks: [] };
-
-    const user = req.user as any;
-    const role = user?.role;
-    const isPrivileged = role === "admin" || role === "manager";
-    // An agent can never widen scope past their own email via the assignedTo
-    // query param — object-level ownership is enforced server-side (#2021).
-    const effectiveAssignedTo = role === "agent" ? user?.email : (assignedTo ? String(assignedTo) : undefined);
-    const agentBlocked = !isPrivileged && role !== "agent";
-
-    // Ownership sets are derived independently of query/entityType/pagination so
-    // agent visibility never depends on what a search happens to match (#2021).
-    let ownedContactIds: Set<number> | null = null; // null = unrestricted (privileged)
-    let ownedDealIds: Set<number> | null = null;
-    if (role === "agent") {
-      const [{ data: ownedContacts }, { data: ownedDeals }] = await Promise.all([
-        storage.getContacts({ limit: 5000 }),
-        storage.getDeals({ limit: 5000 }),
-      ]);
-      ownedContactIds = new Set(
-        ownedContacts.filter(c => c.assignedTo === user?.email).map(c => c.id)
-      );
-      ownedDealIds = new Set(
-        ownedDeals.filter(d => !d.archivedAt && d.owner === user?.email).map(d => d.id)
-      );
-    }
-
-    if (!agentBlocked && (!entityType || entityType === 'contact')) {
-      const { data: allContacts } = await storage.getContacts({ limit: 500 });
-      results.contacts = allContacts.filter(c => {
-        if (ownedContactIds && !ownedContactIds.has(c.id)) return false;
-        if (query && !`${c.firstName} ${c.lastName} ${c.email} ${c.companyName || ''}`.toLowerCase().includes(query)) return false;
-        if (dateFrom && new Date(c.createdAt!) < new Date(String(dateFrom))) return false;
-        if (dateTo && new Date(c.createdAt!) > new Date(String(dateTo))) return false;
-        if (tags) {
-          const tagList = String(tags).split(',');
-          if (!c.tags?.some(t => tagList.includes(t))) return false;
-        }
-        return true;
-      }).slice(0, 50);
-    }
-
-    if (!agentBlocked && (!entityType || entityType === 'deal')) {
-      const { data: allDeals } = await storage.getDeals({ limit: 500 });
-      results.deals = allDeals.filter(d => {
-        if (d.archivedAt) return false;
-        if (ownedDealIds && !ownedDealIds.has(d.id)) return false;
-        if (query && !`${d.stage} ${d.pipeline} ${d.notes || ''} ${d.owner || ''}`.toLowerCase().includes(query)) return false;
-        if (effectiveAssignedTo && d.owner !== effectiveAssignedTo) return false;
-        if (dateFrom && new Date(d.createdAt!) < new Date(String(dateFrom))) return false;
-        if (dateTo && new Date(d.createdAt!) > new Date(String(dateTo))) return false;
-        return true;
-      }).slice(0, 50);
-    }
-
-    if (!agentBlocked && (!entityType || entityType === 'ticket')) {
-      const { data: allTickets } = await storage.getTickets({ limit: 500 });
-      results.tickets = allTickets.filter(t => {
-        if (ownedContactIds && !(t.contactId != null && ownedContactIds.has(t.contactId))) return false;
-        if (query && !`${t.subject} ${t.description} ${t.category || ''}`.toLowerCase().includes(query)) return false;
-        if (effectiveAssignedTo && t.assignedTo !== effectiveAssignedTo) return false;
-        if (dateFrom && new Date(t.createdAt!) < new Date(String(dateFrom))) return false;
-        if (dateTo && new Date(t.createdAt!) > new Date(String(dateTo))) return false;
-        return true;
-      }).slice(0, 50);
-    }
-
-    if (!agentBlocked && (!entityType || entityType === 'task')) {
-      const allTasks = await storage.getTasks();
-      results.tasks = allTasks.filter((t: any) => {
-        if (ownedContactIds && ownedDealIds) {
-          const linkedToOwnedContact = t.contactId != null && ownedContactIds.has(t.contactId);
-          const linkedToOwnedDeal = t.dealId != null && ownedDealIds.has(t.dealId);
-          if (!linkedToOwnedContact && !linkedToOwnedDeal) return false;
-        }
-        if (query && !`${t.title} ${t.description || ''}`.toLowerCase().includes(query)) return false;
-        if (effectiveAssignedTo && t.assignedTo !== effectiveAssignedTo) return false;
-        if (dateFrom && new Date(t.createdAt!) < new Date(String(dateFrom))) return false;
-        if (dateTo && new Date(t.createdAt!) > new Date(String(dateTo))) return false;
-        return true;
-      }).slice(0, 50);
-    }
-
-    res.json(results);
+    const user=req.user as any;
+    if(!["admin","manager","agent"].includes(user.role)||(user.role==="agent"&&!user.email?.trim()))
+      return res.status(403).json({message:"Search access unavailable."});
+    const parsed=workspaceQuery.safeParse(req.query);
+    if(!parsed.success)return res.status(400).json({message:"Check the search filters and date range."});
+    try{
+      const {contacts,deals,tickets,tasks}=await searchWorkspace(user,parsed.data);
+      res.set("Cache-Control","no-store").json({contacts:contacts.map(r=>({...r,preview:searchPreviewFacts(r.ownerName,r.hasOwner,'Contact updated',r.lastActionAt)})),deals:deals.map(r=>({...r,preview:searchPreviewFacts(r.ownerName,r.hasOwner,'Opportunity updated',r.lastActionAt)})),tickets:tickets.map(r=>({...r,preview:searchPreviewFacts(r.ownerName,r.hasOwner,'Ticket updated',r.lastActionAt)})),tasks:tasks.map(r=>({...r,preview:searchPreviewFacts(r.ownerName,r.hasOwner,'Task action recorded',r.lastActionAt)}))});
+    }catch(err){serverError(res,err)}
   });
-
 
   // === AUTO-LEAD ROUTING ===
   // Prospects have no per-agent ownership model — match the admin/manager gate

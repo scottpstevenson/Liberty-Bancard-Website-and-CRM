@@ -94,12 +94,15 @@ export async function runC4BundledRollback(h:Awaited<ReturnType<typeof stage3BHt
       });
       assert.equal(response.status,200,`${version} uses actual persisted authenticated session`);
       const body=await response.json();
-      assert.ok(body,"Native bundled reader returns a nonempty response");
+      assert.ok(Array.isArray(body?.data) && body.data.length === 100, "Bundled Portfolio must return a full page");
+      assert.ok(Number(body.total) >= 110, "Bundled Portfolio must count the seeded businesses");
+      assert.ok(body.data.some((row:{companyName?:string}) => row.companyName?.startsWith("C4 Useful Business ")),
+        "Bundled Portfolio must project actual seeded business names");
       assert.deepEqual(await snapshot(),before,`${version} forward-compatible source/artifact rollback preserves business data and latest schema`);
       runs.push({version,sourceHead:version==="candidate"?identity.sourceHead:baselineIdentity.sourceHead,
         bundleHash:expected.sha256,health:true,compiledEnvironment:health.env,
         launcherEnvironment:"test",privateListenerVerified:true,
-        authenticatedReaderStatus:response.status,dataInvariant:true});
+        authenticatedReaderStatus:response.status,visibleRows:body.data.length,total:body.total,dataInvariant:true});
     }finally{await terminateCertificationChild(child);}
   }
   assert.equal(h.externalCalls(),0);

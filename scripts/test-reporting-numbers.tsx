@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
+import {Router} from 'wouter';
+import Reporting from '../client/src/pages/dashboard/Reporting';
+Object.assign(globalThis,{React});
+const query=new QueryClient({defaultOptions:{queries:{retry:false,staleTime:Infinity}}});
+query.setQueryData(['/api/analytics/pipeline'],{sales:{total:1,active:0,closedWon:1,closedLost:0,winRate:100,stageDistribution:{'Closed Won':1},newLast30Days:0,wonLast30Days:1,stallingDeals:0},onboarding:{total:0,active:0,completed:0}});
+query.setQueryData(['/api/analytics/support'],{total:0,open:0,resolved:0,slaBreaches:0,avgResolutionHours:null,categoryBreakdown:{},priorityBreakdown:{},meta:{exact:true}});
+query.setQueryData(['/api/analytics/tasks'],{total:0,pending:0,inProgress:0,completed:0,overdue:0,priorityBreakdown:{},meta:{exact:true}});
+const html=renderToStaticMarkup(<Router ssrPath="/dashboard/reporting"><QueryClientProvider client={query}><Reporting/></QueryClientProvider></Router>);
+assert.match(html,/data-testid="link-card-kpi-winrate"/);assert.match(html,/Review these closed outcomes/);
+assert.doesNotMatch(html,/On track|Below target/,'a one-outcome sample must not receive a performance verdict');
+assert.doesNotMatch(html,/open pipeline stages/,'the card counts opportunities, not stage definitions');
+assert.match(html,/open sales opportunities/);assert.doesNotMatch(html,/href="[^"]*tab=win-loss/,'closed-deal rate must not open the unrelated competitor-entry population');const {formatBusinessDateTime}=await import('../shared/business-time');
+const beforeZone=process.env.TZ;process.env.TZ='Pacific/Honolulu';const winter=formatBusinessDateTime('2026-12-23T15:00:00Z');process.env.TZ='Asia/Tokyo';assert.equal(formatBusinessDateTime('2026-12-23T15:00:00Z'),winter);assert.match(winter,/10:00 AM EST/);if(beforeZone===undefined)delete process.env.TZ;else process.env.TZ=beforeZone;
+query.clear();console.log('PASS actual Reporting component: descriptive outcomes, no unsupported tiny-sample verdict, correctly named count.');

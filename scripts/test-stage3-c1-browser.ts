@@ -97,17 +97,17 @@ try {
     assert.equal(await browser.evaluate("document.querySelector('[data-testid=select-people-page-size]').value"),"50");
     assert.equal(await browser.evaluate("document.querySelectorAll('[data-testid^=contacts-table-row-]').length"),50);
     receipt(role,"people-default",{pageSize:50,syntheticVolume:61,realRows:true,oneH1:true,usefulListMs});
-     assert.equal(await browser.evaluate("document.querySelector('[data-testid=preset-people-mine]').disabled"),role!=="agent");
-     if(role!=="agent"){
-       const before=browser.requests.length;
-       await browser.navigate("/dashboard/contacts?assignedToMe=true");
-       await browser.waitFor(/Assigned-to-me filtering is unavailable for this role/);
-       await browser.waitFor(/C1 Synthetic/);
-       assert.ok(!browser.requests.slice(before).some(r=>/\/api\/contacts(?:\/facets)?\?.*assignedToMe=true/.test(r.url)),
-         "unsupported assignment filter never reaches either reader");
-       receipt(role,"unsupported-mine-preset",{disabled:true,directLinkSafe:true,noUnsupportedReaderFilter:true});
-       await browser.navigate("/dashboard/contacts");await browser.waitFor(/C1 Synthetic/);
-     }
+    assert.equal(await browser.evaluate("document.querySelector('[data-testid=preset-people-mine]').disabled"),false);
+    if(role!=="agent"){
+      const before=browser.requests.length;
+      await browser.click('[data-testid=preset-people-mine]');
+      await browser.waitFor(/No matching contacts|No contacts yet/i);
+      assert.equal(await browser.evaluate("new URLSearchParams(location.search).get('assignedToMe')"),"true");
+      assert.ok(browser.requests.slice(before).some(r=>/\/api\/contacts\?.*assignedToMe=true/.test(r.url)));
+      await waitForRows(0);
+      receipt(role,"scoped-mine-preset",{enabled:true,otherOwnersVisible:false});
+      await browser.navigate("/dashboard/contacts");await browser.waitFor(/C1 Synthetic/);
+    }
     await browser.click('[data-testid="checkbox-select-all"]');
     assert.equal(await browser.evaluate("document.querySelector('[data-testid=checkbox-select-all]').getAttribute('aria-checked')"),"true");
     await browser.click('[data-testid="button-contacts-next"]');
@@ -151,13 +151,10 @@ try {
     await browser.waitFor(/C1 Synthetic/);
     assert.equal(await browser.evaluate("document.querySelectorAll('h1').length"),1);
     if(role==="admin"){
-       await browser.click('[data-testid="contact-more-actions"]');
-       await browser.waitFor(/Edit contact/i);
-       await browser.click('[data-testid="menu-action-edit"]');
-       // Current C2 editor is inline. The native input helper verifies the
-       // actual target; do not wait for a retired modal title.
+      await browser.click('[data-testid="contact-edit-profile"]');
+      await browser.waitFor(/Edit contact profile/i);
       for (let n = 0; n < 100 && !await browser.evaluate('!!document.querySelector("[data-testid=input-edit-firstname]")'); n++) await wait();
-      assert.ok(await browser.evaluate('!!document.querySelector("[data-testid=input-edit-firstname]")'), "native Edit command mounts its deferred inline editor");
+      assert.ok(await browser.evaluate('!!document.querySelector("[data-testid=input-edit-firstname]")'), "native Edit command mounts its record-bound profile editor");
       await browser.set('[data-testid="input-edit-firstname"]',"C1 Synthetic Updated");
       await browser.click('[data-testid="button-save-edit"]');
       await browser.waitFor(/C1 Synthetic Updated/);
@@ -166,7 +163,8 @@ try {
       receipt(role,"record-header-edit",{realCommand:true,csrf:true,durableReadback:true});
     }
     await browser.click('[data-testid="button-back"]');
-    await browser.waitFor(/People/);
+    await browser.waitFor(/Add Contact/);
+    assert.equal(await browser.evaluate("location.pathname"),"/dashboard/contacts");
     await browser.evaluate("localStorage.setItem('prefer_desktop','true')");
     if(role==="admin"){
       await browser.click('[data-testid="button-add-contact"]');
@@ -251,10 +249,15 @@ try {
      assert.equal(await browser.evaluate("fetch('/api/auth/user').then(r=>r.json()).then(u=>u.role)"),role,
        "portal isolation requires the actual authenticated fixture role");
     await browser.navigate("/dashboard/contacts");await wait();await wait();
-    assert.equal(await browser.evaluate("document.querySelector('.crm-theme')"),null,"nonemployee branding isolated");
-    assert.ok(!browser.requests.some(r=>/^\/api\/contacts(?:\\?|$)/.test(r.url)),"no People request for nonemployee portal");
+    // Merchants share Liberty color tokens, but neither portal gets the staff shell or its data.
+    const portalPath=role==="merchant"?"/dashboard/merchant-portal":"/partner-portal";
+    for(let attempt=0;attempt<100 && await browser.evaluate("location.pathname")!==portalPath;attempt++)await wait();
+    assert.equal(await browser.evaluate("location.pathname"),portalPath);
+    assert.equal(await browser.evaluate("!!document.querySelector('.crm-theme')"),role==="merchant","Only merchant portal shares the branded dashboard tokens");
+    assert.equal(await browser.evaluate("document.querySelectorAll('.liberty-rail,.liberty-area,.liberty-tabs,[data-testid=button-add-contact]').length"),0,"Employee navigation and contact controls are isolated");
+    assert.ok(!browser.requests.some(r=>/^\/api\/contacts(?:[/?]|$)/.test(r.url)),"no contact list or record request for nonemployee portal");
     await browser.screenshot(`${role}-isolation`);
-    receipt(role,"portal-isolation",{actualLogin:true,noEmployeeTheme:true,noPeopleRead:true});
+    receipt(role,"portal-isolation",{actualLogin:true,portalPath,noEmployeeNavigation:true,noPeopleRead:true});
     requestReceipts.push({role,requests:browser.requests});
     await browser.close();browser=undefined;
   }

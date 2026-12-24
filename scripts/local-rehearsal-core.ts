@@ -50,7 +50,7 @@ export async function sha256AndSize(filePath: string): Promise<{ sha256: string;
   let sizeBytes = 0;
   await new Promise<void>((resolve, reject) => {
     const stream = fs.createReadStream(filePath);
-    stream.on("data", (chunk: Buffer) => { hash.update(chunk); sizeBytes += chunk.length; });
+    stream.on("data", (chunk) => { hash.update(chunk); sizeBytes += Buffer.byteLength(chunk); });
     stream.on("error", reject);
     stream.on("end", resolve);
   });
@@ -397,8 +397,8 @@ export function normalizeCatalog(rows: Array<Record<string, unknown>>): string {
 }
 export function deterministicCatalogDiff(reference: string, restored: string): string[] {
   if (reference === restored) return [];
-  const left = new Set((JSON.parse(reference) as unknown[]).map(JSON.stringify));
-  const right = new Set((JSON.parse(restored) as unknown[]).map(JSON.stringify));
+  const left = new Set((JSON.parse(reference) as unknown[]).map(value => JSON.stringify(value)));
+  const right = new Set((JSON.parse(restored) as unknown[]).map(value => JSON.stringify(value)));
   return [...left].filter(v => !right.has(v)).map(v => `missing:${v}`)
     .concat([...right].filter(v => !left.has(v)).map(v => `unexpected:${v}`)).sort(byteCompare);
 }

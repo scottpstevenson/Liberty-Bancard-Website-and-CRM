@@ -399,6 +399,21 @@ export async function verifyRecipientBinding(
   return { ok: true, reason: null, bindingHash: row.bindingHash, binding: row.binding, evidence: row.evidence };
 }
 
+/** Read-only counterpart for readiness. Failure to load the snapshot is not
+ * allowed to fall back to a policy path that records commercial observations. */
+export async function readRecipientBinding(intentId:string,expectedBindingHash:string){
+ const {results}=await evaluateLaunchRows({intentIds:[intentId],mode:'dispatch',deferPolicy:true});
+ const row=results[0];
+ if(!row)return {ok:false,reason:'prepared_facts_stale'};
+ if(row.failure)return {ok:false,reason:row.failure.code};
+ if(row.bindingHash!==expectedBindingHash)return {ok:false,reason:'binding_changed'};
+ const snapshot=await loadContactPolicySnapshot([{contactId:row.contactId,businessId:row.businessId}]);
+ return withContactPolicySnapshot(snapshot,async()=>{
+   await applyContactPolicy(row);
+   return {ok:!row.failure,reason:row.failure?.code??null};
+ });
+}
+
 /** Review one existing held membership without selecting a substitute for its business or address. */
 export async function readHeldRecipientForReview(intentId: string, enrollmentId: number) {
   const { results } = await evaluateLaunchRows({ intentIds: [intentId] });

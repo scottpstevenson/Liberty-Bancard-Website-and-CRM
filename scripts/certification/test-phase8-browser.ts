@@ -38,7 +38,11 @@ try{
   await browser.call('Emulation.setDeviceMetricsOverride',{width,height:1000,deviceScaleFactor:1,mobile:false});
   await browser.call('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:theme}]});
   for(const [i,r]of routes.entries()){
-   await browser.navigate(r.url);if(width===390&&theme==='light'&&i===0){await browser.waitFor(/This view is not in the mobile app/);const before=await browser.evaluate('location.pathname+location.search');await browser.click('[data-testid="button-open-desktop-layout"]');check(await browser.evaluate('location.pathname+location.search')===before,'Mobile desktop-layout handoff preserves exact destination');}if(r.tab){await browser.waitFor(i===0?/System Readiness/:/Identity Wizard/);await browser.click(r.tab);}await browser.waitFor(r.pattern);
+   await browser.navigate(r.url);if(width===390&&i===0){
+    await browser.waitFor(/System Readiness/);
+    check(await browser.evaluate('location.pathname+location.search')===r.url,'Responsive layout retains the exact destination without a desktop detour');
+    check(!(await browser.text()).includes("This view is not in the mobile app"),'The requested tool opens directly on phones');
+   }if(r.tab){await browser.waitFor(i===0?/System Readiness/:/Identity Wizard/);await browser.click(r.tab);}await browser.waitFor(r.pattern);
    await browser.evaluate(`document.documentElement.classList.toggle('dark',${theme==='dark'})`);
    const facts=await browser.evaluate(`({width:innerWidth,scroll:document.documentElement.scrollWidth,url:location.pathname+location.search,emptyButtons:[...document.querySelectorAll('button')].filter(e=>e.getClientRects().length&&!e.textContent.trim()&&!e.getAttribute('aria-label')&&!e.getAttribute('title')&&!e.querySelector('svg')).length})`);
    check(facts.scroll<=facts.width+1,`${width} ${theme} route ${i} stays within viewport`);

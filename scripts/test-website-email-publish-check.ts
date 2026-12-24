@@ -140,7 +140,7 @@ try {
     eq(r.repairStatements, [], "no ledger repair is offered when only a table is missing");
     ok(lib.formatWebsiteEmailPublishReport(r).includes("Publish database step"), "the report points at the Publish database step for missing tables");
   });
-  await withBrokenSchema(`ALTER TABLE sequence_enrollments DROP COLUMN website_admission_id`, (r) => {
+  await withBrokenSchema(`ALTER TABLE sequence_enrollments RENAME COLUMN website_admission_id TO website_admission_id_gone`, (r) => {
     eq(r.enrollmentMarkerColumn.present, false, "a missing sequence_enrollments.website_admission_id is reported");
     eq(r.ok, false, "a missing marker column makes the report incomplete");
   });

@@ -199,7 +199,7 @@ function legacyPurpose(effect: CommercialEffect): ClassificationPurpose {
 export async function authorizeCommercialUse(input: {
   subjectType?: ClassificationSubjectType; subjectId: number; effect: CommercialEffect;
   inboundRequestId?: string; intendedRecipientId?: number;
-  observationScope?: "all" | "owned_or_unassigned";
+  observationScope?: "all" | "owned";
 }) {
   const subjectType = input.subjectType ?? "contact";
   const legacyDecision = await authorizeUse({
@@ -237,7 +237,7 @@ export async function authorizeCommercialUse(input: {
  */
 export async function authorizeCommercialUseBatch(input: {
   subjects: ReadonlyArray<{ subjectType?: ClassificationSubjectType; subjectId: number }>;
-  effect: CommercialEffect; observationScope?: "all" | "owned_or_unassigned";
+  effect: CommercialEffect; observationScope?: "all" | "owned";
   maxSubjects?: number; concurrency?: number;
 }) {
   const maxSubjects = Math.min(Math.max(input.maxSubjects ?? 500, 1), 2_000);
@@ -270,16 +270,16 @@ export async function observeCommercialReportingPopulation(input: {
   const selected = input.subjectType === "contact"
     ? rows(await db.execute(sql`SELECT id FROM contacts
         WHERE archived_at IS NULL
-          AND (${isPrivileged} OR assigned_to IS NULL OR assigned_to=${input.actor?.email ?? ""})
+          AND (${isPrivileged} OR assigned_to=nullif(${input.actor?.email ?? ""},''))
         ORDER BY id LIMIT ${limit}`))
     : rows(await db.execute(sql`SELECT id FROM deals
         WHERE archived_at IS NULL
-          AND (${isPrivileged} OR owner IS NULL OR LOWER(owner)=LOWER(${input.actor?.email ?? ""}))
+          AND (${isPrivileged} OR owner=nullif(${input.actor?.email ?? ""},''))
         ORDER BY id LIMIT ${limit}`));
   return authorizeCommercialUseBatch({
     subjects: selected.map((row) => ({ subjectType: input.subjectType, subjectId: Number(row.id) })),
     effect: input.effect ?? "commercial_reporting",
-    observationScope: isPrivileged ? "all" : "owned_or_unassigned",
+    observationScope: isPrivileged ? "all" : "owned",
     maxSubjects: limit,
   });
 }

@@ -1,0 +1,80 @@
+/** Real local sessions, task command receipts and retained work. */
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {stage3BHttpFixture} from '../fixtures/stage3-b-http';
+import {applyCertificationProviderDenyBoundary,getBlockedCertificationNetworkAttemptCount} from '../certification-provider-deny';
+applyCertificationProviderDenyBoundary({fatal:true});
+const h=await stage3BHttpFixture(async app=>{
+ (await import('../../server/routes/deals')).registerDealsRoutes(app);
+ (await import('../../server/routes/work-trash')).registerWorkTrash(app);
+},undefined,{backgroundProfile:'off'});
+const q=async(text:string,args:unknown[]=[]) =>(await h.pool.query(text,args)).rows;
+try{
+ const [deal,second]=await q("INSERT INTO deals(name,owner,stage,pipeline,record_class) SELECT 'Underwriting '||i,$1,'Underwriting','sales','production' FROM generate_series(1,2)i RETURNING id",[h.email('agent')]);
+ const {initUnderwritingChecklist}=await import('../../server/services/underwriting-checklist-service');
+ await initUnderwritingChecklist(deal.id,null);
+ const [task]=await q("SELECT * FROM tasks WHERE deal_id=$1 AND source='underwriting' ORDER BY id",[deal.id]);
+ assert.ok(task);
+ const [other]=await q("INSERT INTO tasks(title,deal_id,source) VALUES('Not checklist',$1,'sla') RETURNING id",[deal.id]);
+ const base=(id:number)=>'/api/deals/'+id+'/underwriting-tasks';
+ const read=(role='agent')=>h.request(role,'GET',base(deal.id));
+ const command={expectedActorId:h.userId('agent'),expectedAccountVersion:1,expectedFence:0,commandId:randomUUID(),status:'completed'};
+ const update=(body:object=command,id=task.id,d=deal.id,role='agent')=>h.request(role,'PATCH',base(d)+'/'+id,body);
+ assert.equal((await read('other')).status,404);
+ // Generated tasks have no direct contact. The linked deal's contact still
+ // controls access, even when the agent is the assigned deal owner.
+ assert.equal(task.contact_id,null);
+ const [contact]=await q("INSERT INTO contacts(first_name,last_name,phone,assigned_to,record_class) VALUES('Jordan','Casey','',$1,'production') RETURNING id",[h.email('other')]);
+ await q('UPDATE deals SET contact_id=$1 WHERE id=$2',[contact.id,deal.id]);
+ assert.equal((await update()).status,404);
+ const hidden=await read();
+ assert.equal(hidden.status,200);
+ assert.deepEqual(hidden.body,[]);
+ assert.ok((await read('manager')).body.some((t:any)=>t.id===task.id));
+ await q('UPDATE contacts SET assigned_to=$1 WHERE id=$2',[h.email('agent'),contact.id]);
+ const initial=await read();
+ assert.equal(initial.status,200);
+ assert.ok(initial.body.some((t:any)=>t.id===task.id&&t.authorityFence===0));
+ assert.ok(!initial.body.some((t:any)=>t.id===other.id));
+ assert.equal((await update({...command,expectedActorId:h.userId('other')},task.id,deal.id,'other')).status,404);
+ assert.equal((await update(command,other.id)).status,404);
+ const skip=initial.body.find((t:any)=>t.id!==task.id);
+ assert.ok(skip);
+ assert.equal((await update({...command,commandId:randomUUID(),status:'skipped'},skip.id)).status,200);
+ assert.equal((await read()).body.find((t:any)=>t.id===skip.id).status,'skipped');
+ assert.deepEqual((await q('SELECT authority_state,terminal_reason FROM tasks WHERE id=$1',[skip.id]))[0],
+   {authority_state:'cancelled',terminal_reason:'underwriting_skipped'});
+ assert.equal((await update(command,task.id,second.id)).status,404);
+ assert.equal((await update({...command,expectedActorId:h.userId('other')})).status,409);
+ assert.equal((await update({status:'completed'})).status,400);
+ h.loseNextSuccessfulResponse('PATCH',base(deal.id)+'/'+task.id,'truncate');
+ await assert.rejects(update());
+ assert.equal(h.responseLossCount(),1);
+ const replay=await update();
+ assert.equal(replay.status,200,JSON.stringify(replay.body));
+ assert.equal(replay.body.status,'completed');
+ assert.equal((await update({...command,status:'pending'})).status,409);
+ assert.equal((await update({...command,commandId:randomUUID()})).status,409);
+ const snapshot=async()=> (await q('SELECT authority_state,authority_fence,status,completed_at,deleted_at FROM tasks WHERE id=$1',[task.id]))[0];
+ const done=await snapshot();
+ assert.equal(done.authority_state,'completed');assert.equal(done.authority_fence,1);assert.ok(done.completed_at);
+ assert.equal((await q('SELECT * FROM task_authority_events WHERE task_id=$1 AND command_key=$2',[task.id,command.commandId])).length,1);
+ const reopen={...command,commandId:randomUUID(),expectedFence:1,status:'pending'};
+ assert.equal((await update(reopen)).status,200);
+ assert.deepEqual(await snapshot(),{authority_state:'open',authority_fence:2,status:'pending',completed_at:null,deleted_at:null});
+ const body={kind:'task',operation:'trash',items:[{id:task.id,expectedFence:2}],reason:'Retain synthetic checklist item',expectedActorId:h.userId('manager'),expectedAccountVersion:1};
+ const p=await h.request('manager','POST','/api/work-trash/preview',body);assert.equal(p.status,200,JSON.stringify(p.body));
+ const r=await h.request('manager','POST','/api/work-trash/confirm',{...body,fingerprint:p.body.fingerprint,commandId:randomUUID(),confirmed:true});
+ assert.equal(r.status,200,JSON.stringify(r.body));
+ const retired=await snapshot();assert.ok(retired.deleted_at);
+ for(const role of ['agent','admin'])assert.ok(!(await read(role)).body.some((t:any)=>t.id===task.id));
+ assert.equal((await update()).status,404);
+ assert.equal((await update({...command,commandId:randomUUID(),expectedFence:retired.authority_fence})).status,404);
+ assert.deepEqual(await snapshot(),retired);
+ await q("UPDATE deals SET archived_at=now() WHERE id=$1",[deal.id]);
+ assert.equal((await read()).status,404);
+ assert.equal((await update({...command,commandId:randomUUID(),expectedFence:1},skip.id)).status,404);
+ assert.equal((await q('SELECT status FROM tasks WHERE id=$1',[other.id]))[0].status,'pending');
+ assert.equal(h.externalCalls(),0);assert.equal(getBlockedCertificationNetworkAttemptCount(),0);
+ console.log('PASS underwriting scope, linked contact mismatch, source, command replay, authority, stale edits, reopen, Trash and blocked replay');
+}finally{await h.close()}

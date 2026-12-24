@@ -1,5 +1,6 @@
 import type { Express } from "express";
-import { isAuthenticated, requireRole } from "../replit_integrations/auth";
+import { savedView } from "@shared/liberty-saved-view";
+import { isAuthenticated, isDashboardUser, requireRole } from "../replit_integrations/auth";
 import { storage } from "../storage";
 import { z } from "zod";
 import { insertMessageTemplateSchema, insertSavedFilterSchema, insertSlaConfigSchema } from "@shared/schema";
@@ -495,7 +496,7 @@ export function registerTemplatesSettingsRoutes(app: Express) {
 
 
   // === SAVED FILTERS ===
-  app.get("/api/saved-filters", isAuthenticated, async (req, res) => {
+  app.get("/api/saved-filters", isDashboardUser, async (req, res) => {
     try {
       const userId = (req.user as any)?.id;
       const entityType = req.query.entityType ? String(req.query.entityType) : undefined;
@@ -506,10 +507,12 @@ export function registerTemplatesSettingsRoutes(app: Express) {
     }
   });
 
-  app.post("/api/saved-filters", isAuthenticated, async (req, res) => {
+  app.post("/api/saved-filters", isDashboardUser, async (req, res) => {
     try {
       const userId = (req.user as any)?.id;
-      const input = insertSavedFilterSchema.parse({ ...req.body, userId });
+      const view=savedView.parse(req.body);
+      const name=z.string().trim().min(1).max(90).parse(req.body.name);
+      const input = insertSavedFilterSchema.parse({ ...view,name,userId });
       const filter = await storage.createSavedFilter(input);
       res.status(201).json(filter);
     } catch (err: any) {
@@ -518,9 +521,12 @@ export function registerTemplatesSettingsRoutes(app: Express) {
     }
   });
 
-  app.delete("/api/saved-filters/:id", isAuthenticated, async (req, res) => {
+  app.delete("/api/saved-filters/:id", isDashboardUser, async (req, res) => {
     try {
-      await storage.deleteSavedFilter(Number(req.params.id));
+      const id = Number(req.params.id);
+      const userId = (req.user as any)?.id;
+      if (!userId || !Number.isSafeInteger(id) || id < 1 || !await storage.deleteSavedFilter(id, userId))
+        return res.status(404).json({ message: "Filter not found" });
       res.json({ success: true });
     } catch (err: any) {
       serverError(res, err);

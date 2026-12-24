@@ -1,9 +1,27 @@
+import { Link as DashboardLink } from "wouter";
+import {formatStaffAge} from "@/lib/staff-time";
+import {ContactProfileEditor} from "@/components/crm/ContactProfileEditor";
+import {useRecoveryReview} from "@/hooks/use-recovery-review";
+import {useRecoveryStates,retentionLabel} from "@/hooks/use-recovery-states";
+import {useUrlParam} from "@/hooks/use-url-param";
+import {RecordChangeActions} from "@/components/crm/RecordChangeActions";
+import {RecoveryActions} from "@/components/crm/RecoveryActions";
+import {SavedDealsTable} from "@/components/crm/SavedViewPresentation";
+import {useSavedViewLayout} from "@/hooks/use-saved-view-layout";
+import {defaultSavedLayout} from "@shared/saved-view-presentation";
+import {OpportunityHandoffReview} from "@/components/crm/OpportunityHandoffReview";
+import { WorkflowHelp } from "@/components/crm/WorkflowHelp";
+import { useTour } from "@/components/tour/TourContext";
+import "@/styles/crm-domain-design.css";
+import {ShareRecord} from "@/components/crm/Collaboration";
+import {useArchiveReview} from "@/components/crm/ArchiveReview";
 import { PageTitle } from "@/components/ui/page-header";
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { formatDistanceToNow } from "date-fns";
 import { useSearch, useLocation } from "wouter";
 import { useMutation, type InfiniteData } from "@tanstack/react-query";
 import { useCrmInfiniteQuery } from "@/hooks/use-crm-infinite-query";
+import { useWorkCommands, invalidateWorkFacts } from "@/hooks/use-work-commands";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
 import { apiRequest, queryClient, protectedContextToken, protectedScope } from "@/lib/queryClient";
 import { requireDealTransitionObservation, DealTransitionObservationError } from "@/lib/deal-transition-observation";
@@ -43,7 +61,7 @@ import Comments from "@/components/Comments";
 import SavedFilterBar from "@/components/SavedFilterBar";
 import DashboardErrorState from "@/components/DashboardErrorState";
 import { useConfirmationFailedBatch, type ConfirmationFailedStatus } from "@/hooks/use-confirmation-failed-batch";
-import { CrmPage, CrmPageHeader, CrmDataState } from "@/components/crm/CrmPresentation";
+import { CrmPage, CrmPageHeader, CrmDataState, CrmDataTable } from "@/components/crm/CrmPresentation";
 import { ProductionScopeNote } from "@/components/crm/RecordClass";
 import { AuthorizedContactPicker, type ContactChoice } from "@/components/crm/AuthorizedContactPicker";
 import {
@@ -82,11 +100,11 @@ const PRESET_COLORS = [
 
 interface MidSummary {
   dealId: number;
-  mid: string;
+  midMasked: string;
   totalVolume: number;
   txCount: number;
   chargebackCount: number;
-  trendPct: number;
+  trendPct: number|null;
   sparkline: number[];
   latestDate: string | null;
   fetchedAt: string | null;
@@ -150,19 +168,20 @@ function DealMidBadge({ summary }: { summary: MidSummary | undefined }) {
         variant="outline"
         className="text-xs no-default-hover-elevate no-default-active-elevate"
         data-testid={`badge-no-volume-${summary.dealId}`}
-        title={`MID ${summary.mid} — no recent processing activity`}
+        title={`MID ${summary.midMasked} — no recent processing activity`}
       >
         <Activity className="w-3 h-3 mr-1 opacity-60" /> No activity
       </Badge>
     );
   }
-  const trendUp = summary.trendPct >= 0;
+  const trend = summary.trendPct;
+  const trendUp = trend != null && trend > 0;
   return (
     <div className="flex items-center justify-between gap-2 rounded-md bg-muted/40 px-2 py-1.5" data-testid={`mid-summary-${summary.dealId}`}>
       <div className="flex flex-col min-w-0">
         <div className="flex items-center gap-1.5">
           <span className="text-xs font-semibold tabular-nums" data-testid={`text-deal-volume-${summary.dealId}`}>
-            30d: {fmtCompactCurrency(summary.totalVolume)}
+            30-day volume as reported · {new Intl.NumberFormat("en-US", { notation: "compact" }).format(summary.totalVolume)}
           </span>
           {summary.chargebackCount > 0 && (
             <Badge
@@ -177,16 +196,14 @@ function DealMidBadge({ summary }: { summary: MidSummary | undefined }) {
           )}
         </div>
         <div className="flex items-center gap-0.5 text-[10px]">
-          {trendUp ? (
-            <TrendingUp className="w-2.5 h-2.5 text-green-600 dark:text-green-400" />
-          ) : (
-            <TrendingDown className="w-2.5 h-2.5 text-red-600 dark:text-red-400" />
-          )}
+          {trendUp && <TrendingUp aria-hidden="true" className="w-2.5 h-2.5 text-green-600 dark:text-green-400" />}
+          {trend != null && trend < 0 && <TrendingDown aria-hidden="true" className="w-2.5 h-2.5 text-red-600 dark:text-red-400" />}
           <span
-            className={trendUp ? "text-green-600 dark:text-green-400" : "text-red-600 dark:text-red-400"}
+            title="Last 15 days compared with the previous 15 days"
+            className={trend == null || trend === 0 ? "text-muted-foreground" : trendUp ? "text-green-600 dark:text-green-400" : "text-red-600 dark:text-red-400"}
             data-testid={`text-deal-trend-${summary.dealId}`}
           >
-            {trendUp ? "+" : ""}{summary.trendPct.toFixed(0)}%
+            {trend == null ? "Trend unavailable" : new Intl.NumberFormat("en-US", { style: "percent", signDisplay: "exceptZero", maximumFractionDigits: 1 }).format(trend / 100)}
           </span>
         </div>
       </div>
@@ -277,339 +294,20 @@ function NotesExpandButton({ deal, identity }: { deal: Deal; identity: { primary
 }
 
 // ── Deal Quick-Edit Sheet ──────────────────────────────────────────────────
-function DealQuickEditSheet({
-  deal,
-  open,
-  onClose,
-}: {
-  deal: Deal | null;
-  open: boolean;
-  onClose: () => void;
-}) {
-  const { toast } = useToast();
-  const { user } = useAuth();
-  const contextKey=JSON.stringify([protectedScope(user),open,deal?.id,deal?.contactId]);
-  const currentContext=useRef(contextKey);currentContext.current=contextKey;
-  const focusReturnDealId=useRef<number|null>(null);
-  useEffect(()=>{
-    if(open && deal)focusReturnDealId.current=deal.id;
-  },[open,deal?.id]);
-  const hydratedContext=useRef<string|null>(null);
-  const [confirmedDealKey,setConfirmedDealKey]=useState<string|null>(null);
-  const contactRead=useQuery<Record<string,any>>({
-    queryKey:["/api/contacts",deal?.contactId],
-    enabled:open&&!!deal?.contactId,
-    queryFn:async({signal})=>{
-      const row=await (await apiRequest("GET",`/api/contacts/${deal!.contactId}`,undefined,undefined,signal)).json();
-      if(!row || row.id!==deal?.contactId)throw new Error("Exact linked contact response unavailable");
-      for(const key of ["firstName","lastName","email","phone"]){
-        if(!Object.hasOwn(row,key) || row[key]!==null && typeof row[key]!=="string"){
-          throw new Error("Exact linked contact response is malformed");
-        }
-      }
-      return row;
-    },
-    retry:false,
-    staleTime:0,
-  });
-  const [contactFields, setContactFields] = useState({
-    firstName: "",
-    lastName: "",
-    email: "",
-    phone: "",
-    companyName: "",
-    vertical: "",
-    monthlyVolume: "",
-    currentProvider: "",
-    leadSource: "",       // schema column is leadSource (not source)
-    preferredChannel: "",
-  });
-  const [dealFields, setDealFields] = useState({
-    name: "",
-    offerPath: "",
-  });
-  const [saving, setSaving] = useState(false);
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [contactId, setContactId] = useState<number | null>(null);
-
-  // Reset edits on the exact protected context; no prior entity placeholders.
-  useEffect(() => {
-    hydratedContext.current=null;
-    setConfirmedDealKey(null);setSaving(false);
-    setContactFields(previous=>Object.fromEntries(Object.keys(previous).map(key=>[key,""])) as typeof previous);
-    setContactId(open&&deal ? deal.contactId : null);
-    setErrors({});
-    setDealFields({
-      name: (deal as any)?.name ?? "",
-      offerPath: (deal as any)?.offerPath ?? "",
-    });
-  }, [contextKey]);
-  useEffect(()=>{
-        const c=contactRead.data;
-        if(!open || contactRead.isError || !c || c.id!==deal?.contactId || hydratedContext.current===contextKey)return;
-        hydratedContext.current=contextKey;
-        setContactFields({
-          firstName: c.firstName ?? "",
-          lastName: c.lastName ?? "",
-          email: c.email ?? "",
-          phone: c.phone ?? "",
-          companyName: c.companyName ?? "",
-          vertical: c.vertical ?? "",
-          monthlyVolume: c.monthlyVolume ?? "",
-          currentProvider: c.currentProvider ?? "",
-          leadSource: c.leadSource ?? "",   // correct column name
-          preferredChannel: c.preferredChannel ?? "",
-        });
-  },[contactRead.data,contactRead.isError,contextKey]);
-
-  const validate = () => {
-    const errs: Record<string, string> = {};
-    // firstName/lastName/companyName: at least one identifier required
-    if (contactId && !contactFields.firstName.trim() && !contactFields.lastName.trim() && !contactFields.companyName.trim()) {
-      errs.name = "At least first name, last name, or company name is required.";
-    }
-    // email and phone are NOT NULL in the schema — cannot be cleared to null
-    if (contactId && !contactFields.email.trim()) errs.email = "Email is required.";
-    if (contactId && !contactFields.phone.trim()) errs.phone = "Phone is required.";
-    setErrors(errs);
-    return Object.keys(errs).length === 0;
-  };
-
-  const handleSave = async () => {
-    if (!deal || (deal.contactId && (contactRead.isError || !contactRead.data)) || !validate()) return;
-    const submittedContext=contextKey;
-    const dealKey=JSON.stringify([submittedContext,dealFields]);
-    let dealConfirmed=confirmedDealKey===dealKey;
-    setSaving(true);
-    try {
-      // Save deal fields.
-      // name and offerPath are both nullable columns — send null to clear.
-      const dealPayload: Record<string, unknown> = {
-        name: dealFields.name.trim() || null,
-        offerPath: dealFields.offerPath || null,
-      };
-      if(!dealConfirmed){
-        const dr = await apiRequest("PUT", `/api/deals/${deal.id}`, dealPayload);
-        const receipt=await dr.json();
-        if(receipt?.id!==deal.id)throw new Error("Deal confirmation unavailable. Read back before retrying.");
-        dealConfirmed=true;
-        void queryClient.invalidateQueries({queryKey:["/api/deals"]});
-        if(currentContext.current!==submittedContext)return;
-        setConfirmedDealKey(dealKey);
-      }
-      if(currentContext.current!==submittedContext)return;
-      // Save contact fields.
-      // NOT NULL columns (firstName, lastName, email, phone): only include when non-empty
-      //   (omitting preserves the existing DB value; validation above already ensured they're set).
-      //   Never send null — that would violate the DB constraint.
-      // Nullable columns: send null to explicitly clear.
-      if (contactId) {
-        const contactPayload: Record<string, unknown> = {
-          // NOT NULL — only update when non-empty (validation guarantees this for email/phone)
-          firstName: contactFields.firstName.trim() || undefined,
-          lastName: contactFields.lastName.trim() || undefined,
-          email: contactFields.email.trim() || undefined,
-          phone: contactFields.phone.trim() || undefined,
-          // Nullable — send null to clear
-          companyName: contactFields.companyName.trim() || null,
-          vertical: contactFields.vertical || null,
-          monthlyVolume: contactFields.monthlyVolume.trim() || null,
-          currentProvider: contactFields.currentProvider.trim() || null,
-          leadSource: contactFields.leadSource.trim() || null,
-          preferredChannel: contactFields.preferredChannel || null,
-        };
-        const cr = await apiRequest("PUT", `/api/contacts/${contactId}`, contactPayload);
-        const receipt=await cr.json();
-        if(receipt?.id!==contactId)throw new Error("Contact save confirmation unavailable");
-      }
-      queryClient.invalidateQueries({ queryKey: ["/api/deals"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/contacts"] });
-      if(currentContext.current!==submittedContext)return;
-      toast({ title: "Lead updated", description: "Deal and requested contact changes confirmed." });
-      onClose();
-    } catch (err: any) {
-      if(currentContext.current!==submittedContext)return;
-      const message=dealConfirmed
-        ? `Deal changes confirmed. Contact changes are not confirmed. ${err?.message} Retry only the remaining contact save; do not undo the committed deal.`
-        : `Deal changes are not confirmed. ${err?.message}`;
-      setErrors(previous=>({...previous,save:message}));
-      toast({ title: "Save not fully confirmed", description:message, variant: "destructive" });
-    } finally {
-      if(currentContext.current===submittedContext)setSaving(false);
-    }
-  };
-
-  return (
-    <Sheet open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
-      <SheetContent className="w-full sm:max-w-lg overflow-y-auto" data-testid="sheet-deal-quick-edit"
-        onCloseAutoFocus={(event)=>{
-          // The menu item unmounts when it opens this controlled Sheet. Return
-          // to the same record's live action button, never a stale menu node.
-          const caller=document.querySelector<HTMLButtonElement>(
-            `[data-testid="button-deal-actions-${focusReturnDealId.current}"]`);
-          if(caller?.isConnected){event.preventDefault();caller.focus();}
-        }}>
-        <SheetHeader>
-          <SheetTitle>Edit Lead</SheetTitle>
-        </SheetHeader>
-        {deal?.contactId && contactRead.isLoading && <CrmDataState state="loading" message="Loading the exact authorized linked contact."/>}
-        {deal?.contactId && contactRead.isError && <CrmDataState state="unavailable" message="Linked contact could not be loaded. Editing is unavailable; no empty record is assumed." onRetry={()=>void contactRead.refetch()}/>}
-        {(!deal?.contactId || contactRead.data && !contactRead.isError) && <div className="mt-6 space-y-5">
-          {errors.save && <p role="alert" className="text-sm text-destructive">{errors.save}</p>}
-          {/* Contact name */}
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label>First Name</Label>
-              <Input
-                value={contactFields.firstName}
-                onChange={(e) => setContactFields((p) => ({ ...p, firstName: e.target.value }))}
-                data-testid="input-qe-first-name"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Last Name</Label>
-              <Input
-                value={contactFields.lastName}
-                onChange={(e) => setContactFields((p) => ({ ...p, lastName: e.target.value }))}
-                data-testid="input-qe-last-name"
-              />
-            </div>
-          </div>
-          {errors.name && <p className="text-xs text-destructive" data-testid="error-qe-name">{errors.name}</p>}
-
-          <div className="space-y-1.5">
-            <Label>Company Name</Label>
-            <Input
-              value={contactFields.companyName}
-              onChange={(e) => setContactFields((p) => ({ ...p, companyName: e.target.value }))}
-              data-testid="input-qe-company"
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label>Email <span className="text-destructive">*</span></Label>
-            <Input
-              type="email"
-              value={contactFields.email}
-              onChange={(e) => setContactFields((p) => ({ ...p, email: e.target.value }))}
-              data-testid="input-qe-email"
-            />
-            {errors.email && <p className="text-xs text-destructive" data-testid="error-qe-email">{errors.email}</p>}
-          </div>
-
-          <div className="space-y-1.5">
-            <Label>Phone <span className="text-destructive">*</span></Label>
-            <Input
-              value={contactFields.phone}
-              onChange={(e) => setContactFields((p) => ({ ...p, phone: e.target.value }))}
-              data-testid="input-qe-phone"
-            />
-            {errors.phone && <p className="text-xs text-destructive" data-testid="error-qe-phone">{errors.phone}</p>}
-          </div>
-
-          <div className="space-y-1.5">
-            <Label>Vertical</Label>
-            <Select
-              value={contactFields.vertical || "_none"}
-              onValueChange={(v) => setContactFields((p) => ({ ...p, vertical: v === "_none" ? "" : v }))}
-            >
-              <SelectTrigger data-testid="select-qe-vertical">
-                <SelectValue placeholder="Select vertical" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="_none">None</SelectItem>
-                {VERTICALS.map((v) => (
-                  <SelectItem key={v} value={v}>{v}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="space-y-1.5">
-            <Label>Monthly Volume</Label>
-            <Input
-              value={contactFields.monthlyVolume}
-              onChange={(e) => setContactFields((p) => ({ ...p, monthlyVolume: e.target.value }))}
-              placeholder="e.g. 50000"
-              data-testid="input-qe-monthly-volume"
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label>Current Processor</Label>
-            <Input
-              value={contactFields.currentProvider}
-              onChange={(e) => setContactFields((p) => ({ ...p, currentProvider: e.target.value }))}
-              data-testid="input-qe-current-provider"
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label>Lead Source</Label>
-            <Input
-              value={contactFields.leadSource}
-              onChange={(e) => setContactFields((p) => ({ ...p, leadSource: e.target.value }))}
-              data-testid="input-qe-source"
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label>Preferred Contact Method</Label>
-            <Select
-              value={contactFields.preferredChannel || "_none"}
-              onValueChange={(v) => setContactFields((p) => ({ ...p, preferredChannel: v === "_none" ? "" : v }))}
-            >
-              <SelectTrigger data-testid="select-qe-preferred-channel">
-                <SelectValue placeholder="Select method" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="_none">None</SelectItem>
-                {["email", "phone", "sms", "in-person"].map((ch) => (
-                  <SelectItem key={ch} value={ch}>{ch.charAt(0).toUpperCase() + ch.slice(1)}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="border-t pt-4 space-y-3">
-            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Deal Fields</p>
-            <div className="space-y-1.5">
-              <Label>Deal Name</Label>
-              <Input
-                value={dealFields.name}
-                onChange={(e) => setDealFields((p) => ({ ...p, name: e.target.value }))}
-                data-testid="input-qe-deal-name"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Offer Path</Label>
-              <Select
-                value={dealFields.offerPath || "_none"}
-                onValueChange={(v) => setDealFields((p) => ({ ...p, offerPath: v === "_none" ? "" : v }))}
-              >
-                <SelectTrigger data-testid="select-qe-offer-path">
-                  <SelectValue placeholder="Select offer path" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="_none">None</SelectItem>
-                  {OFFER_PATHS.map((op) => (
-                    <SelectItem key={op} value={op}>{op}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2">
-            <Button variant="outline" onClick={onClose} data-testid="button-qe-cancel">Cancel</Button>
-            <Button onClick={handleSave} disabled={saving} data-testid="button-qe-save">
-              {saving ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Saving…</> : "Save Changes"}
-            </Button>
-          </div>
-        </div>}
-      </SheetContent>
-    </Sheet>
-  );
+function DealQuickEditSheet({deal,open,onClose}:{deal:Deal|null;open:boolean;onClose:()=>void}){
+ const {toast}=useToast(),{user}=useAuth();
+ // The parent clears deal as the Sheet closes. Its exit animation can unmount
+ // the focus scope later, after the original menu item has disappeared.
+ const openerId=useRef<Deal["id"] | null>(null);
+ useEffect(()=>{if(open && deal) openerId.current=deal.id;},[open,deal?.id]);
+ const context=JSON.stringify([protectedScope(user),deal?.id,open]),current=useRef(context);current.current=context;
+ const [name,setName]=useState(''),[offer,setOffer]=useState(''),[contactOpen,setContactOpen]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ useEffect(()=>{setName((deal as any)?.name??'');setOffer((deal as any)?.offerPath??'');setContactOpen(false);setBusy(false);setError('')},[context]);
+ const contact=useQuery<any>({queryKey:['/api/contacts',deal?.contactId],enabled:open&&!!deal?.contactId,staleTime:0,retry:false,queryFn:async({signal})=>{const row=await(await apiRequest('GET',`/api/contacts/${deal!.contactId}`,undefined,undefined,signal)).json();if(row?.id!==deal?.contactId)throw Error('Linked contact unavailable');return row}});
+ async function save(){if(!deal||busy)return;const submitted=context;setBusy(true);setError('');try{const saved=await(await apiRequest('PUT',`/api/deals/${deal.id}`,{name:name.trim()||null,offerPath:offer||null})).json();if(saved?.id!==deal.id)throw Error('Confirmation unavailable');await queryClient.invalidateQueries({queryKey:['/api/deals']});if(current.current===submitted){toast({title:'Opportunity details saved',description:'Contact profile changes use their own save confirmation.'});onClose()}}catch{if(current.current===submitted)setError('Opportunity save was not confirmed. Review the current opportunity before retrying.')}finally{if(current.current===submitted)setBusy(false)}}
+ return <Sheet open={open} onOpenChange={v=>{if(!v&&!busy)onClose()}}><SheetContent className="w-full sm:max-w-lg overflow-y-auto" data-testid="sheet-deal-quick-edit" onCloseAutoFocus={event=>{const caller=document.querySelector<HTMLButtonElement>(`[data-testid="button-deal-actions-${openerId.current}"]`);if(caller?.isConnected){event.preventDefault();caller.focus()}}}><SheetHeader><SheetTitle>Edit opportunity details</SheetTitle></SheetHeader><div className="mt-6 space-y-4">
+ {deal?.contactId&&<section className="space-y-2 rounded border p-3"><h3 className="font-medium">Linked contact profile</h3>{contact.isError?<CrmDataState state="unavailable" message="Linked contact could not be loaded." onRetry={()=>void contact.refetch()}/>:!contact.data?<p role="status">Loading the authorized linked contact…</p>:<><p>{contact.data.companyName||[contact.data.firstName,contact.data.lastName].filter(Boolean).join(' ')||'Recorded contact'}</p><Button data-testid="edit-linked-profile" variant="outline" onClick={()=>setContactOpen(true)}>Edit contact profile</Button><ContactProfileEditor contact={contact.data} open={contactOpen} onOpenChange={setContactOpen}/></>}<p className="text-sm text-muted-foreground">Contact and opportunity changes are saved separately. Saving this form changes only opportunity fields.</p></section>}
+ <Label htmlFor="quick-edit-opportunity-name">Opportunity name</Label><Input id="quick-edit-opportunity-name" value={name} disabled={busy} onChange={e=>setName(e.target.value)} data-testid="input-qe-deal-name"/><Label htmlFor="quick-edit-offer">Offer path</Label><select id="quick-edit-offer" className="w-full min-h-11 rounded border bg-background" value={offer} disabled={busy} onChange={e=>setOffer(e.target.value)}><option value="">None</option>{OFFER_PATHS.map(o=><option key={o} value={o}>{o}</option>)}</select>{error&&<p role="alert">{error}</p>}<div className="flex justify-end gap-2"><Button data-testid="cancel-opportunity-changes" variant="outline" disabled={busy} onClick={onClose}>Cancel opportunity changes</Button><Button disabled={busy} onClick={()=>void save()}>Save opportunity details</Button></div></div></SheetContent></Sheet>;
 }
 
 function SortableDealCard({
@@ -620,6 +318,9 @@ function SortableDealCard({
   openDealDetail,
   archiveDealMutation,
   restoreDealMutation,
+  onTrash,
+  onRestore,
+  retentionStates,
   getDealCardIdentity,
   getContactVertical,
   getContactEmployeeCount,
@@ -639,6 +340,9 @@ function SortableDealCard({
   openDealDetail: (deal: Deal) => void;
   archiveDealMutation: any;
   restoreDealMutation: any;
+  onTrash?: (id:number)=>void;
+  onRestore?: (id:number)=>void;
+  retentionStates:Record<string,string>;
   getDealCardIdentity: (deal: { id: number }, contactId: number | null) => { primary: string; secondary: string | null };
   getContactVertical: (id: number | null) => string | null;
   getContactEmployeeCount: (id: number | null, embedded?: number | null) => number | null;
@@ -698,7 +402,7 @@ function SortableDealCard({
               onClick={(e) => e.stopPropagation()}
               title="Drag to move"
             >
-              <div className={`font-medium text-sm ${isDealArchived ? "line-through" : ""}`} data-testid={`text-deal-contact-${deal.id}`}>
+              <div className={`font-medium text-sm ${isDealArchived ? "line-through" : ""}`} title={identity.primary} data-testid={`text-deal-contact-${deal.id}`}>
                 {identity.primary}
               </div>
             </div>
@@ -730,7 +434,7 @@ function SortableDealCard({
                 </DropdownMenuItem>
                 {isDealArchived ? (
                   <DropdownMenuItem
-                    onClick={(e) => { e.stopPropagation(); restoreDealMutation.mutate(deal.id); }}
+                    onClick={(e) => { e.stopPropagation(); onRestore?onRestore(deal.id):restoreDealMutation.mutate(deal.id); }}
                     data-testid={`menu-restore-deal-${deal.id}`}
                   >
                     <RotateCcw className="w-4 h-4 mr-2" /> Restore
@@ -743,6 +447,7 @@ function SortableDealCard({
                     <Archive className="w-4 h-4 mr-2" /> Archive
                   </DropdownMenuItem>
                 )}
+                {!isDealArchived&&onTrash&&<DropdownMenuItem data-testid={`menu-trash-deal-${deal.id}`} onClick={e=>e.stopPropagation()} onSelect={()=>onTrash(deal.id)}>Delete to Trash</DropdownMenuItem>}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
@@ -772,7 +477,7 @@ function SortableDealCard({
           </Button>
           {isDealArchived && (
             <Badge variant="outline" className="text-xs no-default-hover-elevate no-default-active-elevate" data-testid={`badge-archived-deal-${deal.id}`}>
-              <Archive className="w-3 h-3 mr-1" /> Archived
+              <Archive className="w-3 h-3 mr-1" /> {retentionLabel(retentionStates[deal.id])}
             </Badge>
           )}
           {/* #400 — Submitted stage stale badge (7+ days) */}
@@ -953,7 +658,7 @@ function SortableDealCard({
                 variant="outline"
                 className="text-[10px] no-default-hover-elevate no-default-active-elevate border-red-300 bg-red-50 text-red-700 dark:bg-red-900/20 dark:border-red-700 dark:text-red-300"
                 data-testid={`badge-past-golive-${deal.id}`}
-                title={`Expected go-live: ${new Date(egl).toLocaleDateString()} — ${diffDays}d overdue`}
+                title={`Expected go-live: ${formatBusinessDateTime(egl)} — ${diffDays}d overdue`}
               >
                 ⚠️ {diffDays}d past go-live
               </Badge>
@@ -1125,8 +830,7 @@ function SortableDealCard({
               if (!deal.createdAt) return "N/A";
               const d = new Date(deal.createdAt);
               if (isNaN(d.getTime())) return "Unknown date";
-              const daysOld = Math.floor((Date.now() - d.getTime()) / 86400000);
-              return <>{d.toLocaleDateString()} <span className="text-muted-foreground/60" data-testid={`text-deal-age-${deal.id}`}>({daysOld}d old)</span></>;
+              return <>{formatBusinessDateTime(d)} <span className="text-muted-foreground/60" data-testid={`text-deal-age-${deal.id}`}>({formatStaffAge(d)} old)</span></>;
             })()}
           </div>
           {/* #376 — Last modified display */}
@@ -1157,6 +861,9 @@ function DroppableColumn({
   openDealDetail,
   archiveDealMutation,
   restoreDealMutation,
+  onTrash,
+  onRestore,
+  retentionStates,
   getDealCardIdentity,
   getContactVertical,
   getContactEmployeeCount,
@@ -1178,6 +885,9 @@ function DroppableColumn({
   openDealDetail: (deal: Deal) => void;
   archiveDealMutation: any;
   restoreDealMutation: any;
+  onTrash?: (id:number)=>void;
+  onRestore?: (id:number)=>void;
+  retentionStates:Record<string,string>;
   getDealCardIdentity: (deal: { id: number }, contactId: number | null) => { primary: string; secondary: string | null };
   getContactVertical: (id: number | null) => string | null;
   getContactEmployeeCount: (id: number | null, embedded?: number | null) => number | null;
@@ -1195,7 +905,7 @@ function DroppableColumn({
     <div className="w-[270px] max-w-[300px] flex-shrink-0" data-testid={`stage-column-${stage.replace(/\s+/g, "-").toLowerCase()}`}>{/* #233 — kanban column max-width cap */}
       <div className="bg-primary text-primary-foreground px-3 py-2 rounded-md mb-3 flex items-center justify-between gap-2">
         <span aria-hidden="true" className={`${colorClass} h-2 w-2 rounded-full shrink-0`}/>
-        <span className="text-sm font-semibold truncate">{stage}</span>
+        <span className="text-sm font-semibold break-words" title={stage}>{stage}</span>
         <div className="flex items-center gap-1">
           {/* #367 — Stage estimated revenue total · #469 — avg deal value tooltip */}
           {(() => {
@@ -1232,6 +942,9 @@ function DroppableColumn({
                 openDealDetail={openDealDetail}
                 archiveDealMutation={archiveDealMutation}
                 restoreDealMutation={restoreDealMutation}
+                onTrash={onTrash}
+                onRestore={onRestore}
+                retentionStates={retentionStates}
                 getDealCardIdentity={getDealCardIdentity}
                 getContactVertical={getContactVertical}
                 getContactEmployeeCount={getContactEmployeeCount}
@@ -1379,7 +1092,7 @@ function DealChangeHistory({ dealId }: { dealId: number }) {
                 <span>{entry.action.replace(/_/g, " ").replace(/^./, s => s.toUpperCase())}</span>
               </div>
               <span className="text-muted-foreground shrink-0">
-                {new Date(entry.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+                {formatBusinessDateTime(entry.createdAt)}
               </span>
             </div>
             <div className="text-muted-foreground">
@@ -1415,23 +1128,47 @@ function DealChangeHistory({ dealId }: { dealId: number }) {
 }
 
 export default function Pipeline() {
+
   useAuth();
   return <PipelineWorkspace key={protectedContextToken()} />;
 }
 
 function PipelineWorkspace() {
+  const archiveReview=useArchiveReview();
+  const trashReview=useRecoveryReview("deal",n=>{setDetailOpen(false);setSelectedDealIds(new Set());toast({title:`${n} opportunities changed locally`})});
   const { toast } = useToast();
   const { user } = useAuth();
+  const { openTour } = useTour();
   const isManagerOrAdmin = user?.role === "admin" || user?.role === "manager";
   const [activeDeal, setActiveDeal] = useState<Deal | null>(null);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } })
   );
   const [createOpen, setCreateOpen] = useState(false);
+
   const [selectedDeal, setSelectedDeal] = useState<Deal | null>(null);
   const selectedDealRef = useRef(selectedDeal);
   selectedDealRef.current = selectedDeal;
   const [quickEditDeal, setQuickEditDeal] = useState<Deal | null>(null);
+  const checklistCommands = useWorkCommands("task");
+  const checklistChange = useMutation({
+    mutationFn: async ({ dealId, task }: { dealId: number; task: {id:number;authorityFence:number;status:string} }) => {
+      const status = task.status === "completed" ? "pending" : "completed";
+      const change = checklistCommands.edit(task, { status });
+      const result = await (await apiRequest("PATCH", `/api/deals/${dealId}/underwriting-tasks/${task.id}`,change)).json();
+      if (result?.id !== task.id || result.status !== status || !Number.isInteger(result.authorityFence)) {
+        throw new Error("Checklist update was not confirmed.");
+      }
+    },
+    onError: (_error, {dealId}) => {
+      if (selectedDealRef.current?.id === dealId) toast({
+        title:"Checklist update was not confirmed",
+        description:"Check the refreshed task before trying again.",
+        variant:"destructive",
+      });
+    },
+    onSettled: () => invalidateWorkFacts(),
+  });
   // #1445 — Underwriting checklist tasks for the currently open deal
   const { data: uwTasks = [], isError: uwTasksError, isLoading: uwTasksLoading, refetch: refetchUwTasks } = useQuery<any[]>({
     queryKey: ["/api/deals", selectedDeal?.id, "underwriting-tasks"],
@@ -1440,7 +1177,8 @@ function PipelineWorkspace() {
       const res = await fetch(`/api/deals/${selectedDeal.id}/underwriting-tasks`, { credentials: "include", signal });
       if (!res.ok) throw new Error("Underwriting work unavailable");
       const tasks: unknown = await res.json();
-      if (!Array.isArray(tasks)) throw new Error("Invalid underwriting work response");
+      if (!Array.isArray(tasks) || tasks.some(row => !Number.isInteger(row?.id) || !Number.isInteger(row.authorityFence)
+        || typeof row.title !== "string" || typeof row.status !== "string")) throw new Error("Invalid underwriting work response");
       return tasks;
     },
     enabled: !!selectedDeal?.id && !!selectedDeal?.stage?.toLowerCase().includes("underwriting"),
@@ -1449,6 +1187,14 @@ function PipelineWorkspace() {
   const [detailOpen, setDetailOpen] = useState(false);
   const search = useSearch();
   const [, navigatePipeline] = useLocation();
+  useEffect(()=>{
+    const params=new URLSearchParams(search);
+    if(params.get("create")!=="deal")return;
+    params.delete("create");
+    navigatePipeline("/dashboard/pipeline"+(params.size?"?"+params:""),{replace:true});
+    setCreateOpen(true);
+  },[search]);
+
   const selectedRecord=useAuthorizedSelectedRecord<Deal>("/api/deals",search);
   const dealIdParam=selectedRecord.id;
   const [configOpen, setConfigOpen] = useState(false);
@@ -1619,7 +1365,10 @@ function PipelineWorkspace() {
   // #739 — Filter by assigned rep
   const [repEmailFilter, setRepEmailFilter] = useState("");
   // #450 — Kanban / list view toggle
-  const [viewMode, setViewMode] = useState<"kanban" | "list">("kanban");
+  const [showBoardTools,setShowBoardTools]=useState(false);
+  const [viewMode, setViewMode] = useUrlParam<"kanban"|"list">("view",window.matchMedia("(max-width:767px)").matches?"list":"kanban",raw=>raw==="kanban"||raw==="list"?raw:undefined);
+  const savedPipelineLayout=useSavedViewLayout("deal");
+  useEffect(()=>{if(!new URLSearchParams(window.location.search).has("view")&&savedPipelineLayout!==defaultSavedLayout)setViewMode(savedPipelineLayout.viewType==="board"?"kanban":"list");},[savedPipelineLayout]);
   // #450 — List sort
   const [listSortField, setListSortField] = useState<"stage" | "volume" | "updatedAt" | "owner">("updatedAt");
   const [repPeriod, setRepPeriod] = useState<30 | 60 | 90>(30); // #1443 — period toggle for rep summary bar
@@ -1662,10 +1411,12 @@ function PipelineWorkspace() {
 
   // Registered cohort selector from the Today "new leads" action; derived from the URL on every render so reload and
   // Back/Forward restore it. Same population as the Today figure: sales deals created in the last 7 days.
+  const wonLast30Days = new URLSearchParams(search).get("won")==="30d";
   const createdLast7Days = new URLSearchParams(search).get("created") === "7d";
   const clearCreatedCohort = () => { const params = new URLSearchParams(search); params.delete("created"); const qs = params.toString(); navigatePipeline(`/dashboard/pipeline${qs ? `?${qs}` : ""}`); };
-  const dealScopeFilters={pipeline:"sales",includeArchived:String(showArchived),...(createdLast7Days?{createdLast7Days:"true"}:{}),
-    noFollowUp:String(showNoFollowUpOnly),unassigned:String(showUnassignedOnly),pastGoLive:String(sortMode==="past_golive"),
+  const savedSort=savedPipelineLayout.sorts.map(s=>s.field+"."+s.direction).join(",");
+  const dealScopeFilters={...(savedSort?{savedSort}:{}),pipeline:"sales",includeArchived:String(showArchived),...(wonLast30Days?{wonLast30Days:"true"}:{}),...(createdLast7Days?{createdLast7Days:"true"}:{}),
+    ...(["trending_down","no_activity"].includes(sortMode)?{processingSignal:sortMode}:{}),noFollowUp:String(showNoFollowUpOnly),unassigned:String(showUnassignedOnly),pastGoLive:String(sortMode==="past_golive"),
     ...(repEmailFilter?{assignedTo:repEmailFilter}:{}),...(verticalFilter?{vertical:verticalFilter}:{}),
     ...(offerPathFilter?{offerPath:offerPathFilter}:{}),...(groupFilterContactId?{groupContactId:String(groupFilterContactId)}:{})};
   const dealPagesQueryKey = ["/api/deals", dealScopeFilters] as const;
@@ -1708,6 +1459,7 @@ function PipelineWorkspace() {
     if (hasNextPage && !isFetchingNextPage && !isFetchNextPageError) void fetchNextPage();
   }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage, allDealPages.length]);
   const deals = dealsResult?.data;
+  const retentionStates=useRecoveryStates("deal",(deals??[]).filter(d=>!!d.archivedAt).map(d=>d.id),isManagerOrAdmin);
   const hasCompleteDealSnapshot = Boolean(deals && dealsResult?.total === deals.length);
   const { data: pipelineMetrics } = useQuery<{
     sales: { total: number; stageDistribution: Record<string, number>; wonLast30Days: number };
@@ -1731,24 +1483,16 @@ function PipelineWorkspace() {
   // Linked facts are supplied by the authorized deal reader. Picker search has
   // its own scoped/paged read; page one is never a linked-contact inventory.
   const contacts=useMemo(()=>[...new Map((deals??[]).filter(deal=>deal.contactId!=null).map(deal=>{
-    const facts=deal as Deal&{contactName?:string;contactVertical?:string;contactEmployeeCount?:number;contactLeadSource?:string};
+    const facts=deal as Deal&{contactName?:string;companyName?:string|null;contactEmail?:string|null;contactPhone?:string|null;contactVertical?:string;contactEmployeeCount?:number;contactLeadSource?:string};
     return [deal.contactId,{id:deal.contactId,firstName:facts.contactName??"",lastName:"",
+      companyName:facts.companyName??null,email:facts.contactEmail??null,phone:facts.contactPhone??null,
       vertical:facts.contactVertical,employeeCount:facts.contactEmployeeCount,leadSource:facts.contactLeadSource} as Contact] as const;
   })).values()],[deals]);
 
-  const { data: midSummaryData, isError: midSummaryError, refetch: refetchMidSummaries } = useQuery<{ summaries: Record<string, MidSummary>; days: number }>({
-    queryKey: ["/api/mid-stats/pipeline-summary"],
-    queryFn: async () => {
-      const res = await fetch("/api/mid-stats/pipeline-summary?days=30", { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to fetch MID summaries");
-      const result=await res.json();
-      if(!result||!result.summaries||typeof result.summaries!=="object"||Array.isArray(result.summaries))
-        throw new Error("Processing summaries are unavailable");
-      return result;
-    },
-    staleTime: 5 * 60 * 1000,
-  });
-  const midSummaries = midSummaryData?.summaries || {};
+  const midSummaries=useMemo(()=>Object.fromEntries((deals??[]).flatMap(deal=>{
+    const summary=(deal as Deal&{processingSummary?:MidSummary|null}).processingSummary;
+    return summary?[[String(deal.id),summary]]:[];
+  })),[deals]);
 
   // Parent accounts available in the filter dropdown
   const [newDealContactChoice,setNewDealContactChoice]=useState<ContactChoice|null>(null);
@@ -1763,6 +1507,10 @@ function PipelineWorkspace() {
     },
   });
 
+  const ownerOptions=useQuery<string[]>({
+    queryKey:["/api/pipeline-owner-options?archived="+String(showArchived)],
+    enabled:isManagerOrAdmin, staleTime:0,
+  });
   const { data: agentsList, isError: agentsError, refetch: refetchAgents } = useQuery<Agent[]>({
     queryKey: ["/api/agents"],
     queryFn: async ({signal}) => {
@@ -1860,12 +1608,29 @@ function PipelineWorkspace() {
     },
   });
 
+  const pendingChange=useRef<{fingerprint:string;commandId:string}|null>(null);
+  const localChange=async(ids:number[],operation:"archive"|"restore")=>{
+    const items=ids.map(id=>{
+      const row=deals?.find(d=>d.id===id)??(selectedDeal?.id===id?selectedDeal:null);
+      if(!row) throw new Error("Reload the selected deals before making changes.");
+      return {id,updatedAt:row.updatedAt?new Date(row.updatedAt).toISOString():null};
+    });
+    if(!await archiveReview.review({kind:"deal",ids,action:operation}))return null;
+    const expectedActorId=user?.id,expectedAccountVersion=user?.accountVersion;
+    const fingerprint=JSON.stringify([expectedActorId,expectedAccountVersion,operation,items]);
+    if(pendingChange.current?.fingerprint!==fingerprint)pendingChange.current={fingerprint,commandId:crypto.randomUUID()};
+    const {commandId}=pendingChange.current;
+    const response=await (await apiRequest("POST","/api/deals/bulk-"+operation,{commandId,items,expectedActorId,expectedAccountVersion})).json();
+    if(pendingChange.current?.commandId===commandId)pendingChange.current=null;
+    return response;
+  };
   const archiveDealMutation = useMutation({
     mutationFn: async (id: number) => {
-      const res = await apiRequest("POST", `/api/deals/${id}/archive`);
-      return res.json();
+      return localChange([id],"archive");
     },
-    onSuccess: () => {
+    onSuccess: result => {
+      if(!result)return;
+      void queryClient.invalidateQueries({predicate:q=>String(q.queryKey[0]).startsWith("/api/local-archive")});
       queryClient.invalidateQueries({ queryKey: ["/api/deals"] });
       toast({ title: "Deal archived" });
     },
@@ -1876,10 +1641,11 @@ function PipelineWorkspace() {
 
   const restoreDealMutation = useMutation({
     mutationFn: async (id: number) => {
-      const res = await apiRequest("POST", `/api/deals/${id}/restore`);
-      return res.json();
+      return localChange([id],"restore");
     },
-    onSuccess: () => {
+    onSuccess: result => {
+      if(!result)return;
+      void queryClient.invalidateQueries({predicate:q=>String(q.queryKey[0]).startsWith("/api/local-archive")});
       queryClient.invalidateQueries({ queryKey: ["/api/deals"] });
       toast({ title: "Deal restored" });
     },
@@ -1895,7 +1661,7 @@ function PipelineWorkspace() {
     ...SALES_STAGES, ...Object.keys(dealsResult?.stageDistribution ?? {}),
     ...(deals ?? []).map(deal=>deal.stage).filter((stage):stage is string=>typeof stage==="string"&&stage.length>0),
   ])];
-  const hasLoadedSignalFilter=sortMode==="trending_down"||sortMode==="no_activity";
+  const hasLoadedSignalFilter=false; // Signal membership is resolved before server paging.
 
   const handleDragStart = (event: DragStartEvent) => {
     const deal = deals?.find((d) => d.id === event.active.id);
@@ -2138,12 +1904,11 @@ function PipelineWorkspace() {
 
   const bulkArchiveMutation = useMutation({
     mutationFn: async (dealIds: number[]) => {
-      const results = await Promise.all(
-        dealIds.map((id) => apiRequest("POST", `/api/deals/${id}/archive`))
-      );
-      return results;
+      return localChange(dealIds,"archive");
     },
-    onSuccess: () => {
+    onSuccess: result => {
+      if(!result)return;
+      void queryClient.invalidateQueries({predicate:q=>String(q.queryKey[0]).startsWith("/api/local-archive")});
       queryClient.invalidateQueries({ queryKey: ["/api/deals"] });
       setSelectedDealIds(new Set());
       toast({ title: "Deals archived successfully" });
@@ -2232,6 +1997,10 @@ function PipelineWorkspace() {
   };
 
   const handleCreateDeal = () => {
+    if(user?.role==="agent"&&(!newDeal.contactId||newDeal.pipeline!=="sales")){
+      toast({title:"Choose an assigned contact",description:"Create a sales deal from a verified contact. Onboarding starts from a won deal.",variant:"destructive"});
+      return;
+    }
     if (!newDeal.stage) {
       toast({ title: "Stage required", description: "Select a pipeline stage before creating the deal.", variant: "destructive" });
       return;
@@ -2441,14 +2210,7 @@ function PipelineWorkspace() {
       // existing authorized reader, not the first contact page.
       // #1055 — past expected go-live date filter (overdue, not yet closed/live)
       if ((d as any).showPastGoLiveOnly) { /* handled as sort mode */ }
-      if (sortMode === "trending_down") {
-        const s = midSummaries[String(d.id)];
-        if (!s || s.totalVolume <= 0 || s.trendPct >= 0) return false;
-      } else if (sortMode === "no_activity") {
-        if (!d.mid) return false;
-        const s = midSummaries[String(d.id)];
-        if (!s || s.totalVolume > 0) return false;
-      } else if (sortMode === "past_golive") {
+      if (sortMode === "past_golive") {
         // #1055 — filter to deals where expected go-live is in the past and not already closed/live
         const egl = (d as any).expectedGoLiveDate;
         const bs = (d as any).boardingStatus;
@@ -2457,6 +2219,7 @@ function PipelineWorkspace() {
       }
       return true;
     });
+    if(savedSort)return filtered;
 
     if (sortMode === "urgency") {
       // #1199 — Urgency = volume score + go-live proximity score
@@ -2493,7 +2256,7 @@ function PipelineWorkspace() {
   const activeCohortCount = dealsResult && !hasLoadedSignalFilter
     ? OPEN_SALES_LEAD_STAGES.reduce((total, stage) => total + (dealsResult.stageDistribution[stage] ?? 0), 0) : null;
   const boardStages = focusedBoardStages({
-    onlyStages: activeCohort ? OPEN_SALES_LEAD_STAGES : null,
+    onlyStages: wonLast30Days ? ["Closed Won"] : activeCohort ? OPEN_SALES_LEAD_STAGES : null,
     stages: displayStages,
     showAll: showSecondaryStages,
     pinnedStage: stagePin.stage,
@@ -2530,14 +2293,14 @@ function PipelineWorkspace() {
   }
 
   return (
-    <CrmPage className="space-y-6">
+    <CrmPage className={"space-y-6 liberty-sales crm-domain-design"+(showBoardTools?" show-tools":"")}>
+      {archiveReview.dialog}{trashReview.dialog}
       {(selectedRecord.isError || selectedRecord.invalid) && <div role="alert">Requested record unavailable.
         {!selectedRecord.invalid && <Button onClick={()=>void selectedRecord.refetch()}>Retry selected record</Button>}
       </div>}
-      {/* #190 — Sticky header on scroll */}
-      {/* Pinned only where the toolbar leaves room for the board; below md it is taller than the screen and would cover every card. */}
-      <div className="lg:sticky lg:top-0 z-10 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80 -mx-2 px-2 pb-3">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+      {/* Keep controls in normal flow so they cannot cover the board in short viewports. */}
+      <div className="crm-pipeline-controls z-10 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80 -mx-2 px-2 pb-3">
+        <div className="crm-pipeline-header-layout flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div>
           <PageTitle className="text-2xl font-semibold" data-testid="text-pipeline-title">
             Sales Pipeline
@@ -2545,18 +2308,22 @@ function PipelineWorkspace() {
               <span className="ml-2 text-base font-normal text-muted-foreground" data-testid="text-pipeline-total-count">({dealsResult.total})</span>
             )}
           </PageTitle>
-          <ProductionScopeNote className="mt-1 max-w-xl" />
+          <div className="crm-pipeline-header-actions"><WorkflowHelp role={user?.role??""} openTour={openTour}/>{isManagerOrAdmin&&<RecordChangeActions kind="deal" ids={[]} allowFilterSelection/>}<ProductionScopeNote className="max-w-xl hidden md:block" /></div>
+          <div className="mt-2 flex gap-2 md:hidden">
+            <Button variant="outline" aria-expanded={showBoardTools} onClick={()=>setShowBoardTools(!showBoardTools)}>{showBoardTools?"Hide tools":"Filters and views"}</Button>
+            <Button onClick={()=>setCreateOpen(true)}><Plus size={16}/>New deal</Button>
           </div>
-        <div className="flex items-center gap-3 flex-wrap">
+          </div>
+        <div className="liberty-board-tools flex items-center gap-3 flex-wrap">
           <div className="flex items-center gap-2" data-testid="toggle-show-archived-deals">
             <Switch
               checked={showArchived}
               onCheckedChange={setShowArchived}
-              aria-label="Show archived deals"
+              aria-label="Include archived opportunities and Trash"
               data-testid="switch-show-archived-deals"
             />
             <Label className="text-sm cursor-pointer" onClick={() => setShowArchived(!showArchived)}>
-              Show Archived
+              Include Archive / Trash
             </Label>
           </div>
           {/* #480 — Hide empty stages */}
@@ -2575,11 +2342,11 @@ function PipelineWorkspace() {
           <div className="flex items-center gap-2" data-testid="toggle-unassigned-only">
             <Switch
               checked={showUnassignedOnly}
-              onCheckedChange={setShowUnassignedOnly}
+              onCheckedChange={v=>{if(v)setRepEmailFilter("");setShowUnassignedOnly(v)}}
               aria-label="Show unassigned deals only"
               data-testid="switch-unassigned-only"
             />
-            <Label className="text-sm cursor-pointer" onClick={() => setShowUnassignedOnly(v => !v)}>
+            <Label className="text-sm cursor-pointer" onClick={() => {if(!showUnassignedOnly)setRepEmailFilter("");setShowUnassignedOnly(v => !v)}}>
               Unassigned
             </Label>
           </div>
@@ -2589,7 +2356,7 @@ function PipelineWorkspace() {
               variant={viewMode === "kanban" ? "secondary" : "ghost"}
               size="sm" className="h-8 px-3 rounded-none text-xs"
               onClick={() => setViewMode("kanban")}
-              data-testid="button-view-kanban"
+              aria-pressed={viewMode === "kanban"} data-testid="button-view-kanban"
             >
               Kanban
             </Button>
@@ -2597,11 +2364,12 @@ function PipelineWorkspace() {
               variant={viewMode === "list" ? "secondary" : "ghost"}
               size="sm" className="h-8 px-3 rounded-none text-xs"
               onClick={() => setViewMode("list")}
-              data-testid="button-view-list"
+              aria-pressed={viewMode === "list"} data-testid="button-view-list"
             >
               List
             </Button>
           </div>
+          {wonLast30Days && <Button size="sm" variant="secondary" onClick={()=>{const params=new URLSearchParams(search);params.delete("won");navigatePipeline("/dashboard/pipeline"+(params.size?"?"+params:""));}}>Won in last 30 days ✕</Button>}
           {createdLast7Days && (
             <Button type="button" size="sm" variant="secondary" onClick={clearCreatedCohort} data-testid="pipeline-created-cohort" aria-label="Showing sales deals created in the last 7 days. Clear this filter.">
               Created in last 7 days ✕
@@ -2621,19 +2389,19 @@ function PipelineWorkspace() {
               <SelectItem value="no_activity" data-testid="sort-no-activity">No activity (MID idle)</SelectItem>
             </SelectContent>
           </Select>
+          {ownerOptions.isError&&<Button variant="outline" onClick={()=>ownerOptions.refetch()}>Owners unavailable · Retry</Button>}
           {/* #739 — Rep filter */}
-          {agentsList && agentsList.length > 0 && (
-            <Select value={repEmailFilter || "__all__"} onValueChange={v => setRepEmailFilter(v === "__all__" ? "" : v)}>
+          {isManagerOrAdmin && (
+            <Select value={repEmailFilter || "__all__"} onValueChange={v => {setShowUnassignedOnly(false);setRepEmailFilter(v === "__all__" ? "" : v)}}>
               <SelectTrigger aria-label="Filter pipeline by representative" className="h-9 w-[160px]" data-testid="select-pipeline-rep-filter">
                 <SelectValue placeholder="All reps" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="__all__">All reps</SelectItem>
-                {(agentsList || []).filter((a: any) => a.status === "active").map((agent: any) => (
-                  <SelectItem key={agent.id} value={agent.email}>
-                    {agent.firstName} {agent.lastName}
-                  </SelectItem>
-                ))}
+                {ownerOptions.data?.map(owner=>{
+                  const person=agentsList?.find(a=>a.email.toLowerCase()===owner);
+                  return <SelectItem key={owner} value={owner}>{person?`${person.firstName} ${person.lastName} · ${owner}`:owner}</SelectItem>
+                })}
               </SelectContent>
             </Select>
           )}
@@ -2698,8 +2466,8 @@ function PipelineWorkspace() {
                   priorityScore: d.priorityScore,
                   estVolume: d.totalVolume || "",
                   estProfit: d.estimatedGrossProfitMonthly || "",
-                  followUp: d.nextFollowUp ? new Date(d.nextFollowUp).toLocaleDateString() : "",
-                  createdAt: d.createdAt ? new Date(d.createdAt).toLocaleDateString() : "",
+                  followUp: d.nextFollowUp ? formatBusinessDateTime(d.nextFollowUp) : "",
+                  createdAt: d.createdAt ? formatBusinessDateTime(d.createdAt) : "",
                 };
               });
               exportToCSV(exportData, "deals", [
@@ -2760,16 +2528,8 @@ function PipelineWorkspace() {
               </div>
               <div className="space-y-2">
                 <Label>Stage</Label>
-                <Select value={newDeal.stage} onValueChange={(v) => setNewDeal({ ...newDeal, stage: v })}>
-                  <SelectTrigger data-testid="select-stage">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {SALES_STAGES.map((s) => (
-                      <SelectItem key={s} value={s}>{s}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <Input value="New Lead" readOnly data-testid="select-stage"/>
+                <p className="text-xs text-muted-foreground">Change the stage after the deal is created.</p>
               </div>
               <div className="space-y-2">
                 <Label>Offer Path</Label>
@@ -2819,7 +2579,7 @@ function PipelineWorkspace() {
         </Dialog>
         </div>
       </div>
-      </div>{/* end sticky header */}
+      </div>{/* end pipeline controls */}
 
       {selectedDealIds.size > 0 && (
         <div className="flex items-center gap-3 flex-wrap" data-testid="pipeline-bulk-bar">
@@ -2872,12 +2632,18 @@ function PipelineWorkspace() {
                              toast({ title: "Cannot assign agent", description: "This agent has no ownership email.", variant: "destructive" });
                              return;
                            }
-                          await Promise.all(
-                            Array.from(selectedDealIds).map(id =>
-                               apiRequest("PUT", `/api/deals/${id}`, { owner: agent.email })
-                            )
-                          );
-                          queryClient.invalidateQueries({ queryKey: ["/api/deals"] });
+                          const chosen=(deals??[]).filter(r=>selectedDealIds.has(r.id));
+                          if(chosen.length!==selectedDealIds.size||chosen.length>500||chosen.some(r=>r.archivedAt)){
+                            toast({title:"Select up to 500 visible active deals.",variant:"destructive"});return;
+                          }
+                          if(!window.confirm("Assign "+chosen.length+" deals to "+agent.email+"? Existing deal shares end when ownership changes. Contact and task owners stay the same."))return;
+                          try{
+                            const items=chosen.map(r=>({id:r.id,owner:r.owner??null,updatedAt:r.updatedAt?new Date(r.updatedAt).toISOString():null}));
+                            const result=await(await apiRequest("POST","/api/records/deal-owners",{commandId:crypto.randomUUID(),expectedActorId:user?.id,expectedAccountVersion:user?.accountVersion,owner:agent.email,items})).json();
+                            setSelectedDealIds(new Set());
+                            toast({title:result.changed+" deals reassigned",description:result.unchanged+" already assigned"});
+                          }catch(error){toast({title:"Review deal ownership",description:error instanceof Error?error.message:"Could not confirm changes.",variant:"destructive"});}
+                          finally{await queryClient.invalidateQueries({predicate:q=>/^\/api\/(deals|home|collaborations|pipeline-owner-options|search)/.test(String(q.queryKey[0]))})}
                         }}
                       >
                         {agent.firstName} {agent.lastName}
@@ -2886,15 +2652,18 @@ function PipelineWorkspace() {
                   </DropdownMenuSubContent>
                 </DropdownMenuSub>
               )}
-              <DropdownMenuItem
+              {!isManagerOrAdmin && <DropdownMenuItem
                 data-testid="button-bulk-archive"
-                onClick={() => bulkArchiveMutation.mutate(Array.from(selectedDealIds))}
+                onClick={() => {bulkArchiveMutation.mutate(Array.from(selectedDealIds))}}
               >
                 <Archive className="w-4 h-4 mr-2" />
                 Archive Selected
-              </DropdownMenuItem>
+              </DropdownMenuItem>}
             </DropdownMenuContent>
           </DropdownMenu>
+          <RecordChangeActions kind="deal" ids={Array.from(selectedDealIds)} onChanged={()=>setSelectedDealIds(new Set())}/>
+          {isManagerOrAdmin && <RecoveryActions kind="deal" ids={Array.from(selectedDealIds)}
+            onChanged={n=>{setSelectedDealIds(new Set());toast({title:"Updated "+n+" deals locally"});}}/>}
           <Button
             variant="ghost"
             size="sm"
@@ -2945,16 +2714,19 @@ function PipelineWorkspace() {
 
       <SavedFilterBar
         entityType="deal"
-        currentFilters={{ showArchived: String(showArchived) }}
+        currentFilters={{showArchived:String(showArchived),verticalFilter,offerPathFilter,repEmailFilter,hideEmptyStages,showUnassignedOnly,viewMode}}
         onApplyFilter={(filters) => {
-          setShowArchived(filters.showArchived === "true");
+          setSelectedDealIds(new Set());setShowArchived(filters.showArchived==="true");
+          setVerticalFilter(String(filters.verticalFilter??""));setOfferPathFilter(String(filters.offerPathFilter??""));
+          setRepEmailFilter(user?.role==="agent"||filters.showUnassignedOnly===true?"":String(filters.repEmailFilter??""));
+          setHideEmptyStages(filters.hideEmptyStages===true);setShowUnassignedOnly(filters.showUnassignedOnly===true);
+          setViewMode(filters.viewMode==="list"?"list":"kanban");
         }}
       />
-      {hasLoadedSignalFilter&&<CrmDataState state={midSummaryError?"unavailable":"degraded"}
-        message={`${midSummaryError?"Processing summaries unavailable.":"Loaded processing-signal filter."} Only deals with known processing summaries are classified. Missing summaries are unknown, not zero activity; matching population totals are unavailable.`}
-        onRetry={midSummaryError?()=>void refetchMidSummaries():undefined}/>}
+      {["trending_down","no_activity"].includes(sortMode)&&<p className="text-xs text-muted-foreground">Complete authorized population. Signal cohorts require all 30 completed UTC days of finite registered-MID observations. Missing or sparse evidence is unknown and excluded.</p>}
       {agentsError&&<CrmDataState state="unavailable" message="Rep choices unavailable. The current Pipeline scope remains in effect; this is not an empty team." onRetry={()=>void refetchAgents()}/>}
 
+      <details className="rounded-lg border bg-card px-3"><summary className="py-3 text-sm font-medium cursor-pointer">Stage counts, upcoming dates and rep activity</summary>
       {/* #228 — Stage count summary bar above the kanban board */}
       {displayStages.length > 0 && deals && (
         <div className="flex flex-wrap gap-2 text-xs" data-testid="pipeline-stage-summary">
@@ -3082,58 +2854,54 @@ function PipelineWorkspace() {
         );
       })()}
 
+      </details>
       {/* #450 — Flat list view of deals */}
       {viewMode === "list" && (() => {
         const allVisibleDeals = (stagePin.stage ? [stagePin.stage] : displayStages).flatMap(s => getDealsByStage(s));
-        const sorted = [...allVisibleDeals].sort((a, b) => {
+        const legacySorted = [...allVisibleDeals].sort((a, b) => {
           if (listSortField === "volume") return ((b as any).totalVolume || 0) - ((a as any).totalVolume || 0);
           if (listSortField === "stage") return (a.stage || "").localeCompare(b.stage || "");
           if (listSortField === "owner") return ((a as any).owner || "").localeCompare((b as any).owner || "");
           return new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime();
         });
+        const visibleIds=new Set(allVisibleDeals.map(d=>d.id));
+        const sorted=savedSort?(deals??[]).filter(d=>visibleIds.has(d.id)):legacySorted;
         return (
           <div className="space-y-2" data-testid="pipeline-list-view">
-            <div className="flex items-center gap-2 text-xs text-muted-foreground mb-1">
-              <span>Sort:</span>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground mb-1">
+              <span>{savedPipelineLayout.sorts.length?"Saved-view order active — edit or reset it to use these controls":"Sort"}</span>
               {([["updatedAt","Recent"], ["stage","Stage"], ["volume","Volume"], ["owner","Owner"]] as const).map(([k, label]) => (
-                <button key={k} onClick={() => setListSortField(k as any)}
+                <button key={k} disabled={!!savedPipelineLayout.sorts.length} title={savedPipelineLayout.sorts.length?"Edit or reset the saved-view sort first":undefined} onClick={() => setListSortField(k as any)}
                   className={`px-2 py-0.5 rounded border ${listSortField === k ? "bg-secondary border-primary text-primary" : "border-border"}`}
                   data-testid={`sort-list-${k}`}
                 >{label}</button>
               ))}
             </div>
-            <div className="overflow-x-auto rounded-md border">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="text-xs text-muted-foreground bg-muted/40 border-b">
-                    <th className="text-left px-3 py-2">Deal</th>
-                    <th className="text-left px-3 py-2">Stage</th>
-                    <th className="text-left px-3 py-2">Owner</th>
-                    <th className="text-right px-3 py-2">Volume</th>
-                    <th className="text-left px-3 py-2">Follow-up</th>
-                    <th className="text-left px-3 py-2">Updated</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {sorted.map(deal => {
-                    const identity = getDealCardIdentity(deal, deal.contactId);
-                    return (
-                      <tr key={deal.id} onClick={() => openDealDetail(deal)} className="cursor-pointer hover:bg-muted/30 border-b last:border-0 transition-colors" data-testid={`list-row-deal-${deal.id}`}>
-                        <td className="px-3 py-2 font-medium max-w-[200px] truncate">{identity.primary}</td>
-                        <td className="px-3 py-2">
-                          <span className={`inline-block w-2 h-2 rounded-full mr-1.5 ${STAGE_COLORS[deal.stage] || "bg-slate-400"}`} />
-                          {deal.stage}
-                        </td>
-                        <td className="px-3 py-2 text-muted-foreground text-xs">{(deal as any).owner || "—"}</td>
-                        <td className="px-3 py-2 text-right text-xs font-mono">{(deal as any).totalVolume ? `$${Number((deal as any).totalVolume).toLocaleString()}` : "—"}</td>
-                        <td className="px-3 py-2 text-xs">{deal.nextFollowUp ? new Date(deal.nextFollowUp).toLocaleDateString() : "—"}</td>
-                        <td className="px-3 py-2 text-xs text-muted-foreground">{deal.updatedAt ? new Date(deal.updatedAt).toLocaleDateString() : "—"}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <SavedDealsTable caption="Opportunities in the current pipeline view" rows={sorted} density="standard" pinIdentity
+              className="crm-pipeline-record-table" testId="pipeline-deals" onRowClick={openDealDetail}
+              columns={[
+                {id:"name",label:"Deal",render:deal=><div><button className="crm-record-name min-h-11 text-left font-medium underline-offset-4 hover:underline"
+                  title={getDealCardIdentity(deal,deal.contactId).primary} data-testid={`list-row-deal-${deal.id}`}
+                  onClick={()=>openDealDetail(deal)}>{getDealCardIdentity(deal,deal.contactId).primary}</button><div className="flex flex-wrap gap-2" onClick={event=>event.stopPropagation()}>{deal.archivedAt?<><span>{retentionLabel(retentionStates[deal.id])}</span><Button variant="outline" size="sm" onClick={()=>isManagerOrAdmin?trashReview.review("restore",[deal.id]):restoreDealMutation.mutate(deal.id)}>Restore</Button></>:<><Button variant="outline" size="sm" onClick={()=>archiveDealMutation.mutate(deal.id)}>Archive</Button>{isManagerOrAdmin&&<Button variant="outline" size="sm" data-testid={`list-trash-deal-${deal.id}`} onClick={()=>trashReview.review("trash",[deal.id])}>Delete to Trash</Button>}</>}</div></div>},
+                {id:"stage",label:"Stage",render:deal=><span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className={`inline-block h-2 w-2 shrink-0 rounded-full ${STAGE_COLORS[deal.stage] || "bg-slate-400"}`}/>{deal.stage}</span>},
+                {id:"owner",label:"Owner",render:deal=><span className="text-muted-foreground">{(deal as any).ownerName || ((deal as any).owner?"Owner name unavailable":"Unassigned")}</span>},
+                {id:"volume",label:"Volume",cellClassName:"text-right font-mono",render:deal=>(deal as any).totalVolume?`$${Number((deal as any).totalVolume).toLocaleString()}`:"—"},
+                {id:"follow-up",label:"Follow-up",render:deal=>deal.nextFollowUp?formatBusinessDateTime(deal.nextFollowUp):"—"},
+                {id:"updated",label:"Updated",render:deal=>deal.updatedAt?formatBusinessDateTime(deal.updatedAt):"—"},
+              ]}
+              mobileCard={deal=><div className="crm-pipeline-mobile-record rounded-lg border bg-card p-3">
+                <button className="crm-record-name min-h-11 text-left font-semibold" onClick={()=>openDealDetail(deal)}
+                  data-testid={`mobile-open-deal-${deal.id}`} title={getDealCardIdentity(deal,deal.contactId).primary}>{getDealCardIdentity(deal,deal.contactId).primary}</button>
+                <dl className="mt-2 grid grid-cols-2 gap-3 text-sm">
+                  <div><dt className="text-xs text-muted-foreground">Stage</dt><dd>{deal.stage}</dd></div>
+                  <div><dt className="text-xs text-muted-foreground">Owner</dt><dd className="break-words">{(deal as any).ownerName || ((deal as any).owner?"Owner name unavailable":"Unassigned")}</dd></div>
+                  <div><dt className="text-xs text-muted-foreground">Volume</dt><dd>{(deal as any).totalVolume?`$${Number((deal as any).totalVolume).toLocaleString()}`:"—"}</dd></div>
+                  <div><dt className="text-xs text-muted-foreground">Follow-up</dt><dd>{deal.nextFollowUp?formatBusinessDateTime(deal.nextFollowUp):"—"}</dd></div>
+                  <div><dt className="text-xs text-muted-foreground">Updated</dt><dd>{deal.updatedAt?formatBusinessDateTime(deal.updatedAt):"—"}</dd></div>
+                </dl>
+                <div className="mt-3 flex flex-wrap gap-2" onClick={event=>event.stopPropagation()}>{deal.archivedAt?<Button variant="outline" onClick={()=>isManagerOrAdmin?trashReview.review("restore",[deal.id]):restoreDealMutation.mutate(deal.id)}>Restore {retentionLabel(retentionStates[deal.id])}</Button>:<><Button variant="outline" onClick={()=>archiveDealMutation.mutate(deal.id)}>Archive</Button>{isManagerOrAdmin&&<Button variant="outline" data-testid={`mobile-trash-deal-${deal.id}`} onClick={()=>trashReview.review("trash",[deal.id])}>Delete to Trash</Button>}</>}</div>
+              </div>}
+            />
           </div>
         );
       })()}
@@ -3199,6 +2967,9 @@ function PipelineWorkspace() {
                   openDealDetail={openDealDetail}
                   archiveDealMutation={archiveDealMutation}
                   restoreDealMutation={restoreDealMutation}
+                  onTrash={isManagerOrAdmin?id=>trashReview.review("trash",[id]):undefined}
+                  onRestore={isManagerOrAdmin?id=>trashReview.review("restore",[id]):undefined}
+                  retentionStates={retentionStates}
                   getDealCardIdentity={getDealCardIdentity}
                   getContactVertical={getContactVertical}
                   getContactEmployeeCount={getContactEmployeeCount}
@@ -3250,6 +3021,8 @@ function PipelineWorkspace() {
           </DialogHeader>
           {selectedDeal && (
             <div className="space-y-4 pt-2">
+              <ShareRecord key={selectedDeal.id} kind="deal" recordId={selectedDeal.id}/>
+              <OpportunityHandoffReview key={`handoff:${selectedDeal.id}`} dealId={selectedDeal.id}/>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
                 {(() => {
                   const detailPrimary = getDealCardIdentity(selectedDeal, selectedDeal.contactId).primary;
@@ -3260,14 +3033,14 @@ function PipelineWorkspace() {
                         <span className="text-muted-foreground">Contact</span>
                         {/* #503 — Clickable link to contact profile */}
                         {selectedDeal.contactId ? (
-                          <a
+                          <DashboardLink
                             href={`/dashboard/contacts/${selectedDeal.contactId}`}
                             className="font-medium text-primary hover:underline"
                             data-testid="text-detail-contact"
                             onClick={e => { e.preventDefault(); navigatePipeline(`/dashboard/contacts/${selectedDeal.contactId}`); }}
                           >
-                            {detailPrimary}
-                          </a>
+                            {detailContact?.firstName?.trim() || detailPrimary}
+                          </DashboardLink>
                         ) : (
                           <div className="font-medium" data-testid="text-detail-contact">{detailPrimary}</div>
                         )}
@@ -3291,7 +3064,7 @@ function PipelineWorkspace() {
                 <div>
                   <span className="text-muted-foreground">Created</span>
                   <div className="font-medium" data-testid="text-detail-created">
-                    {selectedDeal.createdAt ? new Date(selectedDeal.createdAt).toLocaleDateString() : "N/A"}
+                    {selectedDeal.createdAt ? formatBusinessDateTime(selectedDeal.createdAt) : "N/A"}
                   </div>
                 </div>
                 <div>
@@ -3469,11 +3242,11 @@ function PipelineWorkspace() {
               {(selectedDeal as any).archivedAt && (
                 <div className="flex items-center gap-2 p-2 rounded-md bg-muted">
                   <Archive className="w-4 h-4 text-muted-foreground" />
-                  <span className="text-sm text-muted-foreground flex-1">This deal is archived</span>
+                  <span className="text-sm text-muted-foreground flex-1">{retentionLabel(retentionStates[selectedDeal.id])} · local opportunity</span>
                   <Button
                     size="sm"
                     variant="outline"
-                    onClick={() => { restoreDealMutation.mutate(selectedDeal.id); setDetailOpen(false); }}
+                    onClick={() => {setDetailOpen(false);isManagerOrAdmin?trashReview.review("restore",[selectedDeal.id]):restoreDealMutation.mutate(selectedDeal.id)}}
                     data-testid="button-restore-deal-detail"
                   >
                     <RotateCcw className="w-4 h-4 mr-1" /> Restore
@@ -3510,7 +3283,7 @@ function PipelineWorkspace() {
                     </div>
                   ) : uwTasksLoading ? <p role="status">Loading underwriting work…</p> : uwTasks.length === 0 ? (
                     <p className="text-xs text-muted-foreground">
-                      No checklist items yet. Items are auto-created when this deal enters an underwriting stage.
+                      No checklist items are visible for this opportunity.
                     </p>
                   ) : (
                     <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
@@ -3518,28 +3291,25 @@ function PipelineWorkspace() {
                         <div key={task.id} className="flex items-start gap-2 text-sm">
                           <button
                             type="button"
-                            className={`mt-0.5 w-4 h-4 rounded border flex-shrink-0 flex items-center justify-center transition-colors ${
+                            className={`size-11 rounded border flex-shrink-0 flex items-center justify-center transition-colors ${
                               task.status === "completed"
                                 ? "bg-green-500 border-green-500 text-white"
                                 : "border-muted-foreground/40 hover:border-primary"
                             }`}
-                            onClick={() => {
-                              const newStatus = task.status === "completed" ? "pending" : "completed";
-                              apiRequest("PATCH", `/api/deals/${selectedDeal!.id}/underwriting-tasks/${task.id}`, { status: newStatus })
-                                .then(() => refetchUwTasks())
-                                .catch(() => {});
-                            }}
+                            aria-label={`${task.status === "completed" ? "Reopen" : "Complete"} ${task.title}`}
+                            disabled={checklistChange.isPending}
+                            onClick={() => checklistChange.mutate({dealId:selectedDeal.id,task})}
                             data-testid={`uw-task-toggle-${task.id}`}
                           >
                             {task.status === "completed" && <CheckCircle2 className="w-3 h-3" />}
                           </button>
                           <div className="min-w-0 flex-1">
                             <span className={task.status === "completed" ? "line-through text-muted-foreground" : ""}>
-                              {task.title}
+                              {task.title}{task.status === "skipped" ? " (skipped)" : ""}
                             </span>
                             {task.dueDate && (
                               <span className="text-xs text-muted-foreground ml-1.5">
-                                (due {new Date(task.dueDate).toLocaleDateString()})
+                                (due {formatBusinessDateTime(task.dueDate)})
                               </span>
                             )}
                           </div>
@@ -3574,7 +3344,8 @@ function PipelineWorkspace() {
                 </div>
               )}
 
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex flex-wrap justify-end gap-2 pt-2">
+                {isManagerOrAdmin&&!(selectedDeal as any).archivedAt&&<Button variant="outline" data-testid="button-trash-deal-detail" onClick={()=>{setDetailOpen(false);trashReview.review("trash",[selectedDeal.id])}}>Delete to Trash</Button>}
                 {!(selectedDeal as any).archivedAt && (
                   <Button
                     variant="outline"

@@ -1243,7 +1243,8 @@ try {
     } finally {
       await h.pool.query(`UPDATE inbound_requests SET deal_id=NULL WHERE id=$1`, [statementRequest.id]);
       await h.pool.query(`UPDATE statement_upload_commands SET status=$2, result=$3::jsonb WHERE request_id=$1`, [refs.statementKey, original.status, original.result === null ? null : JSON.stringify(original.result)]);
-      await h.pool.query(`DELETE FROM deals WHERE id=$1`, [dealId]);
+      // Retire the fixture without deleting its append-only movement history.
+      await h.pool.query(`UPDATE deals SET archived_at=now() WHERE id=$1`, [dealId]);
     }
   });
 

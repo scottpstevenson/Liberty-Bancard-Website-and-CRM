@@ -1,3 +1,4 @@
+import {WorkflowOwner,WorkflowReplay} from "@/components/crm/WorkflowEvidence";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -93,7 +94,7 @@ export default function Workflows() {
   const [editClassification, setEditClassification] = useState("");
   const [editActions, setEditActions] = useState<ActionDef[]>([]);
 
-  const { data: workflows, isLoading, isError, refetch } = useQuery<Workflow[]>({ queryKey: ["/api/workflows"] });
+  const { data: workflows, isLoading, isError, refetch } = useQuery<Array<Workflow & {observation?:{runtime:string;lastSuccessAt:string|null;reason:string;owner:string;heartbeatAt:string|null;credentials:string;credentialSource:string;configured:string;blockedSteps?:Array<{step:number|null;action:string;state:string;fix:string;href:string|null}>}}>>({ queryKey: ["/api/workflows"] });
   // Run history is server-paged and searchable: one bounded page is read at a time, never the whole table.
   // Tab, search, status, page and the opened run are validated URL parameters (reload and Back/Forward keep them).
   const [activeTab, setActiveTab] = useUrlParam<string>("wf_tab", "workflows", raw => (["workflows", "runs"].includes(raw) ? raw : undefined));
@@ -453,12 +454,18 @@ export default function Workflows() {
                                 </Badge>
                               )}
                               <span className="text-xs text-muted-foreground">{wfActions.length} action{wfActions.length !== 1 ? "s" : ""}</span>
+                              <Badge variant="outline">{wf.observation?.configured ?? "Unknown"} · Runtime: {wf.observation?.runtime ?? "Unknown"}</Badge>
+                              <span className="text-xs text-muted-foreground">Last success: {wf.observation?.lastSuccessAt ? new Date(wf.observation.lastSuccessAt).toLocaleString() : "Not observed"}</span>
                             </div>
+                            <p className="text-xs text-muted-foreground mt-2">Owner: {wf.observation?.owner??"Not recorded"} · Worker heartbeat: {wf.observation?.heartbeatAt?new Date(wf.observation.heartbeatAt).toLocaleString():"Not observed"}</p>
+                            <p className="text-xs text-muted-foreground">Credentials: {wf.observation?.credentials??"unobserved"} · {wf.observation?.credentialSource}</p>
+                            {!!wf.observation?.blockedSteps?.length&&<ul className="mt-2 space-y-2 text-sm" aria-label="Blocked workflow step fixes">{wf.observation.blockedSteps.map((step,index)=><li key={index}><strong>{step.step?`Step ${step.step}`:step.action}</strong>: {step.fix}</li>)}</ul>}
+                            <WorkflowOwner id={wf.id} version={wf.version}/>
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
                           <div className="flex items-center gap-2">
-                            <span className="text-xs text-muted-foreground">{wf.retiredAt ? "Retired · history retained" : wf.enabled ? "Active" : "Disabled"}</span>
+                            <span className="text-xs text-muted-foreground">{wf.retiredAt ? "Retired · history retained" : wf.enabled ? "Published" : "Paused"}</span>
                             <Switch
                               checked={!!wf.enabled}
                               disabled={!!wf.retiredAt || toggleMutation.isPending}
@@ -643,7 +650,7 @@ export default function Workflows() {
               trigger.focus({ preventScroll: true });
             }
           }}>
-          {openRun ? <RunDetailBody run={openRun} workflowName={workflows?.find((w) => w.id === openRun.workflowId)?.name} asOf={runsFetchedAt} />
+          {openRun ? <><WorkflowReplay runId={openRun.id}/><RunDetailBody run={openRun} workflowName={workflows?.find((w) => w.id === openRun.workflowId)?.name} asOf={runsFetchedAt} /></>
             : (
               <>
                 <SheetHeader>
@@ -910,6 +917,7 @@ function RunDetailBody({ run, workflowName, asOf }: { run: WorkflowRun; workflow
   entries.forEach((e) => { if (typeof e?.step === "number" && e.step > 0) latest.set(`${e.step}:${e.action}`, e); });
   const steps = [...latest.values()].sort((a, b) => (a.step ?? 0) - (b.step ?? 0));
   const owed = steps.find((e) => ["failed", "blocked", "queued_no_ghl", "unknown_outcome"].includes(e.status ?? ""));
+  const triggerEvidence=(run.inputContext as {data?:{workflowTriggerEvidence?:{event?:string;definitionVersion?:number;observedAt?:string}}}|null)?.data?.workflowTriggerEvidence;
   const occurrence = (run as unknown as { occurrenceKey?: string | null }).occurrenceKey ?? null;
   // "Next owed step" is reserved for a CURRENT obligation with identity. A completed run, or one with no occurrence
   // identity, can only show a historical record: it is never offered a retry and never described as owed.
@@ -933,6 +941,9 @@ function RunDetailBody({ run, workflowName, asOf }: { run: WorkflowRun; workflow
         {row("Status", run.status ?? "unknown")}
         {row("Entity", run.entityType ? `${run.entityType} #${run.entityId}` : "None")}
         {row("Occurrence", occurrence ?? "No occurrence identity (older run)", true)}
+        {row("Captured trigger",triggerEvidence?.event??"Not recorded for this run")}
+        {row("Definition version",triggerEvidence?.definitionVersion==null?"Not recorded":String(triggerEvidence.definitionVersion))}
+        {row("Pinned action revision",run.inputPin??"Not recorded",true)}
         {row("Current step", String(run.currentStep ?? 0))}
         {row("Next run", run.nextRunAt ? new Date(run.nextRunAt).toLocaleString() : "None scheduled")}
         {row("Started", run.createdAt ? new Date(run.createdAt).toLocaleString() : "-")}

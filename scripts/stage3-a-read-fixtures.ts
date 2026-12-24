@@ -103,6 +103,11 @@ export async function certifyStage3Reads(ctx: {
   const scope = { actor: { role: "agent", email: agentEmail }, asOf: new Date("2026-10-03T12:00:00Z"), timezone: "America/New_York" };
   const list = await storage.getTasks({ scope });
   assert.deepEqual(new Set(list.filter(t => seeded.includes(t.id)).map(t => t.id)), expected);
+  const namedDeal = list.find(t => t.dealId === ownedDeal && seeded.includes(t.id));
+  assert.ok(namedDeal && "dealName" in namedDeal && namedDeal.dealName === prefix, "authorized task projects its deal name");
+  const contactName = await pool.query("SELECT trim(concat_ws(' ',first_name,last_name)) AS label FROM contacts WHERE id=$1", [owned]);
+  const namedContact = list.find(t => t.contactId === owned && seeded.includes(t.id));
+  assert.ok(namedContact && "contactName" in namedContact && namedContact.contactName === contactName.rows[0].label, "authorized task projects its contact name");
   assert.equal((await storage.getTasks({ scope: { ...scope, states: [] } })).length, 0);
   for (const timezone of ["UTC", "America/New_York"]) {
     const dateScope = { ...scope, timezone, states: ["open" as const], dueFrom: new Date("2026-10-03T11:00:00Z"), dueBefore: new Date("2026-10-03T12:00:00Z") };

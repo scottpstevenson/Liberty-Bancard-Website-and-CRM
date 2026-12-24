@@ -41,7 +41,7 @@ try {
   await seed("mine-onboarding","New Lead",agentEmail,{pipeline:"onboarding"});
   for(const stage of OPEN_SALES_LEAD_STAGES) assert.ok(stage.length>0);
 
-  const allOwnersOpen=5, agentOpen=3; // two mine + one unowned
+  const allOwnersOpen=5, agentOpen=2; // only two mine
   const command=(await storage.getDealAggregateStats()).openSalesProduction-before.openSalesProduction;
   assert.equal(command,allOwnersOpen,"Outreach Command: open production sales deals, all owners");
   for(const role of ["admin","manager"]) {
@@ -52,8 +52,8 @@ try {
   }
   const agent=await h.request("agent","GET","/api/kpi/summary");
   assert.equal(agent.status,200);
-  assert.equal(agent.body.pipeline.totalActive-kpiBefore.agent,agentOpen,"agent Dashboard: owned and unassigned open deals only");
-  assert.equal(agent.body.pipeline.totalActiveScope,"owned_or_unassigned","the narrower scope is declared, not implied");
+  assert.equal(agent.body.pipeline.totalActive-kpiBefore.agent,agentOpen,"agent Dashboard: owned open deals only");
+  assert.equal(agent.body.pipeline.totalActiveScope,"owned","the narrower scope is declared, not implied");
   // Worklist: contacts with an open production sales deal; one contact per deal here, so it equals the open-deal count.
   const leads=await readRevenueLeads({role:"admin",email:h.email("admin")},{limit:50,offset:0,search:`${h.prefix}-od-`});
   assert.equal(leads.total,allOwnersOpen,"Revenue leads worklist uses the same open definition");

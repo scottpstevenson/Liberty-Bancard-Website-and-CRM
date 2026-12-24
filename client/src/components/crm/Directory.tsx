@@ -16,7 +16,7 @@ type Row = {
 };
 type Inventory = Record<"shared_emails"|"archived"|"canonical"|"contacts"|"businesses"|"active"|"in_scope"|"locations"|"people"|"linked"|"matched"|"suggested"|"uncertain"|"reviewable"|"with_primary"|"websites"|"priority",string> & {saved:string|null;items:Row[]};
 
-function DirectoryPanel(){
+export function DirectoryPanel(){
   const [view,setView]=useState("priority");
   const [page,setPage]=useState(0);
   const query=useQuery<Inventory>({

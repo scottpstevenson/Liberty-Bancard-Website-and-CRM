@@ -79,13 +79,15 @@ try {
   assert.equal((await h.pool.query("SELECT tgenabled FROM pg_trigger WHERE tgname='consent_audit_append_only_guard'")).rows[0].tgenabled,"O");
   await assert.rejects(h.pool.query("UPDATE consent_audit_logs SET action='opt_out' WHERE id=$1",[evidence[0].id]),
     (e:any)=>e.code==="42501","the real installed append-only trigger denies mutation");
-  const frozen=await h.request("admin","POST","/api/admin/contacts/bulk-delete-snapshot",{contactIds:[a.id]});
-  assert.equal(frozen.status,200);
-  const preview=await h.request("admin","POST","/api/admin/contacts/bulk-hard-delete/preview",{snapshotId:frozen.body.snapshotId});
-  assert.equal(preview.status,200,JSON.stringify(preview.body));
-  assert.equal(preview.body.eligible.length,0);
-  assert.equal(preview.body.blocked[0].reason,"retention_contract_unverified");
-  const {executeDeleteBatch}=await import("../server/services/contact-deletion-service");
+  for(const [path,body] of [["bulk-delete-snapshot",{contactIds:[a.id]}],["bulk-hard-delete/preview",{snapshotId:randomUUID()}],["bulk-hard-delete",{snapshotId:randomUUID()}]] as const){
+    const denied=await h.request("admin","POST","/api/admin/contacts/"+path,body);
+    assert.equal(denied.status,403);
+    assert.match(denied.body.message,/Permanent deletion is disabled/);
+  }
+  const {inventoryDependencies,executeDeleteBatch}=await import("../server/services/contact-deletion-service");
+  const preview=await inventoryDependencies([a.id]);
+  assert.equal(preview.eligible.length,0);
+  assert.equal(preview.blocked[0].reason,"retention_contract_unverified");
   const attempt=await executeDeleteBatch([a.id],randomUUID());
   assert.equal(attempt.deleted,0);assert.equal(attempt.failed.length,1);
   assert.equal((await h.pool.query("SELECT count(*)::int n FROM consent_audit_logs WHERE contact_id=$1",[a.id])).rows[0].n,2);

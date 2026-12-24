@@ -92,8 +92,12 @@ const route = read("server/routes/merchants.ts");
 ok(route.includes('code: "INVALID_RECORD_SCOPE"'), "an unsupported recordScope is a 400, never a silent broadening");
 ok(route.includes("hiddenByRecordClass: page.hiddenByRecordClass"), "the response carries the hidden count");
 const model = read("server/services/merchant-application-read-model.ts");
-ok(model.includes('NON_PRODUCTION_CLASSES = ["test", "demo", "synthetic"]'), "only authoritative non-production classes are hidden");
-ok(!model.includes('"unknown"]') && model.includes("`unknown` is unreviewed, not test"), "unknown-class records stay visible");
+// The shared production identity scope now matches People. Unknown is retained
+// for review/history, not silently admitted into production. Registered HTTP/PG
+// corroboration (including the exact hidden count) is test-pr17-reporting-runtime.
+ok(model.includes('productionContactReference(sql`${merchantApplications.contactId}`)'), "applications use the shared production Contact identity authority");
+const identityScope=read('server/services/records-identity-scope.ts');
+ok(identityScope.includes("revenuePredicateSql(user,'contact',{recordClass:'production'})")&&model.includes('recordScope === "production" ? and(...conds, productionScope()) : unscoped'), "unknown/unlinked source history stays available only in the explicit all scope");
 ok(model.includes("productionScope()") && model.split("productionScope()").length >= 3, "the list and the pending count share the same scope rule");
 ok(model.includes("opts.recordScope === \"all\" ? \"all\" : \"production\""), "anything but all is production");
 

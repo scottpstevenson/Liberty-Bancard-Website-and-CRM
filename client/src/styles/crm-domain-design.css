@@ -1,0 +1,80 @@
+/* Scoped adoption of Liberty presentation contracts. No shell or global theme overrides. */
+.crm-domain-design { min-width: 0; }
+.crm-domain-design .crm-record-name { max-width: 100%; white-space: normal; overflow-wrap: anywhere; line-height: 20px; }
+.crm-domain-design .crm-record-name:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+/* Keep the person and row actions reachable while the other columns scroll. */
+.crm-domain-design .crm-contact-record-table [data-column="selection"] { width: 44px; min-width: 44px; }
+.crm-domain-design .crm-contact-record-table [data-column="name"] {
+  position: sticky; left: 44px; z-index: 1; min-width: 240px; max-width: 360px;
+  background: hsl(var(--card)); box-shadow: 1px 0 hsl(var(--border));
+}
+.crm-domain-design .crm-contact-record-table thead [data-column="name"] { z-index: 3; }
+.crm-domain-design .crm-contact-record-table [data-column="name"] > div { flex-wrap: nowrap; }
+.crm-domain-design .crm-contact-record-table [data-column="actions"] { min-width: 144px; }
+.crm-domain-design .crm-contact-record-table [data-column="company"] { min-width: 180px; }
+.crm-domain-design [data-testid="email-health-stats-bar"] > button { flex-direction: row; justify-content: flex-start; gap: 4px 8px; flex-wrap: wrap; padding: 8px 12px; min-height: 48px; text-align: left; }
+.crm-domain-design [data-testid="email-health-stats-bar"] > button > span { margin: 0; }
+.crm-domain-design [data-testid="email-health-stats-bar"] [data-testid^="stat-count-"] { font-size: 18px; }
+.crm-domain-design [data-testid="email-health-stats-bar"] [data-testid^="stat-pct-"] { margin-left: auto; }
+.crm-domain-design .crm-pipeline-controls { position: static; backdrop-filter: none; padding-bottom: 8px; }
+.crm-domain-design.liberty-sales > * + * { margin-top: 14px; }
+.crm-domain-design .liberty-board-tools { gap: 8px; align-items: center; }
+.crm-domain-design .liberty-board-tools > div { min-width: 0; }
+.crm-domain-design .crm-pipeline-record-table [data-column="name"] { min-width: 240px; max-width: 360px; }
+.crm-domain-design .crm-pipeline-record-table [data-column="stage"] { min-width: 180px; }
+.crm-domain-design .crm-pipeline-record-table [data-column="owner"] { min-width: 160px; }
+.crm-domain-design .crm-pipeline-record-table [data-column="volume"] { min-width: 112px; font-variant-numeric: tabular-nums; }
+.crm-domain-design [data-testid="pipeline-board"] { border-radius: var(--crm-surface-radius); }
+.crm-domain-design [data-testid^="stage-column-"] > div:first-child { align-items: flex-start; min-height: 52px; margin-bottom: 10px; }
+.crm-domain-design [data-testid^="text-deal-contact-"] { white-space: normal; overflow-wrap: anywhere; line-height: 20px; }
+.crm-domain-design [data-testid^="text-deal-owner-"] { overflow-wrap: anywhere; }
+.crm-domain-design [data-testid="contact-compact-header"] { border-bottom: 1px solid hsl(var(--border)); padding-bottom: 16px; }
+.crm-domain-design [data-testid="contact-next-action"] { padding: 10px 12px; border-left: 3px solid hsl(var(--crm-blue)); border-radius: 4px; background: hsl(var(--muted)); }
+.crm-domain-design [data-testid="contact-primary-actions"] { align-content: flex-start; }
+.crm-domain-design .crm-record-area-menu summary { list-style-position: inside; }
+.crm-domain-design .crm-record-area-menu .crm-contact-area-nav { display: flex; flex-wrap: wrap; border: 0; padding: 0; }
+.crm-domain-design .crm-contact-section-nav { padding-block: 4px 12px; }
+.crm-domain-design .crm-contact-section-nav [role="tablist"] { flex-wrap: nowrap; min-width: max-content; background: transparent; }
+.crm-domain-design .crm-contact-section-nav [role="tab"] { flex: none; white-space: nowrap; }
+.crm-domain-design.crm-company-record [data-testid^="company-contact-row-"] { min-height: 48px; align-items: flex-start; gap: 12px; }
+.crm-domain-design.crm-company-record a { overflow-wrap: anywhere; }
+.crm-domain-design.crm-account-workspace .crm-portfolio-table { max-height: 65dvh; scrollbar-gutter: stable; }
+.crm-domain-design.crm-account-workspace .crm-portfolio-table thead { position: sticky; top: 0; z-index: 2; background: hsl(var(--card)); }
+.crm-domain-design.crm-account-workspace .crm-portfolio-table :is(td,th) { padding: 4px 12px; height: 48px; }
+.crm-domain-design.crm-account-workspace .crm-portfolio-table :is(td,th):first-child { position: sticky; left: 0; z-index: 1; min-width: 220px; background: hsl(var(--card)); box-shadow: 1px 0 hsl(var(--border)); }
+@media (max-width: 1100px) {
+  .crm-domain-design [data-testid="contact-compact-header"] > div:first-child { flex-direction: column; }
+  .crm-domain-design [data-testid="contact-primary-actions"] { width: 100%; justify-content: flex-start; }
+}
+@media (max-width: 767px) {
+  .crm-domain-design .crm-contact-record-table .crm-record-name { align-items: flex-start; padding-block: 6px; }
+  .crm-domain-design .crm-pipeline-mobile-record { width: 100%; }
+  .crm-domain-design .crm-pipeline-mobile-record dd { overflow-wrap: anywhere; }
+  .crm-domain-design [data-testid="contact-primary-actions"] { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+  .crm-domain-design [data-testid="contact-primary-actions"] > :is(button,[role="button"]) { width: 100%; min-width: 0; padding-inline: 8px; }
+  .crm-domain-design [data-testid="contact-primary-actions"] > button[aria-label="Workflow guides and tour"] { width: 44px; }
+  .crm-domain-design [data-testid="contact-identities"] { gap: 8px; }
+  .crm-domain-design [data-testid="contact-identities"] > span { max-width: 100%; }
+  .crm-domain-design [data-testid="contact-authority-status"] { gap: 8px; }
+  .crm-domain-design.crm-company-record [data-testid^="company-contact-row-"] { flex-wrap: wrap; }
+}
+@media (max-height: 540px) {
+  .crm-domain-design .crm-pipeline-controls { position: static; }
+  .crm-domain-design.crm-account-workspace .crm-portfolio-table { max-height: none; }
+}
+
+@media (min-width: 1101px) {
+  .crm-domain-design [data-testid="contact-primary-actions"] { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); flex: 0 0 288px; }
+  .crm-domain-design [data-testid="contact-primary-actions"] > :last-child { grid-column: 1 / -1; }
+}
+.crm-domain-design .crm-record-name { text-wrap: pretty; }
+
+@media (max-width: 767px) {
+  .crm-contact-record [data-testid="contact-compact-header"] .crm-contact-area-nav {
+    display: flex;
+    flex-wrap: nowrap;
+    max-width: 100%;
+    overflow-x: auto;
+    scroll-padding-inline: 4px;
+  }
+}

@@ -40,6 +40,8 @@ const until=async(fn:()=>Promise<boolean>,label:string,tries=80)=>{for(let i=0;i
 const base=()=>h.base;
 try{
   await mkdir(dir,{recursive:true});
+  // Exercise a returning staff session. C4 separately verifies the first-login tour.
+  await h.pool.query("UPDATE users SET tour_completed_at=NOW() WHERE id LIKE $1",[h.prefix+"%"]);
   const tag=`c3b${randomUUID().replaceAll("-","").slice(0,8)}`;
   await h.pool.query(`INSERT INTO prospects(company_name,vertical) SELECT $1||'-'||lpad(g::text,4,'0'),'Automotive' FROM generate_series(1,620) g`,[tag]);
   b=await privateStage3Browser(h.base,h.sessions.get("admin")!.cookie,h.originalFetch,dir,{realInput:true,startupTimeoutMs:30000});
@@ -66,6 +68,10 @@ try{
   await b.click(viewButton(3));
   for(let i=0;i<40&&!(await url()).includes("canonicalView=records");i++) await settle();
   check((await url()).includes("canonicalView=records"),"clicking Records writes canonicalView=records");
+  await until(async()=>Boolean(await b!.evaluate(`(() => {
+    const tab = document.querySelector('${viewButton(6)}');
+    return tab && getComputedStyle(tab).pointerEvents !== "none";
+  })()`)), "Settings & Health accepts pointer events after the Records transition");
   await b.click(viewButton(6));
   for(let i=0;i<40&&!(await url()).includes("canonicalView=health");i++) await settle();
   check((await url()).includes("canonicalView=health"),"clicking Settings & Health writes canonicalView=health");
@@ -144,7 +150,7 @@ try{
       const fg=parse(cs.color),b=bg(t);const l1=lum(fg),l2=lum(b);const ratio=(Math.max(l1,l2)+0.05)/(Math.min(l1,l2)+0.05);
       const large=parseFloat(cs.fontSize)>=24||(parseFloat(cs.fontSize)>=18.66&&parseInt(cs.fontWeight)>=700);
       const key=cs.color+'|'+b.join(',')+'|'+cs.fontSize;if(seen.has(key))continue;seen.add(key);
-      out.push({text:t.textContent.trim().slice(0,30),ratio:Math.round(ratio*100)/100,need:large?3:4.5,pass:ratio>=(large?3:4.5)});}
+      out.push({text:t.textContent.trim().slice(0,30),foreground:fg,background:b,ratio:Math.round(ratio*100)/100,need:large?3:4.5,pass:ratio>=(large?3:4.5)});}
     return out;})()`;
   const contrast:Record<string,any[]>={};
   for(const mode of ["light","dark"]) {
@@ -152,6 +158,10 @@ try{
     await b.waitFor(/Total matching/);
     await b.evaluate(mode==="dark"?"document.documentElement.classList.add('dark')":"document.documentElement.classList.remove('dark')");
     await settle(400);
+    // Open the native disclosure in the active theme so the browser paints its children
+    // before measuring their color against the actual card background.
+    await b.click('[data-testid="lead-ops-maintenance-summary"]');
+    await until(async()=>!!await b!.evaluate(`document.querySelector('[data-testid="lead-ops-maintenance"]')?.open`),"maintenance controls visible");
     const rows=await b.evaluate(contrastScript) as any[];
     contrast[mode]=rows;
     const failing=rows.filter(r=>!r.pass);
@@ -229,7 +239,8 @@ try{
   check(await overflow()<=1,"Campaigns release fits a phone viewport");
   await b.screenshot("campaign-release-phone");
   await b.navigate("/dashboard/intake?tab=forms&intakeQueue=overdue");
-  await b.waitFor(/Intake Center/);
+  await b.waitFor(/Submissions/);
+  check(await b.evaluate("location.pathname + location.search") === "/dashboard/intake?tab=forms&intakeQueue=overdue","Submissions retains the overdue form filters");
   check(await overflow()<=1,"Intake priorities fit a phone viewport");
   await b.navigate("/dashboard/comms-hub?view=sales&salesFolder=junk");
   await b.waitFor(/Sales inbox/);
@@ -253,6 +264,7 @@ try{
     status.value = "waiting";
     status.dispatchEvent(new Event("change", { bubbles: true }));
   })()`);
+  await until(async()=>await b!.evaluate(`document.querySelector('article details button[type="submit"]')?.disabled===false`),"reply changes enable Save follow-up");
   await b.click('article details button[type="submit"]');
   await b.waitFor(/Follow-up saved/);
   const [salesWork] = (await h.pool.query(`SELECT owner_id,status FROM inbox_items WHERE source_namespace='audit:local' AND source_item_id='email:9999029'`)).rows;

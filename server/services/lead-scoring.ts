@@ -390,7 +390,12 @@ export function buildScoringInputs(
  * Apply scoring inputs to compute scores.
  * Pure function — no DB access, no side effects.
  */
-export function applyScoringInputs(inputs: ScoringInputs): ScoringOutput {
+// Scoring only needs engagement facts, never the contents of a message or call.
+export function applyScoringInputs(inputs: Pick<ScoringInputs,"contact"|"deal"> & {
+  emailLogs: Pick<EmailLog,"repliedAt"|"openedAt">[];
+  callLogs: Pick<CallLog,"outcome">[];
+  enrollments: Pick<SequenceEnrollment,"contactId">[];
+}): ScoringOutput {
   const { contact, deal, emailLogs, callLogs, enrollments } = inputs;
 
   const revPotential = calculateRevenuePotential(contact, deal);

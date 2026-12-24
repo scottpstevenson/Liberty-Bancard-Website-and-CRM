@@ -6,12 +6,15 @@ import { STAFF_TEST_TASK_SOURCE } from "@shared/staff-test-label";
 
 export type TaskReadScope = {
   actor?: { role?: string; email?: string | null };
+  intakeReviewTaskId?: number;
   recordClass?: "production" | "test" | "demo" | "all";
   states?: readonly ("open" | "in_progress" | "completed" | "cancelled")[];
   asOf: Date;
   timezone: string;
   dueFrom?: Date; dueBefore?: Date;
   dealId?: number; source?: "sla" | "manual";
+  /** Checklist tasks may link only the deal. Mirror validateLinks for its contact. */
+  requireDealContactAccess?: boolean;
   /** Retained command receipt authorization only; never exposed by list APIs. */
   includeDeletedForCommand?: boolean;
 };
@@ -33,20 +36,30 @@ export function taskReadPredicate(scope: TaskReadScope): SQL {
   const recordClass = scope.recordClass ?? "production";
   const agent = scope.actor?.role === "agent";
   const owner = scope.actor?.email ?? "";
+  // An explicit staff-only exact-task read may follow the durable intake task
+  // link before orchestration is ready or has stamped its request receipt.
+  const review = scope.intakeReviewTaskId && ["admin", "manager"].includes(scope.actor?.role ?? "")
+    ? sql`(${tasks.id}=${scope.intakeReviewTaskId} AND ${tasks.source}=${STAFF_TEST_TASK_SOURCE} AND EXISTS
+        (SELECT 1 FROM intake_operations io WHERE io.task_id=${tasks.id}))`
+    : sql`false`;
   const contactFilter = (alias: string) => sql`
     ${sql.raw(`${alias}.archived_at`)} IS NULL
-    ${recordClass !== "all" ? sql`AND ${sql.raw(`${alias}.record_class`)}=${recordClass}` : sql``}
-    ${recordClass === "production" ? sql`AND NOT ${sql.raw(syntheticQaIdentitySql(alias))}` : sql``}
+    ${recordClass !== "all" ? sql`AND (${sql.raw(`${alias}.record_class`)}=${recordClass} OR ${review})` : sql``}
+    ${recordClass === "production" ? sql`AND (NOT ${sql.raw(syntheticQaIdentitySql(alias))} OR ${review})` : sql``}
     ${agent ? sql`AND ${sql.raw(`${alias}.assigned_to`)}=${owner}` : sql``}`;
   return and(
     scope.includeDeletedForCommand ? undefined : sql`${tasks.deletedAt} IS NULL`,
     // Work created for a labelled staff-test submission keeps its history but never shows in production queues.
-    recordClass === "production" ? sql`COALESCE(${tasks.source}, '') <> ${STAFF_TEST_TASK_SOURCE}` : undefined,
+    recordClass === "production" ? sql`(COALESCE(${tasks.source}, '') <> ${STAFF_TEST_TASK_SOURCE} OR ${review})` : undefined,
     sql`(${tasks.contactId} IS NULL OR EXISTS(SELECT 1 FROM contacts tc
       WHERE tc.id=${tasks.contactId} AND ${contactFilter("tc")}))`,
     sql`(${tasks.dealId} IS NULL OR EXISTS(SELECT 1 FROM deals td WHERE td.id=${tasks.dealId}
       AND td.archived_at IS NULL
-      ${recordClass !== "all" ? sql`AND td.record_class=${recordClass}` : sql``}
+      ${recordClass !== "all" ? sql`AND (td.record_class=${recordClass} OR ${review})` : sql``}
+      ${scope.requireDealContactAccess ? sql`
+        AND (${tasks.contactId} IS NULL OR ${tasks.contactId}=td.contact_id)
+        AND (td.contact_id IS NULL OR EXISTS(SELECT 1 FROM contacts tdc
+          WHERE tdc.id=td.contact_id AND ${contactFilter("tdc")}))` : sql``}
       ${agent ? sql`AND td.owner=${owner}` : sql``}))`,
     sql`(${tasks.ticketId} IS NULL OR EXISTS(SELECT 1 FROM tickets tt JOIN contacts ttc ON ttc.id=tt.contact_id
       WHERE tt.id=${tasks.ticketId} AND ${contactFilter("ttc")}))`,
@@ -115,4 +128,10 @@ export async function readTaskDigestFacts(scope: TaskReadScope, completedSince: 
   return { ...row, contract: { version: 1, population: "scoped_non_deleted_tasks", actorScope: "management",
     recordClass: scope.recordClass ?? "production", asOf: scope.asOf.toISOString(), timezone: scope.timezone,
     snapshot: "statement", completedSince: completedSince.toISOString() } };
+}
+/** Narrower than a generic task read. Apply before locking and receipt replay. */
+export function underwritingTaskPredicate(dealId: number) {
+  return and(eq(tasks.dealId,dealId),eq(tasks.source,"underwriting"),
+    sql`${tasks.deletedAt} IS NULL AND crm_work_is_active('task',${tasks.id})
+      AND (${tasks.ticketId} IS NULL OR crm_work_is_active('ticket',${tasks.ticketId}))`);
 }

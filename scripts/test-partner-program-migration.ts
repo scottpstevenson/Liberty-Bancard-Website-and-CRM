@@ -105,12 +105,12 @@ async function exists(client: Client, relation: string) {
 async function count(client: Client, table: string) {
   return Number((await client.query(`SELECT count(*)::int n FROM ${table}`)).rows[0].n);
 }
-/** One digest per table over every column of every row, ordered, so any changed value or row shows up. */
+/** Compare every legacy field and row in order. The new edit version has its own initialization assertion. */
 async function checksums(client: Client, tables: Array<[string, string]>, only: Record<string, string> = {}) {
   const out: Record<string, string> = {};
   for (const [table, order] of tables) {
     const where = only[table] ? `WHERE t.id = '${only[table]}'` : "";
-    out[table] = (await client.query(`SELECT md5(coalesce(string_agg(t::text, '|' ORDER BY t.${order}), '')) AS d FROM ${table} t ${where}`)).rows[0].d;
+    out[table] = (await client.query(`SELECT md5(coalesce(string_agg(${table==="contacts"?"(to_jsonb(t)-'edit_version')::text":"t::text"}, '|' ORDER BY t.${order}), '')) AS d FROM ${table} t ${where}`)).rows[0].d;
   }
   return out;
 }
@@ -304,7 +304,8 @@ try {
     equal(after.length, cleanLedger.length, "upgrade reaches the same complete journal as a fresh install");
     equal(after.slice(priorLedger.length,priorLedger.length+3).map((r:any)=>r.hash),[hash0384,hash0385,hash0386],"the first added rows are the exact 0384,0385,0386 hashes in order");
     await checksAreValidated(client, "upgrade");
-    equal(await checksums(client, LEGACY_TABLES), beforeChecksums, "partners, referrals, commission tiers, users and contacts are byte-identical before and after the upgrade");
+    equal((await client.query("SELECT count(*)::int AS bad FROM contacts WHERE edit_version IS DISTINCT FROM 1")).rows[0].bad,0,"historic contact versions initialize to one");
+    equal(await checksums(client, LEGACY_TABLES), beforeChecksums, "all legacy partner, referral, tier, user and contact values are identical before and after the upgrade");
     const rates = (await client.query(`SELECT id, commission_percent, status FROM partners WHERE id = ANY($1) ORDER BY id`, [historic.partners])).rows.map((r: any) => [r.commission_percent, r.status]);
     equal(rates, [[10, "active"], [50, "active"], [10, "pending"], [15, "inactive"]], "every historic partner keeps its exact commission percent and status (10, 50, 10, 15)");
     for (const table of NEW_TABLES) equal(await count(client, table), 0, `${table} is empty after upgrade (no application created, no policy approved)`);

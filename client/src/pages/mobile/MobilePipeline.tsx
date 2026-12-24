@@ -66,6 +66,7 @@ function CreateDealSheet({
   const [pipeline, setPipeline] = useState<"sales" | "onboarding">("sales");
   const [totalVolume, setTotalVolume] = useState("");
   const [owner, setOwner] = useState(defaultOwner);
+  const rep=useAuth().user?.role==="agent";
 
   // Reset state when sheet opens
   useEffect(() => {
@@ -111,9 +112,10 @@ function CreateDealSheet({
 
   const createMutation = useMutation({
     mutationFn: async () => {
+      if(rep&&!selectedContact?.id)throw new Error("Choose an assigned contact first.");
       if (!dealTitle.trim()) throw new Error("Deal title is required");
       const body: Record<string, any> = {
-        title: dealTitle.trim(),
+        name: dealTitle.trim(),
         pipeline,
         stage: pipeline === "sales" ? "New Lead" : "Contract Sent",
         owner: owner.trim() || undefined,
@@ -225,7 +227,7 @@ function CreateDealSheet({
           <div>
             <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">Pipeline</label>
             <div className="flex gap-2">
-              {(["sales", "onboarding"] as const).map((p) => (
+              {(["sales", "onboarding"] as const).filter(p=>!rep||p==="sales").map((p) => (
                 <button
                   key={p}
                   data-testid={`button-pipeline-${p}`}
@@ -265,6 +267,7 @@ function CreateDealSheet({
             <input
               data-testid="input-deal-owner-new"
               type="text"
+              readOnly={rep}
               value={owner}
               onChange={(e) => setOwner(e.target.value)}
               placeholder="Rep name or email"

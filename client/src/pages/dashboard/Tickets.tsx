@@ -1,3 +1,14 @@
+import {RowActions} from "@/components/crm/StaffTable";
+import {Link} from "wouter";
+import {WorkTrashAction} from '@/components/crm/WorkTrashPanel';
+import {RecordChangeActions} from "@/components/crm/RecordChangeActions";
+import {serviceQueueFilterHref,type ServiceQueueFilterKey} from "@shared/service-queue-state";
+import {useUrlParam} from "@/hooks/use-url-param";
+import {useCrmQuery} from "@/hooks/use-crm-query";
+import {ServiceBulkReview} from "@/components/crm/ServiceBulkReview";
+import {SavedViewTable} from "@/components/crm/SavedViewPresentation";
+import {useSavedViewLayout} from "@/hooks/use-saved-view-layout";
+import {ServiceTicketActions} from "@/components/crm/ServiceTicketActions";
 import { useState, useEffect } from "react";
 import { useWorkCommands, invalidateWorkFacts } from "@/hooks/use-work-commands";
 import {useTicketCreateCommand} from "@/hooks/use-rfi-command";
@@ -28,10 +39,10 @@ import DashboardErrorState from "@/components/DashboardErrorState";
 import { DataState } from "@/components/ui/data-state";
 import { PageHeader } from "@/components/crm/CrmPresentation";
 import { toastError } from "@/lib/toast-helpers";
-import { isUnassignedWork, canClaimUnassignedWork, summarizeUnassigned, unassignedBlocker, claimConflictMessage } from "@/lib/unassigned-work";
+import { workOwner, isUnassignedWork, canClaimUnassignedWork, summarizeUnassigned, unassignedBlocker, claimConflictMessage } from "@/lib/unassigned-work";
 import { UnassignedQueueBanner } from "@/components/work/UnassignedQueueBanner";
 import { buildTicketCohortHref, ticketCohortState } from "@/lib/crm-destination-state";
-import { ticketCohortLabel, ticketInCohort } from "@/lib/ticket-cohort";
+import { ticketCohortLabel } from "@/lib/ticket-cohort";
 import type { Ticket, Contact, TicketComment } from "@shared/schema";
 import { TICKET_CATEGORIES, SUPPORT_STAGES } from "@shared/schema";
 import { useTicketDraft } from "@/hooks/use-ticket-draft";
@@ -286,7 +297,7 @@ function TicketConversation({
           placeholder={isInternal ? "Add an internal note..." : "Type your reply..."}
           className="resize-none"
           rows={4}
-          data-testid="input-reply-content"
+          aria-label={isInternal?"Internal ticket note":"External ticket reply"} data-testid="input-reply-content"
         />
         {replyContent.trim() && (
           <p className="text-xs text-muted-foreground" data-testid="text-draft-saved-indicator">
@@ -339,7 +350,8 @@ function TicketConversation({
   );
 }
 
-export default function Tickets() {
+export default function Tickets({ embedded = false }: { embedded?: boolean } = {}) {
+  const pageTitle = embedded ? "Support Hub" : "Support Tickets";
   const { toast } = useToast();
   const { user } = useAuth();
   const [createOpen, setCreateOpen] = useState(false);
@@ -356,14 +368,21 @@ export default function Tickets() {
 
   const [editStatus, setEditStatus] = useState("");
   const [editAssignedTo, setEditAssignedTo] = useState("");
+  function setServiceParam(key:ServiceQueueFilterKey,value:string){
+   const target=serviceQueueFilterHref(window.location.href,key,value);
+   if(target!==window.location.pathname+window.location.search+window.location.hash)window.history.pushState(window.history.state,'',target);
+   window.dispatchEvent(new Event('liberty:urlparamchange'));
+  }
+  const setStatusFilter=(v:string)=>setServiceParam('service_status',v),setSearchTerm=(v:string)=>setServiceParam('service_q',v),setOwnerView=(v:string)=>setServiceParam('service_owner',v),setServiceView=(v:string)=>setServiceParam('service_view',v);
   // #511 — Status filter
-  const [statusFilter, setStatusFilter] = useState("");
+  const [statusFilter]=useUrlParam("service_status","",v=>v.length<=100?v:undefined);
   // #551 — Search filter
-  const [searchTerm, setSearchTerm] = useState("");
+  const [searchTerm]=useUrlParam("service_q","",v=>v.length<=250?v:undefined);
   // #575 — Assigned to me filter
-  const [assignedToMe, setAssignedToMe] = useState(false);
+  const [ownerView]=useUrlParam("service_owner","any",v=>["any","mine","unassigned"].includes(v)?v:undefined);
+  const assignedToMe=ownerView==="mine",unassignedOnly=ownerView==="unassigned";
   // Unassigned-management queue: tickets with no recorded owner. A view only; nothing is assigned by showing it.
-  const [unassignedOnly, setUnassignedOnly] = useState(false);
+  const [serviceView]=useUrlParam("service_view","all",v=>["all","urgent","waiting","breached","unassigned"].includes(v)?v:undefined);
   // Registered cohort selector from Reports (`ticketState`, `ticketSla`), derived from the URL on every render so reload and
   // Back/Forward restore it. Same predicate as the Reports figure; it filters loaded tickets and never changes one.
   const cohortSearch = useSearch();
@@ -377,42 +396,20 @@ export default function Tickets() {
     if (next.has(id)) next.delete(id); else next.add(id);
     return next;
   });
-  const bulkResolveMutation = useMutation({
-    mutationFn: async (ids: number[]) => {
-      const res = await apiRequest("POST", "/api/tickets/bulk-complete", workCommands.bulk(ids));
-      return res.json();
-    },
-    onSuccess: (data) => {
-      invalidateWorkFacts();
-      setSelectedTicketIds(new Set());
-      toast({ title: data.replayed ? "Resolution already saved" : `${data.changed} tickets resolved` });
-    },
-    onError: (err: Error) => { toastError(err, { title: "Bulk resolve failed" }); },
-  });
   const [aiResult, setAiResult] = useState<{category: string; priority: string; suggestedResponse: string; tags: string[]; estimatedResolutionHours: number} | null>(null);
   const [draftToInsert, setDraftToInsert] = useState<{ text: string; nonce: number } | null>(null);
 
-  const { data: ticketsResult, isLoading, isError, refetch } = useQuery<{ data: Ticket[]; total: number }>({
-    queryKey: ["/api/tickets"],
-    queryFn: async () => {
-      const res = await fetch("/api/tickets?limit=500", { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to fetch tickets");
-      return res.json();
-    },
-  });
-  const allTickets = ticketsResult?.data;
-  // #532 — Apply status filter; #551 — Apply search
-  const tickets = allTickets?.filter(t => {
-    if (statusFilter && t.status !== statusFilter) return false;
-    if (cohortActive && !ticketInCohort(t, cohort, new Date())) return false;
-    if (assignedToMe && t.assignedTo !== user?.email) return false;
-    if (unassignedOnly && !isUnassignedWork(t)) return false;
-    if (searchTerm) {
-      const s = searchTerm.toLowerCase();
-      if (!t.subject?.toLowerCase().includes(s) && !t.description?.toLowerCase().includes(s)) return false;
-    }
-    return true;
-  });
+  const savedTicketLayout=useSavedViewLayout("ticket");
+  const [pageParam,setPageParam]=useUrlParam("service_page",1,v=>/^[1-9]\d{0,4}$/.test(v)?Number(v):undefined);
+  const filters=new URLSearchParams({state:cohort.state,sla:cohort.sla,view:serviceView,owner:ownerView,q:searchTerm,status:statusFilter,sorts:JSON.stringify(savedTicketLayout.sorts)});
+  const filterKey=JSON.stringify([user?.id,filters.toString()]);
+  const effectivePage=pageParam;
+  filters.set('page',String(effectivePage));
+  useEffect(()=>{setSelectedTicketIds(new Set());},[filterKey,effectivePage]);
+  const {data:ticketsResult,isLoading,isError,refetch}=useCrmQuery<{data:Ticket[];total:number;next:number|null}>({queryKey:['/api/tickets',filters.toString()],queryFn:async({signal})=>{
+   const res=await fetch('/api/operations/tickets/queue?'+filters,{credentials:'include',signal});if(!res.ok)throw new Error('Failed to fetch tickets');return res.json();
+  }});
+  const tickets=ticketsResult?.data??[],allTickets=tickets;
 
   const { data: contactsResult } = useQuery<{ data: Contact[]; total: number }>({
     queryKey: ["/api/contacts"],
@@ -460,7 +457,7 @@ export default function Tickets() {
     onSuccess: (_data, variables) => {
       setSelectedTicket(_data);
       setEditStatus(_data.status ?? "");
-      setEditAssignedTo(_data.assignedTo ?? "");
+      setEditAssignedTo(workOwner(_data) ?? "");
       invalidateWorkFacts();
       queryClient.invalidateQueries({ queryKey: ["/api/tickets"] });
       if (variables.id) {
@@ -534,7 +531,7 @@ export default function Tickets() {
     if (!selectedTicket) return;
     const updates: Record<string, unknown> = {};
     if (editStatus && editStatus !== selectedTicket.status) updates.status = editStatus;
-    if (editAssignedTo !== (selectedTicket.assignedTo || "")) updates.assignedTo = editAssignedTo || null;
+    if (editAssignedTo !== (workOwner(selectedTicket) || "")) updates.assignedTo = editAssignedTo || null;
     if (Object.keys(updates).length === 0) {
       return;
     }
@@ -544,7 +541,7 @@ export default function Tickets() {
   const openTicketDetail = (ticket: Ticket) => {
     setSelectedTicket(ticket);
     setEditStatus(ticket.status || "New Ticket");
-    setEditAssignedTo(ticket.assignedTo || "");
+    setEditAssignedTo(workOwner(ticket) || "");
     setAiResult(null);
     setDraftToInsert(null);
     setDetailOpen(true);
@@ -580,21 +577,22 @@ export default function Tickets() {
         {!selectedRecord.invalid && <Button onClick={()=>void selectedRecord.refetch()}>Retry selected record</Button>}
       </div>}
       <PageHeader
-      title={ticketCreation.uncertain.includes("create")?"Support Tickets · Intent unconfirmed":
-        `Support Tickets${tickets ? ` (${tickets.length} loaded)` : ""}`}
+      title={ticketCreation.uncertain.includes("create")?`${pageTitle} · Intent unconfirmed`:
+        `${pageTitle}${ticketsResult ? ` (${ticketsResult.total})` : ""}`}
         testId="text-tickets-title"
         actions={
           <>
             <Button
               size="sm"
               variant="outline"
+              disabled={isError||!tickets?.length}
               onClick={() => {
                 const exportData = (tickets || []).map(t => ({
                   subject: t.subject,
                   status: t.status || "",
                   priority: t.priority || "",
                   category: t.category || "",
-                  assignedTo: t.assignedTo || "",
+                  assignedTo: workOwner(t) || "",
                   createdAt: t.createdAt ? new Date(t.createdAt).toLocaleDateString() : "",
                 }));
                 exportToCSV(exportData, "tickets", [
@@ -608,7 +606,7 @@ export default function Tickets() {
               }}
               data-testid="button-export-tickets"
             >
-              <Download className="w-4 h-4 mr-1" /> Export Tickets
+              <Download className="w-4 h-4 mr-1" /> Export current page
             </Button>
             <Dialog open={createOpen} onOpenChange={setCreateOpen}>
               <DialogTrigger asChild>
@@ -625,7 +623,7 @@ export default function Tickets() {
               <div className="space-y-2">
                 <Label>Contact</Label>
                 <Select value={newTicket.contactId} onValueChange={(v) => setNewTicket({ ...newTicket, contactId: v })}>
-                  <SelectTrigger data-testid="select-ticket-contact">
+                  <SelectTrigger aria-label="Ticket contact" data-testid="select-ticket-contact">
                     <SelectValue placeholder="Select a contact (optional)" />
                   </SelectTrigger>
                   <SelectContent>
@@ -643,7 +641,7 @@ export default function Tickets() {
                   value={newTicket.subject}
                   onChange={(e) => setNewTicket({ ...newTicket, subject: e.target.value })}
                   placeholder="Ticket subject"
-                  data-testid="input-ticket-subject"
+                  aria-label="Ticket subject" data-testid="input-ticket-subject"
                 />
               </div>
               <div className="space-y-2">
@@ -652,14 +650,14 @@ export default function Tickets() {
                   value={newTicket.description}
                   onChange={(e) => setNewTicket({ ...newTicket, description: e.target.value })}
                   placeholder="Describe the issue..."
-                  data-testid="input-ticket-description"
+                  aria-label="Ticket description" data-testid="input-ticket-description"
                 />
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <Label>Category</Label>
                   <Select value={newTicket.category} onValueChange={(v) => setNewTicket({ ...newTicket, category: v })}>
-                    <SelectTrigger data-testid="select-ticket-category">
+                    <SelectTrigger aria-label="Ticket category" data-testid="select-ticket-category">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -672,7 +670,7 @@ export default function Tickets() {
                 <div className="space-y-2">
                   <Label>Priority</Label>
                   <Select value={newTicket.priority} onValueChange={(v) => setNewTicket({ ...newTicket, priority: v })}>
-                    <SelectTrigger data-testid="select-ticket-priority">
+                    <SelectTrigger aria-label="Ticket priority" data-testid="select-ticket-priority">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -706,6 +704,7 @@ export default function Tickets() {
             placeholder="Search tickets…"
             value={searchTerm}
             onChange={e => setSearchTerm(e.target.value)}
+            aria-label="Search support tickets"
             data-testid="input-ticket-search"
           />
         </div>
@@ -722,7 +721,7 @@ export default function Tickets() {
         </Select>
         {/* #575 — Assigned to me chip */}
         <button
-          onClick={() => setAssignedToMe(v => !v)}
+          onClick={()=>setOwnerView(assignedToMe?"any":"mine")}
           data-testid="chip-assigned-to-me-tickets"
           className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-colors ${
             assignedToMe
@@ -734,11 +733,15 @@ export default function Tickets() {
         </button>
       </div>
 
+      <nav aria-label="Ticket pages" className="flex flex-wrap items-center gap-3 text-sm">
+       <Button size="sm" variant="outline" disabled={effectivePage<=1} onClick={()=>setPageParam(effectivePage-1)}>Previous</Button>
+       <span aria-live="polite">Page {effectivePage} · {ticketsResult ? `${ticketsResult.total} matching ${ticketsResult.total===1?"ticket":"tickets"}` : isError ? "Count unavailable" : "Loading…"} · Sort applies to all matches</span>
+       <Button size="sm" variant="outline" disabled={!ticketsResult?.next} onClick={()=>ticketsResult?.next&&setPageParam(ticketsResult.next)}>Next</Button>
+      </nav>
       {cohortActive && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm" role="status" data-testid="ticket-cohort-banner">
           <span data-testid="text-ticket-cohort">
-            Showing: {ticketCohortLabel(cohort)}. {tickets?.length ?? 0} of the {allTickets?.length ?? 0} loaded tickets match
-            {ticketsResult && allTickets && ticketsResult.total > allTickets.length ? `; only the first ${allTickets.length} of ${ticketsResult.total} tickets are loaded` : ""}.
+            Showing: {ticketCohortLabel(cohort)}. {ticketsResult ? `${ticketsResult.data.length} shown on this page.` : "Loading ticket totals…"}
           </span>
           <Button type="button" size="sm" variant="outline" className="min-h-11 sm:min-h-8" onClick={() => navigateCohort(buildTicketCohortHref({ state: "all" }))} data-testid="button-clear-ticket-cohort">Show all tickets</Button>
         </div>
@@ -746,58 +749,27 @@ export default function Tickets() {
       <UnassignedQueueBanner
         kind="ticket" summary={unassignedSummary} active={unassignedOnly} canClaim={canClaim}
         overdueLabel="past their SLA deadline"
-        onShowUnassigned={() => { setUnassignedOnly(true); setAssignedToMe(false); }}
-        onShowAll={() => setUnassignedOnly(false)}
+        onShowUnassigned={()=>setOwnerView("unassigned")}
+        onShowAll={()=>setOwnerView("any")}
       />
 
       <SavedFilterBar
         entityType="ticket"
-        currentFilters={{}}
-        onApplyFilter={() => {}}
+        currentFilters={{searchTerm,statusFilter,assignedToMe,unassignedOnly,state:cohort.state,sla:cohort.sla}}
+        onApplyFilter={filters=>{
+          setSelectedTicketIds(new Set());
+          const target=new URL(buildTicketCohortHref({state:filters.state==="open"||filters.state==="resolved"?filters.state:"all",sla:filters.sla==="breached"?"breached":"all"}),window.location.origin);
+          target.searchParams.set('service_q',String(filters.searchTerm??''));target.searchParams.set('service_status',String(filters.statusFilter??''));target.searchParams.set('service_owner',filters.assignedToMe===true?'mine':filters.unassignedOnly===true?'unassigned':'any');
+          navigateCohort(target.pathname+target.search);
+        }}
       />
 
       {/* #425 — Bulk resolve action bar */}
       {selectedTicketIds.size > 0 && (
         <div className="flex items-center gap-2 rounded-md border bg-muted/50 px-3 py-2 text-sm flex-wrap" data-testid="bulk-ticket-bar">
-          <span className="text-muted-foreground">{selectedTicketIds.size} selected</span>
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => bulkResolveMutation.mutate(Array.from(selectedTicketIds))}
-            disabled={bulkResolveMutation.isPending}
-            data-testid="button-bulk-resolve-tickets"
-          >
-            {bulkResolveMutation.isPending ? "Resolving..." : "Mark Resolved"}
-          </Button>
-          {/* #497 — Bulk reassign tickets */}
-          {(user?.role === "admin" || user?.role === "manager") && (
-            <select
-              className="text-xs border border-border rounded px-1.5 py-1 bg-background"
-              defaultValue=""
-              data-testid="select-bulk-reassign-tickets"
-              onChange={async e => {
-                const assignedTo = e.target.value;
-                if (!assignedTo) return;
-                try {
-                  const response = await apiRequest("POST", "/api/tickets/bulk-assign",
-                    workCommands.bulk(Array.from(selectedTicketIds), { assignedTo }));
-                  const outcome = await response.json();
-                  invalidateWorkFacts();
-                  setSelectedTicketIds(new Set());
-                  toast({ title: outcome.replayed ? "Assignment already saved" : `${outcome.changed} tickets reassigned` });
-                } catch (err: any) {
-                  toast({ title: "Reassign failed", description: err.message, variant: "destructive" });
-                }
-              }}
-            >
-              <option value="">Reassign to…</option>
-              {agentsList?.map((a: any) => (
-                <option key={a.id} value={a.email}>
-                  {a.firstName && a.lastName ? `${a.firstName} ${a.lastName}` : a.email.split("@")[0]}
-                </option>
-              ))}
-            </select>
-          )}
+          <RecordChangeActions kind="ticket" ids={Array.from(selectedTicketIds)} onChanged={()=>setSelectedTicketIds(new Set())}/>
+          <span className="text-muted-foreground">{selectedTicketIds.size} selected on this page · {ticketsResult?.total??"…"} matching</span>
+          <WorkTrashAction kind="ticket" label="Delete selected to Trash" items={()=>workCommands.bulk(Array.from(selectedTicketIds)).items.map(i=>({id:i.id,authorityFence:i.expectedFence}))} onComplete={()=>{setSelectedTicketIds(new Set());setDetailOpen(false);}}/><ServiceBulkReview selectionKey={[...selectedTicketIds].sort((a,b)=>a-b).join(',')} selection={()=>workCommands.bulk(Array.from(selectedTicketIds))} assignees={['admin','manager'].includes(user?.role??'')?agentsList??[]:[]} onComplete={()=>{void invalidateWorkFacts();setSelectedTicketIds(new Set());}}/>
           <Button size="sm" variant="ghost" onClick={() => setSelectedTicketIds(new Set())} data-testid="button-clear-ticket-selection">
             Clear
           </Button>
@@ -807,7 +779,8 @@ export default function Tickets() {
       <Card>
         <CardContent className="p-0">
           <div className="crm-dense-worklist overflow-x-auto" data-testid="table-tickets-scroll">
-          <Table data-testid="table-tickets">
+          <SavedViewTable entity="ticket" data-testid="table-tickets">
+            <caption className="text-left p-2"><label>Service queue <select className="min-h-11 rounded border bg-background px-2" value={serviceView} onChange={e=>setServiceView(e.target.value)}><option value="all">All tickets</option><option value="urgent">Urgent</option><option value="breached">SLA breached</option><option value="unassigned">Unassigned</option><option value="waiting">Waiting on merchant</option></select></label></caption>
             <TableHeader>
               <TableRow>
                 {/* #425 — Bulk select checkbox col */}
@@ -815,7 +788,7 @@ export default function Tickets() {
                   <Checkbox
                     checked={tickets && tickets.length > 0 && selectedTicketIds.size === tickets.length}
                     onCheckedChange={(v) => setSelectedTicketIds(v ? new Set(tickets?.map(t => t.id) ?? []) : new Set())}
-                    aria-label="Select all"
+                    aria-label="Select all tickets on this page"
                     data-testid="checkbox-select-all-tickets"
                   />
                 </TableHead>
@@ -825,7 +798,7 @@ export default function Tickets() {
                 <TableHead>Priority</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="hidden lg:table-cell">SLA Deadline</TableHead>
-                {/* #384 — Assignee column */}
+                <TableHead className="hidden md:table-cell">Comments</TableHead>
                 <TableHead className="hidden sm:table-cell">Assigned To</TableHead>
                 <TableHead className="hidden sm:table-cell">Created</TableHead>
               </TableRow>
@@ -833,7 +806,7 @@ export default function Tickets() {
             <TableBody>
               {isLoading || isError || !tickets || tickets.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={9}>
+                  <TableCell colSpan={10}>
                     <DataState
                       query={{ isLoading, isError, data: tickets, refetch }}
                       testId="tickets"
@@ -879,9 +852,9 @@ export default function Tickets() {
                     <TableCell className="font-medium" data-testid={`text-ticket-id-${ticket.id}`}>
                       #{ticket.id}
                       {isUnassignedWork(ticket) && (
-                        <span className="block text-xs font-normal text-amber-800 dark:text-amber-300" data-testid={`text-unassigned-blocker-${ticket.id}`}>
-                          Unassigned. {unassignedBlocker("ticket", ticket)}
-                        </span>
+                        <details className="max-w-56 text-xs font-normal text-amber-800 dark:text-amber-300" data-testid={`text-unassigned-blocker-${ticket.id}`} onClick={event=>event.stopPropagation()}>
+                          <summary className="cursor-pointer">Unassigned</summary>{unassignedBlocker("ticket", ticket)}
+                        </details>
                       )}
                       {/* #460 — Contact name; #638 — Contact email */}
                       {ticket.contactId && contacts && (() => {
@@ -895,7 +868,7 @@ export default function Tickets() {
                         );
                       })()}
                     </TableCell>
-                    <TableCell data-testid={`text-ticket-subject-${ticket.id}`}>{ticket.subject}</TableCell>
+                    <TableCell data-testid={`text-ticket-subject-${ticket.id}`}><button type="button" className="min-h-11 rounded text-left font-medium underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2" aria-label={`Open support ticket #${ticket.id}: ${ticket.subject}`} data-testid={`button-open-ticket-${ticket.id}`} onClick={event=>{event.stopPropagation();openTicketDetail(ticket)}}>{ticket.subject}</button><div className="mt-2 text-xs text-muted-foreground">{(ticket as any).companyId?<Link className="underline" href={`/dashboard/companies/${(ticket as any).companyId}`}>{(ticket as any).companyName||"Company"}</Link>:ticket.contactId?<Link className="underline" href={`/dashboard/contacts/${ticket.contactId}`}>{(ticket as any).companyName||"Customer contact"}</Link>:"No linked company"} · Last merchant reply {(ticket as any).lastReplyAt?new Date((ticket as any).lastReplyAt).toLocaleString():"Not recorded"}<p>Next action: {(ticket as any).nextAction||"Needs triage"}</p></div><div onClick={e=>e.stopPropagation()}><RowActions><ServiceTicketActions ticket={ticket}/><WorkTrashAction kind="ticket" items={()=>[ticket]}/></RowActions></div></TableCell>
                     <TableCell className="hidden md:table-cell" data-testid={`text-ticket-category-${ticket.id}`}>{ticket.category}</TableCell>
                     <TableCell>
                       <Badge variant={getPriorityVariant(ticket.priority)} data-testid={`badge-priority-${ticket.id}`}>
@@ -934,7 +907,7 @@ export default function Tickets() {
                     </TableCell>
                     {/* #384 — Assignee cell */}
                     <TableCell className="hidden sm:table-cell" data-testid={`text-ticket-assignee-${ticket.id}`}>
-                      {(ticket as any).assignedTo || (
+                      {(ticket as any).ownerName || workOwner(ticket) || (
                         <div className="flex flex-col items-start gap-1">
                           <span className="text-muted-foreground text-xs">Unassigned</span>
                           {canClaim && !["Resolved", "Closed"].includes(ticket.status ?? "") && (
@@ -956,7 +929,7 @@ export default function Tickets() {
                 ))
               )}
             </TableBody>
-          </Table>
+          </SavedViewTable>
           </div>
         </CardContent>
       </Card>
@@ -982,7 +955,7 @@ export default function Tickets() {
               })()}
               <div className="space-y-2">
                 <div className="text-sm text-muted-foreground">Subject</div>
-                <div className="font-medium" data-testid="text-detail-subject">{selectedTicket.subject}</div>
+                <div className="font-medium" data-testid="text-detail-subject">{selectedTicket.subject}</div><WorkTrashAction kind="ticket" items={()=>[selectedTicket]} onComplete={()=>setDetailOpen(false)}/>
               </div>
               <div className="space-y-2">
                 <div className="text-sm text-muted-foreground">Description</div>
@@ -1061,7 +1034,7 @@ export default function Tickets() {
                 <div className="space-y-2">
                   <Label>Status</Label>
                   <Select value={editStatus} onValueChange={setEditStatus}>
-                    <SelectTrigger data-testid="select-edit-status">
+                    <SelectTrigger aria-label="Ticket status" data-testid="select-edit-status">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -1078,7 +1051,7 @@ export default function Tickets() {
                     value={editAssignedTo}
                     onChange={(e) => setEditAssignedTo(e.target.value)}
                     placeholder="Assign to..."
-                    data-testid="input-edit-assigned-to"
+                    aria-label="Ticket assigned to" data-testid="input-edit-assigned-to"
                   />
                 </div>
               </div>

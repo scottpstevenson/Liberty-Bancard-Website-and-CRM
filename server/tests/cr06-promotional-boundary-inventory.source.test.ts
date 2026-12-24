@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import ts from 'typescript';
 
 const root = path.resolve(import.meta.dirname, "../..");
 const read = (file: string) => fs.readFileSync(path.join(root, file), "utf8");
@@ -114,7 +115,19 @@ for (const file of enrollmentMutationInventory) {
     // This single unscheduled, contactless row must never become a promotional admission.
     assert.match(source, /if \(input\.workerOnce && !message\.workerEligible\) throw/);
     assert.match(source, /workerEligible: permitsStaffEnrollment\(auth\.mailbox\) && packageKey === oncePackage && stepOrder === 1\s*&& ctx\.agentEmail\.toLowerCase\(\) === "sales@meetlibertybancard\.com"/);
-    assert.match(source, /if \(input\.workerOnce\) \{[^{}]*STAFF_ALREADY_ENROLLED[^{}]*INSERT INTO sequence_enrollments\(sequence_id,status,current_step,next_action_at,metadata\)\s+SELECT \$1,'staff_once',0,NULL,\$2::jsonb WHERE NOT EXISTS \(SELECT 1 FROM contacts WHERE lower\(trim\(email\)\)=\$3\)\s+RETURNING id/);
+    // A reviewed retest check added nested blocks. Restrict inspection to the
+    // actual workerOnce AST branch rather than declaring any braces a bypass.
+    const ast=ts.createSourceFile(file,source,ts.ScriptTarget.Latest,true);
+    const once:ts.IfStatement[]=[];
+    const visit=(node:ts.Node)=>{if(ts.isIfStatement(node)&&node.expression.getText(ast)==='input.workerOnce')once.push(node);ts.forEachChild(node,visit);};visit(ast);
+    assert.equal(once.length,1,'one worker-once admission branch');
+    const admission=once[0].thenStatement.getText(ast);
+    assert.match(admission,/throw new SeedTestError\("STAFF_ALREADY_ENROLLED", 409\)/);
+    assert.match(admission,/prior\.rows\.every\(r => r\.eligible\)[\s\S]*live\.maxMessages === 1 && live\.sentCount === 0/);
+    assert.match(admission,/prior\.rows\.length === 1 && retestOrigins\.has\(previous\.occurrence\)/);
+    assert.match(admission,/prior\.rows\.length === 2 && releaseChecks\.has\(previous\.occurrence\)/);
+    assert.match(admission,/STAFF_RETEST_REQUIRES_PAUSE/);
+    assert.match(admission,/INSERT INTO sequence_enrollments\(sequence_id,status,current_step,next_action_at,metadata\)\s+SELECT \$1,'staff_once',0,NULL,\$2::jsonb WHERE NOT EXISTS \(SELECT 1 FROM contacts WHERE lower\(trim\(email\)\)=\$3\)\s+RETURNING id/);
     assert.doesNotMatch(source, /UPDATE\s+sequence_enrollments/i);
     const worker = read("server/services/sequence-worker.ts");
     const branch = worker.slice(worker.indexOf('if ("staffOnce" in opts)'), worker.indexOf("const { acquireJobLock", worker.indexOf('if ("staffOnce" in opts)')));

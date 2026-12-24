@@ -1,4 +1,7 @@
-import { useState, useEffect } from "react";
+import { readDeadline } from "@/lib/read-deadline";
+import {usePortalTab} from "@/hooks/use-portal-tab";
+import {PartnerOrganizationWorkspace} from "@/components/crm/PartnerOrganizationWorkspace";
+import { useState, useEffect, useCallback } from "react";
 import { useParams } from "wouter";
 import { getCsrfToken } from "@/lib/queryClient";
 import { SEO } from "@/components/SEO";
@@ -22,26 +25,6 @@ import {
 interface OrgSession {
   user: { id: number; email: string; firstName: string; lastName: string; role: string };
   org: { id: number; name: string; slug: string; logoUrl: string | null; primaryColor: string | null };
-}
-
-interface DashboardData {
-  org: {
-    id: number; name: string; slug: string; logoUrl: string | null;
-    primaryColor: string | null; commissionRate: number;
-  };
-  kpis: {
-    totalLeads: number; pipelineDeals: number; closedDeals: number;
-    commissionMTD: number; totalCommissionEarned: number;
-  };
-  deals: Array<{
-    id: number; stage: string; pipeline: string; contactId: number | null;
-    estMonthlyRevenue: string | null; closedAt: string | null;
-    createdAt: string | null; estimatedCommission: number;
-  }>;
-  contacts: Array<{
-    id: number; firstName: string; lastName: string;
-    companyName: string | null; status: string | null; createdAt: string | null;
-  }>;
 }
 
 interface TeamMember {
@@ -72,6 +55,7 @@ interface Proposal {
 }
 
 export default function PartnerOrgDashboard() {
+  const [portalTab,setPortalTab]=usePortalTab(["workspace","proposals","team"] as const,"workspace");
   const { slug } = useParams<{ slug: string }>();
   const { toast } = useToast();
   const [authAction] = useState(() => {
@@ -84,7 +68,6 @@ export default function PartnerOrgDashboard() {
   const [actionDone, setActionDone] = useState(false);
 
   const [session, setSession] = useState<OrgSession | null>(null);
-  const [dashboardData, setDashboardData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [loginForm, setLoginForm] = useState({ email: "", password: "" });
@@ -136,32 +119,20 @@ export default function PartnerOrgDashboard() {
   const [creatingProposal, setCreatingProposal] = useState(false);
   const [sendingProposalId, setSendingProposalId] = useState<number | null>(null);
 
+  const clearPartnerSession=useCallback(()=>{setSession(null);setTeamMembers([]);setProposals([]);setShowInviteForm(false);setShowNewProposalForm(false);setLoginForm(f=>({...f,password:""}));setInviteForm({firstName:"",lastName:"",email:"",password:"",role:"member"});setProposalForm({merchantName:"",merchantEmail:"",merchantMonthlyVolume:"",merchantEffectiveRate:"",pricingPlan:"interchangePlus",customMessage:""})},[]);
+
   useEffect(() => {
-    fetch("/api/partner-org/session", { credentials: "include" })
+    const controller=new AbortController();let current=true;
+    clearPartnerSession();setWrongOrg(false);setLoading(true);
+    fetch("/api/partner-org/session", { credentials: "include",signal:readDeadline(controller.signal, 20000) })
       .then(r => { if (!r.ok) throw new Error("no session"); return r.json(); })
       .then((data: OrgSession) => {
-        if (!slug || data.org.slug === slug) {
-          setSession(data);
-          loadDashboard();
-        } else {
-          // Logged in, but to a different org — show 403 rather than the login form
-          setWrongOrg(true);
-          setLoading(false);
-        }
-      })
-      .catch(() => setLoading(false));
-  }, [slug]);
-
-  const loadDashboard = async () => {
-    try {
-      const res = await fetch("/api/partner-org/dashboard", { credentials: "include" });
-      if (res.ok) {
-        const data = await res.json();
-        setDashboardData(data);
-      }
-    } catch {}
-    finally { setLoading(false); }
-  };
+        if(!current)return;
+        if (!slug || data.org.slug === slug) setSession(data);
+        else setWrongOrg(true);
+      }).catch(()=>{}).finally(()=>{if(current)setLoading(false)});
+    return ()=>{current=false;controller.abort()};
+  }, [slug,clearPartnerSession]);
 
   const loadTeam = async () => {
     setTeamLoading(true);
@@ -196,7 +167,7 @@ export default function PartnerOrgDashboard() {
       }
       setSession(data);
       setLoading(true);
-      await loadDashboard();
+      setLoading(false);
       toast({ title: `Welcome back, ${data.user.firstName}!` });
     } catch {
       toast({ title: "Network error — please try again", variant: "destructive" });
@@ -208,8 +179,7 @@ export default function PartnerOrgDashboard() {
   const handleLogout = async () => {
     // CSRF_EXEMPT: PUBLIC_FLOW — partner org logout; session-termination, low CSRF risk
     await fetch("/api/partner-org/logout", { method: "POST", credentials: "include" });
-    setSession(null);
-    setDashboardData(null);
+    clearPartnerSession();setLoginForm({email:"",password:""});
   };
 
   const loadProposals = async () => {
@@ -332,7 +302,7 @@ export default function PartnerOrgDashboard() {
     }
   };
 
-  const primaryColor = session?.org.primaryColor || dashboardData?.org.primaryColor || "#2563eb";
+  const primaryColor = session?.org.primaryColor || "#2563eb";
 
   const stageColor = (stage: string) => {
     if (stage === "Closed Won") return "bg-green-100 text-green-800";
@@ -353,6 +323,8 @@ export default function PartnerOrgDashboard() {
       </CardContent></Card>
     </div>;
   }
+
+  useEffect(()=>{if(!session)return;if(portalTab==="team"&&session.user.role==="admin")void loadTeam();if(portalTab==="proposals")void loadProposals()},[portalTab,session?.user.id]);
 
   if (loading) {
     return (
@@ -455,13 +427,12 @@ export default function PartnerOrgDashboard() {
   }
 
   // Dashboard
-  const data = dashboardData;
-  const orgName = data?.org.name || session.org.name;
+  const orgName = session.org.name;
   const isAdmin = session.user.role === "admin";
 
   return (
     <div className="min-h-screen bg-gray-50">
-      <SEO title={`${orgName} Partner Dashboard`} description="Your partner pipeline and earnings" path={`/partner-org/${slug}`} noindex={true} />
+      <SEO title={`${orgName} Partner Dashboard`} description="Your organization workspace and reviewed merchant status" path={`/partner-org/${slug}`} noindex={true} />
 
       {/* Header */}
       <header className="bg-white border-b border-gray-200 sticky top-0 z-40">
@@ -498,171 +469,23 @@ export default function PartnerOrgDashboard() {
           <p className="text-gray-500 text-sm mt-1">{orgName} — Partner Dashboard</p>
         </div>
 
-        {!data ? (
-          <div className="text-center py-20 text-gray-500">
-            <Loader2 className="w-8 h-8 animate-spin mx-auto mb-3" />
-            Loading your dashboard...
-          </div>
-        ) : (
-          <>
-            {/* KPI Cards */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 mb-8">
-              {[
-                { icon: Users, label: "Total Leads", value: data.kpis.totalLeads, testId: "kpi-leads" },
-                { icon: BarChart3, label: "Pipeline", value: data.kpis.pipelineDeals, testId: "kpi-pipeline" },
-                { icon: CheckCircle, label: "Closed Won", value: data.kpis.closedDeals, testId: "kpi-closed" },
-                { icon: TrendingUp, label: "Commission MTD", value: `$${data.kpis.commissionMTD.toLocaleString()}`, testId: "kpi-mtd" },
-                { icon: DollarSign, label: "Total Earned", value: `$${data.kpis.totalCommissionEarned.toLocaleString()}`, testId: "kpi-total" },
-              ].map(({ icon: Icon, label, value, testId }) => (
-                <Card key={label} className="border-0 shadow-sm">
-                  <CardContent className="p-4 text-center">
-                    <div
-                      className="w-9 h-9 rounded-lg flex items-center justify-center mx-auto mb-2"
-                      style={{ backgroundColor: `${primaryColor}20` }}
-                    >
-                      <Icon className="w-4 h-4" style={{ color: primaryColor }} />
-                    </div>
-                    <p className="text-2xl font-bold text-gray-900" data-testid={testId}>{value}</p>
-                    <p className="text-xs text-gray-500 mt-1">{label}</p>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
-
-            {/* Commission rate notice */}
-            <div
-              className="rounded-lg p-4 mb-6 flex items-center gap-3 text-white text-sm"
-              style={{ backgroundColor: primaryColor }}
-            >
-              <DollarSign className="w-5 h-5 shrink-0" />
-              <span>
-                Your commission rate is <strong>{data.org.commissionRate}%</strong> of monthly processing revenue for each closed deal.
-                Commission is tracked and paid offline — contact your Liberty Bancard rep for payout schedule.
-              </span>
-            </div>
-
+        <div className="space-y-6">
             {/* Tabs */}
-            <Tabs defaultValue="pipeline" className="space-y-4" onValueChange={v => {
+            <Tabs value={portalTab==="team"&&!isAdmin?"workspace":portalTab} className="space-y-4 min-w-0" onValueChange={v => {
+              setPortalTab(v as typeof portalTab);
               if (v === "team") loadTeam();
               if (v === "proposals") loadProposals();
             }}>
-              <TabsList>
-                <TabsTrigger value="pipeline" data-testid="tab-pipeline">Pipeline</TabsTrigger>
-                <TabsTrigger value="contacts" data-testid="tab-contacts">Leads</TabsTrigger>
+              <TabsList className="portal-tab-strip flex max-w-full flex-nowrap justify-start overflow-x-auto">
+                <TabsTrigger value="workspace" data-testid="tab-workspace">Company workspace</TabsTrigger>
                 <TabsTrigger value="proposals" data-testid="tab-proposals">
                   <FileText className="w-3.5 h-3.5 mr-1.5" />Proposals
                 </TabsTrigger>
                 {isAdmin && <TabsTrigger value="team" data-testid="tab-team">Team</TabsTrigger>}
               </TabsList>
 
-              <TabsContent value="pipeline">
-                <Card className="border-0 shadow-sm">
-                  <CardHeader className="pb-3">
-                    <CardTitle className="text-base">All Deals ({data.deals.length})</CardTitle>
-                  </CardHeader>
-                  <CardContent className="p-0">
-                    {data.deals.length === 0 ? (
-                      <div className="text-center py-12 text-gray-400">
-                        <BarChart3 className="w-10 h-10 mx-auto mb-3 opacity-40" />
-                        <p>No deals attributed to your org yet.</p>
-                        <p className="text-xs mt-1">Leads submitted through your partner portal will appear here.</p>
-                      </div>
-                    ) : (
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-sm">
-                          <thead>
-                            <tr className="border-b border-gray-100">
-                              <th className="text-left py-3 px-4 text-gray-500 font-medium">Deal ID</th>
-                              <th className="text-left py-3 px-4 text-gray-500 font-medium">Pipeline</th>
-                              <th className="text-left py-3 px-4 text-gray-500 font-medium">Stage</th>
-                              <th className="text-right py-3 px-4 text-gray-500 font-medium">Est. Revenue</th>
-                              <th className="text-right py-3 px-4 text-gray-500 font-medium">Your Commission</th>
-                              <th className="text-right py-3 px-4 text-gray-500 font-medium">Date</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {data.deals.map(deal => (
-                              <tr key={deal.id} className="border-b border-gray-50 hover:bg-gray-50" data-testid={`row-deal-${deal.id}`}>
-                                <td className="py-3 px-4 text-gray-400 font-mono text-xs">#{deal.id}</td>
-                                <td className="py-3 px-4 capitalize text-gray-700">{deal.pipeline}</td>
-                                <td className="py-3 px-4">
-                                  <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${stageColor(deal.stage)}`}>
-                                    {deal.stage}
-                                  </span>
-                                </td>
-                                <td className="py-3 px-4 text-right text-gray-700">
-                                  {deal.estMonthlyRevenue ? `$${parseFloat(deal.estMonthlyRevenue).toLocaleString()}/mo` : "—"}
-                                </td>
-                                <td className="py-3 px-4 text-right font-semibold text-green-700">
-                                  ${deal.estimatedCommission.toLocaleString()}
-                                </td>
-                                <td className="py-3 px-4 text-right text-gray-400 text-xs">
-                                  {deal.createdAt ? new Date(deal.createdAt).toLocaleDateString() : "—"}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </CardContent>
-                </Card>
-              </TabsContent>
+              <TabsContent value="workspace" forceMount className="data-[state=inactive]:hidden"><PartnerOrganizationWorkspace orgId={session.org.id} userId={session.user.id} onAccessLost={clearPartnerSession}/></TabsContent>
 
-              <TabsContent value="contacts">
-                <Card className="border-0 shadow-sm">
-                  <CardHeader className="pb-3">
-                    <CardTitle className="text-base">All Leads ({data.contacts.length})</CardTitle>
-                  </CardHeader>
-                  <CardContent className="p-0">
-                    {data.contacts.length === 0 ? (
-                      <div className="text-center py-12 text-gray-400">
-                        <Users className="w-10 h-10 mx-auto mb-3 opacity-40" />
-                        <p>No leads attributed to your org yet.</p>
-                        <p className="text-xs mt-1">Share your branded partner page to start capturing leads.</p>
-                        <div className="mt-4 flex items-center justify-center gap-2 text-sm">
-                          <span className="font-mono bg-gray-100 px-3 py-1 rounded text-gray-600">
-                            {window.location.origin}/partner/{data.org.slug}
-                          </span>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-sm">
-                          <thead>
-                            <tr className="border-b border-gray-100">
-                              <th className="text-left py-3 px-4 text-gray-500 font-medium">Name</th>
-                              <th className="text-left py-3 px-4 text-gray-500 font-medium">Company</th>
-                              <th className="text-left py-3 px-4 text-gray-500 font-medium">Status</th>
-                              <th className="text-right py-3 px-4 text-gray-500 font-medium">Date</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {data.contacts.map(contact => (
-                              <tr key={contact.id} className="border-b border-gray-50 hover:bg-gray-50" data-testid={`row-contact-${contact.id}`}>
-                                <td className="py-3 px-4 font-medium text-gray-900">
-                                  {contact.firstName} {contact.lastName}
-                                </td>
-                                <td className="py-3 px-4 text-gray-600">{contact.companyName || "—"}</td>
-                                <td className="py-3 px-4">
-                                  <Badge variant={contact.status === "Closed Won" ? "default" : "secondary"} className="text-xs">
-                                    {contact.status || "New"}
-                                  </Badge>
-                                </td>
-                                <td className="py-3 px-4 text-right text-gray-400 text-xs">
-                                  {contact.createdAt ? new Date(contact.createdAt).toLocaleDateString() : "—"}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </CardContent>
-                </Card>
-              </TabsContent>
-
-              {/* ── Proposals Tab ─────────────────────────────────────────── */}
               <TabsContent value="proposals">
                 <Card className="border-0 shadow-sm">
                   <CardHeader className="pb-3 flex flex-row items-center justify-between">
@@ -1045,13 +868,13 @@ export default function PartnerOrgDashboard() {
                 <p className="text-xs text-gray-500 mb-3">Share this URL with prospects. All leads submitted through it are automatically attributed to your organization.</p>
                 <div className="flex items-center gap-2">
                   <code className="flex-1 bg-gray-50 border border-gray-200 rounded px-3 py-2 text-sm font-mono text-gray-700 truncate">
-                    {window.location.origin}/partner/{data.org.slug}
+                    {window.location.origin}/partner/{session.org.slug}
                   </code>
                   <Button
                     size="sm"
                     variant="outline"
                     onClick={() => {
-                      navigator.clipboard.writeText(`${window.location.origin}/partner/${data.org.slug}`);
+                      navigator.clipboard.writeText(`${window.location.origin}/partner/${session.org.slug}`);
                       toast({ title: "Partner link copied!" });
                     }}
                     data-testid="button-copy-link"
@@ -1061,8 +884,7 @@ export default function PartnerOrgDashboard() {
                 </div>
               </CardContent>
             </Card>
-          </>
-        )}
+        </div>
       </main>
 
       <footer className="border-t border-gray-200 mt-16 py-6 text-center text-xs text-gray-400">

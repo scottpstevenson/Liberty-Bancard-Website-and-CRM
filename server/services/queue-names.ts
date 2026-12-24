@@ -1,5 +1,6 @@
 /** Pure physical queue identity contract. Keep runtime initialization out. */
 export const QUEUE_NAMES = {
+  CRM_LOCAL_UPKEEP: "crm-local-upkeep",
   GHL_SYNC: "ghl-sync",
   SLA_CHECKS: "sla-checks",
   SEQUENCES: "sequences",

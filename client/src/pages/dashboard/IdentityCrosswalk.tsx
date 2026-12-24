@@ -4,6 +4,7 @@
  * Access: admin only
  */
 
+import { Link as DashboardLink } from "wouter";
 import { PageTitle } from "@/components/ui/page-header";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -352,10 +353,10 @@ function SubjectsPanel({ run }: { run: IdentityRun }) {
                       <td className="px-4 py-2 text-center">{s.candidate_count}</td>
                       <td className="px-4 py-2">
                         {s.existing_fk_contact_id ? (
-                          <a href={`/dashboard/contacts/${s.existing_fk_contact_id}`}
+                          <DashboardLink href={`/dashboard/contacts/${s.existing_fk_contact_id}`}
                              className="text-blue-600 hover:underline">
                             #{s.existing_fk_contact_id}
-                          </a>
+                          </DashboardLink>
                         ) : "—"}
                       </td>
                       <td className="px-4 py-2">
@@ -393,10 +394,10 @@ function SubjectsPanel({ run }: { run: IdentityRun }) {
                       Tier {c.match_tier} · Score {c.confidence_score}
                     </span>
                   </div>
-                  <a href={`/dashboard/contacts/${c.candidate_id}`}
+                  <DashboardLink href={`/dashboard/contacts/${c.candidate_id}`}
                      className="text-xs text-blue-600 hover:underline font-medium">
                     Contact #{c.candidate_id}
-                  </a>
+                  </DashboardLink>
                 </div>
                 {/* Evidence providers */}
                 {Array.isArray(c.evidence) && c.evidence.length > 0 && (
@@ -519,9 +520,9 @@ function VerticalCandidatesPanel({ run }: { run: IdentityRun }) {
                   {data.candidates.map((vc) => (
                     <tr key={vc.id} className="border-b hover:bg-muted/20 transition-colors">
                       <td className="px-4 py-2">
-                        <a href={`/dashboard/contacts/${vc.contact_id}`} className="text-blue-600 hover:underline">
+                        <DashboardLink href={`/dashboard/contacts/${vc.contact_id}`} className="text-blue-600 hover:underline">
                           #{vc.contact_id}
-                        </a>
+                        </DashboardLink>
                       </td>
                       <td className="px-4 py-2 font-mono text-muted-foreground">
                         {vc.source_table.replace("_entities", "")} #{vc.source_id}
@@ -605,10 +606,10 @@ function ClustersPanel({ run }: { run: IdentityRun }) {
                   {data.clusters.map((cl) => (
                     <tr key={cl.contact_id} className="border-b hover:bg-muted/20 transition-colors">
                       <td className="px-4 py-2">
-                        <a href={`/dashboard/contacts/${cl.contact_id}`}
+                        <DashboardLink href={`/dashboard/contacts/${cl.contact_id}`}
                            className="text-blue-600 hover:underline font-medium">
                           #{cl.contact_id}
-                        </a>
+                        </DashboardLink>
                       </td>
                       <td className="px-4 py-2 text-right font-bold text-red-700">{cl.source_count}</td>
                       <td className="px-4 py-2">

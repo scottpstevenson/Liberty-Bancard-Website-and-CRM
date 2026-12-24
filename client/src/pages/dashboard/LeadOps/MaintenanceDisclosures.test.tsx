@@ -1,8 +1,8 @@
 /**
  * Phase 6 R08 mounted behaviour: unavailable states say it plainly and keep raw failure text in a named, closed disclosure.
  * Program Health and the paid-provider panel are mounted with an injected fetch that fails with raw database text. Proves the
- * sentence an operator reads has no raw text, Retry issues exactly one request, the raw text is reachable under "Technical
- * details", the emergency stop stays visible outside every disclosure, and telemetry sits in the named provider disclosure.
+ * sentence an operator reads has no raw text, Retry issues exactly one request, only an admin can open raw "Details",
+ * the emergency stop stays visible outside every disclosure, and telemetry sits in the named provider disclosure.
  * No real session, route, database or provider; no stop is ever pressed.
  */
 import assert from "node:assert/strict";
@@ -39,6 +39,7 @@ const { PaidProviderControlsPanel } = await import("./PaidProviderControlsPanel"
 const { queryClient, transitionProtectedActor } = await import("@/lib/queryClient");
 
 const admin = { id: "actor-admin", role: "admin", accountVersion: 1, permissions: [] as string[] };
+let currentActor=admin;
 const RAW = 'ERROR: relation "provider_controls" does not exist at character 42 (SQLSTATE 42P01)';
 let failing = true;
 const calls: string[] = [];
@@ -47,7 +48,7 @@ globalThis.fetch = (async (input: any, init: any = {}) => {
   const method = (init.method ?? "GET").toUpperCase();
   calls.push(`${method} ${url.pathname}`);
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-  if (url.pathname === "/api/auth/user") return json(admin);
+  if (url.pathname === "/api/auth/user") return json(currentActor);
   if (failing) return new Response(RAW, { status: 500 });
   return json({});
 }) as any;
@@ -77,7 +78,7 @@ assert.ok(!visibleText().includes("provider_controls") && !visibleText().include
 const technical = byTest("program-health-technical-details") as HTMLDetailsElement | null;
 assert.ok(technical, "raw text has a named disclosure");
 assert.equal(technical!.open, false, "the technical disclosure starts closed");
-assert.equal(technical!.querySelector("summary")?.textContent, "Technical details");
+assert.equal(technical!.querySelector("summary")?.textContent, "Details");
 assert.ok(technical!.textContent!.includes(RAW), "the raw text is available inside it");
 const healthBefore = count("GET /api/lead-ops/health");
 assert.ok(healthBefore >= 1, "the aggregate read was requested");
@@ -112,6 +113,19 @@ await waitFor(() => count("GET /api/lead-ops/pilot/status-overview") === statusB
 assert.equal(count("POST /api/lead-ops/pilot/emergency-stop-paid"), 0, "nothing in this test presses the emergency stop");
 assert.equal(calls.filter(c => c.startsWith("POST")).length, 0, "no write request was made");
 await act(async () => root2.unmount());
+
+// 3. The plain-language disclosure is an admin view, not a renamed route for
+// exposing diagnostics to all staff. The failed read and Retry stay useful.
+queryClient.clear();currentActor={...admin,id:'actor-manager',role:'manager'};
+await act(async()=>{await transitionProtectedActor(currentActor);queryClient.setQueryData(['/api/auth/user'],currentActor)});
+const root3=createRoot(document.getElementById('root')!);
+await act(async()=>root3.render(<QueryClientProvider client={queryClient}><ProgramHealthPanel/></QueryClientProvider>));
+await waitFor(()=>!!byTest('program-health-unavailable'),'manager plain unavailable state');
+assert.equal(byTest('program-health-technical-details'),null,'raw diagnostics are absent for non-admins');
+assert.ok(!text().includes('SQLSTATE')&&!text().includes('provider_controls'),'collapsed content cannot leak raw data to a manager');
+assert.ok(byTest('program-health-retry'),'manager retains a useful retry');
+assert.equal(calls.filter(c=>c.startsWith('POST')).length,0,'changing diagnostic roles never sends a write');
+await act(async()=>root3.unmount());
 
 console.log("MAINTENANCE_DISCLOSURES_UI_PASS");
 process.exit(0);

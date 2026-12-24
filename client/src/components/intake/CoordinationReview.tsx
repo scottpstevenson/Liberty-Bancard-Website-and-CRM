@@ -1,3 +1,4 @@
+import { Link as DashboardLink } from "wouter";
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useCrmQuery } from "@/hooks/use-crm-query";
@@ -14,7 +15,7 @@ type Entry = Example & {
 };
 const key="/api/intake-center/coordination";
 function RecordLink({row}:{row:Example}) {
-  return row.contact ? <a className="underline" href={`/dashboard/contacts/${row.contact}`}>{row.name}</a> : <span>{row.name}</span>;
+  return row.contact ? <DashboardLink className="underline" href={`/dashboard/contacts/${row.contact}`}>{row.name}</DashboardLink> : <span>{row.name}</span>;
 }
 export function CoordinationReview(){
   const [open,setOpen]=useState(false);

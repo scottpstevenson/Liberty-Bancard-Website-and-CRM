@@ -1,3 +1,6 @@
+import {reconcileCanonicalSentEvidence} from './communications/canonical-sent-evidence';
+import {captureSalesMetadata} from './communications/sales-metadata-capture';
+import {mirrorNativeReadCheckpoint} from './communications/native-checkpoint';
 import { createHash, randomUUID } from "node:crypto";
 import { warmupUids } from "./sales-mail-kind";
 import { ImapFlow } from "imapflow";
@@ -18,6 +21,8 @@ export const SALES_MESSAGE_HEADERS = ["From", "Subject", "Message-ID", "In-Reply
 type FolderCursor = { uidValidity: string; lastUid: number; caughtUp: boolean };
 type ReaderState = {
   recoveryVersion?: number;
+  historyScope?: 'recent_14_days'|'all_metadata';
+  fullRecovery?: boolean;
   folders?: Record<string, FolderCursor>;
   lastSuccessAt?: string;
   lastError?: string | null;
@@ -68,9 +73,9 @@ export async function readSalesImapStatus() {
   const state = row?.value;
   const fresh = state?.lastSuccessAt && Date.now() - Date.parse(state.lastSuccessAt) < POLL_PROOF_MS;
   return {
-    state: state?.lastError ? "error" as const : !fresh ? "stale" as const
+    state: state?.lastError==='FULL_METADATA_RECOVERY_REQUESTED'?"catching_up" as const:state?.lastError ? "error" as const : !fresh ? "stale" as const
       : state?.recoveryVersion === RECOVERY_VERSION && state.caughtUp ? "current" as const : "catching_up" as const,
-    lastSuccessAt: state?.lastSuccessAt ?? null,
+    lastSuccessAt: state?.lastSuccessAt ?? null,historyScope:state?.historyScope??'recent_14_days',fullRecovery:state?.fullRecovery===true,
   };
 }
 
@@ -88,9 +93,10 @@ export async function readPart(client: ImapFlow, uid: number, part?: string): Pr
 }
 
 /** Read the original mailbox without marking messages read, moving them, or modifying any folders. */
-export async function pollSalesImapOnce(): Promise<PollResult> {
+export interface SalesMailboxReadDeps {config:typeof salesImapConfig;client:typeof createSalesImapClient;}
+export async function pollSalesImapOnce(deps:SalesMailboxReadDeps={config:salesImapConfig,client:createSalesImapClient}): Promise<PollResult> {
   const tally: PollResult = { status: "disabled", scanned: 0, replies: 0, bounces: 0, duplicates: 0, unmatched: 0 };
-  const config = salesImapConfig();
+  const config = deps.config();
   if (!config) return process.env.SFP_COLD_IMAP_HOST?.trim() ? { ...tally, status: "error" } : tally;
   const token = randomUUID();
   const result = await db.execute<{ value: ReaderState }>(sql`
@@ -104,17 +110,26 @@ export async function pollSalesImapOnce(): Promise<PollResult> {
   if (!previous) return { ...tally, status: "busy" };
 
   const persist = async (state: ReaderState) => {
-    await db.execute(sql`UPDATE system_settings SET value = ${JSON.stringify(state)}::jsonb, updated_at = now()
-      WHERE key = ${config.key} AND value->>'lease' = ${token}`);
+    await db.transaction(async tx=>{
+      // Same account-before-native-state order as authorized recovery commands.
+      await tx.execute(sql`SELECT 1 FROM crm_communication_accounts WHERE source='sales' AND account_id=${config.account} FOR UPDATE`);
+      const result=await tx.execute(sql`UPDATE system_settings SET value = ${JSON.stringify(state)}::jsonb, updated_at = now()
+        WHERE key = ${config.key} AND value->>'lease' = ${token} RETURNING key`);
+      if(result.rows.length)await mirrorNativeReadCheckpoint(tx,'sales',config.account,{cursor:state.folders?JSON.stringify(state.folders):null,lastSuccessAt:state.lastSuccessAt??null,lastError:state.lastError??null});
+    });
   };
+  const historyScope=previous.historyScope??'recent_14_days';
   const folders: Record<string, FolderCursor> = Object.assign(Object.create(null),
     previous.recoveryVersion === RECOVERY_VERSION ? previous.folders : undefined);
-  const client = createSalesImapClient(config);
+  const client = deps.client(config);
   const deadline = setTimeout(() => client.close(), 75_000);
   try {
     await client.connect();
-    const junkPaths = await listSalesJunkPaths(client);
-    const paths = [...new Set(["INBOX", ...junkPaths])];
+    const inventory=await client.list();
+    const selectable=inventory.filter(folder=>!folder.flags.has('\\Noselect'));
+    const junkPaths=selectable.filter(folder=>folder.specialUse==='\\Junk'||/^(junk( e-?mail)?|spam)$/i.test(folder.name)).map(folder=>folder.path);
+    const sentPaths=new Set(selectable.filter(folder=>folder.specialUse==='\\Sent'||/^(sent|sent items|sent mail)$/i.test(folder.name)).map(folder=>folder.path));
+    const paths = [...new Set(["INBOX", ...junkPaths,...sentPaths])];
     for (const path of paths) {
       const lock = await client.getMailboxLock(path, { readOnly: true });
       try {
@@ -126,7 +141,7 @@ export async function pollSalesImapOnce(): Promise<PollResult> {
         const now = new Date();
         const since = new Date(now.getTime() - MF_RECOVERY_DAYS * 86_400_000);
         const uids = highWater > lastUid
-          ? await client.search({ uid: `${lastUid + 1}:${highWater}`, ...(lastUid ? {} : { since }) }, { uid: true })
+          ? await client.search({ uid: `${lastUid + 1}:${highWater}`, ...(lastUid||historyScope==='all_metadata' ? {} : { since }) }, { uid: true })
           : [];
         if (!Array.isArray(uids)) throw new Error("Mailbox search failed");
         const page = uids.filter(uid => uid > lastUid && uid <= highWater).sort((a, b) => a - b).slice(0, PAGE_SIZE);
@@ -143,6 +158,8 @@ export async function pollSalesImapOnce(): Promise<PollResult> {
           }
           tally.scanned++;
           const headers = imapMessageMetadata(message.headers, message.envelope?.subject);
+          const captured=await captureSalesMetadata({account:config.account,messageId:salesInboxMessageId(path,uidValidity,message.uid),receivedAt:message.internalDate,headers,direction:sentPaths.has(path)?'outbound':'inbound'});
+          if(sentPaths.has(path)){await reconcileCanonicalSentEvidence(captured.receiptId);continue;}
           const kind = classifyMailboxMessage(headers).kind;
           if (kind === "bounce") {
             const parts = message.bodyStructure?.childNodes ?? [];
@@ -177,13 +194,13 @@ export async function pollSalesImapOnce(): Promise<PollResult> {
     const caughtUp = paths.every(path => folders[path]?.caughtUp);
     const currentFolders = Object.fromEntries(paths.map(path => [path, folders[path]]));
     const lastPoll: PollResult = { ...tally, status: "polled" };
-    await persist({ recoveryVersion: RECOVERY_VERSION, folders: currentFolders, caughtUp,
+    await persist({ recoveryVersion: RECOVERY_VERSION,historyScope,fullRecovery:historyScope==='all_metadata'&&!caughtUp, folders: currentFolders, caughtUp,
       lastSuccessAt: new Date().toISOString(), lastError: null, lastPoll });
     if (tally.scanned) console.info("[SFP Mailforge IMAP] Read completed", lastPoll);
     return lastPoll;
   } catch {
     const lastPoll: PollResult = { ...tally, status: "error" };
-    await persist({ recoveryVersion: RECOVERY_VERSION, folders, lastSuccessAt: previous.lastSuccessAt,
+    await persist({ recoveryVersion: RECOVERY_VERSION,historyScope,fullRecovery:previous.fullRecovery, folders, lastSuccessAt: previous.lastSuccessAt,
       caughtUp: false, lastError: "MAILFORGE_IMAP_READ_FAILED", lastPoll });
     console.warn("[SFP Mailforge IMAP] Read failed. Sales sends require a successful poll.");
     return lastPoll;

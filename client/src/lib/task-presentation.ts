@@ -5,7 +5,7 @@
  * records a task is about. Navigation metadata never authorizes anything; each
  * destination still authorizes its own record.
  */
-export type TaskLinkSubject = { dealId?: number | null; contactId?: number | null; ticketId?: number | null };
+export type TaskLinkSubject = { contactName?: string | null; dealName?: string | null; dealId?: number | null; contactId?: number | null; ticketId?: number | null };
 
 export function taskActionVerb(status: string | null | undefined): { verb: string; next: "in_progress" | "completed" } | null {
   if (status === "pending") return { verb: "Start task", next: "in_progress" };
@@ -18,8 +18,8 @@ export type TaskRelatedLink = { kind: "contact" | "deal" | "ticket"; label: stri
 export function taskRelatedLinks(task: TaskLinkSubject): TaskRelatedLink[] {
   const valid = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n > 0 && n <= 2147483647;
   const links: TaskRelatedLink[] = [];
-  if (valid(task.contactId)) links.push({ kind: "contact", label: `Contact #${task.contactId}`, href: `/dashboard/contacts/${task.contactId}` });
-  if (valid(task.dealId)) links.push({ kind: "deal", label: `Deal #${task.dealId}`, href: `/dashboard/pipeline?id=${task.dealId}` });
+  if (valid(task.contactId)) links.push({ kind: "contact", label: task.contactName?.trim() || "View contact", href: `/dashboard/contacts/${task.contactId}` });
+  if (valid(task.dealId)) links.push({ kind: "deal", label: task.dealName?.trim() || "View deal", href: `/dashboard/pipeline?id=${task.dealId}` });
   if (valid(task.ticketId)) links.push({ kind: "ticket", label: `Ticket #${task.ticketId}`, href: `/dashboard/tickets?id=${task.ticketId}` });
   return links;
 }

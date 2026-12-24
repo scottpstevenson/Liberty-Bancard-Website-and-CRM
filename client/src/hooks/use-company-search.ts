@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-export interface CompanySearchItem { id: number; legalName: string; dba: string | null }
+export interface CompanySearchItem { id: number; legalName: string; dba: string | null;workspaceSteward?:string|null;lastActionAt?:string|null;latestOpportunityStage?:string|null }
 interface CompanySearchPage { items: CompanySearchItem[]; total: number; limit: number; nextCursor: string | null }
 export type CompanySearchStatus = "idle" | "loading" | "ready" | "error";
 
@@ -22,7 +22,7 @@ const PAGE_SIZE = 25;
 
 /** Bounded, authorized company search. Every change of query, contact or open state aborts the in-flight read and
  * discards its result, so a slow earlier response can never overwrite a newer one. Nothing is fetched while closed. */
-export function useCompanySearch(opts: { enabled: boolean; query: string; contactId: number }): CompanySearchState {
+export function useCompanySearch(opts: { enabled: boolean; query: string; contactId?: number }): CompanySearchState {
   const { enabled, query, contactId } = opts;
   const [items, setItems] = useState<CompanySearchItem[]>([]);
   const [total, setTotal] = useState<number | null>(null);
@@ -36,7 +36,7 @@ export function useCompanySearch(opts: { enabled: boolean; query: string; contac
   const moreController = useRef<AbortController | null>(null);
 
   const url = useCallback((q: string, after: string | null) => {
-    const p = new URLSearchParams({ limit: String(PAGE_SIZE), excludeContactId: String(contactId) });
+    const p = new URLSearchParams({ limit: String(PAGE_SIZE), ...(contactId ? {excludeContactId:String(contactId)} : {}) });
     if (q.trim()) p.set("q", q.trim());
     if (after) p.set("cursor", after);
     return `/api/companies/search?${p.toString()}`;

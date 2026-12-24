@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { stage3BHttpFixture } from "./fixtures/stage3-b-http";
 
 const rows:Array<Record<string,unknown>>=[];
-let fakeInbox=false,providerFailure=false;
+let fakeInbox=false,providerReads=0;
 let fakeAppointments=false,appointmentFailure=false;
 const nativeMessages:any[]=[];
 const emailDetails = new Map<string, any>();
@@ -22,25 +22,7 @@ const h=await stage3BHttpFixture(async app=>{
   ]) { const module=await import(`../server/routes/${file}.ts`);
     if(file==="inbox") module[fn](app,{
       config:()=>fakeInbox?{apiKey:"fake-not-a-credential",locationId:"fixture-location",calendarId:undefined}:null,
-      read:async(path:string)=>{
-        if(providerFailure)return {conversations:{malformed:true}};
-        const url=new URL(path,"https://fake.invalid");
-        if(url.pathname.startsWith("/conversations/messages/email/")){
-          return {emailMessage:emailDetails.get(decodeURIComponent(url.pathname.split("/").at(-1)!))};
-        }
-        if(url.pathname.endsWith("/messages")){
-          const conversationId=decodeURIComponent(url.pathname.split("/")[2]);
-          if(conversationId === "conversation-1") {
-            assert.equal(url.searchParams.get("type"), "TYPE_EMAIL", "HighLevel email must skip newer non-email activity");
-          }
-          return {messages:{messages:nativeMessages.filter(m=>m.conversationId===conversationId).slice(0,1)}};
-        }
-        const type=url.searchParams.get("lastMessageType");
-        const after=url.searchParams.get("startAfterDate");
-        return {conversations:nativeMessages.filter(m=>(!type || m.messageType===type)&&(!after||Date.parse(m.dateAdded)<Number(after)))
-          .slice(0,Number(url.searchParams.get("limit"))).map(m=>({id:m.conversationId,locationId:m.locationId,
-            contactId:m.contactId,lastMessageDate:Date.parse(m.dateAdded),unreadCount:1,fullName:"Fake provider useful identity"}))};
-      }
+      read:async()=>{providerReads++;throw Error("Stored reads cannot poll a provider")}
     });else if(file==="toolkit")module[fn](app,{appointments:{
       config:()=>fakeAppointments?{apiKey:"fake-not-a-credential",locationId:"fixture-location",calendarId:undefined}:null,
        read:async(path:string)=>{
@@ -84,7 +66,7 @@ try{
   await check("agent","GET",siteHref(siteIds[0]),undefined,404,"agent anonymous-site denial");
   await check("agent","GET",siteHref(siteIds[1]),undefined,200,"agent linked-owned site read");
   await check("agent","GET",siteHref(siteIds[2]),undefined,404,"foreign local-session source denied");
-  await check("agent","GET",siteHref(siteIds[3]),undefined,200,"supported unassigned local-session scope");
+  await check("agent","GET",siteHref(siteIds[3]),undefined,404,"unassigned local sessions require staff access");
   await check("admin","GET",`/api/live-chat/sessions/${siteIds[0]}/messages`,undefined,200,
     "actual existing local-session thread handler");
   await check("admin","PATCH",`/api/live-chat/sessions/${siteIds[0]}`,{contactId:own},200,
@@ -93,6 +75,16 @@ try{
   assert.equal(linkedSite.contactId,own);
   assert.equal((await h.pool.query("SELECT count(*)::int n FROM contacts")).rows[0].n,beforeSiteContacts);
   assert.equal((await h.pool.query("SELECT count(*)::int n FROM inbox_items")).rows[0].n,beforeSiteObservations);
+  await h.pool.query("UPDATE contacts SET archived_at=now() WHERE id=$1",[own]);
+  await check("agent","GET",siteHref(siteIds[1]),undefined,404,"archived assigned contact cannot expose an unprojected chat");
+  await h.pool.query("UPDATE contacts SET archived_at=NULL WHERE id=$1",[own]);
+  await check("agent","GET",siteHref(siteIds[1]),undefined,200,"restored assigned chat remains readable");
+  // Once projected, even an owner must pass the stored visibility fence.
+  const restricted=await h.pool.query(`INSERT INTO inbox_items(source_namespace,source_item_id,source_item_type,contact_id,source_projection)
+    VALUES('live_chat:local',$1,'site',$2,'{"visibility":"Restricted"}') RETURNING id`,["session:"+siteIds[1],own]);
+  await check("agent","GET",siteHref(siteIds[1]),undefined,404,"restricted site projection overrides ordinary assignment");
+  await check("admin","GET",siteHref(siteIds[1]),undefined,200,"admin may read a restricted local session");
+  await h.pool.query("DELETE FROM inbox_items WHERE id=$1",[restricted.rows[0].id]);
   await h.pool.query("DELETE FROM live_chats WHERE id=ANY($1::int[])",[siteIds]);
   const missingTask=await check("admin","GET","/api/tasks/2147483647",undefined,404,"registered selected-task handler refuses an absent task");
   assert.equal(missingTask.code,"CRM_OBJECT_NOT_FOUND");
@@ -104,7 +96,7 @@ try{
   }
   await check("agent","GET",`/api/contacts/${foreign}/locations`,undefined,404,"forged Locations child denial");
   await check("agent","GET",`/api/contacts/${own}/locations`,undefined,200,"owned Locations read");
-  await check("agent","GET",`/api/contacts/${unassigned}`,undefined,200,"supported unassigned record");
+  await check("agent","GET",`/api/contacts/${unassigned}`,undefined,404,"unassigned records require staff access");
   const projected=await check("agent","GET",`/api/contacts/${own}/detail?section=notes`,undefined,200,"only requested Contact interior loaded");
   assert.deepEqual(projected.loaded,{deals:false,tickets:false,tasks:false,notes:true});
   assert.deepEqual(projected.deals,[]);assert.deepEqual(projected.tasks,[]);
@@ -236,6 +228,25 @@ try{
   nativeMessages.push({id:"foreign-message",locationId:"fixture-location",conversationId:"foreign-conversation",
     contactId:"c2-foreign-provider",messageType:"TYPE_SMS",direction:"inbound",dateAdded:new Date(Date.now()-6000).toISOString(),body:"Foreign"});
   fakeInbox=true;
+  const {normalizeGhlMessage,readGhlConversationEmail}=await import("../server/services/ghl-message-normalization");
+  const {rememberInboxSourceItem}=await import("../server/storage/inbox");
+  // Normalize upstream occurrences before the HTTP read. The retained Inbox must never fetch them itself.
+  const observe=async(raw:any,contactId:number|null)=>{
+    const normalized=raw.messageType==="TYPE_EMAIL"
+      ?await readGhlConversationEmail("fixture-location",{id:raw.conversationId,contactId:raw.contactId},async path=>{
+        const u=new URL(path,"https://fake.invalid");
+        if(u.pathname.startsWith("/conversations/messages/email/"))return {emailMessage:emailDetails.get(decodeURIComponent(u.pathname.split("/").at(-1)!))};
+        assert.equal(u.searchParams.get("type"),"TYPE_EMAIL");
+        return {messages:{messages:[raw]}};
+      }):normalizeGhlMessage("fixture-location",raw);
+    assert.ok(normalized);
+    const item=await rememberInboxSourceItem({contactId,sourceItemId:normalized.id,sourceItemType:normalized.channel,
+      sourceBody:normalized.body,sourceReceivedAt:new Date(normalized.receivedAt),providerConversationId:normalized.ghlConversationId});
+    await h.pool.query("UPDATE inbox_items SET source_projection=$1 WHERE id=$2",[JSON.stringify({subject:normalized.subject,accountId:"fixture-location"}),item.id]);
+    return item;
+  };
+  for(const raw of nativeMessages) await observe(raw,raw.contactId==="c2-owned-provider"?own:foreign);
+  await observe(nativeMessages[0],own);
   const normalized=await check("agent","GET","/api/inbox/items?limit=50",undefined,200,"fake provider actual occurrence normalization");
   assert.deepEqual(new Set(normalized.items.map((i:any)=>i.channel)),new Set(["sms","email","ghl_chat","voicemail"]));
   assert.equal(normalized.items.length,4,"distinct same-body messages preserved; true IDs deduplicated");
@@ -251,7 +262,7 @@ try{
   assert.equal(typeof exactMessage.contactName,"string");
   await check("other","GET",`/api/inbox/items/${encodeURIComponent(normalized.items[0].id)}`,
     undefined,404,"exact source message cannot bypass foreign contact authority");
-  assert.equal((await h.pool.query("SELECT count(*)::int n FROM inbox_items WHERE contact_id=$1",[foreign])).rows[0].n,0,"foreign source reads have no materialization");
+  assert.equal((await h.pool.query("SELECT count(*)::int n FROM inbox_items WHERE contact_id=$1",[foreign])).rows[0].n,1,"the foreign fixture remains stored once and excluded from the agent feed");
   const sourceContext={contextType:"inbox",contextId:normalized.items[0].id,channel:normalized.items[0].channel};
   await check("agent","GET",`/api/message-drafts?${new URLSearchParams(sourceContext)}`,undefined,200,
     "draft accepts actual provider/account namespace from source reader");
@@ -287,10 +298,12 @@ try{
     contactId:"unlinked-provider-contact",messageType:"TYPE_EMAIL",direction:"inbound",dateAdded:unmappedAt,body:"Shared message without a contact."});
   nativeMessages.push({id:"bad-email",locationId:"fixture-location",conversationId:"bad-conversation",
     contactId:"unknown",messageType:"TYPE_EMAIL",direction:"ambiguous",dateAdded:unmappedAt,body:"Invalid provider occurrence."});
+  await observe(nativeMessages.at(-2),null);
+  await assert.rejects(observe(nativeMessages.at(-1),null),/GHL_MESSAGE_DIRECTION_UNAVAILABLE/);
   const mailFeed=await check("admin","GET","/api/inbox/items?channel=email",undefined,200,"healthy email survives a failed provider message");
   const unlinked=mailFeed.items.find((item:any)=>item.id.endsWith("::message:unlinked-email"));
   assert.ok(unlinked);assert.equal(unlinked.detailAccess,"unlinked_email_read");assert.equal(unlinked.contactId,null);
-  assert.ok(mailFeed.sourceStatus.some((source:any)=>source.source==="ghl_email" && source.errorCode==="MESSAGE_READ_FAILED"));
+  assert.ok(!mailFeed.items.some((row:any)=>row.id.endsWith("::message:bad-email")));
   assert.equal(mailFeed.nextCursor,null,"failed sources cannot produce an endless continuation");
   const unlinkedHref=`/api/inbox/items/${encodeURIComponent(unlinked.id)}`;
   const unlinkedRead=await check("manager","GET",unlinkedHref,undefined,200,"managers can read the shared email without a contact");
@@ -299,22 +312,26 @@ try{
   await check("admin","POST","/api/inbox/reply",{sourceItemId:unlinked.id,body:"Must stay unsent"},404,"unlinked email read does not authorize replies");
   nativeMessages.splice(nativeMessages.findIndex(message=>message.id==="bad-email"),1);
   await h.pool.query("UPDATE contacts SET ghl_contact_id='unlinked-provider-contact' WHERE id=$1",[unassigned]);
-  await check("admin","GET","/api/inbox/items?channel=email",undefined,200,"server observes the new verified contact mapping");
+  await observe(nativeMessages.at(-1),unassigned);
+  await check("agent","GET",unlinkedHref,undefined,404,"A mapped but unassigned sender remains outside agent scope");
+  await h.pool.query("UPDATE contacts SET assigned_to=$1 WHERE id=$2",[h.email("agent"),unassigned]);
   const linkedMail=await check("agent","GET",unlinkedHref,undefined,200,"new contact mapping restores normal contact-based access");
   assert.equal(linkedMail.contactId,unassigned);
   nativeMessages.push({id:"unlinked-chat", locationId:"fixture-location",conversationId:"unlinked-chat-conversation",
     contactId:"unlinked-chat-sender",messageType:"TYPE_WEBCHAT",direction:"inbound",dateAdded:unmappedAt,body:"Unlinked web chat text."});
+  await observe(nativeMessages.at(-1),null);
   const chatFeed = await check("admin","GET","/api/inbox/items?channel=ghl_chat",undefined,200,"chat has its own healthy feed");
-  assert.deepEqual(chatFeed.sourceStatus.map((source:any)=>[source.source,source.status]),[["ghl_chat","ok"]]);
+  assert.ok(chatFeed.items.every((item:any)=>item.channel==="ghl_chat"));
+  assert.ok(chatFeed.sourceStatus.some((s:any)=>s.source==="ghl_chat"&&s.status==="ok"));
   const chat = chatFeed.items.find((item:any)=>item.id.endsWith("::message:unlinked-chat"));
   assert.equal(chat?.detailAccess,"unlinked_chat_read");
   const chatHref = `/api/inbox/items/${encodeURIComponent(chat.id)}`;
   assert.equal((await check("manager","GET",chatHref,undefined,200,"shared chat opens without a contact")).body,"Unlinked web chat text.");
   await check("agent","GET",chatHref,undefined,404,"agent cannot read the unlinked chat");
-  providerFailure=true;
-  const failed=await check("agent","GET","/api/inbox/items?channel=sms",undefined,200,"malformed provider not authoritative empty");
-  assert.ok(failed.sourceStatus.some((s:any)=>s.status==="failed"));assert.equal(failed.complete,false);
-  assert.equal(failed.nextCursor,null,"retrying a failed source belongs to refresh, not pagination");
+  const local=await check("agent","GET","/api/inbox/items?channel=sms",undefined,200,"retained SMS remains readable without a provider");
+  assert.equal(local.sourceScope,"retained_local_messages");assert.equal(local.items.length,1);
+  assert.equal(local.nextCursor,null);assert.equal(providerReads,0);
+  await h.pool.query("UPDATE contacts SET assigned_to=NULL WHERE id=$1",[unassigned]);
   fakeInbox=false;
   fakeAppointments=true;
   const nativeOwned=await check("agent","GET","/api/appointments",undefined,200,"native appointment exact local object scope");
@@ -329,11 +346,11 @@ try{
   const failedNative=await check("agent","GET","/api/appointments",undefined,503,"native provider failure not empty");
   assert.equal(failedNative.status,"provider_failed");
   assert.equal(failedNative.configured,true);
-  const deal=await h.pool.query(`INSERT INTO deals(contact_id,pipeline,stage,owner) VALUES($1,'sales','New',$2) RETURNING id`,[own,h.email("agent")]);
+  const deal=await h.pool.query(`INSERT INTO deals(contact_id,pipeline,stage,owner,record_class) VALUES($1,'sales','New',$2,'production') RETURNING id`,[own,h.email("agent")]);
   const dealId=deal.rows[0].id;
   const linked=await check("agent","GET",`/api/contacts/${own}/detail?section=deals`,undefined,200,"contextual exact contact deal projection");
   assert.equal(linked.loaded.deals,true);assert.ok(linked.deals.some((row:any)=>row.id===dealId));
-  const wrongDeal=(await h.pool.query(`INSERT INTO deals(contact_id,pipeline,stage,owner) VALUES($1,'sales','New',$2) RETURNING id`,
+  const wrongDeal=(await h.pool.query(`INSERT INTO deals(contact_id,pipeline,stage,owner,record_class) VALUES($1,'sales','New',$2,'production') RETURNING id`,
     [unassigned,h.email("agent")])).rows[0].id;
   const localLog={contactId:own,dealId,outcome:"Interested",direction:"outbound",duration:30,summary:"C2 local log, no follow-up effects",idempotencyKey:randomUUID()};
   await check("agent","POST","/api/call-logs",localLog,403,"local log missing CSRF zero effects",false);
@@ -385,7 +402,11 @@ try{
   assert.equal(archivedScoped.total,1);assert.equal(archivedScoped.data[0].id,scopedDeal);
   assert.deepEqual(archivedScoped.stageDistribution,{New:1});
   await check("agent","GET",`/api/deals/${scopedDeal}`,undefined,404,"restore exception does not open archived detail reads");
-  await check("agent","POST",`/api/deals/${scopedDeal}/restore`,undefined,200,"authorized restore refreshes existing-owner count cache");
+  const restoreUrl=`/api/deals/${scopedDeal}/restore`;
+  await check("agent","POST",restoreUrl,undefined,400,"restore without a reviewed selection is denied");
+  const restore={expectedActorId:h.userId("agent"),expectedAccountVersion:1,commandId:randomUUID(),
+    items:[{id:scopedDeal,updatedAt:archivedScoped.data[0].updatedAt}]};
+  await check("agent","POST",restoreUrl,restore,200,"authorized restore refreshes existing-owner count cache");
   const restoredScoped=await check("agent","GET",activeScopeUrl,undefined,200,"same scoped Pipeline data/count after real restore");
   assert.equal(restoredScoped.total,1);assert.deepEqual(restoredScoped.stageDistribution,{New:1});
   assert.equal(restoredScoped.filters.groupContactId,own);assert.equal(restoredScoped.filters.assignedTo,h.email("agent"));

@@ -1,3 +1,7 @@
+import {ClosedOutcomeReview} from '@/components/crm/ClosedOutcomeReview';
+import {formatBusinessDateTime} from "@shared/business-time";
+import type {MetricContract} from "@shared/metric-contract";
+import {MetricDefinition} from "@/components/crm/MetricDefinition";
 import { Link } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { buildPipelineStageHref, reportDrilldowns } from "@/lib/crm-destination-state";
@@ -16,6 +20,7 @@ import {
 } from "lucide-react";
 
 interface PipelineData {
+  contract?:MetricContract;
   sales: {
     total: number;
     active: number;
@@ -38,17 +43,20 @@ interface PipelineData {
 }
 
 interface SupportData {
+  contract?:MetricContract;
   total: number;
   open: number;
   resolved: number;
   slaBreaches: number;
   avgResolutionHours: number | null;
+  avgResolutionBasis?:{sampleSize:number;available:boolean};
   categoryBreakdown: Record<string, number>;
   priorityBreakdown: Record<string, number>;
   meta: { exact: boolean; asOf: string; scope: string };
 }
 
 interface TaskData {
+  contract?:MetricContract;
   total: number;
   pending: number;
   inProgress: number;
@@ -133,11 +141,12 @@ export default function Reporting() {
   return (
     <div className="space-y-8" data-testid="reporting-page">
       <section aria-label="Report scope" className="space-y-2" data-testid="reporting-scope">
-        <p className="text-sm text-muted-foreground" data-testid="text-reporting-scope">
-          Scope: all sales deals, all support tickets, tasks you are authorized to see. Tickets read {new Date(support.meta.asOf).toLocaleString()}; tasks read {new Date(tasks.meta.asOf).toLocaleString()}; pipeline counts are the current read at page load.
-        </p>
+        <p className="text-sm text-muted-foreground" data-testid="text-reporting-scope">Scope: authorized production sales, service and task records. Each card uses its own population.</p>
         <details className="rounded-md border bg-card text-sm" data-testid="details-report-caveats">
           <summary className="flex min-h-11 cursor-pointer items-center px-3 font-medium">What these figures include and leave out</summary>
+        <p className="px-3 pb-3 text-sm text-muted-foreground" data-testid="reporting-read-times">
+          Scope: active production sales deals, service tickets linked to active production contacts plus unlinked staff tickets, and tasks you are authorized to see. Tickets read {formatBusinessDateTime(support.meta.asOf)}; tasks read {formatBusinessDateTime(tasks.meta.asOf)}; pipeline read {pipeline.contract?.asOf?formatBusinessDateTime(pipeline.contract.asOf):"unavailable"}.
+        </p>
           <ul className="list-disc space-y-1 px-8 pb-3 text-muted-foreground">
             <li>Each card answers its own question with its own population. They are not added together or divided into one another.</li>
             <li>Win rate counts only deals already won or lost. With no decided deals it says so instead of showing a percentage.</li>
@@ -145,10 +154,9 @@ export default function Reporting() {
             <li>Ticket and task totals cover the whole population. The lists they open load up to 500 tickets and the tasks you can see, and say when that is fewer than the total.</li>
             <li>This page does not estimate a conversion funnel or attribute revenue to sources. Revenue attribution has its own tab and says when it is unavailable.</li>
           </ul>
-        </details>
+        <div className="space-y-2 px-3 pb-3"><MetricDefinition contract={pipeline.contract}/><MetricDefinition contract={support.contract}/><MetricDefinition contract={tasks.contract}/></div></details>
       </section>
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        <Link href={reportDrilldowns.winLoss} className="block rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring" aria-label="Open the Win/Loss report for win rate" data-testid="link-card-kpi-winrate">
         <Card data-testid="card-kpi-winrate">
           <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">Win Rate</CardTitle>
@@ -159,22 +167,16 @@ export default function Reporting() {
               <span className="text-2xl font-bold" data-testid="text-win-rate">
                  {sales.winRate == null ? "Not enough outcomes" : `${sales.winRate}%`}
               </span>
-              {sales.winRate != null && (
-                <span
-                   className={`text-xs font-medium ${sales.winRate >= 50 ? "text-green-600" : "text-destructive"}`}
-                  data-testid="text-win-rate-indicator"
-                >
-                   {sales.winRate >= 50 ? "On track" : "Below target"}
-                </span>
-              )}
+
             </div>
             <p className="text-xs text-muted-foreground mt-1" data-testid="text-win-rate-basis">
                {sales.closedWon} won of {sales.closedWon + sales.closedLost} decided deals
                {sales.winRate == null ? " (no deal has been won or lost yet)" : ""}
             </p>
+            <ClosedOutcomeReview/>
           </CardContent>
         </Card>
-        </Link>
+
 
         <Link href={reportDrilldowns.pipeline} className="block rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring" aria-label="Open the Pipeline for active deals" data-testid="link-card-kpi-active-pipeline">
         <Card data-testid="card-kpi-active-pipeline">
@@ -187,7 +189,7 @@ export default function Reporting() {
                {sales.active}
             </div>
             <p className="text-xs text-muted-foreground mt-1">
-               open pipeline stages · {sales.total} total sales deals
+               open sales opportunities · {sales.total} total sales deals
                {(sales.nurture ?? 0) > 0 ? ` · ${sales.nurture} nurture` : ""}
                {(sales.unclassifiedStage ?? 0) > 0 ? ` · ${sales.unclassifiedStage} in an unrecognized stage` : ""}
             </p>
@@ -348,7 +350,7 @@ export default function Reporting() {
               <div className="flex items-center gap-2 p-3 rounded-md bg-muted/50">
                 <Clock className="w-4 h-4 text-muted-foreground shrink-0" />
                 <div>
-                  <p className="text-sm font-medium" data-testid="text-avg-resolution">{support.avgResolutionHours == null ? "—" : `${support.avgResolutionHours}h`}</p>
+                  <p className="text-sm font-medium" data-testid="text-avg-resolution">{support.avgResolutionHours == null ? "—" : `${support.avgResolutionHours}h`}</p><p className="text-xs text-muted-foreground">Resolution sample n={support.avgResolutionBasis?.sampleSize??"Unavailable"}</p>
                   <p className="text-xs text-muted-foreground">Avg resolution</p>
                 </div>
               </div>

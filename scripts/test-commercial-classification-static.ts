@@ -198,6 +198,12 @@ assert(
     const start = analyticsRoutes.indexOf(`"${path}"`);
     const next = analyticsRoutes.indexOf('app.', start + 1);
     const handler = analyticsRoutes.slice(start, next === -1 ? undefined : next);
+    // Corroborated through real HTTP/PG by test-pr17-reporting-runtime.ts:
+    // both populations use the shared current-ownership production predicates.
+    if(path==='/api/kpi/comparative')return start>=0
+      && /\bdealReadPredicate\(actor\s*,/.test(handler)
+      && /\bcontactReadPredicate\(actor\s*,/.test(handler)
+      && /\brecordClass\s*:\s*["']production["']/.test(handler);
     return start >= 0 && (
       handler.includes("record_class = 'production'") ||
       handler.includes('recordClass: "production"') ||

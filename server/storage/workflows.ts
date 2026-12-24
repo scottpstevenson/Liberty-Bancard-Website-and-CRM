@@ -228,12 +228,12 @@ import { sanitizeDeadLetterEvent } from "../services/audit-sanitizer";
 
 
   async getRfis() {
-    return await db.select().from(rfis).orderBy(desc(rfis.createdAt));
+    return await db.select().from(rfis).where(sql`crm_work_is_active('rfi',${rfis.id})`).orderBy(desc(rfis.createdAt));
   }
 
 
   async getRfi(id: number) {
-    const [rfi] = await db.select().from(rfis).where(eq(rfis.id, id));
+    const [rfi] = await db.select().from(rfis).where(and(eq(rfis.id,id),sql`crm_work_is_active('rfi',${rfis.id})`));
     return rfi;
   }
 
@@ -245,12 +245,12 @@ import { sanitizeDeadLetterEvent } from "../services/audit-sanitizer";
 
 
   async updateRfi(id: number, updates: UpdateRfiRequest) {
-    const [updated] = await db.update(rfis).set({ ...updates, updatedAt: new Date() }).where(eq(rfis.id, id)).returning();
+    const [updated] = await db.update(rfis).set({ ...updates, updatedAt: new Date() }).where(and(eq(rfis.id,id),sql`crm_work_is_active('rfi',${rfis.id})`)).returning();
     return updated;
   }
 
   async getReviewQueue(status?: string, options?: { excludeDeadLetters?: boolean }) {
-    const conditions = [];
+    const conditions = [sql`(${reviewQueue.sourceType}<>'rfi' OR crm_work_is_active('rfi',${reviewQueue.sourceId}))`];
     if (status === "pending" || status === "approved") {
       conditions.push(eq(reviewQueue.status, status));
     }
@@ -264,14 +264,14 @@ import { sanitizeDeadLetterEvent } from "../services/audit-sanitizer";
   }
 
   async getReviewQueuePendingCount() {
-    const result = await db.select({ count: count() }).from(reviewQueue).where(eq(reviewQueue.status, "pending"));
+    const result = await db.select({ count: count() }).from(reviewQueue).where(and(eq(reviewQueue.status,'pending'),sql`(${reviewQueue.sourceType}<>'rfi' OR crm_work_is_active('rfi',${reviewQueue.sourceId}))`));
     return result[0]?.count || 0;
   }
 
   async getReviewQueueAggregates() {
     const result = await db
       .select({ sourceType: reviewQueue.sourceType, status: reviewQueue.status, cnt: count() })
-      .from(reviewQueue)
+      .from(reviewQueue).where(sql`(${reviewQueue.sourceType}<>'rfi' OR crm_work_is_active('rfi',${reviewQueue.sourceId}))`)
       .groupBy(reviewQueue.sourceType, reviewQueue.status);
     let pending = 0;
     let approved = 0;
@@ -348,7 +348,7 @@ import { sanitizeDeadLetterEvent } from "../services/audit-sanitizer";
   }
 
   async getReviewQueueItem(id: number) {
-    const [item] = await db.select().from(reviewQueue).where(eq(reviewQueue.id, id));
+    const [item] = await db.select().from(reviewQueue).where(and(eq(reviewQueue.id,id),sql`(${reviewQueue.sourceType}<>'rfi' OR crm_work_is_active('rfi',${reviewQueue.sourceId}))`));
     return item;
   }
 
@@ -358,7 +358,7 @@ import { sanitizeDeadLetterEvent } from "../services/audit-sanitizer";
   }
 
   async updateReviewQueueItem(id: number, updates: Partial<InsertReviewQueueItem>) {
-    const [updated] = await db.update(reviewQueue).set({ ...updates, updatedAt: new Date() }).where(eq(reviewQueue.id, id)).returning();
+    const [updated] = await db.update(reviewQueue).set({ ...updates, updatedAt: new Date() }).where(and(eq(reviewQueue.id,id),sql`(${reviewQueue.sourceType}<>'rfi' OR crm_work_is_active('rfi',${reviewQueue.sourceId}))`)).returning();
     return updated;
   }
 

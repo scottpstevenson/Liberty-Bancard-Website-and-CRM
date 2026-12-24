@@ -68,7 +68,7 @@ try{
  await pool.query('DROP TRIGGER fixture_alert_failure ON team_intake_alerts');
  const content=svc.renderTeamIntakeAlert(ma);
  check(content.html.includes('&lt;img')&&!content.html.includes('<img')&&content.html.includes('&amp;'),'Untrusted fields are HTML escaped');
- check(content.subject==='Liberty Bancard: New merchant referral'&&content.text.includes('/dashboard/intake?tab=referrals'),'Server-owned subject and CRM link; no customer-supplied URL');
+ check(content.subject===`[Partnerships] New merchant referral — Fixture & Company — ${String(mr.id).slice(0,8)}`&&content.to==='scott@libertybancard.com'&&content.text.includes(`https://libertybancard.com/dashboard/intake?tab=referrals&reviewKind=merchant_referrals&reviewId=${mr.id}`),'Server-owned subject and CRM link; no customer-supplied URL');
  let c=await claim(ma);const lease={alertId:c.id,attemptToken:c.attempt_token};
  check((await pause.authorizeTeamIntakeAlertSend(content,lease)).allowed,'Exact staff intake message obtains a lease while globally paused');
  const before=calls.length;
@@ -101,7 +101,7 @@ try{
  const beforeGhl=calls.length;
  await svc.processTeamIntakeAlerts();
  assert.deepEqual(calls.slice(beforeGhl).map(m=>m.subject).sort(),[
-  'Liberty Bancard: New inbound call','Liberty Bancard: New inbound text','Liberty Bancard: New sales meeting booked',
+  'Liberty Bancard: New inbound call','Liberty Bancard: New inbound text',`[Merchant Sales] New sales meeting booking — Business not supplied — ${booking.request.id.slice(0,8)}`,
  ]);
  check(calls.slice(beforeGhl).every(m=>m.to===svc.TEAM_INTAKE_RECIPIENT),'Incoming call, text and booking each deliver one staff-only SMTP envelope while globally paused');
  const replaySource=await merchant('claim-replay'),replayRow=await claim(await alert('merchant_referral:'+replaySource.id));
@@ -121,6 +121,19 @@ try{
  await svc.processTeamIntakeAlerts();check((await alert(preRow.event_key)).state==='sent'&&(await alert(postRow.event_key)).state==='uncertain','Crash recovery retries pre-dispatch work and holds post-dispatch ambiguity');
  const exhausted=await merchant('exhausted');let ex=await alert('merchant_referral:'+exhausted.id);await pool.query('UPDATE team_intake_alerts SET attempt_count=4 WHERE id=$1',[ex.id]);mode='unsent';await svc.processTeamIntakeAlerts();check((await alert(ex.event_key)).state==='failed','Retries stop after five known-unsent attempts');
  check((await rows('SELECT * FROM outbound_pause_control'))[0].epoch==='4'||Number((await rows('SELECT * FROM outbound_pause_control'))[0].epoch)===4,'Outbound epoch is unchanged after delivery proofs');
+ for(const sourceType of ["general_inquiry","equipment_inquiry"] as const){
+  const claim=await inbound.claimInboundRequest({idempotencyKey:randomUUID(),sourceCategory:"website_form",sourceType,callerScope:"public:team-fixture",actorType:"public",payload:{sourceType}});
+  assert.equal(claim.outcome,"claimed");
+  const id=(claim as any).request.id;
+  await db.transaction(async tx=>{
+    const [contact]=(await tx.execute(sql`INSERT INTO contacts(first_name,last_name,company_name,email,phone)
+      VALUES('Later','Contact','Changed company',${randomUUID()+"@example.test"},'') RETURNING id`)).rows;
+    await tx.execute(sql`UPDATE inbound_requests SET contact_id=${contact.id},attribution_refs=${JSON.stringify({schema:"wc-inquiry-v1",submittedName:"Original applicant",businessName:"Original business"})}::jsonb WHERE id=${id}::uuid`);
+    await svc.enqueueTeamIntakeAlert(tx,"inbound",id);
+  });
+  const saved=await alert("inbound:"+id);
+  check(saved.payload.name==="Original applicant"&&saved.payload.company==="Original business",sourceType+" retains original submitted identity");
+ }
  check(getBlockedCertificationNetworkAttemptCount()===0,'All SMTP was intercepted; zero provider/network attempts');
  console.log(`PASS ${checks} team intake checks`);
 }finally{nodemailer.createTransport=originalTransport;await pool.end();}

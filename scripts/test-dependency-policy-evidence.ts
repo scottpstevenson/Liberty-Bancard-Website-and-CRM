@@ -51,3 +51,19 @@ assert(
   "inBundle records inherit their parent tarball provenance",
 );
 console.log("test-dependency-policy-evidence: PASS — valid and negative fixtures verified");
+const workspace = { ...packageJson, workspaces: ["server/mcp"] };
+function workspaceLock(target: string) {
+  return { ...validLock, packages: {
+    ...validLock.packages, "": workspace,
+    "node_modules/@liberty/crm-mcp": { link: true, resolved: target },
+    [target]: { name: "@liberty/crm-mcp", version: "1.0.0" }
+  }};
+}
+assert(!inspectLock(workspace, workspaceLock("server/mcp"), true).length,"declared local workspace should pass");
+for (const target of ["../outside", "/tmp/x", "server/../mcp", "https://example.org/a", "server/other"]) {
+  assert(inspectLock(workspace, workspaceLock(target), true).some(f=>f.code==="WORKSPACE_LINK_INVALID"),"reject unsafe target "+target);
+}
+const forged=workspaceLock("server/mcp");
+forged.packages["server/mcp"].name="other";
+assert(inspectLock(workspace,forged,true).length>0,"workspace cannot substitute a registry dependency");
+assert(inspectLock(workspace,{...validLock,packages:{...validLock.packages,"node_modules/example":{link:true,resolved:"server/mcp"}}},true).length>0,"orphan links must fail");

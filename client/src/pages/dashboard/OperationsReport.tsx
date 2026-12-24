@@ -1,3 +1,6 @@
+import { readDeadline } from "@/lib/read-deadline";
+import {formatBusinessDateTime,businessZoneNote} from '@shared/business-time';
+import {ReadStatus} from "@/components/ui/data-state";
 import { useState } from "react";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
 import { operationsReportCsv } from "@/lib/operations-report-export";
@@ -339,7 +342,7 @@ function OverdueTasksTable({ tasks, report }: { tasks: OverdueTask[]; report: Op
                   <TableRow key={t.id}>
                     <TableCell className="max-w-[200px] truncate font-medium">{t.title}</TableCell>
                     <TableCell className="text-muted-foreground text-sm">{t.assignedTo ?? "Unassigned"}</TableCell>
-                    <TableCell className="text-sm">{new Date(t.dueDate).toLocaleDateString()}</TableCell>
+                    <TableCell className="text-sm">{formatBusinessDateTime(t.dueDate)}</TableCell>
                     <TableCell className="text-right">
                       <Badge variant={t.daysOverdue > 7 ? "destructive" : "secondary"}>
                         {t.daysOverdue}d
@@ -375,7 +378,7 @@ function IncidentSummaryCard({ summary }: { summary: IncidentSummary }) {
               {summary.queueFailures7d}
             </p>
             {summary.mostRecentQueueIncident && (
-              <p className="text-xs text-muted-foreground">{summary.mostRecentQueueIncident.code} · {summary.mostRecentQueueIncident.category} · {new Date(summary.mostRecentQueueIncident.occurredAt).toLocaleString()}</p>
+              <p className="text-xs text-muted-foreground">{summary.mostRecentQueueIncident.code} · {summary.mostRecentQueueIncident.category} · {formatBusinessDateTime(summary.mostRecentQueueIncident.occurredAt)}</p>
             )}
           </div>
           <div className="space-y-1">
@@ -384,7 +387,7 @@ function IncidentSummaryCard({ summary }: { summary: IncidentSummary }) {
               {summary.ghlSyncFailures7d}
             </p>
             {summary.mostRecentGhlIncident && (
-              <p className="text-xs text-muted-foreground">{summary.mostRecentGhlIncident.code} · {summary.mostRecentGhlIncident.category} · {new Date(summary.mostRecentGhlIncident.occurredAt).toLocaleString()}</p>
+              <p className="text-xs text-muted-foreground">{summary.mostRecentGhlIncident.code} · {summary.mostRecentGhlIncident.category} · {formatBusinessDateTime(summary.mostRecentGhlIncident.occurredAt)}</p>
             )}
           </div>
         </div>
@@ -408,11 +411,11 @@ export default function OperationsReport() {
   const [adSpendApplied, setAdSpendApplied] = useState(0);
   const [spendError, setSpendError] = useState<string | null>(null);
 
-  const { data, isLoading, isError, error, refetch } = useQuery<OperationsReportData>({
+  const { data, isPending:isLoading, isError, refetch, dataUpdatedAt } = useQuery<OperationsReportData>({
     queryKey: ["/api/reporting/operations", days, adSpendApplied],
     queryFn: async ({signal}) => {
       const params = new URLSearchParams({ days, adSpend: String(adSpendApplied) });
-      const res = await fetch(`/api/reporting/operations?${params}`, { credentials: "include",signal });
+      const res = await fetch(`/api/reporting/operations?${params}`, { credentials: "include",signal:readDeadline(signal, 20_000) });
       if (!res.ok) throw new Error("Failed to load operations report");
       const parsed = operationsReportSchema.safeParse(await res.json());
       if (!parsed.success || parsed.data.days !== Number(days) || parsed.data.adSpend !== adSpendApplied) {
@@ -433,20 +436,30 @@ export default function OperationsReport() {
 
   if (isLoading) {
     return (
-      <div className="py-12 flex items-center justify-center gap-2 text-muted-foreground">
+      <div><ReadStatus query={{isLoading,refetch,dataUpdatedAt}} source="Operations report" scope={`${days} days · applied spend ${adSpendApplied}`}/><div className="py-12 flex items-center justify-center gap-2 text-muted-foreground">
         <RefreshCw className="w-4 h-4 animate-spin" /> Loading operations report…
+      </div></div>
+    );
+  }
+
+  // A failed refresh may mean the viewer lost access. Never leave cached
+  // rows or export actions on screen while the current grant is unknown.
+  if (isError || !data?.meta?.exact) {
+    return (
+      <div role="alert" className="space-y-3 py-8 text-center">
+        <p className="font-medium">Operations report unavailable</p>
+        <p className="text-sm text-muted-foreground">
+          We couldn’t confirm the latest figures for the last {days} days. Results and downloads are hidden until you retry.
+        </p>
+        {dataUpdatedAt > 0 && <p className="text-sm text-muted-foreground">Last successful refresh: {formatBusinessDateTime(dataUpdatedAt)}</p>}
+        <Button variant="outline" onClick={() => void refetch()} data-testid="button-retry-operations" className="min-h-11">Retry</Button>
       </div>
     );
   }
 
-  if (isError || !data || !data.meta?.exact) {
-    return <div role="alert" className="py-8 text-center text-destructive">Operations report unavailable: {error instanceof Error ? error.message : "failed to load data."}
-      <Button variant="outline" onClick={() => void refetch()} data-testid="button-retry-operations" className="ml-3">Retry</Button>
-    </div>;
-  }
-
   return (
     <div className="space-y-6">
+      <ReadStatus query={{data,isLoading,isError,refetch,dataUpdatedAt}} source="Operations report" scope={`${days} days · applied spend ${adSpendApplied}`}/>
       {/* Filters */}
       <Card>
         <CardContent className="pt-4 pb-4">
@@ -485,11 +498,12 @@ export default function OperationsReport() {
         </CardContent>
       </Card>
       <p className="text-xs text-muted-foreground">
-        Captured around {new Date(data.meta.asOf).toLocaleString()} · Scope: {data.meta.scope}. Snapshot consistency is unavailable because sources are queried independently.
+        Captured around {formatBusinessDateTime(data.meta.asOf)} · Scope: {data.meta.scope}. Snapshot consistency is unavailable because sources are queried independently.
       </p>
       <p className="text-xs text-muted-foreground">Spend estimate assumption: {data.meta.spendAllocation.assumption}</p>
-      <p className="text-xs text-muted-foreground">UTC window: {data.meta.period.startInclusive} inclusive to {data.meta.period.endExclusive} exclusive. {data.meta.period.basis} Operational facts have independent denominators, not a cohort conversion funnel.</p>
+      <p className="text-xs text-muted-foreground">Window in business time: {formatBusinessDateTime(data.meta.period.startInclusive)} inclusive to {formatBusinessDateTime(data.meta.period.endExclusive)} exclusive. {data.meta.period.basis} Operational facts have independent denominators, not a cohort conversion funnel.</p>
 
+      <p className="text-xs text-muted-foreground">{businessZoneNote(data.meta.asOf)} Historical coverage starts: {data.meta.historyStart?formatBusinessDateTime(data.meta.historyStart):"Not recorded; earlier data may be incomplete."}</p>
       {/* CPL by source */}
       <CplTable report={data}/>
 

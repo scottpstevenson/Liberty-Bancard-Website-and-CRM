@@ -1,3 +1,4 @@
+import { Link as DashboardLink } from "wouter";
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
@@ -459,14 +460,14 @@ export default function Onboarding() {
             Stages: Contract Sent &rarr; Application &rarr; Underwriting &rarr; Approved &rarr; Terminal &rarr; Go-Live &rarr; Active
           </p>
         </div>
-        <a
+        <DashboardLink
           href="/dashboard/onboarding-kickoff"
           className="inline-flex items-center gap-2 rounded-md border border-input bg-background px-3 py-2 text-sm font-medium shadow-sm hover:bg-accent hover:text-accent-foreground transition-colors shrink-0"
           data-testid="link-onboarding-kickoff"
         >
           <Rocket className="w-4 h-4" />
           Onboarding Kickoff
-        </a>
+        </DashboardLink>
       </div>
 
       {user?.role === "admin" && <StaffMerchantPortalTest key={user.id} />}

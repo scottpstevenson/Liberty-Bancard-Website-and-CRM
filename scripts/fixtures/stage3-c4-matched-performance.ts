@@ -8,8 +8,7 @@ import {c4PerformanceBaselineRoot,verifyC4PerformanceBaseline} from "./c4-perfor
 import type {stage3BHttpFixture} from "./stage3-b-http";
 
 /** Same owned API, records and machine; only production client assets vary.
- * Portfolio authority is unchanged in this repair, verified by source hash.
- * This certifies that reader/client rollback, not every native server feature. */
+ * Both clients use the current reader. Bundled rollback tests both servers separately. */
 export async function runC4MatchedPerformance(
   h:Awaited<ReturnType<typeof stage3BHttpFixture>>,
   identity:any,selectClient:(root:string)=>void,
@@ -19,12 +18,17 @@ export async function runC4MatchedPerformance(
   // Names the recorded reference commit and re-hashes the baseline's actual emitted files, not an
   // index-only existence check. Build it with scripts/build-c4-performance-baseline.ts.
   const baselineIdentity=await verifyC4PerformanceBaseline(baseline);
-  // The reference commit predates later unrelated work in shared/schema.ts and server/storage.ts, so
-  // whole-file equality cannot hold. The Portfolio reader (routes/portfolio.ts) issues raw SQL through
-  // the pool and imports neither file; what it can observe of them is the definitions of the tables
-  // it reads, so require its source and exactly those definitions to be unchanged.
-  assert.deepEqual(await readFile("server/routes/portfolio.ts"),await readFile(path.join(baseline,"server/routes/portfolio.ts")),
-    "Matched API/source rollback requires unchanged server/routes/portfolio.ts");
+  // Pin both reviewed revisions. The reader now excludes archived tickets
+  // from both aggregates and exposes a separate eligibility lookup.
+  const hash=(value:string|Buffer)=>createHash("sha256").update(value).digest("hex");
+  const readerHashes={
+    baseline:hash(await readFile(path.join(baseline,"server/routes/portfolio.ts"))),
+    candidate:hash(await readFile("server/routes/portfolio.ts")),
+  };
+  assert.deepEqual(readerHashes,{
+    baseline:"e41ef1724f83d07354895326fb91df10b0d922b83068cb2d291b451575d2e259",
+    candidate:"d4850c50df549c696178d4f8e78f2e94b6f3a1fefc96a0292346f8c4299e3ae0",
+  },"Review changes to either Portfolio reader before comparing clients");
   const tableDefinition=(source:string,name:string)=>{
     const start=source.search(new RegExp(`^export const ${name} = pgTable\\(`,"m"));
     assert.ok(start>=0,`Table ${name} must be defined in shared/schema.ts`);
@@ -34,10 +38,14 @@ export async function runC4MatchedPerformance(
   };
   const candidateSchema=await readFile("shared/schema.ts","utf8");
   const baselineSchema=await readFile(path.join(baseline,"shared/schema.ts"),"utf8");
-  for(const table of ["contacts","merchantMids","deals","merchantHealthScores","tickets","tasks"])
+  // The contact optimistic-edit version is the only approved schema delta.
+  const priorContacts=tableDefinition(baselineSchema,"contacts");
+  const currentContacts=tableDefinition(candidateSchema,"contacts");
+  assert.equal(hash(priorContacts),"0b80235821cc1e53f1be2c6953895b4aeec260d5b349ebac6508800ba28340e7");
+  assert.equal(hash(currentContacts),"8e00edb529d0257571c3cb7fb6ca93a24361f5929d8b9272136ff56771b4342e");
+  for(const table of ["merchantMids","deals","merchantHealthScores","tickets","tasks"])
     assert.equal(tableDefinition(candidateSchema,table),tableDefinition(baselineSchema,table),
       `Matched API/source rollback requires unchanged ${table} table definition`);
-  const hash=(value:string|Buffer)=>createHash("sha256").update(value).digest("hex");
   const snapshot=async()=>{
     const {rows}=await h.pool.query(`SELECT 'contacts' AS kind, row_to_json(c)::text AS value
       FROM contacts c WHERE c.email LIKE $1
@@ -132,12 +140,12 @@ export async function runC4MatchedPerformance(
     assert.deepEqual(await snapshot(),before);
     assert.equal(h.externalCalls(),0);
     await writeFile("docs/certification/stage3-c4/performance-rollback.json",JSON.stringify({
-      status:"passed",identity,baselineIdentity:{sourceHead:baselineIdentity.sourceHead,outputHash:baselineIdentity.outputHash},
+      status:"passed",identity,readerHashes,baselineIdentity:{sourceHead:baselineIdentity.sourceHead,outputHash:baselineIdentity.outputHash},
       machine:{cpu:cpus()[0]?.model,logicalCpus:cpus().length,totalMemoryBytes:totalmem()},
       conditions:"Same owned API and 110 eligible businesses; production Vite clients, same locked Node/npm dependencies; private Chromium, fresh profiles and disabled HTTP cache; loopback, reduced motion; DB warmed by identical mobile prerequisite. Local response measures physical input feedback; subsequent server-filtered records verified separately",
-      rollback:"baseline→candidate→candidate→baseline→candidate client with unchanged actual Portfolio reader/source and latest disposable schema; no down-migration",
+      rollback:"baseline→candidate→candidate→baseline→candidate client with fixed candidate Portfolio reader and latest disposable schema; no down-migration",
       before,after:await snapshot(),trials,
-      qualification:"Portfolio reader/client source rollback and local targets only; not whole bundled-server or production/native rollback acceptance",
+      qualification:"Client rollback on the candidate reader and local targets only; not whole bundled-server or production/native rollback acceptance",
     },null,2)+"\n");
   }finally{selectClient(candidate);}
 }

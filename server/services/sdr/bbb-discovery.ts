@@ -1,4 +1,3 @@
-import * as cheerio from "cheerio";
 import { db } from "../../db";
 import { sdrLeadEvents, sdrMerchants } from "@shared/schema";
 import { eq, and } from "drizzle-orm";
@@ -98,6 +97,50 @@ function normalizePhone(raw: string | null | undefined): string | null {
   return digits.length >= 10 ? digits.slice(-10) : null;
 }
 
+export async function parseBBBResults(html: string, searchTerm: string, city: string, state: string, page: number) {
+  const { JSDOM } = await import("jsdom");
+  const document = JSDOM.fragment(html);
+  const businesses: BBBBusiness[] = [];
+
+  document.querySelectorAll("[data-testid='search-results-item'], .SearchResult, .result-item").forEach((el) => {
+    const nameEl = el.querySelector("[data-testid='business-name'], .business-name, h3 a");
+    const name = (nameEl?.textContent ?? "").trim();
+    if (!name || name.length < 2 || isChainBusiness(name)) return;
+
+    const isAccredited = el.querySelector("[data-testid='accreditation-badge'], .accredited-badge, .AB_accredited") !== null;
+
+    const phoneRaw = (el.querySelector("[data-testid='phone'], .phone, .dtm-phone")?.textContent ?? "").trim();
+    const phone = normalizePhone(phoneRaw);
+
+    const addressEl = el.querySelector("[data-testid='address'], .address, .biz-info address");
+    const addressText = (addressEl?.textContent ?? "").replace(/\s+/g, " ").trim();
+
+    const zipMatch = addressText.match(/\b(\d{5})(?:-\d{4})?\b/);
+    const zip = zipMatch ? zipMatch[1] : null;
+
+    const websiteEl = el.querySelector("a[href*='www']");
+    const website = websiteEl?.getAttribute("href") || null;
+
+    businesses.push({
+      businessName: name,
+      phone,
+      email: null,
+      website,
+      address: addressText || null,
+      city,
+      state,
+      zip,
+      bbbAccredited: isAccredited,
+      vertical: searchTerm,
+      source: "bbb",
+      rawData: { searchTerm, city, state, page, isAccredited },
+    });
+  });
+
+  const hasNextPage = document.querySelector("a[aria-label='Next page'], .next-page, [data-testid='pagination-next']") !== null;
+  return { businesses, hasNextPage };
+}
+
 async function scrapeBBBPage(searchTerm: string, city: string, state: string, page: number): Promise<{
   businesses: BBBBusiness[];
   hasNextPage: boolean;
@@ -125,46 +168,7 @@ async function scrapeBBBPage(searchTerm: string, city: string, state: string, pa
     }
 
     const html = await response.text();
-    const $ = cheerio.load(html);
-    const businesses: BBBBusiness[] = [];
-
-    $("[data-testid='search-results-item'], .SearchResult, .result-item").each((_: number, el: any) => {
-      const nameEl = $(el).find("[data-testid='business-name'], .business-name, h3 a").first();
-      const name = nameEl.text().trim();
-      if (!name || name.length < 2 || isChainBusiness(name)) return;
-
-      const isAccredited = $(el).find("[data-testid='accreditation-badge'], .accredited-badge, .AB_accredited").length > 0;
-
-      const phoneRaw = $(el).find("[data-testid='phone'], .phone, .dtm-phone").first().text().trim();
-      const phone = normalizePhone(phoneRaw);
-
-      const addressEl = $(el).find("[data-testid='address'], .address, .biz-info address").first();
-      const addressText = addressEl.text().replace(/\s+/g, " ").trim();
-
-      const zipMatch = addressText.match(/\b(\d{5})(?:-\d{4})?\b/);
-      const zip = zipMatch ? zipMatch[1] : null;
-
-      const websiteEl = $(el).find("a[href*='www']").first();
-      const website = websiteEl.attr("href") || null;
-
-      businesses.push({
-        businessName: name,
-        phone,
-        email: null,
-        website,
-        address: addressText || null,
-        city,
-        state,
-        zip,
-        bbbAccredited: isAccredited,
-        vertical: searchTerm,
-        source: "bbb",
-        rawData: { searchTerm, city, state, page, isAccredited },
-      });
-    });
-
-    const hasNextPage = $("a[aria-label='Next page'], .next-page, [data-testid='pagination-next']").length > 0;
-    return { businesses, hasNextPage };
+    return await parseBBBResults(html, searchTerm, city, state, page);
   } catch (err: any) {
     clearTimeout(timer);
     if (err.name !== "AbortError") {

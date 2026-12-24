@@ -1,3 +1,11 @@
+import {AgentProfileDeactivation} from "@/components/crm/AgentProfileDeactivation";
+import {AgentSplitApproval} from '@/components/crm/AgentSplitApproval';
+import {TechnicalDetails} from "@/components/crm/TechnicalDetails";
+import {CrmDetailDrawer} from '@/components/crm/CrmPresentation';
+import {useUrlParam} from "@/hooks/use-url-param";
+import {useCrmQuery} from "@/hooks/use-crm-query";
+import {DirectoryTableTools,useDirectoryState} from "@/components/crm/DirectoryTableTools";
+import {AgentImpact} from "@/components/crm/AgentImpact";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
@@ -38,6 +46,7 @@ const agentFormSchema = z.object({
   role: z.string().min(1, "Required"),
   commissionSplitPercent: z.coerce.number<string | number>().min(0).max(100),
   territory: z.string().optional(),
+  managerId:z.coerce.number<string|number>().int().positive().nullable().optional(),
   status: z.string().min(1, "Required"),
   hireDate: z.string().optional(),
   vestingMonths: z.coerce.number<string | number>().min(0).max(120).optional(),
@@ -153,16 +162,24 @@ interface RepMetricsResponse {
 }
 
 export default function AgentManagement() {
+  const directory=useDirectoryState("agents");
+  const [profileView,setProfileView]=useUrlParam("agents_view","active",v=>["active","test","archived","all"].includes(v)?v:undefined);
+  const directoryPage=useCrmQuery<{items:Agent[];total:number}>({queryKey:["/api/agents","directory",directory.params.toString(),profileView],queryFn:async({signal})=>(await apiRequest("GET","/api/operations/agents-directory?"+directory.params+"&view="+profileView,undefined,undefined,signal)).json()});
   const { data: agents, isLoading, isError, refetch } = useQuery<Agent[]>({ queryKey: ["/api/agents"] });
   const { data: quotas } = useQuery<AgentQuota[]>({ queryKey: ["/api/agent-quotas"] });
   const { data: allDeals } = useQuery<{ data: Deal[] }>({ queryKey: ["/api/deals"] });
-  const [searchTerm, setSearchTerm] = useState("");
+  const searchTerm=directory.search,setSearchTerm=directory.setSearch;
+  const [profileNotice,setProfileNotice]=useState(""),[profileProblem,setProfileProblem]=useState("");
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isQuotaDialogOpen, setIsQuotaDialogOpen] = useState(false);
   const [editingAgent, setEditingAgent] = useState<Agent | null>(null);
   const [profileAgent, setProfileAgent] = useState<Agent | null>(null);
   const [calcResult, setCalcResult] = useState<CalcResult | null>(null);
   const [bindAgent, setBindAgent] = useState<Agent | null>(null);
+  const [loginQuery,setLoginQuery]=useState("");
+  const loginOptions=useQuery<{items:{id:string;name:string;email:string}[];more:boolean}>({
+    queryKey:["/api/agent-login-options?q="+encodeURIComponent(loginQuery)],enabled:!!bindAgent,staleTime:0,retry:false,gcTime:0
+  });
   const [bindUserId, setBindUserId] = useState("");
   const [bindPreview, setBindPreview] = useState<Record<string, unknown> | null>(null);
   const { toast } = useToast();
@@ -244,15 +261,15 @@ export default function AgentManagement() {
 
   const createAgent = useMutation({
     mutationFn: async (data: AgentFormData) => (await apiRequest("POST", "/api/agents", data)).json(),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/agents"] }); toast({ title: "Agent created" }); closeDialog(); },
-    onError: (err: Error) => toast({ title: "Failed to create agent", description: err.message, variant: "destructive" }),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/agents"] }); setProfileNotice("Agent profile created.");toast({ title: "Agent created" }); closeDialog(true); },
+    onError: (err: Error) => {setProfileProblem(err.message);toast({ title: "Profile could not be created", description: "Your draft is retained. Review the fields and try again.", variant: "destructive" })},
   });
 
   const updateAgent = useMutation({
     mutationFn: async ({ id, data }: { id: number; data: Partial<AgentFormData> }) =>
-      (await apiRequest("PATCH", `/api/agents/${id}`, data)).json(),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/agents"] }); toast({ title: "Agent updated" }); closeDialog(); },
-    onError: (err: Error) => toast({ title: "Failed to update agent", description: err.message, variant: "destructive" }),
+      (await apiRequest("PATCH", `/api/agents/${id}`, {...data,expectedUpdatedAt:editingAgent?.updatedAt??null})).json(),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/agents"] }); setProfileNotice("Agent profile saved.");toast({ title: "Agent updated" }); closeDialog(true); },
+    onError: (err: Error) => {setProfileProblem(err.message);toast({ title: "Profile could not be saved", description: "Your draft is retained. Review the fields and try again.", variant: "destructive" })},
   });
 
   const createQuota = useMutation({
@@ -299,8 +316,10 @@ export default function AgentManagement() {
     onError: (err: Error) => toast({ title: "Calculation failed", description: err.message, variant: "destructive" }),
   });
 
-  const closeDialog = () => {
+  const closeDialog = (discard = false) => {
+    if (!discard && form.formState.isDirty && !window.confirm("Discard unsaved agent profile changes?")) return;
     setIsDialogOpen(false);
+    setProfileProblem("");
     setEditingAgent(null);
     form.reset({ firstName: "", lastName: "", email: "", phone: "", role: "sales_rep", commissionSplitPercent: 60, territory: "", status: "active", hireDate: "", vestingMonths: 3, notes: "" });
   };
@@ -311,7 +330,7 @@ export default function AgentManagement() {
       firstName: agent.firstName, lastName: agent.lastName, email: agent.email,
       phone: agent.phone || "", role: agent.role || "sales_rep",
       commissionSplitPercent: agent.commissionSplitPercent ?? 60,
-      territory: agent.territory || "", status: agent.status || "active",
+      managerId:agent.managerId??null,territory: agent.territory || "", status: agent.status || "active",
       hireDate: agent.hireDate ? new Date(agent.hireDate).toISOString().split("T")[0] : "",
       vestingMonths: agent.vestingMonths ?? 3,
       notes: agent.notes || "",
@@ -321,25 +340,17 @@ export default function AgentManagement() {
 
   const onSubmit = async (data: AgentFormData) => {
     try {
-      const { hireDate, ...rest } = data;
+      const { hireDate, commissionSplitPercent, ...rest } = data;
       const payload = {
         ...rest,
         ...(hireDate ? { hireDate: new Date(hireDate).toISOString() } : {}),
       };
       if (editingAgent) { await updateAgent.mutateAsync({ id: editingAgent.id, data: payload }); }
-      else { await createAgent.mutateAsync(payload); }
+      else { await createAgent.mutateAsync({...payload,commissionSplitPercent}); }
     } catch { }
   };
 
-  const filteredAgents = agents?.filter((a) => {
-    const term = searchTerm.toLowerCase();
-    return (
-      a.firstName.toLowerCase().includes(term) ||
-      a.lastName.toLowerCase().includes(term) ||
-      a.email.toLowerCase().includes(term) ||
-      (a.territory || "").toLowerCase().includes(term)
-    );
-  });
+  const filteredAgents=directoryPage.data?.items;
 
   const activeAgents = agents?.filter((a) => a.status === "active") || [];
   const totalDeals = agents?.reduce((sum, a) => sum + (a.totalDeals || 0), 0) || 0;
@@ -374,7 +385,7 @@ export default function AgentManagement() {
     ]);
   };
 
-  if (isError) return <DashboardErrorState title="Failed to load agents" onRetry={() => refetch()} />;
+  if (isError||directoryPage.isError) return <DashboardErrorState title="Failed to load agents" onRetry={() => {void refetch();void directoryPage.refetch();}} />;
 
   return (
     <div className="space-y-6">
@@ -439,13 +450,14 @@ export default function AgentManagement() {
             <div className="relative w-full sm:w-96">
               <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
               <Input
-                placeholder="Search agents..."
+                aria-label="Search agent profiles" placeholder="Search agents..."
                 className="pl-9"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 data-testid="input-search-agents"
               />
             </div>
+            <span role="status" aria-live="polite" data-testid="agent-profile-save-status">{profileNotice}</span><label className="text-sm">Profiles<select aria-label="Agent profile status" className="block min-h-11 rounded border bg-background px-3" value={profileView} onChange={e=>{setProfileView(e.target.value);directory.setPage(1)}}><option value="active">Active humans</option><option value="test">Test identities</option><option value="archived">Inactive / archived profiles</option><option value="all">All profiles</option></select></label>
             <div className="flex gap-2 flex-wrap">
               <Button
                 size="sm"
@@ -472,7 +484,7 @@ export default function AgentManagement() {
                 }}
                 data-testid="button-export-agents"
               >
-                <Download className="w-4 h-4 mr-1" /> Export Agents
+                <Download className="w-4 h-4 mr-1" /> Export current agent page
               </Button>
               <Dialog open={isQuotaDialogOpen} onOpenChange={setIsQuotaDialogOpen}>
                 <DialogTrigger asChild>
@@ -524,15 +536,14 @@ export default function AgentManagement() {
                   </Form>
                 </DialogContent>
               </Dialog>
-              <Dialog open={isDialogOpen} onOpenChange={(open) => { if (!open) closeDialog(); else setIsDialogOpen(true); }}>
-                <DialogTrigger asChild>
-                  <Button className="gap-2" data-testid="button-add-agent">
+              <>
+                  <Button className="gap-2" data-testid="button-add-agent" onClick={()=>setIsDialogOpen(true)}>
                     <UserPlus className="w-4 h-4" /> Add Agent
                   </Button>
-                </DialogTrigger>
-                <DialogContent className="max-w-lg">
-                  <DialogHeader><DialogTitle>{editingAgent ? "Edit Agent" : "Add New Agent"}</DialogTitle></DialogHeader>
+                <CrmDetailDrawer open={isDialogOpen} onOpenChange={open=>{if(!open)closeDialog(true);else setIsDialogOpen(true)}} dirty={form.formState.isDirty} saving={createAgent.isPending||updateAgent.isPending} title={editingAgent ? "Edit Agent" : "Add New Agent"} description="Commercial profile settings. A profile does not grant dashboard login access.">
+                  {profileProblem&&<><p role="alert">Profile could not be saved. Your draft is retained; review and retry.</p><TechnicalDetails text={profileProblem} testId="agent-profile-problem"/></>}
                   <Form {...form}>
+                    {editingAgent&&<AgentSplitApproval key={editingAgent.id} agentId={editingAgent.id} currentPercent={editingAgent.commissionSplitPercent} updatedAt={editingAgent.updatedAt?new Date(editingAgent.updatedAt).toISOString():null} actorId={String(user?.id??'')} isAdmin={user?.role==='admin'}/>}
                     <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
                       <div className="grid grid-cols-2 gap-4">
                         <FormField control={form.control} name="firstName" render={({ field }) => (
@@ -543,7 +554,7 @@ export default function AgentManagement() {
                         )} />
                       </div>
                       <FormField control={form.control} name="email" render={({ field }) => (
-                        <FormItem><FormLabel>Email</FormLabel><FormControl><Input {...field} type="email" data-testid="input-email" /></FormControl><FormMessage /></FormItem>
+                        <FormItem><FormLabel>{editingAgent?.userId ? "Email · linked login" : "Email"}</FormLabel><FormControl><Input {...field} type="email" readOnly={!!editingAgent?.userId} data-testid="input-email" /></FormControl><FormMessage /></FormItem>
                       )} />
                       <FormField control={form.control} name="phone" render={({ field }) => (
                         <FormItem><FormLabel>Phone</FormLabel><FormControl><Input {...field} data-testid="input-phone" /></FormControl><FormMessage /></FormItem>
@@ -566,7 +577,7 @@ export default function AgentManagement() {
                         <FormField control={form.control} name="commissionSplitPercent" render={({ field }) => (
                           <FormItem>
                             <FormLabel>Split % (Rep receives)</FormLabel>
-                            <FormControl><Input {...field} type="number" min={0} max={100} data-testid="input-commission" /></FormControl>
+                            <FormControl><Input {...field} type="number" min={0} max={100} disabled={!!editingAgent} data-testid="input-commission" /></FormControl>
                             <FormMessage />
                           </FormItem>
                         )} />
@@ -575,6 +586,7 @@ export default function AgentManagement() {
                         <FormField control={form.control} name="territory" render={({ field }) => (
                           <FormItem><FormLabel>Territory</FormLabel><FormControl><Input {...field} data-testid="input-territory" /></FormControl><FormMessage /></FormItem>
                         )} />
+                        <FormField control={form.control} name="managerId" render={({field})=><FormItem><FormLabel>Manager</FormLabel><FormControl><select className="w-full min-h-11 rounded border bg-background" value={field.value??""} onChange={e=>field.onChange(e.target.value?Number(e.target.value):null)}><option value="">No manager</option>{agents?.filter(a=>a.role==="manager"&&a.status==="active"&&a.id!==editingAgent?.id).map(a=><option key={a.id} value={a.id}>{a.firstName} {a.lastName}</option>)}</select></FormControl><FormMessage/></FormItem>}/>
                         <FormField control={form.control} name="status" render={({ field }) => (
                           <FormItem>
                             <FormLabel>Status</FormLabel>
@@ -601,22 +613,23 @@ export default function AgentManagement() {
                       <FormField control={form.control} name="notes" render={({ field }) => (
                         <FormItem><FormLabel>Notes / Clawback Terms</FormLabel><FormControl><Textarea {...field} rows={2} placeholder="Clawback terms, special conditions..." data-testid="textarea-notes" /></FormControl><FormMessage /></FormItem>
                       )} />
+                      {editingAgent&&<AgentProfileDeactivation id={editingAgent.id} name={`${editingAgent.firstName} ${editingAgent.lastName}`} status={editingAgent.status} expectedUpdatedAt={editingAgent.updatedAt?new Date(editingAgent.updatedAt).toISOString():null} onDone={()=>closeDialog(true)}/>}
                       <div className="flex justify-end gap-2 pt-2">
-                        <Button type="button" variant="outline" onClick={closeDialog}>Cancel</Button>
+                        <Button type="button" variant="outline" onClick={()=>closeDialog()}>Cancel</Button>
                         <Button type="submit" disabled={createAgent.isPending || updateAgent.isPending} data-testid="button-save-agent">
                           {createAgent.isPending || updateAgent.isPending ? "Saving..." : editingAgent ? "Update Agent" : "Create Agent"}
                         </Button>
                       </div>
                     </form>
                   </Form>
-                </DialogContent>
-              </Dialog>
+                </CrmDetailDrawer>
+              </>
             </div>
           </div>
 
           <Card>
             <CardContent className="p-0 overflow-x-auto">
-              <Table data-testid="table-agents">
+              <DirectoryTableTools state={directory} total={directoryPage.data?.total??0} tableId="table-agents" columns={["Agent","Role","Split %","Territory","Status","Quota","Actions"]} sorts={["name","email","territory","joined"]}/><Table data-testid="table-agents">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Agent</TableHead>
@@ -629,12 +642,12 @@ export default function AgentManagement() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {isLoading ? (
+                  {directoryPage.isLoading ? (
                     Array.from({ length: 4 }).map((_, i) => (
                       <TableRow key={i}><TableCell colSpan={7}><Skeleton className="h-8 w-full" /></TableCell></TableRow>
                     ))
                   ) : (filteredAgents || []).length === 0 ? (
-                    <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">No agents found.</TableCell></TableRow>
+                    <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8"><p role="status">No agent profiles match this view. A commercial agent profile and a dashboard login are separate.</p><Button type="button" variant="outline" onClick={()=>setIsDialogOpen(true)}>Add agent</Button></TableCell></TableRow>
                   ) : (
                     (filteredAgents || []).map((agent) => {
                       const quota = getAgentQuota(agent.id);
@@ -658,6 +671,7 @@ export default function AgentManagement() {
                                     </Tooltip>
                                   </TooltipProvider>
                                 )}
+                                {agentReadiness?.reasons.some(r=>r==="login_conflict"||r==="user_missing") && <Badge variant="destructive">Review login</Badge>}
                                 {!isUnbound && isWrongRole && (
                                   <TooltipProvider>
                                     <Tooltip>
@@ -669,7 +683,7 @@ export default function AgentManagement() {
                                   </TooltipProvider>
                                 )}
                               </div>
-                              <div className="text-xs text-muted-foreground">{agent.email}</div>
+                              <div className="text-xs text-muted-foreground">{agent.email}</div><AgentImpact id={agent.id}/>
                             </div>
                           </TableCell>
                           <TableCell>
@@ -692,13 +706,14 @@ export default function AgentManagement() {
                             )}
                           </TableCell>
                           <TableCell className="text-right">
-                            <div className="flex justify-end gap-1">
-                              <Button size="sm" variant="ghost" onClick={() => setProfileAgent(agent)} data-testid={`button-profile-${agent.id}`}>
+                            <div className="flex flex-wrap justify-end gap-1">
+                              <Button size="sm" variant="outline" aria-label={`Edit agent profile ${agent.firstName} ${agent.lastName}`} data-testid={`edit-agent-${agent.id}`} onClick={()=>openEditDialog(agent)}>Edit</Button>
+                              <Button size="sm" variant="ghost" onClick={() => setProfileAgent(agent)} aria-label={`View agent profile ${agent.firstName} ${agent.lastName}`} data-testid={`button-profile-${agent.id}`}>
                                 <Eye className="w-4 h-4" />
                               </Button>
                               <DropdownMenu>
                                 <DropdownMenuTrigger asChild>
-                                  <Button size="sm" variant="ghost" data-testid={`button-menu-${agent.id}`}><MoreHorizontal className="w-4 h-4" /></Button>
+                                  <Button size="sm" variant="ghost" aria-label={`Actions for agent ${agent.firstName} ${agent.lastName}`} data-testid={`button-menu-${agent.id}`}>Actions <MoreHorizontal className="w-4 h-4" /></Button>
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent align="end">
                                   <DropdownMenuItem onClick={() => openEditDialog(agent)} data-testid={`menu-edit-${agent.id}`}>Edit Agent</DropdownMenuItem>
@@ -1149,17 +1164,23 @@ export default function AgentManagement() {
       {/* ─── BIND USER MODAL ─── */}
       <Dialog open={!!bindAgent} onOpenChange={(open) => { if (!open) { setBindAgent(null); setBindPreview(null); setBindUserId(""); } }}>
         <DialogContent data-testid="dialog-bind-user">
-          <DialogHeader><DialogTitle>Bind User to Agent: {bindAgent?.firstName} {bindAgent?.lastName}</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>Link dashboard login to {bindAgent?.firstName} {bindAgent?.lastName}</DialogTitle></DialogHeader>
           <div className="space-y-4">
             <div>
-              <label className="text-sm font-medium">User ID (dashboard user ID)</label>
-              <Input
-                value={bindUserId}
-                onChange={e => { setBindUserId(e.target.value); setBindPreview(null); }}
-                placeholder="Enter user ID..."
-                className="mt-1"
-                data-testid="input-bind-user-id"
-              />
+              <label className="block text-sm font-medium">Find an active rep login
+                <Input value={loginQuery} maxLength={100} onChange={e=>{setLoginQuery(e.target.value);setBindPreview(null);setBindUserId("")}}
+                  placeholder="Search by name or email" className="mt-1"/>
+              </label>
+              <label className="mt-3 grid gap-1 text-sm">Dashboard login
+                <select data-testid="input-bind-user-id" className="min-w-0 h-11 rounded-md border px-2 bg-card" value={bindUserId}
+                  onChange={e=>{setBindUserId(e.target.value);setBindPreview(null)}}>
+                  <option value="">{loginOptions.isLoading?"Loading…":"Select a rep"}</option>
+                  {loginOptions.data?.items.map(x=><option key={x.id} value={x.id}>{x.name} · {x.email}</option>)}
+                </select>
+              </label>
+              {loginOptions.isError?<Button variant="outline" onClick={()=>loginOptions.refetch()}>Retry login search</Button>:
+               loginOptions.data?.more?<p className="text-sm">Showing the first 25 results. Narrow the search to find more.</p>:
+               loginOptions.data&&!loginOptions.data.items.length?<p className="text-sm">No active rep found. An admin can invite a rep from Settings → Users.</p>:null}
             </div>
             {bindPreview && (
               <div className="rounded-lg border p-3 text-sm space-y-1 bg-muted/30" data-testid="bind-preview-result">
@@ -1168,7 +1189,7 @@ export default function AgentManagement() {
                     <div className="font-medium text-green-700 dark:text-green-400">Preview looks good</div>
                     <div>Binding <strong>{(bindPreview as any).userEmail}</strong> to <strong>{(bindPreview as any).agentName}</strong></div>
                     {(bindPreview as any).currentUserId && (
-                      <div className="text-muted-foreground text-xs">This will replace existing binding (user ID: {(bindPreview as any).currentUserId})</div>
+                      <div className="text-muted-foreground text-xs">This replaces the current dashboard login.</div>
                     )}
                   </>
                 ) : (
@@ -1195,12 +1216,12 @@ export default function AgentManagement() {
               >Preview</Button>
               <Button
                 className="flex-1"
-                disabled={!bindPreview || !(bindPreview as any).valid}
+                disabled={!bindPreview?.valid || bindPreview?.userId!==bindUserId || bindPreview?.agentId!==bindAgent?.id}
                 data-testid="button-confirm-bind"
                 onClick={async () => {
                   if (!bindAgent) return;
                   try {
-                    await apiRequest("POST", `/api/agents/${bindAgent.id}/bind-user`, { userId: bindUserId.trim(), previewOnly: false });
+                    await apiRequest("POST", `/api/agents/${bindAgent.id}/bind-user`, { userId: bindUserId.trim(), previewOnly: false, review:bindPreview?.review });
                     toast({ title: "User bound successfully" });
                     queryClient.invalidateQueries({ queryKey: ["/api/agents"] });
                     queryClient.invalidateQueries({ queryKey: ["/api/agents/readiness"] });
@@ -1211,7 +1232,7 @@ export default function AgentManagement() {
                     toast({ title: "Failed to bind user", description: err.message, variant: "destructive" });
                   }
                 }}
-              >Confirm Bind</Button>
+              >Confirm link</Button>
             </div>
           </div>
         </DialogContent>

@@ -79,11 +79,21 @@ try {
   assert.equal(beforePermission.signal.aborted,true,"same-actor permission change cancels prior generation");
   beforePermission.resolve(Response.json({name:"OLD PERMISSION DATA"}));await settle();
   assert.ok(!document.body.textContent!.includes("OLD PERMISSION DATA"));
+  const originalAny=Object.getOwnPropertyDescriptor(AbortSignal,"any")!;
+  Object.defineProperty(AbortSignal,"any",{value:undefined,configurable:true});
+  try {
   const defaultSignal=new AbortController();
   const simple=getQueryFn({on401:"throw"})({queryKey:["/api/default","42"],signal:defaultSignal.signal} as any);
   assert.equal(pending.at(-1)!.url,"/api/default/42");
-  assert.equal(pending.at(-1)!.signal,defaultSignal.signal);
+  const composed=pending.at(-1)!.signal;
+  assert.equal(composed.aborted,false);
+  defaultSignal.abort();
+  assert.equal(composed.aborted,true,"default fetch must receive caller cancellation even with a deadline");
   pending.at(-1)!.resolve(Response.json({ok:true}));await simple;
+  const {boundedCrmRead}=await import("../client/src/hooks/crm-read-budget");
+  await assert.rejects(boundedCrmRead(new AbortController().signal,()=>new Promise(()=>{}),5),{name:"TimeoutError"});
+  await assert.rejects(boundedCrmRead(defaultSignal.signal,()=>assert.fail("pre-aborted read ran")),{name:"AbortError"});
+  } finally { Object.defineProperty(AbortSignal,"any",originalAny); }
   console.log("PASS mounted query context: actor/permission/record transition, delayed out-of-order results, actual AbortSignal, URL separation, public cache and toast isolation. Supporting harness, not real-session proof.");
 }finally{
   await act(async()=>{await queryClient.cancelQueries();root.unmount();});

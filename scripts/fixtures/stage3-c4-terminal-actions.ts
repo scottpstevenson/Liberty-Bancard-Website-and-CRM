@@ -39,7 +39,7 @@ export async function runC4TerminalActions(
   b.delayRead(null);
   assert.equal(await b.evaluate('document.querySelector("[data-testid=button-export-report]").disabled'),false);
   for(const [control,title] of [
-    ["button-manage-models",/Equipment Catalog/],
+    ["button-manage-models",/Equipment Model Catalog/],
     ["button-configure-thresholds",/Payback Threshold Configuration/],
   ] as const){
     await b.click('[data-testid="button-terminal-report-more"]');

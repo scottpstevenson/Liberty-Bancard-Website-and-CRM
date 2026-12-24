@@ -14,6 +14,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { StaffTable } from "@/components/crm/StaffTable";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -542,7 +543,7 @@ export default function ReferralProgram() {
   return (
     <CrmPage className="space-y-6">
       <div className="flex flex-col sm:flex-row justify-between gap-4">
-        <CrmPageHeader title="Referral & Partner Program" titleTestId="text-page-title" />
+        <CrmPageHeader title="Referral program" titleTestId="text-page-title" />
         <div className="flex items-center gap-2 flex-wrap">
           <Dialog open={isPartnerDialogOpen} onOpenChange={setIsPartnerDialogOpen}>
             <DialogTrigger asChild>
@@ -726,8 +727,8 @@ export default function ReferralProgram() {
 
       {activeTab === "partners" && (
         <Card>
-          <CardContent className="p-0 overflow-x-auto">
-            <Table className="min-w-[1100px]">
+          <CardContent className="p-0 min-w-0 overflow-hidden">
+            <StaffTable singleAction aria-label="Referral partners" data-testid="partner-directory" className="md:min-w-[1100px] [&_th]:px-2 [&_td]:px-2">
               <TableHeader>
                 <TableRow>
                   <TableHead>Company / Contact</TableHead>
@@ -740,7 +741,7 @@ export default function ReferralProgram() {
                   <TableHead>Referrals</TableHead>
                   <TableHead>Conversions</TableHead>
                   <TableHead>Payouts</TableHead>
-                  <TableHead>Actions</TableHead>
+                  <TableHead className="md:sticky right-0 z-10 w-20 border-l bg-muted text-center">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -761,11 +762,11 @@ export default function ReferralProgram() {
                 ) : (
                   partners.map((partner) => (
                     <TableRow key={partner.id} data-testid={`row-partner-${partner.id}`}>
-                      <TableCell data-testid={`text-partner-company-${partner.id}`}>
+                      <TableCell className="md:min-w-36 [overflow-wrap:anywhere]" data-testid={`text-partner-company-${partner.id}`}>
                         <div className="font-medium">{partner.companyName}</div>
                         <div className="text-xs text-muted-foreground">{partner.contactName || ""}</div>
                       </TableCell>
-                      <TableCell className="text-sm text-muted-foreground">{partner.email || "—"}</TableCell>
+                      <TableCell className="md:min-w-36 text-sm text-muted-foreground [overflow-wrap:anywhere]">{partner.email || "—"}</TableCell>
                       <TableCell>
                         <Badge variant={partnerTypeBadgeVariant(partner.partnerType || "referral")} data-testid={`badge-partner-type-${partner.id}`}>
                           {formatPartnerType(partner.partnerType || "referral")}
@@ -774,7 +775,7 @@ export default function ReferralProgram() {
                       <TableCell>
                         {(partner as any).affiliateCode ? (
                           <button
-                            className="font-mono text-xs bg-muted px-2 py-1 rounded flex items-center gap-1 hover:bg-muted/80"
+                            className="min-h-11 w-full max-w-40 font-mono text-xs bg-muted px-2 py-1 rounded flex items-center gap-1 hover:bg-muted/80 [overflow-wrap:anywhere]"
                             onClick={() => {
                               navigator.clipboard.writeText(`${window.location.origin}?ref=${(partner as any).affiliateCode}`);
                               toast({ title: "Affiliate link copied!" });
@@ -804,30 +805,32 @@ export default function ReferralProgram() {
                       <TableCell className="text-center" data-testid={`text-partner-referrals-${partner.id}`}>{partner.totalReferrals ?? 0}</TableCell>
                       <TableCell className="text-center" data-testid={`text-partner-conversions-${partner.id}`}>{partner.totalConversions ?? 0}</TableCell>
                       <TableCell data-testid={`text-partner-payouts-${partner.id}`}>${parseFloat(partner.totalPayouts || "0").toLocaleString()}</TableCell>
-                      <TableCell>
-                        <div className="flex gap-1">
+                      <TableCell className="md:sticky right-0 z-10 border-l bg-card">
+                        <div className="flex justify-center">
                           {partner.status !== "active" && (
                             <Button
                               variant="ghost"
                               size="sm"
-                              className="h-7 px-2 text-green-600"
+                              className="min-h-11 min-w-11 px-2 text-green-700 dark:text-green-300"
                               onClick={() => updatePartnerStatus.mutate({ id: partner.id, status: "active" })}
                               data-testid={`button-approve-${partner.id}`}
+                              aria-label={"Approve " + (partner.companyName || partner.contactName || "partner")}
                               title="Approve"
                             >
-                              <CheckCircle className="w-4 h-4" />
+                              <CheckCircle className="w-4 h-4" /><span className="md:hidden">Approve</span>
                             </Button>
                           )}
                           {partner.status === "active" && (
                             <Button
                               variant="ghost"
                               size="sm"
-                              className="h-7 px-2 text-red-600"
+                              className="min-h-11 min-w-11 px-2 text-red-700 dark:text-red-300"
                               onClick={() => updatePartnerStatus.mutate({ id: partner.id, status: "suspended" })}
                               data-testid={`button-suspend-${partner.id}`}
+                              aria-label={"Suspend " + (partner.companyName || partner.contactName || "partner")}
                               title="Suspend"
                             >
-                              <XCircle className="w-4 h-4" />
+                              <XCircle className="w-4 h-4" /><span className="md:hidden">Suspend</span>
                             </Button>
                           )}
                         </div>
@@ -836,7 +839,7 @@ export default function ReferralProgram() {
                   ))
                 )}
               </TableBody>
-            </Table>
+            </StaffTable>
           </CardContent>
         </Card>
       )}

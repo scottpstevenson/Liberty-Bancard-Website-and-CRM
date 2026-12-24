@@ -1,3 +1,6 @@
+import {retainEditableCampaignStep} from '../services/communications/draft-step-trash';
+import {bindWorkActor as bindDraftStepActor} from '../services/work-item-command';
+import { readSequenceFacts } from "../services/communications/sequence-facts";
 import { assertCampaignTemplateSupported } from "../services/campaign-merge-fields";
 import type { Express, Request, Response } from "express";
 import { canMutateOwnedCampaignObject as canMutateOwned, type OwnershipActor } from "../services/campaign-ownership";
@@ -88,7 +91,7 @@ function canMutateOwnedCampaignObject(req: Request, createdBy: string | null | u
 // so checking before the write is sufficient.
 async function currentPackageKeyFor(kind: "campaign" | "sequence", id: number, executor: Pick<typeof db, "execute"> = db): Promise<string | null> {
   const col = kind === "campaign" ? sql`campaign_id` : sql`sequence_id`;
-  const r: any = await executor.execute(sql`SELECT package_key FROM sfp_campaign_package_versions WHERE lifecycle_state='current' AND ${col}=${id} LIMIT 1`);
+  const r: any = await executor.execute(sql`SELECT package_key FROM sfp_campaign_package_versions WHERE (lifecycle_state='current' OR id IN (SELECT package_version_id FROM crm_campaign_future_revisions)) AND ${col}=${id} LIMIT 1`);
   return (r?.rows ?? r ?? [])[0]?.package_key ?? null;
 }
 async function refuseIfPinned(res: Response, kind: "campaign" | "sequence", id: number): Promise<boolean> {
@@ -541,14 +544,14 @@ export function registerCampaignsRoutes(app: Express) {
         if (campaign.status !== "draft") {
           throw Object.assign(new Error("Only draft campaigns may be edited"), { httpStatus: 409 });
         }
-        await tx.delete(campaignSteps).where(eq(campaignSteps.id, stepId));
+        await retainEditableCampaignStep(tx,bindDraftStepActor(req.user),campaignId,stepId);
         await invalidateApprovalTx(tx, campaignId);
         return true;
       });
       if (!result) return res.status(404).json({ message: "Campaign not found" });
-      res.json({ message: "Step deleted" });
+      res.json({ message: "Step moved to Trash; restore is available in draft Trash." });
     } catch (err: any) {
-      if (err?.httpStatus) return res.status(err.httpStatus).json({ message: err.message });
+      if (err?.httpStatus || err?.status===409 || err?.status===404) return res.status(err.httpStatus??err.status).json({ message: err.message });
       serverError(res, err);
     }
   });
@@ -783,8 +786,11 @@ export function registerCampaignsRoutes(app: Express) {
       for (const row of avgResult.rows) {
         avgMap.set(Number(row.sequence_id), Number(row.avg_delay_days));
       }
+      const facts=await readSequenceFacts(pool,seqIds);
       const enriched = sequences.map((s: any) => ({
         ...s,
+        totalSent: facts.get(s.id)?.acceptedAttempts ?? 0,
+        runtimeFacts:facts.get(s.id),
         avgDelayDays: avgMap.get(s.id) ?? null,
       }));
       res.json(enriched);
@@ -871,11 +877,13 @@ export function registerCampaignsRoutes(app: Express) {
       const { classifySequenceBucket, getSequenceWiringMap } = await import("../services/sequence-grouping");
       const sequences = await storage.getFollowUpSequences();
       const wiringMap = await getSequenceWiringMap(sequences.map(s => ({ name: s.name, triggerType: s.triggerType })));
+      const routes = await pool.query("SELECT s.id AS sequence_id,coalesce(bool_or(step.action_type='ghl_workflow'),false) AS uses_ghl FROM follow_up_sequences s LEFT JOIN sequence_steps step ON step.sequence_id=s.id GROUP BY s.id");
+      const crmOnly = new Set(routes.rows.filter(row=>row.uses_ghl===false).map(row=>Number(row.sequence_id)));
       const meta = sequences.map(s => ({
         id: s.id,
         name: s.name,
         bucket: classifySequenceBucket(s),
-        wiring: wiringMap[s.name] || { status: "missing" as const, workflowId: null, source: "none" as const },
+        wiring: crmOnly.has(s.id) && wiringMap[s.name]?.status==="missing" ? {status:"not_applicable",workflowId:null,source:"none"} : wiringMap[s.name] || { status: "missing" as const, workflowId: null, source: "none" as const },
       }));
       res.json(meta);
     } catch (err: any) {

@@ -69,6 +69,10 @@ ok(taskEmptyState(1, 0)?.detail.startsWith("1 task is loaded"), "singular wordin
 ok(taskEmptyState(0, 0)?.title !== taskEmptyState(7, 0)?.title, "the two empty states never share a title");
 eq(taskRelatedLinks({ contactId: 5, dealId: 9, ticketId: 11 }).map(l => l.href),
   ["/dashboard/contacts/5", "/dashboard/pipeline?id=9", "/dashboard/tickets?id=11"], "related links are exact record destinations");
+eq(taskRelatedLinks({ contactId: 5, contactName: " Lee Smith ", dealId: 9, dealName: "Store launch" }).map(l => l.label),
+  ["Lee Smith", "Store launch"], "task links display authorized related names");
+eq(taskRelatedLinks({ contactId: 5, contactName: " ", dealId: 9 }).map(l => l.label),
+  ["View contact", "View deal"], "unnamed related records do not reveal internal IDs in labels");
 eq(taskRelatedLinks({ contactId: 0, dealId: -1, ticketId: 2147483648 }), [], "invalid ids create no link");
 eq(taskRelatedLinks({ contactId: 1.5 as number, dealId: null }), [], "non-integer ids and nulls create no link");
 

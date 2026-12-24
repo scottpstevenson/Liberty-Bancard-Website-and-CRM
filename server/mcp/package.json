@@ -1,0 +1,14 @@
+{
+  "name": "@liberty/crm-mcp",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Opt-in SDK transport for the existing authorized local CRM services",
+  "scripts": {
+    "test": "../../node_modules/.bin/tsx test/run.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "zod": "4.6.7"
+  }
+}

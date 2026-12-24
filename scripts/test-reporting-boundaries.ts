@@ -6,22 +6,30 @@
 import { readFileSync } from "fs";
 import { resolve, dirname } from "path";
 import { fileURLToPath } from "url";
-import { financialState, financialUrl } from "../client/src/lib/crm-destination-state";
+import { financialState, financialUrl, financeWorkspaceUrl } from "../client/src/lib/crm-destination-state";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (path: string) => readFileSync(resolve(root, path), "utf8");
 const financialHub = read("client/src/pages/dashboard/FinancialHub.tsx");
 const financialNavigation = new URL(financialUrl("tab=financial&financialTab=revenue&dealId=42", "#history", "forecasting"), "http://candidate.test");
+const financeNavigation=new URL(financeWorkspaceUrl('financialTab=revenue&dealId=42','#history','forecasting'),'http://candidate.test');
 const assertions: Array<[string, boolean]> = [
   ["nested reporting URL keeps parent tab", read("client/src/pages/dashboard/ReportingHub.tsx").includes('params.set("tab", v)')],
   ["financial URL state is namespaced", financialHub.includes("financialState(search)")
     && financialState("tab=financial&financialTab=forecasting").value === "forecasting"],
-  ["financial navigation preserves reporting parent", financialHub.includes("financialUrl(search, window.location.hash, v as Tab)")
+  ["legacy financial codec preserves its compatible reporting parent", financialHub.includes('buildUrl=financialUrl') && financialHub.includes("buildUrl(search, window.location.hash, v as Tab)")
     && financialNavigation.pathname === "/dashboard/reporting"
     && financialNavigation.searchParams.getAll("tab").join() === "financial"
     && financialNavigation.searchParams.getAll("financialTab").join() === "forecasting"
     && financialNavigation.searchParams.get("dealId") === "42"
     && financialNavigation.hash === "#history"],
+  ['dedicated Finance child navigation preserves record and anchor without returning to Reports',
+    financeNavigation.pathname==='/dashboard/finance'&&!financeNavigation.searchParams.has('tab')
+    &&financeNavigation.searchParams.get('financialTab')==='forecasting'&&financeNavigation.searchParams.get('dealId')==='42'&&financeNavigation.hash==='#history'
+    &&read('client/src/pages/dashboard/FinanceWorkspace.tsx').includes('<FinancialHub buildUrl={financeWorkspaceUrl}/>')],
+  ['legacy Finance requests redirect and the dedicated page offers an explicit Reports return',
+    read('client/src/pages/dashboard/ReportingHub.tsx').includes('<Redirect replace to={financeWorkspaceUrl(search,window.location.hash)}/>')
+    &&read('client/src/pages/dashboard/FinanceWorkspace.tsx').includes('href="/dashboard/reporting?tab=overview">Back to Reports</Link>')],
   ["reporting analytics exclude agents", ["/api/analytics/pipeline", "/api/analytics/support", "/api/analytics/tasks"].every(
     route => new RegExp(`${route.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}", requireRole\\("admin", "manager"\\)`).test(read("server/routes/analytics.ts")),
   )],
@@ -30,7 +38,8 @@ const assertions: Array<[string, boolean]> = [
   ["support aggregate never uses capped ticket storage", !read("server/routes/analytics.ts").includes("storage.getTickets({ limit: 500 })")],
   ["task aggregate never uses array storage", !read("server/routes/analytics.ts").includes("storage.getTasks()")],
   ["support and shared task aggregates declare exact metadata",
-    read("server/routes/analytics.ts").includes('scope: "all tickets"')
+    /meta:\s*\{exact:true,asOf,scope:'visible active production contacts plus unlinked staff tickets'\}/.test(read("server/routes/analytics.ts"))
+    && read("server/routes/analytics.ts").includes("contract:operationalReportContract({kind:'support'")
     && read("server/routes/analytics.ts").includes("meta: summaryRows.meta")
     && read("server/services/task-read-authority.ts").includes('population: "scoped_non_deleted_tasks"')
     && read("server/services/task-read-authority.ts").includes('snapshot: "statement"')],

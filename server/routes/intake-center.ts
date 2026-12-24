@@ -1,8 +1,12 @@
+import {intakeIdentityMatches} from '../services/intake-identity-matches';
+import {bindWorkActor} from '../services/work-item-command';
 import { intakeProxyPath, requestEvidence } from "../services/intake-evidence";
 import { reviewQueue, setReview } from "../services/intake-review";
 import type {Express} from 'express';
 import {z} from 'zod';
 import {pool} from '../db';
+import {departments,departmentKeys} from "@shared/intake-departments";
+import {TEAM_INTAKE_RECIPIENT} from "../services/team-intake-alerts";
 import {requireRole} from '../replit_integrations/auth';
 import {serverError} from '../utils/server-error';
 import {intakeKinds,intakeTriageViews,canonicalIntakeIdentity,readIntakeRecord,listRecentIntakeTriage,previewIntakeCorrespondence,queueIntakeCorrespondence,intakeAutomationStatus,enableIntakeAutomation,createIntakeFollowupTask} from '../services/intake-center';
@@ -10,7 +14,19 @@ const route=z.object({kind:z.enum(intakeKinds),id:z.string().max(40)});
 const content=z.object({subject:z.string().trim().min(1).max(180).refine(v=>!/[\r\n]/.test(v)),body:z.string().trim().min(1).max(8000)}).strict();
 export function registerIntakeCenterRoutes(app:Express){
  app.use('/api/intake-center',(_req,res,next)=>{res.setHeader('Cache-Control','no-store');next();});
- app.get('/api/intake-center/coordination/check',requireRole('admin','manager'),(req,res)=>{
+ app.get('/api/intake-center/department',requireRole('admin','manager'),async(req,res)=>{
+  const parsed=z.object({team:z.enum(departmentKeys as [keyof typeof departments,...(keyof typeof departments)[]]),
+   kind:z.enum(intakeKinds),view:z.enum(intakeTriageViews).default("recent"),page:z.coerce.number().int().min(1).max(1000000).default(1)}).strict().safeParse(req.query);
+  if(!parsed.success)return res.status(400).json({message:"Invalid department view."});
+  const {team,kind,view,page}=parsed.data;
+  if(!(departments[team].kinds as readonly string[]).includes(kind))return res.status(400).json({message:"This source belongs to a different department."});
+  try{
+   const data=await listRecentIntakeTriage(kind,(req.user as any).role==="admin",view,team,(page-1)*24);
+   const total=data[0]?.queue_total ?? (page>1 ? (await listRecentIntakeTriage(kind,(req.user as any).role==="admin",view,team,0))[0]?.queue_total : 0);
+   res.json({team,kind,...((req.user as any).role==='admin'?{recipient:TEAM_INTAKE_RECIPIENT}:{}),rows:data,total:total??0,page});
+  }catch(e){serverError(res,e)}
+ });
+ app.get('/api/intake-center/coordination/check' ,requireRole('admin','manager'),(req,res)=>{
    const {facts}=requestEvidence(req);
    res.json({via:facts.via, proxyConfigured:!!intakeProxyPath(),
      device:[facts.category,facts.os,facts.browser].join(' / '),
@@ -32,7 +48,10 @@ export function registerIntakeCenterRoutes(app:Express){
   try {if((req.user as any).role!=='admin'&&req.params.kind==='forms'){
    const row=(await pool.query("SELECT source_class FROM inbound_requests WHERE id::text=$1",[req.params.id])).rows[0];
    if(row?.source_class==='privacy_request')return res.status(403).json({message:'Privacy-request correspondence is available only to administrators.'});
-  }next();}catch(e){serverError(res,e);}
+  }
+  if(req.params.kind==='forms'&&(await pool.query("SELECT 1 FROM crm_intake_accountability WHERE source_kind='forms' AND source_id=$1 AND trashed_at IS NOT NULL",[req.params.id])).rowCount)
+    return res.status(409).json({message:'Restore this request from Trash to open it.'});
+  next();}catch(e){serverError(res,e);}
  });
  app.get('/api/intake-center/triage/:kind',requireRole('admin','manager'),async(req,res)=>{
   const kind=z.enum(intakeKinds).safeParse(req.params.kind);
@@ -43,7 +62,7 @@ export function registerIntakeCenterRoutes(app:Express){
  });
  app.get('/api/intake-center/status',requireRole('admin','manager'),async(_req,res)=>{try{res.json(await intakeAutomationStatus());}catch(e){serverError(res,e);}});
  app.post('/api/intake-center/enable',requireRole('admin'),async(req,res)=>{try{z.object({enable:z.literal(true)}).strict().parse(req.body);res.json(await enableIntakeAutomation((req.user as any).id));}catch(e){if(e instanceof z.ZodError)return res.status(400).json({message:'Confirm enabling new intake receipts and follow-up.'});serverError(res,e);}});
- app.get('/api/intake-center/records/:kind/:id',requireRole('admin','manager'),async(req,res)=>{try{const p=await canonicalIntakeIdentity(route.parse(req.params));const record=await readIntakeRecord(p.kind,p.id);if(!record)return res.status(404).json({message:'Intake record unavailable.'});res.json(record);}catch(e){if(e instanceof z.ZodError)return res.status(400).json({message:'Invalid intake record.'});serverError(res,e);}});
+ app.get('/api/intake-center/records/:kind/:id',requireRole('admin','manager'),async(req,res)=>{try{const p=await canonicalIntakeIdentity(route.parse(req.params));const record=await readIntakeRecord(p.kind,p.id);if(!record)return res.status(404).json({message:'Intake record unavailable.'});res.json({...record,identityMatches:await intakeIdentityMatches(bindWorkActor(req.user),record.source)});}catch(e){if(e instanceof z.ZodError)return res.status(400).json({message:'Invalid intake record.'});serverError(res,e);}});
  app.post('/api/intake-center/records/:kind/:id/task',requireRole('admin','manager'),async(req,res)=>{try{const p=await canonicalIntakeIdentity(route.parse(req.params));const task=await createIntakeFollowupTask(p.kind,p.id);if(!task)return res.status(404).json({message:'Intake record unavailable.'});res.json(task);}catch(e){serverError(res,e);}});
  app.post('/api/intake-center/records/:kind/:id/preview',requireRole('admin','manager'),async(req,res)=>{try{const p=await canonicalIntakeIdentity(route.parse(req.params));const c=content.parse(req.body);const preview=await previewIntakeCorrespondence(p.kind,p.id,c.subject,c.body);if(!preview)return res.status(409).json({message:'No submitted contact email is available for this record.'});res.json(preview);}catch(e){if(e instanceof z.ZodError)return res.status(400).json({message:'Enter a subject and message within the permitted length.'});serverError(res,e);}});
  app.post('/api/intake-center/records/:kind/:id/send',requireRole('admin'),async(req,res)=>{try{const p=await canonicalIntakeIdentity(route.parse(req.params));const c=content.extend({previewHash:z.string().regex(/^[0-9a-f]{64}$/),commandKey:z.string().uuid()}).parse(req.body);res.json(await queueIntakeCorrespondence({...p,...c,actor:(req.user as any).id}));}catch(e){if(e instanceof z.ZodError)return res.status(400).json({message:'Preview the email and provide a valid send command.'});if(e instanceof Error&&/Enable intake|changed|command already/.test(e.message))return res.status(409).json({message:e.message});serverError(res,e);}});

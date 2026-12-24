@@ -149,7 +149,7 @@ async function recordSalesReply(account: string, message: SalesReplyMessage, now
       automationStopReason: "sfp_sales_reply",
       externalMessageId: externalId,
       occurredAt: receivedAt,
-      metadata: { sfp: { sendId: match.send_id, enrollmentId: match.enrollment_id, threadId: message.threadId, source, messageKey, salesMessageId: message.salesMessageId } },
+      metadata: { nativeAccountId:account.toLowerCase(),nativeMessageId:message.salesMessageId ?? message.providerMessageId,nativeThreadId:message.threadId,providerAccountId:createHash("sha256").update((source==="gmail"?"gmail-account:":"sales-account:")+account.toLowerCase()).digest("hex"),sfp: { sendId: match.send_id, enrollmentId: match.enrollment_id, threadId: message.threadId, source, messageKey, salesMessageId: message.salesMessageId } },
     });
     await tx.execute(sql`
       INSERT INTO audit_logs (action, entity_type, entity_id, actor_type, details)

@@ -1,10 +1,11 @@
-import { useId, type ReactNode, type HTMLAttributes } from "react";
+import { useEffect,useId,useRef, type ReactNode, type HTMLAttributes } from "react";
 import { Link } from "wouter";
 import DashboardErrorState from "@/components/DashboardErrorState";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useEmployeeCrm } from "@/components/crm/employee-crm-context";
 import { cn } from "@/lib/utils";
 import { useHeadingLevel } from "@/components/ui/page-header";
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import {useIsMobile} from "@/hooks/use-mobile";
 
 export interface CrmPageHeaderProps {
@@ -55,6 +56,22 @@ export interface RecordHeaderProps {
 
 export function RecordHeader({ children, className, ...props }: RecordHeaderProps) {
   return <header className={cn("min-w-0", className)} {...props}>{children}</header>;
+}
+
+/** Shared identity hierarchy; callers supply authorized facts and the existing editor trigger. */
+export function CrmRecordSummary({title,company,owner,lifecycle,nextAction,editAction,context}: {
+  title:string; company?:ReactNode; owner:ReactNode; lifecycle:ReactNode;
+  nextAction:ReactNode; editAction?:ReactNode; context?:ReactNode;
+}) {
+  return <section className="crm-record-summary space-y-3" aria-label="Record summary">
+    <CrmPageHeader title={title} context={company} primaryAction={editAction}/>
+    <dl className="grid gap-3 rounded-lg border bg-card p-4 sm:grid-cols-3">
+      {[["Owner",owner],["Lifecycle",lifecycle],["Next action",nextAction]].map(([label,value],index)=><div key={index} className="min-w-0">
+        <dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-1 break-words text-sm font-medium">{value ?? "Unavailable"}</dd>
+      </div>)}
+    </dl>
+    {context && <details className="rounded-lg border bg-card"><summary className="min-h-11 cursor-pointer px-4 py-3 text-sm font-medium">Related records and details</summary><div className="px-4 pb-4">{context}</div></details>}
+  </section>;
 }
 
 export function CrmFilterPanel({open,onOpenChange,children,title="People filters",description="Filters update this authorized worklist and reset its page."}:{
@@ -156,13 +173,25 @@ export function ProvenanceNote({ summary, children, className, testId, detailsLa
   );
 }
 
-export function CrmAreaNav({ entries, current, className }: {
+export function CrmAreaNav({ entries, current, className,label="CRM areas", onSelectArea }: {
   entries: Array<{ label: string; href: string; allowed: boolean; reason?: string }>;
   current: string;
   className?: string;
+  label?:string;
+  onSelectArea?: (href: string) => void;
 }) {
+  const rail=useRef<HTMLElement>(null);
+  useEffect(()=>{const node=rail.current,selected=node?.querySelector<HTMLElement>('[aria-current="page"]');if(node&&selected&&node.scrollWidth>node.clientWidth)node.scrollLeft=Math.max(0,selected.offsetLeft-node.clientWidth/2+selected.offsetWidth/2)},[current]);
+  if (onSelectArea) return (
+    <select className={cn("min-h-11 max-w-full rounded-md border bg-card px-3 text-sm", className)}
+      aria-label={label} value={current} onChange={event => onSelectArea(event.currentTarget.value)}>
+      {entries.map(entry => <option key={entry.href} value={entry.href} disabled={!entry.allowed}>
+        {entry.label}{entry.allowed || !entry.reason ? "" : " — " + entry.reason}
+      </option>)}
+    </select>
+  );
   return (
-    <nav aria-label="CRM areas" className={cn("flex flex-wrap gap-2", className)}>
+    <nav ref={rail} aria-label={label} className={cn("flex flex-wrap gap-2", className)}>
       {entries.map((entry) => entry.allowed ? (
         <Link key={entry.href} href={entry.href} aria-current={current === entry.href ? "page" : undefined}
           className={cn("inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-md px-4 text-sm", current === entry.href ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-muted")}>
@@ -177,8 +206,10 @@ export function CrmAreaNav({ entries, current, className }: {
   );
 }
 
-export function WorklistToolbar({ query, onQueryChange, onReset, filters, primaryAction, className }: {
+export function WorklistToolbar({ query, onQueryChange, onReset, filters, primaryAction, className, searchLabel="Search records", savedViews }: {
   query: string;
+  searchLabel?: string;
+  savedViews?: ReactNode;
   onQueryChange: (value: string) => void;
   onReset: () => void;
   filters?: ReactNode;
@@ -187,13 +218,14 @@ export function WorklistToolbar({ query, onQueryChange, onReset, filters, primar
 }) {
   const searchId = useId();
   return (
-    <div className={cn("flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-2", className)}>
-      <label className="sr-only" htmlFor={searchId}>Search records</label>
+    <div className={cn("crm-worklist-toolbar flex flex-wrap items-center gap-2", className)}>
+      <label className="sr-only" htmlFor={searchId}>{searchLabel}</label>
       <input id={searchId} type="search" value={query} onChange={(event) => onQueryChange(event.currentTarget.value)}
-        placeholder="Search records" className="min-h-11 w-full rounded-md border bg-background px-3 text-sm sm:min-w-[240px] sm:flex-1" />
+        placeholder={searchLabel} className="min-h-11 w-full rounded-md border bg-background px-3 text-sm sm:min-w-[240px] sm:flex-1" />
       {filters}
       <button type="button" onClick={onReset} className="min-h-11 rounded-md border px-3 text-sm">Reset filters</button>
       {primaryAction}
+      {savedViews && <div className="basis-full" aria-label="Saved views">{savedViews}</div>}
     </div>
   );
 }
@@ -210,7 +242,7 @@ export interface CrmDataColumn<Row> {
 export function CrmDataTable<Row extends { id: string | number }>({
   rows, columns, selectedIds = [], onSelectionChange, mobileCard, className, availability = "available",
   page, pageSize, total, totalAvailability = "unknown", hasPrevious, hasNext, onPageChange,
-   sortedColumn, sortDirection, onSortChange, cursor, containerResponsive=false, onRowClick, testId,
+   sortedColumn, sortDirection, onSortChange, cursor, containerResponsive=false, onRowClick, testId, caption="Records", density="standard", pinIdentity=false,
 }: {
   rows: Row[];
   columns: Array<CrmDataColumn<Row>>;
@@ -233,20 +265,25 @@ export function CrmDataTable<Row extends { id: string | number }>({
    containerResponsive?: boolean;
    onRowClick?: (row:Row)=>void;
    testId?: string;
+   caption?: string;
+   density?: "standard" | "comfortable";
+   pinIdentity?: boolean;
 }) {
   const toggle = (id: string | number) => {
     if (!onSelectionChange) return;
     onSelectionChange(selectedIds.includes(id) ? selectedIds.filter((value) => value !== id) : [...selectedIds, id]);
   };
   return (
-    <div className={cn("max-h-[min(640px,70dvh)] overflow-auto rounded-lg border", className)} data-availability={availability}
+    <div className={cn("crm-table-scroll max-h-[min(640px,70dvh)] overflow-auto rounded-lg border", className)} data-availability={availability} data-density={density} data-pin-identity={pinIdentity} data-selectable={!!onSelectionChange} role="region" aria-label={caption} tabIndex={0}
       data-page={page} data-page-size={pageSize} data-total-availability={totalAvailability} data-cursor={cursor ?? undefined}>
+      <p className="crm-table-scroll-cue">Scroll sideways for additional columns →</p>
       <div className={mobileCard ? containerResponsive ? "crm-worklist-table" : "hidden md:block" : undefined}
         data-testid={testId ? `${testId}-desktop` : undefined}>
       <table className="w-full border-collapse text-left text-sm crm-data-table">
+        <caption className="sr-only">{caption}</caption>
         <thead className="sticky top-0 z-10 bg-muted text-xs text-muted-foreground">
           <tr>{onSelectionChange && <th className="h-11 w-11 px-3" scope="col"><span className="sr-only">Select row</span></th>}
-          {columns.map((column) => <th key={column.id} scope="col" className={cn("h-10 px-3 font-medium", column.headerClassName)}>
+          {columns.map((column) => <th key={column.id} scope="col" aria-sort={column.sortable && sortedColumn===column.id ? sortDirection==="desc"?"descending":"ascending" : undefined} data-column={column.id} className={cn("h-10 px-3 font-medium", column.headerClassName)}>
             {column.sortable && onSortChange ? (
               <button type="button" onClick={() => onSortChange(column.id, sortedColumn === column.id && sortDirection === "asc" ? "desc" : "asc")}
                 className="min-h-11 text-left font-medium" aria-label={`Sort by ${column.label}${sortedColumn === column.id ? `, currently ${sortDirection ?? "ascending"}` : ""}`}>
@@ -259,12 +296,12 @@ export function CrmDataTable<Row extends { id: string | number }>({
         <tbody>{rows.map((row) => (
           <tr key={row.id} className={cn("border-t align-middle",onRowClick&&"cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2")}
             data-testid={testId ? `${testId}-row-${row.id}` : undefined}
-            tabIndex={onRowClick ? 0 : undefined} onClick={onRowClick ? ()=>onRowClick(row) : undefined}
+            tabIndex={onRowClick ? 0 : undefined} onClick={onRowClick ? event=>{if(!(event.target as Element).closest("a,button,input,select,textarea,[role=button],[role=checkbox]"))onRowClick(row)} : undefined}
             onKeyDown={onRowClick ? event=>{if(event.target===event.currentTarget&&(event.key==="Enter"||event.key===" ")){
               event.preventDefault();onRowClick(row);
             }} : undefined}>
             {onSelectionChange && <td className="h-11 px-3" onClick={event=>event.stopPropagation()}><input type="checkbox" aria-label={`Select row ${row.id}`} checked={selectedIds.includes(row.id)} onChange={() => toggle(row.id)} /></td>}
-            {columns.map((column) => <td key={column.id} className={cn("min-h-11 px-3 py-2",column.cellClassName)}>{column.render(row)}</td>)}
+            {columns.map((column) => <td key={column.id} data-column={column.id} className={cn("min-h-11 px-3 py-2",column.cellClassName)}>{column.render(row)}</td>)}
           </tr>
         ))}</tbody>
       </table>
@@ -273,7 +310,7 @@ export function CrmDataTable<Row extends { id: string | number }>({
         data-testid={testId ? `${testId}-mobile` : undefined}>{rows.map((row) => (
         <div key={row.id} className="flex items-start gap-2"
           data-testid={testId ? `${testId}-card-${row.id}` : undefined}
-          tabIndex={onRowClick ? 0 : undefined} onClick={onRowClick ? ()=>onRowClick(row) : undefined}
+          tabIndex={onRowClick ? 0 : undefined} onClick={onRowClick ? event=>{if(!(event.target as Element).closest("a,button,input,select,textarea,[role=button],[role=checkbox]"))onRowClick(row)} : undefined}
           onKeyDown={onRowClick ? event=>{if(event.target===event.currentTarget&&(event.key==="Enter"||event.key===" ")){
             event.preventDefault();onRowClick(row);
           }} : undefined}>
@@ -299,18 +336,22 @@ export function CrmDataTable<Row extends { id: string | number }>({
 }
 
 export function CrmActionMenu({ actions, label = "Record actions" }: {
-  actions: Array<{ label: string; onSelect: () => void; allowed: boolean; reason?: string; pending?: boolean; confirmation?: string }>;
+  actions: Array<{ label: string; onSelect: () => void; allowed: boolean; reason?: string; pending?: boolean; confirmation?: string; destructive?: boolean }>;
   label?: string;
 }) {
-  return <div role="group" aria-label={label} className="flex flex-wrap gap-2">
-    {actions.map((action) => <button key={action.label} type="button" disabled={!action.allowed || action.pending} title={!action.allowed ? action.reason : undefined}
-      onClick={() => {
-        if (action.confirmation && !window.confirm(action.confirmation)) return;
-        action.onSelect();
-      }} className="min-h-11 rounded-md border px-3 text-sm disabled:cursor-not-allowed disabled:opacity-50">
-      {action.pending ? "Working…" : action.label}
-    </button>)}
-  </div>;
+  return <DropdownMenu>
+    <DropdownMenuTrigger asChild><button type="button" aria-label={label} className="min-h-11 rounded-md border px-3 text-sm">Actions</button></DropdownMenuTrigger>
+    <DropdownMenuContent align="end">
+      {actions.map(action=><DropdownMenuItem key={action.label} disabled={!action.allowed || action.pending}
+        className={action.destructive ? "text-destructive" : undefined}
+        onSelect={()=>{
+          if(action.confirmation && !window.confirm(action.confirmation))return;
+          action.onSelect();
+        }}>
+        <span>{action.pending?"Working…":action.label}{!action.allowed && action.reason && <small className="block max-w-64 whitespace-normal">{action.reason}</small>}</span>
+      </DropdownMenuItem>)}
+    </DropdownMenuContent>
+  </DropdownMenu>;
 }
 
 export function IntegrationStatus({ configured, enabled, executionState, lastSuccess, freshness, reason }: {
@@ -335,29 +376,35 @@ export function IntegrationStatus({ configured, enabled, executionState, lastSuc
   </section>;
 }
 
-export function CrmDetailDrawer({ open, onOpenChange, title, description, children, dirty = false, fullWidthMobile = false }: {
+export function CrmDetailDrawer({ open, onOpenChange, title, description, children, dirty = false, footer, saving = false, presentation="drawer" }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
   description?: string;
   children: ReactNode;
   dirty?: boolean;
-  /** Opt in when a detail workflow needs the full phone viewport. */
+  saving?: boolean;
+  presentation?: "drawer" | "workspace";
+  footer?: ReactNode;
+  /** Compatibility option: phone drawers now consistently fill the viewport. */
   fullWidthMobile?: boolean;
 }) {
   const mobile = useIsMobile();
+  useEffect(()=>{if(!open||!dirty)return;const guard=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue=""};window.addEventListener("beforeunload",guard);return()=>window.removeEventListener("beforeunload",guard)},[open,dirty]);
   const requestOpenChange = (next: boolean) => {
+    if (!next && saving) return;
     if (!next && dirty && !window.confirm("Discard unsaved changes?")) return;
     onOpenChange(next);
   };
   return (
     <Sheet open={open} onOpenChange={requestOpenChange}>
-      <SheetContent style={fullWidthMobile && mobile ? { width: "100vw", maxWidth: "none" } : undefined} className="flex w-full flex-col overflow-y-auto p-0 sm:max-w-[480px] max-sm:inset-0 max-sm:h-[100dvh] max-sm:w-full max-sm:max-w-none max-sm:translate-x-0">
+      <SheetContent aria-modal="true" style={presentation==="workspace" || mobile ? { width: "100vw", maxWidth: "none",...(mobile?{height:"100dvh",maxHeight:"100dvh"}:{}) } : undefined} aria-busy={saving} className="crm-detail-drawer flex w-full flex-col overflow-y-auto p-0 sm:max-w-[480px] max-sm:inset-0 max-sm:h-[100dvh] max-sm:w-full max-sm:max-w-none max-sm:translate-x-0">
         <SheetHeader className="border-b p-4 pr-16 text-left">
           <SheetTitle>{title}</SheetTitle>
           {description && <SheetDescription>{description}</SheetDescription>}
         </SheetHeader>
-        <div className="min-h-0 flex-1 p-4">{children}</div>
+        <div className="crm-detail-body min-h-0 flex-1 p-4">{children}</div>
+        {footer && <footer className="crm-detail-footer flex shrink-0 flex-wrap justify-end gap-2 border-t bg-card p-4">{footer}</footer>}
       </SheetContent>
     </Sheet>
   );

@@ -11,15 +11,18 @@ export const sequenceEditorSteps=z.array(editableSequenceStepSchema.extend({
   id:z.number().int().positive().optional(),stepOrder:z.number().int().positive(),
 }).strict()).max(100);
 export async function commandSequence(actor:WorkActor,id:number,operation:"edit"|"toggle"|"retire"|"restore",
-  fields:z.infer<typeof sequenceCommandFields>,updates:Partial<InsertFollowUpSequence>={},editorSteps?:z.infer<typeof sequenceEditorSteps>) {
+  fields:z.infer<typeof sequenceCommandFields>,updates:Partial<InsertFollowUpSequence>={},editorSteps?:z.infer<typeof sequenceEditorSteps>,existingTx?:Parameters<Parameters<typeof db.transaction>[0]>[0]) {
   const hash=createHash("sha256").update(JSON.stringify([actor,id,operation,fields,updates,editorSteps])).digest("hex");
-  return db.transaction(async tx=>{
+  const execute=async (tx:Parameters<Parameters<typeof db.transaction>[0]>[0])=>{
     const [principal]=await tx.select(workPrincipalFields).from(users).where(eq(users.id,actor.id)).for("share");
     if(!principal || principal.accountState!=="active" || principal.authEpoch!==actor.authEpoch ||
       principal.accountVersion!==actor.accountVersion || !["admin","manager"].includes(principal.role ?? "")) throw new WorkCommandError("Sequence unavailable",404);
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`sequence-command:${actor.id}:${fields.commandId}`},0))`);
     const [before]=await tx.select().from(followUpSequences).where(eq(followUpSequences.id,id)).for("update");
     if(!before || (principal.role==="manager" && before.createdBy!==principal.email && before.createdBy!==principal.id)) throw new WorkCommandError("Sequence unavailable",404);
+    const future=await tx.execute(sql`SELECT 1 FROM crm_campaign_future_revisions WHERE sequence_id=${id} LIMIT 1`);
+    if(future.rows.length && (operation==='edit' || operation==='restore' || (operation==='toggle' && before.status!=='active')))
+      throw new WorkCommandError("Future package content is immutable and held. Create a new paired revision; content review never grants activation.",409);
     const [prior]=await tx.select().from(sequenceCommandReceipts).where(and(eq(sequenceCommandReceipts.actorId,actor.id),eq(sequenceCommandReceipts.commandId,fields.commandId)));
     if(prior) {
       if(prior.payloadHash!==hash) throw new WorkCommandError("Sequence retry differs from the retained command",409);
@@ -52,7 +55,8 @@ export async function commandSequence(actor:WorkActor,id:number,operation:"edit"
     const result={...after,replayed:false};
     await tx.insert(sequenceCommandReceipts).values({actorId:actor.id,commandId:fields.commandId,sequenceId:id,payloadHash:hash,result});
     return result;
-  });
+  };
+  return existingTx?execute(existingTx):db.transaction(execute);
 }
 
 export const sequenceCreateCommandFields=z.object({commandId:z.string().uuid(),expectedActorId:z.string().min(1),

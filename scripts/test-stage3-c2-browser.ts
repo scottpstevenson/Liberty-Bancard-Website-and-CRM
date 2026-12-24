@@ -66,7 +66,7 @@ async function openC2Browser(options:Parameters<typeof privateStage3Browser>[4])
         Date.now()-stableSince>=200)return;
       await new Promise(resolve=>setTimeout(resolve,50));
     }
-    throw new Error(`C2 document/API navigation did not settle: ${page}`);
+    throw new Error(`C2 document/API navigation did not settle: ${page}, pending ${JSON.parse(fingerprint || "[]").filter(([, ,status,failed]:any[])=>status==null&&!failed).map(([url]:string[])=>url.split("?")[0]).join(",")}`);
   };
   return instance;
 }
@@ -137,7 +137,9 @@ try{
     await browser.evaluate("history.forward()");await wait();
     assert.equal(await browser.evaluate("new URLSearchParams(location.search).get('section')"),"notes");
     await browser.navigate(`/dashboard/tasks-appointments?tab=tasks&contactId=${contactId}#work`);await wait();
-    await browser.click('[data-testid="tab-calendar"]');await wait();
+    const calendarLink='nav[aria-label="Work views"] a[href*="tab=calendar"]';
+    await waitForDom(`!!document.querySelector('${calendarLink}')`);
+    await browser.click(calendarLink);await wait();
     assert.equal(await browser.evaluate("new URLSearchParams(location.search).get('contactId')"),String(contactId));
     assert.equal(await browser.evaluate("location.hash"),"#work");
     await browser.evaluate("history.back()");await wait();
@@ -149,7 +151,8 @@ try{
     await browser.navigate("/dashboard/comms-hub?tab=live-chat");await wait();
     assert.equal(await browser.evaluate("new URLSearchParams(location.search).get('channel')"),"site");
     receipts.push({role,control:"Contact Back/Forward; Work click preserves context/hash and pushes; exact legacy Inbox channels",outcome:"passed"});
-    await browser.navigate("/dashboard/contacts");await browser.waitFor(/People/);await wait();
+    await browser.navigate("/dashboard/contacts");await browser.waitFor(/Add Contact/);
+    assert.equal(await browser.evaluate("location.pathname"),"/dashboard/contacts");await wait();
     await browser.click('[data-testid="button-add-contact"]');await browser.waitFor(/Create New Contact/);await wait();
     await waitForDom("!!document.querySelector('[data-testid=\"input-create-contact-first-name\"]')");
     const newContactFirst=`C2 header creation ${role} ${randomUUID()}`;
@@ -170,7 +173,10 @@ try{
     await browser.set('[data-testid="input-create-contact-company"]',"C2 synthetic header company");
     const contactLossBefore=h.responseLossCount();
     h.loseNextSuccessfulResponse("POST","/api/contacts","truncate");
-    await browser.click('[role="dialog"] button[type="submit"]');await wait();await wait();
+    await browser.click('[role="dialog"] button[type="submit"]');
+    const contactFaultDeadline=Date.now()+10000;
+    while(h.responseLossCount()===contactLossBefore && Date.now()<contactFaultDeadline)await wait();
+    await waitForDom(`!!document.querySelector('[role="dialog"] button[type="submit"]:enabled')`);
     assert.equal(h.responseLossCount(),contactLossBefore+1,"Contact creation confirmation fault must actually execute");
     assert.equal((await h.pool.query("SELECT count(*)::int n FROM contacts WHERE first_name=$1",[newContactFirst])).rows[0].n,1);
     await browser.click('[role="dialog"] button[type="submit"]');await wait();await wait();
@@ -193,7 +199,8 @@ try{
       assert.equal(await browser.evaluate("document.querySelectorAll('h1').length"),1,page);
       receipts.push({role,page,control:"Contextual shell and accurate denied execution reason",outcome:"passed"});
     }
-    await browser.navigate("/dashboard/chat");await wait();
+    await browser.navigate("/dashboard/chat");
+    await browser.waitFor(/Load from contact/);
     await browser.click('[data-testid="button-load-from-contact"]');
     await browser.set('[data-testid="input-contact-search"]',"C2 Person 601");
     await browser.waitFor(/C2 Person 601/);
@@ -234,8 +241,15 @@ try{
     const fillTask=async()=>{
       await browser.click('[data-testid="button-new-task"]');await wait();
       await browser.set('[data-testid="input-task-title"]',taskTitle);
-      await browser.set('[data-testid="input-task-contact-id"]',String(contactId));
-      await browser.set('[data-testid="input-task-assigned"]',h.email("agent"));
+      for(const [kind,term,id] of [["contact","C2 Person 601",contactId],["owner",h.email("agent"),h.email("agent")]] as const){
+        const selected=`[data-testid="task-${kind}-selection"]`;
+        // Reopening the unpublished draft after Cancel preserves its named choices.
+        if(await browser.evaluate(`!!document.querySelector(${JSON.stringify(selected)})`)) await browser.click(selected);
+        await browser.set(`[data-testid="task-${kind}-search"]`,term);
+        const option=`[data-testid="task-${kind}-option-${id}"]`;
+        await waitForDom(`!!document.querySelector(${JSON.stringify(option)})`);
+        await browser.click(option);
+      }
     };
     await fillTask();await browser.click('[data-testid="button-cancel-task"]');await wait();
     assert.equal((await h.pool.query("SELECT count(*)::int n FROM tasks WHERE title=$1",[taskTitle])).rows[0].n,0);
@@ -257,7 +271,8 @@ try{
     await browser.navigate("/dashboard/tasks-appointments");await browser.waitFor(new RegExp(taskTitle));await wait();
     receipts.push({role,control:"Work create Cancel / actual lost-response same-UUID retry / new identical intent / durable reload",
       persistedAfterCancel:0,persistedAfterRetry:1,persistedAfterNewIntent:2,outcome:"passed"});
-    const workRows=(await h.pool.query("SELECT id,authority_fence FROM tasks WHERE title=$1 ORDER BY id",[taskTitle])).rows;
+    const workRows=(await h.pool.query("SELECT id,authority_fence,contact_id,canonical_assignee FROM tasks WHERE title=$1 ORDER BY id",[taskTitle])).rows;
+    assert.ok(workRows.every(row=>row.contact_id===contactId&&row.canonical_assignee===h.email("agent")),"Named selections persist the exact contact and assignee");
     for(const row of workRows)await browser.click(`[data-testid="checkbox-task-${row.id}"]`);
     await browser.click('[data-testid="button-task-bulk-actions"]');await wait();
     await browser.click('[data-testid="button-bulk-delete"]');await wait();
@@ -321,26 +336,32 @@ try{
     };
     const keyboardDealId=keyboardDeals.get(role)!;
     await browser.click(`[data-testid="button-deal-actions-${keyboardDealId}"]`);await wait();
-    await browser.click(`[data-testid="menu-quick-edit-deal-${keyboardDealId}"]`);await browser.waitFor(/Edit Lead/);
+    await browser.click(`[data-testid="menu-quick-edit-deal-${keyboardDealId}"]`);await browser.waitFor(/Edit opportunity details/);
+    await waitForDom(`!!document.querySelector('[data-testid="edit-linked-profile"]')`);
+    await browser.click('[data-testid="edit-linked-profile"]');
     const quickCancelBefore=(await h.pool.query("SELECT first_name,company_name FROM contacts WHERE id=$1",[contactId])).rows[0];
-    await waitForDom(`document.querySelector('[data-testid="input-qe-first-name"]')?.value===${JSON.stringify(quickCancelBefore.first_name)}`);
+    await waitForDom(`document.querySelector('[data-testid="input-edit-firstname"]')?.value===${JSON.stringify(quickCancelBefore.first_name)}`);
     await waitForDom(`(()=>{
-      const input=document.querySelector('[data-testid="input-qe-first-name"]');
+      const input=document.querySelector('[data-testid="input-edit-firstname"]');
       if(!input)return false;
       const r=input.getBoundingClientRect(),dialog=input.closest('[role="dialog"]');
       return r.x>=0 && r.right<=innerWidth && r.height>=44 &&
         !dialog?.getAnimations().some(animation=>animation.playState==="running") &&
         document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===input;
     })()`);
-    await browser.set('[data-testid="input-qe-first-name"]',"Unsaved C2 name");
-    await browser.click('[data-testid="button-qe-cancel"]');await wait();
+    await browser.set('[data-testid="input-edit-firstname"]',"Unsaved C2 name");
+    browser.acceptDialogs(true);
+    try { await browser.click('[data-testid="button-cancel-edit"]'); } finally { browser.acceptDialogs(false); }
+    await waitForDom(`!document.querySelector('[data-testid="input-edit-firstname"]')`);
+    await browser.click('[data-testid="cancel-opportunity-changes"]');await wait();
     assert.deepEqual((await h.pool.query("SELECT first_name,company_name FROM contacts WHERE id=$1",[contactId])).rows[0],quickCancelBefore);
     await browser.call("Network.setBypassServiceWorker",{bypass:true});browser.failRead(`/api/contacts/${contactId}`);
     const quickFaultBefore=browser.readFaults.length;
     await browser.click(`[data-testid="button-deal-actions-${keyboardDealId}"]`);await wait();
     await browser.click(`[data-testid="menu-quick-edit-deal-${keyboardDealId}"]`);await browser.waitFor(/Linked contact could not be loaded/);
     assert.ok(browser.readFaults.length>quickFaultBefore);
-    assert.equal(await browser.evaluate("!!document.querySelector('[data-testid=\"button-qe-save\"]')"),false);
+    assert.equal(await browser.evaluate(`!!document.querySelector('[data-testid="edit-linked-profile"],[data-testid="button-save-edit"]')`),false,
+      "An unavailable linked profile cannot be edited or saved");
     await keyboardKey("Escape","Escape",27);browser.failRead(null);
     await browser.call("Network.setBypassServiceWorker",{bypass:false});
     await waitForDom(`!document.querySelector('[data-testid="sheet-deal-quick-edit"]') &&
@@ -455,7 +476,7 @@ try{
       dealId:legacyDealId,recordedStage:"New",outcome:"passed",effects:"Read/view only; no stage normalization or writes"});
     for(const [page,title] of [
       [role==="agent"?"/dashboard/my-day":"/dashboard",role==="agent"?"My Day":"Today"],
-      ["/dashboard/contacts","People"],[`/dashboard/contacts/${contactId}?area=overview&section=overview`,"C2 Person"],
+      ["/dashboard/contacts","Contacts"],[`/dashboard/contacts/${contactId}?area=overview&section=overview`,"C2 Person"],
       [`/dashboard/pipeline?id=${dealId}`,"Pipeline"],
       ["/dashboard/comms-hub?channel=email","Inbox"],["/dashboard/tasks-appointments","Tasks"],
     ] as const){
@@ -829,6 +850,7 @@ try{
        if(inputMs>200)visualFailures.push({category:"performance",control:"loaded-message input",inputMs,limitMs:200,
          reason:"Local loaded-message input exceeds required 200ms; retained failure, not a waiver"});
     }
+    await checkpoint(`${role}: protected actions and viewport checks complete`);
     await browser.close();browser=undefined;
   }
   for(const role of ["anonymous","merchant","partner","affiliate"]){

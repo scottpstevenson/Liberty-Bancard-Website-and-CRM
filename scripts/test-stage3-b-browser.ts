@@ -52,28 +52,37 @@ try {
   await browser.waitFor(/Browser knowledge fixture/);
   await browser.navigate("/dashboard/contacts");
   await browser.waitFor(/Browser Retained/);
-  // Radix triggers use a pointer event; menu activation and native confirmation
-  // are exercised in the actual page, not with direct request substitutes.
-  const openMenu=()=>browser!.evaluate(`document.querySelector('[data-testid="button-actions-${contact.id}"]').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0,ctrlKey:false}))`);
+  const action=async(confirm:boolean)=>{
+    const selector=confirm?'[data-testid="confirm-local-change"]':'[data-testid="cancel-local-change"]';
+    for(let i=0;i<200;i++){
+      if(await browser!.evaluate(`document.querySelector(${JSON.stringify(selector)})?.disabled===false`))break;
+      await new Promise(r=>setTimeout(r,50));
+    }
+    await browser!.click(selector);
+    for(let i=0;i<100&&await browser!.evaluate('!!document.querySelector(`[role=dialog]`)');i++)await new Promise(r=>setTimeout(r,30));
+  };
   if (!await browser.evaluate(`!!document.querySelector('[data-testid="menu-archive-contact-${contact.id}"]')`)) await browser.click(`[data-testid="button-actions-${contact.id}"]`);
   await browser.waitFor(/Archive/);
-  browser.acceptDialogs(false);
+
   await browser.click(`[data-testid="menu-archive-contact-${contact.id}"]`);
+  await action(false);
   assert.equal((await h.pool.query("SELECT archived_at FROM contacts WHERE id=$1",[contact.id])).rows[0].archived_at,null,"Cancel performs no lifecycle write");
-  // Radix closes asynchronously after the cancelled native confirmation.
+  // Wait for the review dialog and menu to dismiss before reopening.
   for(let n=0;n<100 && await browser.evaluate(`!!document.querySelector('[data-testid="menu-archive-contact-${contact.id}"]')`);n++) await new Promise(r=>setTimeout(r,25));
   await browser.click(`[data-testid="button-actions-${contact.id}"]`);
   for(let n=0;n<100 && !await browser.evaluate(`!!document.querySelector('[data-testid="menu-archive-contact-${contact.id}"]')`);n++) await new Promise(r=>setTimeout(r,25));
-  browser.acceptDialogs(true);
+
   await browser.click(`[data-testid="menu-archive-contact-${contact.id}"]`);
+  await action(true);
   await browser.waitFor(/Contact archived/);
   assert.ok((await h.pool.query("SELECT archived_at FROM contacts WHERE id=$1",[contact.id])).rows[0].archived_at);
   await browser.navigate("/dashboard/contacts?archived=true");
   await browser.waitFor(/Browser Retained/);
   await browser.click(`[data-testid="button-restore-contact-${contact.id}"]`);
-  await browser.waitFor(/Contact restored/);
+  await action(true);
+  await browser.waitFor(/1 contacts? changed locally/);
   assert.equal((await h.pool.query("SELECT archived_at FROM contacts WHERE id=$1",[contact.id])).rows[0].archived_at,null);
-  assert.equal((await h.pool.query("SELECT count(*)::int n FROM audit_logs WHERE entity_id=$1 AND action IN ('contact_archived','contact_restored')",[contact.id])).rows[0].n,2);
+  assert.equal((await h.pool.query("SELECT count(*)::int n FROM audit_logs WHERE entity_type='contact' AND ((entity_id=$1 AND action='contact_archived') OR (action='recovery_restore' AND details->'ids' @> jsonb_build_array($1::int)))",[contact.id])).rows[0].n,2);
   await browser.navigate(`/dashboard/contacts/${contact.id}`);
   await browser.waitFor(/Browser Retained/);
   await browser.click('[data-testid="contact-more-actions"]');
@@ -97,10 +106,9 @@ try {
   await browser.navigate(`/dashboard/contacts/${contact.id}?area=overview&section=overview`);
   await browser.waitFor(/Browser Retained/);
   await browser.call("Emulation.setDeviceMetricsOverride",{width:402,height:874,deviceScaleFactor:1,mobile:true});
-  await browser.waitFor(/This view is not in the mobile app/);
-  await browser.click('[data-testid="button-open-desktop-layout"]');
-  await browser.waitFor(/Toggle Sidebar/);
-  assert.equal(await browser.evaluate("location.pathname"),`/dashboard/contacts/${contact.id}`,"the desktop choice preserves the actual contact destination");
+  await browser.waitFor(/Browser Retained/);
+  assert.equal(await browser.evaluate("location.pathname+location.search"),`/dashboard/contacts/${contact.id}?area=overview&section=overview`,"phone layout preserves the record and selected section");
+  assert.ok(!/This view is not in the mobile app/.test(await browser.text()));
   await browser.navigate(`/dashboard/contacts/${contact.id}`);
   await browser.waitFor(/Browser Retained/);
   await browser.click('[data-testid="contact-more-actions"]');

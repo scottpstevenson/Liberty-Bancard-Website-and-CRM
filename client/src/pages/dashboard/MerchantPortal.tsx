@@ -1,3 +1,6 @@
+import {usePortalTab} from "@/hooks/use-portal-tab";
+import {useCrmQuery} from "@/hooks/use-crm-query";
+import {PortalConversation,MerchantServiceHome} from "@/components/crm/PortalConversation";
 import { PageTitle } from "@/components/ui/page-header";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -102,10 +105,10 @@ function AccountStatusBanner({ profile, isLoading }: { profile: MerchantProfile 
 
   return (
     <div
-      className={`sticky top-14 z-20 rounded-lg border px-4 py-3 flex flex-wrap items-center gap-3 ${colorClass}`}
+      className={`md:sticky md:top-14 z-20 rounded-lg border px-4 py-3 flex flex-wrap items-center gap-3 ${colorClass}`}
       data-testid="account-status-banner"
     >
-      <div className="flex items-center gap-2 flex-1 min-w-0">
+      <div className="flex items-center flex-wrap gap-2 flex-auto min-w-0">
         <Badge variant={getStatusBadgeVariant(status)} className="shrink-0" data-testid="banner-status-badge">
           {getStatusLabel(status)}
         </Badge>
@@ -1202,12 +1205,12 @@ function DocumentsTab({ contactId }: { contactId: number | null | undefined }) {
   // Idempotency key: generated once per logical upload, reused on retry, rotated on success.
   const [uploadIdempotencyKey, setUploadIdempotencyKey] = useState<string>(() => crypto.randomUUID());
 
-  const { data: documents = [], isLoading } = useQuery<DocType[]>({
+  const { data: documents = [], isLoading, isError:documentsError, refetch:retryDocuments } = useCrmQuery<DocType[]>({
     queryKey: ["/api/merchant-documents/contact", contactId],
     queryFn: async () => {
       if (!contactId) return [];
       const res = await fetch(`/api/merchant-documents/contact/${contactId}`, { credentials: "include" });
-      if (!res.ok) return [];
+      if (!res.ok) throw new Error("Documents unavailable");
       return res.json();
     },
     enabled: !!contactId,
@@ -1278,6 +1281,7 @@ function DocumentsTab({ contactId }: { contactId: number | null | undefined }) {
     }
   };
 
+  if(documentsError)return <p role="alert">Secure documents are unavailable. <Button onClick={()=>retryDocuments()}>Retry documents</Button></p>;
   if (isLoading) {
     return (
       <div className="space-y-3" data-testid="documents-loading">
@@ -2114,22 +2118,23 @@ function SupportTab({ contactId }: { contactId: number | null | undefined }) {
   const [createOpen, setCreateOpen] = useState(false);
   const [newTicket, setNewTicket] = useState({ subject: "", description: "", priority: "Normal" });
 
-  const { data: ticketsRes, isLoading } = useQuery<{ data: Ticket[]; total: number }>({
-    queryKey: ["/api/tickets"],
+  const {user: viewer} = useAuth();
+  const [commandId, setCommandId] = useState(() => crypto.randomUUID());
+  const { data: ticketsRes, isLoading, isError, refetch } = useQuery<{ data: Ticket[]; total: number }>({
+    queryKey: ["/api/merchant-portal/tickets", viewer?.id, contactId],
+    queryFn: async () => (await apiRequest("GET", "/api/merchant-portal/tickets")).json(),
+    enabled: !!contactId && viewer?.role === "merchant",
   });
-  const allTickets = ticketsRes?.data;
-
-  const tickets = contactId
-    ? allTickets?.filter((t) => t.contactId === contactId)
-    : [];
+  const tickets = ticketsRes?.data;
 
   const createMutation = useMutation({
     mutationFn: async (data: { subject: string; description: string; priority: string; contactId?: number }) => {
-      const res = await apiRequest("POST", "/api/tickets", data);
+      const res = await apiRequest("POST", "/api/merchant-portal/tickets", {...data, commandId});
       return res.json();
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/tickets"] });
+      setCommandId(crypto.randomUUID());
+      queryClient.invalidateQueries({ queryKey: ["/api/merchant-portal/tickets"] });
       setCreateOpen(false);
       setNewTicket({ subject: "", description: "", priority: "Normal" });
       toast({ title: "Ticket created", description: "Your support ticket has been submitted." });
@@ -2148,10 +2153,11 @@ function SupportTab({ contactId }: { contactId: number | null | undefined }) {
       subject: newTicket.subject,
       description: newTicket.description,
       priority: newTicket.priority,
-      ...(contactId ? { contactId } : {}),
     });
   };
 
+  if (!contactId || viewer?.role !== "merchant") return <p role="status">Sign in with a linked merchant profile to view support requests.</p>;
+  if (isError) return <div role="alert">Support requests unavailable. <Button onClick={() => refetch()}>Retry</Button></div>;
   if (isLoading) {
     return (
       <div className="space-y-3" data-testid="support-loading">
@@ -2219,8 +2225,8 @@ function SupportTab({ contactId }: { contactId: number | null | undefined }) {
       </div>
       <Card data-testid="card-tickets-list">
         <CardContent className="p-0 overflow-x-auto">
-          <Table className="sm:min-w-[480px]">
-            <TableHeader>
+          <Table className="sm:min-w-[480px] max-sm:block max-sm:[&_tbody]:block max-sm:[&_td]:block max-sm:[&_td]:p-2 max-sm:[&_tr]:flex max-sm:[&_tr]:flex-wrap max-sm:[&_tr]:items-center max-sm:[&_td:first-child]:w-full">
+            <TableHeader className="max-sm:sr-only">
               <TableRow>
                 <TableHead>Subject</TableHead>
                 <TableHead>Status</TableHead>
@@ -2238,7 +2244,7 @@ function SupportTab({ contactId }: { contactId: number | null | undefined }) {
               ) : (
                 tickets.map((ticket) => (
                   <TableRow key={ticket.id} data-testid={`row-ticket-${ticket.id}`}>
-                    <TableCell className="font-medium" data-testid={`text-ticket-subject-${ticket.id}`}>{ticket.subject}</TableCell>
+                    <TableCell className="font-medium" data-testid={`text-ticket-subject-${ticket.id}`}>{ticket.subject}<div className="mt-2"><PortalConversation ticketId={ticket.id} merchant/></div></TableCell>
                     <TableCell>
                       <Badge variant="secondary" data-testid={`badge-ticket-status-${ticket.id}`}>
                         {ticket.status}
@@ -2264,10 +2270,10 @@ function SupportTab({ contactId }: { contactId: number | null | undefined }) {
 }
 
 export default function MerchantPortal() {
-  const [activeTab, setActiveTab] = useState<TabKey>("guide");
+  const [activeTab, setActiveTab] = usePortalTab<TabKey>(TABS.map(t=>t.key),"guide");
   const { user } = useAuth();
 
-  const { data: profile, isLoading: profileLoading } = useQuery<MerchantProfile | null>({
+  const { data: profile, isLoading: profileLoading, isError:profileError, refetch:retryProfile } = useCrmQuery<MerchantProfile | null>({
     queryKey: ["/api/merchant-profile"],
     queryFn: async () => {
       const res = await fetch("/api/merchant-profile", { credentials: "include" });
@@ -2281,14 +2287,16 @@ export default function MerchantPortal() {
     <div className="space-y-4">
       <div>
         <PageTitle className="text-2xl font-bold" data-testid="text-portal-title">Merchant Portal</PageTitle>
-        <p className="text-sm text-muted-foreground mt-1" data-testid="text-portal-subtitle">
+        <p className="text-sm text-muted-foreground mt-1 break-all" data-testid="text-portal-subtitle">
           {user ? `Welcome, ${user.firstName || user.email}` : "Manage your merchant account"}
         </p>
       </div>
 
+      {profileError&&<p role="alert">Merchant account unavailable. <Button onClick={()=>retryProfile()}>Retry account</Button></p>}
       <AccountStatusBanner profile={profile} isLoading={profileLoading} />
+      {user?.role==="merchant"&&activeTab==="guide"&&<MerchantServiceHome onNavigate={tab=>setActiveTab(tab as TabKey)}/>}
 
-      <div className="flex gap-0.5 flex-wrap border-b pb-0 overflow-x-auto" data-testid="tab-navigation">
+      <div className="flex gap-0.5 md:flex-wrap border-b pb-0 overflow-x-auto" data-testid="tab-navigation" role="tablist" aria-label="Merchant account sections">
         {TABS.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.key;
@@ -2298,19 +2306,19 @@ export default function MerchantPortal() {
               variant="ghost"
               size="sm"
               aria-label={tab.label}
-              aria-pressed={isActive}
-              className={`rounded-b-none gap-1.5 shrink-0 ${isActive ? "border-b-2 border-primary font-semibold" : ""}`}
-              onClick={() => setActiveTab(tab.key)}
+              role="tab" aria-selected={isActive} aria-controls={`merchant-panel-${tab.key}`}
+              className={`rounded-b-none gap-1.5 shrink-0 min-h-11 ${isActive ? "border-b-2 border-primary font-semibold" : ""}`}
+              onClick={event => {setActiveTab(tab.key);event.currentTarget.scrollIntoView({inline:"nearest",block:"nearest"})}}
               data-testid={`tab-${tab.key}`}
             >
               <Icon className="w-4 h-4" />
-              <span className="hidden sm:inline text-xs">{tab.label}</span>
+              <span className="text-xs">{tab.label}</span>
             </Button>
           );
         })}
       </div>
 
-      <div data-testid={`tab-content-${activeTab}`}>
+      <div role="tabpanel" id={`merchant-panel-${activeTab}`} data-testid={`tab-content-${activeTab}`}>
         {activeTab === "guide" && (
           <GettingStartedTab dealId={profile?.dealId} profile={profile} onTabChange={(tab) => setActiveTab(tab as TabKey)} />
         )}

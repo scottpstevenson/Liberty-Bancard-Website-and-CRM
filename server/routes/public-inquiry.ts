@@ -126,6 +126,8 @@ export async function runInquiryIntake(req: any, res: any, mode: InquiryMode, de
 
     const context: InquiryContext = {
       schema: INQUIRY_CONTEXT_SCHEMA,
+      submittedName: data.name.trim().slice(0,160),
+      ...(phone?{submittedPhone:phone.slice(0,40)}:{}),
       mode,
       offer: offer ? { id: offer.id, version: offer.version, intent: offer.intent } : null,
       businessName: data.businessName,

@@ -1,6 +1,9 @@
+import {useUrlParam} from "@/hooks/use-url-param";
+import {useReviewTarget} from "@/hooks/use-review-target";
+import {FinanceReviewPanel} from "@/components/crm/FinanceReviewPanel";
 import { useState, useMemo, useRef } from "react";
 import { useSearch, useLocation } from "wouter";
-import { selectValue, safeParams, safeContextKeys, destinationUrl, revenueViews,revenueFilterState,revenueFilterUrl,revenueFilterKeys,preserveRevenueFilters } from "@/lib/crm-destination-state";
+import { financeWorkspaceUrl, financeContextKeys, selectValue, safeParams, safeContextKeys, destinationUrl, revenueViews,revenueFilterState,revenueFilterUrl,revenueFilterKeys,preserveRevenueFilters } from "@/lib/crm-destination-state";
 import { getCsrfToken } from "@/lib/queryClient";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -296,6 +299,7 @@ function ByPartnerTab({data,isLoading,isError,onRetry,provenance}:{
 }
 
 interface AgentPayout {
+  agentName?:string|null;
   id: number;
   agentUserId: string;
   periodMonth: string;
@@ -505,14 +509,14 @@ export default function ResidualRevenue() {
   const activeTab=view.value;
   const setActiveTab=(next:string)=>{
     if(!revenueViews.includes(next as typeof activeTab))return;
-    const params=safeParams(search,[...safeContextKeys,...revenueFilterKeys]);
+    const params=safeParams(search,[...safeContextKeys,...revenueFilterKeys,...financeContextKeys]);
     preserveRevenueFilters(search,params);
     params.set("tab","financial");params.set("financialTab","revenue");params.set("revenueView",next);
-    navigate(destinationUrl("/dashboard/reporting",params,window.location.hash));
+    navigate(financeWorkspaceUrl(params.toString(),window.location.hash,"revenue"));
   };
   const filters=revenueFilterState(search);
   const searchQuery=filters.query,observationPeriod=filters.period,groupFilterParentId=filters.parentContactId;
-  const setFilters=(next:Partial<Omit<typeof filters,"issues">>)=>navigate(revenueFilterUrl(search,window.location.hash,{...filters,...next}));
+  const setFilters=(next:Partial<Omit<typeof filters,"issues">>)=>navigate(revenueFilterUrl(search,window.location.hash,{...filters,...next},"/dashboard/finance"));
   const setSearchQuery=(query:string)=>setFilters({query});
   const setObservationPeriod=(period:string)=>setFilters({period});
   const setGroupFilterParentId=(parentContactId:number|null)=>setFilters({parentContactId});
@@ -588,6 +592,7 @@ export default function ResidualRevenue() {
     queryKey: ["/api/residuals/imports"],
   });
 
+  const missingReview=useReviewTarget("reviewImport",activeTab==="reconcile"&&!importsError?imports:undefined,setSelectedImportId,()=>'[data-testid="card-review-panel"]');
   const { data: selectedImport, isLoading: selectedImportLoading, isError: selectedImportError, refetch: retrySelectedImport } = useQuery<ResidualImport | null>({
     queryKey: ["/api/residuals/imports", selectedImportId],
     queryFn: async (): Promise<ResidualImport | null> => {
@@ -731,11 +736,17 @@ export default function ResidualRevenue() {
 
   return (
     <div className="space-y-6" data-testid="page-residual-revenue">
+      <FinanceReviewPanel/>
+
       {view.issues.length>0 && <p role="status" className="border rounded p-3 text-sm">{view.issues[0].reason}</p>}
       {membership.isError && <CrmDataState state="unavailable" message="Financial parent/member/MID scope unavailable. A selected group cannot be treated as empty or exported." onRetry={()=>void membership.refetch()}/>}
       {groupFilterParentId && membership.isLoading && <CrmDataState state="loading" message="Reading exact group/MID scope…"/>}
       {filters.issues.length>0 && <CrmDataState state="unavailable" message={filters.issues.map(i=>i.reason).join(" ")}/>}
-      {!residualsError && membership.data && <p className="text-xs text-muted-foreground">A-owned registry-linked observation population: {membership.data.completeness} · source {membership.data.observationSummary.source} · read asOf {membership.data.asOf}. Summary, worklist, recorded-period chart and export share parent/search/period scope ({membership.data.observationSummary.period}); recorded period strings are not assumed event-time windows. Source currency is not recorded; USD is a display assumption. Native execution/ingestion completeness is unverified. Legacy import/history facts are separate named populations, not this filtered aggregate.</p>}
+      {!residualsError && membership.data && <details className="rounded-md border px-3 py-2 text-sm text-muted-foreground">
+        <summary className="cursor-pointer">Stored residuals · Processing totals unverified · USD assumed</summary>
+        <p className="mt-2">Figures cover matched merchant IDs for the selected group, search and recorded period ({membership.data.observationSummary.period}). The period may differ from the transaction date. Imports and historical reports have separate totals.</p>
+        <p>Financial observations as of {membership.data.asOf}. Source currency and ingestion completeness are unverified.</p><details><summary className="min-h-11 cursor-pointer">Data provenance and limits</summary><p>Source {membership.data.observationSummary.source} · {membership.data.completeness}</p></details>
+      </details>}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-4">
           <div>
@@ -801,7 +812,7 @@ export default function ResidualRevenue() {
               <CardContent className="py-8 text-center">
                 <AlertTriangle className="w-8 h-8 text-muted-foreground mx-auto mb-3" />
                 <p className="text-muted-foreground" data-testid="text-no-data">
-                  No registry-linked observations match this parent/search/recorded-period scope. Native ingestion completeness and actual revenue remain unavailable.
+                  No matched merchant records for these filters. Actual revenue remains unverified.
                 </p>
               </CardContent>
             </Card>
@@ -1187,6 +1198,7 @@ export default function ResidualRevenue() {
         {/* ── IMPORT & RECONCILE TAB ─────────────────────────────────────── */}
 
         <TabsContent value="reconcile" className="space-y-6">
+          {missingReview&&<p role="status">That import is unavailable in this account.</p>}
           {selectedImportError && <CrmDataState state="unavailable" message="Selected import/reconciliation unavailable. No rows or confirmation state can be inferred." onRetry={()=>void retrySelectedImport()}/>}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             {/* Upload Panel */}
@@ -1696,12 +1708,9 @@ export default function ResidualRevenue() {
   );
 }
 
-function PayoutsTab() {
-  const [selectedMonth, setSelectedMonth] = useState(() => {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-  });
-  const [statusFilter, setStatusFilter] = useState("all");
+export function PayoutsTab() {
+  const [selectedMonth,setSelectedMonth]=useUrlParam("payoutMonth",new Date().toISOString().slice(0,7),v=>/^20\d{2}-(0[1-9]|1[0-2])$/.test(v)?v:undefined);
+  const [statusFilter,setStatusFilter]=useUrlParam("payoutStatus","all",v=>["all","pending","approved","paid"].includes(v)?v:undefined);
   const { toast } = useToast();
 
   const { data: payoutRead, isLoading, isError, refetch } = useQuery<{
@@ -1871,7 +1880,7 @@ function PayoutsTab() {
                     <TableBody>
                       {group.rows.map((payout) => (
                         <TableRow key={payout.id} data-testid={`row-payout-${payout.id}`}>
-                          <TableCell className="font-mono text-xs">{payout.agentUserId}</TableCell>
+                          <TableCell className="font-mono text-xs">{payout.agentName||"Payee name unavailable"}</TableCell>
                           <TableCell className="text-right">{formatCurrencyDetailed(payout.grossResidual)}</TableCell>
                           <TableCell className="text-right font-semibold text-green-600 dark:text-green-400">
                             {formatCurrencyDetailed(payout.agentShare)}

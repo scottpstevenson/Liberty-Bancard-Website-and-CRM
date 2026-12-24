@@ -22,7 +22,7 @@ export function AuthorizedContactPicker({value,onSelect,label="Contact",parentOn
       if(!response.ok)throw new Error("Authorized contact search is unavailable");
       const result=await response.json();
        if(!result||!Array.isArray(result.data)||result.data.length>25||result.limit!==25||result.offset!==offset||
-         !result.filters||typeof result.filters!=="object"||Array.isArray(result.filters)||!["all","owned_or_unassigned"].includes(result.scope)||
+         !result.filters||typeof result.filters!=="object"||Array.isArray(result.filters)||!["all","owned"].includes(result.scope)||
          result.data.some((item:ContactOption)=>!item||!Number.isInteger(item.id)||item.id<=0||
            [item.firstName,item.lastName,item.companyName,item.email].some(value=>value!==null&&typeof value!=="string")))
         throw new Error("Invalid contact search response; no empty result is assumed");

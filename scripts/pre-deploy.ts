@@ -311,7 +311,9 @@ export const MANDATORY_SUITES: Suite[] = [
   {name:"Website email post-publish check (tables, marker column, Gmail ledger CHECK, read-only)",script:"scripts/test-website-email-publish-check.ts",timeoutSecs:420,requiresDisposableTestDatabase:true},
   {name:"Stage 3 C4 Source and Codec Contracts",script:"scripts/test-stage3-c4-contracts.ts",timeoutSecs:60},
   {name:"Stage 3 C4 Real Handler Actions",script:"scripts/test-stage3-c4-actions.ts",timeoutSecs:240,requiresDisposableTestDatabase:true},
-  {name:"Stage 3 C4 Bounded Mounted Browser",script:"scripts/test-stage3-c4-browser.ts",timeoutSecs:480,requiresDisposableTestDatabase:true},
+  // Full retained inventory, theme/viewport matrix and three bundled boots.
+  // Individual interaction and matched-performance ceilings remain independent.
+  {name:"Stage 3 C4 Bounded Mounted Browser",script:"scripts/test-stage3-c4-browser.ts",timeoutSecs:900,requiresDisposableTestDatabase:true},
   {name:"Stage 3 C4 Focused Health Read Browser",script:"scripts/test-stage3-c4-health-browser.ts",timeoutSecs:180,requiresDisposableTestDatabase:true},
   {name:"C2 Postmerge Date and Task Helper Contracts",script:"scripts/test-c2-postmerge-repairs.ts",timeoutSecs:60},
   {name:"C2 Postmerge Real Handler and Mounted Browser",script:"scripts/test-c2-postmerge-browser.ts",timeoutSecs:240,requiresDisposableTestDatabase:true},

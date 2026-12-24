@@ -80,7 +80,8 @@ const inboundPanel = read("client/src/components/lead-ops/InboundOperationsPanel
 ok(leadOps.includes("<InboundOperationsPanel") && inboundPanel.includes("Intake: website requests") && inboundPanel.includes('data-testid="card-inbound-operations"'), "the website-request card is titled Intake and keeps its test id");
 ok(leadOps.includes('data-testid="details-pipeline-maintenance"') && /<details[^>]*details-pipeline-maintenance/.test(leadOps.replace(/\s+/g, " ")), "maintenance panels sit behind a collapsed disclosure");
 ok(!/<details[^>]*details-pipeline-maintenance[^>]*\sopen[\s>]/.test(leadOps), "the maintenance disclosure is collapsed by default");
-ok(read("client/src/pages/dashboard/TasksAppointments.tsx").includes('data-testid="link-work-intake"'), "Work links to Intake for management");
+const {libertyNavigation}=await import("../client/src/lib/liberty-navigation");
+ok(["admin","manager"].every(role=>libertyNavigation(role).some(area=>area.name==="Work"&&area.items.some(item=>item.href==="/dashboard/intake"))),"Work links to Intake for management");
 ok(read("client/src/pages/dashboard/CommsHub.tsx").includes("Open Intake") && read("client/src/pages/dashboard/CommsHub.tsx").includes("link-site-scope-inbound-operations"), "Inbox cross-links to Intake");
 
 // ── CRM-21 Pipeline focus ───────────────────────────────────────────────────────────────────────────────────────────
@@ -127,7 +128,7 @@ eq(reportDrilldowns.overdueTasks, "/dashboard/tasks-appointments?tab=tasks&due=o
 eq(reportDrilldowns.overdueTasks, todayDestinations.overdueTasks, "Reports and Today share one overdue destination");
 eq(reportDrilldowns.openTickets, "/dashboard/support-hub?tab=tickets&ticketState=open", "open tickets open the open-ticket cohort");
 eq(reportDrilldowns.slaBreaches, "/dashboard/support-hub?tab=tickets&ticketState=open&ticketSla=breached", "SLA breaches open the breached cohort");
-eq(reportDrilldowns.winLoss, "/dashboard/reporting?tab=win-loss", "win rate opens the Win/Loss report");
+eq(reportDrilldowns.winLoss, "/dashboard/reporting?tab=win-loss", "competitor entries retain their separate Win/Loss workspace");
 eq(buildPipelineStageHref("Closed Won"), "/dashboard/pipeline?stage=Closed+Won", "a stage count opens that stage");
 eq(buildTicketCohortHref({ state: "all" }), "/dashboard/support-hub?tab=tickets", "clearing the cohort returns the full list");
 eq(ticketCohortState("?ticketState=open&ticketSla=breached"), { state: "open", sla: "breached", issues: [] }, "both selectors parse");
@@ -154,17 +155,23 @@ eq(ticketCohortLabel({ state: "all", sla: "all" }), null, "no label without a co
 ok(ticketCohortLabel({ state: "open", sla: "breached" })?.includes("past their SLA"), "the breached cohort is labelled");
 
 const reporting = read("client/src/pages/dashboard/Reporting.tsx");
-for (const id of ["link-card-kpi-winrate", "link-card-kpi-active-pipeline", "link-card-kpi-open-tickets", "link-card-kpi-overdue-tasks", "link-sla-breaches", "link-stage-", "details-report-caveats", "text-reporting-scope"]) ok(reporting.includes(id), `Reports renders ${id}`);
+for (const id of ["link-card-kpi-active-pipeline", "link-card-kpi-open-tickets", "link-card-kpi-overdue-tasks", "link-sla-breaches", "link-stage-", "details-report-caveats", "text-reporting-scope"]) ok(reporting.includes(id), `Reports renders ${id}`);
+// The rate counts Closed Won / (Closed Won + Closed Lost), not competitor entries.
+// Exercise the actual composed Reporting render as well as its mount seam.
+ok(reporting.includes('<ClosedOutcomeReview/>'), 'Reports mounts its exact closed-outcome drill-through');
+await import('./test-reporting-numbers');
+checks++;
 ok(!/conversion funnel[^"]*:\s*\d/.test(reporting) && reporting.includes("does not estimate a conversion funnel"), "Reports states it does not fabricate a conversion funnel");
 ok(reporting.includes("reporting-unavailable") && reporting.includes("support.meta?.exact"), "Reports still refuses to show inexact aggregates");
 const tickets_ = read("client/src/pages/dashboard/Tickets.tsx");
-ok(tickets_.includes("ticketInCohort(t, cohort, new Date())") && tickets_.includes("ticket-cohort-banner") && tickets_.includes("button-clear-ticket-cohort"), "Support applies the shared cohort predicate, states it and can clear it");
-ok(tickets_.includes("loaded tickets match") && tickets_.includes("tickets are loaded"), "Support states how many tickets were loaded when it is fewer than the total");
+const serviceQueue=read('server/routes/operations-service-queue.ts');
+ok(tickets_.includes("state:cohort.state,sla:cohort.sla") && tickets_.includes("filters.set('page',String(effectivePage))") && tickets_.includes("/api/operations/tickets/queue?") && serviceQueue.includes('t.sla_deadline<statement_timestamp()') && serviceQueue.includes("snapshot:'single_statement'") && tickets_.includes("ticket-cohort-banner") && tickets_.includes("button-clear-ticket-cohort"), "Support requests the real server-filtered numbered pages, states the cohort and can clear it");
+ok(tickets_.includes('Page {effectivePage}') && tickets_.includes('${ticketsResult.total} matching') && tickets_.includes('Sort applies to all matches'), "Support discloses its current page and complete matching total, not an old loaded-array count");
 const hub = read("client/src/pages/dashboard/ReportingHub.tsx");
 ok(hub.includes('title="Reports"') && hub.includes('aria-pressed={activeArea === "sales"}') && hub.includes("aria-label=\"Report areas\""), "Reports title and the selected area are apparent");
-const sidebar = read("client/src/lib/employee-sidebar.ts");
-ok(/id: "reports", label: "Reports"/.test(sidebar), "the sidebar name matches the Reports page title");
-ok((sidebar.match(/\{\s*id:\s*"/g) ?? []).length === 12, "the sidebar includes the approved Intake Center");
+const sidebar=libertyNavigation("admin");
+ok(sidebar.some(area=>area.name==="Reports"&&area.items[0].href.startsWith("/dashboard/reporting")), "the sidebar name matches the Reports page title");
+ok(sidebar.length===13 && sidebar.find(area=>area.name==="Work")?.items.some(item=>item.href==="/dashboard/intake"), "Work includes Submissions");
 
 // ── Dense worklists keep every fact ─────────────────────────────────────────────────────────────────────────────────
 const css = read("client/src/styles/crm-theme.css");
@@ -247,6 +254,6 @@ const boardStagesAll = [...openStages, "Closed Won", "Closed Lost", "Nurture / N
 eq(focusedBoardStages({ stages: boardStagesAll, showAll: true, onlyStages: openStages, countFor: () => 0 }).visible, openStages, "the cohort shows exactly the open stages, whatever 'show all' says");
 eq(focusedBoardStages({ stages: boardStagesAll, showAll: false, onlyStages: openStages, pinnedStage: "Closed Won", countFor: () => 0 }).visible, ["Closed Won"], "an explicit stage pin still wins");
 ok(pipeline.includes('data-testid="pipeline-active-cohort"') && pipeline.includes("OPEN_SALES_LEAD_STAGES"), "the Pipeline names the open-stage cohort and uses the schema's open stages");
-ok(read("server/services/revenue-read-authority.ts").includes('d_qa.id = d.contact_id AND ${syntheticQaIdentitySql("d_qa")}'), "the Active Pipeline count excludes the same QA fixtures as the Pipeline list");
+ok(/d_qa\.id\s*=\s*d\.contact_id AND \(d_qa\.record_class<>'production' OR d_qa\.archived_at IS NOT NULL OR \$\{syntheticQaIdentitySql\("d_qa"\)\}\)/.test(read("server/services/revenue-read-authority.ts")), "Active Pipeline excludes QA fixtures plus non-production and archived linked roots like the list");
 
 console.log(`phase6 today pipeline reports: ${checks} checks passed`);

@@ -1,3 +1,13 @@
+import { useIsMobile } from "@/hooks/use-mobile";
+import {RecordSectionNavigation} from "@/components/crm/RecordSectionNavigation";
+import {ContactProfileEditor} from "@/components/crm/ContactProfileEditor";
+import {ContactFieldHistory} from "@/components/crm/ContactFieldHistory";
+import {RecoveryActions} from "@/components/crm/RecoveryActions";
+import {useRecoveryStates,retentionLabel} from "@/hooks/use-recovery-states";
+import {companyOrigin} from "@/lib/company-return";
+import { WorkflowHelp } from "@/components/crm/WorkflowHelp";
+import { useTour } from "@/components/tour/TourContext";
+import "@/styles/crm-domain-design.css";
 import { PageTitle } from "@/components/ui/page-header";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
 import { useState, useEffect, useRef, useMemo } from "react";
@@ -1305,6 +1315,7 @@ export default function ContactDetail() {
 }
 
 function ContactDetailRecord() {
+  const mobileHeader = useIsMobile();
   const outbound=useOutboundPauseObservation();
   const employeeCrm = useEmployeeCrm();
   const params = useParams<{ id: string }>();
@@ -1321,6 +1332,7 @@ function ContactDetailRecord() {
   const queryClient = useQueryClient();
   const updateContact = useUpdateContact();
   const { user } = useAuth();
+  const { openTour } = useTour();
   // Validated MID Registry return (path + list state) and requested deal, both carried in the record URL so they survive reload.
   const registryReturn = registryReturnFromSearch(search);
   const requestedDealId = requestedDealIdFromSearch(search);
@@ -1337,38 +1349,12 @@ function ContactDetailRecord() {
   const noteIntents=useRetainedLocalIntent();
   const isManagerOrAdmin = user?.role === "admin" || user?.role === "manager";
   const [isEditing, setIsEditing] = useState(false);
+  const {data:agentsList}=useQuery<Agent[]>({queryKey:['/api/agents'],enabled:isManagerOrAdmin&&requestedSection==='deals',queryFn:async({signal})=>{const r=await fetch('/api/agents',{credentials:'include',signal});if(!r.ok)throw Error('Representative choices unavailable');return r.json()}});
 
-  const { data: agentsList } = useQuery<Agent[]>({
-    queryKey: ["/api/agents"],
-    queryFn: async ({ signal }) => {
-      const res = await fetch("/api/agents", { credentials: "include", signal });
-      if (!res.ok) throw new Error("Agent list unavailable");
-      return res.json();
-    },
-    enabled: isManagerOrAdmin && isEditing,
-  });
 
-  const [editFields, setEditFields] = useState<Record<string, string | null | undefined>>({});
   const [tagInput, setTagInput] = useState("");
-  const [editSupportedVerticals, setEditSupportedVerticals] = useState<string[]>([]); // #1443
-  // Deal field editing — populated from the first active deal when entering edit mode
-  const [editDealId, setEditDealId] = useState<number | null>(null);
-  const [editDealFields, setEditDealFields] = useState<{ name: string; offerPath: string }>({ name: "", offerPath: "" });
   // (RFI dialog state is managed inside RfiTab component)
 
-  // #259 — warn before leaving with unsaved edits
-  useEffect(() => {
-    if (!isEditing) return;
-    const handler = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = "";
-    };
-    window.addEventListener("beforeunload", handler);
-    return () => window.removeEventListener("beforeunload", handler);
-  }, [isEditing]);
-
-  // Edits remain local until Save. A remote autosave cannot satisfy Cancel's
-  // zero-write contract; abandoning the form must not modify the record.
   const [noteContent, setNoteContent] = useState("");
 
   const [showLinkedinHistory, setShowLinkedinHistory] = useState(false);
@@ -1438,8 +1424,9 @@ function ContactDetailRecord() {
     staleTime: 0,
     refetchOnWindowFocus: true,
   });
-  const detailAuthorized = Boolean(data?.contact && !error);
+  const detailAuthorized = Boolean(data?.contact && !data.contact.archivedAt && !error);
   // Contact core retained across section reads. Keyed by actor scope + entity, so another actor or contact never reuses it.
+  const retentionStates=useRecoveryStates("contact",[contactId],isManagerOrAdmin&&!!data?.contact?.archivedAt);
   const coreKey = RetainedContactCore.key(protectedScope(user), contactId);
   // Only the projected core (contact + capability flags) is stored; section arrays, notes, deals, tickets and tasks never are.
   const coreStore = useRef(new RetainedContactCore<ContactCoreProjection<ContactDetailData["contact"], ContactDetailData["capabilities"]>>());
@@ -1601,17 +1588,6 @@ function ContactDetailRecord() {
     enabled: sectionReadAllowed("overview"),
   });
 
-  const { data: repsList = [] } = useQuery<{ id: string; email: string; firstName: string; lastName: string; role: string }[]>({
-    queryKey: ["/api/users/reps"],
-    queryFn: async ({ signal }) => {
-      const res = await fetch("/api/users/reps", { credentials: "include", signal });
-      if (!res.ok) throw new Error("Representative list unavailable");
-      return res.json();
-    },
-    staleTime: 5 * 60 * 1000,
-    enabled: detailAuthorized && isEditing,
-  });
-
   const { data: parentAccount } = useQuery<Contact | null>({
     queryKey: ["/api/contacts", contactId, "parent"],
     queryFn: async ({ signal }) => {
@@ -1701,7 +1677,7 @@ function ContactDetailRecord() {
     const retainedCurrentHref = retainedWorkspace.area && retainedAreaFirst
       ? buildContactWorkspaceHref(window.location.href, { area: retainedWorkspace.area, section: retainedAreaFirst, drawer: null }) : "";
     return (
-      <div className={`${employeeCrm ? "crm-page" : ""} space-y-4 pb-6`} data-testid="contact-detail-page" aria-busy="true">
+      <div className={`${employeeCrm ? "crm-page" : ""} space-y-4 pb-6 crm-domain-design crm-contact-record`} data-testid="contact-detail-page" aria-busy="true">
         <RecordHeader className="flex flex-col gap-3">
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
             <Button variant="ghost" className="self-start" onClick={() => setLocation(backTarget)} data-testid="button-back">
@@ -1763,6 +1739,19 @@ function ContactDetailRecord() {
   }
 
   const { contact } = data;
+  if(contact.archivedAt){
+    const label=[contact.firstName,contact.lastName].filter(Boolean).join(" ").trim()||contact.companyName||"Contact";
+    return <section className="crm-page space-y-4" data-testid="retained-contact-summary">
+      <Button variant="ghost" onClick={()=>setLocation("/dashboard/contacts")}>Back to Contacts</Button>
+      <PageTitle>{label}</PageTitle>
+      <div className="rounded-lg border bg-card p-5 space-y-3">
+        <h2 className="font-semibold">{retentionLabel(retentionStates[contactId])}</h2>
+        <p>This contact is read-only. Restore it to edit details, manage company links or start new work.</p>
+        {isManagerOrAdmin&&<RecoveryActions record kind="contact" ids={[contactId]} operations={["restore"]} onChanged={()=>void refetch()}/>}
+      </div>
+    </section>;
+  }
+
   const dealsLoaded = data.loaded?.deals ?? Array.isArray(data.deals);
   const ticketsLoaded = data.loaded?.tickets ?? Array.isArray(data.tickets);
   const tasksLoaded = data.loaded?.tasks ?? Array.isArray(data.tasks);
@@ -1816,99 +1805,7 @@ function ContactDetailRecord() {
   const smsConsent = consentState(contact as any, "sms");
   const sharedConsentNote = sharedNotRecordedNote(emailConsent, smsConsent);
 
-  const startEdit = () => {
-    setEditFields({
-      firstName: contact.firstName,
-      lastName: contact.lastName,
-      email: contact.email,
-      phone: contact.phone,
-      companyName: contact.companyName,
-      vertical: contact.vertical,
-      monthlyVolume: contact.monthlyVolume,
-      currentProvider: contact.currentProvider,
-      preferredChannel: contact.preferredChannel,
-      assignedTo: (contact as any).assignedTo ?? null,
-      referralSource: (contact as any).referralSource ?? "", // #508
-    });
-    // #1443 — Initialise supported verticals from tags prefixed with "vertical:"
-    const tagVerticals = (contact.tags ?? [])
-      .filter((t: string) => t.startsWith("vertical:"))
-      .map((t: string) => t.slice("vertical:".length));
-    setEditSupportedVerticals(tagVerticals);
-    // Populate deal edit fields from the first active (non-archived, non-closed) deal
-    const activeDeal = deals?.find((d: any) => !d.archivedAt && d.stage !== "Closed Won" && d.stage !== "Closed Lost");
-    if (activeDeal) {
-      setEditDealId(activeDeal.id);
-      setEditDealFields({
-        name: (activeDeal as any).name ?? "",
-        offerPath: (activeDeal as any).offerPath ?? "",
-      });
-    } else {
-      setEditDealId(null);
-      setEditDealFields({ name: "", offerPath: "" });
-    }
-    setIsEditing(true);
-  };
-
-  const finishEdit = () => {
-    setIsEditing(false);
-    window.setTimeout(() => moreActionsButtonRef.current?.focus(), 0);
-  };
-
-  const saveEdit = async () => {
-    try {
-      // assignedTo routes through the validated PATCH /assign endpoint.
-      // All other fields go through the generic PUT.
-      // Assignment is done FIRST — if the user lacks permission it fails before
-      // any other fields are persisted, avoiding a partial-save state.
-      const { assignedTo: newAssignedTo, ...otherFields } = editFields;
-      const originalAssignedTo = (contact as any).assignedTo ?? null;
-      const canAssign = user?.role === "admin" || user?.role === "manager";
-
-      if (canAssign && newAssignedTo !== originalAssignedTo) {
-        const csrfToken = await getCsrfToken();
-        const assignRes = await fetch(`/api/contacts/${contactId}/assign`, {
-          method: "PATCH",
-          credentials: "include",
-          headers: {
-            "Content-Type": "application/json",
-            ...(csrfToken ? { "x-csrf-token": csrfToken } : {}),
-          },
-          body: JSON.stringify({ assignedTo: newAssignedTo ?? null }),
-        });
-        if (!assignRes.ok) {
-          const err = await assignRes.json().catch(() => ({}));
-          throw new Error(err.message || "Failed to assign contact");
-        }
-      }
-
-      // #1443 — Merge supportedVerticals back into tags as "vertical:X" prefixed entries
-      const currentTags = (contact.tags ?? []).filter((t: string) => !t.startsWith("vertical:"));
-      const newTags = [...currentTags, ...editSupportedVerticals.map(v => `vertical:${v}`)];
-      await updateContact.mutateAsync({ id: contactId, ...otherFields, tags: newTags });
-
-      // Save deal name + offerPath if a deal was selected for editing.
-      // A failure here is surfaced to the user — we must not exit edit mode or toast success
-      // when the deal fields were not persisted (reviewer feedback on silent partial-saves).
-      if (editDealId) {
-        const dealPayload: Record<string, unknown> = {
-          name: editDealFields.name.trim() || null,
-          offerPath: editDealFields.offerPath || null,
-        };
-        const dealRes = await apiRequest("PUT", `/api/deals/${editDealId}`, dealPayload);
-        if (!dealRes.ok) {
-          const errBody = await dealRes.json().catch(() => ({}));
-          throw new Error(errBody.message || "Failed to save deal name / offer path");
-        }
-      }
-
-      queryClient.invalidateQueries({ queryKey: ["/api/contacts", contactId, "detail"] });
-      finishEdit();
-      toast({ title: "Contact updated" });
-    } catch (err: any) {
-      toast({ title: "Failed to update contact", description: err?.message, variant: "destructive" });
-    }
-  };
+  const startEdit=()=>setIsEditing(true);
 
   const addTag = async () => {
     const tag = tagInput.trim();
@@ -1916,7 +1813,7 @@ function ContactDetailRecord() {
     const currentTags = contact.tags ?? [];
     if (currentTags.includes(tag)) { setTagInput(""); return; }
     try {
-      await updateContact.mutateAsync({ id: contactId, tags: [...currentTags, tag] });
+      await updateContact.mutateAsync({ id: contactId, expectedVersion:contact.editVersion, tags: [...currentTags, tag] });
       queryClient.invalidateQueries({ queryKey: ["/api/contacts", contactId, "detail"] });
       setTagInput("");
     } catch {
@@ -1927,7 +1824,7 @@ function ContactDetailRecord() {
   const removeTag = async (tag: string) => {
     const currentTags = contact.tags ?? [];
     try {
-      await updateContact.mutateAsync({ id: contactId, tags: currentTags.filter(t => t !== tag) });
+      await updateContact.mutateAsync({ id: contactId, expectedVersion:contact.editVersion, tags: currentTags.filter(t => t !== tag) });
       queryClient.invalidateQueries({ queryKey: ["/api/contacts", contactId, "detail"] });
     } catch {
       toast({ title: "Failed to remove tag", variant: "destructive" });
@@ -2074,7 +1971,7 @@ function ContactDetailRecord() {
     : "";
 
   return (
-    <div className={`${employeeCrm ? "crm-page" : ""} space-y-4 pb-6`} data-testid="contact-detail-page">
+    <div className={`${employeeCrm ? "crm-page" : ""} space-y-4 pb-6 crm-domain-design crm-contact-record`} data-testid="contact-detail-page">
       {/* Header */}
       <RecordHeader className="flex flex-col gap-3">
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
@@ -2085,15 +1982,14 @@ function ContactDetailRecord() {
           <Link href={backTarget} className="underline-offset-2 hover:underline">{recordsLabel}</Link>
           <span aria-hidden="true"> / </span><span aria-current="page">Contact</span>
           </nav>
+          <WorkflowHelp role={user?.role??""} openTour={openTour}/>
         </div>
 
-        {!isEditing && (
+        {(
           <div className="min-w-0 space-y-3" data-testid="contact-compact-header">
             <div className="flex min-w-0 flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
               <div className="min-w-0 space-y-2">
-                <PageTitle className="break-words text-2xl font-semibold tracking-tight" data-testid="text-contact-name">
-                  {contactDisplayName(contact)}
-                </PageTitle>
+                <CrmPageHeader title={contactDisplayName(contact)} titleTestId="text-contact-name" />
                 <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground" data-testid="contact-identities">
                   {/* The heading is the person's name whenever one exists; the labelled line stays for assistive technology and shows only when it adds a fact. */}
                   <span className={`inline-flex min-w-0 items-center gap-1.5${personName(contact) ? " sr-only" : ""}`} data-testid="contact-identity-person">
@@ -2122,6 +2018,12 @@ function ContactDetailRecord() {
                   <span className="inline-flex min-w-0 items-center gap-1.5" data-testid="text-assigned-rep"><UserCheck className="h-4 w-4 shrink-0" /><span className="break-words">Owner: {(contact as any).assignedTo || "Unassigned"}</span></span>
                   {contact.vertical && <Badge variant="outline" data-testid="badge-vertical">{contact.vertical}</Badge>}
                 </div>
+                <p className="text-sm text-muted-foreground" data-testid="contact-next-action">
+                  <span className="font-medium text-foreground">Next action:</span>{" "}
+                  {headerNextAction.href
+                    ? <Link href={headerNextAction.href} className="text-blue-600 dark:text-blue-400 underline-offset-2 hover:underline" data-testid="contact-next-action-link">{headerNextAction.text}</Link>
+                    : headerNextAction.text}
+                </p>
                 <div className="flex min-w-0 flex-wrap items-center gap-2" data-testid="contact-authority-status">
                   <Badge variant={statusColor(contact.status)} data-testid="badge-status">{contact.status}</Badge>
                   <Badge variant="outline" data-testid="badge-lifecycle-state">
@@ -2151,14 +2053,11 @@ function ContactDetailRecord() {
                     {outbound.reason && <span className="break-words text-muted-foreground">{outbound.reason}</span>}
                   </span>
                 </div>
-                <p className="text-sm text-muted-foreground" data-testid="contact-next-action">
-                  <span className="font-medium text-foreground">Next action:</span>{" "}
-                  {headerNextAction.href
-                    ? <Link href={headerNextAction.href} className="text-blue-600 dark:text-blue-400 underline-offset-2 hover:underline" data-testid="contact-next-action-link">{headerNextAction.text}</Link>
-                    : headerNextAction.text}
-                </p>
+
               </div>
+              {mobileHeader && <CrmAreaNav entries={areaEntries} current={currentAreaHref} className="crm-contact-area-nav" />}
               <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto lg:justify-end" data-testid="contact-primary-actions">
+                <Button className="min-h-11" variant="outline" onClick={startEdit} data-testid="contact-edit-profile"><Edit2 className="mr-1.5 h-4 w-4" /> Edit contact</Button>
                 <Button ref={primaryActionButtonRef} className="min-h-11" onClick={() => setLogCallOpen(true)} data-testid="contact-primary-action">
                   <Phone className="mr-1.5 h-4 w-4" /> Log Call
                 </Button>
@@ -2221,9 +2120,6 @@ function ContactDetailRecord() {
                         </a>
                       </DropdownMenuItem>
                     ))}
-                    <DropdownMenuItem className="min-h-11" onSelect={() => { window.setTimeout(() => startEdit(), 0); }} data-testid="menu-action-edit">
-                      <Edit2 className="h-4 w-4" /> Edit contact
-                    </DropdownMenuItem>
                     <DropdownMenuItem className="min-h-11" onSelect={() => { window.setTimeout(() => setEmailComposerOpen(true), 0); }} data-testid="menu-action-email">
                       <Mail className="h-4 w-4" /> Compose email
                     </DropdownMenuItem>
@@ -2248,419 +2144,13 @@ function ContactDetailRecord() {
             </div>
           </div>
         )}
-        {isEditing && <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
-          <div className="space-y-1">
-            {isEditing ? (
-              <>
-              <PageTitle className="sr-only">Editing contact: {contact.firstName} {contact.lastName}</PageTitle>
-              <div className="flex flex-wrap gap-2 items-center">
-                <Input
-                  value={editFields.firstName ?? ""}
-                  onChange={e => setEditFields(p => ({ ...p, firstName: e.target.value }))}
-                  className="w-36"
-                  data-testid="input-edit-firstname"
-                />
-                <Input
-                  value={editFields.lastName ?? ""}
-                  onChange={e => setEditFields(p => ({ ...p, lastName: e.target.value }))}
-                  className="w-36"
-                  data-testid="input-edit-lastname"
-                />
-              </div>
-              </>
-            ) : (
-              <PageTitle className="text-2xl font-bold" data-testid="text-contact-name">
-                {/* #1475 — Best identifier: company → full name → email → phone */}
-                {contact.companyName ||
-                  `${contact.firstName || ""} ${contact.lastName || ""}`.trim() ||
-                  contact.email ||
-                  contact.phone ||
-                  "Unnamed Contact"}
-              </PageTitle>
-            )}
-
-            <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-              {/* #535 — Created date */}
-              {contact.createdAt && (
-                <span className="flex items-center gap-1 text-xs" data-testid="text-contact-added-date">
-                  Added: {new Date(contact.createdAt).toLocaleDateString()}
-                </span>
-              )}
-              {/* #414 — Days since last contact */}
-              {(contact as any).lastContactedAt && (() => {
-                const days = Math.floor((Date.now() - new Date((contact as any).lastContactedAt).getTime()) / 86400000);
-                const label = days === 0 ? "Contacted today" : days === 1 ? "Contacted yesterday" : `Last contacted ${days}d ago`;
-                return (
-                  <span className={`flex items-center gap-1 text-xs ${days > 30 ? "text-destructive/70" : days > 14 ? "text-muted-foreground" : ""}`}
-                    data-testid="text-days-since-contact" title={new Date((contact as any).lastContactedAt).toLocaleDateString()}>
-                  {label}
-                  </span>
-                );
-              })()}
-              {contact.companyName && (
-                <span className="flex items-center gap-1" data-testid="text-company">
-                  <Building2 className="h-3.5 w-3.5" /> {isEditing ? (
-                    <Input
-                      value={editFields.companyName ?? ""}
-                      onChange={e => setEditFields(p => ({ ...p, companyName: e.target.value }))}
-                      className="w-40"
-                      data-testid="input-edit-company"
-                    />
-                  ) : contact.companyName}
-                </span>
-              )}
-              {contact.email && (
-                <span className="flex items-center gap-1" data-testid="text-email">
-                  <Mail className="h-3.5 w-3.5" /> {isEditing ? (
-                    <Input
-                      value={editFields.email ?? ""}
-                      onChange={e => setEditFields(p => ({ ...p, email: e.target.value }))}
-                      className="w-48"
-                      data-testid="input-edit-email"
-                    />
-                  ) : (
-                    <span className="flex items-center gap-1 group">
-                      <span>{contact.email}</span>
-                      {/* #240 — One-click copy for email */}
-                      <CopyButton value={contact.email} label="email" />
-                    </span>
-                  )}
-                </span>
-              )}
-              {contact.phone && (
-                <span className="flex items-center gap-1" data-testid="text-phone">
-                  <Phone className="h-3.5 w-3.5" /> {isEditing ? (
-                    <Input
-                      value={editFields.phone ?? ""}
-                      onChange={e => setEditFields(p => ({ ...p, phone: e.target.value }))}
-                      className="w-40"
-                      data-testid="input-edit-phone"
-                    />
-                  ) : (
-                    <span className="flex items-center gap-1 group">
-                      <a
-                        href={outbound.blocked ? undefined : `tel:${contact.phone}`}
-                        aria-disabled={outbound.blocked}
-                        title={outbound.reason}
-                        className="hover:underline"
-                        data-testid="link-phone-call"
-                        onClick={(event) => {
-                          if(outbound.blocked){event.preventDefault();return;}
-                          // Public analytics endpoint — authenticated session but
-                          // fire-and-forget; CSRF token attached for authenticated mutation safety.
-                          const _csrfToken = getCsrfToken();
-                          fetch("/api/analytics/phone-call-click", {
-                            method: "POST",
-                            headers: {
-                              "Content-Type": "application/json",
-                              ...(_csrfToken ? { "X-CSRF-Token": _csrfToken } : {}),
-                            },
-                            credentials: "include",
-                            body: JSON.stringify({ contactId, sourcePage: "contact_detail" }),
-                          }).catch(() => {/* fire-and-forget */});
-                        }}
-                      >
-                        {contact.phone}
-                      </a>
-                      {/* #240 — One-click copy for phone */}
-                      <CopyButton value={contact.phone} label="phone" />
-                    </span>
-                  )}
-                </span>
-              )}
-              {isEditing ? (
-                <span className="flex items-center gap-1">
-                  <Select
-                    value={editFields.vertical ?? ""}
-                    onValueChange={(v) => setEditFields(p => ({ ...p, vertical: v === "_none" ? "" : v }))}
-                  >
-                    <SelectTrigger className="w-44 h-7 text-xs" data-testid="select-edit-vertical">
-                      <SelectValue placeholder="Set vertical…" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="_none" data-testid="option-vertical-none">No vertical</SelectItem>
-                      {VERTICALS.map(v => (
-                        <SelectItem key={v} value={v} data-testid={`option-vertical-${v.toLowerCase().replace(/\W+/g, "-")}`}>{v}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </span>
-              ) : contact.vertical ? (
-                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-primary/10 text-primary" data-testid="badge-vertical">
-                  {contact.vertical}
-                </span>
-              ) : null}
-              {/* Assigned Rep — edit only available to admin/manager */}
-              {isEditing && (user?.role === "admin" || user?.role === "manager") ? (
-                <span className="flex items-center gap-1" data-testid="edit-assigned-to">
-                  <UserCheck className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                  <Select
-                    value={editFields.assignedTo ?? "_unassigned"}
-                    onValueChange={(v) => setEditFields(p => ({ ...p, assignedTo: v === "_unassigned" ? null : v }))}
-                  >
-                    <SelectTrigger className="w-52 h-7 text-xs" data-testid="select-edit-assigned-to">
-                      <SelectValue placeholder="Assign to rep…" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="_unassigned">Unassigned</SelectItem>
-                      {repsList.map(r => (
-                        <SelectItem key={r.id} value={r.email} data-testid={`option-rep-${r.id}`}>
-                          {r.firstName && r.lastName ? `${r.firstName} ${r.lastName}` : r.email}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </span>
-              ) : (contact as any).assignedTo ? (
-                <span className="flex items-center gap-1 text-xs text-muted-foreground" data-testid="text-assigned-rep">
-                  <UserCheck className="h-3.5 w-3.5 shrink-0" />
-                  {(contact as any).assignedTo}
-                </span>
-              ) : null}
-              {/* #508 — Referral source edit field */}
-              {isEditing && (
-                <span className="flex items-center gap-1 text-xs">
-                  <Input
-                    placeholder="Referral source (optional)"
-                    value={(editFields as any).referralSource ?? ""}
-                    onChange={e => setEditFields(p => ({ ...p, referralSource: e.target.value }))}
-                    className="w-44 h-7 text-xs"
-                    data-testid="input-edit-referral-source"
-                  />
-                </span>
-              )}
-              {!isEditing && (contact as any).referralSource && (
-                <span className="flex items-center gap-1 text-xs text-muted-foreground" data-testid="text-referral-source">
-                  {(contact as any).referralSource}
-                </span>
-              )}
-              {/* Deal name + offer path (edit mode) — shown when an active deal is linked */}
-              {isEditing && editDealId && (
-                <span className="flex flex-col gap-1 text-xs w-full" data-testid="edit-deal-fields">
-                  <span className="text-muted-foreground font-medium">Active Deal Fields</span>
-                  <span className="flex flex-wrap gap-2">
-                    <Input
-                      placeholder="Deal name"
-                      value={editDealFields.name}
-                      onChange={e => setEditDealFields(p => ({ ...p, name: e.target.value }))}
-                      className="w-44 h-7 text-xs"
-                      data-testid="input-edit-deal-name"
-                    />
-                    <Select
-                      value={editDealFields.offerPath || "_none"}
-                      onValueChange={(v) => setEditDealFields(p => ({ ...p, offerPath: v === "_none" ? "" : v }))}
-                    >
-                      <SelectTrigger className="w-44 h-7 text-xs" data-testid="select-edit-deal-offer-path">
-                        <SelectValue placeholder="Offer path" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="_none">No offer path</SelectItem>
-                        {OFFER_PATHS.map(op => (
-                          <SelectItem key={op} value={op}>{op}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </span>
-                </span>
-              )}
-              {/* #1443 — Supported Verticals multi-select (edit mode) */}
-              {isEditing && (
-                <span className="flex flex-col gap-1 text-xs w-full" data-testid="edit-supported-verticals">
-                  <span className="text-muted-foreground font-medium">Supported Verticals</span>
-                  <span className="flex flex-wrap gap-1.5">
-                    {VERTICALS.map(v => {
-                      const selected = editSupportedVerticals.includes(v);
-                      return (
-                        <button
-                          key={v}
-                          type="button"
-                          onClick={() => setEditSupportedVerticals(prev =>
-                            selected ? prev.filter(x => x !== v) : [...prev, v]
-                          )}
-                          data-testid={`toggle-vertical-${v.toLowerCase().replace(/\W+/g, "-")}`}
-                          className={`px-2 py-0.5 rounded border text-xs transition-colors ${
-                            selected
-                              ? "bg-primary/10 border-primary text-primary"
-                              : "border-border text-muted-foreground hover:bg-muted"
-                          }`}
-                        >
-                          {v}
-                        </button>
-                      );
-                    })}
-                  </span>
-                </span>
-              )}
-              {/* #1443 — Supported Verticals read display */}
-              {!isEditing && (() => {
-                const suppVerts = (contact.tags ?? [])
-                  .filter((t: string) => t.startsWith("vertical:"))
-                  .map((t: string) => t.slice("vertical:".length));
-                if (suppVerts.length === 0) return null;
-                return (
-                  <span className="flex items-center gap-1 flex-wrap" data-testid="supported-verticals-display">
-                    <span className="text-xs text-muted-foreground">Also serves:</span>
-                    {suppVerts.map((v: string) => (
-                      <Badge key={v} variant="outline" className="text-xs py-0">
-                        {v}
-                      </Badge>
-                    ))}
-                  </span>
-                );
-              })()}
-              <Badge variant={statusColor(contact.status)} data-testid="badge-status">
-                {contact.status}
-              </Badge>
-              {contact.isParentAccount && (
-                <Badge className="bg-indigo-100 text-indigo-800 dark:bg-indigo-900 dark:text-indigo-200 border-0" data-testid="badge-parent-account">
-                  <Store className="h-3 w-3 mr-1" /> Parent Account
-                </Badge>
-              )}
-              {(contact as any).isDecisionMaker && (
-                <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200 border-0" data-testid="badge-decision-maker">
-                  <Star className="h-3 w-3 mr-1 fill-amber-500 text-amber-500" /> Decision Maker
-                </Badge>
-              )}
-              {(contact as any).emailStatus && (contact as any).emailStatus !== "active" && (
-                <Badge
-                  className={`border-0 ${(contact as any).emailStatus === "bounced" || (contact as any).emailStatus === "invalid" ? "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200" : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"}`}
-                  data-testid="badge-email-status"
-                >
-                  <AlertCircle className="h-3 w-3 mr-1" />
-                  Email {(contact as any).emailStatus}
-                </Badge>
-              )}
-              {/* #490 — In Active Deal badge */}
-              {headerActiveDealKnown && activeHeaderDeal && (
-                <Badge
-                  className="border-0 bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200"
-                  data-testid="badge-in-active-deal"
-                  title={`Active deal: ${activeHeaderDeal.stage}`}
-                >
-                  In Deal · {activeHeaderDeal.stage}
-                </Badge>
-              )}
-              {!headerActiveDealKnown && <Badge variant="outline" data-testid="badge-active-deal-unknown">Deal status · Unknown</Badge>}
-              {/* #1390 — Lifecycle stage badge */}
-              {(contact as any).lifecycleState && (
-                <Badge
-                  className="border-0 bg-violet-100 text-violet-800 dark:bg-violet-900 dark:text-violet-200"
-                  data-testid="badge-lifecycle-state"
-                  title={`Lifecycle stage: ${(contact as any).lifecycleState}${(contact as any).lifecycleStateUpdatedAt ? ` · Updated ${new Date((contact as any).lifecycleStateUpdatedAt).toLocaleDateString()}` : ""}`}
-                >
-                  {(contact as any).lifecycleState
-                    .replace(/_/g, " ")
-                    .toLowerCase()
-                    .replace(/\b\w/g, (c: string) => c.toUpperCase())}
-                </Badge>
-              )}
-              {parentAccount && (
-                <button
-                  className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
-                  onClick={() => setLocation(`/dashboard/contacts/${parentAccount.id}`)}
-                  data-testid="badge-part-of-parent"
-                >
-                  <MapPin className="h-3 w-3" />
-                  Part of: {parentAccount.companyName || `${parentAccount.firstName} ${parentAccount.lastName}`}
-                </button>
-              )}
-            </div>
-
-            {/* #423 — Hot Contact Banner (lead score > 80) */}
-            {contact.leadScore != null && contact.leadScore >= 80 && (
-              <div className="flex items-center gap-2 text-sm bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-md px-3 py-1.5" data-testid="banner-hot-contact">
-                <span className="text-red-600 dark:text-red-400 font-semibold">🔥 Hot Contact</span>
-                <span className="text-xs text-red-500 dark:text-red-300">Lead score {contact.leadScore} — prioritize for outreach</span>
-              </div>
-            )}
-
-            {/* Contact Quality Signals — Lead Score + Data Completeness */}
-            {(contact.leadScore != null || contact.dataCompletenessScore != null) && (
-              <div className="flex flex-col gap-2 pt-1" data-testid="section-contact-quality">
-                <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
-                  {contact.leadScore != null && (
-                    <span className="flex items-center gap-1" data-testid="text-lead-score">
-                      <TrendingUp className="h-3 w-3" />
-                      Lead Score: <strong className="text-foreground">{contact.leadScore}</strong>
-                    </span>
-                  )}
-                  {contact.dataCompletenessScore != null && (
-                    <span className="flex items-center gap-2" data-testid="section-data-completeness">
-                      <span>Data Completeness:</span>
-                      <span className="inline-flex items-center gap-1.5">
-                        <span className="w-20 h-1.5 bg-muted rounded-full overflow-hidden inline-block">
-                          <span
-                            className="h-full bg-primary block rounded-full transition-all"
-                            style={{ width: `${Math.min(100, Math.max(0, contact.dataCompletenessScore))}%` }}
-                            data-testid="bar-data-completeness"
-                          />
-                        </span>
-                        <strong className="text-foreground" data-testid="text-data-completeness-score">
-                          {contact.dataCompletenessScore}%
-                        </strong>
-                      </span>
-                    </span>
-                  )}
-                </div>
-                {/* Field-contribution checklist — shows which key fields are present or missing */}
-                <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px]" data-testid="section-field-checklist">
-                  {([
-                    { key: "name",    label: "Name",    present: !!(contact.firstName || contact.lastName) },
-                    { key: "email",   label: "Email",   present: !!contact.email },
-                    { key: "phone",   label: "Phone",   present: !!contact.phone },
-                    { key: "company", label: "Company", present: !!contact.companyName },
-                    { key: "website", label: "Website", present: !!contact.website },
-                    { key: "vertical",label: "Vertical",present: !!contact.vertical },
-                  ] as const).map(({ key, label, present }) => (
-                    <span
-                      key={key}
-                      className={`inline-flex items-center gap-0.5 ${present ? "text-green-700 dark:text-green-400" : "text-muted-foreground/60"}`}
-                      data-testid={`field-indicator-${key}`}
-                    >
-                      <span aria-hidden="true">{present ? "✓" : "✗"}</span>
-                      {label}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Desktop action buttons — hidden on mobile (mobile uses sticky bottom bar) */}
-          <div className="hidden sm:flex gap-2 flex-wrap">
-            <Button
-              variant="outline"
-              onClick={() => {
-                const v = contact.vertical ? encodeURIComponent(contact.vertical) : null;
-                setLocation(`/dashboard/chat${v ? `?vertical=${v}` : ""}`);
-              }}
-              data-testid="button-ask-ai-advisor"
-            >
-              <Bot className="h-4 w-4 mr-1" /> Ask AI Advisor
-            </Button>
-            {isEditing ? (
-              <>
-                <Button onClick={saveEdit} disabled={updateContact.isPending} data-testid="button-save-edit">
-                  <Save className="h-4 w-4 mr-1" /> Save
-                </Button>
-                <Button variant="outline" onClick={finishEdit} data-testid="button-cancel-edit">
-                  <X className="h-4 w-4 mr-1" /> Cancel
-                </Button>
-              </>
-            ) : (
-              <>
-                <Button variant="outline" onClick={startEdit} data-testid="button-edit">
-                  <Edit2 className="h-4 w-4 mr-1" /> Edit
-                </Button>
-                <Button variant="outline" onClick={() => setEmailComposerOpen(true)} data-testid="button-compose-email-contact">
-                  <Mail className="h-4 w-4 mr-1" /> Compose Email
-                </Button>
-              </>
-            )}
-          </div>
-        </div>}
       </RecordHeader>
+      {!mobileHeader && <RecordSectionNavigation label={"Record area: "+(areaEntries.find(entry=>entry.href===currentAreaHref)?.label || "Choose an area")}><CrmAreaNav entries={areaEntries} current={currentAreaHref} className="crm-contact-area-nav" /></RecordSectionNavigation>}
+      {isManagerOrAdmin&&<section className="flex flex-wrap items-center gap-3 rounded-lg border p-3" aria-label="Contact retention"><span>{contact.archivedAt?retentionLabel(retentionStates[contactId]):"Local record actions"}</span><RecoveryActions record kind="contact" ids={[contactId]} operations={contact.archivedAt?["restore"]:["archive","trash"]}/></section>}
 
+
+      <ContactProfileEditor contact={contact} open={isEditing} onOpenChange={setIsEditing}/>
+      <ContactFieldHistory contactId={contactId}/>
       <EmailComposer
         open={emailComposerOpen}
         onClose={() => setEmailComposerOpen(false)}
@@ -2668,7 +2158,6 @@ function ContactDetailRecord() {
         initialVertical={contact.vertical ?? undefined}
         onCloseAutoFocus={restoreFocusOnClose(moreActionsButtonRef)}
       />
-      <CrmAreaNav entries={areaEntries} current={currentAreaHref} className="crm-contact-area-nav" />
       <details
         className="rounded-lg border border-border bg-card"
         open={diagnosticsOpen}
@@ -2915,7 +2404,7 @@ function ContactDetailRecord() {
                       <Building2 className="h-4 w-4 text-muted-foreground" />
                       <button
                         className="font-medium text-left hover:text-primary hover:underline"
-                        onClick={() => setLocation(`/dashboard/companies/${cc.companyId}`)}
+                        onClick={() => setLocation(`/dashboard/companies/${cc.companyId}`, {state:companyOrigin()})}
                         data-testid={`link-company-detail-${cc.id}`}
                       >
                         {company?.legalName || `Company #${cc.companyId}`}

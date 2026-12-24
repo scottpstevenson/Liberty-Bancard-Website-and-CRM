@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import {confirmedCount,attentionTitle} from "../../client/src/lib/crm-attention";
+for(const n of [null, undefined, false, -1, "0", NaN, Infinity, 1.1]) assert.equal(confirmedCount(n),null);
+assert.equal(confirmedCount(0),0);
+assert.equal(confirmedCount(3,true),null);
+assert.equal(attentionTitle(null,null),"Liberty Bancard");
+assert.equal(attentionTitle(null,2),"2 unread SMS threads · Liberty Bancard");
+assert.equal(attentionTitle(1,null),"1 unread notification · Liberty Bancard");
+assert.equal(attentionTitle(2,1),"2 unread notifications · 1 unread SMS thread · Liberty Bancard");
+console.log("PASS unknown, stale, zero and source-specific attention counts");

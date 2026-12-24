@@ -7,6 +7,7 @@
  * No outreach is sent automatically.
  */
 
+import { Link as DashboardLink } from "wouter";
 import React, { useEffect, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -1114,9 +1115,9 @@ export function SouthFloridaProspectingPanel() {
                           </td>
                           <td className="p-1 font-mono">{c.businessId}</td>
                           <td className="p-1">
-                            <a className="text-blue-700 hover:underline" href={`/dashboard/lead-ops/business/${c.businessId}`}>
+                            <DashboardLink className="text-blue-700 hover:underline" href={`/dashboard/lead-ops/business/${c.businessId}`}>
                               {c.canonicalName}
-                            </a>
+                            </DashboardLink>
                           </td>
                           <td className="p-1">{c.proposedVerticalId}</td>
                           <td className="p-1">{c.source === "structured_vertical_field" ? "Structured field" : "Name-derived"}</td>
@@ -1584,12 +1585,12 @@ export function SouthFloridaProspectingPanel() {
                             }}
                           />
                           <div className="flex-1 min-w-0">
-                            <a
+                            <DashboardLink
                               className="font-medium truncate text-blue-700 hover:underline"
                               href={`/dashboard/lead-ops/business/${p.businessId}`}
                             >
                               {p.businessName ?? `Biz #${p.businessId}`}
-                            </a>
+                            </DashboardLink>
                             {p.normalizedVertical && <span className="text-muted-foreground ml-1">· {p.normalizedVertical}</span>}
                           </div>
                           <div className="flex items-center gap-1 shrink-0">

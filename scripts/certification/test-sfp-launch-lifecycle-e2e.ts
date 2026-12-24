@@ -33,7 +33,7 @@ const smtp = net.createServer((sock) => {
         const end = buf.indexOf("\r\n.\r\n");
         if (end < 0) return;
         cur.data = buf.slice(0, end); buf = buf.slice(end + 5); inData = false;
-        if (smtpMode === "reject") { sock.write("554 rejected\r\n"); cur = { rcpt: [], data: "" }; continue; }
+        if (smtpMode === "reject") { sock.write("451 temporary rejection\r\n"); cur = { rcpt: [], data: "" }; continue; }
         if (smtpMode === "drop") { captured.push(cur); sock.destroy(); return; }
         captured.push(cur); cur = { rcpt: [], data: "" };
         sock.write("250 OK id=1AbC3D-000005-2z\r\n"); continue;
@@ -83,14 +83,14 @@ async function verifyTrackedSequenceReceipt(email: Captured, recipient: Rec) {
   const body = email.data.replace(/=\r\n/g, "").replace(/=3D/g, "=");
   const pixel = body.match(/src="([^"]+\/email-engagement\/open\/[^"]+)"/)?.[1];
   const links = Array.from(body.matchAll(/href="([^"]+\/email-engagement\/click\/[^"]+)"/g), match => match[1]);
-  assert.ok(pixel, "The worker attaches a signed open pixel");
+  assert.equal(pixel,undefined,"SFP launch emails suppress open pixels");
   assert.ok(links.length, "The worker signs the released first-touch CTAs");
   const receipt = await one(`SELECT id, subject, smtp_receipt, sent_content FROM outbound_send_log
     WHERE sequence_enrollment_id=$1 AND to_address=$2 AND step_order=1 AND status='sent'`, [recipient.enrollmentId, recipient.email]);
   assert.ok(receipt, "The worker wrote the exact synthetic recipient's send receipt");
 
   assert.equal(receipt.smtp_receipt.queueId, "1AbC3D-000005-2z");
-  for (const url of [pixel, ...links]) {
+  for (const url of links) {
     assert.ok(receipt.sent_content.html.includes(url), "Saved first-touch HTML matches the tracking URLs sent over SMTP");
   }
 
@@ -117,10 +117,6 @@ async function verifyTrackedSequenceReceipt(email: Captured, recipient: Rec) {
     const initial = await sentEmail();
     check(initial.recipient === recipient.email && initial.openedAt === null && initial.clickedAt === null,
       "Sent Emails has the real SFP send receipt before any engagement");
-    check((await visit(pixel)).headers.get("content-type") === "image/gif", "Opening the SFP email loads the tracking pixel");
-    const opened = await sentEmail();
-    check(Number.isFinite(Date.parse(opened.openedAt)) && opened.clickedAt === null,
-      "The pixel records an open independently of clicks");
     const destinations = await Promise.all(links.map(async link => {
       const response = await visit(link);
       assert.equal(response.status, 302);
@@ -130,8 +126,8 @@ async function verifyTrackedSequenceReceipt(email: Captured, recipient: Rec) {
       "Both signed SFP links resolve to Liberty's booking and statement-review pages");
     const tracked = await sentEmail();
     check(tracked.id === receipt.id && tracked.source === "sequence" && tracked.subject === receipt.subject &&
-      tracked.step === 1 && tracked.openedAt === opened.openedAt && Number.isFinite(Date.parse(tracked.clickedAt)),
-      "The same SFP step-one receipt shows the open and click timestamps in Sent Emails");
+      tracked.step === 1 && tracked.openedAt === null && Number.isFinite(Date.parse(tracked.clickedAt)),
+      "The same SFP step-one receipt records clicks without fabricating opens in Sent Emails");
   } finally {
     await new Promise<void>((resolve, reject) => server.close(err => err ? reject(err) : resolve()));
   }
@@ -233,6 +229,8 @@ async function observeValid(contactId: number, email: string, businessId: number
 
 // ── Controlled clock: every persisted deadline and due time moves earlier ────
 async function advance(ms: number) {
+  await pool.query(`UPDATE system_settings SET value=jsonb_set(value,'{nextAt}',to_jsonb((value->>'nextAt')::timestamptz - $1::float8 * interval '1 millisecond'))
+    WHERE starts_with(key,'sfp_delivery_clock:') AND value ? 'nextAt'`,[ms]);
   const shift = (v: unknown) => typeof v === "string" ? new Date(new Date(v).getTime() - ms).toISOString() : v;
   const control = (await one(`SELECT value FROM system_settings WHERE key=$1`, [release.CANONICAL_RELEASE_CONTROL_KEY]))?.value;
   if (control) {
@@ -261,6 +259,7 @@ async function releaseAll(limit: number, hours = 24, key = randomUUID()) {
   return { p, ...r };
 }
 async function reset() {
+  await pool.query("DELETE FROM system_settings WHERE starts_with(key,'sfp_delivery_clock:')");
   await release.revokeCanonicalRelease("admin:cert").catch(() => {});
   await pool.query(`UPDATE sequence_enrollments SET status='cancelled', next_action_at=NULL WHERE status IN ('active','paused')`);
   await pool.query(`UPDATE cr04_enrollment_intents SET preparation_state='exception', enrollment_id=NULL, reason_code='CERT_RESET' WHERE preparation_state IN ('ready_held','pending_validation')`);
@@ -336,6 +335,9 @@ try {
     (await enr(primaryB)).metadata.canonicalRelease.releaseId === first.release.releaseId,
     "Recovery requeues only the requested unsent enrollment under its original release");
   await tick();
+  check(sentTo(emailB) === 0, "Recovery respects the prior sender slot");
+  await advance(51*60_000);
+  await tick();
   check(sentTo(emailA) === 1 && sentTo(emailB) === 1, "Recovery sends only the missing first touch");
   await assert.rejects(release.retryHighLevelBlockedFirstTouches(first.release.releaseId, [primaryB]),
     (error: any) => error.code === "RETRY_SELECTION_CHANGED"); checks++;
@@ -349,6 +351,9 @@ try {
   check(sentTo(emailA) === 1, "Two days after touch 1 nothing is due");
   await advance(DAY + 60_000);
   await tick();
+  check(sentTo(emailA)+sentTo(emailB)===3,"Only one touch per mailbox slot");
+  await advance(51*60_000);
+  await tick();
   check(sentTo(emailA) === 2 && sentTo(emailB) === 2, "Touch 2 sends automatically with no new approval");
   const afterSecond = await enr(primaryA);
   const gap2 = (new Date(afterSecond.next_action_at).getTime() - Date.now()) / DAY;
@@ -359,6 +364,9 @@ try {
   await advance(DAY + 60_000);
   check(!(await release.describeCanonicalRelease()).admissionOpen, "The admission window closed long ago; the journey authority is separate");
   await tick();
+  await advance(51*60_000);
+  await tick();
+  check(sentTo(emailB)===3,"Second recipient finishes in the next slot");
   check(sentTo(emailA) === 3, "Touch 3 sends after the admission window has closed, inside the journey period");
   const done = await enr(primaryA);
   check(done.status === "completed" || done.completed_at != null, "The journey completes after the final touch");
@@ -388,8 +396,11 @@ try {
   process.env.EMAIL_ENGAGEMENT_TRACKING_SECRET = "local-fixture-email-engagement-key-no-live-access";
   try {
     await tick();
-    check(captured.length === 2 && captured.every(email => email.data.replace(/=\r\n/g, "").includes("/email-engagement/open/")),
-      "Both released SFP emails carry an open pixel when enabled");
+    check(captured.length === 1,"Capacity does not bypass mailbox pacing");
+    await advance(51*60_000);
+    await tick();
+    check(captured.length === 2 && captured.every(email => !email.data.replace(/=\r\n/g, "").includes("/email-engagement/open/")),
+      "Both released SFP emails omit open pixels even when click tracking is enabled");
     const trackedRecipient = cap.find(recipient => recipient.enrollmentId === capRelease.release.enrollmentIds[0]);
     assert.ok(trackedRecipient);
     const trackedMessage = captured.find(email => email.rcpt.some(line => line.includes(trackedRecipient.email)));
@@ -423,6 +434,8 @@ try {
   await pool.query(`UPDATE outbound_send_counters SET date=date - 1 WHERE scope LIKE 'sender:%'`);
   await pool.query(`UPDATE sequence_enrollments SET next_action_at=NOW()-interval '1 minute' WHERE status='active'`);
   await tick();
+  await advance(51*60_000);
+  await tick();
   check(captured.length === 4, "After rollover the deferred follow-ups send");
   await reset();
 
@@ -430,13 +443,15 @@ try {
   await setSender(30);
   const lc = await seqRecipients(2);
   await storage.setSystemSetting("coldEmailChannelPaused", true);
-  const rel4 = await releaseAll(2, 1, "life-4");
+  const rel4 = await releaseAll(2, 2, "life-4");
   await tick();
   check(captured.length === 0, "A channel pause defers every touch");
   const stillActive = await enr(lc[0].enrollmentId);
   check(stillActive.status === "active", "A channel pause does not strand or pause the released journey");
   await storage.setSystemSetting("coldEmailChannelPaused", false);
   await advance(16 * 60_000);
+  await tick();
+  await advance(51*60_000);
   await tick();
   check(captured.length === 2, "Lifting the channel pause lets the deferred first touches send");
   await storage.setSystemSetting("coldEmailChannelPaused", true);
@@ -446,6 +461,8 @@ try {
   check((await enr(lc[0].enrollmentId)).status === "active", "A started journey survives admission-window expiry");
   await storage.setSystemSetting("coldEmailChannelPaused", false);
   await advance(3 * DAY + 60_000);
+  await tick();
+  await advance(51*60_000);
   await tick();
   check(sentTo(lc[0].email) === 2, "Touch 2 follows after the admission window closed");
   await advance(15 * DAY);
@@ -460,6 +477,8 @@ try {
   const rel4b = await releaseAll(10, 1, "life-4b");
   check(rel4b.p.continuations === 2, "Preview reports the continuations");
   await tick();
+  await advance(51*60_000);
+  await tick();
   check(sentTo(lc[0].email) === 3 && sentTo(lc[1].email) === 3, "A continuation resumes at the next touch, never restarts at touch 1");
   check(Number((await one(`SELECT count(*) c FROM (SELECT step_order FROM outbound_send_log WHERE sequence_enrollment_id=$1 AND status='sent' GROUP BY step_order HAVING count(*)>1) d`, [lc[0].enrollmentId])).c) === 0
     && Number((await one(`SELECT count(*) c FROM outbound_send_log WHERE sequence_enrollment_id=$1 AND status='sent'`, [lc[0].enrollmentId])).c) === 3, "No touch was ever sent twice; the continuation sent only the missing touch");
@@ -469,6 +488,7 @@ try {
   const rv = await seqRecipients(2);
   await releaseAll(2, 24, "life-rv");
   await tick();
+  await advance(51*60_000); await tick();
   const revoked = await release.revokeCanonicalRelease("admin:cert");
   check(revoked.revoked && revoked.halted === 2, "Revoke halts started journeys in place");
   await advance(3 * DAY + 60_000);
@@ -501,6 +521,7 @@ try {
   await releaseAll(2, 24, "bind-3");
   await replacePackageWording(seq, "\n\nP.S. revised wording.");
   await tick();
+  await advance(51*60_000); await tick();
   check(captured.length === 0, "A package changed after release is never sent under the old approval");
   for (const r of pk) {
     const row = await enr(r.enrollmentId);
@@ -621,7 +642,7 @@ try {
   // ═══ 6. Preparation worker preserves released journeys, retires genuine changes ════════════════════════════
   const pw = await seqRecipients(2);
   await releaseAll(2, 24, "prep-1");
-  await tick();
+  await tick(); await advance(51*60_000); await tick();
   for (let cycle = 0; cycle < 3; cycle++) {
     await pool.query(`DELETE FROM system_settings WHERE key='canonical_recipient_preparation_cursor'`);
     await processCanonicalRecipientPreparationTick();
@@ -643,6 +664,7 @@ try {
   const st = await seqRecipients(5);
   await releaseAll(10, 24, "stop-1");
   await tick();
+  for(let i=1;i<5;i++){await advance(51*60_000);await tick();}
   check(captured.length === 5, "Five first touches sent");
   await pool.query(`UPDATE contacts SET email_status='bounced' WHERE id=$1`, [st[0].contactId]);                    // bounce
   await pool.query(`UPDATE contacts SET do_not_contact=TRUE, email_status='complained' WHERE id=$1`, [st[1].contactId]); // complaint
@@ -667,6 +689,8 @@ try {
   smtpMode = "ok";
   await pool.query(`UPDATE sequence_enrollments SET next_action_at=NOW()-interval '1 minute' WHERE id=$1`, [us[0].enrollmentId]);
   await tick();
+  check(sentTo(us[0].email)===0,"Cooldown blocks an immediate retry");
+  await advance(61*60_000); await tick();
   check(sentTo(us[0].email) === 1, "The same step is retried and delivered once the transport recovers");
   await reset();
 
@@ -675,6 +699,8 @@ try {
   smtpMode = "reject";
   for (let i = 0; i < release.MAX_UNSENT_RETRIES + 1; i++) {
     await pool.query(`UPDATE sequence_enrollments SET next_action_at=NOW()-interval '1 minute' WHERE id=$1 AND status='active'`, [rep[0].enrollmentId]);
+    // Make the mailbox due alongside the enrollment in this isolated retry fixture.
+    await pool.query("UPDATE system_settings SET value=jsonb_set(value,'{nextAt}',to_jsonb(now())) WHERE starts_with(key,'sfp_delivery_clock:') AND NOT (value ? 'hold')");
     await tick();
   }
   const repHeld = await enr(rep[0].enrollmentId);
@@ -684,7 +710,7 @@ try {
   const un = await seqRecipients(2);
   await releaseAll(2, 24, "uncertain-1");
   smtpMode = "drop";
-  await tick();
+  await tick(); await advance(51*60_000); await tick();
   smtpMode = "ok";
   const held = await Promise.all(un.map(r => enr(r.enrollmentId)));
   check(held.every(h => h.status === "paused" && h.metadata.canonicalRelease.hold === "UNCERTAIN_DELIVERY"), "An uncertain outcome holds the journey: not treated as unsent, not resent");
@@ -710,7 +736,7 @@ try {
   const ar = await seqRecipients(2);
   await releaseAll(2, 24, "uncertain-2");
   smtpMode = "drop";
-  await tick();
+  await tick(); await advance(51*60_000); await tick();
   smtpMode = "ok";
   check((await capacityLib.readSenderCapacity()).identityUsedByLaunch === 2, "Two uncertain sends hold two allowances");
   const race = await Promise.all([release.resolveCanonicalHold(ar[0].enrollmentId, "not_delivered"), release.resolveCanonicalHold(ar[0].enrollmentId, "not_delivered")]);

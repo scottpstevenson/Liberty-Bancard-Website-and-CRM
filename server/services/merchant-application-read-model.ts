@@ -1,3 +1,4 @@
+import {productionContactReference} from './records-identity-scope';
 /**
  * S5-03 — bounded, SQL-filtered operator read model for merchant applications.
  * The list and the pending count are computed in the database; nothing loads the whole table to filter in JS.
@@ -10,13 +11,10 @@ export const APPLICATION_PAGE_MAX = 100;
 
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 
-/** Authoritative non-production classes. `unknown` is unreviewed, not test: it stays visible and is labelled. */
+/** Explicit history includes unreviewed/unlinked identities. Production matches People. */
 export const NON_PRODUCTION_CLASSES = ["test", "demo", "synthetic"] as const;
 export type ApplicationRecordScope = "production" | "all";
-
-/** Production scope hides only applications whose linked contact is authoritatively test/demo/synthetic. */
-const productionScope = () => or(sql`${merchantApplications.contactId} IS NULL`, sql`${contacts.recordClass} IS NULL`,
-  notInArray(contacts.recordClass, [...NON_PRODUCTION_CLASSES]));
+const productionScope = () => productionContactReference(sql`${merchantApplications.contactId}`);
 
 export async function listMerchantApplicationsPage(opts: {
   statuses?: string[]; search?: string; limit?: number; offset?: number; recordScope?: ApplicationRecordScope;

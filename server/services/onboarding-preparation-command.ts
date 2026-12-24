@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { and, asc, eq, getTableColumns, isNull, sql } from "drizzle-orm";
-import { auditLogs, contacts, deals, tasks, users, onboardingChecklistItems, ONBOARDING_CHECKLIST_ITEM_KEYS } from "@shared/schema";
+import { businesses, companies, auditLogs, contacts, deals, tasks, users, onboardingChecklistItems, ONBOARDING_CHECKLIST_ITEM_KEYS } from "@shared/schema";
 import type { OnboardingPreparationFields, OnboardingPreparationStatus } from "@shared/onboarding-preparation";
 import { db } from "../db";
 import { storage } from "../storage";
@@ -10,7 +10,7 @@ import { resolveWorkAssignee, workPrincipalFields, WorkCommandError, type WorkAc
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Plan = { commandId: string; selectedDealId: number; sourceDealId: number; contactId: number;
-  onboardingDealId: number; owner: string|null; baseDate: string; sourceVersion: string; payloadHash: string;
+  businessId?:number|null; companyId?:number|null; onboardingDealId: number; owner: string|null; baseDate: string; sourceVersion: string; payloadHash: string;
   planning:{targetGoLiveDate:string;terminalNeeded:string;underwritingDocs:string[]} };
 const key = (id:string) => `onboarding-local-prepare:${id}`;
 const acceptedAction = "onboarding_local_prepare_accepted";
@@ -42,6 +42,17 @@ async function authorize(tx:Tx,actor:WorkActor,selectedId:number) {
   const [contact]=await tx.select().from(contacts).where(and(eq(contacts.id,source.contactId),
     eq(contacts.recordClass,"production"),isNull(contacts.archivedAt))).for("share");
   if(!contact || !canAccessOwner({role:principal.role ?? undefined,email:principal.email},contact.assignedTo,false) || selected.contactId!==contact.id)throw missing();
+  if(!source.owner?.trim())throw new WorkCommandError("Assign the winning deal before preparing onboarding.",409);
+  if(!source.companyId && !contact.businessId)
+    throw new WorkCommandError("Confirm the merchant business before preparing onboarding.",409);
+  if(source.companyId){
+    const [business]=await tx.select({id:companies.id}).from(companies).where(and(eq(companies.id,source.companyId),eq(companies.recordClass,"production"))).for("share");
+    if(!business)throw new WorkCommandError("Review the linked company before preparing onboarding.",409);
+  }
+  if(!source.companyId&&contact.businessId){
+    const [business]=await tx.select({id:businesses.id}).from(businesses).where(and(eq(businesses.id,contact.businessId),eq(businesses.recordClass,"production"))).for("share");
+    if(!business)throw new WorkCommandError("Review the business record before preparing onboarding.",409);
+  }
   const owner=source.owner ? (await resolveWorkAssignee(source.owner,tx,principals)).email : null;
   return {selected,source,contact,owner,principal:{...principal,role:principal.role ?? undefined}};
 }
@@ -56,6 +67,8 @@ async function lock(tx:Tx,id:string) {
 }
 async function validatePlan(tx:Tx,plan:Plan,actor:WorkActor) {
   const auth=await authorize(tx,actor,plan.selectedDealId);
+  if((plan.companyId??null)!==auth.source.companyId || (!auth.source.companyId&&plan.businessId!==auth.contact.businessId))
+    throw new WorkCommandError("Merchant identity changed. Review the original onboarding decision.",409);
   if(auth.source.id!==plan.sourceDealId || auth.source.contactId!==plan.contactId ||
     auth.source.version!==plan.sourceVersion)throw new WorkCommandError("Source changed after acceptance. Retained preparation requires review; no step was reset.",409);
   const [target]=await tx.select().from(deals).where(and(eq(deals.id,plan.onboardingDealId),
@@ -63,6 +76,7 @@ async function validatePlan(tx:Tx,plan:Plan,actor:WorkActor) {
     eq(deals.recordClass,"production"),isNull(deals.archivedAt))).for("share");
   if(!target || !canAccessOwner(auth.principal,target.owner,false))
     throw missing();
+  if(target.companyId!==auth.source.companyId)throw new WorkCommandError("The onboarding business differs from Sales. Review the linked records.",409);
   if(target.owner!==auth.source.owner)throw new WorkCommandError("Linked handoff owner changed. Review assignment before unfinished preparation.",409);
   return target;
 }
@@ -100,7 +114,7 @@ export async function readOnboardingPreparation(actor:WorkActor,selectedId:numbe
     }
     const [link]=await tx.select().from(deals).where(and(eq(deals.salesDealId,auth.source.id),
       eq(deals.pipeline,"onboarding")));
-    if(link && (link.archivedAt || link.recordClass!=="production" || link.contactId!==auth.contact.id ||
+    if(link && (link.archivedAt || link.recordClass!=="production" || link.contactId!==auth.contact.id || link.companyId!==auth.source.companyId || link.owner!==auth.source.owner ||
       !canAccessOwner(auth.principal,link.owner,false)))throw missing();
     const [latest]=await tx.select().from(auditLogs).where(and(eq(auditLogs.entityId,selectedId),
       eq(auditLogs.userId,actor.id),eq(auditLogs.action,acceptedAction))).orderBy(sql`${auditLogs.id} DESC`).limit(1);
@@ -150,19 +164,20 @@ export async function prepareOnboarding(input:{actor:WorkActor;selectedId:number
       // Existing B writer/audit, same transaction: no stage-transition effects.
       const [winner]=await tx.select().from(deals).where(and(eq(deals.salesDealId,auth.source.id),eq(deals.pipeline,"onboarding")));
       target=winner ?? await storage.createDeal({contactId:auth.contact.id,pipeline:"onboarding",
-        stage:"Application Submitted",salesDealId:auth.source.id,owner:auth.source.owner,
+        stage:"Application Started",companyId:auth.source.companyId,salesDealId:auth.source.id,owner:auth.source.owner,
         offerPath:auth.source.offerPath,leadSource:"closed_won",
         fundingNotes:input.fields.fundingNotes,notes:`Local preparation linked to Sales deal #${auth.source.id}; no native effects requested.`},
         {userId:input.actor.id,actorType:"user"},tx);
     }
     if(target.contactId!==auth.contact.id || target.archivedAt || target.recordClass!=="production")throw missing();
     if(!canAccessOwner(auth.principal,target.owner,false))throw missing();
+    if(target.companyId!==auth.source.companyId)throw new WorkCommandError("The onboarding business differs from Sales. Review the linked records.",409);
     if(target.owner!==auth.source.owner)throw new WorkCommandError("Existing handoff assignment differs from Sales. Review before preparation.",409);
     if(["Live (First Batch)","Active (7 Days)","Active (30 Days)"].includes(target.stage))
       throw new WorkCommandError("Live handoff is not eligible for a new preparation intent.",409);
     if(!auth.source.updatedAt || !auth.source.version)throw new WorkCommandError("Source version unavailable. No intent accepted.",409);
     const frozen:Plan={commandId:input.commandId,selectedDealId:input.selectedId,sourceDealId:auth.source.id,
-      contactId:auth.contact.id,onboardingDealId:target.id,owner:auth.owner,baseDate:auth.source.updatedAt!.toISOString(),
+      contactId:auth.contact.id,companyId:auth.source.companyId,businessId:auth.contact.businessId,onboardingDealId:target.id,owner:auth.owner,baseDate:auth.source.updatedAt!.toISOString(),
       sourceVersion:auth.source.version,payloadHash:hash!,planning:{targetGoLiveDate:input.fields.goLiveDate,
         terminalNeeded:input.fields.terminalNeeded,underwritingDocs:input.fields.underwritingDocs}};
     await tx.insert(auditLogs).values({userId:input.actor.id,entityType:"deal",entityId:input.selectedId,

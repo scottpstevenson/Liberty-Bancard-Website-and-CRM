@@ -1,3 +1,4 @@
+import {publicIntakeAlertContext} from "../../shared/intake-safe-summary";
 /**
  * CRO-05A inbound request authority.
  *
@@ -27,7 +28,7 @@ import {
   contactSourceEvents,
   type InboundRequest,
 } from "@shared/schema";
-import { inboundIntakeCohortIds, inboundStaffTestEvidence, type InboundIntakeCohort } from "./inbound-request-summary";
+import { outsideRequestTrash, inboundIntakeCohortIds, inboundStaffTestEvidence, type InboundIntakeCohort } from "./inbound-request-summary";
 import { resolveWorkAssignee, workPrincipalFields, WorkCommandError } from "./work-item-command";
 import { auditChange } from "./audit-change";
 import { getRecordedDefaultOwnerId } from "./inbound-default-owner";
@@ -339,6 +340,7 @@ export async function claimInboundRequest(input: {
       sourceCategory: input.sourceCategory,
       sourceType: input.sourceType,
       sourceClass: policy.sourceClass,
+      attributionRefs:policy.sourceClass==='privacy_request'?null:publicIntakeAlertContext(input.sourceCategory,input.sourceType,input.payload),
       callerScope: input.callerScope,
       actorType: input.actorType,
       actorId: input.actorId || null,
@@ -1138,7 +1140,7 @@ export async function orchestrateInboundRequest(input: {
           // With no elected owner the task keeps whoever already holds it (for example the default review owner).
           ...(owner ? { assignedTo: owner, canonicalAssignee: owner } : {}),
           authorityFence: sql`${tasks.authorityFence} + 1`,
-        }).where(and(eq(tasks.id,task.id),sql`${tasks.contactId} IS NULL`,
+        }).where(and(eq(tasks.id,task.id),sql`${tasks.deletedAt} IS NULL`,sql`${tasks.contactId} IS NULL`,
           // Completed or cancelled human work is never reopened or relinked by a continuation.
           sql`${tasks.completedAt} IS NULL AND coalesce(${tasks.status},'pending') NOT IN ('completed','cancelled','canceled')`)).returning({id:tasks.id,fence:tasks.authorityFence});
         if (resumed[0]) {
@@ -1195,7 +1197,7 @@ export async function orchestrateInboundRequest(input: {
       if (!link?.ticketId || link.ticketId !== input.ticketId) throw new Error("INBOUND_SUPPORT_WORK_LINK_FAILED");
       const [ticketWithDueDate] = await db.update(tickets).set({
         slaDeadline: slaDueAt ?? null,
-      }).where(eq(tickets.id, input.ticketId)).returning({
+      }).where(and(eq(tickets.id, input.ticketId),sql`crm_work_is_active('ticket',${tickets.id})`)).returning({
         id: tickets.id,
         slaDeadline: tickets.slaDeadline,
       });
@@ -1397,7 +1399,7 @@ export async function listInboundRequests(input: {
 }) {
   const limit = Math.min(Math.max(input.limit || 50, 1), 200);
   const offset = Math.max(input.offset || 0, 0);
-  const filters = [sql`${inboundRequests.sourceClass} <> 'intake_submission_request'`];
+  const filters = [outsideRequestTrash(sql`${inboundRequests.id}`), sql`${inboundRequests.sourceClass} <> 'intake_submission_request'`];
   const staffTest = inboundStaffTestEvidence(sql`${inboundRequests.id}`, sql`${inboundRequests.contactId}`, sql`${inboundRequests.attributionRefs}`);
   if (input.sourceClass) filters.push(eq(inboundRequests.sourceClass, input.sourceClass));
   if (input.lifecycleState) filters.push(eq(inboundRequests.lifecycleState, input.lifecycleState));

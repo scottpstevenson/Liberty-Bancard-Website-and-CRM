@@ -1,5 +1,11 @@
+import {WorkTrashAction} from '@/components/crm/WorkTrashPanel';
+import {OperationsTaskContext} from "@/components/crm/OperationsTaskContext";
+import {statementReviewProgress} from '@shared/statement-review-progress';
+import {TaskRecordedRelationships} from './TaskRecordedRelationships';
+import {OwnershipReviewRequest} from "@/components/work/OwnershipReviewRequest";
 import { Link, useLocation, useSearch } from "wouter";
-import { useQuery } from "@tanstack/react-query";
+import { apiRequest } from "@/lib/queryClient";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowRight, Pencil, X } from "lucide-react";
 import type { Task } from "@shared/schema";
 import { Badge } from "@/components/ui/badge";
@@ -37,6 +43,15 @@ export function TaskEvidenceSection({ taskId, workReturn }: { taskId: number; wo
       return parsed;
     },
   });
+  const review=useMutation({
+    mutationFn:async(documentId:number)=>{
+      const response=await apiRequest("POST","/api/statement-reviews",{
+        documentId,createCommandKey:`intake-statement-document:${documentId}`,
+      });
+      return response.json();
+    },
+    onSuccess:async()=>{await query.refetch()},
+  });
   if (query.isLoading) {
     return <p role="status" className="text-sm text-muted-foreground" data-testid="task-evidence-loading">Looking up the website request for this task…</p>;
   }
@@ -54,12 +69,14 @@ export function TaskEvidenceSection({ taskId, workReturn }: { taskId: number; wo
   const file = evidence.file;
   return (
     <div className="space-y-2 text-sm" data-testid="task-evidence" data-evidence-state={evidence.state}>
+      <p data-testid="task-typed-source">Source: {evidence.typedSource?.label??"Source not recorded · needs review"}</p>
       {evidence.request && (
         <p data-testid="task-evidence-request">
           <span className="text-muted-foreground">Website request: </span>
           <span className="font-mono">{evidence.request.shortRef}</span>
         </p>
       )}
+      {file&&<p data-testid="statement-review-progress">Statement: {statementReviewProgress(file).label} · Analyst: {file.review.analystName||"Needs authorized assignment"}</p>}
       {file && file.state === "retained" && (
         <p data-testid="task-evidence-file">
           <span className="text-muted-foreground">Retained file: </span>
@@ -68,6 +85,12 @@ export function TaskEvidenceSection({ taskId, workReturn }: { taskId: number; wo
           {file.analysis && <span className="block text-muted-foreground" data-testid="task-evidence-analysis">{ANALYSIS_LABEL[file.analysis]}</span>}
         </p>
       )}
+      {file?.state==="retained" && file.documentId && file.review.state==="none" &&
+        (user?.role==="admin"||user?.role==="manager") && <div>
+          <Button variant="outline" disabled={review.isPending||query.isFetching}
+            onClick={()=>review.mutate(file.documentId!)}>Send to analyst queue</Button>
+          {review.isError&&<p role="alert">Review could not be confirmed. Refresh the file status before retrying.</p>}
+        </div>}
       {actions.length > 0 && (
         <div className="flex flex-wrap items-center gap-3" data-testid="task-evidence-actions">
           {actions.map(action => (
@@ -142,7 +165,7 @@ export function SelectedTaskPanel({ selection, statusLabel, priorityLabel, onCle
             ? `Task #${selection.id} is missing or outside your access.`
             : `Task #${selection.id} could not be loaded.`}
         </p>
-        <p className="mt-1 text-muted-foreground">No other task is shown in its place.</p>
+        <p className="mt-1 text-muted-foreground">{unavailable?<>This task may have been deleted or reassigned. <Link className="underline" href="/dashboard/trash?section=work">Check your Trash</Link></>:"Try loading this task again."}</p>
         <div className="mt-2 flex flex-wrap gap-2">
           {!unavailable && <Button size="sm" variant="outline" className="min-h-11 lg:min-h-0" onClick={() => selection.refetch()} data-testid="button-retry-selected-task">Retry</Button>}
           {clear}
@@ -182,8 +205,10 @@ export function SelectedTaskPanel({ selection, statusLabel, priorityLabel, onCle
           </Link>
         ))}
       </div>
+      {["open","in_progress"].includes(task.authorityState??"")&&<OwnershipReviewRequest key={task.id+"."+task.authorityFence} taskId={task.id} expectedFence={task.authorityFence}/>}
+      <TaskRecordedRelationships key={task.id} taskId={task.id}/><OperationsTaskContext key={"operations:"+task.id} taskId={task.id}/>
       <TaskEvidenceSection taskId={task.id} workReturn={workReturn} />
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2"><WorkTrashAction kind="task" items={()=>[task]}/>
         {action && (
           <Button size="sm" variant="outline" className="gap-1 min-h-11 lg:min-h-0" disabled={busy} onClick={() => onAdvance(task)} data-testid="button-selected-task-advance">
             <ArrowRight className="w-3 h-3" /> {action.verb}

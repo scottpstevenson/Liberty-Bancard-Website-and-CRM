@@ -1,3 +1,4 @@
+import { Link as DashboardLink } from "wouter";
 import {WorkerRuntimeSummary} from "@/components/WorkerRuntimeSummary";
 import {isUsableSenderIdentity,remainingDailyCapacity,effectiveSenderDailyLimit} from "@shared/sender-identity-state";
 import { PageTitle } from "@/components/ui/page-header";
@@ -1556,7 +1557,7 @@ export default function ActivationPanel() {
                     </div>
                   ) : queueMetricsQuery.isError ? (
                     <div className="text-sm text-muted-foreground py-2">
-                      Queue metrics unavailable — check <a href="/dashboard/operator" className="underline">Operator Dashboard → Job Queue</a>.
+                      Queue metrics unavailable — check <DashboardLink href="/dashboard/operator" className="underline">Operator Dashboard → Job Queue</DashboardLink>.
                     </div>
                   ) : queueData ? (
                     <div className="space-y-0.5">

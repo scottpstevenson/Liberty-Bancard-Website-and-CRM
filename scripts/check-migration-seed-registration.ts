@@ -64,6 +64,23 @@ const MIGRATIONS_ROOT = path.join(process.cwd(), "migrations");
  *     runtime code depends on being present to function correctly.
  */
 const KNOWN_EXEMPT_SEEDS: Record<string, { table: string; classification: "historical_one_time" | "not_config_seed"; reason: string }[]> = {
+  "0454_stored_inbox.sql": [{
+    table: "crm_inbox_backfill_progress", classification: "historical_one_time",
+    reason: "Initialize the historical receipt high-water mark once. Resetting this progress would replay already stored inbox events.",
+  }],
+  "0449_company_steward.sql": [{
+    table: "companies", classification: "historical_one_time",
+    reason: "Initialize the separate steward from the historic creator once. Repeating this on startup would revert intentional unassignment.",
+  }],
+  "0431_department_movement.sql": [{
+    table: "crm_movement_baseline_progress", classification: "historical_one_time", reason: "Resume only this installation snapshot from the last committed deal batch.",
+  }, {
+    table: "crm_movement_coverage", classification: "historical_one_time", reason: "Close the historical baseline once after the final batch. Startup cannot reset report coverage.",
+  }, {
+    table: "crm_deal_movements",
+    classification: "historical_one_time",
+    reason: "Installation captures existing deal state once at the movement coverage boundary. Repeating this snapshot on startup would falsify history.",
+  }],
   "0385_partner_review_decisions_and_introduction_completion.sql": [
     { table: "partner_introductions", classification: "historical_one_time", reason: "bounded one-time checkpoint backfill for introductions the previous code had already linked to a contact, so the recovery sweep does not redo finished steps; every current introduction writes its own checkpoints in code, the table was created one migration earlier and holds no production rows, and the statement is not production-required configuration." },
   ],

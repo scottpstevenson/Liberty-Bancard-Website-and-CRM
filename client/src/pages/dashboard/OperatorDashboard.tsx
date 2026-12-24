@@ -1,3 +1,4 @@
+import { Link as DashboardLink } from "wouter";
 import { systemState, systemUrl, operatorViews } from "@/lib/crm-destination-state";
 import { formatRate } from "@shared/rate-evidence";
 import { useState, useEffect } from "react";
@@ -808,9 +809,9 @@ function GhlInvalidContactsPanel() {
               {rows.map((row) => (
                 <tr key={row.contactId} className="border-b" data-testid={`invalid-contact-row-${row.contactId}`}>
                   <td className="py-2 pr-3">
-                    <a href={`/dashboard/contacts/${row.contactId}`} className="text-blue-600 hover:underline dark:text-blue-400">
+                    <DashboardLink href={`/dashboard/contacts/${row.contactId}`} className="text-blue-600 hover:underline dark:text-blue-400">
                       {[row.firstName, row.lastName].filter(Boolean).join(" ") || `Contact #${row.contactId}`}
-                    </a>
+                    </DashboardLink>
                   </td>
                   <td className="py-2 pr-3 font-mono text-xs">{row.email || <span className="italic text-muted-foreground">(none)</span>}</td>
                   <td className="py-2 pr-3"><Badge variant="outline" className="font-mono text-xs">{row.reasonCode || "—"}</Badge></td>
@@ -1247,7 +1248,7 @@ function SendMonitoringPanel() {
             <span className="text-amber-700 dark:text-amber-400">
               {agg!.smtpFallbacksLast24h} email{agg!.smtpFallbacksLast24h === 1 ? "" : "s"} delivered via SMTP in the last 24 hours.
               GHL was unavailable for these sends. Check the{" "}
-              <a href="/dashboard/operator" className="underline font-medium">Email Health tab</a>.
+              <DashboardLink href="/dashboard/operator" className="underline font-medium">Email Health tab</DashboardLink>.
             </span>
           </div>
         </div>
@@ -3895,12 +3896,12 @@ function renderOperatorView(view: string, onNavigate: (v: string) => void) {
           <p className="text-sm text-muted-foreground text-center max-w-md">
             Configure warmup mode, send caps, bounce/complaint auto-pause thresholds, and no-prospect-send guard.
           </p>
-          <a
+          <DashboardLink
             href="/dashboard/deliverability-settings"
             className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
           >
             Open Deliverability Settings
-          </a>
+          </DashboardLink>
         </div>
       );
     case "outbound-preflight":
@@ -3911,12 +3912,12 @@ function renderOperatorView(view: string, onNavigate: (v: string) => void) {
           <p className="text-sm text-muted-foreground text-center max-w-md">
             7-check pass/fail gate — GHL token, SMTP, global pause, mailing address, ZeroBounce, sequence status, and consent tier.
           </p>
-          <a
+          <DashboardLink
             href="/dashboard/outbound-preflight"
             className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
           >
             Open Outbound Preflight
-          </a>
+          </DashboardLink>
         </div>
       );
     case "queue-holds":
@@ -3929,12 +3930,12 @@ function renderOperatorView(view: string, onNavigate: (v: string) => void) {
             bounded backlog risk preview (sequence enrollments, outbound messages, GHL deferrals,
             post-enrichment intents, and BullMQ queue depths).
           </p>
-          <a
+          <DashboardLink
             href="/dashboard/queue-holds"
             className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
           >
             Open Queue Holds
-          </a>
+          </DashboardLink>
         </div>
       );
     case "data-health":
@@ -3945,12 +3946,12 @@ function renderOperatorView(view: string, onNavigate: (v: string) => void) {
           <p className="text-sm text-muted-foreground text-center max-w-md">
             6-metric integrity dashboard — orphaned deals, null lifecycle contacts, enrollments without next_action_at, and more. Includes reconcile trigger.
           </p>
-          <a
+          <DashboardLink
             href="/dashboard/data-health"
             className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
           >
             Open Data Health
-          </a>
+          </DashboardLink>
         </div>
       );
     case "system-audit":
@@ -3961,12 +3962,12 @@ function renderOperatorView(view: string, onNavigate: (v: string) => void) {
           <p className="text-sm text-muted-foreground text-center max-w-md">
             View probe results, health scores, and AI narratives for the full system audit.
           </p>
-          <a
+          <DashboardLink
             href="/dashboard/system-audit"
             className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
           >
             Open System Audit
-          </a>
+          </DashboardLink>
         </div>
       );
     case "data-quality":
@@ -6799,13 +6800,13 @@ function StatementUploadFailuresPanel() {
                         </td>
                         <td className="py-2 px-4">
                           {f.dealId ? (
-                            <a
+                            <DashboardLink
                               href={`/dashboard/pipeline?id=${f.dealId}`}
                               className="text-primary hover:underline"
                               data-testid={`link-deal-${f.dealId}`}
                             >
                               #{f.dealId}
-                            </a>
+                            </DashboardLink>
                           ) : <span className="text-muted-foreground">—</span>}
                         </td>
                         <td className="py-2 px-4 text-muted-foreground whitespace-nowrap">
@@ -6899,7 +6900,7 @@ function ConversionPanel() {
           <CardTitle className="text-sm font-medium">Website & CRM event activity (last {days} days)</CardTitle>
         </CardHeader>
         <CardContent>
-          <p className="text-xs text-muted-foreground mb-3">Independent event observations, including unclassified legacy events. Bars are scaled to the largest count and are not conversion rates. <a href="/dashboard/reporting?tab=growth&growthView=conversion-funnel" className="underline">Open the business journey funnel</a>.</p>
+          <p className="text-xs text-muted-foreground mb-3">Independent event observations, including unclassified legacy events. Bars are scaled to the largest count and are not conversion rates. <DashboardLink href="/dashboard/reporting?tab=growth&growthView=conversion-funnel" className="underline">Open the business journey funnel</DashboardLink>.</p>
           {funnelLoading ? (
             <div className="flex items-center gap-2 text-muted-foreground"><Loader2 className="w-4 h-4 animate-spin" /> Loading activity…</div>
           ) : funnelError?<p role="status">Activity source unavailable; no zero result is inferred.</p>:(
@@ -6989,10 +6990,10 @@ function ConversionPanel() {
                         <Badge variant="outline" className="text-xs font-mono">{ev.eventName}</Badge>
                       </td>
                       <td className="py-2 pr-4 text-muted-foreground">
-                        {ev.contactId ? <a href={`/dashboard/contacts/${ev.contactId}`} className="text-primary hover:underline">#{ev.contactId}</a> : "—"}
+                        {ev.contactId ? <DashboardLink href={`/dashboard/contacts/${ev.contactId}`} className="text-primary hover:underline">#{ev.contactId}</DashboardLink> : "—"}
                       </td>
                       <td className="py-2 pr-4 text-muted-foreground">
-                        {ev.dealId ? <a href={`/dashboard/pipeline?id=${ev.dealId}`} className="text-primary hover:underline">#{ev.dealId}</a> : "—"}
+                        {ev.dealId ? <DashboardLink href={`/dashboard/pipeline?id=${ev.dealId}`} className="text-primary hover:underline">#{ev.dealId}</DashboardLink> : "—"}
                       </td>
                       <td className="py-2 pr-4 text-muted-foreground text-xs">
                         {ev.channel ?? ev.dealStage ?? ev.blockReason ?? ev.offerRoute ?? "—"}
@@ -7163,13 +7164,13 @@ function ZbBacklogPanel() {
         </div>
       )}
 
-      <a
+      <DashboardLink
         href="/dashboard/data-quality"
         className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
       >
         <Database className="h-4 w-4" />
         Open Data Quality Scanner &amp; Campaign
-      </a>
+      </DashboardLink>
     </div>
   );
 }

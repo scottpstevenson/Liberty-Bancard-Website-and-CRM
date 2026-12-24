@@ -16,7 +16,7 @@ function isPrivileged(user: DashboardUser | undefined): boolean {
 export function canAccessOwner(user: DashboardUser | undefined, owner: string | null | undefined, exact: boolean): boolean {
   if (isPrivileged(user)) return true;
   if (user?.role !== "agent" || !user.email) return false;
-  return exact ? owner === user.email : owner === null || owner === undefined || owner === user.email;
+  return !!user.email.trim() && owner === user.email;
 }
 
 export function denyCrmObject(res: Response): false {
@@ -48,7 +48,7 @@ export async function authorizeContactAccess(
 ) {
   if (!Number.isInteger(contactId) || contactId <= 0) return denyCrmObject(res);
   const contact = await storage.getContact(contactId);
-  if (!contact || !canAccessOwner(req.user as DashboardUser | undefined, contact.assignedTo, !!options.exactAssignment)) {
+  if (!contact || !canAccessOwner(req.user as DashboardUser | undefined, contact.assignedTo, true)) {
     return denyCrmObject(res);
   }
   return contact;
@@ -61,7 +61,8 @@ export async function authorizeDealAccess(
   options: { exactAssignment?: boolean; includeArchived?: boolean } = {},
 ) {
   if (!Number.isInteger(dealId) || dealId <= 0) return denyCrmObject(res);
-  const deal = await storage.getDeal(dealId);
+  const viewer=req.user as DashboardUser|undefined;
+  const deal = await storage.getDeal(dealId,viewer?.role==="agent"?{...viewer,includeArchived:!!options.includeArchived}:undefined);
   if (!deal || (deal.archivedAt && !options.includeArchived) || !canAccessOwner(req.user as DashboardUser | undefined, deal.owner, !!options.exactAssignment)) {
     return denyCrmObject(res);
   }
@@ -77,11 +78,11 @@ export async function authorizeBusinessAccess(req: Request, res: Response, busin
     return row ? row : denyCrmObject(res);
   }
   const email = agentOwnershipEmail(req.user as DashboardUser | undefined);
-  if (!email) return denyCrmObject(res);
+  if (!email?.trim()) return denyCrmObject(res);
   const row = (await db.execute(sql`
     SELECT b.id FROM businesses b WHERE b.id=${businessId} AND (
-      EXISTS (SELECT 1 FROM contacts c WHERE c.business_id=b.id AND (c.assigned_to IS NULL OR c.assigned_to=${email}))
-      OR EXISTS (SELECT 1 FROM deals d JOIN contacts c ON c.id=d.contact_id WHERE c.business_id=b.id AND d.archived_at IS NULL AND d.owner=${email})
+      EXISTS (SELECT 1 FROM contacts c WHERE c.business_id=b.id AND c.archived_at IS NULL AND c.assigned_to=${email})
+      OR EXISTS (SELECT 1 FROM deals d JOIN contacts c ON c.id=d.contact_id WHERE c.business_id=b.id AND c.archived_at IS NULL AND d.archived_at IS NULL AND d.owner=${email})
     ) LIMIT 1
   `) as any).rows?.[0];
   return row ? row : denyCrmObject(res);

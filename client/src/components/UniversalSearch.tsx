@@ -1,4 +1,8 @@
+import {companyOrigin} from "@/lib/company-return";
+import {actorIdentity} from "@/lib/queryClient";
 import { useState, useEffect, useRef } from "react"
+import { libertyNavigation } from "@/lib/liberty-navigation";
+import { useAuth } from "@/hooks/use-auth";
 import { useLocation } from "wouter"
 import { Input } from "@/components/ui/input"
 import { Card } from "@/components/ui/card"
@@ -6,11 +10,11 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Search, Users, TrendingUp, Ticket, ClipboardList, Target, Loader2, SlidersHorizontal, X } from "lucide-react"
+import { MapPin, MessageSquare, CreditCard, Building2, Search, Users, TrendingUp, Ticket, ClipboardList, Target, Loader2, SlidersHorizontal, X } from "lucide-react"
 
 interface SearchResult {
   type: string;
-  id: number;
+  id: number|string;
   title: string;
   subtitle: string;
   href: string;
@@ -24,6 +28,10 @@ interface AdvancedResults {
 }
 
 const typeIcons: Record<string, typeof Users> = {
+  company: Building2,
+  location: MapPin,
+  conversation: MessageSquare,
+  mid: CreditCard,
   contact: Users,
   deal: TrendingUp,
   ticket: Ticket,
@@ -35,7 +43,10 @@ const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigat
 
 export default function UniversalSearch() {
   const [, setLocation] = useLocation();
+  const {user}=useAuth();
+  const searchActor=JSON.stringify([actorIdentity(user),user?.authEpoch]);
   const [query, setQuery] = useState("");
+  const [searchRefresh,setSearchRefresh]=useState(0);
   const [results, setResults] = useState<SearchResult[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [searchFailed, setSearchFailed] = useState(false);
@@ -44,14 +55,14 @@ export default function UniversalSearch() {
   const [showAdvanced, setShowAdvanced] = useState(false);
 
   // #239 — Recent searches persisted in localStorage
-  const RECENT_KEY = "lb_recent_searches";
+  const RECENT_KEY = "lb_recent_searches:"+(user?.id??"anonymous");
   const MAX_RECENT = 8;
   const [recentSearches, setRecentSearches] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem(RECENT_KEY) || "[]"); } catch { return []; }
   });
   const saveRecentSearch = (q: string) => {
     const trimmed = q.trim();
-    if (!trimmed || trimmed.length < 2) return;
+    if (!trimmed || trimmed.length < 2 || /^\d{8,}$/.test(trimmed)) return;
     setRecentSearches(prev => {
       const next = [trimmed, ...prev.filter(s => s !== trimmed)].slice(0, MAX_RECENT);
       try { localStorage.setItem(RECENT_KEY, JSON.stringify(next)); } catch {}
@@ -68,6 +79,7 @@ export default function UniversalSearch() {
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const advancedAbortRef=useRef<AbortController|null>(null);
   const listboxId = "search-results-listbox";
 
   const [dateFrom, setDateFrom] = useState("");
@@ -75,6 +87,12 @@ export default function UniversalSearch() {
   const [assignedTo, setAssignedTo] = useState("");
   const [tags, setTags] = useState("");
   const [entityType, setEntityType] = useState("all");
+
+  useEffect(()=>{
+    abortRef.current?.abort();advancedAbortRef.current?.abort();
+    setResults([]);setAdvancedResults(null);setIsOpen(false);setSelectedIndex(-1);setAdvancedLoading(false);
+    try{setRecentSearches(JSON.parse(localStorage.getItem(RECENT_KEY)||"[]"))}catch{setRecentSearches([])}
+  },[searchActor]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -88,6 +106,7 @@ export default function UniversalSearch() {
   }, []);
 
   useEffect(() => {
+    setResults([]);setIsOpen(false);setSelectedIndex(-1);setCoverageNote(null);setIsLoading(false);setSearchFailed(false);
     if (showAdvanced) return;
     if (!query.trim()) {
       setResults([]);
@@ -111,9 +130,14 @@ export default function UniversalSearch() {
         });
         if (!response.ok) throw new Error(`${response.status}: Search unavailable`);
         const data = await response.json();
+        if (controller.signal.aborted) return;
         setSearchFailed(false);
         setCoverageNote(typeof data.coverage?.note === "string" ? data.coverage.note : null);
-        setResults(data.results || []);
+        if (controller.signal.aborted) return;
+        const tools=libertyNavigation(user?.role??"").flatMap(a=>a.items.map(item=>({...item,area:a.name})))
+          .filter(item=>(item.area+" "+item.label).toLowerCase().includes(query.trim().toLowerCase())).slice(0,5)
+          .map((item,index)=>({id:-1-index,type:"tool",title:item.label,subtitle:item.area,href:item.href}));
+        setResults([...tools,...(data.results || [])]);
         setSelectedIndex(-1);
         setIsOpen(true);
       } catch (err: unknown) {
@@ -124,16 +148,17 @@ export default function UniversalSearch() {
           setIsOpen(true);
         }
       } finally {
-        setIsLoading(false);
+        if(!controller.signal.aborted)setIsLoading(false);
       }
     }, 300);
 
-    return () => clearTimeout(timer);
-  }, [query, showAdvanced]);
+    return () => {clearTimeout(timer);abortRef.current?.abort()};
+  }, [query, showAdvanced,searchActor,searchRefresh]);
 
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        abortRef.current?.abort();setResults([]);setSelectedIndex(-1);
         setIsOpen(false);
         if (!showAdvanced) setShowAdvanced(false);
       }
@@ -144,23 +169,24 @@ export default function UniversalSearch() {
 
   function handleKeyDown(e: React.KeyboardEvent) {
     if (e.key === "Escape") {
+      abortRef.current?.abort();setResults([]);
       setIsOpen(false);
       setShowAdvanced(false);
       setSelectedIndex(-1);
       return;
     }
 
-    if (!isOpen || results.length === 0 || showAdvanced) return;
+    if (!isOpen || flatResults.length === 0 || showAdvanced) return;
 
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      setSelectedIndex(prev => Math.min(prev + 1, results.length - 1));
+      setSelectedIndex(prev => Math.min(prev + 1, flatResults.length - 1));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       setSelectedIndex(prev => Math.max(prev - 1, -1));
     } else if (e.key === "Enter" && selectedIndex >= 0) {
       e.preventDefault();
-      const result = results[selectedIndex];
+      const result = flatResults[selectedIndex];
       handleResultClick(result.href);
     }
   }
@@ -173,10 +199,12 @@ export default function UniversalSearch() {
     setQuery("");
     setSelectedIndex(-1);
     setAdvancedResults(null);
-    setLocation(href);
+    setLocation(href, href.startsWith("/dashboard/companies/") ? {state:companyOrigin()} : {});
   }
 
   async function handleAdvancedSearch() {
+    advancedAbortRef.current?.abort();
+    const controller=new AbortController();advancedAbortRef.current=controller;
     setAdvancedLoading(true);
     try {
       const params = new URLSearchParams();
@@ -187,19 +215,20 @@ export default function UniversalSearch() {
       if (tags) params.set("tags", tags);
       if (entityType && entityType !== "all") params.set("entityType", entityType);
 
-      const res = await fetch(`/api/search/advanced?${params.toString()}`, { credentials: "include" });
+      const res = await fetch(`/api/search/advanced?${params.toString()}`, { credentials: "include",signal:controller.signal });
       if (res.ok) {
         const data = await res.json();
-        setAdvancedResults(data);
+        if(!controller.signal.aborted)setAdvancedResults(data);
       }
     } catch {
-      setAdvancedResults(null);
+      if(!controller.signal.aborted)setAdvancedResults(null);
     } finally {
-      setAdvancedLoading(false);
+      if(!controller.signal.aborted)setAdvancedLoading(false);
     }
   }
 
   function clearAdvanced() {
+    advancedAbortRef.current?.abort();setAdvancedLoading(false);
     setDateFrom("");
     setDateTo("");
     setAssignedTo("");
@@ -212,9 +241,9 @@ export default function UniversalSearch() {
   function getAdvancedResultHref(type: string, item: any): string {
     switch (type) {
       case "contacts": return `/dashboard/contacts/${item.id}`;
-      case "deals": return `/dashboard/pipeline`;
-      case "tickets": return `/dashboard/tickets`;
-      case "tasks": return `/dashboard/tasks`;
+      case "deals": return `/dashboard/pipeline?id=${item.id}`;
+      case "tickets": return `/dashboard/support-hub?tab=tickets&id=${item.id}`;
+      case "tasks": return `/dashboard/tasks-appointments?tab=tasks&taskId=${item.id}`;
       default: return "/dashboard";
     }
   }
@@ -235,7 +264,7 @@ export default function UniversalSearch() {
     return acc;
   }, {});
 
-  const flatResults = results;
+  const flatResults = Object.values(grouped).flat();
 
   const totalAdvancedResults = advancedResults
     ? (advancedResults.contacts?.length || 0) + (advancedResults.deals?.length || 0) + (advancedResults.tickets?.length || 0) + (advancedResults.tasks?.length || 0)
@@ -258,11 +287,12 @@ export default function UniversalSearch() {
           <Input
             ref={inputRef}
             data-testid="input-universal-search"
-            placeholder={`Search... ${shortcutHint}`}
+            placeholder="Search records, conversations, MIDs…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            onFocus={()=>{if(query.trim())setSearchRefresh(value=>value+1);else setIsOpen(true)}}
             className="pl-8 pr-14 min-w-0"
-            aria-label="Search contacts, deals, tickets"
+            aria-label="Search companies, contacts, locations, conversations, MIDs and work"
             aria-autocomplete="list"
             aria-controls={isOpen && !showAdvanced ? listboxId : undefined}
             aria-activedescendant={selectedIndex >= 0 ? `search-result-item-${selectedIndex}` : undefined}
@@ -393,7 +423,7 @@ export default function UniversalSearch() {
                         >
                           <Icon className="w-4 h-4 shrink-0 text-muted-foreground" />
                           <div className="flex-1 min-w-0">
-                            <div className="text-sm font-medium truncate">{getAdvancedResultTitle(type, item)}</div>
+                            <div className="text-sm font-medium truncate">{getAdvancedResultTitle(type, item)}</div><div className="text-xs text-muted-foreground line-clamp-2" title={item.preview?.summary}>{item.preview?.summary}</div>
                           </div>
                           <Badge variant="secondary" className="text-xs shrink-0">
                             {type.slice(0, -1)}
@@ -464,7 +494,7 @@ export default function UniversalSearch() {
                 return Object.entries(grouped).map(([type, items]) => (
                   <div key={type}>
                     <div className="px-3 py-1.5 text-xs font-medium text-muted-foreground uppercase tracking-wider">
-                      {type}s
+                      {type==="company"?"Companies":type==="mid"?"MIDs":type+"s"}
                     </div>
                     {items.map((item) => {
                       const currentIndex = globalIndex++;
@@ -483,7 +513,7 @@ export default function UniversalSearch() {
                           <Icon className="w-4 h-4 shrink-0 text-muted-foreground" />
                           <div className="flex-1 min-w-0">
                             <div className="text-sm font-medium truncate">{item.title}</div>
-                            <div className="text-xs text-muted-foreground truncate">{item.subtitle}</div>
+                            <div className="text-xs text-muted-foreground line-clamp-2" title={item.subtitle}>{item.subtitle}</div>
                           </div>
                           <Badge variant="secondary" className="text-xs shrink-0">
                             {item.type}

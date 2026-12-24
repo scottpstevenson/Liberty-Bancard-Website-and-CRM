@@ -1,3 +1,6 @@
+import {PartnerOrgRetention} from "@/components/crm/PartnerOrgRetention";
+import {StaffTable} from "@/components/crm/StaffTable";
+import {PartnerWorkspace} from "@/components/crm/PartnerWorkspace";
 import { CrmPage, CrmPageHeader } from "@/components/crm/CrmPresentation";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -274,19 +277,7 @@ export default function PartnerOrgs() {
     },
   });
 
-  const deleteOrg = useMutation({
-    mutationFn: async (id: number) => {
-      const res = await apiRequest("DELETE", `/api/partner-orgs/${id}`);
-      return res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/partner-orgs-performance"] });
-      toast({ title: "Organization deleted" });
-    },
-    onError: (err: Error) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
-    },
-  });
+
 
   const handleEdit = (org: PartnerOrganization) => {
     setEditOrg(org);
@@ -436,7 +427,7 @@ export default function PartnerOrgs() {
       {/* Orgs table */}
       <Card>
         <CardContent className="p-0 overflow-x-auto">
-          <Table className="min-w-[900px]">
+          <StaffTable className="min-w-[900px]">
             <TableHeader>
               <TableRow>
                 <TableHead>Organization</TableHead>
@@ -478,7 +469,7 @@ export default function PartnerOrgs() {
                           <p className="text-xs text-muted-foreground">{org.contactName || org.email || ""}</p>
                         </div>
                       </div>
-                    </TableCell>
+                    <PartnerWorkspace id={org.id}/></TableCell>
                     <TableCell>
                       <div className="flex items-center gap-1">
                         <code className="text-xs bg-muted px-2 py-0.5 rounded">/partner/{org.slug}</code>
@@ -525,25 +516,14 @@ export default function PartnerOrgs() {
                         >
                           <Edit className="w-3.5 h-3.5" />
                         </Button>
-                        <Button
-                          variant="ghost" size="sm"
-                          className="h-7 px-2 text-red-600 hover:text-red-700"
-                          onClick={() => {
-                            if (confirm(`Delete "${org.name}"? This cannot be undone.`)) {
-                              deleteOrg.mutate(org.id);
-                            }
-                          }}
-                          data-testid={`button-delete-${org.id}`}
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </Button>
+                        <PartnerOrgRetention id={org.id} name={org.name} archived={org.status==='archived'}/>
                       </div>
                     </TableCell>
                   </TableRow>
                 ))
               )}
             </TableBody>
-          </Table>
+          </StaffTable>
         </CardContent>
       </Card>
 

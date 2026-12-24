@@ -342,6 +342,12 @@ app.use((req, _res, next) => {
     const { shouldReconcileNativeObjects, reconcileNativeObjects } = await import("./native-objects/reconciler");
     if (shouldReconcileNativeObjects(process.env.NODE_ENV)) await reconcileNativeObjects();
     else console.log("[NativeObjects] Reconciliation disabled by NATIVE_OBJECT_RECONCILE=off.");
+    // A competing replica may still be installing the guards. Confirm the
+    // actual installed definitions before serving CRM writes or starting jobs.
+    const { preparePublishedCrm } = await import("./services/crm-publication");
+    const publishedClient = await (await import("./db")).pool.connect();
+    try { await preparePublishedCrm(publishedClient); }
+    finally { publishedClient.release(); }
   }
   const { reconcileEnrichmentState, reconcileScoringState, seedAutomationRegistry } = await import("./services/startup-reconcile");
   await reconcileEnrichmentState();
@@ -616,6 +622,15 @@ app.use((req, _res, next) => {
         // Continue with non-outbound startup (routes, seeds, etc.)
       }
 
+      if (!certificationDenyMode && _bgProfileAllowsNonBullmqWork && process.env.NODE_ENV === "production") {
+        const { pool } = await import("./db");
+        const { saveDirectory } = await import("./services/crm-directory");
+        const checkInventory = () => void saveDirectory(pool,true).catch(error =>
+          console.error("Merchant refresh failed",error.code));
+        setInterval(checkInventory, 15*60_000).unref();
+        setTimeout(checkInventory, 120_000).unref();
+      }
+
       // BullMQ durable job queue — replaces setInterval workers for GHL sync,
       // SLA checks, sequence processing, enrichment, discovery, and digests.
       // Requires a real Redis connection (REDIS_URL). A failed initialization
@@ -628,14 +643,6 @@ app.use((req, _res, next) => {
       else if (_bgProfile === "off") {
         log("[BackgroundProfile] off — BullMQ workers not started. Set BACKGROUND_JOB_PROFILE=full to enable.");
       } else {
-      if (_bgProfileAllowsNonBullmqWork && process.env.NODE_ENV === "production") {
-        const { pool } = await import("./db");
-        const { saveDirectory } = await import("./services/crm-directory");
-        const checkInventory = () => void saveDirectory(pool,true).catch(error =>
-          console.error("Merchant refresh failed",error.code));
-        setInterval(checkInventory, 15*60_000).unref();
-        setTimeout(checkInventory, 120_000).unref();
-      }
       await startSfpRuntimeOwnerHeartbeat().catch((runtimeOwnerError: any) => {
         console.warn(`[SFP Runtime] Owner heartbeat setup deferred: ${runtimeOwnerError?.message ?? runtimeOwnerError}`);
       });
@@ -780,6 +787,9 @@ app.use((req, _res, next) => {
         log(`[BackgroundProfile] ${_bgProfile} — DailyMaintenanceScheduler not started`);
       } else if (!certificationDenyMode) {
         startDailyMaintenanceScheduler();
+        const {reportTimer,publishLocalPeriods}=await import("./services/department-periods");
+        reportTimer.start();
+        void publishLocalPeriods().catch(()=>console.error("In-app reporting startup check failed"));
       } else {
         log("[Certification] Daily maintenance scheduler disabled in provider deny mode");
       }
@@ -806,4 +816,9 @@ app.use((req, _res, next) => {
       }
     },
   );
-})();
+})().catch((error:unknown) => {
+  // Startup failed before readiness. Do not let open pools mask a failed release.
+  console.error("[Startup] Initialization failed", error instanceof Error ? error.name : "Unknown error");
+  if (process.env.SENTRY_DSN) Sentry.captureException(error);
+  process.exit(1);
+});

@@ -5,6 +5,7 @@ export const financialViews = ["revenue", "forecasting", "terminal-roi"] as cons
 // C4-owned nested extensions. They are separate from outer Reporting.tab and
 // Financial.financialTab; existing six legacy report values do not change.
 export const revenueViews = ["dashboard","by-partner","reconcile","history","payouts"] as const;
+export const financeContextKeys=["reviewPeriod","reviewLine","financeStep","payoutMonth","payoutStatus","reviewImport"] as const;
 export const revenueFilterKeys=["revenueQuery","revenueParentContactId","revenuePeriod"] as const;
 export function preserveRevenueFilters(search:string,params:URLSearchParams){
   for(const key of revenueFilterKeys){
@@ -29,14 +30,15 @@ export function revenueFilterState(search:string):RevenueFilterState {
     parentContactId:parent?Number(parent):null,
     period:scalar("revenuePeriod","all",v=>v==="all"||/^\d{4}-(0[1-9]|1[0-2])$/.test(v)),issues};
 }
-export function revenueFilterUrl(search:string,hash:string,filter:Omit<RevenueFilterState,"issues">){
-  const params=safeParams(search,[...safeContextKeys,"revenueView"]);
+export function revenueFilterUrl(search:string,hash:string,filter:Omit<RevenueFilterState,"issues">,path:"/dashboard/reporting"|"/dashboard/finance"="/dashboard/reporting"){
+  const params=safeParams(search,[...safeContextKeys,...financeContextKeys,"revenueView"]);
   params.set("tab","financial");params.set("financialTab","revenue");
   if(filter.query)params.set("revenueQuery",filter.query);
   if(filter.parentContactId!=null)params.set("revenueParentContactId",String(filter.parentContactId));
   if(filter.period!=="all")params.set("revenuePeriod",filter.period);
   if(revenueFilterState(params.toString()).issues.length)throw new Error("Invalid revenue filter selection");
-  return destinationUrl("/dashboard/reporting",params,hash);
+  if(path==="/dashboard/finance")params.delete("tab");
+  return destinationUrl(path,params,hash);
 }
 export const underwritingViews = ["queue","approved","config"] as const;
 export const onboardingViews = ["overview", "board"] as const;
@@ -122,7 +124,7 @@ export function adminAreaForTab(tab: typeof adminTabs[number]): typeof adminArea
 }
 export const intakeViews = ["forms", "merchants", "applications", "introductions", "referrals"] as const;
 export const intakeViewLabels = {forms:"Form submissions", merchants:"Merchant applications", applications:"Agent & partner applications", introductions:"Partner introductions", referrals:"Merchant referrals"} as const;
-const intakeRouteKeys = ["merchantReferralPage", "tab", "status", "formPage", "formType", "formStatus", "ref", "intake", "days", "appStatus", "appPath", "appProfession", "appOwner", "appPage", "application", "introState", "introPage", "introduction"];
+const intakeRouteKeys = ["reviewKind", "reviewId", "sourceKind","merchantReferralPage", "tab", "status", "formPage", "formType", "formStatus", "ref", "intake", "days", "appStatus", "appPath", "appProfession", "appOwner", "appPage", "application", "introState", "introPage", "introduction"];
 
 export function retainedSelectionUrl<T extends string>(path:string,search:string,hash:string,key:string,
   allowed:readonly T[],value:T,legacyKey?:string,resetPaging=true) {
@@ -328,7 +330,9 @@ export function c4WorkspaceUrl<T extends string>(
  * source ID and a valid `from`) and the explicitly named selection keys survive; arbitrary or stale query state does
  * not. The caller pushes the result so Back/Forward restore the previous selection. */
 export function typedTabUrl(path: string, search: string, hash: string, selection: Record<string, string | null>): string {
-  const params = safeParams(search, safeContextKeys);
+  const drawerKeys=['reviewKind','reviewId','sourceKind','ref'];
+  const params = safeParams(search, [...safeContextKeys,...(path==='/dashboard/intake'?drawerKeys:[])]);
+  if(path==='/dashboard/intake'&&selection.ref!==undefined&&selection.ref!==new URLSearchParams(search).get('ref'))for(const key of ['reviewKind','reviewId','sourceKind'])params.delete(key);
   for (const [key, value] of Object.entries(selection)) if (value !== null) params.set(key, value);
   return destinationUrl(path, params, hash);
 }
@@ -342,7 +346,7 @@ export function financialState(search: string) {
 }
 export function financialUrl(search: string, hash = "", child?: typeof financialViews[number]) {
   const state = financialState(search);
-  const params = safeParams(search, [...safeContextKeys,...revenueFilterKeys]);
+  const params = safeParams(search, [...safeContextKeys,...revenueFilterKeys,...financeContextKeys]);
   // Keep malformed/conflicting scoped filters through alias replacement so the
   // consumer can deny that read instead of silently broadening to All.
   preserveRevenueFilters(search,params);
@@ -386,7 +390,7 @@ export function selectionMessage(search: string): string | null {
     ? `The requested selection was ${issue}. A permitted default is shown.` : null;
 }
 export function peopleHubState(search: string) {
-  return selectValue(new URLSearchParams(search),"tab",["people","leads","prospect-staging"] as const,"people");
+  return selectValue(new URLSearchParams(search),"tab",["people","leads","companies","directory","prospect-staging"] as const,"people");
 }
 
 // Published, source-matching contracts only. C2/C3 own actual adoption.
@@ -569,7 +573,7 @@ export function buildWorkWorkspaceHref(href: string, tab: "tasks" | "calendar") 
 export const taskStateFilters = ["all", "open", "pending", "in_progress", "completed", "cancelled"] as const;
 export const taskDueFilters = ["all", "overdue"] as const;
 /** `unassigned` lists work with no recorded owner. It is a view of existing records; it never assigns anything. */
-export const taskOwnerFilters = ["all", "unassigned"] as const;
+export const taskOwnerFilters = ["all", "mine", "unassigned"] as const;
 /** Open request-linked work behind the Website requests counts. The ids come from the server's own count predicate, so the
  *  list and the count cannot drift. Eastern-time day boundaries; both groups are shown separately, never merged. */
 export const taskRequestCohorts = ["all", "due_today", "overdue"] as const;
@@ -807,4 +811,22 @@ export function contentWorkspaceUrl(path: string, search: string, hash: string, 
     if (value) params.set(key, value);
   }
   return destinationUrl(path, params, hash);
+}
+
+/** Full source identity is independent of queue paging and human short references. Invalid/conflicting links never select a fallback. */
+export function intakeDrawerSelection(search:string){
+ const p=new URLSearchParams(search),kinds=p.getAll('reviewKind'),ids=p.getAll('reviewId');
+ if(kinds.length!==1||ids.length!==1)return null;
+ const kind=kinds[0],id=ids[0];
+ if(!['forms','merchants','applications','introductions','referrals','merchant_referrals'].includes(kind))return null;
+ const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+ if(['forms','applications','introductions'].includes(kind)?!uuid.test(id):!(/^[1-9]\d{0,9}$/.test(id)&&Number(id)<=2147483647))return null;
+ return {kind,id};
+}
+
+/** Dedicated Finance workspace; financialUrl remains the compatible legacy alias codec. */
+export function financeWorkspaceUrl(search:string,hash="",child?:typeof financialViews[number]){
+ const url=new URL(financialUrl(search,hash,child),"https://crm.invalid");
+ url.pathname="/dashboard/finance";url.searchParams.delete("tab");
+ return url.pathname+url.search+url.hash;
 }
