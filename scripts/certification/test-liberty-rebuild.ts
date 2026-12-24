@@ -911,6 +911,9 @@ try{
             })()`);
             assert.ok(mounted,width+" "+area.name+" did not mount and settle");
             if(area.name==="Inbox")await b.waitFor(/Terminal delivery window/);
+            if(area.name==="Partners" && (width===390 || width===1920)){
+              await (await import("../fixtures/partner-action-geometry")).checkPartnerActions(b);
+            }
             await b.screenshot("screen-"+width+"-"+area.name);
             const audit=await b.evaluate(`(()=>{const m=document.querySelector('main'),h=document.querySelector('.liberty-top');return {width:innerWidth,main:m?.clientHeight??0,overflow:Math.max(document.documentElement.scrollWidth-innerWidth,m?m.scrollWidth-m.clientWidth:0,h?h.scrollWidth-h.clientWidth:0),text:m?.innerText.slice(0,600),path:location.pathname}})()`);
             console.log("DEVICE",width,area.name,audit.main,audit.overflow,audit.path);
