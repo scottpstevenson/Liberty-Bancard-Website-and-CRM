@@ -368,7 +368,7 @@ try{
     await browser.call("Network.setBypassServiceWorker",{bypass:true});browser.failRead(`/api/contacts/${contactId}`);
     const quickFaultBefore=browser.readFaults.length;
     await browser.click(`[data-testid="button-deal-actions-${keyboardDealId}"]`);await wait();
-    await browser.click(`[data-testid="menu-quick-edit-deal-${keyboardDealId}"]`);await browser.waitFor(/Linked contact could not be loaded/);
+    await browser.click(`[data-testid="menu-quick-edit-deal-${keyboardDealId}"]`);await browser.waitFor(/The contact did not load/);
     assert.ok(browser.readFaults.length>quickFaultBefore);
     assert.equal(await browser.evaluate(`!!document.querySelector('[data-testid="edit-linked-profile"],[data-testid="button-save-edit"]')`),false,
       "An unavailable linked profile cannot be edited or saved");

@@ -205,7 +205,7 @@ try {
     await browser.call("Emulation.setDeviceMetricsOverride",{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
     await browser.navigate("/dashboard/financial-hub?tab=forecasting#history");
     if(role==="agent"){
-      await browser.waitFor(/Access denied|permission|Dashboard|Overview/i);
+      await browser.waitFor(/My day/i);
       assert.ok(!browser.requests.some(r=>r.url.startsWith("/api/forecasting/summary")),"agent has no Financial child fetch");
     }else{
       await browser.waitFor(/Forecast/);
