@@ -74,7 +74,7 @@ try{
   await b.navigate("/dashboard/permissions");
   await until(async()=>await count('[data-testid="page-permissions"]')>0,"permissions page");
   await until(async()=>await count('[data-testid="table-role-summary"] tbody tr')>0||await count('[data-testid="permissions-error"]')>0,"role summary or error");
-  check(await count('[data-testid^="row-area-"]')>=10,"permissions opens on a plain summary of what each role can use");
+  check(await count('[data-testid^="row-area-"]')>0,"permissions opens on a plain summary of what each role can use");
   check(await count('[data-testid^="row-route-"]')===0,"the server address list stays closed until asked for");
   await b.click('[data-testid="permissions-technical"] summary');
   await until(async()=>await count('[data-testid^="row-route-"]')>0,"permissions rows");

@@ -65,7 +65,7 @@ const linkClass = "font-medium text-primary underline underline-offset-4";
 function Section({ title, description, action, children }: { title: string; description: ReactNode; action?: ReactNode; children: ReactNode }) {
   return <div className="space-y-3">
     <div className="flex flex-wrap items-start justify-between gap-3">
-      <div className="min-w-0 flex-1 basis-64"><h3 className="text-base font-semibold">{title}</h3><p className="mt-0.5 max-w-3xl text-sm text-muted-foreground">{description}</p></div>
+      <div className="min-w-0 flex-1 basis-64"><h2 className="text-base font-semibold">{title}</h2><p className="mt-0.5 max-w-3xl text-sm text-muted-foreground">{description}</p></div>
       {action}
     </div>
     {children}
@@ -315,7 +315,7 @@ function ProcessorAdaptersTab() {
     <TechnicalSection testId="technical-processors">
       {data?.adapters.map((adapter) => <div key={adapter.name} className="text-sm"><p className="font-medium">{adapter.name}</p><p className="text-muted-foreground">{adapter.callCount > 0 ? `${plural(adapter.callCount, "call")} since the server started, ${adapter.errorRate}% failed` : "No calls since the server started"}</p>
         <ProcessorCardMetadata metadata={adapter.metadata ?? processorCardMetadata(adapter.id ?? "")} lastSuccess={adapter.lastSuccessAt && formatBusinessDateTime(adapter.lastSuccessAt)} lastError={adapter.lastErrorAt && formatBusinessDateTime(adapter.lastErrorAt)} /></div>)}
-      <div className="space-y-2 text-sm"><h4 className="font-medium">Adding another processor (for a developer)</h4>
+      <div className="space-y-2 text-sm"><h3 className="font-medium">Adding another processor (for a developer)</h3>
         <ol className="list-inside list-decimal space-y-1.5 text-muted-foreground [&_code]:break-all [&_code]:rounded [&_code]:bg-muted [&_code]:px-1">
           <li>Create <code>server/services/processors/yourprocessor.adapter.ts</code> implementing <code>IProcessorAdapter</code>.</li>
           <li>Register the adapter in <code>server/services/processors/registry.ts</code> with its environment flag.</li>
