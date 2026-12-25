@@ -43,7 +43,7 @@ try{
  await open('admin',390);
  const controlsBefore=JSON.stringify((await pool.query('SELECT * FROM provider_controls ORDER BY provider')).rows);
  check((await browser!.text()).includes('$50.00 a month'),'Compiled CRM reads the one $50 allowance from the actual budget API');
- check((await browser!.text()).includes('Buying Leads & Contacts details is blocked until their price is confirmed'),'Unverified enrichment pricing is visible rather than labelled ready');
+ check((await browser!.text()).includes('Buying contact details from Outscraper is blocked until their price is confirmed'),'Unverified enrichment pricing is visible rather than labelled ready');
  await browser!.click('[data-testid="discovery-schedule-settings"]');
  await browser!.set('[data-testid="input-outs-monthly-budget"]','20');
  await browser!.click('[data-testid="save-discovery-schedule"]');

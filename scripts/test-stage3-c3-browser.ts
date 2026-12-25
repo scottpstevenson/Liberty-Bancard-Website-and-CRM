@@ -79,8 +79,8 @@ try{
   for(let i=0;i<40&&!(await url()).includes("canonicalView=records");i++) await settle();
   check((await url()).includes("canonicalView=records"),"Back restores the previous canonical view");
   await b.navigate("/dashboard/lead-ops?tab=canonical&canonicalView=exceptions");
-  await b.waitFor(/Exceptions/);
-  check((await b.evaluate(`document.querySelector('nav[aria-label="Enrichment views"] [aria-current="page"]')?.textContent||""`) as string).includes("Exceptions"),"reload selects the same child view");
+  await b.waitFor(/Needs attention/);
+  check((await b.evaluate(`document.querySelector('nav[aria-label="Enrichment views"] [aria-current="page"]')?.textContent||""`) as string).includes("Needs attention"),"reload selects the same child view");
   await b.navigate("/dashboard/lead-ops?tab=canonical&canonicalView=pipeline&view=records");
   await b.waitFor(/Enrichment|Progress/);
   check(await count('[data-testid="canonical-view-issue"]')===1,"conflicting canonicalView and view report an issue instead of guessing");
@@ -117,7 +117,7 @@ try{
     await b.call("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:width<768});
     for(const route of ["/dashboard/lead-ops?tab=canonical&canonicalView=pipeline","/dashboard/lead-ops?tab=prospects","/dashboard/lead-ops?tab=imports"]) {
       await b.navigate(route);
-      await b.waitFor(/Canonical|Total matching|Choose source and file/);
+      await b.waitFor(/How far preparation has got|Total matching|Choose source and file/);
       await settle(400);
       check(await overflow()<=1,`no horizontal body overflow at ${width}px on ${route.split("?")[1]}`);
     }
@@ -135,7 +135,7 @@ try{
   await b.call("Emulation.setDeviceMetricsOverride",{width:640,height:450,deviceScaleFactor:2,mobile:false});
   for(const route of ["/dashboard/lead-ops?tab=canonical&canonicalView=pipeline","/dashboard/lead-ops?tab=prospects","/dashboard/lead-ops?tab=imports"]) {
     await b.navigate(route);
-    await b.waitFor(/Canonical|Total matching|Choose source and file/);
+    await b.waitFor(/How far preparation has got|Total matching|Choose source and file/);
     await settle(400);
     check(await overflow()<=1,`no horizontal body overflow at emulated 200% zoom on ${route.split("?")[1]}`);
   }
