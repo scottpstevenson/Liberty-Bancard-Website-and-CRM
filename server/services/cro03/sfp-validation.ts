@@ -27,6 +27,8 @@
  */
 
 import { createHash } from "node:crypto";
+import { labelZeroBounceResult } from "@shared/email-check-labels";
+import { findCurrentCatchAll, recordEmailCheckResult } from "../email-check-results";
 import { sql } from "drizzle-orm";
 import { db } from "../../db";
 import { type OutreachEligibilityStatus, isSfpValidationPromotionEnabled } from "./south-florida-prospecting";
@@ -1437,15 +1439,18 @@ export async function executeSfpValidation(
           }
           const admission = await db.transaction(async (addressTx) => {
             const addressClaim = await claimCanonicalAddressValidation(contactEmailTokenHash, addressTx);
-            if (!addressClaim) return { fresh: null, addressClaim: null };
+            if (!addressClaim) return { fresh: null, catchAll: null, addressClaim: null };
             const fresh = await findFreshProviderObservation({
               businessId: bizId, emailTokenHash: contactEmailTokenHash, ttlDays: policy.validationTtlDays,
             }, addressTx);
-            if (fresh) await releaseCanonicalAddressValidation(addressClaim, addressTx);
-            return { fresh, addressClaim: fresh ? null : addressClaim };
+            // A current catch-all answer is final too: it goes to review again without buying the same answer.
+            const catchAll = fresh ? null : await findCurrentCatchAll(contactEmailTokenHash, policy.validationTtlDays, addressTx);
+            const known = Boolean(fresh || catchAll);
+            if (known) await releaseCanonicalAddressValidation(addressClaim, addressTx);
+            return { fresh, catchAll, addressClaim: known ? null : addressClaim };
           });
-          const { fresh, addressClaim } = admission;
-          if (!fresh && !addressClaim) {
+          const { fresh, catchAll, addressClaim } = admission;
+          if (!fresh && !catchAll && !addressClaim) {
             await writeEligibilityRow({
               cohortRunId, bizId, cand, policyVersion: policy.version,
               policyDocumentId: policy.id, policyDocumentHash: policy.documentHash,
@@ -1475,6 +1480,11 @@ export async function executeSfpValidation(
             observationAt = fresh.observedAt;
             zbOutcome = fresh.outcome === "valid" ? "valid" : fresh.outcome === "invalid" ? "invalid" : "unknown";
             reasonCodes.push("policy_stale_reused");
+          } else if (catchAll) {
+            reusedFromOperationId = catchAll.operationId;
+            observationAt = catchAll.checkedAt;
+            zbOutcome = "catch-all";
+            reasonCodes.push("catch_all_result_reused");
           } else {
             let providerFailurePhase = "reservation";
             try {
@@ -1539,7 +1549,7 @@ export async function executeSfpValidation(
                   Number.isFinite(Date.parse((result as any).verifiedAt))) {
                 observationAt = new Date(Date.parse((result as any).verifiedAt)).toISOString();
               }
-              const mappedRawStatus = (result as any).status;
+              const mappedRawStatus = (result as any).providerStatus ?? (result as any).status;
               const mappedRawSubstatus = (result as any).subStatus;
               rawStatus = typeof mappedRawStatus === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(mappedRawStatus)
                 ? mappedRawStatus : null;
@@ -1565,9 +1575,11 @@ export async function executeSfpValidation(
                 zbOutcome = result as SfpZbOutcome;
               } else if ((result as any).status === "valid") zbOutcome = "valid";
               else if ((result as any).status === "invalid") zbOutcome = "invalid";
-              else if ((result as any).status === "unsafe") zbOutcome = "do_not_mail";
+              else if ((result as any).status === "unsafe") {
+                zbOutcome = ["invalid", "spamtrap", "abuse"].includes((result as any).providerStatus) ? (result as any).providerStatus : "do_not_mail";
+              }
               else if ((result as any).status === "unverified") {
-                zbOutcome = (result as any).subStatus === "catch-all" ? "catch-all" : "unknown";
+                zbOutcome = (result as any).label === "catch_all" ? "catch-all" : "unknown";
               } else zbOutcome = "unknown";
             } catch (error: any) {
               const safeCode = safeProviderFailureDiagnosticCode(error);
@@ -1619,6 +1631,12 @@ export async function executeSfpValidation(
                     : { status: "not_applicable", quantity: null, unit: null, source: "zero_bounce_not_dispatched" },
               resultData: { retrievalState: providerRetrievalState },
             });
+            if (!providerFailure && providerDispatchedForCandidate && zbOutcome !== "failed") {
+              await recordEmailCheckResult({
+                operationId: reservation.operationId, emailTokenHash: contactEmailTokenHash,
+                label: labelZeroBounceResult(rawStatus ?? zbOutcome, rawSubstatus), providerStatus: rawStatus ?? zbOutcome, subStatus: rawSubstatus,
+              });
+            }
             if (!settlement.finalizationAllowed) {
               providerFinalizationAuthorityLost = true;
               throw new Error("SFP_STAGE_FINALIZATION_FENCE_LOST");
