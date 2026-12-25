@@ -201,7 +201,7 @@ export async function enrichProspect(prospectId: number): Promise<Prospect | nul
   if (isSerperConfigured() && (!domain || !foundEmail || !foundPhone)) {
     const companyName = prospect.companyName || "";
     if (companyName) {
-      const serperResult = await realSearchBusiness(companyName, prospect.city || undefined, prospect.state || "FL");
+      const serperResult = await realSearchBusiness(companyName, prospect.city || undefined, prospect.state || undefined, { streetAddress: prospect.address, phone: prospect.phone });
       if (serperResult.website && !domain) {
         domain = serperResult.website;
       }
@@ -350,18 +350,46 @@ const FIELD_MISSING_SQL = sql`(
   OR TRIM(website) = ''
 )`;
 
-// Backlog contacts whose most recent Serper attempt (success or not) was within
-// this window are skipped for the *automatic* selection query. Without this,
-// a contact Serper can never fully resolve (e.g. business genuinely has no
-// findable phone) would sit in the oldest-first page forever, get re-picked
-// every recurring tick, burn quota, and permanently starve every contact
-// behind it in the backlog.
+/** How long a completed search keeps a contact out of the automatic selection, unless what was searched changes. */
+const CONTACT_COOLOFF_DAYS = 90;
+/** How long a contact waits after its own website could not be reached. The searches before that were paid for. */
+const UNREACHABLE_SITE_COOLOFF_DAYS = 7;
+
+/** The facts a search is made from, as one hash. Case, spacing and phone punctuation do not count as a change. */
+const contactInputsFingerprintSql = (c: string) => sql.raw(`md5(concat_ws('|',
+  regexp_replace(lower(btrim(COALESCE(${c}.company_name,''))),'\\s+',' ','g'),
+  regexp_replace(lower(btrim(COALESCE(${c}.address,''))),'\\s+',' ','g'),
+  lower(btrim(COALESCE(${c}.city,''))), lower(btrim(COALESCE(${c}.state,''))),
+  right(regexp_replace(COALESCE(${c}.phone,''),'\\D','','g'),10)))`);
+
+/**
+ * The fingerprint to remember with a completed search: the contact as it was read, plus the phone the search itself
+ * found. Filling a phone is therefore not a change, while an edit made by someone else meanwhile still is.
+ */
+async function searchedInputsFingerprint(c: { companyName: string | null; address: string | null; city: string | null; state: string | null; phone: string | null }): Promise<string> {
+  const result = await db.execute(sql`SELECT ${contactInputsFingerprintSql("i")} AS fingerprint
+    FROM (SELECT ${c.companyName}::text AS company_name, ${c.address}::text AS address, ${c.city}::text AS city, ${c.state}::text AS state, ${c.phone}::text AS phone) i`);
+  return String((result.rows[0] as any).fingerprint);
+}
+
+// Contacts already searched are skipped by the *automatic* selection until the cool-off ends or their company, address
+// or phone changes. This was 24 hours, which bought the same unresolvable contacts again every day. Rows written before
+// fingerprints existed have nothing to compare, so they count as searched until their cool-off ends.
 const RECENT_ATTEMPT_COOLDOWN_SQL = sql`NOT EXISTS (
   SELECT 1 FROM enrichment_runs er
   WHERE er.contact_id = contacts.id
     AND er.provider = 'serper'
     AND er.job_type = 'email_lookup'
-    AND er.started_at > now() - interval '24 hours'
+    AND er.started_at > now() - make_interval(days => ${CONTACT_COOLOFF_DAYS})
+    AND COALESCE(er.input_payload->>'inputsFingerprint', ${contactInputsFingerprintSql("contacts")}) = ${contactInputsFingerprintSql("contacts")}
+) AND NOT EXISTS (
+  SELECT 1 FROM (
+    SELECT DISTINCT site.contact_id::int AS contact_id
+      FROM enrichment_runs er, jsonb_array_elements_text(er.output_payload->'unreachableSiteContactIds') AS site(contact_id)
+     WHERE er.contact_id IS NULL AND er.provider = 'serper' AND er.job_type = 'email_lookup'
+       AND jsonb_typeof(er.output_payload->'unreachableSiteContactIds') = 'array'
+       AND er.started_at > now() - make_interval(days => ${UNREACHABLE_SITE_COOLOFF_DAYS})
+  ) unreachable WHERE unreachable.contact_id = contacts.id
 )`;
 
 // Shared eligible-population predicate — the ONLY definition of "in scope for
@@ -386,7 +414,8 @@ export const CONTACT_ELIGIBLE_FOR_ENRICHMENT_SQL = sql`(
 
 const CONTACT_NEEDS_ENRICHMENT_SQL = sql`
   ${CONTACT_ELIGIBLE_FOR_ENRICHMENT_SQL}
-  AND (COALESCE(TRIM(company_name), '') != '' OR COALESCE(TRIM(first_name), '') != '' OR COALESCE(TRIM(last_name), '') != '')
+  AND COALESCE(TRIM(company_name), '') != ''
+  AND regexp_replace(lower(TRIM(company_name)), '\\s+', ' ', 'g') <> lower(concat_ws(' ', NULLIF(TRIM(first_name), ''), NULLIF(TRIM(last_name), '')))
   AND ${FIELD_MISSING_SQL}
 `;
 
@@ -441,7 +470,7 @@ function contactFieldsMissing(contact: { email: string | null; phone: string; we
 
 /**
  * Oldest-first page of existing contacts missing email, phone, or website,
- * excluding contacts attempted in the last 24h so the automatic recurring
+ * excluding contacts still in their cool-off so the automatic recurring
  * tick keeps progressing through the backlog instead of retrying the same
  * unresolvable contacts every cycle. Manual admin batches that pass explicit
  * contactIds bypass this cooldown entirely (see POST /api/contacts/enrich-batch).
@@ -546,6 +575,8 @@ export async function enrichContactBatch(
   // were skipped (missing name), blocked mid-call, or never attempted
   // because an earlier contact tripped the gateway.
   const materializableContactIds: number[] = [];
+  // Their searches were bought but their own website did not answer: a short wait, recorded on the batch row.
+  const unreachableSiteContactIds: number[] = [];
 
   const progressKey = "contact_enrich_batch_progress";
 
@@ -579,8 +610,10 @@ export async function enrichContactBatch(
           const contact = await storage.getContact(contactId);
           if (!contact) { errors++; continue; }
 
-          const companyName = contact.companyName || `${contact.firstName || ""} ${contact.lastName || ""}`.trim();
-          if (!companyName) { errors++; continue; }
+          // Only businesses are searched for, never people. Keep in step with CONTACT_NEEDS_ENRICHMENT_SQL.
+          const companyName = contact.companyName?.trim() ?? "";
+          const plain = (v: string) => v.toLowerCase().replace(/\s+/g, " ").trim();
+          if (!companyName || plain(companyName) === plain(`${contact.firstName || ""} ${contact.lastName || ""}`)) { errors++; continue; }
 
           const missing = contactFieldsMissing(contact);
           const needsEmail = missing.emailMissing;
@@ -635,7 +668,7 @@ export async function enrichContactBatch(
               break batchLoop;
             }
 
-            const serperResult = await _serperDeps.searchBusiness(companyName, contact.city || undefined, contact.state || "FL");
+            const serperResult = await _serperDeps.searchBusiness(companyName, contact.city || undefined, contact.state || undefined, { streetAddress: contact.address, phone: contact.phone });
 
             if (!serperResult.providerAttempted) {
               // The gateway blocked/failed this specific call (budget just
@@ -754,12 +787,13 @@ export async function enrichContactBatch(
                     // — NOT an SSRF block, which reports fetchCompleted:true as
                     // a valid skip. This lookup never genuinely completed for
                     // THIS contact's domain, so don't record a cooldown row —
-                    // it stays immediately eligible for retry. But this is
+                    // it is retried after the short unreachable-site wait. But this is
                     // domain-specific, not a shared-gateway problem, so it must
                     // NOT stop the rest of the batch the way a real Serper
                     // gateway block does.
                     console.warn(`[ContactEnrich] First-party crawl did not complete for contact ${contactId} (domain=${bestKnownDomain}) — leaving this contact eligible for retry, continuing batch.`);
                     crawlTransportFailedNoCooldown = true;
+                    unreachableSiteContactIds.push(contactId);
                     selection = { email: null, sourceUrl: null, confidence: 0, ambiguous: false };
                   } else if (wasNewCrawl) {
                     // The contact that actually triggered this crawl may claim
@@ -891,6 +925,7 @@ export async function enrichContactBatch(
           // we did resolve. Writing a "success" row here just because SOME
           // field was found would wrongly suppress retrying the missing one.
           if (!stopBatchAfterThisContact && !crawlTransportFailedNoCooldown) {
+            const inputPayload = { inputsFingerprint: await searchedInputsFingerprint({ ...contact, phone: updates.phone ?? contact.phone }) };
             if (foundSomething) {
               try {
                 await db.insert(enrichmentRuns).values({
@@ -901,6 +936,7 @@ export async function enrichContactBatch(
                   businessId: contact.businessId || null,
                   startedAt: new Date(),
                   completedAt: new Date(),
+                  inputPayload,
                   outputPayload: emailDiscoverySource ? { ...updates, emailDiscoverySource } : updates,
                 });
               } catch (_) {}
@@ -909,7 +945,7 @@ export async function enrichContactBatch(
             } else if (serperAttempted) {
               // Serper completed every lookup it needed to. Record the
               // attempt so getContactIdsNeedingEnrichment's cooldown skips
-              // this contact for 24h instead of retrying it — and starving
+              // this contact for its cool-off instead of retrying it — and starving
               // everything behind it in the backlog — every tick. Use a
               // distinct status when a free-discovery candidate WAS staged
               // (Task #1978 correction #3 — found, but never written to
@@ -924,6 +960,7 @@ export async function enrichContactBatch(
                   businessId: contact.businessId || null,
                   startedAt: new Date(),
                   completedAt: new Date(),
+                  inputPayload,
                   outputPayload: crawlerCandidateStaged ? { emailDiscoverySource: "first_party_contact_page" } : {},
                 });
               } catch (_) {}
@@ -933,9 +970,10 @@ export async function enrichContactBatch(
             // else: this contact didn't need Serper at all — nothing to record.
           }
           // else (stopBatchAfterThisContact or crawlTransportFailedNoCooldown):
-          // no enrichment_runs row is written here on purpose — the contact
-          // remains immediately eligible (no false cooldown) for its
-          // still-missing field(s) on the next run.
+          // no per-contact enrichment_runs row is written here on purpose. A
+          // blocked contact stays immediately eligible for its still-missing
+          // field(s); one whose own site did not answer waits a few days
+          // (unreachableSiteContactIds on the batch row).
 
           if (stopBatchAfterThisContact) {
             // A real shared-gateway signal (Serper call itself didn't
@@ -992,6 +1030,7 @@ export async function enrichContactBatch(
       outputPayload: {
         processed, errors, emailsFound, phonesFound, websitesFound, gatewayBlocked,
         crawlerDomainsAttempted, crawlerPagesAttempted, crawlerEmailsFound, crawlerAmbiguous, serperEmailsFound,
+        unreachableSiteContactIds,
       },
       errorMessage: gatewayBlocked
         ? "Serper gateway blocked (disabled or circuit open) — batch stopped early"
