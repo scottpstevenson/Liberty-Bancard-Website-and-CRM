@@ -94,6 +94,7 @@ function Collaboration({target,selected}:{target?:RecordRef;selected?:string}){
     {!list.length&&<div className="rounded-lg border border-dashed text-center px-4 py-7">
       <UsersRound className="mx-auto text-muted-foreground mb-2" size={22}/>
       <p className="text-sm font-medium">{target?"No one else has access yet":filter?"No matching records":"Nothing shared yet"}</p>
+      {!target&&<p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">{filter?"Try a different name, or clear the search.":"When a teammate shares a company or deal with you, it appears here. To share one of yours, open it and choose Share."}</p>}
     </div>}
     <div className={target?"space-y-3":"grid gap-4 items-start xl:grid-cols-2"}>
     {list.map(row=><section key={row.id} className="min-w-0 rounded-xl border bg-card overflow-hidden" data-testid={"grant-"+row.id}>
