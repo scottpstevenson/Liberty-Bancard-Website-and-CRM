@@ -192,7 +192,7 @@ export default function ContentEditor() {
                   {posts.map((p) => (
                     <div key={p.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b py-3 last:border-0" data-testid={`row-content-${p.id}`}>
                       <div className="min-w-0 flex-1 basis-56">
-                        <p className="flex flex-wrap items-center gap-2 text-sm font-medium"><span className="min-w-0 break-words">{p.title}</span><StatusBadge status={p.status} /></p>
+                        <div className="flex flex-wrap items-center gap-2 text-sm font-medium"><span className="min-w-0 break-words">{p.title}</span><StatusBadge status={p.status} /></div>
                         <p className="mt-0.5 text-xs text-muted-foreground">{[postWhen(p), p.pillar, p.author, p.readTime].filter(Boolean).join(" · ")}</p>
                       </div>
                       <div className="flex shrink-0 gap-2">
@@ -358,7 +358,7 @@ function ContentEditorForm({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="break-words text-2xl font-bold" data-testid="text-edit-title">{post.title}</h2>
-          <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground"><StatusBadge status={post.status} />{[postWhen(post), post.pillar].filter(Boolean).join(" · ")}</p>
+          <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground"><StatusBadge status={post.status} />{[postWhen(post), post.pillar].filter(Boolean).join(" · ")}</div>
         </div>
         {post.status === "published" && <Button variant="outline" className="min-h-11" onClick={() => window.open(`/blog/${post.slug}`, "_blank")}>View on the website</Button>}
       </div>

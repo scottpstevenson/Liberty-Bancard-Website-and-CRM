@@ -689,7 +689,7 @@ export default function ResidualRevenue() {
                   variant="outline"
                   className="min-h-11"
                   onClick={() => exportToCSV(filteredMerchants.map(row=>Object.fromEntries(Object.entries({
-                      ...row,agent:row.agentId==null?"No agent recorded":row.agent,currency:"Not recorded",
+                      ...row,agent:row.agentId==null?"No agent recorded":row.agent,agentCommission:row.agentId==null?null:row.agentCommission,currency:"Not recorded",
                       scope:[periodName,searchQuery&&`search: ${searchQuery}`].filter(Boolean).join("; "),
                       readAt:formatBusinessDateTime(membership.data?.asOf),
                     }).map(([key,value])=>[key,residualExportCell(value)]))), "residual_revenue", [
@@ -845,7 +845,7 @@ export default function ResidualRevenue() {
                 {filteredMerchants.map(m=><li key={m.id} className="space-y-1 py-3 text-sm" data-testid={`card-merchant-${m.id}`}>
                   <div className="flex items-baseline justify-between gap-3"><span className="min-w-0 break-words font-medium">{m.merchantName}</span><span className="shrink-0 font-semibold tabular-nums">{recordedAmount(m.revenue)}</span></div>
                   <p className="text-xs text-muted-foreground">MID {m.mid}{observationPeriod==="all"&&m.month?` · ${monthLabel(m.month)}`:""} · {m.agentId==null?"No agent recorded":m.agent}</p>
-                  <p className="text-xs text-muted-foreground">Net {recordedAmount(m.netRevenue)} · Commission {recordedAmount(m.agentCommission)}</p>
+                  <p className="text-xs text-muted-foreground">Net {recordedAmount(m.netRevenue)} · Commission {commissionShown(m)}</p>
                 </li>)}
               </ul>
               <div className="hidden overflow-x-auto md:block">
@@ -877,7 +877,7 @@ export default function ResidualRevenue() {
                         <TableCell className="text-right tabular-nums">{recordedAmount(merchant.cost)}</TableCell>
                         <TableCell className="text-right font-medium tabular-nums">{recordedAmount(merchant.netRevenue)}</TableCell>
                         <TableCell>{merchant.agentId==null?"No agent recorded":merchant.agent}</TableCell>
-                        <TableCell className="text-right tabular-nums">{recordedAmount(merchant.agentCommission)}</TableCell>
+                        <TableCell className="text-right tabular-nums">{commissionShown(merchant)}</TableCell>
                         <TableCell>
                           <div className="flex flex-wrap gap-1">
                             {merchant.flags.length > 0 ? (
@@ -1044,7 +1044,7 @@ export default function ResidualRevenue() {
                         <TableCell className="font-medium">{agentName(agent)}                        </TableCell>
                         <TableCell className="text-right">{agent.observationCount} · {plural(agent.registeredMidCount,"account")}</TableCell>
                         <TableCell className="text-right">{recordedAmount(agent.revenue)}</TableCell>
-                        <TableCell className="text-right font-medium">{recordedAmount(agent.agentCommission)}</TableCell>
+                        <TableCell className="text-right font-medium">{commissionShown(agent)}</TableCell>
                       </TableRow>
                     ))
                   ) : (
@@ -1558,6 +1558,8 @@ export default function ResidualRevenue() {
   );
 }
 
+/** With no agent on the line there is no commission to state; the stored 0 is only a placeholder. */
+const commissionShown=(r:{agentId?:number|null;agentCommission:number|null})=>recordedAmount(r.agentId==null?null:r.agentCommission);
 const agentName=(a:{agentId:number|null;agentLabel:string})=>a.agentId===null?"No agent recorded":a.agentLabel==="Captured agent label unavailable"?"Agent name not recorded":a.agentLabel;
 
 /** Line-by-line review stays one click away; a saved link to a line opens it. */

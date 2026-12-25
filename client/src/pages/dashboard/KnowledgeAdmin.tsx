@@ -214,7 +214,7 @@ export default function KnowledgeAdmin() {
               <ul className="divide-y">{sources.map(src => (
                 <li key={src.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3" data-testid={`source-card-${src.id}`}>
                   <div className="min-w-0 flex-1 basis-64">
-                    <p className="flex flex-wrap items-center gap-2 text-sm font-medium"><span className="min-w-0 break-words">{src.title}</span><Badge variant={src.status === "published" ? "default" : "outline"}>{STATUS[src.status] ?? "Other"}</Badge></p>
+                    <div className="flex flex-wrap items-center gap-2 text-sm font-medium"><span className="min-w-0 break-words">{src.title}</span><Badge variant={src.status === "published" ? "default" : "outline"}>{STATUS[src.status] ?? "Other"}</Badge></div>
                     <p className="mt-0.5 text-xs text-muted-foreground">{AUDIENCE[src.audience] ?? "Audience not recorded"} · Updated {formatBusinessDate(src.updatedAt)}{src.status === "published" && !src.lastIndexedAt ? " · Not in use yet, choose Refresh" : ""}</p>
                   </div>
                   <div className="flex flex-wrap gap-2">
