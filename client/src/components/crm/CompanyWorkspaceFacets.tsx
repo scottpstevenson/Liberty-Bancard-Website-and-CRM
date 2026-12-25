@@ -10,14 +10,15 @@ import {Tabs,TabsList,TabsTrigger} from '@/components/ui/tabs';
 import {formatBusinessDateTime,plural} from '@shared/crm-format';
 import {CrmDetailDrawer} from './CrmPresentation';
 import {companyChangeLabel} from '@/lib/company-changes';
+import {linkedRecordFacts,linkedRecordName} from '@/lib/record-text';
 import {CompanyIdentityRelationships} from './CompanyIdentityRelationships';
 const labels={overview:'Overview',activity:'Changes',contacts:'Contacts',opportunities:'Deals',marketing:'Outreach',documents:'Documents',accounts:'Merchant accounts',service:'Tickets'};
-const nouns:Record<Name,[string,string]>={activity:['change','changes'],contacts:['contact','contacts'],opportunities:['deal','deals'],marketing:['enrollment','enrollments'],documents:['document','documents'],accounts:['merchant account','merchant accounts'],service:['ticket','tickets']};
+const nouns:Record<Name,[string,string]>={activity:['change','changes'],contacts:['contact','contacts'],opportunities:['deal','deals'],marketing:['email or text series','email or text series'],documents:['document','documents'],accounts:['merchant account','merchant accounts'],service:['ticket','tickets']};
 type Name=Exclude<keyof typeof labels,'overview'>;
 type Row={id:number;title:string;subtitle?:string;kind:string;contactId:number|null;occurredAt?:string|null};
 type Facet={items:Row[];total:number|null;restricted:boolean};
 type Snapshot={pageSize?:number;facets:Partial<Record<Name,Facet>>};
-const titleOf=(row:Row)=>row.kind==='activity'?companyChangeLabel(row.title):row.title;
+const titleOf=(row:Row)=>row.kind==='activity'?companyChangeLabel(row.title):linkedRecordName(row.title);
 export function CompanyWorkspaceFacets({companyId,children}:{companyId:number;children:(related:ReactNode)=>ReactNode}){
  const search=useSearch(),[path,navigate]=useLocation(),params=new URLSearchParams(search),requested=params.get('facet')||'overview';
  const facet=(Object.hasOwn(labels,requested)?requested:'overview') as keyof typeof labels,name=facet==='overview'?null:facet;
@@ -31,7 +32,7 @@ export function CompanyWorkspaceFacets({companyId,children}:{companyId:number;ch
  const operationsTask=params.get("operationsTask");
  const move=(changes:Record<string,string|null>)=>{const p=new URLSearchParams(search);for(const [k,v] of Object.entries(changes))v?p.set(k,v):p.delete(k);navigate(path+'?'+p,{state:window.history.state});setSelected(null)};
  const href=(row:Row)=>row.kind==='contact'?`/dashboard/contacts/${row.id}`:row.kind==='deal'?`/dashboard/pipeline?id=${row.id}`:row.kind==='ticket'?`/dashboard/support-hub?tab=tickets&id=${row.id}`:row.kind==='account'?`/dashboard/boarding?view=mid-registry&midRecord=${row.id}`:null;
- const detail=(row:Row)=>row.occurredAt?formatBusinessDateTime(row.occurredAt):row.subtitle;
+ const detail=(row:Row)=>row.occurredAt?formatBusinessDateTime(row.occurredAt):row.subtitle&&linkedRecordFacts(row.subtitle);
  return <section className="min-w-0 space-y-4" data-testid="company-facets">
  <Tabs value={facet} onValueChange={value=>move({facet:value,facetOffset:null})}><div className="overflow-x-auto"><TabsList style={{maxWidth:"none",minWidth:"max-content"}} className="h-auto w-max min-w-full justify-start" aria-label="Company sections">{Object.entries(labels).map(([value,label])=><TabsTrigger className="min-h-11 shrink-0" key={value} value={value} data-testid={`company-facet-${value}`}>{label}</TabsTrigger>)}</TabsList></div></Tabs>
  {operationsTask&&/^[1-9]\d{0,9}$/.test(operationsTask)&&<OperationsTaskContext key={operationsTask} taskId={Number(operationsTask)} companyId={companyId}/>}
@@ -40,8 +41,8 @@ export function CompanyWorkspaceFacets({companyId,children}:{companyId:number;ch
    {later.isLoading&&offset>0?<div role="status" className="space-y-2"><span className="sr-only">Loading {labels[name].toLowerCase()}</span>{[1,2,3].map(n=><Skeleton key={n} className="h-14 w-full"/>)}</div>
    :current?.restricted?<p role="status" className="rounded-lg border p-4 text-sm">Only managers can open this list.</p>
    :!current?<p role="status" className="text-sm">This list could not be loaded.</p>
-   :<div className="space-y-3"><p role="status" className="text-sm text-muted-foreground" data-testid="company-facet-count">{total>size?`${(offset+1).toLocaleString('en-US')} to ${(offset+current.items.length).toLocaleString('en-US')} of `:''}{plural(total,...nouns[name])}</p>
-    {!current.items.length?<p role="status" className="rounded-lg border p-4 text-sm">{offset?'No more rows on this page.':`No ${nouns[name][1]} you can open are linked to this company.`}</p>
+   :<div className="space-y-3"><p role="status" className={total?"text-sm text-muted-foreground":"sr-only"} data-testid="company-facet-count">{total>size?`${(offset+1).toLocaleString('en-US')} to ${(offset+current.items.length).toLocaleString('en-US')} of `:''}{plural(total,...nouns[name])}</p>
+    {!current.items.length?<p role="status" className="rounded-lg border p-4 text-sm">{offset?'No more rows on this page.':name==='activity'?'No changes recorded yet.':`No ${nouns[name][1]} you can open are linked to this company.`}</p>
     :<ul className="divide-y rounded-lg border bg-card">{current.items.map(row=>{const to=href(row),body=<><span className="block max-w-full truncate font-medium" title={titleOf(row)}>{titleOf(row)}</span>{detail(row)&&<span className="block max-w-full truncate text-xs text-muted-foreground max-md:text-sm">{detail(row)}</span>}</>;
      // A row with its own page opens it; the rest show what is recorded.
      return <li key={row.id}>{to?<Link href={to} className="flex min-h-14 w-full min-w-0 flex-col justify-center px-3 py-1.5 text-sm hover:bg-muted" data-testid={`company-related-${row.kind}-${row.id}`}>{body}</Link>:<button type="button" className="flex min-h-14 w-full min-w-0 flex-col justify-center px-3 py-1.5 text-left text-sm hover:bg-muted" onClick={()=>setSelected(row)} data-testid={`company-related-${row.kind}-${row.id}`}>{body}</button>}</li>})}</ul>}

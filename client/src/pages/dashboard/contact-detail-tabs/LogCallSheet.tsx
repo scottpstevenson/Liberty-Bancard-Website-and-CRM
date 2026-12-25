@@ -2,17 +2,14 @@
  * LogCallSheet — slide-in sheet for reps to log a call recap.
  * Saves to /api/call-logs and optionally creates a Task for the next step.
  */
-import { businessInputToInstant } from "@shared/business-time";
-import { useEffect, useState, type ComponentPropsWithoutRef } from "react";
+import { businessInputToInstant, businessZoneAbbreviation } from "@shared/business-time";
+import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { humanErrorMessage } from "@/lib/api-error";
 import { apiRequest } from "@/lib/queryClient";
 import { saveContactTask } from "./NextStepsWidget";
 import { useToast } from "@/hooks/use-toast";
-import {
-  Sheet, SheetContent, SheetFooter, SheetHeader, SheetTitle, SheetDescription,
-} from "@/components/ui/sheet";
-import { Button } from "@/components/ui/button";
+import { RecordEditDrawer } from "@/components/crm/RecordEditDrawer";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -44,10 +41,11 @@ interface LogCallSheetProps {
   contactId: number;
   dealId?: number | null;
   owner?: string | null;
-  onCloseAutoFocus?: ComponentPropsWithoutRef<typeof SheetContent>["onCloseAutoFocus"];
+  canAddTask?: boolean;
+  onCloseAutoFocus?: (event: Event) => void;
 }
 
-export function LogCallSheet({ open, onClose, contactId, dealId, owner, onCloseAutoFocus }: LogCallSheetProps) {
+export function LogCallSheet({ open, onClose, contactId, dealId, owner, canAddTask = true, onCloseAutoFocus }: LogCallSheetProps) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
@@ -71,10 +69,10 @@ export function LogCallSheet({ open, onClose, contactId, dealId, owner, onCloseA
     setTaskNote("");
   }
 
-  // Notes belong to one person. Closing the sheet keeps them; opening someone else's record does not.
+  // Notes belong to one person, so opening someone else's record starts empty.
   useEffect(reset, [contactId]);
 
-  const wantsTask = createTask && !!(taskNote.trim() || nextSteps.trim());
+  const taskDetail = (taskNote.trim() || nextSteps.trim());
 
   const logMutation = useMutation({
     mutationFn: async () => {
@@ -91,13 +89,13 @@ export function LogCallSheet({ open, onClose, contactId, dealId, owner, onCloseA
 
       // 2. Optionally create a task for the next step. The call is already saved, so a task problem is
       // reported on its own; failing the whole save here would lead the rep to log the same call twice.
-      if (!wantsTask) return { taskProblem: null };
+      if (!createTask) return { taskProblem: null };
       try {
         await saveContactTask({
           contactId,
           dealId: dealId ?? undefined,
-          title: `${taskType}: ${(taskNote || nextSteps).slice(0, 100)}`,
-          description: taskNote || nextSteps || undefined,
+          title: taskDetail ? `${taskType}: ${taskDetail.slice(0, 100)}` : `${taskType} follow-up`,
+          description: taskDetail || undefined,
           dueDate: taskDue ? businessInputToInstant(taskDue) : undefined,
           status: "pending",
           priority: "normal",
@@ -111,7 +109,7 @@ export function LogCallSheet({ open, onClose, contactId, dealId, owner, onCloseA
       queryClient.invalidateQueries({ queryKey: ["/api/contacts", contactId] });
       queryClient.invalidateQueries({ queryKey: ["/api/tasks"] });
       if (taskProblem) toast({ title: "Call logged, but the follow-up task was not created", description: `${taskProblem} Use New task to add it.`, variant: "destructive" });
-      else toast({ title: "Call logged", description: wantsTask ? "The follow-up task was created too." : undefined });
+      else toast({ title: "Call logged", description: createTask ? "The follow-up task was created too." : undefined });
       reset();
       onClose();
     },
@@ -121,14 +119,9 @@ export function LogCallSheet({ open, onClose, contactId, dealId, owner, onCloseA
   });
 
   return (
-    <Sheet open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
-      <SheetContent side="right" className="w-full sm:max-w-md" onCloseAutoFocus={onCloseAutoFocus}>
-        <SheetHeader className="pb-4">
-          <SheetTitle>Log a call</SheetTitle>
-          <SheetDescription>Save how the call went and what happens next.</SheetDescription>
-        </SheetHeader>
-
-        <div className="-mx-1 min-h-0 flex-1 space-y-4 overflow-y-auto px-1 pb-4">
+    <RecordEditDrawer open={open} onOpenChange={(next) => { if (!next) { reset(); onClose(); } }} title="Log a call" description="Save how the call went and what happens next." testId="dialog-log-call"
+      dirty={!!(outcome || duration || notes || nextSteps || taskDue || taskNote)} saving={logMutation.isPending} onSubmit={() => logMutation.mutate()} submitLabel="Save call" submitDisabled={!outcome}
+      submitTestId="button-save-call-log" cancelTestId="button-cancel-call-log" onCloseAutoFocus={onCloseAutoFocus}>
           <div className="space-y-2">
             <Label htmlFor="call-outcome">How did it go?</Label>
             <Select value={outcome} onValueChange={setOutcome}>
@@ -149,10 +142,10 @@ export function LogCallSheet({ open, onClose, contactId, dealId, owner, onCloseA
             <Input id="call-duration" type="number" inputMode="numeric" min="0" step="1" className={`max-w-32 ${field}`} value={duration} onChange={(e) => setDuration(e.target.value)} data-testid="input-call-duration" />
           </div>
 
-          <Label htmlFor="create-task-toggle" className="flex min-h-11 cursor-pointer items-center gap-3 font-normal">
+          {canAddTask && <Label htmlFor="create-task-toggle" className="flex min-h-11 cursor-pointer items-center gap-3 font-normal">
             <Checkbox id="create-task-toggle" checked={createTask} onCheckedChange={(checked) => setCreateTask(checked === true)} data-testid="checkbox-create-task" />
             Also create a follow-up task
-          </Label>
+          </Label>}
 
           {createTask && <>
             <div className="space-y-2">
@@ -163,22 +156,16 @@ export function LogCallSheet({ open, onClose, contactId, dealId, owner, onCloseA
               </Select>
             </div>
             <div className="space-y-2">
-              <Label htmlFor="task-note">Task name</Label>
-              <Input id="task-note" className={field} value={taskNote} onChange={(e) => setTaskNote(e.target.value)} placeholder={nextSteps ? "Uses what happens next if left empty" : undefined} aria-describedby={!wantsTask ? "task-note-help" : undefined} data-testid="input-task-note" />
-              {!wantsTask && <p id="task-note-help" className="text-sm text-muted-foreground">Enter a task name, or fill in what happens next.</p>}
+              <Label htmlFor="task-note">Task name (optional)</Label>
+              <Input id="task-note" className={field} value={taskNote} onChange={(e) => setTaskNote(e.target.value)} aria-describedby={!taskDetail ? "task-note-help" : undefined} data-testid="input-task-note" />
+              {!taskDetail && <p id="task-note-help" className="text-sm text-muted-foreground">Left empty, the task is called “{taskType} follow-up”.</p>}
             </div>
             <div className="space-y-2">
               <Label htmlFor="task-due">Due (optional)</Label>
-              <Input id="task-due" type="datetime-local" className={field} value={taskDue} onChange={(e) => setTaskDue(e.target.value)} data-testid="input-task-due" />
+              <Input id="task-due" type="datetime-local" className={field} value={taskDue} onChange={(e) => setTaskDue(e.target.value)} aria-describedby="task-due-zone" data-testid="input-task-due" />
+              <p id="task-due-zone" className="text-sm text-muted-foreground">Eastern time ({businessZoneAbbreviation()}).</p>
             </div>
           </>}
-        </div>
-
-        <SheetFooter className="gap-2">
-          <Button variant="outline" className="min-h-11 lg:min-h-9" onClick={() => { reset(); onClose(); }} data-testid="button-cancel-call-log">Cancel</Button>
-          <Button className="min-h-11 lg:min-h-9" disabled={!outcome || (createTask && !wantsTask) || logMutation.isPending} onClick={() => logMutation.mutate()} data-testid="button-save-call-log">{logMutation.isPending ? "Saving…" : "Save call"}</Button>
-        </SheetFooter>
-      </SheetContent>
-    </Sheet>
+    </RecordEditDrawer>
   );
 }

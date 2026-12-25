@@ -2,14 +2,16 @@ import type { ReactNode } from "react";
 import { useState } from "react";
 import { Link } from "wouter";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Ban, CalendarPlus, Check, Mail, Pencil, Phone, Plus } from "lucide-react";
+import { AlertTriangle, Ban, CalendarPlus, Check, Mail, Pencil, Phone } from "lucide-react";
 import type { Contact, Note, Task } from "@shared/schema";
 import { formatBusinessDate, formatBusinessDateTime, formatMoney, formatPhone, plural } from "@shared/crm-format";
+import { DueText } from "@/components/crm/DueText";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
 import { useOwnedToast } from "@/hooks/use-owned-toast";
+import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
 import { invalidateWorkFacts, useWorkCommands } from "@/hooks/use-work-commands";
 import { humanErrorMessage } from "@/lib/api-error";
@@ -37,7 +39,7 @@ type OpenTask = Task & { effectiveState?: string };
 const at = (value: Date | string | null | undefined) => { const time = value ? new Date(value).getTime() : NaN; return Number.isNaN(time) ? null : time; };
 
 /** What to do next for this person: the scheduled follow-up and every open task, soonest first. */
-function NextSteps({ followUp, dealId, tasks, onFollowUp, onNewTask }: { followUp: string | null | undefined; dealId: number | null; tasks: OpenTask[] | undefined; onFollowUp: () => void; onNewTask: () => void }) {
+function NextSteps({ followUp, dealId, tasks, onFollowUp }: { followUp: string | null | undefined; dealId: number | null; tasks: OpenTask[] | undefined; onFollowUp?: () => void }) {
   const commands = useWorkCommands("task"), { toast } = useOwnedToast();
   const complete = useMutation({
     mutationFn: async (task: OpenTask) => {
@@ -47,30 +49,25 @@ function NextSteps({ followUp, dealId, tasks, onFollowUp, onNewTask }: { followU
     onSuccess: () => { invalidateWorkFacts(); toast({ title: "Task done" }); },
     onError: (error) => toast({ title: "Task not saved", description: humanErrorMessage(error), variant: "destructive" }),
   });
-  const now = Date.now(), due = at(followUp);
+  const due = at(followUp);
   const sorted = [...(tasks ?? [])].sort((a, b) => (at(a.dueDate) ?? Infinity) - (at(b.dueDate) ?? Infinity) || a.id - b.id);
-  const when = (time: number | null) => time === null ? <span className="text-muted-foreground">No due date</span>
-    : <span className={time < now ? "font-medium text-destructive" : "text-muted-foreground"}>{time < now ? "Overdue since" : "Due"} {formatBusinessDateTime(new Date(time))}</span>;
   return (
     <section className="rounded-lg border border-l-4 border-l-primary bg-card p-4" aria-label="Next steps" data-testid="contact-next-steps">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-base font-semibold">Next steps</h3>
-        <div className="flex flex-wrap gap-2">
-          <Button size="sm" className="min-h-11 gap-2 lg:min-h-9" onClick={onFollowUp} data-testid="button-overview-follow-up"><CalendarPlus className="h-4 w-4" aria-hidden="true" />Schedule follow-up</Button>
-          <Button size="sm" variant="outline" className="min-h-11 gap-2 lg:min-h-9" onClick={onNewTask} data-testid="button-overview-new-task"><Plus className="h-4 w-4" aria-hidden="true" />New task</Button>
-        </div>
+          {onFollowUp && <Button size="sm" variant="outline" className="min-h-11 gap-2 lg:min-h-9" onClick={onFollowUp} data-testid="button-overview-follow-up"><CalendarPlus className="h-4 w-4" aria-hidden="true" />Schedule follow-up</Button>}
       </div>
       {tasks === undefined ? <p role="alert" className="text-sm">Tasks could not be loaded. Reload the page to try again.</p>
-        : !sorted.length && due === null ? <p className="py-2 text-sm text-muted-foreground" data-testid="contact-next-steps-empty">Nothing is planned for this contact. Schedule a follow-up so they are not missed.</p>
+        : !sorted.length && due === null ? <p className="py-2 text-sm text-muted-foreground" data-testid="contact-next-steps-empty">Nothing is planned for this contact.{onFollowUp && " Schedule a follow-up so they are not missed."}</p>
         : <ul className="divide-y">
           {due !== null && <li className="py-3 text-sm" data-testid="contact-follow-up">
             {dealId ? <Link href={`/dashboard/pipeline?id=${dealId}`} className="font-medium underline-offset-4 hover:underline">Follow up on their deal</Link> : <p className="font-medium">Follow up</p>}
-            <p>{when(due)}</p>
+            <p><DueText at={new Date(due)} /></p>
           </li>}
           {sorted.map(task => <li key={task.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3 text-sm" data-testid={`contact-open-task-${task.id}`}>
             <div className="min-w-0 flex-1 basis-40">
               <Link href={taskSelectionHref(task.id)} className="break-words font-medium underline-offset-4 hover:underline">{task.title || "Untitled task"}</Link>
-              <p>{when(at(task.dueDate))}</p>
+              <p><DueText at={task.dueDate} /></p>
             </div>
             <Button size="sm" variant="outline" className="min-h-11 gap-2 lg:min-h-9" disabled={complete.isPending || !Number.isInteger(task.authorityFence)} onClick={() => complete.mutate(task)}
               aria-label={`Mark done: ${task.title}`} data-testid={`button-contact-task-done-${task.id}`}><Check className="h-4 w-4" aria-hidden="true" />Mark done</Button>
@@ -131,11 +128,11 @@ function SuppressionStatusCard({ contact }: { contact: Contact }) {
       qc.invalidateQueries({ queryKey: ["/api/contacts", contact.id] });
       qc.invalidateQueries({ queryKey: [`/api/contacts/${contact.id}`] });
       qc.invalidateQueries({ queryKey: [`/api/contacts/${contact.id}/suppression-status`] });
-      toast({ title: "Contact marked Do Not Contact", description: dncReason });
+      toast({ title: "Marked do not contact", description: dncReason });
       setDncReason("");
       setShowDncForm(false);
     },
-    onError: (err: any) => toast({ title: "Error", description: err?.message ?? "Could not update", variant: "destructive" }),
+    onError: (err: any) => toast({ title: "Not marked do not contact", description: humanErrorMessage(err, "Your reason is still here. Try again."), variant: "destructive" }),
   });
 
   const s = suppression;
@@ -176,24 +173,26 @@ function SuppressionStatusCard({ contact }: { contact: Contact }) {
 
 function DecisionMaker({ contact }: { contact: Contact }) {
   const { toast } = useToast();
+  const { user } = useAuth();
   const qc = useQueryClient();
+  // The server keeps this as a manager's review of one person at one linked location, so both are needed to change it.
+  const canChange = (user?.role === "admin" || user?.role === "manager") && Number.isInteger(contact.businessId);
 
   const toggleDm = useMutation({
     mutationFn: (isDecisionMaker: boolean) =>
-      apiRequest("PATCH", `/api/contacts/${contact.id}/decision-maker`, { isDecisionMaker }),
-    onSuccess: () => {
-      // The page reads the record under this key, so its call and email links follow the change at once.
+      apiRequest("PATCH", `/api/contacts/${contact.id}/decision-maker`, { businessId: contact.businessId, decision: isDecisionMaker ? "decision_maker" : "not_decision_maker" }, { "Idempotency-Key": crypto.randomUUID() }),
+    onSuccess: (_saved, marked) => {
       qc.invalidateQueries({ queryKey: ["/api/contacts", contact.id] });
       qc.invalidateQueries({ queryKey: [`/api/contacts/${contact.id}`] });
-      toast({ title: "Updated", description: "Decision maker status saved." });
+      toast({ title: marked ? "Marked as decision maker" : "Decision maker mark removed" });
     },
-    onError: () => toast({ title: "Error", description: "Could not update status.", variant: "destructive" }),
+    onError: () => toast({ title: "The decision maker mark was not saved", description: "Try again.", variant: "destructive" }),
   });
 
   return (
     <Fact label="Decision maker" testId={contact.isDecisionMaker ? "badge-is-dm" : "badge-not-dm"}>
       <span className="inline-flex flex-wrap items-center justify-end gap-2">{contact.isDecisionMaker ? "Yes" : "Not marked"}
-        <Button variant="ghost" size="sm" className="min-h-11 px-2 text-blue-700 dark:text-blue-400 lg:min-h-8" onClick={() => toggleDm.mutate(!contact.isDecisionMaker)} disabled={toggleDm.isPending} data-testid="btn-toggle-dm">{contact.isDecisionMaker ? "Undo" : "Mark yes"}</Button>
+        {canChange && <Button variant="ghost" size="sm" className="min-h-11 px-2 text-blue-700 dark:text-blue-400 lg:min-h-8" onClick={() => toggleDm.mutate(!contact.isDecisionMaker)} disabled={toggleDm.isPending} data-testid="btn-toggle-dm">{contact.isDecisionMaker ? "Undo" : "Mark yes"}</Button>}
       </span>
     </Fact>
   );
@@ -240,18 +239,17 @@ export type OverviewTabProps = {
   business: ReactNode;
   /** A suggested action and the original request sit under the next steps. */
   children?: ReactNode;
-  onFollowUp: () => void;
-  onNewTask: () => void;
+  onFollowUp?: () => void;
   onEdit: () => void;
   onSection: (section: "deals" | "tickets" | "notes" | "tasks") => void;
 };
 
-export function OverviewTab({ contact, ownerName, nextFollowUp, activeDealId, openTasks, notes, dealsCount, totalDealVolume, openTicketsCount, business, children, onFollowUp, onNewTask, onEdit, onSection }: OverviewTabProps) {
+export function OverviewTab({ contact, ownerName, nextFollowUp, activeDealId, openTasks, notes, dealsCount, totalDealVolume, openTicketsCount, business, children, onFollowUp, onEdit, onSection }: OverviewTabProps) {
   const row = "flex min-h-11 w-full items-center justify-between gap-4 py-2 text-left hover:underline underline-offset-4";
   return (
     <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_360px]">
       <div className="min-w-0 space-y-4">
-        <NextSteps followUp={nextFollowUp} dealId={activeDealId} tasks={openTasks} onFollowUp={onFollowUp} onNewTask={onNewTask} />
+        <NextSteps followUp={nextFollowUp} dealId={activeDealId} tasks={openTasks} onFollowUp={onFollowUp} />
         {children}
         <LatestNotes notes={notes} onAll={() => onSection("notes")} />
         <OverviewCard title="Deals and support" testId="contact-work-summary">

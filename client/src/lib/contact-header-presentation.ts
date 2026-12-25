@@ -5,7 +5,7 @@
  * (verified, conflicted, rejected, or not established), never an assumption from a company-name field. Consent has three honest
  * states: recorded, denied, and not recorded (unknown). "Not recorded" is never presented as a refusal.
  */
-import { formatBusinessDateTime } from "@shared/business-time";
+import { dueText } from "./due-text";
 import { taskSelectionHref } from "./crm-destination-state";
 
 import { contactReach, type ReachFacts } from "@shared/contact-reach";
@@ -103,8 +103,9 @@ export function headerNextAction(input: {
   const when = input.nextFollowUp ? new Date(input.nextFollowUp) : null;
   if (when) {
     if (Number.isNaN(when.getTime())) return { text: "Follow-up date needs review", href: input.activeDealId ? `/dashboard/pipeline?id=${input.activeDealId}` : null };
-    // Business time, stated: the same instant reads the same on every device.
-    return { text: `Follow up ${formatBusinessDateTime(when)}`, href: input.activeDealId ? `/dashboard/pipeline?id=${input.activeDealId}` : null };
+    // Counted in business days, so the same instant reads the same on every device.
+    const due = dueText(when)!;
+    return { text: `Follow up (${due.text.charAt(0).toLowerCase()}${due.text.slice(1)})`, href: input.activeDealId ? `/dashboard/pipeline?id=${input.activeDealId}` : null };
   }
   if (pendingTask) return { text: `Complete task: ${pendingTask.title}`, href: taskSelectionHref(pendingTask.id) };
   if (input.nextFollowUp === undefined || !pendingTasksLoaded) return { text: "Scheduled action unavailable", href: null };

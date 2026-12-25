@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import { formatBusinessDateTime } from "@shared/crm-format";
 import type { Note } from "@shared/schema";
@@ -15,6 +15,8 @@ interface NotesTabProps {
   noteContent: string;
   setNoteContent: (v: string) => void;
   addNote: () => void;
+  /** Goes up each time "Add note" is pressed, so the cursor lands in the box. */
+  focusKey?: number;
   // #243 — inline note editing; optional so callers that don't support it still work
   onUpdateNote?: (noteId: number, content: string) => Promise<void>;
   // #1475 — pin toggle support
@@ -25,7 +27,9 @@ interface NotesTabProps {
 const NOTES_PAGE_SIZE = 10;
 const quiet = "min-h-11 min-w-11 gap-2 px-3 text-muted-foreground lg:min-h-9";
 
-export function NotesTab({ sortedNotes, noteContent, setNoteContent, addNote, onUpdateNote, onPinNote, onDeleteNote }: NotesTabProps) {
+export function NotesTab({ sortedNotes, noteContent, setNoteContent, addNote, focusKey = 0, onUpdateNote, onPinNote, onDeleteNote }: NotesTabProps) {
+  const box = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => { if (focusKey) box.current?.focus(); }, [focusKey]);
   const nameOf = useStaffNames();
   const [notesPage, setNotesPage] = useState(1);
   // Pinned notes first; the page already sorts by date.
@@ -51,7 +55,7 @@ export function NotesTab({ sortedNotes, noteContent, setNoteContent, addNote, on
     <Panel title="Notes">
       <form className="space-y-2" onSubmit={submit}>
         <Label htmlFor="new-contact-note" className="sr-only">New note</Label>
-        <Textarea id="new-contact-note" value={noteContent} onChange={event => setNoteContent(event.target.value)} placeholder="What happened, and what should the next person know?" rows={3} className="text-base lg:text-sm" data-testid="textarea-add-note" />
+        <Textarea ref={box} id="new-contact-note" value={noteContent} onChange={event => setNoteContent(event.target.value)} placeholder="What happened, and what should the next person know?" rows={3} className="text-base lg:text-sm" data-testid="textarea-add-note" />
         <Button type="submit" className="min-h-11 lg:min-h-9" disabled={!noteContent.trim()} data-testid="button-submit-note">Save note</Button>
       </form>
 

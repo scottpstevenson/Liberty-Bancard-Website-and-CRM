@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useIsMobile } from "@/hooks/use-mobile";
 import type { SaveProblem } from "@/lib/record-save-error";
+import { rememberOpener } from "@/lib/return-focus";
 
 /** The area iPhone leaves above its keyboard. Safari does not shrink dvh for the keyboard, only the visual viewport. */
 function useVisibleArea(enabled: boolean) {
@@ -24,13 +25,15 @@ function useVisibleArea(enabled: boolean) {
  * The one way to create or change a record: title, scrolling fields, and Save and Cancel that stay on screen.
  * Full screen on a phone, a side drawer on a desk.
  */
-export function RecordEditDrawer({ open, onOpenChange, title, description, dirty = false, saving = false, onSubmit, submitLabel, submitDisabled = false, submitTestId, cancelLabel = "Cancel", cancelTestId, extraActions, wide = false, children, testId, onCloseAutoFocus }: {
+export function RecordEditDrawer({ open, onOpenChange, title, description, dirty = false, saving = false, savingLabel = "Saving…", onSubmit, submitLabel, submitDisabled = false, submitTestId, cancelLabel = "Cancel", cancelTestId, extraActions, wide = false, children, testId, onCloseAutoFocus }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
   description?: ReactNode;
   dirty?: boolean;
   saving?: boolean;
+  /** What the button says while it works, when that is not a save. */
+  savingLabel?: string;
   /** Omit for a step that has nothing to save, such as a finished result. */
   onSubmit?: () => void;
   submitLabel?: string;
@@ -45,8 +48,8 @@ export function RecordEditDrawer({ open, onOpenChange, title, description, dirty
   /** Where focus goes afterwards, when the opener is gone, such as a menu item. */
   onCloseAutoFocus?: (event: Event) => void;
 }) {
-  const mobile = useIsMobile(), area = useVisibleArea(open && mobile), opener = useRef<HTMLElement | null>(null), wasOpen = useRef(false);
-  if (open && !wasOpen.current) opener.current = document.activeElement as HTMLElement | null;
+  const mobile = useIsMobile(), area = useVisibleArea(open && mobile), opener = useRef<((event: Event) => void) | null>(null), saver = useRef<HTMLElement | null>(null), wasOpen = useRef(false);
+  if (open && !wasOpen.current) opener.current = rememberOpener();
   wasOpen.current = open;
   useEffect(() => {
     if (!open || !dirty) return;
@@ -54,14 +57,18 @@ export function RecordEditDrawer({ open, onOpenChange, title, description, dirty
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [open, dirty]);
+  // Fields and buttons are disabled while saving, which drops focus. After a refused save it goes back where it was.
+  useEffect(() => {
+    if (!saving && open && document.activeElement === document.body && saver.current?.isConnected) saver.current.focus();
+  }, [saving, open]);
   const close = () => { if (!saving && (!dirty || window.confirm("Discard your unsaved changes?"))) onOpenChange(false); };
-  const submit = (event: FormEvent) => { event.preventDefault(); event.stopPropagation(); if (!saving && !submitDisabled) onSubmit?.(); };
+  const submit = (event: FormEvent) => { event.preventDefault(); event.stopPropagation(); if (!saving && !submitDisabled) { saver.current = document.activeElement as HTMLElement | null; onSubmit?.(); } };
   return <Sheet open={open} onOpenChange={(next) => { if (!next) close(); }}>
     <SheetContent data-testid={testId} aria-busy={saving} className="flex flex-col gap-0 overflow-hidden p-0"
       style={mobile
         ? { width: "100vw", maxWidth: "none", maxHeight: "none", bottom: "auto", top: area?.top ?? 0, height: area ? `${area.height}px` : "100dvh", overflow: "hidden" }
         : { width: `min(${wide ? 720 : 520}px, 100vw)`, maxWidth: "none", overflow: "hidden" }}
-      onCloseAutoFocus={(event) => { if (onCloseAutoFocus) onCloseAutoFocus(event); else if (opener.current?.isConnected) { event.preventDefault(); opener.current.focus(); } }}>
+      onCloseAutoFocus={(event) => (onCloseAutoFocus ?? opener.current)?.(event)}>
       <form noValidate onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
         <SheetHeader className="shrink-0 space-y-1 border-b py-4 pl-4 pr-16 text-left sm:pl-6">
           <SheetTitle className="break-words">{title}</SheetTitle>
@@ -71,7 +78,7 @@ export function RecordEditDrawer({ open, onOpenChange, title, description, dirty
         <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t bg-card p-4 pb-[max(16px,env(safe-area-inset-bottom))] sm:px-6">
           {extraActions}
           <Button type="button" variant="outline" className="min-h-11 max-sm:flex-1" disabled={saving} onClick={close} data-testid={cancelTestId}>{cancelLabel}</Button>
-          {onSubmit && <Button type="submit" className="min-h-11 max-sm:flex-1" disabled={saving || submitDisabled} data-testid={submitTestId}>{saving ? "Saving…" : submitLabel ?? "Save"}</Button>}
+          {onSubmit && <Button type="submit" className="min-h-11 max-sm:flex-1" disabled={saving || submitDisabled} data-testid={submitTestId}>{saving ? savingLabel : submitLabel ?? "Save"}</Button>}
         </div>
       </form>
     </SheetContent>

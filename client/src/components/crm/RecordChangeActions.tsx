@@ -4,6 +4,7 @@ import {toast} from '@/hooks/use-toast';
 import {useCrmActorIdentity} from '@/hooks/use-crm-query';
 import {apiRequest,queryClient} from '@/lib/queryClient';
 import {readSaveProblem} from '@/lib/record-save-error';
+import {codeText,linkedRecordName,readableCode} from '@/lib/record-text';
 import {recordChangeFields,type RecordChangeKind} from '@shared/record-change-fields';
 import {Button} from '@/components/ui/button';
 import {NO_REASON} from '@shared/trash-note';
@@ -59,8 +60,8 @@ export function RecordChangeDrawer({kind,ids,open,onOpenChange,masterAction,onCh
  }
  const ready=step?true:!patchIncomplete(fields,patch);
  return <RecordEditDrawer open={open} onOpenChange={onOpenChange} title={step?step.title(many):`Edit ${many}`} description={step?.explain??hints[kind]} testId="record-change-drawer"
-  dirty={Object.keys(patch).length>0} saving={busy} cancelTestId="cancel-record-change" submitTestId="confirm-record-change"
-  onSubmit={()=>void run(!!preview)} submitLabel={step&&!preview&&busy?'Checking…':step&&!preview?'Check again':!preview?'Review':step?step.button:`Save ${many}`} submitDisabled={!ready||!!preview?.blocked}
+  dirty={Object.keys(patch).length>0} saving={busy} savingLabel={preview?undefined:'Checking…'} cancelTestId="cancel-record-change" submitTestId="confirm-record-change"
+  onSubmit={()=>void run(!!preview)} submitLabel={step&&!preview?'Check again':!preview?'Review':step?step.button:`Save ${many}`} submitDisabled={!ready||!!preview?.blocked}
   extraActions={preview&&!step&&<Button type="button" variant="ghost" className="min-h-11" disabled={busy} onClick={()=>edit(()=>{})}>Back</Button>}>
   {error&&<p role="alert" className="rounded-md border border-destructive/50 p-3 text-sm">{error}</p>}
   {!preview&&!step&&<RecordFieldPatch id="local-change-field" fields={fields} patch={patch} disabled={busy} onChange={next=>edit(()=>setPatch(next))}/>}
@@ -71,10 +72,11 @@ export function RecordChangeDrawer({kind,ids,open,onOpenChange,masterAction,onCh
     <LinkedRecords rows={row.dependencyDetails}/></li>)}</ul></>}
  </RecordEditDrawer>;
 }
+const linkedKinds:Record<string,string>={opportunities:'deal',deals:'deal',tasks:'task',tickets:'ticket',contacts:'contact',documents:'file',rfis:'information request',applications:'application',enrollments:'email or text series'};
 /** Work that stops an archive first, then everything that simply stays. */
 function LinkedRecords({rows}:{rows?:Array<{kind:string;id:number|string;label:string;status:string;blocking:boolean}>}){
  if(!rows?.length)return null;
- const line=(row:typeof rows[number])=><li key={row.kind+row.id} className="break-words py-1">{row.label} <span className="text-muted-foreground">({row.kind.replaceAll('_',' ')}, {row.status.replaceAll('_',' ')})</span></li>;
+ const line=(row:typeof rows[number])=><li key={row.kind+row.id} className="break-words py-1">{linkedRecordName(row.label)} <span className="text-muted-foreground">({linkedKinds[row.kind]??readableCode(row.kind).toLowerCase()}, {codeText(row.status).toLowerCase()})</span></li>;
  const blocking=rows.filter(row=>row.blocking),kept=rows.filter(row=>!row.blocking);
  return <>{blocking.length>0&&<div><p className="font-medium">Finish or cancel these first</p><ul>{blocking.map(line)}</ul></div>}
   {kept.length>0&&<details><summary className="flex min-h-11 cursor-pointer items-center">Linked records that stay ({kept.length})</summary><ul>{kept.map(line)}</ul></details>}</>;

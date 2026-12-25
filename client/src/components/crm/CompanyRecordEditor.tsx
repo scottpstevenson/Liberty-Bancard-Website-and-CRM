@@ -1,5 +1,6 @@
 import {useState} from 'react';
 import {useMutation} from '@tanstack/react-query';
+import {toast} from '@/hooks/use-toast';
 import {apiRequest,queryClient} from '@/lib/queryClient';
 import {readSaveProblem,type SaveProblem} from '@/lib/record-save-error';
 import {Button} from '@/components/ui/button';
@@ -31,7 +32,7 @@ export function CompanyRecordEditor({company}:{company:EditableCompany}){
     // Another part of the record moved on; the fields being edited did not.
     await send(fields,latest.editVersion);return true;
    }},
-  onSuccess:saved=>{if(!saved)return;setStatus('Company details saved.');setOpen(false);void queryClient.invalidateQueries({predicate:q=>/^\/api\/(companies|records\/companies)/.test(String(q.queryKey[0]))})},
+  onSuccess:saved=>{if(!saved)return;setStatus('Company details saved.');setOpen(false);toast({title:'Company details saved'});void queryClient.invalidateQueries({predicate:q=>/^\/api\/(companies|records\/companies)/.test(String(q.queryKey[0]))})},
   onError:error=>setProblem(readSaveProblem(error,'company'))});
  return <><span role="status" aria-live="polite" className="sr-only" data-testid="company-save-status">{status}</span><Button variant="outline" data-testid="edit-company-details" className="min-h-11" disabled={away} title={away?'Restore this company before editing it':undefined} onClick={start}>Edit details</Button>
   <RecordEditDrawer open={open} onOpenChange={setOpen} wide title="Edit company details" dirty={edited.length>0} saving={save.isPending} submitLabel="Save" submitDisabled={!edited.length||!named||conflicts.some(item=>!choices[item.key])} submitTestId="save-company-details" cancelTestId="cancel-company-details" onSubmit={()=>{setProblem(null);save.mutate()}}>

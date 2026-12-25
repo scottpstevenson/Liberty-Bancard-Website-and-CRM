@@ -228,3 +228,10 @@ export function DocFileIcon({ mimeType }: { mimeType: string | null | undefined 
   if (mimeType === "application/pdf") return <FileText className="h-5 w-5 text-red-500" />;
   return <File className="h-5 w-5 text-muted-foreground" />;
 }
+
+/** The saved reason for a suggested offer. Two of them are written for the system rather than for the person reading. */
+export function offerReason(text: string): string {
+  if (/^AI unavailable/i.test(text)) return "There was not enough on this contact to be sure, so this is the usual first offer.";
+  const industry = /^Contact is in the (.+) vertical with no stronger routing signal\.?$/i.exec(text);
+  return industry ? `This business is in ${industry[1]}, and nothing else points to a different offer.` : text;
+}

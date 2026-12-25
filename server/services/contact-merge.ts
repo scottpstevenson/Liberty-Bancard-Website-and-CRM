@@ -412,6 +412,7 @@ export async function findIdentityCandidates(contactId: number) {
        AND matched.eligibility = 'eligible' AND matched.superseded_at IS NULL
     )
     SELECT DISTINCT candidate.id, candidate.first_name, candidate.last_name, candidate.company_name,
+      candidate.email, candidate.phone, candidate.status,
       candidate.record_class, candidate.archived_at,
       'component_path'::text AS identity_kind, 'redacted'::text AS lookup_token, 0::int AS confidence
     FROM component

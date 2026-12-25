@@ -65,7 +65,7 @@ function AddLinkDialog({ contactId, onClose, onSaved }: { contactId: number; onC
   return (
     <Dialog open onOpenChange={open => { if (!open && !save.isPending) onClose(); }}>
       <DialogContent data-testid="dialog-add-relationship" aria-busy={save.isPending}>
-        <DialogHeader className="text-left"><DialogTitle>Link a Record</DialogTitle><DialogDescription>Show that this contact is connected to another person, company or deal.</DialogDescription></DialogHeader>
+        <DialogHeader className="text-left"><DialogTitle>Link a record</DialogTitle><DialogDescription>Show that this contact is connected to another person, company or deal.</DialogDescription></DialogHeader>
         <form id="add-link-form" className="space-y-4" onSubmit={event => { event.preventDefault(); if (targetId && !itself) save.mutate(); }}>
           <div className="space-y-2">
             <Label htmlFor="link-kind">Link to a</Label>
