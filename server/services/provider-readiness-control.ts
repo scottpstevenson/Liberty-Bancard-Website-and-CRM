@@ -7,7 +7,7 @@
  */
 
 import { randomUUID } from "crypto";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, ne, sql } from "drizzle-orm";
 import { db } from "../db";
 import { currentContactPolicySnapshot, observationKey, snapshotValidationTtlDays } from "./contact-policy-read-snapshot";
 import { contacts, eligibilitySnapshots, providerObservations, validationIntents } from "@shared/schema";
@@ -18,6 +18,11 @@ import {
   markCanonicalAddressDispatch,releaseCanonicalAddressValidation,
 } from "./canonical-address-validation";
 import { findFreshProviderObservation,getActiveSfpOutreachPolicy } from "./cro03/sfp-outreach-policy";
+import { completedCheckLabel,findCurrentCatchAll,recordEmailCheckResult } from "./email-check-results";
+import type { EmailCheckLabel } from "@shared/email-check-labels";
+
+/** Nationwide checks have their own purpose, selection and credit limit. No ordinary path may run them. */
+export const NATIONWIDE_CHECK_PURPOSE = "nationwide_email_check_v1";
 
 export {
   decideMarketingEmailValidation,
@@ -212,6 +217,7 @@ export async function enqueueValidationIntent(intentId: string): Promise<boolean
   // too; otherwise those intents stay 'processing' forever and their addresses are never validated.
   const candidate = (await db.execute(sql`SELECT contact_id,normalized_email_token_hash
     FROM validation_intents WHERE id=${intentId}::uuid AND purpose<>'sfp_national_proof_v1'
+      AND purpose<>${NATIONWIDE_CHECK_PURPOSE}
       AND (state='pending' OR (state='processing' AND lease_expires_at IS NOT NULL AND lease_expires_at<NOW()))`) as any).rows?.[0];
   if (!candidate || !await currentCanonicalValidationSelection(
     Number(candidate.contact_id),String(candidate.normalized_email_token_hash),
@@ -263,6 +269,7 @@ export async function enqueueCurrentValidationIntent(contactId: number): Promise
     .where(and(
       eq(validationIntents.contactId, contactId),
       eq(validationIntents.state, "pending"),
+      ne(validationIntents.purpose, NATIONWIDE_CHECK_PURPOSE),
     ))
     .orderBy(desc(validationIntents.createdAt))
     .limit(1);
@@ -280,7 +287,7 @@ export async function recoverValidationIntents(limit = 100): Promise<number> {
       JOIN contacts vc ON vc.id=vi.contact_id
       LEFT JOIN contact_email_prefilter pf
         ON pf.contact_id=vi.contact_id AND pf.email_token_hash=vi.normalized_email_token_hash
-     WHERE vi.purpose<>'sfp_national_proof_v1' AND (vi.state = 'pending' AND vi.next_attempt_at <= NOW()
+     WHERE vi.purpose<>'sfp_national_proof_v1' AND vi.purpose<>${NATIONWIDE_CHECK_PURPOSE} AND (vi.state = 'pending' AND vi.next_attempt_at <= NOW()
             -- A worker that died mid-claim leaves the intent 'processing'. processValidationIntent re-checks the
             -- lease, and a dispatched operation still blocks a second purchase (operation key + address claim).
             OR vi.state = 'processing' AND vi.lease_expires_at IS NOT NULL AND vi.lease_expires_at < NOW())
@@ -311,10 +318,23 @@ export type ValidationIntentWorkerDeps = {
   verifyEmail?: (email: string) => Promise<{
     status: string;
     subStatus?: string | null;
+    providerStatus?: string;
+    label?: EmailCheckLabel;
     reason?: string;
     outcome?: string;
   }>;
 };
+
+type SelectCurrent = (contactId: number, emailTokenHash: string, tx?: any) => Promise<unknown>;
+
+/** What the nationwide runner must supply: its own recipient test and its hard credit limits. */
+export interface NationwideCheckLane {
+  selectCurrent: SelectCurrent;
+  /** Takes one credit inside the reservation transaction. False means a limit or the off switch was reached. */
+  takeCredit: (tx: any) => Promise<boolean>;
+  /** Gives the credit back when the call was never made. */
+  returnCredit: () => Promise<void>;
+}
 
 async function hasCurrentCro03cValidationAuthority(
   intent: any,
@@ -407,6 +427,7 @@ export async function processValidationIntent(
            attempt_count = attempt_count + 1, updated_at = NOW()
      WHERE id = ${intentId}::uuid
        AND (purpose<>${proofPurpose} OR (${deps.nationalProof===true} AND attempt_count=0))
+       AND purpose<>${NATIONWIDE_CHECK_PURPOSE}
        AND state IN ('pending', 'processing')
        AND (state = 'pending' OR lease_expires_at IS NULL OR lease_expires_at < NOW())
      RETURNING *
@@ -416,6 +437,29 @@ export async function processValidationIntent(
   const selectCurrent = intent.purpose===proofPurpose
     ? async (id:number,token:string,tx:any=db)=>(await import("./sfp-national")).nationalSelection(intentId,id,token,tx)
     : currentCanonicalValidationSelection;
+  return executeClaimedValidation(intentId, intent, claimToken, selectCurrent, deps);
+}
+
+/** The only entry for nationwide intents. It cannot claim an intent of any other purpose. */
+export async function processNationwideCheckIntent(
+  intentId: string, lane: NationwideCheckLane, deps: Pick<ValidationIntentWorkerDeps, "verifyEmail"> = {},
+): Promise<"completed" | "deferred" | "superseded" | "failed" | "not_found"> {
+  const claimToken = randomUUID();
+  const claim = await db.execute(sql`
+    UPDATE validation_intents SET state='processing',claim_token=${claimToken}::uuid,
+           lease_expires_at=NOW()+INTERVAL '5 minutes',attempt_count=attempt_count+1,updated_at=NOW()
+     WHERE id=${intentId}::uuid AND purpose=${NATIONWIDE_CHECK_PURPOSE}
+       AND (state='pending' OR (state='processing' AND lease_expires_at<NOW()))
+     RETURNING *`);
+  const intent = (claim as any).rows?.[0];
+  return intent ? executeClaimedValidation(intentId, intent, claimToken, lane.selectCurrent, deps, lane) : "not_found";
+}
+
+/** One claimed intent, one owner of the paid call: every purpose shares these receipts, claims and reservations. */
+async function executeClaimedValidation(
+  intentId: string, intent: any, claimToken: string, selectCurrent: SelectCurrent,
+  deps: ValidationIntentWorkerDeps, lane?: NationwideCheckLane,
+): Promise<"completed" | "deferred" | "superseded" | "failed" | "not_found"> {
   if (!await selectCurrent(Number(intent.contact_id),String(intent.normalized_email_token_hash))) {
     await db.execute(sql`
       UPDATE validation_intents SET state='blocked',terminal_code='canonical_target_selection_required',
@@ -548,6 +592,15 @@ export async function processValidationIntent(
       WHERE id=${intentId}::uuid AND claim_token=${claimToken}::uuid`);
     return "deferred";
   }
+  // A catch-all answer is final for its reuse window. Asking again costs another credit for the same answer.
+  const catchAll = await findCurrentCatchAll(tokenHash!, policy.validationTtlDays);
+  if (catchAll) {
+    await releaseCanonicalAddressValidation(addressOwner);
+    await db.execute(sql`UPDATE validation_intents SET state='completed',operation_id=${catchAll.operationId}::uuid,
+      terminal_code='catch_all_result_reused',claim_token=NULL,lease_expires_at=NULL,completed_at=NOW(),updated_at=NOW()
+      WHERE id=${intentId}::uuid AND claim_token=${claimToken}::uuid`);
+    return "completed";
+  }
   const operationKey = `validation-intent:${intentId}:attempt:${Number(intent.attempt_count)}`;
   const recentAttempts = (await db.execute(sql`SELECT count(*)::int n FROM provider_operations op
     JOIN provider_attempts attempt ON attempt.operation_id=op.id
@@ -581,7 +634,7 @@ export async function processValidationIntent(
   // Usage accounting and operation ownership commit together. This reservation
   // records in-flight work and supports idempotent reconciliation; it is not a
   // local credit ceiling.
-  const allocation = await db.execute(sql`
+  const reserve = (executor: any) => executor.execute(sql`
     WITH reservation AS (
       UPDATE provider_controls
          SET reserved_units = reserved_units + 1, version = version + 1, updated_at = NOW()
@@ -596,13 +649,26 @@ export async function processValidationIntent(
       FROM reservation
     RETURNING id
   `);
+  // A nationwide check takes its credit in the same transaction, so a limit can never be passed by parallel work.
+  const CREDIT_LIMIT = "NATIONWIDE_CREDIT_LIMIT", NO_RESERVATION = "NATIONWIDE_RESERVATION_UNAVAILABLE";
+  let limitReached = false;
+  const allocation = !lane ? await reserve(db) : await db.transaction(async tx => {
+    if (!await lane.takeCredit(tx)) throw new Error(CREDIT_LIMIT);
+    const reserved = await reserve(tx);
+    if (!(reserved as any).rows?.[0]) throw new Error(NO_RESERVATION);
+    return reserved;
+  }).catch((error: any) => {
+    if (error?.message !== CREDIT_LIMIT && error?.message !== NO_RESERVATION) throw error;
+    limitReached = error.message === CREDIT_LIMIT;
+    return { rows: [] };
+  });
   const operationId = (allocation as any).rows?.[0]?.id;
   if (!operationId) {
     await releaseCanonicalAddressValidation(addressOwner);
     await db.execute(sql`
       UPDATE validation_intents
          SET state = 'pending', enqueue_state = 'deferred',
-             terminal_code = 'provider_control_unavailable', lease_expires_at = NULL,
+             terminal_code = ${limitReached ? "nationwide_credit_limit_reached" : "provider_control_unavailable"}, lease_expires_at = NULL,
              claim_token = NULL, updated_at = NOW()
        WHERE id = ${intentId}::uuid AND claim_token = ${claimToken}::uuid
     `);
@@ -664,6 +730,7 @@ export async function processValidationIntent(
        WHERE id=${intentId}::uuid AND claim_token=${claimToken}::uuid
     `);
     await releaseCanonicalAddressValidation(addressOwner);
+    if (lane) await lane.returnCredit();
     return "failed";
   }
   let result;
@@ -678,6 +745,9 @@ export async function processValidationIntent(
   const positive = result.status === "valid" && !result.reason && result.outcome === "completed";
   const providerCompleted = result.outcome === "completed" && !result.reason;
   const negative = providerCompleted && ["invalid","unsafe"].includes(result.status);
+  const label = completedCheckLabel(result);
+  // Valid, unsafe and catch-all answers are final. An unknown answer keeps the existing bounded retry.
+  const settled = positive || negative || label === "catch_all";
   const definitiveResponse = providerCompleted || ["http_4xx","http_5xx"].includes(result.reason ?? "");
   const observationOutcome = positive ? "valid" : negative ? "invalid" : (() => {
     const candidate = result.reason ?? result.status ?? "unknown";
@@ -701,6 +771,10 @@ export async function processValidationIntent(
             ${contact.id}, ${tokenHash}, ${intent.subject_generation},
             ${observationOutcome}, ${!positive && !negative}, NOW())
   `);
+  if (label) await recordEmailCheckResult({
+    operationId: String(operationId), emailTokenHash: tokenHash!, label,
+    providerStatus: result.providerStatus, subStatus: result.subStatus,
+  });
   await db.execute(sql`
     UPDATE provider_attempts
        SET outcome = ${providerCompleted ? "completed" : "retryable_failed"},
@@ -740,8 +814,8 @@ export async function processValidationIntent(
   `);
   await db.execute(sql`
     UPDATE validation_intents
-        SET state = ${positive || negative ? "completed" : definitiveResponse ? "pending" : "blocked"},
-           enqueue_state=${positive || negative ? "enqueued" : "deferred"},
+        SET state = ${settled ? "completed" : definitiveResponse ? "pending" : "blocked"},
+           enqueue_state=${settled ? "enqueued" : "deferred"},
            next_attempt_at=NOW()+INTERVAL '5 minutes',
            operation_id = ${operationId}::uuid,
             terminal_code = ${positive ? null : (providerCompleted ? (result.reason ?? "non_positive") : "ambiguous_billing")},
@@ -749,7 +823,7 @@ export async function processValidationIntent(
            updated_at = NOW()
      WHERE id = ${intentId}::uuid AND claim_token = ${claimToken}::uuid
   `);
-  return positive || negative ? "completed" : "deferred";
+  return settled ? "completed" : "deferred";
   } finally {
     // Token-fenced release is safe on every exit; ambiguous dispatched I/O
     // deliberately remains owned for reconciliation.

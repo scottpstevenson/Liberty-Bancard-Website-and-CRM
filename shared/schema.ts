@@ -552,6 +552,7 @@ export const providerOperations = pgTable("provider_operations", {
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 }, (table) => [
   index("provider_operations_outscraper_budget_idx").on(table.createdAt).where(sql`${table.provider}='outscraper'`),
+  index("provider_operations_zerobounce_day_idx").on(table.createdAt).where(sql`${table.provider}='zerobounce'`),
   uniqueIndex("provider_operations_idempotency_schema_uidx").on(table.provider, table.idempotencyKey),
   uniqueIndex("provider_operations_provider_request_uidx").on(table.provider, table.providerRequestId)
     .where(sql`${table.providerRequestId} IS NOT NULL`),
@@ -740,6 +741,39 @@ export const zerobounceAmbiguousRecoveries = pgTable("zerobounce_ambiguous_recov
   check("zerobounce_ambiguous_recoveries_hash_check", sql`${table.emailTokenHash} ~ '^[a-f0-9]{64}$'`),
   check("zerobounce_ambiguous_recoveries_state_check", sql`${table.state} IN ('authorized','consumed','revoked')`),
   index("zerobounce_ambiguous_recoveries_authorization_idx").on(table.authorizationKey, table.state),
+]);
+
+// ZeroBounce's exact answer beside its append-only receipt. A label never authorizes a send.
+export const emailCheckResults = pgTable("email_check_results", {
+  operationId: uuid("operation_id").primaryKey().references(() => providerOperations.id, { onDelete: "restrict" }),
+  emailTokenHash: text("email_token_hash").notNull(),
+  label: text("label").notNull(),
+  providerStatus: text("provider_status"),
+  providerSubStatus: text("provider_sub_status"),
+  checkedAt: timestamp("checked_at", { withTimezone: true }).notNull().defaultNow(),
+}, table => [
+  check("email_check_results_hash_check", sql`${table.emailTokenHash} ~ '^[a-f0-9]{64}$'`),
+  check("email_check_results_label_check", sql`${table.label} IN ('valid','shared_inbox','catch_all','unknown','invalid','spam_trap','abuse','disposable','global_suppression','do_not_mail')`),
+  index("email_check_results_address_idx").on(table.emailTokenHash, table.checkedAt.desc()),
+]);
+
+// One bounded nationwide email-checking run. credits_used can never pass credit_limit.
+export const nationwideEmailCheckRuns = pgTable("nationwide_email_check_runs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  state: text("state").notNull().default("running"),
+  creditLimit: integer("credit_limit").notNull(),
+  creditsUsed: integer("credits_used").notNull().default(0),
+  processed: integer("processed").notNull().default(0),
+  stopReason: text("stop_reason"),
+  startedBy: text("started_by").notNull(),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+}, table => [
+  check("nationwide_email_check_runs_state_check", sql`${table.state} IN ('running','finished','stopped')`),
+  check("nationwide_email_check_runs_limit_check", sql`${table.creditLimit} > 0`),
+  check("nationwide_email_check_runs_used_check", sql`${table.creditsUsed} >= 0 AND ${table.creditsUsed} <= ${table.creditLimit}`),
+  uniqueIndex("nationwide_email_check_runs_single_uidx").on(table.state).where(sql`state = 'running'`),
 ]);
 
 // CRO-03 durable enrichment factory. Membership/evidence rows are immutable;
