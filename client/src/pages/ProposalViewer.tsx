@@ -21,6 +21,7 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { trackPhoneCallClick } from "@/lib/analytics";
+import { PublicThemeShell } from "@/components/PublicThemeShell";
 
 interface PlanData {
   name: string;
@@ -102,7 +103,12 @@ const planBgColors: Record<string, string> = {
   tieredReduction: "bg-amber-50",
 };
 
+/** A customer document with a fixed light design, so it stays light when the phone or computer uses dark mode. */
 export default function ProposalViewer() {
+  return <PublicThemeShell><ProposalDocument /></PublicThemeShell>;
+}
+
+function ProposalDocument() {
   const { token } = useParams<{ token: string }>();
 
   const { data: proposal, isLoading, error } = useQuery<ProposalData>({
@@ -120,7 +126,7 @@ export default function ProposalViewer() {
       <div className="min-h-screen flex items-center justify-center bg-slate-50" data-testid="proposal-loading">
         <div className="text-center">
           <Loader2 className="w-8 h-8 animate-spin text-sky-500 mx-auto mb-4" />
-          <p className="text-slate-600">Loading your savings proposal...</p>
+          <p className="text-slate-600">Loading your proposal…</p>
         </div>
       </div>
     );
@@ -131,9 +137,9 @@ export default function ProposalViewer() {
       <div className="min-h-screen flex items-center justify-center bg-slate-50" data-testid="proposal-not-found">
         <div className="text-center max-w-md px-6">
           <AlertTriangle className="w-12 h-12 text-amber-500 mx-auto mb-4" />
-          <h1 className="text-2xl font-bold text-slate-900 mb-2">Proposal Not Found</h1>
+          <h1 className="text-2xl font-bold text-slate-900 mb-2">Proposal not found</h1>
           <p className="text-slate-600 mb-6">
-            This proposal link may have expired or is invalid. Please contact us for a new proposal.
+            This link has expired or was copied incompletely. Call us and we will send you a new proposal.
           </p>
           <Button className="gap-2" data-testid="button-call-us" asChild>
             <a href="tel:7863759726" onClick={() => trackPhoneCallClick({ sourcePage: "/proposal" })}>
@@ -159,49 +165,49 @@ export default function ProposalViewer() {
             <span className="text-sky-400 font-semibold text-sm tracking-wide uppercase">Liberty Bancard</span>
           </div>
           <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold mb-2" data-testid="text-proposal-heading">
-            Your Savings Proposal
+            Your savings proposal
           </h1>
-          <p className="text-slate-400 text-lg" data-testid="text-proposal-merchant-name">
+          <p className="text-slate-300 text-lg" data-testid="text-proposal-merchant-name">
             Prepared for {proposal.merchantName}
           </p>
           {proposal.generatedAt && (
-            <p className="text-slate-500 text-sm mt-1">
-              Generated {new Date(proposal.generatedAt).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}
+            <p className="text-slate-300 text-sm mt-1">
+              {new Date(proposal.generatedAt).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}
             </p>
           )}
         </div>
       </header>
 
       <main className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-8">
-        <Card data-testid="card-current-costs">
+        <Card className="border-border" data-testid="card-current-costs">
           <CardHeader>
             <CardTitle className="text-lg flex items-center gap-2 text-red-600">
               <AlertTriangle className="w-5 h-5" />
-              What You're Currently Paying
+              What you pay now
             </CardTitle>
           </CardHeader>
           <CardContent>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
               <div className="text-center p-4 rounded-lg bg-red-50 border border-red-100">
-                <div className="text-xs text-slate-500 mb-1">Monthly Volume</div>
+                <div className="text-xs text-slate-600 mb-1">Monthly card sales</div>
                 <div className="text-xl font-bold text-slate-900" data-testid="text-pub-current-volume">
                   {formatCurrency(currentState.monthlyVolume)}
                 </div>
               </div>
               <div className="text-center p-4 rounded-lg bg-red-50 border border-red-100">
-                <div className="text-xs text-slate-500 mb-1">Effective Rate</div>
+                <div className="text-xs text-slate-600 mb-1">Effective rate</div>
                 <div className="text-xl font-bold text-red-600" data-testid="text-pub-current-rate">
                   {currentState.effectiveRate}
                 </div>
               </div>
               <div className="text-center p-4 rounded-lg bg-red-50 border border-red-100">
-                <div className="text-xs text-slate-500 mb-1">Monthly Fees</div>
+                <div className="text-xs text-slate-600 mb-1">Monthly fees</div>
                 <div className="text-xl font-bold text-red-600" data-testid="text-pub-current-monthly">
                   {formatCurrencyExact(currentState.monthlyFees)}
                 </div>
               </div>
               <div className="text-center p-4 rounded-lg bg-red-50 border border-red-100">
-                <div className="text-xs text-slate-500 mb-1">Annual Fees</div>
+                <div className="text-xs text-slate-600 mb-1">Yearly fees</div>
                 <div className="text-xl font-bold text-red-600" data-testid="text-pub-current-annual">
                   {formatCurrency(currentState.annualFees)}
                 </div>
@@ -210,7 +216,7 @@ export default function ProposalViewer() {
 
             {currentState.topIssues && currentState.topIssues.length > 0 && (
               <div className="border-t pt-4">
-                <h3 className="text-sm font-semibold text-slate-900 mb-3">Problems We Found in Your Statement</h3>
+                <h3 className="text-sm font-semibold text-slate-900 mb-3">What we found in your statement</h3>
                 <ul className="space-y-2">
                   {currentState.topIssues.map((issue, i) => (
                     <li key={i} className="text-sm text-slate-600 flex items-start gap-2">
@@ -224,7 +230,7 @@ export default function ProposalViewer() {
 
             {feeBreakdown?.hiddenFees && feeBreakdown.hiddenFees.length > 0 && (
               <div className="border-t pt-4 mt-4">
-                <h3 className="text-sm font-semibold text-slate-900 mb-3">Hidden Fees You're Paying</h3>
+                <h3 className="text-sm font-semibold text-slate-900 mb-3">Extra fees on your statement</h3>
                 <div className="flex flex-wrap gap-2">
                   {feeBreakdown.hiddenFees.map((fee, i) => (
                     <Badge key={i} variant="outline" className="text-red-600 border-red-200 bg-red-50">
@@ -240,7 +246,7 @@ export default function ProposalViewer() {
         <div>
           <div className="flex items-center gap-2 mb-2">
             <Star className="w-5 h-5 text-sky-500" />
-            <h2 className="text-xl font-bold text-slate-900">Your Pricing Options</h2>
+            <h2 className="text-xl font-bold text-slate-900">Your pricing options</h2>
           </div>
           {proposal.recommendedReason && (
             <p className="text-sm text-slate-600 mb-4">
@@ -258,12 +264,12 @@ export default function ProposalViewer() {
               return (
                 <Card
                   key={plan.shortName}
-                  className={`relative overflow-hidden ${isRecommended ? "ring-2 ring-sky-500 shadow-lg" : "shadow"}`}
+                  className={`border-border relative overflow-hidden ${isRecommended ? "ring-2 ring-sky-500 shadow-lg" : "shadow"}`}
                   data-testid={`card-pub-plan-${plan.shortName}`}
                 >
                   {isRecommended && (
-                    <div className="bg-sky-500 text-white text-center py-1.5 text-xs font-semibold tracking-wide uppercase">
-                      Recommended For You
+                    <div className="bg-sky-700 text-white text-center py-1.5 text-xs font-semibold">
+                      Recommended for you
                     </div>
                   )}
                   <CardHeader className="pb-3">
@@ -271,11 +277,11 @@ export default function ProposalViewer() {
                       <PlanIcon className={`w-5 h-5 ${colorClass}`} />
                       {plan.name}
                     </CardTitle>
-                    <p className="text-sm text-slate-500 italic">"{plan.headline}"</p>
+                    <p className="text-sm text-slate-600">{plan.headline}</p>
                   </CardHeader>
                   <CardContent className="space-y-4">
                     <div className={`text-center p-5 rounded-lg ${bgClass}`}>
-                      <div className="text-xs text-slate-500 mb-1">Your New Rate</div>
+                      <div className="text-xs text-slate-600 mb-1">Your new rate</div>
                       <div className={`text-4xl font-bold ${colorClass}`} data-testid={`text-pub-rate-${plan.shortName}`}>
                         {plan.effectiveRate}
                       </div>
@@ -283,14 +289,14 @@ export default function ProposalViewer() {
 
                     <div className="grid grid-cols-2 gap-3">
                       <div className="text-center p-3 rounded-lg border bg-emerald-50 border-emerald-100">
-                        <div className="text-xs text-slate-500">{plan.monthlySavings < 0 ? "Additional monthly cost" : "Monthly savings"}</div>
-                        <div className="text-lg font-bold text-emerald-600" data-testid={`text-pub-monthly-savings-${plan.shortName}`}>
+                        <div className="text-xs text-slate-600">{plan.monthlySavings < 0 ? "Additional monthly cost" : "Monthly savings"}</div>
+                        <div className="text-lg font-bold text-emerald-700" data-testid={`text-pub-monthly-savings-${plan.shortName}`}>
                           {formatCurrency(Math.abs(plan.monthlySavings))}
                         </div>
                       </div>
                       <div className="text-center p-3 rounded-lg border bg-emerald-50 border-emerald-100">
-                        <div className="text-xs text-slate-500">{plan.annualSavings < 0 ? "Additional annual cost" : "Annual savings"}</div>
-                        <div className="text-lg font-bold text-emerald-600" data-testid={`text-pub-annual-savings-${plan.shortName}`}>
+                        <div className="text-xs text-slate-600">{plan.annualSavings < 0 ? "Additional yearly cost" : "Yearly savings"}</div>
+                        <div className="text-lg font-bold text-emerald-700" data-testid={`text-pub-annual-savings-${plan.shortName}`}>
                           {formatCurrency(Math.abs(plan.annualSavings))}
                         </div>
                       </div>
@@ -334,7 +340,7 @@ export default function ProposalViewer() {
                     )}
 
                     <div className="border-t pt-3">
-                      <div className="text-xs text-slate-500">Best For</div>
+                      <div className="text-xs text-slate-600">Best for</div>
                       <div className="text-sm font-medium text-slate-900">{plan.bestFor}</div>
                     </div>
                   </CardContent>
@@ -345,11 +351,11 @@ export default function ProposalViewer() {
         </div>
 
         {proposal.recommendedTerminal && (
-          <Card data-testid="card-terminal-recommendation">
+          <Card className="border-border" data-testid="card-terminal-recommendation">
             <CardContent className="p-6">
               <h3 className="text-sm font-semibold text-slate-900 mb-2 flex items-center gap-2">
                 <Shield className="w-4 h-4 text-sky-500" />
-                Recommended Terminal
+                Recommended terminal
               </h3>
               <p className="text-sm text-slate-600">{proposal.recommendedTerminal}</p>
             </CardContent>
@@ -359,10 +365,10 @@ export default function ProposalViewer() {
         <Card className="border-sky-200 bg-sky-50" data-testid="card-cta">
           <CardContent className="p-6 sm:p-8 text-center">
             <h2 className="text-2xl font-bold text-slate-900 mb-3">
-              Ready to Start Saving?
+              Questions, or ready to go ahead?
             </h2>
             <p className="text-slate-600 mb-6 max-w-lg mx-auto">
-              Schedule a quick 10-minute call with our team. We'll walk you through your options and answer any questions.
+              Call or email us. We will go through the options with you and answer your questions.
             </p>
 
             {urgencyCtas && urgencyCtas.length > 0 && (
@@ -386,7 +392,7 @@ export default function ProposalViewer() {
               <Button size="lg" variant="outline" className="gap-2 w-full sm:w-auto" asChild>
                 <a href="mailto:sales@libertybancard.com" data-testid="link-proposal-email">
                   <Mail className="w-4 h-4" />
-                  Email Us
+                  Email us
                 </a>
               </Button>
             </div>
@@ -394,13 +400,13 @@ export default function ProposalViewer() {
         </Card>
 
         {complianceDisclaimer && (
-          <p className="text-xs text-slate-400 text-center px-4 pb-8" data-testid="text-compliance-disclaimer">
+          <p className="text-xs text-slate-600 text-center px-4 pb-8" data-testid="text-compliance-disclaimer">
             {complianceDisclaimer}
           </p>
         )}
 
         <footer className="text-center pb-8">
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-slate-600">
             © {new Date().getFullYear()} Liberty Bancard. All rights reserved.
           </p>
         </footer>

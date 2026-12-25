@@ -6,10 +6,18 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Loader2, Mail, Lock, Shield, Handshake, CheckCircle } from "lucide-react";
 import logoBlue from "@/assets/logo-blue.png";
+import logoWhite from "@/assets/logo-white-420.png";
 import { SEO } from "@/components/SEO";
 import { captureAuthActionToken } from "@/lib/auth-action-fragment";
 
 type PartnerLoginView = "login" | "forgot" | "reset" | "set-password";
+
+function PartnerLogo(props: { "data-testid": string }) {
+  return <span {...props}>
+    <img src={logoBlue} alt="Liberty Bancard" className="h-12 object-contain dark:hidden" />
+    <img src={logoWhite} alt="Liberty Bancard" className="hidden h-12 object-contain dark:block" />
+  </span>;
+}
 
 export default function PartnerLogin() {
   const [initialAction] = useState(() => {
@@ -56,12 +64,12 @@ export default function PartnerLogin() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.message || "Login failed. Please check your credentials.");
+        setError(data.message || "Sign in failed. Check your email and password.");
         return;
       }
       window.location.replace("/partner-portal");
     } catch {
-      setError("Network error — please try again.");
+      setError("Not sent. Check your connection and try again.");
     } finally {
       setSubmitting(false);
     }
@@ -79,12 +87,12 @@ export default function PartnerLogin() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.message || "Something went wrong.");
+        setError(data.message || "The link was not sent. Try again.");
         return;
       }
       setForgotSubmitted(true);
     } catch {
-      setError("Network error — please try again.");
+      setError("Not sent. Check your connection and try again.");
     } finally {
       setSubmitting(false);
     }
@@ -110,12 +118,12 @@ export default function PartnerLogin() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.message || "Reset failed. The link may have expired.");
+        setError(data.message || "Your password was not saved. The link may have expired; ask for a new one.");
         return;
       }
       setResetSuccess(true);
     } catch {
-      setError("Network error — please try again.");
+      setError("Not sent. Check your connection and try again.");
     } finally {
       setSubmitting(false);
     }
@@ -141,12 +149,12 @@ export default function PartnerLogin() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.message || "Failed to set password. The invite link may have expired.");
+        setError(data.message || "Your password was not saved. The invitation may have expired; ask Liberty for a new one.");
         return;
       }
       setResetSuccess(true);
     } catch {
-      setError("Network error — please try again.");
+      setError("Not sent. Check your connection and try again.");
     } finally {
       setSubmitting(false);
     }
@@ -160,23 +168,23 @@ export default function PartnerLogin() {
         <div className="w-full max-w-md space-y-6">
           <div className="flex flex-col items-center gap-3">
             <Link href="/">
-              <img src={logoBlue} alt="Liberty Bancard" className="h-12 object-contain cursor-pointer" data-testid="logo-partner-login" />
+              <PartnerLogo data-testid="logo-partner-login" />
             </Link>
             <div className="flex items-center gap-2 text-muted-foreground">
               <Handshake className="w-4 h-4" />
-              <span className="text-sm">Partner Portal — Set Your Password</span>
+              <span className="text-sm">Partner portal</span>
             </div>
           </div>
 
-          <Card>
+          <Card className="border-border">
             <CardHeader className="space-y-1">
               <h1 className="font-semibold leading-none tracking-tight text-2xl text-center" data-testid="text-set-password-title">
-                {resetSuccess ? "Password Set!" : "Create Your Password"}
+                {resetSuccess ? "Password saved" : "Create your password"}
               </h1>
               <CardDescription className="text-center">
                 {resetSuccess
-                  ? "Your account is ready. You can now log in to your partner portal."
-                  : "Choose a secure password to activate your partner account."}
+                  ? "Your account is ready. You can sign in now."
+                  : "Choose a password for your partner account."}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -184,7 +192,7 @@ export default function PartnerLogin() {
                 <div className="text-center space-y-4">
                   <CheckCircle className="w-12 h-12 text-green-500 mx-auto" />
                   <Button className="w-full" onClick={() => setView("login")} data-testid="button-go-to-login">
-                    Sign In Now
+                    Sign in
                   </Button>
                 </div>
               ) : (
@@ -195,7 +203,7 @@ export default function PartnerLogin() {
                     </div>
                   )}
                   <div className="space-y-2">
-                    <Label htmlFor="new-password">New Password</Label>
+                    <Label htmlFor="new-password">New password</Label>
                     <div className="relative">
                       <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                       <Input
@@ -212,7 +220,7 @@ export default function PartnerLogin() {
                     </div>
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="confirm-password">Confirm Password</Label>
+                    <Label htmlFor="confirm-password">Confirm password</Label>
                     <div className="relative">
                       <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                       <Input
@@ -229,7 +237,7 @@ export default function PartnerLogin() {
                     </div>
                   </div>
                   <Button type="submit" className="w-full" disabled={submitting} data-testid="button-set-password">
-                    {submitting ? <><Loader2 className="w-4 h-4 animate-spin mr-2" />Setting password...</> : "Set Password & Activate Account"}
+                    {submitting ? <><Loader2 className="w-4 h-4 animate-spin mr-2" />Saving password…</> : "Save password"}
                   </Button>
                 </form>
               )}
@@ -249,23 +257,23 @@ export default function PartnerLogin() {
         <div className="w-full max-w-md space-y-6">
           <div className="flex flex-col items-center gap-3">
             <Link href="/">
-              <img src={logoBlue} alt="Liberty Bancard" className="h-12 object-contain cursor-pointer" data-testid="logo-partner-reset" />
+              <PartnerLogo data-testid="logo-partner-reset" />
             </Link>
             <div className="flex items-center gap-2 text-muted-foreground">
               <Handshake className="w-4 h-4" />
-              <span className="text-sm">Partner Portal — Reset Password</span>
+              <span className="text-sm">Partner portal</span>
             </div>
           </div>
 
-          <Card>
+          <Card className="border-border">
             <CardHeader className="space-y-1">
               <h1 className="font-semibold leading-none tracking-tight text-2xl text-center" data-testid="text-reset-title">
-                {resetSuccess ? "Password Reset!" : "Set New Password"}
+                {resetSuccess ? "Password saved" : "Choose a new password"}
               </h1>
               <CardDescription className="text-center">
                 {resetSuccess
-                  ? "Your password has been updated. You can now log in."
-                  : "Enter your new password below."}
+                  ? "You can sign in with your new password."
+                  : "You will use it the next time you sign in."}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -273,7 +281,7 @@ export default function PartnerLogin() {
                 <div className="text-center space-y-4">
                   <CheckCircle className="w-12 h-12 text-green-500 mx-auto" />
                   <Button className="w-full" onClick={() => { setResetSuccess(false); setView("login"); }} data-testid="button-go-to-login-reset">
-                    Sign In Now
+                    Sign in
                   </Button>
                 </div>
               ) : (
@@ -284,7 +292,7 @@ export default function PartnerLogin() {
                     </div>
                   )}
                   <div className="space-y-2">
-                    <Label htmlFor="reset-password">New Password</Label>
+                    <Label htmlFor="reset-password">New password</Label>
                     <div className="relative">
                       <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                       <Input
@@ -301,7 +309,7 @@ export default function PartnerLogin() {
                     </div>
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="reset-confirm">Confirm Password</Label>
+                    <Label htmlFor="reset-confirm">Confirm password</Label>
                     <div className="relative">
                       <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                       <Input
@@ -318,10 +326,10 @@ export default function PartnerLogin() {
                     </div>
                   </div>
                   <Button type="submit" className="w-full" disabled={submitting} data-testid="button-reset-password">
-                    {submitting ? <><Loader2 className="w-4 h-4 animate-spin mr-2" />Resetting...</> : "Reset Password"}
+                    {submitting ? <><Loader2 className="w-4 h-4 animate-spin mr-2" />Saving password…</> : "Save password"}
                   </Button>
                   <Button variant="ghost" className="w-full text-sm" type="button" onClick={() => setView("login")} data-testid="button-back-to-login">
-                    Back to Sign In
+                    Back to sign in
                   </Button>
                 </form>
               )}
@@ -341,23 +349,23 @@ export default function PartnerLogin() {
         <div className="w-full max-w-md space-y-6">
           <div className="flex flex-col items-center gap-3">
             <Link href="/">
-              <img src={logoBlue} alt="Liberty Bancard" className="h-12 object-contain cursor-pointer" data-testid="logo-partner-forgot" />
+              <PartnerLogo data-testid="logo-partner-forgot" />
             </Link>
             <div className="flex items-center gap-2 text-muted-foreground">
               <Handshake className="w-4 h-4" />
-              <span className="text-sm">Partner Portal — Password Recovery</span>
+              <span className="text-sm">Partner portal</span>
             </div>
           </div>
 
-          <Card>
+          <Card className="border-border">
             <CardHeader className="space-y-1">
               <h1 className="font-semibold leading-none tracking-tight text-2xl text-center" data-testid="text-forgot-title">
-                {forgotSubmitted ? "Check Your Email" : "Reset Your Password"}
+                {forgotSubmitted ? "Check your email" : "Reset your password"}
               </h1>
               <CardDescription className="text-center">
                 {forgotSubmitted
-                  ? "If an account with that email exists, we've sent a reset link. Check your inbox."
-                  : "Enter your partner account email and we'll send you a reset link."}
+                  ? "If that email has a partner account, we sent it a link to choose a new password."
+                  : "Enter your partner account email and we will send you a link."}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -369,7 +377,7 @@ export default function PartnerLogin() {
                     </div>
                   )}
                   <div className="space-y-2">
-                    <Label htmlFor="forgot-email">Email Address</Label>
+                    <Label htmlFor="forgot-email">Email address</Label>
                     <div className="relative">
                       <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                       <Input
@@ -386,17 +394,17 @@ export default function PartnerLogin() {
                     </div>
                   </div>
                   <Button type="submit" className="w-full" disabled={submitting} data-testid="button-send-reset">
-                    {submitting ? <><Loader2 className="w-4 h-4 animate-spin mr-2" />Sending...</> : "Send Reset Link"}
+                    {submitting ? <><Loader2 className="w-4 h-4 animate-spin mr-2" />Sending…</> : "Send reset link"}
                   </Button>
                   <Button variant="ghost" className="w-full text-sm" type="button" onClick={() => setView("login")} data-testid="button-back-to-login-forgot">
-                    Back to Sign In
+                    Back to sign in
                   </Button>
                 </form>
               ) : (
                 <div className="text-center space-y-4">
                   <CheckCircle className="w-12 h-12 text-green-500 mx-auto" />
                   <Button variant="outline" className="w-full" onClick={() => { setForgotSubmitted(false); setView("login"); }} data-testid="button-back-after-forgot">
-                    Back to Sign In
+                    Back to sign in
                   </Button>
                 </div>
               )}
@@ -415,20 +423,20 @@ export default function PartnerLogin() {
       <div className="w-full max-w-md space-y-6">
         <div className="flex flex-col items-center gap-3">
           <Link href="/">
-            <img src={logoBlue} alt="Liberty Bancard" className="h-12 object-contain cursor-pointer" data-testid="logo-partner-login-main" />
+            <PartnerLogo data-testid="logo-partner-login-main" />
           </Link>
           <div className="flex items-center gap-2 text-muted-foreground">
             <Shield className="w-4 h-4" />
-              <span className="text-sm">Partner Portal — Secure Login</span>
-              {initialAction.legacy && <span className="text-xs text-muted-foreground">That legacy link cannot be used. Please request a new secure link.</span>}
+              <span className="text-sm">Partner portal</span>
+              {initialAction.legacy && <span className="text-sm text-muted-foreground" role="status">That link no longer works. Use “Forgot password?” to get a new one.</span>}
           </div>
         </div>
 
-        <Card>
+        <Card className="border-border">
           <CardHeader className="space-y-1">
-            <h1 className="font-semibold leading-none tracking-tight text-2xl text-center" data-testid="text-partner-login-title">Partner Sign In</h1>
+            <h1 className="font-semibold leading-none tracking-tight text-2xl text-center" data-testid="text-partner-login-title">Partner sign in</h1>
             <CardDescription className="text-center">
-              Access your partner dashboard, referrals, and commission reports
+              See your referrals and commissions
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -478,7 +486,7 @@ export default function PartnerLogin() {
               <div className="flex justify-end">
                 <button
                   type="button"
-                  className="text-sm text-primary underline-offset-4 hover:underline"
+                  className="min-h-11 text-sm text-primary underline-offset-4 hover:underline"
                   onClick={() => { setError(""); setView("forgot"); }}
                   data-testid="link-partner-forgot-password"
                 >
@@ -488,9 +496,9 @@ export default function PartnerLogin() {
 
               <Button type="submit" className="w-full" disabled={submitting} data-testid="button-partner-login">
                 {submitting ? (
-                  <><Loader2 className="w-4 h-4 animate-spin mr-2" />Signing in...</>
+                  <><Loader2 className="w-4 h-4 animate-spin mr-2" />Signing in…</>
                 ) : (
-                  "Sign In"
+                  "Sign in"
                 )}
               </Button>
             </form>
@@ -499,7 +507,7 @@ export default function PartnerLogin() {
               <div className="absolute inset-0 flex items-center">
                 <span className="w-full border-t border-border" />
               </div>
-              <div className="relative flex justify-center text-xs uppercase">
+              <div className="relative flex justify-center text-xs">
                 <span className="bg-card px-2 text-muted-foreground">or</span>
               </div>
             </div>

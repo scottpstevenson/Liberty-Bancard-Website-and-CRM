@@ -84,7 +84,7 @@ export async function getApprovedSincePage(db: Queryable, opts: { since: Date | 
      WHERE ud.decision = 'approve' AND ud.created_at >= $1`, [opts.since]);
   const total = Number(countRows[0]?.n ?? 0);
   const { rows } = await db.query(
-    `SELECT ud.*, ${decisionRevisionSql('ud')} AS decision_revision, d.stage AS deal_stage, d.contact_id AS deal_contact_id, c.first_name, c.last_name, c.company_name
+    `SELECT ud.*, ${decisionRevisionSql('ud')} AS decision_revision, d.stage AS deal_stage, d.contact_id AS deal_contact_id, d.total_volume, d.effective_rate, c.first_name, c.last_name, c.company_name
      FROM underwriting_decisions ud
      JOIN deals d ON d.id = ud.deal_id AND ${productionDealSql("d")}
      LEFT JOIN contacts c ON c.id = d.contact_id

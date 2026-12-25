@@ -19,6 +19,7 @@ import {
 import { trackMerchantApplication } from "@/lib/tracking";
 import { trackConversion, trackPhoneCallClick } from "@/lib/analytics";
 import { useToast } from "@/hooks/use-toast";
+import { formatMoney } from "@shared/crm-format";
 import { PEWC_DISCLOSURE_TEXT, PEWC_DISCLOSURE_VERSION } from "@shared/consent-disclosures";
 import {
   Select,
@@ -51,6 +52,8 @@ const csrfHeader = (): Record<string, string> => { const t = getCsrfToken(); ret
 const DRAFT_KEY = "merchant_app_draft";
 
 const TOTAL_STEPS = merchantApplicationSteps.length;
+/** Shows a plain number as money on the review step; anything else is shown as typed. */
+const asMoney = (value: string) => /^\$?[\d,]+(\.\d+)?$/.test(value.trim()) ? formatMoney(value.replace(/[$,]/g, "")) : value;
 
 const BUSINESS_TYPES = [
   "Sole Proprietorship",
@@ -198,8 +201,11 @@ export default function MerchantApplication() {
           if (mutated) {
             guardedLocalDraft.set(DRAFT_KEY, JSON.stringify(parsed));
           }
-          setHasDraft(true);
-          setDraftTime(parsed.lastSaved || null);
+          // The page saves a blank draft as soon as it opens; only offer one that holds an answer.
+          if (parsed.currentStep > 1 || parsed.formData.legalBusinessName || parsed.formData.businessEmail || parsed.formData.ownerFirstName) {
+            setHasDraft(true);
+            setDraftTime(parsed.lastSaved || null);
+          }
         }
       } catch {
         guardedLocalDraft.remove(DRAFT_KEY);
@@ -839,8 +845,8 @@ export default function MerchantApplication() {
       await completeSubmission(data);
     } catch (error: any) {
       toast({
-        title: "Something went wrong",
-        description: error.message || "Please try again or call us at 786-375-9726.",
+        title: "We could not confirm your application",
+        description: `${String(error.message || "The connection failed").replace(/[.\s]*$/, ".")} Your answers are still on this page. Try again, or call 786-375-9726.`,
         variant: "destructive",
       });
     } finally {
@@ -1079,7 +1085,7 @@ export default function MerchantApplication() {
                   <p className="text-sm font-medium text-foreground">You have a saved draft</p>
                   {draftTime && (
                     <p className="text-xs text-muted-foreground">
-                      Last saved {new Date(draftTime).toLocaleString()}
+                      Last saved {new Date(draftTime).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}
                     </p>
                   )}
                 </div>
@@ -1103,17 +1109,17 @@ export default function MerchantApplication() {
                 />
               </div>
             </div>
-            <div className="flex items-center justify-between gap-2 mb-6">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 mb-6">
               <p className="text-xs text-muted-foreground">
                 Step {currentStep} of {TOTAL_STEPS}: <span className="font-medium text-foreground">{stepInfo[currentStep - 1].label}</span>
               </p>
               <div className="flex items-center gap-3">
                 <span
-                  className={`text-xs flex items-center gap-1 transition-opacity duration-500 ${!deviceSaveOk || serverSaveState === "failed" || (serverSaveState === "saved" && savedRevision !== revisionKey) ? "opacity-100 text-amber-600 dark:text-amber-400" : showDraftSaved ? "opacity-100 text-emerald-600 dark:text-emerald-400" : "opacity-0"}`}
+                  className={`text-xs flex items-center gap-1 transition-opacity duration-500 ${!deviceSaveOk || serverSaveState === "failed" || (serverSaveState === "saved" && savedRevision !== revisionKey) ? "opacity-100 text-amber-700 dark:text-amber-400" : showDraftSaved ? "opacity-100 text-emerald-700 dark:text-emerald-400" : "opacity-0"}`}
                   data-testid="text-draft-saved"
                   aria-live="polite"
                 >
-                  <Save className="w-3 h-3" />
+                  <Save className="w-3 h-3 shrink-0" />
                   {!deviceSaveOk && !(serverSaveState === "saved" && savedRevision === revisionKey)
                     ? "Not saved on this device. Keep this page open until you see your confirmation."
                     : serverSaveState === "failed"
@@ -1124,7 +1130,7 @@ export default function MerchantApplication() {
                         ? "Saved on this device. Recent changes reach the server when you continue."
                         : "Saved on this device"}
                 </span>
-                <p className="text-xs text-muted-foreground">{progressPercent}% complete</p>
+                <p className="shrink-0 text-xs text-muted-foreground">{progressPercent}% complete</p>
               </div>
             </div>
 
@@ -1145,13 +1151,13 @@ export default function MerchantApplication() {
                     }`}>
                       {isDone ? <CheckCircle className="w-3.5 h-3.5" /> : <StepIcon className="w-3.5 h-3.5" />}
                     </div>
-                    <span className="text-[10px] text-center leading-tight max-w-[60px]">{step.label}</span>
+                    <span className="text-xs text-center leading-tight">{step.label}</span>
                   </div>
                 );
               })}
             </div>
 
-            <Card data-testid="card-application-form">
+            <Card className="border-border" data-testid="card-application-form">
               <CardContent className="p-6 sm:p-8">
                 <div className="flex items-center gap-3 mb-6">
                   {(() => {
@@ -1177,7 +1183,7 @@ export default function MerchantApplication() {
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
                         <label htmlFor="app-input-legal-business-name" className="text-sm font-medium text-foreground mb-1 block">Legal Business Name *</label>
-                        <Input id="app-input-legal-business-name"
+                        <Input id="app-input-legal-business-name" autoComplete="organization"
                           value={legalBusinessName}
                           onChange={(e) => setLegalBusinessName(e.target.value)}
                           placeholder="ABC Company LLC"
@@ -1212,7 +1218,7 @@ export default function MerchantApplication() {
                       </div>
                       <div>
                         <label htmlFor="app-input-ein" className="text-sm font-medium text-foreground mb-1 block">EIN *</label>
-                        <Input id="app-input-ein"
+                        <Input id="app-input-ein" inputMode="numeric" autoComplete="off"
                           value={ein}
                           onChange={(e) => setEin(e.target.value)}
                           placeholder="XX-XXXXXXX"
@@ -1226,7 +1232,7 @@ export default function MerchantApplication() {
                     </div>
                     <div>
                       <label htmlFor="app-input-business-start-date" className="text-sm font-medium text-foreground mb-1 block">Business Start Date</label>
-                      <Input id="app-input-business-start-date"
+                      <Input id="app-input-business-start-date" inputMode="numeric"
                         value={businessStartDate}
                         onChange={(e) => setBusinessStartDate(e.target.value)}
                         placeholder="MM/DD/YYYY"
@@ -1235,7 +1241,7 @@ export default function MerchantApplication() {
                     </div>
                     <div>
                       <label htmlFor="app-input-business-address" className="text-sm font-medium text-foreground mb-1 block">Business Address *</label>
-                      <Input id="app-input-business-address"
+                      <Input id="app-input-business-address" autoComplete="street-address"
                         value={businessAddress}
                         onChange={(e) => setBusinessAddress(e.target.value)}
                         placeholder="123 Main St"
@@ -1245,7 +1251,7 @@ export default function MerchantApplication() {
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
                       <div>
                         <label htmlFor="app-input-business-city" className="text-sm font-medium text-foreground mb-1 block">City *</label>
-                        <Input id="app-input-business-city"
+                        <Input id="app-input-business-city" autoComplete="address-level2"
                           value={businessCity}
                           onChange={(e) => setBusinessCity(e.target.value)}
                           placeholder="City"
@@ -1254,7 +1260,7 @@ export default function MerchantApplication() {
                       </div>
                       <div>
                         <label htmlFor="app-input-business-state" className="text-sm font-medium text-foreground mb-1 block">State *</label>
-                        <Input id="app-input-business-state"
+                        <Input id="app-input-business-state" autoComplete="address-level1"
                           value={businessState}
                           onChange={(e) => setBusinessState(e.target.value)}
                           placeholder="FL"
@@ -1263,7 +1269,7 @@ export default function MerchantApplication() {
                       </div>
                       <div>
                         <label htmlFor="app-input-business-zip" className="text-sm font-medium text-foreground mb-1 block">ZIP *</label>
-                        <Input id="app-input-business-zip"
+                        <Input id="app-input-business-zip" inputMode="numeric" autoComplete="postal-code"
                           value={businessZip}
                           onChange={(e) => setBusinessZip(e.target.value)}
                           placeholder="33301"
@@ -1274,7 +1280,7 @@ export default function MerchantApplication() {
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
                         <label htmlFor="app-input-business-phone" className="text-sm font-medium text-foreground mb-1 block">Business Phone *</label>
-                        <Input id="app-input-business-phone"
+                        <Input id="app-input-business-phone" type="tel" autoComplete="tel"
                           value={businessPhone}
                           onChange={(e) => setBusinessPhone(e.target.value)}
                           placeholder="(954) 555-1234"
@@ -1283,7 +1289,7 @@ export default function MerchantApplication() {
                       </div>
                       <div>
                         <label htmlFor="app-input-business-email" className="text-sm font-medium text-foreground mb-1 block">Business Email *</label>
-                        <Input id="app-input-business-email"
+                        <Input id="app-input-business-email" autoComplete="email"
                           type="email"
                           value={businessEmail}
                           onChange={(e) => setBusinessEmail(e.target.value)}
@@ -1294,7 +1300,7 @@ export default function MerchantApplication() {
                     </div>
                     <div>
                       <label htmlFor="app-input-website" className="text-sm font-medium text-foreground mb-1 block">Website</label>
-                      <Input id="app-input-website"
+                      <Input id="app-input-website" inputMode="url" autoCapitalize="none"
                         value={website}
                         onChange={(e) => setWebsite(e.target.value)}
                         placeholder="https://www.company.com"
@@ -1302,10 +1308,10 @@ export default function MerchantApplication() {
                       />
                     </div>
                     <div>
-                      <label htmlFor="app-select-vertical" className="text-sm font-medium text-foreground mb-1 block">Business Vertical *</label>
+                      <label htmlFor="app-select-vertical" className="text-sm font-medium text-foreground mb-1 block">Industry *</label>
                       <Select value={vertical} onValueChange={setVertical}>
                         <SelectTrigger id="app-select-vertical" data-testid="select-vertical">
-                          <SelectValue placeholder="Select vertical" />
+                          <SelectValue placeholder="Select industry" />
                         </SelectTrigger>
                         <SelectContent>
                           {VERTICALS.map((v) => (
@@ -1324,7 +1330,7 @@ export default function MerchantApplication() {
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
                         <label htmlFor="app-input-owner-first-name" className="text-sm font-medium text-foreground mb-1 block">First Name *</label>
-                        <Input id="app-input-owner-first-name"
+                        <Input id="app-input-owner-first-name" autoComplete="given-name"
                           value={ownerFirstName}
                           onChange={(e) => setOwnerFirstName(e.target.value)}
                           placeholder="John"
@@ -1333,7 +1339,7 @@ export default function MerchantApplication() {
                       </div>
                       <div>
                         <label htmlFor="app-input-owner-last-name" className="text-sm font-medium text-foreground mb-1 block">Last Name *</label>
-                        <Input id="app-input-owner-last-name"
+                        <Input id="app-input-owner-last-name" autoComplete="family-name"
                           value={ownerLastName}
                           onChange={(e) => setOwnerLastName(e.target.value)}
                           placeholder="Smith"
@@ -1344,7 +1350,7 @@ export default function MerchantApplication() {
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
                         <label htmlFor="app-input-owner-email" className="text-sm font-medium text-foreground mb-1 block">Email *</label>
-                        <Input id="app-input-owner-email"
+                        <Input id="app-input-owner-email" autoComplete="email"
                           type="email"
                           value={ownerEmail}
                           onChange={(e) => setOwnerEmail(e.target.value)}
@@ -1354,7 +1360,7 @@ export default function MerchantApplication() {
                       </div>
                       <div>
                         <label htmlFor="app-input-owner-phone" className="text-sm font-medium text-foreground mb-1 block">Phone *</label>
-                        <Input id="app-input-owner-phone"
+                        <Input id="app-input-owner-phone" type="tel" autoComplete="tel"
                           value={ownerPhone}
                           onChange={(e) => setOwnerPhone(e.target.value)}
                           placeholder="(954) 555-1234"
@@ -1365,7 +1371,7 @@ export default function MerchantApplication() {
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
                         <label htmlFor="app-input-owner-dob" className="text-sm font-medium text-foreground mb-1 block">Date of Birth *</label>
-                        <Input id="app-input-owner-dob"
+                        <Input id="app-input-owner-dob" inputMode="numeric" autoComplete="off"
                           value={ownerDob}
                           onChange={(e) => setOwnerDob(e.target.value)}
                           placeholder="MM/DD/YYYY"
@@ -1374,7 +1380,7 @@ export default function MerchantApplication() {
                       </div>
                       <div>
                         <label htmlFor="app-input-owner-ssn" className="text-sm font-medium text-foreground mb-1 block">SSN *</label>
-                        <Input id="app-input-owner-ssn"
+                        <Input id="app-input-owner-ssn" inputMode="numeric" autoComplete="off"
                           value={ownerSsn}
                           onChange={(e) => setOwnerSsn(maskSsn(e.target.value))}
                           placeholder="XXX-XX-XXXX"
@@ -1412,7 +1418,7 @@ export default function MerchantApplication() {
                       </div>
                       <div>
                         <label htmlFor="app-input-owner-zip" className="text-sm font-medium text-foreground mb-1 block">ZIP *</label>
-                        <Input id="app-input-owner-zip"
+                        <Input id="app-input-owner-zip" inputMode="numeric"
                           value={ownerZip}
                           onChange={(e) => setOwnerZip(e.target.value)}
                           placeholder="33301"
@@ -1455,7 +1461,7 @@ export default function MerchantApplication() {
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
                         <label htmlFor="app-input-routing-number" className="text-sm font-medium text-foreground mb-1 block">Routing Number *</label>
-                        <Input id="app-input-routing-number"
+                        <Input id="app-input-routing-number" inputMode="numeric" autoComplete="off"
                           value={bankRoutingNumber}
                           onChange={(e) => setBankRoutingNumber(e.target.value)}
                           placeholder="XXXXXXXXX"
@@ -1464,7 +1470,7 @@ export default function MerchantApplication() {
                       </div>
                       <div>
                         <label htmlFor="app-input-account-number" className="text-sm font-medium text-foreground mb-1 block">Account Number *</label>
-                        <Input id="app-input-account-number"
+                        <Input id="app-input-account-number" inputMode="numeric" autoComplete="off"
                           value={bankAccountNumber}
                           onChange={(e) => setBankAccountNumber(e.target.value)}
                           placeholder="XXXXXXXXXXXX"
@@ -1495,7 +1501,7 @@ export default function MerchantApplication() {
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                       <div>
                         <label htmlFor="app-input-monthly-volume" className="text-sm font-medium text-foreground mb-1 block">Est. Monthly Volume *</label>
-                        <Input id="app-input-monthly-volume"
+                        <Input id="app-input-monthly-volume" inputMode="decimal"
                           value={estimatedMonthlyVolume}
                           onChange={(e) => setEstimatedMonthlyVolume(e.target.value)}
                           placeholder="$25,000"
@@ -1508,7 +1514,7 @@ export default function MerchantApplication() {
                       </div>
                       <div>
                         <label htmlFor="app-input-avg-ticket" className="text-sm font-medium text-foreground mb-1 block">Average Ticket *</label>
-                        <Input id="app-input-avg-ticket"
+                        <Input id="app-input-avg-ticket" inputMode="decimal"
                           value={estimatedAvgTicket}
                           onChange={(e) => setEstimatedAvgTicket(e.target.value)}
                           placeholder="$75"
@@ -1521,7 +1527,7 @@ export default function MerchantApplication() {
                       </div>
                       <div>
                         <label htmlFor="app-input-highest-ticket" className="text-sm font-medium text-foreground mb-1 block">Highest Ticket *</label>
-                        <Input id="app-input-highest-ticket"
+                        <Input id="app-input-highest-ticket" inputMode="decimal"
                           value={highestTicket}
                           onChange={(e) => setHighestTicket(e.target.value)}
                           placeholder="$500"
@@ -1545,7 +1551,7 @@ export default function MerchantApplication() {
                       </div>
                       <div>
                         <label htmlFor="app-input-current-rate" className="text-sm font-medium text-foreground mb-1 block">Current Rate</label>
-                        <Input id="app-input-current-rate"
+                        <Input id="app-input-current-rate" inputMode="decimal"
                           value={currentRate}
                           onChange={(e) => setCurrentRate(e.target.value)}
                           placeholder="Optional (e.g., 2.9%)"
@@ -1683,7 +1689,7 @@ export default function MerchantApplication() {
                       {renderSummaryRow("Phone", businessPhone, "summary-business-phone")}
                       {renderSummaryRow("Email", businessEmail, "summary-business-email")}
                       {renderSummaryRow("Website", website, "summary-website")}
-                      {renderSummaryRow("Vertical", vertical, "summary-vertical")}
+                      {renderSummaryRow("Industry", vertical, "summary-vertical")}
                     </div>
 
                     <div>
@@ -1707,9 +1713,9 @@ export default function MerchantApplication() {
 
                     <div>
                       <h3 className="text-sm font-semibold text-foreground mb-2 border-b pb-1">Processing Details</h3>
-                      {renderSummaryRow("Monthly Volume", estimatedMonthlyVolume, "summary-monthly-volume")}
-                      {renderSummaryRow("Average Ticket", estimatedAvgTicket, "summary-avg-ticket")}
-                      {renderSummaryRow("Highest Ticket", highestTicket, "summary-highest-ticket")}
+                      {renderSummaryRow("Monthly card sales", asMoney(estimatedMonthlyVolume), "summary-monthly-volume")}
+                      {renderSummaryRow("Average ticket", asMoney(estimatedAvgTicket), "summary-avg-ticket")}
+                      {renderSummaryRow("Highest ticket", asMoney(highestTicket), "summary-highest-ticket")}
                       {renderSummaryRow("Current Processor", currentProcessor, "summary-current-processor")}
                       {renderSummaryRow("Current Rate", currentRate, "summary-current-rate")}
                       {renderSummaryRow("Card Types", acceptedCardTypes.join(", "), "summary-card-types")}
@@ -1770,7 +1776,7 @@ export default function MerchantApplication() {
                 })()}
 
                 {currentStep === TOTAL_STEPS && discovery.field}
-                <div className="flex items-center justify-between gap-4 mt-8 pt-4 border-t">
+                <div className={`flex gap-3 mt-8 pt-4 border-t sm:flex-row sm:items-center sm:justify-between ${currentStep === TOTAL_STEPS ? "flex-col-reverse" : "items-center justify-between"}`}>
                   {currentStep > 1 ? (
                     <Button
                       variant="outline"

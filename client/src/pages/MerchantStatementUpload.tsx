@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { CheckCircle, AlertCircle, Upload, Loader2 } from "lucide-react";
+import { PublicThemeShell } from "@/components/PublicThemeShell";
 
 interface TokenInfo {
   companyName?: string;
@@ -13,7 +14,14 @@ interface TokenInfo {
   valid: boolean;
 }
 
+/** A customer page with a fixed light design, so it stays light when the phone or computer uses dark mode. */
 export default function MerchantStatementUpload() {
+  return <PublicThemeShell><StatementUploadForm /></PublicThemeShell>;
+}
+
+const MAX_BYTES = 10 * 1024 * 1024;
+
+function StatementUploadForm() {
   const { token } = useParams<{ token: string }>();
   const [tokenInfo, setTokenInfo] = useState<TokenInfo | null>(null);
   const [tokenError, setTokenError] = useState<string | null>(null);
@@ -31,19 +39,20 @@ export default function MerchantStatementUpload() {
       .then(async (res) => {
         if (!res.ok) {
           const data = await res.json().catch(() => ({}));
-          setTokenError(data.message || "Invalid or expired upload link.");
+          setTokenError(data.message || "This upload link has expired or was copied incompletely.");
           return;
         }
         const data = await res.json();
         setTokenInfo(data);
       })
-      .catch(() => setTokenError("Could not validate the upload link. Please try again."))
+      .catch(() => setTokenError("This page could not load. Check your connection and refresh the page."))
       .finally(() => setTokenLoading(false));
   }, [token]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!file || submitting) return;
+    if (file.size > MAX_BYTES) { setSubmitError("This file is larger than 10 MB. Choose a smaller file."); return; }
 
     setSubmitting(true);
     setSubmitError(null);
@@ -59,14 +68,14 @@ export default function MerchantStatementUpload() {
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        setSubmitError(data.message || "Upload failed. Please try again.");
+        setSubmitError(data.message || "The statement was not uploaded. Try again.");
         // Keep same key so retry is deduplicated
         return;
       }
       setSuccess(true);
       // Key is single-use per mount; success state prevents re-submission
     } catch {
-      setSubmitError("An unexpected error occurred. Please try again.");
+      setSubmitError("The statement was not uploaded. Check your connection and try again.");
       // Keep same key so retry is deduplicated
     } finally {
       setSubmitting(false);
@@ -75,7 +84,7 @@ export default function MerchantStatementUpload() {
 
   if (tokenLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+      <div className="min-h-screen flex items-center justify-center bg-muted/40">
         <Loader2 className="h-8 w-8 animate-spin text-primary" data-testid="loader-token-validate" />
       </div>
     );
@@ -83,15 +92,15 @@ export default function MerchantStatementUpload() {
 
   if (tokenError) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50 p-4">
-        <Card className="w-full max-w-md">
+      <div className="min-h-screen flex items-center justify-center bg-muted/40 p-4">
+        <Card className="border-border w-full max-w-md">
           <CardContent className="pt-6">
             <Alert variant="destructive">
               <AlertCircle className="h-4 w-4" />
               <AlertDescription data-testid="text-token-error">{tokenError}</AlertDescription>
             </Alert>
             <p className="text-sm text-muted-foreground mt-4 text-center">
-              If you believe this is an error, please contact your Liberty Bancard representative.
+              Ask your Liberty Bancard representative for a new link.
             </p>
           </CardContent>
         </Card>
@@ -101,16 +110,16 @@ export default function MerchantStatementUpload() {
 
   if (success) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50 p-4">
-        <Card className="w-full max-w-md">
+      <div className="min-h-screen flex items-center justify-center bg-muted/40 p-4">
+        <Card className="border-border w-full max-w-md">
           <CardContent className="pt-6 text-center">
             <CheckCircle className="h-12 w-12 text-green-500 mx-auto mb-4" />
-            <h2 className="text-xl font-semibold mb-2" data-testid="text-upload-success">Statement Uploaded!</h2>
+            <h1 className="text-xl font-semibold mb-2" data-testid="text-upload-success">Statement uploaded</h1>
             <p className="text-muted-foreground text-sm">
-              Thank you! We've received your processing statement. Our team reviews it and follows up with what we found and your options.
+              Our team will review it and contact you with what we found and your options. You can close this page.
             </p>
             <p className="text-xs text-muted-foreground mt-4">
-              Liberty Bancard — Eligibility, underwriting, card brand rules, and applicable laws apply.
+              Eligibility, underwriting, card brand rules and applicable laws apply.
             </p>
           </CardContent>
         </Card>
@@ -119,30 +128,31 @@ export default function MerchantStatementUpload() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50 p-4">
-      <Card className="w-full max-w-md">
+    <div className="min-h-screen flex items-center justify-center bg-muted/40 p-4">
+      <Card className="border-border w-full max-w-md">
         <CardHeader>
-          <CardTitle data-testid="text-upload-title">Upload Your Processing Statement</CardTitle>
+          <CardTitle className="leading-tight" data-testid="text-upload-title">Upload your processing statement</CardTitle>
           <CardDescription>
             {tokenInfo?.companyName
               ? `Uploading for ${tokenInfo.companyName}`
-              : "Securely upload your statement for a free savings analysis."}
+              : "We will review it and tell you what we find."}
           </CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="statementFile">Processing Statement (PDF or image)</Label>
+              <Label htmlFor="statementFile">Statement file</Label>
               <Input
                 id="statementFile"
                 data-testid="input-statement-file"
                 type="file"
                 accept=".pdf,.png,.jpg,.jpeg,.tiff,.tif"
-                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                className="h-auto min-h-11 text-base file:mr-3"
+                onChange={(e) => { setSubmitError(null); setFile(e.target.files?.[0] ?? null); }}
                 required
               />
               <p className="text-xs text-muted-foreground">
-                Accepted formats: PDF, PNG, JPG, TIFF. Max 10 MB.
+                PDF, PNG, JPG or TIFF, up to 10 MB.
               </p>
             </div>
 
@@ -155,7 +165,7 @@ export default function MerchantStatementUpload() {
 
             <Button
               type="submit"
-              className="w-full"
+              className="min-h-11 w-full"
               disabled={!file || submitting}
               data-testid="button-upload-submit"
             >
@@ -167,14 +177,14 @@ export default function MerchantStatementUpload() {
               ) : (
                 <>
                   <Upload className="h-4 w-4 mr-2" />
-                  Upload Statement
+                  Upload statement
                 </>
               )}
             </Button>
           </form>
 
           <p className="text-xs text-muted-foreground mt-4 text-center">
-            Your statement is transmitted securely and used only to generate your savings analysis. Liberty Bancard — Eligibility, underwriting, card brand rules, and applicable laws apply.
+            Your statement is sent over a secure connection and used only for your savings analysis. Eligibility, underwriting, card brand rules and applicable laws apply.
           </p>
         </CardContent>
       </Card>
