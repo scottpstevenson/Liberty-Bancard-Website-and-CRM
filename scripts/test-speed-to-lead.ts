@@ -2,11 +2,11 @@
 /**
  * Speed-to-Lead Pipeline Smoke Test
  *
- * Creates a synthetic high-score lead, runs processNewLead(), and asserts:
- *   1. Lead is scored (leadScore set)
+ * Creates a synthetic lead, runs processNewLead(), and asserts:
+ *   1. No score is given (scoring is retired)
  *   2. Lifecycle advanced to at least ENGAGED
  *   3. NBA row exists in contact_nba
- *   4. next_sla_due_at is set (score meets threshold)
+ *   4. next_sla_due_at is set, for every new lead
  *   5. All steps complete within 60 seconds
  *
  * Run: npx tsx scripts/test-speed-to-lead.ts
@@ -16,7 +16,7 @@
 import { pool, db } from "../server/db";
 import { contacts, contactNba } from "../shared/schema";
 import { eq, and, isNotNull } from "drizzle-orm";
-import { processNewLead, LEAD_SLA_SCORE_THRESHOLD } from "../server/services/process-new-lead";
+import { processNewLead, LEAD_SLA_MINUTES } from "../server/services/process-new-lead";
 
 const MAX_DURATION_MS = 60_000;
 
@@ -76,7 +76,6 @@ async function main() {
         companyName: "Smoke Test Merchant LLC",
         vertical: "restaurants",
         monthlyVolume: "50000",
-        leadScore: 0, // will be set by scoreContact
         consentEmail: true,
         consentSms: false,
         status: "New",
@@ -123,7 +122,7 @@ async function main() {
     fatalErrors.length ? fatalErrors[0] : undefined,
   );
 
-  // ── Assertion 3: Lead score set ──────────────────────────────────────────
+  // ── Assertion 3: Scoring stays retired ───────────────────────────────────
   const [freshContact] = await db
     .select({
       leadScore: contacts.leadScore,
@@ -135,9 +134,9 @@ async function main() {
     .limit(1);
 
   assert(
-    "Lead score was computed",
-    typeof freshContact?.leadScore === "number",
-    `score=${freshContact?.leadScore}`,
+    "No lead score is given",
+    result.score === null && !freshContact?.leadScore,
+    `result=${result.score} stored=${freshContact?.leadScore}`,
   );
 
   // ── Assertion 4: Lifecycle advanced ─────────────────────────────────────
@@ -162,27 +161,13 @@ async function main() {
     nbaRow ? `action=${nbaRow.actionType}` : "no row found",
   );
 
-  // ── Assertion 6: SLA timer set for qualifying leads ───────────────────────
-  const scoreQualifies = (freshContact?.leadScore ?? 0) >= LEAD_SLA_SCORE_THRESHOLD;
-  if (scoreQualifies) {
-    assert(
-      "next_sla_due_at set for qualifying lead",
-      !!freshContact?.nextSlaDueAt,
-      `slaDue=${freshContact?.nextSlaDueAt?.toISOString() ?? "null"}`,
-    );
-    if (freshContact?.nextSlaDueAt) {
-      const slaDueMs = freshContact.nextSlaDueAt.getTime() - Date.now();
-      assert(
-        "SLA timer is in the future",
-        slaDueMs > 0,
-        `slaDue in ${Math.round(slaDueMs / 60000)}m`,
-      );
-    }
-  } else {
-    console.log(
-      `  ○ SLA timer check skipped — score ${freshContact?.leadScore ?? 0} < threshold ${LEAD_SLA_SCORE_THRESHOLD}`,
-    );
-  }
+  // ── Assertion 6: every new lead gets a response deadline ─────────────────
+  const slaMinutes = ((freshContact?.nextSlaDueAt?.getTime() ?? 0) - Date.now()) / 60_000;
+  assert(
+    "next_sla_due_at is set to the response time",
+    slaMinutes > LEAD_SLA_MINUTES - 2 && slaMinutes <= LEAD_SLA_MINUTES,
+    `due in ${Math.round(slaMinutes)}m, expected ${LEAD_SLA_MINUTES}m`,
+  );
 
   // ── Assertion 7: API stats endpoint responds ──────────────────────────────
   // Only check if the dev server is running
