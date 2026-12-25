@@ -4,7 +4,6 @@
  * service composes their decisions and never writes their source state.
  */
 import { createHash, randomUUID } from "crypto";
-import pLimit from "p-limit";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { db, pool } from "../db";
 import {
@@ -470,7 +469,20 @@ function scoreTier(score: number | null): "hot" | "warm" | "cold" | "unqualified
 const CR04_PROJECTION_CONCURRENCY = 4;
 /** One limit for the whole server, not one per request. Each evaluation holds a database connection while it needs a
  * second one, so a few people opening this list together could hold every connection and stall the CRM until they timed out. */
-const projectionSlots = pLimit(CR04_PROJECTION_CONCURRENCY);
+let projectionRunning = 0;
+const projectionWaiting: Array<() => void> = [];
+async function inProjectionSlot<T>(work: () => Promise<T>): Promise<T> {
+  // A finishing evaluation hands its place straight to the next in line, so the count never goes above the limit.
+  if (projectionRunning >= CR04_PROJECTION_CONCURRENCY) await new Promise<void>((next) => projectionWaiting.push(next));
+  else projectionRunning++;
+  try {
+    return await work();
+  } finally {
+    const next = projectionWaiting.shift();
+    if (next) next();
+    else projectionRunning--;
+  }
+}
 
 /** Every assignee with a live contact in the actor's scope (not only those on one qualified page): one indexed distinct read. */
 export async function listCr04Assignees(scope: Cr04ActorScope): Promise<Array<string | null>> {
@@ -546,7 +558,7 @@ export async function queryCr04ReadyProjection(input: {
   const sequenceCache: Cr04SequenceCache = { steps: new Map() };
   scan: for (let start = 0; start < rows.rows.length; start += CR04_PROJECTION_CONCURRENCY) {
     const batch = rows.rows.slice(start, start + CR04_PROJECTION_CONCURRENCY);
-    const decisions = await Promise.all(batch.map((row: any) => projectionSlots(() => evaluateCr04ChannelQualification(row.id, {
+    const decisions = await Promise.all(batch.map((row: any) => inProjectionSlot(() => evaluateCr04ChannelQualification(row.id, {
       channel,
       scope: input.scope,
       asOf: input.asOf,

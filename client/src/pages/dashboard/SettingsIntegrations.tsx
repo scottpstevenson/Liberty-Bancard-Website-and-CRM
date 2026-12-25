@@ -121,8 +121,12 @@ function GhlWorkflowEnvTab() {
   const { user } = useAuth();
   const isAdminUser = user?.role === "admin";
   const { data: registry, isError, refetch } = useQuery<WorkflowEnvEntry[]>({ queryKey: ["/api/ghl/workflow-env-ids"] });
-  if (isError && !registry) return <CrmDataState state="unavailable" message="The workflow list did not load." onRetry={() => void refetch()} />;
-  if (!registry) return <CrmDataState state="loading" message="Loading workflows…" />;
+  // These explain how sending works and need no data, so they stay readable when the list does not load.
+  const guides = <><TechnicalSection title="What sends, and where each part is controlled" testId="technical-integration-lanes"><IntegrationLaneGuide /></TechnicalSection><GhlWorkflowSetupGuide /></>;
+  if (!registry) return <div className="space-y-4">
+    {isError ? <CrmDataState state="unavailable" message="The workflow list did not load." onRetry={() => void refetch()} /> : <CrmDataState state="loading" message="Loading workflows…" />}
+    {guides}
+  </div>;
   // The CRM runs outreach itself, so those entries never take an ID here.
   const crmRun = registry.filter((entry) => entry.category === "sdr_outbound"), rest = registry.filter((entry) => entry.category !== "sdr_outbound");
   const used = rest.filter((entry) => !isReferenceOnly(entry.description)), reference = rest.filter((entry) => isReferenceOnly(entry.description));
@@ -136,8 +140,7 @@ function GhlWorkflowEnvTab() {
       <p className="text-sm text-muted-foreground">The CRM decides timing, limits and do-not-contact for these, so no ID is needed here.</p>
       <ul className="list-disc pl-5 text-sm">{crmRun.map((entry) => <li key={entry.id} data-testid={`row-replit-owned-${entry.envKey}`}>{workflowName(entry.name)}</li>)}</ul>
     </TechnicalSection>
-    <TechnicalSection title="What sends, and where each part is controlled" testId="technical-integration-lanes"><IntegrationLaneGuide /></TechnicalSection>
-    <GhlWorkflowSetupGuide />
+    {guides}
     <TechnicalSection testId="technical-ghl-integration"><IntegrationCardEvidence kind="ghl" /></TechnicalSection>
   </Section>;
 }
