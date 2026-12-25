@@ -135,14 +135,14 @@ export function LeadQueuePanel() {
             <StatCard
               title="Overdue (≥ SLA)"
               value={data.overdueHighScoreCount}
-              sub={`score ≥ ${data.threshold}, no touch in ${data.slaMins}m`}
+              sub={`no touch in ${data.slaMins}m`}
               icon={AlertTriangle}
               urgent={data.overdueHighScoreCount > 0}
             />
             <StatCard
               title="Stalled (no NBA)"
               value={data.stalledLeadsCount}
-              sub="high-score leads without NBA"
+              sub="leads with deadlines without NBA"
               icon={CheckCircle2}
               urgent={data.stalledLeadsCount > 0}
             />
@@ -154,7 +154,7 @@ export function LeadQueuePanel() {
               <CardHeader className="pb-2">
                 <CardTitle className="text-sm flex items-center gap-2 text-destructive">
                   <AlertTriangle className="w-4 h-4" />
-                  Overdue High-Score Leads ({data.overdueLeads.length})
+                  Overdue Leads ({data.overdueLeads.length})
                 </CardTitle>
               </CardHeader>
               <CardContent className="p-0">
@@ -163,7 +163,6 @@ export function LeadQueuePanel() {
                     <thead>
                       <tr className="border-b text-muted-foreground text-xs">
                         <th className="text-left px-4 py-2 font-medium">Contact</th>
-                        <th className="text-left px-4 py-2 font-medium">Score</th>
                         <th className="text-left px-4 py-2 font-medium">Assigned</th>
                         <th className="text-left px-4 py-2 font-medium">Overdue by</th>
                         <th className="text-left px-4 py-2 font-medium">SLA Due</th>
@@ -180,14 +179,6 @@ export function LeadQueuePanel() {
                               {lead.name || lead.email}
                             </DashboardLink>
                             <div className="text-xs text-muted-foreground">{lead.email}</div>
-                          </td>
-                          <td className="px-4 py-2">
-                            <Badge
-                              variant={lead.leadScore >= 70 ? "destructive" : "secondary"}
-                              className="text-xs"
-                            >
-                              {lead.leadScore}
-                            </Badge>
                           </td>
                           <td className="px-4 py-2 text-sm">
                             {lead.assignedTo ?? <span className="text-muted-foreground">Unassigned</span>}
@@ -214,15 +205,14 @@ export function LeadQueuePanel() {
             <Card>
               <CardContent className="py-6 text-center text-muted-foreground text-sm">
                 <CheckCircle2 className="w-5 h-5 mx-auto mb-2 text-green-500" />
-                No overdue high-score leads — all within SLA ({data.slaMins}m window, score ≥{" "}
-                {data.threshold})
+                No overdue leads with an active deadline.
               </CardContent>
             </Card>
           )}
 
           <p className="text-xs text-muted-foreground text-right">
             As of {new Date(data.asOf).toLocaleTimeString()} ·{" "}
-            SLA threshold: score ≥ {data.threshold}, window = {data.slaMins}m
+            Response window · {data.slaMins}m
           </p>
         </>
       ) : null}

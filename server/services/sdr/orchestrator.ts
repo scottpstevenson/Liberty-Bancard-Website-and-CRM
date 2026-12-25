@@ -1720,20 +1720,8 @@ export async function bridgeContactsToSdr(options?: { limit?: number; contactIds
         const deals = await storage.getDealsByContact(contact.id);
         const primaryDeal = deals[0] || null;
 
-        const fitScore = contact.revPotentialScore || 0;
-        const revenueScore = contact.switchabilityScore || 0;
-        const reachabilityScore = contact.uwConfidenceScore || 0;
-        const totalOldScore = contact.leadScore || 0;
-
-        let priorityBucket: "A" | "B" | "C" | "nurture" = "C";
-        if (totalOldScore >= 70) priorityBucket = "A";
-        else if (totalOldScore >= 45) priorityBucket = "B";
-        else if (totalOldScore >= 20) priorityBucket = "C";
-        else priorityBucket = "nurture";
-
-        const stage = contact.doNotContact ? "DEAD" :
-          totalOldScore >= 45 ? "QUALIFIED" :
-          totalOldScore >= 20 ? "CLASSIFIED" : "DISCOVERED";
+        // Missing evidence stays unqualified. Importing a row grants no sales priority.
+        const stage = contact.doNotContact ? "DEAD" : "DISCOVERED";
 
         // Resolve canonical vertical via authority-ranked resolver
         const verticalInput = {
@@ -1778,11 +1766,6 @@ export async function bridgeContactsToSdr(options?: { limit?: number; contactIds
           city: contact.city || null,
           state: contact.state || null,
           stage,
-          fitScore: Math.min(100, fitScore * 3),
-          revenueScore: Math.min(100, revenueScore * 3),
-          reachabilityScore: Math.min(100, reachabilityScore * 3),
-          priorityScore: totalOldScore,
-          priorityBucket,
           consentEmail: false,
           // A bridged SDR lead is a distinct consent subject. Legacy contact
           // fields are compatibility outputs, never evidence for a new subject.

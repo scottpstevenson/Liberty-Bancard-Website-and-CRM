@@ -69,11 +69,12 @@ try {
   assert.equal((await pool.query("select count(*) from contacts where id in(60,61) and business_id is not null")).rows[0].count,'0');
 
   // Every dependency participates in freshness; a recent merchant snapshot cannot hide an old affiliation snapshot.
-  await pool.query("drop materialized view crm_affiliations_v1");
+  await pool.query("drop materialized view merchant_opportunities_v2; drop materialized view crm_affiliations_v1");
   assert.equal((await directoryFreshness(pool)).state,"incomplete");
   await pool.query(createAffiliations.replace('transaction_timestamp() saved_at',"transaction_timestamp()-interval '2 days' saved_at"));
+  await pool.query(createMerchants);
   assert.equal((await directoryFreshness(pool)).state,"stale");
-  await pool.query("drop materialized view crm_affiliations_v1");
+  await pool.query("drop materialized view merchant_opportunities_v2; drop materialized view crm_affiliations_v1");
   assert(await saveDirectory(pool,true),"The schedule repairs an activated but incomplete snapshot set");
   assert.equal((await directoryFreshness(pool)).state,"current");
 
@@ -121,7 +122,7 @@ try {
   const legacy=createDirectory.replace(',business_id direct_business_id,\n decision in (\'exact location\',\'corroborated\') or (decision=\'existing\' and verified_link) location_verified','')
     .replace(',registry_vertical,null::integer,false',',registry_vertical');
   assert(!legacy.includes('direct_business_id'));
-  await pool.query('begin;drop materialized view merchant_opportunities_v2;drop materialized view crm_affiliations_v1;drop materialized view crm_directory_v2;'+legacy+';'+createAffiliations+';'+createMerchants+';commit;');
+  await pool.query('begin;drop materialized view merchant_opportunities_v2;drop materialized view crm_affiliations_v1;drop materialized view crm_directory_v2;'+legacy+';'+createAffiliations+';'+createMerchants.replace('d.location_verified','false')+';commit;');
   await pool.query('delete from system_settings where key=$1',[DIRECTORY_STATE_KEY]);
   const old=await get();assert.equal(old.freshness.state,'stale');assert.equal(old.affiliated,undefined);
   assert(await saveDirectory(pool));assert.equal((await get()).parent_only,'1');

@@ -74,7 +74,6 @@ type Channel = keyof typeof CHANNELS;
 const personName = (c: QueueContact) => [c.firstName, c.lastName].filter(Boolean).join(" ");
 const rowTitle = (c: QueueContact) => c.companyName || personName(c) || `Contact #${c.id}`;
 const rowPerson = (c: QueueContact) => (c.companyName ? personName(c) || "No contact name" : c.vertical ? plainLabel(c.vertical) : "");
-const scoreText = (c: QueueContact) => c.leadScore == null ? "Not scored" : `${plainLabel(c.scoreTier)}, ${c.leadScore}`;
 
 /** People who pass every rule for a channel. Nothing starts from here: a reviewed group is released under Outbound Readiness. */
 export default function OutreachQueue() {
@@ -159,15 +158,6 @@ export default function OutreachQueue() {
           <SelectTrigger className={`${trigger} w-40`} aria-label="Channel"><SelectValue /></SelectTrigger>
           <SelectContent>{Object.entries(CHANNELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
         </Select>
-        <Select value={filterScore} onValueChange={(v) => refilter(() => setFilterScore(v))}>
-          <SelectTrigger className={`${trigger} w-44`} aria-label="Score"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All scores</SelectItem>
-            <SelectItem value="hot">Hot, 70 or more</SelectItem>
-            <SelectItem value="warm">Warm, 45 to 69</SelectItem>
-            <SelectItem value="cold">Cold, 20 to 44</SelectItem>
-          </SelectContent>
-        </Select>
         <Select value={filterVertical} onValueChange={(v) => refilter(() => setFilterVertical(v))}>
           <SelectTrigger className={`${trigger} w-48`} aria-label="Industry"><SelectValue /></SelectTrigger>
           <SelectContent>
@@ -226,7 +216,7 @@ export default function OutreachQueue() {
                   </Link>
                   {actions(c)}
                 </div>
-                <p className="text-muted-foreground">{scoreText(c)}. {[c.city, c.state].filter(Boolean).join(", ") || "Location not recorded"}</p>
+                <p className="text-muted-foreground">{[c.city, c.state].filter(Boolean).join(", ") || "Location not recorded"}</p>
                 {phoneLink(c, "flex min-h-11 items-center")}
                 {emailLink(c, "flex min-h-11 items-center break-all")}
               </li>
@@ -239,7 +229,6 @@ export default function OutreachQueue() {
                   <TableHead>Company</TableHead>
                   <TableHead>Contact details</TableHead>
                   <TableHead>Industry</TableHead>
-                  <TableHead>Score</TableHead>
                   {isAdmin && <TableHead>Owner</TableHead>}
                   <TableHead>Added</TableHead>
                   <TableHead className="w-14"><span className="sr-only">Actions</span></TableHead>
@@ -256,7 +245,6 @@ export default function OutreachQueue() {
                     </TableCell>
                     <TableCell className="py-1.5 text-sm"><div className="max-w-56">{emailLink(c, "block truncate")}{phoneLink(c, "block")}{!c.email && !c.phone && NOT_RECORDED}</div></TableCell>
                     <TableCell className="py-1.5 text-sm"><div className="max-w-36 truncate">{plainLabel(c.vertical)}</div><div className="max-w-36 truncate text-xs text-muted-foreground">{[c.city, c.state].filter(Boolean).join(", ")}</div></TableCell>
-                    <TableCell className="py-1.5 text-sm">{scoreText(c)}</TableCell>
                     {isAdmin && <TableCell className="py-1.5 text-sm"><div className="max-w-40 truncate" title={c.assignedTo ?? undefined}>{c.assignedTo ?? "No owner"}</div></TableCell>}
                     <TableCell className="whitespace-nowrap py-1.5 text-sm text-muted-foreground">{formatBusinessDate(c.createdAt)}</TableCell>
                     <TableCell className="py-1.5">{actions(c)}</TableCell>

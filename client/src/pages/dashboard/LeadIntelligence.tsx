@@ -38,16 +38,7 @@ interface LeadIntelligenceData {
     lookingReason: string;
     referralSource: string;
   };
-  scoring: {
-    leadScore: number;
-    revPotentialScore: number;
-    switchabilityScore: number;
-    uwConfidenceScore: number;
-    engagementScore: number;
-    scoreBreakdown: string;
-    lastScoredAt: string;
-    tier: string;
-  };
+  scoring: {action:string;action_reason:string;action_owner:string|null;due_at:string|null;saved_at:string|null};
   blueprint: {
     dealId: number;
     recommendedProgram: string;
@@ -95,32 +86,6 @@ interface LeadIntelligenceData {
   } | null;
 }
 
-function getTierColor(tier: string) {
-  switch (tier?.toLowerCase()) {
-    case "hot":
-      return "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200";
-    case "warm":
-      return "bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200";
-    case "cold":
-      return "bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200";
-    default:
-      return "bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-200";
-  }
-}
-
-function ScoreBar({ label, score, max }: { label: string; score: number; max: number }) {
-  const pct = max > 0 ? Math.round((score / max) * 100) : 0;
-  return (
-    <div className="space-y-1">
-      <div className="flex items-center justify-between gap-2 flex-wrap">
-        <span className="text-sm text-muted-foreground">{label}</span>
-        <span className="text-sm font-medium">{score}/{max}</span>
-      </div>
-      <Progress value={pct} className="h-2" data-testid={`progress-${label.toLowerCase().replace(/[\s/]+/g, "-")}`} />
-    </div>
-  );
-}
-
 export default function LeadIntelligence() {
   const { toast } = useToast();
   const [selectedContactId, setSelectedContactId] = useState<number | null>(null);
@@ -135,20 +100,6 @@ export default function LeadIntelligence() {
   const { data: intel, isLoading: intelLoading } = useQuery<LeadIntelligenceData>({
     queryKey: ["/api/lead-intelligence/full", selectedContactId],
     enabled: !!selectedContactId,
-  });
-
-  const scoreMutation = useMutation({
-    mutationFn: async (contactId: number) => {
-      const res = await apiRequest("POST", `/api/lead-intelligence/score/${contactId}`);
-      return await res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/lead-intelligence/full", selectedContactId] });
-      toast({ title: "Lead re-scored successfully" });
-    },
-    onError: () => {
-      toast({ title: "Failed to re-score lead", variant: "destructive" });
-    },
   });
 
   const blueprintMutation = useMutation({
@@ -244,9 +195,6 @@ export default function LeadIntelligence() {
                       <div className="text-sm font-medium truncate">{c.firstName} {c.lastName}</div>
                       <div className="text-xs text-muted-foreground truncate">{c.companyName || c.email}</div>
                     </div>
-                    {c.leadScore != null && (
-                      <Badge variant="secondary" className="shrink-0">{c.leadScore}</Badge>
-                    )}
                   </div>
                 ))
               )}
@@ -260,7 +208,7 @@ export default function LeadIntelligence() {
           <Brain className="w-12 h-12 text-muted-foreground mb-4" />
           <h3 className="text-lg font-medium mb-2">Select a Contact</h3>
           <p className="text-sm text-muted-foreground max-w-md">
-            Choose a contact from the selector above to view their full lead intelligence data including scoring, deal blueprint, document readiness, and smart routing.
+            Choose a contact from the selector above to view their full lead intelligence data including next actions, deal blueprint, document readiness, and smart routing.
           </p>
         </div>
       )}
@@ -273,42 +221,14 @@ export default function LeadIntelligence() {
 
       {selectedContactId && intel && !intelLoading && (
         <>
-          <Card data-testid="card-score-overview">
-            <CardHeader className="flex flex-row items-center justify-between gap-2 flex-wrap">
-              <div className="flex items-center gap-2">
-                <Target className="w-5 h-5 text-primary" />
-                <CardTitle className="text-base">Score Overview</CardTitle>
-              </div>
-              <Badge className={getTierColor(intel.scoring.tier)} data-testid="badge-tier">
-                {intel.scoring.tier}
-              </Badge>
-            </CardHeader>
-            <CardContent className="space-y-6">
-              <div className="flex items-center gap-4 flex-wrap">
-                <div className="text-5xl font-bold" data-testid="text-lead-score">
-                  {intel.scoring.leadScore}
-                </div>
-                <span className="text-muted-foreground text-sm">/ 100</span>
-              </div>
-
-              <div className="space-y-3">
-                <ScoreBar label="Revenue Potential" score={intel.scoring.revPotentialScore} max={30} />
-                <ScoreBar label="Switchability" score={intel.scoring.switchabilityScore} max={25} />
-                <ScoreBar label="Underwriting Confidence" score={intel.scoring.uwConfidenceScore} max={25} />
-                <ScoreBar label="Engagement/Intent" score={intel.scoring.engagementScore} max={20} />
-              </div>
-
-              {intel.scoring.scoreBreakdown && (
-                <p className="text-sm text-muted-foreground" data-testid="text-score-breakdown">
-                  {intel.scoring.scoreBreakdown}
-                </p>
-              )}
-
-              {intel.scoring.lastScoredAt && (
-                <p className="text-xs text-muted-foreground" data-testid="text-last-scored">
-                  Last scored: {new Date(intel.scoring.lastScoredAt).toLocaleString()}
-                </p>
-              )}
+          <Card data-testid="card-next-action">
+            <CardHeader><CardTitle>Next action</CardTitle></CardHeader>
+            <CardContent className="space-y-2">
+              <Badge>{intel.scoring.action.replaceAll("_"," ")}</Badge>
+              <p>{intel.scoring.action_reason}</p>
+              <p>Owner · {intel.scoring.action_owner || "Unassigned"}</p>
+              <p>Due · {intel.scoring.due_at ? new Date(intel.scoring.due_at).toLocaleString() : "Unknown"}</p>
+              <p>Saved · {intel.scoring.saved_at ? new Date(intel.scoring.saved_at).toLocaleString() : "Awaiting refresh"}</p>
             </CardContent>
           </Card>
 
@@ -562,19 +482,6 @@ export default function LeadIntelligence() {
             </CardHeader>
             <CardContent>
               <div className="flex flex-wrap gap-3">
-                <Button
-                  variant="outline"
-                  onClick={() => scoreMutation.mutate(selectedContactId!)}
-                  disabled={scoreMutation.isPending}
-                  data-testid="button-rescore"
-                >
-                  {scoreMutation.isPending ? (
-                    <Loader2 className="w-4 h-4 animate-spin mr-2" />
-                  ) : (
-                    <RefreshCw className="w-4 h-4 mr-2" />
-                  )}
-                  Re-Score Lead
-                </Button>
 
                 {intel.deal && (
                   <Button

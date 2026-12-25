@@ -780,25 +780,19 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
   // === PIPELINE STATS (contacts by tier, deals by stage, outreach stats) ===
   app.get("/api/kpi/pipeline-stats", isDashboardUser, async (req, res) => {
     try {
-      // Single contacts scan: tier buckets + scored/unscored + awaiting outreach in one pass.
-      // Single deals scan: stage counts (sales pipeline) + total (all pipelines) + pipeline value.
-      // Two sequential queries, two pool connections total (was 7 separate pool.query() calls).
-      const contactsRow = await pool.query<{
-        hot: string; warm: string; cold: string; unqualified: string;
-        scored: string; unscored: string; awaiting_outreach: string;
-      }>(`
-        SELECT
-          COUNT(*) FILTER (WHERE lead_score >= 70)                                                                                        AS hot,
-          COUNT(*) FILTER (WHERE lead_score >= 45 AND lead_score < 70)                                                                    AS warm,
-          COUNT(*) FILTER (WHERE lead_score >= 20 AND lead_score < 45)                                                                    AS cold,
-          COUNT(*) FILTER (WHERE COALESCE(lead_score, 0) < 20)                                                                           AS unqualified,
-          COUNT(*) FILTER (WHERE last_scored_at IS NOT NULL)                                                                              AS scored,
-          COUNT(*) FILTER (WHERE last_scored_at IS NULL)                                                                                  AS unscored,
-          COUNT(*) FILTER (WHERE lead_score >= 45 AND last_contacted_at IS NULL
-                                 AND (do_not_contact IS NULL OR do_not_contact = false))                                                   AS awaiting_outreach
-        FROM contacts
-        WHERE archived_at IS NULL AND record_class = 'production'
-      `);
+      // Only aggregate a completed generation. Preserve deal metrics during a snapshot upgrade.
+      const contactsRow = await pool.query(`
+        select count(*) filter(where action='respond') respond,
+          count(*) filter(where action='follow_up') follow_up,
+          count(*) filter(where action='scheduled') scheduled,
+          count(*) filter(where action='ready') awaiting_outreach,
+          count(*) filter(where action='research') unscored,
+          count(*) filter(where action not in ('research','hold')) scored
+        from public.merchant_opportunities_v2 where kind='contact' and included
+      `).catch(err=>{
+        if(err.code==="42P01" || err.code==="42703")return {rows:[{} as Record<string,string>]};
+        throw err;
+      });
 
       const dealsRows = await pool.query<{
         stage: string; sales_cnt: string; total_value: string;
@@ -820,11 +814,8 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
       `);
 
       const c = contactsRow.rows[0];
-      const contactsByTier: Record<string, number> = {
-        hot:        parseInt(c.hot, 10)        || 0,
-        warm:       parseInt(c.warm, 10)       || 0,
-        cold:       parseInt(c.cold, 10)       || 0,
-        unqualified:parseInt(c.unqualified, 10)|| 0,
+      const contactsByTier = c.respond==null ? null : {
+        respond:Number(c.respond),follow_up:Number(c.follow_up),scheduled:Number(c.scheduled)
       };
 
       const dealsByStage: Record<string, number> = {};

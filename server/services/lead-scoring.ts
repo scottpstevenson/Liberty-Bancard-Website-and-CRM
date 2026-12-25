@@ -496,159 +496,11 @@ export interface PageScoringResult {
  * No DB writes — caller owns the write transaction.
  */
 export async function scoreContactPageBulk(ids: number[]): Promise<PageScoringResult> {
-  if (ids.length === 0) return { scores: [], updated: 0, skipped: 0 };
-
-  const [contactRows, dealRows, emailLogRows, callLogRows, enrollmentRows] = await Promise.all([
-    storage.getContactsByIds(ids),
-    storage.getDealsByContactIds(ids),
-    storage.getEmailLogsByContactIds(ids),
-    storage.getCallLogsByContactIds(ids),
-    storage.getContactEnrollmentsForContacts(ids),
-  ]);
-
-  const contactMap = new Map(contactRows.map(c => [c.id, c]));
-  const dealsByContact = new Map<number, Deal[]>();
-  for (const d of dealRows) {
-    if (d.contactId == null) continue;
-    const arr = dealsByContact.get(d.contactId) ?? [];
-    arr.push(d);
-    dealsByContact.set(d.contactId, arr);
-  }
-  const emailsByContact = new Map<number, EmailLog[]>();
-  for (const e of emailLogRows) {
-    if (e.contactId == null) continue;
-    const arr = emailsByContact.get(e.contactId) ?? [];
-    arr.push(e);
-    emailsByContact.set(e.contactId, arr);
-  }
-  const callsByContact = new Map<number, CallLog[]>();
-  for (const c of callLogRows) {
-    if (c.contactId == null) continue;
-    const arr = callsByContact.get(c.contactId) ?? [];
-    arr.push(c);
-    callsByContact.set(c.contactId, arr);
-  }
-  const enrollmentsByContact = new Map<number, SequenceEnrollment[]>();
-  for (const e of enrollmentRows) {
-    if (e.contactId == null) continue;
-    const arr = enrollmentsByContact.get(e.contactId) ?? [];
-    arr.push(e);
-    enrollmentsByContact.set(e.contactId, arr);
-  }
-
-  const scores: PageScoringResult["scores"] = [];
-  let updated = 0;
-  let skipped = 0;
-  const now = new Date();
-
-  for (const id of ids) {
-    const contact = contactMap.get(id);
-    if (!contact) {
-      skipped++;
-      continue;
-    }
-    const contactDeals = dealsByContact.get(id) ?? [];
-    const primaryDeal = contactDeals[0] ?? null;
-    const emailLogs = emailsByContact.get(id) ?? [];
-    const callLogs = callsByContact.get(id) ?? [];
-    const enrollments = enrollmentsByContact.get(id) ?? [];
-
-    const inputs = buildScoringInputs(contact, primaryDeal, emailLogs, callLogs, enrollments);
-    const output = applyScoringInputs(inputs);
-
-    scores.push({
-      id,
-      leadScore: output.leadScore,
-      revPotentialScore: output.revPotentialScore,
-      switchabilityScore: output.switchabilityScore,
-      uwConfidenceScore: output.uwConfidenceScore,
-      engagementScore: output.engagementScore,
-      scoreBreakdown: output.scoreBreakdown,
-      tier: output.tier,
-      lastScoredAt: now,
-      inputVersionSnapshot: contact.lastMeaningfulContactMutationAt ?? null,
-    });
-    updated++;
-  }
-
-  return { scores, updated, skipped };
+  return { scores: [], updated: 0, skipped: ids.length };
 }
 
-export async function scoreContact(contactId: number): Promise<ScoreBreakdown | null> {
-  const contact = await storage.getContact(contactId);
-  if (!contact) return null;
-
-  const contactDeals = await storage.getDealsByContact(contactId);
-  const primaryDeal = contactDeals[0] || null;
-
-  const revPotential = calculateRevenuePotential(contact, primaryDeal);
-  const switchability = calculateSwitchability(contact);
-  const uwConfidence = calculateUnderwritingConfidence(contact, primaryDeal);
-  const engagement = await calculateEngagement(contactId);
-
-  const quizBonus = calculateQuizBonus(contact);
-
-  let offerBonus = 0;
-  if (contact.offerRoutingSource !== "manual_override" && contact.offerConfidence != null) {
-    offerBonus = Math.min(5, Math.round(contact.offerConfidence / 20));
-  }
-  const uwConfidenceWithBonus = Math.min(25, uwConfidence.score + offerBonus);
-  const uwConfidenceFactors = offerBonus > 0
-    ? { ...uwConfidence.factors, offerConfidenceBonus: offerBonus }
-    : uwConfidence.factors;
-
-  const total = Math.min(100, revPotential.score + switchability.score + uwConfidenceWithBonus + engagement.score + quizBonus.score);
-  const tier = determineTier(total);
-
-  const breakdown: ScoreBreakdown = {
-    revPotential: { score: revPotential.score, max: 30, factors: revPotential.factors },
-    switchability: { score: switchability.score, max: 25, factors: switchability.factors },
-    uwConfidence: { score: uwConfidenceWithBonus, max: 25, factors: uwConfidenceFactors },
-    engagement: { score: engagement.score, max: 20, factors: engagement.factors },
-    quizBonus: { score: quizBonus.score, max: 20, factors: quizBonus.factors },
-    total,
-    tier,
-    summary: "",
-  };
-
-  breakdown.summary = generateSummary(breakdown, contact);
-
-  const previousScore = contact.leadScore || 0;
-
-  await updateContactLocalFirst(contactId, {
-    leadScore: total,
-    revPotentialScore: revPotential.score,
-    switchabilityScore: switchability.score,
-    uwConfidenceScore: uwConfidenceWithBonus,
-    engagementScore: engagement.score,
-    scoreBreakdown: breakdown,
-    lastScoredAt: new Date(),
-  });
-
-  if (total >= 80 && previousScore < 80) {
-    await createPreferenceAwareNotification({
-      channel: "internal",
-      title: `Hot Lead: ${contact.firstName} ${contact.lastName}`,
-      message: `Lead score crossed 80 (now ${total}). ${contact.companyName || ""} — Immediate follow-up recommended.`,
-      type: "urgent",
-      metadata: { contactId, eventType: "hot_lead", leadScore: total },
-    }, "hot_lead");
-    sendCriticalEmailNotification({
-      eventType: "hot_lead",
-      subject: `Hot Lead Alert: ${contact.firstName} ${contact.lastName} (Score: ${total})`,
-      body: `<h3>Hot Lead Alert</h3><p><strong>${contact.firstName} ${contact.lastName}</strong>${contact.companyName ? ` (${contact.companyName})` : ""} just crossed the hot lead threshold with a score of <strong>${total}</strong>.</p><p>Email: ${contact.email || "N/A"}<br/>Phone: ${contact.phone || "N/A"}</p><p>Take action immediately.</p>`,
-    }).catch((err) => console.error("[LeadScoring] Failed to send hot lead email:", err));
-  }
-
-  if (primaryDeal) {
-    await storage.updateDeal(primaryDeal.id, {
-      priorityScore: total,
-      merchantTier: total >= 70 ? "Strategic" : total >= 50 ? "Growth" : total >= 30 ? "Starter" : "Starter",
-    });
-  }
-
-  return breakdown;
-}
+// Retired compatibility entry point. Never update historical scores or emit alerts.
+export async function scoreContact(_id:number):Promise<ScoreBreakdown|null>{return null;}
 
 /**
  * persistContactScore — shared guarded write for both per-contact and batch paths.
@@ -665,75 +517,16 @@ export async function persistContactScore(
   output: ScoringOutput,
   inputVersionSnapshot: Date | null,
 ): Promise<"written" | "stale" | "contact_not_found"> {
-  const contact = await storage.getContact(contactId);
-  if (!contact) return "contact_not_found";
-
-  if (inputVersionSnapshot !== null) {
-    const currentMutation = contact.lastMeaningfulContactMutationAt;
-    const snapshotMs = inputVersionSnapshot.getTime();
-    const currentMs = currentMutation ? currentMutation.getTime() : null;
-    if (currentMs !== snapshotMs) {
-      return "stale";
-    }
-  }
-
-  await storage.syncUpdateContact(contactId, {
-    leadScore: output.leadScore,
-    revPotentialScore: output.revPotentialScore,
-    switchabilityScore: output.switchabilityScore,
-    uwConfidenceScore: output.uwConfidenceScore,
-    engagementScore: output.engagementScore,
-    scoreBreakdown: output.scoreBreakdown as any,
-    lastScoredAt: new Date(),
-  });
-
-  return "written";
+  // Legacy jobs must never write score fields after the directory takes ownership.
+  return "stale";
 }
 
 export async function scoreContactBatch(contactIds: number[]): Promise<number> {
-  let scored = 0;
-  for (const id of contactIds) {
-    try {
-      await scoreContact(id);
-      scored++;
-    } catch (err) {
-      console.error(`Scoring failed for contact ${id}:`, err);
-    }
-  }
-  return scored;
+  return 0;
 }
 
-/**
- * scoreContactBatchSafe — compute and persist scores without GHL sync,
- * notifications, or deal updates. Safe for batch processing 100k+ contacts.
- * Returns null if contact not found. Uses shared buildScoringInputs/applyScoringInputs helpers.
- * Accepts an optional inputVersionSnapshot for the guarded write path.
- */
-export async function scoreContactBatchSafe(
-  contactId: number,
-  opts?: { inputVersionSnapshot?: Date | null },
-): Promise<{ tier: string; total: number; persistResult: "written" | "stale" | "contact_not_found" } | null> {
-  const contact = await storage.getContact(contactId);
-  if (!contact) return null;
-
-  const snapshot = opts?.inputVersionSnapshot !== undefined
-    ? opts.inputVersionSnapshot
-    : contact.lastMeaningfulContactMutationAt ?? null;
-
-  const contactDeals = await storage.getDealsByContact(contactId);
-  const primaryDeal = contactDeals[0] || null;
-  const emailLogs = await storage.getEmailLogs(contactId);
-  const callLogs = await storage.getCallLogs(contactId);
-  const enrollments = await storage.getContactEnrollments(contactId);
-
-  const inputs = buildScoringInputs(contact, primaryDeal, emailLogs, callLogs, enrollments);
-  const output = applyScoringInputs(inputs);
-
-  const persistResult = await persistContactScore(contactId, output, snapshot);
-  if (persistResult === "contact_not_found") return null;
-
-  return { tier: output.tier, total: output.leadScore, persistResult };
-}
+// Drain queued legacy jobs without persisting speculative points or syncing externally.
+export async function scoreContactBatchSafe(_id:number,_opts?:{inputVersionSnapshot?:Date|null}){return null;}
 
 export { calculateRevenuePotential as calculateRevenuePotentialFn };
 export { calculateSwitchability as calculateSwitchabilityFn };

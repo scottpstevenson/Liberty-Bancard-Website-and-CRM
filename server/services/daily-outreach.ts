@@ -2,7 +2,6 @@ import { storage } from "../storage";
 import { buildSafeEnrichmentFailureProgress } from "./enrichment-progress-helpers";
 import { enrichSunbizEntity, convertToProspect } from "./sunbiz-enrichment";
 import { queueCampaignMessages, processSendQueue } from "./campaign-engine";
-import { scoreContact } from "./lead-scoring";
 import { sanitizeFirstName } from "./contact-name-utils";
 import { routeContact } from "./smart-router";
 import { enqueuePromotionalEnrollment } from "./promotional-enrollment-eligibility";

@@ -26,7 +26,6 @@ import { enrichContactFromLinkedIn, bulkEnrichFromLinkedIn } from "../services/l
 import { getSerperUsage, isSerperConfigured, resetSerperUsage } from "../services/serper";
 import { enqueuePromotionalEnrollment } from "../services/promotional-enrollment-eligibility";
 import { triggerWorkflowsByEvent } from "../services/workflow-executor";
-import { scoreContact } from "../services/lead-scoring";
 import { routeContact } from "../services/smart-router";
 import { decideCr06SequenceLifecycle } from "../services/cr06-promotional-lifecycle-decision";
 import { createPreferenceAwareNotification, sendCriticalEmailNotification } from "../services/digest-service";

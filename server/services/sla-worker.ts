@@ -1,3 +1,4 @@
+import { LEAD_SLA_MINUTES } from "./process-new-lead";
 import { storage } from "../storage";
 import { commandProducedTask } from "./work-item-command";
 import { resolveClearedSlaTasks } from "./sla-task-resolution";
@@ -6,7 +7,6 @@ import { autoCloseResolvedTickets } from "./ticket-auto-close";
 import { db } from "../db";
 import { tasks, contacts } from "@shared/schema";
 import { isNull, isNotNull, inArray, desc, eq, or, and, lt, gte, sql as drizzleSql } from "drizzle-orm";
-import { LEAD_SLA_SCORE_THRESHOLD, LEAD_SLA_MINUTES } from "./process-new-lead";
 import { sendGhlEmail, isGhlConfigured, createGhlTask } from "./ghl";
 import { getEmailSignatureHtml } from "./email-signatures";
 import { advanceDealStage } from "./deal-stage-service";
@@ -14,7 +14,6 @@ import { processSequenceEnrollments } from "./sequence-worker";
 import { processSendQueue } from "./campaign-engine";
 import { runSunbizAutoConvert } from "./sunbiz-cron";
 import { featureFlags } from "./feature-flags";
-import { scoreContact } from "./lead-scoring";
 import { checkCompliance } from "./smart-router";
 import { checkAndSendDigests, sendCriticalEmailNotification, createPreferenceAwareNotification } from "./digest-service";
 import { checkAbTestWinners } from "./ab-test-worker";
@@ -428,7 +427,7 @@ const FULL_LOOP_STAGE_PROGRESSION_EVERY_N = 12;
  * own dedicated BullMQ queues (enrichment, sequences, digests, mid-ingestion).
  */
 /**
- * checkLeadFreshnessSla — escalates high-score leads whose SLA timer expired.
+ * checkLeadFreshnessSla — escalates leads whose SLA timer expired.
  *
  * Fired every SLA_CHECKS tick (prod: every 5 min, dev: every 15 min).
  * Creates one task + notification per overdue lead, throttled by a 6-hour
@@ -440,14 +439,13 @@ async function checkLeadFreshnessSla(): Promise<{ escalated: number }> {
   const FRESHNESS_THROTTLE_HOURS = 6;
 
   try {
-    // Find all contacts with an expired SLA timer and sufficient lead score
+    // Find all contacts with an expired SLA timer
     const overdueContacts = await db
       .select({
         id: contacts.id,
         firstName: contacts.firstName,
         lastName: contacts.lastName,
         email: contacts.email,
-        leadScore: contacts.leadScore,
         assignedTo: contacts.assignedTo,
         nextSlaDueAt: contacts.nextSlaDueAt,
       })
@@ -456,7 +454,7 @@ async function checkLeadFreshnessSla(): Promise<{ escalated: number }> {
         and(
           isNotNull(contacts.nextSlaDueAt),
           lt(contacts.nextSlaDueAt, now),
-          gte(contacts.leadScore, LEAD_SLA_SCORE_THRESHOLD),
+          eq(contacts.recordClass,"production"),
           isNull(contacts.archivedAt),
         ),
       )
@@ -503,11 +501,10 @@ async function checkLeadFreshnessSla(): Promise<{ escalated: number }> {
         await createPreferenceAwareNotification({
           channel: "internal",
           title: "Speed-to-Lead SLA Breach",
-          message: `High-score lead ${contactName} (score ${contact.leadScore}) has not been contacted within ${LEAD_SLA_MINUTES} minutes. Assigned to: ${assignee || "Unassigned"}`,
+          message: `Lead ${contactName} has not been contacted within ${LEAD_SLA_MINUTES} minutes. Assigned to: ${assignee || "Unassigned"}`,
           type: "urgent",
           metadata: {
             contactId: contact.id,
-            leadScore: contact.leadScore,
             minutesOverdue,
             eventType: "lead_freshness_sla_breach",
           },
@@ -521,7 +518,6 @@ async function checkLeadFreshnessSla(): Promise<{ escalated: number }> {
           actorType: "system",
           details: {
             contactName,
-            leadScore: contact.leadScore,
             minutesOverdue,
             assignedTo: assignee || "Unassigned",
             nextSlaDueAt: contact.nextSlaDueAt?.toISOString(),
@@ -533,7 +529,7 @@ async function checkLeadFreshnessSla(): Promise<{ escalated: number }> {
           eventType: "lead_freshness_sla_breach",
           subject: `Speed-to-Lead SLA Breach: ${contactName} — ${minutesOverdue}m overdue`,
           body: `<h3>Lead Freshness SLA Breach</h3>
-<p>High-score lead <strong>${contactName}</strong> (score: ${contact.leadScore}) has not received a human touch within the required <strong>${LEAD_SLA_MINUTES} minutes</strong>.</p>
+<p>Lead <strong>${contactName}</strong> has not received a human touch within the required <strong>${LEAD_SLA_MINUTES} minutes</strong>.</p>
 <p>Now <strong>${minutesOverdue} minutes overdue</strong>.</p>
 <p>Assigned to: ${assignee}</p>
 <p>Please reach out immediately at <a href="/dashboard/contacts/${contact.id}">/dashboard/contacts/${contact.id}</a></p>`,
@@ -542,7 +538,7 @@ async function checkLeadFreshnessSla(): Promise<{ escalated: number }> {
 
         escalated++;
         console.log(
-          `[LeadFreshnessSla] Escalated #${contact.id} ${contactName} — score=${contact.leadScore} overdue=${minutesOverdue}m`,
+          `[LeadFreshnessSla] Escalated #${contact.id} ${contactName} — overdue=${minutesOverdue}m`,
         );
       } catch (err: any) {
         console.error(`[LeadFreshnessSla] Error escalating contact #${contact.id}:`, err.message);
@@ -582,11 +578,6 @@ export async function runFullSlaLoop(): Promise<void> {
     console.error("[SlaLoop] checkDocumentReadiness error:", err);
   }
 
-  try {
-    await periodicLeadScoring();
-  } catch (err) {
-    console.error("[SlaLoop] periodicLeadScoring error:", err);
-  }
 
   try {
     await checkApplicationReminders();
@@ -621,7 +612,7 @@ export async function runFullSlaLoop(): Promise<void> {
   try {
     const result = await checkLeadFreshnessSla();
     if (result.escalated > 0) {
-      console.log(`[SlaLoop:LeadFreshnessSla] Escalated ${result.escalated} overdue high-score leads`);
+      console.log(`[SlaLoop:LeadFreshnessSla] Escalated ${result.escalated} overdue leads`);
     }
   } catch (err) {
     console.error("[SlaLoop] checkLeadFreshnessSla error:", err);
@@ -901,36 +892,6 @@ async function checkDocumentReadiness() {
   }
 }
 
-async function periodicLeadScoring() {
-  try {
-    const { data: contacts } = await storage.getContacts({ limit: 500 });
-    const now = new Date();
-    const sixHoursAgo = new Date(now.getTime() - 6 * 60 * 60 * 1000);
-
-    const staleContacts = contacts.filter(c => {
-      if (!c.lastScoredAt) return true;
-      return new Date(c.lastScoredAt) < sixHoursAgo;
-    });
-
-    const toScore = staleContacts.slice(0, 10);
-    let scored = 0;
-
-    for (const contact of toScore) {
-      try {
-        await scoreContact(contact.id);
-        scored++;
-      } catch (err) {
-        console.warn(`Periodic scoring failed for contact ${contact.id}:`, err instanceof Error ? err.message : err);
-      }
-    }
-
-    if (scored > 0) {
-      console.log(`Periodic scoring: ${scored} contacts re-scored`);
-    }
-  } catch (err) {
-    console.error("Periodic lead scoring error:", err);
-  }
-}
 
 let slaInterval: NodeJS.Timeout | null = null;
 let cycleCount = 0;
@@ -1338,7 +1299,6 @@ export function startSlaWorker() {
       }
     }
     await checkDocumentReadiness().catch(err => console.error("Doc readiness check error:", err));
-    await periodicLeadScoring().catch(err => console.error("Periodic scoring error:", err));
     await checkAndSendDigests().catch(err => console.error("Digest check error:", err));
     await checkApplicationReminders().catch(err => console.error("Application reminder error:", err));
     await checkChargebackDeadlines().catch(err => console.error("Chargeback deadline check error:", err));

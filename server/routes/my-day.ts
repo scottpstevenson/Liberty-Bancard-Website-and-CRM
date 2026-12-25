@@ -135,7 +135,7 @@ export function registerMyDayRoutes(app: Express) {
         ))
         .orderBy(
           desc(contacts.reachabilityScore), // CR-04 proxy: higher = more contactable
-          desc(contacts.leadScore),
+          sql`${contacts.nextSlaDueAt} ASC NULLS LAST`,
           asc(contacts.lastContactedAt),
         )
         .limit(50);

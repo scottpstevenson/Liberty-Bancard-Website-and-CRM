@@ -43,7 +43,7 @@ PROSPECT PROFILE:
 - Locations: ${contact.locationCount || 1}
 - Business Age: ${contact.businessAge || "Unknown"}
 - Pain Points: ${(contact.painPoints || []).join(", ") || "None identified"}
-- Lead Score: ${contact.leadScore || 0}/100
+
 - Referral Source: ${contact.referralSource || deal.leadSource || "Unknown"}
 - Interest in 0% Program: ${contact.interestedIn0Percent ? "Yes" : "No"}
 - Needs Terminal: ${contact.needTerminal ? "Yes" : "No"}

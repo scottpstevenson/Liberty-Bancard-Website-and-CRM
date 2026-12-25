@@ -1,3 +1,4 @@
+import {noWork,priorityCase} from "./sales-priority";
 import { syntheticQaIdentitySql } from "../../shared/synthetic-qa-identity";
 
 // Only closed, versioned rules are interpolated. Never pass request data into the view definition.
@@ -7,8 +8,13 @@ const states = regions.toUpperCase().split("|").flatMap(x=>[x.slice(0,2),x.slice
 export const createMerchants = String.raw`
 create materialized view public.merchant_opportunities_v2 as
 with states(input,abbr) as (values ${states}),
+work as materialized (${noWork}),
 raw as (
- select d.kind,d.source_id,d.company_id,d.decision,d.reason,d.score identity_score,d.leadership,d.name_match,
+ select w.work_kind,w.work_source,w.due_at,coalesce(w.owner,/*owner*/null::text) action_owner,
+   (d.kind='contact' and (lower(coalesce(c.status,'')) in ('inactive','merged') or d.source_id<>d.representative_id or a.evidence in ('excluded','competing business','prior decision','location or review hold')
+     or (a.branch_business_id is not null and d.company_id is not null and a.branch_business_id<>d.company_id))) unsafe,
+   coalesce(d.location_verified or a.scope in ('branch','parent'),false) verified,
+   d.kind,d.source_id,d.company_id,d.decision,d.reason,d.score identity_score,d.leadership,d.name_match,
    d.live and not coalesce(b.do_not_visit,false) and not (d.kind='contact' and ${syntheticQaIdentitySql("c")}) as included,
    coalesce(nullif(trim(c.company_name),''),b.canonical_name) company,
    v.label vertical,v.source industry_source,
@@ -19,7 +25,7 @@ raw as (
    case when b.free_enrichment_completed_at between now()-interval '90 days' and now()
      and (b.free_enrichment_evidence->>'contactPageEmailCount' ~ '^[1-9]' or b.free_enrichment_evidence->>'jsonldEmailCount' ~ '^[1-9]'
        or b.free_enrichment_evidence->>'processorSignalCount' ~ '^[1-9]') then 10 else 0 end site_points,
-   case when c.email_status='valid' and d.domain_match and c.email_validation_updated_at between now()-interval '90 days' and now() then 10 else 0 end email_points,
+   case when c.email_status='valid' and nullif(trim(c.email),'') is not null and d.domain_match and c.email_validation_updated_at between now()-interval '90 days' and now() then 10 else 0 end email_points,
    case when coalesce(nullif(trim(b.street_address),''),c.address) ~ '[0-9]' and coalesce(nullif(trim(b.city),''),nullif(trim(c.city),'')) is not null
     and coalesce(b.street_address,c.address) !~* '^ *(p[.]? *o[.]? *box|post office box)' then 5 else 0 end address_points,
    case when lower(c.phone_type)='direct' and length(regexp_replace(c.phone,'[^0-9]','','g')) between 10 and 15 then 5 else 0 end phone_points,
@@ -29,6 +35,8 @@ raw as (
    greatest(c.updated_at,b.updated_at) evidence_at
  from public.crm_directory_v2 d
  left join contacts c on d.kind='contact' and c.id=d.source_id
+ left join crm_affiliations_v1 a on a.contact_id=c.id
+ left join work w on w.contact_id=c.id
  left join businesses b on b.id=case when d.kind='business' then d.source_id else d.company_id end
  left join public.crm_directory_v2 bd on bd.kind='business' and bd.source_id=d.company_id
  cross join lateral (
@@ -74,43 +82,36 @@ classified as (
  regexp_replace(lower(volume),'[,$[:space:]]','','g') cleaned
  from raw left join states on input=state_key
 ),
-amounts as (
- select *,case when cleaned ~ '^[0-9]{1,10}([.][0-9]{1,2})?k?([-–][0-9]+([.][0-9]{1,2})?k?|[+])?$'
- then substring(cleaned from '^[0-9.]+')::numeric * case when cleaned ~ '^[0-9.]+k' then 1000 else 1 end end lower_bound
- from classified
-),
 points as (
- select *,case industry when 'Auto repair' then 15 when 'Healthcare and dental' then 14 when 'Restaurants' then 13
- when 'Construction and trades' then 12 when 'Medical spas' then 11 when 'Retail' then 10 when 'Automotive' then 10
- when 'Fitness and recreation' then 9 when 'Salons and spas' then 8 when 'Hospitality' then 7 when 'E-commerce' then 7
- when 'Food and beverage' then 6 when 'Professional services' then 5 else 0 end industry_points,
- round((case when lower_bound>=100000 then 25 when lower_bound>=50000 then 20 when lower_bound>=25000 then 15
- when lower_bound>=10000 then 10 when lower_bound>0 then 5 else 0 end) *
- (case when basis='Recorded' then 1 when basis='Estimate · high' then 0.9 when basis='Estimate · medium' then 0.7 else 0.5 end))::int volume_points
- from amounts
+ select *,0 industry_points,0 volume_points,${priorityCase} action from classified
 ),
 scored as materialized (
  select kind,source_id,company_id,decision,reason,identity_score,included,company,host,region,industry,
  case when (vertical='' and industry<>'Unknown') or (vertical in ('auto','automotive') and industry='Auto repair')
  then 'Inferred from name' else industry_source end industry_source,volume,basis,evidence_at,
  leadership and name_match as named_leader,role_points,ownership_points,site_points,email_points,address_points,phone_points,industry_points,volume_points,
- role_points+ownership_points+site_points+email_points+address_points+phone_points+industry_points+volume_points score,
+ action,action_owner,due_at,
+ case action when 'hold' then case when unsafe or not included then 'Identity or eligibility review' else reason end
+ when 'ready' then case when email_points>0 then 'Verified affiliation and recently validated email' else 'Verified affiliation and direct phone' end
+ when 'research' then case when not verified then 'Verify business affiliation' else 'Confirm a usable contact channel' end
+ else work_source end action_reason,
+ case action when 'respond' then 1 when 'follow_up' then 2 when 'scheduled' then 3 when 'ready' then 4 when 'research' then 5 else 6 end action_order,
  case when not included then 'excluded' when kind='business' then 'business'
  when decision in ('conflict','ambiguous') then 'match review'
  when reason='reviewable' then 'reviewable' else 'held' end queue
  from points
 ),
 picks as (
- select distinct on(host) source_id from scored where queue='reviewable' and host is not null
- order by host,score desc,identity_score desc,(region='FL') desc,source_id
+ select distinct on(host) source_id from scored where queue='reviewable' and action='ready' and host is not null
+ order by host,named_leader desc nulls last,email_points desc,source_id
 ),
 best as (
- select distinct on(company_id) company_id,source_id from scored where queue='reviewable' and company_id is not null
- order by company_id,score desc,identity_score desc,source_id
+ select distinct on(company_id) company_id,source_id from scored where kind='contact' and action<>'hold' and company_id is not null
+ order by company_id,action_order,due_at nulls last,named_leader desc nulls last,source_id
 )
 select a.kind,a.source_id,a.company_id,a.decision,a.reason,a.identity_score,a.included,a.company,a.host,
  case when a.region='Unknown' then coalesce(t.region,'Unknown') else a.region end region,
- case when a.industry in ('Other','Unknown') and t.industry_points>0 then t.industry else a.industry end industry,
+ case when a.industry in ('Other','Unknown') and t.industry not in ('Unknown','Other') then t.industry else a.industry end industry,
  coalesce(t.volume,a.volume) volume,coalesce(t.basis,a.basis) basis,greatest(a.evidence_at,t.evidence_at) evidence_at,
  coalesce(t.named_leader,a.named_leader,false) named_leader,
  coalesce(t.role_points,a.role_points) role_points,coalesce(t.ownership_points,a.ownership_points) ownership_points,
@@ -118,14 +119,13 @@ select a.kind,a.source_id,a.company_id,a.decision,a.reason,a.identity_score,a.in
  coalesce(t.phone_points,a.phone_points) phone_points,
  case when a.industry in ('Other','Unknown') then greatest(a.industry_points,t.industry_points) else a.industry_points end industry_points,
  coalesce(t.volume_points,a.volume_points) volume_points,
- case when t.source_id is null then a.score else t.score-t.industry_points-t.address_points+
- (case when a.industry in ('Other','Unknown') then greatest(a.industry_points,t.industry_points) else a.industry_points end)
- +greatest(a.address_points,t.address_points) end score,
+ 0 score,coalesce(t.action,a.action) action,coalesce(t.action_order,a.action_order) action_order,
+ coalesce(t.action_reason,a.action_reason) action_reason,coalesce(t.action_owner,a.action_owner) action_owner,coalesce(t.due_at,a.due_at) due_at,
  case when a.queue='business' and t.source_id is null then 'needs contact' else a.queue end queue,
- p.source_id is not null as pick,t.source_id as best_contact,transaction_timestamp() saved_at,2 rule_version,
- case when a.industry in ('Other','Unknown') and t.industry_points>0 then 'Linked contact · '||t.industry_source else a.industry_source end industry_source
+ p.source_id is not null as pick,t.source_id as best_contact,transaction_timestamp() saved_at,4 rule_version,
+ case when a.industry in ('Other','Unknown') and t.industry not in ('Unknown','Other') then 'Linked contact · '||t.industry_source else a.industry_source end industry_source
 from scored a left join picks p on a.kind='contact' and p.source_id=a.source_id
-left join best h on a.kind='business' and a.company_id=h.company_id
+left join best h on a.kind='business' and a.included and a.company_id=h.company_id
 left join scored t on t.kind='contact' and t.source_id=h.source_id
 `;
 
@@ -135,14 +135,16 @@ export const merchantSummary = `
  count(*) filter(where queue='needs contact' and source_id=company_id) uncovered,
  count(*) filter(where queue='reviewable') reviewable,
  count(*) filter(where pick) picks,count(*) filter(where pick and named_leader) leaders,
- count(*) filter(where pick and volume_points>0) volumes,
+ count(*) filter(where pick and volume is not null) volumes,
  count(*) filter(where pick and email_points>0) validated,
- count(*) filter(where pick and score>=40) strong,
+ count(*) filter(where kind='contact' and action='ready') strong,
  max(saved_at) saved
  from public.merchant_opportunities_v2 where included group by industry,region order by industry,region`;
 
 export const merchantQueues = {
   ranked:"m.pick",
+  work:"m.kind='contact' and m.action in ('respond','follow_up','scheduled')",
+  ready:"m.kind='contact' and m.action='ready'",
   leaders:"m.pick and m.named_leader",
   alternatives:"m.queue='reviewable' and not m.pick",
   matching:"m.decision in ('ambiguous','conflict','review')",
@@ -164,7 +166,7 @@ export function merchantPage(queue:keyof typeof merchantQueues) {
   where m.included and (${merchantQueues[queue]})
     and ($1::text='' or m.industry=$1) and ($2::text='' or m.region=$2)
     and ($3::text='' or strpos(lower(concat_ws(' ',m.company,m.host,c.first_name,c.last_name)),lower($3))>0)
-  order by m.score desc,(m.region='FL') desc,m.identity_score desc,m.kind,m.source_id limit 51 offset $4
+  order by m.action_order,m.due_at nulls last,m.named_leader desc nulls last,m.kind,m.source_id limit 51 offset $4
   )
   select m.*,concat_ws(' ',c.first_name,c.last_name) person,c.title,c.phone,c.email_status,
   c.last_contacted_at,c.last_contact_channel,c.email_validation_updated_at,c.call_attempts,
@@ -173,5 +175,5 @@ export function merchantPage(queue:keyof typeof merchantQueues) {
   left join public.contacts c on c.id=case when m.kind='contact' then m.source_id else m.best_contact end
   left join public.businesses b on b.id=m.company_id
   left join public.crm_directory_v2 d on d.kind=m.kind and d.source_id=m.source_id
-  order by m.score desc,(m.region='FL') desc,m.identity_score desc,m.kind,m.source_id`;
+  order by m.action_order,m.due_at nulls last,m.named_leader desc nulls last,m.kind,m.source_id`;
 }

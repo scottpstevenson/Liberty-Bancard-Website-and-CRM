@@ -3,7 +3,7 @@ import type {DirectoryFreshness} from "../../shared/directory-snapshot";
 export type {DirectoryFreshness} from "../../shared/directory-snapshot";
 
 export const DIRECTORY_STATE_KEY = "crm_directory_refresh_v3";
-export const DIRECTORY_DEFINITION_VERSION = 3;
+export const DIRECTORY_DEFINITION_VERSION = 4;
 export const DIRECTORY_REFRESH_MS = 6 * 60 * 60_000;
 export const DIRECTORY_STALE_MS = 24 * 60 * 60_000;
 type Reader = Pick<Pool,"query">;

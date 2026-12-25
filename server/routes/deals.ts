@@ -12,7 +12,6 @@ import { z } from "zod";
 import { users, contacts, deals, insertDealCompetitorSchema, insertDealSchema, insertPipelineStageSchema, insertStageAutomationRuleSchema } from "@shared/schema";
 import { autoEnrollFromTrigger } from "../services/sequence-worker";
 import { triggerWorkflowsByEvent } from "../services/workflow-executor";
-import { scoreContact } from "../services/lead-scoring";
 import { generateDealBlueprint } from "../services/deal-blueprint";
 import { estimateFromContact, estimateFromDeal, estimateFromProspect, definedFields } from "../services/volume-estimator";
 import { createPreferenceAwareNotification, sendCriticalEmailNotification } from "../services/digest-service";
@@ -167,7 +166,6 @@ export function registerDealsRoutes(app: Express) {
       if(!deal)return res.status(409).json({message:"Choose an assigned, verified contact for this sales deal."});
       await storage.createAuditLog({ action: "deal_created", entityType: "deal", entityId: deal.id, userId: (req.user as any)?.id ?? null, details: { pipeline: deal.pipeline, stage: deal.stage } });
       if (deal.contactId) {
-        scoreContact(deal.contactId).catch(err => console.error("Lead scoring error:", err));
         // Backfill contact.assignedTo from deal owner when contact is unassigned.
         if (deal.owner && actor.role!=="agent") {
           await db.update(contacts).set({assignedTo:deal.owner}).where(and(eq(contacts.id,deal.contactId),

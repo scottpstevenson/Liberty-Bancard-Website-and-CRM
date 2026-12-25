@@ -44,6 +44,7 @@ export function registerDirectory(app: Express) {
     }
     try {
       const data=await readSnapshot(async client=>{
+        if(!(await directoryFreshness(client)).definitionCurrent) return {ready:false,groups:[],items:[]};
         const groups=await merchantGroups(client);
         const {rows:[row]}=await client.query(`select json_agg(item) as items from (${merchantPage(queue as keyof typeof merchantQueues)}) item`,[industry,region,search,Number(page)*50]);
         return {ready:true,groups,items:row.items??[]};

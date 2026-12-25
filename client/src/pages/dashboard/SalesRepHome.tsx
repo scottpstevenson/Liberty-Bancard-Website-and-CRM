@@ -1116,11 +1116,6 @@ export default function SalesRepHome() {
                                 {contact.dealStage}
                               </Badge>
                             )}
-                            {contact.leadScore > 70 && (
-                              <Badge className="text-xs bg-amber-500 hover:bg-amber-500" data-testid={`badge-hot-${contact.id}`}>
-                                Hot
-                              </Badge>
-                            )}
                           </div>
                           {contact.companyName && (
                             <div className="text-xs text-muted-foreground mt-0.5" data-testid={`text-contact-company-${contact.id}`}>

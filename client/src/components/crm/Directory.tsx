@@ -48,7 +48,7 @@ const columns: RecordColumn<DirectoryRow & { id: string }>[] = [
     const status = directoryStatus(row);
     return <Badge variant="outline" className={cn("max-w-full whitespace-normal font-medium", status.tone === "good" && "border-emerald-600/40 text-emerald-700 dark:text-emerald-400", status.tone === "attention" && "border-amber-600/50 text-amber-800 dark:text-amber-300")}>{status.label}</Badge>;
   } },
-  { key: "score", name: "Score", label: "Score", width: "22%", cell: row => <><span className="font-semibold tabular-nums">{row.score}</span><Line muted>{directoryReasons(row)}</Line></> },
+  { key: "score", name: "Profile completeness", label: "Profile completeness", width: "22%", cell: row => <><span className="font-semibold tabular-nums">{row.score}</span><Line muted>{directoryReasons(row)}</Line></> },
 ];
 
 /** Who to contact at each business, from the saved list. Reading or rebuilding it never sends anything. */
@@ -107,8 +107,8 @@ export function DirectoryPanel() {
         <span className="tabular-nums text-muted-foreground">{(page * PAGE + 1).toLocaleString("en-US")}–{(page * PAGE + rows.length).toLocaleString("en-US")}{total !== undefined && ` of ${total.toLocaleString("en-US")}`}</span>
         <Button variant="outline" className="min-h-11 md:min-h-9" disabled={d.items.length <= PAGE || query.isPlaceholderData} onClick={() => setPage(page + 1)}>Next</Button>
       </nav>}
-      <details className="text-muted-foreground"><summary className="inline-flex min-h-11 cursor-pointer items-center">How the score works</summary>
-        <p className="max-w-[75ch] pb-2">The score, out of 100, shows how complete a contact is: 40 for an owner, executive or finance title, 30 for an email at the company website, 20 when the email contains their name and 10 when they are linked to a business. It does not mean the person agreed to hear from us or that an email will arrive. Update the list after an import or a batch of edits.</p>
+      <details className="text-muted-foreground"><summary className="inline-flex min-h-11 cursor-pointer items-center">How profile completeness works</summary>
+        <p className="max-w-[75ch] pb-2">Profile completeness measures available evidence only. It allocates 40 for an owner, executive or finance title, 30 for an email at the company website, 20 when the email contains their name and 10 when they are linked to a business. It does not mean the person agreed to hear from us or that an email will arrive. Update the list after an import or a batch of edits.</p>
       </details>
     </>}
   </CrmPage>;

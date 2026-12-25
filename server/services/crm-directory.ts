@@ -1,3 +1,4 @@
+import {noWork,openWork} from "./sales-priority";
 import { createAffiliations } from "./crm-affiliations";
 import { createMerchants } from "./merchant-opportunities";
 import {syntheticQaIdentitySql} from "../../shared/synthetic-qa-identity";
@@ -155,14 +156,14 @@ select 'contact'::text kind,id source_id,record_class,archived,live,root represe
  reason='reviewable' and org_rank=1 company_pick,reason='reviewable' and site_rank=1 site_pick,
  case when reason='reviewable' and org_rank=1 then id end primary_contact,
  case when live and repeats>1 then address_group end shared_email_group,
- 3 rule_version,transaction_timestamp() scored_at,null::text registry_vertical,business_id direct_business_id,
+ 4 rule_version,transaction_timestamp() scored_at,null::text registry_vertical,business_id direct_business_id,
  decision in ('exact location','corroborated') or (decision='existing' and verified_link) location_verified
 from ranked
 union all
 select 'business',id,record_class,false,real_row,root,'business:'||root,root,null,
  case when root=id then 'distinct' else 'same location' end,
  case when not real_row then 'excluded' when contact is null then 'no reviewable contact' else 'has primary' end,
- coalesce(best_score,0),null,null,null,false,false,contact,null,3,transaction_timestamp(),registry_vertical,null::integer,false
+ coalesce(best_score,0),null,null,null,false,false,contact,null,4,transaction_timestamp(),registry_vertical,null::integer,false
 from locations left join best on company_id=root
 `;
 
@@ -212,7 +213,9 @@ export async function saveDirectory(pool: Pool, scheduled=false) {
     if (state.merchants) {
       await client.query("REFRESH MATERIALIZED VIEW CONCURRENTLY public.merchant_opportunities_v2");
     } else {
-      await client.query(createMerchants);
+      const {rows:[deps]}=await client.query("select to_regclass('public.tasks') tasks,to_regclass('public.crm_intake_accountability') intake");
+      if(Boolean(deps.tasks)!==Boolean(deps.intake)) throw new Error("Incomplete work sources");
+      await client.query(deps.tasks ? createMerchants.replace(noWork,openWork).replace("/*owner*/null::text","c.assigned_to") : createMerchants);
       await client.query("CREATE UNIQUE INDEX merchant_sources_v2 ON public.merchant_opportunities_v2(kind,source_id)");
       await client.query("CREATE UNIQUE INDEX merchant_picks_v2 ON public.merchant_opportunities_v2(host) WHERE pick");
       await client.query("CREATE INDEX merchant_saved_v2 ON public.merchant_opportunities_v2(saved_at)");
