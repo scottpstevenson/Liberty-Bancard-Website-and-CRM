@@ -31,14 +31,17 @@ const REQUESTS: Record<string, string> = {
   merchant_application: "Merchant application", referral_submission: "Referral", appointment_booked: "Booking",
 };
 const words = (code: string) => code.toLowerCase().replace(/_+/g, " ").trim();
-const ADDRESS = /https?:\/\/[^\s<>"')\]]+/gi;
+// A web address, or a page of this CRM written without its site name (`/dashboard/intake?tab=forms`).
+const ADDRESS_TEXT = String.raw`(?:https?:\/\/|\B\/dashboard\/)[^\s<>"')\]]+`;
+const ADDRESS = new RegExp(ADDRESS_TEXT, "gi"), LED_ADDRESS = new RegExp(String.raw`(\b(?:at|via|here:?|link:?)\s+)?(${ADDRESS_TEXT})`, "gi");
 const trimAddress = (raw: string) => raw.replace(/[.,;:!?]+$/, "");
 
 function linkFor(address: string) {
   let url: URL;
-  try { url = new URL(address); } catch { return null; }
+  // The site name only completes the address so it can be read; a CRM page keeps just its path.
+  try { url = new URL(address, "https://libertybancard.com"); } catch { return null; }
   const internal = url.pathname.startsWith("/dashboard/"), site = url.hostname.replace(/^www\./, "");
-  const request = url.searchParams.has("request") || url.searchParams.has("ref");
+  const request = url.searchParams.has("request") || url.searchParams.has("ref") || url.pathname === "/dashboard/intake";
   return { internal, site, href: internal ? url.pathname + url.search + url.hash : url.href, label: !internal ? `Open ${site}` : request ? "Open request" : "Open linked page" };
 }
 
@@ -59,10 +62,12 @@ export function knownRequestType(code: string): string | null {
 export function plainTaskText(stored: string | null | undefined): string | null {
   if (!stored?.trim()) return null;
   const text = stored
-    .replace(/(\b(?:at|via|here:?|link:?)\s+)?(https?:\/\/[^\s<>"')\]]+)/gi, (_all, lead: string | undefined, raw: string) => {
+    .replace(LED_ADDRESS, (_all, lead: string | undefined, raw: string) => {
       const address = trimAddress(raw), rest = raw.slice(address.length), page = linkFor(address);
       return page && !page.internal ? `${lead ?? ""}${page.site}${rest}` : rest;
     })
+    // The record's own number, written under its address. The link opens the same record.
+    .replace(/^Record reference: \S+$/gm, "")
     .replace(/\bInbound ([a-z]+(?:_[a-z]+)*) request\b/g, (_all, type: string) => `${requestTypeInWords(type)} from the website`)
     .replace(/\bManagement assignment review:/g, "Needs an owner:")
     .replace(/\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g, (code) => REASONS[code] || code.length >= 8 ? reasonInWords(code) : code)

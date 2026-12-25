@@ -15,6 +15,7 @@ import { buildInboxWorkspaceHref, inboxWorkspaceState, inboxChannels } from "@/l
 import { protectedContextToken } from "@/lib/queryClient";
 import { decodeInboxSourceItem, decodeInboxSourcePage, inboxRowOpenState, type InboxSourceItem, type InboxSourcePage } from "@/lib/inbox-source";
 import { CrmDataState } from "@/components/crm/CrmPresentation";
+import { plainPreview } from "@/lib/mail-format";
 import { INBOX_FEED_REFRESH_MS, inboxFeedRefreshInterval, inboxForegroundRefresh, selectedFeedStamp } from "@/lib/inbox-refresh";
 import SentEmail from "../dashboard/SentEmail";
 import SalesInbox from "../dashboard/SalesInbox";
@@ -419,7 +420,7 @@ function MobileContactInbox() {
                     )}
                     {item.preview && (
                       <div className="text-xs text-gray-400 dark:text-gray-500 truncate mt-0.5">
-                        {stripHtml(item.preview).slice(0, 80)}
+                        {plainPreview(stripHtml(item.preview)).slice(0, 80)}
                       </div>
                     )}
                   </div>

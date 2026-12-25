@@ -43,9 +43,16 @@ export const mailTimeFull = (value: string | null | undefined) => value ? format
 
 const LABELS = "Company|Business|Name|Contact|Email|Phone|Website|Message|Reference|Source|Page|Received|Submitted|Open [A-Za-z ]+|View [A-Za-z ]+|Review [A-Za-z ]+";
 const literal = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+/** Gmail sends previews with punctuation written as HTML codes (`&#39;`). One pass, and the result is only ever shown as text. */
+export const plainPreview = (text: string) => text.replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|(amp|lt|gt|quot|apos|nbsp));/gi, (all, decimal, hex, name) => {
+  if (name) return ENTITIES[name.toLowerCase()];
+  const code = parseInt(decimal ?? hex, decimal ? 10 : 16);
+  return code >= 32 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff) ? String.fromCodePoint(code) : all;
+});
 /** The part of a preview the subject has not already said. A website form alert leads with who sent it. */
 export function mailPreview(subject: string, body: string | null | undefined, automated = false): string {
-  let text = (body ?? "").replace(/\s+/g, " ").trim();
+  let text = plainPreview(body ?? "").replace(/\s+/g, " ").trim();
   const field = (label: string) => new RegExp(`(?:^|\\s)${label}:\\s*(.+?)(?=\\s+(?:${LABELS}):|$)`).exec(text)?.[1]?.trim();
   if (/website (submission|form)/i.test(subject)) {
     const who = [field("Company") ?? field("Business"), field("Name"), field("Email")].filter((value): value is string => !!value && !/^[a-z]+(_[a-z]+)+$/.test(value));
