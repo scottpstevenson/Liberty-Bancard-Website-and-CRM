@@ -20,31 +20,31 @@ import { LeadContactsPanel } from "./sdr/LeadContactsPanel";
 
 export default function SdrDashboard() {
   return (
-    <div className="space-y-6" data-testid="page-sdr-dashboard">
+    <div className="space-y-4" data-testid="page-sdr-dashboard">
       <div>
-        <h2 className="text-2xl font-bold tracking-tight" data-testid="text-sdr-title">AI SDR Dashboard</h2>
-        <p className="text-muted-foreground">Autonomous lead development pipeline overview</p>
+        <h1 className="text-xl font-bold tracking-tight" data-testid="text-sdr-title">Sales assistant</h1>
+        <p className="text-sm text-muted-foreground">What the assistant has found and done. It cannot contact anyone while outreach is paused.</p>
       </div>
 
       <Tabs defaultValue="summary" data-testid="tabs-sdr">
-        <TabsList className="flex-wrap h-auto gap-1">
+        <TabsList className="h-auto flex-wrap justify-start gap-1">
           <TabsTrigger value="summary" data-testid="tab-sdr-summary">Summary</TabsTrigger>
-          <TabsTrigger value="discovery" data-testid="tab-sdr-discovery">Discovery</TabsTrigger>
-          <TabsTrigger value="funnel" data-testid="tab-sdr-funnel">Funnel</TabsTrigger>
-          <TabsTrigger value="stuck" data-testid="tab-sdr-stuck">Stuck Leads</TabsTrigger>
-          <TabsTrigger value="channels" data-testid="tab-sdr-channels">Channel Health</TabsTrigger>
-          <TabsTrigger value="alerts" data-testid="tab-sdr-alerts">Anomaly Alerts</TabsTrigger>
-          <TabsTrigger value="sms" data-testid="tab-sdr-sms">SMS</TabsTrigger>
-          <TabsTrigger value="enrichment" data-testid="tab-sdr-enrichment">Enrichment</TabsTrigger>
-          <TabsTrigger value="voice" data-testid="tab-sdr-voice">Voice AI</TabsTrigger>
-          <TabsTrigger value="nightlycontrols" data-testid="tab-sdr-nightlycontrols">Discovery Controls</TabsTrigger>
-          <TabsTrigger value="chat" data-testid="tab-sdr-chat">Chat AI</TabsTrigger>
-          <TabsTrigger value="processors" data-testid="tab-sdr-processors">Processor Intel</TabsTrigger>
-          <TabsTrigger value="sources" data-testid="tab-sdr-sources">Source Quality</TabsTrigger>
-          <TabsTrigger value="identity" data-testid="tab-sdr-identity">Inbox Health</TabsTrigger>
-          <TabsTrigger value="market" data-testid="tab-sdr-market">Market Expansion</TabsTrigger>
-          <TabsTrigger value="kpi" data-testid="tab-sdr-kpi">Weekly KPI</TabsTrigger>
-          <TabsTrigger value="contacts" data-testid="tab-sdr-contacts">Lead Contacts</TabsTrigger>
+          <TabsTrigger value="discovery" data-testid="tab-sdr-discovery">Finding businesses</TabsTrigger>
+          <TabsTrigger value="funnel" data-testid="tab-sdr-funnel">Stages</TabsTrigger>
+          <TabsTrigger value="stuck" data-testid="tab-sdr-stuck">Stuck leads</TabsTrigger>
+          <TabsTrigger value="channels" data-testid="tab-sdr-channels">Sent today</TabsTrigger>
+          <TabsTrigger value="alerts" data-testid="tab-sdr-alerts">Alerts</TabsTrigger>
+          <TabsTrigger value="sms" data-testid="tab-sdr-sms">Texts</TabsTrigger>
+          <TabsTrigger value="enrichment" data-testid="tab-sdr-enrichment">Lookups</TabsTrigger>
+          <TabsTrigger value="voice" data-testid="tab-sdr-voice">AI calls</TabsTrigger>
+          <TabsTrigger value="nightlycontrols" data-testid="tab-sdr-nightlycontrols">Night search</TabsTrigger>
+          <TabsTrigger value="chat" data-testid="tab-sdr-chat">Website chat</TabsTrigger>
+          <TabsTrigger value="processors" data-testid="tab-sdr-processors">Card processors</TabsTrigger>
+          <TabsTrigger value="sources" data-testid="tab-sdr-sources">Lead sources</TabsTrigger>
+          <TabsTrigger value="identity" data-testid="tab-sdr-identity">Inboxes</TabsTrigger>
+          <TabsTrigger value="market" data-testid="tab-sdr-market">Areas</TabsTrigger>
+          <TabsTrigger value="kpi" data-testid="tab-sdr-kpi">Last 7 days</TabsTrigger>
+          <TabsTrigger value="contacts" data-testid="tab-sdr-contacts">People found</TabsTrigger>
         </TabsList>
 
         <TabsContent value="summary" className="mt-4">

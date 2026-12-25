@@ -1,7 +1,7 @@
+import { plainLabel } from "@/lib/plain-label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Loader2, MapPin, Settings, CheckCircle2, XCircle, Zap } from "lucide-react";
+import { MapPin, Settings, CheckCircle2, XCircle } from "lucide-react";
 
 export interface SearchMatrixConfig {
   verticals: string[];
@@ -24,35 +24,32 @@ interface Props {
   config: SearchMatrixConfig;
   sourceStatus: SourceStatusData | undefined;
   updateDataSources: (next: string[]) => void;
-  apolloTestResult: { success: boolean; message: string } | null;
-  setApolloTestResult: (v: { success: boolean; message: string } | null) => void;
-  testApolloPending: boolean;
-  onTestApollo: () => void;
+  saving: boolean;
 }
 
-export function DiscoveryConfigCard({ config, sourceStatus, updateDataSources, apolloTestResult, setApolloTestResult, testApolloPending, onTestApollo }: Props) {
+export function DiscoveryConfigCard({ config, sourceStatus, updateDataSources, saving }: Props) {
   return (
     <Card data-testid="card-discovery-config">
       <CardHeader>
-        <CardTitle className="flex items-center gap-2">
+        <CardTitle className="flex items-center gap-2 text-base">
           <Settings className="w-5 h-5" />
-          Search Matrix Configuration
+          Where to look
         </CardTitle>
       </CardHeader>
       <CardContent>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div>
-            <h4 className="text-sm font-medium mb-2">Target Verticals</h4>
+            <h4 className="text-sm font-medium mb-2">Industries</h4>
             <div className="flex flex-wrap gap-1.5">
               {config.verticals.map((v) => (
                 <Badge key={v} variant="secondary" className="text-xs" data-testid={`badge-vertical-${v}`}>
-                  {v}
+                  {plainLabel(v)}
                 </Badge>
               ))}
             </div>
           </div>
           <div>
-            <h4 className="text-sm font-medium mb-2">Target Metros</h4>
+            <h4 className="text-sm font-medium mb-2">Cities</h4>
             <div className="flex flex-wrap gap-1.5">
               {config.metros.map((m) => (
                 <Badge key={m} variant="secondary" className="text-xs" data-testid={`badge-metro-${m}`}>
@@ -63,7 +60,7 @@ export function DiscoveryConfigCard({ config, sourceStatus, updateDataSources, a
             </div>
           </div>
           <div>
-            <h4 className="text-sm font-medium mb-2">Data Sources</h4>
+            <h4 className="text-sm font-medium mb-2">Places to look</h4>
             <div className="flex flex-wrap gap-2">
               {["serper", "outscraper", "apify", "apollo"].map((s) => {
                 const active = config.dataSources.includes(s);
@@ -72,6 +69,8 @@ export function DiscoveryConfigCard({ config, sourceStatus, updateDataSources, a
                   <button
                     key={s}
                     type="button"
+                    aria-pressed={active}
+                    disabled={saving}
                     data-testid={`btn-toggle-source-${s}`}
                     onClick={() => {
                       const next = active
@@ -79,56 +78,28 @@ export function DiscoveryConfigCard({ config, sourceStatus, updateDataSources, a
                         : [...config.dataSources, s];
                       updateDataSources(next);
                     }}
-                    className={`flex items-center gap-1.5 px-2 py-1 rounded text-xs border transition-colors ${active ? "bg-primary/10 border-primary text-primary font-medium" : "bg-muted/50 border-muted text-muted-foreground"}`}
+                    className={`flex items-center min-h-11 gap-1.5 rounded border px-3 text-sm transition-colors ${active ? "bg-primary/10 border-primary text-primary font-medium" : "bg-muted/50 border-muted text-muted-foreground"}`}
                   >
                     {active ? <CheckCircle2 className="w-3 h-3" /> : <XCircle className="w-3 h-3" />}
                     <span className="capitalize">{s}</span>
-                    {!srcStatus?.configured && <span className="text-[10px] opacity-60">(no key)</span>}
+                    {!srcStatus?.configured && <span className="text-xs ">(not connected)</span>}
                   </button>
                 );
               })}
             </div>
-            <p className="text-xs text-muted-foreground mt-1.5">Click to enable/disable a source. Greyed sources require an API key.</p>
-            <div className="mt-3 flex flex-col gap-1.5">
-              <Button
-                variant="outline"
-                size="sm"
-                className="w-fit text-xs h-7 px-2"
-                data-testid="btn-test-apollo"
-                disabled={testApolloPending}
-                onClick={() => {
-                  setApolloTestResult(null);
-                  onTestApollo();
-                }}
-              >
-                {testApolloPending ? (
-                  <><Loader2 className="w-3 h-3 mr-1 animate-spin" />Testing Apollo...</>
-                ) : (
-                  <><Zap className="w-3 h-3 mr-1" />Test Apollo Connection</>
-                )}
-              </Button>
-              {apolloTestResult && (
-                <p
-                  data-testid="text-apollo-test-result"
-                  className={`text-xs flex items-center gap-1 ${apolloTestResult.success ? "text-green-600" : "text-destructive"}`}
-                >
-                  {apolloTestResult.success ? <CheckCircle2 className="w-3 h-3" /> : <XCircle className="w-3 h-3" />}
-                  {apolloTestResult.message}
-                </p>
-              )}
-            </div>
+            <p className="text-xs text-muted-foreground mt-1.5">Choose which services a search uses. Saved for when searches run; choosing one does not start a search.</p>
           </div>
           <div className="space-y-2 text-sm">
             <div className="flex justify-between">
-              <span className="text-muted-foreground">Limit per search:</span>
+              <span className="text-muted-foreground">Most results per search</span>
               <span className="font-medium">{config.limitPerSearch}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-muted-foreground">Schedule:</span>
-              <span className="font-medium">{config.schedule}</span>
+              <span className="text-muted-foreground">Runs</span>
+              <span className="font-medium">{plainLabel(config.schedule)}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-muted-foreground">State:</span>
+              <span className="text-muted-foreground">State</span>
               <span className="font-medium">{config.state}</span>
             </div>
           </div>

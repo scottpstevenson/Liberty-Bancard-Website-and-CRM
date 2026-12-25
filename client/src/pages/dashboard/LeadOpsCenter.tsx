@@ -41,12 +41,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
-  Sparkles, RefreshCw, Trash2, Search, ChevronDown, ChevronLeft, ChevronRight,
-  AlertTriangle, CheckCircle, Clock, Zap, Users, Mail, Phone,
-  TrendingUp, Brain, Target, ArrowRight, Download, Activity,
-  X, ShieldAlert, Cpu, RotateCcw, ListTodo, XCircle, RotateCw,
-  Building2, GitBranch, BarChart3, Layers, HeartPulse, MapPin,
-  ArrowRightLeft, Loader2, ExternalLink,
+  Sparkles, RefreshCw, Trash2, Search, ChevronDown, ChevronLeft, ChevronRight, AlertTriangle, CheckCircle, Clock, Zap, Users, Mail, Phone, TrendingUp, Brain, Target, ArrowRight, Download, Activity, X, Cpu, RotateCcw, ListTodo, XCircle, RotateCw, Building2, GitBranch, BarChart3, Layers, HeartPulse, MapPin, ArrowRightLeft, Loader2, ExternalLink,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { InboundOperationsPanel } from "@/components/lead-ops/InboundOperationsPanel";

@@ -19,8 +19,8 @@ export default function SDRHub() {
     )}
     <Tabs value={tab} onValueChange={goTab} className="space-y-4">
       <TabsList>
-        <TabsTrigger value="sdr" data-testid="tab-sdr-dashboard">AI SDR</TabsTrigger>
-        <TabsTrigger value="chatbot" data-testid="tab-sdr-chatbot">Chat Bot Settings</TabsTrigger>
+        <TabsTrigger value="sdr" data-testid="tab-sdr-dashboard">Sales assistant</TabsTrigger>
+        <TabsTrigger value="chatbot" data-testid="tab-sdr-chatbot">Website chat settings</TabsTrigger>
       </TabsList>
       <TabsContent value="sdr"><SdrDashboard /></TabsContent>
       <TabsContent value="chatbot"><ConversationAI /></TabsContent>

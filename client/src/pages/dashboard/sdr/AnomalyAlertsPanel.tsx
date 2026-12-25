@@ -1,10 +1,12 @@
+import { formatBusinessDateTime } from "@shared/crm-format";
+import { ReadProblem } from "@/components/crm/ReadAge";
 import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Loader2, AlertTriangle, Bell, CheckCircle2 } from "lucide-react";
 
 export function AnomalyAlertsPanel() {
-  const { data, isLoading } = useQuery<{
+  const { data, isLoading, isError, error, refetch } = useQuery<{
     alerts: Array<{
       id: string;
       type: string;
@@ -27,7 +29,8 @@ export function AnomalyAlertsPanel() {
     refetchInterval: 30000,
   });
 
-  if (isLoading) return <div className="flex justify-center py-8"><Loader2 className="w-6 h-6 animate-spin" /></div>;
+  if (isLoading) return <div className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground" role="status"><Loader2 className="w-6 h-6 animate-spin" aria-hidden />Loading…</div>;
+  if (isError) return <ReadProblem error={error} subject="Alerts" onRetry={() => void refetch()} testId="sdr-alerts-problem" />;
 
   const alerts = data?.alerts || [];
   const criticalAlerts = alerts.filter(a => a.severity === "critical");
@@ -40,7 +43,7 @@ export function AnomalyAlertsPanel() {
           <CardContent className="p-4">
             <div className="flex items-center gap-2 mb-1">
               <Bell className="w-4 h-4 text-muted-foreground" />
-              <span className="text-xs text-muted-foreground">Total Alerts</span>
+              <span className="text-xs text-muted-foreground">All alerts</span>
             </div>
             <div className="text-2xl font-bold">{alerts.length}</div>
           </CardContent>
@@ -48,19 +51,19 @@ export function AnomalyAlertsPanel() {
         <Card className={criticalAlerts.length > 0 ? "border-red-300 dark:border-red-800" : ""} data-testid="card-critical-alerts">
           <CardContent className="p-4">
             <div className="flex items-center gap-2 mb-1">
-              <AlertTriangle className="w-4 h-4 text-red-500" />
-              <span className="text-xs text-muted-foreground">Critical</span>
+              <AlertTriangle className="w-4 h-4 text-destructive" />
+              <span className="text-xs text-muted-foreground">Serious</span>
             </div>
-            <div className="text-2xl font-bold text-red-600">{criticalAlerts.length}</div>
+            <div className="text-2xl font-bold">{criticalAlerts.length}</div>
           </CardContent>
         </Card>
         <Card data-testid="card-warning-alerts">
           <CardContent className="p-4">
             <div className="flex items-center gap-2 mb-1">
-              <AlertTriangle className="w-4 h-4 text-yellow-500" />
+              <AlertTriangle className="w-4 h-4 text-muted-foreground" />
               <span className="text-xs text-muted-foreground">Warnings</span>
             </div>
-            <div className="text-2xl font-bold text-yellow-600">{warningAlerts.length}</div>
+            <div className="text-2xl font-bold">{warningAlerts.length}</div>
           </CardContent>
         </Card>
       </div>
@@ -68,8 +71,8 @@ export function AnomalyAlertsPanel() {
       {alerts.length === 0 ? (
         <Card>
           <CardContent className="p-6 text-center text-muted-foreground" data-testid="text-no-alerts">
-            <CheckCircle2 className="w-8 h-8 mx-auto mb-2 text-green-500" />
-            No anomalies detected. All systems operating normally.
+            <CheckCircle2 className="w-8 h-8 mx-auto mb-2 text-muted-foreground" />
+            Nothing unusual found in sending or replies.
           </CardContent>
         </Card>
       ) : (
@@ -78,24 +81,24 @@ export function AnomalyAlertsPanel() {
             <Card
               key={idx}
               className={alert.severity === "critical"
-                ? "border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950"
-                : "border-yellow-300 dark:border-yellow-800 bg-yellow-50 dark:bg-yellow-950"}
+                ? "border-destructive/40"
+                : ""}
               data-testid={`alert-item-${idx}`}
             >
               <CardContent className="p-4">
-                <div className="flex items-start justify-between">
+                <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="flex items-start gap-3">
-                    <AlertTriangle className={`w-5 h-5 mt-0.5 ${alert.severity === "critical" ? "text-red-600" : "text-yellow-600"}`} />
+                    <AlertTriangle className={`w-5 h-5 mt-0.5 ${alert.severity === "critical" ? "text-destructive" : "text-muted-foreground"}`} />
                     <div>
                       <div className="font-medium text-sm">{alert.title}</div>
                       <div className="text-xs text-muted-foreground mt-1">{alert.description}</div>
                       <div className="text-xs text-muted-foreground">
-                        {alert.metric}: {alert.currentValue.toFixed(1)} (expected: {alert.expectedValue.toFixed(1)}, threshold: {alert.threshold.toFixed(1)})
+                        Now {alert.currentValue.toFixed(1)}, usually {alert.expectedValue.toFixed(1)}, alert at {alert.threshold.toFixed(1)}
                       </div>
                     </div>
                   </div>
                   <Badge variant={alert.severity === "critical" ? "destructive" : "secondary"} data-testid={`badge-severity-${idx}`}>
-                    {alert.severity}
+                    {alert.severity === "critical" ? "Serious" : "Warning"}
                   </Badge>
                 </div>
               </CardContent>
@@ -106,7 +109,7 @@ export function AnomalyAlertsPanel() {
 
       {data?.lastChecked && (
         <div className="text-xs text-muted-foreground text-right" data-testid="text-last-checked">
-          Last checked: {new Date(data.lastChecked).toLocaleString()}
+          Last checked: {formatBusinessDateTime(data.lastChecked)}
         </div>
       )}
     </div>

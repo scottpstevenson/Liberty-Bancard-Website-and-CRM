@@ -24,15 +24,11 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Tooltip, TooltipContent, TooltipProvider, TooltipTrigger,
 } from "@/components/ui/tooltip";
 import {
-  Database, Shield, CheckCircle2, AlertCircle, Loader2, RefreshCw,
-  TrendingUp, Users, BarChart3, Filter, ChevronLeft, ChevronRight,
-  MessageSquareOff, ArrowUpCircle, Download, XCircle, GitMerge,
-  Eye,
+  Shield, CheckCircle2, Loader2, TrendingUp, Users, BarChart3, Filter, ChevronLeft, ChevronRight, Download, XCircle, Eye,
 } from "lucide-react";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
