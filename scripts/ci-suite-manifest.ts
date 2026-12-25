@@ -135,6 +135,7 @@ const RAW_SUITE_MANIFEST: SuiteManifestDefinition[] = [
   {name:"CRM areas stay staff only",script:"scripts/test-staff-api-boundary.ts",capability:"deterministic-static",providerDenial:"pure functions and source reads"},
   {name:"Search panel filters, see all and failures",script:"scripts/test-search-panel.ts",capability:"deterministic-static",providerDenial:"pure functions or jsdom with synthetic HTTP"},
   {name:"Next best action priority contract",script:"scripts/test-nba-priority-contract.ts",capability:"deterministic-integration",isolateInfrastructure:true,providerDenial:"owned disposable database; every other fetch is refused"},
+  {name:"Outreach results tell the truth",script:"scripts/test-outreach-honest-results.ts",capability:"deterministic-static",providerDenial:"pure functions and source reads; no server, database connection or provider"},
   {name:"Last good results and campaign status sections",script:"scripts/test-live-section.ts",capability:"deterministic-integration",isolateInfrastructure:true,providerDenial:"owned disposable database; every other fetch is refused"},
   {name:"Search coverage, ranking and access per role",script:"scripts/test-workspace-search-coverage.ts",capability:"deterministic-integration",isolateInfrastructure:true,providerDenial:"owned disposable database; every other fetch is refused"},
   {name:"Campaign draft settings",script:"scripts/test-campaign-draft-settings.ts",capability:"deterministic-integration",isolateInfrastructure:true,providerDenial:"owned disposable database; every other fetch is refused"},

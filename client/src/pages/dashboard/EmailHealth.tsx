@@ -1,3 +1,4 @@
+import { PageTitle } from "@/components/ui/page-header";
 import { TechnicalDetails } from "@/components/crm/TechnicalDetails";
 import { ReadProblem } from "@/components/crm/ReadAge";
 import { plainLabel } from "@/lib/plain-label";
@@ -225,7 +226,7 @@ export default function EmailHealth() {
       <div>
         <div className="flex items-center gap-3">
           <Mail className="w-5 h-5 text-muted-foreground" />
-          <h1 className="text-xl font-semibold" data-testid="text-email-health-title">Email setup</h1>
+          <PageTitle className="text-xl font-semibold" data-testid="text-email-health-title">Email setup</PageTitle>
         </div>
         <p className="text-sm text-muted-foreground mt-1">
           Whether the CRM is able to send email, and which inboxes it sends from.

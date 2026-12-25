@@ -1,3 +1,4 @@
+import { PageTitle } from "@/components/ui/page-header";
 import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
 import { ReadProblem } from "@/components/crm/ReadAge";
 import { plural } from "@shared/crm-format";
@@ -940,9 +941,9 @@ export default function InboxHealth() {
     <div className="space-y-6" data-testid="page-inbox-health">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div>
-          <h1 className="text-xl font-bold tracking-tight" data-testid="text-inbox-title">
+          <PageTitle className="text-xl font-bold tracking-tight" data-testid="text-inbox-title">
             Inboxes we send from
-          </h1>
+          </PageTitle>
           <p className="text-sm text-muted-foreground">
             How each inbox is doing, and how much it may send in a day.
           </p>

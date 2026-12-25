@@ -1408,7 +1408,7 @@ export function SouthFloridaProspectingPanel() {
                     <p className="px-2 py-2 text-xs text-muted-foreground">No emails found yet.</p>
                   )}
                   <p className="border-t px-2 py-1.5 text-xs text-muted-foreground">
-                                        These emails have not been checked, so they cannot be used yet.
+                    These emails have not been checked, so they cannot be used yet.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 pt-1">

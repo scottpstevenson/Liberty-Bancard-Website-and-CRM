@@ -2213,10 +2213,9 @@ export function registerSdrRoutes(app: Express) {
   app.put("/api/sdr/sending-identities/:id", isAdmin, async (req, res) => {
     try {
       const { insertSendingIdentitySchema } = await import("@shared/schema");
-      const { clampDailyLimit } = await import("../services/sdr/inbox-rotation");
+      const { clampDailyLimit, withWarmupDate } = await import("../services/sdr/inbox-rotation");
       const updateSchema = insertSendingIdentitySchema.partial();
-      // Dates arrive as text over HTTP; without this, "Resume" was always refused.
-      const parsed = updateSchema.parse(typeof req.body?.warmupStartedAt === "string" ? { ...req.body, warmupStartedAt: new Date(req.body.warmupStartedAt) } : req.body);
+      const parsed = updateSchema.parse(withWarmupDate(req.body));
       if (parsed.dailyLimit !== undefined && parsed.dailyLimit !== null) {
         parsed.dailyLimit = clampDailyLimit(parsed.dailyLimit);
       }

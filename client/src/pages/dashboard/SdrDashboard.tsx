@@ -1,3 +1,4 @@
+import { PageTitle } from "@/components/ui/page-header";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SummaryCards } from "./sdr/SummaryCards";
 import { FunnelVisualization } from "./sdr/FunnelVisualization";
@@ -22,7 +23,7 @@ export default function SdrDashboard() {
   return (
     <div className="space-y-4" data-testid="page-sdr-dashboard">
       <div>
-        <h1 className="text-xl font-bold tracking-tight" data-testid="text-sdr-title">Sales assistant</h1>
+        <PageTitle className="text-xl font-bold tracking-tight" data-testid="text-sdr-title">Sales assistant</PageTitle>
         <p className="text-sm text-muted-foreground">What the assistant has found and done. It cannot contact anyone while outreach is paused.</p>
       </div>
 

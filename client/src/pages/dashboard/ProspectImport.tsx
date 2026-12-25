@@ -91,6 +91,17 @@ function EnrichmentJobStatus({ listId }: { listId: number }) {
 
 interface ImportResult { listName: string; replay: boolean; imported: number; repeated: number; toReview: number; unusable: number }
 
+export function readImportResult(data: any): ImportResult {
+  return {
+    listName: data.list?.name ?? "this list",
+    replay: data.replay === true,
+    imported: Number(data.imported ?? 0),
+    repeated: Number(data.skippedWithinFile ?? 0) + Number(data.skippedExisting ?? 0),
+    toReview: Number(data.possibleMatchReview ?? 0),
+    unusable: Number(data.invalid ?? 0),
+  };
+}
+
 export default function ProspectImport() {
   const [listName, setListName] = useState("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -129,14 +140,7 @@ export default function ProspectImport() {
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["/api/prospect-lists"] });
       queryClient.invalidateQueries({ queryKey: ["/api/prospects"] });
-      setUploadResult({
-        listName: data.list?.name ?? "this list",
-        replay: data.replay === true,
-        imported: Number(data.imported ?? 0),
-        repeated: Number(data.skippedWithinFile ?? 0) + Number(data.skippedExisting ?? 0),
-        toReview: Number(data.possibleMatchReview ?? 0),
-        unusable: Number(data.invalid ?? 0),
-      });
+      setUploadResult(readImportResult(data));
       setSelectedFile(null);
       setListName("");
       toast(data.replay ? { title: "File already imported", description: "Nothing was added again." } : { title: "File imported", description: `${plural(Number(data.imported ?? 0), "prospect")} added.` });
