@@ -159,14 +159,14 @@ select 'contact'::text kind,id source_id,record_class,archived,live,root represe
  reason='reviewable' and org_rank=1 company_pick,reason='reviewable' and site is not null and site_rank=1 site_pick,
  case when reason='reviewable' and org_rank=1 then id end primary_contact,
  case when live and repeats>1 then address_group end shared_email_group,
- 6 rule_version,transaction_timestamp() scored_at,null::text registry_vertical,business_id direct_business_id,
+ 7 rule_version,transaction_timestamp() scored_at,null::text registry_vertical,business_id direct_business_id,
  decision in ('exact location','corroborated') or (decision='existing' and verified_link) location_verified
 from ranked
 union all
 select 'business',id,record_class,false,real_row,root,'business:'||root,root,null,
  case when root=id then 'distinct' else 'same location' end,
  case when not real_row then 'excluded' when contact is null then 'no reviewable contact' else 'has primary' end,
- coalesce(best_score,0),null,null,null,false,false,contact,null,6,transaction_timestamp(),registry_vertical,null::integer,false
+ coalesce(best_score,0),null,null,null,false,false,contact,null,7,transaction_timestamp(),registry_vertical,null::integer,false
 from locations left join best on company_id=root
 `;
 

@@ -11,8 +11,17 @@ export function streetKey(field:string,city:string,state:string) {
   const abbr=stateKey(state);
   const full="case "+abbr+" "+regions.toLowerCase().split("|").map(x=>"when '"+x.slice(0,2).toUpperCase()+"' then '"+x.slice(3)+"'").join(" ")+" end";
   // Remove only a confirmed locality suffix. Keep unit numbers and directions.
-  let expr="regexp_replace("+clean(field)+", ' '||nullif("+clean(city)+",'')||' ('||lower("+abbr+")||'|'||("+full+")||')([ ][0-9]{5}( [0-9]{4})?)?( usa)?$', '')";
-  expr="coalesce("+expr+","+clean(field)+")";
+  const country=" (united states( of america)?|us|usa|u s a|u s)";
+  const zip=" [0-9]{5}( [0-9]{4})?";
+  // Providers put country before or after the postal code, even in street_address.
+  const tail="(("+country+")?("+zip+")?|("+zip+")?("+country+")?)";
+  let expr="regexp_replace("+clean(field)+", ' '||nullif("+clean(city)+",'')||' ('||lower("+abbr+")||'|'||("+full+")||')"+tail+"$', '')";
+  // A verified link can lack separate locality fields. In that case isolate a
+  // comma-delimited US city/state suffix without swallowing a suite or unit.
+  const regionNames=regions.toLowerCase().split("|").flatMap(x=>[x.slice(0,2),x.slice(3)]).join("|");
+  const locality=", *[a-z][a-z .-]*, *("+regionNames+")(,? *(united states( of america)?|usa|us))?(,? *[0-9]{5}(-[0-9]{4})?)?(,? *(united states( of america)?|usa|us))? *$";
+  const fallback=clean("regexp_replace(lower("+field+"),'"+locality+"','')");
+  expr="coalesce("+expr+","+fallback+")";
   for(const [word,short] of Object.entries({street:'st',avenue:'ave',road:'rd',boulevard:'blvd',drive:'dr',lane:'ln',highway:'hwy',suite:'ste',court:'ct',parkway:'pkwy'}))
     expr="regexp_replace("+expr+",'\\m"+word+"\\M','"+short+"','g')";
   return "nullif("+expr+",'')";

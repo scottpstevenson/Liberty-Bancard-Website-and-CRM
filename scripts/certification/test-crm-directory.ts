@@ -189,6 +189,18 @@ try {
   const batch=(await scores()).filter(r=>r.kind==='contact' && r.source_id>=501);
   assert.deepEqual(batch.map(r=>r.action),['ready','ready','hold','hold','check_email','check_email','research','ready','hold','hold']);
   assert(batch.every(r=>!r.pick));
+  await pool.query("update businesses set street_address='100 Main St, Miami, Florida, United States, 33139' where id=500");
+  await pool.query("update contacts set address='100 Main St' where id=501");
+  await saveDirectory(pool);
+  const fullAddress=(await scores()).filter(r=>r.kind==='contact' && r.source_id>=501);
+  assert.deepEqual(fullAddress.map(r=>r.action),batch.map(r=>r.action),'Country and ZIP in the business street field must not change qualification');
+  await pool.query("update businesses set street_address='100 Main St, Suite 9, Miami, FL 33139, USA' where id=500");
+  await saveDirectory(pool);
+  assert.equal((await scores()).find(r=>r.kind==='contact' && r.source_id===501).decision,'conflict');
+  await pool.query("update businesses set street_address='100 Main St, Miami, Florida, United States, 33139' where id=500");
+  await pool.query("update businesses set city=null,state=null where id=500");
+  await saveDirectory(pool);
+  assert.equal((await scores()).find(r=>r.kind==='contact' && r.source_id===501).action,'ready');
   await pool.query("update businesses set main_phone='305-234-9876' where id=500");
   await saveDirectory(pool);
   const mainLine=(await scores()).find(r=>r.kind==='contact' && r.source_id===507);
