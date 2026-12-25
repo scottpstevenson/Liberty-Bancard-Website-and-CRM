@@ -1,4 +1,7 @@
 import { useMemo, useState } from "react";
+import { formatBusinessDateTime } from "@shared/business-time";
+import { humanErrorMessage } from "@/lib/api-error";
+import { plainLabel } from "@/lib/plain-label";
 import { Link } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -54,12 +57,13 @@ const STATE_VARIANT: Record<string, "default" | "secondary" | "destructive" | "o
 };
 
 const STATE_TEXT: Record<string, string> = {
-  open: "Requests received after the eligible-from time are admitted when their program has an approved revision. Sending still needs outbound unpaused, a proven reply path and a running worker.",
-  revoked: "The lane was revoked: admitted journeys were revoked and nothing is sent.",
-  malformed: "The stored configuration failed its integrity check, so the lane is treated as closed and nothing is sent.",
+  closed: "No website request gets these emails, and nothing is sent. This is the default.",
+  open: "New website requests can get these emails once their messages are approved. Nothing goes out until sending is unpaused, replies are proven to arrive and the background worker runs.",
+  revoked: "This was switched off for good. People already in it were taken out, and nothing is sent.",
+  malformed: "The saved settings are damaged, so this is treated as closed and nothing is sent.",
 };
 
-const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : "never");
+const when = (iso: string | null) => (iso ? formatBusinessDateTime(iso) : "never");
 const ageOf = (iso: string | null) => {
   if (!iso) return null;
   const seconds = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
@@ -130,7 +134,7 @@ export function WebsiteEmailLaneCard({ canControl }: { canControl: boolean }) {
       return (await res.json()) as LaneReview;
     },
     onSuccess: (value, input) => setReview({ key: input.key, value }),
-    onError: (e: Error) => toast({ title: "Could not preview the change", description: e.message, variant: "destructive" }),
+    onError: (e: Error) => toast({ title: "Could not preview the change", description: humanErrorMessage(e, "Try again."), variant: "destructive" }),
   });
 
   const saveMutation = useMutation({
@@ -141,14 +145,14 @@ export function WebsiteEmailLaneCard({ canControl }: { canControl: boolean }) {
       return res.json();
     },
     onSuccess: () => {
-      toast({ title: "Lane configuration saved", description: "A new revision was appended. Nothing was sent." });
+      toast({ title: "Settings saved", description: "Nothing was sent." });
       setReview(null);
       setUnderstood(false);
       queryClient.invalidateQueries({ queryKey: WEBSITE_EMAIL_STATUS_KEY });
     },
     onError: (e: Error) => {
       const parsed = parseApiRequestError(e.message);
-      toast({ title: "Configuration was not saved", description: describeWebsiteEmailReason(parsed.code) || e.message, variant: "destructive" });
+      toast({ title: "Settings not saved", description: describeWebsiteEmailReason(parsed.code) || humanErrorMessage(e, "Try again."), variant: "destructive" });
       setReview(null);
       queryClient.invalidateQueries({ queryKey: WEBSITE_EMAIL_STATUS_KEY });
     },
@@ -157,14 +161,14 @@ export function WebsiteEmailLaneCard({ canControl }: { canControl: boolean }) {
   const readerMutation = useMutation({
     mutationFn: async (action: "open" | "close") => (await apiRequest("POST", `/api/admin/website-email/reader/${action}`, {})).json(),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: WEBSITE_EMAIL_STATUS_KEY }),
-    onError: (e: Error) => toast({ title: "Reader change failed", description: describeWebsiteEmailReason(parseApiRequestError(e.message).code) || e.message, variant: "destructive" }),
+    onError: (e: Error) => toast({ title: "Reply reader not changed", description: describeWebsiteEmailReason(parseApiRequestError(e.message).code) || humanErrorMessage(e, "Try again."), variant: "destructive" }),
   });
 
   const resolveMutation = useMutation({
     mutationFn: async (input: { id: number; resolution: "accepted" | "not_sent" }) =>
       (await apiRequest("POST", `/api/admin/website-email/receipts/${input.id}/resolve`, { resolution: input.resolution })).json(),
     onSuccess: () => { setResolving(null); queryClient.invalidateQueries({ queryKey: WEBSITE_EMAIL_STATUS_KEY }); },
-    onError: (e: Error) => { setResolving(null); toast({ title: "Could not resolve the send", description: e.message, variant: "destructive" }); },
+    onError: (e: Error) => { setResolving(null); toast({ title: "Not recorded", description: humanErrorMessage(e, "Try again."), variant: "destructive" }); },
   });
 
   const state = data?.lane.effectiveState ?? "closed";
@@ -176,35 +180,34 @@ export function WebsiteEmailLaneCard({ canControl }: { canControl: boolean }) {
       <CardHeader>
         <div className="flex flex-wrap items-center gap-2">
           <MailCheck className="h-4 w-4 text-muted-foreground" />
-          <CardTitle className="text-base">Website email follow-up lane</CardTitle>
+          <CardTitle className="text-base">Website follow-up email</CardTitle>
           {data && (
             <Badge variant={STATE_VARIANT[state] ?? "outline"} className="text-xs" data-testid="badge-website-lane-state">
-              {state === "open" ? "Open" : state === "closed" ? "Closed" : state === "revoked" ? "Revoked" : "Configuration invalid"}
+              {state === "open" ? "Open" : state === "closed" ? "Closed" : state === "revoked" ? "Revoked" : "Settings damaged"}
             </Badge>
           )}
         </div>
         <CardDescription>
-          First-party email to website leads from the connected Gmail account, in two programs: a requested follow-up and an opted-in nurture.
-          It is separate from request receipts, from cold outreach to the recruited list, and from GHL and SMS. It never unpauses outbound.
+          Emails people who filled in a website form, from the connected Gmail account. It is separate from request receipts, cold outreach, GHL and texts. It never unpauses sending.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
         {isLoading ? (
           <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
         ) : isError || !data ? (
-          <p className="text-sm text-destructive" data-testid="text-website-lane-error">Lane status could not be loaded. Nothing is assumed about its state.</p>
+          <p className="text-sm text-destructive" data-testid="text-website-lane-error">The status could not be loaded, so it is not known whether this is open.</p>
         ) : (
           <>
             <p className="text-sm text-muted-foreground" data-testid="text-website-lane-meaning">{STATE_TEXT[state] ?? data.meaning.closed}</p>
 
             <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2" data-testid="list-website-lane-facts">
-              <Fact label="Configuration revision" value={data.lane.revision === null ? "none (default closed)" : String(data.lane.revision)} />
+              <Fact label="Settings version" value={data.lane.revision === null ? "none (default closed)" : String(data.lane.revision)} />
               <Fact label="Sender account" value={data.lane.senderAccount ?? "not selected"} />
-              <Fact label="Eligible from" value={data.lane.eligibilityStartsAt ? when(data.lane.eligibilityStartsAt) : "not set"} />
+              <Fact label="Requests counted from" value={data.lane.eligibilityStartsAt ? when(data.lane.eligibilityStartsAt) : "not set"} />
               <Fact label="Daily limit" value={data.lane.dailyLimit === null ? "not set" : String(data.lane.dailyLimit)} />
-              <Fact label="Sent or reserved today (UTC)" value={`${data.capacity.used}${data.capacity.limit === null ? "" : ` of ${data.capacity.limit}`}`} testId="text-website-lane-capacity" />
+              <Fact label="Sent or set aside today (restarts in the evening, Eastern)" value={`${data.capacity.used}${data.capacity.limit === null ? "" : ` of ${data.capacity.limit}`}`} testId="text-website-lane-capacity" />
               <Fact
-                label="Reply path"
+                label="Replies arrive"
                 value={data.sender ? (data.sender.replyPathProven ? `proven (${data.sender.replyTo})` : `not proven (${data.sender.replyTo})`) : "unavailable"}
                 testId="text-website-lane-reply-path"
               />
@@ -213,21 +216,21 @@ export function WebsiteEmailLaneCard({ canControl }: { canControl: boolean }) {
                 value={`${data.reader.state}${data.reader.lastSuccessAt ? `, last success ${ageOf(data.reader.lastSuccessAt)}` : ", no success yet"}`}
                 testId="text-website-lane-reader"
               />
-              <Fact label="Unmatched reader evidence" value={String(data.reader.unappliedEvidence)} />
+              <Fact label="Replies not matched to anyone" value={String(data.reader.unappliedEvidence)} />
               <Fact
-                label="Message ledger accepts Gmail"
-                value={data.ledger.acceptsGmail ? "yes" : "no (migration 0382 has not reached this database)"}
+                label="Message history accepts Gmail"
+                value={data.ledger.acceptsGmail ? "yes" : "no, a database update is still needed"}
                 testId="text-website-lane-ledger"
               />
             </dl>
             {data.reader.lastError && (
-              <p className="text-sm text-destructive" data-testid="text-website-lane-reader-error">Reader error: {data.reader.lastError}</p>
+              <p className="text-sm text-destructive" data-testid="text-website-lane-reader-error">Reply reader problem: {data.reader.lastError}</p>
             )}
 
             <div className="grid gap-4 md:grid-cols-3">
-              <CountList title="Intents" rows={data.intents.map((r) => ({ key: `${r.program}/${r.state}/${r.reason ?? ""}`, label: `${r.program} · ${r.state}${r.reason ? ` · ${describeWebsiteEmailReason(r.reason)}` : ""}`, count: r.count }))} testId="list-website-lane-intents" />
-              <CountList title="Admissions" rows={data.admissions.map((r) => ({ key: `${r.program}/${r.state}`, label: `${r.program} · ${r.state}`, count: r.count }))} testId="list-website-lane-admissions" />
-              <CountList title="Send attempts" rows={data.receipts.map((r) => ({ key: r.outcome, label: r.outcome === "accepted" ? "accepted by Gmail (not inbox delivery)" : r.outcome, count: r.count }))} testId="list-website-lane-receipts" />
+              <CountList title="Planned emails" rows={data.intents.map((r) => ({ key: `${r.program}/${r.state}/${r.reason ?? ""}`, label: `${plainLabel(r.program)}, ${plainLabel(r.state).toLowerCase()}${r.reason ? `: ${describeWebsiteEmailReason(r.reason)}` : ""}`, count: r.count }))} testId="list-website-lane-intents" />
+              <CountList title="People in it" rows={data.admissions.map((r) => ({ key: `${r.program}/${r.state}`, label: `${plainLabel(r.program)}, ${plainLabel(r.state).toLowerCase()}`, count: r.count }))} testId="list-website-lane-admissions" />
+              <CountList title="Send attempts" rows={data.receipts.map((r) => ({ key: r.outcome, label: r.outcome === "accepted" ? "Accepted by Gmail (may not have reached the inbox)" : plainLabel(r.outcome), count: r.count }))} testId="list-website-lane-receipts" />
             </div>
 
             {data.uncertainReceipts.length > 0 && (
@@ -249,7 +252,7 @@ export function WebsiteEmailLaneCard({ canControl }: { canControl: boolean }) {
             )}
 
             <p className="text-xs text-muted-foreground">
-              Background worker selection and global and channel pauses are on the{" "}
+              The background worker and the sending pauses are on the{" "}
               <Link href="/dashboard/activation" className="underline">Activation panel</Link>. Message content is approved on the{" "}
               <Link href="/dashboard/sequences" className="underline">Sequences page</Link>. Status as of {when(data.generatedAt)}.
             </p>
@@ -260,14 +263,14 @@ export function WebsiteEmailLaneCard({ canControl }: { canControl: boolean }) {
                   <span className="text-sm font-medium">Reply reader</span>
                   <Button size="sm" variant="outline" className="min-h-11" disabled={readerMutation.isPending} onClick={() => readerMutation.mutate("open")} data-testid="button-website-reader-open">Open reader</Button>
                   <Button size="sm" variant="outline" className="min-h-11" disabled={readerMutation.isPending} onClick={() => readerMutation.mutate("close")} data-testid="button-website-reader-close">Close reader</Button>
-                  <span className="text-xs text-muted-foreground">Read-only from now on; no history is read and nothing is sent.</span>
+                  <span className="text-xs text-muted-foreground">Reads new replies only. It sends nothing.</span>
                 </div>
 
                 <fieldset className="space-y-3">
-                  <legend className="text-sm font-medium">Lane configuration</legend>
+                  <legend className="text-sm font-medium">Settings</legend>
                   <p className="text-xs text-muted-foreground" data-testid="text-website-lane-draft-source">
                     {live?.baseline.revision == null
-                      ? "Nothing has been saved yet; these fields show the closed default."
+                      ? "Nothing has been saved yet, so this starts closed."
                       : `These fields start from saved revision ${live.baseline.revision}.`}
                     {dirty ? " You have unsaved edits." : ""}
                   </p>
@@ -366,7 +369,7 @@ export function WebsiteEmailLaneCard({ canControl }: { canControl: boolean }) {
                   {currentReview && (
                     <div className={`rounded-md border p-3 text-sm ${currentReview.ok ? "border-emerald-300" : "border-destructive/50"}`} role="status" data-testid="section-website-lane-review">
                       {currentReview.ok ? (
-                        <p>This configuration passes every check. Saving appends revision {currentReview.nextRevision}{currentReview.effectiveEligibilityStartsAt ? `; only requests received after ${when(currentReview.effectiveEligibilityStartsAt)} are eligible` : ""}. Saving sends nothing.</p>
+                        <p>This passes every check. Saving makes revision {currentReview.nextRevision}{currentReview.effectiveEligibilityStartsAt ? `; only requests received after ${when(currentReview.effectiveEligibilityStartsAt)} are eligible` : ""}. Saving sends nothing.</p>
                       ) : (
                         <div>
                           <p className="font-medium">Blocked:</p>
@@ -381,17 +384,17 @@ export function WebsiteEmailLaneCard({ canControl }: { canControl: boolean }) {
                     <div className="flex items-start gap-2 min-h-11">
                       <Checkbox id="website-lane-ack" checked={understood} onCheckedChange={(c) => setUnderstood(c === true)} data-testid="checkbox-website-lane-ack" />
                       <Label htmlFor="website-lane-ack" className="text-sm leading-snug">
-                        I understand that an open lane lets first-party email go to website leads who requested it or opted in, from the selected account, up to the daily limit, once outbound is unpaused elsewhere.
+                        I understand that, once sending is unpaused, this emails website leads who asked for it or opted in, from the chosen account, up to the daily limit.
                       </Label>
                     </div>
                   )}
                   <Button className="min-h-11" disabled={!canSave} onClick={() => saveMutation.mutate()} data-testid="button-website-lane-save">
-                    {saveMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}Save configuration revision
+                    {saveMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}Save settings
                   </Button>
                 </fieldset>
               </div>
             ) : (
-              <p className="text-sm text-muted-foreground">Only an administrator can change the lane or the reader.</p>
+              <p className="text-sm text-muted-foreground">Only an administrator can change this.</p>
             )}
           </>
         )}
@@ -404,7 +407,7 @@ export function WebsiteEmailLaneCard({ canControl }: { canControl: boolean }) {
             <AlertDialogDescription>
               {resolving?.resolution === "accepted"
                 ? "Use this only after finding the sent message in the mailbox. The step is recorded as accepted and is not sent again."
-                : "Use this only after confirming the message is not in the mailbox. The same message identity is retried once; it is never sent twice."}
+                : "Use this only after confirming the message is not in the mailbox. The message is tried once more and is never sent twice."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -453,23 +456,23 @@ export function WebsiteEmailLaneSummary() {
       <CardHeader>
         <div className="flex flex-wrap items-center gap-2">
           <MailCheck className="h-4 w-4 text-muted-foreground" />
-          <CardTitle className="text-base">Website email follow-up lane</CardTitle>
-          {data && <Badge variant={STATE_VARIANT[state] ?? "outline"} className="text-xs" data-testid="badge-website-lane-summary-state">{state === "open" ? "Open" : state === "closed" ? "Closed" : state === "revoked" ? "Revoked" : "Configuration invalid"}</Badge>}
+          <CardTitle className="text-base">Website follow-up email</CardTitle>
+          {data && <Badge variant={STATE_VARIANT[state] ?? "outline"} className="text-xs" data-testid="badge-website-lane-summary-state">{state === "open" ? "Open" : state === "closed" ? "Closed" : state === "revoked" ? "Revoked" : "Settings damaged"}</Badge>}
         </div>
       </CardHeader>
       <CardContent className="space-y-2 text-sm">
         {isLoading ? (
           <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
         ) : isError || !data ? (
-          <p className="text-destructive" data-testid="text-website-lane-summary-error">Lane status could not be loaded; its state is unknown, not closed.</p>
+          <p className="text-destructive" data-testid="text-website-lane-summary-error">The status could not be loaded, so it is not known whether this is open.</p>
         ) : (
           <p className="text-muted-foreground" data-testid="text-website-lane-summary">
-            {STATE_TEXT[state] ?? data.meaning.closed} Sent or reserved today: {data.capacity.used}{data.capacity.limit === null ? "" : ` of ${data.capacity.limit}`}.
+            {STATE_TEXT[state] ?? data.meaning.closed} Sent or set aside today: {data.capacity.used}{data.capacity.limit === null ? "" : ` of ${data.capacity.limit}`}.
             Reply reader: {data.reader.state}.
           </p>
         )}
         <p className="text-muted-foreground">
-          This lane has its own configuration and does not use the controls on this tab. Configure or review it on the{" "}
+          It has its own settings and does not use the controls on this tab. Change them on the{" "}
           <Link href="/dashboard/outbound-readiness" className="underline" data-testid="link-website-lane-outbound-readiness">Outbound readiness page</Link>.
         </p>
       </CardContent>

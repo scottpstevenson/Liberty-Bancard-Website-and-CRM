@@ -19,7 +19,7 @@ import { TodayWorkQueue } from "@/components/dashboard/TodayWorkQueue";
 import { Link,useSearch } from "wouter";
 import { OPEN_SALES_LEAD_STAGES } from "@shared/schema";
 import { todayDestinations,reportDrilldowns } from "@/lib/crm-destination-state";
-import { BUSINESS_TIMEZONE_QUERY } from "@shared/business-time";
+import { BUSINESS_TIMEZONE_QUERY, formatBusinessDateTime, isDueBusinessToday } from "@shared/business-time";
 import { CrmPage, CrmPageHeader, ScopedMetricStrip } from "@/components/crm/CrmPresentation";
 import { ProductionScopeNote } from "@/components/crm/RecordClass";
 import {
@@ -133,7 +133,7 @@ function DailyBriefing({ userId }: { userId: string }) {
           Part of this briefing could not be loaded, so it may be missing something.
         </p>
       )}
-      <p className="mb-3 text-xs text-muted-foreground">Updated {new Date(data.generatedAt).toLocaleString()}. Refresh for the latest.</p>
+      <p className="mb-3 text-xs text-muted-foreground">Updated {formatBusinessDateTime(data.generatedAt)}. Refresh for the latest.</p>
 
       {/* Quick-stat chips */}
       <div className="flex flex-wrap gap-2 mb-3">
@@ -145,7 +145,7 @@ function DailyBriefing({ userId }: { userId: string }) {
         </Link>
 
         {data.overdueTaskCount !== null && data.overdueTaskCount > 0 && (
-          <Link href={todayDestinations.overdueTasks}>
+          <Link href={todayDestinations.overdueTasks} className="inline-flex min-h-11 items-center md:min-h-0">
             <Badge className="cursor-pointer gap-1 text-xs font-medium bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300 hover:bg-red-200 transition-colors">
               <AlertTriangle className="w-3 h-3" />
               {data.overdueTaskCount} overdue
@@ -154,25 +154,25 @@ function DailyBriefing({ userId }: { userId: string }) {
         )}
 
         {data.overdueSlaCount !== null && data.overdueSlaCount > 0 && (
-          <Link href="/dashboard/comms-hub">
+          <Link href="/dashboard/comms-hub" className="inline-flex min-h-11 items-center md:min-h-0">
             <Badge className="cursor-pointer gap-1 text-xs font-medium bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300 hover:bg-red-200 transition-colors">
               <AlertTriangle className="w-3 h-3" />
-              {data.overdueSlaCount} SLA breach{data.overdueSlaCount !== 1 ? "es" : ""}
+              {data.overdueSlaCount} overdue repl{data.overdueSlaCount !== 1 ? "ies" : "y"}
             </Badge>
           </Link>
         )}
 
         {data.inboundEventCount !== null && data.inboundEventCount > 0 && (
-          <Link href="/dashboard/comms-hub">
+          <Link href="/dashboard/comms-hub" className="inline-flex min-h-11 items-center md:min-h-0">
             <Badge className="cursor-pointer gap-1 text-xs font-medium bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300 hover:bg-blue-200 transition-colors">
               <Inbox className="w-3 h-3" />
-              {data.inboundEventCount} scoped inbound event{data.inboundEventCount !== 1 ? "s" : ""} today
+              {data.inboundEventCount} message{data.inboundEventCount !== 1 ? "s" : ""} logged today
             </Badge>
           </Link>
         )}
 
         {data.outreachReadyCount !== null && data.outreachReadyCount > 0 && (
-          <Link href="/dashboard/outreach-queue">
+          <Link href="/dashboard/outreach-queue" className="inline-flex min-h-11 items-center md:min-h-0">
             <Badge className="cursor-pointer gap-1 text-xs font-medium bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-300 hover:bg-orange-200 transition-colors">
               <Star className="w-3 h-3" />
               {data.outreachReadyCount} ready for outreach
@@ -578,7 +578,7 @@ export default function Overview() {
               </div>
               {lastUpdated && (
                 <p className="text-xs text-muted-foreground" data-testid="text-insights-timestamp">
-                  Last updated: {lastUpdated.toLocaleTimeString()}
+                  Updated {formatBusinessDateTime(lastUpdated)}
                 </p>
               )}
             </div>
@@ -708,10 +708,9 @@ export default function Overview() {
             {/* #603 — Follow-ups due today */}
             {(() => {
               if (!deals) return null;
-              const todayStr = new Date().toLocaleDateString();
               const dueToday = deals.filter((d: any) => {
                 if (!d.nextFollowUp || d.archivedAt || d.stage === "Closed Won" || d.stage === "Closed Lost") return false;
-                return new Date(d.nextFollowUp).toLocaleDateString() === todayStr;
+                return isDueBusinessToday(d.nextFollowUp);
               }).length;
               return (
                 <Card data-testid="card-kpi-follow-ups-today">

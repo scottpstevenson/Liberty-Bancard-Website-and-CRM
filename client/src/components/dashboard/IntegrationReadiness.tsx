@@ -9,6 +9,9 @@ import {
 } from "@/components/ui/dialog";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useToast } from "@/hooks/use-toast";
+import { formatBusinessDateTime } from "@shared/business-time";
+import { plural } from "@shared/crm-format";
+import { humanErrorMessage } from "@/lib/api-error";
 import { apiRequest } from "@/lib/queryClient";
 import {
   CheckCircle2, XCircle, AlertTriangle, HelpCircle, SkipForward,
@@ -64,32 +67,32 @@ function StatusIcon({ status, className }: { status: LiveStatus; className?: str
 
 function StatusBadge({ status }: { status: LiveStatus }) {
   const map: Record<LiveStatus, { label: string; variant: "default" | "destructive" | "secondary" | "outline" }> = {
-    pass:       { label: "PASS",       variant: "default" },
-    fail:       { label: "FAIL",       variant: "destructive" },
-    unverified: { label: "UNVERIFIED", variant: "secondary" },
-    skipped:    { label: "SKIPPED",    variant: "outline" },
+    pass:       { label: "Working",    variant: "default" },
+    fail:       { label: "Not working", variant: "destructive" },
+    unverified: { label: "Not checked", variant: "secondary" },
+    skipped:    { label: "Skipped",    variant: "outline" },
   };
   const { label, variant } = map[status];
-  return <Badge variant={variant} className="text-[10px] px-1.5 py-0">{label}</Badge>;
+  return <Badge variant={variant} className="px-1.5 py-0 text-xs">{label}</Badge>;
 }
 
 function ImportanceBadge({ importance }: { importance: Importance }) {
   if (importance === "required_launch") {
-    return <Badge variant="destructive" className="text-[9px] px-1 py-0 font-normal">LAUNCH REQ</Badge>;
+    return <Badge variant="outline" className="px-1.5 py-0 text-xs font-normal">Needed to launch</Badge>;
   }
   if (importance === "required_feature") {
-    return <Badge variant="secondary" className="text-[9px] px-1 py-0 font-normal">FEATURE</Badge>;
+    return <Badge variant="secondary" className="px-1.5 py-0 text-xs font-normal">Needed for a feature</Badge>;
   }
-  return <Badge variant="outline" className="text-[9px] px-1 py-0 font-normal">OPTIONAL</Badge>;
+  return <Badge variant="outline" className="px-1.5 py-0 text-xs font-normal">Optional</Badge>;
 }
 
 const CATEGORY_META: Record<Category, { label: string; icon: React.FC<{ className?: string }> }> = {
-  CORE:       { label: "Core Runtime",               icon: ({ className }) => <Server className={className} /> },
+  CORE:       { label: "Core",               icon: ({ className }) => <Server className={className} /> },
   GHL:        { label: "GoHighLevel (GHL)",           icon: ({ className }) => <Wifi className={className} /> },
-  EMAIL:      { label: "Email & SMTP",               icon: ({ className }) => <Mail className={className} /> },
-  ENRICHMENT: { label: "Enrichment & Providers",     icon: ({ className }) => <Database className={className} /> },
-  ALERTS:     { label: "Alerts & Backups",           icon: ({ className }) => <AlertTriangle className={className} /> },
-  COVERAGE:   { label: "Environment Coverage",       icon: ({ className }) => <Key className={className} /> },
+  EMAIL:      { label: "Email",               icon: ({ className }) => <Mail className={className} /> },
+  ENRICHMENT: { label: "Enrichment",     icon: ({ className }) => <Database className={className} /> },
+  ALERTS:     { label: "Alerts and backups",           icon: ({ className }) => <AlertTriangle className={className} /> },
+  COVERAGE:   { label: "Settings coverage",       icon: ({ className }) => <Key className={className} /> },
 };
 
 const CATEGORY_ORDER: Category[] = ["CORE", "GHL", "EMAIL", "ENRICHMENT", "ALERTS", "COVERAGE"];
@@ -117,36 +120,36 @@ function CheckRow({ check }: { check: CheckResult }) {
         <StatusIcon status={check.liveStatus} className="mt-0.5" />
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="font-medium text-xs">{check.label}</span>
+            <span className="font-medium">{check.label}</span>
             <StatusBadge status={check.liveStatus} />
             <ImportanceBadge importance={check.importance} />
             {check.featureName && (
-              <span className="text-[10px] text-muted-foreground">· {check.featureName}</span>
+              <span className="text-xs text-muted-foreground">{check.featureName}</span>
             )}
           </div>
           {check.identity && (
-            <p className="text-[11px] text-muted-foreground mt-0.5 font-mono">{check.identity}</p>
+            <p className="mt-0.5 break-all font-mono text-xs text-muted-foreground">{check.identity}</p>
           )}
           {hasDiag && (
             <Collapsible open={open} onOpenChange={setOpen}>
               <CollapsibleTrigger asChild>
-                <button className="flex items-center gap-1 text-[11px] text-blue-600 dark:text-blue-400 mt-1 hover:underline" data-testid={`toggle-diag-${check.key}`}>
+                <button className="flex items-center min-h-11 gap-1 text-sm text-primary underline-offset-4 hover:underline" data-testid={`toggle-diag-${check.key}`}>
                   {open ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
-                  {open ? "Hide details" : "Show diagnosis"}
+                  {open ? "Hide details" : "Show details"}
                 </button>
               </CollapsibleTrigger>
               <CollapsibleContent>
                 <div className="mt-1.5 space-y-1.5">
                   {check.diagnosisHint && (
-                    <p className="text-[11px] leading-relaxed text-foreground/80 bg-muted/50 rounded px-2 py-1.5">
+                    <p className="text-sm leading-relaxed text-foreground/80 bg-muted/50 rounded px-2 py-1.5">
                       {check.diagnosisHint}
                     </p>
                   )}
                   {check.ownerAction && (
                     <div className="flex gap-1.5 items-start">
                       <Shield className="h-3 w-3 text-blue-500 mt-0.5 shrink-0" />
-                      <p className="text-[11px] leading-relaxed text-blue-700 dark:text-blue-300">
-                        <strong>Action:</strong> {check.ownerAction}
+                      <p className="text-sm leading-relaxed text-blue-700 dark:text-blue-300">
+                        <strong>What to do:</strong> {check.ownerAction}
                       </p>
                     </div>
                   )}
@@ -155,8 +158,8 @@ function CheckRow({ check }: { check: CheckResult }) {
             </Collapsible>
           )}
         </div>
-        <span className="text-[10px] text-muted-foreground shrink-0 mt-0.5">
-          {new Date(check.lastTestedAt).toLocaleTimeString()}
+        <span className="mt-0.5 hidden shrink-0 text-xs text-muted-foreground sm:block">
+          {formatBusinessDateTime(check.lastTestedAt)}
         </span>
       </div>
     </div>
@@ -180,15 +183,15 @@ function CategoryGroup({ category, checks }: { category: Category; checks: Check
     <Collapsible open={open} onOpenChange={setOpen}>
       <CollapsibleTrigger asChild>
         <button
-          className="w-full flex items-center gap-2 py-2 px-3 rounded-md bg-muted/50 hover:bg-muted transition-colors"
+          className="w-full flex items-center min-h-11 gap-2 py-2 px-3 rounded-md bg-muted/50 hover:bg-muted transition-colors"
           data-testid={`category-toggle-${category}`}
         >
           <Icon className="h-4 w-4 text-muted-foreground shrink-0" />
           <span className="font-medium text-sm flex-1 text-left">{meta.label}</span>
           <div className="flex items-center gap-1.5">
-            {fails > 0 && <Badge variant="destructive" className="text-[10px] px-1.5">{fails} fail</Badge>}
-            {unverified > 0 && <Badge variant="secondary" className="text-[10px] px-1.5">{unverified} unverified</Badge>}
-            {passes > 0 && <Badge className="text-[10px] px-1.5 bg-green-600">{passes} pass</Badge>}
+            {fails > 0 && <Badge variant="destructive" className="px-1.5 text-xs">{fails} not working</Badge>}
+            {unverified > 0 && <Badge variant="secondary" className="px-1.5 text-xs">{unverified} not checked</Badge>}
+            {passes > 0 && <Badge className="bg-green-700 px-1.5 text-xs">{passes} working</Badge>}
           </div>
           {open ? <ChevronDown className="h-4 w-4 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 text-muted-foreground" />}
         </button>
@@ -210,22 +213,20 @@ function TestEmailDialog({ open, onClose }: { open: boolean; onClose: () => void
 
   const send = useMutation({
     mutationFn: async () => {
-      const csrf = await fetch("/api/csrf-token", { credentials: "include" })
-        .then((r) => r.json())
-        .then((d) => d.token || "");
-      return apiRequest("POST", "/api/admin/integration-readiness/test-email", { to, channel: "smtp" });
+      const res = await apiRequest("POST", "/api/admin/integration-readiness/test-email", { to, channel: "smtp" });
+      return await res.json() as { success?: boolean; error?: string };
     },
-    onSuccess: (res: any) => {
-      if (res?.success) {
-        toast({ title: "Test email sent", description: `Delivered to ${to}` });
+    onSuccess: (res) => {
+      if (res.success) {
+        toast({ title: "Test email sent", description: `Sent to ${to}. Check that it arrived.` });
         setTo("");
         onClose();
       } else {
-        toast({ title: "Send failed", description: res?.error || "Unknown error", variant: "destructive" });
+        toast({ title: "Test email not sent", description: res.error || "The email service gave no reason.", variant: "destructive" });
       }
     },
     onError: (e: any) => {
-      toast({ title: "Send error", description: e.message, variant: "destructive" });
+      toast({ title: "Test email not sent", description: humanErrorMessage(e, "Try again."), variant: "destructive" });
     },
   });
 
@@ -233,24 +234,24 @@ function TestEmailDialog({ open, onClose }: { open: boolean; onClose: () => void
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
       <DialogContent className="max-w-sm">
         <DialogHeader>
-          <DialogTitle>Send SMTP Test Email</DialogTitle>
+          <DialogTitle>Send a test email</DialogTitle>
           <DialogDescription>
-            Sends a test message via SMTP. Only @libertybancard.com addresses are permitted.
-            No prospect or customer data is used. This action is audit-logged.
+            Sends one test message to a Liberty address. It has no customer details, and the send is recorded in the audit log.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3 py-2">
           <div>
-            <label className="text-sm font-medium block mb-1">Recipient</label>
+            <label htmlFor="test-email-to" className="mb-1 block text-sm font-medium">Send to</label>
             <Input
+              id="test-email-to"
               type="email"
               placeholder="you@libertybancard.com"
               value={to}
               onChange={(e) => setTo(e.target.value)}
               data-testid="input-test-email-to"
             />
-            <p className="text-[11px] text-muted-foreground mt-1">
-              Must be a @libertybancard.com address
+            <p className="mt-1 text-xs text-muted-foreground">
+              Use an address that ends in @libertybancard.com
             </p>
           </div>
         </div>
@@ -263,7 +264,7 @@ function TestEmailDialog({ open, onClose }: { open: boolean; onClose: () => void
             data-testid="button-send-test-email"
           >
             {send.isPending ? <RefreshCw className="h-4 w-4 animate-spin mr-1.5" /> : <Send className="h-4 w-4 mr-1.5" />}
-            Send Test
+            Send test email
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -278,7 +279,7 @@ export function IntegrationReadiness() {
   const queryClient = useQueryClient();
   const [emailDialogOpen, setEmailDialogOpen] = useState(false);
 
-  const { data, isLoading, isError } = useQuery<ValidationReport>({
+  const { data, isLoading, isError, refetch } = useQuery<ValidationReport>({
     queryKey: ["/api/admin/integration-readiness"],
     refetchInterval: 3 * 60 * 1000,
     staleTime: 2 * 60 * 1000,
@@ -288,10 +289,10 @@ export function IntegrationReadiness() {
     mutationFn: () => apiRequest("POST", "/api/admin/integration-readiness/retest", {}),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/admin/integration-readiness"] });
-      toast({ title: "Retest complete", description: "All integration probes refreshed" });
+      toast({ title: "Checks finished", description: "The results below are up to date." });
     },
     onError: (e: any) => {
-      toast({ title: "Retest failed", description: e.message, variant: "destructive" });
+      toast({ title: "Checks did not run", description: humanErrorMessage(e, "Try again."), variant: "destructive" });
     },
   });
 
@@ -301,7 +302,7 @@ export function IntegrationReadiness() {
         <CardContent className="pt-6">
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <RefreshCw className="h-4 w-4 animate-spin" />
-            Running integration probes…
+            Checking connections…
           </div>
         </CardContent>
       </Card>
@@ -312,7 +313,7 @@ export function IntegrationReadiness() {
     return (
       <Card>
         <CardContent className="pt-6">
-          <p className="text-sm text-red-500">Failed to load integration readiness data.</p>
+          <p role="alert" className="text-sm text-destructive">The connection checks could not be loaded. <button type="button" className="min-h-11 underline" onClick={() => void refetch()}>Try again</button></p>
         </CardContent>
       </Card>
     );
@@ -345,46 +346,45 @@ export function IntegrationReadiness() {
               }
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="text-xl font-bold">{goNoGo}</span>
-                  <span className="text-sm text-muted-foreground">— Secrets &amp; Integration Readiness</span>
+                  <span className="text-lg font-semibold">{goNoGo === "GO" ? "Ready to launch" : "Not ready to launch"}</span>
                 </div>
                 <p className="text-xs text-muted-foreground">
                   {summary.requiredLaunchFailing > 0
-                    ? `${summary.requiredLaunchFailing} required-for-launch secret(s) failing`
-                    : "All required-for-launch secrets verified"}
-                  {" · "}Last run: {new Date(runAt).toLocaleTimeString()}
+                    ? `${plural(summary.requiredLaunchFailing, "connection")} needed to launch ${summary.requiredLaunchFailing === 1 ? "is" : "are"} not working.`
+                    : "Every connection needed to launch is working."}
+                  {" "}Checked {formatBusinessDateTime(runAt)}.
                 </p>
               </div>
             </div>
             <div className="flex items-center gap-2 flex-wrap">
-              <div className="flex gap-2 text-xs">
-                <span className="flex items-center gap-1"><CheckCircle2 className="h-3.5 w-3.5 text-green-500" />{summary.pass} pass</span>
-                <span className="flex items-center gap-1"><XCircle className="h-3.5 w-3.5 text-red-500" />{summary.fail} fail</span>
-                <span className="flex items-center gap-1"><HelpCircle className="h-3.5 w-3.5 text-yellow-500" />{summary.unverified} unverified</span>
+              <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
+                <span className="flex items-center gap-1"><CheckCircle2 className="h-3.5 w-3.5 text-green-500" />{summary.pass} working</span>
+                <span className="flex items-center gap-1"><XCircle className="h-3.5 w-3.5 text-red-500" />{summary.fail} not working</span>
+                <span className="flex items-center gap-1"><HelpCircle className="h-3.5 w-3.5 text-yellow-500" />{summary.unverified} not checked</span>
                 <span className="flex items-center gap-1"><SkipForward className="h-3.5 w-3.5 text-gray-400" />{summary.skipped} skipped</span>
               </div>
               {hasSmtp && (
                 <Button
                   variant="outline"
                   size="sm"
-                  className="text-xs h-7"
+                  className="min-h-11 sm:min-h-9"
                   onClick={() => setEmailDialogOpen(true)}
                   data-testid="button-open-test-email"
                 >
                   <Mail className="h-3 w-3 mr-1" />
-                  Test Email
+                  Test email
                 </Button>
               )}
               <Button
                 variant="outline"
                 size="sm"
-                className="text-xs h-7"
+                className="min-h-11 sm:min-h-9"
                 onClick={() => retest.mutate()}
                 disabled={retest.isPending}
                 data-testid="button-integration-retest"
               >
                 <RefreshCw className={cn("h-3 w-3 mr-1", retest.isPending && "animate-spin")} />
-                {retest.isPending ? "Retesting…" : "Retest All"}
+                {retest.isPending ? "Checking…" : "Check again"}
               </Button>
             </div>
           </div>
@@ -397,7 +397,7 @@ export function IntegrationReadiness() {
           <CardHeader className="pb-2 pt-3">
             <CardTitle className="text-sm text-red-700 dark:text-red-300 flex items-center gap-2">
               <XCircle className="h-4 w-4" />
-              {summary.requiredLaunchFailing} Required-for-Launch Failure{summary.requiredLaunchFailing > 1 ? "s" : ""} — NO-GO
+              Fix {summary.requiredLaunchFailing === 1 ? "this" : `these ${summary.requiredLaunchFailing}`} before launch
             </CardTitle>
           </CardHeader>
           <CardContent className="pb-3">
@@ -405,11 +405,11 @@ export function IntegrationReadiness() {
               {checks
                 .filter((c) => c.importance === "required_launch" && c.liveStatus === "fail")
                 .map((c) => (
-                  <div key={c.key} className="text-xs flex items-start gap-2">
+                  <div key={c.key} className="flex items-start gap-2 text-sm">
                     <XCircle className="h-3.5 w-3.5 text-red-500 mt-0.5 shrink-0" />
                     <div>
                       <span className="font-medium">{c.label}</span>
-                      {c.diagnosisHint && <span className="text-muted-foreground"> — {c.diagnosisHint.slice(0, 120)}</span>}
+                      {c.diagnosisHint && <span className="text-muted-foreground">. {c.diagnosisHint}</span>}
                     </div>
                   </div>
                 ))}
@@ -423,11 +423,10 @@ export function IntegrationReadiness() {
         <CardHeader className="pb-2 pt-4">
           <CardTitle className="text-base flex items-center gap-2">
             <Shield className="h-4 w-4 text-muted-foreground" />
-            Configuration Checks ({summary.total} total)
+            All checks ({summary.total})
           </CardTitle>
           <p className="text-xs text-muted-foreground">
-            Read-only probes only — no secret values are revealed, logged, or transmitted.
-            Results cached 2 minutes; use Retest All to force refresh.
+            These checks only read, and never show a password or key. Results are kept for 2 minutes.
           </p>
         </CardHeader>
         <CardContent>
@@ -440,12 +439,6 @@ export function IntegrationReadiness() {
           </div>
         </CardContent>
       </Card>
-
-      {/* Security note */}
-      <p className="text-[11px] text-muted-foreground text-center">
-        Integration Readiness runs safe read-only probes. No secret values, hashes, or partial values are ever returned.
-        Test email restricted to @libertybancard.com addresses. All retests are audit-logged.
-      </p>
 
       <TestEmailDialog open={emailDialogOpen} onClose={() => setEmailDialogOpen(false)} />
     </div>
