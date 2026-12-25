@@ -281,8 +281,15 @@ try{
     assert.ok(workRows.every(row=>row.contact_id===contactId&&row.canonical_assignee===h.email("agent")),"Named selections persist the exact contact and assignee");
     for(const row of workRows)await browser.click(`[data-testid="checkbox-task-${row.id}"]`);
     await browser.click('[data-testid="button-task-bulk-actions"]');await wait();
-    await browser.click('[data-testid="button-bulk-delete"]');await wait();
-    await browser.click('[data-testid="button-cancel-bulk-delete"]');await wait();
+    if(role==="agent"){
+      // The server lets only managers and administrators move several tasks to Trash, so an agent is not offered it.
+      assert.equal(await browser.evaluate(`!!document.querySelector('[data-testid="button-bulk-delete"]')`),false);
+      await browser.call("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+      await browser.call("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});await wait();
+    }else{
+      await browser.click('[data-testid="button-bulk-delete"]');await wait();
+      await browser.click('[data-testid="button-cancel-bulk-delete"]');await wait();
+    }
     assert.equal((await h.pool.query("SELECT count(*)::int n FROM tasks WHERE title=$1 AND deleted_at IS NULL",[taskTitle])).rows[0].n,2);
     const concurrent=await h.request(role,"PUT",`/api/tasks/${workRows[0].id}`,{
       priority:"high",expectedFence:workRows[0].authority_fence,expectedActorId:h.userId(role),commandId:randomUUID(),
