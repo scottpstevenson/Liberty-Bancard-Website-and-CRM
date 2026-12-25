@@ -1,3 +1,4 @@
+import { syntheticQaIdentitySql } from "@shared/synthetic-qa-identity";
 import {nativeWorkFilters,matchesNativeWork,type NativeWorkFilters} from '@shared/native-mailbox-work';
 import {readNativeMessageWork} from './communications/native-message-work';
 import { mailboxReports } from "./mailforge-diagnostics";
@@ -118,13 +119,7 @@ export function listSalesInbox(search: string, before?: string, folder: "inbox" 
       }, { uid: true });
       const reports = await mailboxReports(client, messages);
       const ids = page.map(uid => salesInboxMessageId(path, validity, uid));
-      const { rows } = await db.execute<{ id: string }>(sql`
-        SELECT e.metadata->'sfp'->>'salesMessageId' AS id FROM communication_events e
-        JOIN outbound_send_log l ON l.id::text=e.metadata->'sfp'->>'sendId' AND l.contact_id=e.contact_id
-        WHERE e.automation_stop_reason='sfp_sales_reply'
-        AND e.metadata->'sfp'->>'salesMessageId' IN (${sql.join(ids.map(id=>sql`${id}`),sql`,`)})
-        GROUP BY 1 HAVING count(*)=1`);
-      const matched = new Set(rows.map(row=>row.id));
+      const matched = await prospectIds(ids);
       const contexts=await readNativeMessageWork('sales',account,ids);
       for (const message of messages.sort((a,b)=>b.uid-a.uid)) {
         const { messageId, references, ...row } = mailboxMessage(message, validity, path, reports);
@@ -155,7 +150,7 @@ export function readSalesInboxMessage(id: string, forSend = false) {
     if (!message || message.uid !== uid) throw new SalesInboxError(404, "This message is no longer in the Sales inbox.");
     const row = mailboxMessage(message, validity, path, await mailboxReports(client, [message]));
     const warm = forSend ? new Set<number>() : await warmupUids(client, [uid]);
-    return { ...row, kind: row.delivery ? row.kind : salesKind(row.kind, warm.has(uid) || isWarmupSubject(row.subject), false), account, ...await readText(client, message, forSend ? 48 * 1024 : MAX_BODY_BYTES) };
+    return { ...row, kind: row.delivery ? row.kind : salesKind(row.kind, warm.has(uid) || isWarmupSubject(row.subject), !forSend && (await prospectIds([row.id])).has(row.id)), account, ...await readText(client, message, forSend ? 48 * 1024 : MAX_BODY_BYTES) };
   });
 }
 
@@ -232,4 +227,24 @@ export async function salesConversation(id: string) {
     messages.sort((a,b)=>Date.parse(a.receivedAt || "")-Date.parse(b.receivedAt || ""));
     return {messages,limited:others.length>100 || related.length>=16 || sent.rows.length>16};
   });
+}
+
+// Keep staff receipts searchable in Other mail without changing delivery or stop-on-reply history.
+async function prospectIds(ids: string[]) {
+  if (!ids.length) return new Set<string>();
+  const { rows } = await db.execute<{ id: string }>(sql`
+    SELECT e.metadata->'sfp'->>'salesMessageId' AS id FROM communication_events e
+    JOIN outbound_send_log l ON l.id::text=e.metadata->'sfp'->>'sendId' AND l.contact_id=e.contact_id
+    JOIN contacts c ON c.id=l.contact_id
+    LEFT JOIN users staff ON lower(trim(staff.email))=lower(trim(l.to_address))
+      AND staff.role IN ('admin','manager','sales_rep','staff')
+    WHERE e.automation_stop_reason='sfp_sales_reply'
+    AND e.metadata->'sfp'->>'salesMessageId' IN (${sql.join(ids.map(id=>sql`${id}`),sql`,`)})
+    GROUP BY 1 HAVING count(*)=1 AND bool_and(
+      staff.id IS NULL AND lower(trim(l.to_address)) !~ '@(meetlibertybancard|libertybancard)[.]com$'
+      AND l.record_class_at_event NOT IN ('test','demo','synthetic')
+      AND coalesce(c.record_class,'unknown') NOT IN ('test','demo','synthetic')
+      AND NOT ${sql.raw(syntheticQaIdentitySql("c"))}
+    )`);
+  return new Set(rows.map(row=>row.id));
 }
