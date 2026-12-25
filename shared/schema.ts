@@ -253,6 +253,9 @@ export const contacts = pgTable("contacts", {
   recordClass: text("record_class").notNull().default("unknown"),
 }, (table) => [
   index("contacts_active_email_idx").on(table.email).where(sql`archived_at IS NULL`),
+  // Finding everyone at one company by its website or email domain; without these each lookup reads every contact.
+  index("contacts_company_website_idx").on(sql`crm_identity_domain(${table.website})`).where(sql`archived_at IS NULL`),
+  index("contacts_company_email_host_idx").on(sql`lower(split_part(btrim(${table.email}),'@',2))`).where(sql`archived_at IS NULL`),
   index("contacts_phone_idx").on(table.phone),
   uniqueIndex("contacts_ghl_contact_id_unique").on(table.ghlContactId).where(sql`ghl_contact_id IS NOT NULL AND BTRIM(ghl_contact_id) <> ''`),
   index("contacts_created_at_idx").on(table.createdAt),

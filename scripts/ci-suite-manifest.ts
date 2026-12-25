@@ -729,6 +729,13 @@ const RAW_SUITE_MANIFEST: SuiteManifestDefinition[] = [
     providerDenial: "pure database policy evaluation and the audited relationship writer on a disposable migrated database; no provider, send or enrollment path is reachable",
   },
   {
+    name: "Imported contacts to company businesses",
+    script: "scripts/certification/test-imported-company-links.ts",
+    isolateInfrastructure: true,
+    capability: "deterministic-integration",
+    providerDenial: "pure policy, organization resolver and the audited relationship writer on a disposable migrated database; provider network is denied and no send or enrollment path is reachable",
+  },
+  {
     name: "Governed Data Health reconcile",
     script: "scripts/certification/test-data-health-reconcile.ts",
     isolateInfrastructure: true,

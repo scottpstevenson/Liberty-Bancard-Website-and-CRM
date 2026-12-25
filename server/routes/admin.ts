@@ -118,6 +118,33 @@ export function registerAdminRoutes(app: Express) {
     } catch (error) { serverError(res, error); }
   });
 
+  // Imported contacts -> their company's business. Preview is read-only; the worker is off until an admin turns it on.
+  app.get("/api/admin/imported-company-links/preview", isDashboardUser, requireRole("admin"), async (req, res) => {
+    const parsed = z.object({
+      afterContactId: z.coerce.number().int().nonnegative().default(0),
+      limit: z.coerce.number().int().min(1).max(5000).default(2000),
+    }).safeParse(req.query);
+    if (!parsed.success) return res.status(400).json({ message: "Invalid imported company preview parameters" });
+    try {
+      const { previewImportedCompanies } = await import("../services/contact-import-company-links");
+      res.json(await previewImportedCompanies(parsed.data));
+    } catch (error) { serverError(res, error); }
+  });
+  app.get("/api/admin/imported-company-links/automation", isDashboardUser, requireRole("admin"), async (_req, res) => {
+    try {
+      const { getImportedCompanyAutomationStatus } = await import("../services/contact-import-company-automation");
+      res.json({ state: await getImportedCompanyAutomationStatus(), paidProviderCalls: 0 });
+    } catch (error) { serverError(res, error); }
+  });
+  app.put("/api/admin/imported-company-links/automation", isDashboardUser, requireRole("admin"), async (req, res) => {
+    const parsed = z.object({ enabled: z.boolean(), maxCompaniesPerDay: z.number().int().min(1).max(50000).optional() }).strict().safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: "Invalid imported company automation request" });
+    try {
+      const { setImportedCompanyAutomation } = await import("../services/contact-import-company-automation");
+      res.json({ state: await setImportedCompanyAutomation(parsed.data, String((req.user as any).id)), paidProviderCalls: 0, messagesSent: 0 });
+    } catch (error) { serverError(res, error); }
+  });
+
   app.get(
     "/api/admin/contact-business-system-links/preview",
     isDashboardUser,
