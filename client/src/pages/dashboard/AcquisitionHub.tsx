@@ -131,7 +131,7 @@ function OverviewTab({ days }: { days: number }) {
           <Info className="w-4 h-4 text-blue-600" />
           <AlertDescription className="text-blue-800 dark:text-blue-200">
             <strong>Live Google Ads spend synchronization is not configured.</strong> A developer token alone does not provide account authorization.
-            Google CRM outcome delivery is managed in Reports / Sales & Growth / Conversion Funnel. Check spend directly in Google Ads.
+            Google CRM outcome delivery is managed in Reports / Sales & Growth / Conversion funnel. Check spend directly in Google Ads.
           </AlertDescription>
         </Alert>
       )}
@@ -1037,7 +1037,7 @@ export default function AcquisitionHub() {
         <div>
           <PageTitle className="text-2xl font-bold flex items-center gap-2">
             <Target className="w-6 h-6 text-primary" />
-            Acquisition Command Center
+            Acquisition
           </PageTitle>
           <p className="text-sm text-muted-foreground mt-1">
             Google Ads · UTM Attribution · Vertical ROI · Lead Quality · Readiness Audit

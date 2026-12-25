@@ -50,7 +50,7 @@ try{
   await b.click(`[data-testid="button-preview-step-${good}"]`);
   await until(async()=>await count('[data-testid="asset-final-preview"]')>0,"asset final preview");
   const path1=await text('[data-testid="asset-preview-path"]');
-  check(/Path: sequence worker: interpolation, category signature, SMTP/.test(path1)&&/Signature: sales/.test(path1),"The modal names the server-resolved path and signature for a cold sales sequence");
+  check(/Sent through the outreach mail server/.test(path1)&&/Signature: Sales/.test(path1),"The modal names the server-resolved path and signature for a cold sales sequence");
   const frame=()=>b!.evaluate(`document.querySelector('[data-testid="final-html-frame"]')?.getAttribute("srcdoc")||""`) as Promise<string>;
   await until(async()=>(await frame()).length>0,"final html frame");
   check((await frame()).includes("Hello Alex at Sample Business LLC")&&(await text('[data-testid="asset-preview-subject"]'))==="Subject: Hi Alex","The sent subject and body are shown with the worker's substitution applied");
@@ -105,7 +105,7 @@ try{
   await until(async()=>await count('[data-testid="asset-final-preview"]')>0,"campaign asset final preview");
   await until(async()=>((await b!.evaluate(`document.querySelector('[data-testid="final-html-frame"]')?.getAttribute("srcdoc")||""`)) as string).length>0,"campaign final frame");
   const campFrame=await b.evaluate(`document.querySelector('[data-testid="final-html-frame"]')?.getAttribute("srcdoc")||""`) as string;
-  check(campFrame.includes("Hello Alex at Sample Business LLC")&&/Path:/.test(await text('[data-testid="asset-preview-path"]'))&&(await text('[data-testid="asset-preview-subject"]'))==="Subject: Hi Alex","The Campaigns step preview shows the server-resolved path, subject and body with substitution applied");
+  check(campFrame.includes("Hello Alex at Sample Business LLC")&&/Sent through the outreach mail server/.test(await text('[data-testid="asset-preview-path"]'))&&(await text('[data-testid="asset-preview-subject"]'))==="Subject: Hi Alex","The Campaigns step preview shows the server-resolved path, subject and body with substitution applied");
   const creq=b.requests.filter(r=>/\/api\/message-steps\/asset-preview$/.test(r.url)).pop();
   check(!!creq&&creq.method==="POST"&&creq.status===200,"The Campaigns preview came from the real asset route with CSRF (200)");
   await b.screenshot("campaign-step-as-sent");

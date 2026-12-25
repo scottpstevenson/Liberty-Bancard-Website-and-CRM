@@ -12,11 +12,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import {
-  Megaphone, Copy, CheckCircle2, Mail, MessageSquare, Phone, Linkedin,
-  Facebook, Instagram, ChevronDown, ChevronUp, Printer, Workflow,
-  AlertTriangle, Clock, Upload, Eye, CheckSquare,
-} from "lucide-react";
+import { Copy, Linkedin, Facebook, Instagram, ChevronDown, ChevronUp, AlertTriangle, Clock, Upload, Eye } from "lucide-react";
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
 
@@ -577,16 +573,19 @@ function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) 
   const [copied, setCopied] = useState(false);
 
   async function handleCopy() {
-    await navigator.clipboard.writeText(text);
-    setCopied(true);
-    toast({ title: "Copied!", description: "Content copied to clipboard." });
-    setTimeout(() => setCopied(false), 2000);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      toast({ title: "Text copied" });
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      toast({ title: "The text was not copied", description: "Select it and copy it yourself.", variant: "destructive" });
+    }
   }
 
   return (
-    <Button variant="outline" size="sm" onClick={handleCopy} data-testid="button-copy">
-      {copied ? <CheckCircle2 className="w-3.5 h-3.5 mr-1.5 text-green-600" /> : <Copy className="w-3.5 h-3.5 mr-1.5" />}
-      {copied ? "Copied!" : label}
+    <Button variant="outline" className="min-h-11 shrink-0" onClick={handleCopy} data-testid="button-copy">
+      {copied ? "Copied" : label}
     </Button>
   );
 }
@@ -609,17 +608,17 @@ function EmailCard({ seq }: { seq: EmailSequence }) {
         </div>
       </CardHeader>
       <CardContent>
-        <pre className="text-xs text-muted-foreground whitespace-pre-wrap font-sans leading-relaxed">
+        <pre className="text-sm text-muted-foreground whitespace-pre-wrap break-words font-sans leading-relaxed">
           {expanded ? seq.body : preview + (seq.body.length > preview.length ? "\n..." : "")}
         </pre>
         <Button
           variant="ghost"
           size="sm"
-          className="mt-2 h-7 text-xs"
+          className="mt-2 min-h-11"
           onClick={() => setExpanded((e) => !e)}
           data-testid="button-toggle-email"
         >
-          {expanded ? <><ChevronUp className="w-3 h-3 mr-1" />Collapse</> : <><ChevronDown className="w-3 h-3 mr-1" />Show full email</>}
+          {expanded ? <><ChevronUp className="w-3 h-3 mr-1" />Show less</> : <><ChevronDown className="w-3 h-3 mr-1" />Show full email</>}
         </Button>
       </CardContent>
     </Card>
@@ -635,22 +634,16 @@ export default function MarketingPlaybook() {
   const ads = SOCIAL_ADS[selectedVertical];
 
   return (
-    <div className="space-y-6" data-testid="page-marketing-playbook">
-      <div className="flex items-center gap-2">
-        <Megaphone className="w-6 h-6 text-primary" />
-        <h2 className="text-2xl font-bold" data-testid="heading-marketing-playbook">Marketing Playbook</h2>
+    <div className="space-y-4" data-testid="page-marketing-playbook">
+      <div>
+        <h2 className="text-2xl font-bold" data-testid="heading-marketing-playbook">Marketing playbook</h2>
+        <p className="mt-1 text-sm text-muted-foreground">What to do each day, and the words to use.</p>
       </div>
-      <p className="text-sm text-muted-foreground">
-        Daily actions, sequence map, content library, and call scripts in one place. Liberty schedules sequences and checks sending permissions. The GoHighLevel workflow designs here are reference guides.
-      </p>
 
       {/* ─── Rep Daily Actions ─── */}
       <Card data-testid="card-rep-daily-actions">
         <CardHeader className="pb-3">
-          <div className="flex items-center gap-2">
-            <CheckSquare className="w-4 h-4 text-primary" />
-            <CardTitle className="text-base">Rep Daily Actions</CardTitle>
-          </div>
+          <CardTitle className="text-base">Every day</CardTitle>
         </CardHeader>
         <CardContent>
           <ul className="space-y-3">
@@ -668,35 +661,27 @@ export default function MarketingPlaybook() {
       </Card>
 
       <Tabs defaultValue="ghl-workflows">
-        <TabsList className="flex-wrap h-auto gap-1">
+        <TabsList>
           <TabsTrigger value="ghl-workflows" data-testid="tab-ghl-workflows">
-            <Workflow className="w-3.5 h-3.5 mr-1.5" />
-            GHL Workflows
+            Sequences
           </TabsTrigger>
           <TabsTrigger value="email" data-testid="tab-email-templates">
-            <Mail className="w-3.5 h-3.5 mr-1.5" />
-            Content Library
+            Emails
           </TabsTrigger>
           <TabsTrigger value="social" data-testid="tab-social-ads">
-            <Facebook className="w-3.5 h-3.5 mr-1.5" />
-            Social Ads
+            Social posts
           </TabsTrigger>
           <TabsTrigger value="script" data-testid="tab-call-script">
-            <Phone className="w-3.5 h-3.5 mr-1.5" />
-            Call Script
+            Call script
           </TabsTrigger>
           <TabsTrigger value="objections" data-testid="tab-objections">
-            <MessageSquare className="w-3.5 h-3.5 mr-1.5" />
-            Objection Handling
+            Objections
           </TabsTrigger>
         </TabsList>
 
         {/* ─── GHL Workflows ─── */}
         <TabsContent value="ghl-workflows" className="mt-4 space-y-4">
-          <GhlOwnershipNotice testId="notice-ghl-ownership-playbook" />
-          <p className="text-sm text-muted-foreground">
-            Six sequences cover every stage of the pipeline. Liberty schedules and sends approved sequences while honoring the global sending pause and each sequence’s pause. Workflow setup details are available to administrators. Reps focus on the actions below.
-          </p>
+          <p className="text-sm text-muted-foreground">Six sequences cover the whole sale. This is your part in each.</p>
 
           {/* Desktop table */}
           <div className="hidden md:block overflow-x-auto rounded-lg border" data-testid="table-ghl-workflows">
@@ -704,11 +689,11 @@ export default function MarketingPlaybook() {
               <thead className="bg-muted/60">
                 <tr>
                   <th className="px-4 py-3 text-left font-semibold text-muted-foreground w-8">#</th>
-                  <th className="px-4 py-3 text-left font-semibold text-muted-foreground">Workflow</th>
-                  <th className="px-4 py-3 text-left font-semibold text-muted-foreground">Trigger</th>
+                  <th className="px-4 py-3 text-left font-semibold text-muted-foreground">Sequence</th>
+                  <th className="px-4 py-3 text-left font-semibold text-muted-foreground">Starts when</th>
                   <th className="px-4 py-3 text-left font-semibold text-muted-foreground w-16">Steps</th>
                   <th className="px-4 py-3 text-left font-semibold text-muted-foreground">Timing</th>
-                  <th className="px-4 py-3 text-left font-semibold text-muted-foreground">Rep Action Required</th>
+                  <th className="px-4 py-3 text-left font-semibold text-muted-foreground">What you do</th>
                 </tr>
               </thead>
               <tbody className="divide-y">
@@ -745,24 +730,25 @@ export default function MarketingPlaybook() {
                     <Badge variant="secondary" className="ml-auto">{wf.steps} steps</Badge>
                   </div>
                   <div className="text-xs text-muted-foreground grid grid-cols-2 gap-1">
-                    <span><span className="font-medium">Trigger:</span> {wf.trigger}</span>
+                    <span><span className="font-medium">Starts:</span> {wf.trigger}</span>
                     <span><span className="font-medium">Timing:</span> {wf.timing}</span>
                   </div>
                   <div className="text-xs border-t pt-2">
-                    <span className="font-medium text-primary">Rep:</span> {wf.repRole}
+                    <span className="font-medium text-primary">You:</span> {wf.repRole}
                   </div>
                 </CardContent>
               </Card>
             ))}
           </div>
+          <GhlOwnershipNotice testId="notice-ghl-ownership-playbook" />
         </TabsContent>
 
         {/* ─── Content Library (Email Templates) ─── */}
         <TabsContent value="email" className="space-y-4 mt-4">
           <div className="flex items-center gap-3">
-            <label className="text-sm font-medium shrink-0">Vertical:</label>
+            <label htmlFor="playbook-vertical-email" className="text-sm font-medium shrink-0">Industry</label>
             <Select value={selectedVertical} onValueChange={(v) => setSelectedVertical(v as Vertical)}>
-              <SelectTrigger className="w-48" data-testid="select-vertical-email">
+              <SelectTrigger id="playbook-vertical-email" className="w-48" data-testid="select-vertical-email">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -777,8 +763,8 @@ export default function MarketingPlaybook() {
               <EmailCard key={seq.label} seq={seq} />
             ))}
           </div>
-          <p className="text-xs text-muted-foreground">
-            Placeholders: <code className="bg-muted px-1 rounded">{"{{firstName}}"}</code>{" "}
+          <p className="text-sm text-muted-foreground">
+            Replace these before you send: <code className="bg-muted px-1 rounded">{"{{firstName}}"}</code>{" "}
             <code className="bg-muted px-1 rounded">{"{{businessName}}"}</code>{" "}
             <code className="bg-muted px-1 rounded">{"{{agentName}}"}</code>{" "}
             <code className="bg-muted px-1 rounded">{"{{agentEmail}}"}</code>{" "}
@@ -789,9 +775,9 @@ export default function MarketingPlaybook() {
         {/* ─── Social Ads ─── */}
         <TabsContent value="social" className="space-y-4 mt-4">
           <div className="flex items-center gap-3">
-            <label className="text-sm font-medium shrink-0">Vertical:</label>
+            <label htmlFor="playbook-vertical-social" className="text-sm font-medium shrink-0">Industry</label>
             <Select value={selectedVertical} onValueChange={(v) => setSelectedVertical(v as Vertical)}>
-              <SelectTrigger className="w-48" data-testid="select-vertical-social">
+              <SelectTrigger id="playbook-vertical-social" className="w-48" data-testid="select-vertical-social">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -808,27 +794,27 @@ export default function MarketingPlaybook() {
               <CardHeader className="pb-2">
                 <div className="flex items-center gap-2">
                   <Facebook className="w-4 h-4 text-blue-600" />
-                  <CardTitle className="text-sm">Facebook Lead Form Ad</CardTitle>
+                  <CardTitle className="text-sm">Facebook ad</CardTitle>
                 </div>
               </CardHeader>
               <CardContent className="space-y-3">
                 <div className="space-y-1">
                   <div className="flex items-center justify-between">
-                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Headline</p>
+                    <p className="text-sm font-medium text-muted-foreground">Headline</p>
                     <CopyButton text={ads.facebook.headline} />
                   </div>
                   <p className="text-sm font-medium p-2 bg-muted rounded">{ads.facebook.headline}</p>
                 </div>
                 <div className="space-y-1">
                   <div className="flex items-center justify-between">
-                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Primary Text</p>
+                    <p className="text-sm font-medium text-muted-foreground">Main text</p>
                     <CopyButton text={ads.facebook.primaryText} />
                   </div>
                   <pre className="text-sm whitespace-pre-wrap p-2 bg-muted rounded font-sans leading-relaxed">{ads.facebook.primaryText}</pre>
                 </div>
                 <div className="space-y-1">
                   <div className="flex items-center justify-between">
-                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Description</p>
+                    <p className="text-sm font-medium text-muted-foreground">Description</p>
                     <CopyButton text={ads.facebook.description} />
                   </div>
                   <p className="text-sm p-2 bg-muted rounded">{ads.facebook.description}</p>
@@ -845,20 +831,20 @@ export default function MarketingPlaybook() {
               <CardHeader className="pb-2">
                 <div className="flex items-center gap-2">
                   <Instagram className="w-4 h-4 text-pink-600" />
-                  <CardTitle className="text-sm">Instagram Reel Hook + Caption</CardTitle>
+                  <CardTitle className="text-sm">Instagram reel</CardTitle>
                 </div>
               </CardHeader>
               <CardContent className="space-y-3">
                 <div className="space-y-1">
                   <div className="flex items-center justify-between">
-                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Reel Hook (first 3 seconds)</p>
+                    <p className="text-sm font-medium text-muted-foreground">Opening line, first 3 seconds</p>
                     <CopyButton text={ads.instagram.hook} />
                   </div>
                   <p className="text-sm p-2 bg-muted rounded italic">"{ads.instagram.hook}"</p>
                 </div>
                 <div className="space-y-1">
                   <div className="flex items-center justify-between">
-                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Caption</p>
+                    <p className="text-sm font-medium text-muted-foreground">Caption</p>
                     <CopyButton text={ads.instagram.caption} />
                   </div>
                   <pre className="text-sm whitespace-pre-wrap p-2 bg-muted rounded font-sans leading-relaxed">{ads.instagram.caption}</pre>
@@ -871,22 +857,22 @@ export default function MarketingPlaybook() {
               <CardHeader className="pb-2">
                 <div className="flex items-center gap-2">
                   <Linkedin className="w-4 h-4 text-blue-700" />
-                  <CardTitle className="text-sm">LinkedIn Connection Request</CardTitle>
+                  <CardTitle className="text-sm">LinkedIn connection request</CardTitle>
                 </div>
               </CardHeader>
               <CardContent className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Message (300 char limit)</p>
+                  <p className="text-sm font-medium text-muted-foreground">Message</p>
                   <CopyButton text={ads.linkedin} />
                 </div>
                 <p className="text-sm p-2 bg-muted rounded">{ads.linkedin}</p>
-                <p className="text-xs text-muted-foreground">Characters: {ads.linkedin.length} / 300</p>
+                <p className="text-xs text-muted-foreground">{ads.linkedin.length} characters. LinkedIn allows 300{ads.linkedin.length > 300 ? `, so cut ${ads.linkedin.length - 300} before you send` : ""}.</p>
               </CardContent>
             </Card>
           </div>
 
-          <p className="text-xs text-muted-foreground">
-            Placeholders: <code className="bg-muted px-1 rounded">{"{{firstName}}"}</code>{" "}
+          <p className="text-sm text-muted-foreground">
+            Replace these before you send: <code className="bg-muted px-1 rounded">{"{{firstName}}"}</code>{" "}
             <code className="bg-muted px-1 rounded">{"{{businessName}}"}</code>{" "}
             <code className="bg-muted px-1 rounded">{"{{city}}"}</code>
           </p>
@@ -895,11 +881,10 @@ export default function MarketingPlaybook() {
         {/* ─── Call Script ─── */}
         <TabsContent value="script" className="mt-4">
           <Card data-testid="card-call-script">
-            <CardHeader className="flex flex-row items-center justify-between">
-              <CardTitle className="text-base">5-Minute Comparison Call Script</CardTitle>
+            <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+              <CardTitle className="text-base">Five-minute comparison call</CardTitle>
               <div className="flex gap-2">
-                <Button variant="outline" size="sm" onClick={() => window.print()} data-testid="button-print-script">
-                  <Printer className="w-3.5 h-3.5 mr-1.5" />
+                <Button variant="outline" className="min-h-11" onClick={() => window.print()} data-testid="button-print-script">
                   Print
                 </Button>
                 <CopyButton text={CALL_SCRIPT} label="Copy script" />
@@ -910,14 +895,14 @@ export default function MarketingPlaybook() {
                 {CALL_SCRIPT.split(/^(#{1,3} .+)$/m).map((chunk, i) => {
                   if (/^#{1,3} /.test(chunk)) {
                     const level = chunk.match(/^(#{1,3})/)?.[1].length ?? 1;
-                    const text = chunk.replace(/^#{1,3} /, "");
+                    const text = chunk.replace(/^#{1,3} /, "").replace(/^[A-Z][A-Z ]+/, words => words.charAt(0) + words.slice(1).toLowerCase());
                     if (level === 1) return <h2 key={i} className="text-base font-bold mt-4 mb-2 border-b pb-1">{text}</h2>;
                     if (level === 2) return <h3 key={i} className="text-sm font-bold mt-3 mb-1 text-primary">{text}</h3>;
                     return <h4 key={i} className="text-sm font-semibold mt-2 mb-1">{text}</h4>;
                   }
                   return (
                     <pre key={i} className="text-sm whitespace-pre-wrap font-sans leading-relaxed text-foreground bg-transparent m-0 p-0">
-                      {chunk}
+                      {chunk.replace(/^---$/gm, "").replace(/\n{3,}/g, "\n\n").trim().split(/\*\*(.+?)\*\*/g).map((part, n) => n % 2 ? <strong key={n}>{part}</strong> : part)}
                     </pre>
                   );
                 })}
@@ -934,7 +919,7 @@ export default function MarketingPlaybook() {
                 <CardHeader className="pb-2">
                   <div className="flex items-start justify-between gap-2">
                     <div className="space-y-1">
-                      <Badge variant="outline" className="text-xs">Objection {i + 1}</Badge>
+                      <Badge variant="outline" className="text-xs">{i + 1}</Badge>
                       <CardTitle className="text-sm">{obj.title}</CardTitle>
                     </div>
                     <CopyButton text={`Objection: ${obj.title}\n\nReply: ${obj.reply}`} />
@@ -942,11 +927,11 @@ export default function MarketingPlaybook() {
                 </CardHeader>
                 <CardContent className="space-y-3">
                   <div>
-                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-1">Reframe</p>
-                    <p className="text-xs text-muted-foreground italic">{obj.reframe}</p>
+                    <p className="text-sm font-medium text-muted-foreground mb-1">What is behind it</p>
+                    <p className="text-sm text-muted-foreground">{obj.reframe}</p>
                   </div>
                   <div>
-                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-1">Suggested Reply</p>
+                    <p className="text-sm font-medium text-muted-foreground mb-1">What to say</p>
                     <p className="text-sm leading-relaxed">"{obj.reply}"</p>
                   </div>
                 </CardContent>

@@ -10,6 +10,38 @@ import {
   type AppointmentRangeRead, type CockpitRow, type CockpitTask, type IntakeSummaryRead,
 } from "@/lib/today-cockpit";
 
+type AttentionLine = { key: string; label: string; href: string; state: CockpitRow["state"]; count: number | null; text: string; note: string | null };
+type SideRead<T> = { isError: boolean; data: T | undefined };
+
+const lineOf = (row: CockpitRow): AttentionLine => ({ key: row.key, label: row.label, href: row.href, state: row.state, count: row.value,
+  text: row.value === null ? "\u2013" : row.qualifier ? `${row.value}+` : String(row.value), note: row.state === "ready" ? null : row.note });
+function sideLine(key: string, label: string, href: string, read: { isError: boolean }, count: number | null, note: string | null = null): AttentionLine {
+  const state = count !== null ? "ready" : read.isError ? "unavailable" : "loading";
+  return { key, label, href, state, count, text: count === null ? "\u2013" : String(count), note: state === "unavailable" ? "This count could not be loaded." : note };
+}
+function releaseLine(read: SideRead<{ holds: Record<string, number>; sequenceReleasePending: boolean }>) {
+  const held = read.data ? Object.values(read.data.holds ?? {}).reduce((sum, count) => sum + count, 0) : null;
+  return sideLine("release", "Campaign messages on hold", "/dashboard/outbound-center?tab=release", read, held, read.data?.sequenceReleasePending ? "Sending is waiting for approval." : null);
+}
+const alertLine = (read: SideRead<Array<{ id: number }>>) =>
+  sideLine("alerts", "Merchant alerts", "/dashboard/merchant-risk?tab=health", read, Array.isArray(read.data) ? read.data.length : null);
+
+/** A line per queue with something in it, or whose count is not known. Queues at zero share one line, so the list stays short. */
+function AttentionLines({ lines, clear }: { lines: AttentionLine[]; clear: Array<{ key: string; label: string; href: string }> }) {
+  const empty = [...clear, ...lines.filter((line) => line.state === "ready" && line.count === 0 && !line.note)];
+  const open = lines.filter((line) => !empty.includes(line));
+  return <div data-testid="today-work-queue">
+    {open.map((line) => <Link key={line.key} href={line.href} className="liberty-step" data-testid={`today-queue-row-${line.key}`} data-row-state={line.state}>
+      <span className="font-semibold tabular-nums" data-testid={`today-queue-value-${line.key}`}>{line.text}</span>
+      <span>{line.label}{line.state === "loading" ? <small>Loading…</small> : line.note && <small data-testid={`today-queue-note-${line.key}`}>{line.note}</small>}</span>
+    </Link>)}
+    {empty.length > 0 && <div className="flex flex-wrap items-center gap-x-4 px-4 py-1 text-sm text-muted-foreground" data-testid="today-queue-clear">
+      <span className="py-2">Nothing waiting in</span>
+      {empty.map((line) => <Link key={line.key} href={line.href} className="inline-flex min-h-11 items-center underline underline-offset-4 hover:text-foreground md:min-h-9">{line.label}</Link>)}
+    </div>}
+  </div>;
+}
+
 const HOUR_MS = 3_600_000;
 const MINUTE_MS = 60_000;
 
@@ -18,7 +50,9 @@ const MINUTE_MS = 60_000;
  * unassigned review (managers only) and upcoming appointments. Each row has its own read, so one failing source says
  * "Unavailable" for that row only. Counts are actionable: every row opens the exact cohort it counted.
  */
-export function TodayWorkQueue({ role }: { role: string | null | undefined }) {
+export function TodayWorkQueue({ role, embedded }: { role: string | null | undefined;
+  /** Inside Home's "Needs attention" list: the same reads as plain lines, without what that page already shows. */
+  embedded?: { clear: Array<{ key: string; label: string; href: string }>; appointments: boolean } }) {
   const permitted = cockpitPermissions(role);
   const campaigns = useQuery<{ holds: Record<string, number>; sequenceReleasePending: boolean }>({
     queryKey: ["/api/canonical-enrichment/release"],
@@ -53,7 +87,7 @@ export function TodayWorkQueue({ role }: { role: string | null | undefined }) {
   });
   const intake = useQuery<IntakeSummaryRead>({
     queryKey: ["/api/lead-ops/inbound-requests/summary"],
-    enabled: permitted.intake,
+    enabled: permitted.intake && !embedded,
     refetchInterval: 60_000,
   });
   const tasks = useQuery<CockpitTask[]>({
@@ -72,8 +106,17 @@ export function TodayWorkQueue({ role }: { role: string | null | undefined }) {
       if (!response.ok) throw new Error("Appointments are unavailable.");
       return response.json();
     },
+    enabled: !embedded || embedded.appointments,
     staleTime: 5 * 60_000,
   });
+
+  if (embedded) return <AttentionLines clear={embedded.clear} lines={[
+    ...(permitted.unassigned ? [{ ...lineOf(unassignedRow(tasks)), label: "All unassigned open tasks" }] : []),
+    lineOf(unreadRow(unread)),
+    ...(embedded.appointments ? [lineOf(appointmentRow(appointments, new Date(nowMs)))] : []),
+    ...(role === "admin" ? [releaseLine(campaigns)] : []),
+    ...(permitted.intake ? [alertLine(merchantAlerts)] : []),
+  ]} />;
 
   const rows: CockpitRow[] = [
     unreadRow(unread),
@@ -110,7 +153,7 @@ export function TodayWorkQueue({ role }: { role: string | null | undefined }) {
         </Link>}
         {role === "admin" && <Link href="/dashboard/outbound-center?tab=release" className="flex min-h-11 items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2 text-sm hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <span><span className="block font-semibold">Campaign release</span><span className="text-xs text-muted-foreground">
-            {campaigns.isError ? "Release status unavailable" : campaigns.data
+            {campaigns.isError ? "This could not be loaded" : campaigns.data
               ? `${Object.values(campaigns.data.holds ?? {}).reduce((sum, count) => sum + count, 0)} held journeys${campaigns.data.sequenceReleasePending ? " · Sending approval pending" : ""}`
               : "Checking release status…"}
           </span></span>
@@ -119,7 +162,7 @@ export function TodayWorkQueue({ role }: { role: string | null | undefined }) {
         {permitted.intake && <Link href="/dashboard/merchant-risk?tab=health" className="flex min-h-11 items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2 text-sm hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <span><span className="block font-semibold">Merchant alerts</span><span className="text-xs text-muted-foreground">
             {merchantAlerts.isPending ? "Checking alerts…" : Array.isArray(merchantAlerts.data)
-              ? `${merchantAlerts.data.length} active alert${merchantAlerts.data.length === 1 ? "" : "s"}` : "Alerts unavailable"}
+              ? `${merchantAlerts.data.length} active alert${merchantAlerts.data.length === 1 ? "" : "s"}` : "This could not be loaded"}
           </span></span>
           <ArrowUpRight className="size-4 shrink-0 text-primary" aria-hidden="true" />
         </Link>}

@@ -1,41 +1,43 @@
-/** Operator wording for the typed reasons the website email lane returns. Unknown codes are shown as the code itself. */
+import { plainLabel } from "./plain-label";
+
+/** Operator wording for the typed reasons the website email lane returns. An unknown code is shown as plain words. */
 const REASON_LABELS: Record<string, string> = {
-  CONFIG_MISSING: "The lane has no configuration yet (closed by default).",
-  CONFIG_CLOSED: "The lane is closed.",
-  CONFIG_REVOKED: "The lane was revoked; admitted journeys were revoked.",
-  CONFIG_MALFORMED: "The stored lane configuration failed its integrity check.",
-  PROGRAM_NOT_MAPPED: "No approved revision is mapped to this source and program.",
-  WARM_REVISION_MISSING: "The mapped revision does not exist.",
-  WARM_REVISION_NOT_APPROVED: "The mapped revision is not approved.",
-  WARM_REVISION_RETIRED: "The mapped revision was retired.",
-  WARM_REVISION_PROGRAM_MISMATCH: "The mapped revision belongs to a different program.",
-  WARM_REVISION_HASH_DRIFT: "The mapped revision no longer matches its frozen content.",
-  WARM_REVISION_HAS_UNSUPPORTED_STEPS: "The mapped revision has steps that are not email.",
-  BEFORE_ELIGIBILITY_START: "The request arrived before the lane opened, so it is never admitted.",
-  HELD_TOO_LONG: "The request waited past the 72 hour hold and expired.",
-  CONSENT_MISSING: "No email opt-in from this request.",
+  CONFIG_MISSING: "Nothing is set up yet, so it is closed.",
+  CONFIG_CLOSED: "It is closed.",
+  CONFIG_REVOKED: "It was shut down, so nobody is emailed.",
+  CONFIG_MALFORMED: "The saved settings are damaged. Save them again.",
+  PROGRAM_NOT_MAPPED: "No approved emails are chosen for this form.",
+  WARM_REVISION_MISSING: "The chosen emails no longer exist.",
+  WARM_REVISION_NOT_APPROVED: "The chosen emails are not approved.",
+  WARM_REVISION_RETIRED: "The chosen emails were retired.",
+  WARM_REVISION_PROGRAM_MISMATCH: "The chosen emails are for a different kind of follow-up.",
+  WARM_REVISION_HASH_DRIFT: "The chosen emails changed after they were approved. Approve them again.",
+  WARM_REVISION_HAS_UNSUPPORTED_STEPS: "The chosen emails include a step that is not an email.",
+  BEFORE_ELIGIBILITY_START: "The request arrived before this was opened, so it is left out.",
+  HELD_TOO_LONG: "The request waited more than 72 hours, so it was dropped.",
+  CONSENT_MISSING: "The person did not opt in to email on this form.",
   CONSENT_WITHDRAWN: "The person has opted out of email.",
-  CLASS_REVIEW_PENDING: "The record class is under review.",
-  CLASS_NOT_PRODUCTION: "The record is not a production contact.",
-  SENDER_REPLY_PATH_UNPROVEN: "The reply path is not proven (connected mailbox and a recent reader success are required).",
+  CLASS_REVIEW_PENDING: "Someone still needs to confirm this is a real contact.",
+  CLASS_NOT_PRODUCTION: "This is a test record, not a real contact.",
+  SENDER_REPLY_PATH_UNPROVEN: "We have not confirmed that replies reach us. Connect the mailbox and start reading replies.",
   SENDER_UNAVAILABLE: "The sender account is unavailable.",
-  PROVIDER_LEDGER_NOT_READY: "The message ledger in this database does not accept Gmail yet (migration 0382 has not reached it), so nothing is admitted or sent.",
+  PROVIDER_LEDGER_NOT_READY: "The database needs an update before Gmail messages can be recorded, so nothing is sent.",
   EMAIL_MISSING: "The request has no email address.",
   EMAIL_CHANGED: "The address changed after the request.",
-  PRIOR_JOURNEY_EXISTS: "This person already has a journey.",
-  ENROLLMENT_CONFLICT_ACTIVE: "Another active enrollment blocks this journey.",
-  ENROLLMENT_CONFLICT_PAUSED: "A paused enrollment blocks this journey.",
-  STALE_REVISION: "The configuration changed after you previewed it. Preview again.",
+  PRIOR_JOURNEY_EXISTS: "This person is already getting these emails.",
+  ENROLLMENT_CONFLICT_ACTIVE: "This person is already in another sequence.",
+  ENROLLMENT_CONFLICT_PAUSED: "This person is in a paused sequence.",
+  STALE_REVISION: "The settings changed after you checked them. Check them again.",
   SENDER_ACCOUNT_REQUIRED: "Choose the sender account.",
   SENDER_ACCOUNT_NOT_CONNECTED_GMAIL: "The sender account is not the connected Gmail account.",
   REPLY_ADDRESS_NOT_ACCEPTED_BY_CONNECTED_GMAIL: "The reply address is not accepted by the connected Gmail account.",
-  SENDER_POLICY_UNAVAILABLE: "The sender policy for this lane is unavailable.",
-  DAILY_LIMIT_REQUIRED: "Set a daily limit above zero to open the lane.",
+  SENDER_POLICY_UNAVAILABLE: "The rules for this sender could not be read.",
+  DAILY_LIMIT_REQUIRED: "Set a daily limit above zero to open this.",
   DAILY_LIMIT_OUT_OF_RANGE: "The daily limit must be between 0 and 500.",
-  NO_PROGRAM_MAPPED: "Map at least one approved revision.",
-  MAP_MALFORMED: "The source and program mapping is malformed.",
-  WARM_DAILY_LIMIT: "The daily limit was reached; the next step waits for the next UTC day.",
-  INBOUND_AFTER_ENTRY: "A reply or other inbound message arrived, so the journey stopped.",
+  NO_PROGRAM_MAPPED: "Choose at least one approved revision for a form.",
+  MAP_MALFORMED: "The choices for each form could not be read. Choose them again.",
+  WARM_DAILY_LIMIT: "The daily limit was reached; the next email waits until tomorrow.",
+  INBOUND_AFTER_ENTRY: "A reply or other inbound message arrived, so the emails stopped.",
   NOT_FOUND: "That item no longer exists.",
 };
 
@@ -43,8 +45,8 @@ export function describeWebsiteEmailReason(code: string | null | undefined): str
   if (!code) return "";
   const [head, ...rest] = code.split(":");
   const base = REASON_LABELS[head] ?? REASON_LABELS[code];
-  if (!base) return code;
-  return rest.length > 0 ? `${base} (${rest.join(" / ")})` : base;
+  if (!base) return plainLabel(code);
+  return rest.length > 0 ? `${base} (${rest.flatMap((part) => part.split("/")).map((part) => WEBSITE_SOURCE_LABELS[part.trim()] ?? plainLabel(part.trim())).join(", ")})` : base;
 }
 
 export const WEBSITE_SOURCE_LABELS: Record<string, string> = {

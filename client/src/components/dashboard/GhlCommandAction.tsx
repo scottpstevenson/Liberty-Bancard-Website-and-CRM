@@ -4,6 +4,8 @@ import { AlertCircle, CheckCircle2, Loader2, RefreshCw } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { TechnicalSection } from "@/components/operator/StatusSummary";
+import { formatBusinessDateTime } from "@shared/crm-format";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { getApiErrorMessage, getSameOriginCommandUrl, isGhlCommandActive, type GhlCommandStatus } from "@/lib/ghlTruth";
 import { useToast } from "@/hooks/use-toast";
@@ -75,11 +77,11 @@ export function GhlCommandAction({
     onSuccess: (accepted) => {
       setCommand(accepted);
       if (statusEndpointToInvalidate) queryClient.invalidateQueries({ queryKey: [statusEndpointToInvalidate] });
-      toast({ title: `${title} queued`, description: `Command ${accepted.runId} is ${accepted.state}.` });
+      toast({ title: `${title}: started`, description: "The result appears on this page when it finishes." });
     },
     onError: (error) => toast({
-      title: `${title} failed`,
-      description: getApiErrorMessage(error, "The server could not accept this command."),
+      title: `${title}: did not start`,
+      description: getApiErrorMessage(error, "Nothing was changed. Try again."),
       variant: "destructive",
     }),
   });
@@ -97,8 +99,8 @@ export function GhlCommandAction({
     },
     onSuccess: (next) => setCommand(next),
     onError: (error) => toast({
-      title: `${title} step failed`,
-      description: getApiErrorMessage(error, "The bounded step could not be started."),
+      title: `${title}: stopped`,
+      description: getApiErrorMessage(error, "The next part could not be started. Try again."),
       variant: "destructive",
     }),
   });
@@ -116,11 +118,11 @@ export function GhlCommandAction({
       {contactIdRequired && (
         <div className="flex flex-wrap gap-2">
           <Input
-            aria-label="Contact ID for permission-field sync"
-            placeholder="Contact ID (number)"
+            aria-label="Contact number"
+            placeholder="Contact number, from the end of the contact's web address"
             value={contactId}
             onChange={(event) => setContactId(event.target.value)}
-            className="max-w-[220px]"
+            className="max-w-md"
             inputMode="numeric"
           />
         </div>
@@ -135,7 +137,7 @@ export function GhlCommandAction({
           data-testid={`${testId}-start`}
         >
           {startCommand.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-          {active ? "Command running" : "Start command"}
+          {active ? "Working" : title}
         </Button>
         {active && currentCommand?.stepUrl && (
           <Button
@@ -147,7 +149,7 @@ export function GhlCommandAction({
             data-testid={`${testId}-step`}
           >
             {runStep.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-            Run bounded step
+            Continue
           </Button>
         )}
       </div>
@@ -155,7 +157,7 @@ export function GhlCommandAction({
       {commandError && (
         <Alert variant="destructive" data-testid={`${testId}-error`}>
           <AlertCircle className="h-4 w-4" />
-          <AlertDescription>{getApiErrorMessage(commandError, "Command status is unavailable.")}</AlertDescription>
+          <AlertDescription>{getApiErrorMessage(commandError, "The result could not be read. Refresh the page to try again.")}</AlertDescription>
         </Alert>
       )}
       {currentCommand && (
@@ -166,39 +168,29 @@ export function GhlCommandAction({
               : active
                 ? <Loader2 className="h-4 w-4 animate-spin" />
                 : <AlertCircle className="h-4 w-4" />}
-            <span>Status: {["succeeded", "completed", "complete"].includes(currentCommand.state.toLowerCase())
-              ? "Succeeded"
+            <span>{["succeeded", "completed", "complete"].includes(currentCommand.state.toLowerCase())
+              ? "Finished"
               : ["failed", "error", "blocked", "needs_identity_backfill", "cancelled", "canceled"].includes(currentCommand.state.toLowerCase())
-                ? (currentCommand.state.toLowerCase() === "blocked" ? "Blocked" : "Failed")
-                : active ? "Pending / running" : currentCommand.state}</span>
-            <span className="font-normal text-muted-foreground">({currentCommand.state})</span>
-            <span className="font-normal text-muted-foreground">Run {currentCommand.runId}</span>
+                ? (currentCommand.state.toLowerCase() === "blocked" ? "Blocked" : "Did not finish")
+                : active ? "Working" : "Not known"}</span>
           </div>
-          <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
-            <span>Processed: {currentCommand.processed ?? "Unknown"}</span>
-            <span>Matched: {currentCommand.matched ?? "Unknown"}</span>
-            <span>Not found: {currentCommand.notFound ?? "Unknown"}</span>
-            <span>Skipped: {currentCommand.skipped ?? "Unknown"}</span>
-            <span>Errors: {currentCommand.errors ?? "Unknown"}</span>
-            <span>Cursor: {currentCommand.cursor ?? "Unknown"}</span>
-            <span>Watermark: {currentCommand.watermark ?? "Unknown"}</span>
-            <span>Heartbeat: {currentCommand.heartbeatAt ? new Date(currentCommand.heartbeatAt).toLocaleString() : "Unknown"}</span>
-          </div>
-          {currentCommand.kind && <div className="text-xs text-muted-foreground">Command kind: {currentCommand.kind}</div>}
+          <p className="text-sm">{currentCommand.processed ?? "—"} checked, {currentCommand.matched ?? "—"} matched, {currentCommand.notFound ?? "—"} not found, {currentCommand.skipped ?? "—"} skipped, {currentCommand.errors ?? "—"} failed.</p>
           {currentCommand.lastError && (
             <div className="text-sm text-destructive" data-testid={`${testId}-last-error`}>
-              Actual command error: {currentCommand.lastError}
+              {getApiErrorMessage(new Error(currentCommand.lastError), "The server reported a problem.")}
             </div>
           )}
-          {contactIdRequired && (
-            <div className="text-xs text-muted-foreground">
-              GHL contact ID: {currentCommand.ghlContactId ?? "Unknown"} · Actual field result:{" "}
-              {(currentCommand.actualFieldResult ?? currentCommand.fieldProjection) == null
-                ? "Unknown"
-                : JSON.stringify(currentCommand.actualFieldResult ?? currentCommand.fieldProjection)}
-            </div>
-          )}
-          {commandStatusQuery.isError && <p className="text-xs text-destructive">Polling failed; the last received command status is shown above and is not assumed current.</p>}
+          <TechnicalSection className="border-0 bg-transparent [&>summary]:px-0">
+            <dl className="space-y-1 break-all text-sm text-muted-foreground">
+              <div>Run: {currentCommand.runId} ({currentCommand.state})</div>
+              {currentCommand.kind && <div>Kind: {currentCommand.kind}</div>}
+              <div>Position: {currentCommand.cursor ?? "not recorded"}, {currentCommand.watermark ?? "not recorded"}</div>
+              <div>Last sign of life: {formatBusinessDateTime(currentCommand.heartbeatAt, { empty: "not recorded" })}</div>
+              {currentCommand.lastError && <div>Server message: {currentCommand.lastError}</div>}
+              {contactIdRequired && <div>GoHighLevel contact ID: {currentCommand.ghlContactId ?? "not recorded"}. Field result: {(currentCommand.actualFieldResult ?? currentCommand.fieldProjection) == null ? "not recorded" : JSON.stringify(currentCommand.actualFieldResult ?? currentCommand.fieldProjection)}</div>}
+            </dl>
+          </TechnicalSection>
+          {commandStatusQuery.isError && <p className="text-xs text-destructive">The latest result could not be read. What you see may be out of date.</p>}
         </div>
       )}
     </section>

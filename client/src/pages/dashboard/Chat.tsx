@@ -3,7 +3,7 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import { useSearch, useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Send, Loader2, Bot, User, Briefcase, Headphones, ClipboardCheck, Megaphone, DollarSign, Shield, BarChart3, Tag, X, Search } from "lucide-react";
+import { Send, Loader2, Bot, User, Briefcase, Headphones, ClipboardCheck, Megaphone, DollarSign, Shield, BarChart3, X, Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -17,6 +17,7 @@ import { useContacts } from "@/hooks/use-contacts";
 import { useContextualContact } from "@/hooks/use-contextual-contact";
 import { useToolCapability } from "@/hooks/use-tool-capabilities";
 import { safeParams } from "@/lib/crm-destination-state";
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
 import { CrmPage, CrmPageHeader, CrmDataState } from "@/components/crm/CrmPresentation";
 import type { Contact } from "@shared/schema";
 import { ADVISOR_INDUSTRIES, normalizeAdvisorIndustry, type AdvisorReference } from "@shared/sales-advisor-guidance";
@@ -97,7 +98,7 @@ export default function Chat() {
   const [contactPickerOpen, setContactPickerOpen] = useState(false);
   const [contactSearch, setContactSearch] = useState("");
   const [selectedContactId, setSelectedContactId] = useState("");
-  const [loadedFromContact, setLoadedFromContact] = useState<string | null>(null);
+  const [leaving, setLeaving] = useState<{ title: string; confirmLabel: string; go: () => void } | null>(null);
   const [clearSerial,setClearSerial]=useState(0);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -113,8 +114,13 @@ export default function Chat() {
   currentContext.current = contextKey;
   useEffect(() => {
     advisorSession.current = null;
-    setMessages([]); setInputValue(""); setIsLoading(false);
+    setMessages([]); setIsLoading(false);
   }, [contextKey]);
+  // A question being typed survives a change of department or contact, but never a change of account.
+  const accountKey = JSON.stringify(protectedScope(user));
+  useEffect(() => { setInputValue(""); }, [accountKey]);
+  /** Changing the subject starts a new conversation, so ask before one on screen is lost. */
+  const startOver = (title: string, confirmLabel: string, go: () => void) => messages.length > 0 ? setLeaving({ title, confirmLabel, go }) : go();
   useEffect(() => {
     setSelectedContactId(safeParams(search, ["contactId"]).get("contactId") ?? "");
   }, [search]);
@@ -162,11 +168,11 @@ export default function Chat() {
       if (currentContext.current !== submittedContext) return;
       if (typeof data.sessionId === "string") advisorSession.current = { context: submittedContext, id: data.sessionId };
       if (data?.error) {
-        setMessages(prev => [...prev, { role: "assistant", content: data.message || "The AI assistant is temporarily unavailable. Please try again later." }]);
+        setMessages(prev => [...prev, { role: "assistant", content: data.message || "The AI Advisor is not available right now. Try again later." }]);
       } else {
         setMessages(prev => [...prev, {
           role: "assistant",
-          content: data.response || "No response generated.",
+          content: data.response || "No answer came back. Try asking another way.",
           references: data.references,
         }]);
       }
@@ -174,7 +180,7 @@ export default function Chat() {
       if (currentContext.current !== submittedContext) return;
       setMessages(prev => [
         ...prev,
-        { role: "assistant", content: "Sorry, I encountered an error. Please try again." },
+        { role: "assistant", content: "The question did not go through. Try again." },
       ]);
     } finally {
       if (currentContext.current === submittedContext) setIsLoading(false);
@@ -194,11 +200,6 @@ export default function Chat() {
     else params.delete("vertical");
     setVertical(mapped ?? "");
     setLocation(`/dashboard/chat?${params.toString()}`);
-    if (mapped) {
-      setLoadedFromContact(`${contact.firstName} ${contact.lastName}${contact.companyName ? ` — ${contact.companyName}` : ""}`);
-    } else {
-      setLoadedFromContact(`${contact.firstName} ${contact.lastName} (no matching vertical)`);
-    }
     setContactPickerOpen(false);
     setContactSearch("");
   }, [search, setLocation]);
@@ -207,7 +208,6 @@ export default function Chat() {
     setVertical("");
     setSelectedContactId("");
     setLocation("/dashboard/chat");
-    setLoadedFromContact(null);
   };
 
   const activeDept = departments.find(d => d.id === department);
@@ -216,9 +216,9 @@ export default function Chat() {
 
   return (
     <CrmPage className="min-w-0 flex flex-col" data-testid="chat-page">
-      <div className="mb-4 flex items-center justify-between gap-4 flex-wrap">
-        <CrmPageHeader title="AI Business Advisor" description="Department-specific guidance for Liberty Bancard operations." />
-        <div className="flex items-center gap-2 flex-wrap">
+      <div className="mb-3 space-y-3">
+        <CrmPageHeader title="AI Advisor" description="Ask about sales, support, onboarding and more." />
+        <div className="-mx-1 flex gap-2 overflow-x-auto px-1 py-1 sm:flex-wrap sm:overflow-visible" role="group" aria-label="Department">
           {departments.map((dept) => {
             const Icon = dept.icon;
             return (
@@ -226,7 +226,9 @@ export default function Chat() {
                 key={dept.id}
                 variant={department === dept.id ? "default" : "outline"}
                 size="sm"
-                onClick={() => setDepartment(dept.id)}
+                className="shrink-0"
+                aria-pressed={department === dept.id}
+                onClick={() => { if (dept.id !== department) startOver(`Switch to ${dept.label}?`, "Switch", () => setDepartment(dept.id)); }}
                 data-testid={`button-dept-${dept.id}`}
               >
                 <Icon className="w-4 h-4 mr-1" />
@@ -237,15 +239,11 @@ export default function Chat() {
         </div>
       </div>
 
-      <div className="mb-3 flex items-start gap-3 flex-wrap">
-        <div className="flex items-center gap-2 pt-1">
-          <Tag className="w-4 h-4 text-muted-foreground flex-shrink-0" />
-          <span className="text-sm text-muted-foreground whitespace-nowrap">Vertical context:</span>
-        </div>
+      <div className="mb-3">
         <div className="flex flex-wrap items-center gap-2">
-          <Select value={vertical} onValueChange={(v) => { setVertical(v); setLoadedFromContact(null); }}>
-            <SelectTrigger className="w-44 h-8 text-sm" data-testid="trigger-vertical">
-              <SelectValue placeholder="None (general)" />
+          <Select value={vertical} onValueChange={(v) => { if (v && v !== vertical) startOver(`Switch to ${VERTICALS.find(item => item.slug === v)?.label ?? "this industry"}?`, "Switch", () => setVertical(v)); }}>
+            <SelectTrigger className="min-h-11 w-44 text-sm sm:min-h-9" aria-label="Industry" data-testid="trigger-vertical">
+              <SelectValue placeholder="Any industry" />
             </SelectTrigger>
             <SelectContent>
               {VERTICALS.map(v => (
@@ -261,7 +259,7 @@ export default function Chat() {
               <Button
                 variant="outline"
                 size="sm"
-                className="h-8 gap-1 text-xs text-muted-foreground"
+                className="min-h-11 gap-1 sm:min-h-9"
                 data-testid="button-load-from-contact"
               >
                 <Search className="w-3.5 h-3.5" />
@@ -271,18 +269,18 @@ export default function Chat() {
             <PopoverContent className="w-72 p-0" align="start">
               <Command shouldFilter={false}>
                 <CommandInput
-                  placeholder="Search by name or company..."
+                  placeholder="Name or company"
                   value={contactSearch}
                   onValueChange={setContactSearch}
                   data-testid="input-contact-search"
                 />
                 <CommandList>
                   <CommandEmpty>
-                    {contactsQuery.isError ? "Contact search unavailable — retry."
-                      : contactsQuery.isFetching ? "Searching authorized contacts…"
+                    {contactsQuery.isError ? "Contacts could not be searched."
+                      : contactsQuery.isFetching ? "Searching…"
                       : contactSearch.length < 2
-                      ? "Type to search contacts..."
-                      : "No contacts found."}
+                      ? "Type at least 2 letters."
+                      : "No contacts match."}
                   </CommandEmpty>
                   <CommandGroup>
                     {filteredContacts.map(c => {
@@ -291,7 +289,7 @@ export default function Chat() {
                         <CommandItem
                           key={c.id}
                            value={`contact:${c.id}`}
-                          onSelect={() => handleSelectContact(c)}
+                          onSelect={() => { setContactPickerOpen(false); startOver(`Switch to ${[c.firstName, c.lastName].filter(Boolean).join(" ") || "this contact"}?`, "Switch", () => handleSelectContact(c)); }}
                           data-testid={`contact-option-${c.id}`}
                         >
                           <div className="flex flex-col min-w-0">
@@ -300,8 +298,8 @@ export default function Chat() {
                             {mapped
                               ? <span className="text-xs text-primary">{VERTICALS.find(v => v.slug === mapped)?.label}</span>
                               : c.vertical
-                                ? <span className="text-xs text-muted-foreground">{c.vertical} (no context match)</span>
-                                : <span className="text-xs text-muted-foreground italic">no vertical tagged</span>
+                                ? <span className="text-xs text-muted-foreground">{c.vertical} (no industry advice yet)</span>
+                                : <span className="text-xs text-muted-foreground">Industry not recorded</span>
                             }
                           </div>
                         </CommandItem>
@@ -309,37 +307,37 @@ export default function Chat() {
                     })}
                   </CommandGroup>
                 </CommandList>
-                {contactsQuery.isError && <Button onClick={() => contactsQuery.refetch()}>Retry search</Button>}
-                {filteredContacts.length === 50 && <p className="p-2 text-xs">First 50 matches; refine your search.</p>}
+                {contactsQuery.isError && <Button onClick={() => contactsQuery.refetch()}>Try again</Button>}
+                {filteredContacts.length === 50 && <p className="p-2 text-xs">First 50 matches. Type more to narrow them.</p>}
               </Command>
             </PopoverContent>
           </Popover>
 
-          {vertical && (
+          <div className="flex min-w-0 items-center gap-1">
+          {(activeVertical || selectedContact) && (
+            <p className="min-w-0 break-words text-sm text-muted-foreground" data-testid="badge-active-vertical">
+              Answers are for {[selectedContact && ([selectedContact.firstName, selectedContact.lastName].filter(Boolean).join(" ") || "this contact"), selectedContact?.companyName, activeVertical?.label].filter(Boolean).join(", ")}
+            </p>
+          )}
+          {(vertical || selectedContactId) && (
             <Button
               variant="ghost"
               size="sm"
-              className="h-8 px-2 text-muted-foreground"
-              onClick={handleClearVertical}
-              aria-label="Clear vertical"
+              className="min-h-11 min-w-11 px-2 text-muted-foreground sm:min-h-9 sm:min-w-9"
+              onClick={() => startOver("Clear the industry and contact?", "Clear", handleClearVertical)}
+              aria-label="Clear industry and contact"
               data-testid="button-clear-vertical"
             >
               <X className="w-3.5 h-3.5" />
             </Button>
           )}
-
-          {activeVertical && (
-            <Badge variant="secondary" className="text-xs" data-testid="badge-active-vertical">
-              {activeVertical.label} context active
-              {selectedContact && <span className="ml-1 opacity-70">· {selectedContact.firstName} {selectedContact.lastName}{selectedContact.companyName ? ` — ${selectedContact.companyName}` : ""}</span>}
-            </Badge>
-          )}
+          </div>
         </div>
       </div>
 
       <Card className="flex-1 flex flex-col overflow-hidden">
         <div className="px-4 py-3 border-b flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             {activeDept && (
               <>
                 <Badge variant="secondary" data-testid="badge-active-dept">
@@ -350,17 +348,18 @@ export default function Chat() {
             )}
           </div>
           {messages.length > 0 && (
-            <Button variant="ghost" size="sm" onClick={handleClear} data-testid="button-clear-chat">
+            <Button variant="ghost" size="sm" onClick={() => startOver("Clear this conversation?", "Clear", handleClear)} data-testid="button-clear-chat">
               Clear
             </Button>
           )}
         </div>
 
+        {capability.blocked && <p role="status" className="border-b px-4 py-3 text-sm" data-testid="chat-capability-reason">{capability.reason}</p>}
         {department === "sales" && (
           <section className="border-b px-4 py-3" aria-label="Sales call guidance">
             <div className="mb-2 flex items-center justify-between gap-2">
               <p className="text-sm font-medium text-foreground">Help during a call</p>
-              <DashboardLink className="text-xs font-medium text-primary underline underline-offset-2" href="/dashboard/training?tab=scripts">View all scripts</DashboardLink>
+              <DashboardLink className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline underline-offset-2 sm:min-h-0" href="/dashboard/training?tab=scripts">View all scripts</DashboardLink>
             </div>
             <div className="flex flex-wrap gap-2">
               {SALES_CALL_PROMPTS.map(([label, prompt]) => (
@@ -380,15 +379,15 @@ export default function Chat() {
 
         <ScrollArea className="flex-1 p-4">
           {messages.length === 0 && (
-            <div className="h-full min-h-[300px] flex flex-col items-center justify-center text-center text-muted-foreground" data-testid="chat-empty-state">
+            <div className="h-full min-h-[220px] flex flex-col items-center justify-center text-center text-muted-foreground" data-testid="chat-empty-state">
               <div className="w-14 h-14 rounded-md bg-primary/10 flex items-center justify-center mb-4">
                 <Bot className="w-7 h-7 text-primary" />
               </div>
-              <p className="font-medium text-foreground mb-1">Ask me anything about Liberty Bancard operations</p>
+              <p className="font-medium text-foreground mb-1">What do you need help with?</p>
               <p className="text-sm max-w-md">
                 {activeVertical
-                  ? `Using ${activeVertical.label} as the industry context.`
-                  : `I can help with ${activeDept?.description.toLowerCase()}. Select a department above, choose a vertical for industry-specific advice, or load context from a tagged contact.`
+                  ? `Answers are for ${activeVertical.label}.`
+                  : "Pick an industry or load a contact to get advice that fits them."
                 }
               </p>
               <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-2 max-w-lg">
@@ -463,8 +462,8 @@ export default function Chat() {
                 )}
               </div>
               {msg.role === "user" && (
-                <div className="w-8 h-8 rounded-md bg-accent/10 flex items-center justify-center flex-shrink-0 mt-1">
-                  <User className="w-4 h-4 text-accent" />
+                <div className="w-8 h-8 rounded-md bg-muted flex items-center justify-center flex-shrink-0 mt-1">
+                  <User className="w-4 h-4 text-muted-foreground" />
                 </div>
               )}
             </div>
@@ -477,7 +476,7 @@ export default function Chat() {
               </div>
               <div className="bg-muted rounded-md px-4 py-3 flex items-center gap-2 text-sm text-muted-foreground">
                 <Loader2 className="w-4 h-4 animate-spin" />
-                Thinking...
+                Thinking…
               </div>
             </div>
           )}
@@ -485,14 +484,13 @@ export default function Chat() {
           <div ref={messagesEndRef} />
         </ScrollArea>
 
-        {selectedContactId && exactContact.isError && <CrmDataState state="unavailable" message="Selected contact unavailable or denied." onRetry={() => exactContact.refetch()} />}
-        {capability.blocked && <p role="status" className="px-4 py-2 text-sm" data-testid="chat-capability-reason">{capability.reason}</p>}
+        {selectedContactId && exactContact.isError && <CrmDataState state="unavailable" message="This contact was removed, or your account cannot open it." onRetry={() => exactContact.refetch()} />}
         <div className="p-4 border-t flex items-center gap-2">
           <Input
             aria-label="Message for the advisor"
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
-            placeholder={activeVertical ? `Ask the ${activeDept?.label || ''} advisor about ${activeVertical.label}...` : `Ask the ${activeDept?.label || ''} advisor...`}
+            placeholder={activeVertical ? `Ask about ${activeVertical.label}` : "Ask a question"}
             onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && handleSend()}
             disabled={isLoading}
             className="flex-1"
@@ -511,10 +509,12 @@ export default function Chat() {
 
         <div className="px-4 pb-2">
           <p className="text-xs text-muted-foreground text-center">
-            AI-generated guidance only. Eligibility, underwriting, card brand rules, and applicable laws apply. No savings claims without statement review. Not legal or tax advice.
+            Written by AI. Check it first. Underwriting, card brand rules and the law still apply. Never promise savings before a statement review. Not legal or tax advice.
           </p>
         </div>
       </Card>
+      <ConfirmDialog open={leaving !== null} title={leaving?.title ?? ""} description="This conversation is removed from the screen and cannot be brought back. What you are typing stays."
+        confirmLabel={leaving?.confirmLabel ?? "Clear"} onConfirm={() => { leaving?.go(); setLeaving(null); }} onClose={() => setLeaving(null)} testId="dialog-chat-start-over" />
     </CrmPage>
   );
 }

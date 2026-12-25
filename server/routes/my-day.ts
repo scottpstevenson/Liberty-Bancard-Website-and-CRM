@@ -94,8 +94,12 @@ export function registerMyDayRoutes(app: Express) {
         .map((am) => am.dealId)
         .filter((id): id is number => typeof id === "number" && !isNaN(id));
 
+      // A rep's deals are the ones they own, the same rule the Pipeline uses. The commission links above only narrow it for
+      // a manager, who may read every deal.
       let myDeals: (typeof deals.$inferSelect)[] = [];
-      if (agentDealIds.length > 0) {
+      if (user.role === "agent") {
+        myDeals = await db.select().from(deals).where(revenuePredicateSql(user, "deal")).orderBy(desc(deals.updatedAt));
+      } else if (agentDealIds.length > 0) {
         myDeals = await db
           .select()
           .from(deals)

@@ -88,7 +88,8 @@ await click(confirm(), "confirm again");
 ok(writes.length === 2 && writes[0].path.endsWith(`/${row(1).requestId}/approve`), "The approval goes to the chosen request");
 assert.deepEqual({ ...writes[1].body, idempotencyKey: "key" }, { ownerEmail: "avery@example.test", idempotencyKey: "key", expectedVersion: 3, company: { mode: "existing", companyId: 44 } }); checks++;
 ok(writes[0].body.idempotencyKey === writes[1].body.idempotencyKey, "Trying again reuses the same command key");
-ok(!document.querySelector('[role="dialog"]') && text().includes("1 request approved and assigned to avery@example.test"), "The result is confirmed in the lane");
+ok(!document.querySelector('[role="dialog"]') && text().includes("1 request approved and assigned to Avery Stone"), "The result is confirmed in the lane");
+ok((document.activeElement as HTMLElement)?.dataset?.testid === "text-new-requests-result", "Focus moves to the result, because the row that was decided is gone");
 
 await show(React.createElement(NewRequestsLane, { variant: "page" }));
 await click(document.querySelector<HTMLElement>('[aria-label="Select all requests on this page"]'), "select all");

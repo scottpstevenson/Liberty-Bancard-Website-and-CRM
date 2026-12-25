@@ -1,7 +1,11 @@
 import { useState } from "react";
+import { humanErrorMessage } from "@/lib/api-error";
 import { useAuth } from "@/hooks/use-auth";
 import { useLocation } from "wouter";
 import { Loader2, Eye, EyeOff } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 
 export default function MobileLogin() {
   const { login, isLoggingIn } = useAuth();
@@ -15,96 +19,47 @@ export default function MobileLogin() {
     e.preventDefault();
     setError("");
     try {
-      await login({ email, password });
-      setLocation("/mobile");
+      const result = await login({ email, password });
+      // This short form has no step for a sign-in code; without this the account would come straight back here.
+      if ((result as { mfa_required?: boolean } | undefined)?.mfa_required) setError("This account also needs a sign-in code. Use the full sign-in page below.");
+      else setLocation("/mobile");
     } catch (err: any) {
-      setError(err.message || "Login failed");
+      setError(humanErrorMessage(err, "You were not signed in. Check your connection, then try again."));
     }
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-950 flex flex-col items-center justify-center px-6">
+    <main className="crm-theme flex min-h-dvh flex-col items-center justify-center bg-background px-6 py-8">
       <div className="w-full max-w-sm">
-        <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-16 h-16 bg-blue-600 rounded-2xl mb-4 shadow-lg">
-            <span className="text-white text-2xl font-bold">LB</span>
-          </div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Liberty Bancard</h1>
-          <p className="text-gray-500 dark:text-gray-400 text-sm mt-1">Field Sales Rep Portal</p>
-        </div>
+        <h1 className="text-2xl font-bold">Sign in to Liberty</h1>
+        <p className="mt-1 text-sm text-muted-foreground">The staff app for contacts, deals and tasks on your phone.</p>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-              Email
-            </label>
-            <input
-              data-testid="input-email"
-              type="email"
-              autoComplete="username"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@libertybancard.com"
-              required
-              className="w-full px-4 py-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 text-base"
-            />
+        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="mobile-email">Email</Label>
+            <Input id="mobile-email" data-testid="input-email" type="email" autoComplete="username" autoCapitalize="none" value={email} onChange={(e) => setEmail(e.target.value)} required />
           </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-              Password
-            </label>
+          <div className="space-y-1.5">
+            <Label htmlFor="mobile-password">Password</Label>
             <div className="relative">
-              <input
-                data-testid="input-password"
-                type={showPassword ? "text" : "password"}
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                required
-                className="w-full px-4 py-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 text-base pr-12"
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 p-1"
-              >
-                {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+              <Input id="mobile-password" data-testid="input-password" type={showPassword ? "text" : "password"} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required className="pr-12" />
+              <button type="button" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? "Hide password" : "Show password"} className="absolute right-0 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center text-muted-foreground">
+                {showPassword ? <EyeOff className="h-5 w-5" aria-hidden="true" /> : <Eye className="h-5 w-5" aria-hidden="true" />}
               </button>
             </div>
           </div>
-
-          {error && (
-            <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-400 text-sm px-4 py-3 rounded-xl" data-testid="text-login-error">
-              {error}
-            </div>
-          )}
-
-          <button
-            data-testid="button-login"
-            type="submit"
-            disabled={isLoggingIn}
-            className="w-full bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-semibold py-3 rounded-xl flex items-center justify-center gap-2 text-base transition-colors"
-          >
-            {isLoggingIn ? <Loader2 className="w-5 h-5 animate-spin" /> : null}
-            {isLoggingIn ? "Signing in..." : "Sign In"}
-          </button>
+          {error && <p className="text-sm text-destructive" role="alert" data-testid="text-login-error">{error}</p>}
+          <Button data-testid="button-login" type="submit" disabled={isLoggingIn} className="min-h-11 w-full">
+            {isLoggingIn && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}{isLoggingIn ? "Signing in…" : "Sign in"}
+          </Button>
         </form>
 
-        <p className="text-center text-xs text-gray-400 mt-6">
-          Having trouble?{" "}
-          <a href="mailto:support@libertybancard.com" className="text-blue-600 underline">
-            Contact support
-          </a>
-        </p>
-
-        <p className="text-center text-xs text-gray-400 mt-3">
-          <a href="/dashboard" className="text-gray-500 underline">
-            Go to full CRM →
-          </a>
-        </p>
+        <div className="mt-4 flex flex-col items-start text-sm">
+          <a href="/forgot-password" className="inline-flex min-h-11 items-center underline">Forgot your password?</a>
+          <a href="mailto:support@libertybancard.com" className="inline-flex min-h-11 items-center underline">Contact support</a>
+          <a href="/dashboard" className="inline-flex min-h-11 items-center underline">Go to the full CRM</a>
+        </div>
       </div>
-    </div>
+    </main>
   );
 }

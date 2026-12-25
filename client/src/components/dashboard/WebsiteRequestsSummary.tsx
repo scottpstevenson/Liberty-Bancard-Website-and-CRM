@@ -78,7 +78,7 @@ export function WebsiteRequestsSummary() {
                 {data.excluded.nonProduction != null || data.excluded.archived != null
                   ? ` (${data.excluded.nonProduction ?? "?"} test or demo and ${data.excluded.archived ?? "?"} archived submissions in the last ${data.windowDays} days)`
                   : ""}.
-                Records not yet classified are counted. Zero due today does not mean no work exists: check Overdue and the unassigned review count.
+                Records nobody has sorted yet are counted. When nothing is due today, check Overdue as well.
               </p>
             </details>
           </>

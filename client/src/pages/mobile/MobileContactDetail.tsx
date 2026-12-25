@@ -9,49 +9,25 @@ import { trackPhoneCallClick } from "@/lib/analytics";
 import { EmailLink, PhoneLink, stopped } from "@/components/crm/ReachLinks";
 import { useAuth } from "@/hooks/use-auth";
 import { useOutboundPauseObservation } from "@/hooks/use-outbound-pause-observation";
-import { VERTICALS } from "@shared/schema";
-import { formatMoney } from "@shared/crm-format";
+import { formatMoney, plural } from "@shared/crm-format";
+import { formatBusinessDateTime } from "@shared/business-time";
+import { plainLabel } from "@/lib/plain-label";
+import { getApiErrorMessage } from "@/lib/ghlTruth";
 import {
   ChevronLeft, Phone, MessageSquare, Mail, Building, MapPin,
-  Zap, Loader2, CheckCircle, Activity, Edit2, Save, X,
-  DollarSign, User, Hash, Globe, ListOrdered,
+  Zap, Loader2, Activity, Edit2,
+  DollarSign, Hash, Globe, ListOrdered,
 } from "lucide-react";
-import MobileQuickLog from "./MobileQuickLog";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import MobileQuickLog, { CALL_OUTCOMES, callOutcomeTestId } from "./MobileQuickLog";
+import { ChoiceList, MobileSheet } from "./mobile-parts";
 import { useOwnedToast as useToast } from "@/hooks/use-owned-toast";
-
-const OUTCOMES = [
-  "Connected - Interested",
-  "Connected - Send Review Summary",
-  "Connected - Needs Proposal",
-  "Connected - Not a Fit",
-  "No Answer",
-  "Left Voicemail",
-  "No Show",
-  "Not Now (Nurture)",
-];
-
-function formatTime(ts: string | null | undefined): string {
-  if (!ts) return "";
-  const d = new Date(ts);
-  if (isNaN(d.getTime())) return "";
-  return d.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
-}
 
 function getInitials(first: string, last: string): string {
   return `${first?.[0] || ""}${last?.[0] || ""}`.toUpperCase() || "?";
 }
-
-function Field({ label, value }: { label: string; value?: string | null }) {
-  if (!value) return null;
-  return (
-    <div>
-      <span className="text-xs text-gray-400 uppercase tracking-wide">{label}</span>
-      <div className="text-sm text-gray-800 dark:text-gray-200 mt-0.5">{value}</div>
-    </div>
-  );
-}
-
-
 
 // ─── Enroll Sequence Bottom Sheet ────────────────────────────────────────────
 
@@ -113,16 +89,14 @@ function EnrollSequenceSheet({
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/contacts", contactId, "enrollments"] });
-      toast({ title: "Enrolled", description: "Contact added to sequence." });
+      toast({ title: "Added to the email series" });
       onClose();
     },
     onError: (err: Error) => {
       setEnrollingId(null);
-      toast({ title: "Enrollment failed", description: err.message, variant: "destructive" });
+      toast({ title: "Not added to the email series", description: getApiErrorMessage(err, "Try again."), variant: "destructive" });
     },
   });
-
-  if (!open) return null;
 
   const loading = loadingSeqs || loadingEnrollments;
 
@@ -139,89 +113,29 @@ function EnrollSequenceSheet({
   );
 
   return (
-    <div className="fixed inset-0 bg-black/60 z-50 flex items-end" onClick={onClose}>
-      <div
-        className="bg-white dark:bg-gray-900 rounded-t-3xl w-full max-h-[85vh] overflow-y-auto"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="sticky top-0 bg-white dark:bg-gray-900 rounded-t-3xl border-b border-gray-100 dark:border-gray-800 px-6 pt-4 pb-3">
-          <div className="w-10 h-1 bg-gray-300 dark:bg-gray-600 rounded-full mx-auto mb-4" />
-          <div className="flex items-center justify-between">
-            <h2 className="text-lg font-bold text-gray-900 dark:text-white">Enroll in Sequence</h2>
-            <button onClick={onClose} className="text-gray-400 active:opacity-70">
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-          <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Active sequences not yet applied to this contact</p>
-        </div>
-
-        <div className="px-6 py-4">
-          {loading ? (
-            <div className="flex justify-center py-10">
-              <Loader2 className="w-6 h-6 animate-spin text-gray-400" />
-            </div>
-          ) : seqError || enrollmentError ? (
-            <div className="text-center py-10">
-              <p className="text-sm text-red-500 mb-3" role="alert">Sequence or enrollment history unavailable. No empty-enrollment conclusion is assumed.</p>
-              <button
-                onClick={() => {void refetchSeqs();void retryEnrollments();}}
-                className="min-h-11 px-3 text-sm text-blue-600 dark:text-blue-400 underline"
-              >
-                Retry
-              </button>
-            </div>
-          ) : activeSequences.length === 0 ? (
-            <div className="text-center py-10">
-              <ListOrdered className="w-10 h-10 mx-auto mb-3 text-gray-300 dark:text-gray-600" />
-              <p className="text-sm text-gray-500 dark:text-gray-400">
-                {(allSequences || []).filter((s: any) => s.status === "active").length === 0
-                  ? "No active sequences available."
-                  : "This contact is already enrolled in all active sequences."}
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {activeSequences.map((seq: any) => (
-                <div
-                  key={seq.id}
-                  className="border border-gray-200 dark:border-gray-700 rounded-2xl p-4 flex items-start justify-between gap-3"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="font-medium text-sm text-gray-900 dark:text-white line-clamp-2">
-                      {seq.name}
-                    </div>
-                    <div className="flex items-center gap-2 mt-1 flex-wrap">
-                      {seq.totalSteps > 0 && (
-                        <span className="text-xs text-gray-400 dark:text-gray-500">
-                          {seq.totalSteps} step{seq.totalSteps !== 1 ? "s" : ""}
-                        </span>
-                      )}
-                      {seq.triggerType && (
-                        <span className="text-xs bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 px-2 py-0.5 rounded-full">
-                          {seq.triggerType.replace(/_/g, " ")}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  <button
-                    data-testid={`button-enroll-sequence-${seq.id}`}
-                    disabled={enrollMutation.isPending && enrollingId === seq.id}
-                    onClick={() => enrollMutation.mutate(seq.id)}
-                    className="shrink-0 bg-blue-600 disabled:opacity-50 text-white text-xs font-semibold px-3 py-2 rounded-xl active:scale-95 transition-transform flex items-center gap-1.5"
-                  >
-                    {enrollMutation.isPending && enrollingId === seq.id
-                      ? <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      : <CheckCircle className="w-3.5 h-3.5" />}
-                    Enroll
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
+    <MobileSheet open={open} onClose={onClose} title="Add to an email series" description="Active series this contact is not in yet." testId="mobile-dialog-enroll">
+      {loading ? (
+        <div className="space-y-2" role="status" aria-label="Loading email series">{[1, 2, 3].map((n) => <div key={n} className="h-14 animate-pulse rounded-md bg-muted" />)}</div>
+      ) : seqError || enrollmentError ? (
+        <p className="text-sm" role="alert">Email series could not be loaded. <button type="button" onClick={() => { void refetchSeqs(); void retryEnrollments(); }} className="min-h-11 font-medium underline">Try again</button></p>
+      ) : activeSequences.length === 0 ? (
+        <p className="text-sm text-muted-foreground" role="status">
+          {(allSequences || []).some((s: any) => s.status === "active") ? "This contact is already in every active series." : "No email series is active. An admin or manager can turn one on in Sequences."}
+        </p>
+      ) : (
+        <ul className="divide-y rounded-lg border">
+          {activeSequences.map((seq: any) => (
+            <li key={seq.id} className="flex items-center gap-3 px-3 py-2">
+              <span className="min-w-0 flex-1 text-sm"><span className="line-clamp-2 block font-medium">{seq.name}</span>
+                {seq.totalSteps > 0 && <span className="block text-xs text-muted-foreground">{plural(seq.totalSteps, "step")}</span>}</span>
+              <Button type="button" className="min-h-11 shrink-0" data-testid={`button-enroll-sequence-${seq.id}`} disabled={enrollMutation.isPending} aria-label={`Add to ${seq.name}`} onClick={() => enrollMutation.mutate(seq.id)}>
+                {enrollMutation.isPending && enrollingId === seq.id ? "Adding…" : "Add"}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </MobileSheet>
   );
 }
 
@@ -231,7 +145,7 @@ export default function MobileContactDetail() {
   const params=useParams<{id:string}>();
   const [,navigate]=useLocation();
   if(!parseLocalEntityId("contactId",params.id ?? ""))return <div role="alert" className="p-4">
-    Invalid contact destination. <button className="min-h-11 underline" onClick={()=>navigate("/mobile/contacts")}>Back to contacts</button>
+    This contact link is not valid. <button className="min-h-11 underline" onClick={()=>navigate("/mobile/contacts")}>Back to contacts</button>
   </div>;
   return <MobileContactRecord key={params.id}/>;
 }
@@ -246,7 +160,9 @@ function MobileContactRecord() {
   const [quickLogOpen, setQuickLogOpen] = useState(false);
   const [logCallOpen, setLogCallOpen] = useState(false);
   const [enrollOpen, setEnrollOpen] = useState(false);
-  const [selectedOutcome, setSelectedOutcome] = useState("");
+  const [selectedOutcome, setSelectedOutcome] = useState<(typeof CALL_OUTCOMES)[number]["value"] | "">("");
+  const [callError, setCallError] = useState("");
+  const { toast } = useToast();
   const [callNotes, setCallNotes] = useState("");
   const [editing, setEditing] = useState(false);
 
@@ -312,11 +228,12 @@ function MobileContactRecord() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/contacts", contactId, "activity"] });
-      setLogCallOpen(false);
-      setSelectedOutcome("");
-      setCallNotes("");
+      closeLogCall();
+      toast({ title: "Call logged" });
     },
+    onError: (err: Error) => setCallError(getApiErrorMessage(err, "The call was not logged. Check your connection, then try again.")),
   });
+  function closeLogCall() { setLogCallOpen(false); setSelectedOutcome(""); setCallNotes(""); setCallError(""); }
 
   function startEdit(){setEditing(true)}
 
@@ -328,20 +245,23 @@ function MobileContactRecord() {
     );
   }
 
-  if(contactError)return <div role="alert" className="p-4">
-    {error.message.includes("(404)")?"Contact not found":error.message.includes("(403)")?"Contact access denied":"Contact unavailable"}
-    <button className="ml-3 min-h-11 underline" onClick={()=>void retryContact()}>Retry</button>
+  if(contactError)return <div role="alert" className="p-4 pr-20">
+    <p className="flex min-h-11 items-center">{error.message.includes("(404)")?"Contact not found":error.message.includes("(403)")?"You cannot open this contact":"This contact could not be loaded"}</p>
+    <div className="flex flex-wrap gap-x-5">
+      <button className="min-h-11 underline" onClick={()=>void retryContact()}>Try again</button>
+      <button className="min-h-11 underline" onClick={()=>setLocation("/mobile/contacts")}>Back to contacts</button>
+    </div>
   </div>;
   if (!contact) {
     return (
       <div className="p-4 text-center text-gray-500">
         <p>Contact not found</p>
-        <button onClick={() => setLocation("/mobile/contacts")} className="text-blue-600 mt-2">Back</button>
+        <button onClick={() => setLocation("/mobile/contacts")} className="min-h-11 text-blue-600 mt-2">Back to contacts</button>
       </div>
     );
   }
 
-  const name = `${contact.firstName || ""} ${contact.lastName || ""}`.trim() || "Unknown";
+  const name = `${contact.firstName || ""} ${contact.lastName || ""}`.trim() || contact.companyName || "Name not recorded";
   const initials = getInitials(contact.firstName || "", contact.lastName || "");
   const may = stopped(contact, outbound);
 
@@ -359,7 +279,7 @@ function MobileContactRecord() {
           <button
             data-testid="button-back"
             onClick={() => setLocation("/mobile/contacts")}
-            className="flex items-center gap-1 text-blue-200 active:opacity-70"
+            className="flex min-h-11 items-center gap-1 text-white active:opacity-70"
           >
             <ChevronLeft className="w-5 h-5" />
             <span className="text-sm">Contacts</span>
@@ -368,7 +288,7 @@ function MobileContactRecord() {
             <button
               data-testid="button-edit-contact"
               onClick={startEdit}
-              className="flex items-center gap-1.5 bg-white/20 text-white text-sm px-3 py-1.5 rounded-full active:bg-white/30"
+              className="flex min-h-11 items-center gap-1.5 bg-white/20 text-white text-sm px-4 rounded-full active:bg-white/30"
             >
               <Edit2 className="w-3.5 h-3.5" />
               Edit
@@ -381,9 +301,9 @@ function MobileContactRecord() {
             <span className="text-white text-xl font-bold">{initials}</span>
           </div>
           <div className="min-w-0">
-            <h1 className="!text-white text-xl font-bold truncate" data-testid="text-contact-name">{name}</h1>
+            <h1 className="!text-white text-xl font-bold break-words" data-testid="text-contact-name">{name}</h1>
             {contact.companyName && (
-              <p className="text-blue-200 text-sm flex items-center gap-1">
+              <p className="text-white text-sm flex items-center gap-1">
                 <Building className="w-3 h-3 shrink-0" />
                 <span className="truncate">{contact.companyName}</span>
               </p>
@@ -404,7 +324,7 @@ function MobileContactRecord() {
                   className="inline-flex items-center gap-1 bg-white/20 text-white text-xs px-2 py-0.5 rounded-full"
                 >
                   <ListOrdered className="w-3 h-3" />
-                  {activeEnrollmentCount} sequence{activeEnrollmentCount !== 1 ? "s" : ""} active
+                  In {activeEnrollmentCount} email series
                 </span>
               )}
             </div>
@@ -412,27 +332,28 @@ function MobileContactRecord() {
         </div>
 
         {may.reasons.length > 0 && <p className="mt-3 rounded-lg bg-white px-3 py-2 text-sm font-medium text-red-700" data-testid="contact-reach-stops">{may.reasons.join(". ")}</p>}
+        {outbound.blocked && (contact.phone || contact.email) && <p className="mt-3 text-sm text-white" data-testid="contact-pause-reason">Call, text and email are off here. {outbound.reason}</p>}
         {(
           <div className="flex gap-2 mt-4">
             {contact.phone && (
               <a data-testid="link-call-contact" href={may.call.blocked ? undefined : `tel:${contact.phone}`}
                 aria-disabled={may.call.blocked} title={may.call.reason}
                 onClick={event=>{if(may.call.blocked){event.preventDefault();return;}trackPhoneCallClick({ contactId: contact.id, sourcePage: "/mobile/contacts/" + contact.id });}}
-                className="flex-1 aria-disabled:opacity-50 bg-white text-blue-600 rounded-xl py-2.5 flex items-center justify-center gap-2 font-semibold text-sm active:scale-95 transition-transform">
+                className="flex-1 min-h-11 aria-disabled:opacity-60 bg-white text-blue-700 rounded-xl flex items-center justify-center gap-2 font-semibold text-sm active:scale-95 transition-transform">
                 <Phone className="w-4 h-4" />Call
               </a>
             )}
             {contact.phone && (
               <a data-testid="link-sms-contact" href={may.text.blocked ? undefined : `sms:${contact.phone}`}
                 aria-disabled={may.text.blocked} title={may.text.reason}
-                className="flex-1 aria-disabled:opacity-50 bg-blue-500/50 text-white rounded-xl py-2.5 flex items-center justify-center gap-2 font-semibold text-sm active:scale-95 transition-transform">
+                className="flex-1 min-h-11 aria-disabled:opacity-60 bg-blue-800 text-white rounded-xl flex items-center justify-center gap-2 font-semibold text-sm active:scale-95 transition-transform">
                 <MessageSquare className="w-4 h-4" />Text
               </a>
             )}
             {contact.email && (
               <a data-testid="link-email-contact" href={may.email.blocked ? undefined : `mailto:${contact.email}`}
                 aria-disabled={may.email.blocked} title={may.email.reason}
-                className="flex-1 aria-disabled:opacity-50 bg-blue-500/50 text-white rounded-xl py-2.5 flex items-center justify-center gap-2 font-semibold text-sm active:scale-95 transition-transform">
+                className="flex-1 min-h-11 aria-disabled:opacity-60 bg-blue-800 text-white rounded-xl flex items-center justify-center gap-2 font-semibold text-sm active:scale-95 transition-transform">
                 <Mail className="w-4 h-4" />Email
               </a>
             )}
@@ -446,7 +367,7 @@ function MobileContactRecord() {
           <>
             {/* Contact Info */}
             <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-4">
-              <h3 className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-3">Contact Info</h3>
+              <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">Contact details</h3>
               <div className="space-y-2">
                 {contact.phone && (
                   <div className="flex items-center gap-2 text-sm">
@@ -475,13 +396,13 @@ function MobileContactRecord() {
                 {contact.monthlyVolume && (
                   <div className="flex items-center gap-2 text-sm">
                     <DollarSign className="w-4 h-4 text-gray-400 shrink-0" />
-                    <span className="text-gray-700 dark:text-gray-300">Monthly Volume: {contact.monthlyVolume}</span>
+                    <span className="text-gray-700 dark:text-gray-300">Monthly volume: {/^[\d.,]+$/.test(String(contact.monthlyVolume)) ? formatMoney(contact.monthlyVolume) : contact.monthlyVolume}</span>
                   </div>
                 )}
                 {contact.website && (
                   <div className="flex items-center gap-2 text-sm">
                     <Globe className="w-4 h-4 text-gray-400 shrink-0" />
-                    <a href={contact.website} target="_blank" rel="noopener noreferrer" className="text-blue-600 dark:text-blue-400 truncate">{contact.website}</a>
+                    <a href={contact.website} target="_blank" rel="noopener noreferrer" className="flex min-h-11 min-w-0 items-center text-blue-700 dark:text-blue-400"><span className="truncate">{contact.website.replace(/^https?:\/\//, "")}</span></a>
                   </div>
                 )}
               </div>
@@ -489,18 +410,18 @@ function MobileContactRecord() {
 
             {/* Deals */}
             {(activityError || dealsError) && <div role="alert" className="p-4 text-sm">
-              {activityError && <p>Activity unavailable. <button className="min-h-11 underline" onClick={()=>void retryActivity()}>Retry activity</button></p>}
-              {dealsError && <p>Linked deals unavailable. <button className="min-h-11 underline" onClick={()=>void retryDeals()}>Retry linked deals</button></p>}
+              {activityError && <p>Recent activity could not be loaded. <button className="min-h-11 underline" onClick={()=>void retryActivity()}>Try again</button></p>}
+              {dealsError && <p>Deals could not be loaded. <button className="min-h-11 underline" onClick={()=>void retryDeals()}>Try again</button></p>}
             </div>}
             {deals && deals.length > 0 && (
               <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-4" data-testid="card-deals">
-                <h3 className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-3">Deals ({deals.length})</h3>
+                <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">Deals ({deals.length})</h3>
                 <div className="space-y-2">
                   {deals.slice(0, 5).map((deal: any) => (
                     <div key={deal.id} className="flex items-center justify-between py-1">
                       <div className="min-w-0">
                         <div className="text-sm font-medium text-gray-800 dark:text-gray-200 truncate">
-                          {deal.companyName || name || `Deal #${deal.id}`}
+                          {deal.name || deal.linkedCompanyName || deal.companyName || name}
                         </div>
                         <div className="text-xs text-gray-500 dark:text-gray-400">{deal.stage}</div>
                       </div>
@@ -523,7 +444,7 @@ function MobileContactRecord() {
                 <div className="w-10 h-10 bg-green-100 dark:bg-green-900/30 rounded-xl flex items-center justify-center">
                   <Phone className="w-5 h-5 text-green-600 dark:text-green-400" />
                 </div>
-                <span className="text-xs font-medium text-gray-700 dark:text-gray-300">Log Call</span>
+                <span className="text-xs font-medium text-gray-700 dark:text-gray-300">Log call</span>
               </button>
               <button
                 data-testid="button-quick-log-contact"
@@ -533,24 +454,24 @@ function MobileContactRecord() {
                 <div className="w-10 h-10 bg-blue-100 dark:bg-blue-900/30 rounded-xl flex items-center justify-center">
                   <Zap className="w-5 h-5 text-blue-600 dark:text-blue-400" />
                 </div>
-                <span className="text-xs font-medium text-gray-700 dark:text-gray-300">Quick Log</span>
+                <span className="text-xs font-medium text-gray-700 dark:text-gray-300">Quick log</span>
               </button>
               {seesSeries && <button
                 data-testid="button-enroll-sequence"
                 disabled={may.email.blocked}
                 title={may.email.reason}
                 onClick={() => setEnrollOpen(true)}
-                className="col-span-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl p-4 flex items-center justify-center gap-3 active:scale-95 transition-transform"
+                className="disabled:opacity-60 col-span-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl p-4 flex items-center justify-center gap-3 active:scale-95 transition-transform"
               >
                 <div className="w-10 h-10 bg-purple-100 dark:bg-purple-900/30 rounded-xl flex items-center justify-center shrink-0">
                   <ListOrdered className="w-5 h-5 text-purple-600 dark:text-purple-400" />
                 </div>
                 <div className="text-left">
-                  <div className="text-xs font-medium text-gray-700 dark:text-gray-300">Enroll in Sequence</div>
+                  <div className="text-xs font-medium text-gray-700 dark:text-gray-300">Add to an email series</div>
                   {enrollmentError&&<span role="status" className="text-xs">Email series could not be loaded</span>}
                   {!enrollmentError&&activeEnrollmentCount > 0 && (
                     <div className="text-xs text-purple-600 dark:text-purple-400">
-                      {activeEnrollmentCount} active
+                      Already in {activeEnrollmentCount}
                     </div>
                   )}
                 </div>
@@ -560,7 +481,7 @@ function MobileContactRecord() {
             {/* Recent Activity */}
             {(activity || []).length > 0 && (
               <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-4" data-testid="card-activity">
-                <h3 className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-3">Recent Activity</h3>
+                <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">Recent activity</h3>
                 <div className="space-y-3">
                   {(activity || []).slice(0, 5).map((event: any) => (
                     <div key={event.id} className="flex items-start gap-2">
@@ -569,11 +490,11 @@ function MobileContactRecord() {
                       </div>
                       <div>
                         <div className="text-xs font-medium text-gray-700 dark:text-gray-300">
-                          {event.type === "call" ? `Call: ${event.details?.outcome || "Logged"}` :
+                          {event.type === "call" ? `Call: ${CALL_OUTCOMES.find((o) => o.value === event.details?.outcome)?.label || event.details?.outcome || "logged"}` :
                            event.type === "note" ? "Note added" :
-                           event.action?.replace(/_/g, " ") || "Activity"}
+                           plainLabel(event.action, "Activity")}
                         </div>
-                        <div className="text-xs text-gray-400">{formatTime(event.createdAt)}</div>
+                        <div className="text-xs text-gray-500 dark:text-gray-400">{formatBusinessDateTime(event.createdAt)}</div>
                       </div>
                     </div>
                   ))}
@@ -584,43 +505,15 @@ function MobileContactRecord() {
         )}
       </div>
 
-      {/* Log Call sheet */}
-      {logCallOpen && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-end" onClick={() => setLogCallOpen(false)}>
-          <div className="bg-white dark:bg-gray-900 rounded-t-3xl w-full p-6 max-h-[80vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-            <div className="w-10 h-1 bg-gray-300 dark:bg-gray-600 rounded-full mx-auto mb-5" />
-            <h2 className="text-lg font-bold text-gray-900 dark:text-white mb-1">Log Call Outcome</h2>
-            <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">With {name}</p>
-            <div className="space-y-2 mb-4">
-              {OUTCOMES.map((outcome) => (
-                <button key={outcome}
-                  data-testid={`button-outcome-${outcome.replace(/\s+/g, "-").toLowerCase()}`}
-                  onClick={() => setSelectedOutcome(outcome)}
-                  className={`w-full text-left px-4 py-3 rounded-xl border text-sm font-medium transition-colors ${
-                    selectedOutcome === outcome
-                      ? "border-blue-500 bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-400"
-                      : "border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800"
-                  }`}
-                >
-                  {selectedOutcome === outcome && <CheckCircle className="inline w-4 h-4 mr-2 text-blue-500" />}
-                  {outcome}
-                </button>
-              ))}
-            </div>
-            <textarea data-testid="input-call-notes" value={callNotes}
-              onChange={(e) => setCallNotes(e.target.value)}
-              placeholder="Call notes (optional)..." rows={3}
-              className="w-full px-4 py-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white text-sm resize-none focus:outline-none focus:ring-2 focus:ring-blue-500 mb-4" />
-            <button data-testid="button-submit-call-log"
-              disabled={!selectedOutcome || logCallMutation.isPending}
-              onClick={() => logCallMutation.mutate({ outcome: selectedOutcome, notes: callNotes })}
-              className="w-full bg-blue-600 disabled:opacity-50 text-white font-semibold py-3 rounded-xl flex items-center justify-center gap-2">
-              {logCallMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle className="w-4 h-4" />}
-              Save Call Log
-            </button>
-          </div>
+      <MobileSheet open={logCallOpen} onClose={closeLogCall} title="Log a call" description={`With ${name}`} dirty={!!selectedOutcome || !!callNotes.trim()}
+        busy={logCallMutation.isPending} busyLabel="Logging…" error={callError} saveLabel="Log call" saveDisabled={!selectedOutcome} saveTestId="button-submit-call-log" testId="mobile-dialog-log-call"
+        onSave={() => { setCallError(""); logCallMutation.mutate({ outcome: selectedOutcome, notes: callNotes }); }}>
+        <ChoiceList label="How did it go?" value={selectedOutcome} onChange={setSelectedOutcome} options={CALL_OUTCOMES} testId={callOutcomeTestId} />
+        <div className="space-y-1.5">
+          <Label htmlFor="contact-call-notes">Notes (optional)</Label>
+          <Textarea id="contact-call-notes" data-testid="input-call-notes" value={callNotes} onChange={(e) => setCallNotes(e.target.value)} rows={3} />
         </div>
-      )}
+      </MobileSheet>
 
       <MobileQuickLog open={quickLogOpen} onClose={() => setQuickLogOpen(false)} preselectedContactId={contactId} />
 

@@ -1,4 +1,4 @@
-import {useEffect,useId,useState,type ReactNode} from 'react';
+import {useEffect,useId,useRef,useState,type ReactNode} from 'react';
 import {Search,SlidersHorizontal,X} from 'lucide-react';
 import {useUrlParam} from '@/hooks/use-url-param';
 import {decodeConversationFilter,emptyConversationFilter,encodeConversationFilter,hiddenFilterCount,type ConversationFilter} from '@/lib/conversation-source-filter';
@@ -38,7 +38,11 @@ export function ConversationFilterBar({value,onChange,search,onSearch,searchLabe
  source?:SourceChoice;state?:SourceChoice;salesMailbox?:boolean;searchTestId?:string;instantSearch?:boolean;children?:ReactNode;
 }){
  const [open,setOpen]=useState(false),[text,setText]=useState(search);const panelId=useId();
- useEffect(()=>setText(search),[search]);
+ // Keep a trailing space the person is still typing after; only a different search replaces the words.
+ useEffect(()=>setText(current=>current.trim()===search.trim()?current:search),[search]);
+ const latestSearch=useRef(onSearch);latestSearch.current=onSearch;
+ // Searches that ask the server run once typing stops. Enter runs them at once.
+ useEffect(()=>{if(instantSearch||text.trim()===search.trim())return;const wait=window.setTimeout(()=>latestSearch.current(text.trim()),500);return()=>window.clearTimeout(wait);},[text,search,instantSearch]);
  const count=hiddenFilterCount(value),set=(patch:Partial<ConversationFilter>)=>onChange({...value,...patch});
  const show=state??{value:value.filter,options:states,onChange:(next:string)=>set({filter:next as ConversationFilter['filter']})};
  return <div data-testid="conversation-filters" className="shrink-0">

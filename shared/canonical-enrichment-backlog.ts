@@ -12,13 +12,13 @@ export type BacklogStageKey =
 /** Plain-language stage names (no internal task ids). */
 export const BACKLOG_STAGE_LABELS: Record<BacklogStageKey, string> = {
   link: "Link to a business",
-  identity: "Confirm business identity",
+  identity: "Confirm which business it is",
   website: "Find the website",
-  vertical: "Identify the vertical",
+  vertical: "Find the industry",
   email: "Collect an email address",
-  recipient: "Choose the recipient",
-  validation: "Validate the email address",
-  ready: "Ready (held, outbound paused)",
+  recipient: "Choose the person",
+  validation: "Check the email address",
+  ready: "Ready, on hold",
 };
 
 export const BACKLOG_STAGE_ORDER: BacklogStageKey[] = [

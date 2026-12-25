@@ -59,6 +59,24 @@ try {
   assert.equal(leads.total,allOwnersOpen,"Revenue leads worklist uses the same open definition");
   const agentLeads=await readRevenueLeads({role:"agent",email:agentEmail},{limit:50,offset:0,search:`${h.prefix}-od-`});
   assert.ok(agentLeads.total<=allOwnersOpen && agentLeads.total>=2,`agent worklist is a subset of the company-wide open population (${agentLeads.total})`);
+  // Won and lost reports count by closed_at, so moving a deal must keep it true: set on closing, cleared on reopening.
+  const {db}=await import("../server/db");
+  const {advanceDealStageInTx}=await import("../server/services/deal-stage-service");
+  const moving=(await h.pool.query("SELECT id FROM deals WHERE name=$1",[`${h.prefix}-od-mine-new`])).rows[0].id;
+  const wonBefore=(await h.request("manager","GET","/api/kpi/summary")).body.pipeline;
+  const move=async(from:string,to:string)=>{
+    await db.transaction(tx=>advanceDealStageInTx(tx,moving,to,"close_date_fixture",undefined,from));
+    const {rows:[row]}=await h.pool.query(`SELECT closed_at IS NOT NULL AS closed,
+      closed_at BETWEEN (now() AT TIME ZONE 'UTC')-interval '5 minutes' AND (now() AT TIME ZONE 'UTC')+interval '1 minute' AS today FROM deals WHERE id=$1`,[moving]);
+    return row;
+  };
+  assert.equal((await move("New Lead","Discovery")).closed,false,"an open stage has no close date");
+  assert.equal((await move("Discovery","Closed Lost")).today,true,"losing a deal records when it closed");
+  assert.equal((await move("Closed Lost","Nurture / Not Now")).closed,false,"reopening a lost deal clears its close date");
+  await h.pool.query("UPDATE deals SET stage='Verbal Commit' WHERE id=$1",[moving]);
+  assert.equal((await move("Verbal Commit","Closed Won")).today,true,"winning a deal records when it closed");
+  const wonAfter=(await h.request("manager","GET","/api/kpi/summary")).body.pipeline;
+  assert.equal(Number(wonAfter.closedWon30d)-Number(wonBefore.closedWon30d),1,`the Dashboard counts the win (${JSON.stringify(wonAfter)})`);
   assert.equal(h.externalCalls(),0);
   console.log("STAGE3_C3_OPEN_DEALS_PASS");
 } finally {

@@ -26,32 +26,32 @@ export function SmsFollowUpSection({
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <MessageSquare className="w-4 h-4 text-green-500" />
-          <span className="font-semibold text-sm">SMS Follow-Up</span>
+          <span className="font-semibold text-sm">Follow-up text</span>
         </div>
-        <div className="flex items-center gap-2" title={!eligibility.eligible ? eligibility.reason : undefined}>
+        <label className="flex min-h-11 items-center gap-2">
           <Checkbox
             checked={sendSms}
             onCheckedChange={(v) => onSendSmsChange(!!v)}
             disabled={!eligibility.eligible}
             data-testid="checkbox-send-sms"
           />
-          <span className="text-xs text-muted-foreground">Send this</span>
-        </div>
+          <span className="text-sm">Send this text</span>
+        </label>
       </div>
       <Textarea
         value={smsBody}
         onChange={(e) => onSmsBodyChange(e.target.value)}
         rows={3}
-        className="text-sm resize-none"
+        aria-label="Text message"
         disabled={!eligibility.eligible}
         data-testid="input-sms-body"
       />
-      <div className="flex items-center justify-between text-xs text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
         <span>{smsBody.length} characters</span>
-        {smsBody.length > 300 && <span className="text-amber-500">Consider shortening for SMS</span>}
+        {smsBody.length > 300 && <span className="text-amber-700 dark:text-amber-400">Long for a text. Consider shortening it.</span>}
         {!eligibility.eligible && (
           <span
-            className={eligibility.checking ? "text-muted-foreground" : "text-red-500"}
+            className={eligibility.checking ? "text-muted-foreground" : "text-destructive"}
             data-testid="text-sms-eligibility-reason"
           >
             {eligibility.reason}

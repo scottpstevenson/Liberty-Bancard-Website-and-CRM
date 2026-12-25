@@ -131,6 +131,7 @@ const MobileApp = lazy(() => import("@/pages/mobile/MobileApp"));
 // ─── Misc ─────────────────────────────────────────────────────────────────────
 const NotFound = lazy(() => import("@/pages/not-found"));
 const Forbidden = lazy(() => import("@/pages/Forbidden"));
+const StaffNotFound = lazy(() => import("@/pages/Forbidden").then((page) => ({ default: page.StaffNotFound })));
 
 // ─── Dashboard Pages ──────────────────────────────────────────────────────────
 const Overview = lazy(() => import("@/pages/dashboard/Overview"));
@@ -1041,7 +1042,8 @@ function Router() {
           <LegacyAlias from="/dashboard/blaze-integration" />
         </Route>
 
-        <Route path="/dashboard/forbidden" component={Forbidden} />
+        <Route path="/dashboard/forbidden">{() => <ProtectedRoute component={Forbidden} />}</Route>
+        <Route path="/dashboard/*">{() => <ProtectedRoute component={StaffNotFound} />}</Route>
         <Route component={NotFound} />
       </Switch>
     </Suspense>
@@ -1053,7 +1055,8 @@ function useReferralTracking() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const ref = params.get("ref");
-    if (ref) {
+    // Inside the CRM, `ref` is a submission's reference in a link, never a referral code.
+    if (ref && !/^\/(dashboard|mobile)(\/|$)/.test(window.location.pathname)) {
       localStorage.setItem("lb_ref_code", ref);
       // CSRF_EXEMPT: PUBLIC_FLOW — affiliate click tracking; no session auth required
       fetch("/api/affiliate/track-click", {
@@ -1123,7 +1126,7 @@ function PublicLayout() {
   usePageTracking();
   const isDashboard = location.startsWith("/dashboard");
   const isThanksPage = location.startsWith("/thanks");
-  const isAuthPage = location === "/login" || location === "/forgot-password" || location === "/reset-password" || location === "/verify-email";
+  const isAuthPage = ["/login", "/forgot-password", "/reset-password", "/verify-email", "/activate-portal", "/activate-rep"].includes(location);
   const isMobile = location.startsWith("/mobile");
   const isTerminalOffer = location === "/offers/auto-repair" || location === "/offers/restaurants";
   const isUploadStatement = location.startsWith("/upload-statement");

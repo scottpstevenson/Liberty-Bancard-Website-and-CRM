@@ -150,7 +150,7 @@ try {
     assert.equal(headings.length,1,`Persistent unique Onboarding page identity: ${route}`);
     rows.push({phase:"Onboarding unique H1",role:"admin",route,headings});
   }
-  await b.navigate("/dashboard/leaderboard");await b.waitFor(/Team Leaderboard/);
+  await b.navigate("/dashboard/leaderboard");await b.waitFor(/Team leaderboard/);
   await b.click('[data-testid="button-leaderboard-settings"]');
   await b.click('[data-testid="switch-showResponseRate"]');
   await b.click('[data-testid="button-save-settings"]');
@@ -240,7 +240,7 @@ try {
   }
   for(const period of leaderboardPeriods){
     await b.navigate(`/dashboard/leaderboard?period=${period==="week"?"month":"week"}&page=2`);
-    await b.waitFor(/Team Leaderboard/);
+    await b.waitFor(/Team leaderboard/);
     const originalUrl=await b.evaluate("location.href");
     await b.click('[data-testid="select-time-period"]');
     const labels:Record<string,string>={week:"Last 7 days",month:"This month",quarter:"This quarter",all:"All time"};
@@ -249,7 +249,7 @@ try {
     await b.click(`[role="option"]:nth-child(${option+1})`);
     assert.equal(await b.evaluate('new URLSearchParams(location.search).get("period")'),period);
     assert.equal(await b.evaluate('new URLSearchParams(location.search).has("page")'),false);
-    await b.call("Page.reload");await b.waitFor(/Team Leaderboard/);
+    await b.call("Page.reload");await b.waitFor(/Team leaderboard/);
     assert.equal(await b.evaluate('document.querySelector("[data-testid=select-time-period]").textContent.trim()'),labels[period]);
     await b.evaluate("history.back()");
     for(let attempt=0;attempt<60&&await b.evaluate("location.href")!==originalUrl;attempt++)await new Promise(r=>setTimeout(r,50));
@@ -566,7 +566,7 @@ try {
       endTime:new Date(Date.parse(calendarWindow.end)+3600000),ownerId:h.userId("admin")},
   ]).returning();
   await b.navigate("/dashboard/tasks-appointments?tab=calendar");
-  await b.waitFor(/Some calendar information is missing/);
+  await b.waitFor(/The sales calendar is not connected, so its appointments are not shown here/);
   const calendarRequest=b.requests.find(r=>r.url.startsWith("/api/calendar-events?"));
   assert.ok(calendarRequest && calendarRequest.status===200,"Actual authorized Calendar reader was used");
   const requestedWindow=new URL(calendarRequest.url,h.base).searchParams;
@@ -595,14 +595,14 @@ try {
   await h.pool.query(`INSERT INTO agent_payouts(agent_user_id,period_month,agent_share,gross_residual,status)
     VALUES($1,$2,'','','pending')`,[h.userId("manager"),new Date().toISOString().slice(0,7)]);
   await b.navigate("/dashboard/reporting?tab=financial&financialTab=revenue&revenueView=payouts");
-  await b.waitFor(/Payout ledger/);
+  await b.waitFor(/Agent payouts/);
   assert.match(await b.evaluate('document.querySelector("[data-testid^=card-payout-period-]").innerText'),/Gross: Not recorded/);
   b.failRead("/api/payouts",{exact:true});await b.call("Page.reload");
   await b.waitFor(/Payouts could not be loaded/);
   assert.equal(await b.evaluate('!!document.querySelector("[data-testid=text-no-payouts]")'),false,"Failed ledger is not an empty/zero-income result");
   assert.equal(await b.evaluate('!!document.querySelector("[data-testid^=card-payout-period-]")'),false,"Failed read cannot display stale allocation totals");
   b.failRead(null);await b.click('[data-testid="tab-content-payouts"] [data-testid="button-retry"]');
-  await b.waitFor(/Payout ledger/);
+  await b.waitFor(/Agent payouts/);
   await b.screenshot("payout-recorded-not-native-receipt");
   b.failRead("/api/campaigns",{exact:true});
   await b.navigate("/dashboard/reporting?tab=outreach-analytics");
@@ -634,6 +634,8 @@ try {
       assert.equal(await b.evaluate(
         'Array.from(document.querySelectorAll("[data-testid^=count-category-]")).every(e=>e.innerText==="Unavailable")'),true,
         "A failed document source never becomes zero category counts");
+      assert.ok(await b.evaluate('document.querySelectorAll("[data-testid^=count-category-]").length')>0,"A document type total is on the page");
+      assert.equal(await b.evaluate('/\\d/.test(document.querySelector("[data-testid=document-totals]").textContent)'),false,"No document total shows a number after a failed read");
     }
     if(route==="/dashboard/boarding")assert.equal(await b.evaluate(
       'Array.from(document.querySelectorAll("[data-testid^=kpi-]")).map(e=>/\\d/.test(e.innerText)||!e.innerText.includes("—")).filter(Boolean).length'),0,"A failed read never shows a count");
@@ -855,7 +857,7 @@ try {
   await b.navigate(`/dashboard/contacts/${dueContact.id}?area=lifecycle&section=rfis`);
   await b.waitFor(new RegExp(dueSubject));
   await b.click(`[data-testid="button-edit-rfi-${dueRow.id}"]`);
-  await b.waitFor(/Edit Request/);
+  await b.waitFor(/Edit request/);
   assert.equal(await b.evaluate('document.querySelector("[data-testid=input-rfi-due-date]").value'),"2026-10-08");
   const changedDueSubject=`${h.prefix} precise due subject changed`;
   const dueRequestsStart=b.requests.length;
@@ -928,7 +930,7 @@ try {
   await b.navigate("/dashboard/support-hub?tab=review-queue&reviewView=pending");
   await b.waitFor(new RegExp(`${h.prefix} pending review read`));
   const reviewTrigger=`[data-testid="button-open-review-${reviewFixtures[0].id}"]`;
-  await b.click(reviewTrigger);await b.waitFor(new RegExp(`Quiz Lead — ${h.prefix} pending review read`));
+  await b.click(reviewTrigger);await b.waitFor(new RegExp(`Quiz lead: ${h.prefix} pending review read`));
   async function reviewKey(key:"Escape"|"Enter"){
     const code=key==="Escape"?27:13;
     for(const type of ["keyDown","keyUp"])await b.call("Input.dispatchKeyEvent",{type,key,code:key,windowsVirtualKeyCode:code,nativeVirtualKeyCode:code,
@@ -942,12 +944,12 @@ try {
     await new Promise(resolve=>setTimeout(resolve,50));
   }
   assert.equal(await b.evaluate(`document.activeElement?.getAttribute("data-testid")`),`button-open-review-${reviewFixtures[0].id}`);
-  await reviewKey("Enter");await b.waitFor(new RegExp(`Quiz Lead — ${h.prefix} pending review read`));
-  await b.click('[data-testid="button-approve"]');await b.waitFor(/Confirm Approval/);
+  await reviewKey("Enter");await b.waitFor(new RegExp(`Quiz lead: ${h.prefix} pending review read`));
+  await b.click('[data-testid="button-approve"]');await b.waitFor(/Approve this submission\?/);
   assert.equal(await b.evaluate(`(async()=>{
     for(let i=0;i<100;i++){
       const modal=Array.from(document.querySelectorAll('[role="dialog"]')).find(e=>
-        e.getAttribute("data-state")==="open"&&e.textContent.includes("Confirm Approval"));
+        e.getAttribute("data-state")==="open"&&e.textContent.includes("Approve this submission?"));
       if(modal?.contains(document.activeElement)){
         await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
         return true;
@@ -957,7 +959,7 @@ try {
     return false;
   })()`),true,"Nested modal opening focus must settle before its single Escape");
   await reviewKey("Escape");
-  for(let attempt=0;attempt<30&&await b.evaluate('Array.from(document.querySelectorAll("[role=dialog]")).some(el=>el.textContent.includes("Confirm Approval"))');attempt++)
+  for(let attempt=0;attempt<30&&await b.evaluate('Array.from(document.querySelectorAll("[role=dialog]")).some(el=>el.textContent.includes("Approve this submission?"))');attempt++)
     await new Promise(resolve=>setTimeout(resolve,50));
   assert.equal(await b.evaluate('!!document.querySelector("[data-testid=sheet-review-record]")'),true,"First Escape closes only nested confirmation");
   assert.equal(await b.evaluate('document.activeElement?.getAttribute("data-testid")'),"button-approve");
@@ -981,7 +983,7 @@ try {
     "docs/certification/stage3-c4/browser",{realInput:true});
   await b.navigate("/dashboard/my-earnings");
   await settleStaffTour("agent");
-  await b.waitFor(/My Earnings/);
+  await b.waitFor(/My earnings/);
   await b.waitFor(/0\.30/);
   assert.equal(await b.evaluate('document.body.innerText.includes("$9,999")'),false,"Own earnings never include another agent's ledger");
   assert.equal(await b.evaluate('document.querySelectorAll("h1").length'),1);
@@ -992,7 +994,7 @@ try {
   assert.ok(agentLinks.every((a:any)=>a.height>=44));
   await b.screenshot("agent-earnings-scoped-links");
   await b.click('[data-testid="agent-reports-navigation"] a[href="/dashboard/leaderboard"]');
-  await b.waitFor(/Team Leaderboard/);
+  await b.waitFor(/Team leaderboard/);
   await b.waitFor(/deals loaded/);
   assert.equal(await b.evaluate('document.querySelectorAll("h1").length'),1);
   assert.equal(await b.evaluate('document.querySelector(\'[data-testid="agent-reports-navigation"] a[aria-current="page"]\').getAttribute("href")'),"/dashboard/leaderboard");

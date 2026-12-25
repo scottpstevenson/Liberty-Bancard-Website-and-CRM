@@ -40,7 +40,7 @@ const GOAL_FIELDS = [
   { key: "weekly_deals", label: "Deals won per week", placeholder: "10" },
   { key: "weekly_proposals", label: "Proposals sent per week", placeholder: "25" },
   { key: "weekly_statements", label: "Statements received per week", placeholder: "30" },
-  { key: "gross_margin_pct", label: "Gross margin (%)", placeholder: "35" },
+  { key: "gross_margin_pct", label: "Gross margin (% of monthly volume)", placeholder: "0.75", step: "0.01" },
   { key: "rep_deals_closed", label: "Deals won per rep, per week", placeholder: "3" },
 ];
 
@@ -71,7 +71,7 @@ function GoalModal({ onClose, currentGoals }: { onClose: () => void; currentGoal
           {GOAL_FIELDS.map(f => (
             <div key={f.key} className="space-y-1">
               <Label htmlFor={`goal-${f.key}`}>{f.label}</Label>
-              <Input id={`goal-${f.key}`} type="number" min={0} placeholder={f.placeholder} value={values[f.key]} onChange={e => setValues(v => ({ ...v, [f.key]: e.target.value }))} />
+              <Input id={`goal-${f.key}`} type="number" min={0} step={"step" in f ? f.step : 1} placeholder={f.placeholder} value={values[f.key]} onChange={e => setValues(v => ({ ...v, [f.key]: e.target.value }))} />
             </div>
           ))}
         </div>
@@ -139,7 +139,7 @@ export default function Executive() {
         <CardContent><ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{trackedGoals.map(g => {
           const show = (n: number) => g.key === "weekly_revenue" ? formatMoney(Math.round(n)) : g.key === "gross_margin_pct" ? `${n}%` : n.toLocaleString("en-US");
           const unknown = g.key === "gross_margin_pct" ? !marginKnown : g.key === "weekly_revenue" ? b.wonDeals > 0 && b.wonVolumeMissing === b.wonDeals : ["weekly_proposals", "weekly_statements"].includes(g.key) && !b.activityDays;
-          return <li key={g.key} className="space-y-1 text-sm"><p className="flex justify-between gap-2"><span>{g.label}</span><span className="tabular-nums">{unknown ? "Not recorded" : show(g.actual)} of {show(g.goal)}</span></p>{!unknown && <><Progress value={Math.min(g.pct, 100)} className="h-2" aria-label={`${g.label}: ${g.pct}% of goal`} /><p className="text-xs text-muted-foreground">{g.pct}% · {GOAL_LABEL[g.status]}</p></>}</li>;
+          return <li key={g.key} className="space-y-1 text-sm"><p className="flex justify-between gap-2"><span>{g.label}</span><span className="tabular-nums">{unknown ? `Not recorded, goal ${show(g.goal)}` : `${show(g.actual)} of ${show(g.goal)}`}</span></p>{!unknown && <><Progress value={Math.min(g.pct, 100)} className="h-2" aria-label={`${g.label}: ${g.pct}% of goal`} /><p className="text-xs text-muted-foreground">{g.pct}% · {GOAL_LABEL[g.status]}</p></>}</li>;
         })}</ul></CardContent>
       </Card>}
 

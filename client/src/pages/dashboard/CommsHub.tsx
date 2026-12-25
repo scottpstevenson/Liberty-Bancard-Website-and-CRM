@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Mail, MessageSquare, Phone, Voicemail, Globe, RefreshCw, Loader2, AlertTriangle, Reply, Send, CheckCircle2, Link2, Inbox } from "lucide-react";
 import { apiRequest, protectedContextToken } from "@/lib/queryClient";
+import { requestProblem } from "@/lib/request-problem";
 import { useToast } from "@/hooks/use-toast";
 import { INBOX_FEED_REFRESH_MS, inboxForegroundRefresh, selectedFeedStamp } from "@/lib/inbox-refresh";
 import { useAuth } from "@/hooks/use-auth";
@@ -223,7 +224,7 @@ function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) 
       const response = await apiRequest("GET", `/api/live-chat/contacts/search?q=${encodeURIComponent(linkSearch)}`, undefined, undefined, signal);
       const rows = await response.json();
       if (!Array.isArray(rows) || rows.some(row => !Number.isSafeInteger(row?.id) || row.id <= 0)) {
-        throw new Error("Contact search returned an invalid result; no empty result is inferred.");
+        throw new Error("Contact search did not work.");
       }
       return rows;
     },
@@ -245,8 +246,17 @@ function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) 
     onError: (error: any, _contactId, submitted) => {
       if (submitted?.context === protectedContextToken() &&
         submitted.sourceId === inboxWorkspaceState(window.location.search).thread)
-        toast({ title: "Could not link chat", description: error.message, variant: "destructive" });
+        toast({ title: "The chat was not linked", description: requestProblem(error, "Try again."), variant: "destructive" });
     },
+  });
+
+  const chatStatus = useMutation({
+    mutationFn: async (status: "active" | "closed") => (await apiRequest("PATCH", `/api/live-chat/sessions/${chatId}`, { status })).json(),
+    onSuccess: (_result, status) => {
+      toast({ title: status === "closed" ? "Chat closed" : "Chat reopened" });
+      queryClient.invalidateQueries({ queryKey: ["/api/inbox/items"] });
+    },
+    onError: (error, status) => toast({ title: status === "closed" ? "The chat was not closed" : "The chat was not reopened", description: requestProblem(error, "Try again."), variant: "destructive" }),
   });
 
   const canReply = !!item.contactId && item.channel !== "voicemail";
@@ -340,7 +350,7 @@ function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) 
                         "w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold shrink-0",
                         isAgent ? "bg-foreground text-background" : "bg-sky-100 dark:bg-sky-900/30 text-sky-700 dark:text-sky-400"
                       )}>
-                        {isAgent ? "A" : "V"}
+                        <span aria-hidden="true">{isAgent ? "L" : (msg.senderName || item.contactName || "V").trim().charAt(0).toUpperCase()}</span>
                       </div>
                       <div className="max-w-[75%]">
                         <div className={cn(
@@ -350,7 +360,7 @@ function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) 
                           {msg.content}
                         </div>
                         <p className={cn("text-xs text-muted-foreground mt-0.5", isAgent ? "text-right" : "text-left")}>
-                          {msg.senderName || (isAgent ? "Agent" : "Visitor")} · {formatTime(msg.createdAt)}
+                          {msg.senderName || (isAgent ? "Liberty Bancard" : "Visitor")} · {formatTime(msg.createdAt)}
                         </p>
                       </div>
                     </div>
@@ -415,7 +425,7 @@ function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) 
           </div>
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs text-muted-foreground">
-              {draft.error ? `Draft issue: ${draft.error}` : draft.savedAt ? `Saved ${formatDistanceToNow(new Date(draft.savedAt), { addSuffix: true })}` : "Not sent yet"}
+              {draft.error ? `Not saved. ${draft.error}` : draft.savedAt ? `Saved ${formatDistanceToNow(new Date(draft.savedAt), { addSuffix: true })}` : "Not sent yet"}
             </p>
             <Button variant="outline" className="min-h-11" disabled={!replyText.trim() || !draft.ready || draft.loading || draft.save.isPending}
               onClick={() => draft.save.mutate({ subject: item.subject || `Re: Your inquiry`, body: replyText }, { onSuccess: () => { if (unsavedReplies.get(replyKey) === replyText) unsavedReplies.delete(replyKey); } })}
@@ -440,12 +450,14 @@ function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) 
         <div className="mt-4">
           <div className="flex gap-2 flex-wrap">
             {canLinkAnonymousChat && (
-              <div className="w-full rounded-md border border-amber-200 bg-amber-50 p-3 space-y-2 dark:border-amber-800 dark:bg-amber-950/30" data-testid="live-chat-link-contact">
-                <p className="text-xs font-medium text-amber-900 dark:text-amber-200">Link this anonymous chat before handing it to an agent.</p>
+              <div className="w-full shrink-0 space-y-2 border-t pt-4 [&>*]:max-w-[68ch]" data-testid="live-chat-link-contact">
+                <h3 className="text-sm font-semibold">Link this visitor to a contact</h3>
+                <p className="text-sm text-muted-foreground">An agent can see the chat only after it is linked.</p>
                 <Input
                   value={linkSearch}
                   onChange={(event) => setLinkSearch(event.target.value)}
                   placeholder="Search contact name or email"
+                  aria-label="Search contacts to link"
                   className="min-h-11 bg-background text-base md:text-sm"
                   data-testid="live-chat-contact-search"
                 />
@@ -465,31 +477,19 @@ function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) 
                 ))}
                 {contactSearch.isError && <p role="alert" className="text-xs text-destructive">Contact search did not work. <button type="button" className="underline" onClick={() => void contactSearch.refetch()}>Retry</button></p>}
                 {contactSearch.isLoading && <p role="status" className="text-xs text-muted-foreground">Searching…</p>}
+                {contactSearch.data?.length === 0 && <p role="status" className="text-sm text-muted-foreground">No contact matches. Try another name or email.</p>}
               </div>
             )}
-            {item.liveChatStatus === "active" && chatId && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="min-h-11 text-sm gap-1"
-                onClick={async () => {
-                  try {
-                    await apiRequest("PATCH", `/api/live-chat/sessions/${chatId}`, { status: "closed" });
-                    toast({ title: "Chat closed" });
-                    queryClient.invalidateQueries({ queryKey: ["/api/inbox/items"] });
-                  } catch {
-                    toast({ title: "The chat was not closed", variant: "destructive" });
-                  }
-                }}
-              >
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                Close chat
+            {chatId && (item.liveChatStatus === "active" || item.liveChatStatus === "closed") && (
+              <Button variant="outline" size="sm" className="min-h-11 self-start text-sm gap-1" disabled={chatStatus.isPending} data-testid="button-chat-status"
+                onClick={() => chatStatus.mutate(item.liveChatStatus === "active" ? "closed" : "active")}>
+                {item.liveChatStatus === "active" ? <><CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" /> Close chat</> : <><MessageSquare className="w-3.5 h-3.5" aria-hidden="true" /> Reopen chat</>}
               </Button>
             )}
             {item.pageUrl && (
               <span className="text-xs text-muted-foreground flex items-center gap-1">
-                <Globe className="w-3 h-3" />
-                {item.pageUrl}
+                <Globe className="w-3 h-3" aria-hidden="true" />
+                Started on {item.pageUrl === "/" ? "the home page" : item.pageUrl}
               </span>
             )}
           </div>
@@ -717,7 +717,7 @@ function ContactInbox() {
           </p>
         )}
         {unconnectedSources.length > 0 && <p className="text-xs text-amber-700 dark:text-amber-300" data-testid="inbox-partial-state">Not connected: {unconnectedSources.map(item => inboxSourceLabel(item.source)).join(", ")}.</p>}
-        {workspace.issues?.map((issue, index) => <p key={`${issue.key}-${index}`} className="mt-1 text-xs text-amber-700 dark:text-amber-300" role="status">{issue.reason}</p>)}
+        {workspace.issues?.map((issue, index) => <p key={`${issue.key}-${index}`} className="mt-1 text-xs text-amber-700 dark:text-amber-300" role="status">{/: (invalid|conflicting)/.test(issue.reason) ? "This link asks for a view that does not exist, so all messages are shown." : issue.reason}</p>)}
       </div>
 
       <InboxPanes open={showPanel} list={<>
@@ -738,7 +738,7 @@ function ContactInbox() {
                 <p className="text-sm text-foreground">
                   {search ? wholeInbox ? "No saved messages match your search" : "No loaded messages match your search" : filters.sender === "unknown" ? "No messages from unknown senders" : "No messages in this view"}
                 </p>
-                {inboxDegraded && <p className="mt-1 text-sm text-muted-foreground">{failedSources.length > 0 ? `${failedSources.join(", ")} could not be loaded, so this may not be everything.` : historyLoading ? "Older messages are still loading, so this may not be everything." : "Some sources are not connected, so this may not be everything."}</p>}
+                {inboxDegraded && <p className="mt-1 text-sm text-muted-foreground">{failedSources.length > 0 ? `${failedSources.join(", ")} could not be loaded, so this may not be everything.` : historyLoading ? "Older messages are not in this list yet, so this may not be everything." : "Some sources are not connected, so this may not be everything."}</p>}
                 {search && !wholeInbox && <Button variant="outline" className="mt-3 min-h-11" onClick={() => setSearchAll(search.trim())} data-testid="button-search-all">Search all messages</Button>}
                 {inboxDegraded && <Button variant="outline" className="mt-3 ml-2 min-h-11" onClick={() => void refetch()} data-testid="button-inbox-retry">Try again</Button>}
               </div>

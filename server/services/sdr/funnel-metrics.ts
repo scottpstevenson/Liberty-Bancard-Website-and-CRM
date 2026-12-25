@@ -724,7 +724,9 @@ export async function getOperatorKpis(range: string = "today"): Promise<any> {
         AND ${dailyFunnelMetrics.vertical} IS NULL AND ${dailyFunnelMetrics.state} IS NULL AND ${dailyFunnelMetrics.sourceType} IS NULL`
   );
 
-  const m = metricsRows[0] || {};
+  // Postgres returns sums as text: turn them into numbers before adding, or 0 + 0 + 0 reads "000".
+  const numbers = <T extends object>(row: T | undefined) => Object.fromEntries(Object.entries(row ?? {}).map(([key, value]) => [key, Number(value) || 0])) as Record<keyof T, number>;
+  const m = numbers(metricsRows[0]);
   const totalSent = (m.emailsSent || 0) + (m.smsSent || 0) + (m.callsMade || 0);
   const totalContacted = totalSent;
 
@@ -735,8 +737,8 @@ export async function getOperatorKpis(range: string = "today"): Promise<any> {
     sql`${identityPerformanceDaily.date} >= ${startDate} AND ${identityPerformanceDaily.date} <= ${endDate}`
   );
 
-  const bd = bounceData[0] || {};
-  const bounceRate = (bd.totalSent || 0) > 0 ? Math.round(((bd.totalBounced || 0) / (bd.totalSent || 1)) * 1000) / 10 : 0;
+  const bd = numbers(bounceData[0]);
+  const bounceRate = (bd.totalSent || 0) > 0 ? Math.round(((bd.totalBounced || 0) / (bd.totalSent || 1)) * 1000) / 10 : null;
 
   const identities = await db.select().from(sendingIdentities);
   const activeIdentities = identities.filter(i => i.isActive);
@@ -766,13 +768,13 @@ export async function getOperatorKpis(range: string = "today"): Promise<any> {
     closedWon: m.closedWon || 0,
     closedLost: m.closedLost || 0,
     bounceRate,
-    replyRate: totalContacted > 0 ? Math.round(((m.replies || 0) / totalContacted) * 1000) / 10 : 0,
-    positiveIntentRate: (m.replies || 0) > 0 ? Math.round(((m.positiveReplies || 0) / (m.replies || 1)) * 100) : 0,
-    bookedCallRate: totalContacted > 0 ? Math.round(((m.meetingsBooked || 0) / totalContacted) * 1000) / 10 : 0,
-    sendSuccessRate: (bd.totalSent || 0) > 0 ? Math.round((((bd.totalSent || 0) - (bd.totalBounced || 0)) / (bd.totalSent || 1)) * 1000) / 10 : 100,
+    replyRate: totalContacted > 0 ? Math.round(((m.replies || 0) / totalContacted) * 1000) / 10 : null,
+    positiveIntentRate: (m.replies || 0) > 0 ? Math.round(((m.positiveReplies || 0) / (m.replies || 1)) * 100) : null,
+    bookedCallRate: totalContacted > 0 ? Math.round(((m.meetingsBooked || 0) / totalContacted) * 1000) / 10 : null,
+    sendSuccessRate: (bd.totalSent || 0) > 0 ? Math.round((((bd.totalSent || 0) - (bd.totalBounced || 0)) / (bd.totalSent || 1)) * 1000) / 10 : null,
     activeIdentities: activeIdentities.length,
     pausedSystems: pausedIdentities.length,
-    stuckLeadsCount: stuckLeads[0]?.count || 0,
+    stuckLeadsCount: Number(stuckLeads[0]?.count) || 0,
   };
 }
 

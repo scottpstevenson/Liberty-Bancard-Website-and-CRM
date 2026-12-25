@@ -37,11 +37,14 @@ const words = (node: Element | null) => (node?.textContent ?? "").replace(/\s+/g
 export function labelTable(table: HTMLTableElement) {
   if (table.closest(OWN_LAYOUT)) return;
   const heads = Array.from(table.tHead?.rows[(table.tHead?.rows.length ?? 1) - 1]?.cells ?? []);
-  if (heads.length < 3) return;
+  if (heads.length < 2) return;
   if (!table.hasAttribute("data-phone-rows")) {
     const box = table.parentElement;
     if (!box || box.clientWidth === 0) return;
-    if (table.scrollWidth <= box.clientWidth + 2 && table.getBoundingClientRect().width <= box.clientWidth + 2) return;
+    // A container that grew with its table fits it exactly, and the page still cuts both off. Measure against the page too.
+    const frame = table.closest<HTMLElement>("[role=dialog],#liberty-main")?.getBoundingClientRect();
+    const spills = !!frame && frame.width > 0 && table.getBoundingClientRect().right > frame.right + 2;
+    if (!spills && table.scrollWidth <= box.clientWidth + 2 && table.getBoundingClientRect().width <= box.clientWidth + 2) return;
     table.setAttribute("data-phone-rows", "");
     table.setAttribute("role", "table");
     // A table that touches its card's border needs its own side padding.

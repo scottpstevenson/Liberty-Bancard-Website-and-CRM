@@ -1,3 +1,5 @@
+import { formatPhone, plural } from "@shared/crm-format";
+import { ReadProblem } from "@/components/crm/ReadAge";
 import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -24,7 +26,7 @@ interface MerchantContactRow {
 export function LeadContactsPanel() {
   const [search, setSearch] = useState("");
 
-  const { data, isLoading } = useQuery<MerchantContactRow[]>({
+  const { data, isLoading, isError, error, refetch } = useQuery<MerchantContactRow[]>({
     queryKey: ["/api/sdr/merchant-contacts"],
   });
 
@@ -51,26 +53,29 @@ export function LeadContactsPanel() {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
+        <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" aria-hidden />
+        <span className="ml-2 text-sm text-muted-foreground" role="status">Loading…</span>
       </div>
     );
   }
+  if (isError) return <ReadProblem error={error} subject="People found" onRetry={() => void refetch()} testId="sdr-people-problem" />;
 
   return (
     <div className="space-y-4" data-testid="panel-lead-contacts">
-      <div className="flex items-center gap-3">
-        <div className="relative flex-1 max-w-sm">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="relative w-full flex-1 sm:max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <Input
             className="pl-9"
-            placeholder="Search by business, contact, email..."
+            placeholder="Business, name or email"
+            aria-label="Search people found"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             data-testid="input-contacts-search"
           />
         </div>
         <span className="text-sm text-muted-foreground" data-testid="text-contacts-count">
-          {contacts.length} contact{contacts.length !== 1 ? "s" : ""} across {Object.keys(grouped).length} lead{Object.keys(grouped).length !== 1 ? "s" : ""}
+          {plural(filtered.length, "person", "people")} at {plural(Object.keys(grouped).length, "business", "businesses")}
         </span>
       </div>
 
@@ -78,8 +83,8 @@ export function LeadContactsPanel() {
         <Card>
           <CardContent className="p-8 text-center text-muted-foreground" data-testid="text-no-contacts">
             <Contact className="w-8 h-8 mx-auto mb-2 opacity-50" />
-            <div className="font-medium">No contacts found</div>
-            <div className="text-xs mt-1">Apollo contacts will appear here once leads are enriched</div>
+            <div className="font-medium">{search ? "Nobody matches your search" : "No people found yet"}</div>
+            <div className="text-xs mt-1">{search ? "Try a different name, business or email." : "People appear here after a lookup finds them."}</div>
           </CardContent>
         </Card>
       ) : (
@@ -97,12 +102,12 @@ export function LeadContactsPanel() {
                     </CardTitle>
                     <div className="flex items-center gap-2">
                       {isApollo && (
-                        <Badge className="bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200 text-xs font-medium" data-testid={`badge-apollo-${first.merchantId}`}>
+                        <Badge variant="secondary" className="text-xs" data-testid={`badge-apollo-${first.merchantId}`}>
                           Apollo
                         </Badge>
                       )}
                       <Badge variant="outline" className="text-xs">
-                        {rows.length} contact{rows.length !== 1 ? "s" : ""}
+                        {plural(rows.length, "person", "people")}
                       </Badge>
                     </div>
                   </div>
@@ -119,7 +124,7 @@ export function LeadContactsPanel() {
                           <Users className="w-3.5 h-3.5 text-muted-foreground shrink-0 mt-0.5" />
                           <div>
                             <div className="text-sm font-medium leading-tight" data-testid={`text-contact-name-${contact.contactId}`}>
-                              {contact.contactName || "—"}
+                              {contact.contactName || "Name not recorded"}
                             </div>
                             {contact.title && (
                               <div className="text-xs text-muted-foreground" data-testid={`text-contact-title-${contact.contactId}`}>
@@ -134,7 +139,7 @@ export function LeadContactsPanel() {
                             <Mail className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
                             <a
                               href={`mailto:${contact.email}`}
-                              className="text-blue-600 dark:text-blue-400 hover:underline truncate"
+                              className="text-primary underline underline-offset-2 truncate"
                               data-testid={`link-contact-email-${contact.contactId}`}
                             >
                               {contact.email}
@@ -146,7 +151,7 @@ export function LeadContactsPanel() {
                           <div className="flex items-center gap-1.5 text-sm">
                             <Phone className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
                             <span data-testid={`text-contact-phone-${contact.contactId}`}>
-                              {contact.directPhone || contact.mobile}
+                              {formatPhone(contact.directPhone || contact.mobile)}
                             </span>
                           </div>
                         )}
@@ -154,11 +159,11 @@ export function LeadContactsPanel() {
                         <div className="flex items-center gap-1.5 ml-auto">
                           {contact.primaryContactFlag && (
                             <Badge className="text-xs bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200" data-testid={`badge-primary-${contact.contactId}`}>
-                              Primary
+                              Main contact
                             </Badge>
                           )}
                           {isApollo && (
-                            <Badge className="text-xs bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200" data-testid={`badge-contact-apollo-${contact.contactId}`}>
+                            <Badge variant="secondary" className="text-xs" data-testid={`badge-contact-apollo-${contact.contactId}`}>
                               Apollo
                             </Badge>
                           )}

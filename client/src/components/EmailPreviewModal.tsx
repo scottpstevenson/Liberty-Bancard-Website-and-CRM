@@ -1,3 +1,4 @@
+import { plainLabel } from "@/lib/plain-label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { Info } from "lucide-react";
@@ -23,11 +24,12 @@ function escapeHtml(str: string): string {
 
 function substituteMergeTags(
   template: string,
-  samples: Record<string, string>
+  samples: Record<string, string>,
+  format: "html" | "text" = "html"
 ): string {
   return template.replace(/\{\{(\w+)\}\}/g, (match, tagName) => {
     if (Object.prototype.hasOwnProperty.call(samples, tagName)) {
-      return escapeHtml(samples[tagName]);
+      return format === "html" ? escapeHtml(samples[tagName]) : samples[tagName];
     }
     return match;
   });
@@ -51,8 +53,8 @@ export function EmailPreviewContent({
   className = "",
 }: EmailPreviewContentProps) {
   const samples = { ...DEFAULT_MERGE_TAG_SAMPLES, ...mergeTagSamples };
-  const previewSubject = subject ? substituteMergeTags(subject, samples) : "";
-  const previewBody = substituteMergeTags(body || "", samples);
+  const previewSubject = subject ? substituteMergeTags(subject, samples, "text") : "";
+  const previewBody = substituteMergeTags(body || "", samples, contentType);
   const isHtml = contentType === "html";
 
   const iframeSrcDoc = isHtml
@@ -65,7 +67,7 @@ export function EmailPreviewContent({
     <div className={`flex flex-col gap-3 ${className}`}>
       {previewSubject && (
         <div className="space-y-1">
-          <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide">
+          <p className="text-sm text-muted-foreground">
             Subject
           </p>
           <p
@@ -79,12 +81,12 @@ export function EmailPreviewContent({
 
       {hasNoContent ? (
         <p className="text-sm text-muted-foreground italic py-4 text-center" data-testid="preview-no-content">
-          No previewable content for this step type.
+          There is no message to preview.
         </p>
       ) : (
         <div className="flex flex-col gap-1">
           {subject !== undefined && (
-            <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide">
+            <p className="text-sm text-muted-foreground">
               Body
             </p>
           )}
@@ -98,10 +100,10 @@ export function EmailPreviewContent({
             />
           ) : (
             <pre
-              className="w-full rounded border bg-muted/40 p-3 text-sm overflow-auto whitespace-pre-wrap font-mono min-h-[80px]"
+              className="w-full rounded border bg-muted/40 p-3 text-sm overflow-auto whitespace-pre-wrap min-h-[80px]"
               data-testid="preview-body-text"
             >
-              {escapeHtml(previewBody)}
+              {previewBody}
             </pre>
           )}
         </div>
@@ -111,9 +113,7 @@ export function EmailPreviewContent({
         <div className="flex items-start gap-2 rounded border border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/20 px-3 py-2 text-xs text-amber-700 dark:text-amber-300 shrink-0">
           <Info className="w-3.5 h-3.5 mt-0.5 shrink-0" />
           <span>
-            Preview only — compliance footer injected at send time. Sample
-            values used: firstName=&quot;Alex&quot;,
-            companyName=&quot;Your Business&quot;.
+            Preview only. The name and business are made up, and the unsubscribe footer is added when the email is sent.
           </span>
         </div>
       )}
@@ -156,7 +156,7 @@ function AssetFinalPreview({ asset }: { asset: NonNullable<EmailPreviewModalProp
     <div className="space-y-2" data-testid="asset-final-preview">
       {d.asset && (
         <p className="text-xs text-muted-foreground" data-testid="asset-preview-path">
-          {d.asset.assetName}, step {d.asset.stepOrder}. Path: {d.asset.path}{d.asset.signature ? `. Signature: ${d.asset.signature}` : ""}.
+          {d.asset.assetName}, step {d.asset.stepOrder}{/Gmail/.test(d.asset.path) ? ". Sent through Gmail" : /SMTP/.test(d.asset.path) ? ". Sent through the outreach mail server" : ""}{d.asset.signature ? `. Signature: ${plainLabel(d.asset.signature)}` : ""}.
         </p>
       )}
       {d.warnings.map((w) => <p key={w} role="status" className="text-xs rounded-md border border-amber-300 bg-amber-50 text-amber-900 p-2" data-testid="asset-preview-warning">{w}</p>)}
@@ -182,9 +182,9 @@ export default function EmailPreviewModal({
       <DialogContent className="max-w-2xl max-h-[80vh] flex flex-col">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            {showAsSent ? "Message as sent" : "Email Preview"}
+            {showAsSent ? "Message as sent" : "Email preview"}
             <Badge variant="outline" className="text-xs font-normal">
-              {showAsSent ? "Simulation, sample recipient" : "Sample data substituted"}
+              {showAsSent ? "Made-up recipient" : "Made-up name and business"}
             </Badge>
           </DialogTitle>
         </DialogHeader>

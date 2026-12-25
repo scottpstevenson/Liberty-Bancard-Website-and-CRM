@@ -4,11 +4,10 @@ import { queryClient, protectedScope } from "@/lib/queryClient";
 import { useAuth } from "@/hooks/use-auth";
 import { useLocation } from "wouter";
 import { useOfflineQueue } from "@/hooks/use-offline-queue";
-import {
-  Phone, CheckSquare, Calendar, ChevronRight, Plus, Zap,
-  TrendingUp, Clock, AlertTriangle, User, FileText, Loader2,
-  WifiOff, RefreshCw, MapPin,
-} from "lucide-react";
+import { Calendar, ChevronRight, Zap, MapPin } from "lucide-react";
+import { MobileHeader, CompleteButton } from "./mobile-parts";
+import { countText } from "@/lib/plain-label";
+import { plural } from "@shared/crm-format";
 import MobileQuickLog from "./MobileQuickLog";
 import type { Task } from "@shared/schema";
 import { useWorkCommands, invalidateWorkFacts } from "@/hooks/use-work-commands";
@@ -64,28 +63,13 @@ export default function MobileHome() {
   const {
     data: contactsData,
     isError: contactsError,
-    isFetching: contactsFetching,
+    isLoading: contactsLoading,
     refetch: refetchContacts,
-    dataUpdatedAt: contactsUpdatedAt,
   } = useContactsFacets({ recordClass: "production" });
 
-  const {
-    data: dealsData,
-    isError: dealsError,
-    isFetching: dealsFetching,
-    refetch: refetchDeals,
-    dataUpdatedAt: dealsUpdatedAt,
-  } = useQuery<{ data: any[]; total: number }>({
-    queryKey: ["/api/deals"],
-    queryFn: async ({signal}) => {
-      const data=await (await apiRequest("GET","/api/deals",undefined,undefined,signal)).json();
-      if(!data || !Array.isArray(data.data) || !Number.isSafeInteger(data.total) || data.total<0 ||
-        !data.data.every((row:any)=>row && Number.isSafeInteger(row.id) && typeof row.pipeline==="string" && typeof row.stage==="string")) {
-        throw new Error("Authorized deal page unavailable");
-      }
-      return data;
-    },
-    retry: false,
+  // Counted by the server over every deal this person can open, so the number is a total and not one page of the list.
+  const { data: sales, isLoading: salesLoading, isError: salesError, refetch: retrySales } = useQuery<{ pipeline: { totalActive: number } }>({
+    queryKey: ["/api/kpi/summary"], staleTime: 60_000, retry: false,
   });
 
   const { data: fieldStatus } = useQuery<{ enabled: boolean; eligible: boolean }>({
@@ -106,8 +90,7 @@ export default function MobileHome() {
   const todayTasks = tasks.filter(t => isPendingTask(t) && (isToday(t.dueDate as any) || isOverdue(t)));
   const overdueTasks = todayTasks.filter(isOverdue);
   const appointments = (appointmentsData?.appointments || []).slice(0, 3);
-  // Only compute from real data — never silently show 0 when the API failed.
-  const activeDeals = dealsData?.data?.filter((d: any) => d.pipeline === "sales" && d.stage !== "Closed Won" && d.stage !== "Closed Lost") ?? null;
+  const dueTasks = [...todayTasks].sort((x, y) => new Date(x.dueDate as any).getTime() - new Date(y.dueDate as any).getTime());
 
   const { executeOrQueue } = useOfflineQueue();
   const [completingIds, setCompletingIds] = useState<Set<number>>(new Set());
@@ -119,95 +102,46 @@ export default function MobileHome() {
     const submittedActor=actorContext;
     const task = tasks.find(t => t.id === id);
     if (!task || !Number.isInteger(task.authorityFence)) {
-      return toast({ title: "Work version unavailable", description: "Reload before completing this task.", variant: "destructive" });
+      return toast({ title: "Task not completed", description: "Reload the page, then try again.", variant: "destructive" });
     }
     setCompletingIds(prev => new Set(prev).add(id));
     try {
       const result = await executeOrQueue("PUT", `/api/tasks/${id}`, workCommands.edit(task, { status: "completed" }), invalidateWorkFacts);
       if(actorRef.current!==submittedActor)return;
-      toast({ title: result.ok ? "Task completed" : result.queued ? "Completion queued, not yet saved" : "Completion not saved",
-        description: result.ok ? undefined : result.reason || "Keep the work open until its server confirmation is available.", variant: result.ok || result.queued ? "default" : "destructive" });
+      toast({ title: result.ok ? "Task completed" : result.queued ? "Kept on this phone, not saved yet" : "Task not completed",
+        description: result.ok ? undefined : result.reason || "Check your connection, then try again.", variant: result.ok || result.queued ? "default" : "destructive" });
     } catch (error) {
       if(actorRef.current!==submittedActor)return;
-      toast({ title: "Completion not saved", description: (error as Error).message, variant: "destructive" });
+      toast({ title: "Task not completed", description: (error as Error).message, variant: "destructive" });
     } finally {
       if(actorRef.current===submittedActor)setCompletingIds(prev => { const s = new Set(prev); s.delete(id); return s; });
     }
   }
 
-  const firstName = user?.firstName || "Rep";
+  const counts = [
+    { label: "Tasks due", value: tasksData ? todayTasks.length : null, loading: tasksLoading, failed: tasksError, retry: retryTasks, href: "/mobile/tasks", testId: "text-today-tasks" },
+    { label: "Open deals", value: sales?.pipeline?.totalActive, loading: salesLoading, failed: salesError, retry: retrySales, href: "/mobile/pipeline", testId: "text-active-deals" },
+    { label: "Contacts", value: contactsData?.total, loading: contactsLoading, failed: contactsError, retry: refetchContacts, href: "/mobile/contacts", testId: "text-total-contacts" },
+  ];
 
   return (
     <div className="pb-4">
-      <div className="bg-blue-600 px-4 pt-12 pb-6" style={{ paddingTop: "calc(env(safe-area-inset-top) + 24px)" }}>
-        <p className="text-white text-sm pr-14">Good {getGreeting()},</p>
-        <h1 className="!text-white text-2xl font-bold pr-14" data-testid="text-greeting">{firstName}</h1>
-        <div className="flex gap-3 mt-4">
-          <div className="bg-blue-700/50 rounded-xl p-3 flex-1 text-center">
-            <div className="text-white text-xl font-bold" data-testid="text-today-tasks">
-              {tasksError ? <span aria-label="Task count unavailable">—</span> :
-                tasksLoading ? <Loader2 className="w-5 h-5 mx-auto animate-spin" aria-label="Loading task count" /> : todayTasks.length}
-            </div>
-            <div className="text-white text-xs">Due work loaded</div>
-          </div>
-          <div className="bg-blue-700/50 rounded-xl p-3 flex-1 text-center">
-            {dealsError ? (
-              <button
-                data-testid="button-retry-deals"
-                onClick={() => refetchDeals()}
-                className="w-full flex flex-col items-center gap-0.5 active:opacity-70"
-              >
-                <WifiOff className="w-5 h-5 text-white/70" />
-                <div className="text-white text-xs">Retry</div>
-              </button>
-            ) : (
-              <>
-                <div className="text-white text-xl font-bold" data-testid="text-active-deals">
-                  {dealsFetching && activeDeals === null ? <Loader2 className="w-5 h-5 mx-auto animate-spin opacity-70" /> : (activeDeals?.length ?? "—")}
-                </div>
-                <div className="text-white text-xs">Active sales on page</div>
-              </>
-            )}
-          </div>
-          <div className="bg-blue-700/50 rounded-xl p-3 flex-1 text-center">
-            {contactsError ? (
-              <button
-                data-testid="button-retry-contacts"
-                onClick={() => refetchContacts()}
-                className="w-full flex flex-col items-center gap-0.5 active:opacity-70"
-              >
-                <WifiOff className="w-5 h-5 text-white/70" />
-                <div className="text-white text-xs">Retry</div>
-              </button>
-            ) : (
-              <>
-                <div className="text-white text-xl font-bold" data-testid="text-total-contacts">
-                  {contactsFetching && contactsData === undefined ? <Loader2 className="w-5 h-5 mx-auto animate-spin opacity-70" /> : (contactsData?.total ?? "—")}
-                </div>
-                <div className="text-white text-xs">People · production records</div>
-                <div className="mt-0.5 text-[10px] leading-tight text-white/70" data-testid="text-total-contacts-scope">
-                  Test, demo and synthetic records are not counted here
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-      </div>
+      <MobileHeader title={`Good ${getGreeting()}${user?.firstName ? `, ${user.firstName}` : ""}`} />
 
-      <div className="px-4 -mt-3">
-        <button
-          data-testid="button-quick-log"
-          onClick={() => setQuickLogOpen(true)}
-          className="w-full bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl p-4 flex items-center gap-3 shadow-sm active:scale-95 transition-transform"
-        >
-          <div className="w-10 h-10 bg-blue-600 rounded-xl flex items-center justify-center flex-shrink-0">
-            <Zap className="w-5 h-5 text-white" />
-          </div>
-          <div className="text-left flex-1">
-            <div className="font-semibold text-gray-900 dark:text-white text-sm">Quick Log</div>
-            <div className="text-gray-500 dark:text-gray-400 text-xs">Log a call, send SMS, create task</div>
-          </div>
-          <ChevronRight className="w-5 h-5 text-gray-400" />
+      <div className="px-4 pt-4">
+        <div className="grid grid-cols-3 divide-x rounded-lg border bg-card">
+          {counts.map(({ label, value, loading, failed, retry, href, testId }) => (
+            <button key={label} type="button" onClick={() => failed ? void retry() : setLocation(href)} className="min-h-11 px-3 py-3 text-left active:bg-muted">
+              <span className="block text-xl font-semibold tabular-nums" data-testid={testId}>{loading ? <span aria-label="Loading">…</span> : countText(value)}</span>
+              <span className={`block text-xs ${failed ? "text-destructive" : "text-muted-foreground"}`}>{failed ? `${label}: try again` : label}</span>
+            </button>
+          ))}
+        </div>
+        <p className="mt-1.5 text-xs text-muted-foreground" data-testid="text-total-contacts-scope">Test and demo contacts are not counted.</p>
+        <button type="button" data-testid="button-quick-log" onClick={() => setQuickLogOpen(true)} className="mt-3 flex min-h-14 w-full items-center gap-3 rounded-lg bg-primary px-4 py-2 text-left text-primary-foreground">
+          <Zap className="h-5 w-5 shrink-0" aria-hidden="true" />
+          <span className="flex-1"><span className="block text-sm font-semibold">Quick log</span><span className="block text-xs">Log a call, start a text or add a task</span></span>
+          <ChevronRight className="h-5 w-5" aria-hidden="true" />
         </button>
       </div>
 
@@ -216,15 +150,15 @@ export default function MobileHome() {
           <button
             data-testid="card-field-day"
             onClick={() => setLocation("/mobile/field-day")}
-            className="w-full bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl p-4 flex items-center gap-3 shadow-sm active:scale-95 transition-transform text-left"
+            className="w-full bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl p-4 flex items-center gap-3 shadow-sm text-left"
           >
             <div className="w-10 h-10 bg-green-600 rounded-xl flex items-center justify-center flex-shrink-0">
               <MapPin className="w-5 h-5 text-white" />
             </div>
             <div className="flex-1 min-w-0">
-              <div className="font-semibold text-gray-900 dark:text-white text-sm">Field Day</div>
+              <div className="font-semibold text-gray-900 dark:text-white text-sm">Field day</div>
               {fieldRouteLoading ? (
-                <div className="text-gray-400 text-xs mt-0.5">Loading…</div>
+                <div className="text-gray-500 dark:text-gray-400 text-xs mt-0.5">Loading…</div>
               ) : fieldRoute?.route ? (() => {
                 const stops = fieldRoute.stops ?? [];
                 const assigned = stops.length;
@@ -237,12 +171,12 @@ export default function MobileHome() {
                     <span data-testid="field-day-assigned" className="font-medium">{assigned}</span>
                     <span className="mx-1">stops done</span>
                     {remaining > 0 && (
-                      <span className="text-gray-400">· {remaining} remaining</span>
+                      <span>, {remaining} to go</span>
                     )}
                   </div>
                 );
               })() : (
-                <div className="text-gray-400 text-xs mt-0.5">No route today — contact your manager.</div>
+                <div className="text-gray-500 dark:text-gray-400 text-xs mt-0.5">No route today. Ask your manager for one.</div>
               )}
             </div>
             <ChevronRight className="w-5 h-5 text-gray-400 flex-shrink-0" />
@@ -250,87 +184,36 @@ export default function MobileHome() {
         </div>
       )}
 
-      {!tasksError && overdueTasks.length > 0 && (
-        <div className="px-4 mt-4">
-          <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-2xl p-4" data-testid="card-overdue-tasks">
-            <div className="flex items-center gap-2 mb-3">
-              <AlertTriangle className="w-4 h-4 text-red-600 dark:text-red-400" />
-              <span className="font-semibold text-red-700 dark:text-red-400 text-sm">{overdueTasks.length} Overdue Task{overdueTasks.length !== 1 ? "s" : ""}</span>
-            </div>
-            <div className="space-y-2">
-              {overdueTasks.slice(0, 3).map(task => (
-                <div key={task.id} className="flex items-center gap-2">
-                  <button
-                    aria-label={`Complete overdue task: ${task.title}`}
-                    onClick={() => completeTask(task.id)}
-                    disabled={completingIds.has(task.id)}
-                    className="w-11 h-11 rounded-full border-2 border-red-700 dark:border-red-400 flex-shrink-0 active:bg-red-100 disabled:opacity-50"
-                  />
-                  <span className="text-sm text-red-800 dark:text-red-300 line-clamp-1">{task.title}</span>
-                </div>
-              ))}
-            </div>
-          </div>
+      <section className="px-4 mt-5">
+        <div className="flex items-center justify-between">
+          <h2 className="text-base font-semibold">Due today{overdueTasks.length > 0 && <span className="ml-2 text-sm font-medium text-destructive" data-testid="text-overdue-count">{overdueTasks.length} overdue</span>}</h2>
+          <button type="button" onClick={() => setLocation("/mobile/tasks")} className="min-h-11 text-sm font-medium text-primary">All tasks</button>
         </div>
-      )}
-
-      <div className="px-4 mt-4">
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="font-semibold text-gray-900 dark:text-white text-sm">Today's Tasks</h2>
-          <button onClick={() => setLocation("/mobile/tasks")} className="min-h-11 text-blue-700 dark:text-blue-400 text-xs font-medium">See loaded work</button>
-        </div>
-        <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 divide-y divide-gray-100 dark:divide-gray-700 overflow-hidden" data-testid="card-today-tasks">
+        <div className="divide-y rounded-lg border bg-card" data-testid="card-today-tasks">
           {tasksLoading ? (
-            <div className="py-8 flex justify-center">
-              <Loader2 className="w-5 h-5 animate-spin text-gray-400" />
-            </div>
+            <div className="space-y-2 p-4" role="status" aria-label="Loading tasks">{[1, 2, 3].map((n) => <div key={n} className="h-10 animate-pulse rounded bg-muted" />)}</div>
           ) : tasksError ? (
-            <div className="p-4 text-sm" role="alert">
-              Tasks could not be loaded. No empty state is assumed.
-              <button className="min-h-11 ml-2 underline" onClick={()=>void retryTasks()}>Retry</button>
-            </div>
-          ) : todayTasks.length === 0 ? (
-            <div className="py-8 text-center text-gray-500 dark:text-gray-400 text-sm">
-              <CheckSquare className="w-8 h-8 mx-auto mb-2 opacity-40" />
-              No due work returned by your authorized reader.
-            </div>
-          ) : (
-            todayTasks.slice(0, 5).map(task => (
-              <div key={task.id} className="flex items-center gap-3 px-4 py-3">
-                <button
-                  data-testid={`button-complete-task-${task.id}`}
-                  aria-label={`Complete task: ${task.title}`}
-                  onClick={() => completeTask(task.id)}
-                  disabled={completingIds.has(task.id)}
-                  className="w-11 h-11 rounded-full border-2 border-gray-500 dark:border-gray-400 flex-shrink-0 active:bg-blue-100 dark:active:bg-blue-900"
-                />
-                <div className="flex-1 min-w-0">
-                  <div className="text-sm font-medium text-gray-900 dark:text-white line-clamp-1">{task.title}</div>
-                  {task.dueDate && (
-                    <div className={`text-xs ${isOverdue(task) ? "text-red-700 dark:text-red-400" : "text-gray-500 dark:text-gray-400"}`}>
-                      {formatTime(task.dueDate as any)}
-                    </div>
-                  )}
-                </div>
-                {task.priority === "urgent" && (
-                  <span className="text-xs bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400 px-2 py-0.5 rounded-full">Urgent</span>
-                )}
-                {task.priority === "high" && (
-                  <span className="text-xs bg-orange-100 dark:bg-orange-900/30 text-orange-700 dark:text-orange-400 px-2 py-0.5 rounded-full">High</span>
-                )}
+            <p className="p-4 text-sm" role="alert">Tasks could not be loaded. <button type="button" className="min-h-11 font-medium underline" onClick={()=>void retryTasks()}>Try again</button></p>
+          ) : dueTasks.length === 0 ? (
+            <p className="p-4 text-sm text-muted-foreground" role="status">Nothing is due today and nothing is overdue.</p>
+          ) : dueTasks.slice(0, 5).map(task => (
+            <div key={task.id} className="flex items-center gap-1 px-4 py-2">
+              <CompleteButton testId={`button-complete-task-${task.id}`} label={`Mark complete: ${task.title}`} onClick={() => completeTask(task.id)} disabled={completingIds.has(task.id)} overdue={isOverdue(task)} />
+              <div className="min-w-0 flex-1">
+                <div className="line-clamp-2 text-sm font-medium">{task.title}</div>
+                <div className={`text-xs ${isOverdue(task) ? "text-destructive" : "text-muted-foreground"}`}>{isOverdue(task) ? "Overdue, " : ""}{formatTime(task.dueDate as any)}</div>
               </div>
-            ))
-          )}
+              {(task.priority === "urgent" || task.priority === "high") && <span className={`text-xs font-medium ${task.priority === "urgent" ? "text-destructive" : "text-muted-foreground"}`}>{task.priority === "urgent" ? "Urgent" : "High"}</span>}
+            </div>
+          ))}
         </div>
-        {!tasksError && !tasksLoading && <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
-          Up to 5 of {todayTasks.length} loaded due/overdue tasks shown. {businessZoneNote()}
-        </p>}
-      </div>
+        {dueTasks.length > 5 && <button type="button" onClick={() => setLocation("/mobile/tasks")} className="min-h-11 text-sm font-medium text-primary">Show {plural(dueTasks.length - 5, "more due task")}</button>}
+      </section>
 
       {appointmentsError || appointmentsData?.status === "provider_failed" ? (
         <div className="mx-4 mt-4 rounded-2xl border p-4" role="alert">
-          Appointments could not be loaded. This does not mean your calendar is empty.
-          <button className="min-h-11 ml-2 underline" onClick={() => void retryAppointments()}>Retry</button>
+          Appointments could not be loaded, so there may be some you cannot see here.
+          <button className="min-h-11 ml-2 underline" onClick={() => void retryAppointments()}>Try again</button>
         </div>
       ) : appointmentsLoading ? <p className="px-4 mt-4 text-sm" role="status">Loading appointments…</p> :
       appointmentsData?.status === "not_configured" ? (
@@ -340,9 +223,9 @@ export default function MobileHome() {
       ) : (
         <div className="px-4 mt-4">
           <div className="flex items-center justify-between mb-3">
-            <h2 className="font-semibold text-gray-900 dark:text-white text-sm">Upcoming Appointments</h2>
+            <h2 className="font-semibold text-gray-900 dark:text-white text-base">Upcoming appointments</h2>
           </div>
-          <p className="mb-2 text-xs text-gray-500 dark:text-gray-400">{appointments.length} from GHL. Events added in the CRM are in Calendar. {businessZoneNote()}</p>
+          <p className="mb-2 text-xs text-gray-500 dark:text-gray-400">From GoHighLevel. Events added in the CRM are in Calendar. {businessZoneNote()}</p>
           <div className="space-y-2" data-testid="card-appointments">
             {appointments.map((appt: any) => (
               <div key={appt.id} className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-4 flex items-center gap-3">
@@ -360,46 +243,6 @@ export default function MobileHome() {
         </div>
       )}
 
-      <div className="px-4 mt-4">
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="font-semibold text-gray-900 dark:text-white text-sm">Quick Actions</h2>
-        </div>
-        <div className="grid grid-cols-2 gap-3">
-          <button
-            data-testid="button-view-contacts"
-            onClick={() => setLocation("/mobile/contacts")}
-            className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl p-4 flex flex-col items-center gap-2 active:scale-95 transition-transform"
-          >
-            <User className="w-6 h-6 text-blue-600" />
-            <span className="text-xs font-medium text-gray-700 dark:text-gray-300">Contacts</span>
-          </button>
-          <button
-            data-testid="button-view-pipeline"
-            onClick={() => setLocation("/mobile/pipeline")}
-            className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl p-4 flex flex-col items-center gap-2 active:scale-95 transition-transform"
-          >
-            <TrendingUp className="w-6 h-6 text-purple-600" />
-            <span className="text-xs font-medium text-gray-700 dark:text-gray-300">Pipeline</span>
-          </button>
-          <button
-            data-testid="button-view-tasks"
-            onClick={() => setLocation("/mobile/tasks")}
-            className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl p-4 flex flex-col items-center gap-2 active:scale-95 transition-transform"
-          >
-            <CheckSquare className="w-6 h-6 text-green-600" />
-            <span className="text-xs font-medium text-gray-700 dark:text-gray-300">Tasks</span>
-          </button>
-          <button
-            data-testid="button-open-quick-log-2"
-            onClick={() => setQuickLogOpen(true)}
-            className="bg-blue-600 rounded-2xl p-4 flex flex-col items-center gap-2 active:scale-95 transition-transform"
-          >
-            <Phone className="w-6 h-6 text-white" />
-            <span className="text-xs font-medium text-white">Log Call</span>
-          </button>
-        </div>
-      </div>
-
       {/* Switch to desktop */}
       <div className="px-4 mt-6 mb-2 text-center">
         <button
@@ -407,7 +250,7 @@ export default function MobileHome() {
             localStorage.setItem("prefer_desktop", "true");
             window.location.href = "/dashboard";
           }}
-          className="min-h-11 text-xs text-gray-500 dark:text-gray-400 underline underline-offset-2 active:opacity-70"
+          className="min-h-11 text-sm text-muted-foreground underline underline-offset-2"
           data-testid="button-switch-to-desktop"
         >
           Switch to desktop view
@@ -420,7 +263,7 @@ export default function MobileHome() {
 }
 
 function getGreeting(): string {
-  const h = new Date().getHours();
+  const h = Number(new Intl.DateTimeFormat("en-US", { timeZone: BUSINESS_TIMEZONE, hour: "numeric", hourCycle: "h23" }).format(new Date()));
   if (h < 12) return "morning";
   if (h < 17) return "afternoon";
   return "evening";

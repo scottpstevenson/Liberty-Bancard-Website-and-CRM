@@ -30,7 +30,7 @@ const quick = [
 ] as const;
 /** "active" is an old imported mark on the email address, not a delivery check, so it says so. */
 export const emailMarks: Record<string, string> = { active: "Marked active, never checked", bounced: "Bounced", invalid: "Invalid", opted_out: "Opted out" };
-export const recordTypes: Record<string, string> = { production: "Real contacts", test: "Test", demo: "Demo", synthetic: "System generated", unknown: "Not classified yet", all: "Every type" };
+export const recordTypes: Record<string, string> = { production: "Real contacts", test: "Test", demo: "Demo", synthetic: "System generated", unknown: "Not approved yet", all: "Every type" };
 
 /** What each filter in the address bar says on the page. */
 export function filterLabel(key: string, value: string): string | null {

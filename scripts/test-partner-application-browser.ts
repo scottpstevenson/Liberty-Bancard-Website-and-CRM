@@ -425,7 +425,7 @@ try {
   // ── 8. The same applications in the CRM review panel, signed in through the real login page ─────────────────────────
   await browser.navigate("/login"); await browser.waitFor(/Sign In/);
   await browser.set('[data-testid="input-email"]', h.email("admin")); await browser.set('[data-testid="input-password"]', h.password);
-  await browser.click('[data-testid="button-login"]'); await browser.waitFor(/Dashboard|Today|My Day/);
+  await browser.click('[data-testid="button-login"]'); await browser.waitFor(/Dashboard|Today|My day/);
   await browser.evaluate("localStorage.setItem('liberty_setup_notice_hidden','true');localStorage.setItem('libertycrm_tour_completed','true');localStorage.setItem('prefer_desktop','true')");
   await browser.navigate("/dashboard/referral-program?tab=applications");
   await until(browser, `!!document.querySelector('[data-testid="partner-applications-panel"]')`, "review panel");

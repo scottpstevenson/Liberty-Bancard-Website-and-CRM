@@ -139,14 +139,14 @@ export async function readDataHealthReconcilePlan(): Promise<ReconcilePlan> {
         (SELECT COUNT(*) FROM contacts WHERE lifecycle_state IS NULL AND archived_at IS NULL)::int nl,
         (SELECT COUNT(*) FROM sequence_enrollments WHERE status='active' AND next_action_at IS NULL)::int nn`),
     pool.query(`SELECT id,stage,notes FROM deals WHERE ${IN_SCOPE_DEAL_SQL} ORDER BY id DESC LIMIT $1`, [PLAN_WINDOW]),
-    pool.query(`SELECT se.id,se.contact_id,se.sequence_id,se.status FROM sequence_enrollments se
-        LEFT JOIN follow_up_sequences fs ON fs.id=se.sequence_id
+    pool.query(`SELECT se.id,se.contact_id,se.sequence_id,se.status,(SELECT COALESCE(NULLIF(TRIM(c.company_name),''),NULLIF(TRIM(CONCAT_WS(' ',c.first_name,c.last_name)),'')) FROM contacts c WHERE c.id=se.contact_id) contact_name
+        FROM sequence_enrollments se LEFT JOIN follow_up_sequences fs ON fs.id=se.sequence_id
         WHERE se.status IN ('active','paused') AND fs.id IS NULL ORDER BY se.id DESC LIMIT $1`, [PLAN_WINDOW]),
   ]);
   const t = totals.rows[0];
   const emails = [...new Set(dealRows.rows.map((d: any) => emailIn(d.notes)).filter((e): e is string => !!e))];
   const matches = emails.length
-    ? (await pool.query(`SELECT id,lower(email) email,archived_at,record_class FROM contacts WHERE lower(email)=ANY($1::text[])`, [emails])).rows
+    ? (await pool.query(`SELECT id,lower(email) email,archived_at,record_class,COALESCE(NULLIF(TRIM(company_name),''),NULLIF(TRIM(CONCAT_WS(' ',first_name,last_name)),'')) AS name FROM contacts WHERE lower(email)=ANY($1::text[])`, [emails])).rows
     : [];
   const byEmail = new Map<string, any[]>();
   for (const c of matches) byEmail.set(c.email, [...(byEmail.get(c.email) ?? []), c]);
@@ -163,15 +163,16 @@ export async function readDataHealthReconcilePlan(): Promise<ReconcilePlan> {
       if (unresolvedDeals.length < 50) unresolvedDeals.push({ dealId: d.id, stage: d.stage, reason: verdict.reason, candidateContactIds: verdict.candidates });
     } else {
       dealActionable++;
+      const match = byEmail.get(email!)![0];
       actions.push({ key: `deal_link:${d.id}:${verdict.candidates[0]}`, type: "deal_link",
-        label: `Deal #${d.id} → Contact #${verdict.candidates[0]}`,
-        effect: "Sets the deal's contact. Only applied while the deal is still an active production deal and its notes email still matches exactly one contact, which must be an active production contact." });
+        label: `Link deal ${d.id} to ${match.name ?? `contact ${match.id}`}`,
+        effect: `${match.email} is in the deal notes, and this is the only contact with that address.` });
     }
   }
   for (const e of enrollRows.rows) {
     actions.push({ key: `enrollment_cancel:${e.id}`, type: "enrollment_cancel",
-      label: `Enrollment #${e.id} (contact #${e.contact_id}, missing sequence #${e.sequence_id}, ${e.status})`,
-      effect: "Sets status to cancelled. The sequence no longer exists, so nothing can be sent for it. No new schedule is created." });
+      label: `Take ${e.contact_name ?? `contact ${e.contact_id}`} out of a deleted sequence`,
+      effect: "The sequence no longer exists, so nothing can be sent. The contact stays as it is." });
   }
   return {
     generatedAt: new Date().toISOString(),
@@ -244,41 +245,42 @@ async function applyOne(p: Parsed, key: string, actor: ReconcileActor, operation
         const preEmail = pre ? emailIn(pre.notes) : null;
         if (preEmail) await c.query(`SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, [`contact-mailbox:${preEmail}`]);
         const d = (await c.query(`SELECT id,contact_id,notes,archived_at,record_class FROM deals WHERE id=$1 FOR UPDATE`, [p.dealId])).rows[0];
-        if (!d) return { key, status: "not_current", detail: "Deal no longer exists." };
-        if (d.contact_id === p.contactId) return { key, status: "already_applied", detail: "Deal already linked to this contact." };
-        if (d.contact_id != null) return { key, status: "not_current", detail: "Deal is no longer unlinked." };
-        if (!isEligibleDeal(d)) return { key, status: "not_current", detail: "Deal is not an active production deal; this tool never links or reclassifies other records." };
+        if (!d) return { key, status: "not_current", detail: `Deal ${p.dealId} no longer exists.` };
+        if (d.contact_id === p.contactId) return { key, status: "already_applied", detail: `Deal ${p.dealId} was already linked to this contact.` };
+        if (d.contact_id != null) return { key, status: "not_current", detail: `Deal ${p.dealId} already has a contact.` };
+        if (!isEligibleDeal(d)) return { key, status: "not_current", detail: `Deal ${p.dealId} is archived or marked as a test.` };
         const email = emailIn(d.notes);
-        if (email !== preEmail) return { key, status: "not_current", detail: "Deal notes changed while the identity check was starting; nothing was changed." };
+        if (email !== preEmail) return { key, status: "not_current", detail: `The notes on deal ${p.dealId} changed while it was being checked.` };
         const contacts = email ? (await c.query(`SELECT id,archived_at,record_class FROM contacts WHERE lower(email)=$1 FOR SHARE`, [email])).rows : [];
         const verdict = classifyDeal(d.notes, contacts);
         if (verdict.reason || verdict.candidates[0] !== p.contactId) {
-          return { key, status: "not_current", detail: `Identity is no longer a unique active production match (${verdict.reason ?? "different contact"}).` };
+          return { key, status: "not_current", detail: `The email address in the notes on deal ${p.dealId} no longer matches exactly one contact.` };
         }
         await c.query(`UPDATE deals SET contact_id=$2, updated_at=NOW() WHERE id=$1 AND contact_id IS NULL`, [p.dealId, p.contactId]);
         await audit(c, "DATA_HEALTH_DEAL_LINKED", "deal", p.dealId, actor.id, operationId, { contactId: null }, { contactId: p.contactId }, "Linked unlinked production deal to its unique exact-email production contact.");
-        return { key, status: "applied", detail: `Linked to contact #${p.contactId}.` };
+        return { key, status: "applied", detail: `Deal ${p.dealId} is linked to contact ${p.contactId}.` };
       }
       if (p.type === "enrollment_cancel") {
-        const e = (await c.query(`SELECT se.id,se.status,se.sequence_id,(SELECT 1 FROM follow_up_sequences fs WHERE fs.id=se.sequence_id) has_seq
+        const e = (await c.query(`SELECT se.id,se.contact_id,se.status,se.sequence_id,(SELECT 1 FROM follow_up_sequences fs WHERE fs.id=se.sequence_id) has_seq
           FROM sequence_enrollments se WHERE se.id=$1 FOR UPDATE OF se`, [p.enrollmentId])).rows[0];
-        if (!e) return { key, status: "not_current", detail: "Enrollment no longer exists." };
-        if (e.status === "cancelled") return { key, status: "already_applied", detail: "Enrollment already cancelled." };
-        if (e.has_seq) return { key, status: "not_current", detail: "The sequence exists again; nothing to repair." };
-        if (!["active", "paused"].includes(e.status)) return { key, status: "not_current", detail: `Enrollment is ${e.status}.` };
+        if (!e) return { key, status: "not_current", detail: "The sequence record no longer exists." };
+        if (e.status === "cancelled") return { key, status: "already_applied", detail: "The contact was already taken out." };
+        if (e.has_seq) return { key, status: "not_current", detail: "The sequence exists again." };
+        if (!["active", "paused"].includes(e.status)) return { key, status: "not_current", detail: "The sequence had already ended for this contact." };
         await c.query(`UPDATE sequence_enrollments SET status='cancelled', updated_at=NOW(),
           metadata=COALESCE(metadata,'{}'::jsonb)||jsonb_build_object('canceledBy','data-health-reconcile','cancelReason','sequence_not_found','operationId',$2::text)
           WHERE id=$1`, [p.enrollmentId, operationId]);
         await audit(c, "DATA_HEALTH_ENROLLMENT_CANCELLED", "sequence_enrollment", p.enrollmentId, actor.id, operationId, { status: e.status }, { status: "cancelled" }, "Cancelled enrollment whose sequence no longer exists.");
-        return { key, status: "applied", detail: "Enrollment cancelled." };
+        return { key, status: "applied", detail: `Contact ${e.contact_id} was taken out of the deleted sequence.` };
       }
-      return { key, status: "failed", detail: "Unsupported action." };
+      return { key, status: "failed", detail: "This repair is not available." };
     });
   } catch (err: any) {
     // Ownership and authority loss stop the whole operation; they are not per-action failures.
     if (err instanceof ReconcileError) throw err;
     // The transaction rolled back, so neither the change nor its audit row exists.
-    return { key, status: "failed", detail: `Rolled back: ${String(err?.code ?? err?.message ?? "error").slice(0, 120)}` };
+    console.error("[DataHealthReconcile] Rolled back", key, String(err?.code ?? err?.message ?? "error").slice(0, 120));
+    return { key, status: "failed", detail: "The change could not be saved, so nothing was changed. Try again." };
   }
 }
 

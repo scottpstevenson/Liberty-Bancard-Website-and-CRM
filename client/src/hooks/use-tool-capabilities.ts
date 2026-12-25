@@ -22,6 +22,6 @@ export function useToolCapability(tool: "ai" | "followups" | "bin") {
   });
   return { ...query, blocked: query.data?.[tool].blocked ?? true,
     reason: query.data?.[tool].reason ?? (query.isLoading
-      ? "Checking tool capability; execution is disabled."
-      : "Tool capability observation unavailable; execution is disabled.") };
+      ? "Checking whether this is available…"
+      : "This could not be checked, so it is off for now. Reload the page to try again.") };
 }

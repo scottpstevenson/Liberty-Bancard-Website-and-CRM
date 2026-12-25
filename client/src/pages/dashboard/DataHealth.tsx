@@ -1,25 +1,16 @@
-import { PageTitle } from "@/components/ui/page-header";
 import { useEffect, useState } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Helmet } from "react-helmet-async";
-import {
-  Card, CardContent, CardHeader, CardTitle, CardDescription,
-} from "@/components/ui/card";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Loader2 } from "lucide-react";
+import { Link } from "wouter";
+import { formatBusinessDate, formatBusinessDateTime, plural } from "@shared/crm-format";
+import { CrmDataState, CrmPage, CrmPageHeader } from "@/components/crm/CrmPresentation";
+import { StatusSummary, TechnicalSection, type StatusItem } from "@/components/operator/StatusSummary";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import {
-  Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
-} from "@/components/ui/table";
-import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
+import { useCrmQuery } from "@/hooks/use-crm-query";
+import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
-import {
-  RefreshCw, CheckCircle2, AlertTriangle, XCircle, Database,
-  Loader2, Play, ChevronDown, ChevronRight,
-} from "lucide-react";
-import {
-  Collapsible, CollapsibleContent, CollapsibleTrigger,
-} from "@/components/ui/collapsible";
+import { requestProblem } from "@/lib/request-problem";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -86,11 +77,12 @@ interface ReconcileReceipt {
 }
 
 const UNRESOLVED_REASON_LABEL: Record<string, string> = {
-  no_email_in_notes: "No email in the deal notes",
-  no_contact_match: "No contact has that email",
-  ambiguous_multiple_contacts: "More than one contact has that email (needs a person to decide)",
-  ineligible_contact: "The only match is archived or not an active production contact",
+  no_email_in_notes: "no email address in the deal notes",
+  no_contact_match: "no contact has that email address",
+  ambiguous_multiple_contacts: "more than one contact has that email address",
+  ineligible_contact: "the only match is archived, or is a test contact",
 };
+const OUTCOME_LABEL: Record<ActionOutcomeStatus, string> = { applied: "Repaired", already_applied: "Already done", not_current: "Skipped", failed: "Not repaired" };
 
 // A submitted operation is remembered per signed-in user (id and exact selection only) until its final receipt is read,
 // so a reload or a lost response can recover the saved result instead of guessing.
@@ -109,71 +101,30 @@ function writePending(userId: string | undefined, op: PendingOperation | null) {
 }
 type PendingCheck = "idle" | "checking" | "not_started" | "in_progress" | "unavailable";
 
-// ── Helpers ────────────────────────────────────────────────────────────────────
-
-function severityClass(n: number, warn = 1, error = 10): "ok" | "warn" | "error" {
-  if (n === 0) return "ok";
-  if (n < error) return "warn";
-  return "error";
+/** Only what happened, so a run with nothing skipped or failed does not read like it had problems. */
+function outcomeText(receipt: ReconcileReceipt): string {
+  const { applied, already_applied: done, not_current: skipped, failed } = receipt.counts;
+  return [`${applied} repaired`, done && `${done} already done`, skipped && `${skipped} skipped because the record had changed`, failed && `${failed} not repaired`].filter(Boolean).join(", ") + ".";
 }
 
-function SeverityIcon({ n, warn, error }: { n: number; warn?: number; error?: number }) {
-  const s = severityClass(n, warn, error);
-  if (s === "ok") return <CheckCircle2 className="h-4 w-4 text-green-500" />;
-  if (s === "warn") return <AlertTriangle className="h-4 w-4 text-amber-500" />;
-  return <XCircle className="h-4 w-4 text-red-500" />;
+function check(id: string, label: string, count: number, one: string, many: string, text: string): StatusItem {
+  return count === 0 ? { id, label, tone: "ok", status: "none found" } : { id, label, tone: "attention", status: plural(count, one, many), text };
 }
 
-function CountBadge({ n }: { n: number }) {
-  const cls = n === 0
-    ? "bg-green-50 text-green-700 border-green-200"
-    : n < 10
-      ? "bg-amber-50 text-amber-700 border-amber-200"
-      : "bg-red-50 text-red-700 border-red-200";
-  return (
-    <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold border ${cls}`}>
-      {n.toLocaleString()}
-    </span>
-  );
+function SampleList({ title, total, children }: { title: string; total: number; children: React.ReactNode[] }) {
+  if (!children.length) return null;
+  return <div><h3 className="text-sm font-medium">{title}</h3>
+    <ul className="mt-1 space-y-1 text-sm">{children}</ul>
+    {total > children.length && <p className="mt-1 text-sm text-muted-foreground">Newest {children.length} of {total.toLocaleString()}.</p>}
+  </div>;
 }
-
-function MetricRow({
-  label,
-  description,
-  value,
-  warn,
-  error,
-}: {
-  label: string;
-  description: string;
-  value: number;
-  warn?: number;
-  error?: number;
-}) {
-  return (
-    <div className="flex items-center justify-between py-2 text-sm border-b last:border-0">
-      <div className="flex items-start gap-2">
-        <div className="pt-0.5"><SeverityIcon n={value} warn={warn} error={error} /></div>
-        <div>
-          <p className="font-medium">{label}</p>
-          <p className="text-xs text-muted-foreground">{description}</p>
-        </div>
-      </div>
-      <CountBadge n={value} />
-    </div>
-  );
-}
-
-// ── Component ──────────────────────────────────────────────────────────────────
+const recordLink = "inline-flex min-h-6 items-center text-primary underline underline-offset-4 max-md:min-h-11";
 
 export default function DataHealth() {
   const { toast } = useToast();
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
   const qc = useQueryClient();
-  const [dealsOpen, setDealsOpen] = useState(false);
-  const [enrollmentsOpen, setEnrollmentsOpen] = useState(false);
-  const [lifecycleOpen, setLifecycleOpen] = useState(false);
   const [plan, setPlan] = useState<ReconcilePlan | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [confirming, setConfirming] = useState(false);
@@ -185,6 +136,7 @@ export default function DataHealth() {
   const userId = user?.id;
   const finishOperation = (r: ReconcileReceipt) => {
     setPendingOp(null); setPendingCheck("idle"); writePending(userId, null);
+    setPlan(null); setSelected(new Set()); // the list described records that have now changed
     qc.invalidateQueries({ queryKey: ["/api/admin/data-health"] });
     return r;
   };
@@ -205,7 +157,7 @@ export default function DataHealth() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId]);
 
-  const { data, isLoading, isError, refetch, isFetching } = useQuery<DataHealthReport>({
+  const { data, isLoading, isError, refetch, isFetching } = useCrmQuery<DataHealthReport>({
     queryKey: ["/api/admin/data-health"],
     refetchInterval: 120_000,
   });
@@ -213,7 +165,7 @@ export default function DataHealth() {
   const planMutation = useMutation<ReconcilePlan>({
     mutationFn: () => apiRequest("GET", "/api/admin/data-health/reconcile/plan").then(r => r.json()),
     onSuccess: (result) => { setPlan(result); setSelected(new Set()); setReceipt(null); setConfirming(false); },
-    onError: (err: any) => toast({ title: "Could not build the plan", description: err.message, variant: "destructive" }),
+    onError: (err: any) => toast({ title: "Repairs could not be listed", description: requestProblem(err, "Try again."), variant: "destructive" }),
   });
 
   const applyMutation = useMutation<{ replayed: boolean; receipt: ReconcileReceipt }, Error, { operationId: string; actionKeys: string[] }>({
@@ -223,14 +175,14 @@ export default function DataHealth() {
       setConfirming(false);
       if (r.status === "complete") {
         finishOperation(r);
-        toast({ title: replayed ? "Result recovered" : "Reconcile finished",
-          description: `${r.counts.applied} applied, ${r.counts.already_applied} already done, ${r.counts.not_current} no longer current, ${r.counts.failed} failed.` });
+        toast({ title: replayed ? "Saved result found" : "Repairs finished",
+          description: outcomeText(r) });
       } else {
         setPendingCheck("in_progress");
-        toast({ title: "Still running", description: "Another request owns this operation. Check the result again shortly." });
+        toast({ title: "Still running", description: "Check the result again in a minute." });
       }
     },
-    onError: (err: any) => toast({ title: "Result not confirmed", description: `${err.message} Re-submit to recover the saved result; nothing is applied twice.`, variant: "destructive" }),
+    onError: (err: any) => toast({ title: "Result not confirmed", description: "The repairs may have been made. Send them again to see the result; nothing is repaired twice.", variant: "destructive" }),
   });
 
   const frozen = !!pendingOp || applyMutation.isPending;
@@ -248,411 +200,115 @@ export default function DataHealth() {
   const discardNotStarted = () => { setPendingOp(null); setPendingCheck("idle"); writePending(userId, null); };
 
   const summary = data?.summary;
-  const totalIssues = summary
-    ? summary.orphanedDeals + summary.orphanedEnrollments + summary.contactsNullLifecycle + summary.activeEnrollmentsNoNextAction + summary.contactsEmailInconsistency
-    : 0;
-
-  const overallStatus: "ok" | "warn" | "error" = !summary
-    ? "ok"
-    : (summary.orphanedDeals > 10 || summary.orphanedEnrollments > 10 || summary.contactsNullLifecycle > 10 || summary.activeEnrollmentsNoNextAction > 10)
-      ? "error"
-      : totalIssues > 0
-        ? "warn"
-        : "ok";
-
-  const overallColor = overallStatus === "ok" ? "text-green-600" : overallStatus === "warn" ? "text-amber-600" : "text-red-600";
-  const overallLabel = overallStatus === "ok" ? "Clean" : overallStatus === "warn" ? "Needs Attention" : "Critical";
+  const dealsNoGhl = data?.populations?.dealsNoGhlOpportunityId.productionActive ?? summary?.dealsNoGhlOpportunityId ?? 0;
+  const items: StatusItem[] = summary ? [
+    check("deals", "Deals without a contact", summary.orphanedDeals, "deal", "deals", isAdmin ? "Look for safe repairs below, or open each deal and choose its contact." : "Open each deal and choose its contact."),
+    check("sequences", "Contacts in a sequence that was deleted", summary.orphanedEnrollments, "contact", "contacts", isAdmin ? "Nothing more will be sent to them. Repair them below." : "Nothing more will be sent to them. Ask an administrator to repair them."),
+    check("status", "Contacts without a status", summary.contactsNullLifecycle, "contact", "contacts", "Ask your developer to look at these. They may be missing from lists and suggestions."),
+    check("next-step", "Contacts in a sequence with no next step planned", summary.activeEnrollmentsNoNextAction, "contact", "contacts", "They will not get the next message. Ask the person who runs the sequence to check it."),
+    check("email", "Contacts marked as reachable by email with no email address", summary.contactsEmailInconsistency, "contact", "contacts", "Add an email address, or correct the contact."),
+  ] : [];
+  const samples = data?.samples;
+  const hasSamples = !!samples && samples.orphanedDeals.length + samples.orphanedEnrollments.length + samples.contactsNullLifecycle.length > 0;
 
   return (
-    <>
-      <Helmet>
-        <title>Data Health — Liberty Bancard</title>
-      </Helmet>
+    <CrmPage className="space-y-6">
+      <CrmPageHeader title="Data health" description="Finds records that lost a link or are missing something they need."
+        secondaryActions={<Button variant="outline" onClick={() => refetch()} disabled={isFetching}>{isFetching ? "Checking…" : "Check again"}</Button>} />
 
-      <div className="p-6 max-w-4xl mx-auto space-y-6">
-        {/* Header */}
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <PageTitle className="text-2xl font-bold flex items-center gap-2">
-              <Database className="h-6 w-6 text-primary" />
-              Data Health
-            </PageTitle>
-            <p className="text-sm text-muted-foreground mt-1">
-              Finds records that lost a link or are missing something they need.
-              {data && (
-                <span className="ml-2 text-xs">
-                  Last checked {new Date(data.generatedAt).toLocaleTimeString()}
-                </span>
-              )}
-            </p>
-          </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => refetch()}
-            disabled={isFetching}
-          >
-            {isFetching ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-            <span className="ml-1.5">Refresh</span>
-          </Button>
+      {isLoading ? <CrmDataState state="loading" message="Checking records…" />
+        : isError || !summary ? <CrmDataState state="unavailable" message="Records could not be checked. Try again." onRetry={() => void refetch()} />
+        : <StatusSummary testId="data-health-summary" label="Record checks" items={items} note={`Checked ${formatBusinessDateTime(data!.generatedAt)}.`} />}
+
+      {hasSamples && <TechnicalSection title="See the records" testId="data-health-records">
+        <SampleList title="Deals without a contact" total={summary!.orphanedDeals}>{samples!.orphanedDeals.map(d => <li key={d.id}><Link href={`/dashboard/deals/${d.id}`} className={recordLink}>Deal {d.id}</Link> <span className="text-muted-foreground">{d.stage}, added {formatBusinessDate(d.created_at)}</span></li>)}</SampleList>
+        <SampleList title="Contacts in a sequence that was deleted" total={summary!.orphanedEnrollments}>{samples!.orphanedEnrollments.map(e => <li key={e.id}><Link href={`/dashboard/contacts/${e.contact_id}`} className={recordLink}>Contact {e.contact_id}</Link></li>)}</SampleList>
+        <SampleList title="Contacts without a status" total={summary!.contactsNullLifecycle}>{samples!.contactsNullLifecycle.map(c => <li key={c.id}><Link href={`/dashboard/contacts/${c.id}`} className={recordLink}>{c.email === "(no email)" ? `Contact ${c.id}` : c.email}</Link> <span className="text-muted-foreground">added {formatBusinessDate(c.created_at)}</span></li>)}</SampleList>
+      </TechnicalSection>}
+
+      {/* Read-only list first, then only the repairs an administrator picks. Admin-only on the server too. */}
+      {isAdmin && <section className="space-y-3" aria-labelledby="repairs-heading">
+        <div>
+          <h2 id="repairs-heading" className="text-lg font-semibold">Safe repairs</h2>
+          <p className="max-w-prose text-sm text-muted-foreground">Links a deal to its contact when the email address matches exactly one, and takes contacts out of deleted sequences. Nothing is sent, deleted or restarted.</p>
         </div>
 
-        {/* Overall status banner */}
-        {summary && (
-          <div className={`flex items-center gap-3 p-4 rounded-lg border ${
-            overallStatus === "ok" ? "bg-green-50 border-green-200" :
-            overallStatus === "warn" ? "bg-amber-50 border-amber-200" :
-            "bg-red-50 border-red-200"
-          }`}>
-            {overallStatus === "ok"
-              ? <CheckCircle2 className="h-5 w-5 text-green-600 shrink-0" />
-              : overallStatus === "warn"
-                ? <AlertTriangle className="h-5 w-5 text-amber-600 shrink-0" />
-                : <XCircle className="h-5 w-5 text-red-600 shrink-0" />}
-            <div>
-              <p className={`font-semibold ${overallColor}`}>{overallLabel}</p>
-              <p className="text-sm text-muted-foreground">
-                {totalIssues === 0
-                  ? "No problems found in the five checks below."
-                  : `${totalIssues.toLocaleString()} ${totalIssues === 1 ? "problem" : "problems"} across the five checks below.`}
-                {" "}The count of deals missing a GHL ID is separate and not included.
-              </p>
+        {pendingOp && (
+          <div className="space-y-2 rounded-lg border border-amber-600 bg-card p-4 text-sm" role="alert" data-testid="reconcile-pending">
+            <p className="font-medium">The result of {plural(pendingOp.actionKeys.length, "earlier repair")} is not confirmed.</p>
+            <p>
+              {pendingCheck === "checking" ? "Looking for the saved result…"
+                : pendingCheck === "not_started" ? "There is no record of them, so nothing was changed. Send them again, or discard them."
+                : pendingCheck === "in_progress" ? "They are still running, or were interrupted. Check again, or send them again to finish."
+                : pendingCheck === "unavailable" ? "The saved result could not be read. Check again, or send them again."
+                : "Check the saved result, or send them again."}
+              {pendingCheck !== "checking" && pendingCheck !== "not_started" && " Nothing is repaired twice."}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" className="min-h-11" disabled={pendingCheck === "checking" || applyMutation.isPending} onClick={() => void checkPending(pendingOp)}>Check the result</Button>
+              <Button className="min-h-11" disabled={applyMutation.isPending} onClick={submitApply}>Send them again</Button>
+              {pendingCheck === "not_started" && <Button variant="ghost" className="min-h-11" onClick={discardNotStarted}>Discard</Button>}
             </div>
           </div>
         )}
+        <Button variant="outline" className="min-h-11" onClick={() => planMutation.mutate()} disabled={planMutation.isPending || frozen}>
+          {planMutation.isPending ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />Looking…</> : plan ? "Look again" : "Look for safe repairs"}
+        </Button>
 
-        {/* Metrics grid */}
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">Checks</CardTitle>
-            <CardDescription>
-              Counts are read directly from the database{data?.populations ? ` at ${new Date(data.populations.readAt).toLocaleTimeString()}` : ""}.
-              Each row states the population it counts; rows are not expected to match other pages.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            {isLoading ? (
-              <div className="flex items-center gap-2 text-sm text-muted-foreground py-6 justify-center">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Loading…
-              </div>
-            ) : isError ? (
-              <p className="text-sm text-red-600 py-4">Failed to load data health. Check server logs.</p>
-            ) : summary ? (
-              <div className="divide-y">
-                <MetricRow
-                  label="Orphaned deals"
-                  description="Deals with no linked contact (all classes). Linked only when the deal is active and production and exactly one contact has its notes email, that contact being active and production. Unknown, test, demo and synthetic records are never linked or reclassified here."
-                  value={summary.orphanedDeals}
-                  warn={1}
-                  error={10}
-                />
-                <MetricRow
-                  label="Orphaned sequence enrollments"
-                  description="Active/paused enrollments whose sequence has been deleted — stuck forever."
-                  value={summary.orphanedEnrollments}
-                  warn={1}
-                  error={10}
-                />
-                <MetricRow
-                  label="Contacts with null lifecycle state"
-                  description="Non-archived contacts missing lifecycle_state — may be invisible to NBA engine."
-                  value={summary.contactsNullLifecycle}
-                  warn={1}
-                  error={25}
-                />
-                <MetricRow
-                  label="Active enrollments with no next_action_at"
-                  description="Enrollments that will never fire — sequence worker skips them."
-                  value={summary.activeEnrollmentsNoNextAction}
-                  warn={1}
-                  error={10}
-                />
-                <MetricRow
-                  label="No-email contacts flagged active"
-                  description="Contacts with email_status='active' but no email address — misleadingly contactable."
-                  value={summary.contactsEmailInconsistency}
-                  warn={5}
-                  error={50}
-                />
-                <MetricRow
-                  label="Historical diagnostic: deals missing GHL opportunity ID"
-                  description={data?.populations
-                    ? `${data.populations.dealsNoGhlOpportunityId.definition} Of these, ${data.populations.dealsNoGhlOpportunityId.productionActive.toLocaleString()} are active and not classed test, demo or synthetic (this includes deals whose record class is still unknown, which Reports does not count); ${data.populations.dealsNoGhlOpportunityId.archived.toLocaleString()} archived and ${data.populations.dealsNoGhlOpportunityId.nonProduction.toLocaleString()} non-production (these can overlap). Not the same population as the Pipeline board.`
-                    : "Sales/onboarding deals over 1 hour old with no GHL opportunity ID, across all classes and archived rows."}
-                  value={summary.dealsNoGhlOpportunityId}
-                  warn={10}
-                  error={100}
-                />
-              </div>
-            ) : null}
-          </CardContent>
-        </Card>
-
-        {/* Sample rows — orphaned deals */}
-        {data?.samples?.orphanedDeals?.length ? (
-          <Collapsible open={dealsOpen} onOpenChange={setDealsOpen}>
-            <Card>
-              <CardHeader className="pb-2">
-                <CollapsibleTrigger className="flex items-center justify-between w-full text-left">
-                  <div>
-                    <CardTitle className="text-sm font-semibold">Orphaned Deals (sample)</CardTitle>
-                    <CardDescription className="text-xs mt-0.5">Up to 25 most recent — fix by linking to a contact or archiving.</CardDescription>
-                  </div>
-                  {dealsOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-                </CollapsibleTrigger>
-              </CardHeader>
-              <CollapsibleContent>
-                <CardContent className="pt-0">
-                  <div className="overflow-x-auto">
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Deal ID</TableHead>
-                          <TableHead>Stage</TableHead>
-                          <TableHead>Created</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {data.samples.orphanedDeals.map(d => (
-                          <TableRow key={d.id}>
-                            <TableCell className="font-mono text-xs">#{d.id}</TableCell>
-                            <TableCell>{d.stage}</TableCell>
-                            <TableCell className="text-xs text-muted-foreground">{new Date(d.created_at).toLocaleDateString()}</TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </div>
-                </CardContent>
-              </CollapsibleContent>
-            </Card>
-          </Collapsible>
-        ) : null}
-
-        {/* Sample rows — orphaned enrollments */}
-        {data?.samples?.orphanedEnrollments?.length ? (
-          <Collapsible open={enrollmentsOpen} onOpenChange={setEnrollmentsOpen}>
-            <Card>
-              <CardHeader className="pb-2">
-                <CollapsibleTrigger className="flex items-center justify-between w-full text-left">
-                  <div>
-                    <CardTitle className="text-sm font-semibold">Orphaned Enrollments (sample)</CardTitle>
-                    <CardDescription className="text-xs mt-0.5">Enrollments whose sequence no longer exists. The governed reconcile cancels these; nothing is deleted.</CardDescription>
-                  </div>
-                  {enrollmentsOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-                </CollapsibleTrigger>
-              </CardHeader>
-              <CollapsibleContent>
-                <CardContent className="pt-0">
-                  <div className="overflow-x-auto">
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Enrollment ID</TableHead>
-                          <TableHead>Contact ID</TableHead>
-                          <TableHead>Sequence ID</TableHead>
-                          <TableHead>Status</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {data.samples.orphanedEnrollments.map(e => (
-                          <TableRow key={e.id}>
-                            <TableCell className="font-mono text-xs">#{e.id}</TableCell>
-                            <TableCell className="font-mono text-xs">#{e.contact_id}</TableCell>
-                            <TableCell className="font-mono text-xs">#{e.sequence_id}</TableCell>
-                            <TableCell>
-                              <Badge variant="outline" className="text-xs">{e.status}</Badge>
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </div>
-                </CardContent>
-              </CollapsibleContent>
-            </Card>
-          </Collapsible>
-        ) : null}
-
-        {/* Sample rows — null lifecycle contacts */}
-        {data?.samples?.contactsNullLifecycle?.length ? (
-          <Collapsible open={lifecycleOpen} onOpenChange={setLifecycleOpen}>
-            <Card>
-              <CardHeader className="pb-2">
-                <CollapsibleTrigger className="flex items-center justify-between w-full text-left">
-                  <div>
-                    <CardTitle className="text-sm font-semibold">Contacts Missing Lifecycle State (sample)</CardTitle>
-                    <CardDescription className="text-xs mt-0.5">The database requires a value here, so any rows listed indicate a bypassed constraint; investigate before changing.</CardDescription>
-                  </div>
-                  {lifecycleOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-                </CollapsibleTrigger>
-              </CardHeader>
-              <CollapsibleContent>
-                <CardContent className="pt-0">
-                  <div className="overflow-x-auto">
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Contact ID</TableHead>
-                          <TableHead>Email</TableHead>
-                          <TableHead>Created</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {data.samples.contactsNullLifecycle.map(c => (
-                          <TableRow key={c.id}>
-                            <TableCell className="font-mono text-xs">#{c.id}</TableCell>
-                            <TableCell className="text-xs">{c.email}</TableCell>
-                            <TableCell className="text-xs text-muted-foreground">{new Date(c.created_at).toLocaleDateString()}</TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </div>
-                </CardContent>
-              </CollapsibleContent>
-            </Card>
-          </Collapsible>
-        ) : null}
-
-        {/* Governed reconcile: read-only plan first, then explicitly selected actions. Admin-only on the server too. */}
-        {isAdmin && (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">Reconcile plan</CardTitle>
-            <CardDescription>
-              Build a read-only plan, select the exact actions to apply, then confirm. Each action is re-checked at the moment it runs and
-              recorded with your name. Nothing is sent, enrolled, rescheduled or unpaused, and nothing is deleted.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {pendingOp && (
-              <div className="rounded border border-amber-300 bg-amber-50 p-3 space-y-2 text-sm" role="alert" data-testid="reconcile-pending">
-                <p className="font-medium">An earlier apply ({pendingOp.operationId.slice(0, 8)}, {pendingOp.actionKeys.length} actions) has no confirmed final result.</p>
-                <p className="text-xs">
-                  {pendingCheck === "checking" ? "Checking the saved result…"
-                    : pendingCheck === "not_started" ? "The server has no record of this operation, so nothing was applied. Re-submit it unchanged, or discard it."
-                    : pendingCheck === "in_progress" ? "The operation is still running or was interrupted. Check again, or re-submit to resume it; nothing is applied twice."
-                    : pendingCheck === "unavailable" ? "The saved result could not be read. Check again, or re-submit the same operation; nothing is applied twice."
-                    : "Check the saved result or re-submit the same operation; nothing is applied twice."}
-                  {" "}Plan and selection controls stay locked until this is resolved.
-                </p>
+        {plan && (
+          <div className="space-y-3" data-testid="reconcile-plan">
+            {plan.actions.length === 0 ? <p className="text-sm">No safe repairs were found. Nothing was changed.</p> : <>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-medium">{selected.size} of {plural(plan.actions.length, "repair")} chosen{plan.actions.length > 100 && ". Up to 100 at a time"}</p>
                 <div className="flex gap-2">
-                  <Button size="sm" variant="outline" disabled={pendingCheck === "checking" || applyMutation.isPending} onClick={() => void checkPending(pendingOp)}>Check saved result</Button>
-                  <Button size="sm" disabled={applyMutation.isPending} onClick={submitApply}>Re-submit same operation</Button>
-                  {pendingCheck === "not_started" && <Button size="sm" variant="ghost" onClick={discardNotStarted}>Discard</Button>}
+                  <Button variant="ghost" className="min-h-11" disabled={frozen} onClick={() => { setSelected(new Set(plan.actions.slice(0, 100).map(a => a.key))); }}>{plan.actions.length > 100 ? "Choose first 100" : "Choose all"}</Button>
+                  <Button variant="ghost" className="min-h-11" disabled={frozen || selected.size === 0} onClick={() => { setSelected(new Set()); setConfirming(false); }}>Clear</Button>
                 </div>
               </div>
-            )}
-            <Button variant="outline" onClick={() => planMutation.mutate()} disabled={planMutation.isPending || frozen}>
-              {planMutation.isPending ? <><Loader2 className="h-4 w-4 animate-spin mr-2" /> Building plan…</> : <><RefreshCw className="h-4 w-4 mr-2" /> {plan ? "Rebuild plan" : "Build read-only plan"}</>}
-            </Button>
-
-            {plan && (
-              <div className="space-y-4" data-testid="reconcile-plan">
-                <p className="text-xs text-muted-foreground">
-                  Plan built {new Date(plan.generatedAt).toLocaleTimeString()}. Shows up to {plan.window} items per category. {plan.outboundPause}
-                </p>
-                <div className="grid gap-2 text-sm sm:grid-cols-3">
-                  <div className="rounded border p-3">
-                    <p className="font-medium">Unlinked deals</p>
-                    <p>{plan.populations.orphanedDeals.total.toLocaleString()} total, {plan.populations.orphanedDeals.inScope.toLocaleString()} active production deals eligible for review ({plan.populations.orphanedDeals.outOfScope.toLocaleString()} archived or not production, never changed here)</p>
-                    <p>{plan.populations.orphanedDeals.considered.toLocaleString()} reviewed, {plan.populations.orphanedDeals.actionable.toLocaleString()} have one clear active production contact match</p>
-                  </div>
-                  <div className="rounded border p-3">
-                    <p className="font-medium">Enrollments with a missing sequence</p>
-                    <p>{plan.populations.orphanedEnrollments.total.toLocaleString()} total, {plan.populations.orphanedEnrollments.considered.toLocaleString()} reviewed</p>
-                  </div>
-                  <div className="rounded border p-3">
-                    <p className="font-medium">Contacts without a lifecycle state</p>
-                    <p>{plan.populations.nullLifecycleContacts.total.toLocaleString()} total (reported only)</p>
+              <ul className="max-h-96 divide-y overflow-y-auto rounded-lg border bg-card">
+                {plan.actions.map(a => (
+                  <li key={a.key}><label className="flex min-h-11 cursor-pointer items-start gap-3 px-4 py-3 text-sm">
+                    <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0" aria-label={`Select action: ${a.label}`} checked={selected.has(a.key)} onChange={() => toggle(a.key)} disabled={frozen || (!selected.has(a.key) && selected.size >= 100)} />
+                    <span className="min-w-0 break-words"><span className="block font-medium">{a.label}</span><span className="block text-muted-foreground">{a.effect}</span></span>
+                  </label></li>
+                ))}
+              </ul>
+              {!confirming ? <Button className="min-h-11" disabled={selected.size === 0 || frozen} onClick={() => setConfirming(true)}>Review {plural(selected.size, "repair")}</Button> : (
+                <div className="space-y-3 rounded-lg border bg-card p-4" role="alert">
+                  <p className="text-sm">Make {selected.size === 1 ? "this repair" : `these ${selected.size} repairs`} now? Each record is checked again first. Any that changed since you looked is skipped.</p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button variant="outline" className="min-h-11" onClick={() => setConfirming(false)} disabled={applyMutation.isPending}>Cancel</Button>
+                    <Button className="min-h-11" onClick={submitApply} disabled={applyMutation.isPending}>{applyMutation.isPending ? "Repairing…" : `Make ${plural(selected.size, "repair")}`}</Button>
                   </div>
                 </div>
-                <p className="text-xs text-muted-foreground">
-                  {plan.populations.activeEnrollmentsNoNextAction.total.toLocaleString()} active enrollments have no next action time. {plan.populations.activeEnrollmentsNoNextAction.note}
-                  {" "}{plan.populations.nullLifecycleContacts.note}
-                </p>
-                {Object.entries(plan.populations.orphanedDeals.unresolved).some(([, n]) => n > 0) && (
-                  <div className="rounded border p-3 text-sm" data-testid="reconcile-unresolved">
-                    <p className="font-medium">Deals left for a person to resolve</p>
-                    <ul className="list-disc pl-5 text-xs text-muted-foreground">
-                      {Object.entries(plan.populations.orphanedDeals.unresolved).filter(([, n]) => n > 0).map(([reason, n]) => (
-                        <li key={reason}>{n.toLocaleString()} — {UNRESOLVED_REASON_LABEL[reason] ?? reason}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-
-                {plan.actions.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">No safe actions are available. Nothing will change.</p>
-                ) : (
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <p className="text-sm font-medium">{selected.size} of {plan.actions.length} actions selected (max 100 per run)</p>
-                      <div className="flex gap-2">
-                        <Button size="sm" variant="ghost" disabled={frozen} onClick={() => { setSelected(new Set(plan.actions.slice(0, 100).map(a => a.key))); }}>Select first 100</Button>
-                        <Button size="sm" variant="ghost" disabled={frozen} onClick={() => { setSelected(new Set()); setConfirming(false); }}>Clear</Button>
-                      </div>
-                    </div>
-                    <ul className="max-h-72 overflow-y-auto divide-y rounded border">
-                      {plan.actions.map(a => (
-                        <li key={a.key} className="flex items-start gap-3 p-3 text-sm">
-                          <input
-                            type="checkbox"
-                            className="mt-1 h-4 w-4"
-                            aria-label={`Select action: ${a.label}`}
-                            checked={selected.has(a.key)}
-                            onChange={() => toggle(a.key)}
-                            disabled={frozen || (!selected.has(a.key) && selected.size >= 100)}
-                          />
-                          <div>
-                            <p className="font-medium">{a.label}</p>
-                            <p className="text-xs text-muted-foreground">{a.effect}</p>
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
-                    {!confirming ? (
-                      <Button disabled={selected.size === 0 || frozen} onClick={() => setConfirming(true)}>
-                        <Play className="h-4 w-4 mr-2" /> Review {selected.size} selected
-                      </Button>
-                    ) : (
-                      <div className="rounded border border-amber-300 bg-amber-50 p-3 space-y-2" role="alert">
-                        <p className="text-sm">
-                          Apply exactly these {selected.size} actions? Each is re-checked first; anything that changed since the plan is skipped and reported.
-                        </p>
-                        <div className="flex gap-2">
-                          <Button onClick={submitApply} disabled={applyMutation.isPending}>
-                            {applyMutation.isPending ? <><Loader2 className="h-4 w-4 animate-spin mr-2" /> Applying…</> : "Confirm and apply"}
-                          </Button>
-                          <Button variant="outline" onClick={() => setConfirming(false)} disabled={applyMutation.isPending}>Cancel</Button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {receipt && (
-              <div className="rounded border p-3 text-sm space-y-2" data-testid="reconcile-receipt">
-                <p className="font-medium">
-                  {receipt.status === "complete" ? "Result (saved)" : "In progress"} — operation {receipt.operationId.slice(0, 8)}
-                </p>
-                {receipt.stoppedReason && <p className="text-xs text-red-700">Stopped early: {receipt.stoppedReason} The remaining actions were not attempted.</p>}
-                <p>
-                  {receipt.counts.applied} applied · {receipt.counts.already_applied} already done · {receipt.counts.not_current} no longer current · {receipt.counts.failed} failed (of {receipt.requested})
-                </p>
-                <ul className="max-h-48 overflow-y-auto text-xs text-muted-foreground space-y-1">
-                  {receipt.outcomes.map(o => (<li key={o.key}><span className="font-mono">{o.key}</span> — {o.status.replace("_", " ")}: {o.detail}</li>))}
-                </ul>
-              </div>
-            )}
-          </CardContent>
-        </Card>
+              )}
+            </>}
+            {Object.values(plan.populations.orphanedDeals.unresolved).some(n => n > 0) && <div className="text-sm" data-testid="reconcile-unresolved">
+              <p className="font-medium">Deals you need to fix yourself</p>
+              <ul className="list-disc pl-5 text-muted-foreground">{Object.entries(plan.populations.orphanedDeals.unresolved).filter(([, n]) => n > 0).map(([reason, n]) => <li key={reason}>{plural(n, "deal")}: {UNRESOLVED_REASON_LABEL[reason] ?? "no safe match"}</li>)}</ul>
+              <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1">{plan.unresolvedDeals.map(d => <li key={d.dealId}><Link href={`/dashboard/deals/${d.dealId}`} className={recordLink}>Deal {d.dealId}</Link></li>)}</ul>
+            </div>}
+            {plan.populations.orphanedDeals.outOfScope > 0 && <p className="text-sm text-muted-foreground">{plural(plan.populations.orphanedDeals.outOfScope, "more deal")} without a contact {plan.populations.orphanedDeals.outOfScope === 1 ? "is" : "are"} archived or marked as a test, and left alone.</p>}
+            {plan.populations.orphanedDeals.inScope > plan.populations.orphanedDeals.considered && <p className="text-sm text-muted-foreground">The newest {plan.window} deals were checked. Look again after these for more.</p>}
+          </div>
         )}
-      </div>
-    </>
+
+        {receipt && (
+          <div className="space-y-2 rounded-lg border bg-card p-4 text-sm" data-testid="reconcile-receipt">
+            <p className="font-medium">{receipt.status === "complete" ? "Result (saved)" : "Still running"}</p>
+            {receipt.stoppedReason && <p className="text-destructive">Stopped early because your access changed. The remaining repairs were not tried.</p>}
+            <p>{outcomeText(receipt)}</p>
+            <ul className="max-h-48 space-y-1 overflow-y-auto text-muted-foreground">{receipt.outcomes.map(o => <li key={o.key}>{OUTCOME_LABEL[o.status]}: {o.detail}</li>)}</ul>
+          </div>
+        )}
+      </section>}
+
+      {summary && <TechnicalSection title="Technical details" testId="data-health-technical">
+        <dl className="space-y-2 text-sm">
+          <div><dt className="font-medium">Open sales and onboarding deals not matched to GoHighLevel: {dealsNoGhl.toLocaleString()}</dt><dd className="text-muted-foreground">Not a problem while GoHighLevel is not connected, so it is not counted above. {data?.populations && `Counting archived and test deals, ${data.populations.dealsNoGhlOpportunityId.total.toLocaleString()}.`}</dd></div>
+          <div><dt className="font-medium">What is counted</dt><dd className="text-muted-foreground">Deals without a contact include archived and test deals. Contacts leave out archived ones. Other pages may count differently.</dd></div>
+        </dl>
+      </TechnicalSection>}
+    </CrmPage>
   );
 }

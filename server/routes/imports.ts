@@ -1,3 +1,4 @@
+import { integerStaffId } from "../services/integer-staff-id";
 import {bindWorkActor,WorkCommandError} from "../services/work-item-command";
 import type { Express } from "express";
 import { isAuthenticated, isAdmin, isAffiliate, isDashboardUser, requireRole } from "../replit_integrations/auth";
@@ -172,7 +173,8 @@ export function registerImportsRoutes(app: Express) {
 
   app.get("/api/blog/generated/published", async (_req, res) => {
     const posts = await storage.getGeneratedBlogPosts("published");
-    res.json(posts);
+    // Public: staff-only notes and the author's account id stay inside the CRM.
+    res.json(posts.map(({ reviewerNotes: _notes, createdBy: _createdBy, ...post }) => post));
   });
 
   app.post("/api/blog/generate", isAuthenticated, async (req, res) => {
@@ -300,7 +302,7 @@ Guidelines:
         faqs: postData.faqs || null,
         status,
         scheduledAt: scheduledAt || null,
-        createdBy: (req.user as any)?.id || null,
+        createdBy: integerStaffId(req.user),
       });
 
       res.json(saved);

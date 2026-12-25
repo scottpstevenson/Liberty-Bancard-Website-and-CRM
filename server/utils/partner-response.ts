@@ -13,12 +13,13 @@ export function toPartnerOperatorRecord(row: object): PartnerOperatorRecord {
 }
 
 export function toPartnerPipelineRecord(row: object, aggregates: {
-  referredMerchantCount: number; openPipelineVolume: number | null; openPipelineDealCount: number;
+  referredMerchantCount: number; convertedMerchantCount: number; openPipelineVolume: number | null; openPipelineDealCount: number;
   openPipelineVolumeUnknownDeals: number; openPipelineVolumeStatus: "complete" | "partial" | "unavailable"; nextFollowupDue: Date | string | null;
 }): PartnerPipelineRecord {
   return {
     ...toPartnerOperatorRecord(row),
     referredMerchantCount: aggregates.referredMerchantCount,
+    convertedMerchantCount: aggregates.convertedMerchantCount,
     openPipelineVolume: aggregates.openPipelineVolume,
     openPipelineDealCount: aggregates.openPipelineDealCount,
     openPipelineVolumeUnknownDeals: aggregates.openPipelineVolumeUnknownDeals,

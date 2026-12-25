@@ -4,21 +4,25 @@
  * depth with per-metric { value, available, stale, staleSince?, error? } signals.
  * Polls /api/lead-ops/health every 30 seconds.
  */
-import { formatBusinessDateTime } from "@shared/crm-format";
+import { formatBusinessDateTime, formatDurationMinutes } from "@shared/crm-format";
+import { plainLabel } from "@/lib/plain-label";
+import { knownCount } from "@/lib/outreach-labels";
 import { ApiRequestError, humanErrorMessage } from "@/lib/api-error";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Activity, CheckCircle, AlertTriangle, Clock, XCircle, RefreshCw, PlayCircle, Info } from "lucide-react";
+import { Activity, CheckCircle, AlertTriangle, Clock, XCircle, RefreshCw, PlayCircle } from "lucide-react";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { PaidProviderControlsPanel } from "./PaidProviderControlsPanel";
 import { TechnicalDetails } from "@/components/crm/TechnicalDetails";
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
+import { Label } from "@/components/ui/label";
 import { CountTile, NamedDisclosure, PopulationStagesGuide } from "@/components/crm/CountContractCard";
 import { asOfLabel, readCount, type CountContract } from "@/lib/count-contract";
 
@@ -113,113 +117,31 @@ interface LeadOpsHealth {
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 const WORKER_LABELS: Record<string, string> = {
-  enrichment:     "Enrichment Queue",
-  stager:         "Stager Worker (BullMQ)",
-  ghlSync:        "GHL Sync Monitor",
-  sequenceWorker: "Sequence Enrollment",
-  slaWorker:      "SLA Checks",
+  enrichment:     "Finding missing details",
+  stager:         "Sorting new leads",
+  ghlSync:        "GoHighLevel connection check",
+  sequenceWorker: "Adding people to sequences",
+  slaWorker:      "Reply-time checks",
+  cro08aScheduler: "Scheduled lookups: planning",
+  cro08aProcessor: "Scheduled lookups: running",
 };
 
 function WorkerStatusBadge({ hb }: { hb: WorkerHeartbeat }) {
-  if (hb.interpretation === "paused_by_control") {
-    return (
-      <span className="inline-flex items-center gap-1 text-xs text-amber-700" aria-label="Outgoing sync paused by owner control">
-        <AlertTriangle className="h-3.5 w-3.5 text-amber-500" />
-        Paused by control{hb.control ? ` (outgoing off, epoch ${hb.control.epoch})` : ""}
-      </span>
-    );
-  }
-  if (hb.interpretation === "not_selected_expected_idle") {
-    return (
-      <span className="inline-flex items-center gap-1 text-xs text-muted-foreground" aria-label="Not selected in this deployment; expected idle">
-        <XCircle className="h-3.5 w-3.5 text-gray-400" />
-        Not selected here (expected idle)
-      </span>
-    );
-  }
-  if (!hb.available) {
-    return (
-      <span className="inline-flex items-center gap-1 text-xs text-muted-foreground" aria-label={`Worker unavailable: ${hb.error ?? "not registered"}`}>
-        <XCircle className="h-3.5 w-3.5 text-gray-400" />
-        {hb.error === "bullmq_only"
-          ? "BullMQ-only (not monitorable here)"
-          : hb.error === "audit_query_failed"
-            ? "Audit unavailable"
-            : "Not registered"
-        }
-      </span>
-    );
-  }
-  // A failed status OR consecutive_failures > 0 means the worker's last run failed.
-  // Display degraded (red) even when the heartbeat timestamp is recent — a recently
-  // failed worker is NOT the same as an active worker.
-  const hasFailed = hb.status === "failed" || (hb.consecutiveFailures ?? 0) > 0;
-  if (hasFailed) {
-    return (
-      <span className="inline-flex items-center gap-1 text-xs text-red-700" aria-label={`Worker failed: ${hb.consecutiveFailures ?? "?"} consecutive failures`}>
-        <XCircle className="h-3.5 w-3.5 text-red-500" />
-        Failed {(hb.consecutiveFailures ?? 0) > 0 ? `(${hb.consecutiveFailures}×)` : ""}{" "}
-        {hb.minutesSince !== null ? `${hb.minutesSince}m ago` : ""}
-      </span>
-    );
-  }
-  if (hb.stale) {
-    return (
-      <span className="inline-flex items-center gap-1 text-xs text-amber-700" aria-label={`Worker stale since ${hb.staleSince ?? "unknown"}`}>
-        <AlertTriangle className="h-3.5 w-3.5 text-amber-500" />
-        Stale {hb.minutesSince !== null ? `(${hb.minutesSince}m ago)` : ""}
-      </span>
-    );
-  }
+  const ago = hb.minutesSince !== null && hb.minutesSince !== undefined ? `, last ran ${formatDurationMinutes(hb.minutesSince)} ago` : "";
+  // A failed status OR consecutive_failures > 0 means the last run failed. A recent failure is still a failure,
+  // so it is never shown as running.
+  const failures = hb.consecutiveFailures ?? 0;
+  const [Icon, tone, text] =
+    hb.interpretation === "paused_by_control" ? [AlertTriangle, "text-amber-800 dark:text-amber-300", "Paused by an administrator"] as const
+    : hb.interpretation === "not_selected_expected_idle" ? [XCircle, "text-muted-foreground", "Not used on this server"] as const
+    : !hb.available ? [XCircle, "text-muted-foreground", hb.error === "audit_query_failed" ? "Could not be checked" : "No activity recorded"] as const
+    : hb.status === "failed" || failures > 0 ? [XCircle, "text-destructive", `Failed${failures > 1 ? ` ${failures} times in a row` : ""}${ago}`] as const
+    : hb.stale ? [AlertTriangle, "text-amber-800 dark:text-amber-300", `Late${ago}`] as const
+    : [CheckCircle, "text-green-700 dark:text-green-400", `Running${ago}`] as const;
   return (
-    <span className="inline-flex items-center gap-1 text-xs text-green-700" aria-label="Worker active">
-      <CheckCircle className="h-3.5 w-3.5 text-green-500" />
-      Active {hb.minutesSince !== null ? `(${hb.minutesSince}m ago)` : ""}
+    <span className={`inline-flex items-center gap-1 text-xs ${tone}`}>
+      <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden /> {text}
     </span>
-  );
-}
-
-function MetricDisplay({ label, cell, unit = "" }: { label: string; cell?: MetricCell | null; unit?: string }) {
-  if (!cell) {
-    return (
-      <div className="rounded-md border bg-muted/10 px-3 py-2">
-        <div className="text-xs text-muted-foreground mb-0.5">{label}</div>
-        <div className="text-sm font-medium text-muted-foreground">—</div>
-      </div>
-    );
-  }
-  if (!cell.available) {
-    return (
-      <div className="rounded-md border border-red-200 bg-red-50/30 px-3 py-2" aria-label={`${label}: unavailable`}>
-        <div className="text-xs text-muted-foreground mb-0.5">{label}</div>
-        <div className="text-sm font-medium text-red-500 flex items-center gap-1">
-          <XCircle className="h-3 w-3" /> Unavailable
-        </div>
-        {cell.error && <div className="text-xs text-red-400 mt-0.5">{cell.error}</div>}
-      </div>
-    );
-  }
-  return (
-    <div className="rounded-md border bg-muted/10 px-3 py-2">
-      <div className="text-xs text-muted-foreground mb-0.5 flex items-center gap-1">
-        {label}
-        {cell.stale && (
-          <Badge variant="outline" className="text-xs px-1 py-0 h-3.5 text-amber-600 border-amber-300" aria-label="Stale data">
-            stale
-          </Badge>
-        )}
-      </div>
-      <div className="text-sm font-medium">
-        {cell.value !== null && cell.value !== undefined
-          ? `${typeof cell.value === "number" ? cell.value.toLocaleString() : cell.value}${unit}`
-          : "—"}
-      </div>
-      {cell.stale && cell.staleSince && (
-        <div className="text-xs text-amber-500 mt-0.5">
-          Since {new Date(cell.staleSince).toLocaleTimeString()}
-        </div>
-      )}
-    </div>
   );
 }
 
@@ -235,7 +157,23 @@ interface PromotionState {
   unscopedStaged: number;
   validationAdmitted: number;
   note: string;
+  providerReady?: boolean;
+  providerReason?: string | null;
 }
+
+/** Why checked emails cannot move forward, in the order the server checks. Null when they can. */
+function promotionBlocker(ps: PromotionState | undefined): string | null {
+  if (!ps) return "The current setting could not be checked.";
+  if (ps.gateOpen) return null;
+  if (!ps.promotionEnabled) return "Moving found emails forward is switched off.";
+  if (!ps.runtimeOwnerReady) return "The background worker is not ready.";
+  if (ps.providerReady === false) return "Email checking (ZeroBounce) is switched off or not ready.";
+  if (ps.scopedStaged === 0) return "No found emails match a US contact in the CRM yet.";
+  return "It is not ready yet.";
+}
+
+/** Names for the release checks; the codes and versions behind them stay in Technical details. */
+const plainCheckResult = (check: { pass: boolean; warn?: boolean }) => (check.warn && check.pass ? "Differs" : check.pass ? "OK" : "Needs attention");
 
 interface GateDiagnostics {
   deployedReleaseSha: string | null;
@@ -284,6 +222,9 @@ interface GateDiagnostics {
   shaReleaseWarning?: string | null;
 }
 
+/** The server refuses more than this in one go. */
+const PROMOTE_MAX = 50;
+
 interface BackfillResult {
   examined: number;
   promoted: number;
@@ -294,28 +235,28 @@ interface BackfillResult {
 }
 
 const LEGACY_STAGING_UNITS: Record<string, string> = {
-  staged: "Rows staged and not yet decided",
-  readyToPromote: "Rows marked ready to promote",
-  promoted: "Rows already promoted",
-  suppressed: "Rows suppressed",
-  duplicates: "Rows marked as duplicates",
+  staged: "Leads waiting for a decision",
+  readyToPromote: "Leads marked ready to add",
+  promoted: "Leads already added to contacts",
+  suppressed: "Leads held back from outreach",
+  duplicates: "Leads marked as duplicates",
 };
 
 /** Legacy master_leads staging totals are history: a different table and unit from the current population. */
 function legacyStagingContract(key: string, asOf: string | null = null): CountContract {
   return {
-    unit: "legacy master-lead staging rows",
-    scope: `${LEGACY_STAGING_UNITS[key] ?? "Rows"} in the legacy master_leads staging table, all time`,
-    exclusions: "Free-discovery candidates, current recipient preparation, businesses and contacts",
-    asOf, completeness: "complete", authority: "Legacy master_leads staging table (lead-ops health)", temporal: "historical",
+    unit: "leads",
+    scope: `${LEGACY_STAGING_UNITS[key] ?? "Leads"} on the older lead list, all time`,
+    exclusions: "Emails and phones found by free lookups, people being prepared for outreach, businesses and contacts",
+    asOf, completeness: "complete", authority: "The older lead list", temporal: "historical",
   };
 }
 
 function legacyThroughputContract(unit: string, scope: string, asOf: string | null = null): CountContract {
   return {
     unit, scope,
-    exclusions: "Canonical South Florida Prospecting results, and anything outside the raw Sunbiz source",
-    asOf, completeness: "complete", authority: "Legacy Sunbiz enrichment (lead-ops health)", temporal: "historical",
+    exclusions: "South Florida prospecting results, and anything that did not come from the Florida registry",
+    asOf, completeness: "complete", authority: "Older Florida registry (Sunbiz) lookups", temporal: "historical",
   };
 }
 
@@ -323,7 +264,8 @@ export function ProgramHealthPanel() {
   const { toast } = useToast();
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
-  const [backfillLimit, setBackfillLimit] = useState<number>(50);
+  const [backfillLimit, setBackfillLimit] = useState("50");
+  const [confirming, setConfirming] = useState<"promote" | "national" | null>(null);
 
   const healthQuery = useQuery<LeadOpsHealth>({
     queryKey: ["/api/lead-ops/health"],
@@ -363,24 +305,28 @@ export function ProgramHealthPanel() {
   });
   const proof=useMutation({
     mutationFn:async ()=>(await apiRequest("POST",nationalPath,{})).json(),
-    retry:false,onSettled:()=>{void national.refetch();}
+    retry:false,onSettled:()=>{setConfirming(null);void national.refetch();}
   });
+  const [promoteResult, setPromoteResult] = useState<BackfillResult | null>(null);
   const backfillMutation = useMutation<BackfillResult, Error, number>({
     mutationFn: async (limit: number) => {
       const res = await apiRequest("POST", "/api/lead-ops/candidates/routine-promotion", { limit });
       return res.json();
     },
     onSuccess: (data) => {
+      setConfirming(null);
+      setPromoteResult(data);
       toast({
-        title: "Backfill complete",
-        description: `Examined ${data.examined} — promoted ${data.promoted}, skipped ${data.skipped}${data.failed > 0 ? `, failed ${data.failed}` : ""}.${data.reasons && Object.keys(data.reasons).length ? ` Reasons: ${Object.entries(data.reasons).map(([reason, count]) => `${reason}: ${count}`).join("; ")}` : ""}`,
+        title: "Found emails moved forward",
+        description: `${data.promoted} moved, ${data.skipped} left where they were${data.failed > 0 ? `, ${data.failed} failed` : ""}. Nothing was sent.`,
       });
       queryClient.invalidateQueries({ queryKey: ["/api/lead-ops/health"] });
       queryClient.invalidateQueries({ queryKey: ["/api/lead-ops/candidates/promotion-state"] });
     },
     onError: (err) => {
+      setConfirming(null);
       toast({
-        title: "Backfill failed",
+        title: "Nothing was moved forward",
         description: humanErrorMessage(err),
         variant: "destructive",
       });
@@ -389,6 +335,9 @@ export function ProgramHealthPanel() {
 
   const h = healthQuery.data;
   const ps = promotionStateQuery.data;
+  const promoteBlocked = promotionBlocker(ps);
+  const promoteCount = Number(backfillLimit);
+  const promoteCountValid = Number.isInteger(promoteCount) && promoteCount >= 1 && promoteCount <= PROMOTE_MAX;
 
   if (healthQuery.isLoading) {
     return (
@@ -433,41 +382,41 @@ export function ProgramHealthPanel() {
     unit, scope, exclusions, asOf, completeness: "complete", authority, temporal: "current",
   });
   const funnel = h?.candidateFunnel ?? null;
-  const CANDIDATES = "free-discovery candidates";
-  const CANDIDATE_EXCLUSIONS = "Candidates in any other state; not businesses, not linked contacts and not recipients";
-  const CANDIDATE_AUTHORITY = "Free-discovery candidate dispositions (lead-ops health)";
+  const CANDIDATES = "emails and phones found by free lookups";
+  const CANDIDATE_EXCLUSIONS = "Finds at any other stage. These are not businesses, contacts or people to email";
+  const CANDIDATE_AUTHORITY = "Free lookup results";
   const stuck = h?.businessStuckProcessingCount;
   const freeQueue = h?.freeEnrichQueueDepth?.free;
   const paidQueue = h?.freeEnrichQueueDepth?.paid;
   const summaryReadings = [
-    { key: "staged", label: "Staged candidates",
-      reading: readCount(funnel?.staged, !!funnel, current(CANDIDATES, "Candidates currently staged and not yet validated", CANDIDATE_EXCLUSIONS, CANDIDATE_AUTHORITY)) },
-    { key: "admitted", label: "Admitted to validation",
-      reading: readCount(funnel?.validationAdmitted, !!funnel, current(CANDIDATES, "Candidates admitted to email validation and pending the provider", `${CANDIDATE_EXCLUSIONS}; admitted to validation is not admitted to send`, CANDIDATE_AUTHORITY)) },
-    { key: "suppressed", label: "Suppressed candidates",
-      reading: readCount(funnel?.suppressed, !!funnel, current(CANDIDATES, "Candidates suppressed and kept out of the pipeline", CANDIDATE_EXCLUSIONS, CANDIDATE_AUTHORITY)) },
-    { key: "stalled", label: "Stalled candidates",
-      reading: readCount(funnel?.stalled, !!funnel, current(CANDIDATES, "Candidates whose generation crashed before finishing", CANDIDATE_EXCLUSIONS, CANDIDATE_AUTHORITY)) },
-    { key: "stuck", label: "Businesses stuck in processing",
-      reading: readCount(stuck?.value, stuck?.available, current("businesses", "Businesses locked in free-enrichment 'processing' right now; the reaper recovers them every 15 minutes", "Businesses that finished, failed or are waiting", "Business free-enrichment status (lead-ops health)")) },
-    { key: "free-queue", label: "Free enrichment queue",
-      reading: readCount(freeQueue?.value, freeQueue?.available, current("queued jobs", "Canonical free-enrichment jobs waiting right now", "Paid-provider jobs and jobs already running", "Enrichment queue depth (lead-ops health)")) },
-    { key: "paid-queue", label: "Paid enrichment queue",
-      reading: readCount(paidQueue?.value, paidQueue?.available, current("queued jobs", "Paid-provider enrichment jobs waiting right now", "Free jobs and jobs already running", "Enrichment queue depth (lead-ops health)")) },
+    { key: "staged", label: "Found, waiting to be checked",
+      reading: readCount(funnel?.staged, !!funnel, current(CANDIDATES, "Found and not yet checked", CANDIDATE_EXCLUSIONS, CANDIDATE_AUTHORITY)) },
+    { key: "admitted", label: "In line for an email check",
+      reading: readCount(funnel?.validationAdmitted, !!funnel, current(CANDIDATES, "Waiting for the email checking service to answer", `${CANDIDATE_EXCLUSIONS}. Being in line for a check is not permission to send`, CANDIDATE_AUTHORITY)) },
+    { key: "suppressed", label: "Held back",
+      reading: readCount(funnel?.suppressed, !!funnel, current(CANDIDATES, "Kept out because of a do-not-contact or other rule", CANDIDATE_EXCLUSIONS, CANDIDATE_AUTHORITY)) },
+    { key: "stalled", label: "Did not finish",
+      reading: readCount(funnel?.stalled, !!funnel, current(CANDIDATES, "The lookup stopped before it finished", CANDIDATE_EXCLUSIONS, CANDIDATE_AUTHORITY)) },
+    { key: "stuck", label: "Businesses stuck part-way",
+      reading: readCount(stuck?.value, stuck?.available, current("businesses", "A free lookup started and has not finished. These are retried every 15 minutes", "Businesses that finished, failed or are waiting", "Business lookup status")) },
+    { key: "free-queue", label: "Free lookups waiting",
+      reading: readCount(freeQueue?.value, freeQueue?.available, current("lookups", "Free lookups waiting right now", "Paid lookups, and lookups already running", "Lookup queue")) },
+    { key: "paid-queue", label: "Paid lookups waiting",
+      reading: readCount(paidQueue?.value, paidQueue?.available, current("lookups", "Paid lookups waiting right now", "Free lookups, and lookups already running", "Lookup queue")) },
   ] as const;
   const unavailableSources = [
     ...summaryReadings.filter(r => r.reading.availability === "unavailable").map(r => r.label.toLowerCase()),
-    ...(h?.pipelineCounts?.available ? [] : ["legacy master-lead staging counts"]),
+    ...(h?.pipelineCounts?.available ? [] : ["older lead list counts"]),
     ...(["enrichedToday", "emailsToday", "phonesToday", "totalEnriched", "totalFailed", "successRate"] as const)
-      .some(k => !h?.[k]?.available) ? ["legacy Sunbiz throughput"] : [],
+      .some(k => !h?.[k]?.available) ? ["older Florida registry lookups"] : [],
   ];
   const legacyThroughput = [
-    { label: "Source entities enriched today (raw Sunbiz)", cell: h?.enrichedToday, unit: "raw Sunbiz source entities", scope: "Enriched in the last 24 hours", suffix: undefined },
-    { label: "Emails Found", cell: h?.emailsToday, unit: "emails found on raw Sunbiz entities", scope: "Found in the last 24 hours", suffix: undefined },
-    { label: "Phones Found", cell: h?.phonesToday, unit: "phones found on raw Sunbiz entities", scope: "Found in the last 24 hours", suffix: undefined },
-    { label: "Total Enriched", cell: h?.totalEnriched, unit: "raw Sunbiz source entities", scope: "Enriched, all time", suffix: undefined },
-    { label: "Total Failed", cell: h?.totalFailed, unit: "raw Sunbiz source entities", scope: "Failed, all time", suffix: undefined },
-    { label: "Success Rate", cell: h?.successRate, unit: "percent of finished entities", scope: "Enriched divided by enriched plus failed, all time", suffix: "%" },
+    { key: "source-entities-enriched-today-raw-sunbiz-", label: "Records looked up today", cell: h?.enrichedToday, unit: "Florida registry records", scope: "Looked up in the last 24 hours", suffix: undefined },
+    { key: "emails-found", label: "Emails found today", cell: h?.emailsToday, unit: "emails", scope: "Found in the last 24 hours", suffix: undefined },
+    { key: "phones-found", label: "Phones found today", cell: h?.phonesToday, unit: "phone numbers", scope: "Found in the last 24 hours", suffix: undefined },
+    { key: "total-enriched", label: "Records looked up, all time", cell: h?.totalEnriched, unit: "Florida registry records", scope: "Looked up, all time", suffix: undefined },
+    { key: "total-failed", label: "Failed, all time", cell: h?.totalFailed, unit: "Florida registry records", scope: "Failed, all time", suffix: undefined },
+    { key: "success-rate", label: "Success rate", cell: h?.successRate, unit: "percent of finished lookups", scope: "Successful lookups divided by all finished lookups, all time", suffix: "%" },
   ] as const;
 
   return (
@@ -477,18 +426,18 @@ export function ProgramHealthPanel() {
         <div className="flex items-center gap-2">
           <Activity className="h-5 w-5 text-muted-foreground" />
           <div>
-            <h2 className="text-base font-semibold">Program Health</h2>
-            <p className="text-xs text-muted-foreground" data-testid="program-health-asof">Refreshes every 30 s · {asOfLabel(asOf)}</p>
+            <h2 className="text-base font-semibold">Program health</h2>
+            <p className="text-xs text-muted-foreground" data-testid="program-health-asof">Updates every 30 seconds, {asOfLabel(asOf)}</p>
           </div>
         </div>
         <div className="flex items-center gap-2">
           {h?.isStale && (
-            <Badge variant="outline" className="text-amber-600 border-amber-300 text-xs" aria-label="Showing stale cached data">
-              <Clock className="h-3 w-3 mr-1" /> Stale cache
+            <Badge variant="outline" className="text-amber-600 border-amber-300 text-xs" >
+              <Clock className="h-3 w-3 mr-1" /> Older numbers
             </Badge>
           )}
           <Button
-            size="sm" variant="outline" className="h-7 gap-1.5"
+            size="sm" variant="outline" className="min-h-11 gap-1.5 md:min-h-9"
             onClick={() => queryClient.invalidateQueries({ queryKey: ["/api/lead-ops/health"] })}
             disabled={healthQuery.isFetching}
           >
@@ -508,11 +457,11 @@ export function ProgramHealthPanel() {
           <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0 text-amber-500" aria-hidden="true" />
           <div>
             <p className="text-sm font-medium">
-              Enrichment worker silent for over {alertThresholdMin} minutes
+              No lookups have finished for over {alertThresholdMin} minutes
             </p>
             {enrichmentHb?.minutesSince !== null && enrichmentHb?.minutesSince !== undefined && (
               <p className="mt-0.5 text-xs text-amber-700">
-                Last heartbeat {enrichmentHb.minutesSince}m ago — the enrichment queue may have stalled.
+                The last activity was {formatDurationMinutes(enrichmentHb.minutesSince)} ago, so new lookups may be stuck. Ask an administrator to check the background worker.
               </p>
             )}
           </div>
@@ -522,138 +471,154 @@ export function ProgramHealthPanel() {
       {/* ── Current operator summary: the one place to start ─────────────── */}
       <Card data-testid="program-health-summary">
         <CardHeader className="pb-3">
-          <CardTitle className="text-sm">Current summary</CardTitle>
+          <CardTitle className="text-sm">Where lookups stand now</CardTitle>
           <CardDescription className="text-xs">
-            Each figure opens to its unit, scope, exclusions, read time and source. These are different populations, so they are not added together and are not expected to match. {asOfLabel(asOf)}.
+            Emails and phone numbers found by free lookups, and what is still waiting. Each number counts something different, so they do not add up to one total.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           {unavailableSources.length > 0 ? (
             <p role="status" className="text-xs text-red-700" data-testid="summary-unavailable-sources">
-              Not read, so nothing is shown for them and none is treated as zero: {unavailableSources.join(", ")}.
+              These could not be loaded, and none is treated as zero: {unavailableSources.join(", ")}. Refresh to try again.
             </p>
-          ) : (
-            <p className="text-xs text-muted-foreground" data-testid="summary-sources-ok">Every count source on this page answered.</p>
-          )}
+          ) : null}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4" data-testid="summary-counts">
             {summaryReadings.map(({ key, label, reading }) => <CountTile key={key} label={label} reading={reading} testId={`summary-${key}`} />)}
           </div>
           <details className="rounded-md border p-3 text-sm" data-testid="summary-populations">
             <summary className="cursor-pointer select-none font-medium">
-              Eight populations: discovered, linked, classified, selected, validated, prepared-held, admitted, sent
+              What the stages mean, from found to sent
             </summary>
             <p className="my-2 text-xs text-muted-foreground">
-              Each word has its own unit and its own screen. A card opens the exact population that owns the number.
+              Each stage counts something different. Open a stage to see its numbers.
             </p>
             <PopulationStagesGuide />
           </details>
         </CardContent>
       </Card>
-      {isAdmin && <Card><CardHeader><CardTitle>Nationwide SFP qualification</CardTitle>
-        <CardDescription>Florida first · CRM contacts only · No enrollment or outreach</CardDescription></CardHeader>
-        <CardContent className="space-y-2 text-sm">
-          {national.data && <><p>{national.data.matched} linked · {national.data.contacted} previously contacted · {national.data.screened} passed initial checks ({national.data.florida} Florida) · {national.data.held} held including {national.data.review} for industry review</p>
-          <p>{national.data.slots} reserved · {national.data.attempted} provider attempts · {national.data.valid} valid · {national.data.invalid} invalid · {national.data.unresolved} unresolved</p></>}
-          <Button disabled={!national.data || (national.data.slots>0 && !national.data.remaining) || proof.isPending} onClick={()=>proof.mutate()}>
-            {proof.isPending?"Checking contacts…":national.data?.remaining?"Resume remaining checks":"Validate once with up to 25 ZeroBounce credits"}
-          </Button>
-          {(proof.isError || national.isError) && <p role="alert">Check provider and pause status before continuing.</p>}
+      {isAdmin && <Card data-testid="card-national-check"><CardHeader className="pb-3"><CardTitle className="text-sm">One-time check of CRM contacts across the US</CardTitle>
+        <CardDescription className="text-xs">Checks up to 25 email addresses that are already in the CRM, Florida first. It costs up to 25 ZeroBounce credits. Nobody is enrolled or emailed.</CardDescription></CardHeader>
+        <CardContent className="space-y-3 text-sm">
+          {national.data && <dl className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+            {([
+              ["Linked to a business", national.data.matched, null],
+              ["Already contacted", national.data.contacted, null],
+              ["Can be checked", national.data.screened, `${knownCount(national.data.florida)} in Florida`],
+              ["Held back", national.data.held, `${knownCount(national.data.review)} need their industry reviewed`],
+              ...(national.data.slots > 0 ? [
+                ["Picked for this check", national.data.slots, `${knownCount(national.data.remaining)} still to check`],
+                ["Checked", national.data.attempted, `${knownCount(national.data.unresolved)} without an answer`],
+                ["Good address", national.data.valid, null], ["Bad address", national.data.invalid, null],
+              ] as const : []),
+            ] as const).map(([label, value, detail]) => <div key={label} className="rounded-md border p-2"><dt className="text-muted-foreground">{label}</dt><dd className="text-base font-semibold">{knownCount(value)}</dd>{detail && <dd className="text-muted-foreground">{detail}</dd>}</div>)}
+          </dl>}
+          {(() => {
+            const finished = !!national.data && national.data.slots > 0 && !national.data.remaining;
+            const blocked = national.isLoading ? "Loading the current counts." : !national.data ? "The current counts could not be loaded."
+              : finished ? "This check has already been run. It can only be run once."
+              : promoteBlocked && ps?.promotionEnabled !== true ? promoteBlocked
+              : ps && ps.providerReady === false ? "Email checking (ZeroBounce) is switched off or not ready."
+              : null;
+            return <div className="space-y-1">
+              <Button className="min-h-11 md:min-h-9" size="sm" variant="outline" disabled={!!blocked || proof.isPending} aria-describedby={blocked ? "national-check-blocked" : undefined}
+                onClick={()=>{ proof.reset(); setConfirming("national"); }} data-testid="button-national-check">
+                {proof.isPending?"Checking addresses…":national.data?.remaining?"Check the remaining addresses":"Check up to 25 addresses"}
+              </Button>
+              {blocked && <p id="national-check-blocked" className="text-xs text-muted-foreground" role="status">{finished ? blocked : `Not available: ${blocked}`}</p>}
+            </div>;
+          })()}
+          {proof.isError && <p role="alert" className="text-destructive">The check did not run. {humanErrorMessage(proof.error)} Check that ZeroBounce is on and has at least 25 credits.</p>}
         </CardContent></Card>}
       {/* ── Promotion gate and admin backfill ───────────────────────────── */}
       <Card>
         <CardHeader className="pb-3">
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <CardTitle className="text-sm">Routine SFP Candidate Promotion</CardTitle>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="min-w-0 flex-1 basis-60">
+              <CardTitle className="text-sm">Move found emails forward</CardTitle>
               <CardDescription className="text-xs mt-0.5">
-                The promotion gate and the admin backfill. The candidate counts (staged, admitted, suppressed, stalled) and businesses stuck in processing are in the Current summary above, each with its own unit and scope.
+                Sends the emails that free lookups found to the email check. It does not contact anyone.
               </CardDescription>
             </div>
-            {/* Gate status badge reflects the feature flag and durable runtime owner. */}
+            {/* Gate status badge reflects the feature flag, the background worker and the provider. */}
             {ps && (
               ps.gateOpen ? (
                 <Badge className="shrink-0 bg-green-100 text-green-800 border-green-300 hover:bg-green-100" variant="outline">
-                  <CheckCircle className="h-3 w-3 mr-1" /> Gate open
+                  <CheckCircle className="h-3 w-3 mr-1" aria-hidden /> On
                 </Badge>
               ) : (
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <Badge
-                    className="bg-red-100 text-red-800 border-red-300 hover:bg-red-100 cursor-help"
-                    variant="outline"
-                    title={ps.note}
-                  >
-                    <XCircle className="h-3 w-3 mr-1" />
-                    {ps.promotionEnabled && !ps.runtimeOwnerReady ? "Owner unavailable" : "Gate closed"}
-                  </Badge>
-                </div>
+                <Badge className="shrink-0 bg-red-100 text-red-800 border-red-300 hover:bg-red-100" variant="outline">
+                  <XCircle className="h-3 w-3 mr-1" aria-hidden /> {ps.promotionEnabled ? "Blocked" : "Off"}
+                </Badge>
               )
             )}
           </div>
         </CardHeader>
         <CardContent className="space-y-3">
-          {/* Promotion state note (a separate read from the candidate counts) */}
-          {ps && <p className="text-xs text-muted-foreground">
-            {ps.note} Scoped staged: {ps.scopedStaged?.toLocaleString() ?? "Unknown"}; outside current scope: {ps.unscopedStaged?.toLocaleString() ?? "Unknown"}.
+          {promotionStateQuery.isLoading ? <Skeleton className="h-10 w-full" /> : <>
+          {ps && <p className="text-sm">
+            {knownCount(ps.scopedStaged)} found emails match a US contact in the CRM. {knownCount(ps.unscopedStaged)} others do not, so they stay where they are.
           </p>}
-          {(
-            <div className="grid grid-cols-1 gap-3">
-              {/* Staged tile — includes backfill controls */}
-              <div className="rounded-md border bg-muted/10 px-3 py-2">
-                <div className="text-xs text-muted-foreground mb-0.5">Promote staged candidates</div>
-                <div className="text-xs text-muted-foreground">Admin only; limited by the gate. The staged count is in the Current summary.</div>
-                {/* Backfill controls — admin only */}
-                {isAdmin && (
-                  <>
-                    <div className="mt-2 flex items-center gap-1.5">
-                      <Input
-                        type="number"
-                        min={1}
-                        max={200}
-                        value={backfillLimit}
-                        onChange={(e) => setBackfillLimit(Math.min(200, Math.max(1, Math.floor(Number(e.target.value)) || 50)))}
-                        className="h-6 w-16 text-xs px-1.5 py-0"
-                        aria-label="Backfill limit"
-                        disabled={backfillMutation.isPending}
-                      />
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-6 text-xs px-2 gap-1"
-                        disabled={backfillMutation.isPending || !ps?.gateOpen}
-                        title={!ps?.gateOpen ? (ps?.promotionEnabled ? `The background worker is not ready` : "Promotion is turned off in the server settings") : `Promote up to ${backfillLimit} staged candidates`}
-                        onClick={() => backfillMutation.mutate(backfillLimit)}
-                      >
-                        {backfillMutation.isPending
-                          ? <><RefreshCw className="h-3 w-3 animate-spin" /> Running…</>
-                          : <><PlayCircle className="h-3 w-3" /> Promote</>
-                        }
-                      </Button>
-                    </div>
-                    {!ps?.gateOpen && (
-                      <p className="mt-1 text-xs text-red-500">
-                        {ps?.promotionEnabled && !ps?.runtimeOwnerReady
-                          ? "Runtime owner unavailable"
-                          : "Gate closed"}
-                      </p>
-                    )}
-                  </>
-                )}
+          {promoteBlocked && <p className="text-sm text-muted-foreground" role="status" id="promote-blocked" data-testid="text-promote-blocked">Nothing can move forward now. {promoteBlocked}</p>}
+          {isAdmin && (
+            <div className="space-y-1">
+              <Label htmlFor="promote-limit" className="text-xs">How many to move, 1 to {PROMOTE_MAX}</Label>
+              <div className="flex flex-wrap items-center gap-2">
+                <Input
+                  id="promote-limit"
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={PROMOTE_MAX}
+                  value={backfillLimit}
+                  onChange={(e) => setBackfillLimit(e.target.value)}
+                  className="w-24"
+                  aria-invalid={!promoteCountValid}
+                  aria-describedby={promoteCountValid ? undefined : "promote-limit-problem"}
+                  disabled={backfillMutation.isPending || !!promoteBlocked}
+                />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="min-h-11 gap-1 md:min-h-9"
+                  disabled={backfillMutation.isPending || !ps?.gateOpen || !promoteCountValid}
+                  aria-describedby={promoteBlocked ? "promote-blocked" : undefined}
+                  onClick={() => setConfirming("promote")}
+                  data-testid="button-promote-found-emails"
+                >
+                  {backfillMutation.isPending
+                    ? <><RefreshCw className="h-3 w-3 animate-spin" aria-hidden /> Moving…</>
+                    : <><PlayCircle className="h-3 w-3" aria-hidden /> Move forward</>
+                  }
+                </Button>
               </div>
+              {!promoteCountValid && <p id="promote-limit-problem" className="text-xs text-destructive" role="alert">Enter a whole number from 1 to {PROMOTE_MAX}.</p>}
             </div>
           )}
+          {promoteResult && <p className="text-xs text-muted-foreground" role="status">Last run: {promoteResult.examined} looked at, {promoteResult.promoted} moved, {promoteResult.skipped} left, {promoteResult.failed} failed.</p>}
+          <TechnicalDetails label="Technical details" testId="promotion-technical-details" text={[ps?.note, ps?.runtimeOwnerReason && `Worker: ${ps.runtimeOwnerReason}`, ps?.providerReason && `Provider: ${ps.providerReason}`,
+            ...Object.entries(promoteResult?.reasons ?? {}).map(([reason, count]) => `${reason}: ${count}`), ...(promoteResult?.errors ?? [])].filter(Boolean).join("\n")} />
+          </>}
         </CardContent>
       </Card>
+      <ConfirmDialog open={confirming === "promote"} title={`Move up to ${promoteCountValid ? promoteCount : 0} found emails forward?`}
+        description="They go to the email check, which can use ZeroBounce credits. Nobody is enrolled or emailed."
+        confirmLabel="Move forward" busy={backfillMutation.isPending} onClose={() => setConfirming(null)}
+        onConfirm={() => backfillMutation.mutate(promoteCount)} testId="dialog-promote-found-emails" />
+      <ConfirmDialog open={confirming === "national"} title={national.data?.remaining ? "Check the remaining addresses?" : "Check up to 25 addresses?"}
+        description="This uses up to 25 ZeroBounce credits and can only be run once. Nobody is enrolled or emailed."
+        confirmLabel="Check addresses" busy={proof.isPending} onClose={() => setConfirming(null)}
+        onConfirm={() => proof.mutate()} testId="dialog-national-check" />
       {/* ── Per-named-worker heartbeats ──────────────────────────────────── */}
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle className="text-sm">Worker Heartbeats</CardTitle>
+          <CardTitle className="text-sm">Background work</CardTitle>
           <CardDescription className="text-xs">
-            Per-named-worker last completion time (30-minute freshness) read with this deployment's worker selection and the owner's sync control. A GHL monitor tick is not evidence of sync writes.
+            Jobs that run on their own, and when each last finished. A job counts as late after 30 minutes.
           </CardDescription>
         </CardHeader>
         <CardContent>
           {workerKeys.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No worker heartbeat data available.</p>
+            <p className="text-sm text-muted-foreground">No background work has been recorded yet.</p>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {workerKeys.map((key) => {
@@ -661,12 +626,12 @@ export function ProgramHealthPanel() {
                 return (
                   <div key={key} className="rounded-md border bg-muted/10 px-3 py-2">
                     <div className="text-xs font-medium text-muted-foreground mb-1">
-                      {WORKER_LABELS[key] ?? key}
+                      {WORKER_LABELS[key] ?? plainLabel(key)}
                     </div>
                     <WorkerStatusBadge hb={hb} />
                     {hb.available && hb.lastFinishedAt && (
-                      <div className="text-xs text-muted-foreground mt-1 truncate">
-                        Last: {formatBusinessDateTime(hb.lastFinishedAt)}
+                      <div className="text-xs text-muted-foreground mt-1">
+                        Last finished {formatBusinessDateTime(hb.lastFinishedAt)}
                       </div>
                     )}
                   </div>
@@ -677,15 +642,15 @@ export function ProgramHealthPanel() {
           {h?.heldEnrollmentExpiry && (
             <div className="mt-3 rounded-md border bg-muted/10 px-3 py-2 text-xs text-muted-foreground" data-testid="text-held-enrollment-expiry">
               {h.heldEnrollmentExpiry.availability === "available"
-                ? `Held GHL enrollments: ${h.heldEnrollmentExpiry.heldPending} waiting for configuration, ${h.heldEnrollmentExpiry.expiredAwaitingSweep} expired and awaiting the next non-sending sweep, ${h.heldEnrollmentExpiry.expiredTerminal} closed as expired.`
-                : "Held GHL enrollment expiry could not be read."}
+                ? `GoHighLevel enrollments on hold: ${h.heldEnrollmentExpiry.heldPending} waiting for setup, ${h.heldEnrollmentExpiry.expiredAwaitingSweep} expired and due to be closed, ${h.heldEnrollmentExpiry.expiredTerminal} closed because they expired. None of these send anything.`
+                : "GoHighLevel enrollments on hold could not be counted. Refresh to try again."}
             </div>
           )}
         </CardContent>
       </Card>
 
-      <NamedDisclosure testId="disclosure-historical-counts" title="Historical and raw counts"
-        summary="Legacy master-lead staging and raw Sunbiz throughput. Reference only; not the current population.">
+      <NamedDisclosure testId="disclosure-historical-counts" title="Older counts"
+        summary="Totals from the older lead list and older Florida registry lookups. For reference only.">
       {/* ── Legacy master-lead staging counts (historical) ─────────────── */}
       <Card>
         <CardHeader className="pb-3">
@@ -695,10 +660,10 @@ export function ProgramHealthPanel() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3" data-testid="legacy-pipeline-counts">
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3" data-testid="legacy-pipeline-counts">
             {([
-              ["Staged", "staged", "text-blue-700"], ["Ready", "readyToPromote", "text-green-700"], ["Promoted", "promoted", "text-emerald-700"],
-              ["Suppressed", "suppressed", "text-red-700"], ["Duplicates", "duplicates", "text-amber-700"],
+              ["Waiting", "staged", "text-blue-700"], ["Ready", "readyToPromote", "text-green-700"], ["Added to contacts", "promoted", "text-emerald-700"],
+              ["Held back", "suppressed", "text-red-700"], ["Duplicates", "duplicates", "text-amber-700"],
             ] as const).map(([label, key, color]) => (
               <CountTile key={key} label={label} testId={`legacy-pipeline-${key}`} tone={color}
                 reading={readCount(h?.pipelineCounts?.value?.[key], h?.pipelineCounts?.available, legacyStagingContract(key, asOf))} />
@@ -706,7 +671,7 @@ export function ProgramHealthPanel() {
           </div>
           {!h?.pipelineCounts?.available && (
             <div role="status" className="mt-2 space-y-1 text-xs text-red-600" data-testid="legacy-pipeline-unavailable">
-              <p>Pipeline counts unavailable: not read, so no figure is shown.</p>
+              <p>These counts could not be loaded. Refresh to try again.</p>
               <TechnicalDetails testId="legacy-pipeline-technical-details" text={h?.pipelineCounts?.error ?? null} />
             </div>
           )}
@@ -718,57 +683,30 @@ export function ProgramHealthPanel() {
         <CardHeader className="pb-3">
           <CardTitle className="text-sm">Older Sunbiz lookups, last 24 hours</CardTitle>
           <CardDescription className="text-xs">
-            Sunbiz records and their contacts, last 24 hours. For reference only. The current South Florida count is on the Prospecting page. "Unavailable" means the number could not be read, not zero.
+            Sunbiz records and their contacts, last 24 hours. For reference only. "Unavailable" means the number could not be read, not zero.
           </CardDescription>
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3" data-testid="legacy-throughput-counts">
-            {legacyThroughput.map(({ label, cell, unit, scope, suffix }) => (
-              <CountTile key={label} label={label} suffix={suffix} testId={`legacy-throughput-${label.toLowerCase().replace(/[^a-z]+/g, "-")}`}
+            {legacyThroughput.map(({ key, label, cell, unit, scope, suffix }) => (
+              <CountTile key={label} label={label} suffix={suffix} testId={`legacy-throughput-${key}`}
                 reading={readCount(typeof cell?.value === "number" ? cell.value : null, cell?.available, legacyThroughputContract(unit, scope, asOf))} />
             ))}
           </div>
         </CardContent>
       </Card>
       </NamedDisclosure>
-      <NamedDisclosure testId="disclosure-provider-diagnostics" title="Scheduler and provider-gate diagnostics"
-        summary="Producer and scheduler status, plus the administrator provider-gate checks. Diagnostics, not counts.">
+      <NamedDisclosure testId="disclosure-provider-diagnostics" title="Schedule and release checks"
+        summary="Whether free lookups run on a schedule, and the checks an administrator needs before a certified release.">
       {/* ── Scheduler status (Correction #3) ────────────────────────────── */}
       {h?.freeEnrichmentSchedulerStatus && (
         <Card>
           <CardHeader className="pb-3">
-            <CardTitle className="text-sm">Free Enrichment Scheduler</CardTitle>
-            <CardDescription className="text-xs">
-              Single-producer design — only the BullMQ repeatable lane enqueues businesses.
-            </CardDescription>
+            <CardTitle className="text-sm">Free lookup schedule</CardTitle>
           </CardHeader>
-          <CardContent>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="rounded-md border bg-muted/10 px-3 py-2">
-                <div className="text-xs text-muted-foreground mb-0.5">Producer</div>
-                <div className="text-xs font-mono font-medium truncate">
-                  {h.freeEnrichmentSchedulerStatus.singleProducer}
-                </div>
-              </div>
-              <div className="rounded-md border bg-muted/10 px-3 py-2">
-                <div className="text-xs text-muted-foreground mb-0.5">Legacy fence</div>
-                <span className={`inline-flex items-center gap-1 text-xs ${h.freeEnrichmentSchedulerStatus.legacyFenceRemoved ? "text-green-700" : "text-amber-700"}`}>
-                  {h.freeEnrichmentSchedulerStatus.legacyFenceRemoved
-                    ? <><CheckCircle className="h-3 w-3 text-green-500" /> Removed</>
-                    : <><AlertTriangle className="h-3 w-3 text-amber-500" /> Active (dual-producer risk)</>
-                  }
-                </span>
-              </div>
-              <div className="rounded-md border bg-muted/10 px-3 py-2">
-                <div className="text-xs text-muted-foreground mb-0.5">Scheduler</div>
-                <span className={`inline-flex items-center gap-1 text-xs ${h.freeEnrichmentSchedulerStatus.schedulerEnabled ? "text-green-700" : "text-muted-foreground"}`}>
-                  {h.freeEnrichmentSchedulerStatus.schedulerEnabled
-                    ? <><CheckCircle className="h-3 w-3 text-green-500" /> Enabled</>
-                    : "Disabled"
-                  }
-                </span>
-              </div>
-            </div>
+          <CardContent className="space-y-2">
+            <p className="text-sm">{h.freeEnrichmentSchedulerStatus.schedulerEnabled ? "Free lookups run on a schedule." : "Scheduled free lookups are off."}{!h.freeEnrichmentSchedulerStatus.legacyFenceRemoved && " The older schedule is still on too, so a business could be looked up twice."}</p>
+            <TechnicalDetails testId="technical-program-health-panel-1" label="Technical details" text={`Producer: ${h.freeEnrichmentSchedulerStatus.singleProducer}\nLegacy schedule: ${h.freeEnrichmentSchedulerStatus.legacyFenceRemoved ? "removed" : "active"}`} />
           </CardContent>
         </Card>
       )}
@@ -794,39 +732,39 @@ export function ProgramHealthPanel() {
         // Hard-gate checks (red = blocked)
         const checks: Array<{ label: string; pass: boolean; warn?: boolean; detail?: string }> = [
           {
-            label: "Live worker heartbeat",
+            label: "Background worker is running",
             pass: diag.workerFleet.present && (diag.workerFleet.complete ?? false),
             detail: diag.workerFleet.present
               ? `${diag.workerFleet.count} worker(s)${diag.workerFleet.oldestHeartbeatAgeMs !== undefined ? `, ${Math.round(diag.workerFleet.oldestHeartbeatAgeMs / 1000)}s ago` : ""}`
               : (diag.workerFleet.errorCode ?? "none found — start worker process"),
           },
           {
-            label: "Environment identity",
+            label: "Server environment is known",
             pass: !!diag.environmentIdentity,
             detail: diag.environmentIdentity ?? "unknown",
           },
           {
-            label: "Worker fleet complete",
+            label: "All workers are present",
             pass: diag.workerFleet.present && (diag.workerFleet.complete ?? false),
             detail: diag.workerFleet.complete ? `${diag.workerFleet.count} worker(s) confirmed` : "scan incomplete",
           },
           {
-            label: "Queue topology compat.",
+            label: "Work queues match",
             pass: diag.inventory.topologyMatch !== false,
             detail: diag.inventory.topologyMatch === false ? "topology hash mismatch" : (diag.queueTopologyHash.slice(0, 12) + "…"),
           },
           {
-            label: "Capability manifest",
+            label: "Release record is current",
             pass: diag.inventory.present && !diag.inventory.expired,
             detail: diag.inventory.present ? (diag.inventory.expired ? "expired" : "present") : "missing",
           },
           {
-            label: "Web app version",
+            label: "Web app version is known",
             pass: apiShaOk,
             detail: diag.deployedReleaseSha ? diag.deployedReleaseSha.slice(0, 12) + "…" : "missing",
           },
           {
-            label: "Worker version",
+            label: "Worker version is known",
             // SHA equality is diagnostic — mark as pass, use warn=shasDiffer for yellow
             pass: diag.workerFleet.present,
             warn: shasDiffer,
@@ -835,25 +773,25 @@ export function ProgramHealthPanel() {
               : (diag.workerFleet.present ? "checking…" : "no heartbeat"),
           },
           {
-            label: "SHA equality",
+            label: "Same version everywhere",
             pass: true,  // never a hard gate
             warn: shasDiffer,
             detail: shasDiffer ? "Versions differ, for information only" : "matches",
           },
           {
-            label: "Deployment inventory",
+            label: "Deployment record is valid",
             pass: diag.inventory.present && !diag.inventory.ambiguous && !diag.inventory.expired,
             detail: diag.inventory.ambiguous ? "ambiguous — run convergence" : diag.inventory.present ? (diag.inventory.expired ? "expired" : `issued ${diag.inventory.issuedAt ? new Date(diag.inventory.issuedAt).toLocaleTimeString() : "?"}`) : "missing — issue attestation",
           },
           {
-            label: "Runtime attestation",
+            label: "Release approval is current",
             pass: diag.attestation.present,
             detail: diag.attestation.present
               ? `expires ${new Date(diag.attestation.expiresAt!).toLocaleTimeString()}`
               : diag.closedGateReason ?? "missing",
           },
           {
-            label: "Provider admission",
+            label: "Paid lookups allowed for the release",
             pass: diag.attestation.present && diag.inventory.present && diag.workerFleet.present,
             detail: diag.closedGateReason ? `Blocked: ${diag.closedGateReason}` : "Gate open",
           },
@@ -883,38 +821,30 @@ export function ProgramHealthPanel() {
                   )
                 ) : (
                   <Badge className="shrink-0 bg-amber-100 text-amber-800 border-amber-300 hover:bg-amber-100" variant="outline">
-                    <AlertTriangle className="h-3 w-3 mr-1" /> {diag.closedGateReason ?? "Checks failing"}
+                    <AlertTriangle className="h-3 w-3 mr-1" /> {hardFails.length === 1 ? "1 check needs attention" : `${hardFails.length} checks need attention`}
                   </Badge>
                 )}
               </div>
             </CardHeader>
             <CardContent>
               {diag.shaReleaseWarning && (
-                <div className="mb-3 flex items-start gap-2 rounded-md border border-yellow-200 bg-yellow-50/60 px-3 py-2 text-xs text-yellow-800">
-                  <Info className="h-3.5 w-3.5 shrink-0 mt-0.5 text-yellow-600" />
-                  <span>{diag.shaReleaseWarning} — This is expected after a new publish. Workers adopt the new SHA on restart.</span>
-                </div>
+                <p className="mb-3 text-xs text-muted-foreground">The web app and the workers are on different versions. That is normal just after a release, and clears when the workers restart.</p>
               )}
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
+              <ul className="grid gap-x-6 sm:grid-cols-2" data-testid="release-checks">
                 {checks.map((c) => {
-                  const isWarnOnly = c.warn && c.pass;
-                  const isFail = !c.pass;
-                  const bg = isWarnOnly ? "bg-yellow-50/60 border-yellow-200" : isFail ? "bg-amber-50/60 border-amber-200" : "bg-muted/10";
-                  const textColor = isWarnOnly ? "text-yellow-700" : isFail ? "text-amber-700" : "text-green-700";
-                  const Icon = isWarnOnly ? AlertTriangle : isFail ? AlertTriangle : CheckCircle;
-                  const iconColor = isWarnOnly ? "text-yellow-500" : isFail ? "text-amber-500" : "text-green-500";
+                  const warn = !!c.warn && c.pass;
+                  const Icon = c.pass && !warn ? CheckCircle : AlertTriangle;
                   return (
-                    <div key={c.label} className={`rounded-md border px-3 py-2 ${bg}`}>
-                      <div className="text-xs text-muted-foreground mb-0.5">{c.label}</div>
-                      <span className={`inline-flex items-center gap-1 text-xs ${textColor}`}>
-                        <Icon className={`h-3 w-3 ${iconColor}`} />
-                        {isWarnOnly ? "Warn" : c.pass ? "OK" : "Fail"}
+                    <li key={c.label} className="flex items-center justify-between gap-3 border-b py-2 text-sm">
+                      <span>{c.label}</span>
+                      <span className={`inline-flex shrink-0 items-center gap-1 text-xs ${c.pass && !warn ? "text-green-700 dark:text-green-400" : "text-amber-800 dark:text-amber-300"}`}>
+                        <Icon className="h-3.5 w-3.5" aria-hidden /> {plainCheckResult(c)}
                       </span>
-                      {c.detail && <div className="text-xs text-muted-foreground mt-0.5 truncate" title={c.detail}>{c.detail}</div>}
-                    </div>
+                    </li>
                   );
                 })}
-              </div>
+              </ul>
+              <TechnicalDetails label="Technical details" testId="release-checks-technical-details" text={checks.map((c) => `${c.label}: ${plainCheckResult(c)}${c.detail ? ` (${c.detail})` : ""}`).join("\n")} />
             </CardContent>
           </Card>
         );

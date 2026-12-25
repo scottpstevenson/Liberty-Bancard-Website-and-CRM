@@ -11,11 +11,11 @@ export function SearchRecordSelection({type,businessId}:{type:"location"|"mid";b
  const query=useCrmQuery<{id:number;type:string;title:string;subtitle:string}>({queryKey:[url],enabled:valid,
   queryFn:async({signal})=>(await apiRequest("GET",url,undefined,undefined,signal)).json(),staleTime:0,retry:false});
  if(!values.length)return null;
- if(!valid)return <CrmDataState state="unavailable" message="This search selection is invalid. No other record was substituted."/>;
+ if(!valid)return <CrmDataState state="unavailable" message="This search link is not valid. Search again to find the record."/>;
  if(query.isError)return <CrmDataState state="unavailable" message="This search record is unavailable or your access changed." onRetry={()=>void query.refetch()}/>;
  if(query.isLoading||query.isFetching||!query.data)return <CrmDataState state="loading" message="Checking the selected search record…"/>;
  return <section className="mb-4 rounded-lg border bg-card p-4" aria-label={`Selected ${type}`} data-testid={`selected-search-${type}`} tabIndex={0}>
-  <p className="text-xs font-medium text-muted-foreground">Selected from search · {type==="mid"?"MID registry":"Business location"}</p>
+  <p className="text-xs font-medium text-muted-foreground">Selected from search · {type==="mid"?"Merchant ID":"Business location"}</p>
   <h2 className="mt-1 break-words text-lg font-semibold">{query.data.title}</h2>
   <p className="mt-1 break-words text-sm text-muted-foreground">{query.data.subtitle}</p>
  </section>;

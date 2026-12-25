@@ -27,3 +27,9 @@ export function readableCode(value: string): string {
   const words = value.replace(/[_-]+/g, " ").trim(), plain = /^[A-Z ]+$/.test(words) && words.length > 4 ? words.toLowerCase() : words;
   return plain.charAt(0).toUpperCase() + plain.slice(1);
 }
+
+/** A saved code such as "in_progress" becomes words; a name, a stage or a sentence is left as it was typed. */
+export const codeText = (value: string) => (/^[a-z]+([_-][a-z]+)*$/.test(value) ? readableCode(value) : value);
+/** Older linked-record lists call a deal without a name "Opportunity #2" and join facts with a dot. */
+export const linkedRecordName = (title: string) => title.replace(/\bOpportunity #(?=\d)/g, "Deal ").replace(/ #(?=\d)/g, " ").replace(/ · /g, ", ");
+export const linkedRecordFacts = (facts: string) => facts.split(" · ").map(codeText).join(", ");

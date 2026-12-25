@@ -111,7 +111,7 @@ try{
     browser=await openC2Browser({realInput:true});
     await browser.navigate("/login");await browser.waitFor(/Sign In/);
     await browser.set('[data-testid="input-email"]',h.email(role));await browser.set('[data-testid="input-password"]',h.password);
-    await browser.click('[data-testid="button-login"]');await browser.waitFor(/Dashboard|Today|My Day/);
+    await browser.click('[data-testid="button-login"]');await browser.waitFor(/Dashboard|Today|My day/);
     await browser.evaluate("localStorage.setItem('liberty_setup_notice_hidden','true');localStorage.setItem('libertycrm_tour_completed','true');localStorage.setItem('prefer_desktop','true')");
     // Literal assigned entrances retain real wrappers and compatibility
     // redirects. A destination observation is deliberately not an action pass.
@@ -227,7 +227,7 @@ try{
     await browser.set('[data-testid="input-duration"]',"2");
     h.loseNextSuccessfulResponse("POST","/api/call-logs");
     const callLossBefore=h.responseLossCount();
-    await browser.click('[data-testid="button-log-only-skip"]');await browser.waitFor(/Local Call Log Saved/);
+    await browser.click('[data-testid="button-log-only-skip"]');await browser.waitFor(/Call saved/);
     assert.equal(h.responseLossCount(),callLossBefore+1,"The post-commit response fault must actually execute");
     assert.equal((await h.pool.query("SELECT count(*)::int n FROM call_logs WHERE contact_id=$1",[contactId])).rows[0].n,logCount+1);
     assert.equal((await h.pool.query("SELECT duration FROM call_logs WHERE contact_id=$1 ORDER BY id DESC LIMIT 1",[contactId])).rows[0].duration,120);
@@ -248,7 +248,7 @@ try{
       await browser.set('[data-testid="input-task-title"]',taskTitle);
       for(const [kind,term,id] of [["contact","C2 Person 601",contactId],["owner",h.email("agent"),h.email("agent")]] as const){
         const selected=`[data-testid="task-${kind}-selection"]`;
-        // Reopening the unpublished draft after Cancel preserves its named choices.
+        // Cancel asks first, then clears the draft, so a chosen name is only replaced when one is still there.
         if(await browser.evaluate(`!!document.querySelector(${JSON.stringify(selected)})`)) await browser.click(selected);
         await browser.set(`[data-testid="task-${kind}-search"]`,term);
         const option=`[data-testid="task-${kind}-option-${id}"]`;
@@ -256,7 +256,8 @@ try{
         await browser.click(option);
       }
     };
-    await fillTask();await browser.click('[data-testid="button-cancel-task"]');await wait();
+    await fillTask();browser.acceptDialogs(true);
+    try { await browser.click('[data-testid="button-cancel-task"]');await wait();await waitForDom(`!document.querySelector('[data-testid="input-task-title"]')`); } finally { browser.acceptDialogs(false); }
     assert.equal((await h.pool.query("SELECT count(*)::int n FROM tasks WHERE title=$1",[taskTitle])).rows[0].n,0);
     await fillTask();const workLossBefore=h.responseLossCount();h.loseNextSuccessfulResponse("POST","/api/tasks","truncate");
     await browser.click('[data-testid="button-submit-task"]');
@@ -267,7 +268,7 @@ try{
     // The persisted command is real, but an absent reply is not durable UI success.
     assert.equal((await h.pool.query("SELECT count(*)::int n FROM tasks WHERE title=$1",[taskTitle])).rows[0].n,1);
     assert.ok(await browser.evaluate("!!document.querySelector('[data-testid=\"button-submit-task\"]')"));
-    await browser.click('[data-testid="button-submit-task"]');await browser.waitFor(/Task created successfully/);await wait();
+    await browser.click('[data-testid="button-submit-task"]');await browser.waitFor(/Task created/);await wait();
     assert.equal((await h.pool.query("SELECT count(*)::int n FROM tasks WHERE title=$1",[taskTitle])).rows[0].n,1);
     await fillTask();await browser.click('[data-testid="button-submit-task"]');
     await waitForDom("!document.querySelector('[data-testid=\"button-submit-task\"]')");
@@ -280,15 +281,22 @@ try{
     assert.ok(workRows.every(row=>row.contact_id===contactId&&row.canonical_assignee===h.email("agent")),"Named selections persist the exact contact and assignee");
     for(const row of workRows)await browser.click(`[data-testid="checkbox-task-${row.id}"]`);
     await browser.click('[data-testid="button-task-bulk-actions"]');await wait();
-    await browser.click('[data-testid="button-bulk-delete"]');await wait();
-    await browser.click('[data-testid="button-cancel-bulk-delete"]');await wait();
+    if(role==="agent"){
+      // The server lets only managers and administrators move several tasks to Trash, so an agent is not offered it.
+      assert.equal(await browser.evaluate(`!!document.querySelector('[data-testid="button-bulk-delete"]')`),false);
+      await browser.call("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+      await browser.call("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});await wait();
+    }else{
+      await browser.click('[data-testid="button-bulk-delete"]');await wait();
+      await browser.click('[data-testid="button-cancel-bulk-delete"]');await wait();
+    }
     assert.equal((await h.pool.query("SELECT count(*)::int n FROM tasks WHERE title=$1 AND deleted_at IS NULL",[taskTitle])).rows[0].n,2);
     const concurrent=await h.request(role,"PUT",`/api/tasks/${workRows[0].id}`,{
       priority:"high",expectedFence:workRows[0].authority_fence,expectedActorId:h.userId(role),commandId:randomUUID(),
     });
     assert.equal(concurrent.status,200);
     await browser.click('[data-testid="button-task-bulk-actions"]');await wait();
-    await browser.click('[data-testid="button-bulk-complete"]');await browser.waitFor(/Failed to complete tasks/);await wait();
+    await browser.click('[data-testid="button-bulk-complete"]');await browser.waitFor(/The tasks were not completed/);await wait();
     assert.equal((await h.pool.query("SELECT count(*)::int n FROM tasks WHERE title=$1 AND authority_state='completed'",[taskTitle])).rows[0].n,0,
       "Work bulk is atomic: one stale member cannot partially complete the other");
     assert.equal(await browser.evaluate("document.querySelectorAll('[data-testid^=\"checkbox-task-\"][data-state=\"checked\"]').length"),2);
@@ -318,9 +326,9 @@ try{
       assert.equal((await h.pool.query("SELECT count(*)::int n FROM ma_events WHERE entity_type='company' AND entity_id=$1",[companyId])).rows[0].n,beforeMaCancel);
       receipts.push({role,control:"Company counterparty authorized exact selection beyond first page / Escape Cancel",contactId:contacts[0].id,outcome:"zero immutable-event writes"});
     }
-    await browser.navigate("/dashboard/pipeline");await browser.waitFor(/Sales Pipeline/);await wait();
+    await browser.navigate("/dashboard/pipeline");await browser.waitFor(/Sales pipeline/);await wait();
     const beforePickerCancel=(await h.pool.query("SELECT count(*)::int n FROM deals")).rows[0].n;
-    await browser.click('[data-testid="button-new-deal"]');await browser.waitFor(/Create New Deal/);
+    await browser.click('[data-testid="button-new-deal"]');await browser.waitFor(/Create a deal/);
     await wait();
     await browser.set('[data-testid="new-deal-contact-search"]',"C2 Person 1 Synthetic");
     await waitForDom(`Boolean(document.querySelector('[data-testid="new-deal-contact-option-${contacts[0].id}"]'))`);
@@ -345,7 +353,7 @@ try{
     };
     const keyboardDealId=keyboardDeals.get(role)!;
     await browser.click(`[data-testid="button-deal-actions-${keyboardDealId}"]`);await wait();
-    await browser.click(`[data-testid="menu-quick-edit-deal-${keyboardDealId}"]`);await browser.waitFor(/Edit opportunity details/);
+    await browser.click(`[data-testid="menu-quick-edit-deal-${keyboardDealId}"]`);await browser.waitFor(/Edit deal details/);
     await waitForDom(`!!document.querySelector('[data-testid="edit-linked-profile"]')`);
     await browser.click('[data-testid="edit-linked-profile"]');
     const quickCancelBefore=(await h.pool.query("SELECT first_name,company_name FROM contacts WHERE id=$1",[contactId])).rows[0];
@@ -367,7 +375,7 @@ try{
     await browser.call("Network.setBypassServiceWorker",{bypass:true});browser.failRead(`/api/contacts/${contactId}`);
     const quickFaultBefore=browser.readFaults.length;
     await browser.click(`[data-testid="button-deal-actions-${keyboardDealId}"]`);await wait();
-    await browser.click(`[data-testid="menu-quick-edit-deal-${keyboardDealId}"]`);await browser.waitFor(/Linked contact could not be loaded/);
+    await browser.click(`[data-testid="menu-quick-edit-deal-${keyboardDealId}"]`);await browser.waitFor(/The contact did not load/);
     assert.ok(browser.readFaults.length>quickFaultBefore);
     assert.equal(await browser.evaluate(`!!document.querySelector('[data-testid="edit-linked-profile"],[data-testid="button-save-edit"]')`),false,
       "An unavailable linked profile cannot be edited or saved");
@@ -384,7 +392,7 @@ try{
     const keyboardStage=async(stage:string,expectedStage=stage)=>{
       if(role==="agent"){
         await browser.evaluate(`document.querySelector('[data-testid="button-open-deal-${keyboardDealId}"]').focus()`);
-        await keyboardKey("Enter","Enter",13);await browser.waitFor(/Deal Details/);await wait();
+        await keyboardKey("Enter","Enter",13);await browser.waitFor(/Deal details/);await wait();
         await browser.evaluate("document.querySelector('[data-testid=\"select-edit-stage\"]').focus()");
         await keyboardKey("Enter","Enter",13);await wait();
         await waitForDom("document.activeElement?.closest('[role=\"listbox\"]')!==null");
@@ -471,8 +479,8 @@ try{
     if(role==="agent"){
       // Email series are for managers and administrators: a rep's phone neither asks for them nor offers them.
       await browser.call("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
-      await browser.navigate(`/mobile/contacts/${contactId}`);await browser.waitFor(/Quick Log/);
-      assert.doesNotMatch(await browser.text(),/could not be loaded|Enroll in Sequence/);
+      await browser.navigate(`/mobile/contacts/${contactId}`);await browser.waitFor(/Quick log/);
+      assert.doesNotMatch(await browser.text(),/could not be loaded|Add to an email series/);
       assert.equal(await browser.evaluate("!!document.querySelector('[data-testid=\"nav-sequences\"]')"),false);
       await browser.call("Emulation.setDeviceMetricsOverride",{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
     }
@@ -493,7 +501,7 @@ try{
     receipts.push({role,control:"Board/List retain recorded legacy stage and exact linked identity",
       dealId:legacyDealId,recordedStage:"New",outcome:"passed",effects:"Read/view only; no stage normalization or writes"});
     for(const [page,title] of [
-      [role==="agent"?"/dashboard/my-day":"/dashboard",role==="agent"?"My Day":"Today"],
+      [role==="agent"?"/dashboard/my-day":"/dashboard",role==="agent"?"My day":"Today"],
       ["/dashboard/contacts","Contacts"],[`/dashboard/contacts/${contactId}?area=overview&section=overview`,"C2 Person"],
       [`/dashboard/pipeline?id=${dealId}`,"Pipeline"],
       ["/dashboard/comms-hub?channel=email","Inbox"],["/dashboard/tasks-appointments","Tasks"],
@@ -643,9 +651,9 @@ try{
     // Truncate the committed body instead to prove the explicit UI retry path.
     h.loseNextSuccessfulResponse("PUT","/api/message-drafts","truncate");
     await browser.click('[data-testid="thread-save-draft"]');
-    await browser.waitFor(/Draft issue/);
+    await browser.waitFor(/The draft could not be saved/);
     assert.equal(h.responseLossCount(),draftLossBefore+1,"Draft proof requires the actual post-commit fault");
-    assert.ok(await browser.evaluate("document.body.innerText.includes('Draft issue:')"));
+    assert.ok(await browser.evaluate("document.body.innerText.includes('Your text is still here')"));
     assert.equal((await h.pool.query("SELECT count(*)::int n FROM rep_message_drafts WHERE body=$1",[draftText])).rows[0].n,1,
       "An unconfirmed save is nevertheless committed exactly once");
     await browser.click('[data-testid="thread-save-draft"]');await browser.waitFor(/Saved less than a minute ago/);
@@ -693,7 +701,7 @@ try{
            [`${mobilePrefix} ${state}`,legacy,state,contactId,h.email("agent"),new Date(Date.now()-60000)])).rows[0];
          mobileRows.set(state,row.id);
        }
-       await browser.navigate("/mobile/tasks");await browser.waitFor(/Loaded counts, not a paged total/);
+       await browser.navigate("/mobile/tasks");await browser.waitFor(/Due means due today or overdue/);
        assert.equal(await browser.evaluate("location.pathname"),"/mobile/tasks");
        await browser.click('[data-testid="filter-all"]');await wait();
        assert.ok((await browser.text()).includes(`${mobilePrefix} open`));
@@ -724,7 +732,7 @@ try{
          qualification:"Page-level transport failure with service worker bypassed; not worker acceptance"});
        browser.failRead(null);
        await browser.call("Network.setBypassServiceWorker",{bypass:false});
-       await browser.navigate("/mobile/tasks");await browser.waitFor(/Loaded counts, not a paged total/);
+       await browser.navigate("/mobile/tasks");await browser.waitFor(/Due means due today or overdue/);
        const mobileTaskTitle=`${mobilePrefix} created`;
         const phoneHeader=await browser.evaluate(`(()=>{
           const add=document.querySelector('[data-testid="button-add-task"]'),
@@ -781,12 +789,12 @@ try{
        await browser.click('[data-testid="button-create-task"]');await browser.waitFor(/Task created/);
        assert.equal((await h.pool.query("SELECT count(*)::int n FROM tasks WHERE title=$1",[mobileTaskTitle])).rows[0].n,2,
          "Acknowledged replay ends the old intent; a new identical phone task gets a new UUID");
-       await browser.call("Page.reload");await browser.waitFor(/Loaded counts, not a paged total/);
+       await browser.call("Page.reload");await browser.waitFor(/Due means due today or overdue/);
        await browser.click('[data-testid="filter-all"]');await browser.waitFor(new RegExp(mobileTaskTitle));
        const phoneOpenId=mobileRows.get("open");
        await browser.click(`[data-testid="button-complete-${phoneOpenId}"]`);await browser.waitFor(/Task completed/);
        assert.equal((await h.pool.query("SELECT authority_state FROM tasks WHERE id=$1",[phoneOpenId])).rows[0].authority_state,"completed");
-       await browser.call("Page.reload");await browser.waitFor(/Loaded counts, not a paged total/);
+       await browser.call("Page.reload");await browser.waitFor(/Due means due today or overdue/);
        await browser.click('[data-testid="filter-completed"]');await browser.waitFor(new RegExp(`${mobilePrefix} open`));
        receipts.push({role,viewport:"390x844 dedicated mobile",control:"Phone task validation / Escape zero writes / focus return / actual truncated create / queued not durable / real retry / one persisted intent / reload / durable complete",
          outcome:"passed",providerEffects:0,createRowsAfterReplay:1,createRowsAfterNewExplicitIntent:2});
@@ -805,7 +813,7 @@ try{
        assert.ok(phoneSave);
        const phoneDraftFault=h.responseLossCount();
        h.loseNextSuccessfulResponse("PUT","/api/message-drafts","truncate");
-       await browser.click('[data-c2-test="phone-save-draft"]');await browser.waitFor(/Draft issue/);
+       await browser.click('[data-c2-test="phone-save-draft"]');await browser.waitFor(/The draft could not be saved/);
        assert.equal(h.responseLossCount(),phoneDraftFault+1);
        const phoneRetry=await browser.evaluate("(()=>{const e=Array.from(document.querySelectorAll('button')).find(b=>b.textContent.includes('Retry draft save'));if(!e)return false;e.setAttribute('data-c2-test','phone-retry-draft');return true})()");
        assert.ok(phoneRetry);
@@ -821,7 +829,7 @@ try{
        await browser.call("Page.reload");await browser.waitFor(/Draft saved/);
        assert.equal(await browser.evaluate("document.querySelector('[data-testid=\"input-inbox-reply\"]').value"),phoneDraft);
        assert.equal(await browser.evaluate("location.pathname+location.search"),selectedPhoneUrl);
-       await browser.click('[data-testid="button-back-inbox"]');
+       await browser.click('[data-testid="button-mobile-back"]');
        await waitForDom("!document.querySelector('[data-testid=\"input-inbox-reply\"]')");
        assert.equal(await browser.evaluate("new URLSearchParams(location.search).get('thread')"),null);
        assert.equal(await browser.evaluate("new URLSearchParams(location.search).get('channel')"),"email");
@@ -831,13 +839,13 @@ try{
        await waitForDom("!document.querySelector('[data-testid=\"input-inbox-reply\"]')");
        const forbiddenDraftStart=browser.requests.length;
        await browser.navigate(`/mobile/inbox?channel=email&thread=${encodeURIComponent("missing::"+randomUUID())}`);
-       await browser.waitFor(/selected source may be missing/);
+       await browser.waitFor(/This message may have been removed/);
        assert.equal(await browser.evaluate("!!document.querySelector('[data-testid=\"input-inbox-reply\"]')"),false);
        assert.equal(browser.requests.slice(forbiddenDraftStart).filter(request=>request.url.includes("/api/message-drafts")).length,0,
          "An unavailable exact message must not mount a draft reader");
        const invalidSelectionStart=browser.requests.length;
        await browser.navigate("/mobile/inbox?channel=email&thread=one&thread=two");
-       await browser.waitFor(/Invalid thread selection/);
+       await browser.waitFor(/The message in this link could not be found/);
        assert.equal(browser.requests.slice(invalidSelectionStart).filter(request=>
          ["/api/inbox/items/one", "/api/inbox/items/two", "/api/message-drafts"].some(path => request.url.includes(path))).length,0,
          "Conflicting source identities must be rejected before protected child reads");
@@ -870,7 +878,7 @@ try{
        let searchStarted=0;
        await browser.set(input,"not-a-loaded-message-c2-performance",()=>{searchStarted=performance.now();});
        assert.ok(searchStarted>0,"Timing starts at the real text input, after focus and selection");
-      await waitForDom("document.querySelectorAll('[data-testid^=\"inbox-item-\"]').length===0 && document.body.innerText.includes('No loaded messages match')");
+      await waitForDom("document.querySelectorAll('[data-testid^=\"inbox-item-\"]').length===0 && /No (loaded|saved) messages match/.test(document.body.innerText)");
       const inputMs=performance.now()-searchStarted;
        receipts.push({role,control:"Loaded-message input to rendered result",inputMs,loadedMessages:23,outcome:inputMs<=200?"passed":"defect",
         qualification:"Real keyboard input/render; local loaded-message search, not all-source search"});

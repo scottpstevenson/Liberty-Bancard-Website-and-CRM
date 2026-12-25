@@ -1,5 +1,8 @@
 import { ApiRequestError, humanErrorMessage } from "@/lib/api-error";
-import { countText } from "@/lib/plain-label";
+import { countText, plainLabel } from "@/lib/plain-label";
+import { countyName, leadSourceLabel, promotionBlockerLabel } from "@/lib/outreach-labels";
+import { NOT_RECORDED, plural } from "@shared/crm-format";
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
 import { PageReads } from "@/components/crm/ReadAge";
 import { PageTitle } from "@/components/ui/page-header";
 import { useState } from "react";
@@ -21,15 +24,11 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Tooltip, TooltipContent, TooltipProvider, TooltipTrigger,
 } from "@/components/ui/tooltip";
 import {
-  Database, Shield, CheckCircle2, AlertCircle, Loader2, RefreshCw,
-  TrendingUp, Users, BarChart3, Filter, ChevronLeft, ChevronRight,
-  MessageSquareOff, ArrowUpCircle, Download, XCircle, GitMerge,
-  Eye,
+  Shield, CheckCircle2, Loader2, TrendingUp, Users, BarChart3, Filter, ChevronLeft, ChevronRight, Download, XCircle, Eye,
 } from "lucide-react";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -110,23 +109,24 @@ interface PromotionPreview {
 // ─── Status config ────────────────────────────────────────────────────────────
 
 const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string }> = {
-  staged:                    { label: "Staged",                  color: "text-slate-700",  bg: "bg-slate-100" },
+  staged:                    { label: "Ready for review",                  color: "text-slate-700",  bg: "bg-slate-100" },
   imported:                  { label: "Imported",                color: "text-blue-700",   bg: "bg-blue-100" },
   duplicate:                 { label: "Duplicate",               color: "text-amber-700",  bg: "bg-amber-100" },
-  suppressed:                { label: "Suppressed",              color: "text-red-700",    bg: "bg-red-100" },
-  needs_website_check:       { label: "Needs Website Check",     color: "text-orange-700", bg: "bg-orange-100" },
-  needs_mx_verification:     { label: "Needs MX Verify",         color: "text-orange-700", bg: "bg-orange-100" },
-  ready_for_internal_test:   { label: "Ready (Internal Test)",   color: "text-indigo-700", bg: "bg-indigo-100" },
-  ready_for_controlled_cohort: { label: "Ready (Cohort)",        color: "text-green-700",  bg: "bg-green-100" },
+  suppressed:                { label: "Held back",              color: "text-red-700",    bg: "bg-red-100" },
+  needs_website_check:       { label: "Website to check",     color: "text-orange-700", bg: "bg-orange-100" },
+  needs_mx_verification:     { label: "Email to check",         color: "text-orange-700", bg: "bg-orange-100" },
+  ready_for_internal_test:   { label: "Ready for a test",   color: "text-indigo-700", bg: "bg-indigo-100" },
+  ready_for_controlled_cohort: { label: "Ready for outreach",        color: "text-green-700",  bg: "bg-green-100" },
   enrolled:                  { label: "Enrolled",                color: "text-emerald-700",bg: "bg-emerald-100" },
   paused:                    { label: "Paused",                  color: "text-yellow-700", bg: "bg-yellow-100" },
   bounced:                   { label: "Bounced",                 color: "text-red-700",    bg: "bg-red-100" },
   unsubscribed:              { label: "Unsubscribed",            color: "text-gray-700",   bg: "bg-gray-100" },
-  client_customer:           { label: "Client / Customer",       color: "text-purple-700", bg: "bg-purple-100" },
+  promoted:                  { label: "Added to contacts",       color: "text-emerald-700",bg: "bg-emerald-100" },
+  client_customer:           { label: "Customer",       color: "text-purple-700", bg: "bg-purple-100" },
 };
 
 function StatusBadge({ status }: { status: string }) {
-  const cfg = STATUS_CONFIG[status] ?? { label: status, color: "text-gray-700", bg: "bg-gray-100" };
+  const cfg = STATUS_CONFIG[status] ?? { label: plainLabel(status), color: "text-gray-700", bg: "bg-gray-100" };
   return (
     <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${cfg.bg} ${cfg.color}`}>
       {cfg.label}
@@ -134,15 +134,21 @@ function StatusBadge({ status }: { status: string }) {
   );
 }
 
+/** A check result in words: a missing check is not a failed one. */
+function CheckMark({ value }: { value: boolean | null }) {
+  return <span className="text-sm">{value === true ? "Valid" : value === false ? "Not valid" : <span className="text-muted-foreground">Not checked</span>}</span>;
+}
+
 // ─── Mini bar chart ───────────────────────────────────────────────────────────
 
-function BarBreakdown({ rows, labelKey, countKey, maxRows = 10 }: {
+function BarBreakdown({ rows, labelKey, countKey, maxRows = 10, format = plainLabel }: {
+  format?: (value: string | null | undefined) => string;
   rows: Record<string, any>[];
   labelKey: string;
   countKey: string;
   maxRows?: number;
 }) {
-  if (!rows || rows.length === 0) return <p className="text-xs text-muted-foreground">No data</p>;
+  if (!rows || rows.length === 0) return <p className="text-sm text-muted-foreground">Nothing to show yet.</p>;
   const total = rows.reduce((s, r) => s + (Number(r[countKey]) || 0), 0);
   return (
     <div className="space-y-1.5">
@@ -151,7 +157,7 @@ function BarBreakdown({ rows, labelKey, countKey, maxRows = 10 }: {
         return (
           <div key={r[labelKey]} className="space-y-0.5">
             <div className="flex justify-between text-xs">
-              <span className="truncate max-w-[60%]">{r[labelKey] ?? "(none)"}</span>
+              <span className="truncate max-w-[60%]">{format(r[labelKey])}</span>
               <span className="text-muted-foreground shrink-0">{Number(r[countKey]).toLocaleString()} ({pct}%)</span>
             </div>
             <div className="w-full bg-muted rounded-full h-1.5">
@@ -199,6 +205,7 @@ export function PipelineReviewTab() {
   const [showBulkPreviewDialog, setShowBulkPreviewDialog] = useState(false);
   const [bulkPreviewData, setBulkPreviewData] = useState<PromotionPreview | null>(null);
   const [promotingPipelineId, setPromotingPipelineId] = useState<string | null>(null);
+  const [suppressing, setSuppressing] = useState<{ id: string; name: string } | null>(null);
   const PIPELINE_PAGE_SIZE = 50;
 
   const pipelineStatsRead = useQuery<PipelineStats>({
@@ -247,13 +254,13 @@ export function PipelineReviewTab() {
       return r.json();
     },
     onSuccess: () => {
-      toast({ title: "Lead promoted to a contact" });
+      toast({ title: "Lead added to contacts", description: "Nothing was sent, and the lead is not in any campaign." });
       setPromotingPipelineId(null);
       refetchPipeline();
       refetchPipelineStats();
     },
     onError: (err: Error) => {
-      toast({ title: "Promotion failed", description: humanErrorMessage(err), variant: "destructive" });
+      toast({ title: "Lead could not be added", description: humanErrorMessage(err), variant: "destructive" });
       setPromotingPipelineId(null);
     },
   });
@@ -269,17 +276,18 @@ export function PipelineReviewTab() {
       });
       if (!r.ok) {
         const err = await r.json().catch(() => ({ message: "Failed" }));
-        throw new Error(err.message ?? "Suppress failed");
+        throw new ApiRequestError(r.status, JSON.stringify(err));
       }
       return r.json();
     },
     onSuccess: () => {
-      toast({ title: "Lead suppressed" });
+      toast({ title: "Lead held back", description: "It will not be offered for contacts." });
+      setSuppressing(null);
       refetchPipeline();
       refetchPipelineStats();
     },
     onError: (err: Error) => {
-      toast({ title: "Suppress failed", description: humanErrorMessage(err), variant: "destructive" });
+      toast({ title: "Lead could not be held back", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -294,7 +302,7 @@ export function PipelineReviewTab() {
       setShowBulkPreviewDialog(true);
     },
     onError: (err: Error) => {
-      toast({ title: "Preview failed", description: humanErrorMessage(err), variant: "destructive" });
+      toast({ title: "Preview could not be loaded", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -311,13 +319,13 @@ export function PipelineReviewTab() {
       return r.json();
     },
     onSuccess: (data) => {
-      toast({ title: `Promoted ${data.promotedCount} leads`, description: `${data.blockedCount} blocked` });
+      toast({ title: `${plural(data.promotedCount ?? 0, "lead")} added to contacts`, description: `${data.blockedCount ? `${data.blockedCount} could not be added. ` : ""}Nothing was sent.` });
       setShowBulkPreviewDialog(false);
       refetchPipeline();
       refetchPipelineStats();
     },
     onError: (err: Error) => {
-      toast({ title: "Bulk promote failed", description: humanErrorMessage(err), variant: "destructive" });
+      toast({ title: "Leads could not be added", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -326,87 +334,36 @@ export function PipelineReviewTab() {
   return (
     <div className="space-y-4">
       <PageReads reads={[["The pipeline counts", pipelineStatsRead], ["The pipeline list", pipelineRead]]} testId="lead-pipeline" />
-      {/* Pipeline stats counter */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-        {[
-          { label: "Staged", value: pipelineStats?.staged, color: "text-blue-700" },
-          { label: "Ready", value: pipelineStats?.readyToPromote, color: "text-green-700" },
-          { label: "Promoted", value: pipelineStats?.promoted, color: "text-emerald-700" },
-          { label: "Suppressed", value: pipelineStats?.suppressed, color: "text-red-700" },
-          { label: "Duplicates", value: pipelineStats?.duplicates, color: "text-amber-700" },
-        ].map(({ label, value, color }) => (
-          <Card key={label}>
-            <CardContent className="pt-3 pb-3">
-              <p className={`text-xl font-bold ${color}`}>{countText(value)}</p>
-              <p className="text-xs text-muted-foreground">{label}</p>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
-
-      {/* Bulk promote by generation */}
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-sm flex items-center gap-2">
-            <GitMerge className="h-4 w-4" />
-            Bulk Promote by Generation
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="flex items-center gap-2 flex-wrap">
-            <Input
-              placeholder="cro03_generation_id (UUID)"
-              value={bulkPreviewGenerationId}
-              onChange={(e) => setBulkPreviewGenerationId(e.target.value)}
-              className="h-8 text-sm font-mono w-80"
-            />
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!bulkPreviewGenerationId.trim() || bulkPreviewMutation.isPending}
-              onClick={() => bulkPreviewMutation.mutate(bulkPreviewGenerationId.trim())}
-            >
-              {bulkPreviewMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : <Eye className="h-4 w-4 mr-1" />}
-              Preview
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-
       {/* Pipeline leads table */}
       <Card>
         <CardHeader className="pb-2">
           <div className="flex items-center justify-between flex-wrap gap-2">
             <CardTitle className="text-sm flex items-center gap-2">
               <Filter className="h-4 w-4" />
-              Pipeline Leads
+              Leads to review
               {pipelineLeads && (
                 <Badge variant="secondary" className="ml-1">{pipelineLeads.total.toLocaleString()}</Badge>
               )}
             </CardTitle>
-            <Button size="sm" variant="outline" className="h-7" onClick={() => { refetchPipeline(); refetchPipelineStats(); }}>
-              <RefreshCw className="h-3 w-3 mr-1" />
-              Refresh
-            </Button>
           </div>
           <div className="flex flex-wrap gap-2 mt-2">
             <Select value={pipelineStatusFilter} onValueChange={(v) => { setPipelineStatusFilter(v); setPipelinePage(0); }}>
-              <SelectTrigger className="h-8 text-sm w-36">
+              <SelectTrigger className="min-h-11 w-44 max-sm:flex-1" aria-label="Status">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="staged">Staged</SelectItem>
-                <SelectItem value="promoted">Promoted</SelectItem>
-                <SelectItem value="suppressed">Suppressed</SelectItem>
+                <SelectItem value="staged">Ready for review</SelectItem>
+                <SelectItem value="promoted">Added to contacts</SelectItem>
+                <SelectItem value="suppressed">Held back</SelectItem>
                 <SelectItem value="duplicate">Duplicate</SelectItem>
               </SelectContent>
             </Select>
             <Select value={pipelineFitTier} onValueChange={(v) => { setPipelineFitTier(v); setPipelinePage(0); }}>
-              <SelectTrigger className="h-8 text-sm w-28">
-                <SelectValue placeholder="All tiers" />
+              <SelectTrigger className="min-h-11 w-36 max-sm:flex-1" aria-label="Fit grade">
+                <SelectValue placeholder="All grades" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All tiers</SelectItem>
+                <SelectItem value="all">All grades</SelectItem>
                 <SelectItem value="A">A</SelectItem>
                 <SelectItem value="B">B</SelectItem>
                 <SelectItem value="C">C</SelectItem>
@@ -420,12 +377,12 @@ export function PipelineReviewTab() {
               <TableHeader>
                 <TableRow>
                   <TableHead>Company</TableHead>
-                  <TableHead>Tier</TableHead>
+                  <TableHead>Fit</TableHead>
                   <TableHead>Email</TableHead>
-                  <TableHead className="hidden md:table-cell">Vertical</TableHead>
+                  <TableHead className="hidden md:table-cell">Industry</TableHead>
                   <TableHead className="hidden lg:table-cell">County</TableHead>
                   <TableHead className="hidden lg:table-cell">Score</TableHead>
-                  <TableHead className="hidden md:table-cell">Readiness</TableHead>
+                  <TableHead className="hidden md:table-cell">Note</TableHead>
                   <TableHead>Conflicts</TableHead>
                   <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
@@ -442,7 +399,7 @@ export function PipelineReviewTab() {
                 ) : !pipelineLeads?.leads?.length ? (
                   <TableRow>
                     <TableCell colSpan={9} className="text-center py-8 text-muted-foreground">
-                      {pipelineRead.isError ? "The pipeline list could not be loaded." : "No leads match these filters."}
+                      {pipelineRead.isError ? "The review list could not be loaded. Use Refresh to try again." : pipelineStatusFilter === "staged" && pipelineFitTier === "all" ? "Nothing is waiting for review. Leads appear here once an import has been checked." : "No leads match. Choose another status or grade."}
                     </TableCell>
                   </TableRow>
                 ) : (
@@ -450,25 +407,25 @@ export function PipelineReviewTab() {
                     <TableRow key={lead.id}>
                       <TableCell>
                         <div>
-                          <p className="font-medium text-sm truncate max-w-[180px]">{lead.company ?? "—"}</p>
+                          <p className="font-medium text-sm truncate max-w-[180px]">{lead.company ?? "Name not recorded"}</p>
                           {lead.domain && <p className="text-xs text-muted-foreground">{lead.domain}</p>}
                         </div>
                       </TableCell>
                       <TableCell><FitTierBadge tier={lead.fitTier} /></TableCell>
                       <TableCell>
                         <div>
-                          <p className="text-xs font-mono">{lead.maskedEmail ?? "—"}</p>
+                          <p className="text-sm">{lead.maskedEmail ?? NOT_RECORDED}</p>
                           {lead.emailType && (
-                            <span className="text-xs text-green-600">{lead.emailType}</span>
+                            <span className="text-xs text-muted-foreground">{plainLabel(lead.emailType)}</span>
                           )}
                         </div>
                       </TableCell>
-                      <TableCell className="hidden md:table-cell text-xs">{lead.vertical ?? "—"}</TableCell>
-                      <TableCell className="hidden lg:table-cell text-xs">{lead.countyFips ?? "—"}</TableCell>
+                      <TableCell className="hidden md:table-cell text-sm">{plainLabel(lead.vertical)}</TableCell>
+                      <TableCell className="hidden lg:table-cell text-sm">{countyName(lead.countyFips)}</TableCell>
                       <TableCell className="hidden lg:table-cell text-xs">{lead.qualityScore != null ? lead.qualityScore.toFixed(0) : "—"}</TableCell>
                       <TableCell className="hidden md:table-cell">
                         {lead.readinessReason && (
-                          <span className="text-xs font-mono bg-muted px-1 rounded">{lead.readinessReason}</span>
+                          <span className="text-sm">{plainLabel(lead.readinessReason)}</span>
                         )}
                       </TableCell>
                       <TableCell>
@@ -487,17 +444,16 @@ export function PipelineReviewTab() {
                                   <Button
                                     size="sm"
                                     variant="outline"
-                                    className="h-7 text-xs text-green-700 border-green-300 hover:bg-green-50"
+                                    className="min-h-11 md:min-h-9"
                                     disabled={lead.openConflictCount > 0 || promotePipelineMutation.isPending}
                                     onClick={() => setPromotingPipelineId(lead.id)}
                                   >
-                                    <ArrowUpCircle className="h-3 w-3 mr-1" />
-                                    Promote
+                                    Add to contacts
                                   </Button>
                                 </TooltipTrigger>
                                 {lead.openConflictCount > 0 && (
                                   <TooltipContent>
-                                    <p>Cannot promote — {lead.openConflictCount} open conflict(s)</p>
+                                    <p>Resolve {plural(lead.openConflictCount, "conflict")} in the business details first.</p>
                                   </TooltipContent>
                                 )}
                               </Tooltip>
@@ -507,22 +463,21 @@ export function PipelineReviewTab() {
                             <Button
                               size="sm"
                               variant="ghost"
-                              className="h-7 text-xs text-red-600 hover:bg-red-50"
+                              className="min-h-11 text-destructive md:min-h-9"
                               disabled={suppressPipelineMutation.isPending}
-                              onClick={() => suppressPipelineMutation.mutate(lead.id)}
+                              onClick={() => setSuppressing({ id: lead.id, name: lead.company ?? "this lead" })}
                             >
-                              <XCircle className="h-3 w-3 mr-1" />
-                              Suppress
+                              Hold back
                             </Button>
                           )}
                           {lead.status === "promoted" && (
                             <span className="text-xs text-emerald-600 flex items-center gap-1">
                               <CheckCircle2 className="h-3 w-3" />
-                              Promoted
+                              Added
                             </span>
                           )}
                           {lead.status === "suppressed" && (
-                            <span className="text-xs text-red-500">Suppressed</span>
+                            <span className="text-sm text-muted-foreground">Held back</span>
                           )}
                         </div>
                       </TableCell>
@@ -540,10 +495,10 @@ export function PipelineReviewTab() {
                 Page {pipelinePage + 1} of {pipelineTotalPages}
               </p>
               <div className="flex items-center gap-2">
-                <Button size="sm" variant="outline" className="h-7" onClick={() => setPipelinePage(p => p - 1)} disabled={pipelinePage === 0}>
+                <Button size="sm" variant="outline" className="min-h-11 min-w-11" aria-label="Previous page" onClick={() => setPipelinePage(p => p - 1)} disabled={pipelinePage === 0}>
                   <ChevronLeft className="h-4 w-4" />
                 </Button>
-                <Button size="sm" variant="outline" className="h-7" onClick={() => setPipelinePage(p => p + 1)} disabled={pipelinePage >= pipelineTotalPages - 1}>
+                <Button size="sm" variant="outline" className="min-h-11 min-w-11" aria-label="Next page" onClick={() => setPipelinePage(p => p + 1)} disabled={pipelinePage >= pipelineTotalPages - 1}>
                   <ChevronRight className="h-4 w-4" />
                 </Button>
               </div>
@@ -552,33 +507,61 @@ export function PipelineReviewTab() {
         </CardContent>
       </Card>
 
+      {/* Bulk add by import batch */}
+      <details className="rounded-lg border bg-card">
+        <summary className="flex min-h-11 cursor-pointer items-center px-4 text-sm font-semibold">Add a whole batch</summary>
+        <div className="space-y-2 px-4 pb-4">
+          <label htmlFor="promotion-batch-id" className="text-sm">Batch reference</label>
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              id="promotion-batch-id"
+              value={bulkPreviewGenerationId}
+              onChange={(e) => setBulkPreviewGenerationId(e.target.value)}
+              className="min-h-11 w-full sm:w-96"
+            />
+            <Button
+              variant="outline"
+              className="min-h-11"
+              disabled={!bulkPreviewGenerationId.trim() || bulkPreviewMutation.isPending}
+              onClick={() => bulkPreviewMutation.mutate(bulkPreviewGenerationId.trim())}
+            >
+              {bulkPreviewMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin mr-1" aria-hidden="true" /> : <Eye className="h-4 w-4 mr-1" aria-hidden="true" />}
+              Check batch
+            </Button>
+          </div>
+          <p className="text-sm text-muted-foreground">Shows which leads in the batch can become contacts before anything is added.</p>
+        </div>
+      </details>
+
+      <ConfirmDialog
+        open={suppressing !== null}
+        title={`Hold back ${suppressing?.name ?? "this lead"}?`}
+        description="It leaves the review list and will not be offered for contacts."
+        confirmLabel="Hold back"
+        destructive
+        busy={suppressPipelineMutation.isPending}
+        onConfirm={() => { if (suppressing) suppressPipelineMutation.mutate(suppressing.id); }}
+        onClose={() => setSuppressing(null)}
+      />
       {/* Pipeline promote confirmation */}
       <AlertDialog open={!!promotingPipelineId} onOpenChange={(open) => { if (!open) setPromotingPipelineId(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle className="flex items-center gap-2">
-              <ArrowUpCircle className="h-5 w-5 text-green-600" />
-              Promote Pipeline Lead to Contact?
-            </AlertDialogTitle>
+            <AlertDialogTitle>Add this lead to contacts?</AlertDialogTitle>
             <AlertDialogDescription>
-              This will create a new <strong>contacts</strong> row in <strong>local_only mode</strong> — no GHL sync,
-              no sequence enrollment, no deal, no outbound effect of any kind.
-              The contact will have <code>consent_tier=cold_no_consent</code>.
-              <br /><br />
-              This action is governed by preconditions (valid email, no open conflicts, no duplicate contact).
-              If preconditions are unmet, the promotion returns a 422 with the specific blocker.
+              A contact is created in the CRM only. Nothing is sent, no campaign or opportunity is started, and the contact has not agreed to marketing.
+              The lead needs a confirmed email, no open conflicts and no matching contact. If something is missing, you will see what.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              className="bg-green-600 hover:bg-green-700"
               onClick={() => { if (promotingPipelineId) promotePipelineMutation.mutate(promotingPipelineId); }}
               disabled={promotePipelineMutation.isPending}
             >
               {promotePipelineMutation.isPending
-                ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Promoting…</>
-                : "Yes, Promote to Contact"}
+                ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Adding</>
+                : "Add to contacts"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -588,48 +571,36 @@ export function PipelineReviewTab() {
       <AlertDialog open={showBulkPreviewDialog} onOpenChange={setShowBulkPreviewDialog}>
         <AlertDialogContent className="max-w-lg">
           <AlertDialogHeader>
-            <AlertDialogTitle>Bulk Promote Preview</AlertDialogTitle>
+            <AlertDialogTitle>Add this batch to contacts?</AlertDialogTitle>
             <AlertDialogDescription asChild>
               <div className="space-y-3">
-                <div className="grid grid-cols-2 gap-3 mt-2">
-                  <div className="bg-green-50 border border-green-200 rounded-lg p-3 text-center">
-                    <p className="text-2xl font-bold text-green-700">{bulkPreviewData?.eligibleCount ?? 0}</p>
-                    <p className="text-xs text-green-600">Eligible to promote</p>
-                  </div>
-                  <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-center">
-                    <p className="text-2xl font-bold text-amber-700">{bulkPreviewData?.blockedCount ?? 0}</p>
-                    <p className="text-xs text-amber-600">Blocked</p>
-                  </div>
-                </div>
+                <p><strong className="text-foreground">{bulkPreviewData?.eligibleCount ?? 0}</strong> can be added. <strong className="text-foreground">{bulkPreviewData?.blockedCount ?? 0}</strong> cannot be added yet.</p>
                 {(bulkPreviewData?.rows ?? []).filter(r => !r.eligible).length > 0 && (
                   <div>
-                    <p className="text-xs font-medium mb-1">Blocked rows:</p>
+                    <p className="text-sm font-medium mb-1">Cannot be added yet</p>
                     <div className="space-y-1 max-h-40 overflow-y-auto">
                       {(bulkPreviewData?.rows ?? []).filter(r => !r.eligible).map(r => (
                         <div key={r.masterLeadId} className="flex justify-between text-xs bg-muted px-2 py-1 rounded">
-                          <span className="truncate">{r.company ?? r.masterLeadId}</span>
-                          <span className="text-red-600 shrink-0 ml-2">{r.blocker}</span>
+                          <span className="truncate">{r.company ?? "Name not recorded"}</span>
+                          <span className="ml-2 text-right">{promotionBlockerLabel(r.blocker)}</span>
                         </div>
                       ))}
                     </div>
                   </div>
                 )}
-                <p className="text-xs text-muted-foreground">
-                  Only eligible rows will be promoted. Blocked rows are skipped with per-row reason codes.
-                </p>
+                <p>Contacts are created in the CRM only. Nothing is sent.</p>
               </div>
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              className="bg-green-600 hover:bg-green-700"
               disabled={bulkPromoteMutation.isPending || (bulkPreviewData?.eligibleCount ?? 0) === 0}
               onClick={() => { if (bulkPreviewGenerationId) bulkPromoteMutation.mutate(bulkPreviewGenerationId.trim()); }}
             >
               {bulkPromoteMutation.isPending
-                ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Promoting…</>
-                : `Promote ${bulkPreviewData?.eligibleCount ?? 0} eligible`}
+                ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Adding</>
+                : `Add ${plural(bulkPreviewData?.eligibleCount ?? 0, "lead")}`}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -652,7 +623,7 @@ export default function MasterLeadDatabase() {
   const [page, setPage] = useState(0);
   const PAGE_SIZE = 50;
 
-  // Promotion dialog
+  const [confirmBackfill, setConfirmBackfill] = useState(false);
 
   // Stats
   const statsRead = useQuery<MasterLeadStats>({
@@ -719,15 +690,16 @@ export default function MasterLeadDatabase() {
         headers: { "Content-Type": "application/json", ...(csrf ? { "X-CSRF-Token": csrf } : {}) },
         credentials: "include",
       });
-      if (!r.ok) throw new Error((await r.json()).message);
+      if (!r.ok) throw new ApiRequestError(r.status, await r.text());
       return r.json();
     },
     onSuccess: () => {
-      toast({ title: "Backfill started", description: "Existing contacts are being copied into the lead database." });
+      toast({ title: "Copying contacts", description: "Existing contacts are being copied into this list." });
+      setConfirmBackfill(false);
       setTimeout(() => refetchBackfill(), 2000);
     },
     onError: (err: Error) => {
-      toast({ title: "Backfill failed", description: humanErrorMessage(err), variant: "destructive" });
+      toast({ title: "Contacts could not be copied", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -742,22 +714,19 @@ export default function MasterLeadDatabase() {
   const totalPages = Math.ceil((leadsData?.total ?? 0) / PAGE_SIZE);
 
   return (
-    <div className="p-6 space-y-6 max-w-screen-2xl mx-auto">
+    <div className="space-y-4">
       {/* Header */}
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
-          <PageTitle className="text-2xl font-bold flex items-center gap-2">
-            <Database className="h-6 w-6 text-blue-600" />
-            Master Lead Database
-          </PageTitle>
-          <p className="text-sm text-muted-foreground mt-1">
-            Imported leads, checked for duplicates and suppressions, before they become contacts.
+          <PageTitle className="text-xl font-semibold">All imported leads</PageTitle>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Checked for duplicates and do not contact marks before they become contacts.
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <Button
             variant="outline"
-            size="sm"
+            className="min-h-11"
             onClick={() => {
               // Build the same filter params as the current view (#1079 — CSV export)
               const params = new URLSearchParams({
@@ -780,14 +749,14 @@ export default function MasterLeadDatabase() {
           </Button>
           <Button
             variant="outline"
-            size="sm"
-            onClick={() => backfillMutation.mutate()}
+            className="min-h-11"
+            onClick={() => setConfirmBackfill(true)}
             disabled={backfillMutation.isPending || backfillProgress?.status === "running"}
           >
             {backfillMutation.isPending || backfillProgress?.status === "running"
               ? <Loader2 className="h-4 w-4 mr-1 animate-spin" />
               : <Download className="h-4 w-4 mr-1" />}
-            Backfill Existing Contacts
+            Copy in existing contacts
           </Button>
         </div>
       </div>
@@ -802,7 +771,7 @@ export default function MasterLeadDatabase() {
               <Loader2 className="h-4 w-4 animate-spin text-blue-600 shrink-0" />
               <div className="flex-1 space-y-1">
                 <p className="text-sm font-medium text-blue-800 dark:text-blue-300">
-                  Backfill in progress — {(backfillProgress.processed ?? 0).toLocaleString()} / {(backfillProgress.total ?? 0).toLocaleString()} contacts processed
+                  Copying contacts: {(backfillProgress.processed ?? 0).toLocaleString()} of {(backfillProgress.total ?? 0).toLocaleString()} checked
                 </p>
                 <Progress
                   value={backfillProgress.total > 0 ? (backfillProgress.processed / backfillProgress.total) * 100 : 0}
@@ -810,87 +779,221 @@ export default function MasterLeadDatabase() {
                 />
               </div>
               <span className="text-xs text-blue-700 shrink-0">
-                {backfillProgress.inserted?.toLocaleString()} inserted
+                {backfillProgress.inserted?.toLocaleString()} added
               </span>
             </div>
           </CardContent>
         </Card>
       )}
 
-      {/* SMS blocked banner */}
-      {smsStatus && !smsStatus.smsEligible && (
-        <Card className="border-amber-300 bg-amber-50 dark:bg-amber-950/20">
-          <CardContent className="pt-4 pb-3">
-            <div className="flex items-center gap-3">
-              <MessageSquareOff className="h-5 w-5 text-amber-600 shrink-0" />
-              <div>
-                <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">
-                  Text messages are off for these leads
-                </p>
-                <p className="text-xs text-amber-700 dark:text-amber-400 mt-0.5">
-                  {[!smsStatus.ghlPhoneNumberIdSet && "a GoHighLevel phone number", !smsStatus.a2pRegistrationIdSet && "carrier registration"].filter(Boolean).join(" and ") || "Setup"} must be in place first.
-                </p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      )}
+      <ConfirmDialog
+        open={confirmBackfill}
+        title="Copy existing contacts into this list?"
+        description="Every contact in the CRM is checked and any that are missing here are added, so new imports can be compared against them. Contacts are not changed and nothing is sent."
+        confirmLabel="Copy contacts"
+        busy={backfillMutation.isPending}
+        onConfirm={() => backfillMutation.mutate()}
+        onClose={() => setConfirmBackfill(false)}
+      />
 
-      {/* Summary stats cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <Card>
-          <CardContent className="pt-4">
-            <div className="flex items-center gap-3">
-              <Database className="h-8 w-8 text-blue-500" />
-              <div>
-                <p className="text-2xl font-bold">{countText(totalLeads)}</p>
-                <p className="text-xs text-muted-foreground">Total Leads</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="pt-4">
-            <div className="flex items-center gap-3">
-              <CheckCircle2 className="h-8 w-8 text-green-500" />
-              <div>
-                <p className="text-2xl font-bold">{countText(readyCount)}</p>
-                <p className="text-xs text-muted-foreground">Ready for Outreach</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="pt-4">
-            <div className="flex items-center gap-3">
-              <Shield className="h-8 w-8 text-red-500" />
-              <div>
-                <p className="text-2xl font-bold">{countText(suppressedCount)}</p>
-                <p className="text-xs text-muted-foreground">Suppressed</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="pt-4">
-            <div className="flex items-center gap-3">
-              <AlertCircle className="h-8 w-8 text-amber-500" />
-              <div>
-                <p className="text-2xl font-bold">{countText(duplicateCount)}</p>
-                <p className="text-xs text-muted-foreground">Duplicates</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+      <p className="text-sm" data-testid="master-lead-counts">
+        <strong>{countText(totalLeads)}</strong> total, <strong>{countText(readyCount)}</strong> ready for outreach, <strong>{countText(suppressedCount)}</strong> held back, <strong>{countText(duplicateCount)}</strong> duplicates.
+        {smsStatus && !smsStatus.smsEligible && (
+          <span className="block text-muted-foreground">
+            Text messages are off for these leads. {[!smsStatus.ghlPhoneNumberIdSet && "A GoHighLevel phone number", !smsStatus.a2pRegistrationIdSet && "carrier registration"].filter(Boolean).join(" and ").replace(/^carrier/, "Carrier") || "Setup"} must be in place first.
+          </span>
+        )}
+      </p>
 
+      {/* Lead table with filters */}
+      <Card>
+        <CardHeader className="pb-3">
+          <div className="flex items-center justify-between flex-wrap gap-3">
+            <CardTitle className="text-base flex items-center gap-2">
+              Leads
+              {leadsData && (
+                <Badge variant="secondary" className="ml-1">
+                  {leadsData.total.toLocaleString()} total
+                </Badge>
+              )}
+            </CardTitle>
+            {(statusFilter !== "all" || fitTierFilter !== "all" || sourceFilter !== "all" || search) && (
+              <Button
+                variant="ghost"
+                className="min-h-11"
+                onClick={() => { setStatusFilter("all"); setFitTierFilter("all"); setSourceFilter("all"); setSearch(""); setPage(0); }}
+              >
+                <XCircle className="h-3 w-3 mr-1" />
+                Clear filters
+              </Button>
+            )}
+          </div>
+
+          {/* Filters row */}
+          <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-[minmax(14rem,1fr)_repeat(3,minmax(8rem,11rem))]">
+            <Input
+              aria-label="Search leads"
+              placeholder="Search company, email or website"
+              value={search}
+              onChange={(e) => { setSearch(e.target.value); setPage(0); }}
+              className="min-h-11 max-sm:col-span-full"
+            />
+            <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v); setPage(0); }}>
+              <SelectTrigger className="min-h-11" aria-label="Status">
+                <SelectValue placeholder="All statuses" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All statuses</SelectItem>
+                {Object.entries(STATUS_CONFIG).map(([k, v]) => (
+                  <SelectItem key={k} value={k}>{v.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select value={fitTierFilter} onValueChange={(v) => { setFitTierFilter(v); setPage(0); }}>
+              <SelectTrigger className="min-h-11" aria-label="Fit grade">
+                <SelectValue placeholder="All fit grades" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All fit grades</SelectItem>
+                <SelectItem value="A">A</SelectItem>
+                <SelectItem value="B">B</SelectItem>
+                <SelectItem value="C">C</SelectItem>
+                <SelectItem value="D">D</SelectItem>
+              </SelectContent>
+            </Select>
+            <Select value={sourceFilter} onValueChange={(v) => { setSourceFilter(v); setPage(0); }}>
+              <SelectTrigger className="min-h-11" aria-label="Source">
+                <SelectValue placeholder="All sources" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All sources</SelectItem>
+                {(stats?.bySource ?? []).filter(({ source }) => source).map(({ source }) => (
+                  <SelectItem key={source} value={source}>{leadSourceLabel(source)}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </CardHeader>
+
+        <CardContent className="p-0">
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-[200px]">Company</TableHead>
+                  <TableHead>Contact</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Fit</TableHead>
+                  <TableHead>Industry</TableHead>
+                  <TableHead>Source</TableHead>
+                  <TableHead className="text-center">Email</TableHead>
+                  <TableHead className="text-center">Phone</TableHead>
+                  <TableHead className="text-center">Text messages</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {leadsLoading ? (
+                  [...Array(8)].map((_, i) => (
+                    <TableRow key={i}>
+                      {[...Array(9)].map((_, j) => (
+                        <TableCell key={j}>
+                          <div className="h-4 bg-muted rounded animate-pulse" />
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  ))
+                ) : (leadsData?.rows ?? []).length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={9} className="text-center py-12 text-muted-foreground">
+                      {leadsRead.isError ? "The lead list could not be loaded. Use Refresh to try again." : statusFilter !== "all" || fitTierFilter !== "all" || sourceFilter !== "all" || search ? "No leads match. Clear the filters to see all leads." : "No imported leads yet. Import a list to get started."}
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  (leadsData?.rows ?? []).map((lead) => (
+                    <TableRow key={lead.id}>
+                      <TableCell className="font-medium">
+                        <div className="max-w-[180px]">
+                          <p className="truncate text-sm" title={lead.company ?? undefined}>{lead.company || "Name not recorded"}</p>
+                          {lead.domain && (
+                            <p className="text-xs text-muted-foreground truncate">{lead.domain}</p>
+                          )}
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <div className="max-w-[160px]">
+                          {lead.contactName && (
+                            <p className="text-xs truncate">{lead.contactName}</p>
+                          )}
+                          {lead.email && (
+                            <p className="text-xs text-muted-foreground truncate">{lead.email}</p>
+                          )}
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <StatusBadge status={lead.status} />
+                        {lead.suppressionReason && (
+                          <p className="mt-0.5 text-xs text-muted-foreground">{plainLabel(lead.suppressionReason)}</p>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        {lead.fitTier ? (
+                          <Badge variant={lead.fitTier === "A" ? "default" : "secondary"} className="text-xs">
+                            {lead.fitTier}
+                          </Badge>
+                        ) : <span className="text-sm text-muted-foreground">Not graded</span>}
+                      </TableCell>
+                      <TableCell className="text-sm">
+                        {plainLabel(lead.vertical)}
+                      </TableCell>
+                      <TableCell className="text-sm">
+                        {leadSourceLabel(lead.source)}
+                      </TableCell>
+                      <TableCell className="text-center">
+                        <CheckMark value={lead.emailValid} />
+                      </TableCell>
+                      <TableCell className="text-center">
+                        <CheckMark value={lead.phoneValid} />
+                      </TableCell>
+                      <TableCell className="text-center">
+                        <span className="text-sm">{smsStatus?.smsEligible && lead.smsEligible ? "On" : "Off"}</span>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </div>
+
+          {/* Pagination */}
+          {totalPages > 1 && (
+            <div className="flex items-center justify-between px-4 py-3 border-t">
+              <p className="text-xs text-muted-foreground">
+                Showing {(page * PAGE_SIZE) + 1} to {Math.min((page + 1) * PAGE_SIZE, leadsData?.total ?? 0)} of {(leadsData?.total ?? 0).toLocaleString()}
+              </p>
+              <div className="flex items-center gap-2">
+                <Button size="sm" variant="outline" className="min-h-11 min-w-11" aria-label="Previous page" onClick={() => setPage(p => p - 1)} disabled={page === 0}>
+                  <ChevronLeft className="h-4 w-4" />
+                </Button>
+                <span className="text-xs">Page {page + 1} of {totalPages}</span>
+                <Button size="sm" variant="outline" className="min-h-11 min-w-11" aria-label="Next page" onClick={() => setPage(p => p + 1)} disabled={page >= totalPages - 1}>
+                  <ChevronRight className="h-4 w-4" />
+                </Button>
+              </div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <details className="rounded-lg border bg-card">
+        <summary className="flex min-h-11 cursor-pointer items-center px-4 text-sm font-semibold">Breakdown by status, source, fit and industry</summary>
+        <div className="space-y-4 p-4 pt-0">
       {/* Status breakdown */}
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
         <Card className="lg:col-span-2">
           <CardHeader className="pb-3">
             <CardTitle className="text-base flex items-center gap-2">
               <BarChart3 className="h-4 w-4" />
-              By Status
+              By status
             </CardTitle>
           </CardHeader>
           <CardContent>
@@ -902,7 +1005,7 @@ export default function MasterLeadDatabase() {
               <div className="space-y-1.5">
                 {(stats?.byStatus ?? []).map(({ status, count }) => {
                   const pct = totalLeads ? Math.round((count / totalLeads) * 100) : 0;
-                  const cfg = STATUS_CONFIG[status] ?? { label: status, color: "text-gray-700", bg: "bg-gray-100" };
+                  const cfg = STATUS_CONFIG[status] ?? { label: plainLabel(status), color: "text-gray-700", bg: "bg-gray-100" };
                   return (
                     <div key={status} className="space-y-0.5">
                       <div className="flex justify-between text-xs">
@@ -929,12 +1032,12 @@ export default function MasterLeadDatabase() {
           <CardHeader className="pb-3">
             <CardTitle className="text-base flex items-center gap-2">
               <TrendingUp className="h-4 w-4" />
-              By Source
+              By source
             </CardTitle>
           </CardHeader>
           <CardContent>
             {statsLoading ? <div className="h-32 bg-muted rounded animate-pulse" /> : (
-              <BarBreakdown rows={stats?.bySource ?? []} labelKey="source" countKey="count" />
+              <BarBreakdown rows={stats?.bySource ?? []} labelKey="source" countKey="count" format={leadSourceLabel} />
             )}
           </CardContent>
         </Card>
@@ -943,12 +1046,12 @@ export default function MasterLeadDatabase() {
           <CardHeader className="pb-3">
             <CardTitle className="text-base flex items-center gap-2">
               <Users className="h-4 w-4" />
-              By Fit Tier
+              By fit grade
             </CardTitle>
           </CardHeader>
           <CardContent>
             {statsLoading ? <div className="h-32 bg-muted rounded animate-pulse" /> : (
-              <BarBreakdown rows={stats?.byFitTier ?? []} labelKey="fit_tier" countKey="count" />
+              <BarBreakdown rows={stats?.byFitTier ?? []} labelKey="fit_tier" countKey="count" format={(tier) => tier ?? "Not graded"} />
             )}
           </CardContent>
         </Card>
@@ -959,7 +1062,7 @@ export default function MasterLeadDatabase() {
         <CardHeader className="pb-3">
           <CardTitle className="text-base flex items-center gap-2">
             <BarChart3 className="h-4 w-4" />
-            Vertical Breakdown
+              By industry
           </CardTitle>
         </CardHeader>
         <CardContent>
@@ -968,7 +1071,7 @@ export default function MasterLeadDatabase() {
               {(stats?.byVertical ?? []).slice(0, 8).map(({ vertical, count }) => (
                 <div key={vertical} className="text-center p-3 bg-muted/40 rounded-lg">
                   <p className="text-lg font-bold">{count.toLocaleString()}</p>
-                  <p className="text-xs text-muted-foreground truncate">{vertical}</p>
+                  <p className="text-xs text-muted-foreground ">{plainLabel(vertical)}</p>
                 </div>
               ))}
             </div>
@@ -982,7 +1085,7 @@ export default function MasterLeadDatabase() {
           <CardHeader className="pb-3">
             <CardTitle className="text-base flex items-center gap-2 text-red-700 dark:text-red-400">
               <Shield className="h-4 w-4" />
-              Suppression Report
+              Why leads are held back
             </CardTitle>
           </CardHeader>
           <CardContent>
@@ -990,7 +1093,7 @@ export default function MasterLeadDatabase() {
               {(stats?.suppressionReport ?? []).map(({ suppression_reason, count }) => (
                 <div key={suppression_reason} className="bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-800 rounded-lg p-3">
                   <p className="text-lg font-bold text-red-700 dark:text-red-400">{count.toLocaleString()}</p>
-                  <p className="text-xs text-red-600 dark:text-red-500 mt-0.5">{suppression_reason}</p>
+                  <p className="text-xs text-red-600 dark:text-red-500 mt-0.5">{plainLabel(suppression_reason)}</p>
                 </div>
               ))}
             </div>
@@ -998,227 +1101,8 @@ export default function MasterLeadDatabase() {
         </Card>
       )}
 
-      {/* Manual Import (Pipeline Review moved out to Lead Ops' Promotion Review
-          subtab — this default export is now Master Leads only, per #1957). */}
-      <Tabs defaultValue="manual-import">
-        <TabsList className="flex-wrap h-auto gap-1">
-          <TabsTrigger value="manual-import" className="flex items-center gap-1.5">
-            <Download className="h-3.5 w-3.5" />
-            Manual Import
-          </TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="manual-import">
-
-      {/* Lead table with filters */}
-      <Card>
-        <CardHeader className="pb-3">
-          <div className="flex items-center justify-between flex-wrap gap-3">
-            <CardTitle className="text-base flex items-center gap-2">
-              <Filter className="h-4 w-4" />
-              Lead Records
-              {leadsData && (
-                <Badge variant="secondary" className="ml-1">
-                  {leadsData.total.toLocaleString()} total
-                </Badge>
-              )}
-            </CardTitle>
-            {statusFilter !== "all" && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="text-xs h-7"
-                onClick={() => { setStatusFilter("all"); setPage(0); }}
-              >
-                <XCircle className="h-3 w-3 mr-1" />
-                Clear filters
-              </Button>
-            )}
-          </div>
-
-          {/* Filters row */}
-          <div className="flex flex-wrap gap-2 mt-2">
-            <Input
-              placeholder="Search company, email, domain…"
-              value={search}
-              onChange={(e) => { setSearch(e.target.value); setPage(0); }}
-              className="h-8 text-sm w-48"
-            />
-            <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v); setPage(0); }}>
-              <SelectTrigger className="h-8 text-sm w-44">
-                <SelectValue placeholder="All statuses" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All statuses</SelectItem>
-                {Object.entries(STATUS_CONFIG).map(([k, v]) => (
-                  <SelectItem key={k} value={k}>{v.label}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Select value={fitTierFilter} onValueChange={(v) => { setFitTierFilter(v); setPage(0); }}>
-              <SelectTrigger className="h-8 text-sm w-36">
-                <SelectValue placeholder="All fit tiers" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All fit tiers</SelectItem>
-                <SelectItem value="A">A</SelectItem>
-                <SelectItem value="B">B</SelectItem>
-                <SelectItem value="C">C</SelectItem>
-                <SelectItem value="D">D</SelectItem>
-              </SelectContent>
-            </Select>
-            <Select value={sourceFilter} onValueChange={(v) => { setSourceFilter(v); setPage(0); }}>
-              <SelectTrigger className="h-8 text-sm w-44">
-                <SelectValue placeholder="All sources" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All sources</SelectItem>
-                <SelectItem value="google_ads">Google Ads</SelectItem>
-                <SelectItem value="sunbiz">Sunbiz</SelectItem>
-                <SelectItem value="imported_list">Imported List</SelectItem>
-                <SelectItem value="referral">Referral</SelectItem>
-                <SelectItem value="outbound">Outbound</SelectItem>
-                <SelectItem value="backfill">Backfill</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        </CardHeader>
-
-        <CardContent className="p-0">
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="w-[200px]">Company / Domain</TableHead>
-                  <TableHead>Contact</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Fit Tier</TableHead>
-                  <TableHead>Vertical</TableHead>
-                  <TableHead>Source</TableHead>
-                  <TableHead className="text-center">Email</TableHead>
-                  <TableHead className="text-center">Phone</TableHead>
-                  <TableHead className="text-center">SMS</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {leadsLoading ? (
-                  [...Array(8)].map((_, i) => (
-                    <TableRow key={i}>
-                      {[...Array(10)].map((_, j) => (
-                        <TableCell key={j}>
-                          <div className="h-4 bg-muted rounded animate-pulse" />
-                        </TableCell>
-                      ))}
-                    </TableRow>
-                  ))
-                ) : (leadsData?.rows ?? []).length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={10} className="text-center py-12 text-muted-foreground">
-                      {leadsRead.isError ? "The lead list could not be loaded." : "No leads match the current filters."}
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  (leadsData?.rows ?? []).map((lead) => (
-                    <TableRow key={lead.id}>
-                      <TableCell className="font-medium">
-                        <div className="max-w-[180px]">
-                          <p className="truncate text-sm">{lead.company || "(no company)"}</p>
-                          {lead.domain && (
-                            <p className="text-xs text-muted-foreground truncate">{lead.domain}</p>
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <div className="max-w-[160px]">
-                          {lead.contactName && (
-                            <p className="text-xs truncate">{lead.contactName}</p>
-                          )}
-                          {lead.email && (
-                            <p className="text-xs text-muted-foreground truncate">{lead.email}</p>
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <StatusBadge status={lead.status} />
-                        {lead.suppressionReason && (
-                          <p className="text-xs text-red-600 mt-0.5">{lead.suppressionReason}</p>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        {lead.fitTier ? (
-                          <Badge variant={lead.fitTier === "A" ? "default" : "secondary"} className="text-xs">
-                            {lead.fitTier}
-                          </Badge>
-                        ) : "—"}
-                      </TableCell>
-                      <TableCell className="text-xs text-muted-foreground max-w-[100px] truncate">
-                        {lead.vertical ?? "—"}
-                      </TableCell>
-                      <TableCell className="text-xs text-muted-foreground">
-                        {lead.source ?? "—"}
-                      </TableCell>
-                      <TableCell className="text-center">
-                        {lead.emailValid === true
-                          ? <CheckCircle2 className="h-4 w-4 text-green-500 mx-auto" />
-                          : lead.emailValid === false
-                            ? <XCircle className="h-4 w-4 text-red-500 mx-auto" />
-                            : <span className="text-muted-foreground text-xs">—</span>}
-                      </TableCell>
-                      <TableCell className="text-center">
-                        {lead.phoneValid === true
-                          ? <CheckCircle2 className="h-4 w-4 text-green-500 mx-auto" />
-                          : lead.phoneValid === false
-                            ? <XCircle className="h-4 w-4 text-red-500 mx-auto" />
-                            : <span className="text-muted-foreground text-xs">—</span>}
-                      </TableCell>
-                      <TableCell className="text-center">
-                        {smsStatus?.smsEligible && lead.smsEligible
-                          ? <CheckCircle2 className="h-4 w-4 text-green-500 mx-auto" aria-label="SMS eligible" />
-                          : <MessageSquareOff className="h-4 w-4 text-amber-500 mx-auto" aria-label={smsStatus?.blockedReason ?? "SMS blocked"} />}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        {lead.status === "ready_for_internal_test" && (
-                          <span className="text-xs text-muted-foreground italic" title="Promotion now happens from the Promotion Review tab.">
-                            Ready
-                          </span>
-                        )}
-                        {lead.status === "ready_for_controlled_cohort" && (
-                          <span className="text-xs text-green-600 flex items-center gap-1 justify-end">
-                            <CheckCircle2 className="h-3 w-3" />
-                            Cohort
-                          </span>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </div>
-
-          {/* Pagination */}
-          {totalPages > 1 && (
-            <div className="flex items-center justify-between px-4 py-3 border-t">
-              <p className="text-xs text-muted-foreground">
-                Showing {(page * PAGE_SIZE) + 1}–{Math.min((page + 1) * PAGE_SIZE, leadsData?.total ?? 0)} of {(leadsData?.total ?? 0).toLocaleString()}
-              </p>
-              <div className="flex items-center gap-2">
-                <Button size="sm" variant="outline" className="h-7" onClick={() => setPage(p => p - 1)} disabled={page === 0}>
-                  <ChevronLeft className="h-4 w-4" />
-                </Button>
-                <span className="text-xs">Page {page + 1} of {totalPages}</span>
-                <Button size="sm" variant="outline" className="h-7" onClick={() => setPage(p => p + 1)} disabled={page >= totalPages - 1}>
-                  <ChevronRight className="h-4 w-4" />
-                </Button>
-              </div>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-        </TabsContent>{/* end manual-import TabsContent */}
-      </Tabs>
+        </div>
+      </details>
     </div>
   );
 }

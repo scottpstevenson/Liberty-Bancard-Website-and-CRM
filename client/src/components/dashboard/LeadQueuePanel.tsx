@@ -16,6 +16,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { RefreshCw, Clock, Users, AlertTriangle, CheckCircle2, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { formatBusinessDateTime } from "@shared/business-time";
+import { formatDurationMinutes } from "@shared/crm-format";
 
 interface OverdueLead {
   contactId: number;
@@ -52,9 +54,9 @@ function StatCard({
   urgent?: boolean;
 }) {
   return (
-    <Card className={cn("flex-1", urgent && "border-destructive/40 bg-destructive/5")}>
+    <Card className={cn("min-w-36 flex-1", urgent && "border-destructive/40 bg-destructive/5")}>
       <CardContent className="pt-4 pb-3">
-        <div className="flex items-center gap-2 mb-1 text-muted-foreground text-xs uppercase tracking-wide">
+        <div className="flex items-center gap-2 mb-1 text-muted-foreground text-xs">
           <Icon className="w-3.5 h-3.5 shrink-0" />
           {title}
         </div>
@@ -81,9 +83,9 @@ export function LeadQueuePanel() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-lg font-semibold">Speed to Lead</h2>
+          <h2 className="text-lg font-semibold">Speed to lead</h2>
           <p className="text-sm text-muted-foreground">
-            Lead pipeline health — from first touch to first NBA
+            How fast new leads get their first action
           </p>
         </div>
         <Button
@@ -101,14 +103,14 @@ export function LeadQueuePanel() {
       {isLoading ? (
         <div className="flex items-center gap-2 text-muted-foreground py-8 justify-center">
           <Loader2 className="w-4 h-4 animate-spin" />
-          Loading pipeline stats…
+          Loading lead counts…
         </div>
       ) : isError ? (
         <Card>
           <CardContent className="py-6 text-center text-destructive text-sm">
-            Failed to load lead queue stats.{" "}
-            <button onClick={() => refetch()} className="underline">
-              Retry
+            The lead counts could not be loaded.{" "}
+            <button onClick={() => refetch()} className="min-h-11 underline">
+              Try again
             </button>
           </CardContent>
         </Card>
@@ -117,32 +119,32 @@ export function LeadQueuePanel() {
           {/* Metric cards */}
           <div className="flex gap-3 flex-wrap">
             <StatCard
-              title="Leads Today"
+              title="New today"
               value={data.leadsCreatedToday}
-              sub="new contacts created"
+              sub="Contacts added"
               icon={Users}
             />
             <StatCard
-              title="Median Time to NBA"
+              title="Usual time to first action"
               value={
                 data.medianMinutesToFirstNba !== null
-                  ? `${data.medianMinutesToFirstNba}m`
-                  : "—"
+                  ? formatDurationMinutes(data.medianMinutesToFirstNba)
+                  : "Not recorded"
               }
-              sub="from creation to first action"
+              sub="From when the contact was added"
               icon={Clock}
             />
             <StatCard
-              title="Overdue (≥ SLA)"
+              title="Overdue"
               value={data.overdueHighScoreCount}
-              sub={`no touch in ${data.slaMins}m`}
+              sub="Past their reply deadline"
               icon={AlertTriangle}
               urgent={data.overdueHighScoreCount > 0}
             />
             <StatCard
-              title="Stalled (no NBA)"
+              title="No next action"
               value={data.stalledLeadsCount}
-              sub="leads with deadlines without NBA"
+              sub="Has a reply deadline, but no suggested step"
               icon={CheckCircle2}
               urgent={data.stalledLeadsCount > 0}
             />
@@ -154,7 +156,7 @@ export function LeadQueuePanel() {
               <CardHeader className="pb-2">
                 <CardTitle className="text-sm flex items-center gap-2 text-destructive">
                   <AlertTriangle className="w-4 h-4" />
-                  Overdue Leads ({data.overdueLeads.length})
+                  Overdue leads ({data.overdueLeads.length})
                 </CardTitle>
               </CardHeader>
               <CardContent className="p-0">
@@ -163,9 +165,9 @@ export function LeadQueuePanel() {
                     <thead>
                       <tr className="border-b text-muted-foreground text-xs">
                         <th className="text-left px-4 py-2 font-medium">Contact</th>
-                        <th className="text-left px-4 py-2 font-medium">Assigned</th>
+                        <th className="text-left px-4 py-2 font-medium">Owner</th>
                         <th className="text-left px-4 py-2 font-medium">Overdue by</th>
-                        <th className="text-left px-4 py-2 font-medium">SLA Due</th>
+                        <th className="text-left px-4 py-2 font-medium">Was due</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -181,18 +183,15 @@ export function LeadQueuePanel() {
                             <div className="text-xs text-muted-foreground">{lead.email}</div>
                           </td>
                           <td className="px-4 py-2 text-sm">
-                            {lead.assignedTo ?? <span className="text-muted-foreground">Unassigned</span>}
+                            {lead.assignedTo ?? <span className="text-muted-foreground">No owner</span>}
                           </td>
                           <td className="px-4 py-2">
                             <span className="text-destructive font-medium">
-                              {lead.minutesOverdue}m
+                              {formatDurationMinutes(lead.minutesOverdue)}
                             </span>
                           </td>
                           <td className="px-4 py-2 text-xs text-muted-foreground">
-                            {new Date(lead.slaDueAt).toLocaleTimeString([], {
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })}
+                            {formatBusinessDateTime(lead.slaDueAt)}
                           </td>
                         </tr>
                       ))}
@@ -205,14 +204,13 @@ export function LeadQueuePanel() {
             <Card>
               <CardContent className="py-6 text-center text-muted-foreground text-sm">
                 <CheckCircle2 className="w-5 h-5 mx-auto mb-2 text-green-500" />
-                No overdue leads with an active deadline.
+                No overdue leads. Nobody is past their reply deadline.
               </CardContent>
             </Card>
           )}
 
           <p className="text-xs text-muted-foreground text-right">
-            As of {new Date(data.asOf).toLocaleTimeString()} ·{" "}
-            Response window · {data.slaMins}m
+            Reply deadline: {formatDurationMinutes(data.slaMins)}. Updated {formatBusinessDateTime(data.asOf)}
           </p>
         </>
       ) : null}

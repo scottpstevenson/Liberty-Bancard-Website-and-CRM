@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useToast } from "@/hooks/use-toast";
 import { humanErrorMessage } from "@/lib/api-error";
 import { apiRequest } from "@/lib/queryClient";
-import { Chip, EmptyPanel, FactItem, Facts, Panel, sectionButton, words } from "./shared";
+import { Chip, EmptyPanel, FactItem, Facts, offerReason, Panel, sectionButton, words } from "./shared";
 
 /** What each saved offer means to the person selling it. */
 const OFFERS: Record<string, string> = {
@@ -48,7 +48,7 @@ export function OfferIntelligenceTab({ contact, isManagerOrAdmin }: OfferIntelli
     mutationFn: () =>
       apiRequest("POST", `/api/contacts/${contact.id}/route-offer`, { updateContact: true }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: [`/api/contacts/${contact.id}`] });
+      queryClient.invalidateQueries({ queryKey: ["/api/contacts", contact.id] });
       toast({ title: "Offer checked" });
     },
     onError: (err: Error) => toast({ title: "Offer not checked", description: humanErrorMessage(err), variant: "destructive" }),
@@ -65,7 +65,7 @@ export function OfferIntelligenceTab({ contact, isManagerOrAdmin }: OfferIntelli
       });
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: [`/api/contacts/${contact.id}`] });
+      queryClient.invalidateQueries({ queryKey: ["/api/contacts", contact.id] });
       setShowOverrideDialog(false);
       setOverrideRoute("");
       setOverrideAction("");
@@ -77,7 +77,7 @@ export function OfferIntelligenceTab({ contact, isManagerOrAdmin }: OfferIntelli
 
   const chosenByPerson = contact.offerRoutingSource === "manual_override";
   const signals = (contact.offerMatchedSignals as string[] | null) ?? [];
-  const reasoning = contact.offerReasoning ?? "", long = reasoning.length > 200;
+  const reasoning = offerReason(contact.offerReasoning ?? ""), long = reasoning.length > 200;
   const check = (label: string, primary = false) => <Button size="sm" variant={primary ? "default" : "outline"} className={sectionButton} onClick={() => refreshMutation.mutate()} disabled={refreshMutation.isPending} data-testid="button-refresh-offer-route">{refreshMutation.isPending ? "Checking…" : label}</Button>;
 
   if (!contact.primaryOfferPath) return <EmptyPanel title="No suggested offer yet" testId="offer-intelligence-empty" action={check("Suggest an offer", true)}>We can suggest one from what is already on this contact. Nothing is sent to them.</EmptyPanel>;

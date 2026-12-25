@@ -1,14 +1,16 @@
+import { useState } from "react";
+import { Link } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Badge } from "@/components/ui/badge";
+import { CrmDataState, CrmPageHeader } from "@/components/crm/CrmPresentation";
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
 import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
+import { requestProblem } from "@/lib/request-problem";
 import { apiRequest } from "@/lib/queryClient";
 import { useAuth } from "@/hooks/use-auth";
-import { Zap, ZapOff, Clock, AlertTriangle, CheckCircle2, Shield } from "lucide-react";
-import { formatDistanceToNow } from "date-fns";
+import { formatRelativeTime } from "@/lib/format-relative-time";
+import { formatBusinessDateTime, plural } from "@shared/crm-format";
 import { GhlSyncControlCard } from "@/components/dashboard/GhlSyncControlCard";
 
 interface AutomationRow {
@@ -27,192 +29,87 @@ interface AutomationRow {
   updatedAt: string | null;
 }
 
-/** Plain words for the stored status. An unknown value is shown as written rather than guessed. */
+/** What each automation does, for someone who runs the business. A key that is not listed here shows the server's own text. */
+const PLAIN: Record<string, readonly [title: string, what: string]> = {
+  "abandoned-statement": ["Statement reminders", "Every day, follows up when someone asked for a review but has not uploaded a statement for 3 days."],
+  "db-backup": ["Nightly backup", "Every night, saves a copy of all CRM data."],
+  digests: ["Team summaries", "Every hour, sends staff their summary notifications."],
+  discovery: ["Finding new leads", "Every day, looks for new businesses to add as leads."],
+  enrichment: ["Filling in contact details", "Every 10 minutes, looks up missing details and scores leads."],
+  "enrollment-recovery": ["Restarting held sequences", "Every morning, picks up people who were held back by the daily send limit."],
+  "executive-snapshot": ["Leadership summary", "Every Monday, prepares the weekly numbers for leadership."],
+  "ghl-enrollment-recovery": ["GoHighLevel workflow retries", "Every 30 minutes, retries handoffs to GoHighLevel that failed."],
+  "ghl-sync": ["GoHighLevel sync (older switch)", "Copies contacts to GoHighLevel. Use the control at the bottom of this page instead."],
+  "health-monitor": ["Health checks", "Every 5 minutes, checks that each part of the CRM is working."],
+  "mid-ingestion": ["Merchant residual import", "Every day, brings in residual figures for each merchant account."],
+  "onboarding-reminder": ["Onboarding reminders", "Every 4 hours, reminds merchants about missing documents and unfinished applications."],
+  "partner-monthly-digest": ["Partner earnings email", "On the 1st of each month, emails active partners what they earned."],
+  "pipeline-silence-check": ["Quiet pipeline alerts", "Every morning, flags deal stages where nothing has moved."],
+  "proposal-followup": ["Proposal reminders", "Every morning, sends a proposal again if it was not opened within 3 days. At most twice."],
+  "sdr-orchestrator": ["AI prospecting", "Finds prospects and plans outreach, on a schedule or when someone starts it."],
+  sequences: ["Follow-up sequences", "Every 10 minutes, runs the next step for people in a sequence."],
+  "sla-checks": ["Late work alerts", "Every 5 minutes, alerts the team when a reply or task is overdue."],
+  "system-audit": ["Weekly system check", "Every Monday, runs the full check shown on the Weekly check page."],
+};
+/** A status the page does not know is shown as written rather than guessed. */
 const STATUS_WORDS: Record<string, string> = { active: "On", control_disabled: "Off", disabled: "Off", not_selected: "Not used here", paused: "Paused", error: "Failing" };
-const statusWord = (status: string) => STATUS_WORDS[status] ?? status.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
-
-function formatDate(dateStr: string | null): string {
-  if (!dateStr) return "—";
-  try {
-    return formatDistanceToNow(new Date(dateStr), { addSuffix: true });
-  } catch {
-    return dateStr;
-  }
-}
+const statusWord = (row: AutomationRow) => row.killSwitchEnabled ? "Stopped" : STATUS_WORDS[row.status] ?? row.status.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+const titleOf = (row: AutomationRow) => PLAIN[row.key]?.[0] ?? row.title ?? row.key;
 
 export default function AutomationRegistry() {
   const { user } = useAuth();
+  if (user?.role !== "admin") return <CrmDataState state="denied" message="Only an administrator can see this page. Ask one if you need a change." />;
+  return <AutomationList />;
+}
+
+function AutomationList() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
-
-  if (user?.role !== "admin") {
-    return (
-      <Card>
-        <CardContent className="py-12 text-center text-muted-foreground">
-          <Shield className="mx-auto h-10 w-10 mb-3 opacity-40" />
-          <p>Admin access required.</p>
-        </CardContent>
-      </Card>
-    );
-  }
-
-  const { data: automations, isLoading, isError } = useQuery<AutomationRow[]>({
+  const [change, setChange] = useState<{ row: AutomationRow; stop: boolean } | null>(null);
+  const { data: automations, isLoading, isError, refetch } = useQuery<AutomationRow[]>({
     queryKey: ["/api/admin/automations"],
     queryFn: () => apiRequest("GET", "/api/admin/automations").then((r) => r.json()),
     refetchInterval: 30_000,
   });
-
-  const toggleMutation = useMutation({
-    mutationFn: async ({ key, killSwitchEnabled }: { key: string; killSwitchEnabled: boolean }) => {
-      const res = await apiRequest("PATCH", `/api/admin/automations/${encodeURIComponent(key)}`, {
-        killSwitchEnabled,
-      });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error(body.message ?? "Failed to update automation");
-      }
-      return res.json();
-    },
-    onSuccess: (_data, variables) => {
-      queryClient.invalidateQueries({ queryKey: ["/api/admin/automations"] });
-      toast({
-        title: variables.killSwitchEnabled ? "Automation stopped" : "Automation allowed to run",
-        description: "This takes effect within 30 seconds.",
-        variant: variables.killSwitchEnabled ? "destructive" : "default",
-      });
-    },
-    onError: (err: Error) => {
-      toast({ title: "Update failed", description: err.message, variant: "destructive" });
+  const toggle = useMutation({
+    mutationFn: async ({ row, stop }: { row: AutomationRow; stop: boolean }) =>
+      (await apiRequest("PATCH", `/api/admin/automations/${encodeURIComponent(row.key)}`, { killSwitchEnabled: stop })).json(),
+    onSuccess: (_data, { row, stop }) => {
+      void queryClient.invalidateQueries({ queryKey: ["/api/admin/automations"] });
+      setChange(null);
+      toast({ title: stop ? `${titleOf(row)} stopped` : `${titleOf(row)} turned on`, description: "This takes effect within 30 seconds." });
     },
   });
 
+  const stopped = automations?.filter((row) => row.killSwitchEnabled).length ?? 0;
+  const failing = automations?.filter((row) => !row.killSwitchEnabled && ((row.lastRunErrors ?? 0) > 0 || row.status === "error")).length ?? 0;
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" data-testid="page-automation-registry">
+      <CrmPageHeader title="Automation registry" description="Everything the CRM does on its own. Turn one off here and it stops within 30 seconds." />
+      {isError && !automations ? <CrmDataState state="unavailable" message="The list of automations did not load. Nothing was changed." onRetry={() => void refetch()} />
+        : isLoading || !automations ? <div className="space-y-2" role="status" aria-label="Loading automations">{Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="h-14 w-full" />)}</div>
+        : <section className="rounded-lg border bg-card" aria-label="Automations">
+          <p className="px-4 py-3 text-sm" data-testid="text-automation-counts"><strong>{plural(automations.length - stopped, "automation")} on</strong>, {stopped} stopped{failing > 0 && <span className="text-destructive">, {failing} with errors in the last run</span>}. On means it is allowed to run; the outreach pause still blocks messages.</p>
+          <ul className="divide-y border-t">{automations.map((row) => {
+            const title = titleOf(row), errors = row.lastRunErrors ?? 0;
+            return <li key={row.key} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-4 py-3 text-sm md:grid-cols-[minmax(0,1fr)_14rem_auto]" data-testid={`row-automation-${row.key}`}>
+              <div className="min-w-0"><p className="font-medium">{title}</p><p className="text-muted-foreground">{PLAIN[row.key]?.[1] ?? row.triggerDescription ?? "No description recorded."}</p></div>
+              <div className="text-muted-foreground max-md:col-span-2 max-md:row-start-2" title={row.lastRunAt ? formatBusinessDateTime(row.lastRunAt) : undefined}>
+                {row.lastRunAt ? `Last ran ${formatRelativeTime(row.lastRunAt)}` : "No run recorded"}
+                {row.lastRunAt && row.lastRunRecordsAffected != null && <span className="block">{plural(row.lastRunRecordsAffected, "record")} handled</span>}
+                {errors > 0 && <span className="block text-destructive">{plural(errors, "error")}</span>}
+              </div>
+              <label className="flex min-h-11 items-center gap-2"><span className={`w-16 text-right ${row.killSwitchEnabled ? "font-medium text-destructive" : ""}`} data-testid={row.key === "ghl-sync" ? "badge-ghl-sync-registry-status" : undefined}>{row.key === "ghl-sync" && !row.killSwitchEnabled ? "Allowed" : statusWord(row)}</span>
+                <Switch checked={!row.killSwitchEnabled} disabled={toggle.isPending} onCheckedChange={(on) => { toggle.reset(); setChange({ row, stop: !on }); }} aria-label={`${title} is allowed to run`} data-testid={`switch-automation-${row.key}`} /></label>
+            </li>;
+          })}</ul>
+        </section>}
       <GhlSyncControlCard canControl summaryOnly />
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Zap className="h-5 w-5" />
-            Automations
-          </CardTitle>
-          <CardDescription>
-            Everything that runs on its own. Turn on Stop to halt one; it takes up to 30 seconds. GoHighLevel sync is controlled in the card above, not by its row here.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="p-0">
-          {isLoading && (
-            <div className="p-6 space-y-3">
-              {Array.from({ length: 8 }).map((_, i) => (
-                <Skeleton key={i} className="h-10 w-full" />
-              ))}
-            </div>
-          )}
-          {isError && (
-            <div className="p-6 text-center text-destructive flex items-center justify-center gap-2">
-              <AlertTriangle className="h-5 w-5" />
-              <span>Failed to load automation registry.</span>
-            </div>
-          )}
-          {automations && (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="min-w-[180px]">Automation</TableHead>
-                  <TableHead className="min-w-[240px]">Trigger</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Last Run</TableHead>
-                  <TableHead className="text-right">Records</TableHead>
-                  <TableHead className="text-right">Errors</TableHead>
-                  <TableHead className="text-center">Stop</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {automations.map((row) => {
-                  const isGhlSync = row.key === "ghl-sync";
-                  return (
-                  <TableRow key={row.key} className={row.killSwitchEnabled ? "bg-destructive/5" : undefined}>
-                    <TableCell>
-                      <div className="font-medium flex items-center gap-1.5">
-                        {row.killSwitchEnabled ? (
-                          <ZapOff className="h-3.5 w-3.5 text-destructive shrink-0" />
-                        ) : (
-                          <Zap className={`h-3.5 w-3.5 shrink-0 ${isGhlSync ? "text-muted-foreground" : "text-green-500"}`} />
-                        )}
-                        {row.title ?? row.key}
-                      </div>
-                      <div className="text-xs text-muted-foreground font-mono mt-0.5">{row.key}</div>
-                    </TableCell>
-                    <TableCell className="text-sm text-muted-foreground max-w-xs">
-                      {row.triggerDescription ?? "—"}
-                    </TableCell>
-                    <TableCell>
-                      {isGhlSync ? (
-                        <Badge variant="outline" data-testid="badge-ghl-sync-registry-status">
-                          See the card above
-                        </Badge>
-                      ) : (
-                        <Badge
-                          variant={
-                            row.killSwitchEnabled
-                              ? "destructive"
-                              : row.status === "active"
-                              ? "default"
-                              : "secondary"
-                          }
-                        >
-                          {row.killSwitchEnabled ? "Stopped" : statusWord(row.status)}
-                        </Badge>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-sm whitespace-nowrap">
-                      <span className="flex items-center gap-1 text-muted-foreground">
-                        <Clock className="h-3.5 w-3.5 shrink-0" />
-                        {formatDate(row.lastRunAt)}
-                      </span>
-                    </TableCell>
-                    <TableCell className="text-right text-sm">
-                      {row.lastRunRecordsAffected != null ? (
-                        <span className="flex items-center justify-end gap-1">
-                          <CheckCircle2 className="h-3.5 w-3.5 text-green-500" />
-                          {row.lastRunRecordsAffected}
-                        </span>
-                      ) : (
-                        "—"
-                      )}
-                    </TableCell>
-                    <TableCell className="text-right text-sm">
-                      {row.lastRunErrors != null && row.lastRunErrors > 0 ? (
-                        <span className="flex items-center justify-end gap-1 text-destructive font-medium">
-                          <AlertTriangle className="h-3.5 w-3.5" />
-                          {row.lastRunErrors}
-                        </span>
-                      ) : row.lastRunErrors === 0 ? (
-                        <span className="text-muted-foreground">0</span>
-                      ) : (
-                        "—"
-                      )}
-                    </TableCell>
-                    <TableCell className="text-center">
-                      <Switch
-                        checked={row.killSwitchEnabled}
-                        onCheckedChange={(checked) =>
-                          toggleMutation.mutate({ key: row.key, killSwitchEnabled: checked })
-                        }
-                        disabled={toggleMutation.isPending}
-                        aria-label={isGhlSync
-                          ? "Stop GoHighLevel sync (older switch)"
-                          : `Stop ${row.title ?? row.key}`}
-                        className="data-[state=checked]:bg-destructive"
-                      />
-                    </TableCell>
-                  </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          )}
-        </CardContent>
-      </Card>
+      <p className="text-sm text-muted-foreground">To turn GoHighLevel sync on or off, use its own page. <Link href="/dashboard/ghl-integration?tab=settings&section=sync" className="font-medium text-primary underline underline-offset-4">Open GoHighLevel sync</Link></p>
+      <ConfirmDialog open={!!change} title={change ? `${change.stop ? "Stop" : "Turn on"} ${titleOf(change.row)}?` : ""}
+        description={change?.stop ? "It stops within 30 seconds and stays off until someone turns it back on. Work already done stays as it is." : "It can run again within 30 seconds, on its usual schedule."}
+        confirmLabel={change?.stop ? "Stop it" : "Turn it on"} destructive={!!change?.stop} busy={toggle.isPending} problem={toggle.error ? requestProblem(toggle.error, "Nothing was changed. Check your connection, then try again.") : undefined}
+        onClose={() => setChange(null)} onConfirm={() => change && toggle.mutate(change)} testId="dialog-automation" />
     </div>
   );
 }

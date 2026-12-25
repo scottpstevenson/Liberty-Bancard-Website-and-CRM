@@ -215,7 +215,7 @@ export default function UserManagement() {
                   {sessionsFor === u.id && <TableRow data-testid={`sessions-panel-${u.id}`}><TableCell colSpan={7} className="bg-muted/20 px-4 py-3"><SessionsPanel userId={u.id} currentUserId={user?.id ?? ""} /></TableCell></TableRow>}
                 </Fragment>
               ))}
-              {!users?.length && <TableRow><TableCell colSpan={7} className="py-8 text-center text-muted-foreground" data-testid="text-no-users">No accounts match. Clear the search or choose another account filter.</TableCell></TableRow>}
+              {!users?.length && <TableRow><TableCell colSpan={7} className="py-8 text-center text-muted-foreground" data-testid="text-no-users">{directory.search || twoFactor === "off" ? "No accounts match. Clear the search or choose another account filter." : view === "active" ? "No active staff accounts yet. Practice accounts are under Test accounts." : "No accounts in this list. Choose another list above."}</TableCell></TableRow>}
             </TableBody>
           </StaffTable>
           <DirectoryPager state={directory} total={page.total} />

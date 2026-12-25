@@ -22,6 +22,8 @@ try {
   const later = await add("Later", { action: "SEND_EMAIL", urgency: "low", due: "2 days", cents: null, human: false });
   const risk = await add("Risk", { action: "RETENTION_CALL", urgency: "high", due: null, cents: 900_00, human: false });
   const done = await add("Done", { action: "SEND_EMAIL", urgency: "critical", due: "-9 days", cents: 1, human: true, status: "EXECUTED" });
+  const archived = await add("Archived", { action: "SEND_EMAIL", urgency: "critical", due: "-9 days", cents: 900_000, human: true });
+  await h.pool.query("UPDATE contacts SET archived_at = now() WHERE id = $1", [archived]);
 
   const read = async (query = "") => {
     const response = await h.request("manager", "GET", `/api/nba/priority?limit=200${query}`);

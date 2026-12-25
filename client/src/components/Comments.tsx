@@ -1,5 +1,10 @@
 import { useState, useRef, useEffect } from "react";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
+import { formatAge, formatBusinessDateTime, plural } from "@shared/crm-format";
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
+import { CrmDataState } from "@/components/crm/CrmPresentation";
+import { useCrmQuery } from "@/hooks/use-crm-query";
+import { requestProblem } from "@/lib/request-problem";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import type { Comment } from "@shared/schema";
@@ -66,22 +71,6 @@ function getInitials(name: string | null | undefined): string {
     .toUpperCase();
 }
 
-function formatRelativeTime(dateStr: string): string {
-  const now = Date.now();
-  const date = new Date(dateStr).getTime();
-  const diffMs = now - date;
-  const diffSec = Math.floor(diffMs / 1000);
-  const diffMin = Math.floor(diffSec / 60);
-  const diffHr = Math.floor(diffMin / 60);
-  const diffDay = Math.floor(diffHr / 24);
-
-  if (diffSec < 60) return "just now";
-  if (diffMin < 60) return `${diffMin}m ago`;
-  if (diffHr < 24) return `${diffHr}h ago`;
-  if (diffDay < 7) return `${diffDay}d ago`;
-  return new Date(dateStr).toLocaleDateString();
-}
-
 function MentionInput({
   value,
   onChange,
@@ -100,7 +89,8 @@ function MentionInput({
   const [mentionFilter, setMentionFilter] = useState("");
   const [cursorPos, setCursorPos] = useState(0);
 
-  const teamMembers = ["Admin", "Sales Rep", "Support Agent", "Manager", "Onboarding Specialist"];
+  const staff = useCrmQuery<Array<{ name: string }>>({ queryKey: ["/api/records/staff", "names"], staleTime: 300_000, queryFn: async ({ signal }) => (await apiRequest("GET", "/api/records/staff?q=&reviewers=false", undefined, undefined, signal)).json() });
+  const teamMembers = Array.isArray(staff.data) ? [...new Set(staff.data.map((person) => person.name).filter(Boolean))] : [];
 
   const filtered = teamMembers.filter((m) =>
     m.toLowerCase().includes(mentionFilter.toLowerCase())
@@ -142,7 +132,7 @@ function MentionInput({
         onChange={handleChange}
         placeholder={placeholder}
         aria-label={label}
-        className="resize-none text-sm"
+        className="resize-none text-base md:text-sm"
         rows={2}
         data-testid={testId}
       />
@@ -151,7 +141,8 @@ function MentionInput({
           {filtered.map((member) => (
             <button
               key={member}
-              className="w-full text-left px-3 py-1.5 text-sm hover-elevate flex items-center gap-2"
+              type="button"
+              className="flex min-h-11 w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-muted"
               onClick={() => insertMention(member)}
               data-testid={`mention-option-${member.replace(/\s+/g, "-").toLowerCase()}`}
             >
@@ -180,6 +171,7 @@ function CommentNode({
   const [showReply, setShowReply] = useState(false);
   const [replyContent, setReplyContent] = useState("");
   const [collapsed, setCollapsed] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const qk = ["/api/comments", entityType, entityId];
 
   const createMutation = useMutation({
@@ -193,7 +185,7 @@ function CommentNode({
       setShowReply(false);
     },
     onError: () => {
-      toast({ title: "Failed to post reply", variant: "destructive" });
+      toast({ title: "The reply was not added", description: "Your text is still here. Try again.", variant: "destructive" });
     },
   });
 
@@ -203,10 +195,8 @@ function CommentNode({
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: qk });
+      setDeleting(false);
       toast({ title: "Comment deleted" });
-    },
-    onError: () => {
-      toast({ title: "Failed to delete comment", variant: "destructive" });
     },
   });
 
@@ -219,7 +209,7 @@ function CommentNode({
       queryClient.invalidateQueries({ queryKey: qk });
     },
     onError: () => {
-      toast({ title: "Failed to update pin", variant: "destructive" });
+      toast({ title: comment.pinned ? "The comment was not unpinned" : "The comment was not pinned", description: "Try again.", variant: "destructive" });
     },
   });
 
@@ -251,7 +241,7 @@ function CommentNode({
 
   return (
     <div
-      className={depth > 0 ? "ml-6 border-l-2 border-muted pl-3" : ""}
+      className={depth > 0 ? "ml-3 border-l pl-3 sm:ml-6" : ""}
       data-testid={`comment-${comment.id}`}
     >
       <div className="flex gap-2 py-2">
@@ -263,10 +253,10 @@ function CommentNode({
         <div className="flex-1 min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm font-medium" data-testid={`comment-author-${comment.id}`}>
-              {comment.authorName || "Unknown"}
+              {comment.authorName || "Name not recorded"}
             </span>
-            <span className="text-xs text-muted-foreground" data-testid={`comment-time-${comment.id}`}>
-              {comment.createdAt ? formatRelativeTime(String(comment.createdAt)) : ""}
+            <span className="text-xs text-muted-foreground" title={formatBusinessDateTime(comment.createdAt)} data-testid={`comment-time-${comment.id}`}>
+              {comment.createdAt ? `${formatAge(comment.createdAt)} ago` : ""}
             </span>
             {comment.pinned && (
               <Badge variant="outline" className="text-xs no-default-hover-elevate no-default-active-elevate" data-testid={`comment-pinned-${comment.id}`}>
@@ -274,14 +264,14 @@ function CommentNode({
               </Badge>
             )}
           </div>
-          <div className="text-sm mt-0.5" data-testid={`comment-content-${comment.id}`}>
+          <div className="mt-0.5 whitespace-pre-wrap break-words text-sm [overflow-wrap:anywhere]" data-testid={`comment-content-${comment.id}`}>
             {renderContent(comment.content)}
           </div>
-          <div className="flex items-center gap-1 mt-1">
+          <div className="-ml-2 flex flex-wrap items-center gap-x-1">
             <Button
               size="sm"
               variant="ghost"
-              className="h-6 text-xs text-muted-foreground gap-1"
+              className="min-h-11 gap-1 px-2 text-xs text-muted-foreground md:min-h-8"
               onClick={() => setShowReply(!showReply)}
               data-testid={`button-reply-${comment.id}`}
             >
@@ -290,7 +280,7 @@ function CommentNode({
             <Button
               size="sm"
               variant="ghost"
-              className="h-6 text-xs text-muted-foreground gap-1"
+              className="min-h-11 gap-1 px-2 text-xs text-muted-foreground md:min-h-8"
               onClick={() => pinMutation.mutate({ id: comment.id, pinned: !comment.pinned })}
               data-testid={`button-pin-${comment.id}`}
             >
@@ -300,9 +290,8 @@ function CommentNode({
             <Button
               size="sm"
               variant="ghost"
-              className="h-6 text-xs text-muted-foreground gap-1"
-              onClick={() => deleteMutation.mutate(comment.id)}
-              disabled={deleteMutation.isPending}
+              className="min-h-11 gap-1 px-2 text-xs text-muted-foreground md:min-h-8"
+              onClick={() => { deleteMutation.reset(); setDeleting(true); }}
               data-testid={`button-delete-comment-${comment.id}`}
             >
               <Trash2 className="w-3 h-3" /> Delete
@@ -311,29 +300,32 @@ function CommentNode({
               <Button
                 size="sm"
                 variant="ghost"
-                className="h-6 text-xs text-muted-foreground gap-1"
+                className="min-h-11 gap-1 px-2 text-xs text-muted-foreground md:min-h-8"
                 onClick={() => setCollapsed(!collapsed)}
                 data-testid={`button-toggle-replies-${comment.id}`}
               >
                 {collapsed ? <ChevronRight className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-                {comment.children.length} {comment.children.length === 1 ? "reply" : "replies"}
+                {plural(comment.children.length, "reply", "replies")}
               </Button>
             )}
           </div>
+          <ConfirmDialog open={deleting} title="Delete this comment?" description={comment.children.length ? "It cannot be brought back. Its replies stay." : "It cannot be brought back."} confirmLabel="Delete" destructive busy={deleteMutation.isPending}
+            problem={deleteMutation.isError ? requestProblem(deleteMutation.error, "The comment was not deleted. Try again.") : undefined} onConfirm={() => deleteMutation.mutate(comment.id)} onClose={() => setDeleting(false)} testId="dialog-delete-comment" />
           {showReply && (
-            <div className="mt-2 flex gap-2" data-testid={`reply-form-${comment.id}`}>
+            <div className="mt-2 flex gap-2 [&>:first-child]:flex-1" data-testid={`reply-form-${comment.id}`}>
               <MentionInput
                 value={replyContent}
                 onChange={setReplyContent}
-                placeholder="Write a reply... Use @ to mention"
+                placeholder="Write a reply"
                 testId={`input-reply-${comment.id}`}
                 label="Reply to comment"
               />
               <Button
                 size="icon"
+                className="size-11 shrink-0"
                 onClick={handleReply}
                 disabled={createMutation.isPending || !replyContent.trim()}
-                aria-label="Submit reply"
+                aria-label="Add reply"
                 data-testid={`button-submit-reply-${comment.id}`}
               >
                 <Send className="w-4 h-4" />
@@ -361,15 +353,12 @@ export default function Comments({ entityType, entityId }: CommentsProps) {
   const [newContent, setNewContent] = useState("");
   const qk = ["/api/comments", entityType, entityId];
 
-  const { data: comments, isLoading } = useQuery<Comment[]>({
+  const { data: comments, isLoading, isError, refetch } = useCrmQuery<Comment[]>({
     queryKey: qk,
-    queryFn: async () => {
-      const res = await fetch(
-        `/api/comments?entityType=${entityType}&entityId=${entityId}`,
-        { credentials: "include" }
-      );
-      if (!res.ok) return [];
-      return res.json();
+    queryFn: async ({ signal }) => {
+      const rows = await (await apiRequest("GET", `/api/comments?entityType=${entityType}&entityId=${entityId}`, undefined, undefined, signal)).json();
+      if (!Array.isArray(rows)) throw new Error("Comments could not be read.");
+      return rows;
     },
     enabled: !!entityId,
   });
@@ -384,7 +373,7 @@ export default function Comments({ entityType, entityId }: CommentsProps) {
       setNewContent("");
     },
     onError: () => {
-      toast({ title: "Failed to post comment", variant: "destructive" });
+      toast({ title: "The comment was not added", description: "Your text is still here. Try again.", variant: "destructive" });
     },
   });
 
@@ -411,12 +400,14 @@ export default function Comments({ entityType, entityId }: CommentsProps) {
     );
   }
 
+  if (isError) return <CrmDataState state="unavailable" message="Comments could not be loaded. This does not mean there are none." onRetry={() => void refetch()} />;
+
   return (
     <div className="space-y-3" data-testid="comments-section">
       <div className="flex items-center gap-2">
         <MessageSquare className="w-4 h-4 text-muted-foreground" />
         <span className="text-sm font-medium" data-testid="text-comment-count">
-          {(comments || []).length} {(comments || []).length === 1 ? "Comment" : "Comments"}
+          {plural((comments || []).length, "comment")}
         </span>
       </div>
 
@@ -425,16 +416,17 @@ export default function Comments({ entityType, entityId }: CommentsProps) {
           <MentionInput
             value={newContent}
             onChange={setNewContent}
-            placeholder="Add a comment... Use @ to mention team members"
+            placeholder="Write a comment. Type @ to name a colleague."
             testId="input-new-comment"
             label="Add a comment"
           />
         </div>
         <Button
           size="icon"
+          className="size-11 shrink-0"
           onClick={handleSubmit}
           disabled={createMutation.isPending || !newContent.trim()}
-          aria-label="Submit comment"
+          aria-label="Add comment"
           data-testid="button-submit-comment"
         >
           <Send className="w-4 h-4" />
@@ -444,7 +436,7 @@ export default function Comments({ entityType, entityId }: CommentsProps) {
       <div className="divide-y" data-testid="comments-list">
         {tree.length === 0 && (
           <p className="text-sm text-muted-foreground py-4 text-center" data-testid="text-no-comments">
-            No comments yet. Be the first to add one.
+            No comments yet.
           </p>
         )}
         {tree.map((comment) => (

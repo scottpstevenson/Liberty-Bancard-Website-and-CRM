@@ -35,13 +35,13 @@ function idempotencyKey(req: Request): string | null {
 function cr06Error(res: any, error: unknown) {
   const message = error instanceof Error ? error.message : "CR06_UNKNOWN_ERROR";
   if (error instanceof z.ZodError) {
-    return res.status(400).json({ code: "CR06_INVALID_COMMAND", message: "Invalid governed command" });
+    return res.status(400).json({ code: "CR06_INVALID_COMMAND", message: "Some details are missing or not right. Check them and try again." });
   }
-  if (message.includes("NOT_FOUND")) return res.status(404).json({ code: message, message: "Governed object not found" });
+  if (message.includes("NOT_FOUND")) return res.status(404).json({ code: message, message: "That campaign or list was not found. Check it and try again." });
   if (message.includes("CAP_OUT_OF_RANGE") || message.includes("REQUIRED")) {
-    return res.status(400).json({ code: message, message: "Invalid governed command" });
+    return res.status(400).json({ code: message, message: "Some details are missing or not right. Check them and try again." });
   }
-  if (message.startsWith("CR06_")) return res.status(409).json({ code: message, message: "Governed command was not applied" });
+  if (message.startsWith("CR06_")) return res.status(409).json({ code: message, message: "Nothing was changed. The campaign or the list is not ready for this step." });
   return serverError(res, error);
 }
 

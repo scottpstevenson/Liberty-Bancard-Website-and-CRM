@@ -53,11 +53,11 @@ const partnerName = (p: Partner) => p.companyName || p.contactName || "Partner";
 const wholePercent = (value: string) => /^\d{1,3}$/.test(value.trim()) && Number(value) >= 1 && Number(value) <= 100;
 
 const partnerFormSchema = z.object({
-  companyName: z.string().min(1, "Required"),
+  companyName: z.string().min(1, "Enter the company name"),
   contactName: z.string().optional(),
   email: z.string().email().optional().or(z.literal("")),
   phone: z.string().optional(),
-  partnerType: z.string().min(1, "Required"),
+  partnerType: z.string().min(1, "Choose a type"),
   // No default: terms come from the written agreement. Blank means "not agreed yet" and is sent as no terms.
   commissionPercent: z.string().optional().refine(
     (v) => !v || v.trim() === "" || (/^\d{1,3}$/.test(v.trim()) && Number(v.trim()) >= 1 && Number(v.trim()) <= 100),

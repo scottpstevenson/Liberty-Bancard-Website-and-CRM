@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { useSearch } from "wouter";
+import { Link, useSearch } from "wouter";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -7,6 +7,8 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient, protectedScope } from "@/lib/queryClient";
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
+import { toastError } from "@/lib/toast-helpers";
+import { humanErrorMessage } from "@/lib/api-error";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,13 +19,14 @@ import { Separator } from "@/components/ui/separator";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import {
-  Loader2, Phone, Mail, MessageSquare, Send, Sparkles, CheckCircle, Clock,
-  FileText, ArrowRight, Eye, Edit3, ChevronDown, ChevronUp
+  Loader2, Mail, MessageSquare, Send, CheckCircle, Clock,
+  FileText, ArrowRight, ChevronDown, ChevronUp
 } from "lucide-react";
-import type { Contact, Deal, CollateralPacket } from "@shared/schema";
+import type { CollateralPacket } from "@shared/schema";
 import { computeSmsEligibility } from "@shared/sms-eligibility";
+import { formatBusinessDate } from "@shared/crm-format";
 import { SmsFollowUpSection } from "@/components/call-outcome/SmsFollowUpSection";
-import { useContacts } from "@/hooks/use-contacts";
+import { TaskPicker } from "@/components/work/TaskPicker";
 import { useContextualContact } from "@/hooks/use-contextual-contact";
 import { useOutboundPauseObservation } from "@/hooks/use-outbound-pause-observation";
 import { useToolCapability } from "@/hooks/use-tool-capabilities";
@@ -42,21 +45,21 @@ const OUTCOMES = [
   "Closed Lost",
 ] as const;
 
-const OUTCOME_LABELS: Record<string, { color: string; description: string }> = {
-  "Connected - Send Review Summary": { color: "bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200", description: "Good call — merchant wants to see the numbers" },
-  "Connected - Needs Proposal": { color: "bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200", description: "Ready for a formal pricing proposal" },
-  "Connected - Not a Fit": { color: "bg-gray-100 text-gray-800 dark:bg-gray-900 dark:text-gray-200", description: "Not a match right now" },
-  "Did Not Answer": { color: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300", description: "Rang through — no pickup, left voicemail" },
-  "No Show": { color: "bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200", description: "Missed the scheduled call" },
-  "Not Now (Nurture)": { color: "bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200", description: "Interested but timing isn't right" },
-  "Closed Won": { color: "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200", description: "They signed up!" },
-  "Closed Lost": { color: "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200", description: "Went another direction" },
+const OUTCOME_HELP: Record<string, string> = {
+  "Connected - Send Review Summary": "They want to see the numbers.",
+  "Connected - Needs Proposal": "They are ready for a pricing proposal.",
+  "Connected - Not a Fit": "Not a match right now.",
+  "Did Not Answer": "No answer, or you left a voicemail.",
+  "No Show": "They missed a scheduled call.",
+  "Not Now (Nurture)": "Interested, but the timing is not right.",
+  "Closed Won": "They signed up.",
+  "Closed Lost": "They went another way.",
 };
 
 const formSchema = z.object({
-  contactId: z.string().min(1, "Contact is required"),
-  dealId: z.string().min(1, "Deal is required"),
-  outcome: z.string().min(1, "Outcome is required"),
+  contactId: z.string().min(1, "Choose a contact."),
+  dealId: z.string(),
+  outcome: z.string().min(1, "Choose what happened on the call."),
   notes: z.string().optional(),
   firefliesRecap: z.string().optional(),
   duration: z.string().optional(),
@@ -85,7 +88,6 @@ export default function CallOutcome() {
   const search = useSearch();
   const initial = safeParams(search, ["contactId", "dealId"]);
   const [selectedContactId, setSelectedContactId] = useState(initial.get("contactId") ?? "");
-  const [contactSearch, setContactSearch] = useState("");
   const pause = useOutboundPauseObservation();
   const generation = useToolCapability("followups");
   const [logging, setLogging] = useState(false);
@@ -127,15 +129,11 @@ export default function CallOutcome() {
     const target=safeParams(search,["contactId","dealId"]);
     const contactId=target.get("contactId") ?? "";
     form.reset({...form.formState.defaultValues,contactId,dealId:target.get("dealId") ?? ""});
-    setSelectedContactId(contactId);logCommand.current=null;setContactSearch("");setEditEmailSubject("");setEditEmailBody("");setEditSmsBody("");
+    setSelectedContactId(contactId);logCommand.current=null;setEditEmailSubject("");setEditEmailBody("");setEditSmsBody("");
   },[actorContext,form]);
 
-  const contactsQuery = useContacts({ limit:50, offset:0, search:contactSearch.trim() || undefined });
   const recordQuery = useContextualContact(selectedContactId);
   const selectedContact = recordQuery.data?.contact;
-  const contacts: Contact[] = selectedContact && !contactsQuery.data?.data.some(row => row.id === selectedContact.id)
-    ? [selectedContact, ...(contactsQuery.data?.data ?? [])] : contactsQuery.data?.data ?? [];
-  const contactsLoading = contactsQuery.isLoading;
   const dealsLoading = !!selectedContactId && recordQuery.isLoading;
 
   const { data: collateralPackets } = useQuery<CollateralPacket[]>({
@@ -145,6 +143,10 @@ export default function CallOutcome() {
 
   const contactDeals = recordQuery.data?.deals?.filter(deal => !deal.archivedAt) ?? [];
   const validAssociation = recordQuery.isSuccess && contactDeals.some(deal => String(deal.id) === selectedDealId);
+  // A call can be saved for a contact alone, as on the contact page. Drafts and sends still need one of the contact's own deals.
+  const canLog = recordQuery.isSuccess && (selectedDealId === "" || validAssociation);
+  const onlyDealId = contactDeals.length === 1 ? String(contactDeals[0].id) : "";
+  useEffect(() => { if (onlyDealId && !form.getValues("dealId")) form.setValue("dealId", onlyDealId); }, [onlyDealId, selectedContactId, form]);
   useEffect(() => {
     const params = safeParams(search, ["contactId", "dealId"]);
     setSelectedContactId(params.get("contactId") ?? "");
@@ -155,7 +157,7 @@ export default function CallOutcome() {
   const generateMutation = useMutation({
     onMutate:()=>({context}),
     mutationFn: async (values: FormValues) => {
-      if (generation.blocked || !validAssociation) throw new Error(generation.blocked ? generation.reason : "Select an authorized linked deal.");
+      if (generation.blocked || !validAssociation) throw new Error(generation.blocked ? generation.reason : "Choose one of this contact's deals.");
       const res = await apiRequest("POST", "/api/call-follow-ups/generate", {
         contactId: Number(values.contactId),
         dealId: values.dealId ? Number(values.dealId) : undefined,
@@ -176,14 +178,14 @@ export default function CallOutcome() {
     },
     onError: (err: Error,_variables,submitted) => {
       if(selection.current !== submitted?.context) return;
-      toast({ title: "Couldn't generate follow-ups", description: err.message, variant: "destructive" });
+      toastError(err, { title: "The drafts were not written" });
     },
   });
 
   const sendMutation = useMutation({
     onMutate:()=>({context}),
     mutationFn: async () => {
-      if (pause.blocked || !validAssociation) throw new Error(pause.blocked ? pause.reason : "Select an authorized linked deal.");
+      if (pause.blocked || !validAssociation) throw new Error(pause.blocked ? pause.reason : "Choose one of this contact's deals.");
       const values = form.getValues();
       const res = await apiRequest("POST", "/api/call-follow-ups/send", {
         contactId: Number(values.contactId),
@@ -219,14 +221,14 @@ export default function CallOutcome() {
         ? ` ${data.smsMessage}`
         : "";
       toast({
-        title: "Call logged and follow-ups processed",
-        description: `Stage updated to: ${data.newStage || "unchanged"}.${smsCaveat}`,
+        title: "Call saved and follow-ups processed",
+        description: `${data.newStage ? `The deal is now in ${data.newStage}.` : "The deal stage did not change."}${smsCaveat}`,
         variant: data.smsResult === "failed" || data.smsResult === "not_configured" ? "destructive" : undefined,
       });
     },
     onError: (err: Error,_variables,submitted) => {
       if(selection.current !== submitted?.context) return;
-      toast({ title: "Failed to send follow-ups", description: err.message, variant: "destructive" });
+      toastError(err, { title: "The follow-ups were not sent" });
     },
   });
 
@@ -237,12 +239,15 @@ export default function CallOutcome() {
   const handleLogOnly = async () => {
     if (logBusy.current) return;
     logBusy.current = true;
-    if (!await form.trigger(["contactId","dealId","outcome"]) || !validAssociation) {logBusy.current=false;return;}
+    if (!await form.trigger(["contactId","outcome"],{shouldFocus:true}) || !canLog) {
+      if (!form.getValues("contactId")) document.querySelector<HTMLElement>('[data-testid="task-contact-search"]')?.focus();
+      logBusy.current=false;return;
+    }
     const values = form.getValues();
     const submittedContact = selectedContactId;
     const submittedContext = context;
     const payload = {
-      contactId:Number(values.contactId),dealId:Number(values.dealId),direction:"outbound",
+      contactId:Number(values.contactId),dealId:values.dealId ? Number(values.dealId) : undefined,direction:"outbound",
       outcome:values.outcome,summary:values.notes || null,
       duration:values.duration ? Number(values.duration) * 60 : null,
       metadata:{firefliesRecap:values.firefliesRecap || null,nextFollowUpRequested:values.nextFollowUpDate || null,
@@ -250,14 +255,14 @@ export default function CallOutcome() {
         disposition:"local_log_only; no stage/task/packet/send/enrollment effect"},
     };
     if (payload.duration !== null && (!Number.isSafeInteger(payload.duration) || payload.duration < 0)) {
-      toast({title:"Invalid duration",description:"Use a nonnegative number of minutes.",variant:"destructive"});logBusy.current=false;return;
+      toast({title:"The call was not saved",description:"Enter the call length in whole minutes, for example 15.",variant:"destructive"});logBusy.current=false;return;
     }
     const key = JSON.stringify([context,payload]);
     if (logCommand.current?.key !== key) logCommand.current = {key,payload:{...payload,idempotencyKey:crypto.randomUUID()},attempted:false};
     const command = logCommand.current;
     const readback = async () => {
       const rows = await (await apiRequest("GET", `/api/call-logs/contact/${submittedContact}`)).json();
-      if (!Array.isArray(rows)) throw new Error("Call-log readback unavailable; outcome remains unconfirmed.");
+      if (!Array.isArray(rows)) throw new Error("The saved calls could not be read.");
       return rows.find(row => row.idempotencyKey === command.payload.idempotencyKey);
     };
     setLogging(true);
@@ -268,30 +273,27 @@ export default function CallOutcome() {
         try { data = await (await apiRequest("POST","/api/call-logs",command.payload)).json(); }
         catch(error) { data = await readback(); if(!data) throw error; }
       }
-      if (!Number.isSafeInteger(data?.id) || data.contactId !== Number(submittedContact)) throw new Error("Saved call readback is invalid.");
+      if (!Number.isSafeInteger(data?.id) || data.contactId !== Number(submittedContact)) throw new Error("The saved call could not be read.");
       if (selection.current !== submittedContext) return;
       setSendResult(data);
       setStep("sent");
       queryClient.invalidateQueries({ queryKey: ["/api/call-logs"] });
       invalidateWorkFacts();
-      toast({ title: "Local call log saved", description: "No stage changes, tasks, packets, sends or enrollments were performed." });
+      toast({ title: "Call saved" });
     } catch (err: any) {
-      if(selection.current === submittedContext) toast({ title: "Call-log outcome unconfirmed", description: `${err.message} Retry preserves the same intent and checks its saved UUID first.`, variant: "destructive" });
+      if(selection.current === submittedContext) toast({ title: "The call may not be saved", description: `${humanErrorMessage(err)} Choose Save call again. It will not be saved twice.`, variant: "destructive" });
     } finally { logBusy.current=false;setLogging(false); }
   };
 
-  const getContactLabel = (c: Contact) =>
-    `${c.firstName} ${c.lastName}${c.companyName ? ` — ${c.companyName}` : ""}`;
-
   const selectedOutcome = form.watch("outcome");
-  const outcomeInfo = selectedOutcome ? OUTCOME_LABELS[selectedOutcome] : null;
+  const outcomeInfo = selectedOutcome ? OUTCOME_HELP[selectedOutcome] : null;
 
   // Proactive SMS eligibility gate — this is a UX improvement only. The
   // backend /api/call-follow-ups/send remains the final authority on
   // whether an SMS actually sends (it re-checks phone/consent itself).
   const smsEligibility = pause.blocked ? {eligible:false,checking:pause.isLoading,reason:pause.reason} : computeSmsEligibility({
     selectedContactId,
-    contactsLoading,
+    contactsLoading: dealsLoading,
     contact: selectedContact,
   });
 
@@ -305,7 +307,9 @@ export default function CallOutcome() {
   }, [smsEligibility.eligible, selectedContactId]);
 
   const resetAll = () => {
-    form.reset();
+    // Start clean: the contact and deal from the link, if any, belonged to the call that was just saved.
+    form.reset({ ...form.formState.defaultValues, contactId: "", dealId: "", outcome: "", notes: "", firefliesRecap: "", duration: "", nextFollowUpDate: "", interestedIn0Percent: false, needsTerminal: false, sendPacketNow: false, packetId: "auto" });
+    logCommand.current = null;
     setSelectedContactId("");
     setStep("log");
     setDrafts(null);
@@ -313,26 +317,18 @@ export default function CallOutcome() {
     setShowRecap(false);
   };
 
-  if (contactsLoading || dealsLoading) {
-    return (
-      <div className="flex items-center justify-center h-64" data-testid="calloutcome-loading">
-        <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
-      </div>
-    );
-  }
-
   if (step === "sent") {
     return (
-      <CrmPage className="max-w-2xl" data-testid="calloutcome-sent">
-        <CrmPageHeader title="Call outcome" description="Confirmed local result" />
+      <CrmPage className="[--crm-page-width:42rem]" data-testid="calloutcome-sent">
+        <CrmPageHeader title="Log a call" />
         <Card>
           <CardContent className="pt-8 pb-8">
             <div className="text-center space-y-4">
-              <div className="w-16 h-16 rounded-full bg-green-100 dark:bg-green-900 flex items-center justify-center mx-auto">
-                <CheckCircle className="w-8 h-8 text-green-600 dark:text-green-400" />
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-green-100 dark:bg-green-900">
+                <CheckCircle className="h-6 w-6 text-green-600 dark:text-green-400" />
               </div>
-              <h2 className="text-lg font-semibold" data-testid="text-sent-heading">{sendResult?.id ? "Local Call Log Saved" : "Call Logged & Follow-Ups Processed"}</h2>
-              {sendResult?.id && <p>No stage changes, tasks, packets, sends or enrollments were performed.</p>}
+              <h2 className="text-lg font-semibold" data-testid="text-sent-heading">{sendResult?.id ? "Call saved" : "Call saved and follow-ups processed"}</h2>
+              {sendResult?.id && <p className="text-sm text-muted-foreground">Nothing was sent. The deal stage and tasks did not change.</p>}
               <div className="space-y-2 text-sm text-muted-foreground">
                 {sendResult?.emailSent && (
                   <div className="flex items-center justify-center gap-2">
@@ -343,19 +339,19 @@ export default function CallOutcome() {
                 {sendResult?.smsResult === "sent" && (
                   <div className="flex items-center justify-center gap-2" data-testid="text-sms-sent">
                     <MessageSquare className="w-4 h-4 text-green-500" />
-                    <span>Follow-up SMS sent</span>
+                    <span>Follow-up text sent</span>
                   </div>
                 )}
                 {sendResult?.smsResult === "not_configured" && (
                   <div className="flex items-center justify-center gap-2 text-amber-600 dark:text-amber-400" data-testid="text-sms-not-configured">
                     <MessageSquare className="w-4 h-4" />
-                    <span>{sendResult.smsMessage || "Follow-up SMS was not sent — SMS provider is not configured."}</span>
+                    <span>{sendResult.smsMessage || "The follow-up text was not sent because texting is not set up."}</span>
                   </div>
                 )}
                 {sendResult?.smsResult === "failed" && (
                   <div className="flex items-center justify-center gap-2 text-red-600 dark:text-red-400" data-testid="text-sms-failed">
                     <MessageSquare className="w-4 h-4" />
-                    <span>{sendResult.smsMessage || "Follow-up SMS failed to send."}</span>
+                    <span>{sendResult.smsMessage || "The follow-up text was not sent."}</span>
                   </div>
                 )}
                 {sendResult?.smsResult === "skipped" && sendResult?.smsMessage && sendResult.smsMessage !== "Follow-up SMS was not requested." && (
@@ -373,19 +369,19 @@ export default function CallOutcome() {
                 {sendResult?.packetResult === "not_configured" && (
                   <div className="flex items-center justify-center gap-2 text-amber-600 dark:text-amber-400" data-testid="text-packet-not-configured">
                     <FileText className="w-4 h-4" />
-                    <span>{sendResult.packetMessage || "Packet was not sent — email provider is not configured."}</span>
+                    <span>{sendResult.packetMessage || "The packet was not sent because email is not set up."}</span>
                   </div>
                 )}
                 {sendResult?.packetResult === "no_match" && (
                   <div className="flex items-center justify-center gap-2 text-amber-600 dark:text-amber-400" data-testid="text-packet-no-match">
                     <FileText className="w-4 h-4" />
-                    <span>{sendResult.packetMessage || "Packet was not sent — no matching collateral packet was found."}</span>
+                    <span>{sendResult.packetMessage || "The packet was not sent because no matching packet was found."}</span>
                   </div>
                 )}
                 {sendResult?.packetResult === "failed" && (
                   <div className="flex items-center justify-center gap-2 text-red-600 dark:text-red-400" data-testid="text-packet-failed">
                     <FileText className="w-4 h-4" />
-                    <span>{sendResult.packetMessage || "Packet failed to send."}</span>
+                    <span>{sendResult.packetMessage || "The packet was not sent."}</span>
                   </div>
                 )}
                 {sendResult?.stageUpdated && (
@@ -401,9 +397,10 @@ export default function CallOutcome() {
                   </div>
                 )}
               </div>
-              <Button onClick={resetAll} className="mt-4" data-testid="button-log-another">
-                Log Another Call
-              </Button>
+              <div className="flex flex-wrap justify-center gap-2 pt-2">
+                <Button onClick={resetAll} className="min-h-11" data-testid="button-log-another">Log another call</Button>
+                {selectedContactId && <Button asChild variant="outline" className="min-h-11"><Link href={`/dashboard/contacts/${selectedContactId}`} data-testid="link-call-contact">Open contact</Link></Button>}
+              </div>
             </div>
           </CardContent>
         </Card>
@@ -413,22 +410,17 @@ export default function CallOutcome() {
 
   if (step === "review" && drafts) {
     return (
-      <CrmPage className="max-w-3xl space-y-4" data-testid="calloutcome-review">
+      <CrmPage className="[--crm-page-width:48rem] space-y-4" data-testid="calloutcome-review">
         <CrmPageHeader title="Log a call" description="Check each draft before it is used." />
-        <p role="status">{pause.reason}</p>
+        <p role="status" className="text-sm text-muted-foreground">{pause.reason}</p>
         <Card>
           <CardHeader className="pb-3">
-            <div className="flex items-center justify-between">
-              <CardTitle className="flex items-center gap-2" data-testid="text-review-heading">
-                <Eye className="w-5 h-5" />
-                Review Follow-Ups Before Sending
-              </CardTitle>
-              <Button variant="ghost" size="sm" onClick={() => setStep("log")} data-testid="button-back-to-edit">
-                Back to Edit
-              </Button>
+            <div className="flex items-center justify-between gap-2">
+              <CardTitle data-testid="text-review-heading">Check the follow-ups</CardTitle>
+              <Button variant="ghost" className="min-h-11" onClick={() => setStep("log")} data-testid="button-back-to-edit">Back to call</Button>
             </div>
             <p className="text-sm text-muted-foreground mt-1">
-              These were generated from the call details{form.getValues().firefliesRecap ? " and Fireflies recap" : ""}. Edit anything before approving.
+              Written from the call details{form.getValues().firefliesRecap ? " and the recap" : ""}. Change anything before you send.
             </p>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -441,7 +433,7 @@ export default function CallOutcome() {
 
             {drafts.callSummary && (
               <div className="bg-muted/50 rounded-lg p-3 text-sm" data-testid="text-call-summary">
-                <span className="font-medium text-muted-foreground">AI Call Summary: </span>
+                <span className="font-medium text-muted-foreground">Call summary (AI draft): </span>
                 {drafts.callSummary}
               </div>
             )}
@@ -452,30 +444,29 @@ export default function CallOutcome() {
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Mail className="w-4 h-4 text-blue-500" />
-                  <span className="font-semibold text-sm">Email Follow-Up</span>
+                  <span className="font-semibold text-sm">Follow-up email</span>
                 </div>
-                <div className="flex items-center gap-2">
+                <label className="flex min-h-11 items-center gap-2">
                   <Checkbox
                     checked={sendEmail}
                     disabled={pause.blocked}
                     onCheckedChange={(v) => setSendEmail(!!v)}
                     data-testid="checkbox-send-email"
                   />
-                  <span className="text-xs text-muted-foreground">Send this</span>
-                </div>
+                  <span className="text-sm">Send this email</span>
+                </label>
               </div>
               <Input
                 value={editEmailSubject}
                 onChange={(e) => setEditEmailSubject(e.target.value)}
-                placeholder="Subject line"
-                className="text-sm"
+                aria-label="Email subject"
                 data-testid="input-email-subject"
               />
               <Textarea
                 value={editEmailBody}
                 onChange={(e) => setEditEmailBody(e.target.value)}
                 rows={8}
-                className="text-sm resize-none"
+                aria-label="Email message"
                 data-testid="input-email-body"
               />
             </div>
@@ -494,7 +485,7 @@ export default function CallOutcome() {
               <>
                 <Separator />
                 <div className="text-sm" data-testid="text-next-steps">
-                  <span className="font-medium text-muted-foreground">Next Steps: </span>
+                  <span className="font-medium text-muted-foreground">Next steps: </span>
                   {drafts.nextSteps}
                 </div>
               </>
@@ -502,11 +493,11 @@ export default function CallOutcome() {
 
             <Separator />
 
-            <div className="flex items-center gap-3 pt-2">
+            <div className="flex flex-wrap items-center gap-3 pt-2">
               <Button
                 onClick={() => sendMutation.mutate()}
                 disabled={pause.blocked || sendMutation.isPending || (!sendEmail && !sendSms) || !validAssociation}
-                className="flex-1 gap-2"
+                className="min-h-11 gap-2"
                 data-testid="button-approve-send"
               >
                 {sendMutation.isPending ? (
@@ -514,17 +505,16 @@ export default function CallOutcome() {
                 ) : (
                   <Send className="w-4 h-4" />
                 )}
-                {sendMutation.isPending ? "Sending..." : "Approve & Send Follow-Ups"}
+                {sendMutation.isPending ? "Sending…" : "Send follow-ups"}
               </Button>
               <Button
                 variant="outline"
                 onClick={handleLogOnly}
-                disabled={logging || !validAssociation}
-                className="gap-2"
+                disabled={logging || !canLog}
+                className="min-h-11"
                 data-testid="button-log-only"
               >
-                <FileText className="w-4 h-4" />
-                Log Call Only
+                {logging ? "Saving…" : "Save call only"}
               </Button>
             </div>
           </CardContent>
@@ -534,54 +524,25 @@ export default function CallOutcome() {
   }
 
   return (
-    <CrmPage className="max-w-2xl space-y-4" data-testid="calloutcome-page">
-      <CrmPageHeader title="Log a call" description="Save what happened on a call, or prepare follow-ups to review." />
-      <p role="status" data-testid="call-outcome-pause-reason">{pause.reason}</p>
-      <p role="status">{generation.reason} "Log Only" saves the call. It does not move the deal or create tasks.</p>
-      {(contactsQuery.isError || recordQuery.isError) && <CrmDataState state="unavailable" message="Contacts could not be loaded." onRetry={() => {contactsQuery.refetch();if(selectedContactId)recordQuery.refetch();}} />}
-      <Input aria-label="Search contacts" value={contactSearch} onChange={event => setContactSearch(event.target.value)} data-testid="call-outcome-contact-search" placeholder="Search contacts" />
-      <p className="text-xs text-muted-foreground">Shows up to 50 matches. Type more to narrow the list.</p>
+    <CrmPage className="[--crm-page-width:42rem] space-y-4" data-testid="calloutcome-page">
+      <CrmPageHeader title="Log a call" description="Save what happened. This does not move the deal, create a task or send anything." />
+      {recordQuery.isError && <CrmDataState state="unavailable" message="This contact could not be loaded." onRetry={() => void recordQuery.refetch()} />}
       <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2" data-testid="text-calloutcome-title">
-            <Phone className="w-5 h-5" />
-            What happened on the call
-          </CardTitle>
-          <p className="text-sm text-muted-foreground">
-            Paste your Fireflies recap to have follow-ups drafted. You review them before anything is sent.
-          </p>
-        </CardHeader>
-        <CardContent>
+        <CardContent className="pt-6">
           <Form {...form}>
-            <form onSubmit={form.handleSubmit(onSubmitForReview)} className="space-y-5">
+            <form onSubmit={event => { if (generation.blocked) { event.preventDefault(); void handleLogOnly(); } else void form.handleSubmit(onSubmitForReview)(event); }} className="space-y-5" noValidate>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <FormField
                   control={form.control}
                   name="contactId"
                   render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Contact</FormLabel>
-                      <Select
-                        value={field.value}
-                        onValueChange={(v) => {
-                          field.onChange(v);
-                          setSelectedContactId(v);
-                          form.setValue("dealId", "");
-                        }}
-                      >
-                        <FormControl>
-                          <SelectTrigger data-testid="select-contact">
-                            <SelectValue placeholder="Select a contact" />
-                          </SelectTrigger>
-                        </FormControl>
-                        <SelectContent>
-                          {contacts?.map((c) => (
-                            <SelectItem key={c.id} value={String(c.id)} data-testid={`select-contact-${c.id}`}>
-                              {getContactLabel(c)}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                    <FormItem data-testid="select-contact" ref={(box: HTMLDivElement | null) => field.ref(box && { focus: () => box.querySelector<HTMLElement>("input,button")?.focus() })}>
+                      <TaskPicker kind="contact" label="Contact" placeholder="Type a name or business" value={field.value} choose={(v) => {
+                        field.onChange(v);
+                        setSelectedContactId(v);
+                        form.setValue("dealId", "");
+                        if (v) form.clearErrors("contactId");
+                      }} />
                       <FormMessage />
                     </FormItem>
                   )}
@@ -592,21 +553,21 @@ export default function CallOutcome() {
                   name="dealId"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Deal</FormLabel>
-                      <Select value={field.value} onValueChange={field.onChange} disabled={!selectedContactId}>
+                      <FormLabel>Deal (optional)</FormLabel>
+                      <Select value={field.value || "none"} onValueChange={(v) => field.onChange(v === "none" ? "" : v)} disabled={!selectedContactId || dealsLoading || contactDeals.length === 0}>
                         <FormControl>
-                          <SelectTrigger data-testid="select-deal">
-                            <SelectValue placeholder={selectedContactId ? "Select a deal" : "Select a contact first"} />
-                          </SelectTrigger>
+                          <SelectTrigger data-testid="select-deal"><SelectValue /></SelectTrigger>
                         </FormControl>
                         <SelectContent>
+                          <SelectItem value="none">{!selectedContactId ? "Choose a contact first" : dealsLoading ? "Loading deals…" : contactDeals.length === 0 ? "No deals for this contact" : "No deal"}</SelectItem>
                           {contactDeals.map((d) => (
                             <SelectItem key={d.id} value={String(d.id)} data-testid={`select-deal-${d.id}`}>
-                              Deal #{d.id} — {d.stage} ({d.pipeline})
+                              {[d.name, d.stage].filter(Boolean).join(", ")}{contactDeals.filter(o => o.stage === d.stage && o.name === d.name).length > 1 ? `, added ${formatBusinessDate(d.createdAt)}` : ""}
                             </SelectItem>
                           ))}
                         </SelectContent>
                       </Select>
+                      {recordQuery.isSuccess && !canLog && <p role="alert" className="text-sm text-destructive">This contact does not have that deal. Choose another, or No deal.</p>}
                       <FormMessage />
                     </FormItem>
                   )}
@@ -618,11 +579,11 @@ export default function CallOutcome() {
                 name="outcome"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Call Outcome</FormLabel>
+                    <FormLabel>What happened</FormLabel>
                     <Select value={field.value} onValueChange={field.onChange}>
                       <FormControl>
                         <SelectTrigger data-testid="select-outcome">
-                          <SelectValue placeholder="What happened on the call?" />
+                          <SelectValue placeholder="Choose an outcome" />
                         </SelectTrigger>
                       </FormControl>
                       <SelectContent>
@@ -634,7 +595,7 @@ export default function CallOutcome() {
                       </SelectContent>
                     </Select>
                     {outcomeInfo && (
-                      <p className="text-xs text-muted-foreground mt-1">{outcomeInfo.description}</p>
+                      <p className="text-xs text-muted-foreground mt-1">{outcomeInfo}</p>
                     )}
                     <FormMessage />
                   </FormItem>
@@ -647,9 +608,9 @@ export default function CallOutcome() {
                   name="duration"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Call Duration (minutes)</FormLabel>
+                      <FormLabel>Minutes on the call</FormLabel>
                       <FormControl>
-                        <Input type="number" placeholder="e.g. 15" {...field} data-testid="input-duration" />
+                        <Input type="number" inputMode="numeric" min={0} {...field} data-testid="input-duration" />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -661,10 +622,11 @@ export default function CallOutcome() {
                   name="nextFollowUpDate"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Next Follow-Up Date</FormLabel>
+                      <FormLabel>Follow up on</FormLabel>
                       <FormControl>
                         <Input type="date" {...field} data-testid="input-follow-up-date" />
                       </FormControl>
+                      <p className="text-xs text-muted-foreground">Saved with the call. It does not create a task.</p>
                       <FormMessage />
                     </FormItem>
                   )}
@@ -676,13 +638,11 @@ export default function CallOutcome() {
                 name="notes"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Your Call Notes</FormLabel>
+                    <FormLabel>Notes</FormLabel>
                     <FormControl>
                       <Textarea
                         {...field}
-                        placeholder="Quick notes about what you discussed, key points, merchant concerns..."
-                        rows={3}
-                        className="resize-none"
+                        rows={4}
                         data-testid="input-notes"
                       />
                     </FormControl>
@@ -695,14 +655,13 @@ export default function CallOutcome() {
                 <Button
                   type="button"
                   variant="outline"
-                  size="sm"
                   onClick={() => setShowRecap(!showRecap)}
-                  className="gap-1.5 text-xs mb-2"
+                  aria-expanded={showRecap}
+                  className="mb-2 min-h-11 gap-1.5"
                   data-testid="button-toggle-recap"
                 >
-                  <FileText className="w-3.5 h-3.5" />
-                  Fireflies / Meeting Recap
-                  {showRecap ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                  {showRecap ? "Hide meeting recap" : form.watch("firefliesRecap") ? "Show meeting recap" : "Add a meeting recap"}
+                  {showRecap ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
                 </Button>
                 {showRecap && (
                   <FormField
@@ -713,14 +672,13 @@ export default function CallOutcome() {
                         <FormControl>
                           <Textarea
                             {...field}
-                            placeholder="Paste your Fireflies.ai meeting summary, transcript, or any call recap here. The AI will use this to write more specific, personalized follow-ups that reference actual conversation points."
+                            aria-label="Meeting recap"
                             rows={6}
-                            className="resize-none text-sm"
                             data-testid="input-fireflies-recap"
                           />
                         </FormControl>
                         <p className="text-xs text-muted-foreground mt-1">
-                          The more detail you paste, the more personalized the follow-ups will be.
+                          Paste a Fireflies summary or transcript. It is saved with the call and used for the follow-up drafts.
                         </p>
                         <FormMessage />
                       </FormItem>
@@ -729,14 +687,12 @@ export default function CallOutcome() {
                 )}
               </div>
 
-              <Separator />
-
-              <div className="grid grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3">
                 <FormField
                   control={form.control}
                   name="interestedIn0Percent"
                   render={({ field }) => (
-                    <FormItem className="flex flex-row items-center gap-2 space-y-0">
+                    <FormItem className="flex min-h-11 flex-row items-center gap-2 space-y-0">
                       <FormControl>
                         <Checkbox
                           checked={field.value}
@@ -744,7 +700,7 @@ export default function CallOutcome() {
                           data-testid="checkbox-interested-0-percent"
                         />
                       </FormControl>
-                      <FormLabel className="font-normal text-sm">Interested in 0%?</FormLabel>
+                      <FormLabel className="flex min-h-11 items-center font-normal">Interested in 0%</FormLabel>
                     </FormItem>
                   )}
                 />
@@ -753,7 +709,7 @@ export default function CallOutcome() {
                   control={form.control}
                   name="needsTerminal"
                   render={({ field }) => (
-                    <FormItem className="flex flex-row items-center gap-2 space-y-0">
+                    <FormItem className="flex min-h-11 flex-row items-center gap-2 space-y-0">
                       <FormControl>
                         <Checkbox
                           checked={field.value}
@@ -761,7 +717,7 @@ export default function CallOutcome() {
                           data-testid="checkbox-needs-terminal"
                         />
                       </FormControl>
-                      <FormLabel className="font-normal text-sm">Needs Terminal?</FormLabel>
+                      <FormLabel className="flex min-h-11 items-center font-normal">Needs a terminal</FormLabel>
                     </FormItem>
                   )}
                 />
@@ -770,7 +726,7 @@ export default function CallOutcome() {
                   control={form.control}
                   name="sendPacketNow"
                   render={({ field }) => (
-                    <FormItem className="flex flex-row items-center gap-2 space-y-0">
+                    <FormItem className="flex min-h-11 flex-row items-center gap-2 space-y-0">
                       <FormControl>
                         <Checkbox
                           checked={field.value}
@@ -779,7 +735,7 @@ export default function CallOutcome() {
                           data-testid="checkbox-send-packet"
                         />
                       </FormControl>
-                      <FormLabel className="font-normal text-sm">Send Packet?</FormLabel>
+                      <FormLabel className="flex min-h-11 items-center font-normal">Send a packet</FormLabel>
                     </FormItem>
                   )}
                 />
@@ -791,24 +747,24 @@ export default function CallOutcome() {
                   name="packetId"
                   render={({ field }) => (
                     <FormItem className="space-y-1">
-                      <FormLabel className="text-sm">Which packet?</FormLabel>
+                      <FormLabel>Which packet</FormLabel>
                       <Select value={field.value} onValueChange={field.onChange}>
                         <FormControl>
                           <SelectTrigger data-testid="select-packet-override">
-                            <SelectValue placeholder="Auto (recommended)" />
+                            <SelectValue placeholder="Best match for this industry" />
                           </SelectTrigger>
                         </FormControl>
                         <SelectContent>
-                          <SelectItem value="auto">Auto (recommended — matched by deal vertical)</SelectItem>
+                          <SelectItem value="auto">Best match for this industry</SelectItem>
                           {activePackets.map((p) => (
                             <SelectItem key={p.id} value={String(p.id)} data-testid={`select-packet-option-${p.id}`}>
-                              {p.name}{p.vertical ? ` — ${p.vertical}` : ""}
+                              {p.name}{p.vertical ? `, ${p.vertical}` : ""}
                             </SelectItem>
                           ))}
                         </SelectContent>
                       </Select>
                       <p className="text-xs text-muted-foreground">
-                        Leave on Auto to send the packet Liberty Bancard matches to this deal's vertical, or pick a specific packet if auto-match isn't right for this merchant.
+                        Keep the best match, or choose a packet yourself.
                       </p>
                       <FormMessage />
                     </FormItem>
@@ -816,31 +772,19 @@ export default function CallOutcome() {
                 />
               )}
 
-              <div className="flex items-center gap-3 pt-2">
-                <Button
-                  type="submit"
-                  disabled={generation.blocked || generateMutation.isPending || !validAssociation}
-                  className="flex-1 gap-2"
-                  data-testid="button-generate-followups"
-                >
-                  {generateMutation.isPending ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <Sparkles className="w-4 h-4" />
-                  )}
-                  {generateMutation.isPending ? "Generating Follow-Ups..." : "Generate Follow-Up Drafts"}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={handleLogOnly}
-                  disabled={logging || !validAssociation}
-                  className="gap-2"
-                  data-testid="button-log-only-skip"
-                >
-                  <FileText className="w-4 h-4" />
-                  Log Only
-                </Button>
+              <div className="space-y-2 border-t pt-4">
+                <div className="flex flex-wrap gap-2 max-sm:[&>button]:w-full">
+                  <Button type="button" onClick={handleLogOnly} disabled={logging || (!!selectedContactId && !canLog)} className="min-h-11" data-testid="button-log-only-skip">
+                    {logging ? "Saving…" : "Save call"}
+                  </Button>
+                  <Button type="submit" variant="outline" disabled={generation.blocked || generateMutation.isPending || !validAssociation} className="min-h-11" data-testid="button-generate-followups">
+                    {generateMutation.isPending ? "Writing drafts…" : "Write follow-up drafts"}
+                  </Button>
+                </div>
+                <p className="text-xs text-muted-foreground" role="status">
+                  {generation.blocked ? generation.reason : "Drafts are written by AI for you to check. Choose a deal first."}{" "}
+                  <span data-testid="call-outcome-pause-reason">{pause.reason}</span>
+                </p>
               </div>
             </form>
           </Form>

@@ -183,7 +183,13 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
     try {
       const contactId = Number(req.params.id);
       if (!Number.isInteger(contactId) || contactId <= 0) return res.status(400).json({ message: "Invalid contact ID" });
-      return res.json({ candidates: await findIdentityCandidates(contactId) });
+      const contact = await storage.getContact(contactId);
+      if (!contact) return res.status(404).json({ message: "Contact not found" });
+      // Both sides of the choice are shown, so the record the manager started from comes back with its possible duplicates.
+      return res.json({
+        contact: { id: contact.id, first_name: contact.firstName, last_name: contact.lastName, company_name: contact.companyName, email: contact.email, phone: contact.phone, status: contact.status },
+        candidates: await findIdentityCandidates(contactId),
+      });
     } catch (error: any) {
       return serverError(res, error);
     }
@@ -527,6 +533,7 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
           actorId: userId ? String(userId) : undefined,
         },
         actor: { actorType: "user", actorId: userId ? String(userId) : null, userId },
+        ...(userId ? { staffEntry: { actorId: String(userId) } } : {}),
       });
       committedContact = contact;
       // The request authority owns the only task/assignment handoff.  All
@@ -810,7 +817,7 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       if (emailStatus) conditions.push(`email_status = '${emailStatus.replace(/'/g, "''")}'`);
       if (doNotContact === "true")  conditions.push(`do_not_contact = true`);
       if (doNotContact === "false") conditions.push(`do_not_contact = false`);
-      if (reason) conditions.push(`(dnc_reason ILIKE '%${reason.replace(/'/g, "''")}%' OR suppression_reason ILIKE '%${reason.replace(/'/g, "''")}%')`);
+      if (reason) conditions.push(`(replace(dnc_reason, '_', ' ') ILIKE '%${reason.replace(/_/g, " ").replace(/'/g, "''")}%' OR replace(suppression_reason, '_', ' ') ILIKE '%${reason.replace(/_/g, " ").replace(/'/g, "''")}%')`);
 
       const whereClause = conditions.join(" AND ");
 
@@ -2584,14 +2591,14 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       // Preflight: missing provider key must never burn credits or write status.
       if (!isZeroBounceConfigured()) {
         return res.status(503).json({
-          message: "ZeroBounce is not configured (missing ZEROBOUNCE_API_KEY). No credits were consumed and no contact statuses were changed.",
+          message: "Email checking is not set up, so nothing was checked or spent. An administrator can connect ZeroBounce.",
         });
       }
 
       const budget = await checkZeroBounceBudget();
       if (!budget.allowed) {
         return res.status(429).json({
-          message: "ZeroBounce validation is temporarily unavailable. Try again later.",
+          message: "Email checking is not available right now. Try again later.",
         });
       }
 
@@ -2804,7 +2811,7 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       if (!contact) return res.status(404).json({ message: "Contact not found" });
       if (!contact.email) return res.status(400).json({ message: "Contact has no email address" });
       if (isPlaceholderEmail(contact.email)) {
-        return res.status(400).json({ message: "Contact has a synthetic placeholder email address; nothing to validate" });
+        return res.status(400).json({ message: "This email address was made up by the CRM, so there is nothing to check." });
       }
 
       const { db } = await import("../db");
@@ -2826,7 +2833,7 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
         deferred: !enqueued,
         message: enqueued
           ? "Validation accepted for durable processing."
-          : "Validation intent was saved but queue processing is unavailable; it will recover automatically.",
+          : "The request is saved. The email will be checked when background work is running again.",
       });
     } catch (err: any) {
       serverError(res, err);

@@ -5,6 +5,9 @@
  * records a task is about. Navigation metadata never authorizes anything; each
  * destination still authorizes its own record.
  */
+import { BUSINESS_TIMEZONE, businessDayKey } from "@shared/business-time";
+import { plural } from "@shared/crm-format";
+
 export type TaskLinkSubject = { contactName?: string | null; dealName?: string | null; dealId?: number | null; contactId?: number | null; ticketId?: number | null };
 
 export function taskActionVerb(status: string | null | undefined): { verb: string; next: "in_progress" | "completed" } | null {
@@ -37,6 +40,37 @@ export function taskEmptyState(loaded: number, matching: number): TaskEmptyState
   return {
     kind: "no_match", canClear: true,
     title: "No tasks match these filters",
-    detail: `${loaded} ${loaded === 1 ? "task is" : "tasks are"} loaded but none match the current status, due or source filter. Clear the filters to see them.`,
+    detail: `${loaded} ${loaded === 1 ? "task is" : "tasks are"} loaded but none match the search and filters you chose. Clear them to see everything.`,
   };
+}
+
+/** "Medium" is the older name for "Normal"; both sort the same, so both read the same. */
+export function taskPriorityLabel(priority: string | null | undefined): string {
+  switch (priority) {
+    case "urgent": return "Urgent";
+    case "high": return "High";
+    case "low": return "Low";
+    default: return "Normal";
+  }
+}
+
+/** The due time as a row shows it: no year inside the current year, and how late it is once it has passed. The page footnote names the time zone. */
+export function taskDueText(due: string | Date | null | undefined, overdue: boolean, now = new Date()): { when: string; late: string | null } {
+  if (!due) return { when: "No due date", late: null };
+  const date = new Date(due);
+  if (!Number.isFinite(date.getTime())) return { when: "Invalid due date", late: null };
+  const part = (options: Intl.DateTimeFormatOptions, at = date) => new Intl.DateTimeFormat("en-US", { timeZone: BUSINESS_TIMEZONE, ...options }).format(at);
+  const sameYear = part({ year: "numeric" }) === part({ year: "numeric" }, now);
+  const day = businessDayKey(date), today = businessDayKey(now), next = businessDayKey(new Date(now.getTime() + 86_400_000));
+  const name = day === today ? "Today" : day === next ? "Tomorrow" : part({ month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) });
+  const days = Math.round((Date.parse(today!) - Date.parse(day!)) / 86_400_000);
+  return { when: `${name}, ${part({ timeStyle: "short" })}`, late: overdue ? (days > 0 ? `${plural(days, "day")} overdue` : "Overdue") : null };
+}
+
+/** Free text over what a row shows: title, notes and the people and records it names. */
+export function matchesTaskSearch(task: { title?: string | null; description?: string | null } & TaskLinkSubject, owner: string, text: string): boolean {
+  const wanted = text.trim().toLowerCase();
+  if (!wanted) return true;
+  const row = [task.title, task.description, task.contactName, task.dealName, owner].filter(Boolean).join(" ").toLowerCase();
+  return wanted.split(/\s+/).every(word => row.includes(word));
 }

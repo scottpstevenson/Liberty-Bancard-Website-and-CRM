@@ -1,7 +1,7 @@
 import { formatBusinessDate, formatBusinessDateTime, formatMoney, formatPhone, plural } from "@shared/crm-format";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
 import { useOwnerNames } from "@/hooks/use-owner-names";
-import { getActionMeta, LoadProblem, SectionLoading, words, type ActivityEvent } from "./shared";
+import { getActionMeta, LoadProblem, offerReason, SectionLoading, words, type ActivityEvent } from "./shared";
 
 interface AuditLogEntry {
   id: number;
@@ -23,9 +23,9 @@ interface ChangeHistoryTabProps {
 }
 
 /** Bookkeeping the system keeps for itself. A change to only these is still listed, as one plain line. */
-const internal = (key: string) => ["updatedAt", "createdAt", "scoreBreakdown", "dealBlueprint", "savingsProposal", "boardingLog", "linkedinEnrichmentLog", "version"].includes(key)
+const internal = (key: string) => ["updatedAt", "createdAt", "scoreBreakdown", "dealBlueprint", "savingsProposal", "boardingLog", "linkedinEnrichmentLog", "version", "offerRoutedAt", "offerRoutingSource", "offerMatchedSignals"].includes(key)
   || /(Id|Ids|Fence|Version|Hash|Key|Token|Breakdown|Fingerprint)$/.test(key);
-const FIELD_WORDS: Record<string, string> = { doNotContact: "Do not contact", assignedTo: "Owner", owner: "Owner", companyName: "Business name", lifecycleState: "Relationship stage", dncReason: "Do not contact reason", archivedAt: "Archived" };
+const FIELD_WORDS: Record<string, string> = { doNotContact: "Do not contact", assignedTo: "Owner", owner: "Owner", companyName: "Business name", lifecycleState: "Relationship stage", dncReason: "Do not contact reason", archivedAt: "Archived", primaryOfferPath: "Suggested offer", offerReasoning: "Why this offer", offerConfidence: "How sure we are, out of 100", recommendedNextAction: "Suggested next step", processorDetected: "Current provider" };
 
 const fieldName = (key: string) => FIELD_WORDS[key] ?? words(key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase()) ?? key;
 
@@ -34,7 +34,7 @@ function valueText(key: string, value: unknown, nameOf: (owner: string) => strin
   if (typeof value === "boolean") return value ? "Yes" : "No";
   if (Array.isArray(value)) return value.every(item => typeof item !== "object") ? value.join(", ") || "Empty" : plural(value.length, "item");
   if (typeof value === "object") return "Updated";
-  const text = String(value);
+  const text = key === "offerReasoning" ? offerReason(String(value)) : String(value);
   if (/(volume|amount|value)$/i.test(key) && /^\d+(\.\d+)?$/.test(text)) return formatMoney(Number(text));
   if (/phone$/i.test(key)) return formatPhone(text);
   if (/^(owner|assignedTo)$/.test(key)) return nameOf(text);

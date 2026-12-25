@@ -1,3 +1,5 @@
+import { useAuth } from "@/hooks/use-auth";
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
 import {useUrlParam} from "@/hooks/use-url-param";
 import {useReviewTarget} from "@/hooks/use-review-target";
 import {FinanceReviewPanel} from "@/components/crm/FinanceReviewPanel";
@@ -101,14 +103,14 @@ interface ResidualImport {
   month: string;
   fileName: string;
   status: string;
-  importedBy: string;
+  importedByName?: string | null;
   totalRows: number;
   matchedRows: number;
   unmatchedRows: number;
   flaggedRows: number;
-  totalGrossResidual: string;
-  totalNetResidual: string;
-  totalVariance: string;
+  totalGrossResidual: string | null;
+  totalNetResidual: string | null;
+  totalVariance: string | null;
   varianceThresholdPct: number;
   varianceThresholdAmt: number;
   confirmedAt: string | null;
@@ -122,12 +124,12 @@ interface ResidualImportRow {
   importId: number;
   mid: string;
   merchantName: string | null;
-  volume: string;
-  grossResidual: string;
-  netResidual: string;
-  expectedResidual: string;
-  variance: string;
-  variancePct: string;
+  volume: string | null;
+  grossResidual: string | null;
+  netResidual: string | null;
+  expectedResidual: string | null;
+  variance: string | null;
+  variancePct: string | null;
   varianceStatus: string;
   isMatched: boolean;
   matchedDealId: number | null;
@@ -147,16 +149,19 @@ function ChangeIndicator({ value }: { value: number|null }) {
   );
 }
 
-function VarianceBadge({ status }: { status: string }) {
-  if (status === "in_range") return <Badge variant="secondary" className="text-xs bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400">In Range</Badge>;
-  if (status === "under") return <Badge variant="destructive" className="text-xs">Under</Badge>;
-  if (status === "over") return <Badge className="text-xs bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-400 border-0">Over</Badge>;
+function VarianceBadge({ status, variance }: { status: string; variance: string | null }) {
+  if (variance === null) return <span className="block text-xs text-muted-foreground">Nothing to compare</span>;
+  if (status === "in_range") return <Badge variant="secondary" className="text-xs bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400">As expected</Badge>;
+  if (status === "under") return <Badge variant="destructive" className="text-xs">Below expected</Badge>;
+  if (status === "over") return <Badge className="text-xs bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-400 border-0">Above expected</Badge>;
   return <Badge variant="secondary" className="text-xs">{status}</Badge>;
 }
 
+const varianceTone = (v: string | null) => Number(v) < 0 ? "text-red-700 dark:text-red-400" : Number(v) > 0 ? "text-orange-700 dark:text-orange-400" : "";
+
 function ImportStatusBadge({ status }: { status: string }) {
   if (status === "confirmed") return <Badge className="text-xs bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400 border-0"><CheckCircle className="w-3 h-3 mr-1" />Confirmed</Badge>;
-  if (status === "pending") return <Badge variant="secondary" className="text-xs"><Clock className="w-3 h-3 mr-1" />Pending Review</Badge>;
+  if (status === "pending") return <Badge variant="secondary" className="text-xs"><Clock className="w-3 h-3 mr-1" />To check</Badge>;
   if (status === "rejected") return <Badge variant="destructive" className="text-xs"><XCircle className="w-3 h-3 mr-1" />Rejected</Badge>;
   return <Badge variant="secondary" className="text-xs">{status}</Badge>;
 }
@@ -230,7 +235,7 @@ function ByPartnerTab({data,isLoading,isError,onRetry,provenance}:{
               <Table data-testid="table-by-partner">
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Partner Organization</TableHead>
+                    <TableHead>Partner</TableHead>
                     <TableHead className="text-right">Merchant accounts</TableHead>
                     <TableHead className="text-right">Gross residual</TableHead>
                     <TableHead className="text-right">Net residual</TableHead>
@@ -322,7 +327,8 @@ function ImportHistoryRow({ imp, onReimport }: { imp: ResidualImport; onReimport
         data-testid={`row-history-${imp.id}`}
       >
         <TableCell className="w-8 pr-0">
-          <ChevronRight className={`w-4 h-4 text-muted-foreground transition-transform duration-150 ${expanded ? "rotate-90" : ""}`} />
+          <button type="button" className="inline-flex h-9 w-9 items-center justify-center rounded-md" aria-expanded={expanded} aria-label={`Lines in ${imp.fileName}`}
+            onClick={e => { e.stopPropagation(); setExpanded(v => !v); }}><ChevronRight className={`w-4 h-4 text-muted-foreground transition-transform duration-150 ${expanded ? "rotate-90" : ""}`} aria-hidden="true" /></button>
         </TableCell>
         <TableCell className="text-sm text-muted-foreground whitespace-nowrap" title={formatBusinessDateTime(imp.createdAt)}>
           <div className="font-medium text-foreground">{uploadedDate}</div>
@@ -350,7 +356,7 @@ function ImportHistoryRow({ imp, onReimport }: { imp: ResidualImport; onReimport
             )}
           </div>
         </TableCell>
-        <TableCell className="text-sm text-muted-foreground">{imp.importedBy || "—"}</TableCell>
+        <TableCell className="text-sm text-muted-foreground">{imp.importedByName || "Not recorded"}</TableCell>
         <TableCell>
           <Button
             variant="ghost"
@@ -359,7 +365,7 @@ function ImportHistoryRow({ imp, onReimport }: { imp: ResidualImport; onReimport
             onClick={e => { e.stopPropagation(); onReimport(imp.month); }}
             data-testid={`button-reimport-${imp.id}`}
           >
-            <RefreshCw className="w-3 h-3" /> Re-import
+            <RefreshCw className="w-3 h-3" /> Import again
           </Button>
         </TableCell>
       </TableRow>
@@ -367,84 +373,29 @@ function ImportHistoryRow({ imp, onReimport }: { imp: ResidualImport; onReimport
       {expanded && (
         <TableRow data-testid={`row-history-detail-${imp.id}`}>
           <TableCell colSpan={10} className="p-0 border-b bg-muted/10">
-            <div className="px-6 py-4 space-y-4">
+            <div className="space-y-4 py-4 text-left sm:px-6">
               {detailError ? <CrmDataState state="unavailable" message="The lines in this import could not be loaded." onRetry={()=>void retryDetail()}/> : detailLoading ? (
                 <div className="space-y-2">
                   {[1, 2, 3].map(i => <Skeleton key={i} className="h-8 w-full" />)}
                 </div>
               ) : (
                 <>
-                  {/* Matched merchants */}
-                  {matchedDetailRows.length > 0 && (
-                    <div>
-                      <p className="text-xs font-semibold text-muted-foreground mb-2 flex items-center gap-1">
-                        <CheckCircle className="w-3 h-3 text-green-600" />
-                        Matched merchants ({matchedDetailRows.length})
-                      </p>
-                      <div className="rounded border overflow-hidden">
-                        <Table>
-                          <TableHeader>
-                            <TableRow className="bg-muted/50">
-                              <TableHead className="text-xs h-8">Merchant</TableHead>
-                              <TableHead className="text-xs h-8">MID</TableHead>
-                              <TableHead className="text-xs h-8 text-right">Gross</TableHead>
-                              <TableHead className="text-xs h-8 text-right">Net</TableHead>
-                              <TableHead className="text-xs h-8">Agent</TableHead>
-                              <TableHead className="text-xs h-8">Variance</TableHead>
-                            </TableRow>
-                          </TableHeader>
-                          <TableBody>
-                            {matchedDetailRows.map(row => (
-                              <TableRow key={row.id} className="h-8">
-                                <TableCell className="text-xs py-1">{row.merchantName || "—"}</TableCell>
-                                <TableCell className="text-xs py-1 font-mono">{row.mid}</TableCell>
-                                <TableCell className="text-xs py-1 text-right">{recordedAmount(row.grossResidual)}</TableCell>
-                                <TableCell className="text-xs py-1 text-right">{recordedAmount(row.netResidual)}</TableCell>
-                                <TableCell className="text-xs py-1">{row.agentName || "—"}</TableCell>
-                                <TableCell className="text-xs py-1"><VarianceBadge status={row.varianceStatus} /></TableCell>
-                              </TableRow>
-                            ))}
-                          </TableBody>
-                        </Table>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Unmatched / error rows */}
-                  {unmatchedDetailRows.length > 0 && (
-                    <div>
-                      <p className="text-xs font-semibold text-red-600 dark:text-red-400 mb-2 flex items-center gap-1">
-                        <AlertCircle className="w-3 h-3" />
-                        Lines that need a match ({unmatchedDetailRows.length})
-                      </p>
-                      <div className="rounded border border-red-200 dark:border-red-800 overflow-hidden">
-                        <Table>
-                          <TableHeader>
-                            <TableRow className="bg-red-50 dark:bg-red-950/30">
-                              <TableHead className="text-xs h-8">MID</TableHead>
-                              <TableHead className="text-xs h-8">Name in file</TableHead>
-                              <TableHead className="text-xs h-8 text-right">Gross</TableHead>
-                              <TableHead className="text-xs h-8 text-right">Net</TableHead>
-                              <TableHead className="text-xs h-8">Reason</TableHead>
-                            </TableRow>
-                          </TableHeader>
-                          <TableBody>
-                            {unmatchedDetailRows.map(row => (
-                              <TableRow key={row.id} className="bg-red-50/50 dark:bg-red-950/10 h-8">
-                                <TableCell className="text-xs py-1 font-mono text-red-700 dark:text-red-400">{row.mid}</TableCell>
-                                <TableCell className="text-xs py-1">{row.merchantName || "—"}</TableCell>
-                                <TableCell className="text-xs py-1 text-right">{recordedAmount(row.grossResidual)}</TableCell>
-                                <TableCell className="text-xs py-1 text-right">{recordedAmount(row.netResidual)}</TableCell>
-                                <TableCell className="text-xs py-1 text-red-600 dark:text-red-400">
-                                  {row.agentId ? "No agent assigned" : "This account number is not linked to a merchant"}
-                                </TableCell>
-                              </TableRow>
-                            ))}
-                          </TableBody>
-                        </Table>
-                      </div>
-                    </div>
-                  )}
+                  {([["Matched", matchedDetailRows], ["Need a match", unmatchedDetailRows]] as const).map(([title, lines]) => lines.length > 0 && (
+                    <section key={title} aria-label={title}>
+                      <h3 className="text-sm font-semibold">{title} ({lines.length})</h3>
+                      <ul className="divide-y">
+                        {lines.map(row => (
+                          <li key={row.id} className="flex items-baseline justify-between gap-4 py-2 text-sm">
+                            <span className="min-w-0 break-words">{row.merchantName || "Name not in file"}
+                              <span className="block text-xs text-muted-foreground">MID {row.mid} · {row.isMatched ? row.agentName || "No agent recorded" : "Not linked to a merchant in the CRM"}</span></span>
+                            <span className="shrink-0 text-right tabular-nums">Net {recordedAmount(row.netResidual)}
+                              <span className="block text-xs text-muted-foreground">Gross {recordedAmount(row.grossResidual)}</span>
+                              {row.isMatched && <VarianceBadge status={row.varianceStatus} variance={row.variance} />}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  ))}
 
                   {matchedDetailRows.length === 0 && unmatchedDetailRows.length === 0 && (
                     <p className="text-sm text-muted-foreground text-center py-2">This import has no lines.</p>
@@ -518,6 +469,7 @@ export default function ResidualRevenue() {
   const [linkRow, setLinkRow] = useState<ResidualImportRow | null>(null);
   const [dealSearch, setDealSearch] = useState("");
   const [selectedDealId, setSelectedDealId] = useState<number | null>(null);
+  const [asking, setAsking] = useState<{ kind: "confirm" | "again" | "delete"; id: number; reason?: string } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const { toast } = useToast();
 
@@ -600,43 +552,45 @@ export default function ResidualRevenue() {
         const err = await res.json();
         throw new Error(`${res.status}: ${JSON.stringify(err)}`);
       }
-      return res.json() as Promise<ResidualImport>;
+      return res.json() as Promise<ResidualImport & { skippedLines?: number }>;
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["/api/residuals/imports"] });
       setSelectedImportId(data.id);
-      toast({ title: "File imported successfully", description: `${data.totalRows} rows parsed. ${data.matchedRows} matched, ${data.unmatchedRows} unmatched.` });
+      setReviewTab(data.matchedRows ? "matched" : "unmatched");
+      toast({ title: "Statement imported", description: `${plural(data.totalRows, "line")}: ${data.matchedRows} matched, ${data.unmatchedRows} to match.${data.skippedLines ? ` ${plural(data.skippedLines, "line")} without a MID ${data.skippedLines === 1 ? "was" : "were"} left out.` : ""} Check it, then confirm.` });
       if (fileRef.current) fileRef.current.value = "";
     },
     onError: (err: Error) => toast({ title: "Import failed", description: plainError(err), variant: "destructive" }),
   });
 
   const confirmMutation = useMutation({
-    mutationFn: async (id: number) => {
-      const res = await apiRequest("POST", `/api/residuals/imports/${id}/confirm`);
+    mutationFn: async ({ id, countAgain }: { id: number; countAgain?: boolean }) => {
+      const res = await apiRequest("POST", `/api/residuals/imports/${id}/confirm`, countAgain ? { countAgain } : {});
       return res.json();
     },
     onSuccess: () => {
+      setAsking(null);
       queryClient.invalidateQueries({ queryKey: ["/api/residuals/imports"] });
       queryClient.invalidateQueries({ queryKey: ["/api/residuals/imports", selectedImportId] });
       queryClient.invalidateQueries({ queryKey: ["/api/merchant-residuals"] });
-      toast({ title: "Reconciliation confirmed", description: "Revenue is counted for each merchant and agent." });
+      queryClient.invalidateQueries({ queryKey: ["/api/revenue/residual-group-scope"] });
+      toast({ title: "Statement confirmed", description: "Revenue is counted for each matched merchant and agent." });
     },
-    onError: (err: Error) => toast({ title: "Confirmation failed", description: plainError(err), variant: "destructive" }),
+    onError: (err: Error, { id }) => {
+      if (/^409:.*ALREADY_COUNTED/s.test(err.message)) return setAsking({ kind: "again", id, reason: plainError(err) });
+      setAsking(null);
+      toast({ title: "Statement not confirmed", description: plainError(err), variant: "destructive" });
+    },
   });
 
-  const { data: dealsResp } = useQuery<{ data: Array<{ id: number; companyId: number | null; mid: string | null; stage: string; estimatedNetProfitMonthly: string | null }> }>({
+  const { data: dealsResp, isError: dealsError } = useQuery<{ data: Array<{ id: number; companyId: number | null; mid: string | null; stage: string; estimatedNetProfitMonthly: string | null; name: string | null; companyName: string | null; linkedCompanyName: string | null; contactName: string | null }> }>({
     queryKey: ["/api/deals", { limit: 500 }],
     queryFn: async () => {
       const res = await fetch("/api/deals?limit=500", { credentials: "include" });
       if (!res.ok) throw new Error("Failed to load deals");
       return res.json();
     },
-    enabled: !!linkRow,
-  });
-
-  const { data: companies } = useQuery<Array<{ id: number; legalName: string; dba: string | null }>>({
-    queryKey: ["/api/companies"],
     enabled: !!linkRow,
   });
 
@@ -648,12 +602,12 @@ export default function ResidualRevenue() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/residuals/imports"] });
       queryClient.invalidateQueries({ queryKey: ["/api/residuals/imports", selectedImportId] });
-      toast({ title: "MID linked", description: "Row moved to matched and variance recomputed." });
+      toast({ title: "Line linked", description: "The line is matched and its difference is worked out again." });
       setLinkRow(null);
       setSelectedDealId(null);
       setDealSearch("");
     },
-    onError: (err: Error) => toast({ title: "Link failed", description: plainError(err), variant: "destructive" }),
+    onError: (err: Error) => toast({ title: "Line not linked", description: plainError(err), variant: "destructive" }),
   });
 
   const deleteMutation = useMutation({
@@ -663,15 +617,16 @@ export default function ResidualRevenue() {
     onSuccess: (_, id) => {
       queryClient.invalidateQueries({ queryKey: ["/api/residuals/imports"] });
       if (selectedImportId === id) setSelectedImportId(null);
-      toast({ title: "Import deleted" });
+      setAsking(null);
+      toast({ title: "Statement deleted" });
     },
-    onError: (err: Error) => toast({ title: "Delete failed", description: plainError(err), variant: "destructive" }),
+    onError: (err: Error) => toast({ title: "Statement not deleted", description: plainError(err), variant: "destructive" }),
   });
 
   const handleUpload = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const file = fileRef.current?.files?.[0];
-    if (!file) return toast({ title: "Please select a file", variant: "destructive" });
+    if (!file) return toast({ title: "Choose a CSV file first", variant: "destructive" });
     const fd = new FormData();
     fd.append("file", file);
     fd.append("month", uploadMonth);
@@ -734,7 +689,7 @@ export default function ResidualRevenue() {
                   variant="outline"
                   className="min-h-11"
                   onClick={() => exportToCSV(filteredMerchants.map(row=>Object.fromEntries(Object.entries({
-                      ...row,agent:row.agentId==null?"No agent recorded":row.agent,currency:"Not recorded",
+                      ...row,agent:row.agentId==null?"No agent recorded":row.agent,agentCommission:row.agentId==null?null:row.agentCommission,currency:"Not recorded",
                       scope:[periodName,searchQuery&&`search: ${searchQuery}`].filter(Boolean).join("; "),
                       readAt:formatBusinessDateTime(membership.data?.asOf),
                     }).map(([key,value])=>[key,residualExportCell(value)]))), "residual_revenue", [
@@ -890,7 +845,7 @@ export default function ResidualRevenue() {
                 {filteredMerchants.map(m=><li key={m.id} className="space-y-1 py-3 text-sm" data-testid={`card-merchant-${m.id}`}>
                   <div className="flex items-baseline justify-between gap-3"><span className="min-w-0 break-words font-medium">{m.merchantName}</span><span className="shrink-0 font-semibold tabular-nums">{recordedAmount(m.revenue)}</span></div>
                   <p className="text-xs text-muted-foreground">MID {m.mid}{observationPeriod==="all"&&m.month?` · ${monthLabel(m.month)}`:""} · {m.agentId==null?"No agent recorded":m.agent}</p>
-                  <p className="text-xs text-muted-foreground">Net {recordedAmount(m.netRevenue)} · Commission {recordedAmount(m.agentCommission)}</p>
+                  <p className="text-xs text-muted-foreground">Net {recordedAmount(m.netRevenue)} · Commission {commissionShown(m)}</p>
                 </li>)}
               </ul>
               <div className="hidden overflow-x-auto md:block">
@@ -922,7 +877,7 @@ export default function ResidualRevenue() {
                         <TableCell className="text-right tabular-nums">{recordedAmount(merchant.cost)}</TableCell>
                         <TableCell className="text-right font-medium tabular-nums">{recordedAmount(merchant.netRevenue)}</TableCell>
                         <TableCell>{merchant.agentId==null?"No agent recorded":merchant.agent}</TableCell>
-                        <TableCell className="text-right tabular-nums">{recordedAmount(merchant.agentCommission)}</TableCell>
+                        <TableCell className="text-right tabular-nums">{commissionShown(merchant)}</TableCell>
                         <TableCell>
                           <div className="flex flex-wrap gap-1">
                             {merchant.flags.length > 0 ? (
@@ -1089,7 +1044,7 @@ export default function ResidualRevenue() {
                         <TableCell className="font-medium">{agentName(agent)}                        </TableCell>
                         <TableCell className="text-right">{agent.observationCount} · {plural(agent.registeredMidCount,"account")}</TableCell>
                         <TableCell className="text-right">{recordedAmount(agent.revenue)}</TableCell>
-                        <TableCell className="text-right font-medium">{recordedAmount(agent.agentCommission)}</TableCell>
+                        <TableCell className="text-right font-medium">{commissionShown(agent)}</TableCell>
                       </TableRow>
                     ))
                   ) : (
@@ -1202,9 +1157,11 @@ export default function ResidualRevenue() {
                 ) : imports && imports.filter(i => i.status === "pending").length > 0 ? (
                   <div className="space-y-2" data-testid="list-pending-imports">
                     {imports.filter(i => i.status === "pending").map(imp => (
-                      <div
+                      <button
+                        type="button"
+                        aria-pressed={selectedImportId === imp.id}
                         key={imp.id}
-                        className={`flex items-center justify-between p-3 rounded-lg border cursor-pointer transition-colors ${selectedImportId === imp.id ? "border-primary bg-primary/5" : "hover:bg-muted/50"}`}
+                        className={`flex w-full items-center justify-between p-3 text-left rounded-lg border cursor-pointer transition-colors ${selectedImportId === imp.id ? "border-primary bg-primary/5" : "hover:bg-muted/50"}`}
                         onClick={() => setSelectedImportId(imp.id)}
                         data-testid={`card-import-${imp.id}`}
                       >
@@ -1212,14 +1169,14 @@ export default function ResidualRevenue() {
                           <FileText className="w-5 h-5 text-muted-foreground shrink-0" />
                           <div className="min-w-0">
                             <div className="font-medium text-sm truncate">{imp.fileName}</div>
-                            <div className="text-xs text-muted-foreground">{imp.month} · {imp.totalRows} rows · {imp.matchedRows} matched · {imp.flaggedRows} flagged</div>
+                            <div className="text-xs text-muted-foreground">{monthLabel(imp.month)} · {plural(imp.totalRows,"line")} · {imp.matchedRows} matched{imp.flaggedRows ? ` · ${imp.flaggedRows} to check` : ""}</div>
                           </div>
                         </div>
                         <div className="flex items-center gap-2 shrink-0 ml-2">
                           <ImportStatusBadge status={imp.status} />
-                          <ChevronRight className="w-4 h-4 text-muted-foreground" />
+                          <ChevronRight className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
                         </div>
-                      </div>
+                      </button>
                     ))}
                   </div>
                 ) : (
@@ -1242,7 +1199,7 @@ export default function ResidualRevenue() {
                   </CardTitle>
                   {selectedImport && (
                     <p className="text-sm text-muted-foreground mt-1">
-                      {monthLabel(selectedImport.month)} · {selectedImport.matchedRows} matched · {selectedImport.unmatchedRows} unmatched · {selectedImport.flaggedRows} flagged
+                      {monthLabel(selectedImport.month)} · {selectedImport.matchedRows} matched · {selectedImport.unmatchedRows} to match
                     </p>
                   )}
                 </div>
@@ -1250,16 +1207,16 @@ export default function ResidualRevenue() {
                   <div className="flex gap-2 flex-wrap">
                     <Button
                       size="sm"
-                      variant="destructive"
-                      onClick={() => deleteMutation.mutate(selectedImport.id)}
+                      variant="outline"
+                      onClick={() => setAsking({ kind: "delete", id: selectedImport.id })}
                       disabled={deleteMutation.isPending}
                       data-testid="button-reject-import"
                     >
-                      <Trash2 className="w-4 h-4 mr-1" /> Reject
+                      <Trash2 className="w-4 h-4 mr-1" /> Delete statement
                     </Button>
                     <Button
                       size="sm"
-                      onClick={() => confirmMutation.mutate(selectedImport.id)}
+                      onClick={() => setAsking({ kind: "confirm", id: selectedImport.id })}
                       disabled={confirmMutation.isPending}
                       data-testid="button-confirm-import"
                     >
@@ -1284,17 +1241,17 @@ export default function ResidualRevenue() {
                     </div>
                     <div className="p-3 rounded-lg bg-muted/50">
                       <div className="text-xs text-muted-foreground mb-1">Difference from expected</div>
-                      <div className={`font-bold text-lg ${parseFloat(selectedImport.totalVariance) < 0 ? "text-red-600" : parseFloat(selectedImport.totalVariance) > 0 ? "text-orange-500" : ""}`}>
-                        {recordedAmount(selectedImport.totalVariance)}
+                      <div className={`font-bold text-lg ${varianceTone(selectedImport.totalVariance)}`}>
+                        {recordedAmount(selectedImport.totalVariance, "—")}
                       </div>
                     </div>
                     <div className="p-3 rounded-lg bg-muted/50">
                       <div className="text-xs text-muted-foreground mb-1">Matched accounts</div>
-                      <div className="font-bold text-lg text-green-600">{selectedImport.matchedRows}</div>
+                      <div className="font-bold text-lg">{selectedImport.matchedRows}</div>
                     </div>
                     <div className="p-3 rounded-lg bg-muted/50">
-                      <div className="text-xs text-muted-foreground mb-1">Flagged lines</div>
-                      <div className={`font-bold text-lg ${selectedImport.flaggedRows > 0 ? "text-orange-500" : "text-green-600"}`}>{selectedImport.flaggedRows}</div>
+                      <div className="text-xs text-muted-foreground mb-1">Outside expected range</div>
+                      <div className={`font-bold text-lg ${selectedImport.flaggedRows > 0 ? "text-orange-700 dark:text-orange-400" : ""}`}>{selectedImport.flaggedRows}</div>
                     </div>
                   </div>
                 )}
@@ -1343,8 +1300,8 @@ export default function ResidualRevenue() {
                               <TableHead className="text-right">Processing cost</TableHead>
                               <TableHead className="text-right">Expected</TableHead>
                               <TableHead className="text-right">Actual</TableHead>
-                              <TableHead className="text-right">Variance</TableHead>
-                              <TableHead>Status</TableHead>
+                              <TableHead className="text-right">Difference</TableHead>
+                              <TableHead>Compared with expected</TableHead>
                               <TableHead>Agent</TableHead>
                             </TableRow>
                           </TableHeader>
@@ -1367,11 +1324,11 @@ export default function ResidualRevenue() {
                                 </TableCell>
                                 <TableCell className="text-right text-sm">{recordedAmount(row.expectedResidual)}</TableCell>
                                 <TableCell className="text-right text-sm font-medium">{recordedAmount(row.netResidual)}</TableCell>
-                                <TableCell className={`text-right text-sm font-medium ${parseFloat(row.variance) < 0 ? "text-red-600" : parseFloat(row.variance) > 0 ? "text-orange-500" : ""}`}>
-                                  {parseFloat(row.variance) >= 0 ? "+" : ""}{recordedAmount(row.variance)}
-                                  {row.variancePct !== "0.00" && <span className="text-xs text-muted-foreground ml-1">({parseFloat(row.variancePct).toFixed(1)}%)</span>}
+                                <TableCell className={`text-right text-sm font-medium ${varianceTone(row.variance)}`}>
+                                  {Number(row.variance) > 0 ? "+" : ""}{recordedAmount(row.variance, "—")}
+                                  {!!Number(row.variancePct) && <span className="text-xs text-muted-foreground ml-1">({Number(row.variancePct).toFixed(1)}%)</span>}
                                 </TableCell>
-                                <TableCell><VarianceBadge status={row.varianceStatus} /></TableCell>
+                                <TableCell><VarianceBadge status={row.varianceStatus} variance={row.variance} /></TableCell>
                                 <TableCell className="text-sm">{row.agentName || "—"}</TableCell>
                               </TableRow>
                             ))}
@@ -1392,9 +1349,9 @@ export default function ResidualRevenue() {
                           <TableHeader>
                             <TableRow>
                               <TableHead>MID</TableHead>
-                              <TableHead>Merchant Name</TableHead>
+                              <TableHead>Name in file</TableHead>
                               <TableHead className="text-right">Volume</TableHead>
-                              <TableHead className="text-right">Net Residual</TableHead>
+                              <TableHead className="text-right">Net residual</TableHead>
                               <TableHead className="text-right">Action</TableHead>
                             </TableRow>
                           </TableHeader>
@@ -1410,10 +1367,10 @@ export default function ResidualRevenue() {
                                     <Button
                                       size="sm"
                                       variant="outline"
-                                      onClick={() => { setLinkRow(row); setSelectedDealId(null); setDealSearch(row.merchantName || row.mid); }}
+                                      onClick={() => { setLinkRow(row); setSelectedDealId(null); setDealSearch(""); }}
                                       data-testid={`button-link-${row.id}`}
                                     >
-                                      <Link2 className="w-3 h-3 mr-1" /> Link to Merchant
+                                      <Link2 className="w-3 h-3 mr-1" /> Link to a merchant
                                     </Button>
                                   ) : (
                                     <span className="text-xs text-muted-foreground">—</span>
@@ -1444,7 +1401,7 @@ export default function ResidualRevenue() {
                 <FileText className="w-4 h-4 text-primary" /> Import history
               </CardTitle>
               <p className="text-xs text-muted-foreground">
-                Every statement uploaded so far. Open a row to see its merchants.
+                Every statement uploaded so far. Open one to see its lines.
               </p>
             </CardHeader>
             <CardContent>
@@ -1459,9 +1416,9 @@ export default function ResidualRevenue() {
                       <TableHead>Uploaded</TableHead>
                       <TableHead>Period</TableHead>
                       <TableHead>File</TableHead>
-                      <TableHead className="text-right">Merchants</TableHead>
-                      <TableHead className="text-right">Gross Residual</TableHead>
-                      <TableHead className="text-right">Net Residual</TableHead>
+                      <TableHead className="text-right">Lines</TableHead>
+                      <TableHead className="text-right">Gross residual</TableHead>
+                      <TableHead className="text-right">Net residual</TableHead>
                       <TableHead>Status</TableHead>
                       <TableHead>Uploaded by</TableHead>
                       <TableHead></TableHead>
@@ -1495,6 +1452,15 @@ export default function ResidualRevenue() {
           </Card>
         </TabsContent>
 
+      <ConfirmDialog open={!!asking} testId="dialog-statement" onClose={() => setAsking(null)}
+        title={asking?.kind === "delete" ? "Delete this statement?" : asking?.kind === "again" ? "Count these accounts twice?" : "Confirm this statement?"}
+        description={asking?.kind === "delete" ? "Its lines are removed and nothing is counted. You can import the file again."
+          : asking?.kind === "again" ? `${asking.reason} Go ahead only if this file has different money from the first one.`
+          : `${plural(matchedRows.length, "matched line")} will be counted as revenue for ${monthLabel(selectedImport?.month)}. ${unmatchedRows.length ? `${plural(unmatchedRows.length, "line")} without a match will be left out and cannot be linked afterwards. ` : ""}You cannot undo this.`}
+        confirmLabel={asking?.kind === "delete" ? "Delete statement" : asking?.kind === "again" ? "Count them again" : "Confirm statement"}
+        destructive={asking?.kind !== "confirm"} busy={confirmMutation.isPending || deleteMutation.isPending}
+        onConfirm={() => { if (asking?.kind === "delete") deleteMutation.mutate(asking.id); else if (asking) confirmMutation.mutate({ id: asking.id, countAgain: asking.kind === "again" }); }} />
+
       <Dialog open={!!linkRow} onOpenChange={(open) => { if (!open) { setLinkRow(null); setSelectedDealId(null); setDealSearch(""); } }}>
         <DialogContent data-testid="dialog-link-merchant" className="max-w-2xl">
           <DialogHeader>
@@ -1507,20 +1473,21 @@ export default function ResidualRevenue() {
           <div className="space-y-3">
             <Input
               autoFocus
-              placeholder="Search by merchant name, MID, or deal ID…"
+              placeholder="Merchant name, MID or deal number"
+              aria-label="Search deals"
               value={dealSearch}
               onChange={(e) => setDealSearch(e.target.value)}
               data-testid="input-deal-search"
             />
             <div className="border rounded-md max-h-72 overflow-y-auto">
               {(() => {
-                const allDeals = dealsResp?.data || [];
-                const companyMap = new Map((companies || []).map(c => [c.id, c]));
+                if (dealsError) return <p role="alert" className="p-4 text-sm">Deals could not be loaded. Close this and try again.</p>;
+                if (!dealsResp) return <p role="status" className="p-4 text-sm text-muted-foreground">Loading deals…</p>;
+                const allDeals = dealsResp.data || [];
                 const q = dealSearch.trim().toLowerCase();
                 const results = allDeals
                   .map(d => {
-                    const co = d.companyId ? companyMap.get(d.companyId) : undefined;
-                    const name = co?.dba || co?.legalName || `Deal #${d.id}`;
+                    const name = d.linkedCompanyName || d.companyName || d.contactName || d.name || `Deal ${d.id}`;
                     return { ...d, _name: name };
                   })
                   .filter(d => {
@@ -1543,6 +1510,7 @@ export default function ResidualRevenue() {
                       <li key={d.id}>
                         <button
                           type="button"
+                          aria-pressed={selectedDealId === d.id}
                           onClick={() => setSelectedDealId(d.id)}
                           className={`w-full text-left px-3 py-2 hover-elevate active-elevate-2 ${selectedDealId === d.id ? "bg-primary/10" : ""}`}
                           data-testid={`option-deal-${d.id}`}
@@ -1551,13 +1519,13 @@ export default function ResidualRevenue() {
                             <div className="min-w-0">
                               <div className="text-sm font-medium truncate">{d._name}</div>
                               <div className="text-xs text-muted-foreground">
-                                Deal #{d.id} · {d.stage}
+                                Deal {d.id} · {d.stage}
                                 {d.mid ? <> · MID <span className="font-mono">{d.mid}</span></> : ""}
                               </div>
                             </div>
                             {d.estimatedNetProfitMonthly && (
                               <div className="text-xs text-muted-foreground whitespace-nowrap">
-                                Est. {recordedAmount(d.estimatedNetProfitMonthly)}/mo
+                                Expected {recordedAmount(d.estimatedNetProfitMonthly)} a month
                               </div>
                             )}
                           </div>
@@ -1581,7 +1549,7 @@ export default function ResidualRevenue() {
               disabled={!selectedDealId || linkMatchMutation.isPending}
               data-testid="button-confirm-link"
             >
-              {linkMatchMutation.isPending ? "Linking…" : "Link Merchant"}
+              {linkMatchMutation.isPending ? "Linking…" : "Link to this deal"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1590,6 +1558,8 @@ export default function ResidualRevenue() {
   );
 }
 
+/** With no agent on the line there is no commission to state; the stored 0 is only a placeholder. */
+const commissionShown=(r:{agentId?:number|null;agentCommission:number|null})=>recordedAmount(r.agentId==null?null:r.agentCommission);
 const agentName=(a:{agentId:number|null;agentLabel:string})=>a.agentId===null?"No agent recorded":a.agentLabel==="Captured agent label unavailable"?"Agent name not recorded":a.agentLabel;
 
 /** Line-by-line review stays one click away; a saved link to a line opens it. */
@@ -1622,7 +1592,7 @@ export function PayoutsTab() {
         !Number.isFinite(Date.parse(data?.read?.asOf))||data.read.population!=="administrative_global_ledger"||
         data.read.completeness!=="complete_returned_ledger_rows"||
         data.read.filters?.month!==(selectedMonth||null)||data.read.filters?.status!==(statusFilter==="all"?null:statusFilter))
-        throw new Error("Payout ledger scope/provenance unavailable");
+        throw new Error("Payouts could not be checked");
       return data;
     },
   });
@@ -1638,10 +1608,14 @@ export function PayoutsTab() {
       return res.json();
     },
     onSuccess: (data) => {
-      toast({ title: "Payouts created", description: `${plural(data.generated,"agent payout")} for ${monthLabel(selectedMonth)}.` });
+      // The server also returns payouts it left alone because they are approved or paid.
+      const waiting = (data.rows as AgentPayout[]).filter(row => row.status === "pending").length;
+      toast(waiting > 0
+        ? { title: "Payouts created", description: `${plural(waiting,"agent payout")} for ${monthLabel(selectedMonth)}, ready to approve.` }
+        : { title: "No payouts to create", description: `${monthLabel(selectedMonth)} has no confirmed statement line with both a deal and an agent, or its payouts are already approved.` });
       refetch();
     },
-    onError: (err: Error) => toast({ title: "Generation failed", description: plainError(err), variant: "destructive" }),
+    onError: (err: Error) => toast({ title: "Payouts not created", description: plainError(err), variant: "destructive" }),
   });
 
   const approveMutation = useMutation({
@@ -1650,7 +1624,7 @@ export function PayoutsTab() {
       return res.json();
     },
     onSuccess: () => { toast({ title: "Payout approved" }); refetch(); },
-    onError: (err: Error) => toast({ title: "Approval failed", description: plainError(err), variant: "destructive" }),
+    onError: (err: Error) => toast({ title: "Payout not approved", description: plainError(err), variant: "destructive" }),
   });
 
   const markPaidMutation = useMutation({
@@ -1658,10 +1632,12 @@ export function PayoutsTab() {
       const res = await apiRequest("PATCH", `/api/payouts/${id}/mark-paid`);
       return res.json();
     },
-    onSuccess: () => { toast({ title: "Marked as paid",description:"This records your decision. It does not send money." }); refetch(); },
-    onError: (err: Error) => toast({ title: "Update failed", description: plainError(err), variant: "destructive" }),
+    onSuccess: () => { setPaying(null); toast({ title: "Payout marked paid",description:"This records your decision. It does not send money." }); refetch(); },
+    onError: (err: Error) => { setPaying(null); toast({ title: "Payout not marked paid", description: plainError(err), variant: "destructive" }); },
   });
 
+  const isAdmin = useAuth().user?.role === "admin";
+  const [paying, setPaying] = useState<AgentPayout | null>(null);
   const byPeriod=(payoutRead?.groups??[]).map(group=>[group.period,{
     rows:payouts.filter(row=>group.rowIds.includes(row.id)),totalAgent:group.totalAgent,totalGross:group.totalGross,
   }] as const);
@@ -1679,25 +1655,26 @@ export function PayoutsTab() {
         <CardHeader>
           <CardTitle className="text-base flex items-center gap-2">
             <Banknote className="w-4 h-4 text-primary" />
-            Payout ledger
+            Agent payouts
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex flex-wrap items-end gap-3">
             <div className="space-y-1.5">
-              <Label className="text-xs">Period</Label>
+              <Label htmlFor="payout-month">Month</Label>
               <Input
+                id="payout-month"
                 type="month"
                 value={selectedMonth}
                 onChange={(e) => setSelectedMonth(e.target.value)}
-                className="w-44"
+                className="min-h-11 w-44"
                 data-testid="input-payout-month"
               />
             </div>
             <div className="space-y-1.5">
-              <Label className="text-xs">Status</Label>
+              <Label htmlFor="payout-status">Status</Label>
               <Select value={statusFilter} onValueChange={setStatusFilter}>
-                <SelectTrigger className="w-36 h-9" data-testid="select-payout-status">
+                <SelectTrigger id="payout-status" className="min-h-11 w-36" data-testid="select-payout-status">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -1708,14 +1685,14 @@ export function PayoutsTab() {
                 </SelectContent>
               </Select>
             </div>
-            <Button
+            {isAdmin && <Button
               onClick={() => generateMutation.mutate(selectedMonth)}
               disabled={generateMutation.isPending}
-              size="sm"
+              className="min-h-11"
               data-testid="button-generate-payouts"
             >
               {generateMutation.isPending ? "Creating…" : "Create payouts"}
-            </Button>
+            </Button>}
           </div>
         </CardContent>
       </Card>
@@ -1729,7 +1706,7 @@ export function PayoutsTab() {
         <Card><CardContent className="py-12 text-center">
           <Banknote className="w-8 h-8 text-muted-foreground/40 mx-auto mb-3" />
           <p className="text-sm text-muted-foreground" data-testid="text-no-payouts">
-            No payouts recorded for {monthLabel(selectedMonth)}{statusFilter==="all"?"":` with status ${statusFilter}`}.
+            No payouts recorded for {monthLabel(selectedMonth)}{statusFilter==="all"?"":` that are ${statusFilter}`}.
           </p>
         </CardContent></Card>
       ) : (
@@ -1752,11 +1729,11 @@ export function PayoutsTab() {
                     <TableHeader>
                       <TableRow>
                         <TableHead>Agent</TableHead>
-                        <TableHead className="text-right">Gross Residual</TableHead>
-                        <TableHead className="text-right">Agent Share</TableHead>
-                        <TableHead className="text-right">Partner Share</TableHead>
+                        <TableHead className="text-right">Gross residual</TableHead>
+                        <TableHead className="text-right">Agent share</TableHead>
+                        <TableHead className="text-right">Partner share</TableHead>
                         <TableHead>Status</TableHead>
-                        <TableHead>Paid On</TableHead>
+                        <TableHead>Paid on</TableHead>
                         <TableHead>Actions</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -1785,7 +1762,7 @@ export function PayoutsTab() {
                                 <Button
                                   size="sm"
                                   variant="outline"
-                                  className="h-7 text-xs"
+                                  className="min-h-9 text-xs"
                                   onClick={() => approveMutation.mutate(payout.id)}
                                   disabled={approveMutation.isPending}
                                   data-testid={`button-approve-${payout.id}`}
@@ -1796,8 +1773,8 @@ export function PayoutsTab() {
                               {(payout.status === "approved") && (
                                 <Button
                                   size="sm"
-                                  className="h-7 text-xs"
-                                  onClick={() => markPaidMutation.mutate(payout.id)}
+                                  className="min-h-9 text-xs"
+                                  onClick={() => setPaying(payout)}
                                   disabled={markPaidMutation.isPending}
                                   data-testid={`button-mark-paid-${payout.id}`}
                                 >
@@ -1819,6 +1796,9 @@ export function PayoutsTab() {
           ))}
         </div>
       )}
+      <ConfirmDialog open={!!paying} testId="dialog-mark-paid" title="Mark this payout paid?" onClose={() => setPaying(null)}
+        description={`${paying?.agentName || "This agent"}: ${recordedAmount(paying?.agentShare)} for ${monthLabel(paying?.periodMonth)}. Do this after the money has been sent. It cannot be undone here.`}
+        confirmLabel="Mark paid" busy={markPaidMutation.isPending} onConfirm={() => paying && markPaidMutation.mutate(paying.id)} />
     </TabsContent>
   );
 }

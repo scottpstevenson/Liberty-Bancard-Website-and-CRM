@@ -22,24 +22,24 @@ export async function commandSequence(actor:WorkActor,id:number,operation:"edit"
     if(!before || (principal.role==="manager" && before.createdBy!==principal.email && before.createdBy!==principal.id)) throw new WorkCommandError("Sequence unavailable",404);
     const future=await tx.execute(sql`SELECT 1 FROM crm_campaign_future_revisions WHERE sequence_id=${id} LIMIT 1`);
     if(future.rows.length && (operation==='edit' || operation==='restore' || (operation==='toggle' && before.status!=='active')))
-      throw new WorkCommandError("Future package content is immutable and held. Create a new paired revision; content review never grants activation.",409);
+      throw new WorkCommandError("This sequence belongs to the next message package, which is locked. Make a new version in the content workspace instead.",409);
     const [prior]=await tx.select().from(sequenceCommandReceipts).where(and(eq(sequenceCommandReceipts.actorId,actor.id),eq(sequenceCommandReceipts.commandId,fields.commandId)));
     if(prior) {
-      if(prior.payloadHash!==hash) throw new WorkCommandError("Sequence retry differs from the retained command",409);
+      if(prior.payloadHash!==hash) throw new WorkCommandError("This sequence changed since your last try. Reload the page, then try again.",409);
       return {...prior.result as any,replayed:true};
     }
     if(before.version!==fields.expectedVersion) throw new WorkCommandError("Sequence changed. Reload before saving; nothing was changed.",409);
-    if(before.retiredAt && operation!=="restore") throw new WorkCommandError("Sequence retired. Restore it to paused before editing or preparing.",409);
+    if(before.retiredAt && operation!=="restore") throw new WorkCommandError("This sequence is retired. Restore it before you change it.",409);
     if(["edit","retire"].includes(operation) && !["paused","draft"].includes(before.status ?? "")) throw new WorkCommandError("Pause this sequence before editing or retiring it.",409);
     if(operation==="restore" && !before.retiredAt) throw new WorkCommandError("Sequence is not retired",409);
-    if(operation==="toggle" && !["active","paused","draft"].includes(before.status ?? "")) throw new WorkCommandError("Unsupported sequence state",409);
+    if(operation==="toggle" && !["active","paused","draft"].includes(before.status ?? "")) throw new WorkCommandError("This sequence cannot be paused or activated right now.",409);
     const retainedSteps=editorSteps===undefined?[]:await tx.select().from(sequenceSteps).where(eq(sequenceSteps.sequenceId,id))
       .orderBy(asc(sequenceSteps.id)).for("update");
     if(editorSteps!==undefined) {
       const ids=editorSteps.flatMap(step=>step.id?[step.id]:[]);
-      if(new Set(ids).size!==ids.length || ids.some(stepId=>!retainedSteps.some(row=>row.id===stepId))) throw new WorkCommandError("Selected sequence steps unavailable; nothing was changed",404);
-      if(retainedSteps.some(step=>!ids.includes(step.id))) throw new WorkCommandError("Step removal is blocked until retained-history dependencies are certified. Edit steps or retire the sequence instead.",409);
-      if(new Set(editorSteps.map(step=>step.stepOrder)).size!==editorSteps.length) throw new WorkCommandError("Duplicate step order; nothing was changed",409);
+      if(new Set(ids).size!==ids.length || ids.some(stepId=>!retainedSteps.some(row=>row.id===stepId))) throw new WorkCommandError("A step could not be found. Nothing was changed. Reload the page, then try again.",404);
+      if(retainedSteps.some(step=>!ids.includes(step.id))) throw new WorkCommandError("Saved steps cannot be removed because their history is kept. Edit the steps, or retire the sequence.",409);
+      if(new Set(editorSteps.map(step=>step.stepOrder)).size!==editorSteps.length) throw new WorkCommandError("Two steps have the same position. Nothing was changed.",409);
       for(const {id:stepId,...step} of editorSteps) {
         if(stepId) await tx.update(sequenceSteps).set(step).where(and(eq(sequenceSteps.id,stepId),eq(sequenceSteps.sequenceId,id)));
         else await tx.insert(sequenceSteps).values({...step,sequenceId:id});

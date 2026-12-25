@@ -58,7 +58,7 @@ try {
   b = await privateStage3Browser(h.base, "", h.originalFetch, dir, { realInput: true, startupTimeoutMs: 30000 });
   await b.navigate("/login"); await b.waitFor(/Sign In/);
   await b.set('[data-testid="input-email"]', h.email("admin")); await b.set('[data-testid="input-password"]', h.password);
-  await b.click('[data-testid="button-login"]'); await b.waitFor(/Dashboard|Today|My Day/);
+  await b.click('[data-testid="button-login"]'); await b.waitFor(/Dashboard|Today|My day/);
   await b.evaluate("localStorage.setItem('liberty_setup_notice_hidden','true');localStorage.setItem('libertycrm_tour_completed','true');localStorage.setItem('prefer_desktop','true');localStorage.setItem('liberty-theme','light')");
 
   for (const [w, hgt, theme] of [[1280, 900, "light"], [768, 900, "dark"], [390, 900, "light"], [1280, 900, "dark"]] as const) {
@@ -124,7 +124,7 @@ try {
     await b.navigate("/dashboard/merchant-applications");
     await until(`document.body.innerText.includes('S5BR ${tag} Bistro')`, "application row");
     assert.ok(!(await b.evaluate("document.body.innerText") as string).includes(`S5BR ${tag} Unreviewed`), "an application without a reviewed contact is not listed as a real merchant");
-    assert.match(await b.evaluate(`document.querySelector('[data-testid="application-record-scope"]')?.textContent||''`) as string, /1 hidden by this filter/, "the hidden application is counted");
+    assert.match(await b.evaluate(`document.querySelector('[data-testid="application-record-scope"]')?.textContent||''`) as string, /1 application hidden: a test, archived or unreviewed contact/, "the hidden application is counted");
     await noOverflow(`applications ${w}/${theme}`);
     await b.screenshot(`applications-${w}-${theme}`);
     checks.push(`Merchant Applications ${w}px ${theme}: list renders from the read model; no horizontal overflow`);
@@ -192,9 +192,9 @@ try {
   await until(`!!document.querySelector('[data-testid="text-reg-mid-${dSched}"]')`, "scheduled row after reload");
   assert.equal(await b.evaluate(`document.querySelector('[data-testid="filter-mid-scheduled"]')?.getAttribute('aria-pressed')`), "true", "reload keeps the status filter");
   const scopeRule = await b.evaluate(`document.querySelector('[data-testid="text-mid-registry-scope-rule"]')?.textContent||''`) as string;
-  assert.ok(/nonarchived, nonlost/.test(scopeRule) && /includes unclassified/.test(scopeRule), "the scope rule is stated");
+  assert.ok(/Lost, archived and test deals are left out/.test(scopeRule) && /nobody has reviewed yet are counted/.test(scopeRule) && /do not confirm that the processor account works/.test(scopeRule), "the scope rule is stated");
   assert.ok(!!(await b.evaluate(`!!document.querySelector('[data-testid="details-mid-registry-classes"]')`)), "the record-class diagnostic is present");
-  assert.ok(/Nonclosed MID records/.test(await b.evaluate(`document.body.innerText`) as string) && !/Live MIDs/.test(await b.evaluate(`document.body.innerText`) as string), "the count column is named Nonclosed MID records");
+  assert.ok(/Open IDs/.test(await b.evaluate(`document.body.innerText`) as string) && !/Live MIDs/.test(await b.evaluate(`document.body.innerText`) as string), "the count column is named Open IDs");
   await b.click(`[data-testid="button-mid-history-${dSched}"]`);
   await until(`!!document.querySelector('[data-testid="rail-mid-history-${dSched}"] [data-testid^="history-mid-"]')`, "history rail");
   const railText = await b.evaluate(`document.querySelector('[data-testid="rail-mid-history-${dSched}"]').textContent`) as string;
@@ -253,7 +253,7 @@ try {
       await contactReady("contact record from Open");
       await until(`!!document.querySelector('[data-testid="card-deal-${target}"]')`, "deal card");
       assert.equal(await selectedDeal(), `card-deal-${target}`, `${w}px: Open selects the authorized deal`);
-      assert.equal(await backLabel(), "Back to MID Registry", "Back names the registry");
+      assert.equal(await backLabel(), "Back to merchant IDs", "Back names the registry");
       await noOverflow(`contact from registry ${w}/${theme}`);
       await b.screenshot(`mid-registry-open-contact-${w}`);
       const contactLoc = await loc();
@@ -261,7 +261,7 @@ try {
       await b.navigate(contactLoc);
       await contactReady("contact after reload");
       await until(`!!document.querySelector('${tid("card-deal-" + target)}[data-selected="true"]')`, "selection after reload");
-      assert.equal(await backLabel(), "Back to MID Registry", "reload keeps the return target");
+      assert.equal(await backLabel(), "Back to merchant IDs", "reload keeps the return target");
       // Back returns to the exact registry state.
       await clickTid("button-back");
       await until(`location.pathname==='/dashboard/boarding' && !!document.querySelector('${tid("view-mid-registry")}')`, "registry after Back");
@@ -302,7 +302,7 @@ try {
       await until(`!!document.querySelector('${tid("text-requested-deal-unavailable")}')`, "unavailable-deal notice");
       assert.equal(await selectedDeal(), "", "a foreign deal is never selected or revealed");
       assert.ok(!(await b.evaluate(`!!document.querySelector('${tid("card-deal-" + foreign)}')`)), "a foreign deal card is not rendered");
-      assert.equal(await backLabel(), "Back to MID Registry", "a valid return survives an unusable deal id");
+      assert.equal(await backLabel(), "Back to merchant IDs", "a valid return survives an unusable deal id");
       for (const badDeal of ["abc", "0", "-3", "1e3", `${target}&dealId=${foreign}`]) {
         await b.navigate(`/dashboard/contacts/${cid}?area=sales-work&section=deals&dealId=${badDeal}`);
         await contactReady(`malformed dealId ${badDeal}`);
@@ -333,7 +333,7 @@ try {
     try {
       await rb.call("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
       await rb.navigate("/dashboard/boarding?view=mid-registry");
-      await rbUntil(rb, `document.body.innerText.includes('MID registry unavailable') || location.pathname !== '/dashboard/boarding'`, "agent denied/redirected");
+      await rbUntil(rb, `document.body.innerText.includes('You do not have access to merchant IDs') || location.pathname !== '/dashboard/boarding'`, "agent denied/redirected");
       const t = await rb.evaluate("document.body.innerText") as string;
       for (const m of allMids) assert.ok(!t.includes(m) && !t.includes(masked(m)), "agent never sees any MID value");
       assert.ok(!(await rb.evaluate(`!!document.querySelector('[data-testid^="button-close-mid-"]')`)), "agent has no Close local MID record action");

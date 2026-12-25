@@ -1,355 +1,177 @@
-import { PageTitle } from "@/components/ui/page-header";
-import { useState,useEffect } from "react";
-import {useSearch,useLocation} from "wouter";
-import {c4WorkspaceSelection,testimonialViews,testimonialUrl} from "@/lib/crm-destination-state";
-import {useCrmQuery as useQuery,useCrmActorIdentity} from "@/hooks/use-crm-query";
-import {CrmDataState} from "@/components/crm/CrmPresentation";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
-import { Textarea } from "@/components/ui/textarea";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useEffect, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { apiRequest, queryClient } from "@/lib/queryClient";
-import { useToast } from "@/hooks/use-toast";
-import {
-  Loader2,
-  CheckCircle2,
-  XCircle,
-  Clock,
-  ExternalLink,
-  MessageSquareQuote,
-  Mail,
-  Phone,
-  Building2,
-  DollarSign,
-  Eye,
-  EyeOff,
-} from "lucide-react";
+import { useLocation, useSearch } from "wouter";
+import { formatBusinessDate, formatPhone } from "@shared/crm-format";
 import type { TestimonialSubmission } from "@shared/schema";
+import { PageTitle } from "@/components/ui/page-header";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
+import { CrmDataState } from "@/components/crm/CrmPresentation";
+import { MailTag } from "@/components/communications/MailParts";
+import { useCrmActorIdentity, useCrmQuery as useQuery } from "@/hooks/use-crm-query";
+import { useOwnerNames } from "@/hooks/use-owner-names";
+import { useToast } from "@/hooks/use-toast";
+import { c4WorkspaceSelection, testimonialUrl, testimonialViews } from "@/lib/crm-destination-state";
+import { plainLabel } from "@/lib/plain-label";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { requestProblem } from "@/lib/request-problem";
 
-type SubmissionUpdate = {
-  status?: "pending" | "approved" | "rejected";
-  publish?: boolean;
-  reviewNotes?: string | null;
-};
-
+type SubmissionUpdate = { status?: "pending" | "approved" | "rejected"; publish?: boolean; reviewNotes?: string | null };
 type StatusFilter = "all" | "pending" | "approved" | "rejected";
+type Command = { id: number; updates: SubmissionUpdate; done: string };
 
-function StatusBadge({ status }: { status: string }) {
-  const map: Record<string, { variant: any; className: string; label: string }> = {
-    pending: { variant: "secondary", className: "", label: "Pending" },
-    approved: { variant: "default", className: "bg-emerald-600 text-white dark:bg-emerald-600", label: "Approved" },
-    rejected: { variant: "outline", className: "border-red-500/50 text-red-600 dark:text-red-400", label: "Rejected" },
-  };
-  const cfg = map[status] || {variant:"outline",className:"",label:status?`Unknown: ${status}`:"Status unavailable"};
-  return (
-    <Badge variant={cfg.variant} className={cfg.className} data-testid={`badge-status-${status}`}>
-      {cfg.label}
-    </Badge>
-  );
-}
+const statusLabels: Record<string, string> = { pending: "Waiting for review", approved: "Approved", rejected: "Rejected" };
+const emptyText: Record<StatusFilter, string> = { pending: "No stories are waiting for review", approved: "No approved stories yet", rejected: "No rejected stories", all: "No stories yet" };
 
 export default function TestimonialSubmissions() {
   const { toast } = useToast();
-  const viewState=c4WorkspaceSelection(useSearch(),"testimonialView",testimonialViews,"pending");
-  const filter=viewState.value;
-  const [,navigate]=useLocation();
-  const setFilter=(value:StatusFilter)=>navigate(testimonialUrl(window.location.search,window.location.hash,value));
+  const staffName = useOwnerNames();
+  const viewState = c4WorkspaceSelection(useSearch(), "testimonialView", testimonialViews, "pending");
+  const filter = viewState.value as StatusFilter;
+  const [, navigate] = useLocation();
+  const setFilter = (value: StatusFilter) => navigate(testimonialUrl(window.location.search, window.location.hash, value));
   const [notesById, setNotesById] = useState<Record<number, string>>({});
-  const actorIdentity=useCrmActorIdentity();
-  useEffect(()=>setNotesById({}),[actorIdentity]);
+  const [confirming, setConfirming] = useState<{ story: TestimonialSubmission; action: "publish" | "unpublish" | "reject" | "reopen" } | null>(null);
+  const actorIdentity = useCrmActorIdentity();
+  useEffect(() => { setNotesById({}); setConfirming(null); }, [actorIdentity]);
 
-  const queryKey = filter === "all" ? ["/api/testimonial-submissions"] : ["/api/testimonial-submissions", filter];
-
-  const { data: submissions, isLoading,isError,error,refetch } = useQuery<TestimonialSubmission[]>({
-    queryKey,
-    enabled:!viewState.issues.length,
-    queryFn: async ({signal}) => {
-      const url = filter === "all"
-        ? "/api/testimonial-submissions"
-        : `/api/testimonial-submissions?status=${filter}`;
-      const res = await fetch(url, { credentials: "include",signal });
+  // One read covers every status, so the counts stay true whichever status is showing.
+  const { data: submissions, isLoading, isError, error, refetch } = useQuery<TestimonialSubmission[]>({
+    queryKey: ["/api/testimonial-submissions"],
+    enabled: !viewState.issues.length,
+    queryFn: async ({ signal }) => {
+      const res = await fetch("/api/testimonial-submissions", { credentials: "include", signal });
       if (!res.ok) throw new Error(`${res.status}: Story records unavailable`);
-      const rows=await res.json();
-      if(!Array.isArray(rows)||rows.some(row=>!Number.isInteger(row?.id)))throw new Error("Story record shape unavailable");
+      const rows = await res.json();
+      if (!Array.isArray(rows) || rows.some(row => !Number.isInteger(row?.id))) throw new Error("Story record shape unavailable");
       return rows;
     },
   });
 
-  const updateMutation = useMutation({
-    mutationFn: async ({ id, updates }: { id: number; updates: SubmissionUpdate }) => {
-      if(viewState.issues.length||isLoading||isError||!submissions?.some(row=>row.id===id))
-        throw new Error("Current matching story read required");
-      const res = await apiRequest("PATCH", `/api/testimonial-submissions/${id}`, updates);
-      return await res.json();
+  const update = useMutation({
+    mutationFn: async ({ id, updates }: Command) => {
+      if (viewState.issues.length || isLoading || isError || !submissions?.some(row => row.id === id)) throw new Error("Reload the stories, then try again.");
+      return (await apiRequest("PATCH", `/api/testimonial-submissions/${id}`, updates)).json();
     },
-    onSuccess: () => {
+    onSuccess: (_row, { id, updates, done }) => {
+      if ("reviewNotes" in updates) setNotesById(({ [id]: _saved, ...rest }) => rest);
+      setConfirming(null);
       queryClient.invalidateQueries({ queryKey: ["/api/testimonial-submissions"] });
-      toast({ title: "Updated", description: "Submission updated successfully." });
+      toast({ title: done });
     },
-    onError: (err: Error) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
-    },
+    onError: err => { if (!confirming) toast({ title: "The story was not changed", description: requestProblem(err, "Try again."), variant: "destructive" }); },
   });
 
-  const readAvailable=!viewState.issues.length&&!isLoading&&!isError&&!!submissions;
-  const list = readAvailable?submissions || []:[];
-  const counts = {
-    pending: list.filter((s) => s.status === "pending").length,
-    approved: list.filter((s) => s.status === "approved").length,
-    rejected: list.filter((s) => s.status === "rejected").length,
-    published: list.filter((s) => s.status === "approved" && s.publish).length,
+  const readAvailable = !viewState.issues.length && !isLoading && !isError && !!submissions;
+  const all = readAvailable ? submissions : [];
+  const list = filter === "all" ? all : all.filter(story => story.status === filter);
+  const countOf = (status: string) => all.filter(story => story.status === status).length;
+  const counts = [["Waiting", "pending", countOf("pending")], ["Approved", "approved", countOf("approved")], ["On the website", "published", all.filter(story => story.status === "approved" && story.publish).length], ["Rejected", "rejected", countOf("rejected")]] as const;
+
+  /** What is typed in the notes box; the saved note until someone types. Decisions save it too. */
+  const noteText = (story: TestimonialSubmission) => notesById[story.id] ?? story.reviewNotes ?? "";
+  const noteChanged = (story: TestimonialSubmission) => noteText(story) !== (story.reviewNotes ?? "");
+  const withNote = (story: TestimonialSubmission) => noteChanged(story) ? { reviewNotes: noteText(story).trim() || null } : {};
+  const confirmations = {
+    publish: { title: "Show this story on the website?", description: "Anyone can read it on the public testimonials page.", label: "Show on website", done: "Story is on the website", updates: { publish: true } },
+    unpublish: { title: "Take this story off the website?", description: "It stays approved here. You can show it again later.", label: "Take off website", done: "Story taken off the website", updates: { publish: false } },
+    reject: { title: "Reject this story?", description: "It will not be shown on the website. The person is not told. You can reopen it later.", label: "Reject", done: "Story rejected", updates: { status: "rejected" as const, publish: false } },
+    reopen: { title: "Reopen this story?", description: "It comes off the website and goes back to waiting for review.", label: "Reopen", done: "Story reopened", updates: { status: "pending" as const, publish: false } },
   };
 
   return (
-    <div className="space-y-6" data-testid="page-testimonial-submissions">
-      <div className="flex items-center justify-between gap-4 flex-wrap">
-        <div>
-          <PageTitle className="text-2xl font-bold" data-testid="text-page-title">Testimonial Submissions</PageTitle>
-          <p className="text-sm text-muted-foreground mt-1">
-            Review merchant stories submitted from /testimonials/submit. Approve and toggle publish to feature them on the public testimonials page.
-          </p>
-        </div>
+    <div className="space-y-4" data-testid="page-testimonial-submissions">
+      <div>
+        <PageTitle className="text-xl font-semibold" data-testid="text-page-title">Testimonials</PageTitle>
+        <p className="mt-1 max-w-[68ch] text-sm text-muted-foreground">Stories merchants sent through the website. Approve one, then choose whether to show it on the public testimonials page.</p>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <Card data-testid="card-stat-pending">
-          <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Pending</CardTitle>
-            <Clock className="w-4 h-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className={`${readAvailable?"text-2xl":"text-sm"} font-bold`} data-testid="text-count-pending">{isLoading?"Loading":readAvailable?counts.pending:"Unavailable"}</div>
-          </CardContent>
-        </Card>
-        <Card data-testid="card-stat-approved">
-          <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Approved</CardTitle>
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-          </CardHeader>
-          <CardContent>
-            <div className={`${readAvailable?"text-2xl":"text-sm"} font-bold`} data-testid="text-count-approved">{isLoading?"Loading":readAvailable?counts.approved:"Unavailable"}</div>
-          </CardContent>
-        </Card>
-        <Card data-testid="card-stat-rejected">
-          <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Rejected</CardTitle>
-            <XCircle className="w-4 h-4 text-red-500" />
-          </CardHeader>
-          <CardContent>
-            <div className={`${readAvailable?"text-2xl":"text-sm"} font-bold`} data-testid="text-count-rejected">{isLoading?"Loading":readAvailable?counts.rejected:"Unavailable"}</div>
-          </CardContent>
-        </Card>
-        <Card data-testid="card-stat-published">
-          <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Published</CardTitle>
-            <Eye className="w-4 h-4 text-primary" />
-          </CardHeader>
-          <CardContent>
-            <div className={`${readAvailable?"text-2xl":"text-sm"} font-bold`} data-testid="text-count-published">{isLoading?"Loading":readAvailable?counts.published:"Unavailable"}</div>
-          </CardContent>
-        </Card>
-      </div>
+      <dl className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
+        {counts.map(([label, key, value]) => <div key={key} className="flex items-baseline gap-1.5" data-testid={`card-stat-${key}`}><dt className="text-muted-foreground">{label}</dt>
+          <dd className="font-semibold tabular-nums" data-testid={`text-count-${key}`}>{isLoading ? "Loading" : readAvailable ? value : "Unavailable"}</dd></div>)}
+      </dl>
 
-      <Tabs value={filter} onValueChange={(v) => setFilter(v as StatusFilter)}>
+      <Tabs value={filter} onValueChange={value => setFilter(value as StatusFilter)}>
         <TabsList data-testid="tabs-status-filter">
-          <TabsTrigger value="pending" data-testid="tab-pending">Pending</TabsTrigger>
+          <TabsTrigger value="pending" data-testid="tab-pending">Waiting</TabsTrigger>
           <TabsTrigger value="approved" data-testid="tab-approved">Approved</TabsTrigger>
           <TabsTrigger value="rejected" data-testid="tab-rejected">Rejected</TabsTrigger>
           <TabsTrigger value="all" data-testid="tab-all">All</TabsTrigger>
         </TabsList>
       </Tabs>
 
-      <p className="text-xs text-muted-foreground">Counts cover the status you picked. Published means the story is marked to show on the website.</p>
-      {viewState.issues.length?<CrmDataState state="unavailable" message="This link has conflicting filters. Pick Pending, Approved, Rejected or All."/>
-      :isError?<CrmDataState state={/^403:/.test(error?.message||"")?"denied":"unavailable"} message="Stories could not be loaded. This does not mean there are none." onRetry={()=>void refetch()}/>
-      :isLoading ? (
-        <div className="flex items-center justify-center py-20">
-          <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
+      {viewState.issues.length ? <CrmDataState state="unavailable" message="This link has conflicting filters. Pick Waiting, Approved, Rejected or All." />
+      : isError ? <CrmDataState state={/^403:/.test(error?.message || "") ? "denied" : "unavailable"} message="Stories could not be loaded. This does not mean there are none." onRetry={() => void refetch()} />
+      : isLoading ? <div role="status" aria-label="Loading stories" className="space-y-3">{[0, 1].map(i => <Skeleton key={i} className="h-40 w-full" />)}</div>
+      : list.length === 0 ? (
+        <div className="rounded-lg border p-8 text-center text-sm" data-testid="text-no-submissions">
+          <p className="font-medium">{emptyText[filter]}</p>
+          <p className="mt-1 text-muted-foreground">Stories sent through the website's testimonial form appear here.</p>
         </div>
-      ) : list.length === 0 ? (
-        <Card>
-          <CardContent className="py-12 text-center text-muted-foreground" data-testid="text-no-submissions">
-            No submissions in this view.
-          </CardContent>
-        </Card>
       ) : (
-        <div className="space-y-4">
-          {list.map((s) => (
-            <Card key={s.id} data-testid={`card-submission-${s.id}`}>
-              <CardContent className="p-5 space-y-4">
-                <div className="flex items-start justify-between gap-3 flex-wrap">
-                  <div>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h3 className="text-lg font-semibold" data-testid={`text-name-${s.id}`}>{s.name}</h3>
-                      <StatusBadge status={s.status} />
-                      {s.status === "approved" && s.publish && (
-                        <Badge variant="outline" className="border-primary/50 text-primary" data-testid={`badge-published-${s.id}`}>
-                          <Eye className="w-3 h-3 mr-1" /> Published
-                        </Badge>
-                      )}
-                      {s.industry && (
-                        <Badge variant="secondary" data-testid={`badge-industry-${s.id}`}>{s.industry}</Badge>
-                      )}
+        <ul className="divide-y rounded-lg border bg-card">
+          {list.map(story => {
+            const saving = update.isPending && update.variables?.id === story.id;
+            return (
+              <li key={story.id} className="space-y-4 p-4 sm:p-5" data-testid={`card-submission-${story.id}`} aria-busy={saving}>
+                <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="break-words text-base font-semibold" data-testid={`text-name-${story.id}`}>{story.name}</h2>
+                      <span data-testid={`badge-status-${story.status}`}><MailTag tone={story.status === "approved" ? "good" : "quiet"}>{statusLabels[story.status] ?? "Status not recorded"}</MailTag></span>
+                      {story.status === "approved" && story.publish && <span data-testid={`badge-published-${story.id}`}><MailTag tone="good">On the website</MailTag></span>}
                     </div>
-                    <div className="flex items-center gap-4 text-sm text-muted-foreground mt-1 flex-wrap">
-                      {s.businessName && (
-                        <span className="flex items-center gap-1" data-testid={`text-business-${s.id}`}>
-                          <Building2 className="w-3.5 h-3.5" />{s.businessName}
-                        </span>
-                      )}
-                      <span className="flex items-center gap-1" data-testid={`text-email-${s.id}`}>
-                        <Mail className="w-3.5 h-3.5" />{s.email}
-                      </span>
-                      {s.phone && (
-                        <span className="flex items-center gap-1" data-testid={`text-phone-${s.id}`}>
-                          <Phone className="w-3.5 h-3.5" />{s.phone}
-                        </span>
-                      )}
-                      {s.savingsAmount && (
-                        <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400" data-testid={`text-savings-${s.id}`}>
-                          <DollarSign className="w-3.5 h-3.5" />{s.savingsAmount}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  <div className="text-xs text-muted-foreground" data-testid={`text-created-${s.id}`}>
-                    {s.createdAt ? new Date(s.createdAt).toLocaleString() : ""}
-                  </div>
-                </div>
-
-                <div className="bg-muted/40 rounded-md p-4 border border-border">
-                  <div className="flex items-start gap-2">
-                    <MessageSquareQuote className="w-4 h-4 text-primary shrink-0 mt-0.5" />
-                    <p className="text-sm leading-relaxed whitespace-pre-wrap" data-testid={`text-story-${s.id}`}>
-                      {s.story}
+                    {(story.businessName || story.industry) && <p className="mt-0.5 break-words text-sm">
+                      {story.businessName && <span data-testid={`text-business-${story.id}`}>{story.businessName}</span>}{story.businessName && story.industry && ", "}
+                      {story.industry && <span data-testid={`badge-industry-${story.id}`}>{plainLabel(story.industry)}</span>}</p>}
+                    <p className="mt-0.5 flex flex-wrap gap-x-4 text-sm text-muted-foreground">
+                      <span className="break-words [overflow-wrap:anywhere]" data-testid={`text-email-${story.id}`}>{story.email}</span>
+                      {story.phone && <span data-testid={`text-phone-${story.id}`}>{formatPhone(story.phone)}</span>}
+                      {story.savingsAmount && <span data-testid={`text-savings-${story.id}`}>Says they save {story.savingsAmount}</span>}
                     </p>
                   </div>
+                  <p className="text-sm text-muted-foreground" data-testid={`text-created-${story.id}`}>Sent {formatBusinessDate(story.createdAt)}</p>
                 </div>
 
-                {s.videoLink && (
-                  <a
-                    href={s.videoLink}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-sm text-primary inline-flex items-center gap-1 hover:underline"
-                    data-testid={`link-video-${s.id}`}
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" /> Open video link
-                  </a>
-                )}
+                <p className="max-w-[68ch] whitespace-pre-wrap break-words text-base leading-relaxed [overflow-wrap:anywhere] md:text-[15px]" data-testid={`text-story-${story.id}`}>{story.story}</p>
+                {story.videoLink && <a href={story.videoLink} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4" data-testid={`link-video-${story.id}`}>Open their video</a>}
 
-                {s.reviewedBy && (
-                  <div className="text-xs text-muted-foreground" data-testid={`text-reviewed-by-${s.id}`}>
-                    Reviewed by <span className="font-medium">{s.reviewedBy}</span>
-                    {s.reviewedAt && <> on {new Date(s.reviewedAt).toLocaleString()}</>}
-                  </div>
-                )}
-
-                {s.reviewNotes && (
-                  <div className="text-sm text-muted-foreground italic" data-testid={`text-review-notes-${s.id}`}>
-                    Notes: {s.reviewNotes}
-                  </div>
-                )}
-
-                <div className="space-y-3 pt-2 border-t">
-                  <Textarea
-                    placeholder="Internal review notes (optional)…"
-                    value={notesById[s.id] ?? ""}
-                    onChange={(e) => setNotesById((m) => ({ ...m, [s.id]: e.target.value }))}
-                    rows={2}
-                    data-testid={`textarea-notes-${s.id}`}
-                  />
-
-                  <div className="flex flex-wrap items-center gap-3 justify-between">
-                    <div className="flex items-center gap-3">
-                      {s.status !== "approved" && (
-                        <Button
-                          size="sm"
-                          onClick={() =>
-                            updateMutation.mutate({
-                              id: s.id,
-                              updates: {
-                                status: "approved",
-                                reviewNotes: notesById[s.id] || s.reviewNotes || null,
-                              },
-                            })
-                          }
-                          disabled={updateMutation.isPending}
-                          data-testid={`button-approve-${s.id}`}
-                        >
-                          <CheckCircle2 className="w-4 h-4 mr-1" /> Approve
-                        </Button>
-                      )}
-                      {s.status !== "rejected" && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() =>
-                            updateMutation.mutate({
-                              id: s.id,
-                              updates: {
-                                status: "rejected",
-                                publish: false,
-                                reviewNotes: notesById[s.id] || s.reviewNotes || null,
-                              },
-                            })
-                          }
-                          disabled={updateMutation.isPending}
-                          data-testid={`button-reject-${s.id}`}
-                        >
-                          <XCircle className="w-4 h-4 mr-1" /> Reject
-                        </Button>
-                      )}
-                      {s.status !== "pending" && (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() =>
-                            updateMutation.mutate({
-                              id: s.id,
-                              updates: { status: "pending", publish: false },
-                            })
-                          }
-                          disabled={updateMutation.isPending}
-                          data-testid={`button-reopen-${s.id}`}
-                        >
-                          <Clock className="w-4 h-4 mr-1" /> Reopen
-                        </Button>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      {s.publish ? <Eye className="w-4 h-4 text-primary" /> : <EyeOff className="w-4 h-4 text-muted-foreground" />}
-                      <span className="text-sm" data-testid={`text-publish-label-${s.id}`}>
-                        Publish on /testimonials
-                      </span>
-                      <Switch
-                        checked={!!s.publish}
-                        disabled={updateMutation.isPending || s.status !== "approved"}
-                        onCheckedChange={(checked) =>
-                          updateMutation.mutate({
-                            id: s.id,
-                            updates: { publish: checked },
-                          })
-                        }
-                        data-testid={`switch-publish-${s.id}`}
-                      />
-                    </div>
-                  </div>
-                  {s.status !== "approved" && (
-                    <p className="text-xs text-muted-foreground">
-                      Approve the submission first to enable publishing.
-                    </p>
-                  )}
+                <div className="max-w-[68ch] space-y-1.5">
+                  <Label htmlFor={`story-note-${story.id}`}>Note for staff</Label>
+                  <Textarea id={`story-note-${story.id}`} rows={2} maxLength={5000} className="text-base md:text-sm" value={noteText(story)} disabled={saving}
+                    onChange={event => setNotesById(notes => ({ ...notes, [story.id]: event.target.value }))} data-testid={`textarea-notes-${story.id}`} />
+                  {noteChanged(story) && <Button variant="outline" size="sm" className="min-h-11" disabled={saving} data-testid={`button-save-note-${story.id}`}
+                    onClick={() => update.mutate({ id: story.id, updates: { reviewNotes: noteText(story).trim() || null }, done: "Note saved" })}>Save note</Button>}
+                  {story.reviewedBy && <p className="text-sm text-muted-foreground" data-testid={`text-reviewed-by-${story.id}`}>Reviewed by {staffName(story.reviewedBy)}{story.reviewedAt && ` on ${formatBusinessDate(story.reviewedAt)}`}</p>}
                 </div>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  {story.status !== "approved" && <Button className="min-h-11" disabled={update.isPending} data-testid={`button-approve-${story.id}`}
+                    onClick={() => update.mutate({ id: story.id, updates: { status: "approved", ...withNote(story) }, done: "Story approved" })}>Approve</Button>}
+                  {story.status !== "rejected" && <Button variant="outline" className="min-h-11" disabled={update.isPending} data-testid={`button-reject-${story.id}`}
+                    onClick={() => { update.reset(); setConfirming({ story, action: "reject" }); }}>Reject</Button>}
+                  {story.status !== "pending" && <Button variant="ghost" className="min-h-11" disabled={update.isPending} data-testid={`button-reopen-${story.id}`}
+                    onClick={() => { if (story.publish) { update.reset(); setConfirming({ story, action: "reopen" }); } else update.mutate({ id: story.id, updates: confirmations.reopen.updates, done: confirmations.reopen.done }); }}>Reopen</Button>}
+                  {story.status === "approved" && <span className="flex min-h-11 items-center gap-2">
+                    <Switch id={`publish-${story.id}`} checked={!!story.publish} disabled={update.isPending} data-testid={`switch-publish-${story.id}`}
+                      onCheckedChange={checked => { update.reset(); setConfirming({ story, action: checked ? "publish" : "unpublish" }); }} />
+                    <Label htmlFor={`publish-${story.id}`} className="flex min-h-11 items-center" data-testid={`text-publish-label-${story.id}`}>Show on the website</Label>
+                  </span>}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
       )}
+
+      {confirming && <ConfirmDialog open title={confirmations[confirming.action].title} description={confirmations[confirming.action].description} confirmLabel={confirmations[confirming.action].label}
+        destructive={confirming.action === "reject"} busy={update.isPending} problem={update.isError ? requestProblem(update.error, "The story was not changed. Try again.") : undefined} testId="dialog-confirm-story"
+        onClose={() => setConfirming(null)} onConfirm={() => update.mutate({ id: confirming.story.id, updates: { ...confirmations[confirming.action].updates, ...(confirming.action === "reject" ? withNote(confirming.story) : {}) }, done: confirmations[confirming.action].done })} />}
     </div>
   );
 }

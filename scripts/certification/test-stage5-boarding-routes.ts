@@ -509,11 +509,11 @@ const REFRESH = "POST /api/boarding/refresh-all";
   check(!/data\.processorApplicationId/.test(panel.slice(panel.indexOf("submitMutation"), panel.indexOf("refreshMutation"))), "BoardingPanel does not claim an immediate provider application id from the 202 response");
   check(/midMasked/.test(panel) && !/s\.mid\b/.test(panel), "BoardingPanel reads midMasked/hasMid only");
   const reg = readFileSync("client/src/components/boarding/MidRegistryView.tsx", "utf8");
-  check(!/Live MIDs|live MIDs|live MID count/.test(reg) && /Nonclosed MID records/.test(reg) && /Close local MID record/.test(reg) && /does not close the merchant account at the processor/.test(reg),
-    "registry uses 'Nonclosed MID records' and 'Close local MID record' and says the processor account is untouched");
+  check(!/Live MIDs|live MIDs|live MID count/.test(reg) && /Open IDs/.test(reg) && /Close merchant ID/.test(reg) && /This closes it in the CRM only, not at the processor\./.test(reg),
+    "registry uses 'Open IDs' and 'Close merchant ID' and says the processor account is untouched");
   check(/midStatus/.test(reg) && /midPage/.test(reg) && /midDeal/.test(reg) && !/useState\(0\)/.test(reg.slice(reg.indexOf("export default function"), reg.indexOf("const query"))),
     "registry status, page and expanded deal are URL-owned (no component-state offset)");
-  check(/nonarchived, nonlost deals; excludes explicit test\/demo\/synthetic; includes unclassified/.test(reg) && /Record-class breakdown/.test(reg) && /rail-mid-history/.test(reg) && !/\.mid\b(?!Masked)/.test(reg.replace(/mid_masked|midMasked/g, "")),
+  check(/Lost, archived and test deals are left out\. Deals nobody has reviewed yet are counted\./.test(reg) && /What is counted here/.test(reg) && /rail-mid-history/.test(reg) && !/\.mid\b(?!Masked)/.test(reg.replace(/mid_masked|midMasked/g, "")),
     "registry states its scope, offers a class breakdown and a masked history rail");
   const uw = readFileSync("client/src/pages/dashboard/Underwriting.tsx", "utf8");
   check(/aria-labelledby="label-auto-approve"/.test(uw) && /id="label-auto-approve"/.test(uw) && /text-\[hsl\(var\(--crm-danger-text\)\)\]/.test(uw), "the auto-approve switch is named by its visible label and Return uses the danger-text token");

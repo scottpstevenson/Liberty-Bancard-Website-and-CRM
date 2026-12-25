@@ -33,38 +33,40 @@ try{
  assert.ok(browser.requests.some(r=>r.url==='/api/phase8-delayed-log')&&releaseLogResponse,'Actual request reached the response barrier');
  browser.requests.length=0;releaseLogResponse();
  check(await browser.evaluate('window.__p8DelayedLog')===200,'Late native response survives clearing the public request log between role phases');
- const routes=[{url:'/dashboard/system-health?systemTab=readiness',tab:'[data-testid="tab-system-readiness"]',pattern:/background jobs switched on/},{url:'/dashboard/activation',tab:'[data-testid="tab-identity-wizard"]',pattern:/Identity saved — not usable/},{url:'/dashboard/lead-ops?tab=imports',tab:'',pattern:/Lead Operations|Lead Ops|Imports/}];
+ const routes=[{url:'/dashboard/system-health?systemTab=readiness',tab:'[data-testid="tab-system-readiness"]',pattern:/background jobs? switched on/},{url:'/dashboard/activation',tab:'[data-testid="tab-identity-wizard"]',pattern:/Saved, not ready to send/},{url:'/dashboard/lead-ops?tab=imports',tab:'',pattern:/Lead Operations|Lead Ops|Imports/}];
+ // On a phone the tabs are one labelled chooser.
+ const openSetupOnPhone=()=>browser.evaluate(`(()=>{const e=document.querySelector('[data-testid="select-activation-tab"]');if(!e.getClientRects().length)throw new Error('The phone chooser is not visible');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(e,'wizard');e.dispatchEvent(new Event('change',{bubbles:true}));})()`);
  for(const width of [1280,768,390])for(const theme of ['light','dark']){
   await browser.call('Emulation.setDeviceMetricsOverride',{width,height:1000,deviceScaleFactor:1,mobile:false});
   await browser.call('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:theme}]});
   for(const [i,r]of routes.entries()){
    await browser.navigate(r.url);if(width===390&&i===0){
-    await browser.waitFor(/System Readiness/);
+    await browser.waitFor(/Readiness/);
     check(await browser.evaluate('location.pathname+location.search')===r.url,'Responsive layout retains the exact destination without a desktop detour');
     check(!(await browser.text()).includes("This view is not in the mobile app"),'The requested tool opens directly on phones');
-   }if(r.tab){await browser.waitFor(i===0?/System Readiness/:/Identity Wizard/);await browser.click(r.tab);}await browser.waitFor(r.pattern);
+   }if(i===1)await browser.waitFor(/Sending is paused\./);if(r.tab&&i===1&&width===390){await openSetupOnPhone();}else if(r.tab){await browser.waitFor(i===0?/Readiness/:/Sender setup/);await browser.click(r.tab);}await browser.waitFor(r.pattern);
    await browser.evaluate(`document.documentElement.classList.toggle('dark',${theme==='dark'})`);
    const facts=await browser.evaluate(`({width:innerWidth,scroll:document.documentElement.scrollWidth,url:location.pathname+location.search,emptyButtons:[...document.querySelectorAll('button')].filter(e=>e.getClientRects().length&&!e.textContent.trim()&&!e.getAttribute('aria-label')&&!e.getAttribute('title')&&!e.querySelector('svg')).length})`);
    check(facts.scroll<=facts.width+1,`${width} ${theme} route ${i} stays within viewport`);
-   if(i===0){await browser.waitFor(/Profile: off|Profile off|profile.*off/i);check(!/Durable queues active|pipelines are silently failing|every pipeline is configured and ready/.test(await browser.text()),'Configuration checks never claim completed work or observed pipeline failure');}
-   if(i===1){check(await browser.evaluate("[...document.querySelectorAll('[data-testid=button-refresh-all],[data-testid=button-pause-all],[data-testid=button-resume-all]')].every(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.left>=0&&r.right<=innerWidth+1;})"),'Activation header controls are fully bounded, not clipped inside an overflow container');check(!(await browser.text()).includes('Identity active'),'Saved disabled identity never claims active');await browser.waitFor(/Outbound: paused/);check(!(await browser.text()).includes('Pause All Outbound'),'Local SDR control is not mislabeled as the global outbound control');check(await browser.evaluate("[...document.querySelectorAll('[data-testid=table-warmup-schedule] tbody tr')].every(r=>Number(r.children[1].textContent)<=35)"),'Mounted warmup examples respect native hard ceiling');}
+   if(i===0){await browser.click('[data-testid="button-each-job"]');await browser.waitFor(/Profile: off/);check(!/Durable queues active|pipelines are silently failing|every pipeline is configured and ready/.test(await browser.text()),'Configuration checks never claim completed work or observed pipeline failure');}
+   if(i===1){check(await browser.evaluate("[...document.querySelectorAll('[data-testid=button-refresh-all],[data-testid=button-pause-all],[data-testid=button-resume-all]')].every(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.left>=0&&r.right<=innerWidth+1;})"),'Activation header controls are fully bounded, not clipped inside an overflow container');check(!/Ready to send|Turned on/.test(await browser.text()),'Saved disabled identity never claims active');check(!(await browser.text()).includes('Pause All Outbound'),'Local SDR control is not mislabeled as the global outbound control');check(await browser.evaluate("[...document.querySelectorAll('[data-testid=table-warmup-schedule] tbody tr')].every(r=>Number(r.children[1].textContent)<=35)"),'Mounted warmup examples respect native hard ceiling');}
    await browser.screenshot(`${width}-${theme}-${i}`);rows.push({...facts,width,theme,route:i});
   }
  }
  await browser.call('Emulation.setDeviceMetricsOverride',{width:1280,height:1000,deviceScaleFactor:1,mobile:false});
- await browser.navigate('/dashboard/system-health');await browser.waitFor(/System Readiness/);await browser.click('[data-testid="tab-system-readiness"]');await browser.waitFor(/background jobs switched on/);
+ await browser.navigate('/dashboard/system-health');await browser.waitFor(/Readiness/);await browser.click('[data-testid="tab-system-readiness"]');await browser.waitFor(/background jobs? switched on/);
  const selectedUrl=await browser.evaluate('location.pathname+location.search');
- await browser.navigate('/dashboard/activation');await browser.waitFor(/Activation Control Panel/);
+ await browser.navigate('/dashboard/activation');await browser.waitFor(/Go-live controls/);
  const history=await browser.call('Page.getNavigationHistory');const prior=[...history.entries].reverse().find((e:any)=>e.url===h.base+selectedUrl);assert(prior);
- await browser.call('Page.navigateToHistoryEntry',{entryId:prior.id});await browser.waitFor(/background jobs switched on/);
+ await browser.call('Page.navigateToHistoryEntry',{entryId:prior.id});await browser.waitFor(/background jobs? switched on/);
  check(await browser.evaluate('location.pathname+location.search')===selectedUrl,'Back restores the selected diagnostic destination');
- await browser.call('Page.reload');await browser.waitFor(/background jobs switched on/);check(await browser.evaluate('location.pathname+location.search')===selectedUrl,'Reload preserves diagnostic selection');
+ await browser.call('Page.reload');await browser.waitFor(/background jobs? switched on/);check(await browser.evaluate('location.pathname+location.search')===selectedUrl,'Reload preserves diagnostic selection');
  await browser.call('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});await browser.call('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
  check(await browser.evaluate("document.activeElement!==document.body"),'Keyboard Tab reaches an actual focusable control');
  await browser.evaluate("document.documentElement.style.zoom='2'");check(await browser.evaluate('document.documentElement.scrollWidth<=innerWidth+1'),'200% reflow remains bounded');await browser.screenshot('zoom-200');
- browser.failRead('/api/admin/worker-heartbeats',{exact:true});await browser.navigate('/dashboard/system-health');await browser.waitFor(/System Readiness/);await browser.click('[data-testid="tab-system-readiness"]');await browser.waitFor(/Background jobs could not be loaded\./);check(true,'Unavailable diagnostic displays retry, never invented healthy state');
- browser.failRead(null);await browser.navigate('/dashboard/activation');await browser.waitFor(/Identity Wizard/);await browser.click('[data-testid="tab-identity-wizard"]');await browser.waitFor(/Identity saved — not usable/);
- browser.failRead('/api/sdr/sending-identities',{exact:true});await browser.navigate('/dashboard/activation');await browser.waitFor(/Identity Wizard/);await browser.click('[data-testid="tab-identity-wizard"]');await browser.waitFor(/Sender identities unavailable/);check(!(await browser.text()).includes('First Sending Identity Wizard'),'Unavailable identity source does not become an empty create wizard');
+ browser.failRead('/api/admin/worker-heartbeats',{exact:true});await browser.navigate('/dashboard/system-health');await browser.waitFor(/Readiness/);await browser.click('[data-testid="tab-system-readiness"]');await browser.waitFor(/Background jobs could not be loaded\./);check(true,'Unavailable diagnostic displays retry, never invented healthy state');
+ browser.failRead(null);await browser.navigate('/dashboard/activation');await browser.waitFor(/Sender setup/);await browser.click('[data-testid="tab-identity-wizard"]');await browser.waitFor(/Saved, not ready to send/);
+ browser.failRead('/api/sdr/sending-identities',{exact:true});await browser.navigate('/dashboard/activation');await browser.waitFor(/Sender setup/);await browser.click('[data-testid="tab-identity-wizard"]');await browser.waitFor(/We could not read the sender addresses/);check(!/Set up a sender|None yet/.test(await browser.text()),'Unavailable identity source does not become an empty create wizard');
  check(h.externalCalls()===0,'Mounted CRM makes zero external transport requests');
  await fs.mkdir(evidence,{recursive:true});await fs.writeFile(path.join(evidence,'results.json'),JSON.stringify({source:identity.sourceHead,inputHash:identity.inputHash,checks,rows,exceptions:browser.exceptions,qualification:'Chromium CSS viewport coverage; not real-phone/WebKit or deployed bundled-server acceptance'},null,2));
  check(browser.exceptions.length===0,'Mounted screens have no uncaught JavaScript exception');

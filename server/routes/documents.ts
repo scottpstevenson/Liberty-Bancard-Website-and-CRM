@@ -1484,6 +1484,11 @@ export function registerDocumentsRoutes(app: Express) {
   // === KNOWLEDGE BASE ===
   app.get("/api/knowledge-base", isDashboardUser, async (req, res) => {
     try {
+      // Unpublished articles go only to the people who can edit them.
+      if (req.query.drafts === "1") {
+        if (!["admin", "manager"].includes((req.user as any)?.role)) return res.status(403).json({ message: "Only admins and managers can see unpublished articles." });
+        return res.json((await storage.getKnowledgeBaseArticles()).filter(article => !article.isPublished));
+      }
       const articles = await storage.getPublishedArticles();
       res.json(articles);
     } catch (err: any) {
@@ -1527,10 +1532,11 @@ export function registerDocumentsRoutes(app: Express) {
     try {
       const kbUpdateId = parseId(req.params.id);
       if (kbUpdateId === null) return res.status(404).json({ message: "Not found" });
-      const updated = await storage.updateKnowledgeBaseArticle(kbUpdateId, req.body);
+      const updated = await storage.updateKnowledgeBaseArticle(kbUpdateId, insertKnowledgeBaseSchema.partial().parse(req.body));
       if (!updated) return res.status(404).json({ message: "Not found" });
       res.json(updated);
     } catch (err: any) {
+      if (err instanceof z.ZodError) return res.status(400).json({ message: err.issues[0].message, field: err.issues[0].path.join('.') });
       res.status(400).json({ message: err.message });
     }
   });

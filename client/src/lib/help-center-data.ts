@@ -745,7 +745,7 @@ export const helpArticles: HelpArticle[] = [
 <h2>Adding a New User</h2>
 <ol>
 <li>Log in to your merchant portal or gateway dashboard as an Admin.</li>
-<li>Navigate to Settings > User Management.</li>
+<li>Navigate to Settings > User management.</li>
 <li>Click "Add User" and enter the new user's name, email, and phone number.</li>
 <li>Select the appropriate role and any specific permission overrides.</li>
 <li>The new user receives an email with login instructions and a temporary password.</li>
@@ -764,7 +764,7 @@ export const helpArticles: HelpArticle[] = [
 <h2>Removing Users</h2>
 <p>When an employee leaves, remove their access promptly:</p>
 <ol>
-<li>Go to Settings > User Management.</li>
+<li>Go to Settings > User management.</li>
 <li>Find the user and select "Deactivate" or "Remove."</li>
 <li>Their access is revoked immediately.</li>
 <li>Review any recurring billing or saved settings associated with that user.</li>

@@ -30,8 +30,6 @@ interface QueueContact extends ReachFacts {
   vertical: string | null;
   city: string | null;
   state: string | null;
-  leadScore: number | null;
-  scoreTier: "hot" | "warm" | "cold" | "unqualified";
   assignedTo: string | null;
   createdAt: string;
   lastScoredAt: string | null;
@@ -85,7 +83,6 @@ export default function OutreachQueue() {
   const [page, setPage] = useState(1);
   const [cursor, setCursor] = useState(0);
   const LIMIT = 50;
-  const [filterScore, setFilterScore] = useState("all");
   const [filterVertical, setFilterVertical] = useState("all");
   const [filterAssigned, setFilterAssigned] = useState("all");
   const [channel, setChannel] = useState<Channel>("email");
@@ -95,13 +92,12 @@ export default function OutreachQueue() {
     page: String(page),
     limit: String(LIMIT),
     ...(cursor ? { cursor: String(cursor) } : {}),
-    ...(filterScore !== "all" ? { score: filterScore } : {}),
     ...(filterVertical !== "all" ? { vertical: filterVertical } : {}),
     ...(filterAssigned !== "all" && isAdmin ? { assignedTo: filterAssigned } : {}),
     channel,
   });
   const queueQuery = useQuery<QueuePage>({
-    queryKey: ["/api/outreach-queue", cursor, filterScore, filterVertical, filterAssigned, channel],
+    queryKey: ["/api/outreach-queue", cursor, filterVertical, filterAssigned, channel],
     queryFn: async () => {
       const r = await fetch(`/api/outreach-queue?${queueParams}`, { credentials: "include" });
       if (!r.ok) throw new ApiRequestError(r.status, await r.text());
@@ -151,7 +147,7 @@ export default function OutreachQueue() {
   const trigger = "h-11 md:h-9";
   return (
     <CrmPage className="space-y-4 pb-12">
-      <CrmPageHeader title="Ready for Outreach" description="Leads that pass every contact rule for the chosen channel." />
+      <CrmPageHeader title="Ready for outreach" description="Leads that pass every contact rule for the chosen channel." />
 
       <div className="flex flex-wrap items-center gap-2">
         <Select value={channel} onValueChange={(value) => refilter(() => setChannel(value as Channel))}>
@@ -195,9 +191,9 @@ export default function OutreachQueue() {
           {!hasMore && (
             <p className="text-muted-foreground">
               See those in{" "}
-              <Link href="/dashboard/lead-ops?tab=sfp" className="underline" data-testid="link-queue-empty-sfp">South Florida Prospecting</Link>
+              <Link href="/dashboard/lead-ops?tab=sfp" className="underline" data-testid="link-queue-empty-sfp">South Florida prospecting</Link>
               . An admin releases them under{" "}
-              <Link href="/dashboard/outbound-readiness" className="underline" data-testid="link-queue-empty-readiness">Outbound Readiness</Link>.
+              <Link href="/dashboard/outbound-readiness" className="underline" data-testid="link-queue-empty-readiness">Outreach readiness</Link>.
             </p>
           )}
         </Card>
@@ -205,7 +201,7 @@ export default function OutreachQueue() {
 
       {contacts.length > 0 && (
         <>
-          <p className="text-sm text-muted-foreground">Outreach is not started from this list. An admin reviews and releases a group under <Link href="/dashboard/outbound-readiness" className="underline">Outbound Readiness</Link>.</p>
+          <p className="text-sm text-muted-foreground">Outreach is not started from this list. An admin reviews and releases a group under <Link href="/dashboard/outbound-readiness" className="underline">Outreach readiness</Link>.</p>
           <ul className="space-y-2 md:hidden" aria-label="Ready leads">
             {contacts.map((c) => (
               <li key={c.id} className="rounded-lg border bg-card p-3 text-sm">

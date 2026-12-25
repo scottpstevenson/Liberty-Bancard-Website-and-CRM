@@ -100,6 +100,7 @@ try {
   assertClean(pipeline.body, "GET /api/partners/referral-pipeline");
   const pr = (pipeline.body as any[]).find(p => p.id === pA), pq = (pipeline.body as any[]).find(p => p.id === pB);
   check(pr.referredMerchantCount === 13, "referral count includes the repeated referral");
+  check(pr.convertedMerchantCount === 0 && pq.convertedMerchantCount === 0, "pending referrals are not counted as converted");
   check(pr.openPipelineDealCount === 90 && pr.openPipelineVolume === 86250.5 && pr.openPipelineVolumeUnknownDeals === 4 && pr.openPipelineVolumeStatus === "partial",
     `open pipeline covers all 12 referred contacts and all deals (90 deals: 86250.5 known volume, 4 without a usable amount, partial), each deal once; excludes archived/test/unknown/closed/onboarding rows; got ${pr.openPipelineDealCount}/${pr.openPipelineVolume}/${pr.openPipelineVolumeUnknownDeals}/${pr.openPipelineVolumeStatus}`);
   check(pq.openPipelineVolumeStatus === "complete" && pq.openPipelineVolume === 0, "a partner with no open deals is a complete zero, not partial");

@@ -70,7 +70,7 @@ function getStatusClasses(status: string | null): string {
 
 /** Older records hold codes such as "in_progress". Show words. */
 const inWords = (value: string | null | undefined, empty: string) => { const words = value?.replaceAll("_", " ").trim(); return words ? words[0].toUpperCase() + words.slice(1) : empty; };
-const isClosed = (ticket: Pick<Ticket, "status">) => ticket.status === "Resolved" || ticket.status === "Closed";
+const isClosed = (ticket: Pick<Ticket, "status">) => ["resolved", "closed"].includes((ticket.status ?? "").toLowerCase());
 const isPastDeadline = (ticket: Ticket) => !!ticket.slaDeadline && !isClosed(ticket) && Date.now() > new Date(ticket.slaDeadline).getTime();
 
 /** The deadline in words first, then the date. Past deadlines say so; colour is never the only signal. */

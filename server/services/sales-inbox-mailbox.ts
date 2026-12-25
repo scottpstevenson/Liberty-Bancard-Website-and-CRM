@@ -19,7 +19,7 @@ const mailboxId = /^(\d{1,20}):([1-9]\d{0,9})$/;
 const addressSchema = z.string().email().max(254);
 
 export class SalesInboxError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(public status: number, message: string, public code?: string) {
     super(message);
   }
 }
@@ -27,7 +27,7 @@ export class SalesInboxError extends Error {
 async function readMailbox<T>(folder: "inbox" | "junk", path: string | null,
   work: (client: ImapFlow, uidValidity: string, highWater: number, account: string, mailboxPath: string) => Promise<T>,deps:SalesMailboxReadDeps={config:salesImapConfig,client:createSalesImapClient}) {
   const config = deps.config();
-  if (!config) throw new SalesInboxError(503, "The Sales mailbox is not connected.");
+  if (!config) throw new SalesInboxError(503, "The Sales mailbox is not connected.", "sales_mailbox_not_connected");
   const client = deps.client(config);
   const deadline = setTimeout(() => client.close(), 20_000);
   try {

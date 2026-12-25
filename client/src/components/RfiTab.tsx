@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Plus } from "lucide-react";
 import { formatBusinessDate } from "@shared/crm-format";
 import { RFI_CATEGORIES, RFI_STATUSES, type Rfi as StoredRfi } from "@shared/schema";
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
 import { CrmDataState } from "@/components/crm/CrmPresentation";
 import { RowMenu } from "@/components/crm/RowMenu";
 import { StaffPicker } from "@/components/crm/StaffPicker";
@@ -51,9 +52,12 @@ export default function RfiTab({ contactId }: { contactId: number }) {
   const set = (change: Partial<typeof blank>) => setForm(current => ({ ...current, ...change }));
   useEffect(() => { setOpen(false); setEditing(null); setForm({ ...blank }); setSubjectProblem(""); setSaveProblem(""); }, [actor, contactId]);
 
+  const original = useRef({ ...blank }), [discarding, setDiscarding] = useState(false);
+  const leave = () => { if (saving) return; if (JSON.stringify(form) !== JSON.stringify(original.current)) setDiscarding(true); else setOpen(false); };
   const start = (rfi: Rfi | null) => {
     setEditing(rfi); setSubjectProblem(""); setSaveProblem("");
-    setForm(rfi ? { subject: rfi.subject || "", description: rfi.description || "", category: rfi.category || "General", priority: rfi.priority || "Normal", status: rfi.status ?? "", dueDate: workDueDay(rfi.dueDate), assignedTo: rfi.assignedTo || "", response: rfi.response || "" } : { ...blank });
+    const opened = rfi ? { subject: rfi.subject || "", description: rfi.description || "", category: rfi.category || "General", priority: rfi.priority || "Normal", status: rfi.status ?? "", dueDate: workDueDay(rfi.dueDate), assignedTo: rfi.assignedTo || "", response: rfi.response || "" } : { ...blank };
+    original.current = opened; setForm(opened);
     setOpen(true);
   };
   const save = async () => {
@@ -126,9 +130,9 @@ export default function RfiTab({ contactId }: { contactId: number }) {
           {closed.length > 0 && <Panel title="Closed requests"><ul className="divide-y">{closed.map(row)}</ul></Panel>}
         </>}
 
-      <Dialog open={open} onOpenChange={next => { if (!next && !saving) setOpen(false); }}>
+      <Dialog open={open} onOpenChange={next => { if (!next) leave(); }}>
         <DialogContent data-testid="dialog-rfi-form" aria-busy={saving}>
-          <DialogHeader className="text-left"><DialogTitle>{editing ? "Edit Request" : "New Request"}</DialogTitle><DialogDescription>Only your team sees this. Nothing is emailed to the merchant.</DialogDescription></DialogHeader>
+          <DialogHeader className="text-left"><DialogTitle>{editing ? "Edit request" : "New request"}</DialogTitle><DialogDescription>Only your team sees this. Nothing is emailed to the merchant.</DialogDescription></DialogHeader>
           <form id="rfi-form" className="space-y-4" noValidate onSubmit={event => { event.preventDefault(); void save(); }}>
             <div className="space-y-2">
               <Label htmlFor="rfi-subject">What do you need?</Label>
@@ -149,9 +153,10 @@ export default function RfiTab({ contactId }: { contactId: number }) {
             {saveProblem && <p role="alert" className="text-sm text-destructive" data-testid="error-rfi-save">{saveProblem}</p>}
           </form>
           <DialogFooter className="crm-dialog-footer gap-2">
-            <Button type="button" variant="outline" disabled={saving} onClick={() => setOpen(false)} data-testid="button-cancel-rfi">Cancel</Button>
+            <Button type="button" variant="outline" disabled={saving} onClick={leave} data-testid="button-cancel-rfi">Cancel</Button>
             <Button type="submit" form="rfi-form" disabled={saving} data-testid="button-save-rfi">{saving ? "Saving…" : editing ? "Save changes" : "Add request"}</Button>
           </DialogFooter>
+          <ConfirmDialog open={discarding} title="Discard this request?" description="What you typed will not be saved." confirmLabel="Discard" cancelLabel="Keep writing" destructive onConfirm={() => { setDiscarding(false); setOpen(false); }} onClose={() => setDiscarding(false)} testId="dialog-discard-rfi" />
         </DialogContent>
       </Dialog>
     </div>

@@ -39,6 +39,8 @@ export const PARTNER_OPERATOR_FIELDS = [
 /** Referral Pipeline row: the operator record plus aggregates computed from referrals and deals. */
 export type PartnerPipelineRecord = PartnerOperatorRecord & {
   referredMerchantCount: number;
+  /** Referrals marked converted or paid. The stored partners.total_conversions column is not kept up to date. */
+  convertedMerchantCount: number;
   /** Sum of total processing volume on the partner's referred contacts' open sales-stage production deals
    *  (not archived, each deal counted once) that have a valid stored amount. Processing volume, not revenue. */
   openPipelineVolume: number | null;
@@ -52,8 +54,8 @@ export type PartnerPipelineRecord = PartnerOperatorRecord & {
 
 /** Display text for one partner's open volume: a known total, a partial total with its unknown-deal count, or Unavailable. */
 export function formatOpenPipelineVolume(p: Pick<PartnerPipelineRecord, "openPipelineVolume" | "openPipelineVolumeUnknownDeals" | "openPipelineVolumeStatus">, fmt: (n: number) => string): string {
-  if (p.openPipelineVolumeStatus === "unavailable" || p.openPipelineVolume === null) return "Unavailable";
-  if (p.openPipelineVolumeStatus === "partial") return `${fmt(p.openPipelineVolume)} (partial: ${p.openPipelineVolumeUnknownDeals} deal${p.openPipelineVolumeUnknownDeals === 1 ? "" : "s"} without a usable amount)`;
+  if (p.openPipelineVolumeStatus === "unavailable" || p.openPipelineVolume === null) return "Not recorded";
+  if (p.openPipelineVolumeStatus === "partial") return `${fmt(p.openPipelineVolume)} so far (${p.openPipelineVolumeUnknownDeals} deal${p.openPipelineVolumeUnknownDeals === 1 ? " has" : "s have"} no volume recorded)`;
   return fmt(p.openPipelineVolume);
 }
 

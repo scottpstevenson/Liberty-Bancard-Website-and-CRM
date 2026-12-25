@@ -1,23 +1,15 @@
-import { useState, useMemo, useEffect, useCallback } from "react";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { useState, useMemo, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Progress } from "@/components/ui/progress";
+import { Checkbox } from "@/components/ui/checkbox";
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
+import { formatBusinessDate, plural } from "@shared/crm-format";
 import { useToast } from "@/hooks/use-toast";
 import { Link } from "wouter";
-import {
-  CheckCircle2, Copy, ExternalLink, TrendingUp, Users, Mail, MessageSquare,
-  Search, Youtube, Mic, Handshake, Star, Zap, Target, BookOpen, Globe,
-  Phone, BarChart2, ArrowRight, Info, Rocket, DollarSign, Video, Radio,
-  Building, Coffee, Award, ChevronDown, ChevronRight, Megaphone, Share2,
-  Calculator, FileText, Gift, Linkedin, Instagram,
-  Wrench, PlusCircle, Trash2, Download, LayoutGrid, ClipboardCheck,
-  BarChart3, RefreshCw, PenLine, ListChecks, Repeat2,
-} from "lucide-react";
+import { Copy, ExternalLink, Users, Mail, Search, Mic, Handshake, Star, Zap, Target, BookOpen, Globe, Phone, BarChart2, Rocket, Video, Radio, ChevronDown, ChevronRight, Megaphone, FileText, Gift, Instagram, Wrench, Download, BarChart3, PenLine } from "lucide-react";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -45,84 +37,73 @@ interface Section {
 
 // ─── Copy block ───────────────────────────────────────────────────────────────
 
+/** Browser storage can be full or blocked. A failed save must not break the page. */
+function saveLocal(key: string, value: unknown) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* the page still works for this visit */ }
+}
+
+function readLocal<T>(key: string, fallback: T): T {
+  try { return (JSON.parse(localStorage.getItem(key) || "null") as T) ?? fallback; } catch { return fallback; }
+}
+
 function CopyBlock({ text, label }: { text: string; label?: string }) {
   const { toast } = useToast();
   const [copied, setCopied] = useState(false);
-  function handle() {
-    navigator.clipboard.writeText(text).then(() => {
+  async function handle() {
+    try {
+      await navigator.clipboard.writeText(text);
       setCopied(true);
-      toast({ title: "Copied" });
+      toast({ title: "Text copied" });
       setTimeout(() => setCopied(false), 2000);
-    });
+    } catch {
+      toast({ title: "The text was not copied", description: "Select it and copy it yourself.", variant: "destructive" });
+    }
   }
   return (
-    <div className="relative group mt-2">
-      {label && <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-1">{label}</p>}
-      <pre className="bg-muted/60 border rounded-md p-3 text-xs whitespace-pre-wrap font-mono leading-relaxed overflow-x-auto max-h-48 overflow-y-auto">{text}</pre>
-      <Button size="sm" variant="ghost" className="absolute top-2 right-2 h-7 w-7 p-0 opacity-0 group-hover:opacity-100 transition-opacity" onClick={handle} aria-label="Copy">
-        {copied ? <CheckCircle2 className="h-3.5 w-3.5 text-green-500" /> : <Copy className="h-3.5 w-3.5" />}
-      </Button>
+    <div className="mt-2">
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <p className="text-sm font-medium">{label ?? "Text"}</p>
+        <Button variant="outline" className="min-h-11" onClick={handle} aria-label={`Copy ${label ?? "text"}`}>{copied ? "Copied" : "Copy"}</Button>
+      </div>
+      <pre tabIndex={0} aria-label={label ?? "Text"} className="max-h-64 overflow-y-auto whitespace-pre-wrap break-words rounded-md border bg-muted/40 p-3 font-sans text-sm leading-relaxed">{text}</pre>
     </div>
   );
 }
 
 // ─── Task card ────────────────────────────────────────────────────────────────
 
-const IMPACT_COLOR: Record<string, string> = {
-  high: "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300",
-  medium: "bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-300",
-  low: "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400",
-};
-const SPEED_COLOR: Record<string, string> = {
-  immediate: "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300",
-  weeks: "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300",
-  months: "bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300",
-};
+const SPEED_LABEL: Record<string, string> = { immediate: "quick results", weeks: "results in weeks", months: "results in months" };
 
-function TaskCard({
-  task, checked, onToggle,
-}: { task: Task; checked: boolean; onToggle: () => void }) {
+function TaskCard({ task, checked, onToggle }: { task: Task; checked: boolean; onToggle: () => void }) {
   const [open, setOpen] = useState(false);
+  const more = !!(task.detail || task.template || task.link);
+  const facts = [task.impact && `${task.impact.charAt(0).toUpperCase()}${task.impact.slice(1)} impact`, task.speed && SPEED_LABEL[task.speed], task.cost].filter(Boolean).join(" · ");
   return (
-    <div className={`border rounded-lg overflow-hidden transition-colors ${checked ? "opacity-60" : ""}`}>
-      <div className="flex items-start gap-3 p-3 hover:bg-muted/30">
-        <button
-          className={`h-5 w-5 rounded border flex items-center justify-center shrink-0 mt-0.5 transition-colors ${checked ? "bg-green-500 border-green-500" : "border-muted-foreground/40 hover:border-green-400"}`}
-          onClick={onToggle}
-          data-testid={`check-${task.id}`}
-          aria-label="Toggle task"
-        >
-          {checked && <CheckCircle2 className="h-3.5 w-3.5 text-white" />}
+    <li className="py-1">
+      <div className="flex items-start gap-1">
+        <label className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center">
+          <Checkbox checked={checked} onCheckedChange={onToggle} data-testid={`check-${task.id}`} aria-label={`Done: ${task.label}`} />
+        </label>
+        <button type="button" onClick={() => more && setOpen(!open)} aria-expanded={more ? open : undefined} className="flex min-h-11 min-w-0 flex-1 items-start gap-2 rounded-md py-2.5 text-left hover:bg-muted/40">
+          <span className="min-w-0 flex-1">
+            <span className={`block text-sm font-medium ${checked ? "text-muted-foreground line-through" : ""}`}>{task.label}</span>
+            {facts && <span className="mt-0.5 block text-xs text-muted-foreground">{facts}</span>}
+          </span>
+          {more && (open ? <ChevronDown className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" /> : <ChevronRight className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />)}
         </button>
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <span className={`text-sm font-medium ${checked ? "line-through text-muted-foreground" : ""}`}>{task.label}</span>
-            {task.cost && <Badge variant="outline" className="text-xs font-normal">{task.cost}</Badge>}
-            {task.impact && <Badge className={`text-xs ${IMPACT_COLOR[task.impact]}`}>{task.impact} impact</Badge>}
-            {task.speed && <Badge className={`text-xs ${SPEED_COLOR[task.speed]}`}>{task.speed}</Badge>}
-          </div>
-          {task.detail && !open && (
-            <p className="text-xs text-muted-foreground mt-0.5 line-clamp-1">{task.detail}</p>
-          )}
-        </div>
-        {(task.detail || task.template || task.link) && (
-          <button onClick={() => setOpen(!open)} className="shrink-0 mt-0.5 text-muted-foreground hover:text-foreground">
-            {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-          </button>
-        )}
       </div>
-      {open && (task.detail || task.template || task.link) && (
-        <div className="px-3 pb-3 border-t bg-muted/20 space-y-2 pt-2">
-          {task.detail && <p className="text-xs text-muted-foreground leading-relaxed">{task.detail}</p>}
-          {task.template && <CopyBlock text={task.template} label="Template / Copy" />}
+      {open && more && (
+        <div className="space-y-2 pb-3 pl-12 pr-2">
+          {task.detail && <p className="text-sm leading-relaxed text-muted-foreground">{task.detail}</p>}
+          {task.template && <CopyBlock text={task.template} label="Text to use" />}
           {task.link && (
-            <a href={task.link} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-blue-600 dark:text-blue-400 hover:underline">
-              <ExternalLink className="h-3 w-3" /> {task.linkLabel || task.link}
+            <a href={task.link} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-1 text-sm text-primary underline underline-offset-2">
+              {task.linkLabel || task.link} <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" /><span className="sr-only">(opens in a new tab)</span>
             </a>
           )}
         </div>
       )}
-    </div>
+    </li>
   );
 }
 
@@ -600,88 +581,45 @@ interface ToolCard {
   href: string;
   external?: boolean;
   icon: React.ComponentType<{ className?: string }>;
-  badge?: string;
 }
 
 const INTERNAL_TOOLS: ToolCard[] = [
-  { name: "Content Editor", description: "Write, draft with AI, schedule, and publish blog posts that rank for high-value keywords.", href: "/dashboard/content", icon: FileText, badge: "Blog" },
-  { name: "SEO Health", description: "Monitor keyword rankings, crawl issues, and on-page optimization scores across all public pages.", href: "/dashboard/seo-health", icon: Search, badge: "SEO" },
-  { name: "Reporting & Analytics", description: "Lead source performance, conversion funnels, and revenue attribution across all growth channels.", href: "/dashboard/reporting", icon: BarChart2, badge: "Analytics" },
-  { name: "Affiliate Dashboard", description: "Track affiliate signups, referral codes, commission payouts, and top performers.", href: "/dashboard/affiliates", icon: Gift, badge: "Referrals" },
-  { name: "GHL Workflows", description: "Record reference GHL workflow IDs per sequence name. The CRM controls timing, so IDs are not required to launch.", href: "/dashboard/integrations", icon: Zap, badge: "GHL" },
-  { name: "Sequences", description: "Build and manage multi-step outreach sequences for cold, warm, and nurture leads.", href: "/dashboard/sequences", icon: Mail, badge: "Outreach" },
-  { name: "Contacts", description: "Full contact list with enrichment status, pipeline stage, tags, and last activity.", href: "/dashboard/contacts", icon: Users, badge: "CRM" },
-  { name: "Partner Portal", description: "View partner accounts, referred merchant lists, commission tiers, and co-branded assets.", href: "/partners/portal", icon: Handshake, badge: "Partners" },
-  { name: "GHL Sequence Guide", description: "Step-by-step reference for building all 6 GHL sequences: inbound, cold, reply, statement, proposal, and nurture.", href: "/dashboard/ghl-sequence-guide", icon: BookOpen, badge: "Reference" },
-  { name: "Outreach Command Center", description: "Manage AI SDR pipeline: entity imports, enrichment, processor detection, and tech stack intelligence.", href: "/dashboard/outreach", icon: Megaphone, badge: "SDR" },
-  { name: "Retention Campaigns", description: "Launch targeted retention sequences for at-risk merchants based on NPS and health scores.", href: "/dashboard/retention-campaigns", icon: Target, badge: "Retention" },
-  { name: "Operator Dashboard", description: "Real-time KPIs, send monitoring, webhook event logs, stuck lead alerts, and anomaly detection.", href: "/dashboard/operator", icon: BarChart3, badge: "Ops" },
+  { name: "Content Editor", description: "Write, draft with AI, schedule, and publish blog posts that rank for high-value keywords.", href: "/dashboard/content", icon: FileText },
+  { name: "SEO Health", description: "Check the titles, descriptions and links of every public page.", href: "/dashboard/seo-health", icon: Search },
+  { name: "Reports", description: "Lead sources, conversion and revenue.", href: "/dashboard/reporting", icon: BarChart2 },
+  { name: "Referral program", description: "Referral partners, their codes and what they are owed.", href: "/dashboard/referral-program", icon: Gift },
+  { name: "GHL workflows", description: "Keep a note of the GoHighLevel workflows. The CRM sets the timing, so they are not needed to start.", href: "/dashboard/ghl-integration?tab=workflow-ids", icon: Zap },
+  { name: "Sequences", description: "Build and manage multi-step outreach sequences for cold, warm, and nurture leads.", href: "/dashboard/sequences", icon: Mail },
+  { name: "Contacts", description: "Every contact, with stage, tags and last activity.", href: "/dashboard/contacts", icon: Users },
+  { name: "Partner Portal", description: "What a partner sees: their merchants, commission and shared files.", href: "/partners/portal", icon: Handshake },
+  { name: "GHL sequence guide", description: "The design of all 6 sequences: inbound, cold, reply, statement, proposal and long term.", href: "/dashboard/ghl-sequence-guide", icon: BookOpen },
+  { name: "Outreach", description: "Import businesses, find their details and prepare first messages.", href: "/dashboard/outreach", icon: Megaphone },
+  { name: "Retention Campaigns", description: "Follow up with merchants who may leave.", href: "/dashboard/retention-campaigns", icon: Target },
+  { name: "Operator Dashboard", description: "Sending, stuck leads and connection problems.", href: "/dashboard/operator", icon: BarChart3 },
 ];
 
 const EXTERNAL_TOOLS: ToolCard[] = [
-  { name: "Hotjar", description: "Free heatmaps and session recordings. Install on /upload-statement, /free-analysis, and homepage. Review after 500 sessions.", href: "https://www.hotjar.com", external: true, icon: BarChart2, badge: "CRO" },
-  { name: "Google Business Profile", description: "Claim and optimize your GBP listing. 'Merchant services near me' converts at 15–25%. Most important free lead channel.", href: "https://business.google.com", external: true, icon: Globe, badge: "Local SEO" },
-  { name: "Trustpilot (Free)", description: "Set up your free business profile to collect and display reviews. Sync review requests via GHL.", href: "https://business.trustpilot.com", external: true, icon: Star, badge: "Reviews" },
-  { name: "HARO / Connectively", description: "Get quoted in journalist stories as a payment processing expert. Sends 3 emails/day with query opportunities.", href: "https://www.connectively.us", external: true, icon: Mic, badge: "PR" },
-  { name: "Canva (Free)", description: "Create LinkedIn graphics, YouTube thumbnails, one-pagers, and social proof assets without a designer.", href: "https://www.canva.com", external: true, icon: PenLine, badge: "Design" },
+  { name: "Hotjar", description: "Free heatmaps and session recordings. Install on /upload-statement, /free-analysis, and homepage. Review after 500 sessions.", href: "https://www.hotjar.com", external: true, icon: BarChart2 },
+  { name: "Google Business Profile", description: "Claim and optimize your GBP listing. 'Merchant services near me' converts at 15–25%. Most important free lead channel.", href: "https://business.google.com", external: true, icon: Globe },
+  { name: "Trustpilot (Free)", description: "Set up your free business profile to collect and display reviews. Sync review requests via GHL.", href: "https://business.trustpilot.com", external: true, icon: Star },
+  { name: "HARO / Connectively", description: "Get quoted in journalist stories as a payment processing expert. Sends 3 emails/day with query opportunities.", href: "https://www.connectively.us", external: true, icon: Mic },
+  { name: "Canva (Free)", description: "Create LinkedIn graphics, YouTube thumbnails, one-pagers, and social proof assets without a designer.", href: "https://www.canva.com", external: true, icon: PenLine },
 ];
 
 function ToolsTab() {
+  const row = "flex min-h-11 flex-col py-3 hover:bg-muted/40";
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-base font-semibold flex items-center gap-2"><Wrench className="h-4 w-4 text-primary" /> Platform Tools</h2>
-        <p className="text-xs text-muted-foreground mt-0.5">Every internal tool that supports growth execution — direct links, no hunting.</p>
-      </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        {INTERNAL_TOOLS.map(tool => {
-          const Icon = tool.icon;
-          return (
-            <Link key={tool.name} href={tool.href}>
-              <div className="border rounded-lg p-4 hover:bg-muted/40 hover:border-primary/40 transition-colors cursor-pointer h-full flex flex-col gap-2" data-testid={`tool-card-${tool.name.toLowerCase().replace(/\s+/g, '-')}`}>
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Icon className="h-4 w-4 text-primary shrink-0" />
-                    <span className="font-semibold text-sm">{tool.name}</span>
-                  </div>
-                  {tool.badge && <Badge variant="secondary" className="text-[10px]">{tool.badge}</Badge>}
-                </div>
-                <p className="text-xs text-muted-foreground leading-relaxed flex-1">{tool.description}</p>
-                <div className="flex items-center gap-1 text-xs text-primary font-medium">
-                  Open <ArrowRight className="h-3 w-3" />
-                </div>
-              </div>
-            </Link>
-          );
-        })}
-      </div>
-
-      <div>
-        <h2 className="text-base font-semibold flex items-center gap-2"><ExternalLink className="h-4 w-4 text-orange-500" /> External Tools</h2>
-        <p className="text-xs text-muted-foreground mt-0.5">Free third-party tools that directly support execution of this playbook.</p>
-      </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        {EXTERNAL_TOOLS.map(tool => {
-          const Icon = tool.icon;
-          return (
-            <a key={tool.name} href={tool.href} target="_blank" rel="noopener noreferrer">
-              <div className="border rounded-lg p-4 hover:bg-muted/40 hover:border-orange-400/40 transition-colors cursor-pointer h-full flex flex-col gap-2" data-testid={`tool-card-ext-${tool.name.toLowerCase().replace(/\s+/g, '-')}`}>
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Icon className="h-4 w-4 text-orange-500 shrink-0" />
-                    <span className="font-semibold text-sm">{tool.name}</span>
-                  </div>
-                  {tool.badge && <Badge variant="outline" className="text-[10px]">{tool.badge}</Badge>}
-                </div>
-                <p className="text-xs text-muted-foreground leading-relaxed flex-1">{tool.description}</p>
-                <div className="flex items-center gap-1 text-xs text-orange-500 font-medium">
-                  Open in new tab <ExternalLink className="h-3 w-3" />
-                </div>
-              </div>
-            </a>
-          );
-        })}
-      </div>
+      <section><h4 className="text-sm font-semibold">In this CRM</h4>
+        <ul className="grid gap-x-8 md:grid-cols-2">{INTERNAL_TOOLS.map(tool => (
+          <li key={tool.name} className="border-b"><Link href={tool.href} className={row} data-testid={`tool-card-${tool.name.toLowerCase().replace(/\s+/g, "-")}`}>
+            <span className="text-sm font-medium text-primary underline underline-offset-2">{tool.name}</span><span className="mt-0.5 text-sm text-muted-foreground">{tool.description}</span></Link></li>))}</ul>
+      </section>
+      <section><h4 className="text-sm font-semibold">Outside tools</h4>
+        <ul className="grid gap-x-8 md:grid-cols-2">{EXTERNAL_TOOLS.map(tool => (
+          <li key={tool.name} className="border-b"><a href={tool.href} target="_blank" rel="noopener noreferrer" className={row} data-testid={`tool-card-ext-${tool.name.toLowerCase().replace(/\s+/g, "-")}`}>
+            <span className="text-sm font-medium text-primary underline underline-offset-2">{tool.name}<span className="sr-only"> (opens in a new tab)</span></span><span className="mt-0.5 text-sm text-muted-foreground">{tool.description}</span></a></li>))}</ul>
+      </section>
     </div>
   );
 }
@@ -707,215 +645,98 @@ interface PartnerRow {
 const PARTNER_STATUSES: PartnerStatus[] = ["Not Contacted", "Sent", "Connected", "Call Booked", "Active Partner", "Passed"];
 const PARTNER_TYPES: PartnerType[] = ["CPA", "Bookkeeper", "Insurance", "Lender", "Other"];
 
-const STATUS_COLORS: Record<PartnerStatus, string> = {
-  "Not Contacted": "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400",
-  "Sent": "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300",
-  "Connected": "bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-300",
-  "Call Booked": "bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300",
-  "Active Partner": "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300",
-  "Passed": "bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400",
+const PARTNER_STATUS_LABEL: Record<PartnerStatus, string> = {
+  "Not Contacted": "Not contacted", "Sent": "Message sent", "Connected": "Connected", "Call Booked": "Call booked", "Active Partner": "Active partner", "Passed": "Not interested",
 };
 
 const LS_PARTNERS = "gp_partner_pipeline_v1";
 
 function generateId() { return Math.random().toString(36).slice(2, 10); }
 
+const PARTNER_FIELDS = [["name", "Name", true], ["company", "Company", false], ["nextAction", "Next step", false]] as const;
+
+function PartnerForm({ start, existing, onSave, onCancel }: { start: PartnerRow; existing: boolean; onSave: (row: PartnerRow) => void; onCancel: () => void }) {
+  const [draft, setDraft] = useState(start);
+  const [problem, setProblem] = useState("");
+  const kind = existing ? "partner" : "new-partner";
+  const set = (change: Partial<PartnerRow>) => { setDraft(current => ({ ...current, ...change })); setProblem(""); };
+  return (
+    <form className="space-y-3 border-b pb-4" onSubmit={event => { event.preventDefault(); if (!draft.name.trim()) setProblem("Enter the partner's name."); else onSave({ ...draft, name: draft.name.trim() }); }}>
+      <h3 className="text-sm font-semibold">{existing ? "Edit partner" : "Add a partner"}</h3>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {PARTNER_FIELDS.map(([field, label, required]) => <label key={field} className="grid gap-1 text-sm font-medium">{label}{required ? " *" : ""}
+          <Input className="min-h-11" value={draft[field]} maxLength={200} aria-invalid={field === "name" && !!problem} onChange={e => set({ [field]: e.target.value })} data-testid={`input-${kind}-${field === "nextAction" ? "next" : field}`} /></label>)}
+        <label className="grid gap-1 text-sm font-medium">Type
+          <select className="min-h-11 rounded-md border bg-background px-3 text-base md:text-sm" value={draft.type} onChange={e => set({ type: e.target.value as PartnerType })}>{PARTNER_TYPES.map(t => <option key={t} value={t}>{t}</option>)}</select></label>
+        <label className="grid gap-1 text-sm font-medium">Status
+          <select className="min-h-11 rounded-md border bg-background px-3 text-base md:text-sm" value={draft.status} onChange={e => set({ status: e.target.value as PartnerStatus })}>{PARTNER_STATUSES.map(t => <option key={t} value={t}>{PARTNER_STATUS_LABEL[t]}</option>)}</select></label>
+        <label className="grid gap-1 text-sm font-medium">Date contacted
+          <Input type="date" className="min-h-11" value={draft.dateContacted} onChange={e => set({ dateContacted: e.target.value })} data-testid={`input-${kind}-date`} /></label>
+      </div>
+      <label className="grid gap-1 text-sm font-medium">Notes
+        <Textarea rows={2} value={draft.notes} maxLength={2000} onChange={e => set({ notes: e.target.value })} data-testid={`input-${kind}-notes`} /></label>
+      {problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}
+      <div className="flex gap-2">
+        <Button type="submit" className="min-h-11" data-testid={existing ? "button-partner-save" : "button-new-partner-save"}>{existing ? "Save partner" : "Add partner"}</Button>
+        <Button type="button" variant="outline" className="min-h-11" onClick={onCancel}>Cancel</Button>
+      </div>
+    </form>
+  );
+}
+
 function PartnerPipelineTab() {
   const { toast } = useToast();
-  const [rows, setRows] = useState<PartnerRow[]>(() => {
-    try { return JSON.parse(localStorage.getItem(LS_PARTNERS) || "[]"); } catch { return []; }
-  });
-  const [editing, setEditing] = useState<string | null>(null);
-  const [draft, setDraft] = useState<Partial<PartnerRow>>({});
-  const [adding, setAdding] = useState(false);
+  const [rows, setRows] = useState<PartnerRow[]>(() => { const saved = readLocal<PartnerRow[]>(LS_PARTNERS, []); return Array.isArray(saved) ? saved : []; });
+  const [editing, setEditing] = useState<PartnerRow | null>(null);
+  const [deleting, setDeleting] = useState<PartnerRow | null>(null);
 
-  useEffect(() => { localStorage.setItem(LS_PARTNERS, JSON.stringify(rows)); }, [rows]);
+  useEffect(() => { saveLocal(LS_PARTNERS, rows); }, [rows]);
 
-  const summary = useMemo(() => ({
-    active: rows.filter(r => r.status === "Active Partner").length,
-    pipeline: rows.filter(r => !["Not Contacted", "Active Partner", "Passed"].includes(r.status)).length,
-    notContacted: rows.filter(r => r.status === "Not Contacted").length,
-  }), [rows]);
+  const count = (...statuses: PartnerStatus[]) => rows.filter(r => statuses.includes(r.status)).length;
+  const existing = !!editing && rows.some(row => row.id === editing.id);
 
-  function startAdd() {
-    setDraft({ status: "Not Contacted", type: "CPA", dateContacted: new Date().toISOString().slice(0, 10) });
-    setAdding(true);
+  function save(row: PartnerRow) {
+    setRows(prev => existing ? prev.map(r => r.id === row.id ? row : r) : [row, ...prev]);
     setEditing(null);
-  }
-
-  function saveAdd() {
-    if (!draft.name?.trim()) { toast({ title: "Name is required", variant: "destructive" }); return; }
-    const row: PartnerRow = {
-      id: generateId(), name: draft.name || "", company: draft.company || "",
-      type: (draft.type as PartnerType) || "CPA", dateContacted: draft.dateContacted || "",
-      status: (draft.status as PartnerStatus) || "Not Contacted",
-      notes: draft.notes || "", nextAction: draft.nextAction || "",
-    };
-    setRows(prev => [row, ...prev]);
-    setAdding(false);
-    setDraft({});
-    toast({ title: "Partner added" });
-  }
-
-  function startEdit(row: PartnerRow) { setEditing(row.id); setDraft({ ...row }); setAdding(false); }
-
-  function saveEdit() {
-    setRows(prev => prev.map(r => r.id === editing ? { ...r, ...draft } as PartnerRow : r));
-    setEditing(null); setDraft({});
-    toast({ title: "Partner updated" });
-  }
-
-  function deleteRow(id: string) {
-    setRows(prev => prev.filter(r => r.id !== id));
-    if (editing === id) { setEditing(null); setDraft({}); }
+    toast({ title: existing ? "Partner saved" : "Partner added" });
   }
 
   function exportCSV() {
-    const header = ["Name", "Company", "Type", "Date Contacted", "Status", "Notes", "Next Action"];
-    const lines = rows.map(r => [r.name, r.company, r.type, r.dateContacted, r.status, r.notes, r.nextAction].map(v => `"${(v || "").replace(/"/g, '""')}"`).join(","));
-    const blob = new Blob([[header.join(","), ...lines].join("\n")], { type: "text/csv" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a"); a.href = url; a.download = "partner-pipeline.csv"; a.click();
+    const header = ["Name", "Company", "Type", "Date contacted", "Status", "Notes", "Next step"];
+    // A cell that starts like a formula is quoted so a spreadsheet shows it as text.
+    const cell = (value: string) => `"${(/^[=+\-@\t\r]/.test(value) ? `'${value}` : value).replace(/"/g, '""')}"`;
+    const lines = rows.map(r => [r.name, r.company, r.type, r.dateContacted, PARTNER_STATUS_LABEL[r.status], r.notes, r.nextAction].map(v => cell(v || "")).join(","));
+    const url = URL.createObjectURL(new Blob([[header.join(","), ...lines].join("\n")], { type: "text/csv" }));
+    const a = document.createElement("a"); a.href = url; a.download = "partner-list.csv"; a.click();
     URL.revokeObjectURL(url);
   }
 
-  const EditableRow = ({ row }: { row: PartnerRow }) => {
-    const isEditing = editing === row.id;
-    if (isEditing) {
-      return (
-        <tr className="bg-muted/30">
-          {["name", "company"].map(f => (
-            <td key={f} className="px-2 py-1.5">
-              <Input className="h-7 text-xs" value={(draft as any)[f] || ""} onChange={e => setDraft(p => ({ ...p, [f]: e.target.value }))} data-testid={`input-partner-${f}`} />
-            </td>
-          ))}
-          <td className="px-2 py-1.5">
-            <Select value={draft.type || "CPA"} onValueChange={v => setDraft(p => ({ ...p, type: v as PartnerType }))}>
-              <SelectTrigger className="h-7 text-xs"><SelectValue /></SelectTrigger>
-              <SelectContent>{PARTNER_TYPES.map(t => <SelectItem key={t} value={t}>{t}</SelectItem>)}</SelectContent>
-            </Select>
-          </td>
-          <td className="px-2 py-1.5">
-            <Input type="date" className="h-7 text-xs" value={draft.dateContacted || ""} onChange={e => setDraft(p => ({ ...p, dateContacted: e.target.value }))} data-testid="input-partner-date" />
-          </td>
-          <td className="px-2 py-1.5">
-            <Select value={draft.status || "Not Contacted"} onValueChange={v => setDraft(p => ({ ...p, status: v as PartnerStatus }))}>
-              <SelectTrigger className="h-7 text-xs"><SelectValue /></SelectTrigger>
-              <SelectContent>{PARTNER_STATUSES.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-            </Select>
-          </td>
-          <td className="px-2 py-1.5">
-            <Input className="h-7 text-xs" value={draft.notes || ""} onChange={e => setDraft(p => ({ ...p, notes: e.target.value }))} placeholder="Notes" data-testid="input-partner-notes" />
-          </td>
-          <td className="px-2 py-1.5">
-            <Input className="h-7 text-xs" value={draft.nextAction || ""} onChange={e => setDraft(p => ({ ...p, nextAction: e.target.value }))} placeholder="Next action" data-testid="input-partner-next" />
-          </td>
-          <td className="px-2 py-1.5">
-            <div className="flex gap-1">
-              <Button size="sm" className="h-7 text-xs px-2" onClick={saveEdit} data-testid="button-partner-save">Save</Button>
-              <Button size="sm" variant="ghost" className="h-7 text-xs px-2" onClick={() => { setEditing(null); setDraft({}); }}>Cancel</Button>
-            </div>
-          </td>
-        </tr>
-      );
-    }
-    return (
-      <tr className="border-b hover:bg-muted/20 last:border-0" data-testid={`row-partner-${row.id}`}>
-        <td className="px-2 py-2 text-xs font-medium">{row.name}</td>
-        <td className="px-2 py-2 text-xs text-muted-foreground">{row.company}</td>
-        <td className="px-2 py-2"><Badge variant="outline" className="text-[10px]">{row.type}</Badge></td>
-        <td className="px-2 py-2 text-xs text-muted-foreground">{row.dateContacted}</td>
-        <td className="px-2 py-2"><Badge className={`text-[10px] ${STATUS_COLORS[row.status]}`}>{row.status}</Badge></td>
-        <td className="px-2 py-2 text-xs text-muted-foreground max-w-[140px] truncate" title={row.notes}>{row.notes}</td>
-        <td className="px-2 py-2 text-xs text-muted-foreground max-w-[120px] truncate" title={row.nextAction}>{row.nextAction}</td>
-        <td className="px-2 py-2">
-          <div className="flex gap-1">
-            <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => startEdit(row)} aria-label="Edit partner" data-testid={`button-partner-edit-${row.id}`}><PenLine className="h-3 w-3" /></Button>
-            <Button size="icon" variant="ghost" className="h-6 w-6 text-destructive" onClick={() => deleteRow(row.id)} aria-label="Delete partner" data-testid={`button-partner-delete-${row.id}`}><Trash2 className="h-3 w-3" /></Button>
-          </div>
-        </td>
-      </tr>
-    );
-  };
-
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between flex-wrap gap-2">
-        <div>
-          <h2 className="text-base font-semibold flex items-center gap-2"><Handshake className="h-4 w-4 text-primary" /> Partner Outreach Pipeline</h2>
-          <p className="text-xs text-muted-foreground mt-0.5">Track every CPA, bookkeeper, insurance, and lender partner prospect. Data saves in your browser.</p>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm">{rows.length === 0 ? "No partners yet." : `${count("Active Partner")} active, ${count("Sent", "Connected", "Call Booked")} in progress, ${count("Not Contacted")} not contacted.`}</p>
         <div className="flex gap-2">
-          <Button size="sm" variant="outline" onClick={exportCSV} className="gap-1.5 text-xs" data-testid="button-partner-export"><Download className="h-3.5 w-3.5" /> Export CSV</Button>
-          <Button size="sm" onClick={startAdd} className="gap-1.5 text-xs" data-testid="button-partner-add"><PlusCircle className="h-3.5 w-3.5" /> Add Partner</Button>
+          <Button variant="outline" className="min-h-11" onClick={exportCSV} disabled={rows.length === 0} data-testid="button-partner-export">Export CSV</Button>
+          <Button className="min-h-11" disabled={!!editing} onClick={() => setEditing({ id: generateId(), name: "", company: "", type: "CPA", dateContacted: "", status: "Not Contacted", notes: "", nextAction: "" })} data-testid="button-partner-add">Add partner</Button>
         </div>
       </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        {[
-          { label: "Active Partners", value: summary.active, color: "text-green-600 dark:text-green-400" },
-          { label: "In Pipeline", value: summary.pipeline, color: "text-blue-600 dark:text-blue-400" },
-          { label: "Not Contacted", value: summary.notContacted, color: "text-muted-foreground" },
-        ].map(stat => (
-          <Card key={stat.label}><CardContent className="pt-4 pb-3 text-center">
-            <div className={`text-2xl font-bold ${stat.color}`}>{stat.value}</div>
-            <div className="text-xs text-muted-foreground">{stat.label}</div>
-          </CardContent></Card>
-        ))}
-      </div>
-
-      <Card>
-        <CardContent className="pt-4 overflow-x-auto">
-          <table className="w-full text-xs min-w-[700px]">
-            <thead>
-              <tr className="border-b">
-                {["Partner Name", "Company", "Type", "Date Contacted", "Status", "Notes", "Next Action", ""].map(h => (
-                  <th key={h} className="text-left px-2 py-2 font-semibold text-muted-foreground">{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {adding && (
-                <tr className="bg-muted/30 border-b">
-                  {["name", "company"].map(f => (
-                    <td key={f} className="px-2 py-1.5">
-                      <Input className="h-7 text-xs" placeholder={f === "name" ? "Partner name*" : "Company"} value={(draft as any)[f] || ""} onChange={e => setDraft(p => ({ ...p, [f]: e.target.value }))} data-testid={`input-new-partner-${f}`} />
-                    </td>
-                  ))}
-                  <td className="px-2 py-1.5">
-                    <Select value={draft.type || "CPA"} onValueChange={v => setDraft(p => ({ ...p, type: v as PartnerType }))}>
-                      <SelectTrigger className="h-7 text-xs"><SelectValue /></SelectTrigger>
-                      <SelectContent>{PARTNER_TYPES.map(t => <SelectItem key={t} value={t}>{t}</SelectItem>)}</SelectContent>
-                    </Select>
-                  </td>
-                  <td className="px-2 py-1.5">
-                    <Input type="date" className="h-7 text-xs" value={draft.dateContacted || ""} onChange={e => setDraft(p => ({ ...p, dateContacted: e.target.value }))} data-testid="input-new-partner-date" />
-                  </td>
-                  <td className="px-2 py-1.5">
-                    <Select value={draft.status || "Not Contacted"} onValueChange={v => setDraft(p => ({ ...p, status: v as PartnerStatus }))}>
-                      <SelectTrigger className="h-7 text-xs"><SelectValue /></SelectTrigger>
-                      <SelectContent>{PARTNER_STATUSES.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-                    </Select>
-                  </td>
-                  <td className="px-2 py-1.5"><Input className="h-7 text-xs" placeholder="Notes" value={draft.notes || ""} onChange={e => setDraft(p => ({ ...p, notes: e.target.value }))} /></td>
-                  <td className="px-2 py-1.5"><Input className="h-7 text-xs" placeholder="Next action" value={draft.nextAction || ""} onChange={e => setDraft(p => ({ ...p, nextAction: e.target.value }))} /></td>
-                  <td className="px-2 py-1.5">
-                    <div className="flex gap-1">
-                      <Button size="sm" className="h-7 text-xs px-2" onClick={saveAdd} data-testid="button-new-partner-save">Add</Button>
-                      <Button size="sm" variant="ghost" className="h-7 text-xs px-2" onClick={() => { setAdding(false); setDraft({}); }}>Cancel</Button>
-                    </div>
-                  </td>
-                </tr>
-              )}
-              {rows.length === 0 && !adding ? (
-                <tr><td colSpan={8} className="px-2 py-8 text-center text-muted-foreground text-xs">No partners yet. Click "Add Partner" to start tracking your outreach pipeline.</td></tr>
-              ) : (
-                rows.map(row => <EditableRow key={row.id} row={row} />)
-              )}
-            </tbody>
-          </table>
-        </CardContent>
-      </Card>
+      {editing && <PartnerForm key={editing.id} start={editing} existing={existing} onSave={save} onCancel={() => setEditing(null)} />}
+      {rows.length === 0 && !editing ? <p className="text-sm text-muted-foreground">Add the accountants, bookkeepers, insurers and lenders you want to work with.</p> : (
+        <ul className="divide-y">{rows.map(row => (
+          <li key={row.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-3" data-testid={`row-partner-${row.id}`}>
+            <div className="min-w-0 flex-1 basis-64">
+              <p className="break-words text-sm font-medium">{row.name}{row.company && <span className="font-normal text-muted-foreground"> · {row.company}</span>}</p>
+              <p className="text-xs text-muted-foreground">{row.type} · {PARTNER_STATUS_LABEL[row.status]} · {row.dateContacted ? `Contacted ${formatBusinessDate(row.dateContacted)}` : "No contact date"}</p>
+              {row.nextAction && <p className="mt-1 break-words text-sm">Next: {row.nextAction}</p>}
+              {row.notes && <p className="mt-1 whitespace-pre-wrap break-words text-sm text-muted-foreground">{row.notes}</p>}
+            </div>
+            <div className="flex gap-2">
+              <Button variant="ghost" className="min-h-11" onClick={() => setEditing(row)} disabled={!!editing} aria-label={`Edit ${row.name}`} data-testid={`button-partner-edit-${row.id}`}>Edit</Button>
+              <Button variant="ghost" className="min-h-11 text-destructive" onClick={() => setDeleting(row)} disabled={!!editing} aria-label={`Delete ${row.name}`} data-testid={`button-partner-delete-${row.id}`}>Delete</Button>
+            </div>
+          </li>))}</ul>
+      )}
+      <ConfirmDialog open={!!deleting} title="Delete this partner?" description={`${deleting?.name} and the notes are removed from this browser. This cannot be undone.`} confirmLabel="Delete partner" destructive onConfirm={() => { setRows(prev => prev.filter(r => r.id !== deleting?.id)); setDeleting(null); toast({ title: "Partner deleted" }); }} onClose={() => setDeleting(null)} testId="dialog-delete-partner" />
     </div>
   );
 }
@@ -1144,69 +965,42 @@ function ContentRepurposingTab() {
   function toggle(id: string) {
     const next = { ...completed, [id]: !completed[id] };
     setCompleted(next);
-    localStorage.setItem(LS_REPURPOSE_WEEK, JSON.stringify({ week: getWeekKey(), items: next }));
+    saveLocal(LS_REPURPOSE_WEEK, { week: getWeekKey(), items: next });
   }
 
   function resetAll() {
     setCompleted({});
-    localStorage.setItem(LS_REPURPOSE_WEEK, JSON.stringify({ week: getWeekKey(), items: {} }));
-    toast({ title: "Checklist reset for this week" });
+    saveLocal(LS_REPURPOSE_WEEK, { week: getWeekKey(), items: {} });
+    toast({ title: "Checks cleared" });
   }
 
+  const [resetting, setResetting] = useState(false);
   const doneCount = Object.values(completed).filter(Boolean).length;
   const total = CONTENT_OUTPUTS.length;
 
   return (
     <div className="space-y-5">
-      <div className="flex items-start justify-between flex-wrap gap-2">
-        <div>
-          <h2 className="text-base font-semibold flex items-center gap-2"><Repeat2 className="h-4 w-4 text-primary" /> Content Repurposing Workflow</h2>
-          <p className="text-xs text-muted-foreground mt-0.5">One merchant statement review → 8 content outputs. Work through this list each week.</p>
-        </div>
-        <div className="flex items-center gap-3">
-          <Badge variant={doneCount === total ? "default" : "secondary"} className="text-xs">{doneCount}/{total} done this week</Badge>
-          <Button size="sm" variant="outline" onClick={resetAll} className="gap-1.5 text-xs" data-testid="button-repurpose-reset"><RefreshCw className="h-3.5 w-3.5" /> Reset Week</Button>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm">{doneCount} of {total} done this week</p>
+        <Button variant="outline" className="min-h-11" onClick={() => setResetting(true)} disabled={doneCount === 0} data-testid="button-repurpose-reset">Clear this week</Button>
       </div>
+      <p className="text-sm text-muted-foreground">Start with one real statement review. Take out the merchant's name and numbers that identify them, then replace the words in [BRACKETS] before you copy.</p>
+      <ConfirmDialog open={resetting} title="Clear this week's checks?" description="Every item goes back to not done." confirmLabel="Clear checks" onConfirm={() => { setResetting(false); resetAll(); }} onClose={() => setResetting(false)} testId="dialog-clear-repurpose" />
 
-      <div className="flex gap-3 p-4 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-900/20">
-        <Info className="h-4 w-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
-        <p className="text-xs text-blue-700 dark:text-blue-400">
-          <strong>The workflow:</strong> Start with one real merchant statement review (anonymize the numbers). Use the real savings figure — e.g. "$640/month". Fill in the <code className="bg-blue-100 dark:bg-blue-800 px-1 rounded">[PLACEHOLDERS]</code> in each template, then tick it off as you create the asset.
-        </p>
-      </div>
-
-      <Progress value={Math.round((doneCount / total) * 100)} className="h-2" />
-
-      <div className="space-y-3">
-        {CONTENT_OUTPUTS.map((output, i) => {
+      <ul className="divide-y">
+        {CONTENT_OUTPUTS.map(output => {
           const done = !!completed[output.id];
           return (
-            <div key={output.id} className={`border rounded-lg overflow-hidden transition-colors ${done ? "opacity-70" : ""}`} data-testid={`repurpose-item-${output.id}`}>
-              <div className="flex items-center gap-3 p-3 hover:bg-muted/20">
-                <button
-                  className={`h-5 w-5 rounded border flex items-center justify-center shrink-0 transition-colors ${done ? "bg-green-500 border-green-500" : "border-muted-foreground/40 hover:border-green-400"}`}
-                  onClick={() => toggle(output.id)}
-                  aria-label={`Mark ${output.label} as done`}
-                  data-testid={`check-repurpose-${output.id}`}
-                >
-                  {done && <CheckCircle2 className="h-3.5 w-3.5 text-white" />}
-                </button>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-semibold text-muted-foreground w-5">{i + 1}.</span>
-                    <span className={`text-sm font-medium ${done ? "line-through text-muted-foreground" : ""}`}>{output.label}</span>
-                    <Badge variant="outline" className="text-[10px]">{output.format}</Badge>
-                  </div>
-                </div>
+            <li key={output.id} className="py-3" data-testid={`repurpose-item-${output.id}`}>
+              <div className="flex items-center gap-1">
+                <label className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center"><Checkbox checked={done} onCheckedChange={() => toggle(output.id)} aria-label={`Done: ${output.label}`} data-testid={`check-repurpose-${output.id}`} /></label>
+                <p className={`min-w-0 flex-1 text-sm font-medium ${done ? "text-muted-foreground line-through" : ""}`}>{output.label} <span className="font-normal text-muted-foreground">{output.format}</span></p>
               </div>
-              <div className="border-t bg-muted/10 px-3 pb-3 pt-2">
-                <CopyBlock text={output.template} label="Template — fill in [PLACEHOLDERS] then copy" />
-              </div>
-            </div>
+              <CopyBlock text={output.template} label={`${output.label} text`} />
+            </li>
           );
         })}
-      </div>
+      </ul>
     </div>
   );
 }
@@ -1218,15 +1012,15 @@ function ContentRepurposingTab() {
 const LS_WEEKLY_REVIEW = "gp_weekly_review_v1";
 
 const REVIEW_CHECKLIST = [
-  { id: "pull-report", label: "Pull lead source report", link: "/dashboard/reporting", linkLabel: "Open Reporting" },
-  { id: "channel-check", label: "Review which channels fired vs. missed this week" },
-  { id: "signup-log", label: "Log this week's actual signups vs. target" },
-  { id: "top-channel", label: "Pick next week's #1 focus channel" },
-  { id: "follow-ups", label: "Assign any follow-up tasks in the CRM", link: "/dashboard/tasks", linkLabel: "Open Tasks" },
-  { id: "partner-update", label: "Update at least 3 rows in the Partner Pipeline tab" },
-  { id: "content-check", label: "Verify content repurposing checklist is on track" },
-  { id: "review-request", label: "Send at least 1 personal review request to a happy merchant" },
-  { id: "scorecard-update", label: "Fill in This Week Actual numbers in the Scorecard tab" },
+  { id: "pull-report", label: "Look at the lead source report", link: "/dashboard/reporting", linkLabel: "Open reports" },
+  { id: "channel-check", label: "Check which channels hit or missed their target" },
+  { id: "signup-log", label: "Write down this week's signups" },
+  { id: "top-channel", label: "Choose next week's main channel" },
+  { id: "follow-ups", label: "Assign any follow-up tasks in the CRM", link: "/dashboard/tasks", linkLabel: "Open tasks" },
+  { id: "partner-update", label: "Update at least 3 partners in the Partners tab" },
+  { id: "content-check", label: "Check progress in the Content reuse tab" },
+  { id: "review-request", label: "Ask at least 1 happy merchant for a review" },
+  { id: "scorecard-update", label: "Fill in this week's numbers in the Scorecard tab" },
 ];
 
 interface WeekReview {
@@ -1275,7 +1069,7 @@ function WeeklyReviewTab() {
     const next = history.filter(w => w.weekKey !== weekKey);
     next.unshift(updated);
     setHistory(next);
-    localStorage.setItem(LS_WEEKLY_REVIEW, JSON.stringify(next));
+    saveLocal(LS_WEEKLY_REVIEW, next);
   }
 
   function toggleCheck(id: string) {
@@ -1284,103 +1078,48 @@ function WeeklyReviewTab() {
 
   function completeReview() {
     updateCurrent({ completedAt: new Date().toISOString() });
-    toast({ title: "Weekly review saved ✓", description: "Great work. See you next week!" });
+    toast({ title: "Review finished", description: "It is kept in this browser." });
   }
 
   const checkedCount = REVIEW_CHECKLIST.filter(i => current.checklistDone[i.id]).length;
-  const pct = Math.round((checkedCount / REVIEW_CHECKLIST.length) * 100);
   const pastWeeks = history.filter(w => w.weekKey !== weekKey).slice(0, 4);
 
   return (
     <div className="space-y-5">
-      <div>
-        <h2 className="text-base font-semibold flex items-center gap-2"><ListChecks className="h-4 w-4 text-primary" /> Weekly Review — 15 Minutes</h2>
-        <p className="text-xs text-muted-foreground mt-0.5">Run this every Friday (or Monday morning). Consistency is the growth lever. Data saves in your browser.</p>
-      </div>
-
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <Card>
-          <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><ClipboardCheck className="h-4 w-4" /> This Week — {current.weekLabel}</CardTitle></CardHeader>
-          <CardContent className="space-y-3">
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-xs text-muted-foreground">Review checklist</span>
-              <Badge variant={pct === 100 ? "default" : "secondary"} className="text-xs">{checkedCount}/{REVIEW_CHECKLIST.length}</Badge>
-            </div>
-            <Progress value={pct} className="h-1.5 mb-2" />
-            <div className="space-y-1.5">
+        <div className="space-y-3">
+            <h3 className="text-sm font-semibold">This week, {current.weekLabel}</h3>
+            <p className="text-sm text-muted-foreground">{checkedCount} of {REVIEW_CHECKLIST.length} checked</p>
+            <ul>
               {REVIEW_CHECKLIST.map(item => (
-                <div key={item.id} className="flex items-center gap-2.5" data-testid={`review-item-${item.id}`}>
-                  <button
-                    className={`h-4.5 w-4.5 rounded border flex items-center justify-center shrink-0 transition-colors ${current.checklistDone[item.id] ? "bg-green-500 border-green-500" : "border-muted-foreground/40 hover:border-green-400"}`}
-                    onClick={() => toggleCheck(item.id)}
-                    aria-label={`Check ${item.label}`}
-                    data-testid={`check-review-${item.id}`}
-                    style={{ minWidth: 18, minHeight: 18 }}
-                  >
-                    {current.checklistDone[item.id] && <CheckCircle2 className="h-3 w-3 text-white" />}
-                  </button>
-                  <span className={`text-xs flex-1 ${current.checklistDone[item.id] ? "line-through text-muted-foreground" : ""}`}>{item.label}</span>
-                  {item.link && (
-                    <Link href={item.link}>
-                      <span className="text-[10px] text-primary hover:underline whitespace-nowrap">{item.linkLabel}</span>
-                    </Link>
-                  )}
-                </div>
+                <li key={item.id} className="flex flex-wrap items-center gap-x-1" data-testid={`review-item-${item.id}`}>
+                  <label className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-3 text-sm">
+                    <Checkbox checked={!!current.checklistDone[item.id]} onCheckedChange={() => toggleCheck(item.id)} data-testid={`check-review-${item.id}`} />
+                    <span className={current.checklistDone[item.id] ? "text-muted-foreground line-through" : ""}>{item.label}</span>
+                  </label>
+                  {item.link && <Link href={item.link} className="inline-flex min-h-11 items-center text-sm text-primary underline underline-offset-2">{item.linkLabel}</Link>}
+                </li>
               ))}
+            </ul>
+            <div className="grid grid-cols-2 gap-3 border-t pt-3">
+              <label className="grid gap-1 text-sm font-medium">Signups wanted<Input className="min-h-11" inputMode="numeric" maxLength={9} value={current.signupsTarget} onChange={e => updateCurrent({ signupsTarget: e.target.value })} data-testid="input-review-target" /></label>
+              <label className="grid gap-1 text-sm font-medium">Signups this week<Input className="min-h-11" inputMode="numeric" maxLength={9} value={current.signupsActual} onChange={e => updateCurrent({ signupsActual: e.target.value })} data-testid="input-review-actual" /></label>
             </div>
-
-            <div className="grid grid-cols-2 gap-2 pt-2 border-t">
-              <div>
-                <label className="text-xs font-medium text-muted-foreground">Signups Target</label>
-                <Input className="h-7 text-xs mt-1" placeholder="e.g. 50" value={current.signupsTarget} onChange={e => updateCurrent({ signupsTarget: e.target.value })} data-testid="input-review-target" />
-              </div>
-              <div>
-                <label className="text-xs font-medium text-muted-foreground">Signups Actual</label>
-                <Input className="h-7 text-xs mt-1" placeholder="e.g. 38" value={current.signupsActual} onChange={e => updateCurrent({ signupsActual: e.target.value })} data-testid="input-review-actual" />
-              </div>
-            </div>
-            <div>
-              <label className="text-xs font-medium text-muted-foreground">Next Week's #1 Focus Channel</label>
-              <Input className="h-7 text-xs mt-1" placeholder="e.g. LinkedIn, Partner Outreach, Blog..." value={current.focusChannel} onChange={e => updateCurrent({ focusChannel: e.target.value })} data-testid="input-review-focus" />
-            </div>
-            <div>
-              <label className="text-xs font-medium text-muted-foreground">Notes & Follow-ups</label>
-              <Textarea className="text-xs mt-1" rows={4} placeholder="What worked? What missed? What's the #1 thing to fix next week?" value={current.notes} onChange={e => updateCurrent({ notes: e.target.value })} data-testid="input-review-notes" />
-            </div>
-            <Button className="w-full gap-2 text-xs" onClick={completeReview} data-testid="button-review-complete">
-              <CheckCircle2 className="h-3.5 w-3.5" /> Mark Review Complete
-            </Button>
-          </CardContent>
-        </Card>
+            <label className="grid gap-1 text-sm font-medium">Main channel for next week<Input className="min-h-11" maxLength={200} value={current.focusChannel} onChange={e => updateCurrent({ focusChannel: e.target.value })} data-testid="input-review-focus" /></label>
+            <label className="grid gap-1 text-sm font-medium">Notes<Textarea rows={4} maxLength={4000} placeholder="What worked, what did not, and what to fix next week" value={current.notes} onChange={e => updateCurrent({ notes: e.target.value })} data-testid="input-review-notes" /></label>
+            <Button className="min-h-11" onClick={completeReview} data-testid="button-review-complete">Finish review</Button>
+            {current.completedAt && <p className="text-sm text-muted-foreground">Finished {formatBusinessDate(current.completedAt)}.</p>}
+        </div>
 
         <div className="space-y-3">
-          <h3 className="text-sm font-semibold text-muted-foreground">Last 4 Weeks</h3>
-          {pastWeeks.length === 0 ? (
-            <Card><CardContent className="pt-6 pb-6 text-center text-xs text-muted-foreground">No past reviews yet. Complete your first review to see history here.</CardContent></Card>
-          ) : (
-            pastWeeks.map(w => {
-              const done = REVIEW_CHECKLIST.filter(i => w.checklistDone[i.id]).length;
-              const pctW = Math.round((done / REVIEW_CHECKLIST.length) * 100);
-              return (
-                <Card key={w.weekKey} data-testid={`past-review-${w.weekKey}`}>
-                  <CardContent className="pt-3 pb-3 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold">{w.weekLabel}</span>
-                      <div className="flex items-center gap-2">
-                        {w.completedAt && <Badge className="text-[10px] bg-green-500 text-white">Completed</Badge>}
-                        <Badge variant="secondary" className="text-[10px]">{done}/{REVIEW_CHECKLIST.length} checks</Badge>
-                      </div>
-                    </div>
-                    <Progress value={pctW} className="h-1" />
-                    <div className="grid grid-cols-2 gap-2 text-xs text-muted-foreground">
-                      {w.signupsActual && <span>Signups: <strong className="text-foreground">{w.signupsActual}</strong> / {w.signupsTarget || "?"}</span>}
-                      {w.focusChannel && <span>Focus: <strong className="text-foreground">{w.focusChannel}</strong></span>}
-                    </div>
-                    {w.notes && <p className="text-xs text-muted-foreground line-clamp-2">{w.notes}</p>}
-                  </CardContent>
-                </Card>
-              );
-            })
+          <h3 className="text-sm font-semibold">Earlier weeks</h3>
+          {pastWeeks.length === 0 ? <p className="text-sm text-muted-foreground">No earlier reviews in this browser.</p> : (
+            <ul className="divide-y">{pastWeeks.map(w => (
+              <li key={w.weekKey} className="space-y-1 py-3 text-sm" data-testid={`past-review-${w.weekKey}`}>
+                <p className="font-medium">{w.weekLabel} <span className="font-normal text-muted-foreground">{w.completedAt ? "Finished" : "Not finished"}, {REVIEW_CHECKLIST.filter(i => w.checklistDone[i.id]).length} of {REVIEW_CHECKLIST.length} checked</span></p>
+                <p className="text-muted-foreground">Signups: {w.signupsActual || "not recorded"}{w.signupsTarget && ` of ${w.signupsTarget} wanted`}{w.focusChannel && ` · Main channel: ${w.focusChannel}`}</p>
+                {w.notes && <p className="line-clamp-3 whitespace-pre-wrap break-words text-muted-foreground">{w.notes}</p>}
+              </li>))}</ul>
           )}
         </div>
       </div>
@@ -1399,442 +1138,187 @@ interface ChannelRow {
   channel: string;
   owner: string;
   weeklyTarget: number;
-  weeks: number[];
+  /** The last four weeks, oldest first. null means no number was entered. */
+  weeks: (number | null)[];
 }
 
 const DEFAULT_CHANNELS: ChannelRow[] = [
-  { id: "linkedin", channel: "LinkedIn", owner: "", weeklyTarget: 3, weeks: [0, 0, 0, 0] },
-  { id: "reddit", channel: "Reddit / Quora", owner: "", weeklyTarget: 10, weeks: [0, 0, 0, 0] },
-  { id: "blog", channel: "Blog Posts", owner: "", weeklyTarget: 2, weeks: [0, 0, 0, 0] },
-  { id: "youtube", channel: "YouTube", owner: "", weeklyTarget: 1, weeks: [0, 0, 0, 0] },
-  { id: "haro", channel: "HARO / PR", owner: "", weeklyTarget: 3, weeks: [0, 0, 0, 0] },
-  { id: "partner", channel: "Partner Outreach", owner: "", weeklyTarget: 10, weeks: [0, 0, 0, 0] },
-  { id: "reviews", channel: "Review Requests", owner: "", weeklyTarget: 3, weeks: [0, 0, 0, 0] },
-  { id: "gbp", channel: "Google Business Profile", owner: "", weeklyTarget: 1, weeks: [0, 0, 0, 0] },
-  { id: "newsletter", channel: "Newsletter", owner: "", weeklyTarget: 1, weeks: [0, 0, 0, 0] },
+  { id: "linkedin", channel: "LinkedIn", owner: "", weeklyTarget: 3, weeks: [null, null, null, null] },
+  { id: "reddit", channel: "Reddit / Quora", owner: "", weeklyTarget: 10, weeks: [null, null, null, null] },
+  { id: "blog", channel: "Blog Posts", owner: "", weeklyTarget: 2, weeks: [null, null, null, null] },
+  { id: "youtube", channel: "YouTube", owner: "", weeklyTarget: 1, weeks: [null, null, null, null] },
+  { id: "haro", channel: "HARO / PR", owner: "", weeklyTarget: 3, weeks: [null, null, null, null] },
+  { id: "partner", channel: "Partner Outreach", owner: "", weeklyTarget: 10, weeks: [null, null, null, null] },
+  { id: "reviews", channel: "Review Requests", owner: "", weeklyTarget: 3, weeks: [null, null, null, null] },
+  { id: "gbp", channel: "Google Business Profile", owner: "", weeklyTarget: 1, weeks: [null, null, null, null] },
+  { id: "newsletter", channel: "Newsletter", owner: "", weeklyTarget: 1, weeks: [null, null, null, null] },
 ];
 
-function getMondayKey() {
-  const d = new Date();
-  const day = d.getDay();
-  const diff = d.getDate() - day + (day === 0 ? -6 : 1);
-  const monday = new Date(d.setDate(diff));
-  return monday.toISOString().slice(0, 10);
+/** Monday of the week that contains `day`, as a calendar date where the reader is. */
+export function mondayOf(day: Date): string {
+  const monday = new Date(day.getFullYear(), day.getMonth(), day.getDate() - ((day.getDay() + 6) % 7), 12);
+  return `${monday.getFullYear()}-${String(monday.getMonth() + 1).padStart(2, "0")}-${String(monday.getDate()).padStart(2, "0")}`;
 }
 
-function getStatusColor(actual: number, target: number) {
-  if (target === 0) return "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400";
-  const ratio = actual / target;
-  if (ratio >= 1) return "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300";
-  if (ratio >= 0.6) return "bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-300";
-  return "bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400";
+/** Moves the four stored weeks on by as many weeks as have passed, leaving weeks nobody filled in empty. */
+export function shiftWeeks(weeks: readonly (number | null)[], savedMonday: string | undefined, monday: string): (number | null)[] {
+  const passed = savedMonday ? Math.round((Date.parse(monday) - Date.parse(savedMonday)) / 604_800_000) : 1;
+  const steps = Number.isFinite(passed) ? Math.min(4, Math.max(0, passed)) : 1;
+  return [...weeks, ...Array<null>(steps).fill(null)].slice(-4).map(value => value ?? null);
 }
 
-function getStatusLabel(actual: number, target: number) {
-  if (target === 0) return "—";
-  const ratio = actual / target;
-  if (ratio >= 1) return "On Track";
-  if (ratio >= 0.6) return "Behind";
-  return "Off Track";
-}
-
-function Sparkline({ weeks, target }: { weeks: number[]; target: number }) {
-  const max = Math.max(target, ...weeks, 1);
-  const w = 60; const h = 24; const pts = weeks.length;
-  const points = weeks.map((v, i) => {
-    const x = (i / (pts - 1)) * w;
-    const y = h - (v / max) * h;
-    return `${x},${y}`;
-  }).join(" ");
-  return (
-    <svg width={w} height={h} className="overflow-visible">
-      <polyline points={points} fill="none" stroke="currentColor" strokeWidth="1.5" className="text-primary opacity-60" />
-      {weeks.map((v, i) => (
-        <circle key={i} cx={(i / (pts - 1)) * w} cy={h - (v / max) * h} r="2" className={v >= target ? "fill-green-500" : v >= target * 0.6 ? "fill-yellow-500" : "fill-red-500"} />
-      ))}
-    </svg>
-  );
+function channelStatus(actual: number | null, target: number) {
+  if (target <= 0) return "No target";
+  if (actual === null) return "No number yet";
+  return actual >= target ? "On target" : "Below target";
 }
 
 function ScorecardTab() {
-  const { toast } = useToast();
-  const mondayKey = getMondayKey();
+  const mondayKey = mondayOf(new Date());
 
   const [channels, setChannels] = useState<ChannelRow[]>(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem(LS_SCORECARD) || "{}");
-      if (saved.mondayKey === mondayKey) return saved.channels;
-      if (saved.channels) {
-        const shifted = (saved.channels as ChannelRow[]).map(c => ({
-          ...c, weeks: [c.weeks[1] || 0, c.weeks[2] || 0, c.weeks[3] || 0, 0],
-        }));
-        return shifted;
-      }
-      return DEFAULT_CHANNELS;
-    } catch { return DEFAULT_CHANNELS; }
+    const saved = readLocal<{ mondayKey?: string; channels?: ChannelRow[] }>(LS_SCORECARD, {});
+    if (!Array.isArray(saved.channels)) return DEFAULT_CHANNELS;
+    // Earlier versions stored 0 for weeks nobody filled in, so a row of only zeros was never used.
+    return saved.channels.map(c => ({ ...c, weeks: shiftWeeks(c.weeks.every(v => v === 0) ? [null, null, null, null] : c.weeks, saved.mondayKey, mondayKey) }));
   });
 
-  useEffect(() => {
-    localStorage.setItem(LS_SCORECARD, JSON.stringify({ mondayKey, channels }));
-  }, [channels, mondayKey]);
+  useEffect(() => { saveLocal(LS_SCORECARD, { mondayKey, channels }); }, [channels, mondayKey]);
 
-  function update(id: string, field: keyof ChannelRow, value: string | number) {
-    setChannels(prev => prev.map(c => c.id === id ? { ...c, [field]: value } : c));
-  }
-
-  function updateThisWeek(id: string, value: number) {
-    setChannels(prev => prev.map(c => {
-      if (c.id !== id) return c;
-      const weeks = [...c.weeks];
-      weeks[3] = value;
-      return { ...c, weeks };
-    }));
-  }
-
-  function resetWeek() {
-    setChannels(prev => prev.map(c => ({ ...c, weeks: [c.weeks[1] || 0, c.weeks[2] || 0, c.weeks[3] || 0, 0] })));
-    toast({ title: "Scorecard reset for new week" });
-  }
-
-  const summary = useMemo(() => {
-    const hits = channels.filter(c => c.weeklyTarget > 0 && c.weeks[3] >= c.weeklyTarget).length;
-    const total = channels.filter(c => c.weeklyTarget > 0).length;
-    return { hits, total, pct: total > 0 ? Math.round((hits / total) * 100) : 0 };
-  }, [channels]);
-
+  const update = (id: string, change: (row: ChannelRow) => ChannelRow) => setChannels(prev => prev.map(c => c.id === id ? change(c) : c));
+  const [clearing, setClearing] = useState(false);
+  const withTarget = channels.filter(c => c.weeklyTarget > 0);
+  const entered = withTarget.filter(c => c.weeks[3] !== null);
+  const onTarget = entered.filter(c => c.weeks[3]! >= c.weeklyTarget).length;
   const weekLabels = Array.from({ length: 4 }, (_, i) => {
-    const d = new Date(mondayKey);
+    const d = new Date(`${mondayKey}T12:00:00`);
     d.setDate(d.getDate() - (3 - i) * 7);
-    return i === 3 ? "This Week" : d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
   });
+  const wholeNumber = (value: string) => Math.min(99_999, Math.max(0, Math.round(Number(value) || 0)));
 
   return (
-    <div className="space-y-5">
-      <div className="flex items-start justify-between flex-wrap gap-2">
-        <div>
-          <h2 className="text-base font-semibold flex items-center gap-2"><BarChart3 className="h-4 w-4 text-primary" /> Channel Scorecard</h2>
-          <p className="text-xs text-muted-foreground mt-0.5">Ownership + weekly targets. Resets automatically each Monday. Data saves in your browser.</p>
-        </div>
-        <Button size="sm" variant="outline" onClick={resetWeek} className="gap-1.5 text-xs" data-testid="button-scorecard-reset"><RefreshCw className="h-3.5 w-3.5" /> Reset to New Week</Button>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+      <p className="text-sm">{entered.length === 0 ? "No numbers entered for this week yet." : `${onTarget} of ${plural(entered.length, "channel")} with a number hit the target this week.${entered.length < withTarget.length ? ` ${withTarget.length - entered.length} still to fill in.` : ""}`}</p>
+        <Button variant="outline" className="min-h-11" disabled={channels.every(c => c.weeks[3] === null)} onClick={() => setClearing(true)} data-testid="button-scorecard-reset">Clear this week</Button>
       </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <Card><CardContent className="pt-4 pb-3 text-center">
-          <div className={`text-2xl font-bold ${summary.pct >= 80 ? "text-green-600" : summary.pct >= 50 ? "text-yellow-600" : "text-red-600"}`}>{summary.pct}%</div>
-          <div className="text-xs text-muted-foreground">Targets Hit This Week</div>
-        </CardContent></Card>
-        <Card><CardContent className="pt-4 pb-3 text-center">
-          <div className="text-2xl font-bold text-green-600">{summary.hits}</div>
-          <div className="text-xs text-muted-foreground">Channels On Track</div>
-        </CardContent></Card>
-        <Card><CardContent className="pt-4 pb-3 text-center">
-          <div className="text-2xl font-bold text-muted-foreground">{summary.total - summary.hits}</div>
-          <div className="text-xs text-muted-foreground">Channels Behind</div>
-        </CardContent></Card>
-      </div>
-
-      <Progress value={summary.pct} className="h-2.5" />
-
-      <Card>
-        <CardContent className="pt-4 overflow-x-auto">
-          <table className="w-full text-xs min-w-[700px]">
-            <thead>
-              <tr className="border-b">
-                <th className="text-left px-2 py-2 font-semibold text-muted-foreground">Channel</th>
-                <th className="text-left px-2 py-2 font-semibold text-muted-foreground">Owner</th>
-                <th className="text-left px-2 py-2 font-semibold text-muted-foreground">Weekly Target</th>
-                {weekLabels.map((label, i) => (
-                  <th key={i} className={`text-left px-2 py-2 font-semibold ${i === 3 ? "text-foreground" : "text-muted-foreground"}`}>{label}</th>
-                ))}
-                <th className="text-left px-2 py-2 font-semibold text-muted-foreground">Status</th>
-                <th className="text-left px-2 py-2 font-semibold text-muted-foreground">Trend</th>
-              </tr>
-            </thead>
-            <tbody>
-              {channels.map(c => {
-                const thisWeek = c.weeks[3];
-                const statusColor = getStatusColor(thisWeek, c.weeklyTarget);
-                const statusLabel = getStatusLabel(thisWeek, c.weeklyTarget);
-                return (
-                  <tr key={c.id} className="border-b last:border-0 hover:bg-muted/20" data-testid={`scorecard-row-${c.id}`}>
-                    <td className="px-2 py-2 font-medium">{c.channel}</td>
-                    <td className="px-2 py-1.5">
-                      <Input
-                        className="h-7 text-xs w-24"
-                        placeholder="Owner"
-                        value={c.owner}
-                        onChange={e => update(c.id, "owner", e.target.value)}
-                        data-testid={`input-owner-${c.id}`}
-                      />
-                    </td>
-                    <td className="px-2 py-1.5">
-                      <Input
-                        type="number"
-                        className="h-7 text-xs w-16"
-                        min={0}
-                        value={c.weeklyTarget}
-                        onChange={e => update(c.id, "weeklyTarget", Number(e.target.value))}
-                        data-testid={`input-target-${c.id}`}
-                      />
-                    </td>
-                    {c.weeks.slice(0, 3).map((v, i) => (
-                      <td key={i} className="px-2 py-2 text-muted-foreground">{v}</td>
-                    ))}
-                    <td className="px-2 py-1.5">
-                      <Input
-                        type="number"
-                        className="h-7 text-xs w-16 font-semibold"
-                        min={0}
-                        value={thisWeek}
-                        onChange={e => updateThisWeek(c.id, Number(e.target.value))}
-                        data-testid={`input-actual-${c.id}`}
-                      />
-                    </td>
-                    <td className="px-2 py-2">
-                      <Badge className={`text-[10px] ${statusColor}`}>{statusLabel}</Badge>
-                    </td>
-                    <td className="px-2 py-2">
-                      <Sparkline weeks={c.weeks} target={c.weeklyTarget} />
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </CardContent>
-      </Card>
+      <ConfirmDialog open={clearing} title="Clear this week's numbers?" description="Targets, owners and earlier weeks stay." confirmLabel="Clear numbers" onConfirm={() => { setClearing(false); setChannels(prev => prev.map(c => ({ ...c, weeks: [...c.weeks.slice(0, 3), null] }))); }} onClose={() => setClearing(false)} testId="dialog-clear-scorecard" />
+      <ul className="divide-y">
+        {channels.map(c => (
+          <li key={c.id} className="grid grid-cols-2 items-end gap-3 py-3 lg:grid-cols-[minmax(0,1.4fr)_9rem_7rem_7rem_minmax(0,1.6fr)]" data-testid={`scorecard-row-${c.id}`}>
+            <div className="col-span-2 lg:col-span-1 lg:self-center"><p className="text-sm font-medium">{c.channel}</p><p className="text-xs text-muted-foreground">{channelStatus(c.weeks[3], c.weeklyTarget)}</p></div>
+            <label className="col-span-2 grid gap-1 text-xs text-muted-foreground sm:col-span-1">Owner<Input className="min-h-11" maxLength={80} value={c.owner} aria-label={`Owner of ${c.channel}`} onChange={e => update(c.id, row => ({ ...row, owner: e.target.value }))} data-testid={`input-owner-${c.id}`} /></label>
+            <label className="grid gap-1 text-xs text-muted-foreground">Target a week<Input type="number" inputMode="numeric" min={0} className="min-h-11" value={c.weeklyTarget} aria-label={`Weekly target for ${c.channel}`} onChange={e => update(c.id, row => ({ ...row, weeklyTarget: wholeNumber(e.target.value) }))} data-testid={`input-target-${c.id}`} /></label>
+            <label className="grid gap-1 text-xs text-muted-foreground">This week<Input type="number" inputMode="numeric" min={0} className="min-h-11" value={c.weeks[3] ?? ""} aria-label={`This week for ${c.channel}`} onChange={e => update(c.id, row => ({ ...row, weeks: [...row.weeks.slice(0, 3), e.target.value === "" ? null : wholeNumber(e.target.value)] }))} data-testid={`input-actual-${c.id}`} /></label>
+            <p className="col-span-2 text-xs text-muted-foreground lg:col-span-1 lg:self-center">{c.weeks.slice(0, 3).every(v => v === null) ? "No earlier numbers" : c.weeks.slice(0, 3).map((v, i) => `${weekLabels[i]}: ${v ?? "–"}`).join(", ")}</p>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
 
 // ─── Main page ────────────────────────────────────────────────────────────────
 
+const LS_TASKS = "gp_task_checks_v1";
+
 export default function GrowthPlaybook() {
-  const [checked, setChecked] = useState<Record<string, boolean>>({});
+  const [checked, setChecked] = useState<Record<string, boolean>>(() => readLocal(LS_TASKS, {}));
+
+  useEffect(() => { saveLocal(LS_TASKS, checked); }, [checked]);
 
   function toggle(id: string) {
     setChecked(prev => ({ ...prev, [id]: !prev[id] }));
   }
 
   const totalTasks = useMemo(() => SECTIONS.flatMap(s => s.tasks).length, []);
-  const completedTasks = useMemo(() => Object.values(checked).filter(Boolean).length, [checked]);
+  const completedTasks = useMemo(() => SECTIONS.flatMap(s => s.tasks).filter(t => checked[t.id]).length, [checked]);
   const pct = Math.round((completedTasks / totalTasks) * 100);
 
-  const tabIds = SECTIONS.map(s => s.id);
-
   return (
-    <div className="p-6 max-w-5xl mx-auto space-y-6">
-      {/* Header */}
-      <div className="flex items-start justify-between gap-4 flex-wrap">
+    <div className="max-w-5xl mx-auto space-y-4 sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-2xl font-bold tracking-tight flex items-center gap-2">
-            <TrendingUp className="h-6 w-6 text-green-500" /> Growth Playbook
-          </h2>
-          <p className="text-muted-foreground mt-1 text-sm">
-            End-to-end organic growth plan — from zero to 1,000 signups/week. Every item is free or near-free.
-          </p>
+          <h2 className="text-2xl font-bold tracking-tight">Growth playbook</h2>
+          <p className="mt-1 text-sm text-muted-foreground">A plan for more signups that costs little or nothing. Your checks and numbers are kept in this browser only.</p>
         </div>
-        <div className="flex gap-2 flex-wrap">
-          <Button asChild variant="outline" size="sm" data-testid="btn-ghl-guide-link">
-            <Link href="/dashboard/ghl-sequence-guide">
-              <Zap className="h-4 w-4 mr-1.5" /> GHL Sequence Guide
-            </Link>
-          </Button>
-          <Button asChild variant="outline" size="sm" data-testid="btn-sequences-link">
-            <Link href="/dashboard/sequences">
-              <Mail className="h-4 w-4 mr-1.5" /> Sequences
-            </Link>
-          </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button asChild variant="outline" className="min-h-11"><Link href="/dashboard/ghl-sequence-guide" data-testid="btn-ghl-guide-link">GHL sequence guide</Link></Button>
+          <Button asChild variant="outline" className="min-h-11"><Link href="/dashboard/sequences" data-testid="btn-sequences-link">Sequences</Link></Button>
         </div>
       </div>
 
-      {/* Progress */}
-      <Card>
-        <CardContent className="pt-4 pb-3">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-sm font-semibold">Overall Progress</span>
-            <span className="text-sm text-muted-foreground">{completedTasks} / {totalTasks} tasks complete</span>
-          </div>
-          <Progress value={pct} className="h-2.5" />
-          <div className="flex items-center justify-between mt-2">
-            <span className="text-xs text-muted-foreground">Check off tasks as you complete them — progress saves in your browser.</span>
-            <Badge variant={pct >= 80 ? "default" : "secondary"} className="text-xs">{pct}%</Badge>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Architecture note */}
-      <div className="flex gap-3 p-4 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-900/20">
-        <Info className="h-5 w-5 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
-        <div className="text-sm text-blue-700 dark:text-blue-400">
-          <span className="font-semibold">How to use this playbook: </span>
-          Work through Phase 1 first — those tasks drive results within days. Run Phase 2 in parallel starting Week 2. Platform builds can be prioritized by clicking each task's detail. Check off items as you complete them.
-        </div>
+      <div className="space-y-2">
+        <p className="text-sm">{completedTasks} of {totalTasks} tasks done</p>
+        <Progress value={pct} className="h-2" aria-label="Tasks done" />
       </div>
 
-      {/* Timeline */}
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-sm flex items-center gap-2">
-            <Target className="h-4 w-4 text-green-500" /> Realistic Timeline to 1,000 Signups/Week
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead>
-                <tr className="border-b">
-                  <th className="text-left py-2 pr-4 font-semibold text-muted-foreground">Target</th>
-                  <th className="text-left py-2 pr-4 font-semibold text-muted-foreground">When</th>
-                  <th className="text-left py-2 font-semibold text-muted-foreground">Primary Drivers</th>
-                </tr>
-              </thead>
-              <tbody>
-                {TIMELINE.map((row, i) => (
-                  <tr key={i} className="border-b last:border-0 hover:bg-muted/30">
-                    <td className="py-2.5 pr-4 font-semibold text-green-600 dark:text-green-400">{row.milestone}</td>
-                    <td className="py-2.5 pr-4 font-medium">{row.when}</td>
-                    <td className="py-2.5 text-muted-foreground">{row.drivers}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </CardContent>
-      </Card>
+      <details className="rounded-lg border bg-card px-4">
+        <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium">Where to start and how long it takes</summary>
+        <div className="space-y-3 pb-4 text-sm">
+          <p>Start with Phase 1: those tasks show results within days. Begin Phase 2 in week 2, alongside it.</p>
+          <dl className="divide-y">{TIMELINE.map(row => (
+            <div key={row.milestone} className="grid gap-x-4 py-2 sm:grid-cols-[14rem_minmax(0,1fr)]"><dt className="font-medium">{row.milestone.replace("/week", " a week")}, {row.when.replace(/^./, first => first.toLowerCase())}</dt><dd className="text-muted-foreground">{row.drivers}</dd></div>))}</dl>
+          <p className="text-muted-foreground">These are goals, not a forecast.</p>
+        </div>
+      </details>
 
       {/* Tabs */}
       <Tabs defaultValue="cro">
-        <div className="overflow-x-auto">
-          <TabsList className="flex h-auto gap-1 w-max min-w-full mb-1">
+        <div>
+          <TabsList className="mb-1 h-auto gap-1 md:flex-wrap md:justify-start" aria-label="Playbook sections">
             {SECTIONS.map(s => {
               const Icon = s.icon;
               const sectionDone = s.tasks.filter(t => checked[t.id]).length;
               return (
-                <TabsTrigger key={s.id} value={s.id} className="flex items-center gap-1.5 text-xs whitespace-nowrap" data-testid={`tab-${s.id}`}>
-                  <Icon className="h-3.5 w-3.5" />
-                  {s.title.split(" — ")[0].replace("Phase 1 ", "P1 ").replace("Phase 2 ", "P2 ").replace("Phase 3", "P3").replace("Conversion Rate Optimization", "CRO").replace("Strategic Partnerships & Integrations", "Partnerships").replace("Podcast Guesting & Video", "Podcast/Video").replace("Community & Networking", "Community").replace("Review Generation Engine", "Reviews").replace("Platform Features to Build (Growth Unlocks)", "Builds").replace("Weekly Activity Tracker", "Weekly")}
-                  {sectionDone > 0 && (
-                    <Badge className="ml-0.5 h-4 px-1 text-[10px] bg-green-500 text-white">{sectionDone}</Badge>
-                  )}
+                <TabsTrigger key={s.id} value={s.id} className="whitespace-nowrap" data-testid={`tab-${s.id}`}>
+                  {s.title.split(" — ")[0].replace("Conversion Rate Optimization", "Conversion").replace("Strategic Partnerships & Integrations", "Partnerships").replace("Podcast Guesting & Video", "Podcast/Video").replace("Community & Networking", "Community").replace("Review Generation Engine", "Reviews").replace("Platform Features to Build (Growth Unlocks)", "Features").replace("Weekly Activity Tracker", "Weekly")}
+                  {sectionDone > 0 && ` (${sectionDone})`}
                 </TabsTrigger>
               );
             })}
-            <TabsTrigger value="tools" className="flex items-center gap-1.5 text-xs whitespace-nowrap" data-testid="tab-tools">
-              <Wrench className="h-3.5 w-3.5" /> Tools
+            <TabsTrigger value="tools" className="whitespace-nowrap" data-testid="tab-tools">
+              Tools
             </TabsTrigger>
-            <TabsTrigger value="partner-pipeline" className="flex items-center gap-1.5 text-xs whitespace-nowrap" data-testid="tab-partner-pipeline">
-              <Handshake className="h-3.5 w-3.5" /> Partner Pipeline
+            <TabsTrigger value="partner-pipeline" className="whitespace-nowrap" data-testid="tab-partner-pipeline">
+              Partners
             </TabsTrigger>
-            <TabsTrigger value="content-repurposing" className="flex items-center gap-1.5 text-xs whitespace-nowrap" data-testid="tab-content-repurposing">
-              <Repeat2 className="h-3.5 w-3.5" /> Content Repurposing
+            <TabsTrigger value="content-repurposing" className="whitespace-nowrap" data-testid="tab-content-repurposing">
+              Content reuse
             </TabsTrigger>
-            <TabsTrigger value="weekly-review" className="flex items-center gap-1.5 text-xs whitespace-nowrap" data-testid="tab-weekly-review">
-              <ListChecks className="h-3.5 w-3.5" /> Weekly Review
+            <TabsTrigger value="weekly-review" className="whitespace-nowrap" data-testid="tab-weekly-review">
+              Weekly review
             </TabsTrigger>
-            <TabsTrigger value="scorecard" className="flex items-center gap-1.5 text-xs whitespace-nowrap" data-testid="tab-scorecard">
-              <BarChart3 className="h-3.5 w-3.5" /> Scorecard
+            <TabsTrigger value="scorecard" className="whitespace-nowrap" data-testid="tab-scorecard">
+              Scorecard
             </TabsTrigger>
           </TabsList>
         </div>
 
-        {SECTIONS.map(s => {
-          const Icon = s.icon;
-          const sectionDone = s.tasks.filter(t => checked[t.id]).length;
-          return (
-            <TabsContent key={s.id} value={s.id} className="mt-3">
-              <Card>
-                <CardHeader className="pb-2">
-                  <div className={`border-l-4 ${s.color} pl-4`}>
-                    <CardTitle className="text-base flex items-center gap-2">
-                      <Icon className="h-4 w-4" /> {s.title}
-                    </CardTitle>
-                    <CardDescription className="mt-1">{s.description}</CardDescription>
-                    {s.weeklyTarget && (
-                      <Badge variant="outline" className="mt-2 gap-1 text-xs w-fit">
-                        <TrendingUp className="h-3 w-3" /> Target: {s.weeklyTarget}
-                      </Badge>
-                    )}
-                  </div>
-                </CardHeader>
-                <CardContent className="space-y-2">
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-xs text-muted-foreground">Click any task to expand details and copy templates</span>
-                    <Badge variant="secondary" className="text-xs">{sectionDone}/{s.tasks.length} done</Badge>
-                  </div>
-                  {s.tasks.map(task => (
-                    <TaskCard
-                      key={task.id}
-                      task={task}
-                      checked={!!checked[task.id]}
-                      onToggle={() => toggle(task.id)}
-                    />
-                  ))}
-                </CardContent>
-              </Card>
-            </TabsContent>
-          );
-        })}
+        {SECTIONS.map(s => (
+          <TabsContent key={s.id} value={s.id} className="mt-3 space-y-2">
+            <h3 className="text-base font-semibold">{s.title.replace(" — ", ": ")}</h3>
+            <p className="text-sm text-muted-foreground">{s.description}</p>
+            {s.weeklyTarget && <p className="text-sm">Goal: {s.weeklyTarget.replace("/week", " a week")}</p>}
+            <ul className="divide-y rounded-lg border bg-card px-1 sm:px-2">
+              {s.tasks.map(task => <TaskCard key={task.id} task={task} checked={!!checked[task.id]} onToggle={() => toggle(task.id)} />)}
+            </ul>
+          </TabsContent>
+        ))}
 
-        <TabsContent value="tools" className="mt-3">
-          <Card>
-            <CardHeader className="pb-2">
-              <div className="border-l-4 border-primary pl-4">
-                <CardTitle className="text-base flex items-center gap-2"><Wrench className="h-4 w-4" /> Tools — Growth Execution Stack</CardTitle>
-                <CardDescription className="mt-1">Every platform tool and external resource that supports running this playbook. Click any card to open the tool.</CardDescription>
-              </div>
-            </CardHeader>
-            <CardContent><ToolsTab /></CardContent>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="partner-pipeline" className="mt-3">
-          <Card>
-            <CardHeader className="pb-2">
-              <div className="border-l-4 border-green-500 pl-4">
-                <CardTitle className="text-base flex items-center gap-2"><Handshake className="h-4 w-4" /> Partner Outreach Pipeline</CardTitle>
-                <CardDescription className="mt-1">Lightweight CRM for tracking every CPA, bookkeeper, insurance, and lender partner prospect. Saves locally in your browser.</CardDescription>
-              </div>
-            </CardHeader>
-            <CardContent><PartnerPipelineTab /></CardContent>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="content-repurposing" className="mt-3">
-          <Card>
-            <CardHeader className="pb-2">
-              <div className="border-l-4 border-purple-500 pl-4">
-                <CardTitle className="text-base flex items-center gap-2"><Repeat2 className="h-4 w-4" /> Content Repurposing Workflow</CardTitle>
-                <CardDescription className="mt-1">Turn one merchant statement review into 8 content outputs every week. Templates pre-filled — just swap in real numbers.</CardDescription>
-              </div>
-            </CardHeader>
-            <CardContent><ContentRepurposingTab /></CardContent>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="weekly-review" className="mt-3">
-          <Card>
-            <CardHeader className="pb-2">
-              <div className="border-l-4 border-blue-500 pl-4">
-                <CardTitle className="text-base flex items-center gap-2"><ListChecks className="h-4 w-4" /> Weekly Review — 15 Minutes</CardTitle>
-                <CardDescription className="mt-1">Structured Friday review: pull reports, score each channel, log signups vs. target, pick next week's focus. Saves 4 weeks of history.</CardDescription>
-              </div>
-            </CardHeader>
-            <CardContent><WeeklyReviewTab /></CardContent>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="scorecard" className="mt-3">
-          <Card>
-            <CardHeader className="pb-2">
-              <div className="border-l-4 border-orange-500 pl-4">
-                <CardTitle className="text-base flex items-center gap-2"><BarChart3 className="h-4 w-4" /> Channel Scorecard</CardTitle>
-                <CardDescription className="mt-1">Channel ownership + weekly targets. Auto red/yellow/green vs. target. Resets each Monday. 4-week sparkline per channel.</CardDescription>
-              </div>
-            </CardHeader>
-            <CardContent><ScorecardTab /></CardContent>
-          </Card>
-        </TabsContent>
+        {([
+          ["tools", "Tools", "The CRM pages and free outside tools this plan uses.", <ToolsTab />],
+          ["partner-pipeline", "Partners", "The people you are asking to send merchants your way.", <PartnerPipelineTab />],
+          ["content-repurposing", "Content reuse", "Turn one statement review into 8 pieces of content each week.", <ContentRepurposingTab />],
+          ["weekly-review", "Weekly review", "Fifteen minutes every Friday.", <WeeklyReviewTab />],
+          ["scorecard", "Scorecard", "Who owns each channel and how it did against its weekly target.", <ScorecardTab />],
+        ] as const).map(([value, title, description, body]) => (
+          <TabsContent key={value} value={value} className="mt-3 space-y-3">
+            <div><h3 className="text-base font-semibold">{title}</h3><p className="text-sm text-muted-foreground">{description}</p></div>
+            <div className="rounded-lg border bg-card p-4">{body}</div>
+          </TabsContent>
+        ))}
       </Tabs>
     </div>
   );

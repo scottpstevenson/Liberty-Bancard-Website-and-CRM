@@ -38,14 +38,21 @@ const ONBOARDING_STAGE_ORDER = [
 export class DealStageConflictError extends Error {
   readonly code = "DEAL_STAGE_STALE";
   constructor(readonly dealId: number, readonly expected: string, readonly actual: string) {
-    super(`Deal ${dealId} is at "${actual}", not expected "${expected}"`);
+    super(`This deal moved to ${actual} after you opened it (it was in ${expected}). Reload it and try again.`);
   }
 }
 export class DealStageIllegalTransitionError extends Error {
   readonly code = "DEAL_STAGE_ILLEGAL";
   constructor(readonly dealId: number, readonly from: string, readonly to: string) {
-    super(`Illegal deal-stage transition ${from} → ${to} for deal ${dealId}`);
+    super(`A deal in ${from} cannot move to ${to}. Stages only move forward.`);
   }
+}
+
+/** Won and lost reports count by the day a deal closed, so closing records it and reopening clears it. */
+export function closeDateChange(from: string, to: string): { closedAt?: Date | null } {
+  const closed = (stage: string) => stage === "Closed Won" || stage === "Closed Lost";
+  if (closed(to)) return { closedAt: new Date() };
+  return closed(from) ? { closedAt: null } : {};
 }
 
 function isLegalTransition(pipeline: string, from: string, to: string): boolean {
@@ -248,7 +255,7 @@ export async function advanceDealStageInTx(
     }
 
     const [transitioned] = await tx.update(deals)
-      .set({ stage: newStage, updatedAt: sql`NOW()` })
+      .set({ stage: newStage, updatedAt: sql`NOW()`, ...closeDateChange(dealRow.stage, newStage) })
       .where(and(eq(deals.id, dealId), eq(deals.stage, dealRow.stage)))
       .returning();
     stagedDeal = transitioned ?? null;

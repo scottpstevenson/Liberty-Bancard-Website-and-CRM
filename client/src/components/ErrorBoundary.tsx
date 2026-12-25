@@ -139,36 +139,34 @@ export class ErrorBoundary extends Component<Props, State> {
     if (this.state.hasError) {
       const { error, showDetails, isChunkError } = this.state;
       return (
-        <div className="min-h-screen flex items-center justify-center bg-background p-4" data-testid="error-boundary-fallback">
+        <div className="min-h-screen flex items-center justify-center bg-background p-4 crm-standalone" data-testid="error-boundary-fallback">
           <Card className="max-w-md w-full">
             <CardContent className="flex flex-col items-center justify-center py-12 text-center">
               <div className="w-16 h-16 rounded-full bg-destructive/10 flex items-center justify-center mb-4">
                 <AlertTriangle className="w-8 h-8 text-destructive" />
               </div>
               <PageTitle className="text-xl font-semibold text-foreground mb-2" data-testid="text-error-boundary-title">
-                {isChunkError ? "Page failed to load" : "Something went wrong"}
+                {isChunkError ? "This page didn’t load" : "Something went wrong"}
               </PageTitle>
-              <p className="text-sm text-muted-foreground mb-2" data-testid="text-error-boundary-message">
+              <p className="text-sm text-muted-foreground mb-6" data-testid="text-error-boundary-message">
                 {isChunkError
-                  ? "A page chunk could not be loaded. This can happen after a deployment. Reloading will fix it."
-                  : "An unexpected error occurred. You can try reloading the page or report this issue so we can look into it."}
-              </p>
-              <p className="text-xs text-muted-foreground mb-6 font-mono">
-                Liberty Bancard
+                  ? "A newer version may have been released while this page was open. Reload to get it."
+                  : "This page stopped working. Reload it. If it happens again, report it so we can look into it."}
               </p>
               <div className="flex flex-col sm:flex-row gap-3 mb-4">
-                <Button onClick={this.handleReload} className="gap-2" data-testid="button-reload-page">
+                <Button onClick={this.handleReload} className="min-h-11 gap-2" data-testid="button-reload-page">
                   <RefreshCw className="w-4 h-4" />
                   Reload page
                 </Button>
                 {!isChunkError && (
                   <Button
                     variant="outline"
+                    className="min-h-11"
                     asChild
                     data-testid="link-report-issue"
                   >
                     <a href="mailto:support@libertybancard.com?subject=App%20Error%20Report">
-                      Report Issue
+                      Report this problem
                     </a>
                   </Button>
                 )}
@@ -176,8 +174,9 @@ export class ErrorBoundary extends Component<Props, State> {
               {!isChunkError && error?.message && (
                 <div className="w-full text-left">
                   <button
-                    className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors mx-auto"
+                    className="mx-auto flex min-h-11 items-center gap-1 px-3 text-xs text-muted-foreground hover:text-foreground transition-colors"
                     onClick={this.toggleDetails}
+                    aria-expanded={showDetails}
                     data-testid="button-toggle-error-details"
                   >
                     {showDetails ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}

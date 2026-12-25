@@ -191,7 +191,7 @@ check(src("client/src/components/BookingCreatePanel.tsx").includes("expectedVers
   check(["booking-create-purpose", "booking-create-zone", "booking-create-preview-detail", "displayTimezone: zone"].every((t) => panel.includes(t)), "the create console exposes purpose, explicit IANA zone and a preview detail block");
   check(panel.includes("expectedVersion: null") && !panel.includes("expectedVersion: preview"), "a create carries a null reviewed version and never a guessed one");
   check(/context: \{[\s\S]*notificationPolicy[\s\S]*revision[\s\S]*calendarConfig/.test(src("server/routes/toolkit.ts")), "the preview returns server-owned context (purpose, calendar ref, notification, revision, calendar slot)");
-  check(src("client/src/pages/dashboard/Calendar.tsx").includes("New provider appointment") && src("client/src/pages/dashboard/Calendar.tsx").includes("Add local event"), "the Calendar labels provider and local creation separately");
+  check(src("client/src/pages/dashboard/Calendar.tsx").includes("Book appointment") && src("client/src/pages/dashboard/Calendar.tsx").includes("Add event"), "the Calendar labels provider and local creation separately");
 }
 
 check(getBlockedCertificationNetworkAttemptCount() === 0, "no provider network attempt occurred during the certification");

@@ -49,11 +49,11 @@ function StepIllustration({ step }: { step: TourStep }) {
   return (
     <div
       className={cn(
-        "flex items-center justify-center w-full h-48 sm:h-full sm:min-h-[340px] rounded-t-lg sm:rounded-l-lg sm:rounded-tr-none",
+        "flex items-center justify-center w-full h-24 sm:h-full sm:min-h-[340px] rounded-t-lg sm:rounded-l-lg sm:rounded-tr-none",
         step.accentBg
       )}
     >
-      <Icon className={cn("w-20 h-20 sm:w-24 sm:h-24", step.accentText)} />
+      <Icon className={cn("w-12 h-12 sm:w-24 sm:h-24", step.accentText)} />
     </div>
   );
 }
@@ -129,11 +129,9 @@ export function TourModal({ open, role, onClose }: TourModalProps) {
             "data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95",
             "focus:outline-none"
           )}
-          // Prevent closing on outside click or escape
+          // A stray click outside keeps the tour open; Escape skips it.
           onPointerDownOutside={(e) => e.preventDefault()}
-          onEscapeKeyDown={(e) => e.preventDefault()}
-          aria-labelledby="tour-title"
-          aria-describedby="tour-body"
+          onEscapeKeyDown={handleSkip}
         >
           <div className="flex flex-col sm:flex-row">
             {/* Left / Top illustration panel */}
@@ -151,7 +149,7 @@ export function TourModal({ open, role, onClose }: TourModalProps) {
                 <button
                   onClick={handleSkip}
                   aria-label="Skip tour"
-                  className="rounded-sm p-1 opacity-60 hover:opacity-100 transition-opacity"
+                  className="-mr-2 -mt-2 flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground hover:text-foreground"
                   data-testid="button-tour-skip"
                 >
                   <X className="w-4 h-4" />
@@ -164,13 +162,12 @@ export function TourModal({ open, role, onClose }: TourModalProps) {
                 style={{ opacity: visible ? 1 : 0 }}
               >
                 <DialogPrimitive.Title
-                  id="tour-title"
+                  data-testid="text-tour-title"
                   className="text-2xl font-bold tracking-tight mb-3"
                 >
                   {step.title}
                 </DialogPrimitive.Title>
                 <DialogPrimitive.Description
-                  id="tour-body"
                   className="text-muted-foreground leading-relaxed text-sm sm:text-base"
                 >
                   {step.body}
@@ -196,14 +193,14 @@ export function TourModal({ open, role, onClose }: TourModalProps) {
                     onClick={handleNext}
                     data-testid={isLast ? "button-tour-finish" : "button-tour-next"}
                   >
-                    {isLast ? "Start using Liberty Bancard" : "Next →"}
+                    {isLast ? "Finish" : "Next"}
                   </Button>
                 </div>
 
                 {!isLast && (
                   <button
                     onClick={handleSkip}
-                    className="text-xs text-muted-foreground hover:text-foreground transition-colors text-left"
+                    className="min-h-11 text-left text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline sm:min-h-0"
                     data-testid="button-tour-skip-text"
                   >
                     Skip tour

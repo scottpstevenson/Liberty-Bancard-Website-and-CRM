@@ -4,6 +4,7 @@ import { useState } from "react";
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { useLocation, Link } from "wouter";
 import { RefreshCw } from "lucide-react";
+import { toast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { cn } from "@/lib/utils";
 import { formatBusinessDateTime } from "@shared/crm-format";
@@ -42,13 +43,13 @@ const columns: RecordColumn<DirectoryRow & { id: string }>[] = [
   { key: "name", name: "Name", label: "Name", width: "26%", cell: row => <><Link className="block truncate font-medium hover:underline" href={directoryHref(row)} title={directoryName(row)}>{directoryName(row)}</Link>{row.title && <Line muted>{row.title}</Line>}</> },
   { key: "business", name: "Business", label: "Business", width: "34%", cell: row => {
     const company = row.kind === "business" ? "" : row.company?.trim() ?? "", match = directoryMatch(row);
-    return <>{company && <Line>{company}</Line>}{match && <Line muted={!!company}>{match}</Line>}{!company && !match && <span className="text-muted-foreground">—</span>}</>;
+    return <>{company && <Line>{company}</Line>}{match && <Line muted={!!company} className="max-md:whitespace-normal">{match}</Line>}{!company && !match && <span className="text-muted-foreground">—</span>}</>;
   } },
   { key: "status", name: "Status", label: "Status", width: "18%", cell: row => {
     const status = directoryStatus(row);
     return <Badge variant="outline" className={cn("max-w-full whitespace-normal font-medium", status.tone === "good" && "border-emerald-600/40 text-emerald-700 dark:text-emerald-400", status.tone === "attention" && "border-amber-600/50 text-amber-800 dark:text-amber-300")}>{status.label}</Badge>;
   } },
-  { key: "score", name: "Profile completeness", label: "Profile completeness", width: "22%", cell: row => <><span className="font-semibold tabular-nums">{row.score}</span><Line muted>{directoryReasons(row)}</Line></> },
+  { key: "score", name: "Profile completeness", label: "Profile completeness", width: "22%", cell: row => <><span className="font-semibold tabular-nums">{row.score}</span><Line muted className="max-md:whitespace-normal">{directoryReasons(row)}</Line></> },
 ];
 
 /** Who to contact at each business, from the saved list. Reading or rebuilding it never sends anything. */
@@ -60,12 +61,12 @@ export function DirectoryPanel() {
   });
   const refresh = useMutation({
     mutationFn: () => apiRequest("POST", endpoint + "/refresh", { action: "refresh-directory-v1" }),
-    onSuccess: async () => { setPage(0); await query.refetch(); },
+    onSuccess: async () => { setPage(0); toast({ title: "List updated" }); await query.refetch(); },
   });
   const d = query.data, list = lists.find(item => item.key === view)!, total = d?.saved ? list.count?.(d) : undefined;
   const show = (key: string) => { setView(key); setPage(0); };
   const rows = (d?.items ?? []).slice(0, PAGE).map(row => ({ ...row, id: `${row.kind}-${row.source_id}` }));
-  const update = <Button variant="outline" className="min-h-11 md:min-h-9" disabled={refresh.isPending} onClick={() => refresh.mutate()} data-testid="button-refresh-directory">
+  const update = <Button variant="outline" className="min-h-11 aria-disabled:opacity-60 md:min-h-9" aria-disabled={refresh.isPending} onClick={() => { if (!refresh.isPending) refresh.mutate(); }} data-testid="button-refresh-directory">
     <RefreshCw className={cn("mr-1.5 h-4 w-4", refresh.isPending && "motion-safe:animate-spin")} aria-hidden="true" />{refresh.isPending ? "Updating" : d?.saved ? "Update list" : "Build the list"}
   </Button>;
 

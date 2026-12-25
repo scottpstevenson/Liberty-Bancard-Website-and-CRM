@@ -18,6 +18,7 @@ import { useOwnedToast } from "@/hooks/use-owned-toast";
 import { useStaffNames } from "@/hooks/use-staff-names";
 import { ApiRequestError, humanErrorMessage } from "@/lib/api-error";
 import { readReturnUrl } from "@/lib/crm-return-context";
+import { businessNextStep } from "@/lib/outreach-labels";
 import { plainLabel } from "@/lib/plain-label";
 import { apiRequest } from "@/lib/queryClient";
 import { Chip, LoadProblem, Panel, sectionButton, SectionLoading, textLink } from "../contact-detail-tabs/shared";
@@ -51,17 +52,17 @@ interface RoutingPreview { routePlan: { stopReasons: string[]; recipes: Array<{ 
 
 type NextStep = { title: string; help: string; run?: "lookup" | "approve"; button?: string; review?: boolean };
 /** What the server says is safe to do next, in words. A step added later still reads as words and offers no button. */
-const NEXT: Record<string, NextStep> = {
-  ready_to_promote: { title: "Ready to add as a contact", help: "The email works and nothing is in the way. Add it from the review list.", review: true },
-  resolve_conflicts_before_promotion: { title: "Clear the open problems first", help: "This business cannot become a contact until the problems below are settled." },
-  resolve_duplicate_contact_before_promotion: { title: "Check the matching contact first", help: "A contact may already exist for this business. Open it below before adding another." },
-  staged_awaiting_review: { title: "Waiting for review", help: "Somebody needs to look at it in the review list before it becomes a contact.", review: true },
-  run_email_discovery: { title: "Find an email address", help: "There is no working email address yet. The free lookup checks the business website and public listings.", run: "lookup", button: "Start free lookup" },
-  approve_catch_all_for_outreach: { title: "Decide whether to use this email", help: "The mail server accepts every address, so nobody can confirm this one reaches a person. Approving records your decision and sends nothing.", run: "approve", button: "Approve this email" },
-  run_free_enrichment: { title: "Look up more details", help: "The free lookup checks the business website and public listings.", run: "lookup", button: "Start free lookup" },
-  already_promoted: { title: "Already a contact", help: "This business was added to contacts. Work on it there." },
-  suppressed_no_action: { title: "Do not contact", help: "This business is on the do-not-contact list. Leave it as it is." },
-  monitor: { title: "Nothing to do right now", help: "The details are up to date. Come back when something changes." },
+const NEXT: Record<string, Omit<NextStep, "title">> = {
+  ready_to_promote: { help: "The email works and nothing is in the way. Add it from the review list.", review: true },
+  resolve_conflicts_before_promotion: { help: "This business cannot become a contact until the problems below are settled." },
+  resolve_duplicate_contact_before_promotion: { help: "A contact may already exist for this business. Open it below before adding another." },
+  staged_awaiting_review: { help: "Somebody needs to look at it in the review list before it becomes a contact.", review: true },
+  run_email_discovery: { help: "There is no working email address yet. The free lookup checks the business website and public listings.", run: "lookup", button: "Start free lookup" },
+  approve_catch_all_for_outreach: { help: "The mail server accepts every address, so nobody can confirm this one reaches a person. Approving records your decision and sends nothing.", run: "approve", button: "Approve this email" },
+  run_free_enrichment: { help: "The free lookup checks the business website and public listings.", run: "lookup", button: "Start free lookup" },
+  already_promoted: { help: "This business was added to contacts. Work on it there." },
+  suppressed_no_action: { help: "This business is on the do-not-contact list. Leave it as it is." },
+  monitor: { help: "The details are up to date. Come back when something changes." },
 };
 const DISPOSITION: Record<string, string> = { selected: "Good fit", review: "Needs a person to decide", terminal: "Ruled out" };
 const PLACES: Record<string, string> = { sunbiz: "Florida business registry", sunbiz_entities: "Florida business registry", dbpr_hr: "Florida license records", crm: "This CRM", google_places: "Google Maps", serper: "Web search", dbpr: "Florida license records", outscraper: "Google Maps", csv: "Imported list", first_party_web: "Their website" };
@@ -109,7 +110,7 @@ export function BusinessRecord({ businessId, header }: { businessId: number; hea
   if (detail.isError || !data) return <div className="space-y-4">{header(undefined)}<div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-card p-4 text-sm"><p>This business could not be loaded. {humanErrorMessage(detail.error)}</p><Button size="sm" variant="outline" className={sectionButton} onClick={() => void detail.refetch()}>Try again</Button></div></div>;
 
   const { business, masterLead, qualificationDecision: decision } = data;
-  const next = NEXT[data.safeNextAction] ?? { title: plainLabel(data.safeNextAction), help: "Read the details below before you do anything else." };
+  const next: NextStep = { title: businessNextStep(data.safeNextAction), ...(NEXT[data.safeNextAction] ?? { help: "Read the details below before you do anything else." }) };
   const busy = lookup.isPending || approve.isPending;
   // The server refuses these; saying why beats a button that fails.
   const lookupBlock = business.record_class === "canonical" ? null : "Lookups only run for businesses that have been checked and added to the inventory.";

@@ -69,8 +69,8 @@ assert(
   "Panel does NOT contain an unconditional call to /api/cro03b/commands",
 );
 assert(
-  /No admission command sent/.test(panelFile),
-  "Panel shows 'No admission command sent' informational message for zero-handoff result",
+  /Nothing was sent to enrichment/.test(panelFile),
+  "Panel shows 'Nothing was sent to enrichment' informational message for zero-handoff result",
 );
 assert(
   /Qualification complete.*0.*qualified/.test(panelFile) ||

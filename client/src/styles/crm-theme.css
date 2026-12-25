@@ -718,7 +718,7 @@
   .liberty-home .crm-today-metrics>a:nth-child(5)>span:first-child{margin-bottom:0}
   .liberty-overview table thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
   .liberty-overview table,.liberty-overview tbody{display:block;width:100%}
-  .liberty-overview tbody tr{display:grid;grid-template-columns:minmax(0,1fr) auto;padding:8px 14px;align-items:center;column-gap:6px}
+  .liberty-overview tbody tr{display:grid;grid-template-columns:minmax(0,1fr) auto;padding:4px 14px;align-items:center;column-gap:6px}
   .liberty-overview table tbody tr td{height:auto;padding:0;overflow-wrap:anywhere}
   .liberty-overview td:nth-child(2){grid-column:1;padding-left:22px}
   .liberty-overview td:nth-child(3){grid-row:1/3;grid-column:2}
@@ -726,10 +726,14 @@
   .liberty-overview .home-priorities :is(td:nth-child(2),td:nth-child(3)){grid-row:auto;grid-column:1/-1;padding-left:26px}
   .liberty-overview .home-priorities td:nth-child(2){display:flex;flex-wrap:wrap;align-items:center;column-gap:10px}
   .liberty-overview .home-priorities td:nth-child(3) span{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:10px}
-  .liberty-overview td a{min-height:36px}
+  .liberty-overview td a{min-height:44px}
   .liberty-overview td a svg{flex:none}
   .liberty-overview section>header{padding-inline:14px}
   [role=dialog]:not([data-sidebar],.inset-y-0,.max-sm\:inset-0){max-width:calc(100vw - 16px);max-height:92dvh;overflow-y:auto;overscroll-behavior:contain}
+  /* A sheet that comes up from the bottom goes edge to edge. */
+  [role=dialog].inset-x-0{max-width:100vw}
+  /* One wide child (an email preview, a long code) scrolls inside itself instead of stretching the form past the edge. */
+  [role=dialog] .grid>:not([class*="min-w-"]){min-width:0}
   .crm-theme main [role=tablist]{max-width:100%;overflow:auto;justify-content:flex-start;min-height:48px}
 }
 @media(max-height:500px) and (orientation:landscape){

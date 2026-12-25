@@ -5,7 +5,7 @@ import { useLocation } from "wouter";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useAuth } from "@/hooks/use-auth";
 import { SalesScriptLibrary } from "@/components/dashboard/SalesScriptLibrary";
-import { TeamGuideTracking, useEmployeeGuideProgress } from "@/components/dashboard/EmployeeGuideTracking";
+import { formatDueDate as formatGuideDue, TeamGuideTracking, useEmployeeGuideProgress } from "@/components/dashboard/EmployeeGuideTracking";
 import type { TrainingGuideId } from "@shared/employee-training";
 import { ResourcesNav } from "@/components/dashboard/ResourcesNav";
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { useC4RetainedSelection } from "@/hooks/use-c4-retained-selection";
 import { trainingViews } from "@/lib/crm-destination-state";
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
+import { plainError } from "@/lib/report-error";
+import { formatBusinessDate, formatBusinessDateTime, plural } from "@shared/crm-format";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   BookOpen,
@@ -30,7 +33,6 @@ import {
   Rocket,
   Brain,
   Send,
-  History,
   Star,
   Trophy,
   ChevronRight,
@@ -47,8 +49,6 @@ import {
   AlertCircle,
   Lightbulb,
   BookMarked,
-  ChevronDown,
-  ChevronUp,
 } from "lucide-react";
 
 // ── Training content ─────────────────────────────────────────────────────────
@@ -572,6 +572,14 @@ type LineType =
   | { kind: "paragraph"; text: string }
   | { kind: "blank" };
 
+const KEEP_CAPITALS: Record<string, string> = { linkedin: "LinkedIn", pci: "PCI", ai: "AI", pos: "POS", qr: "QR" };
+/** The guides are written with headings in capitals. Shown in sentence case, which is easier to read. */
+export function guideHeading(text: string): string {
+  if (/[a-z]/.test(text)) return text;
+  const lower = text.toLowerCase().replace(/[a-z]+/g, word => KEEP_CAPITALS[word] ?? word);
+  return lower.replace(/[a-z]/i, letter => letter.toUpperCase());
+}
+
 function parseLine(line: string): LineType {
   const t = line.trim();
   if (!t) return { kind: "blank" };
@@ -659,10 +667,15 @@ function groupLines(content: string): LineType[][] {
 function ContentRenderer({ content }: { content: string }) {
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const copyText = (text: string, id: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedId(id);
-    setTimeout(() => setCopiedId(null), 2000);
+  const { toast } = useToast();
+  const copyText = async (text: string, id: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(id);
+      setTimeout(() => setCopiedId(null), 2000);
+    } catch {
+      toast({ title: "The script was not copied", description: "Select the text and copy it yourself.", variant: "destructive" });
+    }
   };
 
   const blocks = useMemo(() => groupLines(content), [content]);
@@ -681,8 +694,8 @@ function ContentRenderer({ content }: { content: string }) {
     // h2 — sub-title
     if (first.kind === "h2") {
       elements.push(
-        <p key={bi} className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mt-6 mb-1 first:mt-0">
-          {first.text}
+        <p key={bi} className="text-sm font-semibold text-muted-foreground mt-6 mb-1 first:mt-0">
+          {guideHeading(first.text)}
         </p>
       );
       bi++; continue;
@@ -695,7 +708,7 @@ function ContentRenderer({ content }: { content: string }) {
           <span className="flex-shrink-0 w-6 h-6 rounded-full bg-primary/10 text-primary text-xs font-bold flex items-center justify-center">
             {first.num}
           </span>
-          <h3 className="text-base font-semibold text-foreground leading-tight">{first.text}</h3>
+          <h3 className="text-base font-semibold text-foreground leading-tight">{guideHeading(first.text)}</h3>
         </div>
       );
       bi++; continue;
@@ -705,8 +718,8 @@ function ContentRenderer({ content }: { content: string }) {
     if (first.kind === "subsection") {
       elements.push(
         <div key={bi} className="flex items-baseline gap-2 mt-3 mb-1.5 ml-1">
-          <span className="text-xs font-bold text-primary uppercase">{first.letter})</span>
-          <h4 className="text-sm font-semibold text-foreground">{first.text}</h4>
+          <span className="text-xs font-bold text-primary">{first.letter})</span>
+          <h4 className="text-sm font-semibold text-foreground">{guideHeading(first.text)}</h4>
         </div>
       );
       bi++; continue;
@@ -763,12 +776,12 @@ function ContentRenderer({ content }: { content: string }) {
       const combinedText = allScripts.map(l => l.text).join("\n");
       const copyId = `script-${bi}`;
       elements.push(
-        <div key={bi} className="relative group my-3 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50/50 dark:bg-blue-950/20 px-4 py-3.5">
+        <div key={bi} className="relative group my-3 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50/50 dark:bg-blue-950/20 py-3.5 pl-4 pr-14">
           <Quote className="absolute top-3 left-3 w-3 h-3 text-blue-400 dark:text-blue-600" />
           <button
             onClick={() => copyText(combinedText.replace(/^"|"$/g, "").replace(/\n/g, " "), copyId)}
-            className="absolute top-2.5 right-2.5 opacity-0 group-hover:opacity-100 transition-opacity p-1 rounded-md hover:bg-blue-100 dark:hover:bg-blue-900/40"
-            title="Copy script"
+            className="absolute right-1 top-1 inline-flex h-11 w-11 items-center justify-center rounded-md hover:bg-blue-100 dark:hover:bg-blue-900/40"
+            aria-label={copiedId === copyId ? "Script copied" : "Copy script"}
           >
             {copiedId === copyId ? (
               <Check className="w-3.5 h-3.5 text-green-600" />
@@ -859,7 +872,7 @@ function ContentRenderer({ content }: { content: string }) {
       elements.push(
         <div key={bi} className="my-3 rounded-md bg-muted/50 border border-border px-3.5 py-2.5 space-y-1">
           {block.map((l, li) => (
-            <p key={li} className="text-sm font-mono text-foreground leading-relaxed">{(l as any).text}</p>
+            <p key={li} className="text-sm text-foreground leading-relaxed">{(l as any).text}</p>
           ))}
         </div>
       );
@@ -905,6 +918,7 @@ function TrainingDocViewer() {
   const [activeKey, setActiveKey] = useState(TRAINING_MODULES[0].key);
   const progress = useEmployeeGuideProgress();
   const contentRef = useRef<HTMLDivElement>(null);
+  const topRef = useRef<HTMLDivElement>(null);
   const activeModule = TRAINING_MODULES.find(m => m.key === activeKey) || TRAINING_MODULES[0];
   const readModules = new Set(progress.data?.filter(record => record.completedAt).map(record => record.guideId));
   const activeProgress = progress.data?.find(record => record.guideId === activeKey);
@@ -917,21 +931,21 @@ function TrainingDocViewer() {
   const completedCount = TRAINING_MODULES.filter(m => readModules.has(m.key)).length;
 
   return (
-    <div className="flex min-h-[640px] flex-col overflow-hidden rounded-xl border border-border md:flex-row">
+    <div className="flex flex-col md:min-h-[640px] overflow-hidden rounded-xl border border-border md:flex-row">
       {/* Sidebar */}
       <div className="flex shrink-0 flex-col border-b border-border bg-muted/30 md:w-64 md:border-b-0 md:border-r">
         {/* Progress header */}
         <div className="px-4 py-3.5 border-b border-border">
-          <p className="text-xs font-semibold text-foreground">Training Progress</p>
+          <p className="text-xs font-semibold text-foreground">Your progress</p>
           <div className="mt-2 h-1.5 rounded-full bg-border overflow-hidden">
             <div
               className="h-full rounded-full bg-primary transition-all duration-500"
-              style={{ width: `${(completedCount / TRAINING_MODULES.length) * 100}%` }}
+              style={{ width: progress.isSuccess ? `${(completedCount / TRAINING_MODULES.length) * 100}%` : 0 }}
             />
           </div>
           {progress.isSuccess && <p className="text-xs text-muted-foreground mt-1.5">{completedCount} of {TRAINING_MODULES.length} completed</p>}
           {progress.isPending && <p role="status" className="mt-1 text-xs text-muted-foreground">Loading your progress…</p>}
-          {progress.isError && <Button variant="ghost" size="sm" onClick={() => progress.refetch()}>Retry progress</Button>}
+          {progress.isError && <p role="alert" className="mt-1 text-xs">Your progress could not be loaded. <Button variant="outline" className="mt-1 min-h-11" onClick={() => progress.refetch()}>Try again</Button></p>}
         </div>
 
         {/* Module list */}
@@ -969,9 +983,9 @@ function TrainingDocViewer() {
       </div>
 
       {/* Content panel */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div ref={topRef} className="flex-1 flex flex-col min-w-0 scroll-mt-32">
         {/* Module header */}
-        <div className={`px-6 py-4 border-b border-border ${activeModule.accentBg} bg-opacity-30`}>
+        <div className={`px-4 py-4 sm:px-6 border-b border-border`}>
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="flex items-center gap-3">
               <div className={`p-2 rounded-lg ${activeModule.accentBg}`}>
@@ -979,7 +993,7 @@ function TrainingDocViewer() {
               </div>
               <div>
                 <h2 className="text-base font-semibold text-foreground">{activeModule.name}</h2>
-                <p className="text-xs text-foreground/80 mt-0.5">{activeModule.description}</p>
+                <p className="text-sm text-muted-foreground mt-0.5">{activeModule.description}</p>
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -992,7 +1006,7 @@ function TrainingDocViewer() {
                 <Button
                   size="sm"
                   variant="outline"
-                  className="h-7 text-xs"
+                  className="min-h-11"
                   disabled={!progress.isSuccess || progress.complete.isPending}
                   onClick={() => progress.complete.mutate(activeModule.key)}
                 >
@@ -1006,11 +1020,11 @@ function TrainingDocViewer() {
 
         {activeProgress?.assignedAt && activeProgress.dueOn && (
           <p className="border-b bg-muted/20 px-6 py-2 text-xs text-muted-foreground">
-            Assigned · Due {new Date(activeProgress.dueOn + "T12:00:00").toLocaleDateString()}
+            Assigned to you, due {formatGuideDue(activeProgress.dueOn)}
           </p>
         )}
         {/* Scrollable content */}
-        <div ref={contentRef} className="flex-1 overflow-y-auto px-6 py-5">
+        <div ref={contentRef} className="flex-1 overflow-y-auto px-4 py-5 sm:px-6">
           <ContentRenderer content={activeModule.content} />
 
           {/* Next module prompt */}
@@ -1020,9 +1034,9 @@ function TrainingDocViewer() {
             if (!next) return null;
             return (
               <div className="mt-10 pt-5 border-t border-border">
-                <p className="text-xs text-muted-foreground mb-2">Next module</p>
+                <p className="text-xs text-muted-foreground mb-2">Next guide</p>
                 <button
-                  onClick={() => setActiveKey(next.key)}
+                  onClick={() => { setActiveKey(next.key); topRef.current?.scrollIntoView({ block: "start" }); }}
                   className="flex items-center gap-3 w-full text-left p-3 rounded-lg border border-border hover:border-primary hover:bg-muted/30 transition-colors"
                 >
                   <div className={`p-1.5 rounded-md ${next.accentBg}`}>
@@ -1045,8 +1059,16 @@ function TrainingDocViewer() {
 
 // ── ScoreBar ──────────────────────────────────────────────────────────────────
 
+/** A card that opens something must also work from the keyboard. */
+const pressable = (open: () => void) => ({
+  role: "button" as const,
+  tabIndex: 0,
+  onClick: open,
+  onKeyDown: (event: React.KeyboardEvent) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); } },
+});
+
 function ScoreBar({ label, score, max = 10 }: { label: string; score: number | null; max?: number }) {
-  if (score === null) return <p className="flex justify-between text-xs"><span>{label}</span><span className="text-muted-foreground">Unscored</span></p>;
+  if (score === null) return <p className="flex justify-between text-xs"><span>{label}</span><span className="text-muted-foreground">Not scored</span></p>;
   const pct = Math.round((score / max) * 100);
   return (
     <div className="space-y-1">
@@ -1123,9 +1145,9 @@ const SCENARIOS = [
 type Difficulty = "standard" | "hard" | "expert";
 
 const DIFFICULTIES: { value: Difficulty; label: string; description: string }[] = [
-  { value: "standard", label: "Standard", description: "Realistic merchant — typical resistance" },
-  { value: "hard", label: "Hard", description: "More skeptical, demands specifics" },
-  { value: "expert", label: "Expert", description: "Sophisticated, near-impossible to convert" },
+  { value: "standard", label: "Standard", description: "A normal amount of doubt" },
+  { value: "hard", label: "Hard", description: "More doubt, asks for specifics" },
+  { value: "expert", label: "Expert", description: "Knows the business, very hard to win" },
 ];
 
 const PERSONAS = [
@@ -1162,10 +1184,12 @@ function RoleplayPractice() {
   const [coachingSummary, setCoachingSummary] = useState<CoachingSummary | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const [selectedHistorySession, setSelectedHistorySession] = useState<RoleplaySession | null>(null);
+  const [historyFailed, setHistoryFailed] = useState(false);
   const [historyExchanges, setHistoryExchanges] = useState<Exchange[]>([]);
+  const [leaving, setLeaving] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
 
-  const { data: sessions, refetch: refetchSessions } = useQuery<RoleplaySession[]>({
+  const { data: sessions, isError: sessionsFailed, refetch: refetchSessions } = useQuery<RoleplaySession[]>({
     queryKey: ["/api/training/roleplay/sessions"],
   });
 
@@ -1189,7 +1213,7 @@ function RoleplayPractice() {
       setCoachingSummary(null);
       setRepMessage("");
     },
-    onError: (err: any) => toast({ title: "Failed to start session", description: err.message, variant: "destructive" }),
+    onError: (err: any) => toast({ title: "The practice call did not start", description: plainError(err), variant: "destructive" }),
   });
 
   const nextDifficulty = (d: string | null | undefined): Difficulty =>
@@ -1227,7 +1251,7 @@ function RoleplayPractice() {
       setRepMessage("");
       setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: "smooth" }), 100);
     },
-    onError: (err: any) => toast({ title: "Failed to send message", description: err.message, variant: "destructive" }),
+    onError: (err: any) => toast({ title: "Your message was not sent", description: plainError(err, "The AI merchant did not answer. Your text is still here; try again in a moment."), variant: "destructive" }),
   });
 
   const endMutation = useMutation({
@@ -1240,7 +1264,7 @@ function RoleplayPractice() {
       setCurrentSession(prev => prev ? { ...prev, status: "completed" } : null);
       refetchSessions();
     },
-    onError: (err: any) => toast({ title: "Failed to end session", description: err.message, variant: "destructive" }),
+    onError: (err: any) => toast({ title: "The feedback did not load", description: plainError(err, "Your practice call is still open. Try again in a moment."), variant: "destructive" }),
   });
 
   const loadHistorySession = async (session: RoleplaySession) => {
@@ -1248,9 +1272,12 @@ function RoleplayPractice() {
     try {
       const res = await fetch(`/api/training/roleplay/sessions/${session.id}/exchanges`, { credentials: "include" });
       const data = await res.json();
+      if (!res.ok || !Array.isArray(data)) throw new Error("unreadable");
       setHistoryExchanges(data);
+      setHistoryFailed(false);
     } catch {
       setHistoryExchanges([]);
+      setHistoryFailed(true);
     }
   };
 
@@ -1273,14 +1300,18 @@ function RoleplayPractice() {
       <div className="space-y-4" data-testid="roleplay-history">
         <div className="flex items-center gap-2">
           <Button variant="ghost" size="sm" onClick={() => { setShowHistory(false); setSelectedHistorySession(null); }} data-testid="button-back-to-practice">
-            ← Back to Practice
+            Back to practice
           </Button>
-          <h2 className="font-semibold">Session History</h2>
+          <h2 className="font-semibold">Your practice calls</h2>
         </div>
-        {!sessions || sessions.length === 0 ? (
+        {sessionsFailed && !sessions ? (
+          <div role="alert" className="space-y-3 rounded-lg border bg-card p-4 text-sm"><p>Your practice calls could not be loaded.</p><Button variant="outline" className="min-h-11" onClick={() => void refetchSessions()}>Try again</Button></div>
+        ) : !sessions ? (
+          <p role="status" className="text-sm text-muted-foreground">Loading your practice calls…</p>
+        ) : sessions.length === 0 ? (
           <Card>
             <CardContent className="py-8 text-center text-muted-foreground">
-              No practice sessions yet. Start your first roleplay above.
+              No practice calls yet. Go back and start your first one.
             </CardContent>
           </Card>
         ) : (
@@ -1290,14 +1321,14 @@ function RoleplayPractice() {
                 <Card
                   key={session.id}
                   className={`cursor-pointer hover:shadow-sm transition-shadow ${selectedHistorySession?.id === session.id ? "border-primary" : ""}`}
-                  onClick={() => loadHistorySession(session)}
+                  {...pressable(() => loadHistorySession(session))}
                   data-testid={`card-history-session-${session.id}`}
                 >
                   <CardContent className="py-3 px-4">
                     <div className="flex items-center justify-between">
                       <div>
                         <p className="font-medium text-sm">{session.scenario}</p>
-                        <p className="text-xs text-muted-foreground">{session.persona} · {new Date(session.createdAt).toLocaleDateString()}</p>
+                        <p className="text-xs text-muted-foreground">{session.persona} · {formatBusinessDate(session.createdAt)}</p>
                       </div>
                       <div className="flex items-center gap-2">
                         <Badge className={`text-xs ${difficultyBadgeClass(session.difficulty)}`} data-testid={`badge-difficulty-${session.id}`}>
@@ -1309,9 +1340,9 @@ function RoleplayPractice() {
                             {session.overallScore}/10
                           </Badge>
                         )}
-                        {session.status === "completed" && session.overallScore === null && <Badge variant="outline">Unscored</Badge>}
+                        {session.status === "completed" && session.overallScore === null && <Badge variant="outline">Not scored</Badge>}
                         <Badge variant={session.status === "completed" ? "secondary" : "outline"} className="text-xs">
-                          {session.status === "completed" ? "Done" : "Active"}
+                          {session.status === "completed" ? "Finished" : "Not finished"}
                         </Badge>
                       </div>
                     </div>
@@ -1324,12 +1355,12 @@ function RoleplayPractice() {
                 {selectedHistorySession.coachingSummary && (
                   <Card>
                     <CardHeader className="pb-2">
-                      <CardTitle className="text-sm">Coaching Summary</CardTitle>
+                      <CardTitle className="text-sm">Coaching summary</CardTitle>
                     </CardHeader>
                     <CardContent className="space-y-3 text-sm">
                       <p className="text-muted-foreground">{selectedHistorySession.coachingSummary}</p>
                       {selectedHistorySession.status === "completed" && (
-                        <ScoreBar label="Overall Score" score={selectedHistorySession.overallScore} />
+                        <ScoreBar label="Overall score" score={selectedHistorySession.overallScore} />
                       )}
                       {selectedHistorySession.strengths && selectedHistorySession.strengths.length > 0 && (
                         <div>
@@ -1341,7 +1372,7 @@ function RoleplayPractice() {
                       )}
                       {selectedHistorySession.gaps && selectedHistorySession.gaps.length > 0 && (
                         <div>
-                          <p className="font-medium text-amber-600 mb-1">Areas to Improve</p>
+                          <p className="font-medium text-amber-600 mb-1">To improve</p>
                           <ul className="list-disc list-inside space-y-0.5 text-muted-foreground">
                             {selectedHistorySession.gaps.map((g, i) => <li key={i}>{g}</li>)}
                           </ul>
@@ -1352,9 +1383,10 @@ function RoleplayPractice() {
                 )}
                 <Card>
                   <CardHeader className="pb-2">
-                    <CardTitle className="text-sm">{historyExchanges.length} Exchanges</CardTitle>
+                    <CardTitle className="text-sm">{plural(historyExchanges.length, "message")}</CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-3">
+                    {historyFailed && <p role="alert" className="text-sm">The messages could not be loaded. Choose the call again to retry.</p>}
                     {historyExchanges.map((ex) => (
                       <div key={ex.id} className="border rounded-md p-3 space-y-2 text-sm">
                         <div className="flex items-start gap-2">
@@ -1368,8 +1400,8 @@ function RoleplayPractice() {
                         {ex.toneScore !== null && (
                           <div className="flex gap-3 pt-1">
                             <Badge variant="outline" className="text-xs">Tone {ex.toneScore}/10</Badge>
-                            <Badge variant="outline" className="text-xs">Clarity {ex.clarityScore}/10</Badge>
-                            {ex.objectionAddressed && <Badge variant="secondary" className="text-xs bg-green-100 text-green-700">Objection ✓</Badge>}
+                            {ex.clarityScore !== null && <Badge variant="outline" className="text-xs">Clarity {ex.clarityScore}/10</Badge>}
+                            {ex.objectionAddressed && <Badge variant="secondary" className="text-xs bg-green-100 text-green-700">Objection answered</Badge>}
                           </div>
                         )}
                       </div>
@@ -1386,33 +1418,32 @@ function RoleplayPractice() {
 
   return (
     <div className="space-y-4" data-testid="roleplay-practice">
-      <div className="flex items-center justify-between">
-        <div>
+      <ConfirmDialog open={leaving} title="Leave this practice call?" description="It stays in your past calls without feedback, and you cannot go back into it." confirmLabel="Leave call" cancelLabel="Keep practicing" onConfirm={() => { setLeaving(false); resetSession(); }} onClose={() => setLeaving(false)} testId="dialog-leave-practice" />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 flex-1 basis-60">
           <h2 className="text-lg font-semibold flex items-center gap-2">
             <Brain className="w-5 h-5 text-primary" />
-            AI Roleplay Coach
+            Practice a sales call
           </h2>
-          <p className="text-sm text-muted-foreground">Practice sales scenarios with an AI merchant persona — get scored and coached in real time.</p>
+          <p className="text-sm text-muted-foreground">The AI plays the merchant, then scores your replies.</p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => setShowHistory(true)} data-testid="button-view-history">
-          <History className="w-4 h-4 mr-2" />
-          History {sessions && sessions.length > 0 ? `(${sessions.length})` : ""}
+        <Button variant="outline" className="min-h-11 shrink-0" onClick={() => setShowHistory(true)} data-testid="button-view-history">
+          Past calls{sessions && sessions.length > 0 ? ` (${sessions.length})` : ""}
         </Button>
       </div>
 
       {!currentSession ? (
         <Card data-testid="card-start-session">
           <CardHeader>
-            <CardTitle className="text-base">Start a Practice Session</CardTitle>
-            <CardDescription>Choose a scenario and merchant persona to practice with</CardDescription>
+            <CardTitle className="text-base">Set up the call</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
-                <label className="text-sm font-medium">Scenario</label>
+                <label htmlFor="practice-scenario" className="text-sm font-medium">Scenario</label>
                 <Select value={selectedScenario} onValueChange={setSelectedScenario}>
-                  <SelectTrigger data-testid="select-scenario">
-                    <SelectValue placeholder="Choose a scenario..." />
+                  <SelectTrigger id="practice-scenario" data-testid="select-scenario">
+                    <SelectValue placeholder="Choose a scenario" />
                   </SelectTrigger>
                   <SelectContent>
                     {SCENARIOS.map(s => (
@@ -1422,10 +1453,10 @@ function RoleplayPractice() {
                 </Select>
               </div>
               <div className="space-y-2">
-                <label className="text-sm font-medium">Merchant Persona</label>
+                <label htmlFor="practice-merchant" className="text-sm font-medium">Merchant</label>
                 <Select value={selectedPersona} onValueChange={setSelectedPersona}>
-                  <SelectTrigger data-testid="select-persona">
-                    <SelectValue placeholder="Choose a merchant..." />
+                  <SelectTrigger id="practice-merchant" data-testid="select-persona">
+                    <SelectValue placeholder="Choose a merchant" />
                   </SelectTrigger>
                   <SelectContent>
                     {PERSONAS.map(p => (
@@ -1436,25 +1467,13 @@ function RoleplayPractice() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {SCENARIOS.map(s => (
-                <button
-                  key={s}
-                  onClick={() => setSelectedScenario(s)}
-                  className={`p-3 rounded-lg border text-left text-sm transition-colors hover:border-primary ${selectedScenario === s ? "border-primary bg-primary/5 font-medium" : "border-border"}`}
-                  data-testid={`button-scenario-${s.toLowerCase().replace(/\s+/g, "-")}`}
-                >
-                  {s}
-                </button>
-              ))}
-            </div>
-
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Difficulty</label>
+            <div className="space-y-2" role="group" aria-label="Difficulty">
+              <p className="text-sm font-medium">Difficulty</p>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 {DIFFICULTIES.map(d => (
                   <button
                     key={d.value}
+                    aria-pressed={selectedDifficulty === d.value}
                     onClick={() => setSelectedDifficulty(d.value)}
                     className={`p-3 rounded-lg border text-left text-sm transition-colors hover:border-primary ${selectedDifficulty === d.value ? "border-primary bg-primary/5 font-medium" : "border-border"}`}
                     data-testid={`button-difficulty-${d.value}`}
@@ -1467,7 +1486,7 @@ function RoleplayPractice() {
             </div>
 
             <Button
-              className="w-full"
+              className="min-h-11 w-full sm:w-auto"
               disabled={!canStart || startMutation.isPending}
               onClick={() => startMutation.mutate(undefined)}
               data-testid="button-start-session"
@@ -1477,7 +1496,7 @@ function RoleplayPractice() {
               ) : (
                 <Play className="w-4 h-4 mr-2" />
               )}
-              {startMutation.isPending ? "Starting..." : "Start Practice Session"}
+              {startMutation.isPending ? "Starting…" : "Start practice call"}
             </Button>
           </CardContent>
         </Card>
@@ -1490,18 +1509,18 @@ function RoleplayPractice() {
               <Badge className={difficultyBadgeClass(currentSession.difficulty)} data-testid="badge-current-difficulty">
                 {difficultyLabel(currentSession.difficulty)}
               </Badge>
-              {isCompleted && <Badge className="bg-green-600 text-white">Session Complete</Badge>}
+              {isCompleted && <Badge className="bg-green-600 text-white">Finished</Badge>}
             </div>
             <div className="flex gap-2">
               {isActive && exchanges.length >= 1 && (
                 <Button variant="outline" size="sm" onClick={() => endMutation.mutate()} disabled={endMutation.isPending} data-testid="button-end-session">
                   {endMutation.isPending ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <CheckCircle className="w-4 h-4 mr-1" />}
-                  End & Get Feedback
+                  End and get feedback
                 </Button>
               )}
-              <Button variant="ghost" size="sm" onClick={resetSession} data-testid="button-reset-session">
+              <Button variant="ghost" size="sm" onClick={() => isActive && (exchanges.length > 0 || repMessage.trim()) ? setLeaving(true) : resetSession()} data-testid="button-reset-session">
                 <RotateCcw className="w-4 h-4 mr-1" />
-                New Session
+                New practice call
               </Button>
             </div>
           </div>
@@ -1519,7 +1538,7 @@ function RoleplayPractice() {
                   <ScrollArea className="h-64 pr-2">
                     {exchanges.length === 0 ? (
                       <div className="flex items-center justify-center h-full text-sm text-muted-foreground py-8">
-                        Start the conversation — type what you'd say to this merchant.
+                        Type what you would say to this merchant.
                       </div>
                     ) : (
                       <div className="space-y-4">
@@ -1544,10 +1563,10 @@ function RoleplayPractice() {
                                 {ex.toneScore !== null && (
                                   <div className="flex gap-2 mt-1.5 flex-wrap">
                                     <Badge variant="outline" className="text-xs" data-testid={`badge-tone-${i}`}>Tone {ex.toneScore}/10</Badge>
-                                    <Badge variant="outline" className="text-xs" data-testid={`badge-clarity-${i}`}>Clarity {ex.clarityScore}/10</Badge>
+                                    {ex.clarityScore !== null && <Badge variant="outline" className="text-xs" data-testid={`badge-clarity-${i}`}>Clarity {ex.clarityScore}/10</Badge>}
                                     {ex.objectionAddressed ? (
                                       <Badge variant="secondary" className="text-xs bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400" data-testid={`badge-objection-${i}`}>
-                                        Objection ✓
+                                        Objection answered
                                       </Badge>
                                     ) : (
                                       <Badge variant="outline" className="text-xs text-amber-600" data-testid={`badge-objection-missed-${i}`}>
@@ -1555,7 +1574,7 @@ function RoleplayPractice() {
                                       </Badge>
                                     )}
                                     {ex.feedback && (
-                                      <span className="text-xs text-muted-foreground italic w-full mt-0.5" data-testid={`text-feedback-${i}`}>💡 {ex.feedback}</span>
+                                      <span className="text-xs text-muted-foreground italic w-full mt-0.5" data-testid={`text-feedback-${i}`}>{ex.feedback}</span>
                                     )}
                                   </div>
                                 )}
@@ -1598,7 +1617,7 @@ function RoleplayPractice() {
                     </div>
                   )}
                   {isActive && (
-                    <p className="text-xs text-muted-foreground mt-1.5">Tip: Press Cmd+Enter to send</p>
+                    <p className="text-xs text-muted-foreground mt-1.5">Command or Ctrl and Enter also sends.</p>
                   )}
                 </CardContent>
               </Card>
@@ -1608,18 +1627,14 @@ function RoleplayPractice() {
               {exchanges.length > 0 && (
                 <Card data-testid="card-running-scores">
                   <CardHeader className="pb-2">
-                    <CardTitle className="text-sm">Turn Scores</CardTitle>
+                    <CardTitle className="text-sm">Your scores</CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-3">
                     {exchanges.map((ex, i) => (
                       <div key={ex.id} className="space-y-1">
-                        <p className="text-xs font-medium text-muted-foreground">Turn {i + 1}</p>
-                        {ex.toneScore !== null && (
-                          <>
-                            <ScoreBar label="Tone" score={ex.toneScore} />
-                            <ScoreBar label="Clarity" score={ex.clarityScore ?? 0} />
-                          </>
-                        )}
+                        <p className="text-xs font-medium text-muted-foreground">Message {i + 1}</p>
+                        <ScoreBar label="Tone" score={ex.toneScore} />
+                        <ScoreBar label="Clarity" score={ex.clarityScore} />
                       </div>
                     ))}
                   </CardContent>
@@ -1631,16 +1646,16 @@ function RoleplayPractice() {
                   <CardHeader className="pb-2">
                     <CardTitle className="text-sm flex items-center gap-2">
                       <Trophy className="w-4 h-4 text-yellow-500" />
-                      Session Complete
+                      Your feedback
                     </CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-3 text-sm">
                     <div className="space-y-1.5">
-                      <ScoreBar label="Overall Score" score={coachingSummary.overallScore} />
-                      <ScoreBar label="Avg Tone" score={coachingSummary.avgTone} />
-                      <ScoreBar label="Avg Clarity" score={coachingSummary.avgClarity} />
+                      <ScoreBar label="Overall score" score={coachingSummary.overallScore} />
+                      <ScoreBar label="Average tone" score={coachingSummary.avgTone} />
+                      <ScoreBar label="Average clarity" score={coachingSummary.avgClarity} />
                       {coachingSummary.unscoredTurns > 0 && (
-                        <p className="text-xs text-muted-foreground">{coachingSummary.scoredTurns} scored · {coachingSummary.unscoredTurns} unscored</p>
+                        <p className="text-xs text-muted-foreground">{coachingSummary.scoredTurns} of your messages scored, {coachingSummary.unscoredTurns} not scored</p>
                       )}
                     </div>
                     <p className="text-muted-foreground text-xs leading-relaxed">{coachingSummary.summary}</p>
@@ -1670,7 +1685,7 @@ function RoleplayPractice() {
                     )}
                     {coachingSummary.suggestedPhrasing.length > 0 && (
                       <div>
-                        <p className="font-medium text-primary text-xs mb-1">Try saying:</p>
+                        <p className="font-medium text-primary text-xs mb-1">Try saying</p>
                         <ul className="space-y-1">
                           {coachingSummary.suggestedPhrasing.map((p, i) => (
                             <li key={i} className="text-xs text-muted-foreground italic border-l-2 border-primary pl-2">{p}</li>
@@ -1690,7 +1705,7 @@ function RoleplayPractice() {
                           data-testid="button-retry-same"
                         >
                           <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
-                          Retry Same Scenario
+                          Same call again
                         </Button>
                         {normalizeDifficulty(currentSession?.difficulty) !== "expert" && (
                           <Button
@@ -1700,7 +1715,7 @@ function RoleplayPractice() {
                             data-testid="button-try-harder"
                           >
                             <TrendingUp className="w-3.5 h-3.5 mr-1.5" />
-                            Try a Harder Version ({difficultyLabel(nextDifficulty(currentSession?.difficulty))})
+                            Harder call ({difficultyLabel(nextDifficulty(currentSession?.difficulty))})
                           </Button>
                         )}
                       </div>
@@ -1746,9 +1761,10 @@ function CoachingDashboard() {
   const [selectedRep, setSelectedRep] = useState<RepSummary | null>(null);
   const [selectedSession, setSelectedSession] = useState<AdminSession | null>(null);
   const [drillExchanges, setDrillExchanges] = useState<Exchange[]>([]);
+  const [drillFailed, setDrillFailed] = useState(false);
   const [loadingExchanges, setLoadingExchanges] = useState(false);
 
-  const { data: sessions, isLoading } = useQuery<AdminSession[]>({
+  const { data: sessions, isLoading, isError, refetch } = useQuery<AdminSession[]>({
     queryKey: ["/api/training/roleplay/admin/sessions"],
   });
 
@@ -1798,9 +1814,12 @@ function CoachingDashboard() {
     try {
       const res = await fetch(`/api/training/roleplay/admin/sessions/${s.id}/exchanges`, { credentials: "include" });
       const data = await res.json();
+      if (!res.ok || !Array.isArray(data)) throw new Error("unreadable");
       setDrillExchanges(data);
+      setDrillFailed(false);
     } catch {
       setDrillExchanges([]);
+      setDrillFailed(true);
     } finally {
       setLoadingExchanges(false);
     }
@@ -1816,13 +1835,22 @@ function CoachingDashboard() {
     );
   }
 
+  if (isError && !sessions) {
+    return (
+      <div role="alert" className="space-y-3 rounded-lg border bg-card p-4 text-sm">
+        <p>The practice calls could not be loaded.</p>
+        <Button variant="outline" className="min-h-11" onClick={() => void refetch()}>Try again</Button>
+      </div>
+    );
+  }
+
   if (!reps.length) {
     return (
       <Card data-testid="coaching-empty">
         <CardContent className="py-12 text-center text-muted-foreground">
           <Users className="w-10 h-10 mx-auto mb-3 opacity-40" />
-          <p className="font-medium">No roleplay activity yet</p>
-          <p className="text-sm mt-1">Once reps start practicing, their scores and trends will show up here.</p>
+          <p className="font-medium">No practice calls yet</p>
+          <p className="text-sm mt-1">Scores show here once someone on the team finishes one.</p>
         </CardContent>
       </Card>
     );
@@ -1843,7 +1871,7 @@ function CoachingDashboard() {
               <div>
                 <CardTitle className="text-base">{selectedSession.scenario}</CardTitle>
                 <CardDescription>
-                  {selectedSession.persona} · {selectedSession.createdAt ? new Date(selectedSession.createdAt).toLocaleString() : ""}
+                  {selectedSession.persona} · {formatBusinessDateTime(selectedSession.createdAt)}
                 </CardDescription>
               </div>
               {selectedSession.overallScore !== null && (
@@ -1859,8 +1887,8 @@ function CoachingDashboard() {
               <p className="text-muted-foreground">{selectedSession.coachingSummary}</p>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 {selectedSession.status === "completed" && <ScoreBar label="Overall" score={selectedSession.overallScore} />}
-                {selectedSession.avgTone !== null && <ScoreBar label="Avg Tone" score={Math.round(selectedSession.avgTone)} />}
-                {selectedSession.avgClarity !== null && <ScoreBar label="Avg Clarity" score={Math.round(selectedSession.avgClarity)} />}
+                {selectedSession.avgTone !== null && <ScoreBar label="Average tone" score={Math.round(selectedSession.avgTone)} />}
+                {selectedSession.avgClarity !== null && <ScoreBar label="Average clarity" score={Math.round(selectedSession.avgClarity)} />}
               </div>
               {selectedSession.strengths && selectedSession.strengths.length > 0 && (
                 <div>
@@ -1872,7 +1900,7 @@ function CoachingDashboard() {
               )}
               {selectedSession.gaps && selectedSession.gaps.length > 0 && (
                 <div>
-                  <p className="font-medium text-amber-600 mb-1">Areas to Improve</p>
+                  <p className="font-medium text-amber-600 mb-1">To improve</p>
                   <ul className="list-disc list-inside space-y-0.5 text-muted-foreground">
                     {selectedSession.gaps.map((g, i) => <li key={i}>{g}</li>)}
                   </ul>
@@ -1893,13 +1921,15 @@ function CoachingDashboard() {
         </Card>
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm">{drillExchanges.length} Exchanges</CardTitle>
+            <CardTitle className="text-sm">{plural(drillExchanges.length, "message")}</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
             {loadingExchanges ? (
               <Skeleton className="h-24 w-full" />
+            ) : drillFailed ? (
+              <p role="alert" className="text-sm">The messages could not be loaded. Go back and open the call again.</p>
             ) : drillExchanges.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No exchanges recorded.</p>
+              <p className="text-sm text-muted-foreground">No messages in this call.</p>
             ) : drillExchanges.map((ex) => (
               <div key={ex.id} className="border rounded-md p-3 space-y-2 text-sm" data-testid={`exchange-detail-${ex.id}`}>
                 <div className="flex items-start gap-2">
@@ -1913,11 +1943,11 @@ function CoachingDashboard() {
                 {ex.toneScore !== null && (
                   <div className="flex gap-3 pt-1 flex-wrap">
                     <Badge variant="outline" className="text-xs">Tone {ex.toneScore}/10</Badge>
-                    <Badge variant="outline" className="text-xs">Clarity {ex.clarityScore}/10</Badge>
-                    {ex.objectionAddressed && <Badge variant="secondary" className="text-xs bg-green-100 text-green-700">Objection ✓</Badge>}
+                    {ex.clarityScore !== null && <Badge variant="outline" className="text-xs">Clarity {ex.clarityScore}/10</Badge>}
+                    {ex.objectionAddressed && <Badge variant="secondary" className="text-xs bg-green-100 text-green-700">Objection answered</Badge>}
                   </div>
                 )}
-                {ex.feedback && <p className="text-xs italic text-muted-foreground">💡 {ex.feedback}</p>}
+                {ex.feedback && <p className="text-xs italic text-muted-foreground">{ex.feedback}</p>}
               </div>
             ))}
           </CardContent>
@@ -1932,7 +1962,7 @@ function CoachingDashboard() {
         <div className="flex items-center gap-2">
           <Button variant="ghost" size="sm" onClick={() => setSelectedRep(null)} data-testid="button-back-to-reps">
             <ArrowLeft className="w-4 h-4 mr-1" />
-            Back to all reps
+            Back to the team
           </Button>
         </div>
         <Card>
@@ -1940,32 +1970,32 @@ function CoachingDashboard() {
             <div className="flex items-start justify-between flex-wrap gap-2">
               <div>
                 <CardTitle data-testid="text-rep-name">{selectedRep.name}</CardTitle>
-                <CardDescription>{selectedRep.email} · {selectedRep.role}</CardDescription>
+                <CardDescription>{selectedRep.email} · {selectedRep.role.charAt(0).toUpperCase() + selectedRep.role.slice(1)}</CardDescription>
               </div>
               <div className="flex gap-2 flex-wrap">
-                <Badge variant="outline" data-testid="badge-rep-completed">{selectedRep.sessionsCompleted} completed</Badge>
+                <Badge variant="outline" data-testid="badge-rep-completed">{selectedRep.sessionsCompleted} finished</Badge>
                 {selectedRep.avgOverall !== null && (
                   <Badge variant="secondary" data-testid="badge-rep-avg-overall">
                     <Star className="w-3 h-3 mr-1 text-yellow-500" />
-                    Avg {selectedRep.avgOverall}/10
+                    Average {selectedRep.avgOverall}/10
                   </Badge>
                 )}
               </div>
             </div>
           </CardHeader>
           <CardContent className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            {selectedRep.avgOverall !== null && <ScoreBar label="Avg Overall" score={Math.round(selectedRep.avgOverall)} />}
-            {selectedRep.avgTone !== null && <ScoreBar label="Avg Tone" score={Math.round(selectedRep.avgTone)} />}
-            {selectedRep.avgClarity !== null && <ScoreBar label="Avg Clarity" score={Math.round(selectedRep.avgClarity)} />}
+            {selectedRep.avgOverall !== null && <ScoreBar label="Average overall" score={Math.round(selectedRep.avgOverall)} />}
+            {selectedRep.avgTone !== null && <ScoreBar label="Average tone" score={Math.round(selectedRep.avgTone)} />}
+            {selectedRep.avgClarity !== null && <ScoreBar label="Average clarity" score={Math.round(selectedRep.avgClarity)} />}
           </CardContent>
         </Card>
         <div className="space-y-2">
-          <h3 className="font-medium text-sm">Session History ({selectedRep.sessions.length})</h3>
+          <h3 className="font-medium text-sm">Practice calls ({selectedRep.sessions.length})</h3>
           {selectedRep.sessions.map(s => (
             <Card
               key={s.id}
               className="cursor-pointer hover:shadow-sm transition-shadow"
-              onClick={() => loadSession(s)}
+              {...pressable(() => loadSession(s))}
               data-testid={`card-rep-session-${s.id}`}
             >
               <CardContent className="py-3 px-4">
@@ -1973,7 +2003,7 @@ function CoachingDashboard() {
                   <div className="min-w-0">
                     <p className="font-medium text-sm truncate">{s.scenario}</p>
                     <p className="text-xs text-muted-foreground">
-                      {s.persona} · {s.createdAt ? new Date(s.createdAt).toLocaleDateString() : ""} · {s.totalExchanges} turns
+                      {s.persona} · {formatBusinessDate(s.createdAt)} · {plural(s.totalExchanges, "message")}
                     </p>
                   </div>
                   <div className="flex items-center gap-2 flex-wrap">
@@ -1985,9 +2015,9 @@ function CoachingDashboard() {
                         {s.overallScore}/10
                       </Badge>
                     )}
-                    {s.status === "completed" && s.overallScore === null && <Badge variant="outline">Unscored</Badge>}
+                    {s.status === "completed" && s.overallScore === null && <Badge variant="outline">Not scored</Badge>}
                     <Badge variant={s.status === "completed" ? "secondary" : "outline"} className="text-xs">
-                      {s.status === "completed" ? "Done" : "Active"}
+                      {s.status === "completed" ? "Finished" : "Not finished"}
                     </Badge>
                   </div>
                 </div>
@@ -2001,22 +2031,22 @@ function CoachingDashboard() {
 
   return (
     <div className="space-y-3" data-testid="coaching-rep-list">
-      <div className="flex items-center justify-between">
-        <div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 flex-1 basis-60">
           <h2 className="text-lg font-semibold flex items-center gap-2">
             <ClipboardList className="w-5 h-5 text-primary" />
-            Team Coaching
+            Practice calls by person
           </h2>
-          <p className="text-sm text-muted-foreground">Review your team's roleplay activity, scores, and trends. Click a rep to drill into their sessions.</p>
+          <p className="text-sm text-muted-foreground">Choose a person to see their calls and scores.</p>
         </div>
-        <Badge variant="outline" data-testid="badge-rep-count">{reps.length} {reps.length === 1 ? "rep" : "reps"}</Badge>
+        <Badge variant="outline" data-testid="badge-rep-count">{plural(reps.length, "person", "people")}</Badge>
       </div>
       <div className="space-y-2">
         {reps.map(rep => (
           <Card
             key={rep.userId}
             className="cursor-pointer hover:shadow-sm transition-shadow"
-            onClick={() => setSelectedRep(rep)}
+            {...pressable(() => setSelectedRep(rep))}
             data-testid={`card-rep-${rep.userId}`}
           >
             <CardContent className="py-3 px-4">
@@ -2024,12 +2054,12 @@ function CoachingDashboard() {
                 <div className="min-w-0 flex-1">
                   <p className="font-medium text-sm" data-testid={`text-rep-name-${rep.userId}`}>{rep.name}</p>
                   <p className="text-xs text-muted-foreground truncate">
-                    {rep.email} · last session {rep.lastSessionAt ? new Date(rep.lastSessionAt).toLocaleDateString() : "—"}
+                    Last practice call {formatBusinessDate(rep.lastSessionAt)}
                   </p>
                 </div>
                 <div className="flex items-center gap-2 flex-wrap">
                   <Badge variant="outline" className="text-xs" data-testid={`badge-rep-sessions-${rep.userId}`}>
-                    {rep.sessionsCompleted}/{rep.totalSessions} sessions
+                    {rep.sessionsCompleted} of {rep.totalSessions} finished
                   </Badge>
                   {rep.avgTone !== null && (
                     <Badge variant="outline" className="text-xs" data-testid={`badge-rep-tone-${rep.userId}`}>Tone {rep.avgTone}</Badge>
@@ -2077,41 +2107,32 @@ export default function Training() {
   if (!isInternalUser) return null;
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-4">
+    <div className="sm:p-6 max-w-7xl mx-auto space-y-4">
       <ResourcesNav current="/dashboard/training" />
-      <div className="mb-6">
-        <PageTitle className="text-2xl font-bold flex items-center gap-2" data-testid="text-training-title">
-          <BookOpen className="w-7 h-7 text-primary" />
-          Sales Training Hub
-        </PageTitle>
-        <p className="text-muted-foreground mt-1">
-          Structured training guides and AI-powered roleplay practice for every stage of the sales process.
-        </p>
+      <div>
+        <PageTitle className="text-2xl font-bold" data-testid="text-training-title">Sales training</PageTitle>
+        <p className="mt-1 text-sm text-muted-foreground">Guides, scripts and practice calls with an AI merchant.</p>
       </div>
 
       {(trainingSelection.issues.length > 0 || trainingSelection.value !== trainingTab) && (
         <p role="status" className="mb-4 text-sm text-muted-foreground" data-testid="text-training-selection-issue">
-          {trainingSelection.issues[0]?.reason ?? "Team Coaching requires a manager or administrator. Showing Training Guides."}
+          {trainingSelection.issues[0]?.reason ?? "Team coaching is for managers and admins. Showing the guides."}
         </p>
       )}
       <Tabs value={trainingTab} onValueChange={(v) => trainingSelection.setValue(v as typeof trainingViews[number])} className="w-full">
-        <TabsList className="mb-6 flex-wrap h-auto gap-1" data-testid="tabs-training">
+        <TabsList className="mb-4" data-testid="tabs-training">
           <TabsTrigger value="docs" data-testid="tab-docs">
-            <BookOpen className="w-4 h-4 mr-2" />
-            Training Guides
+            Guides
           </TabsTrigger>
           <TabsTrigger value="scripts" data-testid="tab-scripts">
-            <BookMarked className="w-4 h-4 mr-2" />
-            Sales Scripts
+            Scripts
           </TabsTrigger>
           <TabsTrigger value="practice" data-testid="tab-practice">
-            <Brain className="w-4 h-4 mr-2" />
-            AI Practice
+            Practice
           </TabsTrigger>
           {canManageHub && (
             <TabsTrigger value="coaching" data-testid="tab-coaching">
-              <ClipboardList className="w-4 h-4 mr-2" />
-              Team Coaching
+            Team
             </TabsTrigger>
           )}
         </TabsList>

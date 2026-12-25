@@ -121,7 +121,7 @@ export function CrmDataState({
     degraded: "Some information could not be refreshed.", stale: "Showing the last available information.",
     pending: "Working…", conflict: "This record changed.", success: "Up to date.",
   };
-  return <div className="crm-state-panel" data-crm-state={state} role="status"><span className="crm-state-kicker">{state === "success" ? "Current" : state === "pending" ? "In progress" : "Workspace status"}</span><p>{message ?? fallback[state]}</p></div>;
+  return <div className="crm-state-panel" data-crm-state={state} role="status">{(state === "success" || state === "pending") && <span className="crm-state-kicker">{state === "success" ? "Current" : "In progress"}</span>}<p>{message ?? fallback[state]}</p></div>;
 }
 
 export function CrmPage({ children, className, ...props }: HTMLAttributes<HTMLDivElement>) {

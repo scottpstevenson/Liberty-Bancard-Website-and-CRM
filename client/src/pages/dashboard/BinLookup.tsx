@@ -1,41 +1,31 @@
-import { humanErrorMessage } from "@/lib/api-error";
+import { plainError } from "@/lib/report-error";
 import { useState } from "react";
 import { useCrmQuery } from "@/hooks/use-crm-query";
 import { useToolCapability } from "@/hooks/use-tool-capabilities";
 import { CrmPage, CrmPageHeader } from "@/components/crm/CrmPresentation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Loader2, CreditCard, Search, Building2, Globe, Phone, AlertTriangle, CheckCircle2, XCircle } from "lucide-react";
+import { AlertTriangle } from "lucide-react";
 
 interface BinResult {
   found: boolean;
   bin?: string;
   brand?: string;
   cardType?: string;
-  usage?: string;
+  usage?: string | null;
   prepaid?: boolean;
   country?: string;
   countryCode?: string;
   bank?: string;
   bankPhone?: string;
   bankUrl?: string;
-  interchangeCategory?: string;
+  interchangeCategory?: string | null;
   rewardsIndicator?: string | null;
   message?: string;
   raw?: Record<string, any>;
 }
-
-const brandColors: Record<string, string> = {
-  Visa: "bg-blue-500",
-  Mastercard: "bg-red-500",
-  "American Express": "bg-green-600",
-  Discover: "bg-orange-500",
-  JCB: "bg-indigo-500",
-  UnionPay: "bg-red-700",
-};
 
 export default function BinLookup() {
   const [bin, setBin] = useState("");
@@ -49,10 +39,10 @@ export default function BinLookup() {
       const res = await fetch(`/api/tools/bin-lookup?bin=${encodeURIComponent(submittedBin)}`,{credentials:"include",signal});
       if (!res.ok) {
         const body = await res.json();
-        throw new Error(body.message || "Lookup failed");
+        throw new Error(body.message || "");
       }
       const result = await res.json();
-      if (!result || typeof result.found !== "boolean") throw new Error("Invalid BIN directory response");
+      if (!result || typeof result.found !== "boolean") throw new Error("");
       return result;
     },
     enabled: !!submittedBin && !capability.blocked,
@@ -67,19 +57,22 @@ export default function BinLookup() {
 
   return (
     <CrmPage className="space-y-6 max-w-2xl" data-testid="page-bin-lookup">
-      <CrmPageHeader title="BIN Lookup" description="Identify card type, brand and bank using only the first 6–8 digits." />
-      <p role="status" data-testid="bin-capability-reason">{capability.reason}</p>
+      <CrmPageHeader title="Card BIN lookup" description="Find the card type, brand and bank from the first 6 to 8 digits of a card." />
+      <p role="status" className="text-sm text-muted-foreground" data-testid="bin-capability-reason">{capability.reason}</p>
 
       <Card data-testid="card-bin-input">
         <CardContent className="pt-6">
           <div className="flex flex-wrap items-start gap-3">
             <div className="min-w-0 flex-1 basis-56">
               <Label htmlFor="bin-input" className="text-sm font-medium mb-1.5 block">
-                Card BIN (first 6–8 digits)
+                First 6 to 8 digits of the card
               </Label>
               <Input
                 id="bin-input"
-                placeholder="e.g. 411111 or 41111111"
+                placeholder="411111"
+                inputMode="numeric"
+                autoComplete="off"
+                aria-describedby="bin-help"
                 value={bin}
                 onChange={(e) => {
                   const val = e.target.value.replace(/\D/g, "").slice(0, 8);
@@ -87,25 +80,21 @@ export default function BinLookup() {
                 }}
                 onKeyDown={(e) => e.key === "Enter" && handleLookup()}
                 maxLength={8}
-                className="font-mono text-base tracking-wider"
+                className="min-h-11 text-base tabular-nums"
                 data-testid="input-bin"
               />
-              <p className="text-xs text-muted-foreground mt-1">
-                Enter only the first 6–8 digits — never the full card number
+              <p id="bin-help" className="text-xs text-muted-foreground mt-1">
+                Never enter the full card number.
               </p>
             </div>
-            <div className="sm:pt-[26px]">
+            <div className="pt-[26px]">
               <Button
+                className="min-h-11"
                 onClick={handleLookup}
                 disabled={capability.blocked || bin.replace(/\D/g, "").length < 6 || isLoading}
                 data-testid="button-bin-lookup"
               >
-                {isLoading ? (
-                  <Loader2 className="w-4 h-4 animate-spin mr-2" />
-                ) : (
-                  <Search className="w-4 h-4 mr-2" />
-                )}
-                Look Up
+                {isLoading ? "Looking up…" : "Look up"}
               </Button>
             </div>
           </div>
@@ -116,8 +105,8 @@ export default function BinLookup() {
         <Card data-testid="card-bin-error">
           <CardContent className="p-4 flex items-center gap-3">
             <AlertTriangle className="w-5 h-5 text-destructive shrink-0" />
-            <p className="text-sm text-destructive">{humanErrorMessage(error, "Lookup failed")}</p>
-            <Button onClick={() => refetch()} disabled={capability.blocked}>Retry lookup</Button>
+            <p role="alert" className="text-sm text-destructive">{plainError(error, "The BIN directory did not answer. Try again in a minute.")}</p>
+            <Button variant="outline" className="min-h-11 shrink-0" onClick={() => refetch()} disabled={capability.blocked}>Try again</Button>
           </CardContent>
         </Card>
       )}
@@ -125,102 +114,22 @@ export default function BinLookup() {
       {data && !isLoading && (
         <Card data-testid="card-bin-result">
           <CardHeader>
-            <CardTitle className="text-base flex items-center gap-2">
-              {data.found ? (
-                <>
-                  <CheckCircle2 className="w-5 h-5 text-green-500" />
-                  BIN Identified
-                </>
-              ) : (
-                <>
-                  <XCircle className="w-5 h-5 text-muted-foreground" />
-                  BIN Not Found
-                </>
-              )}
-            </CardTitle>
+            <CardTitle className="text-base">{data.found ? `Card starting ${data.bin}` : "Not in the directory"}</CardTitle>
           </CardHeader>
           <CardContent>
             {!data.found ? (
-              <p className="text-sm text-muted-foreground">{data.message || "No information found for this BIN."}</p>
+              <p className="text-sm text-muted-foreground">Nothing is listed for these digits. Check them and try again.</p>
             ) : (
               <div className="space-y-4">
-                {/* Brand and type header */}
-                <div className="flex flex-wrap gap-3 items-center">
-                  {data.brand && (
-                    <div className={`px-3 py-1.5 rounded-lg text-white text-sm font-bold ${brandColors[data.brand] || "bg-gray-600"}`} data-testid="text-bin-brand">
-                      {data.brand}
-                    </div>
-                  )}
-                  {data.cardType && (
-                    <Badge variant={data.cardType === "Debit" ? "secondary" : "default"} className="text-sm" data-testid="badge-bin-card-type">
-                      {data.cardType}
-                    </Badge>
-                  )}
-                  {data.usage && (
-                    <Badge variant="outline" className="text-sm" data-testid="badge-bin-usage">
-                      {data.usage}
-                    </Badge>
-                  )}
-                  {data.prepaid && (
-                    <Badge variant="destructive" className="text-sm" data-testid="badge-bin-prepaid">
-                      Prepaid
-                    </Badge>
-                  )}
-                </div>
-
-                {/* Details grid */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="space-y-3">
-                    <div data-testid="text-bin-interchange">
-                      <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide">Interchange Category</p>
-                      <p className="text-sm font-medium mt-0.5">{data.interchangeCategory || "Standard"}</p>
-                    </div>
-                    {data.country && (
-                      <div data-testid="text-bin-country">
-                        <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide flex items-center gap-1">
-                          <Globe className="w-3 h-3" /> Country
-                        </p>
-                        <p className="text-sm mt-0.5">
-                          {data.countryCode && (
-                            <span className="mr-1">{data.countryCode}</span>
-                          )}
-                          {data.country}
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                  {data.bank && (
-                    <div className="space-y-3">
-                      <div data-testid="text-bin-bank">
-                        <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide flex items-center gap-1">
-                          <Building2 className="w-3 h-3" /> Issuing Bank
-                        </p>
-                        <p className="text-sm font-medium mt-0.5">{data.bank}</p>
-                      </div>
-                      {data.bankPhone && (
-                        <div data-testid="text-bin-bank-phone">
-                          <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide flex items-center gap-1">
-                            <Phone className="w-3 h-3" /> Bank Phone
-                          </p>
-                          <p className="text-sm mt-0.5">{data.bankPhone}</p>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {data.rewardsIndicator && (
-                  <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-lg px-3 py-2" data-testid="text-bin-rewards">
-                    <p className="text-xs font-medium text-amber-800 dark:text-amber-300">Rewards Indicator</p>
-                    <p className="text-sm text-amber-700 dark:text-amber-400 mt-0.5">{data.rewardsIndicator}</p>
-                  </div>
-                )}
-
-                <div className="pt-2 border-t">
-                  <p className="text-xs text-muted-foreground">
-                    BIN: <span className="font-mono">{data.bin}</span> · Data provided by BINList.net
-                  </p>
-                </div>
+                <dl className="grid gap-4 text-sm sm:grid-cols-2">
+                  {([
+                    ["Brand", data.brand, "text-bin-brand"], ["Card type", [data.cardType, data.prepaid ? "Prepaid" : null].filter(Boolean).join(", "), "badge-bin-card-type"],
+                    ["Used by", data.usage, "badge-bin-usage"], ["Interchange group", data.interchangeCategory, "text-bin-interchange"],
+                    ["Bank", data.bank, "text-bin-bank"], ["Bank phone", data.bankPhone, "text-bin-bank-phone"], ["Country", data.country, "text-bin-country"],
+                  ] as const).map(([label, value, testId]) => <div key={testId}><dt className="text-muted-foreground">{label}</dt><dd className="font-medium" data-testid={testId}>{value || "Not listed"}</dd></div>)}
+                </dl>
+                {data.rewardsIndicator && <p className="text-sm" data-testid="text-bin-rewards">{data.rewardsIndicator}</p>}
+                <p className="border-t pt-2 text-xs text-muted-foreground">From BINList.net, a public directory. The interchange group is a guess from the card type, not a rate.</p>
               </div>
             )}
           </CardContent>
@@ -230,9 +139,7 @@ export default function BinLookup() {
       <Card data-testid="card-bin-help">
         <CardContent className="pt-4 pb-4">
           <p className="text-xs text-muted-foreground">
-            <strong>What is a BIN?</strong> The Bank Identification Number (BIN) is the first 6–8 digits of a payment card.
-            It identifies the card network (Visa, Mastercard, etc.), card type (credit/debit), issuing bank, and country.
-            This helps estimate interchange fees and identify card categories at the point of sale.
+            A BIN is the bank identification number: the first 6 to 8 digits of a card. It shows the network, whether the card is credit or debit, the bank and the country, which helps when you explain a merchant's fees.
           </p>
         </CardContent>
       </Card>

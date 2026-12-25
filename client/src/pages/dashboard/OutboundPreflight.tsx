@@ -75,11 +75,11 @@ const CHECK_TEXT: Record<string, [label: string, pass: string, other: string]> =
 // ── Links from check ID to the relevant settings page ─────────────────────────
 
 const CHECK_LINKS: Record<string, { label: string; href: string }> = {
-  ghl_token: { label: "GHL Settings", href: "/dashboard/settings" },
+  ghl_token: { label: "GoHighLevel settings", href: "/dashboard/ghl-integration" },
   active_sequences: { label: "Sequences", href: "/dashboard/outbound-center?tab=sequences" },
-  global_pause: { label: "Outbound Readiness", href: "/dashboard/outbound-readiness" },
-  sending_identity: { label: "Outbound Readiness", href: "/dashboard/outbound-readiness" },
-  daily_cap: { label: "Outbound Settings", href: "/dashboard/outbound-readiness" },
+  global_pause: { label: "Outreach readiness", href: "/dashboard/outbound-readiness" },
+  sending_identity: { label: "Outreach readiness", href: "/dashboard/outbound-readiness" },
+  daily_cap: { label: "Outreach readiness", href: "/dashboard/outbound-readiness" },
 };
 
 // ── Component ──────────────────────────────────────────────────────────────────

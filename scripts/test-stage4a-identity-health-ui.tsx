@@ -40,17 +40,17 @@ check("an error with no data is unavailable (with Retry), not the setup empty st
   const html = render({ error: new Error("500: boom"), onRetry: () => {} });
   assert.match(html, /identity-health-unavailable/);
   assert.match(html, /button-identity-health-retry/);
-  assert.doesNotMatch(html, /No sending identities configured/);
+  assert.doesNotMatch(html, /No sending inboxes yet/);
 });
 check("a denied role is denied, with no Retry and no setup guidance", () => {
   const html = render({ error: new Error('403: {"message":"Forbidden"}'), onRetry: () => {} });
   assert.match(html, /identity-health-denied/);
-  assert.doesNotMatch(html, /button-identity-health-retry|No sending identities configured/);
+  assert.doesNotMatch(html, /button-identity-health-retry|No sending inboxes yet/);
 });
 check("setup guidance appears only for a successful empty result", () => {
   const html = render({ data: [] });
   assert.match(html, /identity-health-empty/);
-  assert.match(html, /No sending identities configured/);
+  assert.match(html, /No sending inboxes yet/);
 });
 check("domain summary averages known scores only, keeps a real 0 and reports coverage", () => {
   const base = { domain: "d.test", isActive: true, warmupStatus: "warm", effectiveDailyLimit: 10 };

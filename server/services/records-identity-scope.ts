@@ -13,7 +13,9 @@ export async function readOperationalDocuments(user:RevenueUser,opts:{recordScop
  if(opts.contactId)conditions.push(eq(documents.contactId,opts.contactId));
  if(opts.category&&opts.category!=='all')conditions.push(eq(documents.category,opts.category));
  if(opts.status&&opts.status!=='all')conditions.push(eq(documents.status,opts.status));
- const rows=await db.select({doc:documents,contactRecordClass:contacts.recordClass,contactArchivedAt:contacts.archivedAt}).from(documents)
+ const rows=await db.select({doc:documents,contactRecordClass:contacts.recordClass,contactArchivedAt:contacts.archivedAt,
+  firstName:contacts.firstName,lastName:contacts.lastName,companyName:contacts.companyName}).from(documents)
   .leftJoin(contacts,eq(contacts.id,documents.contactId)).where(and(...conditions)).orderBy(desc(documents.createdAt),desc(documents.id));
- return rows.map(r=>({...r.doc,contactRecordClass:r.contactRecordClass??'unknown',contactArchivedAt:r.contactArchivedAt}));
+ return rows.map(r=>({...r.doc,contactRecordClass:r.contactRecordClass??'unknown',contactArchivedAt:r.contactArchivedAt,
+  contactName:[r.firstName,r.lastName].filter(Boolean).join(' ')||undefined,companyName:r.companyName||undefined}));
 }

@@ -178,7 +178,8 @@ const npsManagementReadScope = () => sql`
 
 
   async getNpsResponses() {
-    return db.select(getTableColumns(npsResponses)).from(npsResponses)
+    return db.select({ ...getTableColumns(npsResponses),
+      merchantName: sql<string | null>`COALESCE(NULLIF(${contacts.companyName}, ''), NULLIF(concat_ws(' ', ${contacts.firstName}, ${contacts.lastName}), ''))` }).from(npsResponses)
       .innerJoin(contacts, eq(npsResponses.contactId, contacts.id))
       .where(npsManagementReadScope())
       .orderBy(desc(npsResponses.createdAt), desc(npsResponses.id));

@@ -4,6 +4,7 @@ import {formatBusinessDate,formatBusinessDateTime} from "@shared/crm-format";
 import {useCrmQuery} from "@/hooks/use-crm-query";
 import {queryClient} from "@/lib/queryClient";
 import {plainError} from "@/lib/report-error";
+import {mayDiscard} from "@/lib/discard-changes";
 import {Button} from "@/components/ui/button";
 import {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription} from "@/components/ui/dialog";
 type ServiceFile={id:number;name:string;category:string};
@@ -26,9 +27,10 @@ export function PortalConversation({ticketId,merchant=false}:{ticketId:number;me
   if(typeof result.url!=="string"||!result.url.startsWith("/api/merchant-documents/serve/"))throw new Error("Secure file link unavailable.");
   window.open(result.url,"_blank","noopener,noreferrer");
  }catch{setError("This file could not be opened. Close the conversation, open it again and retry.")}}
+ const close=(next:boolean)=>{if(!next){if(!mayDiscard(!!draft.trim()))return;setDraft("");setSelected([]);setError("");}setOpen(next)};
  const closed=!!thread.data&&["Resolved","Closed"].includes(thread.data.status);
  return <><Button data-testid={`support-conversation-${ticketId}`} className="min-h-11" variant="outline" onClick={()=>setOpen(true)}>{merchant?"Open":"Merchant conversation"}</Button>
- <Dialog open={open} onOpenChange={setOpen}><DialogContent className="flex max-h-[85dvh] max-w-lg flex-col gap-0 p-0">
+ <Dialog open={open} onOpenChange={close}><DialogContent className="flex max-h-[85dvh] max-w-lg flex-col gap-0 p-0">
   <DialogHeader className="border-b p-4 pr-12 text-left"><DialogTitle className="break-words">{thread.data?.subject??`Support request ${ticketId}`}</DialogTitle><DialogDescription>{merchant?"Our support team reads your replies here. No email is sent.":"The merchant sees everything written here, in their portal. No email is sent."}</DialogDescription></DialogHeader>
   <form id={`portal-reply-${ticketId}`} onSubmit={e=>{e.preventDefault();void reply()}} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 text-sm">
    {thread.isError?<div role="alert">This conversation could not be loaded. <Button type="button" variant="outline" className="min-h-11" onClick={()=>thread.refetch()}>Try again</Button></div>:!thread.data?<p role="status">Loading conversation…</p>:<>
@@ -39,17 +41,17 @@ export function PortalConversation({ticketId,merchant=false}:{ticketId:number;me
     {files.isError?<div role="alert">Files could not be loaded. <Button type="button" variant="outline" className="min-h-11" onClick={()=>files.refetch()}>Try again</Button></div>:files.data?.files.length?<fieldset className="space-y-1"><legend className="font-medium">Attach approved files (up to five)</legend>{files.data.files.map(f=><label className="flex min-h-11 items-center gap-2" key={f.id}><input type="checkbox" className="h-5 w-5" checked={selected.includes(f.id)} disabled={!selected.includes(f.id)&&selected.length>=5} onChange={e=>setSelected(old=>e.target.checked?[...old,f.id]:old.filter(id=>id!==f.id))}/><span className="min-w-0 break-words">{f.name}</span></label>)}</fieldset>:null}</>}
    </>}
   </form>
-  <div className="space-y-2 border-t p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">{error&&<p role="alert" className="text-sm text-destructive">{error}</p>}<div className="flex justify-end gap-2"><Button type="button" variant="outline" className="min-h-11" onClick={()=>setOpen(false)}>Close</Button>{!closed&&<Button type="submit" form={`portal-reply-${ticketId}`} className="min-h-11" disabled={busy||!thread.data||!draft.trim()}>{busy?"Sending…":"Send reply"}</Button>}</div></div>
+  <div className="space-y-2 border-t p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">{error&&<p role="alert" className="text-sm text-destructive">{error}</p>}<div className="flex justify-end gap-2"><Button type="button" variant="outline" className="min-h-11" onClick={()=>close(false)}>Close</Button>{!closed&&<Button type="submit" form={`portal-reply-${ticketId}`} className="min-h-11" disabled={busy||!thread.data||!draft.trim()}>{busy?"Sending…":"Send reply"}</Button>}</div></div>
  </DialogContent></Dialog></>;
 }
 export type MerchantServiceData={milestone:{milestone:string|null;equipment:string|null;tracking:string|null;contactName:string|null;contactEmail:string|null;updatedAt:string|null};nextAction:{title:string;detail:string;destination:string}};
 export function MerchantServiceSummary({data,onNavigate}:{data:MerchantServiceData;onNavigate?:(tab:string)=>void}){
  const m=data.milestone;
- return <section className="rounded-lg border bg-card p-5 space-y-3" data-testid="merchant-next-milestone"><div><p className="text-sm text-muted-foreground">Your next milestone</p><h2 className="text-lg font-semibold mt-1">{data.nextAction.title}</h2><p className="text-sm text-muted-foreground mt-1">{data.nextAction.detail}</p></div><dl className="grid gap-3 sm:grid-cols-3 text-sm"><div><dt className="text-muted-foreground">Equipment</dt><dd>{m.equipment||"Not recorded"}</dd></div><div><dt className="text-muted-foreground">Tracking</dt><dd>{m.tracking||"Not recorded"}</dd></div><div><dt className="text-muted-foreground">Your contact</dt><dd>{m.contactName||"Support team"}{m.contactEmail&&<><br/><a className="underline break-all" href={`mailto:${m.contactEmail}`}>{m.contactEmail}</a></>}</dd></div></dl>{onNavigate&&<div className="flex flex-wrap gap-2"><Button onClick={()=>onNavigate(data.nextAction.destination)}>View next step</Button><Button variant="outline" onClick={()=>onNavigate("documents")}>Secure documents</Button><Button variant="outline" onClick={()=>onNavigate("support")}>Get support</Button></div>}{m.updatedAt&&<p className="text-xs text-muted-foreground">Updated by our team {formatBusinessDate(m.updatedAt)}</p>}</section>;
+ return <section className="rounded-lg border bg-card p-4 space-y-3" data-testid="merchant-next-milestone"><div><p className="text-sm text-muted-foreground">Your next milestone</p><h2 className="text-lg font-semibold mt-1">{data.nextAction.title}</h2><p className="text-sm text-muted-foreground mt-1">{data.nextAction.detail}</p></div><dl className="grid gap-3 sm:grid-cols-3 text-sm">{m.equipment&&<div><dt className="text-muted-foreground">Equipment</dt><dd className="break-words">{m.equipment}</dd></div>}{m.tracking&&<div><dt className="text-muted-foreground">Tracking</dt><dd className="break-words">{m.tracking}</dd></div>}<div><dt className="text-muted-foreground">Your contact</dt><dd>{m.contactName||"Support team"}{m.contactEmail&&<><br/><a className="underline break-all" href={`mailto:${m.contactEmail}`}>{m.contactEmail}</a></>}</dd></div></dl>{onNavigate&&<div className="flex flex-wrap gap-2">{data.nextAction.destination!=="support"&&<Button onClick={()=>onNavigate(data.nextAction.destination)}>View next step</Button>}<Button variant="outline" onClick={()=>onNavigate("documents")}>Secure documents</Button><Button variant="outline" onClick={()=>onNavigate("support")}>Get support</Button></div>}{m.updatedAt&&<p className="text-xs text-muted-foreground">Updated by our team {formatBusinessDate(m.updatedAt)}</p>}</section>;
 }
 export function MerchantServiceHome({onNavigate}:{onNavigate?:(tab:string)=>void}){
  const q=useCrmQuery<MerchantServiceData>({queryKey:["/api/merchant-portal/service-home"]});
- if(q.isError)return <p role="alert">Your next step could not be loaded. <Button onClick={()=>q.refetch()}>Try again</Button></p>;
+ if(q.isError)return <p role="alert" className="text-sm">Your next step could not be loaded. <Button onClick={()=>q.refetch()}>Try again</Button></p>;
  if(!q.data)return <p role="status">Loading your next step…</p>;
  return <MerchantServiceSummary data={q.data} onNavigate={onNavigate}/>;
 }

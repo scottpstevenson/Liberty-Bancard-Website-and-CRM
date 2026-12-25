@@ -140,7 +140,15 @@ export default function SentEmail() {
     opener.current = button;
     setSelected(message);
   };
-  useEffect(() => setDraft(search), [search]);
+  // Keep a trailing space the person is still typing after; only a different search replaces the words.
+  useEffect(() => setDraft(current => current.trim() === search.trim() ? current : search), [search]);
+  const latestSearch = useRef(setSearch); latestSearch.current = setSearch;
+  // The search runs once typing stops. Enter runs it at once.
+  useEffect(() => {
+    if (draft.trim() === search.trim()) return;
+    const wait = window.setTimeout(() => latestSearch.current(draft.trim()), 500);
+    return () => window.clearTimeout(wait);
+  }, [draft, search]);
 
   const query = useCrmInfiniteQuery<ReceiptPage>({
     queryKey: ["/api/inbox/sent-email", search, status, receipt],
@@ -187,7 +195,7 @@ export default function SentEmail() {
             </ul>
             <div className="hidden overflow-x-auto md:block">
             <table className="w-full table-fixed text-left" aria-label="Sent email receipts">
-              <colgroup><col className="w-[26%] xl:w-[20%]" /><col /><col className="w-20 xl:w-28" /><col className="w-[21%] xl:w-[17%]" /><col className="w-[4.75rem] xl:w-44" /></colgroup>
+              <colgroup><col className="w-[26%] xl:w-[20%]" /><col /><col className="w-[6.5rem] xl:w-28" /><col className="w-[21%] xl:w-[17%]" /><col className="w-[4.75rem] xl:w-44" /></colgroup>
               <thead className="text-sm text-muted-foreground">
                 <tr>
                   <th scope="col" className="px-2 py-2 first:pl-4 last:pr-4 xl:px-4">To</th>

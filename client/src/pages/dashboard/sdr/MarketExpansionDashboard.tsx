@@ -1,3 +1,4 @@
+import { ReadProblem } from "@/components/crm/ReadAge";
 import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Loader2, MapPin, Building2, TrendingUp } from "lucide-react";
@@ -31,37 +32,39 @@ interface MarketExpansionData {
 }
 
 export function MarketExpansionDashboard() {
-  const { data, isLoading } = useQuery<MarketExpansionData>({
+  const { data, isLoading, isError, error, refetch } = useQuery<MarketExpansionData>({
     queryKey: ["/api/sdr/market-expansion"],
   });
 
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
+        <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" aria-hidden />
+        <span className="ml-2 text-sm text-muted-foreground" role="status">Loading…</span>
       </div>
     );
   }
+  if (isError) return <ReadProblem error={error} subject="States and cities" onRetry={() => void refetch()} testId="sdr-market-problem" />;
 
   return (
     <div className="space-y-4" data-testid="section-market-expansion">
       {(data?.expansionSuggestions || []).length > 0 && (
         <Card data-testid="card-expansion-suggestions">
           <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <TrendingUp className="w-5 h-5 text-green-600" />
-              Expansion Recommendations
+            <CardTitle className="flex items-center gap-2 text-base">
+              <TrendingUp className="w-5 h-5 text-muted-foreground" />
+              Places to look next
             </CardTitle>
           </CardHeader>
           <CardContent>
             <div className="space-y-2">
               {data!.expansionSuggestions.map((sug, idx) => (
-                <div key={idx} className="flex items-center gap-3 p-3 bg-green-50 dark:bg-green-950/20 rounded-lg" data-testid={`suggestion-${idx}`}>
+                <div key={idx} className="flex items-center gap-3 p-3 rounded-lg bg-muted/50" data-testid={`suggestion-${idx}`}>
                   <MapPin className="w-5 h-5 text-green-600 shrink-0" />
                   <div>
                     <div className="text-sm font-medium">{sug.reason}</div>
                     <div className="text-xs text-muted-foreground">
-                      Estimated addressable market: {sug.estimatedAddressable.toLocaleString()} businesses
+                      About {sug.estimatedAddressable.toLocaleString()} businesses there
                     </div>
                   </div>
                 </div>
@@ -76,29 +79,29 @@ export function MarketExpansionDashboard() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-sm font-medium">
               <MapPin className="w-4 h-4" />
-              Market Penetration by State
+              Businesses found by state
             </CardTitle>
           </CardHeader>
           <CardContent>
             {(data?.byState || []).length === 0 ? (
-              <div className="text-sm text-muted-foreground text-center py-4">No state data yet</div>
+              <div className="text-sm text-muted-foreground text-center py-4">No businesses with a state yet</div>
             ) : (
               <div className="space-y-2">
                 {(data?.byState || []).map((st) => (
                   <div key={st.state} className="space-y-1" data-testid={`state-${st.state}`}>
                     <div className="flex items-center justify-between text-sm">
                       <span className="font-medium">{st.state}</span>
-                      <span className="text-muted-foreground">{st.total} / {st.addressable.toLocaleString()} ({st.penetration}%)</span>
+                      <span className="text-muted-foreground">{st.total} of about {st.addressable.toLocaleString()}</span>
                     </div>
                     <div className="w-full bg-muted rounded-full h-2">
                       <div
-                        className={`h-full rounded-full transition-all ${st.penetration >= 80 ? "bg-orange-500" : st.penetration >= 50 ? "bg-yellow-500" : "bg-blue-500"}`}
+                        className={`h-full rounded-full transition-all ${"bg-primary"}`}
                         style={{ width: `${Math.min(st.penetration, 100)}%` }}
                       />
                     </div>
                     <div className="flex gap-4 text-xs text-muted-foreground">
                       <span>Contacted: {st.contactRate}%</span>
-                      <span>Engaged: {st.engagementRate}%</span>
+                      <span>Replied: {st.engagementRate}%</span>
                       <span>Won: {st.closedWon}</span>
                     </div>
                   </div>
@@ -112,12 +115,12 @@ export function MarketExpansionDashboard() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-sm font-medium">
               <Building2 className="w-4 h-4" />
-              Top Metros
+              Businesses found by city
             </CardTitle>
           </CardHeader>
           <CardContent>
             {(data?.byMetro || []).length === 0 ? (
-              <div className="text-sm text-muted-foreground text-center py-4">No metro data yet</div>
+              <div className="text-sm text-muted-foreground text-center py-4">No businesses with a city yet</div>
             ) : (
               <div className="space-y-2">
                 {(data?.byMetro || []).slice(0, 15).map((m, idx) => (

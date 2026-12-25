@@ -1,6 +1,10 @@
 import { useReviewTarget } from "@/hooks/use-review-target";
 import { humanErrorMessage } from "@/lib/api-error";
-import { formatRate } from "@shared/crm-format";
+import { formatRate, plural } from "@shared/crm-format";
+import { countText, plainLabel } from "@/lib/plain-label";
+import { channelLabel, consentTierLabel } from "@/lib/outreach-labels";
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
+import { useOutboundPauseObservation } from "@/hooks/use-outbound-pause-observation";
 import { SequenceReadiness } from "@/components/communications/SequenceReadiness";
 import { Link as DashboardLink } from "wouter";
 import {RecordChangeActions} from "@/components/crm/RecordChangeActions";
@@ -33,8 +37,8 @@ import { DataState } from "@/components/ui/data-state";
 import {
   Plus, Trash2, Loader2, Play, Pause, Mail, MessageSquare, Phone,
   CheckSquare, Clock, ChevronDown, ChevronUp, Users, Zap, Send, ArrowDown,
-  FlaskConical, Pencil, AlertTriangle, Tag, ShieldCheck,
-  Radio, Link2, Link2Off, HelpCircle, Eye,
+  FlaskConical, Pencil, AlertTriangle, RotateCcw,
+  Link2, Link2Off, Eye,
 } from "lucide-react";
 import EmailPreviewModal, { EmailPreviewContent } from "@/components/EmailPreviewModal";
 import { isGovernedSequence } from "@/lib/sequence-activation";
@@ -61,18 +65,18 @@ interface SequenceStep {
 }
 
 const STEP_TYPES = [
-  { value: "email", label: "Send Email", icon: Mail },
-  { value: "sms", label: "Send SMS", icon: MessageSquare },
-  { value: "call_reminder", label: "Call Reminder", icon: Phone },
-  { value: "task", label: "Create Task", icon: CheckSquare },
-  { value: "wait", label: "Wait / Delay", icon: Clock },
+  { value: "email", label: "Send email", icon: Mail },
+  { value: "sms", label: "Send text message", icon: MessageSquare },
+  { value: "call_reminder", label: "Call reminder", icon: Phone },
+  { value: "task", label: "Create task", icon: CheckSquare },
+  { value: "wait", label: "Wait", icon: Clock },
 ];
 
 const TRIGGER_TYPES = [
-  { value: "manual", label: "Manual Enrollment" },
-  { value: "deal_stage_changed", label: "Deal Stage Changed" },
-  { value: "contact_created", label: "New Contact Created" },
-  { value: "form_submitted", label: "Form Submitted" },
+  { value: "manual", label: "Added by hand" },
+  { value: "deal_stage_changed", label: "When an opportunity changes stage" },
+  { value: "contact_created", label: "When a contact is created" },
+  { value: "form_submitted", label: "When a form is submitted" },
 ];
 
 type SequenceBucket =
@@ -95,52 +99,47 @@ const BUCKET_ORDER: SequenceBucket[] = [
 ];
 
 const BUCKET_LABELS: Record<SequenceBucket, string> = {
-  cold_outreach: "Cold Outreach",
+  cold_outreach: "Cold outreach",
   onboarding: "Onboarding",
-  nurture_followup: "Nurture / Follow-Up",
-  vertical_specific: "Vertical-Specific",
-  transactional_operational: "Transactional / Operational",
-  uncategorized: "Uncategorized",
+  nurture_followup: "Follow-up",
+  vertical_specific: "For one industry",
+  transactional_operational: "Account messages",
+  uncategorized: "No group",
   unknown: "Grouping unavailable",
 };
 
 type WiringStatus = "connected" | "missing" | "invalid_stale" | "not_applicable";
 
-const WIRING_LABELS: Record<WiringStatus, string> = {
-  connected: "Connected",
-  missing: "Missing GHL Workflow ID",
-  invalid_stale: "Invalid / Stale",
-  not_applicable: "Not Applicable",
-};
-
 function WiringBadge({ status }: { status: WiringStatus }) {
   if (status === "connected") {
     return (
       <Badge variant="outline" className="text-green-700 border-green-300 bg-green-50 dark:bg-green-900/20 text-xs">
-        <Link2 className="w-3 h-3 mr-1" /> Connected
+        <Link2 className="w-3 h-3 mr-1" /> Workflow linked
       </Badge>
     );
   }
   if (status === "missing") {
     return (
       <Badge variant="outline" className="text-red-700 border-red-300 bg-red-50 dark:bg-red-900/20 text-xs">
-        <Link2Off className="w-3 h-3 mr-1" /> Missing GHL ID
+        <Link2Off className="w-3 h-3 mr-1" /> Workflow not linked
       </Badge>
     );
   }
   if (status === "invalid_stale") {
     return (
       <Badge variant="outline" className="text-amber-700 border-amber-300 bg-amber-50 dark:bg-amber-900/20 text-xs">
-        <AlertTriangle className="w-3 h-3 mr-1" /> Invalid / Stale
+        <AlertTriangle className="w-3 h-3 mr-1" /> Workflow link out of date
       </Badge>
     );
   }
-  return (
-    <Badge variant="outline" className="text-muted-foreground text-xs">
-      <HelpCircle className="w-3 h-3 mr-1" /> N/A
-    </Badge>
-  );
+  return null;
 }
+
+const ACTIVATE_ACKS = [
+  "I have read every message and checked the wait times.",
+  "The consent shown above is right for this sequence.",
+  "I understand contacts can start being added to it straight away.",
+];
 
 class SavedStepDiffersError extends Error {}
 
@@ -151,7 +150,7 @@ function stepIcon(actionType: string) {
 
 function stepLabel(actionType: string) {
   const found = STEP_TYPES.find(s => s.value === actionType);
-  return found ? found.label : actionType;
+  return found ? found.label : plainLabel(actionType);
 }
 
 function supportsABTest(actionType: string) {
@@ -181,6 +180,11 @@ export default function Sequences() {
   const [bulkConfirmText, setBulkConfirmText] = useState("");
   const [bodyPreviewTab, setBodyPreviewTab] = useState<Record<number, "write" | "preview">>({});
   const [activatingSeq, setActivatingSeq] = useState<any | null>(null);
+  const [retiringSeq, setRetiringSeq] = useState<any | null>(null);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const savedDraft = useRef("");
+  const pause = useOutboundPauseObservation();
+  const outreachOff = pause.data?.state !== "unpaused";
   const [activateChecks, setActivateChecks] = useState<boolean[]>([false, false, false]);
 
   useEffect(() => {
@@ -305,7 +309,7 @@ export default function Sequences() {
       setShowCreate(false);
       setForm({ name: "", description: "", triggerType: "manual", status: "active" });
       setSteps([]);
-      toast({ title: "Drip sequence created", description: "It starts paused. Activation is a separate step." });
+      toast({ title: "Sequence created", description: "It is paused. You can activate it when you are ready." });
     },
     onError: (err: Error) => {
       queryClient.invalidateQueries({ queryKey: ["/api/sequences"] });
@@ -322,7 +326,7 @@ export default function Sequences() {
   const confirmCreateMutation = useMutation({
     mutationFn: async () => {
       const intent = createIntent;
-      if (!intent) throw new Error("No retained create request.");
+      if (!intent) throw new Error("There is no sequence waiting to be confirmed.");
       if (intent.sequenceId) return { id: intent.sequenceId };
       const res = await apiRequest("POST", "/api/sequences", {
         ...intent.fields, commandId: intent.commandId, expectedActorId: intent.actorId, expectedAccountVersion: intent.accountVersion,
@@ -334,9 +338,9 @@ export default function Sequences() {
     onSuccess: async (created: any) => {
       await queryClient.invalidateQueries({ queryKey: ["/api/sequences"] });
       toast({ title: created?.replayed ? "Sequence already created" : "Sequence created paused",
-        description: `Sequence ${created.id} exists and is paused. Open it to add or check its steps.` });
+        description: "It is paused. Open it to add or check its steps." });
     },
-    onError: (err: Error) => toast({ title: "Create still not confirmed", description: err.message, variant: "destructive" }),
+    onError: (err: Error) => toast({ title: "Create still not confirmed", description: humanErrorMessage(err), variant: "destructive" }),
   });
   const openSavedSequence = () => {
     const saved = sequencesRaw?.find((row: any) => row.id === createIntent?.sequenceId);
@@ -348,53 +352,51 @@ export default function Sequences() {
   const deleteMutation = useMutation({
     mutationFn: async (id: number) => {
       const sequence=sequencesRaw?.find((row:any)=>row.id===id);
-      if(!sequence?.version) throw new Error("Sequence snapshot unavailable. Reload before retiring.");
+      if(!sequence?.version) throw new Error("This sequence is out of date on your screen. Reload the page, then retire it.");
       await apiRequest("DELETE", `/api/sequences/${id}`,sequenceIntents.payload(`retire:${id}`,{expectedVersion:sequence.version}));
       sequenceIntents.accepted(`retire:${id}`);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/sequences"] });
+      setRetiringSeq(null);
       toast({ title: "Sequence retired",description:"Its history is kept. If you restore it, it comes back paused." });
     },
-    onError:(error:Error)=>toast({title:"Retirement not applied",description:error.message,variant:"destructive"}),
+    onError:(error:Error)=>toast({title:"Sequence not retired",description:humanErrorMessage(error),variant:"destructive"}),
   });
   const restoreMutation=useMutation({
     mutationFn:async(id:number)=>{
       const sequence=sequencesRaw?.find((row:any)=>row.id===id);
-      if(!sequence?.version) throw new Error("Sequence snapshot unavailable. Reload before restoring.");
+      if(!sequence?.version) throw new Error("This sequence is out of date on your screen. Reload the page, then restore it.");
       await apiRequest("POST",`/api/sequences/${id}/restore`,sequenceIntents.payload(`restore:${id}`,{expectedVersion:sequence.version}));
       sequenceIntents.accepted(`restore:${id}`);
     },
-    onSuccess:()=>{void queryClient.invalidateQueries({queryKey:["/api/sequences"]});toast({title:"Sequence restored to paused",description:"No enrollment or send was resumed."});},
-    onError:(error:Error)=>toast({title:"Restore not applied",description:error.message,variant:"destructive"}),
+    onSuccess:()=>{void queryClient.invalidateQueries({queryKey:["/api/sequences"]});toast({title:"Sequence restored",description:"It is paused. Nobody was added and nothing was sent."});},
+    onError:(error:Error)=>toast({title:"Sequence not restored",description:humanErrorMessage(error),variant:"destructive"}),
   });
 
   const toggleMutation = useMutation({
     mutationFn: async (id: number) => {
       const sequence=sequencesRaw?.find((row:any)=>row.id===id);
-      if(!sequence?.version) throw new Error("Sequence snapshot unavailable. Reload before changing its state.");
+      if(!sequence?.version) throw new Error("This sequence is out of date on your screen. Reload the page, then try again.");
       const res = await apiRequest("PUT", `/api/sequences/${id}/toggle-status`,sequenceIntents.payload(`toggle:${id}`,{expectedVersion:sequence.version}));
       sequenceIntents.accepted(`toggle:${id}`);
       return res.json();
     },
-    onSuccess: () => {
+    onSuccess: (updated: any) => {
       queryClient.invalidateQueries({ queryKey: ["/api/sequences"] });
       setActivatingSeq(null);
       setActivateChecks([false, false, false]);
-      toast({ title: "Sequence updated" });
+      toast({ title: updated?.status === "active" ? "Sequence activated" : updated?.status === "paused" ? "Sequence paused" : "Sequence updated" });
     },
     onError: (err: Error) => {
-      toast({ title: "Update failed", description: err.message, variant: "destructive" });
+      toast({ title: "Status not changed", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
-  // Wave 6 sequences (carrying sequenceFamily or eligibleConsentTiers) begin
-  // enrolling contacts immediately on activation, so activating one requires
-  // a guided acknowledgement checklist rather than a single click. Pausing,
-  // and toggling legacy sequences with no Wave 6 metadata, still fire the
-  // mutation directly. See client/src/lib/sequence-activation.ts.
+  // Pausing is immediate. Activating always asks first; Wave 6 sequences (see client/src/lib/sequence-activation.ts) can
+  // start enrolling as soon as they are active, so theirs also needs the acknowledgement checklist.
   const handleToggleClick = (seq: any) => {
-    if (seq.status !== "active" && isGovernedSequence(seq)) {
+    if (seq.status !== "active") {
       setActivatingSeq(seq);
     } else {
       toggleMutation.mutate(seq.id);
@@ -425,7 +427,7 @@ export default function Sequences() {
       toast({ title: "Contact enrolled in sequence" });
     },
     onError: (err: Error) => {
-      toast({ title: "Failed to enroll", description: err.message, variant: "destructive" });
+      toast({ title: "Contact not added", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -448,7 +450,7 @@ export default function Sequences() {
       const data = await res.json();
       setBulkPreview(data);
     } catch (err: any) {
-      toast({ title: "Preview failed", description: err.message, variant: "destructive" });
+      toast({ title: "Preview not loaded", description: humanErrorMessage(err), variant: "destructive" });
     } finally {
       setBulkPreviewLoading(false);
     }
@@ -506,10 +508,12 @@ export default function Sequences() {
       toast({ title: "Sequence updated" });
     },
     onError: (err: Error) => {
-      toast({ title: "Failed to update sequence", description: err.message, variant: "destructive" });
+      toast({ title: "Sequence not saved", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
+  const draftText = (fields: { name: string; description: string; triggerType: string }, list: unknown[]) =>
+    JSON.stringify([fields.name, fields.description, fields.triggerType, list]);
   const [editHydrationError, setEditHydrationError] = useState<string | null>(null);
 
   // Each hydration owns a generation and an AbortController. A late response from an earlier open, another sequence
@@ -534,7 +538,7 @@ export default function Sequences() {
       const existingSteps: any[] = await res.json();
       if (!current()) return;
       setOriginalStepIds(existingSteps.map((s: any) => s.id));
-      setSteps(existingSteps.map((s: any) => ({
+      const loadedSteps = existingSteps.map((s: any) => ({
         id: s.id,
         stepOrder: s.stepOrder,
         actionType: s.actionType,
@@ -547,14 +551,16 @@ export default function Sequences() {
         variantBEnabled: !!(s.variantBBody || s.variantBSubject),
         variantBSubject: s.variantBSubject || "",
         variantBBody: s.variantBBody || "",
-        abTestConfig: s.abTestConfig || { splitRatio: 50, minSampleSize: 100, winnerCriteria: "open_rate" },
-      })));
+        abTestConfig: s.abTestConfig || { splitRatio: 50, minSampleSize: 100, winnerCriteria: "open_rate" as const },
+      }));
+      setSteps(loadedSteps);
+      savedDraft.current = draftText({ name: seq.name, description: seq.description || "", triggerType: seq.triggerType || "manual" }, loadedSteps);
     } catch (err) {
       if (!current()) return;
       // A failed read must not become an empty step list that a save would persist.
       setSteps([]);
       setOriginalStepIds([]);
-      setEditHydrationError(err instanceof Error ? err.message : "Existing steps could not be loaded.");
+      setEditHydrationError(humanErrorMessage(err));
     } finally {
       if (current()) setEditLoadingSteps(false);
     }
@@ -571,7 +577,11 @@ export default function Sequences() {
     await hydrateEditSteps(seq);
   };
 
+  const hasUnsavedDraft = (showCreate || isEditMode) && !editLoadingSteps && !editHydrationError && !(createIntent && !isEditMode)
+    && draftText(form, steps) !== savedDraft.current;
+  const requestCloseDialog = () => { if (hasUnsavedDraft) setConfirmDiscard(true); else closeDialog(); };
   const closeDialog = () => {
+    setConfirmDiscard(false);
     invalidateHydration();
     setEditLoadingSteps(false);
     setEditHydrationError(null);
@@ -608,6 +618,7 @@ export default function Sequences() {
     if (createIntent) {
       setForm({ ...form, ...createIntent.fields, status: "active" });
     }
+    savedDraft.current = draftText({ name: "", description: "", triggerType: "manual" }, []);
     setShowCreate(true);
   };
 
@@ -661,7 +672,7 @@ export default function Sequences() {
         </div>
         <DataState
           query={{ isLoading: false, isError: true, error: sequencesErrorObj, refetch: refetchSequences }}
-          errorTitle="Failed to load drip sequences"
+          errorTitle="Sequences could not be loaded"
           testId="sequences"
         >
           <></>
@@ -691,7 +702,7 @@ export default function Sequences() {
           <p className="mt-1 text-muted-foreground">
             {createIntent.sequenceId
               ? "Open the saved sequence to check or add its steps. Nothing was activated or sent."
-              : "Confirming replays the same request: the sequence is created once, or the one already created is returned."}
+              : "Confirm to finish creating it. You will not get a second copy."}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             {createIntent.sequenceId
@@ -718,10 +729,10 @@ export default function Sequences() {
         <Card>
           <CardContent className="py-12 text-center">
             <Zap className="w-12 h-12 mx-auto text-muted-foreground mb-4" />
-            <p className="text-muted-foreground mb-2">No drip sequences yet</p>
-            <p className="text-sm text-muted-foreground mb-4">Create automated multi-step campaigns to nurture leads and follow up with contacts</p>
+            <p className="text-muted-foreground mb-2">No sequences yet</p>
+            <p className="text-sm text-muted-foreground mb-4">A sequence is a set of emails, texts and tasks sent over several days. A new one starts paused.</p>
             <Button onClick={openCreateDialog} data-testid="button-empty-create">
-              <Plus className="w-4 h-4 mr-2" /> Create Your First Sequence
+              <Plus className="w-4 h-4 mr-2" /> Create sequence
             </Button>
           </CardContent>
         </Card>
@@ -741,29 +752,29 @@ export default function Sequences() {
             <CardContent className="p-3">
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <div className="space-y-1.5">
-                  <Label className="text-xs text-muted-foreground">Package</Label>
+                  <Label htmlFor="seq-filter-package" className="text-xs text-muted-foreground">Package</Label>
                   {catalogRead.status === "ready" ? (
                     <Select value={packageFilter} onValueChange={(v) => setPackageFilter(v as "all" | PackageScope)}>
-                      <SelectTrigger data-testid="select-package-filter">
+                      <SelectTrigger id="seq-filter-package" data-testid="select-package-filter">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="all">{`All sequences (${sequences.length})`}</SelectItem>
                         <SelectItem value="current">{`Current package (${packageCounts.current})`}</SelectItem>
-                        <SelectItem value="historical">{`Historical (${packageCounts.historical})`}</SelectItem>
+                        <SelectItem value="historical">{`Older packages (${packageCounts.historical})`}</SelectItem>
                         <SelectItem value="other">{`Other, not in a package (${packageCounts.other})`}</SelectItem>
                       </SelectContent>
                     </Select>
                   ) : (
                     <p role="status" className="text-xs text-muted-foreground" data-testid="package-filter-unavailable">
-                      {catalogRead.status === "loading" ? "Loading package grouping." : "Package grouping is unavailable, so no sequence is hidden or called historical."}
+                      {catalogRead.status === "loading" ? "Loading packages." : "Packages could not be loaded, so every sequence is shown."}
                     </p>
                   )}
                 </div>
                 <div className="space-y-1.5">
-                  <Label className="text-xs text-muted-foreground">Group</Label>
+                  <Label htmlFor="seq-filter-group" className="text-xs text-muted-foreground">Group</Label>
                   <Select value={bucketFilter} onValueChange={(v) => setBucketFilter(v as any)}>
-                    <SelectTrigger data-testid="select-bucket-filter">
+                    <SelectTrigger id="seq-filter-group" data-testid="select-bucket-filter">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -775,9 +786,9 @@ export default function Sequences() {
                   </Select>
                 </div>
                 <div className="space-y-1.5">
-                  <Label className="text-xs text-muted-foreground">Status</Label>
+                  <Label htmlFor="seq-filter-status" className="text-xs text-muted-foreground">Status</Label>
                   <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as any)}>
-                    <SelectTrigger data-testid="select-status-filter">
+                    <SelectTrigger id="seq-filter-status" data-testid="select-status-filter">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -788,9 +799,9 @@ export default function Sequences() {
                   </Select>
                 </div>
                 <div className="space-y-1.5">
-                  <Label className="text-xs text-muted-foreground">HighLevel workflow</Label>
+                  <Label htmlFor="seq-filter-workflow" className="text-xs text-muted-foreground">GoHighLevel workflow</Label>
                   <Select value={wiringFilter} onValueChange={(v) => setWiringFilter(v as any)}>
-                    <SelectTrigger data-testid="select-wiring-filter">
+                    <SelectTrigger id="seq-filter-workflow" data-testid="select-wiring-filter">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -843,7 +854,7 @@ export default function Sequences() {
                     <div key={bucket} data-testid={`group-${bucket}`}>
                       {bucketFilter === "all" && (
                         <div className="flex items-center gap-2 mb-2">
-                          <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide" data-testid={`heading-group-${bucket}`}>
+                          <h3 className="text-sm font-semibold text-muted-foreground" data-testid={`heading-group-${bucket}`}>
                             {BUCKET_LABELS[bucket]}
                           </h3>
                           <Badge variant="secondary" className="text-xs">{items.length}</Badge>
@@ -858,46 +869,42 @@ export default function Sequences() {
               <Card key={seq.id} data-testid={`card-sequence-${seq.id}`}>
                 {(enrollmentReadError || enrollmentReadLoading) && <p role="status" className="px-4 pt-3 text-sm">{enrollmentReadError ? "Member counts could not be loaded." : "Loading member counts…"}</p>}
                 <CardContent className="pt-4 pb-4">
-                  <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-                    <div className="flex-1 min-w-0">
+                  <div className="flex flex-col items-start justify-between gap-3 sm:flex-row">
+                    <div className="w-full min-w-0 flex-1">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <h3 className="font-semibold truncate" data-testid={`text-seq-name-${seq.id}`}>{seq.name}</h3>
+                        <h3 className="min-w-0 break-words font-semibold" data-testid={`text-seq-name-${seq.id}`}>{seq.name}</h3>
                         <Badge variant={seq.status === "active" ? "default" : "secondary"} data-testid={`badge-seq-status-${seq.id}`}>
-                          {seq.retiredAt?"retired":seq.status}
+                          {seq.status === "paused" && !seq.retiredAt && <Pause aria-hidden="true" className="mr-1 h-3 w-3" data-testid={`badge-paused-${seq.id}`} />}
+                          {seq.retiredAt ? "Retired" : plainLabel(seq.status, "Status not recorded")}
                         </Badge>
-                        {seq.status === "paused" && (
-                          <Badge variant="outline" className="text-yellow-600 border-yellow-400 bg-yellow-50 dark:bg-yellow-900/20" data-testid={`badge-paused-${seq.id}`}>
-                            <Pause className="w-3 h-3 mr-1" /> Paused
-                          </Badge>
-                        )}
                         <Badge variant="outline" data-testid={`badge-seq-trigger-${seq.id}`}>
-                          {TRIGGER_TYPES.find(t => t.value === seq.triggerType)?.label || seq.triggerType}
+                          {TRIGGER_TYPES.find(t => t.value === seq.triggerType)?.label || plainLabel(seq.triggerType)}
                         </Badge>
                         {seq.sequenceFamily && (
-                          <Badge variant="outline" className="font-mono text-xs text-blue-700 border-blue-300 bg-blue-50 dark:bg-blue-900/20" data-testid={`badge-family-${seq.id}`}>
-                            <Tag className="w-3 h-3 mr-1" />{seq.sequenceFamily}
+                          <Badge variant="outline" className="text-xs" data-testid={`badge-family-${seq.id}`}>
+                            {plainLabel(seq.sequenceFamily)}
                           </Badge>
                         )}
                         {groupingMetaById.get(seq.id)?.wiring ? <WiringBadge status={wiring.status} /> : <span className="text-xs text-muted-foreground">Workflow link not checked</span>}
                       {/* #986 — Enrolled contacts count badge */}
                       {seqEnrollments.length > 0 && (
-                        <Badge variant="outline" className="text-xs border-blue-300 text-blue-700 bg-blue-50 dark:bg-blue-900/20" data-testid={`badge-enrolled-${seq.id}`}>
-                          <Users className="w-3 h-3 mr-1" />{seqEnrollments.length} enrolled
+                        <Badge variant="outline" className="text-xs" data-testid={`badge-enrolled-${seq.id}`}>
+                          <Users className="w-3 h-3 mr-1" />{plural(seqEnrollments.length, "member")}
                         </Badge>
                       )}
                       </div>
                       {seq.description && (
-                        <p className="text-sm text-muted-foreground mt-1 truncate">{seq.description}</p>
+                        <p className="text-sm text-muted-foreground mt-1 break-words">{seq.description}</p>
                       )}
                       {/* #905 — Avg sequence length + step count sub-line */}
-                      <div className="flex items-center gap-4 mt-2 text-xs text-muted-foreground">
-                        <span data-testid={`text-step-count-${seq.id}`}>{seq.totalSteps || 0}-step sequence</span>
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-2 text-xs text-muted-foreground">
+                        <span data-testid={`text-step-count-${seq.id}`}>{seq.totalSteps == null ? "Steps not recorded" : plural(seq.totalSteps, "step")}</span>
                         {/* #1443 — Avg step delay computed from sequence steps */}
-                        {(seq as any).avgDelayDays != null && (
-                          <span data-testid={`text-avg-delay-${seq.id}`}>~{(seq as any).avgDelayDays}d avg delay</span>
+                        {(seq as any).avgDelayDays > 0 && (
+                          <span data-testid={`text-avg-delay-${seq.id}`}>About {plural((seq as any).avgDelayDays, "day")} between steps</span>
                         )}
-                        <span>{enrollmentReadError ? "Unavailable" : enrollmentReadLoading ? "Loading" : seqEnrollments.filter((e: any) => e.status === "active").length} active</span>
-                        <span>{enrollmentReadError ? "Unavailable" : enrollmentReadLoading ? "Loading" : seqEnrollments.filter((e: any) => e.status === "completed").length} completed</span>
+                        <span>{enrollmentReadError ? "Not available" : enrollmentReadLoading ? "Loading" : `${seqEnrollments.filter((e: any) => e.status === "active").length} active`}</span>
+                        <span>{enrollmentReadError ? "" : enrollmentReadLoading ? "" : `${seqEnrollments.filter((e: any) => e.status === "completed").length} completed`}</span>
                       </div>
                       <SequenceReadiness sequenceId={seq.id} facts={(seq as any).runtimeFacts} />
                       {(() => {
@@ -927,52 +934,29 @@ export default function Sequences() {
                         );
                       })()}
                       {(seq.eligibleConsentTiers?.length > 0 || seq.channelsAllowed?.length > 0 || seq.offerRoutes?.length > 0) && (
-                        <div className="flex flex-wrap gap-2 mt-2">
+                        <dl className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">
                           {seq.channelsAllowed?.length > 0 && (
-                            <div className="flex items-center gap-1 text-xs text-muted-foreground" data-testid={`channels-${seq.id}`}>
-                              <Radio className="w-3 h-3" />
-                              {seq.channelsAllowed.map((ch: string) => (
-                                <span key={ch} className="inline-flex items-center gap-0.5 rounded px-1 py-0.5 bg-muted text-muted-foreground">
-                                  {ch === "email" && <Mail className="w-3 h-3" />}
-                                  {ch === "sms" && <MessageSquare className="w-3 h-3" />}
-                                  {ch === "task" && <CheckSquare className="w-3 h-3" />}
-                                  {ch === "voice_ai" && <Phone className="w-3 h-3" />}
-                                  {!["email","sms","task","voice_ai"].includes(ch) && ch}
-                                </span>
-                              ))}
-                            </div>
+                            <div className="flex gap-1" data-testid={`channels-${seq.id}`}><dt className="text-muted-foreground">Sends by</dt><dd>{seq.channelsAllowed.map((ch: string) => channelLabel(ch)).join(", ")}</dd></div>
                           )}
                           {seq.eligibleConsentTiers?.length > 0 && (
-                            <div className="flex items-center gap-1 flex-wrap" data-testid={`consent-tiers-${seq.id}`}>
-                              <ShieldCheck className="w-3 h-3 text-muted-foreground" />
-                              {seq.eligibleConsentTiers.map((tier: string) => (
-                                <Badge key={tier} variant="outline" className="text-xs px-1 py-0">
-                                  {tier === "cold_no_consent" ? "cold" : tier === "warm_no_pewc" ? "warm" : tier === "pewc_full_automation" ? "PEWC" : tier}
-                                </Badge>
-                              ))}
-                            </div>
+                            <div className="flex gap-1" data-testid={`consent-tiers-${seq.id}`}><dt className="shrink-0 text-muted-foreground">Consent</dt><dd>{seq.eligibleConsentTiers.map((tier: string) => consentTierLabel(tier)).join("; ")}</dd></div>
                           )}
                           {seq.offerRoutes?.length > 0 && (
-                            <div className="flex items-center gap-1 flex-wrap" data-testid={`offer-routes-${seq.id}`}>
-                              {seq.offerRoutes.map((route: string) => (
-                                <Badge key={route} variant="secondary" className="text-xs px-1 py-0">
-                                  {route}
-                                </Badge>
-                              ))}
-                            </div>
+                            <div className="flex gap-1" data-testid={`offer-routes-${seq.id}`}><dt className="text-muted-foreground">Offers</dt><dd>{seq.offerRoutes.map((route: string) => plainLabel(route)).join(", ")}</dd></div>
                           )}
-                        </div>
+                        </dl>
                       )}
                       {seq.sequenceFamily && (!seq.totalSteps || seq.totalSteps === 0) && (
-                        <div className="flex items-center gap-1 mt-2 text-xs text-red-600" data-testid={`warn-no-steps-${seq.id}`}>
+                        <div className="flex items-center gap-1 mt-2 text-xs text-destructive" data-testid={`warn-no-steps-${seq.id}`}>
                           <AlertTriangle className="w-3 h-3" />
-                          No steps defined — sequence cannot execute until steps are added
+                          It has no steps yet. Add steps before you activate it.
                         </div>
                       )}
+                      {seq.status === "active" && <p className="mt-2 text-xs text-muted-foreground">Pause it before you edit or retire it.</p>}
                       {hasSmsSteps && seq.status !== "active" && (
-                        <div className="flex items-center gap-1 mt-2 text-xs text-amber-600" data-testid={`warn-sms-paused-${seq.id}`}>
+                        <div className="flex items-center gap-1 mt-2 text-xs text-amber-700 dark:text-amber-300" data-testid={`warn-sms-paused-${seq.id}`}>
                           <AlertTriangle className="w-3 h-3" />
-                          SMS steps present — activate sequence and ensure PEWC flag is enabled before enrolling contacts
+                          It has text messages. Those only go to contacts who gave written consent.
                         </div>
                       )}
                     </div>
@@ -981,8 +965,11 @@ export default function Sequences() {
                       <Button
                         size="icon"
                         variant="ghost"
-                        aria-label="Edit sequence"
+                        aria-label={`Edit ${seq.name}`}
+                        title={seq.status === "active" ? "Pause it before you edit it" : "Edit this sequence"}
+                        className="max-md:h-11 max-md:w-11"
                         onClick={() => openEditDialog(seq)}
+                        disabled={seq.status === "active"}
                         data-testid={`button-edit-${seq.id}`}
                       >
                         <Pencil className="w-4 h-4" />
@@ -990,10 +977,11 @@ export default function Sequences() {
                       <Button
                         size="icon"
                         variant="ghost"
-                        aria-label={seq.status === "active" ? "Pause sequence" : "Activate sequence"}
+                        aria-label={seq.status === "active" ? `Pause ${seq.name}` : `Activate ${seq.name}`}
                         onClick={() => handleToggleClick(seq)}
                         disabled={!!seq.retiredAt || toggleMutation.isPending || (seq.status !== "active" && seq.status !== "paused" && seq.status !== "draft")}
                         title={seq.status === "active" ? "Pause this sequence" : "Activate this sequence"}
+                        className="max-md:h-11 max-md:w-11"
                         data-testid={`button-toggle-${seq.id}`}
                       >
                         {seq.status === "active" ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
@@ -1001,7 +989,10 @@ export default function Sequences() {
                       <Button
                         size="icon"
                         variant="ghost"
-                        aria-label={isExpanded ? "Collapse sequence" : "Expand sequence"}
+                        aria-label={isExpanded ? `Hide steps of ${seq.name}` : `Show steps of ${seq.name}`}
+                        aria-expanded={isExpanded}
+                        title={isExpanded ? "Hide steps" : "Show steps"}
+                        className="max-md:h-11 max-md:w-11"
                         onClick={() => setExpandedId(isExpanded ? null : seq.id)}
                         data-testid={`button-expand-${seq.id}`}
                       >
@@ -1010,23 +1001,27 @@ export default function Sequences() {
                       <Button
                         size="icon"
                         variant="ghost"
-                        aria-label={seq.retiredAt?"Restore sequence to paused":"Retire sequence while retaining history"}
-                        onClick={() => seq.retiredAt?restoreMutation.mutate(seq.id):deleteMutation.mutate(seq.id)}
+                        aria-label={seq.retiredAt ? `Restore ${seq.name}` : `Retire ${seq.name}`}
+                        title={seq.retiredAt ? "Restore this sequence, paused" : seq.status === "active" ? "Pause it before you retire it" : "Retire this sequence"}
+                        className="max-md:h-11 max-md:w-11"
+                        disabled={seq.retiredAt ? restoreMutation.isPending : deleteMutation.isPending || seq.status === "active"}
+                        onClick={() => seq.retiredAt ? restoreMutation.mutate(seq.id) : setRetiringSeq(seq)}
                         data-testid={`button-delete-${seq.id}`}
                       >
-                        <Trash2 className="w-4 h-4" />
+                        {seq.retiredAt ? <RotateCcw className="w-4 h-4" /> : <Trash2 className="w-4 h-4" />}
                       </Button>
                     </div>
                   </div>
 
                   <div className="mt-2">
                     <button
-                      className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
+                      className="flex min-h-11 items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground md:min-h-8"
+                    aria-expanded={expandedTierId === seq.id}
                       onClick={() => setExpandedTierId(expandedTierId === seq.id ? null : seq.id)}
                       data-testid={`button-tier-breakdown-${seq.id}`}
                     >
                       {expandedTierId === seq.id ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-                      Tier Breakdown
+                      Members by consent
                     </button>
                     {expandedTierId === seq.id && (
                       <TierBreakdown seqId={seq.id} eligibleTiers={seq.eligibleConsentTiers || []} />
@@ -1052,10 +1047,10 @@ export default function Sequences() {
 
       {canAccessOutreachHub && <WebsiteWarmRevisionsPanel canControl={user?.role === "admin"} sequences={sequences} />}
 
-      <Dialog open={showCreate || isEditMode} onOpenChange={(open) => { if (!open) closeDialog(); }}>
+      <Dialog open={showCreate || isEditMode} onOpenChange={(open) => { if (!open) requestCloseDialog(); }}>
         <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto" data-testid="dialog-create-sequence">
           <DialogHeader>
-            <DialogTitle>{isEditMode ? `Edit: ${editingSeq?.name}` : "Create Drip Sequence"}</DialogTitle>
+            <DialogTitle>{isEditMode ? `Edit ${editingSeq?.name}` : "Create sequence"}</DialogTitle>
           </DialogHeader>
           {isEditMode && editLoadingSteps && (
             <div className="flex items-center justify-center py-8">
@@ -1072,21 +1067,22 @@ export default function Sequences() {
           )}
           {!isEditMode && !createMutation.isPending && createIntent && !partialCreate && (
             <div role="status" className="rounded-md border p-4 text-sm" data-testid="sequence-create-unconfirmed">
-              A previous create of "{createIntent.fields.name}" was not confirmed. The sequence fields are locked; Create Sequence replays the same request, so it is created once.
+              A previous create of "{createIntent.fields.name}" was not confirmed. The name and trigger are locked. Create sequence tries the same one again, so you will not get two.
             </div>
           )}
           {!isEditMode && !createMutation.isPending && partialCreate && (
             <div role="status" className="rounded-md border p-4 text-sm" data-testid="sequence-partial-create">
-              Sequence "{partialCreate.name}" (ID {partialCreate.id}) was created paused, but some steps were not confirmed saved.
-              Create Sequence will read its steps back and save only the missing ones; it will not create a second sequence.
-              Saved steps are checked against the editor; a differing saved step stops the save and is named.
+              Sequence "{partialCreate.name}" was created paused, but some steps may not be saved.
+              Create sequence saves only the missing steps. It will not make a second sequence.
+              If a saved step is different from yours, nothing changes and you are told which one.
             </div>
           )}
           {(!isEditMode || (!editLoadingSteps && !editHydrationError)) && <div className="space-y-6">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label>Sequence Name</Label>
+                <Label htmlFor="seq-name">Sequence name</Label>
                 <Input
+                  id="seq-name"
                   value={form.name}
                   onChange={e => setForm({ ...form, name: e.target.value })}
                   disabled={!isEditMode && createFieldsLocked}
@@ -1095,9 +1091,9 @@ export default function Sequences() {
                 />
               </div>
               <div className="space-y-2">
-                <Label>Trigger</Label>
+                <Label htmlFor="seq-trigger">Who gets added</Label>
                 <Select value={form.triggerType} onValueChange={v => setForm({ ...form, triggerType: v })} disabled={!isEditMode && createFieldsLocked}>
-                  <SelectTrigger data-testid="select-seq-trigger">
+                  <SelectTrigger id="seq-trigger" data-testid="select-seq-trigger">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -1109,27 +1105,28 @@ export default function Sequences() {
               </div>
             </div>
             <div className="space-y-2">
-              <Label>Description</Label>
+              <Label htmlFor="seq-description">Description</Label>
               <Textarea
+                id="seq-description"
                 value={form.description}
                 onChange={e => setForm({ ...form, description: e.target.value })}
                 disabled={!isEditMode && createFieldsLocked}
-                placeholder="Describe the purpose of this drip sequence..."
+                placeholder="What this sequence is for"
                 data-testid="input-seq-description"
               />
             </div>
 
             <div className="space-y-4">
               <div className="flex items-center justify-between">
-                <Label className="text-base font-semibold">Campaign Steps</Label>
+                <h3 className="text-base font-semibold">Steps</h3>
                 <Button variant="outline" size="sm" onClick={addStep} data-testid="button-add-step">
-                  <Plus className="w-4 h-4 mr-1" /> Add Step
+                  <Plus className="w-4 h-4 mr-1" /> Add step
                 </Button>
               </div>
 
               {steps.length === 0 && (
                 <div className="border border-dashed rounded-md p-6 text-center text-muted-foreground">
-                  <p className="text-sm">No steps yet. Add your first step to build the drip campaign.</p>
+                  <p className="text-sm">No steps yet. Add the first message or task.</p>
                 </div>
               )}
 
@@ -1140,20 +1137,20 @@ export default function Sequences() {
                       <div className="flex items-center justify-center py-1">
                         <div className="flex items-center gap-2 text-xs text-muted-foreground">
                           <ArrowDown className="w-3 h-3" />
-                          <span>Wait {step.delayDays}d {step.delayHours}h</span>
+                          <span>Wait {plural(step.delayDays, "day")}{step.delayHours > 0 ? ` ${plural(step.delayHours, "hour")}` : ""}</span>
                         </div>
                       </div>
                     )}
                     <Card className="border-l-2 border-l-primary" data-testid={`step-card-${index}`}>
                       <CardContent className="pt-3 pb-3">
                         <div className="flex items-start justify-between gap-3 mb-3">
-                          <div className="flex items-center gap-2">
-                            <Badge variant="outline" className="text-xs">Step {index + 1}</Badge>
+                          <div className="flex min-w-0 flex-1 items-center gap-2">
+                            <Badge variant="outline" className="shrink-0 text-xs">Step {index + 1}</Badge>
                             <Select
                               value={step.actionType}
                               onValueChange={v => updateStep(index, { actionType: v, variantBEnabled: false })}
                             >
-                              <SelectTrigger className="w-40" data-testid={`select-step-type-${index}`}>
+                              <SelectTrigger className="w-full min-w-0 sm:w-48" aria-label={`Step ${index + 1} type`} data-testid={`select-step-type-${index}`}>
                                 <SelectValue />
                               </SelectTrigger>
                               <SelectContent>
@@ -1170,7 +1167,7 @@ export default function Sequences() {
                             variant="ghost"
                             aria-label={step.id ? "Saved steps cannot be removed" : "Remove step"}
                             disabled={!!step.id}
-                            title={step.id ? "Saved steps cannot be removed: step history is retained. Edit the step or retire the sequence." : undefined}
+                            title={step.id ? "Saved steps cannot be removed because their history is kept. Edit the step, or retire the sequence." : undefined}
                             onClick={() => removeStep(index)}
                             data-testid={`button-remove-step-${index}`}
                           >
@@ -1181,8 +1178,9 @@ export default function Sequences() {
                         {index > 0 && (
                           <div className="flex items-center gap-3 mb-3">
                             <div className="space-y-1 flex-1">
-                              <Label className="text-xs">Delay (days)</Label>
+                              <Label htmlFor={`seq-days-${index}`} className="text-xs">Wait, days</Label>
                               <Input
+                                id={`seq-days-${index}`}
                                 type="number"
                                 min={0}
                                 value={step.delayDays}
@@ -1191,8 +1189,9 @@ export default function Sequences() {
                               />
                             </div>
                             <div className="space-y-1 flex-1">
-                              <Label className="text-xs">Delay (hours)</Label>
+                              <Label htmlFor={`seq-hours-${index}`} className="text-xs">Wait, hours</Label>
                               <Input
+                                id={`seq-hours-${index}`}
                                 type="number"
                                 min={0}
                                 value={step.delayHours}
@@ -1206,9 +1205,10 @@ export default function Sequences() {
                         {(step.actionType === "email" || step.actionType === "call_reminder") && (
                           <div className="space-y-2">
                             <div>
-                              <Label className="text-xs text-muted-foreground mb-1 block">Variant A (Primary)</Label>
+                              <Label className="text-xs text-muted-foreground mb-1 block" htmlFor={`seq-subject-${index}`}>{step.actionType === "email" ? "Subject line" : "What to call about"}</Label>
                               <Input
-                                placeholder="Subject line"
+                                id={`seq-subject-${index}`}
+                                placeholder={step.actionType === "email" ? "Subject line" : "Reason for the call"}
                                 value={step.subject || ""}
                                 onChange={e => updateStep(index, { subject: e.target.value })}
                                 data-testid={`input-step-subject-${index}`}
@@ -1236,7 +1236,8 @@ export default function Sequences() {
                                 </div>
                                 {(bodyPreviewTab[index] ?? "write") === "write" ? (
                                   <Textarea
-                                    placeholder="Email body... Use {{firstName}}, {{companyName}} for personalization"
+                                    aria-label={`Step ${index + 1} email message`}
+                                    placeholder="Write the email. {{firstName}} and {{companyName}} fill in for you."
                                     value={step.body || ""}
                                     onChange={e => updateStep(index, { body: e.target.value })}
                                     className="min-h-[80px]"
@@ -1259,7 +1260,7 @@ export default function Sequences() {
 
                         {step.actionType === "sms" && (
                           <div className="space-y-2">
-                            <Label className="text-xs text-muted-foreground block">Variant A (Primary)</Label>
+                            <Label className="text-xs text-muted-foreground block" htmlFor={`seq-sms-${index}`}>Text message</Label>
                             <div className="space-y-1">
                               <div className="flex items-center gap-1">
                                 <button
@@ -1281,7 +1282,8 @@ export default function Sequences() {
                               </div>
                               {(bodyPreviewTab[index] ?? "write") === "write" ? (
                                 <Textarea
-                                  placeholder="SMS message... Use {{firstName}} for personalization"
+                                  id={`seq-sms-${index}`}
+                                  placeholder="Write the text message. {{firstName}} fills in for you."
                                   value={step.body || ""}
                                   onChange={e => updateStep(index, { body: e.target.value })}
                                   className="min-h-[60px]"
@@ -1302,6 +1304,7 @@ export default function Sequences() {
 
                         {step.actionType === "task" && (
                           <Input
+                            aria-label={`Step ${index + 1} task`}
                             placeholder="Task title"
                             value={step.subject || ""}
                             onChange={e => updateStep(index, { subject: e.target.value })}
@@ -1311,15 +1314,15 @@ export default function Sequences() {
 
                         {step.actionType === "wait" && (
                           <p className="text-sm text-muted-foreground">
-                            This step pauses the sequence for the configured delay before proceeding.
+                            The sequence waits here before the next step.
                           </p>
                         )}
 
                         {supportsABTest(step.actionType) && <div className="mt-3 border-t pt-3 space-y-2">
                           <p className="text-sm font-medium">Subject line experiments</p>
-                          <p className="text-xs text-muted-foreground">Experimental fields and results are managed by the reviewed design. Sequence edits cannot change an arm or select a winner.</p>
-                          <DashboardLink className="inline-flex items-center min-h-11 underline text-sm" href="/dashboard/reporting?tab=outreach-analytics&outreachView=ab-testing">Open A/B Testing in Reports</DashboardLink>
-                          {step.variantBEnabled&&<details><summary className="min-h-11 cursor-pointer text-sm">Legacy variants · read-only history</summary><p className="text-sm whitespace-pre-wrap break-words">{step.variantBSubject}</p><pre className="text-xs whitespace-pre-wrap break-words">{step.variantBBody}</pre></details>}
+                          <p className="text-xs text-muted-foreground">Tests of two subject lines are set up and read in Reports. You cannot change one from here.</p>
+                          <DashboardLink className="inline-flex items-center min-h-11 underline text-sm" href="/dashboard/reporting?tab=outreach-analytics&outreachView=ab-testing">Open subject line tests in Reports</DashboardLink>
+                          {step.variantBEnabled&&<details><summary className="min-h-11 cursor-pointer text-sm">Older second version (read only)</summary><p className="text-sm whitespace-pre-wrap break-words">{step.variantBSubject}</p><pre className="text-xs whitespace-pre-wrap break-words">{step.variantBBody}</pre></details>}
                         </div>}
                       </CardContent>
                     </Card>
@@ -1328,8 +1331,9 @@ export default function Sequences() {
               </div>
             </div>
 
+            {(!form.name || steps.length === 0) && <p className="text-sm text-muted-foreground" data-testid="text-sequence-save-hint">{!form.name ? (steps.length === 0 ? "Add a name and at least one step to save." : "Add a name to save.") : "Add at least one step to save."}</p>}
             <div className="flex justify-end gap-2 pt-2">
-              <Button variant="outline" onClick={closeDialog} data-testid="button-cancel-create">
+              <Button variant="outline" onClick={requestCloseDialog} data-testid="button-cancel-create">
                 Cancel
               </Button>
               {isEditMode ? (
@@ -1341,7 +1345,7 @@ export default function Sequences() {
                   {editMutation.isPending ? (
                     <><Loader2 className="w-4 h-4 animate-spin mr-2" /> Saving...</>
                   ) : (
-                    <><Pencil className="w-4 h-4 mr-2" /> Save Changes</>
+                    <><Pencil className="w-4 h-4 mr-2" /> Save changes</>
                   )}
                 </Button>
               ) : (
@@ -1353,7 +1357,7 @@ export default function Sequences() {
                   {createMutation.isPending ? (
                     <><Loader2 className="w-4 h-4 animate-spin mr-2" /> Creating...</>
                   ) : (
-                    <><Send className="w-4 h-4 mr-2" /> Create Sequence</>
+                    <><Send className="w-4 h-4 mr-2" /> Create sequence</>
                   )}
                 </Button>
               )}
@@ -1455,10 +1459,10 @@ export default function Sequences() {
                       No contacts have been classified into verticals yet. Enrich your contacts first.{" "}
                       {canAccessOutreachHub ? (
                         <DashboardLink href="/dashboard/outreach-hub?tab=command" className="underline hover:text-foreground">
-                          Open Outreach Command Center
+                          Open Outreach page
                         </DashboardLink>
                       ) : (
-                        "Ask an admin to run enrichment from the Outreach Command Center."
+                        "Ask an admin to run enrichment from the Outreach page."
                       )}
                     </p>
                   )}
@@ -1547,29 +1551,38 @@ export default function Sequences() {
         </DialogContent>
       </Dialog>
 
+      <ConfirmDialog open={retiringSeq !== null} title={`Retire ${retiringSeq?.name ?? "this sequence"}?`}
+        description="It stops being used and nobody new can be added. Its history is kept, and you can restore it later. A restored sequence comes back paused."
+        confirmLabel="Retire sequence" destructive busy={deleteMutation.isPending}
+        onConfirm={() => retiringSeq && deleteMutation.mutate(retiringSeq.id)} onClose={() => setRetiringSeq(null)} testId="dialog-retire-sequence" />
+      <ConfirmDialog open={confirmDiscard} title={isEditMode ? "Discard your changes?" : "Discard this new sequence?"}
+        description="What you typed has not been saved." confirmLabel="Discard" cancelLabel="Keep editing" destructive
+        onConfirm={closeDialog} onClose={() => setConfirmDiscard(false)} testId="dialog-discard-sequence" />
+
       <Dialog open={activatingSeq !== null} onOpenChange={(open) => { if (!open) { setActivatingSeq(null); setActivateChecks([false, false, false]); } }}>
         <DialogContent data-testid="dialog-activate-confirm">
           <DialogHeader>
-            <DialogTitle>Activate "{activatingSeq?.name}"</DialogTitle>
+            <DialogTitle>Activate {activatingSeq?.name}?</DialogTitle>
           </DialogHeader>
+          <p className="text-sm" role="status" data-testid="text-activate-pause-state">{outreachOff ? "Outreach is paused, so nothing goes out after you activate it. Messages stay on hold until an administrator turns outreach back on." : "Outreach is on. Messages can go out as soon as contacts are added and pass the contact rules."}</p>
           <div className="space-y-4">
             <div className="space-y-2 text-sm rounded-md border p-3">
               <div className="flex items-start gap-2">
-                <span className="text-muted-foreground w-28 shrink-0">Family</span>
+                <span className="text-muted-foreground w-28 shrink-0">Type</span>
                 <span data-testid="activate-family">
-                  {activatingSeq?.sequenceFamily || <span className="text-muted-foreground italic">—</span>}
+                  {activatingSeq?.sequenceFamily ? plainLabel(activatingSeq.sequenceFamily) : "Not recorded"}
                 </span>
               </div>
               <div className="flex items-start gap-2">
-                <span className="text-muted-foreground w-28 shrink-0">Consent Tiers</span>
+                <span className="text-muted-foreground w-28 shrink-0">Consent needed</span>
                 <div className="flex flex-wrap gap-1" data-testid="activate-consent-tiers">
                   {activatingSeq?.eligibleConsentTiers?.length > 0
                     ? activatingSeq.eligibleConsentTiers.map((tier: string) => (
                         <Badge key={tier} variant="outline" className="text-xs">
-                          {tier === "cold_no_consent" ? "cold" : tier === "warm_no_pewc" ? "warm" : tier === "pewc_full_automation" ? "PEWC" : tier}
+                          {consentTierLabel(tier)}
                         </Badge>
                       ))
-                    : <span className="text-muted-foreground italic">none</span>
+                    : <span className="text-muted-foreground">Not recorded</span>
                   }
                 </div>
               </div>
@@ -1579,27 +1592,23 @@ export default function Sequences() {
                   {activatingSeq?.channelsAllowed?.length > 0
                     ? activatingSeq.channelsAllowed.map((ch: string) => (
                         <Badge key={ch} variant="secondary" className="text-xs">
-                          {ch}
+                          {channelLabel(ch)}
                         </Badge>
                       ))
-                    : <span className="text-muted-foreground italic">none</span>
+                    : <span className="text-muted-foreground">Not recorded</span>
                   }
                 </div>
               </div>
               <div className="flex items-start gap-2">
                 <span className="text-muted-foreground w-28 shrink-0">Steps</span>
                 <span data-testid="activate-steps">
-                  {activatingSeq?.totalSteps != null ? activatingSeq.totalSteps : "unknown"}
+                  {activatingSeq?.totalSteps != null ? activatingSeq.totalSteps : "Not recorded"}
                 </span>
               </div>
             </div>
 
             <div className="space-y-3" data-testid="activate-checklist">
-              {[
-                "I have reviewed all step copy and delay timing.",
-                "The eligible consent tiers above are correct for this campaign.",
-                "I understand this sequence will begin enrolling contacts immediately.",
-              ].map((label, i) => (
+              {isGovernedSequence(activatingSeq) && ACTIVATE_ACKS.map((label, i) => (
                 <div key={i} className="flex items-start gap-2">
                   <Checkbox
                     id={`activate-ack-${i}`}
@@ -1628,11 +1637,11 @@ export default function Sequences() {
                 Cancel
               </Button>
               <Button
-                disabled={!activateChecks.every(Boolean) || toggleMutation.isPending}
+                disabled={(isGovernedSequence(activatingSeq) && !activateChecks.every(Boolean)) || toggleMutation.isPending}
                 data-testid="button-confirm-activate"
                 onClick={handleConfirmActivate}
               >
-                {toggleMutation.isPending ? <><Loader2 className="w-4 h-4 animate-spin mr-2" />Activating…</> : "Confirm"}
+                {toggleMutation.isPending ? <><Loader2 className="w-4 h-4 animate-spin mr-2" />Activating…</> : "Activate sequence"}
               </Button>
             </div>
           </div>
@@ -1664,8 +1673,8 @@ function TierBreakdown({ seqId, eligibleTiers }: { seqId: number; eligibleTiers:
   if (isError) {
     return (
       <div role="alert" className="mt-2 border rounded-md px-3 py-2 text-xs" data-testid={`tier-breakdown-error-${seqId}`}>
-        Tier breakdown unavailable. This is not a zero count.
-        <Button size="sm" variant="outline" className="ml-2" onClick={() => refetch()}>Retry</Button>
+        The member list could not be loaded, so no count is shown.
+        <Button size="sm" variant="outline" className="ml-2" onClick={() => refetch()}>Try again</Button>
       </div>
     );
   }
@@ -1680,21 +1689,21 @@ function TierBreakdown({ seqId, eligibleTiers }: { seqId: number; eligibleTiers:
   if (allRows.length === 0) {
     return (
       <p className="mt-2 text-xs text-muted-foreground" data-testid={`tier-breakdown-empty-${seqId}`}>
-        No active enrollment records
+        No active members
       </p>
     );
   }
 
   return (
     <div className="mt-2 border rounded-md px-3 py-2 text-xs" data-testid={`tier-breakdown-${seqId}`}>
-      <p className="text-muted-foreground mb-1.5 font-medium">Active enrollment records by tier</p>
+      <p className="text-muted-foreground mb-1.5 font-medium">Active members by consent</p>
       {allRows.map(({ consentTier, count }) => (
         <div
           key={consentTier}
           className={`flex justify-between py-0.5${count === 0 ? " text-muted-foreground" : ""}`}
           data-testid={`row-tier-${seqId}-${consentTier}`}
         >
-          <span>{consentTier}</span>
+          <span>{consentTierLabel(consentTier)}</span>
           <span>{count}</span>
         </div>
       ))}
@@ -1736,14 +1745,14 @@ function SequenceStepsView({ sequenceId, enrollments }: { sequenceId: number; en
       )}
 
       <div>
-        <h4 className="text-sm font-semibold mb-2">Steps Timeline</h4>
+        <h4 className="text-sm font-semibold mb-2">Steps</h4>
         {stepsError ? (
           <div role="alert" className="text-sm" data-testid={`steps-error-${sequenceId}`}>
-            Steps could not be loaded. This is not an empty sequence.
-            <Button size="sm" variant="outline" className="ml-2" onClick={() => refetchSteps()}>Retry</Button>
+            The steps could not be loaded.
+            <Button size="sm" variant="outline" className="ml-2" onClick={() => refetchSteps()}>Try again</Button>
           </div>
         ) : (!steps || steps.length === 0) ? (
-          <p className="text-sm text-muted-foreground">No steps configured</p>
+          <p className="text-sm text-muted-foreground">No steps yet. Use Edit to add the first one.</p>
         ) : (
           <div className="space-y-1">
             {steps.map((step: any, i: number) => {
@@ -1754,19 +1763,19 @@ function SequenceStepsView({ sequenceId, enrollments }: { sequenceId: number; en
               return (
                 <div key={step.id} className="space-y-1" data-testid={`view-step-${step.id}`}>
                   <div className="flex items-center gap-3 py-1.5">
-                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                       <Badge variant="outline" className="text-xs shrink-0">{i + 1}</Badge>
                       <StepIcon className="w-4 h-4 shrink-0 text-muted-foreground" />
                       <span className="text-sm font-medium">{stepLabel(step.actionType)}</span>
-                      {step.subject && <span className="text-xs text-muted-foreground truncate">- {step.subject}</span>}
+                      {step.subject && <span className="min-w-0 break-words text-xs text-muted-foreground">{step.subject}</span>}
                       {hasABTest && (
                         <Badge variant="outline" className="text-xs shrink-0 border-purple-400 text-purple-600 dark:text-purple-400">
-                          <FlaskConical className="w-3 h-3 mr-1" /> Legacy A/B
+                          <FlaskConical className="w-3 h-3 mr-1" /> Older subject test
                         </Badge>
                       )}
                       {step.actionType === "call_reminder" && (
-                        <Badge variant="outline" className="text-xs shrink-0 border-amber-400 text-amber-600 dark:text-amber-400" title="Voice execution requires ORCHESTRATOR_ENABLED=true">
-                          <AlertTriangle className="w-3 h-3 mr-1" /> Needs Orchestrator
+                        <Badge variant="outline" className="text-xs shrink-0 border-amber-400 text-amber-600 dark:text-amber-400">
+                          <AlertTriangle className="w-3 h-3 mr-1" /> Automatic calls are off
                         </Badge>
                       )}
                       {/* #902 — Per-step email sent count badge */}
@@ -1787,7 +1796,7 @@ function SequenceStepsView({ sequenceId, enrollments }: { sequenceId: number; en
                     </div>
                     {(step.delayDays > 0 || step.delayHours > 0) && (
                       <Badge variant="secondary" className="text-xs shrink-0">
-                        {step.delayDays > 0 && `${step.delayDays}d`} {step.delayHours > 0 && `${step.delayHours}h`} delay
+                        Wait {[step.delayDays > 0 && plural(step.delayDays, "day"), step.delayHours > 0 && plural(step.delayHours, "hour")].filter(Boolean).join(" ")}
                       </Badge>
                     )}
                     {hasABTest && abResults?.winnerSelected && (
@@ -1801,7 +1810,7 @@ function SequenceStepsView({ sequenceId, enrollments }: { sequenceId: number; en
                         variant="ghost"
                         aria-label="Preview step content"
                         onClick={() => setPreviewStep(step)}
-                        className="h-6 w-6 shrink-0"
+                        className="h-11 w-11 shrink-0 md:h-8 md:w-8"
                         data-testid={`button-preview-step-${step.id}`}
                       >
                         <Eye className="w-3.5 h-3.5" />
@@ -1811,16 +1820,16 @@ function SequenceStepsView({ sequenceId, enrollments }: { sequenceId: number; en
                   {hasABTest && abResults && (
                     <div className="ml-8 grid grid-cols-2 gap-2 text-xs text-muted-foreground pb-1">
                       <div className="rounded border p-2">
-                        <p className="font-semibold mb-0.5">Variant A</p>
-                        <p>Sent: {abResults.variantASent ?? 0}</p>
-                        <p>Opens: {abResults.aOpens ?? 0}</p>
-                        <p>Replies: {abResults.aReplies ?? 0}</p>
+                        <p className="font-semibold mb-0.5">First version</p>
+                        <p>Sent: {countText(abResults.variantASent)}</p>
+                        <p>Opens: {countText(abResults.aOpens)}</p>
+                        <p>Replies: {countText(abResults.aReplies)}</p>
                       </div>
                       <div className="rounded border p-2">
-                        <p className="font-semibold mb-0.5">Variant B</p>
-                        <p>Sent: {abResults.variantBSent ?? 0}</p>
-                        <p>Opens: {abResults.bOpens ?? 0}</p>
-                        <p>Replies: {abResults.bReplies ?? 0}</p>
+                        <p className="font-semibold mb-0.5">Second version</p>
+                        <p>Sent: {countText(abResults.variantBSent)}</p>
+                        <p>Opens: {countText(abResults.bOpens)}</p>
+                        <p>Replies: {countText(abResults.bReplies)}</p>
                       </div>
                     </div>
                   )}
@@ -1833,7 +1842,7 @@ function SequenceStepsView({ sequenceId, enrollments }: { sequenceId: number; en
 
       {enrollments.length > 0 && (
         <div>
-          <h4 className="text-sm font-semibold mb-2">Enrollments ({enrollments.length})</h4>
+          <h4 className="text-sm font-semibold mb-2">Members ({enrollments.length})</h4>
           <div className="space-y-1">
             {enrollments.slice(0, 10).map((e: any) => {
               const contact = contactMap.get(e.contactId);
@@ -1847,14 +1856,14 @@ function SequenceStepsView({ sequenceId, enrollments }: { sequenceId: number; en
                       data-testid={`link-enrollment-contact-${e.id}`}
                       onClick={ev => { ev.stopPropagation(); }}
                     >
-                      {contact ? `${contact.firstName} ${contact.lastName}` : `Contact #${e.contactId}`}
+                      {contact ? `${contact.firstName} ${contact.lastName}` : "Open contact"}
                     </DashboardLink>
                     <Badge variant={e.status === "active" ? "default" : e.status === "completed" ? "secondary" : "outline"} className="text-xs">
-                      {e.status}
+                      {plainLabel(e.status)}
                     </Badge>
                   </div>
                   <span className="text-xs text-muted-foreground shrink-0">
-                    Step {e.currentStep || 0}/{steps?.length || "?"}
+                    Step {e.currentStep ?? 0} of {steps?.length ?? "—"}
                   </span>
                 </div>
               );

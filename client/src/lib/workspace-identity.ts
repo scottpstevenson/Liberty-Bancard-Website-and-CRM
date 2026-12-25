@@ -40,44 +40,44 @@ interface PageRule {
 export const PAGE_RULES: Readonly<Record<string, PageRule>> = {
   "/dashboard/intake": { page: "Submissions", tabParam: "tab", tabs: intakeViewLabels },
   "/dashboard": { page: "Home" },
-  "/dashboard/my-day": { page: "My Day" },
+  "/dashboard/my-day": { page: "My day" },
   "/dashboard/nba": { page: "Next best action" },
   "/dashboard/contacts": { page: "Contacts" },
   "/dashboard/contacts-leads": { tabParam: "tab", tabs: { people: "Contacts", leads: "Leads", companies:"Companies", directory:"Directory" } },
-  "/dashboard/pipeline": { page: "Sales Pipeline" },
+  "/dashboard/pipeline": { page: "Sales pipeline" },
   "/dashboard/comms-hub": { page: "Inbox" },
   "/dashboard/tasks-appointments": { page: "Work", tabParam: "tab", tabs: { tasks: "Tasks", calendar: "Appointments" } },
-  "/dashboard/portfolio": { page: "My Portfolio" },
+  "/dashboard/portfolio": { page: "My portfolio" },
   "/dashboard/lead-ops": {
-    page: "Lead Operations Center", tabParam: "tab",
+    page: "Lead operations", tabParam: "tab",
     tabs: {
-      businesses: "Businesses", prospects: "Source Prospects", imports: "Imports", staging: "Staging & Promotion", sources: "Sources",
-      census: "Census", intelligence: "Intelligence", quality: "Data Quality", pipeline: "Inbound Operations", sfp: "South Florida Prospecting",
-      "provider-results": "Provider Results", pilot: "Pilot history (read-only)", health: "Enrichment Program Health", canonical: "Canonical Enrichment",
+      businesses: "Businesses", prospects: "Source prospects", imports: "Imports", staging: "Imported leads", sources: "Public records",
+      census: "Qualification check", intelligence: "Intelligence", quality: "Data quality", pipeline: "Inbound requests", sfp: "South Florida prospecting",
+      "provider-results": "Paid lookup results", pilot: "Pilot history (read-only)", health: "Enrichment health", canonical: "Enrichment progress",
     },
   },
-  "/dashboard/outreach-queue": { page: "Ready for Outreach" },
+  "/dashboard/outreach-queue": { page: "Ready for outreach" },
   "/dashboard/outbound-center": {
     page: "Campaigns", tabParam: "tab",
-    tabs: { command: "Command", campaigns: "Campaigns", release: "Review & release", sequences: "Sequences", governance: "Governance", prospects: "Re-engagement", analytics: "Analytics" },
+    tabs: { command: "Counts", campaigns: "Campaigns", release: "Review & release", sequences: "Sequences", governance: "Approvals", prospects: "Re-engagement", analytics: "Analytics" },
   },
   "/dashboard/finance": {page:"Finance",tabParam:"financialTab",tabs:{revenue:"Revenue",forecasting:"Forecast","terminal-roi":"Terminal ROI"}},
   "/dashboard/reporting": {
     page: "Reports", tabParam: "tab",
-    tabs: { movement: "Opportunity movement", overview: "Overview", growth: "Growth Metrics", "win-loss": "Win/Loss", "outreach-analytics": "Outreach", operations: "Operations", financial: "Financial" },
+    tabs: { movement: "Opportunity movement", overview: "Overview", growth: "Growth metrics", "win-loss": "Win/Loss", "outreach-analytics": "Outreach", operations: "Operations", financial: "Financial" },
   },
-  "/dashboard/my-earnings": { page: "My Earnings" },
+  "/dashboard/my-earnings": { page: "My earnings" },
   "/dashboard/admin-hub": {
     page: "Settings", tabParam: "tab",
     tabs: {
-      users: "User Management", permissions: "Permissions", "audit-log": "Audit Log", consent: "Consent Audit", pci: "PCI Assessment",
-      agents: "Agent Management", integrations: "Integrations", ghl: "GHL Integration", "info-flow": "Information Flow",
-      "gate-result": "Deploy Gate", automations: "Automations",
+      users: "User management", permissions: "Permissions", "audit-log": "Audit log", consent: "Consent history", pci: "PCI self-assessment",
+      agents: "Agent management", integrations: "Integrations", ghl: "GHL integration", "info-flow": "Information flow",
+      "gate-result": "Checks before an update", automations: "Automations",
     },
   },
-  "/dashboard/knowledge-base": { page: "Knowledge Base" },
+  "/dashboard/knowledge-base": { page: "Knowledge base" },
   // Operational controls: a subordinate page of Administration (admin and manager), not a sidebar entry of its own.
-  "/dashboard/outbound-readiness": { page: "Outbound Launch Readiness" },
+  "/dashboard/outbound-readiness": { page: "Outreach readiness" },
 };
 
 const idSegment = "[A-Za-z0-9_-]{1,64}";
@@ -136,7 +136,7 @@ export function resolveWorkspaceIdentity(role: string, location: string): Worksp
     }
   }
   if(path==="/dashboard/reporting" && single(params,"tab")==="growth" && single(params,"growthView")==="conversion-funnel"){
-    tabLabel="Conversion Funnel";tabHref="/dashboard/reporting?tab=growth&growthView=conversion-funnel";
+    tabLabel="Conversion funnel";tabHref="/dashboard/reporting?tab=growth&growthView=conversion-funnel";
   }
   let recordLabel: string | null = record?.label ?? null;
   if (!recordLabel && path === "/dashboard/pipeline") {

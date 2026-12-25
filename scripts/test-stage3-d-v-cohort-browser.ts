@@ -42,7 +42,7 @@ try {
   browser = await privateStage3Browser(h.base, "", h.originalFetch, directory, { realInput: true });
   await browser.navigate("/login"); await browser.waitFor(/Sign In/);
   await browser.set('[data-testid="input-email"]', h.email("admin")); await browser.set('[data-testid="input-password"]', h.password);
-  await browser.click('[data-testid="button-login"]'); await browser.waitFor(/Dashboard|Today|My Day/);
+  await browser.click('[data-testid="button-login"]'); await browser.waitFor(/Dashboard|Today|My day/);
   await browser.evaluate("localStorage.setItem('liberty_setup_notice_hidden','true');localStorage.setItem('libertycrm_tour_completed','true');localStorage.setItem('prefer_desktop','true')");
 
   const rows = () => browser!.evaluate(`[...document.querySelectorAll('[data-testid^="row-task-"]')].map(e=>Number(e.getAttribute('data-testid').slice(9))).sort((a,b)=>a-b)`) as Promise<number[]>;
@@ -84,7 +84,7 @@ try {
   // Invalid selector falls back visibly, never silently narrows.
   await browser.navigate("/dashboard/tasks-appointments?tab=tasks&due=bogus");
   await until(has(`row-task-${future}`));
-  assert.match(await browser.evaluate("document.body.innerText") as string, /due: invalid selection/);
+  assert.match(await browser.evaluate("document.body.innerText") as string, /This link asked for a view that does not exist, so the usual one is shown/);
   checks.push("an invalid due value shows all tasks and says so");
 
   // Pipeline: created=7d.

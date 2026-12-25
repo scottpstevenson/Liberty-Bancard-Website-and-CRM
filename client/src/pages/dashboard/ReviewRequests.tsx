@@ -1,359 +1,159 @@
 import { Link } from "wouter";
-import { PageTitle } from "@/components/ui/page-header";
 import { useState } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { useMutation } from "@tanstack/react-query";
+import { Plus, Star } from "lucide-react";
+import { formatBusinessDate, plural } from "@shared/crm-format";
+import { REVIEW_PLATFORMS, type ReviewRequest } from "@shared/schema";
+import { PageTitle } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
+import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
 import { DealPicker, useDealNames } from "@/components/crm/DealPicker";
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
+import { CrmDataState } from "@/components/crm/CrmPresentation";
+import { directorySelectClass } from "@/components/crm/DirectoryTableTools";
+import { StaffTable } from "@/components/crm/StaffTable";
 import { RecordPicker } from "@/components/communications/RecordPicker";
-import { useQuery, useMutation } from "@tanstack/react-query";
-import { apiRequest, queryClient } from "@/lib/queryClient";
+import { MailTag } from "@/components/communications/MailParts";
+import { useCrmQuery } from "@/hooks/use-crm-query";
 import { useToast } from "@/hooks/use-toast";
-import { Star, Send, MessageCircle, ThumbsUp, Loader2, Clock } from "lucide-react";
-import type { ReviewRequest } from "@shared/schema";
-import { REVIEW_PLATFORMS } from "@shared/schema";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { requestProblem } from "@/lib/request-problem";
+import { cn } from "@/lib/utils";
+
+type RequestRow = ReviewRequest & { contactName?: string | null };
+const statuses: Record<string, { label: string; tone: "quiet" | "good" }> = {
+  pending: { label: "Not asked yet", tone: "quiet" }, sent: { label: "Waiting for a reply", tone: "quiet" }, responded: { label: "Answered", tone: "good" },
+};
+const channels: Record<string, string> = { email: "Email", sms: "Text message" };
+const emptyForm = { dealId: null as number | null, contactId: null as number | null, channel: "email", platform: "Google" };
 
 function StarRating({ rating }: { rating: number }) {
-  return (
-    <div className="flex items-center gap-0.5">
-      {[1, 2, 3, 4, 5].map((star) => (
-        <Star
-          key={star}
-          className={`w-4 h-4 ${star <= rating ? "fill-amber-400 text-amber-400" : "text-muted-foreground/30"}`}
-        />
-      ))}
-    </div>
-  );
+  return <span className="inline-flex items-center gap-0.5" role="img" aria-label={`${rating} out of 5 stars`}>
+    {[1, 2, 3, 4, 5].map(star => <Star key={star} aria-hidden="true" className={cn("size-4", star <= rating ? "fill-amber-400 text-amber-500" : "text-muted-foreground/40")} />)}
+  </span>;
 }
 
-function StatusBadge({ status }: { status: string }) {
-  const variants: Record<string, "secondary" | "default" | "outline"> = {
-    pending: "secondary",
-    sent: "outline",
-    responded: "default",
-  };
-  const colors: Record<string, string> = {
-    pending: "",
-    sent: "border-blue-500/50 text-blue-600 dark:text-blue-400",
-    responded: "bg-green-600 text-white dark:bg-green-600",
-  };
-  return (
-    <Badge variant={variants[status] || "secondary"} className={colors[status] || ""} data-testid={`badge-status-${status}`}>
-      {status}
-    </Badge>
-  );
+/** What the merchant said. The rating and words are optional: some only confirm that they left a review. */
+function AnswerDialog({ request, saving, problem, onSave, onClose }: { request: RequestRow; saving: boolean; problem: string; onSave: (answer: { rating: number | null; reviewText: string | null }) => void; onClose: () => void }) {
+  const [rating, setRating] = useState(request.rating ? String(request.rating) : ""), [text, setText] = useState(request.reviewText ?? "");
+  const typed = rating !== (request.rating ? String(request.rating) : "") || text.trim() !== (request.reviewText ?? "");
+  const [discarding, setDiscarding] = useState(false), leave = () => { if (typed) setDiscarding(true); else onClose(); };
+  return <Dialog open onOpenChange={next => { if (!next && !saving) leave(); }}>
+    <DialogContent aria-busy={saving} data-testid="dialog-record-answer">
+      <DialogHeader><DialogTitle>Record the answer</DialogTitle><DialogDescription>Marks this request as answered. Nothing is sent or published.</DialogDescription></DialogHeader>
+      <form id="record-answer-form" className="space-y-4" onSubmit={event => { event.preventDefault(); onSave({ rating: rating ? Number(rating) : null, reviewText: text.trim() || null }); }}>
+        <div className="space-y-1.5"><Label htmlFor="answer-rating">Rating (optional)</Label>
+          <select id="answer-rating" className={directorySelectClass + " block w-full"} value={rating} onChange={event => setRating(event.target.value)} data-testid="select-answer-rating">
+            <option value="">Not recorded</option>{[5, 4, 3, 2, 1].map(star => <option key={star} value={star}>{plural(star, "star")}</option>)}</select></div>
+        <div className="space-y-1.5"><Label htmlFor="answer-text">What they said (optional)</Label><Textarea id="answer-text" rows={4} maxLength={5000} className="text-base md:text-sm" value={text} onChange={event => setText(event.target.value)} data-testid="input-answer-text" /></div>
+        {problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}
+      </form>
+      <DialogFooter className="crm-dialog-footer gap-2"><Button type="button" variant="outline" className="min-h-11" disabled={saving} onClick={leave}>Cancel</Button>
+        <Button type="submit" form="record-answer-form" className="min-h-11" disabled={saving} data-testid="button-save-answer">{saving ? "Saving…" : "Save answer"}</Button></DialogFooter>
+      <ConfirmDialog open={discarding} title="Discard this answer?" description="What you typed will not be saved." confirmLabel="Discard" cancelLabel="Keep writing" destructive onConfirm={onClose} onClose={() => setDiscarding(false)} testId="dialog-discard-answer" />
+    </DialogContent>
+  </Dialog>;
 }
 
+/** Who was asked for a review and what they said. The CRM keeps the list; staff do the asking themselves. */
 export default function ReviewRequests() {
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const deals = useDealNames();
-  const [dealId, setDealId] = useState("");
-  const [contactId, setContactId] = useState("");
-  const [channel, setChannel] = useState("email");
-  const [platform, setPlatform] = useState("Google");
-  const { toast } = useToast();
-
-  const { data: requests, isLoading } = useQuery<ReviewRequest[]>({
+  const [createOpen, setCreateOpen] = useState(false), [form, setForm] = useState(emptyForm);
+  const [answering, setAnswering] = useState<RequestRow | null>(null);
+  const deals = useDealNames(), { toast } = useToast();
+  const requests = useCrmQuery<RequestRow[]>({
     queryKey: ["/api/review-requests"],
-  });
-
-  const createMutation = useMutation({
-    mutationFn: async (data: { dealId: number; contactId: number; channel: string; platform: string }) => {
-      const res = await apiRequest("POST", "/api/review-requests", data);
-      return await res.json();
+    queryFn: async ({ signal }) => {
+      const rows = await (await apiRequest("GET", "/api/review-requests", undefined, undefined, signal)).json();
+      if (!Array.isArray(rows)) throw new Error("Review requests could not be read.");
+      return rows;
     },
+  });
+  const create = useMutation({
+    mutationFn: async () => (await apiRequest("POST", "/api/review-requests", form)).json(),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/review-requests"] });
-      setDialogOpen(false);
-      setDealId("");
-      setContactId("");
-      setChannel("email");
-      setPlatform("Google");
-      toast({ title: "Review request sent", description: "The review request has been created successfully." });
-    },
-    onError: (error: Error) => {
-      toast({ title: "Error", description: error.message, variant: "destructive" });
+      void queryClient.invalidateQueries({ queryKey: ["/api/review-requests"] });
+      setCreateOpen(false); setForm(emptyForm);
+      toast({ title: "Request added", description: "Nothing was sent. Ask the merchant yourself, then mark it as asked." });
     },
   });
-
-  const updateMutation = useMutation({
-    mutationFn: async ({ id, updates }: { id: number; updates: Partial<ReviewRequest> }) => {
-      const res = await apiRequest("PATCH", `/api/review-requests/${id}`, updates);
-      return await res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/review-requests"] });
-      toast({ title: "Updated", description: "Review request status updated." });
-    },
-    onError: (error: Error) => {
-      toast({ title: "Error", description: error.message, variant: "destructive" });
-    },
+  const update = useMutation({
+    mutationFn: async ({ id, updates }: { id: number; updates: Record<string, unknown>; done: string }) => (await apiRequest("PATCH", `/api/review-requests/${id}`, updates)).json(),
+    onSuccess: (_row, { done }) => { void queryClient.invalidateQueries({ queryKey: ["/api/review-requests"] }); setAnswering(null); toast({ title: done }); },
+    onError: error => { if (!answering) toast({ title: "The request was not changed", description: requestProblem(error, "Try again."), variant: "destructive" }); },
   });
 
-  const handleSubmit = () => {
-    if (!dealId || !contactId) {
-      toast({ title: "Choose a deal and a contact", description: "A review request needs both.", variant: "destructive" });
-      return;
-    }
-    createMutation.mutate({
-      dealId: parseInt(dealId),
-      contactId: parseInt(contactId),
-      channel,
-      platform,
-    });
-  };
-
-  const allRequests = requests || [];
-  const totalSent = allRequests.length;
-  const responsesReceived = allRequests.filter((r) => r.status === "responded").length;
-  const pendingCount = allRequests.filter((r) => r.status === "pending").length;
-  const ratingsOnly = allRequests.filter((r) => r.rating != null);
-  const avgRating = ratingsOnly.length > 0
-    ? (ratingsOnly.reduce((sum, r) => sum + (r.rating || 0), 0) / ratingsOnly.length).toFixed(1)
-    : "N/A";
-
-  const ratingCounts: Record<number, number> = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
-  ratingsOnly.forEach((r) => {
-    if (r.rating && ratingCounts[r.rating] !== undefined) {
-      ratingCounts[r.rating]++;
-    }
-  });
-
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center py-20">
-        <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
-      </div>
-    );
-  }
+  const rows = requests.data ?? [], count = (status: string) => rows.filter(row => (row.status ?? "pending") === status).length;
+  const rated = rows.filter(row => row.rating != null), average = rated.length ? rated.reduce((sum, row) => sum + row.rating!, 0) / rated.length : null;
+  const facts = [["Requests", rows.length, "text-total-sent"], ["Not asked yet", count("pending"), "text-pending-count"], ["Answered", count("responded"), "text-responses-received"]] as const;
+  const newRequest = <Button className="min-h-11 shrink-0 gap-2" disabled={!requests.isSuccess} onClick={() => { create.reset(); setCreateOpen(true); }} data-testid="button-send-review-request"><Plus className="size-4" aria-hidden="true" />New request</Button>;
 
   return (
-    <div className="space-y-8" data-testid="page-review-requests">
-      <div className="flex items-center justify-between gap-4 flex-wrap">
-        <PageTitle className="text-2xl font-bold" data-testid="text-page-title">Review & Testimonial Requests</PageTitle>
-        <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-          <DialogTrigger asChild>
-            <Button data-testid="button-send-review-request">
-              <Send className="w-4 h-4 mr-2" />
-              Send Review Request
-            </Button>
-          </DialogTrigger>
-          <DialogContent data-testid="dialog-send-request">
-            <DialogHeader>
-              <DialogTitle>Send Review Request</DialogTitle>
-            </DialogHeader>
-            <div className="space-y-4 pt-2">
-              <DealPicker testId="input-deal-id" value={dealId ? Number(dealId) : null} onChange={(id) => setDealId(id ? String(id) : "")} />
-              <RecordPicker kind="contact" label="Contact" placeholder="Choose a contact" testId="input-contact-id" value={contactId ? Number(contactId) : undefined} onSelect={(choice) => setContactId(choice ? String(choice.id) : "")} />
-              <div className="space-y-2">
-                <Label>Channel</Label>
-                <Select value={channel} onValueChange={setChannel}>
-                  <SelectTrigger data-testid="select-channel">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="email">Email</SelectItem>
-                    <SelectItem value="sms">SMS</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label>Platform</Label>
-                <Select value={platform} onValueChange={setPlatform}>
-                  <SelectTrigger data-testid="select-platform">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {REVIEW_PLATFORMS.map((p) => (
-                      <SelectItem key={p} value={p}>{p}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <Button
-                className="w-full"
-                onClick={handleSubmit}
-                disabled={createMutation.isPending}
-                data-testid="button-submit-request"
-              >
-                {createMutation.isPending ? (
-                  <Loader2 className="w-4 h-4 animate-spin mr-2" />
-                ) : (
-                  <Send className="w-4 h-4 mr-2" />
-                )}
-                Send Request
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
+    <div className="space-y-4" data-testid="page-review-requests">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1 basis-64"><PageTitle className="text-xl font-semibold" data-testid="text-page-title">Review requests</PageTitle>
+          <p className="mt-1 text-sm text-muted-foreground">Track who was asked for a review and what they said. Nothing is sent from this page.</p></div>
+        {newRequest}
       </div>
 
-      <div className="grid grid-cols-2 gap-3 md:gap-6 lg:grid-cols-4">
-        <Card data-testid="card-kpi-total-sent">
-          <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Total Requests Sent</CardTitle>
-            <Send className="w-4 h-4 text-primary" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold" data-testid="text-total-sent">{totalSent}</div>
-          </CardContent>
-        </Card>
+      {requests.isError ? <CrmDataState state={/^403\b/.test(requests.error.message) ? "denied" : "unavailable"} message="Review requests could not be loaded. This does not mean there are none." onRetry={() => void requests.refetch()} />
+        : !requests.data ? <div role="status" aria-label="Loading review requests" className="space-y-2">{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-12 w-full" />)}</div>
+        : !rows.length ? <div className="rounded-lg border p-8 text-center text-sm" data-testid="text-no-requests"><p className="font-medium">No review requests yet</p>
+          <p className="mt-1 text-muted-foreground">Add one when you are about to ask a merchant for a review, then record the answer here.</p></div>
+        : <>
+          <dl className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
+            {facts.map(([label, value, testId]) => <div key={label} className="flex items-baseline gap-1.5"><dt className="text-muted-foreground">{label}</dt><dd className="font-semibold tabular-nums" data-testid={testId}>{value}</dd></div>)}
+            <div className="flex items-baseline gap-1.5"><dt className="text-muted-foreground">Average rating</dt><dd className="font-semibold tabular-nums" data-testid="text-avg-rating">{average === null ? "No ratings yet" : `${average.toFixed(1)} of 5`}</dd></div>
+          </dl>
+          <div className="crm-dense-worklist rounded-lg border bg-card">
+            <StaffTable singleAction aria-label="Review requests">
+              <TableHeader><TableRow><TableHead>Merchant</TableHead><TableHead>Asked by</TableHead><TableHead>Status</TableHead><TableHead>Asked</TableHead><TableHead>Review</TableHead><TableHead>Actions</TableHead></TableRow></TableHeader>
+              <TableBody>{rows.map(row => {
+                const status = statuses[row.status ?? "pending"] ?? { label: "Not recorded", tone: "quiet" as const };
+                return <TableRow key={row.id} data-testid={`row-request-${row.id}`}>
+                  <TableCell><div className="min-w-0"><p className="break-words font-medium" data-testid={`text-deal-id-${row.id}`}>{deals.data?.find(deal => deal.id === row.dealId)?.name ?? (deals.isPending ? "Loading…" : "Deal not recorded")}</p>
+                    <p className="text-sm" data-testid={`text-contact-id-${row.id}`}>{row.contactId ? <Link className="inline-flex min-h-11 items-center underline underline-offset-4 md:min-h-6" href={`/dashboard/contacts/${row.contactId}`}>{row.contactName || "Open contact"}</Link> : <span className="text-muted-foreground">No contact recorded</span>}</p></div></TableCell>
+                  <TableCell data-testid={`text-channel-${row.id}`}><span>{[channels[row.channel ?? ""] ?? "Not recorded", row.platform && `for ${row.platform}`].filter(Boolean).join(" ")}</span></TableCell>
+                  <TableCell><span data-testid={`badge-status-${row.status ?? "pending"}`}><MailTag tone={status.tone}>{status.label}</MailTag></span></TableCell>
+                  <TableCell data-testid={`text-sent-date-${row.id}`}><span>{formatBusinessDate(row.sentAt, "Not yet")}</span></TableCell>
+                  <TableCell><div className="min-w-0 max-w-[36ch] text-sm" data-testid={`text-review-${row.id}`}>{row.rating ? <span data-testid={`text-rating-${row.id}`}><StarRating rating={row.rating} /></span> : null}
+                    {row.reviewText ? <details><summary className="line-clamp-2 min-h-6 cursor-pointer list-none break-words [details[open]>&]:hidden">{row.reviewText}</summary><p className="whitespace-pre-wrap break-words">{row.reviewText}</p></details> : !row.rating && <span className="text-muted-foreground">None recorded</span>}
+                    {row.respondedAt && <p className="text-xs text-muted-foreground" data-testid={`text-response-date-${row.id}`}>Answered {formatBusinessDate(row.respondedAt)}</p>}</div></TableCell>
+                  <TableCell>{(row.status ?? "pending") === "pending"
+                    ? <Button variant="outline" size="sm" className="min-h-11 md:min-h-9" disabled={update.isPending} data-testid={`button-mark-sent-${row.id}`} onClick={() => update.mutate({ id: row.id, updates: { status: "sent", sentAt: new Date() }, done: "Marked as asked" })}>Mark as asked</Button>
+                    : <Button variant="outline" size="sm" className="min-h-11 md:min-h-9" disabled={update.isPending} data-testid={`button-mark-responded-${row.id}`} onClick={() => { update.reset(); setAnswering(row); }}>{row.status === "responded" ? "Edit answer" : "Record answer"}</Button>}</TableCell>
+                </TableRow>;
+              })}</TableBody>
+            </StaffTable>
+          </div>
+          {rated.length > 0 && <details className="text-sm" data-testid="card-rating-summary"><summary className="inline-flex min-h-11 cursor-pointer items-center font-medium">Ratings by star</summary>
+            <ul className="space-y-1">{[5, 4, 3, 2, 1].map(star => <li key={star} data-testid={`text-rating-count-${star}`}>{plural(star, "star")}: {rated.filter(row => row.rating === star).length}</li>)}</ul></details>}
+        </>}
 
-        <Card data-testid="card-kpi-responses">
-          <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Responses Received</CardTitle>
-            <MessageCircle className="w-4 h-4 text-green-600" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold" data-testid="text-responses-received">{responsesReceived}</div>
-          </CardContent>
-        </Card>
-
-        <Card data-testid="card-kpi-avg-rating">
-          <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Average Rating</CardTitle>
-            <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
-          </CardHeader>
-          <CardContent>
-            <div className="flex items-center gap-2">
-              <span className="text-2xl font-bold" data-testid="text-avg-rating">{avgRating}</span>
-              {avgRating !== "N/A" && <StarRating rating={Math.round(parseFloat(avgRating))} />}
+      <Dialog open={createOpen} onOpenChange={next => { if (!create.isPending) setCreateOpen(next); }}>
+        <DialogContent aria-busy={create.isPending} data-testid="dialog-send-request">
+          <DialogHeader><DialogTitle>New review request</DialogTitle><DialogDescription>Adds the request to this list. Nothing is sent to the merchant.</DialogDescription></DialogHeader>
+          <form id="new-review-request" className="space-y-4" onSubmit={event => { event.preventDefault(); if (form.dealId && form.contactId) create.mutate(); }}>
+            <DealPicker testId="input-deal-id" value={form.dealId} onChange={dealId => setForm(now => ({ ...now, dealId }))} />
+            <RecordPicker kind="contact" label="Contact" placeholder="Choose a contact" testId="input-contact-id" value={form.contactId ?? undefined} onSelect={choice => setForm(now => ({ ...now, contactId: choice?.id ?? null }))} />
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5"><Label htmlFor="review-channel">How you will ask</Label><select id="review-channel" className={directorySelectClass + " block w-full"} value={form.channel} onChange={event => setForm(now => ({ ...now, channel: event.target.value }))} data-testid="select-channel">{Object.entries(channels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>
+              <div className="space-y-1.5"><Label htmlFor="review-platform">Review site</Label><select id="review-platform" className={directorySelectClass + " block w-full"} value={form.platform} onChange={event => setForm(now => ({ ...now, platform: event.target.value }))} data-testid="select-platform">{REVIEW_PLATFORMS.map(name => <option key={name}>{name}</option>)}</select></div>
             </div>
-          </CardContent>
-        </Card>
-
-        <Card data-testid="card-kpi-pending">
-          <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Pending Requests</CardTitle>
-            <Clock className="w-4 h-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold" data-testid="text-pending-count">{pendingCount}</div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {ratingsOnly.length > 0 && (
-        <Card data-testid="card-rating-summary">
-          <CardHeader>
-            <div className="flex items-center gap-2">
-              <ThumbsUp className="w-5 h-5 text-primary" />
-              <CardTitle className="text-base">Rating Summary</CardTitle>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <div className="flex items-center gap-6 flex-wrap">
-              <div className="flex items-center gap-3">
-                <span className="text-3xl font-bold" data-testid="text-summary-avg">{avgRating}</span>
-                <div>
-                  <StarRating rating={Math.round(parseFloat(avgRating as string))} />
-                  <p className="text-xs text-muted-foreground mt-1">{ratingsOnly.length} review{ratingsOnly.length !== 1 ? "s" : ""}</p>
-                </div>
-              </div>
-              <div className="space-y-1">
-                {[5, 4, 3, 2, 1].map((star) => (
-                  <div key={star} className="flex items-center gap-2 text-sm" data-testid={`text-rating-count-${star}`}>
-                    <span className="w-16 text-muted-foreground">{star} star{star !== 1 ? "s" : ""}:</span>
-                    <span className="font-medium">{ratingCounts[star]}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      <Card data-testid="card-requests-table">
-        <CardHeader>
-          <CardTitle className="text-base">Review Requests</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {allRequests.length === 0 ? (
-            <div className="text-center text-muted-foreground py-12" data-testid="text-no-requests">
-              No review requests yet. Send your first request to get started.
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Deal</TableHead>
-                    <TableHead>Contact</TableHead>
-                    <TableHead>Channel</TableHead>
-                    <TableHead>Platform</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Sent Date</TableHead>
-                    <TableHead>Response Date</TableHead>
-                    <TableHead>Rating</TableHead>
-                    <TableHead>Review</TableHead>
-                    <TableHead>Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {allRequests.map((req) => (
-                    <TableRow key={req.id} data-testid={`row-request-${req.id}`}>
-                      <TableCell data-testid={`text-deal-id-${req.id}`}>{deals.data?.find((d) => d.id === req.dealId)?.name ?? "Not recorded"}</TableCell>
-                      <TableCell data-testid={`text-contact-id-${req.id}`}>{req.contactId ? <Link className="underline underline-offset-2" href={`/dashboard/contacts/${req.contactId}`}>Open contact</Link> : "Not recorded"}</TableCell>
-                      <TableCell data-testid={`text-channel-${req.id}`}>
-                        <Badge variant="secondary">{req.channel}</Badge>
-                      </TableCell>
-                      <TableCell data-testid={`text-platform-${req.id}`}>{req.platform || "—"}</TableCell>
-                      <TableCell>
-                        <StatusBadge status={req.status || "pending"} />
-                      </TableCell>
-                      <TableCell data-testid={`text-sent-date-${req.id}`}>
-                        {req.sentAt ? new Date(req.sentAt).toLocaleDateString() : "—"}
-                      </TableCell>
-                      <TableCell data-testid={`text-response-date-${req.id}`}>
-                        {req.respondedAt ? new Date(req.respondedAt).toLocaleDateString() : "—"}
-                      </TableCell>
-                      <TableCell data-testid={`text-rating-${req.id}`}>
-                        {req.rating ? <StarRating rating={req.rating} /> : "—"}
-                      </TableCell>
-                      <TableCell data-testid={`text-review-${req.id}`}>
-                        {req.reviewText ? (
-                          <span className="max-w-[200px] truncate block text-sm" title={req.reviewText}>
-                            {req.reviewText}
-                          </span>
-                        ) : "—"}
-                      </TableCell>
-                      <TableCell>
-                        {req.status === "pending" && (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => updateMutation.mutate({ id: req.id, updates: { status: "sent", sentAt: new Date() } })}
-                            disabled={updateMutation.isPending}
-                            data-testid={`button-mark-sent-${req.id}`}
-                          >
-                            Mark Sent
-                          </Button>
-                        )}
-                        {req.status === "sent" && (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => updateMutation.mutate({ id: req.id, updates: { status: "responded", respondedAt: new Date() } })}
-                            disabled={updateMutation.isPending}
-                            data-testid={`button-mark-responded-${req.id}`}
-                          >
-                            Mark Responded
-                          </Button>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+            {create.isError && <p role="alert" className="text-sm text-destructive">{requestProblem(create.error, "The request was not added. Try again.")}</p>}
+          </form>
+          <DialogFooter className="crm-dialog-footer gap-2">
+            {(!form.dealId || !form.contactId) && <p className="mr-auto self-center text-sm text-muted-foreground">Choose a deal and a contact.</p>}
+            <Button type="button" variant="outline" className="min-h-11" disabled={create.isPending} onClick={() => setCreateOpen(false)}>Cancel</Button>
+            <Button type="submit" form="new-review-request" className="min-h-11" disabled={!form.dealId || !form.contactId || create.isPending} data-testid="button-submit-request">{create.isPending ? "Adding…" : "Add request"}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {answering && <AnswerDialog request={answering} saving={update.isPending} problem={update.isError ? requestProblem(update.error, "The answer was not saved. Try again.") : ""} onClose={() => setAnswering(null)}
+        onSave={answer => update.mutate({ id: answering.id, updates: { status: "responded", ...(answering.respondedAt ? {} : { respondedAt: new Date() }), ...answer }, done: "Answer saved" })} />}
     </div>
   );
 }

@@ -205,7 +205,7 @@ try {
     await browser.call("Emulation.setDeviceMetricsOverride",{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
     await browser.navigate("/dashboard/financial-hub?tab=forecasting#history");
     if(role==="agent"){
-      await browser.waitFor(/Access denied|permission|Dashboard|Overview/i);
+      await browser.waitFor(/My day/i);
       assert.ok(!browser.requests.some(r=>r.url.startsWith("/api/forecasting/summary")),"agent has no Financial child fetch");
     }else{
       await browser.waitFor(/Forecast/);
@@ -223,14 +223,15 @@ try {
       const before=browser.requests.length;
       await browser.navigate("/dashboard/system-health?tab=monitor&view=worker-heartbeats");
       if(role==="manager"){
-        await browser.waitFor(/forbidden/);
+        await browser.waitFor(/Only an admin can open that page/);
         assert.equal(await browser.evaluate("document.querySelector('[data-testid=tab-system-monitor]')"),null);
         assert.equal(await browser.evaluate("document.querySelector('[data-testid=tab-system-readiness]').getAttribute('data-state')"),"active");
         assert.equal(await browser.evaluate("document.querySelector('[data-testid=panel-worker-heartbeats]')"),null);
         // Readiness can request the shared admin/manager heartbeat summary.
         assert.ok(!browser.requests.slice(before).some(r=>/operator/.test(r.url)),"manager fallback does not invoke the Operator monitor");
       }else{
-        await browser.waitFor(/Worker Heartbeats/i);
+        for(let attempt=0;attempt<100&&!await browser.evaluate("!!document.querySelector('[data-testid=panel-worker-heartbeats]')");attempt++)await wait();
+        assert.ok(await browser.evaluate("!!document.querySelector('[data-testid=panel-worker-heartbeats]')"),"admin opens the background jobs view from its link");
         assert.equal(await browser.evaluate("new URLSearchParams(location.search).get('tab')"),"monitor");
       }
       receipt(role,"Operator-parent-child",{managerMonitorDenied:role==="manager",parentPreserved:true});

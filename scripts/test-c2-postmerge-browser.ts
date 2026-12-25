@@ -97,7 +97,7 @@ try {
   await browser.set('[data-testid="input-email"]',h.email("admin"));
   await browser.set('[data-testid="input-password"]',h.password);
   await browser.click('[data-testid="button-login"]');
-  await browser.waitFor(/Dashboard|Today|My Day/);
+  await browser.waitFor(/Dashboard|Today|My day/);
   await browser.evaluate("localStorage.setItem('liberty_setup_notice_hidden','true');localStorage.setItem('libertycrm_tour_completed','true');localStorage.setItem('prefer_desktop','true')");
   await browser.navigate("/dashboard/calendar?cal_month=2026-10&cal_date=2026-10-20");
   await until(`!!document.querySelector('[data-testid="button-edit-invalid-date-event_${repairId}"]')`);
@@ -108,7 +108,7 @@ try {
   await browser.screenshot("calendar-replacement-fields");
   browser.failRead(`/api/calendar-events/${repairId}`);
   await browser.click(`[data-testid="button-save-fix-event_${repairId}"]`);
-  await browser.waitFor(/Failed to fix date/);
+  await browser.waitFor(/The date was not changed/);
   assert.equal(await browser.evaluate("document.body.innerText.includes('Event date fixed')"),false);
   assert.equal((await h.pool.query("SELECT start_time FROM calendar_events WHERE id=$1",[repairId])).rows[0].start_time.toISOString(), original.startTime);
   checks.push("real signed-in repair write failure retains SQL record/editor and shows error without success");

@@ -134,15 +134,15 @@ export function StatementReviewPanel() {
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-[22rem_minmax(0,1fr)] lg:items-start">
             <ul className="min-w-0 divide-y rounded-lg border bg-card lg:max-h-[36rem] lg:overflow-y-auto" aria-label={plural(reviews.length, "review")} data-testid="card-statement-reviews-list">
               {reviews.map(r => (
-                <li key={r.id}><button type="button" data-testid={`review-row-${r.id}`} aria-pressed={selected?.id === r.id} onClick={() => { if (mayDiscard(typed)) select(r); }} className={`w-full px-4 py-3 text-left text-sm hover:bg-muted/50 ${selected?.id === r.id ? "bg-muted" : ""}`}>
+                <li key={r.id}><button type="button" data-testid={`review-row-${r.id}`} aria-pressed={selected?.id === r.id} onClick={() => { if (!mayDiscard(typed)) return; select(r); if (window.matchMedia("(max-width: 1023px)").matches) requestAnimationFrame(() => document.getElementById("statement-review-detail")?.scrollIntoView?.({ block: "start" })); }} className={`w-full px-4 py-3 text-left text-sm hover:bg-muted/50 ${selected?.id === r.id ? "bg-muted" : ""}`}>
                   <span className="flex items-start justify-between gap-2"><span className="min-w-0 truncate font-medium" title={who(r)}>{who(r)}</span><Badge variant={r.status === "complete" ? "secondary" : "outline"} className="shrink-0">{STATEMENT_STATUS_LABELS[r.status] ?? "Unknown status"}</Badge></span>
                   <span className="block truncate" title={fileName(r)}>{fileName(r)}</span>
                   <span className="block text-xs text-muted-foreground">Review {r.id}, {formatBusinessDateTime(r.createdAt)}{r.analystName ? `, ${r.analystName}` : ""}</span>
                 </button></li>))}
             </ul>
 
-            {!selected ? <p className="rounded-lg border bg-card p-4 text-sm text-muted-foreground">Choose a review to see its details.</p> : (
-              <div className="min-w-0 divide-y rounded-lg border bg-card">
+            {!selected ? <p className="hidden rounded-lg border bg-card p-4 text-sm text-muted-foreground lg:block">Choose a review to see its details.</p> : (
+              <div id="statement-review-detail" className="min-w-0 scroll-mt-32 divide-y rounded-lg border bg-card">
                 <div className="space-y-3 p-4" data-testid="card-review-pipeline">
                   <div>
                     <h3 className="text-lg font-semibold">{who(selected)}</h3>

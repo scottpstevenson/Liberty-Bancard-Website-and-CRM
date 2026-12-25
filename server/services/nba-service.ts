@@ -14,7 +14,7 @@
 
 import { db } from "../db";
 import { contacts, contactNba, nbaRecommendationHistory, sequenceEnrollments, deals, followUpSequences } from "@shared/schema";
-import { eq, and, sql } from "drizzle-orm";
+import { eq, and, isNull, sql } from "drizzle-orm";
 import { storage } from "../storage";
 import type { LifecycleState } from "./lifecycle-service";
 import { recordAiDecision } from "./ai-memory";
@@ -698,7 +698,8 @@ export const NBAService = {
     const order = opts.filter === "overdue" ? [contactNba.dueAt]
       : opts.filter === "highest_value" ? [sql`${contactNba.opportunityValueCents} DESC`, urgencyRank]
       : [urgencyRank, contactNba.dueAt];
-    const where = and(eq(contactNba.status, "OPEN"), opts.filter ? narrowed[opts.filter] : undefined);
+    // Archived contacts, including ones merged away, need no action.
+    const where = and(eq(contactNba.status, "OPEN"), isNull(contacts.archivedAt), opts.filter ? narrowed[opts.filter] : undefined);
     const [items, counts] = await Promise.all([
       db.select({
         id: contactNba.id, contactId: contactNba.contactId,
@@ -708,7 +709,8 @@ export const NBAService = {
         explanation: contactNba.explanation, opportunityValueCents: contactNba.opportunityValueCents, humanRequired: contactNba.humanRequired,
       }).from(contactNba).innerJoin(contacts, eq(contactNba.contactId, contacts.id))
         .where(where).orderBy(...order, contactNba.id).limit(limit).offset(offset),
-      db.select({ urgency: contactNba.urgency, count: sql<number>`count(*)::int` }).from(contactNba).where(where).groupBy(contactNba.urgency),
+      db.select({ urgency: contactNba.urgency, count: sql<number>`count(*)::int` }).from(contactNba)
+        .innerJoin(contacts, eq(contactNba.contactId, contacts.id)).where(where).groupBy(contactNba.urgency),
     ]);
     const of = (urgency: string) => counts.find((row) => row.urgency === urgency)?.count ?? 0;
     return nbaPriorityResponseSchema.parse({

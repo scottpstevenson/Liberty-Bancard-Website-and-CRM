@@ -50,7 +50,7 @@ export default function ContactsAndLeads() {
     return <Redirect to={destinationUrl("/dashboard/lead-ops", next, window.location.hash)} />;
   }
 
-  if(tab==="directory") return user?.role==="admin" ? <DirectoryPanel/> : <p role="alert">Administrator access required.</p>;
+  if(tab==="directory") return user?.role==="admin" ? <DirectoryPanel/> : <p role="status" className="p-4 text-sm">Only an administrator can open the Directory. Contacts and Companies show the records you work with.</p>;
   if(tab==="companies") return <CompanyDirectory/>;
   if(tab==="leads") return <LeadsPage/>;
   return <>{state.issues[0] && <p role="status">{state.issues[0].reason}</p>}<ContactsPage/></>;

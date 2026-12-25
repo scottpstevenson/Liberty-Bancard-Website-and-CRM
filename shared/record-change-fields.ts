@@ -2,7 +2,7 @@
  * ownership handoffs retain their dedicated authorities. */
 export const recordChangeFields={
  company:{retention:{label:'Local CRM master state',options:['archived','active','trashed','restore']}},
- contact:{status:{label:'Status',options:['New','Contacted','Qualified','Won','Lost']},companyName:{label:'Display company name',max:250},notes:{label:'Internal notes',max:10000}},
+ contact:{status:{label:'Status',options:['New','Contacted','Qualified','Won','Lost']},companyName:{label:'Company name',max:250},notes:{label:'Internal notes',max:10000}},
  deal:{name:{label:'Opportunity name',max:250},notes:{label:'Internal notes',max:10000}},
  location:{streetAddress:{label:'Street address',max:250},city:{label:'City',max:120},state:{label:'State',max:80},postalCode:{label:'Postal code',max:30},retention:{label:'Local CRM master state',options:['archived','active','trashed','restore']}},
  task:{title:{label:'Task title',max:250},description:{label:'Description',max:10000},priority:{label:'Priority',options:['low','normal','high','urgent']}},

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { plural } from "@shared/crm-format";
 import { useOperationsRequest, useOperationsScopeReset } from "@/hooks/use-operations-request";
+import { useToast } from "@/hooks/use-toast";
 import { requestProblem } from "@/lib/request-problem";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -14,7 +15,7 @@ type Operation = "resolve" | "assign";
 export function ServiceBulkReview({ selectionKey, selection, canAssign, onComplete }: {
   selectionKey: string; selection: () => { items: Array<{ id: number; expectedFence: number }> }; canAssign: boolean; onComplete: () => void;
 }) {
-  const api = useOperationsRequest();
+  const api = useOperationsRequest(), { toast } = useToast();
   const [operation, setOperation] = useState<Operation | null>(null), [assignedTo, setAssignedTo] = useState("");
   const [review, setReview] = useState<Review | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState("");
   const generation = useRef(0), input = useRef<object | null>(null), command = useRef(crypto.randomUUID());
@@ -37,6 +38,7 @@ export function ServiceBulkReview({ selectionKey, selection, canAssign, onComple
     setBusy(true); setError("");
     try {
       await api("POST", "/api/operations/tickets/bulk-confirm", { ...input.current, fingerprint: review.fingerprint, commandId: command.current, confirmed: true });
+      toast({ title: `${plural(review.eligible, "ticket")} ${operation === "assign" ? "assigned" : "marked resolved"}` });
       onComplete(); reset();
     } catch (e) { setError(requestProblem(e, "The change was not confirmed. Try again; it will not be applied twice.")); setBusy(false); }
   }

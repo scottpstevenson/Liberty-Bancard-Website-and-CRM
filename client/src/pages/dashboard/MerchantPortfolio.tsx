@@ -74,8 +74,9 @@ function FollowUp({ row, onSave, saving }: { row: PortfolioRow; onSave: (dealId:
           <CalendarDays className="h-4 w-4 shrink-0" aria-hidden="true" />{saving ? "Saving…" : text}
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-auto p-0" align="end">
-        <Calendar mode="single" selected={portfolioFollowupDay(row.nextFollowUp)} initialFocus
+      {/* A calendar is a grid of days, so the phone layout for wide tables must leave it alone. */}
+      <PopoverContent className="w-auto p-0" align="end" data-keep-table>
+        <Calendar className="max-md:[&_td]:size-11 max-md:[&_th]:w-11 max-md:[&_[name=day]]:size-11 max-md:[&_[name$=-month]]:size-11" mode="single" selected={portfolioFollowupDay(row.nextFollowUp)} initialFocus
           onSelect={day => { if (day) { setOpen(false); onSave(dealId, portfolioFollowupCarrier(day)); } }} />
         {row.nextFollowUp && <div className="border-t p-2"><Button variant="ghost" className="min-h-11 w-full" onClick={() => { setOpen(false); onSave(dealId, null); }}>Clear date</Button></div>}
       </PopoverContent>
@@ -143,7 +144,7 @@ export default function MerchantPortfolio() {
 
   return (
     <CrmPage className="space-y-4 crm-domain-design crm-account-workspace">
-      <CrmPageHeader title="My Portfolio" description={!s ? "Active merchants" : `${plural(s.total, filtered ? "matching merchant" : "active merchant")}: ${s.critical + s.high} at high risk, ${plural(s.totalOpenTickets, "open ticket")}, ${plural(s.totalOpenTasks, "open task")}`} />
+      <CrmPageHeader title="My portfolio" description={!s ? "Active merchants" : `${plural(s.total, filtered ? "matching merchant" : "active merchant")}: ${s.critical + s.high} at high risk, ${plural(s.totalOpenTickets, "open ticket")}, ${plural(s.totalOpenTasks, "open task")}`} />
 
       <div className="grid grid-cols-2 gap-3 md:flex md:flex-wrap">
         <div className="relative col-span-2 min-w-0 md:min-w-64 md:flex-1">

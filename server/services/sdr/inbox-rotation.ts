@@ -314,6 +314,12 @@ export function clampDailyLimit(limit: number): number {
   return Math.max(MIN_SAFE_DAILY_LIMIT, Math.min(MAX_SAFE_DAILY_LIMIT, limit));
 }
 
+/** Dates arrive as text over HTTP. The saved shape wants a real date, so without this "Resume inbox" was always refused. */
+export function withWarmupDate<T>(body: T): T {
+  const value = (body as { warmupStartedAt?: unknown } | null)?.warmupStartedAt;
+  return typeof value === "string" ? { ...body, warmupStartedAt: new Date(value) } : body;
+}
+
 function getEffectiveDailyLimit(identity: SendingIdentity): number {
   return effectiveSenderDailyLimit(identity);
 }

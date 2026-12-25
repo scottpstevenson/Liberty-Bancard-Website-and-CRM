@@ -247,7 +247,7 @@ export function registerCampaignsRoutes(app: Express) {
       // edit itself.
       const updated = await withLockedCampaign(campaignId, async (tx, campaign) => {
         if (campaign.status !== "draft") {
-          throw Object.assign(new Error("Only draft campaigns may be edited"), { httpStatus: 409 });
+          throw Object.assign(new Error("Only a draft campaign can be edited."), { httpStatus: 409 });
         }
         if (expectedContentRevision !== undefined && campaign.contentRevision !== expectedContentRevision) {
           throw Object.assign(new Error("Someone else changed this draft after you opened it. Review the latest version, then save again."), { httpStatus: 409 });
@@ -292,19 +292,19 @@ export function registerCampaignsRoutes(app: Express) {
           return { updated, auditAction: "campaign_paused" as const, previousStatus: campaign.status };
         }
         if (campaign.status === "paused" || campaign.status === "draft") {
-          if (await currentPackageKeyFor("campaign", id, tx)) throw Object.assign(new Error("Current SFP packages launch through Canonical Enrichment release and their approved sequence, not generic campaign activation."), { httpStatus: 409 });
+          if (await currentPackageKeyFor("campaign", id, tx)) throw Object.assign(new Error("This campaign is part of the current South Florida package. Release it from Enrichment instead."), { httpStatus: 409 });
           const steps = await tx.select().from(campaignSteps).where(eq(campaignSteps.campaignId, id));
           for (const step of steps) assertCampaignTemplateSupported(step.subject ?? "", step.bodyTemplate ?? "");
           if (campaign.approvedRevision == null || campaign.approvedRevision !== campaign.contentRevision) {
             throw Object.assign(
-              new Error("Campaign must be approved (POST /api/campaigns/:id/approve) at its current revision before it can be activated"),
+              new Error("An administrator must approve this campaign as it is now before you can activate it."),
               { httpStatus: 409 }
             );
           }
           const [updated] = await tx.update(campaigns).set({ status: "active" }).where(eq(campaigns.id, id)).returning();
           return { updated, auditAction: "campaign_activated" as const, previousStatus: campaign.status, approvedRevision: campaign.approvedRevision };
         }
-        throw Object.assign(new Error(`Campaign is ${campaign.status} and cannot be toggled`), { httpStatus: 409 });
+        throw Object.assign(new Error(`This campaign is ${campaign.status}, so it cannot be paused or activated.`), { httpStatus: 409 });
       });
       if (!outcome) return res.status(404).json({ message: "Campaign not found" });
       await storage.createAuditLog({
@@ -350,7 +350,7 @@ export function registerCampaignsRoutes(app: Express) {
       // this transaction to finish (and then bumps past whatever we just
       // approved, which is also correct).
       const result = await withLockedCampaign(campaignId, async (tx, campaign) => {
-        if (await currentPackageKeyFor("campaign", campaignId, tx)) throw Object.assign(new Error("Review current SFP content in Content workspace and launch through Canonical Enrichment; generic campaign approval is not SFP release authority."), { httpStatus: 409 });
+        if (await currentPackageKeyFor("campaign", campaignId, tx)) throw Object.assign(new Error("This campaign is part of the current South Florida package. Review it in the content workspace and release it from Enrichment instead."), { httpStatus: 409 });
         const steps = await tx.select().from(campaignSteps).where(eq(campaignSteps.campaignId, campaignId));
         for (const step of steps) assertCampaignTemplateSupported(step.subject ?? "", step.bodyTemplate ?? "");
         // Paused campaigns must be re-approvable too: a campaign that has
@@ -358,7 +358,7 @@ export function registerCampaignsRoutes(app: Express) {
         // this approval system and has approvedRevision = NULL) otherwise has
         // no route back to "active", since editing content requires "draft".
         if (campaign.status !== "draft" && campaign.status !== "paused") {
-          throw Object.assign(new Error("Only draft or paused campaigns may be approved"), { httpStatus: 409 });
+          throw Object.assign(new Error("Only a draft or paused campaign can be approved."), { httpStatus: 409 });
         }
         // Compute the scope hash from the row read under this same lock, not
         // an earlier unlocked read — otherwise a concurrent edit that commits
@@ -483,7 +483,7 @@ export function registerCampaignsRoutes(app: Express) {
       // between our pre-check and this write.
       const step = await withLockedCampaign(campaignId, async (tx, campaign) => {
         if (campaign.status !== "draft") {
-          throw Object.assign(new Error("Only draft campaigns may be edited"), { httpStatus: 409 });
+          throw Object.assign(new Error("Only a draft campaign can be edited."), { httpStatus: 409 });
         }
         const [created] = await tx.insert(campaignSteps).values({ ...input, campaignId }).returning();
         await invalidateApprovalTx(tx, campaignId);
@@ -517,7 +517,7 @@ export function registerCampaignsRoutes(app: Express) {
       const campaignId = existing.campaignId;
       const updated = await withLockedCampaign(campaignId, async (tx, campaign) => {
         if (campaign.status !== "draft") {
-          throw Object.assign(new Error("Only draft campaigns may be edited"), { httpStatus: 409 });
+          throw Object.assign(new Error("Only a draft campaign can be edited."), { httpStatus: 409 });
         }
         const [updatedStep] = await tx.update(campaignSteps).set(parsed.data).where(eq(campaignSteps.id, stepId)).returning();
         await invalidateApprovalTx(tx, campaignId);
@@ -545,7 +545,7 @@ export function registerCampaignsRoutes(app: Express) {
       const campaignId = existing.campaignId;
       const result = await withLockedCampaign(campaignId, async (tx, campaign) => {
         if (campaign.status !== "draft") {
-          throw Object.assign(new Error("Only draft campaigns may be edited"), { httpStatus: 409 });
+          throw Object.assign(new Error("Only a draft campaign can be edited."), { httpStatus: 409 });
         }
         await retainEditableCampaignStep(tx,bindDraftStepActor(req.user),campaignId,stepId);
         await invalidateApprovalTx(tx, campaignId);
@@ -591,7 +591,7 @@ export function registerCampaignsRoutes(app: Express) {
   });
 
   app.post("/api/campaigns/:id/queue", isAuthenticated, requireRole("admin", "manager"), async (_req, res) => {
-    return res.status(403).json({ message: "Campaign queueing requires launch approval and is unavailable via human HTTP routes." });
+    return res.status(403).json({ message: "Messages cannot be queued from here. People are released from Enrichment." });
   });
   // POST — create and fully materialize a durable audience preview. The route
   // does not report "accepted" before membership ownership exists.
@@ -1199,7 +1199,7 @@ export function registerCampaignsRoutes(app: Express) {
       if (!seq) return res.status(404).json({ message: "Sequence not found" });
       if (!canMutateOwnedCampaignObject(req, seq.createdBy)) return denyManagerOwnership(res);
       if (seq.status !== "paused" && seq.status !== "draft") {
-        return res.status(409).json({ message: "Only paused or draft sequences may be edited" });
+        return res.status(409).json({ message: "Pause this sequence before you edit it." });
       }
       if (await refuseIfPinned(res, "sequence", sequenceId)) return;
       const input = sequenceStepCreateSchema.parse(req.body);
@@ -1222,7 +1222,7 @@ export function registerCampaignsRoutes(app: Express) {
       if (!seq) return res.status(404).json({ message: "Sequence not found" });
       if (!canMutateOwnedCampaignObject(req, seq.createdBy)) return denyManagerOwnership(res);
       if (seq.status !== "paused" && seq.status !== "draft") {
-        return res.status(409).json({ message: "Only paused or draft sequences may be edited" });
+        return res.status(409).json({ message: "Pause this sequence before you edit it." });
       }
       if (await refuseIfPinned(res, "sequence", seq.id)) return;
       const input = sequenceStepUpdateSchema.parse(req.body);
@@ -1244,7 +1244,7 @@ export function registerCampaignsRoutes(app: Express) {
       if (!seq) return res.status(404).json({ message: "Sequence not found" });
       if (!canMutateOwnedCampaignObject(req, seq.createdBy)) return denyManagerOwnership(res);
       if (seq.status !== "paused" && seq.status !== "draft") {
-        return res.status(409).json({ message: "Only paused or draft sequences may be edited" });
+        return res.status(409).json({ message: "Pause this sequence before you edit it." });
       }
       res.status(409).json({message:"Step deletion unavailable until retained-history dependencies are certified. Edit this step or retire its sequence; no history or fields were changed.",
         code:"retention_contract_unverified"});
@@ -1609,7 +1609,7 @@ export function registerCampaignsRoutes(app: Express) {
         return res.status(404).json({ message: "No active or paused enrollment found." });
       }
       if (enrollment.status === "paused") {
-        return res.status(409).json({ message: "Enrollment is already paused; HTTP resume is disabled" });
+        return res.status(409).json({ message: "This member is already paused. Members cannot be resumed from here." });
       }
       const newStatus = "paused";
       await storage.updateSequenceEnrollment(enrollment.id, { status: newStatus, pausedAt: new Date() });

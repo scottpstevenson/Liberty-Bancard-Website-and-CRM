@@ -622,7 +622,7 @@ try{
           await b.screenshot("won");
           assert.ok(await b.evaluate(`document.querySelector('${wonSelector}')?.getBoundingClientRect().height>0`),"Recent win must appear on the board");
           await b.navigate("/dashboard/pipeline?id="+won.id);
-          await b.waitFor(/Deal Details/);
+          await b.waitFor(/Deal details/);
           await b.waitFor(/Harbor View Studio/);
           assert.equal(await b.evaluate('document.querySelector("[data-testid=text-detail-company]")?.textContent'),"Harbor View Studio");
           assert.equal(await b.evaluate('document.querySelector("[data-testid=text-detail-contact]")?.textContent?.trim()'),"Lee Morgan");
@@ -757,7 +757,7 @@ try{
             await b.waitFor(/Recent activity/);
             console.log("PASS filtered company list return and reopen");
             await b.click('[data-testid="company-deals"] a[href*="pipeline"]');
-            await b.waitFor(/Sales Pipeline/);
+            await b.waitFor(/Sales pipeline/);
             assert.match(await b.evaluate("location.search"),/id=\d+/);
             await b.navigate("/dashboard/intake");
             await b.waitFor(/Department queues/);
@@ -833,7 +833,7 @@ try{
           await b.click('[aria-label="Resources tools"]');
           await b.waitFor(/Playbooks/);
           await b.click('.liberty-tools a[href="/dashboard/playbooks"]');
-          await b.waitFor(/Marketing Playbook|Growth Playbook|Marketing & Growth|Marketing Operations/);
+          await b.waitFor(/Marketing playbook|Growth playbook|Marketing & Growth|Marketing Operations/);
         }else if(role==="agent") assert.ok(!b.requests.some(r=>r.url.includes("sms-inbox/unread-count")));
       }
       await b.screenshot(role);

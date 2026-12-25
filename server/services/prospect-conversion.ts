@@ -20,6 +20,7 @@ import { isNull, and, eq, sql } from "drizzle-orm";
 import { randomUUID } from "crypto";
 import { getOrCreateConversionSalesDeal } from "../storage/deals";
 import { writeContact } from "./contact-writer";
+import { applyConsentCommand } from "./consent-authority";
 
 // ---------------------------------------------------------------------------
 // ClaimLostError — thrown when a conditional UPDATE affected 0 rows
@@ -78,6 +79,7 @@ export async function convertProspectDurably(
     vertical: string | null;
     estimatedVolume: string | null;
     estimatedProcessor: string | null;
+    doNotContact: boolean | null;
   },
   actorUserId?: string | null,
 ): Promise<DurableConversionResult> {
@@ -135,6 +137,21 @@ export async function convertProspectDurably(
         }
       }
       await persistConversionContactId(prospect.id, claimId, contactId);
+    }
+
+    // The contact writer strips consent fields, so the prospect's do-not-contact
+    // mark is carried over here, before the conversion can finish or anything
+    // downstream can see the contact. A failure stops the conversion.
+    if (prospect.doNotContact) {
+      await applyConsentCommand({
+        subject: { type: "contact", id: contactId },
+        kind: "global_dnc",
+        eventNamespace: "prospect_conversion",
+        eventKey: `prospect:${prospect.id}:contact:${contactId}:global_dnc`,
+        source: "prospect_conversion",
+        actorId: actorUserId ?? null,
+        evidence: { prospectId: prospect.id },
+      });
     }
 
     const { dealId } = await completeConversionTransaction(

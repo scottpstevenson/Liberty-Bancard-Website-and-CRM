@@ -75,11 +75,10 @@ export default function UniversalSearch() {
   const saveRecentSearch = (q: string) => {
     const trimmed = q.trim();
     if (!trimmed || trimmed.length < 2 || /^\d{8,}$/.test(trimmed)) return;
-    setRecentSearches(prev => {
-      const next = [trimmed, ...prev.filter(s => s !== trimmed)].slice(0, MAX_RECENT);
-      try { localStorage.setItem(RECENT_KEY, JSON.stringify(next)); } catch {}
-      return next;
-    });
+    // Written straight away: opening a result replaces this header before a state update would run.
+    const next = [trimmed, ...recentSearches.filter(s => s !== trimmed)].slice(0, MAX_RECENT);
+    try { localStorage.setItem(RECENT_KEY, JSON.stringify(next)); } catch {}
+    setRecentSearches(next);
   };
   const clearRecentSearches = () => {
     setRecentSearches([]);
@@ -220,6 +219,11 @@ export default function UniversalSearch() {
 
   async function handleAdvancedSearch() {
     advancedAbortRef.current?.abort();
+    if (dateFrom && dateTo && dateTo < dateFrom) {
+      setAdvancedLoading(false);setAdvancedResults(null);
+      setAdvancedProblem("Created to is earlier than Created from. Change one of the dates.");
+      return;
+    }
     const controller=new AbortController();advancedAbortRef.current=controller;
     setAdvancedLoading(true);setAdvancedProblem(null);setAdvancedShown(null);
     try {
@@ -444,7 +448,7 @@ export default function UniversalSearch() {
                           key={`${type}-${item.id}`}
                           data-testid={`advanced-result-${type}-${item.id}`}
                           onClick={() => handleResultClick(getAdvancedResultHref(type, item))}
-                          className="w-full flex items-center gap-3 px-1 py-1.5 text-left hover-elevate rounded-md"
+                          className="w-full flex min-h-11 items-center gap-3 px-1 py-1.5 text-left hover-elevate rounded-md md:min-h-0"
                         >
                           <Icon className="w-4 h-4 shrink-0 text-muted-foreground" />
                           <div className="flex-1 min-w-0">
@@ -475,7 +479,7 @@ export default function UniversalSearch() {
             <div className="flex items-center justify-between px-3 py-1.5">
               <span className="text-xs font-medium text-muted-foreground">Recent</span>
               <button
-                className="text-xs text-muted-foreground hover:text-foreground"
+                className="-my-1.5 min-h-11 px-2 text-xs text-muted-foreground hover:text-foreground md:min-h-8"
                 onClick={clearRecentSearches}
                 data-testid="button-clear-recent-searches"
               >
@@ -487,7 +491,7 @@ export default function UniversalSearch() {
                 key={q}
                 data-testid={`recent-search-${q.replace(/\s+/g, "-")}`}
                 onClick={() => { setQuery(q); setIsOpen(true); }}
-                className="w-full flex items-center gap-3 px-3 py-2 text-left hover:bg-accent"
+                className="w-full flex min-h-11 items-center gap-3 px-3 py-2 text-left hover:bg-muted md:min-h-9"
               >
                 <Search className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
                 <span className="text-sm truncate">{q}</span>
@@ -537,7 +541,7 @@ export default function UniversalSearch() {
                           id={`search-result-item-${currentIndex}`}
                           data-testid={`search-result-${item.type}-${item.id}`}
                           onClick={() => handleResultClick(item.href)}
-                          className={`w-full flex items-center gap-3 px-3 py-2 text-left hover-elevate ${isSelected ? "bg-accent" : ""}`}
+                          className={`w-full flex items-center gap-3 px-3 py-2 text-left hover-elevate ${isSelected ? "bg-muted" : ""}`}
                           role="option"
                           aria-selected={isSelected}
                         >

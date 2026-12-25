@@ -6,6 +6,8 @@ import { formatBusinessDateTime, formatDurationMinutes, plural } from "@shared/c
 import type { GhlActivityLog, MessageTemplate, SlaConfig } from "@shared/schema";
 import { ReadAge, ReadProblem } from "@/components/crm/ReadAge";
 import { ContentWorkspace } from "@/components/dashboard/ContentWorkspace";
+import { ViewSelect } from "@/components/crm/ViewSelect";
+import { TechnicalSection } from "@/components/operator/StatusSummary";
 import { GhlCommandAction } from "@/components/dashboard/GhlCommandAction";
 import { GhlInboundSyncCard } from "@/components/dashboard/GhlInboundSyncCard";
 import { GhlSyncControlCard } from "@/components/dashboard/GhlSyncControlCard";
@@ -291,9 +293,10 @@ export default function GhlSettings() {
       </div>
 
       <Tabs value={section} onValueChange={(value) => setSection(value as Section)}>
-        <TabsList className="h-auto flex-wrap justify-start gap-1" aria-label="GoHighLevel settings sections">
+        <ViewSelect label="GoHighLevel settings sections" value={section} options={SECTIONS.map(([value, label]) => ({ value, label }))} onChange={(value) => setSection(value as Section)} testId="select-ghl-section" />
+        <div className="hidden md:block"><TabsList className="h-auto flex-wrap justify-start gap-1" aria-label="GoHighLevel settings sections">
           {SECTIONS.map(([value, label]) => <TabsTrigger key={value} value={value} className="min-h-11" data-testid={`tab-ghl-section-${value}`}>{label}</TabsTrigger>)}
-        </TabsList>
+        </TabsList></div>
 
         <TabsContent value="connection" className="space-y-4">
           <Card data-testid="card-ghl-admin-health">
@@ -315,6 +318,7 @@ export default function GhlSettings() {
                 <Fact label="Last successful sync">{adminHealth ? when(adminHealth.lastSync) : "—"}</Fact>
                 <Fact label="Failures, last 24 hours" attention={(adminHealth?.failureCount ?? 0) > 0}>{countText(adminHealth?.failureCount)}</Fact>
               </dl>
+              {connection === "unconfigured" && <p className="text-sm text-muted-foreground">The CRM works without it, using the contacts it already has. A developer adds the connection on the server; the steps are at the bottom of this page.</p>}
               {connection === "failing" && <p className="text-sm text-muted-foreground">{adminHealth?.status === "expired" ? "GoHighLevel refused the access token. Replace it in the server settings, then test the connection." : "GoHighLevel did not answer in time. The CRM keeps working with the contacts it already has."}</p>}
             </CardContent>
           </Card>
@@ -348,7 +352,7 @@ export default function GhlSettings() {
                   <Fact label="Contacts last sent" testId="text-sync-last">{syncStatus ? when(syncStatus.lastSyncTo?.timestamp) : "—"}</Fact>
                 </dl>
                 {syncStatus?.hotLeadSync && <p className="text-sm text-muted-foreground" data-testid="text-hot-lead-sync-result">Hot leads last sent {when(syncStatus.hotLeadSync.timestamp)}: {syncStatus.hotLeadSync.synced} sent and {syncStatus.hotLeadSync.failed} failed of {syncStatus.hotLeadSync.total}.</p>}
-                {syncStatus?.hotLeadEnrollment && <p className="text-sm text-muted-foreground" data-testid="text-hot-lead-enrollment-result">Hot leads last enrolled {when(syncStatus.hotLeadEnrollment.timestamp)}: {syncStatus.hotLeadEnrollment.enrolled} enrolled, {syncStatus.hotLeadEnrollment.skipped} skipped, {syncStatus.hotLeadEnrollment.blocked} blocked.</p>}
+                {syncStatus?.hotLeadEnrollment && <p className="text-sm text-muted-foreground" data-testid="text-hot-lead-enrollment-result">Hot leads last added to a sequence {when(syncStatus.hotLeadEnrollment.timestamp)}: {syncStatus.hotLeadEnrollment.enrolled} added, {syncStatus.hotLeadEnrollment.skipped} skipped, {syncStatus.hotLeadEnrollment.blocked} blocked.</p>}
                 {Object.keys(syncDashboard.entityStatuses ?? {}).length === 0
                   ? <p className="text-sm text-muted-foreground" data-testid="text-no-entity-sync">Nothing has been synced yet. Each kind of record appears here after its first sync.</p>
                   : (
@@ -383,12 +387,16 @@ export default function GhlSettings() {
                   <Fact label="Contacts with an email but no GoHighLevel match" testId="text-missing-ghl-ids">{countText(syncDashboard.missingGhlContactId)}</Fact>
                   <Fact label="Opt-outs received" testId="text-optout-events">{countText(syncDashboard.optOutEventsLast24h)}</Fact>
                   <Fact label="Updates received" testId="text-webhook-events">{countText(syncDashboard.webhookEventsLast24h)}</Fact>
-                  <Fact label="Permission checks" testId="text-perm-checks">{countText(syncDashboard.permissionCheckCallsLast24h)}</Fact>
-                  <Fact label="Custom field errors" testId="text-field-write-errors" attention={(syncDashboard.fieldWriteErrors422 ?? 0) > 0}>{countText(syncDashboard.fieldWriteErrors422)}</Fact>
-                  <Fact label="Email addresses refused" testId="text-email-validation-422">{countText(syncDashboard.emailValidation422Count)}</Fact>
-                  <Fact label="Other refused updates" testId="text-unclassified-422">{countText(syncDashboard.unclassified422Count)}</Fact>
-                  <Fact label="Secret for incoming updates" testId="text-webhook-secret-status">{setText(circuitStatus?.ghlWebhookSecretConfigured)}</Fact>
                 </dl>
+                <TechnicalSection keepMounted>
+                  <dl className="grid grid-cols-2 gap-4 text-sm md:grid-cols-4">
+                    <Fact label="Permission checks" testId="text-perm-checks">{countText(syncDashboard.permissionCheckCallsLast24h)}</Fact>
+                    <Fact label="Custom field errors" testId="text-field-write-errors" attention={(syncDashboard.fieldWriteErrors422 ?? 0) > 0}>{countText(syncDashboard.fieldWriteErrors422)}</Fact>
+                    <Fact label="Email addresses refused" testId="text-email-validation-422">{countText(syncDashboard.emailValidation422Count)}</Fact>
+                    <Fact label="Other refused updates" testId="text-unclassified-422">{countText(syncDashboard.unclassified422Count)}</Fact>
+                    <Fact label="Secret for incoming updates" testId="text-webhook-secret-status">{setText(circuitStatus?.ghlWebhookSecretConfigured)}</Fact>
+                  </dl>
+                </TechnicalSection>
                 {syncDashboard.hasPermissionFieldGap && (
                   <Alert data-testid="alert-permission-field-gap">
                     <AlertTriangle className="h-4 w-4" />
@@ -467,7 +475,7 @@ export default function GhlSettings() {
             </CardHeader>
             <CardContent>
               {!activity ? <Waiting query={activityRead} subject="Activity" />
-                : activity.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground" data-testid="text-ghl-activity-empty">No GoHighLevel activity yet.</p>
+                : activity.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground" data-testid="text-ghl-activity-empty">No GoHighLevel activity yet. Messages and changes appear here once it is connected.</p>
                 : (
                   <Table data-testid="table-ghl-activity">
                     <TableHeader><TableRow><TableHead>When</TableHead><TableHead>Direction</TableHead><TableHead>Channel</TableHead><TableHead>Subject</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
@@ -496,7 +504,7 @@ export default function GhlSettings() {
         <CardContent>
           {!templates ? <Waiting query={templatesRead} subject="Message templates" />
           : templates.length === 0 ? (
-            <p className="py-8 text-center text-sm text-muted-foreground" data-testid="text-templates-empty">No message templates yet.</p>
+            <p className="py-8 text-center text-sm text-muted-foreground" data-testid="text-templates-empty">No message templates yet. They appear here once a developer adds them.</p>
           ) : (
             <Table data-testid="table-message-templates">
               <TableHeader>
@@ -607,7 +615,7 @@ export default function GhlSettings() {
           )}
           {pipelineStages && !pipelineStages.pipelines?.length && (
             <p className="rounded-md border p-3 text-sm" role="status" data-testid="text-ghl-stages-unavailable">
-              {pipelineStages.pipelinesStatus === "preparing" ? "Reading the GoHighLevel stages now." : "The GoHighLevel stages could not be read, so mapping is off. Check the connection, then read them again."}
+              {pipelineStages.pipelinesStatus === "preparing" ? "Reading the GoHighLevel stages now." : connection === "unconfigured" ? "GoHighLevel is not connected, so there are no stages to match yet. Connect it first, then read the stages." : "The GoHighLevel stages could not be read, so mapping is off. Check the connection, then read them again."}
             </p>
           )}
           {pipelineStages?.pipelinesAsOf && <ReadAge asOf={pipelineStages.pipelinesAsOf} failed={pipelineStages.pipelinesStatus === "stale"} testId="ghl-stages-age" />}
@@ -626,8 +634,8 @@ export default function GhlSettings() {
               <Loader2 className="w-4 h-4 animate-spin" /> Loading stages
             </div>
           )}
-          {!stagesLoading && pipelineStages && visibleLocalStages.length === 0 && (
-            <div className="text-sm text-muted-foreground py-4 text-center">This pipeline has no stages.</div>
+          {!stagesLoading && pipelineStages && visibleLocalStages.length === 0 && Boolean(pipelineStages.pipelines?.length) && (
+            <p className="py-4 text-sm text-muted-foreground">The CRM has no pipeline stages to match yet. They appear here once a pipeline has stages.</p>
           )}
           {!stagesLoading && visibleLocalStages.length > 0 && (
             <div className="space-y-3" data-testid="table-stage-map">
@@ -713,7 +721,7 @@ export default function GhlSettings() {
             <CardHeader className="pb-2"><CardTitle className="text-base">Response time limits</CardTitle></CardHeader>
             <CardContent>
               {!slaConfigs ? <Waiting query={slaRead} subject="Response time limits" />
-                : slaConfigs.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground" data-testid="text-sla-empty">No response time limits yet.</p>
+                : slaConfigs.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground" data-testid="text-sla-empty">No response time limits yet. Work is not timed until one is added.</p>
                 : (
                   <Table data-testid="table-sla-configs">
                     <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Applies to</TableHead><TableHead>Stage</TableHead><TableHead>Time allowed</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>

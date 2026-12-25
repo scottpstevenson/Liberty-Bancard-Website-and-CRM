@@ -8,6 +8,8 @@ import {InboxRecordPanel} from '@/components/communications/InboxRecordPanel';
 import {formatAge,formatBusinessDateTime} from '@shared/crm-format';
 import type {NativeMessageWork} from '@shared/native-mailbox-work';
 import { DeliveryEvidence, reportLabel, type Evidence } from "./DeliveryEvidence";
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
+import { useOwnerNames } from "@/hooks/use-owner-names";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { PageTitle } from "@/components/ui/page-header";
 import { useEffect, useRef, useState, type Dispatch, type FormEvent, type ReactNode, type SetStateAction } from "react";
@@ -39,6 +41,8 @@ type MessagePreview = {
 type Page = { items: MessagePreview[]; nextPage: string | null; account: string };
 type Message = MessagePreview & { account: string; body: string; clipped: boolean; receiptId?: number | null; contactId?: number | null; workSourceKey?: string | null };
 type Draft = { action: "reply" | "forward"; body: string; recipient: string; id: string };
+// Unsent replies by person signed in. They stay while the reader visits another inbox tab or page.
+const keptDrafts = new Map<string, Record<string, Draft>>();
 type SalesWork = { version: number; ownerId: string | null; ownerName: string | null; status: string | null };
 const workStatuses = {
   new: "Needs review", in_progress: "In progress", waiting: "Waiting", resolved: "Resolved", escalated: "Escalated",
@@ -108,6 +112,7 @@ function MessageType({ kind, delivery }: { kind: string; delivery?: Evidence[] }
 
 function SalesReplyWork({ sourceKey }: { sourceKey: string }) {
   const { user } = useAuth();
+  const staffName = useOwnerNames();
   const cache = useQueryClient();
   const [open, setOpen] = useState(false);
   const [changes, setChanges] = useState<{ ownerId?: string; status?: string; version: number }>();
@@ -154,7 +159,7 @@ function SalesReplyWork({ sourceKey }: { sourceKey: string }) {
   return <details className="mb-5 max-w-[68ch] border-y" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium">
       Follow-up
-      {current && <span className="ml-2 break-words font-normal text-muted-foreground">{workStatuses[state] ?? "Needs review"}, {current.ownerName ?? "not assigned"}</span>}
+      {current && <span className="ml-2 break-words font-normal text-muted-foreground">{workStatuses[state] ?? "Needs review"}, {current.ownerName ? staffName(current.ownerName) : "not assigned"}</span>}
     </summary>
     {open && <div className="pb-3">
       {work.isPending && <p role="status" className="text-sm">Loading follow-up…</p>}
@@ -170,8 +175,8 @@ function SalesReplyWork({ sourceKey }: { sourceKey: string }) {
               onChange={event => edit("ownerId", event.target.value)}>
               <option value="">Unassigned</option>
               {current.ownerId && !staff.data?.some(option => option.id === current.ownerId) &&
-                <option value={current.ownerId} disabled>{current.ownerName ?? "Current owner"}</option>}
-              {staff.data?.map(option => <option key={option.id} value={option.id}>{option.email}</option>)}
+                <option value={current.ownerId} disabled>{current.ownerName ? staffName(current.ownerName) : "Current owner"}</option>}
+              {staff.data?.map(option => <option key={option.id} value={option.id}>{staffName(option.email)}</option>)}
             </select>
           </label>
           <label className="min-w-0 text-sm font-medium">Status
@@ -196,6 +201,7 @@ function MessageReader({ message, back, draft, setDraft, record }: {
 }) {
   const [sent, setSent] = useState(false);
   const [failure, setFailure] = useState("");
+  const [discarding, setDiscarding] = useState(false);
   const queryClient = useQueryClient();
   const mutation = useMutation({
     mutationFn: async (prepared: Draft) => {
@@ -224,6 +230,7 @@ function MessageReader({ message, back, draft, setDraft, record }: {
     setFailure("");
     setDraft({ action, recipient: "", body: "", id: crypto.randomUUID() });
   };
+  const closeDraft = () => { setDiscarding(false); setDraft(null); setFailure(""); };
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (draft && !mutation.isPending) mutation.mutate(draft);
@@ -276,8 +283,9 @@ function MessageReader({ message, back, draft, setDraft, record }: {
           {failure && <p role="alert" className="mt-3 text-sm font-medium text-destructive">{failure}</p>}
           <div className="mt-3 flex flex-wrap gap-2">
             <Button type="submit" className="min-h-11 md:min-h-9" disabled={mutation.isPending || (draft.action === "reply" && !draft.body.trim())}><Send className="size-4" aria-hidden="true" /> {mutation.isPending ? "Sending…" : "Send email"}</Button>
-            <Button type="button" className="min-h-11 md:min-h-9" variant="ghost" disabled={mutation.isPending} onClick={() => { setDraft(null); setFailure(""); }}>Cancel</Button>
+            <Button type="button" className="min-h-11 md:min-h-9" variant="ghost" disabled={mutation.isPending} onClick={() => draft.body.trim() || draft.recipient.trim() ? setDiscarding(true) : closeDraft()}>Cancel</Button>
           </div>
+          <ConfirmDialog open={discarding} title={draft.action === "reply" ? "Discard this reply?" : "Discard this forward?"} description="The text you typed will be deleted. Nothing has been sent." confirmLabel="Discard" cancelLabel="Keep writing" destructive onConfirm={closeDraft} onClose={() => setDiscarding(false)} testId="dialog-discard-sales-draft" />
         </form>
       )}
       </article></div>
@@ -293,7 +301,9 @@ export default function SalesInbox() {
   const [category,setCategory] = useUrlParam<Category>("salesCategory","inbox",raw=>raw==="all"?"mail":Object.hasOwn(categories,raw)?raw as Category:undefined);
   // Warm-up mail stays out unless it is asked for: its own category, or the shared "Warm-up email: Included" filter on All mail.
   const requestCategory = category==="mail" && work.value.warmup ? "all" : category;
-  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  const { user } = useAuth(), draftOwner = user?.id ?? "";
+  const [drafts, setDrafts] = useState<Record<string, Draft>>(() => keptDrafts.get(draftOwner) ?? {});
+  useEffect(() => { if (draftOwner) keptDrafts.set(draftOwner, drafts); }, [draftOwner, drafts]);
   const tracking = useCrmQuery<{ state: keyof typeof pollStates; lastSuccessAt: string | null }>({
     queryKey: [`${inboxKey}/status`], refetchInterval: 30_000,
   });
@@ -330,6 +340,8 @@ export default function SalesInbox() {
       return await response.json();
     },
   });
+  // Nobody has connected this mailbox yet: that is a setup step, not an error to retry.
+  const notConnected = tracking.data?.state === "disconnected" || (inbox.error instanceof Error && parseApiRequestError(inbox.error).code === "sales_mailbox_not_connected");
   const pages = inbox.data?.pages ?? [];
   const items = pages.flatMap(page => page.items);
 
@@ -347,7 +359,7 @@ export default function SalesInbox() {
           <Button variant="ghost" className="size-11 shrink-0 p-0 md:size-10" aria-label="Refresh Sales inbox" title="Refresh Sales inbox" disabled={inbox.isFetching} onClick={() => void inbox.refetch()}>
             <RefreshCw className={cn(inbox.isFetching && "motion-safe:animate-spin")} aria-hidden="true" /></Button>
         </ConversationFilterBar>
-        {(tracking.isError || (tracking.data && tracking.data.state !== "current")) && <p role="status" className="pt-2 text-sm text-muted-foreground">
+        {!notConnected && (tracking.isError || (tracking.data && tracking.data.state !== "current")) && <p role="status" className="pt-2 text-sm text-muted-foreground">
           {tracking.data ? pollStates[tracking.data.state] : "New reply checks could not be read"}{tracking.data?.lastSuccessAt && <>. Last checked {formatAge(tracking.data.lastSuccessAt)} ago</>}.</p>}
         <div role="group" aria-label="Message categories" className="-mx-3 mt-1 flex gap-1 overflow-x-auto px-3 md:mx-0 md:px-0">
           {(Object.keys(categories) as Category[]).map(key => <button type="button" key={key} aria-pressed={category===key} onClick={()=>{setSelected("");setCategory(key);}}
@@ -358,6 +370,9 @@ export default function SalesInbox() {
       </div>
       <InboxPanes open={!!selected} record={record} list={<div className="relative min-h-0 min-w-0 flex-1 overflow-y-auto" aria-label="Sales messages" role="region">
           {inbox.isPending ? <CrmDataState state="loading" message="Loading Sales messages…" />
+            : notConnected && !pages.length ? <div className="space-y-2 p-6 text-sm" data-testid="sales-not-connected"><p className="font-semibold">The Sales mailbox is not connected</p>
+              <p className="text-muted-foreground">Replies to sales emails appear here once it is. An administrator needs to add the mailbox address and password to the CRM’s settings. Until then, read these replies in Mailforge.</p>
+              <a href={mailforgeUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-1 font-medium text-primary underline underline-offset-4">Open Mailforge <ArrowUpRight className="size-3.5" aria-hidden="true" /></a></div>
             : inbox.isError && !pages.length ? <CrmDataState state="unavailable" message="The Sales inbox could not be loaded." onRetry={() => void inbox.refetch()} />
             : !items.length ? <CrmDataState state={inbox.hasNextPage ? "pending" : filtered ? "no-match" : "empty"} message={inbox.hasNextPage ? "No matches in recent mail. Load more to look further back." : filtered ? "No messages match these filters." : "No messages in this mailbox."} />
             : (
@@ -383,7 +398,7 @@ export default function SalesInbox() {
                     return nextDrafts;
                   });
                 }} />
-        ) : <NothingOpen/>} />
+        ) : notConnected ? <NothingOpen>Messages open here once the mailbox is connected.</NothingOpen> : <NothingOpen/>} />
     </section>
   );
 }

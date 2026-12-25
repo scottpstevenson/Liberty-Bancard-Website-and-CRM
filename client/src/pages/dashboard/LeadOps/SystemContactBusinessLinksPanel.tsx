@@ -1,5 +1,7 @@
 import { humanErrorMessage } from "@/lib/api-error";
 import { useState, type ReactNode } from "react";
+import { plainLabel } from "@/lib/plain-label";
+import { formatPhone, plural } from "@shared/crm-format";
 import { Link } from "wouter";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -75,8 +77,8 @@ export function SystemContactBusinessLinksPanel({ renderReview }: { renderReview
       toast({
         title: `${applied} link${applied === 1 ? "" : "s"} recorded${replayed ? ` · ${replayed} already recorded` : ""}`,
         description: rejected.length
-          ? `${rejected.length} could not be saved: ${[...new Set(rejected.map(item => item.code))].join(", ")}. Refresh and inspect those records.`
-          : "Email validation and outreach remain separate.",
+          ? `${rejected.length} could not be saved: ${[...new Set(rejected.map(item => plainLabel(item.code).toLowerCase()))].join(", ")}. Refresh and look at those again.`
+          : "Nothing was sent.",
         variant: rejected.length && applied === 0 && replayed === 0 ? "destructive" : "default",
       });
       setSelected([]);
@@ -87,7 +89,7 @@ export function SystemContactBusinessLinksPanel({ renderReview }: { renderReview
         predicate: query => String(query.queryKey[0]).startsWith("/api/lead-ops/businesses"),
       });
     },
-    onError: (error: Error) => toast({ title: "Linking failed", description: humanErrorMessage(error), variant: "destructive" }),
+    onError: (error: Error) => toast({ title: "Matches not saved", description: humanErrorMessage(error), variant: "destructive" }),
   });
 
   return (
@@ -95,10 +97,7 @@ export function SystemContactBusinessLinksPanel({ renderReview }: { renderReview
       <CardHeader>
         <CardTitle className="text-sm">Match contacts to companies</CardTitle>
         <CardDescription>
-          A unique company-name match can be confirmed without a website, corporate email, or matching phone.
-          Matching phones and domains strengthen and help disambiguate matches. Review the displayed records and
-          confirm the association; conflicting or competing matches stay unresolved. Linking does not validate
-          an email or authorize sending.
+          Finds the company each contact works for by name, phone and website. You confirm each match. This is free, does not check emails and sends nothing.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
@@ -107,13 +106,13 @@ export function SystemContactBusinessLinksPanel({ renderReview }: { renderReview
         ) : (
           <>
             {preview.isPending && <p role="status">Checking up to 25 contacts…</p>}
-            {preview.isError && <p role="alert" className="text-destructive">Preview unavailable: {humanErrorMessage(preview.error)}</p>}
+            {preview.isError && <p role="alert" className="text-destructive">Matches could not be loaded. {humanErrorMessage(preview.error)}</p>}
             {preview.data && (
               <>
-                <p className="text-muted-foreground">Page after contact #{cursor} · {preview.data.rows.length} checked · no preview writes or paid calls</p>
+                <p className="text-muted-foreground">{plural(preview.data.rows.length, "contact")} checked. Nothing is saved until you confirm.</p>
                 {!preview.data.schemaReady && (
-                  <p role="alert" className="rounded border border-amber-400 bg-amber-50 p-2 text-amber-900">
-                    Company matching is available for preview, but confirmation is unavailable in this environment.
+                  <p role="alert" className="rounded border p-2">
+                    You can look at matches here, but they cannot be saved on this system yet.
                   </p>
                 )}
                 <div className="max-h-96 overflow-y-auto space-y-2">
@@ -124,29 +123,29 @@ export function SystemContactBusinessLinksPanel({ renderReview }: { renderReview
                         disabled={!row.eligible || !preview.data.schemaReady || apply.isPending}
                         onCheckedChange={(checked) => setSelected((current) =>
                           checked === true ? [...current, row.contactId] : current.filter((id) => id !== row.contactId))}
-                        aria-label={`Select contact ${row.contactId}`}
+                        aria-label={`Choose ${row.contactName || `contact ${row.contactId}`}`}
                       />
                       <span className="min-w-0 flex-1">
                         <Link href={`/dashboard/contacts/${row.contactId}`} className="font-medium underline">
-                          {row.contactName || `Contact #${row.contactId}`}
+                          {row.contactName || `Contact ${row.contactId}`}
                         </Link>
-                        {row.companyName ? ` · ${row.companyName}` : ""}
-                        {row.businessId ? <> → <Link href={`/dashboard/lead-ops/business/${row.businessId}`} className="underline">
-                          {row.businessName || `Business #${row.businessId}`}
+                        {row.companyName ? `, ${row.companyName}` : ""}
+                        {row.businessId ? <> matches <Link href={`/dashboard/lead-ops/business/${row.businessId}`} className="underline">
+                          {row.businessName || `Business ${row.businessId}`}
                         </Link></> : ""}
                         <span className="block text-xs">{row.contactEmail}</span>
-                        {row.contactPhone && <span className="block text-xs">Contact phone: {row.contactPhone} · Company phone: {row.businessPhone || "Not stored"}</span>}
-                        {row.businessId && <span className="block text-xs">{row.businessLocation || "Location not stored"} · {row.businessWebsite || "No website stored"}</span>}
+                        {row.contactPhone && <span className="block text-xs">Contact phone {formatPhone(row.contactPhone)}{row.businessId ? `, company phone ${row.businessPhone ? formatPhone(row.businessPhone) : "not recorded"}` : ""}</span>}
+                        {row.businessId && <span className="block text-xs">{row.businessLocation || "Location not recorded"}, {row.businessWebsite || "website not recorded"}</span>}
                         <span className="block text-xs text-muted-foreground">
-                          {row.eligible ? row.signals?.map(signal => signal.replaceAll("_", " ")).join(" + ")
-                            : row.reasons.includes("multiple_corroborated_businesses") ? "More than one company matches — review required"
-                            : row.reasons.includes("conflicting_company_identifiers") ? "Stored website or corporate email conflicts with the company — review required"
+                          {row.eligible ? row.signals?.map(signal => plainLabel(signal)).join(", ")
+                            : row.reasons.includes("multiple_corroborated_businesses") ? "More than one company matches"
+                            : row.reasons.includes("conflicting_company_identifiers") ? "The website or email does not agree with the company"
                             : "No company-name match found"}
                         </span>
                       </span>
-                      {row.eligible ? <Badge variant="secondary">{row.matchBasis === "unique_company_name" ? "Confirm affiliation" : "Match found"}</Badge> : (
+                      {row.eligible ? <Badge variant="secondary">{row.matchBasis === "unique_company_name" ? "Matched by name" : "Match found"}</Badge> : (
                         <Button size="sm" variant="outline" onClick={() => setReviewRow(row)}
-                          aria-label={`Review contact ${row.contactId}`} data-testid={`review-system-link-${row.contactId}`}>
+                          aria-label={`Review ${row.contactName || `contact ${row.contactId}`}`} data-testid={`review-system-link-${row.contactId}`}>
                           Review
                         </Button>
                       )}
@@ -173,14 +172,12 @@ export function SystemContactBusinessLinksPanel({ renderReview }: { renderReview
                       <AlertDialogHeader>
                         <AlertDialogTitle>Confirm these company matches?</AlertDialogTitle>
                         <AlertDialogDescription>
-                          Your confirmation records these contact–company relationships. Matching identifiers are
-                          rechecked before saving; changed or conflicting matches are rejected. No reason or source-event
-                          ID is needed. This does not validate an email or enable outreach.
+                          Each contact is linked to its company under your name. Matches are checked again first, and any that changed are left alone. Nothing is sent.
                         </AlertDialogDescription>
                       </AlertDialogHeader>
                       <AlertDialogFooter>
                         <AlertDialogCancel>Cancel</AlertDialogCancel>
-                        <AlertDialogAction onClick={() => apply.mutate()}>Confirm {chosen.length} matches</AlertDialogAction>
+                        <AlertDialogAction onClick={() => apply.mutate()}>Confirm {chosen.length} {chosen.length === 1 ? "match" : "matches"}</AlertDialogAction>
                       </AlertDialogFooter>
                     </AlertDialogContent>
                   </AlertDialog>
@@ -193,17 +190,16 @@ export function SystemContactBusinessLinksPanel({ renderReview }: { renderReview
       <Dialog open={reviewRow !== null} onOpenChange={(value) => { if (!value) setReviewRow(null); }}>
         <DialogContent className="max-w-5xl max-h-[85vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Review contact #{reviewRow?.contactId} business association</DialogTitle>
+            <DialogTitle>Which company is {reviewRow?.contactName || `contact ${reviewRow?.contactId}`} with?</DialogTitle>
             <DialogDescription>
-              No unique company match was found. Open the contact to inspect its identifiers,
-              or inspect any existing reconciliation suggestions below. No relationship is recorded by opening this dialog.
+              No single company matched. Open the contact to check its details, or look at any suggestions below.
             </DialogDescription>
           </DialogHeader>
           {reviewRow && <>
-            <p className="text-sm" role="status">{reviewRow.reasons.join(", ") || "Independent review required"}</p>
+            <p className="text-sm" role="status">{reviewRow.reasons.map((reason) => plainLabel(reason)).join(", ") || "Needs a person to decide"}</p>
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" size="sm" asChild><Link href={`/dashboard/contacts/${reviewRow.contactId}`}>Open contact record</Link></Button>
-              {reviewRow.businessId != null && <span className="text-sm">Candidate business #{reviewRow.businessId}</span>}
+              {reviewRow.businessId != null && <span className="text-sm">Possible match: business {reviewRow.businessId}</span>}
             </div>
             {renderReview(reviewRow.contactId)}
           </>}

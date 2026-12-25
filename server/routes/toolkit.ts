@@ -50,15 +50,15 @@ export function registerToolkitRoutes(app: Express, readerDependencies?: {
     const generationConfigured = !!process.env.AI_INTEGRATIONS_OPENAI_API_KEY;
     res.json({
       ai: { blocked: denied, reason: denied
-        ? "Provider transport is denied in this isolated candidate; AI execution is unavailable."
-        : "AI execution uses the existing assistant authority; configuration is not release approval." },
+        ? "The AI service is switched off on this copy of the CRM."
+        : "Answers come from the AI service. Check them before you use them." },
       followups: { blocked: denied || !generationConfigured, reason: denied
-        ? "Provider transport is denied in this isolated candidate; follow-up generation is unavailable."
-        : generationConfigured ? "Generating drafts uses an AI provider; it does not send or enroll."
-          : "Follow-up generation is unavailable because its AI provider is not configured." },
+        ? "The AI service is switched off on this copy of the CRM, so follow-ups cannot be drafted."
+        : generationConfigured ? "The AI service writes a draft. Nothing is sent and nobody is added to a sequence."
+          : "Follow-ups cannot be drafted because no AI service is connected." },
       bin: { blocked: denied, reason: denied
-        ? "Public provider transport is denied in this isolated candidate; BIN lookup is unavailable."
-        : "BIN lookup queries an external directory; no payment or card processing is performed." },
+        ? "Card lookup is switched off on this copy of the CRM."
+        : "Looks up the card in an outside directory. No payment is taken." },
       asOf: new Date().toISOString(), capability: "transport_observation_only",
     });
   });
@@ -548,7 +548,7 @@ export function registerToolkitRoutes(app: Express, readerDependencies?: {
   app.get("/api/tools/bin-lookup", isAuthenticated, async (req, res) => {
     try {
       const bin = String(req.query.bin || "").replace(/\D/g, "").slice(0, 8);
-      if (bin.length < 6) return res.status(400).json({ message: "BIN must be at least 6 digits" });
+      if (bin.length < 6) return res.status(400).json({ message: "Enter at least 6 digits." });
 
       const response = await fetch(`https://lookup.binlist.net/${bin}`, {
         headers: { "Accept-Version": "3" },
@@ -556,9 +556,9 @@ export function registerToolkitRoutes(app: Express, readerDependencies?: {
 
       if (!response.ok) {
         if (response.status === 404) {
-          return res.json({ found: false, message: "BIN not found in database" });
+          return res.json({ found: false, message: "Nothing is listed for these digits." });
         }
-        return res.status(response.status).json({ message: "BIN lookup service error" });
+        return res.status(response.status).json({ message: "The BIN directory did not answer. Try again in a minute." });
       }
 
       const data = await response.json() as any;
@@ -574,19 +574,20 @@ export function registerToolkitRoutes(app: Express, readerDependencies?: {
         diners: "Diners Club",
         unionpay: "UnionPay",
       };
-      const brand = brandMap[brandRaw] || (brandRaw ? brandRaw.charAt(0).toUpperCase() + brandRaw.slice(1) : "Unknown");
+      const brand = brandMap[brandRaw] || (brandRaw ? brandRaw.charAt(0).toUpperCase() + brandRaw.slice(1) : null);
 
       const cardType = (data?.type || "").toLowerCase();
-      const cardTypeMapped = cardType === "debit" ? "Debit" : cardType === "credit" ? "Credit" : cardType || "Unknown";
+      const cardTypeMapped = cardType === "debit" ? "Debit" : cardType === "credit" ? "Credit" : cardType || null;
 
       const prepaid = data?.prepaid === true ? "Prepaid" : null;
-      const commercial = data?.commercial === true ? "Commercial" : "Consumer";
+      // The directory leaves this out for many cards; a missing value is not "Consumer".
+      const commercial = data?.commercial === true ? "Business" : data?.commercial === false ? "Consumer" : null;
 
-      let interchangeCategory = "Standard";
-      if (data?.commercial) interchangeCategory = "Commercial / Corporate";
-      else if (data?.type === "debit") interchangeCategory = "PIN Debit / Debit";
+      let interchangeCategory: string | null = null;
+      if (data?.commercial) interchangeCategory = "Business";
+      else if (data?.type === "debit") interchangeCategory = "Debit";
       else if (data?.prepaid) interchangeCategory = "Prepaid";
-      else if (data?.type === "credit") interchangeCategory = "Credit / Rewards";
+      else if (data?.type === "credit") interchangeCategory = "Credit";
 
       res.json({
         found: true,
@@ -601,7 +602,7 @@ export function registerToolkitRoutes(app: Express, readerDependencies?: {
         bankPhone: data?.bank?.phone || null,
         bankUrl: data?.bank?.url || null,
         interchangeCategory,
-        rewardsIndicator: data?.type === "credit" && data?.scheme === "visa" ? "Possible rewards card — verify at POS" : null,
+        rewardsIndicator: data?.type === "credit" && data?.scheme === "visa" ? "May be a rewards card. Check on the terminal." : null,
         raw: {
           scheme: data?.scheme,
           type: data?.type,

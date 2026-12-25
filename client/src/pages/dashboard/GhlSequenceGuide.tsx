@@ -5,13 +5,10 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/hooks/use-toast";
 import { Link } from "wouter";
-import {
-  Mail, MessageSquare, Phone, Mic, ClipboardList, Bot, Copy, CheckCircle2,
-  Tag, ArrowRight, AlertCircle, Zap, ExternalLink, ChevronDown, ChevronRight,
-  ListChecks, Calendar, Users, Settings, Info,
-} from "lucide-react";
+import { Mail, MessageSquare, Phone, Mic, ClipboardList, Bot, Copy, CheckCircle2, Tag, ArrowRight, AlertCircle, Zap, ChevronDown, ChevronRight, ListChecks, Calendar, Users, Settings, Info } from "lucide-react";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -925,30 +922,54 @@ function CopyBlock({ text, label }: { text: string; label?: string }) {
   const { toast } = useToast();
   const [copied, setCopied] = useState(false);
 
-  function handleCopy() {
-    navigator.clipboard.writeText(text).then(() => {
+  async function handleCopy() {
+    try {
+      await navigator.clipboard.writeText(text);
       setCopied(true);
-      toast({ title: "Copied to clipboard" });
+      toast({ title: "Text copied" });
       setTimeout(() => setCopied(false), 2000);
-    });
+    } catch {
+      toast({ title: "The text was not copied", description: "Select it and copy it yourself.", variant: "destructive" });
+    }
   }
 
   return (
-    <div className="relative group">
-      {label && <p className="text-xs font-medium text-muted-foreground mb-1 uppercase tracking-wide">{label}</p>}
-      <pre className="bg-muted/60 border rounded-md p-3 text-xs whitespace-pre-wrap font-mono leading-relaxed overflow-x-auto max-h-64 overflow-y-auto">
-        {text}
-      </pre>
-      <Button
-        size="sm"
-        variant="ghost"
-        className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity h-7 w-7 p-0"
-        onClick={handleCopy}
-        data-testid="btn-copy-block"
-        aria-label="Copy to clipboard"
-      >
-        {copied ? <CheckCircle2 className="h-3.5 w-3.5 text-green-500" /> : <Copy className="h-3.5 w-3.5" />}
-      </Button>
+    <div>
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <p className="min-w-0 text-sm font-medium">{label ?? "Text"}</p>
+        <Button variant="outline" className="min-h-11 shrink-0" onClick={handleCopy} data-testid="btn-copy-block" aria-label={`Copy ${label ?? "text"}`}>{copied ? "Copied" : "Copy"}</Button>
+      </div>
+      <pre tabIndex={0} aria-label={label ?? "Text"} className="max-h-64 overflow-y-auto whitespace-pre-wrap break-words rounded-md border bg-muted/40 p-3 font-sans text-sm leading-relaxed">{text}</pre>
+    </div>
+  );
+}
+
+// ─── Checklist ───────────────────────────────────────────────────────────
+
+const CHECKS_KEY = "ghl_guide_checks_v1";
+function savedChecks(): Record<string, boolean> {
+  try { return JSON.parse(localStorage.getItem(CHECKS_KEY) || "{}") ?? {}; } catch { return {}; }
+}
+
+/** One checklist. Checks are kept in this browser, so a long build can be done over several days. */
+function CheckList({ items, idFor, title }: { items: readonly string[]; idFor: (index: number) => string; title?: string }) {
+  const [checked, setChecked] = useState<Record<string, boolean>>(savedChecks);
+  const toggle = (id: string) => {
+    // Other lists on this page write to the same place, so start from what is saved now.
+    const next = { ...savedChecks(), [id]: !checked[id] };
+    setChecked(next);
+    try { localStorage.setItem(CHECKS_KEY, JSON.stringify(next)); } catch { /* kept for this visit only */ }
+  };
+  return (
+    <div>
+      <p className="text-sm font-medium">{title ? `${title}: ` : ""}{items.filter((_, i) => checked[idFor(i)]).length} of {items.length} done</p>
+      <ul>{items.map((item, i) => {
+        const id = idFor(i);
+        return <li key={id}><label className="flex min-h-11 cursor-pointer items-center gap-3 py-1 text-sm">
+          <Checkbox checked={!!checked[id]} onCheckedChange={() => toggle(id)} data-testid={id} />
+          <span className={`min-w-0 break-words ${checked[id] ? "text-muted-foreground line-through" : ""}`}>{item}</span>
+        </label></li>;
+      })}</ul>
     </div>
   );
 }
@@ -965,6 +986,7 @@ function StepCard({ step }: { step: Step }) {
       <button
         className="w-full flex items-start gap-3 p-4 hover:bg-muted/40 transition-colors text-left"
         onClick={() => setOpen(!open)}
+        aria-expanded={open}
         data-testid={`btn-step-${step.num}`}
       >
         <div className="flex items-center justify-center h-7 w-7 rounded-full bg-muted border text-xs font-bold shrink-0 mt-0.5">
@@ -972,13 +994,13 @@ function StepCard({ step }: { step: Step }) {
         </div>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
-            <Badge className={`${meta.color} gap-1 text-xs`}>
-              <Icon className="h-3 w-3" /> {meta.label}
+            <Badge variant="outline" className="gap-1 text-xs">
+              <Icon className="h-3 w-3" aria-hidden="true" /> {meta.label}
             </Badge>
             <span className="text-xs text-muted-foreground">{step.delay}</span>
           </div>
           {step.subject && (
-            <p className="text-sm font-medium mt-1 truncate">Subject: {step.subject}</p>
+            <p className="text-sm font-medium mt-1 break-words">Subject: {step.subject}</p>
           )}
         </div>
         {open ? <ChevronDown className="h-4 w-4 text-muted-foreground shrink-0 mt-1" /> : <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0 mt-1" />}
@@ -989,17 +1011,17 @@ function StepCard({ step }: { step: Step }) {
           <div className="pt-3">
             {step.subject && (
               <div className="mb-3">
-                <CopyBlock text={step.subject} label="Subject Line" />
+                <CopyBlock text={step.subject} label="Subject" />
               </div>
             )}
-            <CopyBlock text={step.copy} label={step.channel === "call" || step.channel === "voicemail" ? "Script" : "Message Copy"} />
+            <CopyBlock text={step.copy} label={step.channel === "call" || step.channel === "voicemail" ? "Script" : "Message"} />
           </div>
 
           {step.branch && (
             <div className="flex gap-2 p-3 rounded-md bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800">
               <ArrowRight className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
               <div>
-                <p className="text-xs font-semibold text-amber-700 dark:text-amber-300 mb-0.5">Branch Logic</p>
+                <p className="text-xs font-semibold text-amber-700 dark:text-amber-300 mb-0.5">If this happens</p>
                 <p className="text-xs text-amber-700 dark:text-amber-400">{step.branch}</p>
               </div>
             </div>
@@ -1009,7 +1031,7 @@ function StepCard({ step }: { step: Step }) {
             <div className="flex gap-2 p-3 rounded-md bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800">
               <Settings className="h-4 w-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
               <div>
-                <p className="text-xs font-semibold text-blue-700 dark:text-blue-300 mb-0.5">GHL Configuration</p>
+                <p className="text-xs font-semibold text-blue-700 dark:text-blue-300 mb-0.5">Setup in GoHighLevel</p>
                 <p className="text-xs text-blue-700 dark:text-blue-400">{step.ghlNote}</p>
               </div>
             </div>
@@ -1023,14 +1045,6 @@ function StepCard({ step }: { step: Step }) {
 // ─── Workflow Panel ────────────────────────────────────────────────────────────
 
 function WorkflowPanel({ wf }: { wf: Workflow }) {
-  const [checkState, setCheckState] = useState<Record<number, boolean>>({});
-
-  function toggle(i: number) {
-    setCheckState(prev => ({ ...prev, [i]: !prev[i] }));
-  }
-
-  const done = Object.values(checkState).filter(Boolean).length;
-
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -1038,7 +1052,7 @@ function WorkflowPanel({ wf }: { wf: Workflow }) {
         <p className="text-sm text-muted-foreground font-medium">{wf.goal}</p>
         <div className="flex items-center gap-2 mt-2 flex-wrap">
           <Badge variant="outline" className="gap-1 font-mono text-xs">
-            <Tag className="h-3 w-3" /> Trigger Tag: {wf.triggerTag}
+            <Tag className="h-3 w-3" /> Tag that starts it: {wf.triggerTag}
           </Badge>
           <span className="text-xs text-muted-foreground">{wf.trigger}</span>
         </div>
@@ -1047,8 +1061,8 @@ function WorkflowPanel({ wf }: { wf: Workflow }) {
       {/* Steps */}
       <div>
         <h3 className="text-sm font-semibold mb-3 flex items-center gap-2">
-          <Zap className="h-4 w-4 text-yellow-500" /> Workflow Steps
-          <span className="text-xs text-muted-foreground font-normal">(click any step to expand copy &amp; config)</span>
+          <Zap className="h-4 w-4 text-yellow-500" /> Steps
+          <span className="text-xs text-muted-foreground font-normal">Open a step for its text and setup</span>
         </h3>
         <div className="space-y-2">
           {wf.steps.map(step => <StepCard key={step.num} step={step} />)}
@@ -1058,7 +1072,7 @@ function WorkflowPanel({ wf }: { wf: Workflow }) {
       {/* Exit conditions */}
       <div className="border rounded-lg p-4 bg-muted/30">
         <h3 className="text-sm font-semibold mb-3 flex items-center gap-2">
-          <AlertCircle className="h-4 w-4 text-red-500" /> Exit Conditions
+          <AlertCircle className="h-4 w-4 text-red-500" /> When it stops
         </h3>
         <ul className="space-y-1.5">
           {wf.exitConditions.map((c, i) => (
@@ -1071,23 +1085,7 @@ function WorkflowPanel({ wf }: { wf: Workflow }) {
       </div>
 
       {/* Checklist */}
-      <div className="border rounded-lg p-4">
-        <h3 className="text-sm font-semibold mb-1 flex items-center gap-2">
-          <ListChecks className="h-4 w-4 text-green-500" /> Build Checklist
-          <Badge variant="secondary" className="ml-auto">{done}/{wf.checklist.length} done</Badge>
-        </h3>
-        <p className="text-xs text-muted-foreground mb-3">Check off each item as you configure it in GHL.</p>
-        <ul className="space-y-2">
-          {wf.checklist.map((item, i) => (
-            <li key={i} className="flex items-start gap-2.5 cursor-pointer" onClick={() => toggle(i)} data-testid={`check-${wf.id}-${i}`}>
-              <div className={`h-4 w-4 rounded border flex items-center justify-center shrink-0 mt-0.5 transition-colors ${checkState[i] ? "bg-green-500 border-green-500" : "border-muted-foreground/40"}`}>
-                {checkState[i] && <CheckCircle2 className="h-3 w-3 text-white" />}
-              </div>
-              <span className={`text-xs ${checkState[i] ? "line-through text-muted-foreground" : ""}`}>{item}</span>
-            </li>
-          ))}
-        </ul>
-      </div>
+      <CheckList title="Build checklist" items={wf.checklist} idFor={i => `check-${wf.id}-${i}`} />
     </div>
   );
 }
@@ -1100,33 +1098,10 @@ function AdminCheckSection({ sectionIndex, title, color, items }: {
   color: string;
   items: string[];
 }) {
-  const [checked, setChecked] = useState<Record<number, boolean>>({});
-  const done = Object.values(checked).filter(Boolean).length;
   return (
     <Card className={`border-l-4 ${color}`}>
-      <CardHeader className="pb-2">
-        <CardTitle className="text-sm flex items-center justify-between gap-2">
-          <span>{title}</span>
-          <Badge variant="secondary">{done}/{items.length}</Badge>
-        </CardTitle>
-      </CardHeader>
-      <CardContent>
-        <ul className="space-y-2">
-          {items.map((item, ii) => (
-            <li
-              key={ii}
-              className="flex items-start gap-2.5 cursor-pointer"
-              onClick={() => setChecked(prev => ({ ...prev, [ii]: !prev[ii] }))}
-              data-testid={`admin-check-${sectionIndex}-${ii}`}
-            >
-              <div className={`h-4 w-4 rounded border flex items-center justify-center shrink-0 mt-0.5 transition-colors ${checked[ii] ? "bg-green-500 border-green-500" : "border-muted-foreground/40"}`}>
-                {checked[ii] && <CheckCircle2 className="h-3 w-3 text-white" />}
-              </div>
-              <span className={`text-xs leading-relaxed ${checked[ii] ? "line-through text-muted-foreground" : ""}`}>{item}</span>
-            </li>
-          ))}
-        </ul>
-      </CardContent>
+      <CardHeader className="pb-2"><CardTitle className="text-sm">{title}</CardTitle></CardHeader>
+      <CardContent><CheckList items={items} idFor={ii => `admin-check-${sectionIndex}-${ii}`} /></CardContent>
     </Card>
   );
 }
@@ -1588,7 +1563,6 @@ const HANDOFF_TRIGGERS = [
 const VERTICAL_OVERRIDES = [
   {
     name: "Restaurant",
-    icon: "🍽️",
     color: "border-orange-500",
     opening: "Hi [name], this is Alex with Liberty Bancard — we work with a lot of restaurants in [city] and I wanted to reach out about your processing costs. Tip adjustments and POS integration are usually the big ones for restaurants. Do you have a quick minute?",
     tone: "Casual and direct. Restaurants are busy — respect their time. Lead with POS system compatibility and tip workflow.",
@@ -1602,7 +1576,6 @@ const VERTICAL_OVERRIDES = [
   },
   {
     name: "Med Spa",
-    icon: "💆",
     color: "border-pink-500",
     opening: "Hi [name], Alex with Liberty Bancard — we work with a number of med spas and aesthetics practices, and the processing costs in your space tend to be higher than they should be because of the luxury card types your clients use. Is now a good time for 60 seconds?",
     tone: "Professional and numbers-focused. Med spa owners are sophisticated — lead with the financial case, not features.",
@@ -1616,7 +1589,6 @@ const VERTICAL_OVERRIDES = [
   },
   {
     name: "Dental",
-    icon: "🦷",
     color: "border-blue-500",
     opening: "Hi [name], Alex from Liberty Bancard — we work with dental practices and there's a specific issue we see a lot in your space: practices paying retail interchange rates when they should be qualifying for standard rates. Takes us about 24 hours to check. Is that worth a look?",
     tone: "Clinical and precise. Dentists respond to specific, data-driven arguments. Mention practice management software compatibility early.",
@@ -1630,7 +1602,6 @@ const VERTICAL_OVERRIDES = [
   },
   {
     name: "Auto Repair",
-    icon: "🔧",
     color: "border-slate-500",
     opening: "Hi [name], Alex with Liberty Bancard — we work with auto shops and the cash discount program tends to be a big hit in your space. A lot of your customers pay cash anyway, and the ones who pay card — you'd basically process for free. Got 60 seconds?",
     tone: "Practical and cash-focused. Auto repair owners are pragmatic — lead with the cash discount framing. Mention coverage of early termination fees if they're locked in.",
@@ -1644,7 +1615,6 @@ const VERTICAL_OVERRIDES = [
   },
   {
     name: "Salon",
-    icon: "✂️",
     color: "border-purple-500",
     opening: "Hi [name], Alex from Liberty Bancard — most salons on Square are paying 2.6% plus 10 cents per transaction. Depending on your volume, interchange-plus typically runs about a third less. We'd show you the comparison before you commit to anything. Worth 2 minutes?",
     tone: "Lead with the Square comparison — it's concrete and relatable. Tip-on-screen feature parity is important to mention early.",
@@ -1658,7 +1628,6 @@ const VERTICAL_OVERRIDES = [
   },
   {
     name: "Gym",
-    icon: "🏋️",
     color: "border-green-500",
     opening: "Hi [name], Alex with Liberty Bancard — we work with gyms and one thing that usually surprises owners is how much they can save by moving monthly dues to ACH instead of cards. We're talking $0.25 per transaction versus 2.5%. Is that worth exploring?",
     tone: "Lead with the ACH angle for recurring dues — it's the highest-impact switch for gyms. Address the chargeback concern head-on.",
@@ -1710,10 +1679,9 @@ function VerticalCard({ v, index }: { v: typeof VERTICAL_OVERRIDES[0]; index: nu
         className="w-full flex items-start justify-between gap-3 p-4 hover:bg-muted/30 transition-colors text-left"
         onClick={() => setOpen(!open)}
         data-testid={`btn-vertical-${index}`}
-        aria-label={`Toggle ${v.name} vertical details`}
+        aria-expanded={open}
       >
         <div className="flex items-center gap-2">
-          <span className="text-lg">{v.icon}</span>
           <div>
             <p className="text-sm font-semibold">{v.name}</p>
             <p className="text-xs text-muted-foreground">Opening line · Tone · Pain points · Offer path</p>
@@ -1731,7 +1699,7 @@ function VerticalCard({ v, index }: { v: typeof VERTICAL_OVERRIDES[0]; index: nu
             <p className="text-xs text-muted-foreground">{v.tone}</p>
           </div>
           <div>
-            <p className="text-xs font-semibold mb-2 uppercase tracking-wide text-muted-foreground">Vertical Pain Points (for Knowledge Base / AI context)</p>
+            <p className="text-xs font-semibold mb-2 text-muted-foreground">Vertical Pain Points (for Knowledge Base / AI context)</p>
             <ul className="space-y-1.5">
               {v.painPoints.map((pt, pi) => (
                 <li key={pi} className="flex items-start gap-2 text-xs text-muted-foreground">
@@ -1761,7 +1729,7 @@ function KbArticle({ article, index }: { article: typeof KB_ARTICLES[0]; index: 
         className="w-full flex items-start justify-between gap-3 p-3 hover:bg-muted/30 transition-colors text-left"
         onClick={() => setOpen(!open)}
         data-testid={`btn-kb-${index}`}
-        aria-label={`Toggle KB article: ${article.title}`}
+        aria-expanded={open}
       >
         <div className="flex items-start gap-2.5">
           <span className="flex items-center justify-center h-5 w-5 rounded bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300 text-xs font-bold shrink-0 mt-0.5">{index + 1}</span>
@@ -1781,9 +1749,6 @@ function KbArticle({ article, index }: { article: typeof KB_ARTICLES[0]; index: 
 }
 
 function AiEmployeeTab() {
-  const [goLiveChecked, setGoLiveChecked] = useState<Record<number, boolean>>({});
-  const doneLive = Object.values(goLiveChecked).filter(Boolean).length;
-
   return (
     <div className="space-y-6">
       {/* Overview callout */}
@@ -1813,7 +1778,7 @@ function AiEmployeeTab() {
           <CopyBlock label="Voice AI System Prompt — paste into GHL AI Employee (Phone channel)" text={VOICE_AI_SYSTEM_PROMPT} />
 
           <div className="space-y-2">
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">GHL Setup Steps — Voice AI Employee</p>
+            <p className="text-xs font-semibold text-muted-foreground">GHL Setup Steps — Voice AI Employee</p>
             {[
               { step: "1", text: "GHL → Settings → AI Employee → + Create New → select Phone channel" },
               { step: "2", text: "Name: 'Liberty Bancard AI — Voice'. Display name: 'Alex'" },
@@ -1855,7 +1820,7 @@ function AiEmployeeTab() {
           <CopyBlock label="SMS AI System Prompt — paste into GHL AI Employee (SMS/Text channel)" text={SMS_AI_SYSTEM_PROMPT} />
 
           <div className="space-y-2">
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">GHL Setup Steps — SMS AI Employee</p>
+            <p className="text-xs font-semibold text-muted-foreground">GHL Setup Steps — SMS AI Employee</p>
             {[
               { step: "1", text: "GHL → Settings → AI Employee → + Create New → select SMS/Text channel" },
               { step: "2", text: "Name: 'Liberty Bancard AI — SMS'. Display name: 'Alex'" },
@@ -2012,34 +1977,13 @@ function AiEmployeeTab() {
             <span className="flex items-center gap-2">
               <CheckCircle2 className="h-5 w-5 text-emerald-500" /> Go-Live Checklist
             </span>
-            <Badge variant="secondary">{doneLive}/{GOLIVE_CHECKLIST_ITEMS.length} done</Badge>
           </CardTitle>
           <CardDescription>
             Do not flip the AI Employee to Active until every item below is checked. These are the minimum verifications required before going live.
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <ul className="space-y-2.5">
-            {GOLIVE_CHECKLIST_ITEMS.map((item, i) => (
-              <li
-                key={i}
-                className="flex items-start gap-2.5 cursor-pointer"
-                onClick={() => setGoLiveChecked(prev => ({ ...prev, [i]: !prev[i] }))}
-                data-testid={`check-golive-${i}`}
-              >
-                <div className={`h-4 w-4 rounded border flex items-center justify-center shrink-0 mt-0.5 transition-colors ${goLiveChecked[i] ? "bg-emerald-500 border-emerald-500" : "border-muted-foreground/40"}`}>
-                  {goLiveChecked[i] && <CheckCircle2 className="h-3 w-3 text-white" />}
-                </div>
-                <span className={`text-xs leading-relaxed ${goLiveChecked[i] ? "line-through text-muted-foreground" : ""}`}>{item}</span>
-              </li>
-            ))}
-          </ul>
-          {doneLive === GOLIVE_CHECKLIST_ITEMS.length && (
-            <div className="mt-4 flex gap-3 p-3 rounded-md bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800">
-              <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-              <p className="text-xs text-emerald-700 dark:text-emerald-400 font-medium">All checks passed — your AI Employee is ready to go live.</p>
-            </div>
-          )}
+          <CheckList items={GOLIVE_CHECKLIST_ITEMS} idFor={i => `check-golive-${i}`} />
         </CardContent>
       </Card>
     </div>
@@ -2049,32 +1993,25 @@ function AiEmployeeTab() {
 // ─── Main Page ─────────────────────────────────────────────────────────────────
 
 export default function GhlSequenceGuide() {
-  const [globalCheck, setGlobalCheck] = useState<Record<string, boolean>>({});
-
-  function toggleGlobal(key: string) {
-    setGlobalCheck(prev => ({ ...prev, [key]: !prev[key] }));
-  }
-
   return (
-    <div className="p-6 max-w-5xl mx-auto space-y-6">
+    <div className="max-w-5xl mx-auto space-y-4 sm:p-6">
       {/* Page header */}
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <PageTitle className="text-2xl font-bold tracking-tight">GHL Workflow Build Guide</PageTitle>
+          <PageTitle className="text-2xl font-bold tracking-tight">GHL sequence guide</PageTitle>
           <p className="text-muted-foreground mt-1 text-sm">
-            The complete customer journey — 9 workflows covering prospecting, qualifying, closing, onboarding, go-live, retention, and win-back.
-            This is a reference design for the GHL side. The CRM owns cadence and execution; sequence workflow IDs are reference-only (IDs for supported handoff workflows are separate and are used at enrollment).
+            The design of all nine sequences, from first contact to winning a merchant back. Your checks are kept in this browser only.
           </p>
         </div>
         <div className="flex gap-2 flex-wrap">
-          <Button asChild variant="outline" size="sm" data-testid="btn-ghl-manager-link">
+          <Button asChild variant="outline" className="min-h-11" data-testid="btn-ghl-manager-link">
             <Link href="/dashboard/ghl-workflows">
-              <Settings className="h-4 w-4 mr-1.5" /> GHL Workflow IDs
+              GHL workflows
             </Link>
           </Button>
-          <Button asChild variant="outline" size="sm" data-testid="btn-ghl-external">
+          <Button asChild variant="outline" className="min-h-11" data-testid="btn-ghl-external">
             <a href="https://app.gohighlevel.com" target="_blank" rel="noopener noreferrer">
-              <ExternalLink className="h-4 w-4 mr-1.5" /> Open GHL
+              Open GoHighLevel
             </a>
           </Button>
         </div>
@@ -2082,78 +2019,39 @@ export default function GhlSequenceGuide() {
 
       <GhlOwnershipNotice reference testId="notice-ghl-ownership-guide" />
 
-      {/* Architecture callout */}
-      <div className="flex gap-3 p-4 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-900/20">
-        <Info className="h-5 w-5 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
-        <div className="text-sm">
-          <span className="font-semibold text-blue-700 dark:text-blue-300">How it works: </span>
-          <span className="text-blue-700 dark:text-blue-400">
-            This platform detects qualifying events (form submission, stage change, tag added) and decides eligibility through its own sequence engine. The CRM owns the cadence, timing, branching, suppression and sender policy; the workflow designs below are reference material, not an execution handoff to GHL.
-          </span>
-        </div>
-      </div>
-
-      {/* Flow diagram */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-sm font-semibold flex items-center gap-2">
-            <Users className="h-4 w-4" /> How Leads Move Through the System
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="space-y-2">
-            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-1">Acquisition → Closing</p>
-            <div className="flex items-center gap-1 flex-wrap text-xs">
-              {[
-                { label: "New Lead", color: "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300" },
-                { label: "→ WF1 Inbound / WF2 Cold Outbound", color: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300" },
-                { label: "→ Reply → WF3", color: "bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300" },
-                { label: "→ Statement → WF4", color: "bg-yellow-100 text-yellow-700 dark:bg-yellow-900/40 dark:text-yellow-300" },
-                { label: "→ Proposal → WF5", color: "bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300" },
-                { label: "→ Closed Won", color: "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300" },
-              ].map((node, i) => (
-                <span key={i} className={`px-2 py-1 rounded-md font-medium ${node.color}`}>{node.label}</span>
-              ))}
-            </div>
-            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-1 mt-3">Onboarding → Retention → Win-Back</p>
-            <div className="flex items-center gap-1 flex-wrap text-xs">
-              {[
-                { label: "Closed Won", color: "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300" },
-                { label: "→ WF6 Welcome & App", color: "bg-teal-100 text-teal-700 dark:bg-teal-900/40 dark:text-teal-300" },
-                { label: "→ WF7 Approval & Go-Live", color: "bg-cyan-100 text-cyan-700 dark:bg-cyan-900/40 dark:text-cyan-300" },
-                { label: "→ WF8 Retention & NPS", color: "bg-sky-100 text-sky-700 dark:bg-sky-900/40 dark:text-sky-300" },
-                { label: "Churned? → WF9 Win-Back", color: "bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300" },
-                { label: "Re-engagement at 60/90/120 days", color: "bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300" },
-              ].map((node, i) => (
-                <span key={i} className={`px-2 py-1 rounded-md font-medium ${node.color}`}>{node.label}</span>
-              ))}
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+      <details className="rounded-lg border bg-card px-4 text-sm">
+        <summary className="flex min-h-11 cursor-pointer items-center font-medium">How a lead moves through the sequences</summary>
+        <ol className="list-decimal space-y-1 pb-4 pl-5">
+          <li>A new lead starts in Inbound or Cold outreach.</li>
+          <li>A reply moves them to Replied, then to Statement once they agree to send one.</li>
+          <li>The proposal is followed up until the deal is won.</li>
+          <li>A won merchant goes through Onboarding, Go live and Retention.</li>
+          <li>A merchant who leaves goes to Win back. A lead who went quiet is contacted again after 60, 90 and 120 days.</li>
+        </ol>
+      </details>
 
       {/* Main tabs */}
       <Tabs defaultValue="wf1">
-        <TabsList className="flex flex-wrap h-auto gap-1 mb-2">
-          <TabsTrigger value="wf1" data-testid="tab-wf1">WF1 — Inbound</TabsTrigger>
-          <TabsTrigger value="wf2" data-testid="tab-wf2">WF2 — Cold Outbound</TabsTrigger>
-          <TabsTrigger value="wf3" data-testid="tab-wf3">WF3 — Reply Engaged</TabsTrigger>
-          <TabsTrigger value="wf4" data-testid="tab-wf4">WF4 — Statement Chase</TabsTrigger>
-          <TabsTrigger value="wf5" data-testid="tab-wf5">WF5 — Proposal</TabsTrigger>
-          <TabsTrigger value="wf6" data-testid="tab-wf6">WF6 — Onboarding</TabsTrigger>
-          <TabsTrigger value="wf7" data-testid="tab-wf7">WF7 — Go-Live</TabsTrigger>
-          <TabsTrigger value="wf8" data-testid="tab-wf8">WF8 — Retention</TabsTrigger>
-          <TabsTrigger value="wf9" data-testid="tab-wf9">WF9 — Win-Back</TabsTrigger>
-          <TabsTrigger value="reengage" data-testid="tab-reengage">Re-engagement</TabsTrigger>
-          <TabsTrigger value="tags" data-testid="tab-tags">Tag Reference</TabsTrigger>
-          <TabsTrigger value="global" data-testid="tab-global">Global Setup</TabsTrigger>
-          <TabsTrigger value="admin-setup" data-testid="tab-admin-setup">GHL Admin Setup</TabsTrigger>
-          <TabsTrigger value="email-library" data-testid="tab-email-library">📧 Email Library</TabsTrigger>
-          <TabsTrigger value="manual-sequences" data-testid="tab-manual-sequences">📋 Manual Sequences</TabsTrigger>
-          <TabsTrigger value="multi-touch" data-testid="tab-multi-touch">🔁 Multi-Touch Map</TabsTrigger>
-          <TabsTrigger value="ai-employee" data-testid="tab-ai-employee">🤖 AI Employee</TabsTrigger>
-          <TabsTrigger value="signatures" data-testid="tab-signatures">✍️ Signatures</TabsTrigger>
-          <TabsTrigger value="workflow-guard" data-testid="tab-workflow-guard">🛡️ Workflow Guard</TabsTrigger>
+        <TabsList className="mb-2 h-auto gap-1 md:flex-wrap md:justify-start" aria-label="Guide sections">
+          <TabsTrigger value="wf1" data-testid="tab-wf1">1. Inbound</TabsTrigger>
+          <TabsTrigger value="wf2" data-testid="tab-wf2">2. Cold outreach</TabsTrigger>
+          <TabsTrigger value="wf3" data-testid="tab-wf3">3. Replied</TabsTrigger>
+          <TabsTrigger value="wf4" data-testid="tab-wf4">4. Statement</TabsTrigger>
+          <TabsTrigger value="wf5" data-testid="tab-wf5">5. Proposal</TabsTrigger>
+          <TabsTrigger value="wf6" data-testid="tab-wf6">6. Onboarding</TabsTrigger>
+          <TabsTrigger value="wf7" data-testid="tab-wf7">7. Go live</TabsTrigger>
+          <TabsTrigger value="wf8" data-testid="tab-wf8">8. Retention</TabsTrigger>
+          <TabsTrigger value="wf9" data-testid="tab-wf9">9. Win back</TabsTrigger>
+          <TabsTrigger value="reengage" data-testid="tab-reengage">Quiet leads</TabsTrigger>
+          <TabsTrigger value="tags" data-testid="tab-tags">Tags</TabsTrigger>
+          <TabsTrigger value="global" data-testid="tab-global">Shared setup</TabsTrigger>
+          <TabsTrigger value="admin-setup" data-testid="tab-admin-setup">Admin setup</TabsTrigger>
+          <TabsTrigger value="email-library" data-testid="tab-email-library">Email library</TabsTrigger>
+          <TabsTrigger value="manual-sequences" data-testid="tab-manual-sequences">Manual sequences</TabsTrigger>
+          <TabsTrigger value="multi-touch" data-testid="tab-multi-touch">Touch map</TabsTrigger>
+          <TabsTrigger value="ai-employee" data-testid="tab-ai-employee">AI employee</TabsTrigger>
+          <TabsTrigger value="signatures" data-testid="tab-signatures">Signatures</TabsTrigger>
+          <TabsTrigger value="workflow-guard" data-testid="tab-workflow-guard">Workflow guard</TabsTrigger>
         </TabsList>
 
         {WORKFLOWS.map(wf => (
@@ -2161,7 +2059,7 @@ export default function GhlSequenceGuide() {
             <Card>
               <CardHeader className="pb-2">
                 <CardTitle className="text-base">{wf.name}</CardTitle>
-                <CardDescription className="font-mono text-xs">Trigger: Contact Tag Added = {wf.triggerTag}</CardDescription>
+                
               </CardHeader>
               <CardContent>
                 <WorkflowPanel wf={wf} />
@@ -2456,7 +2354,7 @@ Eligibility, underwriting, and card brand rules apply. Individual results vary.`
                   </Button>
                   <Button asChild size="sm" variant="outline" data-testid="btn-ghl-external-reengage">
                     <a href="https://app.gohighlevel.com" target="_blank" rel="noopener noreferrer">
-                      <ExternalLink className="h-4 w-4 mr-1.5" /> Open GHL
+                      Open GoHighLevel
                     </a>
                   </Button>
                 </div>
@@ -2505,42 +2403,12 @@ Eligibility, underwriting, and card brand rules apply. Individual results vary.`
         {/* Global Setup */}
         <TabsContent value="global" className="mt-4">
           <div className="space-y-4">
-            {GLOBAL_CHECKLIST.map((section, si) => {
-              const sectionDone = section.items.filter((_, ii) => globalCheck[`${si}-${ii}`]).length;
-              return (
-                <Card key={si}>
-                  <CardHeader className="pb-2">
-                    <CardTitle className="text-sm flex items-center justify-between gap-2">
-                      <span className="flex items-center gap-2">
-                        <CheckCircle2 className="h-4 w-4 text-green-500" />
-                        {section.section}
-                      </span>
-                      <Badge variant="secondary">{sectionDone}/{section.items.length}</Badge>
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <ul className="space-y-2">
-                      {section.items.map((item, ii) => {
-                        const key = `${si}-${ii}`;
-                        return (
-                          <li
-                            key={ii}
-                            className="flex items-start gap-2.5 cursor-pointer"
-                            onClick={() => toggleGlobal(key)}
-                            data-testid={`global-check-${si}-${ii}`}
-                          >
-                            <div className={`h-4 w-4 rounded border flex items-center justify-center shrink-0 mt-0.5 transition-colors ${globalCheck[key] ? "bg-green-500 border-green-500" : "border-muted-foreground/40"}`}>
-                              {globalCheck[key] && <CheckCircle2 className="h-3 w-3 text-white" />}
-                            </div>
-                            <span className={`text-xs ${globalCheck[key] ? "line-through text-muted-foreground" : ""}`}>{item}</span>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </CardContent>
-                </Card>
-              );
-            })}
+            {GLOBAL_CHECKLIST.map((section, si) => (
+              <Card key={si}>
+                <CardHeader className="pb-2"><CardTitle className="text-sm">{section.section}</CardTitle></CardHeader>
+                <CardContent><CheckList items={section.items} idFor={ii => `global-check-${si}-${ii}`} /></CardContent>
+              </Card>
+            ))}
 
             {/* Platform link card */}
             <Card className="border-dashed">
@@ -2548,19 +2416,19 @@ Eligibility, underwriting, and card brand rules apply. Individual results vary.`
                 <div className="flex items-center gap-3">
                   <Calendar className="h-8 w-8 text-muted-foreground" />
                   <div>
-                    <p className="text-sm font-medium">Register GHL Workflow IDs</p>
-                    <p className="text-xs text-muted-foreground">After building each workflow in GHL, copy its ID and paste it into the platform.</p>
+                    <p className="text-sm font-medium">Record the GoHighLevel workflows</p>
+                    <p className="text-xs text-muted-foreground">After you build one in GoHighLevel, copy its ID into the CRM.</p>
                   </div>
                 </div>
                 <div className="flex gap-2">
                   <Button asChild size="sm" data-testid="btn-workflow-manager">
                     <Link href="/dashboard/ghl-workflows">
-                      <Settings className="h-4 w-4 mr-1.5" /> Open Workflow Manager
+                      <Settings className="h-4 w-4 mr-1.5" /> Open GHL workflows
                     </Link>
                   </Button>
                   <Button asChild size="sm" variant="outline" data-testid="btn-open-ghl-global">
                     <a href="https://app.gohighlevel.com" target="_blank" rel="noopener noreferrer">
-                      <ExternalLink className="h-4 w-4 mr-1.5" /> Open GHL
+                      Open GoHighLevel
                     </a>
                   </Button>
                 </div>
@@ -2756,16 +2624,16 @@ Eligibility, underwriting, and card brand rules apply. Individual results vary.`
                 title: "12. Go-Live Final Check",
                 color: "border-l-rose-500",
                 items: [
-                  "A2P SMS registration approved ✓",
-                  "All 9 workflows built and tested with a test contact ✓",
-                  "All voicemail drop audio files uploaded ✓",
-                  "Voice AI Employee tested — introduces as Liberty Bancard, not ChatGPT ✓",
-                  "SMS AI Employee tested — handles objections, books appointments ✓",
-                  "All custom values populated (application link, calendar, portal, upload links) ✓",
-                  "All GHL Workflow IDs registered in the platform at /dashboard/ghl-workflows ✓",
-                  "DNC handling tested — STOP reply stops all sequences immediately ✓",
-                  "Go to /dashboard/activation → enable SDR sequences → flip SDR_ENABLED to ON ✓",
-                  "Monitor /dashboard/operator for the first 48 hours — watch for bounce spikes or anomalies ✓",
+                  "A2P SMS registration approved",
+                  "All 9 workflows built and tested with a test contact",
+                  "All voicemail drop audio files uploaded",
+                  "Voice AI Employee tested — introduces as Liberty Bancard, not ChatGPT",
+                  "SMS AI Employee tested — handles objections, books appointments",
+                  "All custom values populated (application link, calendar, portal, upload links)",
+                  "All GHL Workflow IDs registered in the platform at /dashboard/ghl-workflows",
+                  "DNC handling tested — STOP reply stops all sequences immediately",
+                  "Go to /dashboard/activation → enable SDR sequences → flip SDR_ENABLED to ON",
+                  "Monitor /dashboard/operator for the first 48 hours — watch for bounce spikes or anomalies",
                 ],
               },
             ].map((section, si) => (
@@ -2789,7 +2657,7 @@ Eligibility, underwriting, and card brand rules apply. Individual results vary.`
                   </Button>
                   <Button asChild size="sm" variant="outline" data-testid="btn-ghl-admin-external">
                     <a href="https://app.gohighlevel.com" target="_blank" rel="noopener noreferrer">
-                      <ExternalLink className="h-4 w-4 mr-1.5" /> Open GHL
+                      Open GoHighLevel
                     </a>
                   </Button>
                 </div>
@@ -2852,7 +2720,7 @@ Eligibility, underwriting, and card brand rules apply. Individual results vary.`
                           {step.subject && <span className="text-xs font-medium truncate flex-1 italic">"{step.subject}"</span>}
                         </div>
                         <div className="p-3 space-y-2">
-                          {step.subject && <CopyBlock text={step.subject} label="Subject Line" />}
+                          {step.subject && <CopyBlock text={step.subject} label="Subject" />}
                           <CopyBlock text={step.copy} label="Email Body — paste into GHL HTML editor" />
                           {step.ghlNote && (
                             <div className="flex gap-2 p-2 rounded bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800">
@@ -3494,7 +3362,7 @@ COMPLIANCE:
                     <Link href="/dashboard/ghl-workflows"><Settings className="h-4 w-4 mr-1.5" /> GHL Workflow Registry</Link>
                   </Button>
                   <Button asChild size="sm" variant="outline" data-testid="btn-open-ghl-mt">
-                    <a href="https://app.gohighlevel.com" target="_blank" rel="noopener noreferrer"><ExternalLink className="h-4 w-4 mr-1.5" /> Open GHL</a>
+                    <a href="https://app.gohighlevel.com" target="_blank" rel="noopener noreferrer">Open GoHighLevel</a>
                   </Button>
                 </div>
               </CardContent>

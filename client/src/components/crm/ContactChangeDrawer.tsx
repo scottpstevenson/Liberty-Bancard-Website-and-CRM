@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { VERTICALS } from "@shared/schema";
 import { plural } from "@shared/crm-format";
+import { toast } from "@/hooks/use-toast";
 import { RecordEditDrawer } from "./RecordEditDrawer";
 
 export type ContactChange = "status" | "owner" | "lifecycle" | "vertical";
@@ -57,7 +58,8 @@ export function ContactChangeDrawer({ contacts, changes, onClose, onSaved }: {
     }));
     const refused = results.filter((row) => row.reason);
     onSaved(refused.map((row) => row.id));
-    if (refused.length) setOutcomes(results); else onClose();
+    if (refused.length) setOutcomes(results);
+    else { onClose(); toast({ title: one ? `${names[change]} saved` : `${plural(contacts.length, "contact")} saved` }); }
   }
   const refused = outcomes?.filter((row) => row.reason) ?? [];
   const title = outcomes ? "Result" : one ? `Change ${names[change].toLowerCase()}` : `Change ${plural(contacts.length, "contact")}`;

@@ -6,29 +6,24 @@ import {c4WorkspaceSelection,reviewQueueViews,reviewQueueUrl} from "@/lib/crm-de
 import {CrmDataState} from "@/components/crm/CrmPresentation";
 import {DeadLetterHistory} from "@/components/crm/DeadLetterHistory";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Progress } from "@/components/ui/progress";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import {Sheet,SheetContent,SheetTitle,SheetDescription} from "@/components/ui/sheet";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Skeleton } from "@/components/ui/skeleton";
+import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { StaffTable } from "@/components/crm/StaffTable";
+import { MailTag } from "@/components/communications/MailParts";
+import { plainLabel } from "@/lib/plain-label";
+import { requestProblem } from "@/lib/request-problem";
+import { formatBusinessDate, formatMoney, formatPhone } from "@shared/crm-format";
+import { volumeBandLabel } from "@shared/public-inquiry";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Label } from "@/components/ui/label";
-import {
-  ClipboardList,
-  CheckCircle2,
-  Clock,
-  ChevronRight,
-  FileQuestion,
-  BarChart2,
-  CheckCheck,
-  X,
-} from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import type { ReviewQueueItem } from "@shared/schema";
 
@@ -75,39 +70,12 @@ interface GhlWorkflow {
 
 type StatusTab = "pending" | "approved" | "all";
 
-function typeBadge(sourceType: string) {
-  if (sourceType === "rfi") {
-    return (
-      <Badge className="bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200 text-xs" data-testid="badge-type-rfi">
-        <FileQuestion className="w-3 h-3 mr-1" />
-        RFI
-      </Badge>
-    );
-  }
-  return (
-    <Badge className="bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200 text-xs" data-testid="badge-type-quiz">
-      <BarChart2 className="w-3 h-3 mr-1" />
-      Quiz
-    </Badge>
-  );
-}
-
-function statusBadge(status: string) {
-  if (status === "approved") {
-    return (
-      <Badge className="bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200 text-xs">
-        <CheckCircle2 className="w-3 h-3 mr-1" />
-        Approved
-      </Badge>
-    );
-  }
-  return (
-    <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200 text-xs">
-      <Clock className="w-3 h-3 mr-1" />
-      Pending
-    </Badge>
-  );
-}
+const typeLabel = (sourceType: string) => sourceType === "rfi" ? "RFI" : sourceType === "quiz" ? "Quiz" : plainLabel(sourceType);
+const typeBadge = (sourceType: string) => <span data-testid={`badge-type-${sourceType === "rfi" ? "rfi" : "quiz"}`}><MailTag>{typeLabel(sourceType)}</MailTag></span>;
+const statusBadge = (status: string) => <MailTag tone={status === "approved" ? "good" : "quiet"}>{status === "approved" ? "Approved" : "Waiting for review"}</MailTag>;
+/** Codes such as "high_fees" read as words; anything already written as words stays as it was typed. */
+const words = (value: string | undefined) => value && (/^[a-z0-9]+([_-][a-z0-9]+)+$/i.test(value) || /^[a-z]+$/.test(value)) ? plainLabel(value).replace(/\brfi\b/i, "RFI") : value;
+const volume = (value: string | undefined) => volumeBandLabel(value) ?? (/^\d+_\d+$/.test(value ?? "") ? value!.split("_").map(part => formatMoney(Number(part), { cents: false })).join(" to ") : words(value));
 
 function getMetadata(item: ReviewQueueItem): ReviewQueueMeta {
   if (!item.metadata || typeof item.metadata !== "object" || Array.isArray(item.metadata)) return {};
@@ -123,7 +91,7 @@ function getContactName(meta: ReviewQueueMeta): string {
   if (meta.contactName) return meta.contactName;
   const first = meta.firstName ?? "";
   const last = meta.lastName ?? "";
-  return `${first} ${last}`.trim() || "—";
+  return `${first} ${last}`.trim() || meta.companyName || meta.businessName || "Name not recorded";
 }
 
 function getCheckedCount(state: Record<string, boolean>, checklist: ChecklistItem[]): number {
@@ -215,28 +183,31 @@ function formatMetaValue(key: string, value: unknown): Array<[string, string]> {
   return rows;
 }
 
+/** A saved figure as money. Text that is not a number is shown as it was submitted. */
+const savings = (value: string | number | undefined) => value == null || value === "" ? undefined : Number.isFinite(Number(value)) ? formatMoney(Number(value), { cents: false }) : String(value);
+
 function MetaDisplay({ meta }: { meta: ReviewQueueMeta }) {
   const knownRows: Array<[string, string]> = (
     [
-      ["Contact Name", getContactName(meta)],
+      ["Contact", getContactName(meta)],
       ["Email", meta.email],
-      ["Phone", meta.phone],
+      ["Phone", meta.phone ? formatPhone(meta.phone) : undefined],
       ["Company", meta.companyName ?? meta.businessName],
-      ["Source", meta.source],
-      ["Industry / Vertical", meta.industry ?? meta.vertical],
-      ["Monthly Volume", meta.monthlyVolume],
-      ["Current Processor", meta.currentProcessor],
-      ["Pain Points", Array.isArray(meta.painPoints) ? meta.painPoints.join(", ") : meta.painPoints],
-      ["Recommended Program", meta.recommendedProgram],
-      ["Est. Annual Savings", meta.estimatedSavings != null ? `$${Number(meta.estimatedSavings).toLocaleString()}` : undefined],
-      ["UTM Source", meta.utmSource],
-      ["UTM Campaign", meta.utmCampaign],
-      ["RFI Subject", meta.subject],
-      ["RFI Category", meta.category],
-      ["RFI Priority", meta.priority],
-      ["RFI Description", meta.description],
-      ["Goal / Offer Path", meta.offerPath ?? meta.goal],
-      ["Promo Code", meta.promoCode],
+      ["Came from", words(meta.source)],
+      ["Industry", words(meta.industry ?? meta.vertical)],
+      ["Monthly volume", volume(meta.monthlyVolume)],
+      ["Current processor", meta.currentProcessor],
+      ["Problems they named", Array.isArray(meta.painPoints) ? meta.painPoints.map(words).join(", ") : words(meta.painPoints)],
+      ["Recommended program", words(meta.recommendedProgram)],
+      ["Estimated yearly savings", savings(meta.estimatedSavings)],
+      ["Campaign source", words(meta.utmSource)],
+      ["Campaign", meta.utmCampaign],
+      ["Subject", meta.subject],
+      ["Category", words(meta.category)],
+      ["Priority", words(meta.priority)],
+      ["Description", meta.description],
+      ["Goal", words(meta.offerPath ?? meta.goal)],
+      ["Promo code", meta.promoCode],
     ] as Array<[string, string | undefined]>
   ).filter((row): row is [string, string] => !!row[1] && row[1] !== "—");
 
@@ -250,15 +221,15 @@ function MetaDisplay({ meta }: { meta: ReviewQueueMeta }) {
   const rows = [...knownRows, ...extraRows];
 
   if (rows.length === 0) {
-    return <p className="text-sm text-muted-foreground">No details available.</p>;
+    return <p className="text-sm text-muted-foreground">Nothing was submitted with this item.</p>;
   }
 
   return (
     <dl className="grid grid-cols-1 gap-y-2 text-sm">
       {rows.map(([label, value], idx) => (
-        <div key={`${label}-${idx}`} className="flex gap-2">
-          <dt className="w-40 shrink-0 font-medium text-muted-foreground">{label}</dt>
-          <dd className="flex-1 text-foreground break-words">{value}</dd>
+        <div key={`${label}-${idx}`} className="flex flex-col sm:flex-row sm:gap-2">
+          <dt className="shrink-0 text-muted-foreground sm:w-44">{label}</dt>
+          <dd className="min-w-0 flex-1 text-foreground break-words [overflow-wrap:anywhere]">{value}</dd>
         </div>
       ))}
     </dl>
@@ -360,12 +331,11 @@ export default function ReviewQueue() {
       return res.json() as Promise<ReviewQueueItem>;
     },
     onSuccess: (data) => {
-      setSelectedItem(data);
-      queryClient.invalidateQueries({ queryKey: ["/api/review-queue", selectedItem?.id] });
+      queryClient.setQueriesData({ predicate: query => query.queryKey[0] === "/api/review-queue" && query.queryKey.includes(data.id) }, data);
       queryClient.invalidateQueries({ queryKey: ["/api/review-queue", activeTab] });
       queryClient.invalidateQueries({ queryKey: ["/api/review-queue/pending-count"] });
     },
-    onError: () => toast({ title: "Failed to save checklist", variant: "destructive" }),
+    onError: error => toast({ title: "The checklist was not saved", description: requestProblem(error, "Try again."), variant: "destructive" }),
   });
 
   const approveMutation = useMutation({
@@ -377,13 +347,13 @@ export default function ReviewQueue() {
       return res.json() as Promise<ReviewQueueItem>;
     },
     onSuccess: () => {
-      toast({ title: "Item approved successfully" });
+      toast({ title: "Approved" });
       setApproveDialogOpen(false);
       setSelectedItem(null);
       queryClient.invalidateQueries({ queryKey: ["/api/review-queue", activeTab] });
       queryClient.invalidateQueries({ queryKey: ["/api/review-queue/pending-count"] });
     },
-    onError: (err: Error) => toast({ title: err?.message || "Approval failed", variant: "destructive" }),
+    onError: error => toast({ title: "Not approved", description: requestProblem(error, "Try again."), variant: "destructive" }),
   });
 
   function handleChecklistToggle(key: string, checked: boolean) {
@@ -409,149 +379,62 @@ export default function ReviewQueue() {
   const displayLoading = isLoading;
 
   return (
-    <div className="space-y-6" data-testid="page-review-queue">
-      <div className="flex items-center justify-between gap-4 flex-wrap">
-        <div>
-          <h2 className="text-xl font-semibold" data-testid="text-review-queue-title">Review Queue</h2>
-          <p className="text-sm text-muted-foreground">Review RFI and quiz submissions before approval</p>
-        </div>
+    <div className="space-y-4" data-testid="page-review-queue">
+      <div>
+        <h2 className="text-xl font-semibold" data-testid="text-review-queue-title">Review queue</h2>
+        <p className="mt-1 text-sm text-muted-foreground">Check each RFI and quiz submission, then approve it.</p>
       </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <Card>
-          <CardContent className="p-4 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-md bg-amber-100 dark:bg-amber-900/50 flex items-center justify-center">
-              <Clock className="w-5 h-5 text-amber-600 dark:text-amber-400" />
-            </div>
-            <div>
-              <div className="text-2xl font-bold" data-testid="text-pending-count">
-                {!aggregatesAvailable ? (aggregatesLoading?"Loading":"Unavailable") : aggregates!.pending}
-              </div>
-              <div className="text-xs text-muted-foreground">Pending (all time)</div>
-            </div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-md bg-green-100 dark:bg-green-900/50 flex items-center justify-center">
-              <CheckCircle2 className="w-5 h-5 text-green-600 dark:text-green-400" />
-            </div>
-            <div>
-              <div className="text-2xl font-bold" data-testid="text-approved-count">
-                {!aggregatesAvailable ? (aggregatesLoading?"Loading":"Unavailable") : aggregates!.approved}
-              </div>
-              <div className="text-xs text-muted-foreground">Approved (all time)</div>
-            </div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-md bg-primary/10 flex items-center justify-center">
-              <ClipboardList className="w-5 h-5 text-primary" />
-            </div>
-            <div>
-              <div className="text-2xl font-bold" data-testid="text-total-count">
-                {!aggregatesAvailable ? (aggregatesLoading?"Loading":"Unavailable") : aggregates!.total}
-              </div>
-              <div className="text-xs text-muted-foreground">Total (all time)</div>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      <p className="text-xs text-muted-foreground">
-        The totals cover all time. The list shows the status you pick.
-      </p>
+      <dl className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
+        {([["Waiting", "pending", "text-pending-count"], ["Approved", "approved", "text-approved-count"], ["All time", "total", "text-total-count"]] as const).map(([label, key, testId]) => (
+          <div key={key} className="flex items-baseline gap-1.5"><dt className="text-muted-foreground">{label}</dt>
+            <dd className="font-semibold tabular-nums" data-testid={testId}>{aggregatesAvailable ? aggregates![key] : aggregatesLoading ? "Loading" : "Unavailable"}</dd></div>))}
+      </dl>
       {aggregatesError&&<CrmDataState state="unavailable" message="The totals could not be loaded. The list below is still correct." onRetry={()=>void retryAggregates()}/>}
       {checklistError&&<CrmDataState state="unavailable" message="The review checklist could not be loaded. You can read items, but you cannot complete or change them yet." onRetry={()=>void retryChecklist()}/>}
       <div className="flex items-center gap-4">
         <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as StatusTab)}>
           <TabsList data-testid="tabs-status-filter">
-            <TabsTrigger value="pending" data-testid="tab-pending">Pending</TabsTrigger>
+            <TabsTrigger value="pending" data-testid="tab-pending">Waiting</TabsTrigger>
             <TabsTrigger value="approved" data-testid="tab-approved">Approved</TabsTrigger>
             <TabsTrigger value="all" data-testid="tab-all">All</TabsTrigger>
           </TabsList>
         </Tabs>
       </div>
 
-      {viewState.issues.length ? <CrmDataState state="unavailable" message="This link has conflicting filters. Pick Pending, Approved or All."/>
+      {viewState.issues.length ? <CrmDataState state="unavailable" message="This link has conflicting filters. Pick Waiting, Approved or All."/>
       : itemsError ? <CrmDataState state={/^403:/.test(itemsReadError?.message||"")?"denied":"unavailable"} message="Review items could not be loaded. This does not mean you are caught up." onRetry={()=>void retryItems()}/>
       : displayLoading ? (
-        <Card><CardContent className="p-8 text-center text-muted-foreground">Loading...</CardContent></Card>
+        <div role="status" aria-label="Loading review items" className="space-y-2">{[0, 1, 2].map(i => <Skeleton key={i} className="h-14 w-full" />)}</div>
       ) : items.length === 0 ? (
-        <Card>
-          <CardContent className="p-12 text-center">
-            <CheckCheck className="w-12 h-12 mx-auto text-muted-foreground/50 mb-4" />
-            <h3 className="font-semibold mb-2">No Items</h3>
-            <p className="text-sm text-muted-foreground">
-              {activeTab === "pending"
-                 ? "Nothing is waiting for review."
-                : activeTab === "approved"
-                ? "No approved items yet."
-                : "No items in the queue yet. RFI and quiz submissions will appear here."}
-            </p>
-          </CardContent>
-        </Card>
+        <div className="rounded-lg border p-8 text-center text-sm">
+          <p className="font-medium">{activeTab === "pending" ? "Nothing is waiting for review" : activeTab === "approved" ? "Nothing approved yet" : "No submissions yet"}</p>
+          <p className="mt-1 text-muted-foreground">RFI and quiz submissions from the website appear here.</p>
+        </div>
       ) : (
-        <Card>
-          <ScrollArea className="max-h-[600px]">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Type</TableHead>
-                  <TableHead>Contact</TableHead>
-                  <TableHead>Email</TableHead>
-                  <TableHead>Source</TableHead>
-                  <TableHead>Submitted</TableHead>
-                  <TableHead>Progress</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="w-8"></TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {items.map((item) => {
-                  const meta = getMetadata(item);
-                  const state = getChecklistState(item);
-                  const checked = getCheckedCount(state, checklistItems);
-                  return (
-                    <TableRow
-                      key={item.id}
-                      className="cursor-pointer hover:bg-muted/50"
-                      onClick={event=>openReview(item,event.currentTarget.querySelector("button"))}
-                      data-testid={`row-queue-item-${item.id}`}
-                    >
-                      <TableCell>{typeBadge(item.sourceType)}</TableCell>
-                      <TableCell className="font-medium" data-testid={`text-contact-name-${item.id}`}>
-                        {getContactName(meta)}
-                      </TableCell>
-                      <TableCell className="text-sm text-muted-foreground">{meta.email ?? "—"}</TableCell>
-                      <TableCell className="text-sm text-muted-foreground capitalize">{meta.source ?? item.sourceType}</TableCell>
-                      <TableCell className="text-sm text-muted-foreground">
-                        {item.createdAt ? new Date(item.createdAt).toLocaleDateString() : "—"}
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex items-center gap-2 min-w-[80px]">
-                          {checklistAvailable&&<Progress value={totalCount > 0 ? (checked / totalCount) * 100 : 0} className="h-1.5 w-16" />}
-                          <span className="text-xs text-muted-foreground whitespace-nowrap" data-testid={`text-progress-${item.id}`}>
-                            {checklistAvailable?`${checked}/${totalCount}`:"Unavailable"}
-                          </span>
-                        </div>
-                      </TableCell>
-                      <TableCell>{statusBadge(item.status)}</TableCell>
-                      <TableCell>
-                        <Button variant="ghost" className="h-11 w-11 p-0" aria-label={`Open review for ${getContactName(meta)}`}
-                          aria-haspopup="dialog" data-testid={`button-open-review-${item.id}`}
-                          onClick={event=>{event.stopPropagation();openReview(item,event.currentTarget);}}>
-                          <ChevronRight className="w-4 h-4 text-muted-foreground" />
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          </ScrollArea>
-        </Card>
+        <div className="crm-dense-worklist rounded-lg border bg-card">
+          <StaffTable singleAction aria-label="Review items">
+            <TableHeader><TableRow><TableHead>Contact</TableHead><TableHead>Type</TableHead><TableHead>Submitted</TableHead><TableHead>Checklist</TableHead><TableHead>Status</TableHead><TableHead>Actions</TableHead></TableRow></TableHeader>
+            <TableBody>
+              {items.map((item) => {
+                const meta = getMetadata(item), name = getContactName(meta);
+                const checked = getCheckedCount(getChecklistState(item), checklistItems);
+                return (
+                  <TableRow key={item.id} className="cursor-pointer hover:bg-muted/50" data-testid={`row-queue-item-${item.id}`}
+                    onClick={event=>openReview(item,event.currentTarget.querySelector("button"))}>
+                    <TableCell><div className="min-w-0"><p className="break-words font-medium" data-testid={`text-contact-name-${item.id}`}>{name}</p>
+                      {(meta.email || meta.subject) && <p className="break-words text-sm text-muted-foreground [overflow-wrap:anywhere]">{meta.email || meta.subject}</p>}</div></TableCell>
+                    <TableCell>{typeBadge(item.sourceType)}</TableCell>
+                    <TableCell>{formatBusinessDate(item.createdAt)}</TableCell>
+                    <TableCell><span className="tabular-nums" data-testid={`text-progress-${item.id}`}>{checklistAvailable ? `${checked} of ${totalCount} done` : "Unavailable"}</span></TableCell>
+                    <TableCell>{statusBadge(item.status)}</TableCell>
+                    <TableCell><Button variant="outline" size="sm" className="min-h-11 md:min-h-9" aria-label={`Open review for ${name}`} aria-haspopup="dialog" data-testid={`button-open-review-${item.id}`}
+                      onClick={event=>{event.stopPropagation();openReview(item,event.currentTarget);}}>{item.status === "approved" ? "View" : "Review"}</Button></TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </StaffTable>
+        </div>
       )}
 
       {aggregatesAvailable && (aggregates!.deadLetter?.pending ?? 0) > 0 && <DeadLetterHistory counts={aggregates!.deadLetter} />}
@@ -564,15 +447,15 @@ export default function ReviewQueue() {
                 {displayItem&&typeBadge(displayItem.sourceType)}
                 <SheetTitle className="font-semibold text-base" data-testid="text-panel-title">
                   {!displayItem?"Review item":displayItem.sourceType === "rfi"
-                    ? (getMetadata(displayItem).subject ?? "RFI Review")
-                    : `Quiz Lead — ${getContactName(getMetadata(displayItem))}`}
+                    ? (getMetadata(displayItem).subject ?? "RFI")
+                    : `Quiz lead: ${getContactName(getMetadata(displayItem))}`}
                 </SheetTitle>
               </div>
             </div>
             <SheetDescription className="sr-only">Closing this panel does not save or approve anything.</SheetDescription>
             {!displayItem&&<div className="p-6 space-y-4">
               <CrmDataState state={itemError?(/^403:/.test(itemReadError?.message||"")?"denied":"unavailable"):"loading"} message={itemError ? "This review item could not be loaded, so it cannot be changed." : "Loading this review item…"} onRetry={itemError?()=>void retryItem():undefined}/>
-              <Button variant="outline" onClick={()=>{setSelectedItem(null);setApproveDialogOpen(false);}} data-testid="button-cancel-review-read">Cancel selection</Button>
+              <Button variant="outline" onClick={()=>{setSelectedItem(null);setApproveDialogOpen(false);}} data-testid="button-cancel-review-read">Close</Button>
             </div>}
 
             {displayItem&&<>
@@ -580,7 +463,7 @@ export default function ReviewQueue() {
               <div className="px-6 py-4 space-y-6">
                 <div>
                   <div className="flex items-center justify-between mb-2">
-                    <h4 className="text-sm font-semibold">Submission Details</h4>
+                    <h4 className="text-sm font-semibold">What they submitted</h4>
                     {statusBadge(displayItem.status)}
                   </div>
                   <MetaDisplay meta={getMetadata(displayItem)} />
@@ -590,9 +473,9 @@ export default function ReviewQueue() {
 
                 <div>
                   <div className="flex items-center justify-between mb-3">
-                    <h4 className="text-sm font-semibold">Review Checklist</h4>
+                    <h4 className="text-sm font-semibold">Checklist</h4>
                     <span className="text-xs text-muted-foreground" data-testid="text-checklist-progress">
-                      {checkedCount}/{totalCount} completed
+                      {checkedCount} of {totalCount} done
                     </span>
                   </div>
                   <Progress
@@ -600,12 +483,12 @@ export default function ReviewQueue() {
                     className="h-2 mb-4"
                     data-testid="progress-checklist"
                   />
-                  <div className="space-y-3">
+                  <div>
                     {checklistItems.map((ci) => {
                       const isChecked = checklistState[ci.key] === true;
                       const isApproved = displayItem.status === "approved";
                       return (
-                        <div key={ci.key} className="flex items-center gap-3">
+                        <div key={ci.key} className="flex min-h-11 items-center gap-3">
                           <Checkbox
                             id={`check-${ci.key}`}
                             checked={isChecked}
@@ -615,7 +498,7 @@ export default function ReviewQueue() {
                           />
                           <Label
                             htmlFor={`check-${ci.key}`}
-                            className={`text-sm cursor-pointer ${isChecked ? "line-through text-muted-foreground" : ""}`}
+                            className="flex min-h-11 flex-1 cursor-pointer items-center text-sm font-normal"
                           >
                             {ci.label}
                           </Label>
@@ -626,13 +509,7 @@ export default function ReviewQueue() {
                 </div>
 
                 {displayItem.status === "approved" && (
-                  <div className="rounded-md bg-green-50 dark:bg-green-950 border border-green-200 dark:border-green-800 p-3 text-sm text-green-800 dark:text-green-200 flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    <span>
-                      Approved{displayItem.approvedAt ? ` on ${new Date(displayItem.approvedAt).toLocaleDateString()}` : ""}
-                       {displayItem.ghlWorkflowId ? " — workflow recorded; execution unverified" : ""}
-                    </span>
-                  </div>
+                  <p className="text-sm text-muted-foreground">Approved {formatBusinessDate(displayItem.approvedAt, "on a date that was not recorded")}.{displayItem.ghlWorkflowId ? " A GoHighLevel workflow was chosen. The CRM cannot confirm that it ran." : ""}</p>
                 )}
               </div>
             </ScrollArea>
@@ -640,14 +517,14 @@ export default function ReviewQueue() {
             {displayItem.status !== "approved" && (
               <div className="px-6 py-4 border-t">
                 <Button
-                  className="w-full"
+                  className="min-h-11 w-full"
                    disabled={!canEditCurrent||!allChecked || approveMutation.isPending||checklistMutation.isPending}
                   onClick={() => setApproveDialogOpen(true)}
                   data-testid="button-approve"
                 >
                   {!allChecked
-                    ? `Complete checklist (${checkedCount}/${totalCount}) to approve`
-                    : "Approve Item"}
+                    ? `Finish the checklist to approve (${checkedCount} of ${totalCount})`
+                    : "Approve"}
                 </Button>
               </div>
             )}
@@ -659,21 +536,19 @@ export default function ReviewQueue() {
       <Dialog open={approveDialogOpen} onOpenChange={setApproveDialogOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Confirm Approval</DialogTitle>
+            <DialogTitle>Approve this submission?</DialogTitle>
+            <DialogDescription>{selectedGhlWorkflow === "_none" ? "This marks the submission as reviewed. Nothing is sent." : "This marks the submission as reviewed and starts the chosen GoHighLevel workflow, which may contact this person."}</DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">
-            <p className="text-sm text-muted-foreground">
-              All checklist items are complete. Optionally trigger a GHL workflow before approving.
-            </p>
             <div className="space-y-2">
-              <Label>GHL Workflow (optional)</Label>
-               {workflowsError&&<CrmDataState state="unavailable" message="GHL workflows could not be loaded. You can still approve without one." onRetry={()=>void retryWorkflows()}/>}
+              <Label id="review-workflow-label">GoHighLevel workflow (optional)</Label>
+               {workflowsError&&<CrmDataState state="unavailable" message="Workflows could not be loaded. You can still approve without one." onRetry={()=>void retryWorkflows()}/>}
                <Select value={selectedGhlWorkflow} onValueChange={setSelectedGhlWorkflow} disabled={workflowsLoading||workflowsError}>
-                <SelectTrigger data-testid="select-ghl-workflow">
-                  <SelectValue placeholder="Skip — no workflow" />
+                <SelectTrigger className="min-h-11" aria-labelledby="review-workflow-label" data-testid="select-ghl-workflow">
+                  <SelectValue placeholder="No workflow" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="_none">Skip — no workflow</SelectItem>
+                  <SelectItem value="_none">No workflow</SelectItem>
                   {ghlWorkflows.filter((w) => w.isSet).map((w) => (
                     <SelectItem key={w.id} value={w.id}>
                       {w.name}
@@ -682,7 +557,7 @@ export default function ReviewQueue() {
                 </SelectContent>
               </Select>
                {!workflowsLoading&&!workflowsError&&ghlWorkflows.filter((w) => w.isSet).length === 0 && (
-                <p className="text-xs text-muted-foreground">No GHL workflows configured. Configure them in GHL Workflow IDs.</p>
+                <p className="text-xs text-muted-foreground">No workflows are set up yet.</p>
               )}
             </div>
           </div>
@@ -696,7 +571,7 @@ export default function ReviewQueue() {
                  (selectedGhlWorkflow!=="_none"&&(workflowsLoading||workflowsError))}
               data-testid="button-confirm-approve"
             >
-              {approveMutation.isPending ? "Approving..." : "Confirm Approval"}
+              {approveMutation.isPending ? "Approving…" : "Approve"}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -1,7 +1,11 @@
 import { humanErrorMessage } from "@/lib/api-error";
 import { PageTitle } from "@/components/ui/page-header";
 import { PageReads, ReadProblem } from "@/components/crm/ReadAge";
-import { ApiRequestError } from "@/lib/api-error";
+import { ApiRequestError, errorStatus } from "@/lib/api-error";
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
+import { ViewSelect } from "@/components/crm/ViewSelect";
+import { TechnicalSection } from "@/components/operator/StatusSummary";
+import { SEQUENCE_KINDS, sequenceTitle, triggerText } from "@/lib/ghl-workflow-words";
 import { useState } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -10,7 +14,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
-import { CheckCircle, XCircle, Save, RefreshCw, Workflow, Search, Copy, Download, ChevronDown, ChevronRight, Bot, FileText, Phone, Mic, Mail, MessageSquare, Settings2, Map, Play, Pause, Loader2, AlertTriangle, Zap, ExternalLink, Info } from "lucide-react";
+import { CheckCircle, Save, RefreshCw, Workflow, Search, Copy, Download, ChevronDown, ChevronRight, Bot, FileText, Phone, Mic, Mail, MessageSquare, Settings2, Play, Pause, Loader2 } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { jsPDF } from "jspdf";
 import {
@@ -137,9 +141,9 @@ const CHANNEL_LABELS: Record<string, string> = {
   email: "Email",
   sms: "SMS",
   call: "Call",
-  voicemail_drop: "Voicemail Drop",
-  task: "Internal Task",
-  ai_conversation: "Conversation AI",
+  voicemail_drop: "Voicemail",
+  task: "Task",
+  ai_conversation: "AI chat",
 };
 
 const CHANNEL_COLORS: Record<string, string> = {
@@ -160,10 +164,10 @@ function CopyButton({ text, label }: { text: string; label: string }) {
     try {
       await navigator.clipboard.writeText(text);
       setCopied(true);
-      toast({ title: "Copied", description: `${label} copied to clipboard.` });
+      toast({ title: "Copied", description: "Paste it where you need it." });
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      toast({ title: "Error", description: "Could not copy to clipboard.", variant: "destructive" });
+      toast({ title: "Not copied", description: "Your browser blocked copying. Select the text and copy it yourself.", variant: "destructive" });
     }
   };
 
@@ -172,7 +176,8 @@ function CopyButton({ text, label }: { text: string; label: string }) {
       variant="ghost"
       size="sm"
       onClick={handleCopy}
-      className="h-7 px-2 text-xs shrink-0"
+      className="min-h-11 shrink-0 px-2 text-xs md:min-h-9"
+      aria-label={`Copy ${label}`}
       data-testid={`button-copy-${label.toLowerCase().replace(/[^a-z0-9]/g, "-")}`}
     >
       {copied ? <CheckCircle className="w-3.5 h-3.5 text-green-500" /> : <Copy className="w-3.5 h-3.5" />}
@@ -230,7 +235,7 @@ function StepCard({ step, sequenceId }: { step: SequenceStep; sequenceId: string
           </span>
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className={`flex items-center gap-1 text-xs font-semibold px-1.5 py-0.5 rounded uppercase tracking-wide ${
+              <span className={`flex items-center gap-1 text-xs font-semibold px-1.5 py-0.5 rounded ${
                 isCall ? "bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300"
                 : isVoicemail ? "bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300"
                 : "bg-foreground/10 text-foreground/60"
@@ -238,7 +243,7 @@ function StepCard({ step, sequenceId }: { step: SequenceStep; sequenceId: string
                 {CHANNEL_ICONS[step.channel]}
                 {CHANNEL_LABELS[step.channel] || step.channel}
               </span>
-              <span className="text-xs text-muted-foreground">— {step.delayDescription}</span>
+              <span className="text-xs text-muted-foreground">{step.delayDescription}</span>
               {step.callMode && (
                 <span className="text-xs text-orange-600 dark:text-orange-400 font-medium">Mode: {step.callMode}</span>
               )}
@@ -256,7 +261,7 @@ function StepCard({ step, sequenceId }: { step: SequenceStep; sequenceId: string
           {isCall && (
             <>
               <div>
-                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-1">Call Script (30–45 sec)</p>
+                <p className="text-xs font-semibold text-muted-foreground mb-1">Call script, 30 to 45 seconds</p>
                 <div className="flex items-start gap-2">
                   <pre className="text-sm whitespace-pre-wrap font-sans flex-1 leading-relaxed text-foreground/90 bg-orange-50 dark:bg-orange-900/10 rounded p-2 border border-orange-200 dark:border-orange-800">{step.callScript}</pre>
                   <CopyButton text={step.callScript || ""} label={`Call script step ${step.stepNumber} ${sequenceId}`} />
@@ -264,14 +269,14 @@ function StepCard({ step, sequenceId }: { step: SequenceStep; sequenceId: string
               </div>
               {step.callMode && (
                 <div className="flex items-center gap-2">
-                  <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Mode:</span>
+                  <span className="text-xs font-semibold text-muted-foreground">Mode:</span>
                   <span className="text-xs bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300 px-2 py-0.5 rounded font-medium">{step.callMode}</span>
                 </div>
               )}
               {step.ghlNote && (
                 <div className="flex items-start gap-2 bg-blue-50 dark:bg-blue-900/10 border border-blue-200 dark:border-blue-800 rounded p-2">
                   <Settings2 className="w-3.5 h-3.5 text-blue-500 shrink-0 mt-0.5" />
-                  <p className="text-xs text-blue-800 dark:text-blue-300"><span className="font-semibold">GHL Setup: </span>{step.ghlNote}</p>
+                  <p className="text-xs text-blue-800 dark:text-blue-300"><span className="font-semibold">In GoHighLevel: </span>{step.ghlNote}</p>
                 </div>
               )}
             </>
@@ -279,17 +284,17 @@ function StepCard({ step, sequenceId }: { step: SequenceStep; sequenceId: string
           {isVoicemail && (
             <>
               <div>
-                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-1">Voicemail Script (15–20 sec)</p>
+                <p className="text-xs font-semibold text-muted-foreground mb-1">Voicemail script, 15 to 20 seconds</p>
                 <div className="flex items-start gap-2">
                   <pre className="text-sm whitespace-pre-wrap font-sans flex-1 leading-relaxed text-foreground/90 bg-purple-50 dark:bg-purple-900/10 rounded p-2 border border-purple-200 dark:border-purple-800">{step.voicemailScript}</pre>
                   <CopyButton text={step.voicemailScript || ""} label={`Voicemail script step ${step.stepNumber} ${sequenceId}`} />
                 </div>
               </div>
-              <p className="text-xs text-muted-foreground italic">Record this as an audio file and upload to GHL Voicemail Drops library.</p>
+              <p className="text-xs text-muted-foreground italic">Record this as an audio file and upload it to the voicemail library in GoHighLevel.</p>
               {step.ghlNote && (
                 <div className="flex items-start gap-2 bg-blue-50 dark:bg-blue-900/10 border border-blue-200 dark:border-blue-800 rounded p-2">
                   <Settings2 className="w-3.5 h-3.5 text-blue-500 shrink-0 mt-0.5" />
-                  <p className="text-xs text-blue-800 dark:text-blue-300"><span className="font-semibold">GHL Setup: </span>{step.ghlNote}</p>
+                  <p className="text-xs text-blue-800 dark:text-blue-300"><span className="font-semibold">In GoHighLevel: </span>{step.ghlNote}</p>
                 </div>
               )}
             </>
@@ -298,7 +303,7 @@ function StepCard({ step, sequenceId }: { step: SequenceStep; sequenceId: string
             <>
               {step.subject && (
                 <div>
-                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-1">Subject Line</p>
+                  <p className="text-xs font-semibold text-muted-foreground mb-1">Subject</p>
                   <div className="flex items-start gap-2">
                     <p className="text-sm font-medium flex-1">{step.subject}</p>
                     <CopyButton text={step.subject} label={`Subject step ${step.stepNumber} ${sequenceId}`} />
@@ -306,8 +311,8 @@ function StepCard({ step, sequenceId }: { step: SequenceStep; sequenceId: string
                 </div>
               )}
               <div>
-                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-1">
-                  {step.channel === "email" ? "Email Body" : step.channel === "sms" ? "SMS Message" : "Task / Notes"}
+                <p className="text-xs font-semibold text-muted-foreground mb-1">
+                  {step.channel === "email" ? "Email" : step.channel === "sms" ? "Text message" : "Task"}
                 </p>
                 <div className="flex items-start gap-2">
                   <pre className="text-sm whitespace-pre-wrap font-sans flex-1 leading-relaxed text-foreground/90">{step.body}</pre>
@@ -369,10 +374,10 @@ function delayLabel(step: DbStep, prevStep: DbStep | null): string {
   if (step.stepOrder === 1) return "Day 0";
   const days = step.delayDays ?? 0;
   const hours = step.delayHours ?? 0;
-  if (days === 0 && hours === 0) return "+immediate";
-  if (days === 0) return `+${hours}h`;
-  if (hours === 0) return `Day +${days}`;
-  return `Day +${days} +${hours}h`;
+  if (days === 0 && hours === 0) return "Right away";
+  if (days === 0) return `${hours} h later`;
+  if (hours === 0) return `${days} d later`;
+  return `${days} d ${hours} h later`;
 }
 
 function CadenceTimeline() {
@@ -413,24 +418,22 @@ function CadenceTimeline() {
     <div className="space-y-6" data-testid="cadence-timeline-panel">
       <div>
         <h2 className="text-lg font-semibold text-foreground flex items-center gap-2">
-          <Map className="w-5 h-5 text-primary" />
-          Cadence Timeline Visualizer
+          Sequence timelines
         </h2>
         <p className="text-sm text-muted-foreground mt-1">
-          Horizontal step-by-step timeline for each sales cadence sequence, pulled live from the database.
+          What each sales sequence does, step by step.
         </p>
       </div>
 
-      <div className="flex items-center gap-3" data-testid="cadence-group-toggle">
-        <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">View:</span>
-        <Button
+      <div className="flex flex-wrap items-center gap-2" data-testid="cadence-group-toggle">
+                <Button
           size="sm"
           variant={group === "primary" ? "default" : "outline"}
           onClick={() => handleGroupChange("primary")}
           className="text-xs"
           data-testid="button-group-primary"
         >
-          Inbound / Primary Sequences
+          Replies and enquiries
         </Button>
         <Button
           size="sm"
@@ -439,7 +442,7 @@ function CadenceTimeline() {
           className="text-xs"
           data-testid="button-group-cold-outbound"
         >
-          Cold Outbound SDR
+          First outreach
         </Button>
       </div>
 
@@ -453,7 +456,7 @@ function CadenceTimeline() {
             className="text-xs"
             data-testid={`button-cadence-${name.replace(/[^a-zA-Z0-9]/g, "-").toLowerCase()}`}
           >
-            {name}
+            {sequenceTitle(name)}
           </Button>
         ))}
       </div>
@@ -465,20 +468,22 @@ function CadenceTimeline() {
       )}
 
       {error && (
-        <ReadProblem error={error} subject="This sequence" onRetry={() => void refetch()} retrying={isFetching} testId="cadence-error" />
+        error instanceof ApiRequestError && error.status === 404
+          ? <p className="rounded-lg border p-4 text-sm" role="status" data-testid="cadence-error">This sequence is not set up in the CRM, so there is no timeline to show.</p>
+          : <ReadProblem error={error} subject="This sequence" onRetry={() => void refetch()} retrying={isFetching} testId="cadence-error" />
       )}
 
       {!isLoading && data && (
         <Card data-testid={`card-cadence-${selected.replace(/[^a-zA-Z0-9]/g, "-").toLowerCase()}`}>
           <CardHeader className="pb-3">
-            <CardTitle className="text-base">{data.sequence.name}</CardTitle>
+            <CardTitle className="text-base">{sequenceTitle(data.sequence.name)}</CardTitle>
             {data.sequence.description && (
               <p className="text-xs text-muted-foreground">{data.sequence.description}</p>
             )}
           </CardHeader>
           <CardContent>
             {steps.length === 0 ? (
-              <p className="text-sm text-muted-foreground py-4 text-center">No steps seeded yet.</p>
+              <p className="text-sm text-muted-foreground py-4 text-center">This sequence has no steps yet.</p>
             ) : (
               <div className="overflow-x-auto pb-3">
                 <div className="flex items-start gap-0 min-w-max">
@@ -497,23 +502,23 @@ function CadenceTimeline() {
 
                     return (
                       <div key={step.id} className="flex items-center" data-testid={`timeline-step-${i + 1}`}>
-                        <div className={`flex flex-col items-center gap-1 px-3 py-2.5 rounded-lg border text-center min-w-[88px] max-w-[96px] ${style.bg}`}>
+                        <div className={`flex flex-col items-center gap-1 px-3 py-2.5 rounded-lg border text-center w-28 ${style.bg}`}>
                           <span className="flex items-center gap-1 text-current">{style.icon}</span>
-                          <span className="text-[10px] font-semibold leading-tight">{label}</span>
-                          <span className="text-[9px] opacity-60 leading-tight font-mono">
+                          <span className="text-xs font-semibold leading-tight">{label}</span>
+                          <span className="text-xs leading-tight">
                             {i === 0 ? "Day 0" : delayLabel(step, steps[i - 1])}
                           </span>
                           {step.subject && (
-                            <span className="text-[9px] opacity-70 leading-tight truncate w-full text-center px-1">
+                            <span className="text-xs leading-tight truncate w-full text-center px-1">
                               {step.subject.length > 22 ? step.subject.slice(0, 22) + "…" : step.subject}
                             </span>
                           )}
                           {(isCall || isVm) && vmScript && (
-                            <span className="text-[9px] opacity-60 leading-tight italic truncate w-full text-center px-1" title={vmScript}>
+                            <span className="text-xs leading-tight italic truncate w-full text-center px-1" title={vmScript}>
                               {vmScript.slice(0, 22)}…
                             </span>
                           )}
-                          <span className="text-[9px] font-bold opacity-50">#{i + 1}</span>
+                          <span className="text-xs font-bold">#{i + 1}</span>
                         </div>
                         {i < steps.length - 1 && (
                           <div className="w-5 h-px bg-border shrink-0" />
@@ -523,7 +528,7 @@ function CadenceTimeline() {
                   })}
                 </div>
 
-                <div className="mt-4 flex flex-wrap gap-2 text-[10px]">
+                <div className="mt-4 flex flex-wrap gap-2 text-xs">
                   {Object.entries(CHANNEL_LABELS).map(([k, v]) => {
                     const style = CHANNEL_CHIP_STYLES[k];
                     if (!style) return null;
@@ -539,14 +544,14 @@ function CadenceTimeline() {
 
             {steps.length > 0 && (
               <div className="mt-4 border-t pt-4">
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">Sequence Summary</p>
+                <p className="text-xs font-semibold text-muted-foreground mb-2">In total</p>
                 <div className="flex flex-wrap gap-4 text-xs text-foreground/80">
                   <span><span className="font-semibold">{steps.length}</span> steps total</span>
                   <span><span className="font-semibold">{steps.filter(s => s.actionType === "email").length}</span> emails</span>
                   <span><span className="font-semibold">{steps.filter(s => s.actionType === "sms").length}</span> SMS</span>
                   <span><span className="font-semibold">{steps.filter(s => s.actionType === "call").length}</span> calls</span>
-                  <span><span className="font-semibold">{steps.filter(s => s.actionType === "voicemail_drop").length}</span> voicemail drops</span>
-                  <span>~<span className="font-semibold">{Math.round(cumulative[cumulative.length - 1])}</span> day span</span>
+                  <span><span className="font-semibold">{steps.filter(s => s.actionType === "voicemail_drop").length}</span> voicemails</span>
+                  <span>about <span className="font-semibold">{Math.round(cumulative[cumulative.length - 1])}</span> days</span>
                 </div>
               </div>
             )}
@@ -556,25 +561,25 @@ function CadenceTimeline() {
 
       <Card className="mt-2" data-testid="card-cadence-branch-logic">
         <CardHeader className="pb-2">
-          <CardTitle className="text-sm">GHL Branch Logic for Call + Voicemail Steps</CardTitle>
+          <CardTitle className="text-sm">What happens after a call</CardTitle>
         </CardHeader>
         <CardContent>
           <div className="space-y-1.5 text-xs text-foreground/80">
             <div className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-green-500 shrink-0" />
-              <span><span className="font-semibold">Call Answered</span> → Remove from sequence → enroll in "Inbound Nurture" workflow</span>
+              <span><span className="font-semibold">Answered:</span> leaves the sequence and joins the new enquiry follow-up</span>
             </div>
             <div className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-purple-500 shrink-0" />
-              <span><span className="font-semibold">Voicemail Left</span> → Drop voicemail audio → send follow-up SMS (5 min delay via GHL if/then)</span>
+              <span><span className="font-semibold">Voicemail:</span> the recording is left, then a text message goes out 5 minutes later</span>
             </div>
             <div className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-slate-400 shrink-0" />
-              <span><span className="font-semibold">No Answer</span> → Continue sequence to next step</span>
+              <span><span className="font-semibold">No answer:</span> the next step runs as planned</span>
             </div>
             <div className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-red-500 shrink-0" />
-              <span><span className="font-semibold">DNC / STOP reply</span> → Remove from all sequences immediately</span>
+              <span><span className="font-semibold">Asked to stop:</span> removed from every sequence right away</span>
             </div>
           </div>
         </CardContent>
@@ -603,10 +608,10 @@ const GROUP_BY_CATEGORY: Record<string, "inbound" | "cold_sdr" | "sales" | "ops"
 
 const GROUP_LABELS: Record<string, string> = {
   all: "All",
-  inbound: "Inbound",
-  cold_sdr: "Cold SDR",
+  inbound: "New enquiries",
+  cold_sdr: "First outreach",
   sales: "Sales",
-  ops: "Ops",
+  ops: "Account care",
 };
 
 const GROUP_CADENCE_MODELS: Record<string, string> = {
@@ -664,6 +669,7 @@ function CadenceBlueprints() {
   const { toast } = useToast();
   const { user } = useAuth();
   const isAdminOrManager = user?.role === "admin" || user?.role === "manager";
+  const [starting, setStarting] = useState<DbSequence | null>(null);
   const [groupFilter, setGroupFilter] = useState<"all" | "inbound" | "cold_sdr" | "sales" | "ops">("all");
   const [searchQuery, setSearchQuery] = useState("");
 
@@ -686,14 +692,14 @@ function CadenceBlueprints() {
     onSuccess: (_, { newStatus }) => {
       queryClient.invalidateQueries({ queryKey: ["/api/sequences"] });
       toast({
-        title: newStatus === "active" ? "Sequence activated" : "Sequence paused",
+        title: newStatus === "active" ? "Sequence started" : "Sequence paused",
         description: newStatus === "active"
-          ? "This sequence will now auto-enroll matching contacts."
-          : "This sequence is paused. No new contacts will be enrolled.",
+          ? "Contacts that match it can now be added."
+          : "No new contacts are added.",
       });
     },
-    onError: () => {
-      toast({ title: "Error", description: "Failed to update sequence status.", variant: "destructive" });
+    onError: (error) => {
+      toast({ title: "The sequence was not changed", description: humanErrorMessage(error, "Try again."), variant: "destructive" });
     },
   });
 
@@ -701,12 +707,12 @@ function CadenceBlueprints() {
     mutationFn: async () => apiRequest("POST", "/api/training/sync-main-ghl-doc", {}),
     onSuccess: () => {
       toast({
-        title: "Google Doc Synced",
-        description: "GHL Workflow Node Blueprints have been appended to the Liberty Bancard GHL doc.",
+        title: "Build notes copied",
+        description: "They were added to the end of the Google Doc.",
       });
     },
-    onError: () => {
-      toast({ title: "Sync Failed", description: "Could not sync blueprints to Google Doc.", variant: "destructive" });
+    onError: (error) => {
+      toast({ title: "Build notes were not copied", description: humanErrorMessage(error, "The Google Doc could not be reached. Try again later."), variant: "destructive" });
     },
   });
 
@@ -768,29 +774,29 @@ function CadenceBlueprints() {
 
   const getExitConditions = (seq: SequencePrompt) => {
     if (NO_VOICEMAIL_CATEGORIES.has(seq.category)) return [
-      "Contact opts out or DNC tag added → stop immediately",
+      "Contact opts out or DNC tag added. It stops right away",
       "Churn detected → move to Reactivation sequence",
     ];
     if (seq.category === "sdr_cold_outbound") return [
       "Reply received → enroll in SDR Reply Engaged sequence",
       "Appointment booked → stop",
       "Statement received → enroll in Statement Chase sequence",
-      "DNC / STOP reply → stop immediately",
+      "DNC / STOP reply. It stops right away",
       "No engagement after day 12 → exit sequence",
     ];
     if (seq.category === "onboarding") return [
       "Application submitted → stop sequence",
       "Merchant goes live (LB-LIVE tag) → stop",
-      "DNC / STOP → stop immediately",
+      "DNC / STOP. It stops right away",
     ];
     if (seq.category === "reactivation" || seq.category === "nurture") return [
       "Contact re-engages (replies or books) → move to Inbound Nurture or Sales sequence",
-      "DNC / STOP → stop immediately",
+      "DNC / STOP. It stops right away",
     ];
     return [
       "Contact replies to any email or SMS → stop sequence",
       "Appointment booked (LB-BOOKING-READY tag added) → stop",
-      "DNC / STOP reply received → stop immediately",
+      "DNC / STOP reply received. It stops right away",
     ];
   };
 
@@ -803,12 +809,12 @@ function CadenceBlueprints() {
       : `Create workflow in GHL — trigger: ${seq.triggerConditions.split(/[.,]/)[0].trim()}`;
     return [
       triggerLine,
-      "Add each step as a GHL action in order (see AI Workflow Prompts tab for scripts)",
+      "Add each step as a GHL action in order (the wording is under Scripts)",
       "Configure If/Then branches on all Call steps",
       "Add exit conditions for reply detection and booking/DNC tags",
-      ...(hasVoicemail ? ["Upload voicemail audio files to GHL Voicemail Drops library"] : []),
+      ...(hasVoicemail ? ["Upload voicemail audio files to the voicemail library in GoHighLevel"] : []),
       "Test with a dummy contact in GHL before going live",
-      ...(isColdOutbound ? ["Click Activate on the card above to enable contact enrollment"] : []),
+      ...(isColdOutbound ? ["Press Start sequence on this card so contacts can be added"] : []),
     ];
   };
 
@@ -824,11 +830,10 @@ function CadenceBlueprints() {
     <div className="space-y-6">
       <div>
         <h2 className="text-lg font-semibold text-foreground flex items-center gap-2">
-          <Map className="w-5 h-5 text-primary" />
-          GHL Cadence Blueprints
+          Build notes for each sequence
         </h2>
         <p className="text-sm text-muted-foreground mt-1">
-          Build-ready workflow blueprint for every sequence — trigger, node order, if/then branches, and exit conditions. Use the AI Workflow Prompts tab for copy-paste scripts.
+          For whoever builds the workflows in GoHighLevel: what starts each one, its steps, and when it stops. The message wording is under Scripts.
         </p>
         <PageReads reads={[["Sequence status", sequencesRead]]} className="mt-2" testId="blueprint-sequences" />
         {isAdminOrManager && (
@@ -841,7 +846,7 @@ function CadenceBlueprints() {
             data-testid="button-sync-ghl-doc"
           >
             {syncDocMutation.isPending ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <FileText className="w-3.5 h-3.5" />}
-            Sync Blueprints to Google Doc
+            Copy build notes to the Google Doc
           </Button>
         )}
       </div>
@@ -863,8 +868,8 @@ function CadenceBlueprints() {
       {groupFilter !== "all" && GROUP_CADENCE_MODELS[groupFilter] && (
         <Card className="border-blue-200 bg-blue-50/40 dark:bg-blue-900/10 dark:border-blue-800">
           <CardContent className="p-4">
-            <p className="text-xs font-semibold text-blue-800 dark:text-blue-300 uppercase tracking-wide mb-1">
-              {GROUP_LABELS[groupFilter]} Cadence Model
+            <p className="text-xs font-semibold text-blue-800 dark:text-blue-300 mb-1">
+              How {GROUP_LABELS[groupFilter].toLowerCase()} sequences run
             </p>
             <p className="text-sm text-foreground/80">{GROUP_CADENCE_MODELS[groupFilter]}</p>
           </CardContent>
@@ -874,7 +879,7 @@ function CadenceBlueprints() {
       <div className="relative">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
         <Input
-          placeholder="Search blueprints..."
+          placeholder="Search by name" aria-label="Search build notes"
           value={searchQuery}
           onChange={e => setSearchQuery(e.target.value)}
           className="pl-9"
@@ -883,7 +888,7 @@ function CadenceBlueprints() {
       </div>
 
       {filteredSequences.length === 0 && (
-        <div className="text-center py-12 text-muted-foreground text-sm">No sequences match your filter.</div>
+        <div className="text-center py-12 text-muted-foreground text-sm">No sequence matches. Clear the search or choose All.</div>
       )}
 
       {filteredSequences.map(seq => {
@@ -912,10 +917,7 @@ function CadenceBlueprints() {
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 mb-1 flex-wrap">
                     <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${CATEGORY_COLORS[seq.category] || "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"}`}>
-                      {CATEGORY_LABELS[seq.category] || seq.category}
-                    </span>
-                    <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 font-medium">
-                      {GROUP_LABELS[GROUP_BY_CATEGORY[seq.category] || "sales"]}
+                      {SEQUENCE_KINDS[seq.category] ?? "Other"}
                     </span>
                     {!hasVoicemail && (
                       <span className="text-xs text-amber-600 dark:text-amber-400 font-medium flex items-center gap-1">
@@ -930,17 +932,17 @@ function CadenceBlueprints() {
                       </span>
                     )}
                   </div>
-                  <CardTitle className="text-base">{seq.name}</CardTitle>
-                  <p className="text-xs text-muted-foreground mt-1">{seq.triggerConditions}</p>
+                  <CardTitle className="text-base">{sequenceTitle(seq.name)}</CardTitle>
+                  <p className="text-xs text-muted-foreground mt-1">{triggerText(seq.triggerConditions)}</p>
                 </div>
 
                 {dbSeq && (
                   <Button
                     size="sm"
                     variant={isActive ? "outline" : "default"}
-                    className={isActive ? "text-slate-600 border-slate-300" : "bg-green-600 hover:bg-green-700 text-white"}
+                    className="min-h-11"
                     disabled={isToggling}
-                    onClick={() => toggleMutation.mutate({ id: dbSeq.id, newStatus: isActive ? "paused" : "active" })}
+                    onClick={() => isActive ? toggleMutation.mutate({ id: dbSeq.id, newStatus: "paused" }) : setStarting(dbSeq)}
                     data-testid={`button-toggle-${seq.id}`}
                   >
                     {isToggling ? (
@@ -950,28 +952,30 @@ function CadenceBlueprints() {
                     ) : (
                       <Play className="w-3.5 h-3.5 mr-1.5" />
                     )}
-                    {isToggling ? "Saving..." : isActive ? "Pause" : "Activate"}
+                    {isToggling ? "Saving" : isActive ? "Pause" : "Start sequence"}
                   </Button>
                 )}
               </div>
             </CardHeader>
-            <CardContent className="space-y-5">
+            <CardContent>
+              <details>
+              <summary className="cursor-pointer py-3 text-sm font-medium">Steps and build notes</summary>
+              <div className="space-y-5 pt-2">
               {isPaused && (
                 <div className="rounded-lg border border-amber-200 bg-amber-50 dark:bg-amber-900/10 dark:border-amber-800 px-4 py-3 text-xs text-amber-800 dark:text-amber-300 flex items-start gap-2">
-                  <span className="shrink-0 mt-0.5">⚠</span>
-                  <span>This sequence is <strong>paused</strong>. No contacts will be enrolled until you click Activate. Build and test the GHL workflow first, then activate.</span>
+                  <span>Paused. No contacts are added until you start it. Build and test the workflow in GoHighLevel first.</span>
                 </div>
               )}
 
               {apiBp?.cadenceModel && (
                 <div className="rounded-lg bg-muted/40 border border-border px-3 py-2 text-xs text-foreground/80">
-                  <span className="font-semibold text-muted-foreground uppercase tracking-wide text-[10px]">Cadence Model: </span>
+                  <span className="font-semibold text-muted-foreground text-xs">Timing: </span>
                   {apiBp.cadenceModel}
                 </div>
               )}
 
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">Node Order — Cadence Timeline</p>
+                <p className="text-xs font-semibold text-muted-foreground mb-2">Steps</p>
                 <div className="overflow-x-auto pb-2">
                   <div className="flex gap-2 min-w-max">
                     {seq.steps.map(step => {
@@ -983,8 +987,8 @@ function CadenceBlueprints() {
                           data-testid={`chip-step-${seq.id}-${step.stepNumber}`}
                         >
                           <span className="flex items-center gap-1">{style.icon}</span>
-                          <span className="text-[10px] font-semibold leading-tight">{CHANNEL_LABELS[step.channel]}</span>
-                          <span className="text-[10px] opacity-70 leading-tight">{step.delayDescription}</span>
+                          <span className="text-xs font-semibold leading-tight">{CHANNEL_LABELS[step.channel]}</span>
+                          <span className="text-xs leading-tight">{step.delayDescription}</span>
                         </div>
                       );
                     })}
@@ -993,45 +997,57 @@ function CadenceBlueprints() {
               </div>
 
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">If/Then Branch Logic</p>
+                <p className="text-xs font-semibold text-muted-foreground mb-2">What happens next</p>
                 <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-1.5 text-xs text-foreground/80">
                   {branches.map((b, i) => (
                     <div key={i} className="flex items-start gap-2" data-testid={`branch-${seq.id}-${i}`}>
                       <span className={`w-2 h-2 rounded-full shrink-0 mt-1 ${b.color}`} />
-                      <span><span className="font-semibold">{b.label}</span> → {b.desc}</span>
+                      <span><span className="font-semibold">{b.label}:</span> {b.desc.replace(/ → /g, ", then ")}</span>
                     </div>
                   ))}
                 </div>
               </div>
 
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">Exit Conditions</p>
+                <p className="text-xs font-semibold text-muted-foreground mb-2">When it stops</p>
                 <ul className="text-xs text-foreground/80 space-y-1 list-none">
                   {exitConditions.map((cond, i) => (
                     <li key={i} className="flex items-start gap-2" data-testid={`exit-${seq.id}-${i}`}>
                       <CheckCircle className="w-3.5 h-3.5 text-green-500 shrink-0 mt-0.5" />
-                      <span>{cond}</span>
+                      <span>{cond.replace(/ → /g, ": ")}</span>
                     </li>
                   ))}
                 </ul>
               </div>
 
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">GHL Build Checklist</p>
+                <p className="text-xs font-semibold text-muted-foreground mb-2">To build it in GoHighLevel</p>
                 <ul className="text-xs text-foreground/80 space-y-1.5">
                   {checklist.map((item, i) => (
                     <li key={i} className="flex items-start gap-2" data-testid={`checklist-${seq.id}-${i}`}>
                       <span className="w-4 h-4 rounded shrink-0 mt-0.5 flex items-center justify-center border border-border">
                       </span>
-                      <span>{item}</span>
+                      <span>{item.replace(" — trigger: ", ". Starts when: ")}</span>
                     </li>
                   ))}
                 </ul>
               </div>
+              </div>
+              </details>
             </CardContent>
           </Card>
         );
       })}
+      <ConfirmDialog
+        open={starting !== null}
+        title={`Start ${starting ? sequenceTitle(starting.name) : "this sequence"}?`}
+        description="Contacts that match it can then be added to it. This does not change the outreach pause: while outreach is paused, nothing is sent."
+        confirmLabel="Start sequence"
+        busy={toggleMutation.isPending}
+        onClose={() => setStarting(null)}
+        onConfirm={() => starting && toggleMutation.mutate({ id: starting.id, newStatus: "active" }, { onSettled: () => setStarting(null) })}
+        testId="dialog-start-sequence"
+      />
     </div>
   );
 }
@@ -1040,7 +1056,7 @@ function SequenceCard({ sequence }: { sequence: SequencePrompt }) {
   const [expanded, setExpanded] = useState(false);
   const [aiPromptExpanded, setAiPromptExpanded] = useState(false);
   const [builderSetupExpanded, setBuilderSetupExpanded] = useState(false);
-  const categoryLabel = CATEGORY_LABELS[sequence.category] || sequence.category;
+  const categoryLabel = SEQUENCE_KINDS[sequence.category] ?? CATEGORY_LABELS[sequence.category] ?? "Other";
   const categoryColor = CATEGORY_COLORS[sequence.category] || "bg-gray-100 text-gray-700";
 
   const { data: blueprintApiData } = useQuery<{ sequences: SequenceListEntry[] }>({
@@ -1105,13 +1121,13 @@ function SequenceCard({ sequence }: { sequence: SequencePrompt }) {
             </span>
             {sequence.usesConversationAI && (
               <span className="flex items-center gap-1 text-xs text-purple-600 dark:text-purple-400 font-medium">
-                <Bot className="w-3 h-3" /> Conversation AI
+                <Bot className="w-3 h-3" aria-hidden="true" /> AI chat
               </span>
             )}
             <span className="text-xs text-muted-foreground">{sequence.steps.length} steps</span>
           </div>
-          <h3 className="font-semibold text-foreground text-sm">{sequence.name}</h3>
-          <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{sequence.triggerConditions}</p>
+          <h3 className="font-semibold text-foreground text-sm">{sequenceTitle(sequence.name)}</h3>
+          <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{triggerText(sequence.triggerConditions)}</p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <CopyButton text={fullSequenceText} label={`sequence ${sequence.id}`} />
@@ -1130,8 +1146,8 @@ function SequenceCard({ sequence }: { sequence: SequencePrompt }) {
       {expanded && (
         <div className="px-4 pb-4 space-y-4 border-t border-border/60 pt-4">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-1">Trigger Conditions</p>
-            <p className="text-sm text-foreground/80">{sequence.triggerConditions}</p>
+            <p className="text-xs font-semibold text-muted-foreground mb-1">Starts when</p>
+            <p className="text-sm text-foreground/80">{triggerText(sequence.triggerConditions)}</p>
           </div>
           {sequence.usesConversationAI && (
             <div className="rounded-lg border border-purple-200 dark:border-purple-800 overflow-hidden">
@@ -1145,7 +1161,7 @@ function SequenceCard({ sequence }: { sequence: SequencePrompt }) {
                   data-testid={`button-expand-ai-prompt-${sequence.id}`}
                 >
                   <Bot className="w-4 h-4 shrink-0" />
-                  <span>Conversation AI System Prompt (paste into GHL AI Agent Settings)</span>
+                  <span>Instructions for the AI chat</span>
                   {aiPromptExpanded ? <ChevronDown className="w-4 h-4 ml-1" /> : <ChevronRight className="w-4 h-4 ml-1" />}
                 </div>
                 <CopyButton text={CONVERSATION_AI_SYSTEM_PROMPT} label={`ai-prompt-${sequence.id}`} />
@@ -1160,7 +1176,7 @@ function SequenceCard({ sequence }: { sequence: SequencePrompt }) {
             </div>
           )}
           <div className="space-y-2">
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Steps</p>
+            <p className="text-xs font-semibold text-muted-foreground">Steps</p>
             {sequence.steps.map(step => (
               <StepCard key={step.stepNumber} step={step} sequenceId={sequence.id} />
             ))}
@@ -1179,42 +1195,42 @@ function SequenceCard({ sequence }: { sequence: SequencePrompt }) {
               >
                 <div className="flex items-center gap-2 text-blue-800 dark:text-blue-300 text-sm font-medium">
                   <Settings2 className="w-4 h-4 shrink-0" />
-                  <span>GHL Workflow Builder Setup</span>
+                  <span>How to build it in GoHighLevel</span>
                   {builderSetupExpanded ? <ChevronDown className="w-4 h-4 ml-1" /> : <ChevronRight className="w-4 h-4 ml-1" />}
                 </div>
               </div>
               {builderSetupExpanded && (
                 <div className="p-3 bg-background border-t border-blue-200 dark:border-blue-800 space-y-3">
                   <div>
-                    <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground mb-1">Trigger</p>
-                    <p className="text-xs text-foreground/80">{blueprint.trigger}</p>
+                    <p className="text-xs font-semibold text-muted-foreground mb-1">Starts when</p>
+                    <p className="text-xs text-foreground/80">{triggerText(blueprint.trigger)}</p>
                   </div>
                   <div>
-                    <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground mb-1">Cadence Model</p>
+                    <p className="text-xs font-semibold text-muted-foreground mb-1">Timing</p>
                     <p className="text-xs text-foreground/80">{blueprint.cadenceModel}</p>
                   </div>
                   <div>
-                    <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground mb-1">Node Order</p>
+                    <p className="text-xs font-semibold text-muted-foreground mb-1">Steps</p>
                     <div className="flex flex-wrap gap-1">
                       {blueprint.nodeOrder.map((node, i) => (
-                        <span key={i} className="text-[10px] bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-700 px-1.5 py-0.5 rounded">
+                        <span key={i} className="text-xs bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-700 px-1.5 py-0.5 rounded">
                           {i + 1}. {node}
                         </span>
                       ))}
                     </div>
                   </div>
                   <div>
-                    <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground mb-1">If/Then Branches</p>
+                    <p className="text-xs font-semibold text-muted-foreground mb-1">What happens next</p>
                     <div className="space-y-1">
                       {blueprint.branches.map((b, i) => (
                         <div key={i} className="text-xs text-foreground/80">
-                          <span className="font-semibold text-foreground/90">{b.type}</span> → {b.action}
+                          <span className="font-semibold text-foreground/90">{b.type}:</span> {b.action}
                         </div>
                       ))}
                     </div>
                   </div>
                   <div>
-                    <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground mb-1">Exit Conditions</p>
+                    <p className="text-xs font-semibold text-muted-foreground mb-1">When it stops</p>
                     <ul className="space-y-0.5">
                       {blueprint.exitConditions.map((cond, i) => (
                         <li key={i} className="text-xs text-foreground/80 flex items-start gap-1.5">
@@ -1371,7 +1387,7 @@ function PromptsDocument() {
       await navigator.clipboard.writeText(lines.join("\n"));
       toast({ title: "Copied", description: "All prompts copied to clipboard." });
     } catch {
-      toast({ title: "Error", description: "Could not copy to clipboard.", variant: "destructive" });
+      toast({ title: "Not copied", description: "Your browser blocked copying. Select the text and copy it yourself.", variant: "destructive" });
     }
   };
 
@@ -1380,16 +1396,15 @@ function PromptsDocument() {
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
           <h2 className="text-lg font-semibold text-foreground flex items-center gap-2">
-            <FileText className="w-5 h-5 text-primary" />
-            GHL AI Workflow Prompts Document
+            Message scripts
           </h2>
           <p className="text-sm text-muted-foreground mt-1">
-            Copy-paste-ready prompts for all sequences. Expand a sequence to view and copy individual steps.
+            The wording for every sequence, ready to copy into GoHighLevel. Open one to see its steps.
           </p>
         </div>
         <div className="flex gap-2">
           <Button variant="outline" size="sm" onClick={handleCopyAll} data-testid="button-copy-all-prompts">
-            <Copy className="w-4 h-4 mr-1" /> Copy All
+            <Copy className="w-4 h-4 mr-1" /> Copy all
           </Button>
           <Button variant="outline" size="sm" onClick={handleDownload} data-testid="button-download-prompts">
             <Download className="w-4 h-4 mr-1" /> Download PDF
@@ -1397,21 +1412,20 @@ function PromptsDocument() {
         </div>
       </div>
 
-      <Card className="border-purple-200 dark:border-purple-800 bg-purple-50/50 dark:bg-purple-900/10">
+      <Card>
         <CardHeader className="pb-2">
           <div className="flex items-center justify-between flex-wrap gap-2">
-            <CardTitle className="text-sm flex items-center gap-2 text-purple-800 dark:text-purple-300">
-              <Bot className="w-4 h-4" />
-              Conversation AI System Prompt
+            <CardTitle className="text-sm">
+              Instructions for the AI chat
             </CardTitle>
             <CopyButton text={CONVERSATION_AI_SYSTEM_PROMPT} label="Conversation AI system prompt" />
           </div>
           <p className="text-xs text-muted-foreground mt-1">
-            Paste into GHL → Automation → [Workflow] → Conversation AI → AI Agent → System Prompt
+            In GoHighLevel, open the workflow, then Conversation AI, then the AI agent, and paste this as its instructions.
           </p>
         </CardHeader>
         <CardContent>
-          <pre className="text-xs whitespace-pre-wrap font-sans text-foreground/80 max-h-64 overflow-y-auto leading-relaxed border border-border rounded-md p-3 bg-background" data-testid="text-conversation-ai-prompt">
+          <pre className="text-xs whitespace-pre-wrap font-sans text-foreground/80 max-h-40 overflow-y-auto leading-relaxed border border-border rounded-md p-3 bg-background" tabIndex={0} role="region" aria-label="Instructions for the AI chat" data-testid="text-conversation-ai-prompt">
             {CONVERSATION_AI_SYSTEM_PROMPT}
           </pre>
         </CardContent>
@@ -1421,7 +1435,7 @@ function PromptsDocument() {
         <div className="relative flex-1 min-w-48">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <Input
-            placeholder="Search sequences..."
+            placeholder="Search by name or wording" aria-label="Search scripts"
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
             className="pl-9"
@@ -1445,7 +1459,7 @@ function PromptsDocument() {
               onClick={() => setFilterCategory(cat)}
               data-testid={`button-filter-${cat}`}
             >
-              {CATEGORY_LABELS[cat] || cat} ({SEQUENCE_PROMPTS.filter(s => s.category === cat).length})
+              {SEQUENCE_KINDS[cat] ?? CATEGORY_LABELS[cat] ?? "Other"} ({SEQUENCE_PROMPTS.filter(s => s.category === cat).length})
             </Button>
           ))}
         </div>
@@ -1453,7 +1467,7 @@ function PromptsDocument() {
 
       <div className="space-y-3">
         {filtered.length === 0 ? (
-          <div className="text-center py-12 text-muted-foreground text-sm">No sequences match your search.</div>
+          <div className="text-center py-12 text-muted-foreground text-sm">No script matches. Clear the search or choose All.</div>
         ) : (
           filtered.map(seq => <SequenceCard key={seq.id} sequence={seq} />)
         )}
@@ -1465,194 +1479,38 @@ function PromptsDocument() {
 type GhlConnectionState = "verified" | "failed" | "auth_failed" | "access_denied" | "unknown";
 
 // Shown only when a read-only provider check FAILED. A passing or unverified check never shows token guidance.
-const GHL_TOKEN_STEP = {
-  step: 1,
-  title: "GHL connection check failed — review the token",
-  detail: "The read-only GHL connection check failed. In GHL → Settings → Private Integrations confirm the token and its scopes, then update GHL_PRIVATE_INTEGRATION_TOKEN in the server's private settings and restart the app. Do not rotate the token if the check passes.",
-  link: "https://app.gohighlevel.com/settings/private-integrations",
-  linkLabel: "GHL Private Integrations",
-  critical: true,
+// A check that failed for another reason than sign-in (a timeout, an outage, too many requests) is not a token problem, and
+// 403 can be a missing scope or an access rule, so neither tells the administrator to replace the token.
+const CONNECTION_STEPS: Partial<Record<GhlConnectionState, string>> = {
+  auth_failed: "GoHighLevel did not accept the CRM's access token, or none is set. In GoHighLevel, open Settings, then Private Integrations, and check the token and what it may do. A developer then sets GHL_PRIVATE_INTEGRATION_TOKEN on the server and restarts the app.",
+  access_denied: "GoHighLevel refused the request. In GoHighLevel, open Settings, then Private Integrations, and check that the integration may use this location and has the scopes it needs. Keep the token unless the check later says it is invalid.",
+  failed: "GoHighLevel did not answer properly. It may be slow or have an outage. The token is not the problem, so check again later before changing anything.",
 };
-
-// A read-only check that failed for a non-authentication reason (timeout, provider 5xx, rate limit) is not a token problem.
-const GHL_READ_FAILURE_STEP = {
-  step: 1,
-  title: "GHL read check failed — the token is not implicated",
-  detail: "The read-only GHL connection check failed, but not with an authentication error. It may be a timeout, a provider outage or rate limiting. Re-run the check later before changing any credential.",
-  link: undefined as string | undefined,
-  linkLabel: undefined as string | undefined,
-  critical: true,
-};
-
-// 403 / forbidden: the provider refused the request. That can be a missing scope, an entitlement, a location access
-// policy or an IP/access rule as well as a bad token, so the guidance does not tell the admin to replace the token.
-const GHL_ACCESS_DENIED_STEP = {
-  step: 1,
-  title: "GHL refused the read-only check — access, not necessarily the token",
-  detail: "GHL answered 403 (forbidden). In GHL → Settings → Private Integrations confirm the integration has the needed scopes, that it is allowed for this location, and that the account plan includes the feature. Only if those are correct and the check still fails with 401 or an invalid-token message should the token be replaced.",
-  link: "https://app.gohighlevel.com/settings/private-integrations",
-  linkLabel: "GHL Private Integrations",
-  critical: true,
-};
-
 const GHL_SETUP_STEPS = [
-  {
-    step: 2,
-    title: "Build only the supported handoff workflows in GHL (executable handoffs)",
-    detail: "The CRM owns sequence cadence, eligibility and timing under the global outbound pause. In GHL → Automation → Workflows, build only the supported handoff workflows listed on System Readiness (for example form confirmation, booking and proposal handoffs). Sequence workflows are optional reference material and are not needed to run Liberty sequences.",
-    link: "https://app.gohighlevel.com/automation/workflows",
-    linkLabel: "GHL Automation",
-    critical: false,
-  },
-  {
-    step: 3,
-    title: "Copy each workflow ID from GHL (optional, reference only)",
-    detail: "Open a GHL workflow → click the three-dot menu → Settings. The Workflow ID is a long alphanumeric string (e.g. abc1234def5678...). Copy it.",
-    critical: false,
-  },
-  {
-    step: 4,
-    title: "Paste the workflow ID into the fields below",
-    detail: "Find the matching sequence below, paste the GHL Workflow ID, and click Save. The ID is stored as a reference only. The CRM keeps running cadence and execution; saving an ID does not enroll contacts in GHL or start anything.",
-    critical: false,
-  },
-  {
-    step: 5,
-    title: "Sequences are controlled in the CRM, not here",
-    detail: "Saving workflow IDs never starts sending. Sequences stay held until an administrator deliberately changes them in Dashboard → Sequences, and the global outbound pause still applies to every send. This guide does not change either control.",
-    critical: false,
-  },
+  "In GoHighLevel, open Automation, then Workflows. Build only the workflows listed under Settings, System health, Readiness. The CRM runs every sequence itself, so sequence workflows are optional.",
+  "Open the workflow in GoHighLevel, then its settings, and copy the workflow ID.",
+  "Find the matching sequence on this page, paste the ID and press Save.",
 ];
 
-function GhlSetupGuide({ configuredCount, totalCount, connection }: { configuredCount: number; totalCount: number; connection: GhlConnectionState }) {
-  const steps = connection === "auth_failed" ? [GHL_TOKEN_STEP, ...GHL_SETUP_STEPS]
-    : connection === "access_denied" ? [GHL_ACCESS_DENIED_STEP, ...GHL_SETUP_STEPS]
-    : connection === "failed" ? [GHL_READ_FAILURE_STEP, ...GHL_SETUP_STEPS] : GHL_SETUP_STEPS;
-  const [open, setOpen] = useState(false);
-  const allDone = configuredCount === totalCount;
-  // Missing optional reference IDs are informational, never an alarm.
-  const alarm = connection === "failed" || connection === "auth_failed" || connection === "access_denied";
-
+function GhlSetupGuide({ connection }: { connection: GhlConnectionState }) {
+  const problem = CONNECTION_STEPS[connection];
+  const steps = problem ? [problem, ...GHL_SETUP_STEPS] : GHL_SETUP_STEPS;
   return (
-    <Card className={`border-2 ${alarm ? "border-amber-400 dark:border-amber-700" : "border-border"}`} data-testid="card-ghl-setup-guide">
-      <div
-        className={`flex items-center justify-between p-4 cursor-pointer rounded-t-lg transition-colors ${alarm ? "bg-amber-50 dark:bg-amber-900/20" : "bg-muted/40"}`}
-        onClick={() => setOpen(v => !v)}
-        role="button"
-        tabIndex={0}
-        onKeyDown={e => { if (e.key === "Enter" || e.key === " ") setOpen(v => !v); }}
-        data-testid="button-toggle-setup-guide"
-        aria-expanded={open}
-      >
-        <div className="flex items-center gap-3">
-          {alarm
-            ? <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
-            : <CheckCircle className="w-5 h-5 text-muted-foreground shrink-0" />
-          }
-          <div>
-            <p className="font-semibold text-sm text-foreground">
-              {allDone
-                ? "Reference IDs recorded for all sequences"
-                : `Reference IDs: ${configuredCount} of ${totalCount} recorded (optional — not a launch requirement)`}
-            </p>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              {allDone
-                ? "Sequence IDs are reference-only; IDs for supported handoff workflows are used when the CRM enrolls those contacts; a handoff whose workflow ID is not yet saved is held as an expiring obligation (never silently skipped) until the ID is saved. The CRM owns cadence and sending; incoming GHL sync is controlled separately and the global outbound pause still applies."
-                : "Missing sequence IDs do not change sequence execution. A supported handoff workflow that is selected by a booking, call or statement step needs its ID: until it is saved, that handoff is held and visible, not skipped. The CRM owns cadence. Click to see steps."}
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
-            {configuredCount}/{totalCount} optional IDs recorded
-          </span>
-          {open ? <ChevronDown className="w-4 h-4 text-muted-foreground" /> : <ChevronRight className="w-4 h-4 text-muted-foreground" />}
-        </div>
-      </div>
-
-      {open && (
-        <CardContent className="pt-0 pb-5 px-4 border-t border-border/50">
-          <div className="mt-4 mb-3 p-3 rounded-lg bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 flex items-start gap-2">
-            <Info className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
-            <p className="text-xs text-blue-800 dark:text-blue-300">
-              <span className="font-semibold">Architecture: The CRM owns cadence.</span>{" "}
-              The CRM manages contacts, decides eligibility and timing, and runs sequence delivery under the global outbound pause. Pasted sequence workflow IDs are reference-only records and are not required to launch sequences; IDs for supported handoff workflows (form confirmation, scheduling, merchant application, proposal follow-up, affiliate welcome) are used when the CRM enrolls those contacts.
-            </p>
-          </div>
-
-          <div className="space-y-3 mt-4">
-            {steps.map(s => (
-              <div key={s.step} className="flex gap-3" data-testid={`setup-step-${s.step}`}>
-                <div className={`shrink-0 w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold ${s.critical ? "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300" : "bg-muted text-muted-foreground"}`}>
-                  {s.step}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <p className="text-sm font-semibold text-foreground">{s.title}</p>
-                    {s.critical && (
-                      <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300 font-semibold uppercase tracking-wide">Required first</span>
-                    )}
-                  </div>
-                  <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">{s.detail}</p>
-                  {s.link && (
-                    <a
-                      href={s.link}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-xs text-primary hover:underline mt-1"
-                      data-testid={`link-setup-step-${s.step}`}
-                    >
-                      <ExternalLink className="w-3 h-3" />
-                      {s.linkLabel}
-                    </a>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="mt-5 pt-4 border-t border-border/50">
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">Reference designs (not required to run sequences)</p>
-            <div className="flex flex-wrap gap-1.5">
-              {["SDR: Cold Outbound — Auto Repair", "SDR: Cold Outbound — Med Spa", "SDR: Cold Outbound — Dental", "SDR: Cold Outbound — Construction", "SDR: Reply Engaged", "SDR: Statement Chase", "SDR: Proposal Follow-Up", "SDR: No-Show Recovery", "1. Switch & Save — Statement Audit"].map(name => (
-                <span key={name} className="text-xs bg-primary/10 text-primary border border-primary/20 px-2 py-0.5 rounded-full">{name}</span>
-              ))}
-            </div>
-          </div>
-
-          <div className="mt-4 pt-4 border-t border-border/50">
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">Who owns what</p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-900/10 p-3">
-                <p className="text-xs font-semibold text-blue-800 dark:text-blue-300 flex items-center gap-1.5 mb-1.5">
-                  <Zap className="w-3.5 h-3.5" /> The CRM manages
-                </p>
-                <ul className="space-y-0.5 text-xs text-blue-700 dark:text-blue-400">
-                  <li>• Contact & lead database</li>
-                  <li>• Sequence enrollment, timing and sending</li>
-                  <li>• Lead scoring & intent detection</li>
-                  <li>• Deal pipeline & CRM</li>
-                  <li>• Starts only the supported handoff workflows (see notice above)</li>
-                </ul>
-              </div>
-              <div className="rounded-lg border border-green-200 dark:border-green-800 bg-green-50 dark:bg-green-900/10 p-3">
-                <p className="text-xs font-semibold text-green-800 dark:text-green-300 flex items-center gap-1.5 mb-1.5">
-                  <Workflow className="w-3.5 h-3.5" /> GHL provides
-                </p>
-                <ul className="space-y-0.5 text-xs text-green-700 dark:text-green-400">
-                  <li>• Incoming contact, conversation and appointment sync</li>
-                  <li>• Handoff workflows you built and saved an ID for</li>
-                  <li>• Calendars and the GHL inbox</li>
-                  <li>• Nothing here overrides the global outbound pause</li>
-</ul>
-              </div>
-            </div>
-          </div>
-        </CardContent>
-      )}
-    </Card>
+    <TechnicalSection title="How to add a workflow ID" testId="card-ghl-setup-guide">
+      <ol className="list-decimal space-y-2 pl-5 text-sm">
+        {steps.map((step, i) => <li key={step} data-testid={`setup-step-${i + (problem ? 1 : 2)}`}>{step}</li>)}
+      </ol>
+      <p className="text-sm">
+        <a href="https://app.gohighlevel.com/automation/workflows" target="_blank" rel="noopener noreferrer" className="font-medium text-primary underline underline-offset-2" data-testid="link-setup-step-2">Open workflows in GoHighLevel</a>
+      </p>
+      <p className="text-sm text-muted-foreground">The CRM decides who is contacted and when. GoHighLevel delivers messages, holds the inbox and calendars, and runs only the appointment, form and proposal workflows that have an ID saved under Integrations. When one of those has no ID, that step waits and is shown as waiting; it is never reported as sent.</p>
+    </TechnicalSection>
   );
 }
+
+const WORKFLOW_VIEWS = [
+  { value: "id-manager", label: "Workflow IDs" }, { value: "prompts", label: "Scripts" }, { value: "blueprints", label: "Build notes" }, { value: "cadence", label: "Timelines" },
+];
 
 export default function GhlWorkflowManager() {
   const { toast } = useToast();
@@ -1661,6 +1519,9 @@ export default function GhlWorkflowManager() {
   const [testingSequences, setTestingSequences] = useState<Set<string>>(new Set());
   const [testResults, setTestResults] = useState<Record<string, { valid: boolean; active?: boolean; warning?: string; error?: string; name?: string }>>({});
   const [searchQuery, setSearchQuery] = useState("");
+  const [view, setView] = useState<"all" | "saved">("all");
+  const [limit, setLimit] = useState(20);
+  const [tab, setTab] = useState("id-manager");
 
   const mappingsRead = useQuery<WorkflowMapping[]>({
     queryKey: ["/api/ghl/workflow-mappings"],
@@ -1685,15 +1546,15 @@ export default function GhlWorkflowManager() {
     mutationFn: async ({ sequenceName, ghlWorkflowId, category }: { sequenceName: string; ghlWorkflowId: string; category: string }) => {
       return apiRequest("PUT", `/api/ghl/workflow-mappings/${encodeURIComponent(sequenceName)}`, { ghlWorkflowId: ghlWorkflowId || null, category });
     },
-    onSuccess: (_, { sequenceName }) => {
+    onSuccess: (_, { sequenceName, ghlWorkflowId }) => {
       queryClient.invalidateQueries({ queryKey: ["/api/ghl/workflow-mappings"] });
       setSavingSequences(prev => { const next = new Set(prev); next.delete(sequenceName); return next; });
       setEditingIds(prev => { const next = { ...prev }; delete next[sequenceName]; return next; });
-      toast({ title: "Saved", description: "Workflow ID updated successfully." });
+      toast({ title: ghlWorkflowId ? "Workflow ID saved" : "Workflow ID removed" });
     },
-    onError: (_, { sequenceName }) => {
+    onError: (error, { sequenceName }) => {
       setSavingSequences(prev => { const next = new Set(prev); next.delete(sequenceName); return next; });
-      toast({ title: "Error", description: "Failed to save workflow ID.", variant: "destructive" });
+      toast({ title: "Workflow ID was not saved", description: humanErrorMessage(error, "Try again."), variant: "destructive" });
     },
   });
 
@@ -1706,7 +1567,7 @@ export default function GhlWorkflowManager() {
   const handleTest = async (sequenceName: string) => {
     const workflowId = getWorkflowId(sequenceName);
     if (!workflowId || workflowId.trim().length < 8) {
-      toast({ title: "No workflow ID", description: "Enter a GHL workflow ID before testing.", variant: "destructive" });
+      toast({ title: "Nothing to check", description: "Enter a workflow ID first.", variant: "destructive" });
       return;
     }
     setTestingSequences(prev => new Set(prev).add(sequenceName));
@@ -1715,15 +1576,16 @@ export default function GhlWorkflowManager() {
       const data = await res.json();
       setTestResults(prev => ({ ...prev, [sequenceName]: data }));
       if (data.valid && data.active !== false) {
-        toast({ title: "Workflow found & active ✓", description: `GHL confirmed: "${data.name || workflowId}"` });
+        toast({ title: "Workflow found", description: data.name ? `GoHighLevel calls it "${data.name}".` : "It is published in GoHighLevel." });
       } else if (data.valid && data.active === false) {
-        toast({ title: "Workflow found — not active", description: data.warning || "Workflow exists but is not published/active. Contacts may not be enrolled.", variant: "destructive" });
+        toast({ title: "Workflow found, but it is not published", description: "Publish it in GoHighLevel before you rely on it.", variant: "destructive" });
       } else {
-        toast({ title: "Workflow not found", description: data.error || "GHL returned invalid for this ID.", variant: "destructive" });
+        toast({ title: "Workflow not confirmed", description: humanErrorMessage(data.error, "GoHighLevel does not know this ID. Check it and try again."), variant: "destructive" });
       }
-    } catch (err: any) {
-      setTestResults(prev => ({ ...prev, [sequenceName]: { valid: false, error: humanErrorMessage(err) } }));
-      toast({ title: "Test failed", description: err.message, variant: "destructive" });
+    } catch (err) {
+      const problem = errorStatus(err) === 503 ? "GoHighLevel is not connected, so the ID could not be checked." : humanErrorMessage(err, "GoHighLevel could not be reached. Try again later.");
+      setTestResults(prev => ({ ...prev, [sequenceName]: { valid: false, error: problem } }));
+      toast({ title: "The check did not run", description: problem });
     } finally {
       setTestingSequences(prev => { const next = new Set(prev); next.delete(sequenceName); return next; });
     }
@@ -1743,182 +1605,96 @@ export default function GhlWorkflowManager() {
   const configuredCount = ALL_SEQUENCES.filter(s => hasId(s.name)).length;
 
   const filteredSequences = ALL_SEQUENCES.filter(s =>
-    s.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    s.category.toLowerCase().includes(searchQuery.toLowerCase())
+    (view === "all" || hasId(s.name) || isEdited(s.name)) &&
+    `${s.name} ${sequenceTitle(s.name)} ${SEQUENCE_KINDS[s.category] ?? ""}`.toLowerCase().includes(searchQuery.trim().toLowerCase())
   );
+  const shown = filteredSequences.slice(0, searchQuery ? undefined : limit);
 
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <PageTitle className="text-2xl font-bold text-foreground flex items-center gap-2">
-            <Workflow className="w-6 h-6 text-primary" />
-            GHL Workflow Reference &amp; Sequence Blueprints
-          </PageTitle>
-          <p className="text-muted-foreground text-sm mt-1">
-            The CRM controls all sequences, cadences, enrollment, and suppression. GHL is the transport and conversation layer.
-          </p>
-        </div>
-      </div>
-
-      {/* Architecture statement */}
-      <div className="flex items-start gap-3 px-4 py-3 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50/60 dark:bg-blue-900/10" data-testid="banner-ghl-arch-statement">
-        <Info className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
-        <p className="text-xs text-blue-800 dark:text-blue-300 leading-relaxed">
-          <span className="font-semibold">How it fits together:</span> The CRM owns all sequence cadences, routing logic, enrollment gates, suppression, sender policy, and audit.
-          GHL is used only for email/SMS delivery, the conversation inbox, contact sync, and inbound webhook events.
-          Outbound sequence cadences run inside the CRM's sequence engine. Appointment follow-ups (booking confirmation, 24-hour reminder, no-show reschedule) are handed to the reviewed native workflow in the matching slot under Settings → Integrations → GHL Workflow IDs only after the owner installs and configures it.
-          A slot that is not configured holds that handoff visibly; it is never reported as sent.
+    <div className="space-y-4">
+      <div>
+        <PageTitle className="text-xl font-semibold text-foreground">GoHighLevel workflows</PageTitle>
+        <p className="mt-1 max-w-3xl text-sm text-muted-foreground" data-testid="banner-ghl-arch-statement">
+          The CRM runs your sequences itself. This page keeps the matching GoHighLevel workflow IDs and scripts for reference. Nothing here starts a message, and you can leave it empty.
         </p>
       </div>
 
-      <Tabs defaultValue="id-manager">
-        <TabsList data-testid="tabs-ghl-workflows">
-          <TabsTrigger value="id-manager" data-testid="tab-id-manager">
-            <Workflow className="w-4 h-4 mr-1.5" />
-            Workflow ID Manager
-          </TabsTrigger>
-          <TabsTrigger value="prompts" data-testid="tab-prompts">
-            <FileText className="w-4 h-4 mr-1.5" />
-            AI Workflow Prompts
-          </TabsTrigger>
-          <TabsTrigger value="blueprints" data-testid="tab-blueprints">
-            <Map className="w-4 h-4 mr-1.5" />
-            Cadence Blueprints
-          </TabsTrigger>
-          <TabsTrigger value="cadence" data-testid="tab-cadence">
-            <Play className="w-4 h-4 mr-1.5" />
-            Cadence Timeline
-          </TabsTrigger>
-        </TabsList>
+      <Tabs value={tab} onValueChange={setTab}>
+        <ViewSelect label="GoHighLevel workflow views" value={tab} options={WORKFLOW_VIEWS} onChange={setTab} testId="select-ghl-workflow-view" />
+        <div className="hidden md:block">
+          <TabsList data-testid="tabs-ghl-workflows" aria-label="GoHighLevel workflow views">
+            {WORKFLOW_VIEWS.map(v => <TabsTrigger key={v.value} value={v.value} className="min-h-11" data-testid={`tab-${v.value}`}>{v.label}</TabsTrigger>)}
+          </TabsList>
+        </div>
 
         <TabsContent value="id-manager" className="space-y-4 mt-4">
-          <PageReads reads={[["The saved workflow IDs", mappingsRead]]} testId="workflow-ids" />
-          <GhlSetupGuide configuredCount={configuredCount} totalCount={ALL_SEQUENCES.length} connection={connection} />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-medium" data-testid="card-ghl-workflow-summary">{mappingsRead.data ? configuredCount : "—"} of {ALL_SEQUENCES.length} sequences have a workflow ID saved</p>
+            <PageReads reads={[["The saved workflow IDs", mappingsRead]]} testId="workflow-ids" />
+          </div>
+          <GhlSetupGuide connection={connection} />
 
-          <div className="flex items-center justify-between flex-wrap gap-3">
-            <Card className="flex-1" data-testid="card-ghl-workflow-summary">
-              <CardContent className="p-4">
-                <div className="flex items-center gap-6 flex-wrap">
-                  <div className="flex items-center gap-2">
-                    <CheckCircle className="w-4 h-4 text-green-500" />
-                    <span className="text-sm"><span className="font-semibold">{mappingsRead.data ? configuredCount : "—"}</span> of <span className="font-semibold">{ALL_SEQUENCES.length}</span> optional reference IDs recorded</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <XCircle className="w-4 h-4 text-muted-foreground" />
-                    <span className="text-sm"><span className="font-semibold">{ALL_SEQUENCES.length - configuredCount}</span> have no reference ID (optional; the CRM runs these sequences itself)</span>
-                  </div>
-                </div>
-                <div className="mt-2 h-2 w-full rounded-full bg-muted overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-primary/60 transition-all"
-                    style={{ width: `${Math.round((configuredCount / ALL_SEQUENCES.length) * 100)}%` }}
-                  />
-                </div>
-                <p className="text-xs text-muted-foreground mt-1">
-                  The CRM's sequence engine schedules outbound sequence messages. Appointment follow-up workflows run natively in GHL
-                  only once their slot in Settings → Integrations is configured; an unconfigured slot holds the handoff and nothing is sent.
-                </p>
-              </CardContent>
-            </Card>
-            <Button variant="outline" size="sm" onClick={() => queryClient.invalidateQueries({ queryKey: ["/api/ghl/workflow-mappings"] })} data-testid="button-refresh-mappings">
-              <RefreshCw className="w-4 h-4 mr-1" /> Refresh
-            </Button>
+          <div className="flex flex-wrap gap-2">
+            <div className="relative min-w-56 flex-1">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" aria-hidden="true" />
+              <Input
+                placeholder="Search by name or kind"
+                aria-label="Search sequences"
+                value={searchQuery}
+                onChange={e => setSearchQuery(e.target.value)}
+                className="min-h-11 pl-9"
+                data-testid="input-search-sequences"
+              />
+            </div>
+            <Button variant="outline" className="min-h-11" aria-pressed={view === "saved"} onClick={() => setView(view === "saved" ? "all" : "saved")} data-testid="button-only-saved">{view === "saved" ? "Show all" : "Only those with an ID"}</Button>
           </div>
 
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-            <Input
-              placeholder="Search sequences by name or category..."
-              value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
-              className="pl-9"
-              data-testid="input-search-sequences"
-            />
-          </div>
-
-          <div className="space-y-3">
-            {isLoading ? (
-              <div className="text-center py-12 text-muted-foreground">Loading workflow mappings...</div>
-            ) : (
-              filteredSequences.map(seq => {
+          {isLoading ? <p className="py-12 text-center text-muted-foreground" role="status">Loading workflow IDs…</p>
+            : !mappingsRead.data ? null
+            : filteredSequences.length === 0 ? <p className="rounded-lg border p-4 text-sm" role="status">{view === "saved" && !searchQuery ? "No sequence has a workflow ID saved. Choose Show all to add one." : "No sequence matches. Clear the search to see them all."}</p>
+            : <>
+            <ul className="divide-y rounded-lg border bg-card">
+              {shown.map(seq => {
                 const currentId = getWorkflowId(seq.name);
-                const edited = isEdited(seq.name);
-                const configured = hasId(seq.name);
+                const edited = isEdited(seq.name) && currentId.trim() !== (mappingByName[seq.name]?.ghlWorkflowId ?? "");
                 const isSaving = savingSequences.has(seq.name);
-                const categoryColor = CATEGORY_COLORS[seq.category] || "bg-gray-100 text-gray-700";
-
+                const testing = testingSequences.has(seq.name);
+                const result = testResults[seq.name];
+                const title = sequenceTitle(seq.name);
+                const slug = seq.name.replace(/[^a-zA-Z0-9]/g, "-").toLowerCase();
                 return (
-                  <Card key={seq.name} className={`transition-all ${edited ? "ring-2 ring-primary/30" : ""}`} data-testid={`card-sequence-${seq.name.replace(/[^a-zA-Z0-9]/g, "-").toLowerCase()}`}>
-                    <CardContent className="p-4">
-                      <div className="flex items-start gap-4">
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2 mb-1 flex-wrap">
-                            <span className="font-medium text-sm text-foreground truncate">{seq.name}</span>
-                            <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${categoryColor}`}>{seq.category}</span>
-                            {configured && !edited && (
-                              <span className="flex items-center gap-1 text-xs text-green-600 dark:text-green-400">
-                                <CheckCircle className="w-3 h-3" /> Connected
-                              </span>
-                            )}
-                            {!configured && (
-                              <span className="flex items-center gap-1 text-xs text-red-500">
-                                <XCircle className="w-3 h-3" /> No ID set
-                              </span>
-                            )}
-                            {edited && (
-                              <span className="text-xs text-amber-600 dark:text-amber-400 font-medium">Unsaved</span>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-2 mt-2">
-                            <Input
-                              placeholder="Paste GHL workflow ID here (e.g. abc123def456...)"
-                              value={currentId}
-                              onChange={e => setEditingIds(prev => ({ ...prev, [seq.name]: e.target.value }))}
-                              className="font-mono text-xs h-8 flex-1"
-                              data-testid={`input-workflow-id-${seq.name.replace(/[^a-zA-Z0-9]/g, "-").toLowerCase()}`}
-                            />
-                            <Button
-                              size="sm"
-                              variant={edited ? "default" : "outline"}
-                              disabled={isSaving || (!edited && configured)}
-                              onClick={() => handleSave(seq.name, seq.category)}
-                              className="shrink-0 h-8"
-                              data-testid={`button-save-${seq.name.replace(/[^a-zA-Z0-9]/g, "-").toLowerCase()}`}
-                            >
-                              {isSaving ? <RefreshCw className="w-3 h-3 animate-spin" /> : <Save className="w-3 h-3" />}
-                              <span className="ml-1 text-xs">{isSaving ? "Saving..." : "Save"}</span>
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              disabled={testingSequences.has(seq.name) || !currentId || currentId.trim().length < 8}
-                              onClick={() => handleTest(seq.name)}
-                              className={`shrink-0 h-8 ${testResults[seq.name] ? (testResults[seq.name].valid ? "text-green-600" : "text-destructive") : ""}`}
-                              title="Ping GHL to verify this workflow ID is valid"
-                              data-testid={`button-test-${seq.name.replace(/[^a-zA-Z0-9]/g, "-").toLowerCase()}`}
-                            >
-                              {testingSequences.has(seq.name)
-                                ? <Loader2 className="w-3 h-3 animate-spin" />
-                                : testResults[seq.name]
-                                  ? (testResults[seq.name].valid ? <CheckCircle className="w-3 h-3" /> : <XCircle className="w-3 h-3" />)
-                                  : <Zap className="w-3 h-3" />}
-                              <span className="ml-1 text-xs">{testingSequences.has(seq.name) ? "..." : "Test"}</span>
-                            </Button>
-                          </div>
-                          {testResults[seq.name] && !testResults[seq.name].valid && (
-                            <p className="text-xs text-destructive mt-1" data-testid={`text-test-error-${seq.name.replace(/[^a-zA-Z0-9]/g, "-").toLowerCase()}`}>
-                              {testResults[seq.name].error}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    </CardContent>
-                  </Card>
+                  <li key={seq.name} className="grid gap-2 p-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_auto] md:items-center md:gap-4" data-testid={`card-sequence-${slug}`}>
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium">{title}</p>
+                      <p className="text-xs text-muted-foreground">{SEQUENCE_KINDS[seq.category] ?? "Other"}. {edited ? "Not saved yet" : hasId(seq.name) ? "ID saved" : "No ID, not needed"}</p>
+                    </div>
+                    <div className="min-w-0">
+                      <Input
+                        placeholder="Workflow ID"
+                        aria-label={`Workflow ID for ${title}`}
+                        value={currentId}
+                        onChange={e => { setEditingIds(prev => ({ ...prev, [seq.name]: e.target.value })); setTestResults(prev => { const next = { ...prev }; delete next[seq.name]; return next; }); }}
+                        className="min-h-11"
+                        data-testid={`input-workflow-id-${slug}`}
+                      />
+                      {result && <p className={`mt-1 text-sm ${result.valid && result.active !== false ? "" : "text-destructive"}`} data-testid={`text-test-error-${slug}`}>
+                        {result.valid ? result.active === false ? "Found, but not published in GoHighLevel." : "Found in GoHighLevel." : humanErrorMessage(result.error, "GoHighLevel could not confirm this ID.")}
+                      </p>}
+                    </div>
+                    <div className="flex gap-2">
+                      <Button variant={edited ? "default" : "outline"} className="min-h-11 flex-1 md:flex-none" disabled={isSaving || !edited} onClick={() => handleSave(seq.name, seq.category)} aria-label={`Save the ID for ${title}`} data-testid={`button-save-${slug}`}>
+                        {isSaving ? "Saving" : "Save"}
+                      </Button>
+                      <Button variant="outline" className="min-h-11 flex-1 md:flex-none" disabled={testing || currentId.trim().length < 8} onClick={() => handleTest(seq.name)} aria-label={`Check the ID for ${title} in GoHighLevel`} data-testid={`button-test-${slug}`}>
+                        {testing ? "Checking" : "Check"}
+                      </Button>
+                    </div>
+                  </li>
                 );
-              })
-            )}
-          </div>
+              })}
+            </ul>
+            {shown.length < filteredSequences.length && <Button variant="outline" className="min-h-11" onClick={() => setLimit(limit + 20)} data-testid="button-more-sequences">Show {Math.min(20, filteredSequences.length - shown.length)} more of {filteredSequences.length}</Button>}
+          </>}
         </TabsContent>
 
         <TabsContent value="prompts" className="mt-4">

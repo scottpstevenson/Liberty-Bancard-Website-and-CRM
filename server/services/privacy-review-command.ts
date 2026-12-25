@@ -23,16 +23,16 @@ export async function reviewPrivacyRequest(id:number,actor:WorkActor,input:z.inf
     const [before]=await tx.select().from(dataDeleteRequests).where(eq(dataDeleteRequests.id,id)).for("update");
     if(!before || !subject?.email?.trim() || before.email.trim().toLowerCase()!==subject.email.trim().toLowerCase() ||
       /@(?:[^@]+\.)?libertybancard\.internal$/i.test(subject.email)) {
-      throw new WorkCommandError("Subject record match could not be verified; no review state was changed.",409);
+      throw new WorkCommandError("That contact's email does not match the request. Choose the contact with the same email address.",409);
     }
     // Retry only the identical accepted administrative outcome. This is not
     // identity ownership certification or an erasure execution receipt.
     if(before.version===input.expectedVersion+1 && before.status===input.status &&
       before.subjectContactId===input.subjectContactId && before.reviewEvidence===input.reviewEvidence &&
       before.retentionReason===input.retentionReason && before.processedBy===actor.id) return {...before,replayed:true};
-    if(before.version!==input.expectedVersion) throw new WorkCommandError("Privacy review changed. Reload before saving.",409);
+    if(before.version!==input.expectedVersion) throw new WorkCommandError("Someone else changed this request. Close it and open it again before saving.",409);
     if(before.status!==input.status && !transitions[before.status ?? "pending"]?.includes(input.status)) {
-      throw new WorkCommandError("Unsupported administrative review transition.",409);
+      throw new WorkCommandError("That decision is not available from here. Close the request and open it again.",409);
     }
     if(before.status===input.status) return {...before,changed:false};
     const [after]=await tx.update(dataDeleteRequests).set({status:input.status,version:before.version+1,

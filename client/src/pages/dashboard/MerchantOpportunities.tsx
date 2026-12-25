@@ -1,9 +1,10 @@
-import { formatBusinessDate, formatPhone, NOT_RECORDED, plural } from "@shared/crm-format";
+import { formatBusinessDate, formatBusinessDateTime, formatPhone, NOT_RECORDED, plural } from "@shared/crm-format";
 import { Link as DashboardLink } from "wouter";
 import {PageTitle} from "@/components/ui/page-header";
 import {useState} from "react";
 import { RefreshCw, Search } from "lucide-react";
 import {keepPreviousData,useQuery,useMutation} from "@tanstack/react-query";
+import {toast} from "@/hooks/use-toast";
 import {apiRequest} from "@/lib/queryClient";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
@@ -12,6 +13,8 @@ import {CrmPage} from "@/components/crm/CrmPresentation";
 import {DirectoryFreshnessNotice} from "@/components/crm/DirectoryFreshness";
 import type {DirectoryFreshness} from "@shared/directory-snapshot";
 import {ReadAge, ReadProblem} from "@/components/crm/ReadAge";
+import {nextActionLabel,nextActionReason} from "@/lib/directory-words";
+import {useOwnerNames} from "@/hooks/use-owner-names";
 import {plainLabel} from "@/lib/plain-label";
 
 const base="/api/admin/crm-directory";
@@ -36,7 +39,7 @@ const sum=(rows:Group[],key:Metric)=>rows.reduce((n,g)=>n+Number(g[key]),0);
 const labels=(rows:Group[],key:"region"|"industry")=>Array.from(new Set(rows.map(g=>g[key]))).sort();
 const known=(v:string,missing:string)=>!v||v==="Unknown"?missing:v;
 
-function guidance(x:Merchant){ return x.action_reason || "Refresh the directory"; }
+const guidance=(x:Merchant)=>nextActionReason(x.action_reason);
 function payments(s:string){
   switch(s){
     case "Auto repair":case "Automotive":return "Repair invoices, deposits and high-ticket payments";
@@ -50,6 +53,7 @@ function payments(s:string){
   }
 }
 function Entry({x}:{x:Merchant}){
+  const ownerName=useOwnerNames();
   const id=x.kind==="contact"?x.source_id:x.best_contact;
   const facts:[string,string][]=[
     ["Website",x.host||NOT_RECORDED],
@@ -64,7 +68,7 @@ function Entry({x}:{x:Merchant}){
   ];
   return <details className="group border-t">
     <summary className="grid min-h-14 cursor-pointer grid-cols-[6rem_1fr] items-center gap-x-3 px-3 py-2 hover:bg-muted/50 md:grid-cols-[6rem_2fr_1.3fr_1.6fr]">
-      <strong className="rounded-lg bg-accent p-2 text-center text-xs text-accent-foreground">{plainLabel(x.action)}</strong>
+      <strong className="rounded-lg bg-accent p-2 text-center text-xs text-accent-foreground">{nextActionLabel(x.action)}</strong>
       <div className="min-w-0"><strong className="block break-words md:truncate">{x.company||x.host||"Unnamed record"}</strong><p className="text-muted-foreground md:truncate">{x.person||"No contact chosen"}{x.title?`, ${x.title}`:""}</p></div>
       <div className="col-start-2 text-muted-foreground md:col-auto">{known(x.industry,"Industry not recorded")}, {known(x.region,"state not recorded")}</div>
       <div className="col-start-2 md:col-auto">{guidance(x)}</div>
@@ -77,7 +81,9 @@ function Entry({x}:{x:Merchant}){
           {(x.company_id??x.suggested_id)&&<DashboardLink className="inline-flex min-h-11 items-center font-semibold underline" href={"/dashboard/lead-ops/business/"+(x.company_id??x.suggested_id)}>{x.company_id?"Open business":"Open possible business match"}</DashboardLink>}
         </div>
       </div>
-      <div><strong>Next action</strong><p>{guidance(x)}</p><p>Owner · {x.action_owner || "Unassigned"}</p><p>Due · {x.due_at ? new Date(x.due_at).toLocaleString() : "Unknown"}</p>
+      <div className="space-y-1"><strong>Next step</strong><p>{guidance(x)}</p>
+        <p className="text-muted-foreground">Owner: {x.action_owner?ownerName(x.action_owner):"Unassigned"}</p>
+        <p className="text-muted-foreground">Due: {x.due_at?formatBusinessDateTime(x.due_at):"No date set"}</p>
       </div>
     </div>
   </details>;
@@ -92,7 +98,7 @@ export default function MerchantOpportunities(){
   const query=useQuery<ResponseData>({queryKey:[base+"/merchants",filter],retry:false,refetchOnWindowFocus:false,placeholderData:keepPreviousData,
     queryFn:async()=> (await apiRequest("GET",base+"/merchants?"+new URLSearchParams(filter))).json()});
   const build=useMutation({mutationFn:()=>apiRequest("POST",base+"/refresh",{action:"refresh-directory-v1"}),
-    onSettled:()=>query.refetch()});
+    onSuccess:()=>{toast({title:"Priorities updated"})},onSettled:()=>query.refetch()});
   const data=query.data;
   const groups=data?.groups??[];
   const scope=groups.filter(g=>(!filter.region||g.region===filter.region)&&(!filter.industry||g.industry===filter.industry));
@@ -100,10 +106,13 @@ export default function MerchantOpportunities(){
     .sort((a,b)=>sum(b.groups,"picks")-sum(a.groups,"picks"));
   const control="h-11 min-w-0 max-w-full rounded-md border bg-background px-3 text-base md:h-9 md:text-sm";
   const filtered=Boolean(filter.industry||filter.region||filter.search);
+  // On a phone the counts follow the list, so the businesses to call come first.
+  const totals=(show:string)=><dl className={"flex flex-wrap gap-x-6 gap-y-1 "+show}>{([["picks","websites with a contact"],["leaders","named leaders"],["strong","ready for review"],["uncovered","businesses needing a contact"]] as const).map(([k,v])=>
+        <div key={k} className="flex items-baseline gap-1.5"><dt className="order-2 text-muted-foreground">{v}</dt><dd className="text-base font-semibold tabular-nums">{fmt(sum(scope,k))}</dd></div>)}</dl>;
   return <CrmPage className="space-y-4 text-sm">
-    <header className="flex flex-wrap items-center justify-between gap-3"><div className="min-w-0"><PageTitle className="text-2xl font-semibold">Merchant Opportunities</PageTitle>
-      <p className="text-muted-foreground">Review saved requests and commitments first. Check contact permissions separately.</p></div>
-      {data&&<Button className="min-h-11 md:min-h-9" disabled={build.isPending} onClick={()=>build.mutate()}><RefreshCw className={"mr-1.5 h-4 w-4"+(build.isPending?" motion-safe:animate-spin":"")} aria-hidden/>{build.isPending?"Updating priorities":data.ready?"Update priorities":"Build priorities"}</Button>}</header>
+    <header className="flex flex-wrap items-center justify-between gap-3"><div className="min-w-0"><PageTitle className="text-2xl font-semibold">Merchant opportunities</PageTitle>
+      <p className="text-muted-foreground">People waiting for an answer come first, then tasks that are due. <span className="max-md:hidden">A place on this list is not permission to email or text.</span></p></div>
+      {data&&<Button className="min-h-11 aria-disabled:opacity-60 md:min-h-9" aria-disabled={build.isPending} onClick={()=>{if(!build.isPending)build.mutate()}}><RefreshCw className={"mr-1.5 h-4 w-4"+(build.isPending?" motion-safe:animate-spin":"")} aria-hidden/>{build.isPending?"Updating priorities":data.ready?"Update priorities":"Build priorities"}</Button>}</header>
     {build.isError&&<p role="alert" className="text-destructive">The update could not be confirmed. Check when the priorities were last built before trying again.</p>}
     {query.isError&&!query.isPlaceholderData&&!data&&<ReadProblem error={query.error} subject="The opportunity list" onRetry={()=>void query.refetch()} retrying={query.isFetching}/>}
     <DirectoryFreshnessNotice freshness={query.data?.freshness}/>
@@ -115,19 +124,19 @@ export default function MerchantOpportunities(){
           <div className="relative min-w-0 flex-1 sm:max-w-sm"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden/>
           <Input className="h-11 pl-9 text-base md:h-9 md:text-sm" aria-label="Search this list" placeholder="Business, website or name" maxLength={100} value={text} onChange={e=>type(e.target.value)}/></div>
           <Button variant="outline" className="min-h-11 md:min-h-9">Search</Button></form>
-        <select className={control} aria-label="List" value={filter.queue} onChange={e=>change({queue:e.target.value})}>{Object.entries(queues).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>
-        {(["industry","region"] as const).map(k=><select key={k} className={control} aria-label={k==="industry"?"Industry":"State"} value={filter[k]} onChange={e=>change({[k]:e.target.value})}>
+        <select className={control+" max-md:w-full"} aria-label="List" value={filter.queue} onChange={e=>change({queue:e.target.value})}>{Object.entries(queues).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>
+        {(["industry","region"] as const).map(k=><select key={k} className={control+" max-md:flex-1 max-md:basis-32"} aria-label={k==="industry"?"Industry":"State"} value={filter[k]} onChange={e=>change({[k]:e.target.value})}>
         <option value="">{k==="industry"?"All industries":"All states"}</option>{labels(groups,k).map(v=><option key={v} value={v}>{known(v,"Not recorded")}</option>)}</select>)}
         {filtered&&<Button variant="ghost" className="min-h-11 md:min-h-9" onClick={()=>{type("");change({industry:"",region:"",search:""})}}>Clear</Button>}
       </div>
-      <dl className="flex flex-wrap gap-x-6 gap-y-1">{([["picks","websites with a contact"],["leaders","named leaders"],["strong","ready for review"],["uncovered","businesses needing a contact"]] as const).map(([k,v])=>
-        <div key={k} className="flex items-baseline gap-1.5"><dt className="order-2 text-muted-foreground">{v}</dt><dd className="text-base font-semibold tabular-nums">{fmt(sum(scope,k))}</dd></div>)}</dl>
+      {totals("max-md:hidden")}
       <div className="flex flex-wrap items-center gap-x-3"><span className="text-xs text-muted-foreground">Priorities</span><ReadAge asOf={groups[0]?.saved} refreshing={query.isFetching||build.isPending} failed={query.isError}/>{isOverADayOld(groups[0]?.saved)&&<span role="status" className="text-xs text-amber-800 dark:text-amber-300">These priorities missed their nightly update.</span>}</div>
       <section aria-label="Opportunities" className="rounded-xl border" aria-busy={query.isPlaceholderData}>
         {data.items.slice(0,PAGE).map(x=><Entry key={x.kind+x.source_id} x={x}/>)}
         {!data.items.length&&<p className="p-6 text-center text-muted-foreground">{filtered?"Nothing matches these filters.":"Nothing is in this list right now."}</p>}
         {(filter.page!=="0"||data.items.length>PAGE)&&<div className="flex items-center justify-between border-t p-3"><Button variant="outline" className="min-h-11 md:min-h-9" disabled={filter.page==="0"||query.isPlaceholderData} onClick={()=>change({page:String(Number(filter.page)-1)})}>Previous</Button>Page {Number(filter.page)+1}<Button variant="outline" className="min-h-11 md:min-h-9" disabled={data.items.length<=PAGE||query.isPlaceholderData} onClick={()=>change({page:String(Number(filter.page)+1)})}>Next</Button></div>}
       </section>
+      {totals("md:hidden")}
       <details className="rounded-xl border"><summary className="flex min-h-11 cursor-pointer items-center px-4 font-semibold">Totals by {dimension==="industry"?"industry":"state"} ({plural(rows.length,"row")})</summary>
         <div className="space-y-3 px-4 pb-4"><Button variant="outline" size="sm" className="min-h-11 md:min-h-9" onClick={()=>groupBy(dimension==="industry"?"region":"industry")}>{dimension==="industry"?"Show by state":"Show by industry"}</Button>
         <div className="max-h-96 overflow-auto"><table className="w-full text-right tabular-nums"><thead className="sticky top-0 bg-background"><tr>
@@ -135,7 +144,7 @@ export default function MerchantOpportunities(){
           <tbody>{rows.map(r=><tr key={r.label} className="border-t"><td className="p-2 text-left">{known(r.label,"Not recorded")}</td>{fields.filter(k=>k!=="uncovered").map(k=><td key={k} className="p-2">{fmt(sum(r.groups,k))}</td>)}</tr>)}</tbody></table></div>
         <p className="text-xs text-muted-foreground">One contact is counted per website. The last four columns describe those contacts. State comes from the business first, then the contact.</p></div>
       </details>
-      <details className="rounded-xl border p-4"><summary>How priorities work</summary><p>Outstanding requests come first, followed by open tasks. Ready requires verified affiliation and a recently validated business email or direct phone. Missing evidence needs research. Holds take precedence. Volume and industry provide context only. Confirm permissions before contacting anyone.</p></details>
+      <details className="rounded-xl border"><summary className="flex min-h-11 cursor-pointer items-center px-4 font-semibold">How priorities work</summary><p className="max-w-[75ch] px-4 pb-4">Anyone waiting for an answer comes first, then open tasks. Ready for review means the business is confirmed and there is a recently checked email or a direct phone number. Records missing either need research. Anything on hold stays on hold. Card volume and industry are shown for context and do not change the order. Check permission before contacting anyone.</p></details>
     </>}
   </CrmPage>;
 }

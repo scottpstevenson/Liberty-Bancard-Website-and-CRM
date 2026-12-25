@@ -6,27 +6,27 @@ import { activeDestination, libertyNavigation } from "@/lib/liberty-navigation";
 
 export const workflowGuides = [
   {owner:"Matt",area:"Work",title:"Handle an inquiry",steps:[
-    ["Submissions","Check the original request, time received and attachments. Compare the email and business with existing records before creating a contact."],
-    ["Tasks","Open the linked task. Check its source, confirm the owner and set a due date. Ask a manager to route an unassigned request."],
-    ["Contacts","Confirm the contact and record the next action. Keep internal notes separate from merchant messages."]]},
+    ["Submissions","Read the request and its attachments. Look for the same email or business before you add a contact."],
+    ["Tasks","Open the linked task, check who owns it and set a due date. Ask a manager to assign one with no owner."],
+    ["Contacts","Check the contact and record the next step. Notes stay inside Liberty; messages go to the merchant."]]},
   {owner:"Matt",area:"Records",title:"Work with a company",steps:[
-    ["Companies","Search the legal name and DBA. Confirm the location and workspace steward before selecting a match. Check the recorded steward; record creation and business ownership are separate facts."],
-    ["Contacts","Check the contact’s company links and role. If two businesses share an email, leave the association for review."],
-    ["Pipeline","Open the existing opportunity and check the owner before making changes."]]},
+    ["Companies","Search the legal name and the trading name. Check the location and the owner before you pick a match."],
+    ["Contacts","Check which companies the contact is linked to. If two businesses share an email, ask a manager before you link them."],
+    ["Pipeline","Open the deal that is already there and check who owns it before you change it."]]},
   {owner:"Matt",area:"Inbox",title:"Send or log a reply",steps:[
-    ["Conversations","Check the sender, recipient, channel and most recent message. Verify permission to contact the recipient."],
-    ["Email","Review the thread before replying. Check the recorded acceptance or delivery result before retrying. If the result is pending or uncertain, inspect the receipt or ask for help; do not send again."],
-    ["Log a call","For a phone conversation, record the outcome against the correct contact. Saving a call or internal note does not send a message."],
-    ["Tasks","Schedule the next step. Leave the task open if delivery is uncertain."]]},
+    ["Conversations","Read the last message, and check that you may contact this person."],
+    ["Email","Read the whole thread before you reply. If you are not sure an email went out, ask for help. Do not send it again."],
+    ["Log a call","Record how the call went on the right contact. Logging a call sends nothing."],
+    ["Tasks","Set the next step. Leave the task open if you are not sure the message arrived."]]},
   {owner:"Matt",area:"Sales",title:"Move an opportunity",steps:[
-    ["Pipeline","Find the opportunity by business and owner. Open the deal and check the current stage and supporting evidence."],
-    ["Statements","If a statement is required, confirm the file is usable and the review is complete."],
-    ["Pipeline","Choose the stage supported by the evidence. Confirm the changed stage and next action before leaving."]]},
+    ["Pipeline","Find the deal by business or owner, open it and check its stage."],
+    ["Statements","If the deal needs a statement, check that the file opens and its review is finished."],
+    ["Pipeline","Move the deal to its new stage and set the next step."]]},
   {owner:"Matt",area:"Merchants",title:"Onboard a merchant",steps:[
-    ["Applications","Match the application to the winning opportunity. Check the owner, legal entity and missing documents."],
-    ["Document vault","Confirm the files belong to this merchant. Use secure document requests for missing items."],
-    ["Onboarding","Check for an existing handoff before starting another. Escalate ambiguous company, location or account matches to a manager; never infer an association from a shared email."],
-    ["Accounts","Verify the merchant account and boarding status before marking the handoff complete."]]},
+    ["Applications","Match the application to the won deal. Check the owner, legal name and missing documents."],
+    ["Document vault","Check that the files belong to this merchant. Ask for missing ones with a secure document request."],
+    ["Onboarding","Check whether onboarding has already started. If you are not sure which company or location it is, ask a manager."],
+    ["Accounts","Check the merchant account and its boarding status before you mark onboarding finished."]]},
 ];
 
 export function WorkflowHelp({role,openTour}:{role:string;openTour:()=>void}) {
@@ -37,18 +37,18 @@ export function WorkflowHelp({role,openTour}:{role:string;openTour:()=>void}) {
     <DialogTrigger asChild><Button size="icon" variant="ghost" aria-label="Workflow guides and tour" title="Workflow guides and tour" data-testid="button-tour-help"><HelpCircle className="h-4 w-4"/></Button></DialogTrigger>
     <DialogContent className="crm-workflow-help max-h-[85dvh] overflow-y-auto sm:max-w-xl">
       <DialogHeader><DialogTitle>Workflow guides</DialogTitle>
-        <DialogDescription>Guidance for this workflow, with links limited to your available workspaces. Confirm your team’s policy before taking an action.</DialogDescription>
+        <DialogDescription>Short steps for common jobs. Each link opens the page.</DialogDescription>
       </DialogHeader>
       <div className="divide-y">
         {workflowGuides.filter(guide=>guide.steps.some(([label])=>links.has(label))).map(guide=><details key={guide.area} open={guide.area===current.area} className="py-2">
-          <summary className="cursor-pointer py-2 font-semibold">{guide.title}</summary>
-          <p className="mb-3 text-xs text-muted-foreground">Guide owner: {guide.owner} · Version 3 · Updated December 23, 2026.</p>
+          <summary className="flex min-h-11 cursor-pointer list-item items-center py-2.5 font-semibold">{guide.title}</summary>
           <ol className="list-decimal space-y-3 pl-5 text-sm">{guide.steps.map(([label,copy],i)=>links.has(label)?
-            <li key={i}><DialogClose asChild><Link href={links.get(label)!} className="inline-flex items-center gap-1 font-medium text-primary underline">{label}<ArrowUpRight size={14}/></Link></DialogClose>
+            <li key={i}><DialogClose asChild><Link href={links.get(label)!} className="inline-flex min-h-11 items-center gap-1 font-medium sm:min-h-0 text-primary underline">{label}<ArrowUpRight size={14}/></Link></DialogClose>
               <p className="mt-1 text-muted-foreground">{copy}</p></li>:null)}</ol>
+          <p className="mt-3 text-xs text-muted-foreground">Guide owner: {guide.owner} · Version 4 · Updated December 25, 2026.</p>
         </details>)}
       </div>
-      <DialogClose asChild><Button onClick={openTour} variant="outline">Replay onboarding tour</Button></DialogClose>
+      <DialogClose asChild><Button onClick={openTour} variant="outline">Replay tour</Button></DialogClose>
     </DialogContent>
   </Dialog>;
 }

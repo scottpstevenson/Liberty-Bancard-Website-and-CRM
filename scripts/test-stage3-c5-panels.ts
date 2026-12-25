@@ -73,7 +73,11 @@ try{
   // ── Permissions: real registered inventory ──
   await b.navigate("/dashboard/permissions");
   await until(async()=>await count('[data-testid="page-permissions"]')>0,"permissions page");
-  await until(async()=>await count('[data-testid^="row-route-"]')>0||await count('[data-testid="permissions-error"]')>0,"permissions rows or error");
+  await until(async()=>await count('[data-testid="table-role-summary"] tbody tr')>0||await count('[data-testid="permissions-error"]')>0,"role summary or error");
+  check(await count('[data-testid^="row-area-"]')>0,"permissions opens on a plain summary of what each role can use");
+  check(await count('[data-testid^="row-route-"]')===0,"the server address list stays closed until asked for");
+  await b.click('[data-testid="permissions-technical"] summary');
+  await until(async()=>await count('[data-testid^="row-route-"]')>0,"permissions rows");
   const permRows=await count('[data-testid^="row-route-"]');
   const permText=await b.evaluate(`document.querySelector('[data-testid="text-route-count"]')?.innerText||document.querySelector('[data-testid="text-permissions-summary"]')?.innerText||''`) as string;
   measurements.permissions={rows:permRows,summary:permText};

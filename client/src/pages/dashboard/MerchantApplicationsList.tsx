@@ -20,8 +20,9 @@ import {
   MapPin, Landmark, ClipboardCheck, Paperclip, ExternalLink, History, MailCheck,
   AlertTriangle, GitFork, Pencil, Save, X,
 } from "lucide-react";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { PageHeader, CrmPage } from "@/components/crm/CrmPresentation";
-import { formatBusinessDate, formatMoney, formatPhone } from "@shared/crm-format";
+import { formatBusinessDate, formatMoney, formatPhone, plural } from "@shared/crm-format";
 import { formatBusinessDateTime } from "@shared/business-time";
 import { ViewSelect } from "@/components/crm/ViewSelect";
 import { plainError } from "@/lib/report-error";
@@ -37,7 +38,7 @@ const STATUS_TABS = [
   { value: "under_review", label: "Under review" },
   { value: "approved", label: "Approved" },
   { value: "declined", label: "Declined" },
-  { value: "draft", label: "Draft + in progress" },
+  { value: "draft", label: "Not submitted" },
   { value: "withdrawn", label: "Withdrawn" },
 ];
 
@@ -178,6 +179,7 @@ function ApplicationDetailView({
   const [showRequestInfo, setShowRequestInfo] = useState(false);
   const [declineReason, setDeclineReason] = useState("");
   const [showDecline, setShowDecline] = useState(false);
+  const [showApprove, setShowApprove] = useState(false);
   const [isEditMode, setIsEditMode] = useState(false);
   const [editFields, setEditFieldsApp] = useState({
     legalBusinessName: application.legalBusinessName || "",
@@ -353,7 +355,7 @@ function ApplicationDetailView({
       return res.json();
     },
     onSuccess: () => {
-      toast({ title: "Welcome email sent", description: "The merchant portal welcome email has been resent." });
+      toast({ title: "Welcome email sent", description: "The merchant was sent the portal welcome email again." });
       setCooldownSeconds(300);
       refetchWelcomeStatus();
       queryClient.invalidateQueries({ queryKey: ["/api/merchant-profiles", merchantProfile?.id, "welcome-email-history"] });
@@ -398,12 +400,12 @@ function ApplicationDetailView({
     mutationFn: () => apiRequest("POST", `/api/merchant-applications/${application.id}/send-esign`, {}),
     onSuccess: () => {
       // The request is queued; the provider send happens in the background and may fail or be held.
-      toast({ title: "E-sign request queued", description: "It has been queued for delivery. Delivery is not confirmed yet — check the e-sign state below." });
+      toast({ title: "Signature request waiting to send", description: "The line under the button changes when it has been sent." });
       queryClient.invalidateQueries({ queryKey: ["/api/merchant-applications", application.id, "esign-status"] });
       queryClient.invalidateQueries({ queryKey: ["/api/merchant-applications"] });
     },
     onError: (err: any) => {
-      toast({ title: "E-sign was not queued", description: plainError(err), variant: "destructive" });
+      toast({ title: "The signature request was not saved", description: plainError(err), variant: "destructive" });
     },
   });
 
@@ -422,9 +424,9 @@ function ApplicationDetailView({
       if (!ok) {
         toast({ title: "Signing status could not be checked", description: "The signing service could not be reached. Nothing here was changed.", variant: "destructive" });
       } else if (body.reason === "no_provider_document") {
-        toast({ title: "Nothing to refresh", description: "No e-sign document has been recorded for this application yet." });
+        toast({ title: "Nothing to refresh", description: "No signature request has been sent for this application yet." });
       } else if (body.status === "signed") {
-        toast({ title: "Signed", description: "The provider reports the document is signed." });
+        toast({ title: "Signed", description: "The signing service says the document is signed." });
       } else {
         toast({ title: "Not signed yet", description: "The signing service says the document is still waiting for a signature." });
       }
@@ -435,14 +437,14 @@ function ApplicationDetailView({
   const esignInFlight = !!esignStatus && ["queued", "sending", "sent"].includes(esignStatus.sendState);
   const esignSigned = esignStatus?.status === "signed";
   const esignStateLabel = esignStatusUnavailable
-    ? "E-sign state unavailable"
-    : !esignStatus ? "Loading e-sign state…"
+    ? "Signature status could not be loaded"
+    : !esignStatus ? "Loading signature status…"
     : esignSigned ? "Signed"
-    : esignStatus.sendState === "queued" ? "Queued — not yet delivered"
-    : esignStatus.sendState === "sending" ? "Sending — outcome not yet confirmed"
-    : esignStatus.sendState === "sent" ? "Sent — awaiting signature"
-    : esignStatus.sendState === "failed" ? "Last send failed — can be requeued"
-    : "Not requested";
+    : esignStatus.sendState === "queued" ? "Waiting to send"
+    : esignStatus.sendState === "sending" ? "Sending, not confirmed yet"
+    : esignStatus.sendState === "sent" ? "Sent, waiting for signature"
+    : esignStatus.sendState === "failed" ? "The last request was not sent"
+    : "Not asked yet";
 
   const handleStartReview = async () => {
     try {
@@ -456,7 +458,7 @@ function ApplicationDetailView({
   const handleApprove = async () => {
     try {
       await updateMutation.mutateAsync({ status: "approved" });
-      toast({ title: "Application approved", description: "The decision is saved and an approval email to the merchant is queued. It is not confirmed as sent." });
+      toast({ title: "Application approved", description: "An approval email to the merchant is waiting to send." });
       onClose();
     } catch {
       toast({ title: "The application was not approved", description: "Someone may have changed it. Reload and try again.", variant: "destructive" });
@@ -469,7 +471,7 @@ function ApplicationDetailView({
         status: "declined",
         declineReason: declineReason.trim() || null,
       });
-      toast({ title: "Application declined", description: "The decision is saved and a decline email to the merchant is queued. It is not confirmed as sent." });
+      toast({ title: "Application declined", description: "A decline email to the merchant is waiting to send." });
       setShowDecline(false);
       setDeclineReason("");
       onClose();
@@ -481,7 +483,7 @@ function ApplicationDetailView({
   const handleRequestInfo = async () => {
     const trimmed = requestInfoNote.trim();
     if (!trimmed) {
-      toast({ title: "Note required", description: "Please add a note describing what's needed.", variant: "destructive" });
+      toast({ title: "Write a note first", description: "Say what is missing.", variant: "destructive" });
       return;
     }
     try {
@@ -490,7 +492,7 @@ function ApplicationDetailView({
         underwritingStatus: "documents_needed",
         underwritingNotes: trimmed,
       });
-      toast({ title: "Note added", description: "Underwriting note saved to the application history." });
+      toast({ title: "Note added", description: "It is in the application history below." });
       setRequestInfoNote("");
       setShowRequestInfo(false);
     } catch {
@@ -499,6 +501,11 @@ function ApplicationDetailView({
   };
 
   const handleSaveEditFields = async () => {
+    const badEmail = [["owner email", editFields.ownerEmail], ["business email", editFields.businessEmail]].find(([, v]) => v.trim() && !/^\S+@\S+\.\S+$/.test(v.trim()));
+    if (badEmail) {
+      toast({ title: `Check the ${badEmail[0]}`, description: "It should look like name@business.com.", variant: "destructive" });
+      return;
+    }
     try {
       // Send null for cleared optional fields so storage persists the clear.
       const payload: Record<string, unknown> = {
@@ -512,7 +519,7 @@ function ApplicationDetailView({
       // Only send a status when it actually changes (and only legal moves are offered).
       if (editFields.status && editFields.status !== application.status) payload.status = editFields.status;
       await updateMutation.mutateAsync(payload as Partial<MerchantApplication>);
-      toast({ title: "Application updated", description: "Changes saved successfully." });
+      toast({ title: "Changes saved" });
       setIsEditMode(false);
     } catch {
       toast({ title: "The changes were not saved", description: "Someone may have changed this application. Reload and try again.", variant: "destructive" });
@@ -533,7 +540,7 @@ function ApplicationDetailView({
   const statusOptions = [currentStatus, ...Array.from(STATUS_TRANSITIONS[currentStatus] ?? [])];
 
   return (
-    <div className="space-y-6" data-testid="application-detail-view">
+    <CrmPage className="space-y-5" data-testid="application-detail-view">
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
           <Button variant="ghost" size="sm" onClick={onClose} className="mb-2 -ml-2" data-testid="button-back-to-list">
@@ -548,7 +555,7 @@ function ApplicationDetailView({
             <span className="text-xs text-muted-foreground">
               {application.submittedAt
                 ? `Submitted ${formatDate(application.submittedAt)}`
-                : `Draft started ${formatDate(application.createdAt)} · not submitted`}
+                : `Draft started ${formatDate(application.createdAt)} and not submitted`}
             </span>
           </div>
         </div>
@@ -585,7 +592,7 @@ function ApplicationDetailView({
                     size="sm"
                     onClick={() => esignMutation.mutate()}
                     disabled={esignMutation.isPending || esignInFlight || esignSigned || !esignStatus || application.status === "draft"}
-                    title={application.status === "draft" ? "A draft application is not submitted, so it cannot be sent for e-signature." : undefined}
+                    title={application.status === "draft" ? "The merchant must submit the application first." : undefined}
                     data-testid="button-send-esign"
                   >
                     {esignMutation.isPending ? (
@@ -593,7 +600,7 @@ function ApplicationDetailView({
                     ) : (
                       <SendHorizonal className="w-4 h-4 mr-2" />
                     )}
-                    {esignStatus?.sendState === "failed" ? "Requeue E-Sign" : "Request E-Sign"}
+                    {esignStatus?.sendState === "failed" ? "Ask for signature again" : "Ask for signature"}
                   </Button>
                   {esignStatus?.providerDocumentRecorded && !esignSigned && (
                     <Button
@@ -603,7 +610,7 @@ function ApplicationDetailView({
                       disabled={esignRefreshMutation.isPending}
                       data-testid="button-refresh-esign"
                     >
-                      {esignRefreshMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : "Check provider"}
+                      {esignRefreshMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : "Check signature"}
                     </Button>
                   )}
                 </div>
@@ -626,7 +633,7 @@ function ApplicationDetailView({
               {canDecide && (
               <Button
                 size="sm"
-                onClick={handleApprove}
+                onClick={() => setShowApprove(true)}
                 disabled={updateMutation.isPending}
                 data-testid="button-approve-application"
               >
@@ -674,8 +681,8 @@ function ApplicationDetailView({
                   <MailCheck className="w-4 h-4 mr-2" />
                 )}
                 {cooldownSeconds > 0
-                  ? `Retry in ${formatCooldown(cooldownSeconds)}`
-                  : "Resend Welcome Email"}
+                  ? `Wait ${formatCooldown(cooldownSeconds)}`
+                  : "Send welcome email again"}
               </Button>
               {welcomeStatus?.lastSentAt && (
                 <span className="text-xs text-muted-foreground" data-testid="text-last-welcome-sent">
@@ -686,6 +693,19 @@ function ApplicationDetailView({
           )}
         </div>
       </div>
+
+      <AlertDialog open={showApprove} onOpenChange={setShowApprove}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Approve this application?</AlertDialogTitle>
+            <AlertDialogDescription>{businessName} is marked approved and an approval email to the merchant is prepared. This cannot be undone here.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={handleApprove} data-testid="button-confirm-approve">Approve application</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* ── Inline Field Edit Form ─────────────────────────────────────────── */}
       {isEditMode && (
@@ -709,7 +729,7 @@ function ApplicationDetailView({
                   id="edit-dba"
                   value={editFields.dba}
                   onChange={(e) => setEditFieldsApp((p) => ({ ...p, dba: e.target.value }))}
-                  placeholder="Doing business as..."
+                  placeholder="Name customers see"
                   data-testid="input-edit-app-dba"
                 />
               </div>
@@ -770,6 +790,9 @@ function ApplicationDetailView({
                     ))}
                   </UISelectContent>
                 </UISelect>
+                {editFields.status !== application.status && ["approved", "declined"].includes(editFields.status) && (
+                  <p className="text-sm text-muted-foreground">Saving this status also prepares an email to the merchant.</p>
+                )}
               </div>
             </div>
             <div className="flex gap-2 pt-2">
@@ -801,10 +824,11 @@ function ApplicationDetailView({
       {showDecline && (
         <Card data-testid="card-decline-reason">
           <CardContent className="p-4 space-y-3">
-            <Label htmlFor="decline-reason">Reason (optional; the merchant sees it in the decline email)</Label>
+            <Label htmlFor="decline-reason">Reason (optional). The merchant sees it in the decline email.</Label>
             <Textarea
               id="decline-reason"
-              placeholder="e.g. Unable to verify business documentation, prohibited industry, etc."
+              placeholder="For example, we could not verify the business documents"
+              autoFocus
               value={declineReason}
               onChange={(e) => setDeclineReason(e.target.value)}
               data-testid="input-decline-reason"
@@ -819,7 +843,7 @@ function ApplicationDetailView({
                 data-testid="button-confirm-decline"
               >
                 {updateMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
-                Decline and queue the email
+                Decline application
               </Button>
               <Button size="sm" variant="ghost" onClick={() => setShowDecline(false)} data-testid="button-cancel-decline">
                 Cancel
@@ -832,10 +856,11 @@ function ApplicationDetailView({
       {showRequestInfo && (
         <Card data-testid="card-request-info">
           <CardContent className="p-4 space-y-3">
-            <Label htmlFor="request-info-note">What is missing? (an internal note; the merchant is not contacted)</Label>
+            <Label htmlFor="request-info-note">What is missing? This is an internal note; the merchant is not contacted.</Label>
             <Textarea
               id="request-info-note"
-              placeholder="Describe what additional information or documents are needed..."
+              placeholder="For example, a voided check"
+              autoFocus
               value={requestInfoNote}
               onChange={(e) => setRequestInfoNote(e.target.value)}
               data-testid="input-request-info-note"
@@ -898,7 +923,7 @@ function ApplicationDetailView({
           <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-4 space-y-3" data-testid="section-risk-relationships">
             <div className="flex items-center gap-2 text-sm font-semibold text-destructive">
               <AlertTriangle className="w-4 h-4 shrink-0" />
-              Risk Relationships Detected ({riskRelationships.length})
+              Linked to a risky record ({riskRelationships.length})
             </div>
             <div className="space-y-2">
               {riskRelationships.map((rel) => (
@@ -908,8 +933,8 @@ function ApplicationDetailView({
                     <span className="text-xs font-semibold text-foreground capitalize">
                       {rel.relationshipType.replace(/_/g, " ")}
                     </span>
-                    <span className="text-xs text-muted-foreground">→ {rel.counterpartyName}</span>
-                    <Badge variant="destructive" className="text-xs ml-auto">{Math.round(rel.confidence * 100)}%</Badge>
+                    <span className="text-xs text-muted-foreground">{rel.counterpartyName}</span>
+                    <Badge variant="destructive" className="text-xs ml-auto">{Math.round(rel.confidence * 100)}% sure</Badge>
                   </div>
                   {rel.riskReason && (
                     <p className="text-xs text-muted-foreground pl-5">{rel.riskReason}</p>
@@ -981,7 +1006,7 @@ function ApplicationDetailView({
                           <p className="text-xs text-muted-foreground">
                             Sent via {methodLabel}
                             {details?.triggeredBy && (
-                              <> · by <span className="font-medium">{details.triggeredBy}</span>
+                              <> by <span className="font-medium">{details.triggeredBy}</span>
                               {details.triggeredByRole && ` (${details.triggeredByRole})`}</>
                             )}
                           </p>
@@ -1063,7 +1088,7 @@ function ApplicationDetailView({
           )}
         </div>
       </div>
-    </div>
+    </CrmPage>
   );
 }
 
@@ -1117,7 +1142,7 @@ export function MerchantApplicationsPanel({basePath="/dashboard/merchant-applica
   }
 
   return (
-    <CrmPage className="space-y-6" data-testid="merchant-applications-list">
+    <CrmPage className="space-y-4" data-testid="merchant-applications-list">
       <PageHeader
         title="Merchant applications"
         testId="text-merchant-applications-header"
@@ -1133,7 +1158,7 @@ export function MerchantApplicationsPanel({basePath="/dashboard/merchant-applica
         <div className="relative flex-1 min-w-48">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
           <Input
-            placeholder="Search by business name or email..."
+            placeholder="Search by business name or email"
             aria-label="Search applications by business name or email"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -1163,16 +1188,15 @@ export function MerchantApplicationsPanel({basePath="/dashboard/merchant-applica
           Includes saved drafts and applications still being filled in.
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground" data-testid="application-record-scope">
+      <div className="flex flex-wrap items-center gap-x-1 text-sm text-muted-foreground" data-testid="application-record-scope">
         <span>
           {recordScope === "production"
-            ? "Real merchants only. Test records, archived records and applications without a reviewed contact are left out."
-            : "Showing every application, including test, archived and unreviewed ones."}
-          {recordScope === "production" && hiddenByClass > 0 && ` ${hiddenByClass} hidden by this filter.`}
+            ? hiddenByClass > 0 ? `${plural(hiddenByClass, "application")} hidden: a test, archived or unreviewed contact.` : "Test, archived and unreviewed contacts are hidden."
+            : "Showing every application, including test, archived and unreviewed contacts."}
         </span>
-        <Button variant="ghost" size="sm" className="px-2 text-xs text-primary underline underline-offset-4" onClick={() => setRecordScope(v => v === "production" ? "all" : "production")}
+        <Button variant="ghost" size="sm" className="min-h-11 px-2 text-sm text-primary underline underline-offset-4" onClick={() => setRecordScope(v => v === "production" ? "all" : "production")}
           data-testid="button-toggle-application-record-scope">
-          {recordScope === "production" ? "Show all applications" : "Show real merchants only"}
+          {recordScope === "production" ? "Show them" : "Hide them"}
         </Button>
       </div>
 
@@ -1197,24 +1221,24 @@ export function MerchantApplicationsPanel({basePath="/dashboard/merchant-applica
               {!denied && <Button variant="outline" className="min-h-11" onClick={() => refetch()} data-testid="button-retry-applications">Retry</Button>}
             </div>
           ) : applications.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-16 gap-3 text-muted-foreground" data-testid="empty-applications">
+            <div className="flex flex-col items-center justify-center px-4 py-16 gap-3 text-center text-muted-foreground" data-testid="empty-applications">
               <FileText className="w-10 h-10" />
               <p className="text-sm font-medium">No applications found</p>
               <p className="text-xs">
                 {search || statusFilter !== "all"
-                  ? "No application matches these filters."
-                  : "Merchant applications will appear here once submitted."}
+                  ? "Change the search or status to see more."
+                  : "An application appears here when a merchant starts one from the website or a link you sent."}
               </p>
             </div>
           ) : (
-            <Table className="max-md:block max-md:[&_tbody]:block max-md:[&_tr]:block max-md:[&_tr]:p-3 max-md:[&_td]:block max-md:[&_td]:p-1 md:[&_td]:py-1.5">
-              <TableHeader className="max-md:sr-only">
+            <Table className="md:[&_td]:py-1.5">
+              <TableHeader>
                 <TableRow>
                   <TableHead>Business</TableHead>
                   <TableHead>Contact</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Submitted</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
+                  <TableHead className="text-right"><span className="sr-only">Actions</span></TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -1262,15 +1286,19 @@ export function MerchantApplicationsPanel({basePath="/dashboard/merchant-applica
                         </span>
                       </TableCell>
                       <TableCell className="text-right">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={(e) => { e.stopPropagation(); setSelectedApp(app); }}
-                          data-testid={`button-review-${app.id}`}
-                        >
-                          Review
-                        </Button>
-                        <IntakeRecordActions kind="merchants" id={String(app.id)} />
+                        <div className="flex items-center justify-end gap-2">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="min-h-11"
+                            aria-label={`Open the application from ${businessName}`}
+                            onClick={(e) => { e.stopPropagation(); setSelectedApp(app); }}
+                            data-testid={`button-review-${app.id}`}
+                          >
+                            Open
+                          </Button>
+                          <IntakeRecordActions kind="merchants" id={String(app.id)} />
+                        </div>
                       </TableCell>
                     </TableRow>
                   );
@@ -1280,10 +1308,10 @@ export function MerchantApplicationsPanel({basePath="/dashboard/merchant-applica
           )}
           {!isError && total > LIST_PAGE_SIZE && (
             <div className="flex items-center justify-between gap-2 p-3" data-testid="pager-applications">
-              <span className="text-xs text-muted-foreground">Page {listPage + 1} of {Math.ceil(total / LIST_PAGE_SIZE)} · {total} total</span>
+              <span className="text-xs text-muted-foreground">Page {listPage + 1} of {Math.ceil(total / LIST_PAGE_SIZE)}</span>
               <div className="flex gap-2">
-                <Button variant="outline" size="sm" disabled={listPage <= 0} onClick={() => setListPage((p) => Math.max(0, p - 1))} data-testid="pager-applications-prev">Previous</Button>
-                <Button variant="outline" size="sm" disabled={(listPage + 1) * LIST_PAGE_SIZE >= total} onClick={() => setListPage((p) => p + 1)} data-testid="pager-applications-next">Next</Button>
+                <Button variant="outline" size="sm" className="min-h-11" disabled={listPage <= 0} onClick={() => setListPage((p) => Math.max(0, p - 1))} data-testid="pager-applications-prev">Previous</Button>
+                <Button variant="outline" size="sm" className="min-h-11" disabled={(listPage + 1) * LIST_PAGE_SIZE >= total} onClick={() => setListPage((p) => p + 1)} data-testid="pager-applications-next">Next</Button>
               </div>
             </div>
           )}

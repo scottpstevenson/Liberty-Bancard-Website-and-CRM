@@ -8,9 +8,13 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Loader2, Mail } from "lucide-react";
-import { apiRequest, queryClient, parseApiRequestError } from "@/lib/queryClient";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
+import { TechnicalDetails } from "@/components/crm/TechnicalDetails";
+import { humanErrorMessage } from "@/lib/api-error";
 import { useToast } from "@/hooks/use-toast";
 import { WEBSITE_EMAIL_STATUS_KEY, type WebsiteEmailStatus } from "@/components/dashboard/WebsiteEmailLaneCard";
+import { plainLabel } from "@/lib/plain-label";
 import { PROGRAM_LABELS, WEBSITE_SOURCE_LABELS } from "@/lib/website-email-reasons";
 import { inlineEmailLogo, loadEmailLogoDataUri } from "@/lib/email-preview-logo";
 
@@ -60,28 +64,26 @@ export function WebsiteWarmRevisionsPanel({ canControl, sequences }: { canContro
   });
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: WEBSITE_EMAIL_STATUS_KEY });
-  const fail = (title: string) => (e: Error) => {
-    const code = parseApiRequestError(e.message).code;
-    toast({ title, description: code ?? e.message, variant: "destructive" });
-  };
+  const [retireId, setRetireId] = useState<number | null>(null);
+  const fail = (title: string) => (e: Error) => { toast({ title, description: humanErrorMessage(e), variant: "destructive" }); };
 
   const create = useMutation({
     mutationFn: async () => (await apiRequest("POST", "/api/admin/website-email/revisions", { sequenceId: Number(sequenceId), program })).json(),
     onSuccess: (r: { created?: boolean; unsupported?: unknown[] }) => {
-      toast({ title: r.created ? "Frozen copy created" : "An identical frozen copy already exists", description: "The source sequence was not changed." });
+      toast({ title: r.created ? "Copy created" : "The same copy already exists", description: "The original sequence was not changed." });
       refresh();
     },
-    onError: fail("Could not create the frozen copy"),
+    onError: fail("Copy not created"),
   });
   const approve = useMutation({
     mutationFn: async (id: number) => (await apiRequest("POST", `/api/admin/website-email/revisions/${id}/approve`, {})).json(),
-    onSuccess: () => { toast({ title: "Revision approved", description: "It can be mapped to a source. Nothing is sent." }); refresh(); },
-    onError: fail("Could not approve the revision"),
+    onSuccess: () => { toast({ title: "Copy approved", description: "It can now be linked to a website form. Nothing is sent." }); refresh(); },
+    onError: fail("Copy not approved"),
   });
   const retire = useMutation({
     mutationFn: async (id: number) => (await apiRequest("POST", `/api/admin/website-email/revisions/${id}/retire`, {})).json(),
-    onSuccess: () => { toast({ title: "Revision retired" }); refresh(); },
-    onError: fail("Could not retire the revision"),
+    onSuccess: () => { setRetireId(null); toast({ title: "Copy retired" }); refresh(); },
+    onError: fail("Copy not retired"),
   });
 
   const mapping = data?.lane.sourceProgramMap ?? {};
@@ -95,9 +97,9 @@ export function WebsiteWarmRevisionsPanel({ canControl, sequences }: { canContro
           <CardTitle className="text-base">Website follow-up content</CardTitle>
         </div>
         <CardDescription>
-          Email-only frozen copies of your sequences for the website follow-up lane. A copy changes nothing about the sequence it came from, which stays paused.
-          Mapping a copy to a form is done on the{" "}
-          <Link href="/dashboard/outbound-readiness" className="underline">Outbound readiness page</Link>.
+          Copies of your sequences for people who fill in a website form. A copy is email only and never changes the sequence it came from.
+          Choose which form uses a copy on{" "}
+          <Link href="/dashboard/outbound-readiness" className="underline">Outbound readiness</Link>.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -108,44 +110,44 @@ export function WebsiteWarmRevisionsPanel({ canControl, sequences }: { canContro
         ) : (
           <>
             <div data-testid="list-website-source-mapping">
-              <p className="text-sm font-medium">Mapped to forms</p>
+              <p className="text-sm font-medium">Used by forms</p>
               {mappedRows.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No form is mapped. The lane has nothing to send for any request.</p>
+                <p className="text-sm text-muted-foreground">No form is mapped to a copy, so nothing is sent after a website request.</p>
               ) : (
                 <ul className="text-sm">
                   {mappedRows.map((r) => (
-                    <li key={`${r.source}-${r.program}`}>{WEBSITE_SOURCE_LABELS[r.source] ?? r.source}: {r.program === "nurture" ? "nurture" : "requested follow-up"} uses revision {r.id}</li>
+                    <li key={`${r.source}-${r.program}`}>{WEBSITE_SOURCE_LABELS[r.source] ?? r.source}: {r.program === "nurture" ? "nurture" : "requested follow-up"} uses copy {r.id}</li>
                   ))}
                 </ul>
               )}
             </div>
 
             {data.warmRevisions.length === 0 ? (
-              <p className="text-sm text-muted-foreground" data-testid="text-no-warm-revisions">No frozen copies yet.</p>
+              <p className="text-sm text-muted-foreground" data-testid="text-no-warm-revisions">No copies yet.</p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm" data-testid="table-warm-revisions">
                   <thead>
                     <tr className="border-b text-left text-xs text-muted-foreground">
-                      <th className="py-1 pr-3 font-medium">Revision</th>
-                      <th className="py-1 pr-3 font-medium">Program</th>
-                      <th className="py-1 pr-3 font-medium">State</th>
+                      <th className="py-1 pr-3 font-medium">Copy</th>
+                      <th className="py-1 pr-3 font-medium">Used for</th>
+                      <th className="py-1 pr-3 font-medium">Status</th>
                       <th className="py-1 pr-3 font-medium">Steps</th>
-                      <th className="py-1 pr-3 font-medium">Source sequence</th>
+                      <th className="py-1 pr-3 font-medium">Copied from</th>
                       <th className="py-1 font-medium"><span className="sr-only">Actions</span></th>
                     </tr>
                   </thead>
                   <tbody>
                     {data.warmRevisions.map((r) => (
                       <tr key={r.id} className="border-b align-middle" data-testid={`row-warm-revision-${r.id}`}>
-                        <td className="py-1 pr-3 font-mono">{r.id}</td>
+                        <td className="py-1 pr-3 tabular-nums">{r.id}</td>
                         <td className="py-1 pr-3">{r.program === "nurture" ? "Nurture" : "Requested follow-up"}</td>
-                        <td className="py-1 pr-3"><Badge variant={r.state === "approved" ? "default" : "secondary"} className="text-xs">{STATE_LABEL[r.state] ?? r.state}</Badge></td>
+                        <td className="py-1 pr-3"><Badge variant={r.state === "approved" ? "default" : "secondary"} className="text-xs">{STATE_LABEL[r.state] ?? plainLabel(r.state)}</Badge></td>
                         <td className="py-1 pr-3">
                           {r.steps} email{r.steps === 1 ? "" : "s"}
-                          {r.unsupportedSteps > 0 && <span className="ml-1 text-destructive" data-testid={`text-unsupported-${r.id}`}>({r.unsupportedSteps} unsupported)</span>}
+                          {r.unsupportedSteps > 0 && <span className="ml-1 text-destructive" data-testid={`text-unsupported-${r.id}`}>({r.unsupportedSteps} unsupported {r.unsupportedSteps === 1 ? "step" : "steps"})</span>}
                         </td>
-                        <td className="py-1 pr-3">{sequences.find((s) => s.id === r.sourceSequenceId)?.name ?? (r.sourceSequenceId ? `#${r.sourceSequenceId}` : "none")}</td>
+                        <td className="py-1 pr-3">{sequences.find((s) => s.id === r.sourceSequenceId)?.name ?? (r.sourceSequenceId ? "A sequence you cannot open" : "Not recorded")}</td>
                         <td className="py-1">
                           <div className="flex flex-wrap justify-end gap-2">
                             <Button size="sm" variant="outline" className="min-h-11" onClick={() => setPreviewId(r.id)} data-testid={`button-preview-revision-${r.id}`}>Preview</Button>
@@ -153,7 +155,7 @@ export function WebsiteWarmRevisionsPanel({ canControl, sequences }: { canContro
                               <Button size="sm" className="min-h-11" disabled={r.unsupportedSteps > 0 || approve.isPending} onClick={() => approve.mutate(r.id)} data-testid={`button-approve-revision-${r.id}`}>Approve</Button>
                             )}
                             {canControl && r.state !== "retired" && (
-                              <Button size="sm" variant="outline" className="min-h-11" disabled={retire.isPending} onClick={() => retire.mutate(r.id)} data-testid={`button-retire-revision-${r.id}`}>Retire</Button>
+                              <Button size="sm" variant="outline" className="min-h-11" disabled={retire.isPending} onClick={() => setRetireId(r.id)} data-testid={`button-retire-revision-${r.id}`}>Retire</Button>
                             )}
                           </div>
                         </td>
@@ -166,10 +168,10 @@ export function WebsiteWarmRevisionsPanel({ canControl, sequences }: { canContro
 
             {canControl ? (
               <div className="space-y-3 border-t pt-4" data-testid="section-create-warm-revision">
-                <p className="text-sm font-medium">Create a frozen copy</p>
+                <p className="text-sm font-medium">Make a copy</p>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="space-y-1">
-                    <Label htmlFor="warm-source-sequence">Source sequence</Label>
+                    <Label htmlFor="warm-source-sequence">Sequence to copy</Label>
                     <Select value={sequenceId} onValueChange={setSequenceId}>
                       <SelectTrigger id="warm-source-sequence" className="min-h-11" data-testid="select-warm-source-sequence"><SelectValue placeholder="Choose a sequence" /></SelectTrigger>
                       <SelectContent>
@@ -178,7 +180,7 @@ export function WebsiteWarmRevisionsPanel({ canControl, sequences }: { canContro
                     </Select>
                   </div>
                   <div className="space-y-1">
-                    <Label htmlFor="warm-program">Program</Label>
+                    <Label htmlFor="warm-program">Use it for</Label>
                     <Select value={program} onValueChange={(v) => setProgram(v as typeof program)}>
                       <SelectTrigger id="warm-program" className="min-h-11" data-testid="select-warm-program"><SelectValue /></SelectTrigger>
                       <SelectContent>
@@ -188,9 +190,9 @@ export function WebsiteWarmRevisionsPanel({ canControl, sequences }: { canContro
                     </Select>
                   </div>
                 </div>
-                <p className="text-xs text-muted-foreground">{PROGRAM_LABELS[program]}. SMS, call and other non-email steps are listed as unsupported and block approval.</p>
+                <p className="text-xs text-muted-foreground">{PROGRAM_LABELS[program]}. Text messages, calls and tasks cannot be used here. A copy that has them cannot be approved.</p>
                 <Button className="min-h-11" disabled={!sequenceId || create.isPending} onClick={() => create.mutate()} data-testid="button-create-warm-revision">
-                  {create.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}Create frozen copy
+                  {create.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}Create copy
                 </Button>
               </div>
             ) : (
@@ -200,11 +202,13 @@ export function WebsiteWarmRevisionsPanel({ canControl, sequences }: { canContro
         )}
       </CardContent>
 
+      <ConfirmDialog open={retireId !== null} title={`Retire copy ${retireId}?`} description="Website forms can no longer use it. The sequence it came from is not changed. You can make a new copy at any time."
+        confirmLabel="Retire copy" destructive busy={retire.isPending} onConfirm={() => retireId !== null && retire.mutate(retireId)} onClose={() => setRetireId(null)} testId="dialog-retire-revision" />
       <Dialog open={previewId !== null} onOpenChange={(o) => { if (!o) setPreviewId(null); }}>
         <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto" data-testid="dialog-warm-revision-preview">
           <DialogHeader>
-            <DialogTitle>Revision {previewId} preview</DialogTitle>
-            <DialogDescription>{preview.data?.note ?? "Rendered with a sample contact."}</DialogDescription>
+            <DialogTitle>Preview of copy {previewId}</DialogTitle>
+            <DialogDescription>{preview.data?.note ?? "Shown with a sample contact."}</DialogDescription>
           </DialogHeader>
           {preview.isLoading ? (
             <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
@@ -214,10 +218,10 @@ export function WebsiteWarmRevisionsPanel({ canControl, sequences }: { canContro
             <div className="space-y-5">
               {preview.data.unsupportedSteps.length > 0 && (
                 <div className="rounded-md border border-destructive/50 p-3 text-sm" data-testid="list-warm-unsupported-steps">
-                  <p className="font-medium">Steps that cannot be sent by this lane (approval is blocked):</p>
+                  <p className="font-medium">These steps cannot be used here, so this copy cannot be approved:</p>
                   <ul className="list-disc pl-5">
                     {preview.data.unsupportedSteps.map((u) => (
-                      <li key={u.stepOrder}>Step {u.stepOrder}: {u.actionType}, {UNSUPPORTED_LABEL[u.reason] ?? u.reason}</li>
+                      <li key={u.stepOrder}>Step {u.stepOrder}: {plainLabel(u.actionType)}, {UNSUPPORTED_LABEL[u.reason] ?? "not supported"}</li>
                     ))}
                   </ul>
                 </div>
@@ -226,7 +230,7 @@ export function WebsiteWarmRevisionsPanel({ canControl, sequences }: { canContro
                 <section key={step.order} className="space-y-2" data-testid={`section-warm-step-${step.order}`}>
                   <h3 className="text-sm font-semibold">Email {step.order + 1}, {delayText(step.delayMinutes)}</h3>
                   {step.renderError ? (
-                    <p className="text-sm text-destructive" data-testid={`text-warm-step-error-${step.order}`}>This step would be refused at send time: {step.renderError}.</p>
+                    <p className="text-sm text-destructive" data-testid={`text-warm-step-error-${step.order}`}>This email cannot be sent as written.</p>
                   ) : (
                     <>
                       <p className="text-sm"><span className="text-muted-foreground">Subject: </span>{step.subject}</p>
@@ -251,7 +255,7 @@ export function WebsiteWarmRevisionsPanel({ canControl, sequences }: { canContro
                   )}
                 </section>
               ))}
-              <p className="break-all text-xs text-muted-foreground">Content fingerprint {preview.data.snapshotHash}</p>
+              <TechnicalDetails testId="warm-revision-technical" text={[`Content fingerprint: ${preview.data.snapshotHash}`, ...preview.data.steps.filter((step) => step.renderError).map((step) => `Email ${step.order + 1}: ${step.renderError}`)].join("\n")} />
             </div>
           )}
         </DialogContent>

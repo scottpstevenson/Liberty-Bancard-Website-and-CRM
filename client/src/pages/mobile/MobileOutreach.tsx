@@ -1,232 +1,93 @@
-import { useQuery } from "@tanstack/react-query";
-import {
-  TrendingUp, Users, Briefcase, Zap, BarChart3, Globe,
-  Loader2, RefreshCw, CheckCircle2, AlertTriangle,
-} from "lucide-react";
-import { useState } from "react";
-import { queryClient } from "@/lib/queryClient";
+import type { ReactNode } from "react";
+import { RefreshCw } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { useCrmQuery } from "@/hooks/use-crm-query";
+import { countText, plainLabel } from "@/lib/plain-label";
+import type { OutreachStatus } from "@/types/outreach-status";
+import { formatAge, formatRate, plural } from "@shared/crm-format";
+import { MobileHeader } from "./mobile-parts";
 
-type OutreachData = {
-  contacts?: { total?: number; reachable?: number };
-  deals?: { total?: number; open?: number; won?: number };
-  prospects?: { total?: number };
-  activeCampaigns?: number;
-  sourceBreakdown?: Array<{ source: string; count: number }>;
-  verticalBreakdown?: Array<{ vertical: string; count: number }>;
-  ghlSync?: { lastSyncAt?: string; consecutiveFailures?: number; circuitOpen?: boolean };
-  lastOutreachRun?: string | { value?: string };
-  workerRunning?: boolean;
-};
+/** The last run is stored as a plain time or as { value: time }. */
+function lastRunText(raw: unknown): string {
+  const at = raw && typeof raw === "object" ? (raw as { value?: unknown }).value : raw;
+  return typeof at === "string" && !Number.isNaN(Date.parse(at)) ? `Outreach last ran ${formatAge(at).toLowerCase()} ago.` : "No outreach run is recorded.";
+}
 
-function StatCard({ icon: Icon, label, value, sub, color = "blue" }: {
-  icon: React.ElementType;
-  label: string;
-  value: string | number;
-  sub?: string;
-  color?: string;
-}) {
-  const colors: Record<string, string> = {
-    blue: "bg-blue-50 dark:bg-blue-950/30 text-blue-600",
-    green: "bg-green-50 dark:bg-green-950/30 text-green-600",
-    purple: "bg-purple-50 dark:bg-purple-950/30 text-purple-600",
-    orange: "bg-orange-50 dark:bg-orange-950/30 text-orange-600",
-  };
+function Count({ label, value, note }: { label: string; value: number | null | undefined; note?: string }) {
   return (
-    <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-100 dark:border-gray-700 p-4">
-      <div className={`w-8 h-8 rounded-lg flex items-center justify-center mb-3 ${colors[color]}`}>
-        <Icon className="w-4 h-4" />
-      </div>
-      <div className="text-2xl font-bold text-gray-900 dark:text-white">
-        {typeof value === "number" ? value.toLocaleString() : value}
-      </div>
-      <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{label}</div>
-      {sub && <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">{sub}</div>}
+    <div className="px-4 py-3">
+      <dt className="text-sm text-muted-foreground">{label}</dt>
+      <dd className="text-xl font-semibold tabular-nums">{countText(value)}</dd>
+      {note && <dd className="text-xs text-muted-foreground">{note}</dd>}
     </div>
   );
 }
 
+const Section = ({ title, children }: { title: string; children: ReactNode }) => (
+  <section><h2 className="mb-2 text-sm font-semibold">{title}</h2>{children}</section>
+);
+
 export default function MobileOutreach() {
-  const [refreshing, setRefreshing] = useState(false);
-
-  const { data, isLoading, isError } = useQuery<OutreachData>({
-    queryKey: ["/api/outreach/status"],
-    staleTime: 1000 * 60 * 5,
-  });
-
-  async function refresh() {
-    setRefreshing(true);
-    await queryClient.invalidateQueries({ queryKey: ["/api/outreach/status"] });
-    setTimeout(() => setRefreshing(false), 1000);
-  }
-
-  /** With no reading, the sync state is unknown, not connected. */
-  const ghlKnown = !!data?.ghlSync;
-  const ghlOk = ghlKnown && !data?.ghlSync?.circuitOpen && (data?.ghlSync?.consecutiveFailures ?? 0) < 3;
-
-  function getLastRun(): string {
-    const raw = data?.lastOutreachRun;
-    if (!raw) return "—";
-    const str = typeof raw === "object" ? raw?.value : raw;
-    if (!str) return "—";
-    try {
-      const d = new Date(str);
-      if (isNaN(d.getTime())) return String(str);
-      const diffH = Math.floor((Date.now() - d.getTime()) / 3_600_000);
-      if (diffH < 1) return "< 1h ago";
-      if (diffH < 24) return `${diffH}h ago`;
-      return `${Math.floor(diffH / 24)}d ago`;
-    } catch { return String(str); }
-  }
+  const { data, isLoading, isError, isFetching, refetch } = useCrmQuery<OutreachStatus>({ queryKey: ["/api/outreach/status"], staleTime: 5 * 60_000 });
+  const sources = [...(data?.sourceBreakdown ?? [])].sort((a, b) => b.contactCount - a.contactCount);
+  const sourceTotal = sources.reduce((sum, source) => sum + source.contactCount, 0);
+  const industries = Object.entries(data?.verticalBreakdown ?? {}).sort((a, b) => b[1] - a[1]);
+  const ghl = data?.ghlSync;
 
   return (
-    <div className="flex flex-col h-full">
-      {/* Header */}
-      <div
-        className="bg-white dark:bg-gray-900 px-4 pb-3 sticky top-0 z-10 border-b border-gray-100 dark:border-gray-800"
-        style={{ paddingTop: "calc(env(safe-area-inset-top) + 12px)" }}
-      >
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-xl font-bold text-gray-900 dark:text-white">Outreach</h1>
-            <p className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">Last run: {getLastRun()}</p>
-          </div>
-          <button
-            onClick={refresh}
-            aria-label="Refresh"
-            disabled={refreshing || isLoading}
-            className="w-11 h-11 flex items-center justify-center rounded-xl bg-gray-100 dark:bg-gray-800 active:scale-90 transition-transform"
-          >
-            <RefreshCw className={`w-4 h-4 text-gray-500 ${refreshing ? "animate-spin" : ""}`} />
-          </button>
+    <div>
+      <MobileHeader title="Outreach" action={
+        <Button type="button" variant="outline" size="icon" className="h-11 w-11" aria-label="Refresh" disabled={isFetching} onClick={() => void refetch()}>
+          <RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`} aria-hidden="true" />
+        </Button>} />
+      {isLoading ? (
+        <div className="space-y-3 p-4" role="status" aria-label="Loading outreach counts">{[1, 2, 3].map((n) => <div key={n} className="h-24 animate-pulse rounded-lg bg-muted" />)}</div>
+      ) : !data ? (
+        <p className="m-4 rounded-lg border p-4 text-sm" role="alert">Outreach counts could not be loaded. <button type="button" className="min-h-11 font-medium underline" onClick={() => void refetch()}>Try again</button></p>
+      ) : (
+        <div className="space-y-5 p-4">
+          {isError && <p className="text-sm" role="alert">These counts could not be refreshed. They are from {formatAge(data.asOf).toLowerCase()} ago.</p>}
+          <dl className="grid grid-cols-2 divide-x rounded-lg border bg-card [&>*:nth-child(n+3)]:border-t">
+            <Count label="Contacts" value={data.contacts?.total} note={data.contacts ? `${countText(data.contacts.withContactInfo)} with a phone or email` : undefined} />
+            <Count label="Open sales deals" value={data.deals?.openSalesProduction} note={data.deals ? `${countText(data.deals.won)} won` : undefined} />
+            <Count label="Prospects" value={data.prospects?.total} note="Found, not contacts yet" />
+            <Count label="Active campaigns" value={data.activeCampaigns} />
+          </dl>
+          <p className="text-xs text-muted-foreground">Contacts are all unarchived contacts, for every owner, including test records. {lastRunText(data.lastOutreachRun)} {data.workerRunning ? "Outreach is running now." : ""}</p>
+
+          <Section title="GoHighLevel sync">
+            <p className="text-sm" data-testid="text-ghl-sync">
+              {!ghl ? "The sync status could not be read." : !ghl.configured ? "GoHighLevel is not connected."
+                : ghl.lastSyncTo ? `Connected. Last synced ${formatAge(typeof ghl.lastSyncTo === "object" ? ghl.lastSyncTo.value ?? null : ghl.lastSyncTo).toLowerCase()} ago.` : "Connected. No sync is recorded yet."}
+              {ghl?.configured && ghl.unsyncedToGhl ? ` ${plural(ghl.unsyncedToGhl, "contact")} not synced.` : ""}
+            </p>
+          </Section>
+
+          {sources.length > 0 && (
+            <Section title="Where contacts came from">
+              <ul className="divide-y rounded-lg border bg-card">
+                {sources.slice(0, 8).map((source) => (
+                  <li key={source.source} className="flex min-h-11 items-center gap-3 px-4 py-2 text-sm">
+                    <span className="min-w-0 flex-1 truncate">{source.source === "unknown" ? "Not recorded" : plainLabel(source.source)}</span>
+                    <span className="tabular-nums">{countText(source.contactCount)}</span>
+                    <span className="w-10 text-right tabular-nums text-muted-foreground">{formatRate(source.contactCount, sourceTotal)}</span>
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          )}
+
+          {industries.length > 0 && (
+            <Section title="Industries">
+              <ul className="divide-y rounded-lg border bg-card">
+                {industries.slice(0, 6).map(([name, count]) => (
+                  <li key={name} className="flex min-h-11 items-center gap-3 px-4 py-2 text-sm"><span className="min-w-0 flex-1 truncate">{plainLabel(name)}</span><span className="tabular-nums">{countText(count)}</span></li>
+                ))}
+              </ul>
+            </Section>
+          )}
         </div>
-      </div>
-
-      <div className="flex-1 overflow-y-auto">
-        {isLoading ? (
-          <div className="flex justify-center py-16">
-            <Loader2 className="w-6 h-6 animate-spin text-gray-400" />
-          </div>
-        ) : (
-          <div className="p-4 space-y-4">
-
-            {/* GHL Sync Status */}
-            <div className={`flex items-center gap-3 p-3 rounded-xl border ${
-              !ghlKnown ? "bg-gray-50 dark:bg-gray-800 border-gray-200 dark:border-gray-700" : ghlOk
-                ? "bg-green-50 dark:bg-green-950/20 border-green-100 dark:border-green-900/40"
-                : "bg-red-50 dark:bg-red-950/20 border-red-100 dark:border-red-900/40"
-            }`}>
-              {ghlOk
-                ? <CheckCircle2 className="w-4 h-4 text-green-600 flex-shrink-0" />
-                : <AlertTriangle className={`w-4 h-4 flex-shrink-0 ${ghlKnown ? "text-red-500" : "text-gray-500"}`} />
-              }
-              <div>
-                <div className={`text-sm font-medium ${!ghlKnown ? "text-gray-700 dark:text-gray-300" : ghlOk ? "text-green-700 dark:text-green-400" : "text-red-700 dark:text-red-400"}`}>
-                  GHL sync: {!ghlKnown ? isError ? "Could not be loaded" : "Not known yet" : ghlOk ? "Connected" : data?.ghlSync?.circuitOpen ? "Paused after repeated errors" : "Having problems"}
-                </div>
-                {data?.ghlSync?.lastSyncAt && (
-                  <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                    Last sync: {(() => {
-                      try {
-                        const d = new Date(data.ghlSync!.lastSyncAt!);
-                        const h = Math.floor((Date.now() - d.getTime()) / 3_600_000);
-                        return h < 1 ? "< 1h ago" : h < 24 ? `${h}h ago` : `${Math.floor(h / 24)}d ago`;
-                      } catch { return "—"; }
-                    })()}
-                  </div>
-                )}
-              </div>
-              {data?.workerRunning && (
-                <span className="ml-auto text-xs bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400 px-2 py-0.5 rounded-full font-medium flex-shrink-0">
-                  Running
-                </span>
-              )}
-            </div>
-
-            {/* Key stats grid */}
-            <div className="grid grid-cols-2 gap-3">
-              <StatCard
-                icon={Users}
-                label="Contacts (all unarchived)"
-                value={data?.contacts?.total ?? "—"}
-                sub={data?.contacts?.reachable != null ? `${data.contacts.reachable.toLocaleString()} reachable` : undefined}
-                color="blue"
-              />
-              <StatCard
-                icon={Briefcase}
-                label="Open deals"
-                value={data?.deals?.open ?? data?.deals?.total ?? "—"}
-                sub={data?.deals?.won != null ? `${data.deals.won} won` : undefined}
-                color="green"
-              />
-              <StatCard
-                icon={Globe}
-                label="Prospects"
-                value={data?.prospects?.total ?? "—"}
-                sub="in discovery"
-                color="purple"
-              />
-              <StatCard
-                icon={Zap}
-                label="Active campaigns"
-                value={data?.activeCampaigns ?? "—"}
-                color="orange"
-              />
-            </div>
-
-            {/* Source breakdown */}
-            {data?.sourceBreakdown && data.sourceBreakdown.length > 0 && (
-              <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-100 dark:border-gray-700 p-4">
-                <div className="flex items-center gap-2 mb-3">
-                  <BarChart3 className="w-4 h-4 text-gray-500" />
-                  <span className="text-sm font-semibold text-gray-700 dark:text-gray-300">Lead Sources</span>
-                </div>
-                <div className="space-y-2.5">
-                  {data.sourceBreakdown.slice(0, 8).map((src) => {
-                    const total = data.sourceBreakdown!.reduce((s, r) => s + r.count, 0);
-                    const pct = total > 0 ? Math.round((src.count / total) * 100) : 0;
-                    return (
-                      <div key={src.source}>
-                        <div className="flex justify-between text-xs mb-1">
-                          <span className="text-gray-600 dark:text-gray-400 truncate">{src.source}</span>
-                          <span className="text-gray-900 dark:text-white font-medium ml-2 flex-shrink-0">
-                            {src.count.toLocaleString()} <span className="text-gray-400">({pct}%)</span>
-                          </span>
-                        </div>
-                        <div className="h-1.5 bg-gray-100 dark:bg-gray-700 rounded-full overflow-hidden">
-                          <div
-                            className="h-full bg-blue-500 rounded-full"
-                            style={{ width: `${pct}%` }}
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* Vertical breakdown */}
-            {data?.verticalBreakdown && data.verticalBreakdown.length > 0 && (
-              <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-100 dark:border-gray-700 p-4">
-                <div className="flex items-center gap-2 mb-3">
-                  <TrendingUp className="w-4 h-4 text-gray-500" />
-                  <span className="text-sm font-semibold text-gray-700 dark:text-gray-300">By Vertical</span>
-                </div>
-                <div className="space-y-1.5">
-                  {data.verticalBreakdown.slice(0, 6).map((v) => (
-                    <div key={v.vertical} className="flex justify-between text-xs py-0.5">
-                      <span className="text-gray-600 dark:text-gray-400 truncate">{v.vertical}</span>
-                      <span className="text-gray-900 dark:text-white font-medium ml-2 flex-shrink-0">
-                        {v.count.toLocaleString()}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
+      )}
     </div>
   );
 }

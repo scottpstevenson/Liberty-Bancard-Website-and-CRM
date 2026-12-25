@@ -55,9 +55,9 @@ const conflictingAssets = catalogOf([historicalVersion, pkg(), { ...pkg(), packa
 eq(sequencePackage(conflictingAssets, 10), undefined, "conflicting current sequence pins never pick an arbitrary version");
 eq(campaignPackage(conflictingAssets, 20), undefined, "conflicting current campaign pins never pick an arbitrary version");
 eq(byKey(sequenceLaneStates({ sequence: { id: 10 }, catalog: ready(conflictingAssets), enrollments: [] })).eligibility.summary,
-  "Conflicting current packages", "sequence conflict is visible without implying eligibility");
+  "More than one current package uses it", "sequence conflict is visible without implying eligibility");
 eq(byKey(campaignLaneStates({ campaign: { id: 20 }, catalog: ready(conflictingAssets) })).eligibility.summary,
-  "Conflicting current packages", "campaign conflict is visible without implying eligibility");
+  "More than one current package uses it", "campaign conflict is visible without implying eligibility");
 
 // Eight separate states, always in the same order, each with its own basis.
 const current = sequenceLaneStates({ sequence: { id: 10, status: "paused", totalSteps: 5 }, catalog: ready(catalogOf([pkg({ paused: fact("yes", "sequence status is paused") })])), enrollments: [{ status: "active" }, { status: "completed" }, { status: "completed" }] });
@@ -81,14 +81,14 @@ eq(byKey(activeButUnselected).configuration.tone, "neutral", "configuration is s
 eq(byKey(activeButUnselected).eligibility.tone, "blocked", "an unselected package is not eligible however active it is");
 eq(byKey(activeButUnselected).worker.tone, "blocked", "a worker that does not select the queue blocks independently");
 eq(laneVerdict(activeButUnselected).kind, "blocked", "the verdict names a blocker");
-ok(/eligibility/.test(laneVerdict(activeButUnselected).text), "the verdict names the first blocking state");
+{ const first = activeButUnselected.find(s => s.tone === "blocked")!; eq(laneVerdict(activeButUnselected).text.toLowerCase(), `not sending: ${first.summary.toLowerCase()}.`, "the verdict names the first blocking state"); }
 
 // No blocker still never says ready.
 const clear = sequenceLaneStates({ sequence: { id: 10, status: "active", totalSteps: 5 }, catalog: ready(catalogOf([pkg({ statusActive: fact("yes") })])), enrollments: [] });
 const clearVerdict = laneVerdict(clear);
 ok(clearVerdict.kind !== "blocked", "no blocking state is read");
-ok(!/\bready to send\b|\bsend-ready\b(?!:)/i.test(clearVerdict.text.replace("Not proven send-ready:", "")), "the verdict never claims ready");
-ok(/not permission to send|Not proven/.test(clearVerdict.text), "the verdict restates the permission boundary");
+ok(!/\bready to send\b|\bsend-ready\b(?!:)/i.test(clearVerdict.text.replace("Not cleared for sending.", "")), "the verdict never claims ready");
+ok(/not permission to send|Not cleared for sending/.test(clearVerdict.text), "the verdict restates the permission boundary");
 
 // Unread facts are unknown, never yes or zero.
 const unread = sequenceLaneStates({ sequence: { id: 10, status: "active", totalSteps: 5 }, catalog: { status: "unavailable", catalog: null }, enrollments: null });
@@ -102,7 +102,8 @@ eq(sequenceLaneStates({ sequence: { id: 10, status: "active", totalSteps: 5 }, c
 // Historical and unpackaged sequences are labelled, with their reason, and stay out of the current package view.
 const histo = sequenceLaneStates({ sequence: { id: 11, status: "active", totalSteps: 3 }, catalog: ready(catalogOf([pkg()])), enrollments: [{ status: "active" }] });
 eq(byKey(histo).eligibility.tone, "blocked", "a historical sequence is not current-eligible");
-ok(byKey(histo).eligibility.basis.includes("retired package"), "the catalog reason is shown");
+ok(byKey(histo).eligibility.technical?.includes("retired package"), "the catalog reason is kept for the technical details");
+ok(/older package/.test(byKey(histo).eligibility.basis), "the row says in plain words that its package is no longer used");
 eq(byKey(histo).history.summary, "1 active · 0 completed", "its enrollments remain visible as history");
 eq(packageScopeOf(ready(catalogOf([pkg()])), "sequence", 10), "current", "current package grouping");
 eq(packageScopeOf(ready(catalogOf([pkg()])), "sequence", 11), "historical", "historical grouping");

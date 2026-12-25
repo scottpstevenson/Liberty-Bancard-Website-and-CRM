@@ -89,7 +89,7 @@ try{
     VALUES($1,1,'fixture history row','0 6 * * *',3600,10,1,1000,1000,1000,'fixture','${h.prefix}-hash','fixture')`,[SCHEDULE_KEY]);
   await open("admin");
   await b!.navigate(route);
-  await until(async()=>(await b!.evaluate(`document.querySelector('[data-testid="pilot-history-schedules"]')?.innerText||""`) as string).includes(SCHEDULE_KEY),"populated schedule row");
+  await until(async()=>(await b!.evaluate(`document.querySelector('[data-testid="pilot-history-schedules"]')?.textContent||""`) as string).includes(SCHEDULE_KEY),"populated schedule row");
   check(await count('[data-testid="pilot-history-schedules-empty"]')===0,"populated: the schedule section lists the recorded definition");
   await noControls("populated");noMutations("populated");
   const defs=(await h.pool.query(`SELECT active FROM cro08a_schedule_definitions WHERE logical_key=$1`,[SCHEDULE_KEY])).rows[0];
@@ -118,7 +118,7 @@ try{
   await b.navigate(route);
   await until(async()=>await count('[data-testid="pilot-history-runs-error"]')>0,"error state");
   const errText=await b.evaluate(`document.querySelector('[data-testid="pilot-history-runs-error"]').innerText`) as string;
-  check(/unavailable, not empty/.test(errText),"error: a failed read says unavailable, not empty");
+  check(/could not be loaded, so nothing is shown/.test(errText),"error: a failed read says it could not be loaded, not empty");
   check(await count('[data-testid="pilot-history-runs-empty"]')===0,"error: the empty message is not shown for a failed read");
   b.failRead(null);
   await b.close();b=undefined;

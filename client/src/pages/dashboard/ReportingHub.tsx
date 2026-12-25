@@ -13,8 +13,8 @@ import { ViewSelect } from "@/components/crm/ViewSelect";
 import { CrmPage, CrmPageHeader, CrmDataState } from "@/components/crm/CrmPresentation";
 
 const REPORTS = [
-  { value: "overview", label: "Overview", group: "Sales & Growth" }, { value: "movement", label: "Opportunity movement", group: "Sales & Growth" }, { value: "growth", label: "Growth Metrics", group: "Sales & Growth" },
-  { value: "conversion-funnel", label: "Conversion Funnel", group: "Sales & Growth" }, { value: "win-loss", label: "Win/Loss", group: "Sales & Growth" },
+  { value: "overview", label: "Overview", group: "Sales & Growth" }, { value: "movement", label: "Opportunity movement", group: "Sales & Growth" }, { value: "growth", label: "Growth metrics", group: "Sales & Growth" },
+  { value: "conversion-funnel", label: "Conversion funnel", group: "Sales & Growth" }, { value: "win-loss", label: "Win/Loss", group: "Sales & Growth" },
   { value: "operations", label: "Operations", group: "Other reports" }, { value: "outreach-analytics", label: "Outreach", group: "Other reports" }, { value: "financial", label: "Financial", group: "Other reports" },
 ];
 const VALID_TABS = ["overview", "movement", "growth", "win-loss", "outreach-analytics", "operations", "financial"] as const;
@@ -82,8 +82,8 @@ export default function ReportingHub() {
           <div className="hidden md:block"><TabsList aria-label="Sales and growth views" className="h-auto justify-start gap-1 bg-transparent p-0 [&_[data-state=active]]:bg-muted [&_[data-state=active]]:font-semibold">
             <TabsTrigger value="overview" data-testid="tab-reporting-overview">Overview</TabsTrigger>
             <TabsTrigger value="movement">Opportunity movement</TabsTrigger>
-            <TabsTrigger value="growth" data-testid="tab-reporting-growth">Growth Metrics</TabsTrigger>
-            <TabsTrigger value="conversion-funnel" data-testid="tab-reporting-conversion-funnel">Conversion Funnel</TabsTrigger>
+            <TabsTrigger value="growth" data-testid="tab-reporting-growth">Growth metrics</TabsTrigger>
+            <TabsTrigger value="conversion-funnel" data-testid="tab-reporting-conversion-funnel">Conversion funnel</TabsTrigger>
             <TabsTrigger value="win-loss" data-testid="tab-reporting-win-loss">Win/Loss</TabsTrigger>
           </TabsList></div>
         )}

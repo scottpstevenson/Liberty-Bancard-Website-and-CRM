@@ -28,7 +28,7 @@ const stable=(value:any):any=>Array.isArray(value)?value.map(stable):value && ty
 const hash=(value:any)=>createHash("sha256").update(JSON.stringify(stable(value))).digest("hex");
 /** The shared owner rule: capitals and surrounding spaces never matter, and a missing email owns nothing. */
 const ownedBy=ownerEmailSql,sameEmail=sameOwnerEmail;
-const unavailable=()=>new WorkCommandError("Inbox context unavailable. Reload authorized work.",404);
+const unavailable=()=>new WorkCommandError("This message is no longer available to you. Reload the inbox.",404);
 /** Local work only: no booking, invitation, provider, AI, native or send call. */
 export async function commandInboxWork(input:{
   actor:WorkActor;sourceKey:string;operation:"edit"|"escalate"|"book"|"no_show";fields:Fields;
@@ -86,17 +86,17 @@ export async function commandInboxWork(input:{
       actor.role==="agent"?ownedBy(deals.owner,actor.email):undefined)).for("share"):[];
     if(dealId && !deal) throw unavailable();
     if(recipient?.role==="agent" && (!sameEmail(contact.assignedTo,recipient.email) || (deal && !sameEmail(deal.owner,recipient.email)))) {
-      if(input.fields.ownerId!==undefined) throw new WorkCommandError("Selected rep does not own the linked records. Use the approved ownership handoff; nothing was reassigned.",409);
+      if(input.fields.ownerId!==undefined) throw new WorkCommandError("This person does not own the linked contact or deal, so they cannot be assigned here. Change the owner on the contact first. Nothing was changed.",409);
       recipient=null;
     }
     const payloadHash=hash(input);
     const [prior]=await tx.select().from(inboxActionReceipts).where(and(
       eq(inboxActionReceipts.actorId,actor.id),eq(inboxActionReceipts.commandId,input.fields.commandId)));
     if(prior) {
-      if(prior.payloadHash!==payloadHash || prior.itemId!==before.id) throw new WorkCommandError("Inbox retry differs from the retained intent.",409);
+      if(prior.payloadHash!==payloadHash || prior.itemId!==before.id) throw new WorkCommandError("This was already saved with different details. Reload the message and try again.",409);
       return {...prior.result as any,replayed:true};
     }
-    if(before.version!==input.fields.expectedVersion) throw new WorkCommandError("Inbox work changed. Reload before saving; no work was changed.",409);
+    if(before.version!==input.fields.expectedVersion) throw new WorkCommandError("Someone else changed this message. Reload it, then save again. Nothing was changed.",409);
     const department=input.fields.department ?? before.department ?? "sales";
     const changes:any={ownerId:recipient?.id ?? null,ownerName:recipient?.email ?? null,department,dealId};
     for(const key of ["status","priority","nextAction","notes"] as const) if(input.fields[key]!==undefined) changes[key]=input.fields[key];

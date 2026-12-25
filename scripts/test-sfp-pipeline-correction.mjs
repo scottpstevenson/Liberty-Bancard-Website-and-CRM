@@ -171,7 +171,7 @@ test("production schema is managed by Publish instead of replaying startup migra
 test("UI actions parse API responses and do not display fake provider status", () => {
   has(files.ui, ")).json()");
   has(files.ui, "paidPreviewQuery.data?.providers");
-  has(files.ui, "Run free discovery");
+  has(files.ui, "Search websites for free");
   has(files.ui, "Provider status below is live.");
   lacks(files.ui, "Authorize Serper batch (max 10)");
   lacks(files.ui, "All paid providers are disabled by default");

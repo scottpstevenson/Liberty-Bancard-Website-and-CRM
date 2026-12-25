@@ -362,6 +362,7 @@ export const MANDATORY_SUITES: Suite[] = [
   {name:"CRM areas stay staff only",script:"scripts/test-staff-api-boundary.ts",timeoutSecs:60},
   {name:"Search panel filters, see all and failures",script:"scripts/test-search-panel.ts",timeoutSecs:60},
   {name:"Next best action priority contract",script:"scripts/test-nba-priority-contract.ts",timeoutSecs:120,requiresDisposableTestDatabase:true},
+  {name:"Outreach results tell the truth",script:"scripts/test-outreach-honest-results.ts",timeoutSecs:60},
   {name:"Last good results and campaign status sections",script:"scripts/test-live-section.ts",timeoutSecs:120,requiresDisposableTestDatabase:true},
   {name:"Search coverage, ranking and access per role",script:"scripts/test-workspace-search-coverage.ts",timeoutSecs:120,requiresDisposableTestDatabase:true},
   {name:"Campaign draft settings",script:"scripts/test-campaign-draft-settings.ts",timeoutSecs:120,requiresDisposableTestDatabase:true},
@@ -1001,6 +1002,11 @@ export const MANDATORY_SUITES: Suite[] = [
   {
     name: "CRM report figures: business time, unknown amounts, small samples",
     script: "scripts/test-crm-report-figures.ts",
+    timeoutSecs: 60,
+  },
+  {
+    name: "CRM report pages: statement columns, staff ids, SEO wording and scorecard weeks",
+    script: "scripts/test-report-pages-rules.ts",
     timeoutSecs: 60,
   },
   {

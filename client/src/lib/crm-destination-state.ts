@@ -23,7 +23,7 @@ export function revenueFilterState(search:string):RevenueFilterState {
     const values=[...new Set(input.getAll(key))];
     if(!values.length)return fallback;
     const kind=values.length>1?"conflict":!validate(values[0])?"invalid":null;
-    if(kind){issues.push({key,kind,reason:`${key}: ${kind} filter. No broader population is fetched.`});return fallback;}
+    if(kind){issues.push({key,kind,reason:kind==="conflict"?LINK_NOTE.conflict:"This link has a filter that does not exist, so nothing is shown."});return fallback;}
     return values[0];
   }
   const parent=scalar("revenueParentContactId","",v=>!!parseLocalEntityId("contactId",v)&&Number(v)<=2147483647);
@@ -73,7 +73,7 @@ export const adminAreaTabs: Record<typeof adminAreas[number], readonly typeof ad
 };
 /** Resources destinations in display order. `managerOnly` mirrors each route's own allowedRoles. */
 export const resourcesDestinations = [
-  { label: "Knowledge Base", href: "/dashboard/knowledge-base", managerOnly: false },
+  { label: "Knowledge base", href: "/dashboard/knowledge-base", managerOnly: false },
   { label: "Training", href: "/dashboard/training", managerOnly: false },
   { label: "Playbooks", href: "/dashboard/playbooks", managerOnly: false },
   { label: "Collateral", href: "/assets", managerOnly: false },
@@ -112,9 +112,9 @@ export function adminSelectorState(search: string, role: string | undefined) {
       if (!params.has("tab")) {
         const first = adminAreaTabs[areaSel.value].find(t => permitted.includes(t));
         if (first) tab = first;
-        else issues.push({ key: "area", kind: "forbidden", reason: `area: forbidden selection. Showing ${adminAreaForTab(fallback)}.` });
+        else issues.push({ key: "area", kind: "forbidden", reason: LINK_NOTE.forbidden });
       } else if (!tabSel.issues.length && adminAreaForTab(tab) !== areaSel.value) {
-        issues.push({ key: "area", kind: "conflict", reason: `area: does not contain ${tab}. Showing ${tab}.` });
+        issues.push({ key: "area", kind: "conflict", reason: LINK_NOTE.conflict });
       }
     }
   }
@@ -209,6 +209,12 @@ export const operatorViews = [
   "data-quality", "deliverability-settings",
 ] as const;
 export type SelectionIssue = { key: string; kind: "conflict" | "invalid" | "forbidden"; reason: string };
+/** What a link that asked for something odd means for the person who opened it. */
+const LINK_NOTE = {
+  conflict: "This link asked for two different views, so the usual one is shown.",
+  invalid: "This link asked for a view that does not exist, so the usual one is shown.",
+  forbidden: "Your account cannot open the view in this link, so the usual one is shown.",
+} as const;
 export type Selection<T extends string> = { value: T; issues: SelectionIssue[] };
 
 export function selectValue<T extends string>(params: URLSearchParams, key: string,
@@ -219,7 +225,7 @@ export function selectValue<T extends string>(params: URLSearchParams, key: stri
     : !allowed.includes(values[0] as T) ? "invalid"
     : !permitted.includes(values[0] as T) ? "forbidden" : null;
   if (kind) return { value: fallback, issues: [{ key, kind,
-    reason: `${key}: ${kind} selection. Showing ${fallback}.` }] };
+    reason: LINK_NOTE[kind] }] };
   return { value: values[0] as T, issues: [] };
 }
 
@@ -388,7 +394,7 @@ export function operatorAliasUrl(search: string, hash = "") {
 export function selectionMessage(search: string): string | null {
   const issue = new URLSearchParams(search).get("selectionIssue");
   return ["conflict", "invalid", "forbidden"].includes(issue ?? "")
-    ? `The requested selection was ${issue}. A permitted default is shown.` : null;
+    ? LINK_NOTE[issue as SelectionIssue["kind"]] : null;
 }
 export function peopleHubState(search: string) {
   return selectValue(new URLSearchParams(search),"tab",["people","leads","companies","directory","prospect-staging"] as const,"people");
@@ -460,7 +466,7 @@ export function canonicalViewState(search: string, grouped: boolean) {
   // Both names present: they must agree and each must be individually valid, otherwise discard both.
   if (first.issues.length || second.issues.length || first.value !== second.value) {
     return { view: "pipeline" as CanonicalSection, issues: [...first.issues, ...second.issues,
-      { key: primary, kind: "conflict" as const, reason: `${primary}/${secondary}: conflicting selections. Showing pipeline.` }] };
+      { key: primary, kind: "conflict" as const, reason: LINK_NOTE.conflict }] };
   }
   return { view: first.value, issues: [] };
 }
@@ -503,7 +509,7 @@ export function contactWorkspaceState(search: string, permitted: readonly Contac
     const all = [...new Set(params.getAll(key))];
     if (!all.length) return null;
     const kind = all.length > 1 ? "conflict" : !values.includes(all[0]) ? "invalid" : null;
-    if (kind) { issues.push({key, kind, reason:`The requested ${key} is ${kind}.`}); return null; }
+    if (kind) { issues.push({key, kind, reason:LINK_NOTE[kind]}); return null; }
     return all[0];
   };
   const areaInput = read("area", contactAreas);
@@ -511,32 +517,32 @@ export function contactWorkspaceState(search: string, permitted: readonly Contac
   const legacy = read("tab", contactSections);
   const drawerInput = read("drawer", ["activity", "history"]);
   if (sectionInput && legacy && sectionInput !== legacy && legacy !== drawerInput) {
-    issues.push({key:"tab", kind:"conflict", reason:"Legacy and canonical section selections disagree."});
+    issues.push({key:"tab", kind:"conflict", reason:LINK_NOTE.conflict});
   }
   const chosen = sectionInput ?? legacy;
   if (chosen === "activity" || chosen === "history") drawer = chosen;
   else if (chosen) section = chosen as ContactSection;
   else if (areaInput) section = contactAreaSections[areaInput as ContactArea].find(s => allowed.includes(s)) ?? null;
   if (drawerInput) {
-    if (drawer && drawer !== drawerInput) issues.push({key:"drawer",kind:"conflict",reason:"Drawer selections disagree."});
+    if (drawer && drawer !== drawerInput) issues.push({key:"drawer",kind:"conflict",reason:LINK_NOTE.conflict});
     drawer = drawerInput as typeof drawer;
   }
   if (section && !allowed.includes(section)) {
-    issues.push({key:"section",kind:"forbidden",reason:"This record does not permit the requested section."});
+    issues.push({key:"section",kind:"forbidden",reason:"That part of the record is not available here, so the first one is shown."});
     section = fallback;
   }
   if (drawer && !permitted.includes(drawer)) {
-    issues.push({key:"drawer",kind:"forbidden",reason:"This record does not permit the requested drawer."});
+    issues.push({key:"drawer",kind:"forbidden",reason:"That part of the record is not available here."});
     drawer = null;
   }
   if (areaInput && section && contactSectionArea(section) !== areaInput) {
-    issues.push({key:"area",kind:"conflict",reason:"The section does not belong to the requested area."});
+    issues.push({key:"area",kind:"conflict",reason:LINK_NOTE.conflict});
   }
   if (issues.some(i => i.kind === "conflict" || i.kind === "invalid")) {
     section = fallback; drawer = null;
   }
   if (!allowed.length) {
-    issues.push({key:"section",kind:"forbidden",reason:"No record sections are available for this context."});
+    issues.push({key:"section",kind:"forbidden",reason:"Nothing on this record is available to your account."});
     drawer = null;
   }
   return {area:section ? contactSectionArea(section) : null, section, drawer, issues, permittedSections:allowed};
@@ -659,7 +665,7 @@ export function intakeCohortState(search: string) {
   const cohort = selectValue(params, "intake", intakeCohorts, "" as IntakeCohort);
   const daysRaw = params.getAll("intakeDays");
   const days = daysRaw.length === 1 && /^[1-9]\d?$/.test(daysRaw[0]) && Number(daysRaw[0]) <= 90 ? Number(daysRaw[0]) : null;
-  const issues = [...cohort.issues, ...(daysRaw.length && days === null ? [{ key: "intakeDays", kind: "invalid" as const, reason: "intakeDays: invalid selection. Showing 7." }] : [])];
+  const issues = [...cohort.issues, ...(daysRaw.length && days === null ? [{ key: "intakeDays", kind: "invalid" as const, reason: "This link asked for a number of days that does not exist, so 7 days are shown." }] : [])];
   return { cohort: cohort.value || null, days: cohort.value === "received" ? days ?? 7 : null, issues };
 }
 export function buildIntakeCohortHref(cohort: IntakeCohort, windowDays?: number | null) {
@@ -713,11 +719,11 @@ export function inboxWorkspaceState(search: string) {
   const legacy = [...new Set(params.getAll("tab"))];
   const issues: SelectionIssue[] = [];
   if (legacy.length > 1 || (legacy.length && !aliases[legacy[0]])) {
-    issues.push({key:"tab",kind:legacy.length > 1 ? "conflict" : "invalid",reason:"Unrecognized legacy Inbox selection."});
+    issues.push({key:"tab",kind:legacy.length > 1 ? "conflict" : "invalid",reason:"This link is out of date, so all messages are shown."});
   } else if (legacy.length) {
     const mapped = aliases[legacy[0]];
     if (params.has("channel") && params.getAll("channel").some(c => c !== mapped))
-      issues.push({key:"channel",kind:"conflict",reason:"Legacy and canonical Inbox channels disagree."});
+      issues.push({key:"channel",kind:"conflict",reason:"This link asks for two kinds of message at once, so all messages are shown."});
     else params.set("channel", mapped);
   }
   const channel = selectValue(params, "channel", inboxChannels, "all");
@@ -726,7 +732,7 @@ export function inboxWorkspaceState(search: string) {
   const single = (key:string) => {
     const values = [...new Set(params.getAll(key))];
     if (values.length > 1 || (values[0]?.length ?? 0) > 512 || /[\u0000-\u001f]/.test(values[0] ?? "")) {
-      issues.push({key,kind:"invalid",reason:`Invalid ${key} selection.`}); return "";
+      issues.push({key,kind:"invalid",reason:key==="search"?"The search in this link could not be used, so it was left out.":"The message in this link could not be found. Choose one from the list."}); return "";
     }
     return values[0] ?? "";
   };
@@ -762,7 +768,7 @@ export function peopleState(search: string, privileged: boolean, assignmentFilte
   const input=new URLSearchParams(search),params=safeParams(search,peopleQueryKeys),issues:SelectionIssue[]=[];
   for(const key of peopleQueryKeys){
     if(new Set(input.getAll(key)).size>1)
-      issues.push({key,kind:"conflict",reason:`${key}: contradictory values were discarded.`});
+      issues.push({key,kind:"conflict",reason:"This link had two values for the same filter, so that filter was left out."});
   }
   const enums:Record<string,{values:readonly string[];fallback:string;permitted?:readonly string[]}>={
     limit:{values:["25","50","100"],fallback:"50"},
@@ -789,7 +795,7 @@ export function peopleState(search: string, privileged: boolean, assignmentFilte
     if(values.length===1 && /^[0-9]+$/.test(values[0]) && Number.isSafeInteger(value)){
       const size=Number(params.get("limit")??50),offset=Math.floor(value/size)*size;
       if(offset>0)params.set("offset",String(offset));else params.delete("offset");
-    }else{params.delete("offset");issues.push({key:"offset",kind:"invalid",reason:"offset: using the first page."});}
+    }else{params.delete("offset");issues.push({key:"offset",kind:"invalid",reason:"This link asked for a page that does not exist, so the first page is shown."});}
   }
   return {params,issues};
 }

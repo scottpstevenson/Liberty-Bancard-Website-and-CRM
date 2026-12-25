@@ -82,7 +82,7 @@ try {
   for(let n=0;n<100 && !await browser.evaluate(`!!document.querySelector('[data-testid="button-restore-contact-${contact.id}"]')`);n++) await new Promise(r=>setTimeout(r,25));
   await browser.click(`[data-testid="button-restore-contact-${contact.id}"]`);
   await action(true);
-  await browser.waitFor(/1 contact updated/);
+  await browser.waitFor(/Contact restored/);
   assert.equal((await h.pool.query("SELECT archived_at FROM contacts WHERE id=$1",[contact.id])).rows[0].archived_at,null);
   assert.equal((await h.pool.query("SELECT count(*)::int n FROM audit_logs WHERE entity_type='contact' AND ((entity_id=$1 AND action='contact_archived') OR (action='recovery_restore' AND details->'ids' @> jsonb_build_array($1::int)))",[contact.id])).rows[0].n,2);
   await browser.navigate(`/dashboard/contacts/${contact.id}`);
@@ -93,12 +93,12 @@ try {
   await browser.set('[data-testid="input-email-subject"]',"Retained browser draft");
   await browser.set('[data-testid="textarea-email-body"]',"Saved through the existing contextual composer. Not sent.");
   await browser.click('[data-testid="button-save-email-draft"]');
-  await browser.waitFor(/Draft saved \(v1\)/);
+  await browser.waitFor(/Draft saved .*Not sent/);
   await browser.navigate(`/dashboard/contacts/${contact.id}`);
   await browser.waitFor(/Browser Retained/);
   await browser.click('[data-testid="contact-more-actions"]');
   await browser.click('[data-testid="menu-action-email"]');
-  await browser.waitFor(/Draft saved \(v1\)/);
+  await browser.waitFor(/Draft saved .*Not sent/);
   assert.equal(await browser.evaluate("document.querySelector('[data-testid=\"input-email-subject\"]').value"),"Retained browser draft");
   assert.match(await browser.evaluate("document.querySelector('[data-testid=\"textarea-email-body\"]').value"),/Saved through the existing/);
   await browser.screenshot("contact-draft-desktop");
@@ -115,7 +115,7 @@ try {
   await browser.waitFor(/Browser Retained/);
   await browser.click('[data-testid="contact-more-actions"]');
   await browser.click('[data-testid="menu-action-email"]');
-  await browser.waitFor(/Draft saved \(v1\)/);
+  await browser.waitFor(/Draft saved .*Not sent/);
   assert.equal(await browser.evaluate("document.querySelector('[data-testid=\"input-email-subject\"]').value"),"Retained browser draft");
   assert.equal(await browser.evaluate("document.documentElement.scrollWidth<=innerWidth+1"),true,"phone desktop-view draft has no horizontal overflow");
   await new Promise(resolve=>setTimeout(resolve,300));

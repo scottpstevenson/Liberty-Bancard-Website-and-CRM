@@ -45,17 +45,22 @@ export async function certifyStage3Creates(ctx: {
       assert.equal(again.body._handoff.providerDelivery, "not_observed");
       const contacts = await pool.query("SELECT count(*)::int AS n FROM contacts WHERE email=$1", [input.email]);
       assert.equal(contacts.rows[0].n, 1);
-      // The occurrence owns the work even when an unknown-class contact
-      // requires an unlinked management review, never production admission.
+      // One entry owns exactly one follow-up task, however often it is retried.
       const tasks = await pool.query(`SELECT count(*)::int AS n FROM tasks t
         JOIN inbound_request_work_links w ON w.task_id=t.id
         JOIN inbound_requests r ON r.id=w.request_id
         WHERE r.idempotency_key=$1 AND t.source='inbound_request'`, [key]);
       assert.equal(tasks.rows[0].n, 1);
-      assert.equal(retry.body.recordClass,"unknown","fixture label never grants production classification");
+      assert.equal(retry.body.recordClass,"production","a contact typed in by signed-in staff needs no approval");
+      const approvals=await pool.query(`SELECT event_namespace,actor_id,approver_id,prior_class FROM commercial_classification_events
+        WHERE subject_type='contact' AND subject_id=$1`,[retry.body.id]);
+      assert.equal(approvals.rowCount,1,"retries record one approval");
+      assert.equal(approvals.rows[0].event_namespace,"staff-entered-contact");
+      assert.equal(approvals.rows[0].prior_class,"unknown");
+      assert.equal(approvals.rows[0].approver_id,null,"no second person is invented");
       const review=await pool.query(`SELECT t.contact_id,t.canonical_assignee FROM tasks t
         JOIN inbound_request_work_links w ON w.task_id=t.id WHERE w.request_id=$1`,[again.body._handoff.requestId]);
-      assert.equal(review.rows[0].contact_id,null);assert.equal(review.rows[0].canonical_assignee,null);
+      assert.equal(review.rows[0].contact_id,retry.body.id,"the follow-up task is on the contact");assert.equal(review.rows[0].canonical_assignee,null);
       const effects = await pool.query(`SELECT e.state FROM inbound_request_effects e JOIN inbound_requests r ON r.id=e.request_id
         WHERE r.idempotency_key=$1 AND e.external_side_effect=true`, [key]);
       assert.ok(effects.rows.every(r => r.state === "held"), "retries never release provider/sending effects");

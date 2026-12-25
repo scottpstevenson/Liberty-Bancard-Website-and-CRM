@@ -400,7 +400,9 @@ export function registerLiveChatRoutes(app: Express) {
           const resolvedContactId = body.contactId !== undefined ? body.contactId : authorizedChat.contactId;
           if (resolvedContactId) {
             const messages = await storage.getLiveChatMessages(chatId);
-            if (messages.length > 0) {
+            // Closing again after a reopen saves the transcript only when something new was said.
+            const savedUpTo = authorizedChat.contactId === resolvedContactId && authorizedChat.closedAt ? new Date(authorizedChat.closedAt).getTime() : 0;
+            if (messages.some(m => !m.createdAt || new Date(m.createdAt).getTime() > savedUpTo)) {
               const transcript = messages
                 .map(m => `[${m.senderType === "agent" ? "Agent" : "Visitor"}] ${m.content}`)
                 .join("\n");
@@ -421,6 +423,10 @@ export function registerLiveChatRoutes(app: Express) {
       }
 
       const updated = await storage.updateLiveChat(chatId, baseUpdate);
+      // The Inbox keeps its own copy of the chat. Refresh the copy now, or its assignment and drafts stay closed until the next message.
+      if (body.contactId !== undefined && body.contactId !== authorizedChat.contactId)
+        await db.execute(sql`SELECT crm_store_inbox_chat(c) FROM live_chats c WHERE c.id=${chatId}`)
+          .catch(error => console.error("[LiveChat] inbox copy not refreshed after linking:", error?.code ?? "unknown"));
       res.json(updated);
     } catch (err: unknown) {
       if (err instanceof z.ZodError) return res.status(400).json({ message: err.issues[0].message });

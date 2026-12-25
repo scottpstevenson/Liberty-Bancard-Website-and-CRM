@@ -154,7 +154,7 @@ export function PartnerIntroductionsTab({ partnerCode, partnerActive }: { partne
   };
 
   return (
-    <div className="space-y-6" data-testid="partner-introductions">
+    <div className="space-y-6 [&_input:not([type=checkbox])]:min-h-11" data-testid="partner-introductions">
       <Card>
         <CardHeader>
           <CardTitle className="text-lg">Introduce a business</CardTitle>

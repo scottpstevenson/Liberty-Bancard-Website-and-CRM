@@ -66,7 +66,7 @@ function AIChatPanel({ department, context }: { department: string; context: str
     } catch {
       setMessages(prev => [
         ...prev,
-        { role: "assistant", content: "Sorry, I encountered an error. Please try again or call us at 786-375-9726." },
+        { role: "assistant", content: "The assistant could not answer. Try again, or call us at 786-375-9726." },
       ]);
     } finally {
       setIsLoading(false);
@@ -137,7 +137,7 @@ function AIChatPanel({ department, context }: { department: string; context: str
               <Bot className="w-3.5 h-3.5 text-primary" />
             </div>
             <div className="bg-muted rounded-lg px-3 py-2 flex items-center gap-2 text-sm text-muted-foreground">
-              <Loader2 className="w-3.5 h-3.5 animate-spin" /> Thinking...
+              <Loader2 className="w-3.5 h-3.5 animate-spin" /> Thinking…
             </div>
           </div>
         )}
@@ -147,17 +147,17 @@ function AIChatPanel({ department, context }: { department: string; context: str
         <Input
           value={inputValue}
           onChange={(e) => setInputValue(e.target.value)}
-          placeholder="Type your question..."
+          aria-label="Your question" placeholder="Type your question"
           onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && handleSend()}
           disabled={isLoading}
-          className="flex-1 text-sm"
+          className="flex-1 text-base md:text-sm"
           data-testid="help-chat-input"
         />
         <Button size="icon" aria-label="Send message" onClick={handleSend} disabled={!inputValue.trim() || isLoading} data-testid="help-chat-send">
           <Send className="w-4 h-4" />
         </Button>
       </div>
-      <p className="text-[10px] text-muted-foreground text-center pb-2 px-3">
+      <p className="text-xs text-muted-foreground text-center pb-2 px-3">
         AI-generated guidance. Eligibility, underwriting, and card brand rules apply.
       </p>
     </div>
@@ -177,7 +177,7 @@ function CallbackPanel() {
     // Only a confirmed save shows success; a recoverable (202), unreadable or failed response keeps the same intent/key.
     const outcome = await intake.submit({ name, phone, bestTime: "ASAP" });
     if (outcome.kind === "rejected") {
-      toast({ title: "Something went wrong", description: "Please try calling us at 786-375-9726.", variant: "destructive" });
+      toast({ title: "The request was not saved", description: "Try again, or call us at 786-375-9726.", variant: "destructive" });
     }
   };
 
@@ -204,11 +204,11 @@ function CallbackPanel() {
     <div className="space-y-4 p-4" data-testid="callback-panel">
       <div className="text-center">
         <Phone className="w-8 h-8 text-primary mx-auto mb-2" />
-        <p className="text-sm font-medium">Request a Call Back</p>
-        <p className="text-xs text-muted-foreground">Leave your info and we'll reach out shortly.</p>
+        <p className="text-sm font-medium">Ask us to call you</p>
+        <p className="text-xs text-muted-foreground">Leave your name and number and we will call you.</p>
       </div>
-      <Input placeholder="Your name" value={name} onChange={(e) => setName(e.target.value)} data-testid="help-callback-name" />
-      <Input type="tel" placeholder="Phone number" value={phone} onChange={(e) => setPhone(e.target.value)} data-testid="help-callback-phone" />
+      <Input aria-label="Your name" autoComplete="name" placeholder="Your name" value={name} onChange={(e) => setName(e.target.value)} data-testid="help-callback-name" />
+      <Input type="tel" aria-label="Phone number" autoComplete="tel" placeholder="Phone number" value={phone} onChange={(e) => setPhone(e.target.value)} data-testid="help-callback-phone" />
       <PublicIntakeNotice
         compact
         state={intake.state}
@@ -222,13 +222,13 @@ function CallbackPanel() {
       {intake.sourceField}
       <Button className="w-full gap-2" onClick={handleSubmit} disabled={submitting || !name.trim() || !phone.trim()} data-testid="help-callback-submit">
         {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Phone className="w-4 h-4" />}
-        Request Callback
+        Request a call
       </Button>
       <div className="text-center space-y-1">
         <a href="tel:7863759726" className="text-sm text-primary font-medium" data-testid="help-call-direct" onClick={() => trackPhoneCallClick({ sourcePage: "/help-center" })}>
           Or call 786-375-9726
         </a>
-        <p className="text-xs text-muted-foreground">Mon–Fri 9am–6pm ET</p>
+        <p className="text-xs text-muted-foreground">Monday to Friday, 9am to 6pm Eastern</p>
       </div>
     </div>
   );
@@ -243,7 +243,7 @@ export function HelpCenter({ context, department, className }: HelpCenterProps) 
       <CardHeader className="pb-3">
         <CardTitle className="text-base flex items-center gap-2">
           <HelpCircle className="w-5 h-5 text-primary" />
-          Need Help? We're Here For You
+          Need help?
         </CardTitle>
         <p className="text-xs text-muted-foreground">
           {context === "referral"
@@ -265,7 +265,7 @@ export function HelpCenter({ context, department, className }: HelpCenterProps) 
                 <MessageCircle className="w-5 h-5 text-blue-600 dark:text-blue-400" />
               </div>
               <span className="text-sm font-medium">Chat with AI</span>
-              <span className="text-[11px] text-muted-foreground">Instant answers 24/7</span>
+              <span className="text-xs text-muted-foreground">Answers at any hour</span>
             </Button>
             <Button
               variant="outline"
@@ -276,8 +276,8 @@ export function HelpCenter({ context, department, className }: HelpCenterProps) 
               <div className="w-10 h-10 rounded-full bg-green-100 dark:bg-green-900 flex items-center justify-center">
                 <Calendar className="w-5 h-5 text-green-600 dark:text-green-400" />
               </div>
-              <span className="text-sm font-medium">Book a Meeting</span>
-              <span className="text-[11px] text-muted-foreground">Schedule a 1-on-1 call</span>
+              <span className="text-sm font-medium">Book a meeting</span>
+              <span className="text-xs text-muted-foreground">Pick a time to talk</span>
             </Button>
             <Button
               variant="outline"
@@ -288,8 +288,8 @@ export function HelpCenter({ context, department, className }: HelpCenterProps) 
               <div className="w-10 h-10 rounded-full bg-orange-100 dark:bg-orange-900 flex items-center justify-center">
                 <Phone className="w-5 h-5 text-orange-600 dark:text-orange-400" />
               </div>
-              <span className="text-sm font-medium">Call Us</span>
-              <span className="text-[11px] text-muted-foreground">Talk to a real person</span>
+              <span className="text-sm font-medium">Call us</span>
+              <span className="text-xs text-muted-foreground">Talk to a person</span>
             </Button>
           </div>
         )}
@@ -298,7 +298,7 @@ export function HelpCenter({ context, department, className }: HelpCenterProps) 
           <div data-testid={`help-panel-${activePanel}`}>
             <div className="flex items-center justify-between mb-2">
               <Badge variant="secondary" className="text-xs">
-                {activePanel === "chat" ? "AI Chat" : activePanel === "book" ? "Book Meeting" : "Call Us"}
+                {activePanel === "chat" ? "Chat with AI" : activePanel === "book" ? "Book a meeting" : "Call us"}
               </Badge>
               <Button variant="ghost" size="sm" onClick={() => setActivePanel(null)} data-testid="help-back-btn">
                 <X className="w-4 h-4 mr-1" /> Close
@@ -311,7 +311,7 @@ export function HelpCenter({ context, department, className }: HelpCenterProps) 
               <div className="text-center py-8 space-y-4" data-testid="help-book-panel">
                 <Calendar className="w-12 h-12 text-green-600 mx-auto" />
                 <div>
-                  <p className="text-sm font-medium">Schedule a Meeting</p>
+                  <p className="text-sm font-medium">Book a meeting</p>
                   <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">
                     {context === "referral"
                       ? "Talk with our partnerships team about referral opportunities, commission structures, and how to grow together."
@@ -323,23 +323,23 @@ export function HelpCenter({ context, department, className }: HelpCenterProps) 
                   <Button className="w-full max-w-xs gap-2" data-testid="help-book-calendar-btn" asChild>
                     <a href={CALENDAR_URL} target="_blank" rel="noopener noreferrer" onClick={() => trackCalendarBooking(`help_center_${context || "default"}`)}>
                       <Calendar className="w-4 h-4" />
-                      Book a Meeting
+                      Book a meeting
                     </a>
                   </Button>
                   <Button variant="outline" className="w-full max-w-xs gap-2 mt-2" data-testid="help-book-call-btn" asChild>
                     <a href="tel:7863759726" onClick={() => trackPhoneCallClick({ sourcePage: "/help-center" })}>
                       <Phone className="w-4 h-4" />
-                      Call to Schedule: 786-375-9726
+                      Call 786-375-9726
                     </a>
                   </Button>
                   <Button variant="outline" className="w-full max-w-xs gap-2 mt-2" data-testid="help-book-email-btn" asChild>
                     <a href="mailto:support@libertybancard.com?subject=Meeting Request">
                       <MessageCircle className="w-4 h-4" />
-                      Email: support@libertybancard.com
+                      Email support@libertybancard.com
                     </a>
                   </Button>
                 </div>
-                <p className="text-xs text-muted-foreground">Available Mon–Fri 9am–6pm ET</p>
+                <p className="text-xs text-muted-foreground">Monday to Friday, 9am to 6pm Eastern</p>
               </div>
             )}
 

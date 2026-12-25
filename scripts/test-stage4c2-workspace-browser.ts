@@ -226,13 +226,13 @@ try {
   const shown = async () => (await b!.evaluate(`[...document.querySelectorAll('[data-testid^="event-item-"]')].map(e=>e.getAttribute('data-testid').replace('event-item-',''))`)) as string[];
   check((await count('[data-testid="calendar-source-filter"] [data-testid^="filter-source-"]')) === 4, "the source filter offers all, sales, account and local");
   check((await shown()).includes(`appointment_${s1}`) && !(await shown()).includes(`appointment_${a1}`), "Sales + local reads the sales calendar and does not include the account calendar");
-  check(/GHL · sales calendar/.test(await text(`[data-testid="badge-event-source-appointment_${s1}"]`)), "a sales appointment is labelled as the GHL sales calendar");
+  check(/^Sales calendar$/.test(await text(`[data-testid="badge-event-source-appointment_${s1}"]`)), "a sales appointment is labelled as the sales calendar");
   const readsBeforeAccount = providerReads.length;
   await b.click('[data-testid="filter-source-account"]');
   await until(async () => (await count(`[data-testid="event-item-appointment_${a1}"]`)) === 1, "account appointment after switching");
   check(!(await shown()).includes(`appointment_${s1}`) && providerReads.length === readsBeforeAccount + 1 && providerReads.at(-1)!.includes(`calendarId=${ACCT_ID}`),
     "Account shows only the account calendar and reads exactly that calendar (no fallback to sales)");
-  check(/GHL · account calendar/.test(await text(`[data-testid="badge-event-source-appointment_${a1}"]`)), "an account appointment is labelled as the GHL account calendar");
+  check(/^Account calendar$/.test(await text(`[data-testid="badge-event-source-appointment_${a1}"]`)), "an account appointment is labelled as the account calendar");
   const readsBeforeLocal = providerReads.length;
   await b.click('[data-testid="filter-source-local"]');
   await until(async () => /saved in this CRM only/.test(await text('[data-testid="text-source-filter-hint"]')) && (await count('[data-testid="event-item-appointment_' + a1 + '"]')) === 0, "local filter");
@@ -248,8 +248,8 @@ try {
   await openCalendar();
   await b.click('[data-testid="filter-source-account"]');
   await until(async () => (await count('[data-testid="text-calendar-not-configured"]')) === 1, "account not configured notice");
-  check(!/No events scheduled/.test(await text('[data-testid="text-no-events"]')) && /not configured/.test(await text('[data-testid="text-no-events"]')),
-    "negative control: an unconfigured account calendar says so; it does not read 'No events scheduled'");
+  check(!/Nothing scheduled/.test(await text('[data-testid="text-no-events"]')) && /calendar is not connected/.test(await text('[data-testid="text-no-events"]')),
+    "negative control: an unconfigured account calendar says so; it does not read 'Nothing scheduled'");
   process.env.AM_CALENDAR_URL = ACCOUNT_URL;
   await openCalendar();
   await until(async () => (await count(`[data-testid="event-item-appointment_${s1}"]`)) === 1, "all filter restored");
@@ -257,12 +257,12 @@ try {
   // ── 2. Detail drawer ──
   await b.click(`[data-testid="button-event-details-appointment_${s1}"]`);
   await until(async () => (await count('[data-testid="drawer-current"]')) === 1, "drawer occurrence");
-  check(/Yes/.test(await text('[data-testid="drawer-current"]')) && /booked/.test(await text('[data-testid="drawer-recorded-status"]')),
+  check(/Yes/.test(await text('[data-testid="drawer-current"]')) && /^Booked$/.test(await text('[data-testid="drawer-recorded-status"]')),
     "the drawer shows the recorded status and that s1 is the current meeting");
-  check(await count('[data-testid="drawer-command-unknown"]') === 1 && /not retried automatically/.test(await text('[data-testid="drawer-command-unknown"]')),
+  check(await count('[data-testid="drawer-command-unknown"]') === 1 && /not tried again automatically/.test(await text('[data-testid="drawer-command-unknown"]')),
     "the drawer shows the unknown command and that it is not retried");
-  check(/Last recorded provider event/.test(await text('[data-testid="drawer-observation"]')) && !/No provider event recorded/.test(await text('[data-testid="drawer-observation"]')) &&
-    /Provider calendar read/.test(await text('[data-testid="drawer-observation"]')) && !/Provider calendar read\s*Not recorded/.test(await text('[data-testid="drawer-observation"]')),
+  check(/Last update from GoHighLevel/.test(await text('[data-testid="drawer-observation"]')) && !/Last update from GoHighLevel\s*Not recorded/.test(await text('[data-testid="drawer-observation"]')) &&
+    /Calendar last checked/.test(await text('[data-testid="drawer-observation"]')) && !/Calendar last checked\s*Not recorded/.test(await text('[data-testid="drawer-observation"]')),
     "the drawer shows both the last provider read and the last recorded provider event");
   check(/Ownedfirst Ownedlast/.test(await text('[data-testid="drawer-contact"]')), "the drawer names the contact through the authorized single-contact read");
   await b.screenshot("drawer-1280-light");
@@ -270,7 +270,7 @@ try {
   await until(async () => (await count('[data-testid="calendar-detail-drawer"]')) === 0, "drawer closes on Escape");
   await b.click(`[data-testid="button-event-details-appointment_${s2}"]`);
   await until(async () => (await count('[data-testid="drawer-current"]')) === 1, "drawer s2");
-  check(/No — another open appointment is current/.test(await text('[data-testid="drawer-current"]')) && (await count('[data-testid="drawer-command-accepted"]')) === 1,
+  check(/No, another open appointment is current/.test(await text('[data-testid="drawer-current"]')) && (await count('[data-testid="drawer-command-accepted"]')) === 1,
     "the later appointment is shown as not current and shows its accepted command");
   await b.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`);
   await until(async () => (await count('[data-testid="calendar-detail-drawer"]')) === 0, "drawer closes");
@@ -283,7 +283,7 @@ try {
   await until(async () => (await count(`[data-testid="button-event-details-appointment_${a1}"]`)) === 1, "account details button");
   await b.click(`[data-testid="button-event-details-appointment_${a1}"]`);
   await until(async () => (await count('[data-testid="drawer-not-recorded"]')) === 1, "not recorded notice");
-  check(/No recorded occurrence/.test(await text('[data-testid="drawer-not-recorded"]')) && (await count('[data-testid="drawer-no-commands"]')) === 1,
+  check(/No status has been recorded/.test(await text('[data-testid="drawer-not-recorded"]')) && (await count('[data-testid="drawer-no-commands"]')) === 1,
     "an appointment with no recorded state says so and lists no command (never a guessed state)");
   await b.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`);
   await until(async () => (await count('[data-testid="calendar-detail-drawer"]')) === 0, "drawer closes after account");
@@ -292,7 +292,7 @@ try {
   b.failRead(`/api/appointments/${s1}/detail`, { exact: true });
   await b.click(`[data-testid="button-event-details-appointment_${s1}"]`);
   await until(async () => (await count('[data-testid="button-retry-detail"]')) === 1, "detail failure state");
-  check((await count('[data-testid="drawer-not-recorded"]')) === 0 && /not “no record”/.test(await text('[data-testid="drawer-occurrence"]')),
+  check((await count('[data-testid="drawer-not-recorded"]')) === 0 && /could not be loaded/.test(await text('[data-testid="drawer-occurrence"]')),
     "negative control: a failed detail read is shown as unavailable with Retry, never as 'no recorded occurrence'");
   b.failRead(null);
   await b.click('[data-testid="button-retry-detail"]');
@@ -334,7 +334,7 @@ try {
   await b.click('[data-testid="tab-runs"]');
   await until(async () => (await count('[data-testid^="row-run-"]')) > 0, "run rows");
   check((await count('[data-testid^="row-run-"]')) === 25, "the first page renders exactly 25 runs");
-  check(new RegExp(`of ${runTotal}$`).test((await text('[data-testid="text-run-range"]')).trim()) && new RegExp(`Run History \\(${runTotal}\\)`).test(await text('[data-testid="tab-runs"]')),
+  check(new RegExp(`of ${runTotal}$`).test((await text('[data-testid="text-run-range"]')).trim()) && new RegExp(`Run history \\(${runTotal}\\)`).test(await text('[data-testid="tab-runs"]')),
     `the range and tab show the server total (${runTotal}), not the loaded row count`);
   const firstRun = requestsToRuns().at(0)!;
   check(/limit=25/.test(firstRun) && /offset=0/.test(firstRun) && !b.requests.some((r) => r.url === "/api/workflow-runs"),
@@ -345,11 +345,11 @@ try {
   check((await count('[data-testid^="row-run-"]')) === 25, "Next shows the following 25 runs from the server");
   await b.set('[data-testid="input-run-search"]', "contact #990001");
   await until(async () => (await count('[data-testid^="row-run-"]')) === 1, "search narrows to one run");
-  check(/Showing 1–1 of 1/.test(await text('[data-testid="text-run-range"]')) && /contact #990001/.test(await text('[data-testid^="row-run-"]')),
+  check(/Showing 1–1 of 1/.test(await text('[data-testid="text-run-range"]')) && /contact #990001/i.test(await text('[data-testid^="row-run-"]')),
     "searching resets to the first page and the server returns the matching run");
   await b.set('[data-testid="input-run-search"]', `zebra-${tag}`);
   await until(async () => (await count('[data-testid^="row-run-"]')) === 2, "search by workflow name");
-  check(await b.evaluate(`[...document.querySelectorAll('[data-testid^="text-run-status-"]')].some(e=>e.textContent==='completed · 1 step with unresolved or failed outcome')`), "a historical run with an undelivered step still reads 'completed · 1 step with unresolved or failed outcome'");
+  check(await b.evaluate(`[...document.querySelectorAll('[data-testid^="text-run-status-"]')].some(e=>e.textContent==='Finished, but 1 step needs a check')`), "a historical run with an undelivered step still reads 'Finished, but 1 step needs a check'");
   await b.set('[data-testid="input-run-search"]', `no-such-run-${tag}`);
   await until(async () => (await count('[data-testid="run-history-empty"]')) === 1, "empty search");
   check(/No workflow runs match this search/.test(await text('[data-testid="run-history-empty"]')), "a search with no match says so, and offers no stale rows");
@@ -450,7 +450,7 @@ try {
   await b.navigate(`/dashboard/workflows?wf_tab=runs&wf_q=${encodeURIComponent(`4c2-zebra-${tag}`)}&wf_run=${historicalRunId}`);
   await until(async () => (await count('[data-testid="run-detail-owed"]')) === 1 || (await count('[data-testid="run-detail-not-on-page"]')) === 1, "historical run detail");
   const owedText = await text('[data-testid="run-detail-owed"]');
-  check(/Historical unresolved step — review required/.test(owedText) && !/Next owed step/.test(owedText) && (await count('[data-testid="button-retry-run"]')) === 0,
+  check(/Old step that did not finish/.test(owedText) && !/Next step to finish/.test(owedText) && (await count('[data-testid="button-retry-run"]')) === 0,
     "an old completed run with an undelivered step is labelled as a historical unresolved step and offers no retry");
   check(!/\{"|status":/.test(owedText), "raw provider JSON is not shown inline; it sits in the collapsed diagnostics");
   await closeRunByKeyboard();
@@ -474,7 +474,7 @@ try {
   check(await b.evaluate(`document.querySelector('[data-testid="button-booking-preview"]').disabled`) === true, "while a saved command is unresolved a new preview cannot be started");
   const receiptsBeforeCheck = (await sideEffects()).f;
   await b.click('[data-testid="button-booking-check-saved"]');
-  await until(async () => /Still unknown/.test(await text('[data-testid="booking-notice"]')), "saved command check answer");
+  await until(async () => /Still not known/.test(await text('[data-testid="booking-notice"]')), "saved command check answer");
   check((await count('[data-testid="booking-pending-saved"]')) === 1 && (await sideEffects()).f === receiptsBeforeCheck && h.externalCalls() === 0,
     "\"Check saved result\" reads the recorded state only: the unknown command stays saved, nothing is retried and no provider is called");
   // A saved id with no server record is "not observed". That is NOT proof nothing was sent: it stays saved (no 404 clear).
@@ -486,7 +486,7 @@ try {
   if ((await count('[data-testid="drawer-booking-command"]')) !== 1) await b.click(`[data-testid="button-event-details-appointment_${s1}"]`);
   await until(async () => (await count('[data-testid="button-booking-check-saved"]')) === 1, "second saved command restored (three days old: no expiry)");
   await b.click('[data-testid="button-booking-check-saved"]');
-  await until(async () => /Not observed/.test(await text('[data-testid="booking-notice"]')), "not-observed answer");
+  await until(async () => /No result yet/.test(await text('[data-testid="booking-notice"]')), "not-observed answer");
   check((await count('[data-testid="booking-pending-saved"]')) === 1 && await b.evaluate(`localStorage.getItem(${JSON.stringify(savedKey)})`) !== null && !/nothing was sent/i.test(await text('[data-testid="booking-notice"]')),
     "negative control: a saved command the server has not observed is NOT cleared by the 404, is not described as unsent, and survives three days");
   check((await count('[data-testid="booking-resolution"]')) === 1 && (await count('[data-testid="button-booking-resolve"]')) === 1 && await b.evaluate(`document.querySelector('[data-testid="button-booking-resolve"]').disabled`) === true,
@@ -538,12 +538,12 @@ try {
     } finally { await rb.close(); }
   }
 
-  // ── 9. Stage 4D: the governed "New provider appointment" console, 1280/768/390 × light/dark ──
+  // ── 9. Stage 4D: the "Book appointment" form, 1280/768/390 × light/dark ──
   for (const theme of ["light", "dark"] as const) {
     for (const width of [1280, 768, 390]) {
       await setView(width, theme);
       await openCalendar();
-      check(/New provider appointment/.test(await text('[data-testid="button-create-provider-appointment"]')) && /Add local event/.test(await text('[data-testid="button-add-event"]')),
+      check(/Book appointment/.test(await text('[data-testid="button-create-provider-appointment"]')) && /Add event/.test(await text('[data-testid="button-add-event"]')),
         `provider and local creation are labelled separately at ${width}px ${theme}`);
       await b.click('[data-testid="button-create-provider-appointment"]');
       await until(async () => (await count('[data-testid="booking-create-panel"]')) === 1, `create console at ${width} ${theme}`);
@@ -643,8 +643,8 @@ try {
       await b.click('[data-testid="button-booking-create-preview"]');
       await until(async () => (await count('[data-testid="booking-create-preview-result"]')) === 1, "preview for the chosen occurrence");
       const repeatedPreview = (await bodies()).filter(x => /preview/.test(x.url)).pop();
-      check(repeatedPreview?.body.startTime === "2026-11-01T06:30:00.000Z" && /2026-11-01T06:30:00.000Z UTC/.test(await text('[data-testid="booking-create-preview-detail"]')),
-        "R2 browser: the second occurrence of the repeated hour is sent as 06:30Z and the reviewed text shows the same UTC instant");
+      check(repeatedPreview?.body.startTime === "2026-11-01T06:30:00.000Z" && /Nov 1, 2026, 1:30\sAM EST/.test(await text('[data-testid="booking-create-preview-detail"]')),
+        "R2 browser: the second occurrence of the repeated hour is sent as 06:30Z and the reviewed text shows the same moment (EST, after the change)");
 
       // The filled journey: unambiguous time, preview, execute against the fake, reload.
       await openCreate();
@@ -660,8 +660,8 @@ try {
       check(journeyPreview?.body.startTime === "2027-06-15T14:00:00.000Z" && journeyPreview?.body.endTime === "2027-06-15T14:45:00.000Z" && journeyPreview?.body.contactId === owned
         && journeyPreview?.body.ghlContactId === undefined && providerLog.every(c => c.method === "GET"),
         "journey: the preview request equals the reviewed UTC (10:00 EDT = 14:00Z, 45 minutes), names the local contact only, and the preview sent nothing to the provider");
-      check(/2027-06-15T14:00:00.000Z UTC/.test(await text('[data-testid="booking-create-preview-detail"]')) && /Journey/.test(await text('[data-testid="booking-create-preview-detail"]')),
-        "journey: the reviewed panel shows the same UTC instant and the title");
+      check(/Jun 15, 2027, 10:00\sAM EDT/.test(await text('[data-testid="booking-create-preview-detail"]')) && /Journey/.test(await text('[data-testid="booking-create-preview-detail"]')),
+        "journey: the reviewed panel shows the same moment and the title");
       await b.click('[data-testid="button-booking-create-execute"]');
       // The writer flag is ON here, but the OUTGOING GHL authority (runtime selection, native review, reviewed operation allowlist)
       // is not configured on this disposable database, exactly as in production. The execute route must therefore reach the real

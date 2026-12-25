@@ -29,6 +29,7 @@ export const npsRecordReadSchema = z.object({
   id: z.number().int().positive(), score: z.number().int().nullable(),
   createdAt: timestamp.nullable(), submittedAt: timestamp.nullable(),
   dayTrigger: z.number().int(), comment: z.string().nullable(),
+  contactId: z.number().int().positive().nullish(), merchantName: z.string().nullish(),
   reviewRequestQueued: z.boolean().nullable(), healthAlertCreated: z.boolean().nullable(),
 });
 export const npsRecordsReadSchema = z.array(npsRecordReadSchema);

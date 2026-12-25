@@ -11,6 +11,7 @@ import {useSavedViewLayout} from "@/hooks/use-saved-view-layout";
 import {defaultSavedLayout} from "@shared/saved-view-presentation";
 import {OpportunityHandoffReview} from "@/components/crm/OpportunityHandoffReview";
 import "@/styles/crm-domain-design.css";
+import { recordedEmail } from "@/lib/record-text";
 import {ShareRecordPanel} from "@/components/crm/Collaboration";
 import { NewRequestsLane } from "@/components/crm/NewRequestsLane";
 import { OriginalRequestCard } from "@/components/crm/OriginalRequestCard";
@@ -55,7 +56,7 @@ import {useAuthorizedSelectedRecord} from "@/hooks/use-authorized-selected-recor
 import { exportToCSV } from "@/lib/export-csv";
 import { focusedBoardStages } from "@/lib/pipeline-focus";
 import { businessInputToInstant, formatBusinessDateTime, instantToBusinessInput } from "@shared/business-time";
-import { formatBusinessDate, formatPhone, plural } from "@shared/crm-format";
+import { formatBusinessDate, formatMoney, formatPhone, plural } from "@shared/crm-format";
 import { compactMoney, dealSummary, dealVolume, dealVolumeTotals, matchesDealFilters, monthlyVolumeAmount, parseMonthlyVolume, showsHandoffReview, showsManagerReview, wonDealGaps, wonGapMessage } from "@shared/deal-summary";
 import { pipelineCohortState, pipelineStageSelection } from "@/lib/crm-destination-state";
 import type { Deal, PipelineStage, Agent, AgentMerchant, CoBrandedProposal } from "@shared/schema";
@@ -67,7 +68,9 @@ import { useConfirmationFailedBatch } from "@/hooks/use-confirmation-failed-batc
 import { CrmPage, CrmDataState } from "@/components/crm/CrmPresentation";
 import { ProductionScopeNote } from "@/components/crm/RecordClass";
 import { AuthorizedContactPicker, type ContactChoice } from "@/components/crm/AuthorizedContactPicker";
-import { DealActionsMenu, DealColumn, NextStepText, dealNames, type DealActions, type DealCardContext } from "@/components/pipeline/DealBoard";
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
+import { plainLabel } from "@/lib/plain-label";
+import { DealActionsMenu, DealColumn, NO_OWNER, NO_OWNER_TONE, NextStepText, dealNames, type DealActions, type DealCardContext } from "@/components/pipeline/DealBoard";
 import { DealCompanyPicker, MonthlyVolumeField, keepDialogForPicker, volumeInputValue, type LinkedCompany } from "@/components/pipeline/deal-fields";
 import { FiltersButton, NO_DEAL_FILTERS, SelectField, asOptions, dealFilterCriteria, type DealFilterState } from "@/components/pipeline/PipelineFilters";
 import {
@@ -78,8 +81,10 @@ import {
   TouchSensor,
   useSensor,
   useSensors,
+  type Announcements,
   type DragStartEvent,
   type DragEndEvent,
+  type UniqueIdentifier,
 } from "@dnd-kit/core";
 
 const STAGE_COLORS: Record<string, string> = {
@@ -165,7 +170,7 @@ function DealMidBadge({ summary }: { summary: MidSummary | undefined }) {
         variant="outline"
         className="text-xs no-default-hover-elevate no-default-active-elevate"
         data-testid={`badge-no-volume-${summary.dealId}`}
-        title={`MID ${summary.midMasked} — no recent processing activity`}
+        title={`Merchant ID ${summary.midMasked}, no processing in the last 30 days`}
       >
         <Activity className="w-3 h-3 mr-1 opacity-60" /> No activity
       </Badge>
@@ -178,21 +183,21 @@ function DealMidBadge({ summary }: { summary: MidSummary | undefined }) {
       <div className="flex flex-col min-w-0">
         <div className="flex items-center gap-1.5">
           <span className="text-xs font-semibold tabular-nums" data-testid={`text-deal-volume-${summary.dealId}`}>
-            30-day volume as reported · {new Intl.NumberFormat("en-US", { notation: "compact" }).format(summary.totalVolume)}
+            {compactMoney(summary.totalVolume)} in 30 days
           </span>
           {summary.chargebackCount > 0 && (
             <Badge
               variant="outline"
-              className="h-4 px-1 text-[10px] border-red-300 text-red-600 dark:text-red-400 no-default-hover-elevate no-default-active-elevate"
+              className="px-1 text-xs border-red-300 text-red-600 dark:text-red-400 no-default-hover-elevate no-default-active-elevate"
               data-testid={`badge-chargebacks-${summary.dealId}`}
               title={`${summary.chargebackCount} chargeback${summary.chargebackCount === 1 ? "" : "s"} in last 30 days`}
             >
               <AlertTriangle className="w-2.5 h-2.5 mr-0.5" />
-              {summary.chargebackCount} CB
+              {plural(summary.chargebackCount, "chargeback")}
             </Badge>
           )}
         </div>
-        <div className="flex items-center gap-0.5 text-[10px]">
+        <div className="flex items-center gap-0.5 text-xs">
           {trendUp && <TrendingUp aria-hidden="true" className="w-2.5 h-2.5 text-green-600 dark:text-green-400" />}
           {trend != null && trend < 0 && <TrendingDown aria-hidden="true" className="w-2.5 h-2.5 text-red-600 dark:text-red-400" />}
           <span
@@ -200,7 +205,7 @@ function DealMidBadge({ summary }: { summary: MidSummary | undefined }) {
             className={trend == null || trend === 0 ? "text-muted-foreground" : trendUp ? "text-green-600 dark:text-green-400" : "text-red-600 dark:text-red-400"}
             data-testid={`text-deal-trend-${summary.dealId}`}
           >
-            {trend == null ? "Trend unavailable" : new Intl.NumberFormat("en-US", { style: "percent", signDisplay: "exceptZero", maximumFractionDigits: 1 }).format(trend / 100)}
+            {trend == null ? "No trend yet" : new Intl.NumberFormat("en-US", { style: "percent", signDisplay: "exceptZero", maximumFractionDigits: 1 }).format(trend / 100)}
           </span>
         </div>
       </div>
@@ -238,12 +243,12 @@ function DealQuickEditSheet({deal,open,onClose}:{deal:DealRow|null;open:boolean;
  const dirty=!!opened.current&&(name!==(opened.current.name??'')||offer!==(opened.current.offerPath??'')||volume!==volumeInputValue(opened.current.totalVolume));
  const leave=()=>{if(!busy&&mayDiscard(dirty))onClose()};
  return <Sheet open={open} onOpenChange={v=>{if(!v)leave()}}><SheetContent className="flex w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-lg" data-testid="sheet-deal-quick-edit" onCloseAutoFocus={event=>{const caller=document.querySelector<HTMLButtonElement>(`[data-testid="button-deal-actions-${openerId.current}"]`);if(caller?.isConnected){event.preventDefault();caller.focus()}}}>
-  <SheetHeader className="shrink-0 border-b px-5 py-4 pr-16"><SheetTitle>Edit opportunity details</SheetTitle><SheetDescription className="truncate">{deal?dealNames(deal).title:''}</SheetDescription></SheetHeader>
+  <SheetHeader className="shrink-0 border-b px-5 py-4 pr-16"><SheetTitle>Edit deal details</SheetTitle><SheetDescription className="truncate">{deal?dealNames(deal).title:''}</SheetDescription></SheetHeader>
   <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
    <MonthlyVolumeField value={volume} onChange={setVolume} disabled={busy} statedVolumeBand={deal?.statedVolumeBand} testId="input-qe-deal-volume"/>
    <div className="space-y-1.5"><Label htmlFor="quick-edit-opportunity-name">Deal name</Label><Input id="quick-edit-opportunity-name" value={name} disabled={busy} onChange={e=>setName(e.target.value)} data-testid="input-qe-deal-name"/></div>
    <SelectField label="Offer path" value={offer} onChange={setOffer} disabled={busy} empty="Not chosen" options={asOptions(OFFER_PATHS)}/>
-   {deal?.contactId&&<section className="space-y-2 rounded-md border p-3"><h3 className="text-sm font-medium">Contact</h3>{contact.isError?<CrmDataState state="unavailable" message="Linked contact could not be loaded." onRetry={()=>void contact.refetch()}/>:!contact.data?<p role="status" className="text-sm text-muted-foreground">Loading the contact</p>:<div className="flex flex-wrap items-center justify-between gap-2"><p className="min-w-0 break-words text-sm">{contact.data.companyName||[contact.data.firstName,contact.data.lastName].filter(Boolean).join(' ')||'Name not recorded'}</p><Button data-testid="edit-linked-profile" variant="outline" size="sm" onClick={()=>setContactOpen(true)}>Edit contact profile</Button><ContactProfileEditor contact={contact.data} open={contactOpen} onOpenChange={setContactOpen}/></div>}<p className="text-xs text-muted-foreground">The contact has its own Save. Saving here changes only the deal.</p></section>}
+   {deal?.contactId&&<section className="space-y-2 rounded-md border p-3"><h3 className="text-sm font-medium">Contact</h3>{contact.isError?<CrmDataState state="unavailable" message="The contact did not load." onRetry={()=>void contact.refetch()}/>:!contact.data?<p role="status" className="text-sm text-muted-foreground">Loading the contact</p>:<div className="flex flex-wrap items-center justify-between gap-2"><p className="min-w-0 break-words text-sm">{contact.data.companyName||[contact.data.firstName,contact.data.lastName].filter(Boolean).join(' ')||'Name not recorded'}</p><Button data-testid="edit-linked-profile" variant="outline" size="sm" onClick={()=>setContactOpen(true)}>Edit contact profile</Button><ContactProfileEditor contact={contact.data} open={contactOpen} onOpenChange={setContactOpen}/></div>}<p className="text-xs text-muted-foreground">The contact has its own Save. Saving here changes only the deal.</p></section>}
   </div>
   <div className="shrink-0 border-t bg-background px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">{error&&<p role="alert" className="mb-2 text-sm text-destructive">{error}</p>}
    <div className="flex justify-end gap-2"><Button data-testid="cancel-opportunity-changes" variant="outline" disabled={busy} onClick={leave}>Cancel</Button><Button disabled={busy} data-testid="button-save-opportunity" onClick={()=>void save()}>{busy?'Saving':'Save changes'}</Button></div></div>
@@ -252,7 +257,7 @@ function DealQuickEditSheet({deal,open,onClose}:{deal:DealRow|null;open:boolean;
 
 // #1281 — Deal competitors section (inline component, uses existing /api/deal-competitors endpoints)
 function DealCompetitorsSection({ dealId }: { dealId: number }) {
-  const { data: competitors = [], isError, refetch } = useQuery<Array<{ id: number; name: string; notes: string | null }>>({
+  const { data: competitors = [], isError, refetch } = useQuery<Array<{ id: number; competitorName: string; notes: string | null }>>({
     queryKey: ["/api/deal-competitors/deal", dealId],
     queryFn: async ({ signal }) => (await apiRequest("GET", `/api/deal-competitors/deal/${dealId}`, undefined, undefined, signal)).json(),
   });
@@ -263,48 +268,47 @@ function DealCompetitorsSection({ dealId }: { dealId: number }) {
   const handleAdd = async () => {
     if (!newName.trim()) return;
     try {
-      const res = await apiRequest("POST", "/api/deal-competitors", { dealId, name: newName.trim(), notes: "" });
+      const res = await apiRequest("POST", "/api/deal-competitors", { dealId, competitorName: newName.trim() });
       if (!res.ok) throw new Error("Failed to add");
       setNewName("");
       setAdding(false);
       refetch();
     } catch (e: any) {
-      toast({ title: "Error", description: e.message, variant: "destructive" });
+      toast({ title: "Competitor not added", description: getApiErrorMessage(e, "Check your connection, then try again."), variant: "destructive" });
     }
   };
 
   return (
     <div className="border-t pt-4" data-testid="deal-competitors-section">
-      <p className="text-sm font-medium mb-2 flex items-center justify-between">
-        <span className="flex items-center gap-1"><Users className="h-4 w-4" /> Competitors</span>
-        <button onClick={() => setAdding(v => !v)} className="text-xs text-primary hover:underline">
-          {adding ? "Cancel" : "+ Add"}
-        </button>
-      </p>
+      <div className="mb-2 flex items-center justify-between">
+        <h3 className="flex items-center gap-2 text-sm font-semibold"><Users className="h-4 w-4" aria-hidden="true" />Competitors</h3>
+        <Button type="button" size="sm" variant="ghost" onClick={() => setAdding(v => !v)}>{adding ? "Cancel" : "Add competitor"}</Button>
+      </div>
       {adding && (
         <div className="flex gap-2 mb-2">
-          <input
-            className="flex-1 text-xs border rounded px-2 py-1 bg-background"
-            placeholder="Competitor name…"
+          <Input
+            className="flex-1"
+            aria-label="Competitor name"
+            placeholder="Competitor name"
             value={newName}
             autoFocus
             onChange={e => setNewName(e.target.value)}
-            onKeyDown={e => { if (e.key === "Enter") handleAdd(); if (e.key === "Escape") { setAdding(false); setNewName(""); } }}
+            onKeyDown={e => { if (e.key === "Enter") handleAdd(); if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setAdding(false); setNewName(""); } }}
             data-testid="input-new-competitor"
           />
-          <Button size="sm" className="h-7 text-xs" onClick={handleAdd}>Add</Button>
+          <Button type="button" variant="outline" disabled={!newName.trim()} onClick={handleAdd}>Add</Button>
         </div>
       )}
       {isError && <p role="alert" className="text-xs text-destructive">Competitors could not be loaded. <button type="button" className="underline" onClick={() => void refetch()}>Try again</button></p>}
       {!isError && competitors.length === 0 && !adding && (
-        <p className="text-xs text-muted-foreground">No competitors tracked yet.</p>
+        <p className="text-sm text-muted-foreground">No competitors recorded.</p>
       )}
       <ul className="space-y-1">
         {competitors.map(c => (
-          <li key={c.id} className="text-xs flex items-center gap-1.5">
+          <li key={c.id} className="text-sm flex items-center gap-1.5">
             <span className="h-1.5 w-1.5 rounded-full bg-muted-foreground/50 flex-shrink-0" />
-            <span className="font-medium">{c.name}</span>
-            {c.notes && <span className="text-muted-foreground">— {c.notes}</span>}
+            <span className="font-medium">{c.competitorName}</span>
+            {c.notes && <span className="text-muted-foreground">{c.notes}</span>}
           </li>
         ))}
       </ul>
@@ -312,12 +316,20 @@ function DealCompetitorsSection({ dealId }: { dealId: number }) {
   );
 }
 
+/** Saved fields that mean something to a person. Anything else in the audit record is left out. */
+const HISTORY_FIELDS: Record<string, string> = {
+  name: "Deal name", stage: "Stage", owner: "Owner", ownerName: "Owner", totalVolume: "Monthly volume", nextAction: "Next step", nextFollowUp: "Follow-up", notes: "Notes",
+  offerPath: "Offer path", vertical: "Business type", expectedGoLiveDate: "Expected go-live", mid: "Merchant ID", effectiveRate: "Effective rate", totalFees: "Monthly fees",
+  recommendedPath: "Recommendation", terminalRecommendation: "Terminal", fundingNotes: "Funding notes", topCostDrivers: "Biggest costs", boardingStatus: "Boarding", proposalStatus: "Proposal",
+  terminalApprovalStatus: "Terminal approval", equipmentType: "Equipment",
+};
 function DealChangeHistory({ dealId }: { dealId: number }) {
+  const { user } = useAuth();
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const { data: logs, isLoading, isError, refetch } = useQuery<Array<{
     id: number; action: string; beforeState: Record<string, unknown> | null;
     afterState: Record<string, unknown> | null; actorType: string | null;
-    actorId: string | null; userId: string | null; createdAt: string;
+    actorId: string | null; userId: string | null; createdAt: string; details?: Record<string, unknown> | null;
   }>>({
     queryKey: ["/api/audit-logs/entity", "deal", dealId],
     queryFn: async ({signal}) => {
@@ -331,11 +343,15 @@ function DealChangeHistory({ dealId }: { dealId: number }) {
     staleTime: 30000,
   });
 
-  const HIDDEN = new Set(["updatedAt","createdAt","archivedAt","scoreBreakdown","dealBlueprint","savingsProposal","boardingLog","linkedinEnrichmentLog"]);
-  function fmtVal(v: unknown): string {
+  function fmtVal(field: string, v: unknown): string {
     if (v === null || v === undefined || v === "") return "—";
     if (typeof v === "boolean") return v ? "Yes" : "No";
-    if (typeof v === "object") return JSON.stringify(v).slice(0, 80);
+    if (Array.isArray(v)) return v.map(String).join(", ");
+    if (typeof v === "object") return "Updated";
+    if (field === "nextFollowUp") return formatBusinessDateTime(String(v));
+    if (field === "expectedGoLiveDate") return formatBusinessDate(String(v));
+    if (field === "totalVolume" || field === "totalFees") return Number.isFinite(Number(v)) ? formatMoney(String(v)) : String(v);
+    if (/Status$/.test(field)) return plainLabel(String(v));
     return String(v);
   }
   function getDiff(before: Record<string, unknown> | null, after: Record<string, unknown> | null) {
@@ -343,20 +359,34 @@ function DealChangeHistory({ dealId }: { dealId: number }) {
     const keys = new Set([...Object.keys(before ?? {}), ...Object.keys(after)]);
     const changes: Array<{ field: string; from: string; to: string }> = [];
     for (const k of keys) {
-      if (HIDDEN.has(k)) continue;
-      const a = fmtVal(before?.[k] ?? null), b = fmtVal(after[k] ?? null);
-      if (a !== b) changes.push({ field: k.replace(/([A-Z])/g, " $1").replace(/^./, s => s.toUpperCase()), from: a, to: b });
+      if (!HISTORY_FIELDS[k] || !(k in after)) continue;
+      const a = fmtVal(k, before?.[k] ?? null), b = fmtVal(k, after[k] ?? null);
+      if (a !== b) changes.push({ field: HISTORY_FIELDS[k], from: a, to: b });
     }
     return changes;
   }
 
-  if (isLoading) return <div className="py-4 text-sm text-muted-foreground">Loading history...</div>;
+  // One save is recorded by more than one part of the system. Show it once, with the person and the values from whichever record has them.
+  const entries = (logs ?? []).reduce<NonNullable<typeof logs>>((rows, entry) => {
+    const last = rows[rows.length - 1];
+    if (last && last.action === entry.action && last.action !== "deal_stage_transitioned" && Math.abs(new Date(last.createdAt).getTime() - new Date(entry.createdAt).getTime()) < 5_000) {
+      rows[rows.length - 1] = { ...last, userId: last.userId ?? entry.userId, beforeState: last.beforeState ?? entry.beforeState, afterState: last.afterState ?? entry.afterState };
+      return rows;
+    }
+    return [...rows, entry];
+  }, []).filter(entry => entry.action !== "deal_updated" || !entry.afterState || getDiff(entry.beforeState, entry.afterState).length > 0);
+  const title = (entry: (typeof entries)[number]) => {
+    const move = entry.action === "deal_stage_transitioned" ? /^\d+:(.+):(.+)$/.exec(String(entry.details?.transitionKey ?? "")) : null;
+    return move ? `Moved from ${move[1]} to ${move[2]}` : entry.action === "deal_stage_transitioned" ? "Stage changed" : plainLabel(entry.action);
+  };
+
+  if (isLoading) return <div className="py-4 text-sm text-muted-foreground">Loading the history</div>;
   if (isError) return <CrmDataState state="unavailable" message="The deal history could not be loaded." onRetry={()=>void refetch()}/>;
-  if (!logs || logs.length === 0) return <div className="py-4 text-sm text-muted-foreground italic">No change history recorded yet.</div>;
+  if (!logs || logs.length === 0) return <div className="py-4 text-sm text-muted-foreground">No changes recorded yet.</div>;
 
   return (
     <div className="space-y-2 max-h-80 overflow-y-auto pr-1" data-testid="deal-change-history">
-      {logs.map((entry) => {
+      {entries.map((entry) => {
         const isCreate = entry.action.endsWith("_created") || entry.beforeState === null;
         const diff = getDiff(entry.beforeState, entry.afterState);
         const isExpanded = expandedId === entry.id;
@@ -365,19 +395,19 @@ function DealChangeHistory({ dealId }: { dealId: number }) {
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 font-medium">
                 {entry.actorType === "ai" ? <Bot className="h-3 w-3 text-purple-500" /> : entry.actorType === "system" ? null : <User className="h-3 w-3" />}
-                <span>{entry.action.replace(/_/g, " ").replace(/^./, s => s.toUpperCase())}</span>
+                <span>{title(entry)}</span>
               </div>
               <span className="text-muted-foreground shrink-0">
                 {formatBusinessDateTime(entry.createdAt)}
               </span>
             </div>
             <div className="text-muted-foreground">
-              {entry.actorType === "ai" ? `AI${entry.actorId ? `: ${entry.actorId}` : ""}` : entry.actorType === "system" ? "System" : entry.userId ? `User ${entry.userId.slice(0,8)}` : "Unknown"}
+              {entry.actorType === "ai" ? "By the AI assistant" : entry.actorType === "system" ? "Automatic" : !entry.userId ? "Person not recorded" : entry.userId === user?.id ? "By you" : "By a teammate"}
             </div>
-            {isCreate && <div className="italic text-muted-foreground">Record created</div>}
+            
             {!isCreate && diff.length > 0 && (
               <>
-                <button className="flex items-center gap-1 text-muted-foreground hover:text-foreground" onClick={() => setExpandedId(isExpanded ? null : entry.id)} data-testid={`deal-history-toggle-${entry.id}`}>
+                <button type="button" className="flex items-center gap-1 text-muted-foreground hover:text-foreground" aria-expanded={isExpanded} onClick={() => setExpandedId(isExpanded ? null : entry.id)} data-testid={`deal-history-toggle-${entry.id}`}>
                   {isExpanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
                   {diff.length} field{diff.length !== 1 ? "s" : ""} changed
                 </button>
@@ -387,8 +417,8 @@ function DealChangeHistory({ dealId }: { dealId: number }) {
                       <div key={i} className="grid grid-cols-[auto_1fr] gap-x-2">
                         <span className="font-medium text-muted-foreground whitespace-nowrap">{d.field}:</span>
                         <span className="break-all">
-                          {d.from !== "—" && <span className="line-through text-red-500 mr-1">{d.from}</span>}
-                          <span className="text-green-700 dark:text-green-400">{d.to}</span>
+                          {d.from !== "—" && <span className="line-through text-muted-foreground mr-1">{d.from}</span>}
+                          <span>{d.to}</span>
                         </span>
                       </div>
                     ))}
@@ -445,7 +475,8 @@ export default function Pipeline() {
 
 function PipelineWorkspace() {
   const archiveReview=useArchiveReview();
-  const trashReview=useRecoveryReview("deal",n=>{setDetailOpen(false);setSelectedDealIds(new Set());toast({title:`${plural(n,"deal")} updated`})});
+  const trashing=useRef(true);
+  const trashReview=useRecoveryReview("deal",n=>{setDetailOpen(false);setSelectedDealIds(new Set());toast(trashing.current?{title:`${plural(n,"deal")} moved to Trash`,description:"You can restore it from Trash."}:{title:`${plural(n,"deal")} restored`})});
   const { toast } = useToast();
   const { user } = useAuth();
   const isManagerOrAdmin = user?.role === "admin" || user?.role === "manager";
@@ -561,7 +592,7 @@ function PipelineWorkspace() {
         const data = await res.json();
         toast({ title: data.message || "Approval failed", variant: "destructive" });
       }
-    } catch { toast({ title: "Network error", variant: "destructive" }); }
+    } catch { toast({ title: "Nothing was changed", description: "Check your connection, then try again.", variant: "destructive" }); }
     finally { setApprovalActionPending(false); }
   };
 
@@ -579,7 +610,7 @@ function PipelineWorkspace() {
         const data = await res.json();
         toast({ title: data.message || "Rejection failed", variant: "destructive" });
       }
-    } catch { toast({ title: "Network error", variant: "destructive" }); }
+    } catch { toast({ title: "Nothing was changed", description: "Check your connection, then try again.", variant: "destructive" }); }
     finally { setApprovalActionPending(false); }
   };
 
@@ -675,6 +706,9 @@ function PipelineWorkspace() {
   useEffect(()=>{if(!new URLSearchParams(window.location.search).has("view")&&savedPipelineLayout!==defaultSavedLayout)setViewMode(savedPipelineLayout.viewType==="board"?"kanban":"list");},[savedPipelineLayout]);
   const [listSort, setListSort] = useState<{ column: string; direction: "asc" | "desc" }>({ column: "updated", direction: "desc" });
   const [countsOpen, setCountsOpen] = useState(false);
+  const [autoProgressOpen, setAutoProgressOpen] = useState(false);
+  const [proposalToSend, setProposalToSend] = useState<{ id: number; merchantName: string } | null>(null);
+  const [sendingProposal, setSendingProposal] = useState(false);
   const [repPeriod, setRepPeriod] = useState<30 | 60 | 90>(30);
 
   const fetchSingleDealProposals = useCallback(async (dealId: number): Promise<CoBrandedProposal[] | null> => {
@@ -835,10 +869,10 @@ function PipelineWorkspace() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/agent-merchants/deal"] });
       queryClient.invalidateQueries({ queryKey: ["/api/my-day"] });
-      toast({ title: "Agent assignment updated" });
+      toast({ title: "Residual agent saved" });
     },
     onError: (err: Error) => {
-      toast({ title: "Agent assignment not updated", description: getApiErrorMessage(err, "Nothing was changed. Try again."), variant: "destructive" });
+      toast({ title: "Residual agent not saved", description: getApiErrorMessage(err, "Nothing was changed. Try again."), variant: "destructive" });
     },
   });
 
@@ -955,6 +989,16 @@ function PipelineWorkspace() {
     ...(deals ?? []).map(deal=>deal.stage).filter((stage):stage is string=>typeof stage==="string"&&stage.length>0),
   ])];
 
+  // Read out by screen readers while a deal is dragged: names and stages, never record numbers.
+  const dragName = (id: UniqueIdentifier) => { const deal = deals?.find(row => row.id === id); return deal ? dealNames(deal).title : "Deal"; };
+  const dragStage = (id: UniqueIdentifier | undefined) => typeof id === "string" ? id : deals?.find(row => row.id === id)?.stage;
+  const dragAnnouncements: Announcements = {
+    onDragStart: ({ active }) => `Picked up ${dragName(active.id)}.`,
+    onDragOver: ({ active, over }) => over ? `${dragName(active.id)} is over ${dragStage(over.id)}.` : undefined,
+    onDragEnd: ({ active, over }) => over ? `${dragName(active.id)} was dropped on ${dragStage(over.id)}.` : `${dragName(active.id)} was not moved.`,
+    onDragCancel: ({ active }) => `${dragName(active.id)} was not moved.`,
+  };
+
   const handleDragStart = (event: DragStartEvent) => {
     const deal = deals?.find((d) => d.id === event.active.id);
     setActiveDeal(deal || null);
@@ -986,7 +1030,20 @@ function PipelineWorkspace() {
     const activeDealObj = deals?.find((d) => d.id === activeDealId);
     if (!activeDealObj || activeDealObj.stage === newStage) return;
 
-    updateDealMutation.mutate({ id: activeDealId, stage: newStage, expectedStage: activeDealObj.stage });
+    moveDeal(activeDealObj, newStage);
+  };
+
+  // Dragging and the card menu both come here. Winning or losing a deal asks why first, the same as changing the stage inside the deal.
+  const moveDeal = (deal: DealRow, stage: string) => {
+    if (deal.stage === stage) return;
+    if (stage === "Closed Won" || stage === "Closed Lost") {
+      openDealDetail(deal);
+      setDraft({ ...dealDraft(deal), stage });
+      setPayarcApprovalReference("");
+      setCloseReasonOpen(true);
+      return;
+    }
+    updateDealMutation.mutate({ id: deal.id, stage, expectedStage: deal.stage });
   };
 
   const getDealsInStage = (stageName: string) => {
@@ -1140,13 +1197,13 @@ function PipelineWorkspace() {
     onSuccess: (data: { progressed: number; progressions: Array<{ dealId: number; from: string; to: string; reason: string }> }) => {
       queryClient.invalidateQueries({ queryKey: ["/api/deals"] });
       if (data.progressed === 0) {
-        toast({ title: "No deals to advance", description: "All deals are at the correct stage based on their data." });
+        toast({ title: "No deals were ready to move" });
       } else {
-        toast({ title: `AI advanced ${data.progressed} deal${data.progressed > 1 ? "s" : ""}`, description: data.progressions.map(p => { const row = deals?.find(deal => deal.id === p.dealId); return `${row ? dealNames(row).title : "A deal"}: ${p.from} to ${p.to}`; }).join(", ") });
+        toast({ title: `${plural(data.progressed, "deal")} moved forward`, description: data.progressions.map(p => { const row = deals?.find(deal => deal.id === p.dealId); return `${row ? dealNames(row).title : "A deal"}: ${p.from} to ${p.to}`; }).join(", ") });
       }
     },
     onError: (err: Error) => {
-      toast({ title: "Deals were not advanced", description: getApiErrorMessage(err, "Check your connection, then try again."), variant: "destructive" });
+      toast({ title: "Deals were not moved", description: getApiErrorMessage(err, "Check your connection, then try again."), variant: "destructive" });
     },
   });
 
@@ -1215,7 +1272,7 @@ function PipelineWorkspace() {
       void queryClient.invalidateQueries({predicate:q=>String(q.queryKey[0]).startsWith("/api/local-archive")});
       queryClient.invalidateQueries({ queryKey: ["/api/deals"] });
       setSelectedDealIds(new Set());
-      toast({ title: "Deals archived successfully" });
+      toast({ title: "Deals archived" });
     },
     onError: (err: Error) => {
       toast({ title: "Deals not archived", description: getApiErrorMessage(err, "Nothing was changed. Try again."), variant: "destructive" });
@@ -1262,6 +1319,10 @@ function PipelineWorkspace() {
       setCreateError("Choose one of your contacts first. A deal you create has to belong to a contact assigned to you.");
       return;
     }
+    if (!newDeal.contactId && !newDeal.company) {
+      setCreateError("Choose a contact or link a company, so the deal has a name.");
+      return;
+    }
     const volume = parseMonthlyVolume(newDeal.totalVolume);
     if (!volume.ok) { setCreateError(volume.message); return; }
     setCreateError("");
@@ -1306,10 +1367,10 @@ function PipelineWorkspace() {
     if (midChanged && !draft.mid.trim()) {
       toast({
         title: "A merchant ID cannot be cleared here",
-        description: "Close it in the MID Registry instead, so it stays in the history.",
+        description: "Close it in Merchant IDs instead, so it stays in the history.",
         action: (
-          <ToastAction altText="Open the MID Registry" onClick={() => navigatePipeline("/dashboard/boarding?view=mid-registry")} data-testid="toast-action-mid-registry">
-            Open MID Registry
+          <ToastAction altText="Open Merchant IDs" onClick={() => navigatePipeline("/dashboard/boarding?view=mid-registry")} data-testid="toast-action-mid-registry">
+            Open Merchant IDs
           </ToastAction>
         ),
         variant: "destructive",
@@ -1420,7 +1481,7 @@ function PipelineWorkspace() {
   const handleGenerateCoBrandedProposal = async () => {
     if (!selectedDeal) return;
     if (!(selectedDeal as any).partnerOrgId) {
-      toast({ title: "No partner org linked to this deal", description: "Assign a partner organization to this deal first.", variant: "destructive" });
+      toast({ title: "No partner is linked to this deal", description: "Link a partner first, then create the proposal.", variant: "destructive" });
       return;
     }
     setGeneratingProposal(true);
@@ -1428,15 +1489,15 @@ function PipelineWorkspace() {
       const res = await apiRequest("POST", `/api/deals/${selectedDeal.id}/co-branded-proposal`, { pricingPlan: proposalPlan });
       if (!res.ok) {
         const data = await res.json();
-        toast({ title: data.message || "Failed to generate proposal", variant: "destructive" });
+        toast({ title: data.message || "Proposal not created", variant: "destructive" });
         return;
       }
       const data = await res.json();
-      toast({ title: "Co-branded proposal created!", description: "Copy the link to share it with the merchant." });
+      toast({ title: "Proposal created", description: "Its link is copied. Paste it to share it with the merchant." });
       navigator.clipboard.writeText(data.viewerUrl).catch(() => {});
       loadDealProposals(selectedDeal.id);
     } catch {
-      toast({ title: "Network error — please try again", variant: "destructive" });
+      toast({ title: "Proposal not created", description: "Check your connection, then try again.", variant: "destructive" });
     } finally {
       setGeneratingProposal(false);
     }
@@ -1469,8 +1530,8 @@ function PipelineWorkspace() {
   });
   const listed = selectedDeal as (DealRow & { contactLeadSource?: string | null; contactEmployeeCount?: number | string | null }) | null;
   const contactFacts = needsContact
-    ? { name: [linkedContact?.firstName, linkedContact?.lastName].filter(Boolean).join(" ").trim(), company: linkedContact?.companyName?.trim() || null, email: linkedContact?.email || null, phone: linkedContact?.phone || null, leadSource: linkedContact?.leadSource || null, employees: linkedContact?.employeeCount ?? null }
-    : { name: listed?.contactName?.trim() || "", company: listed?.companyName?.trim() || null, email: listed?.contactEmail || null, phone: listed?.contactPhone || null, leadSource: listed?.contactLeadSource || null, employees: listed?.contactEmployeeCount ?? null };
+    ? { name: [linkedContact?.firstName, linkedContact?.lastName].filter(Boolean).join(" ").trim(), company: linkedContact?.companyName?.trim() || null, email: recordedEmail(linkedContact?.email), phone: linkedContact?.phone || null, leadSource: linkedContact?.leadSource || null, employees: linkedContact?.employeeCount ?? null }
+    : { name: listed?.contactName?.trim() || "", company: listed?.companyName?.trim() || null, email: recordedEmail(listed?.contactEmail), phone: listed?.contactPhone || null, leadSource: listed?.contactLeadSource || null, employees: listed?.contactEmployeeCount ?? null };
 
   // Everything the page shows comes from one list: the authorized rows, then the filters and the search on this screen.
   const criteria = dealFilterCriteria(filters);
@@ -1539,7 +1600,10 @@ function PipelineWorkspace() {
   const listStages = stagePin.stage ? [stagePin.stage] : onlyStages;
   const listRows = listStages ? orderedDeals.filter(deal => listStages.includes(deal.stage)) : orderedDeals;
   const listSortLocked = !!savedPipelineLayout.sorts.length || sortMode !== "default";
+  const closedLast = (deal: DealRow) => Number(isMobile && listSort.column === "updated" && ["Closed Won", "Closed Lost", "Nurture / Not Now"].includes(deal.stage));
   const sortedListRows = listSortLocked ? listRows : [...listRows].sort((a, b) => {
+    // The phone list has no column headings to sort by, so the deals still being worked come first.
+    if (closedLast(a) !== closedLast(b)) return closedLast(a) - closedLast(b);
     const value = (deal: DealRow): string | number | null => {
       switch (listSort.column) {
         case "name": return dealNames(deal).title.toLowerCase();
@@ -1562,9 +1626,10 @@ function PipelineWorkspace() {
   const dealActions: DealActions = {
     open: openDealDetail,
     edit: setQuickEditDeal,
+    move: moveDeal,
     archive: id => archiveDealMutation.mutate(id),
-    restore: id => isManagerOrAdmin ? void trashReview.review("restore",[id]) : restoreDealMutation.mutate(id),
-    trash: isManagerOrAdmin ? id => void trashReview.review("trash",[id]) : undefined,
+    restore: id => isManagerOrAdmin ? (trashing.current=false,trashReview.review("restore",[id])) : restoreDealMutation.mutate(id),
+    trash: isManagerOrAdmin ? id => (trashing.current=true,trashReview.review("trash",[id])) : undefined,
   };
   const cardContext: DealCardContext = {
     selectedIds: selectedDealIds, toggleSelection: toggleDealSelection, actions: dealActions, retention: retentionStates as Record<string,string>,
@@ -1581,7 +1646,7 @@ function PipelineWorkspace() {
 
   const totals = dealVolumeTotals(listStages ? listRows : visibleDeals);
   const scopeTotal = dealsResult?.total ?? null;
-  const newDealButton = <Button onClick={() => { setCreateError(""); setCreateOpen(true); }} data-testid="button-new-deal" className="order-1 shrink-0 xl:order-none"><Plus className="h-4 w-4" aria-hidden="true" />New Deal</Button>;
+  const newDealButton = <Button onClick={() => { setCreateError(""); setCreateOpen(true); }} data-testid="button-new-deal" className="order-1 shrink-0 xl:order-none"><Plus className="h-4 w-4" aria-hidden="true" />New deal</Button>;
   const ownerFilter = isManagerOrAdmin && (ownerOptions.isError
     ? <Button variant="outline" onClick={() => void ownerOptions.refetch()}>Owners did not load. Try again</Button>
     : <Select value={repEmailFilter || "__all__"} onValueChange={value => { changeFilters({ unassigned: false }); setRepEmailFilter(value === "__all__" ? "" : value); }}>
@@ -1608,19 +1673,31 @@ function PipelineWorkspace() {
   return (
     <CrmPage className="liberty-sales crm-domain-design show-tools">
       {archiveReview.dialog}{trashReview.dialog}
+      <ConfirmDialog open={autoProgressOpen} testId="dialog-auto-progress" title="Move ready deals forward?" confirmLabel="Move ready deals"
+        description="Each open deal moves one stage if its information shows it is ready: a reviewed statement, a recommendation, or an effective rate. You will see which deals moved."
+        onClose={() => setAutoProgressOpen(false)} onConfirm={() => { setAutoProgressOpen(false); autoProgressMutation.mutate(); }} />
+      <ConfirmDialog open={!!proposalToSend} testId="dialog-send-proposal" title="Send this proposal?" confirmLabel="Send proposal" busy={sendingProposal}
+        description={`The merchant${proposalToSend?.merchantName ? `, ${proposalToSend.merchantName},` : ""} gets an email with a link to the proposal.`}
+        onClose={() => setProposalToSend(null)} onConfirm={async () => {
+          if (!proposalToSend) return;
+          setSendingProposal(true);
+          try { await apiRequest("POST", `/api/co-branded-proposals/${proposalToSend.id}/send`, {}); toast({ title: "Proposal sent" }); }
+          catch (err) { toast({ title: "Proposal not sent", description: getApiErrorMessage(err, "Check your connection, then try again."), variant: "destructive" }); }
+          finally { setSendingProposal(false); setProposalToSend(null); }
+        }} />
       {(selectedRecord.isError || selectedRecord.invalid) && <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
         That deal cannot be opened. It may have been removed, or it may belong to someone else.
         {!selectedRecord.invalid && <Button size="sm" variant="outline" onClick={()=>void selectedRecord.refetch()}>Try again</Button>}
       </div>}
       <div className="flex flex-wrap items-center gap-2 xl:flex-nowrap" data-testid="pipeline-toolbar">
         <PageTitle className="shrink-0 whitespace-nowrap text-xl font-semibold" data-testid="text-pipeline-title">
-          Sales Pipeline
+          Sales pipeline
           {scopeTotal !== null && <span className="ml-2 text-base font-normal text-muted-foreground" data-testid="text-pipeline-total-count">({narrowed || sortMode === "past_golive" ? `${visibleDeals.length} of ${scopeTotal}` : scopeTotal})</span>}
         </PageTitle>
         <span className="mr-auto"><Popover>
             <PopoverTrigger asChild><Button size="icon" variant="ghost" className="relative md:!h-8 md:!min-h-8 md:!w-8" aria-label="About this page" data-testid="button-pipeline-help"><Info className="h-4 w-4" aria-hidden="true" /></Button></PopoverTrigger>
             <PopoverContent align="start" className="w-[min(360px,calc(100vw-2rem))] space-y-2 text-sm">
-              <p>Drag a deal to another stage, or open it to change the stage, next step and volume.</p>
+              <p>Drag a deal to another stage, use its menu, or open it to change the stage, next step and volume.</p>
               <p>Volume is card sales in a typical month. "Stated volume" is the answer the merchant gave on the website; it is replaced when you record a monthly volume. Totals add recorded amounts only.</p>
               <ProductionScopeNote />
             </PopoverContent>
@@ -1632,7 +1709,7 @@ function PipelineWorkspace() {
         </div>
         {!isMobile && ownerFilter}
         {!isMobile && <div className="order-1 flex h-11 shrink-0 items-stretch overflow-hidden rounded-md border xl:order-none" role="group" aria-label="View" data-testid="toggle-view-mode">
-          <Button variant={listView ? "ghost" : "secondary"} className="!h-full !min-h-0 rounded-none px-3" onClick={() => setViewMode("kanban")} aria-pressed={!listView} data-testid="button-view-kanban">Kanban</Button>
+          <Button variant={listView ? "ghost" : "secondary"} className="!h-full !min-h-0 rounded-none px-3" onClick={() => setViewMode("kanban")} aria-pressed={!listView} data-testid="button-view-kanban">Board</Button>
           <Button variant={listView ? "secondary" : "ghost"} className="!h-full !min-h-0 rounded-none px-3" onClick={() => setViewMode("list")} aria-pressed={listView} data-testid="button-view-list">List</Button>
         </div>}
         <div className="order-3 flex shrink-0 gap-2 xl:order-none">
@@ -1665,9 +1742,9 @@ function PipelineWorkspace() {
             <PopoverTrigger asChild><Button variant="outline" className={isMobile ? "shrink-0 px-3" : "shrink-0"} aria-label="More pipeline actions" data-testid="button-pipeline-more"><MoreHorizontal className="h-4 w-4" aria-hidden="true" />{!isMobile && "More"}</Button></PopoverTrigger>
             <PopoverContent align="end" className="max-h-[70dvh] w-[min(320px,calc(100vw-2rem))] space-y-1 overflow-y-auto p-2" data-testid="pipeline-more">
               <Button variant="ghost" className="w-full justify-start" disabled={!hasCompleteDealSnapshot || !listRows.length} onClick={exportDeals} data-testid="button-export-deals"><Download className="h-4 w-4" aria-hidden="true" />Export {plural(listRows.length, "deal")}</Button>
-              {isManagerOrAdmin && <Button variant="ghost" className="w-full justify-start" onClick={() => autoProgressMutation.mutate()} disabled={autoProgressMutation.isPending} data-testid="button-ai-auto-progress">
-                {autoProgressMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Sparkles className="h-4 w-4" aria-hidden="true" />}AI Auto-Progress</Button>}
-              {isManagerOrAdmin && <Button variant="ghost" className="w-full justify-start" onClick={() => setConfigOpen(true)} data-testid="button-configure-stages"><Settings className="h-4 w-4" aria-hidden="true" />Configure Stages</Button>}
+              {isManagerOrAdmin && <Button variant="ghost" className="w-full justify-start" onClick={() => setAutoProgressOpen(true)} disabled={autoProgressMutation.isPending} data-testid="button-ai-auto-progress">
+                {autoProgressMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Sparkles className="h-4 w-4" aria-hidden="true" />}Move ready deals forward</Button>}
+              {isManagerOrAdmin && <Button variant="ghost" className="w-full justify-start" onClick={() => setConfigOpen(true)} data-testid="button-configure-stages"><Settings className="h-4 w-4" aria-hidden="true" />Stage names</Button>}
               {isManagerOrAdmin && <div className="px-1 py-1"><RecordChangeActions kind="deal" ids={[]} allowFilterSelection /></div>}
               <div className="border-t px-3 pt-1">
                 <div data-testid="toggle-show-archived-deals">{switchRow("show-archived-deals", "Include archive and Trash", <Switch id="show-archived-deals" checked={showArchived} onCheckedChange={setShowArchived} aria-label="Include archived opportunities and Trash" data-testid="switch-show-archived-deals" />)}</div>
@@ -1781,7 +1858,7 @@ function PipelineWorkspace() {
       {agentsError&&<CrmDataState state="unavailable" message="The team list did not load, so owner names and owner changes may be missing." onRetry={()=>void refetchAgents()}/>}
 
       {selectedDealIds.size > 0 && (
-        <div className="flex items-center gap-3 flex-wrap" data-testid="pipeline-bulk-bar">
+        <div className="sticky top-0 z-20 flex flex-wrap items-center gap-3 rounded-md border bg-card p-2 shadow-xs" data-testid="pipeline-bulk-bar">
           {!isManagerOrAdmin && <p className="text-sm text-muted-foreground">
             Only a manager can move several deals at once. Open a deal to change its stage.
           </p>}
@@ -1791,16 +1868,16 @@ function PipelineWorkspace() {
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="outline" className="gap-2" data-testid="button-bulk-actions">
-                Bulk Actions
+                Actions
                 <ChevronDown className="w-4 h-4" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start">
               <DropdownMenuSub>
-                <DropdownMenuSubTrigger disabled={!isManagerOrAdmin || hasUncertainStageSelection}
+                <DropdownMenuSubTrigger className="focus:text-accent-foreground data-[state=open]:text-accent-foreground" disabled={!isManagerOrAdmin || hasUncertainStageSelection}
                   title={!isManagerOrAdmin ? "Only a manager can move several deals at once." : undefined}
                   data-testid="button-bulk-move-stage">
-                  Move to Stage
+                  Move to stage
                 </DropdownMenuSubTrigger>
                 <DropdownMenuSubContent>
                   {SALES_STAGES.map((stage) => (
@@ -1818,8 +1895,8 @@ function PipelineWorkspace() {
               {/* #574 — Bulk assign to agent */}
               {isManagerOrAdmin && (
                 <DropdownMenuSub>
-                  <DropdownMenuSubTrigger data-testid="button-bulk-assign-agent">
-                    Assign to Rep
+                  <DropdownMenuSubTrigger className="focus:text-accent-foreground data-[state=open]:text-accent-foreground" data-testid="button-bulk-assign-agent">
+                    Assign to a rep
                   </DropdownMenuSubTrigger>
                   <DropdownMenuSubContent>
                     {(agentsList || []).filter(a => a.status === "active").map(agent => (
@@ -1833,7 +1910,7 @@ function PipelineWorkspace() {
                            }
                           const chosen=(deals??[]).filter(r=>selectedDealIds.has(r.id));
                           if(chosen.length!==selectedDealIds.size||chosen.length>500||chosen.some(r=>r.archivedAt)){
-                            toast({title:"Select up to 500 visible active deals.",variant:"destructive"});return;
+                            toast({title:"These deals cannot be reassigned together",description:"Choose up to 500 deals that are not archived, then try again.",variant:"destructive"});return;
                           }
                           if(!window.confirm("Assign "+plural(chosen.length,"deal")+" to "+agent.firstName+" "+agent.lastName+"? Existing deal shares end when ownership changes. Contact and task owners stay the same."))return;
                           try{
@@ -1856,7 +1933,7 @@ function PipelineWorkspace() {
                 onClick={() => {bulkArchiveMutation.mutate(Array.from(selectedDealIds))}}
               >
                 <Archive className="w-4 h-4 mr-2" />
-                Archive Selected
+                Archive
               </DropdownMenuItem>}
             </DropdownMenuContent>
           </DropdownMenu>
@@ -1869,7 +1946,7 @@ function PipelineWorkspace() {
             onClick={() => setSelectedDealIds(new Set())}
             data-testid="button-clear-selection"
           >
-            Clear Selection
+            Clear selection
           </Button>
           {hasUncertainStageSelection && <span className="basis-full text-xs text-amber-800 dark:text-amber-300" role="status">
             Some selected deals may already have moved. Check their current stages before moving them again.
@@ -1954,19 +2031,21 @@ function PipelineWorkspace() {
                     <span className="block break-words font-semibold">{title}</span>{subtitle&&<span className="block truncate text-xs font-normal text-muted-foreground">{subtitle}</span>}</button>
                   <DealActionsMenu deal={deal} actions={dealActions} trashTestId={`mobile-trash-deal-${deal.id}`}/>
                 </div>
-                <dl className="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
-                  <dt className="text-muted-foreground">Stage</dt><dd>{deal.stage}</dd>
-                  <dt className="text-muted-foreground">{summary.volume.label}</dt><dd className={summary.volume.kind==="none"?"text-muted-foreground":"tabular-nums"}>{summary.volume.text}</dd>
-                  <dt className="text-muted-foreground">Owner</dt><dd className="truncate">{summary.owner.name}</dd>
-                  <dt className="text-muted-foreground">{summary.next.state==="closed"?"Status":"Next step"}</dt><dd className="min-w-0"><NextStepText next={summary.next} dealId={deal.id}/></dd>
+                <dl className="mt-1 space-y-1 text-sm">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <dt className="sr-only">Stage</dt><dd className="flex min-w-0 items-baseline gap-2"><span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${STAGE_COLORS[deal.stage] || "bg-slate-400"}`}/>{deal.stage}</dd>
+                    <dt className="sr-only">Owner</dt><dd className={`min-w-0 truncate ${summary.warning===NO_OWNER?NO_OWNER_TONE:"text-muted-foreground"}`}>{summary.owner.state==="none"?NO_OWNER:summary.owner.name}</dd>
+                  </div>
+                  {summary.volume.kind!=="none"&&<div className="flex gap-2"><dt className="text-muted-foreground">{summary.volume.label}</dt><dd className="tabular-nums">{summary.volume.text}</dd></div>}
+                  {summary.next.state!=="closed"&&<div><dt className="sr-only">Next step</dt><dd className="min-w-0"><NextStepText next={summary.next} dealId={deal.id}/></dd></div>}
                 </dl>
-                {(deal.archivedAt||summary.warning)&&<p className="mt-2 text-xs font-medium text-amber-800 dark:text-amber-300">{deal.archivedAt?retentionLabel(retentionStates[deal.id]):summary.warning}</p>}
+                {(deal.archivedAt||(summary.warning&&summary.warning!==NO_OWNER))&&<p className="mt-2 text-xs font-medium text-amber-800 dark:text-amber-300">{deal.archivedAt?retentionLabel(retentionStates[deal.id]):summary.warning}</p>}
               </div>}}
             />
           )}
         </div>
       ) : (
-      <DndContext sensors={sensors} collisionDetection={closestCorners} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
+      <DndContext accessibility={{ announcements: dragAnnouncements }} sensors={sensors} collisionDetection={closestCorners} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
         <ScrollArea className="!mt-2 w-full" data-testid="pipeline-board">
           {boardStages.visible.length === 0 ? (
             <div className="rounded-md border border-dashed p-6 text-center text-sm">
@@ -1992,7 +2071,7 @@ function PipelineWorkspace() {
       <Dialog open={createOpen} onOpenChange={open => { if (!createDealMutation.isPending) setCreateOpen(open); }}>
         <DialogContent className="flex flex-col gap-0 overflow-hidden p-0" onEscapeKeyDown={keepDialogForPicker} data-testid="dialog-create-deal">
           <DialogHeader className="shrink-0 border-b px-5 py-4 pr-16">
-            <DialogTitle>Create New Deal</DialogTitle>
+            <DialogTitle>Create a deal</DialogTitle>
             <DialogDescription>The deal starts in New Lead. Change the stage after it is created.</DialogDescription>
           </DialogHeader>
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
@@ -2030,7 +2109,7 @@ function PipelineWorkspace() {
           <DialogHeader className="shrink-0 border-b px-5 py-3 pr-16 text-left">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
               <div className="min-w-0 flex-1 basis-60">
-                <p className="text-xs text-muted-foreground">Deal Details</p>
+                <p className="text-xs text-muted-foreground">Deal details</p>
                 <DialogTitle className="break-words text-lg leading-6">{selectedDeal ? dealNames(selectedDeal).title : "Deal"}</DialogTitle>
                 <DialogDescription className="sr-only">Next step, contact and volume come first. Changes are saved when you choose Save changes.</DialogDescription>
               </div>
@@ -2091,7 +2170,7 @@ function PipelineWorkspace() {
                       </span>
                     </div>
                     <Input id="deal-follow-up" type="datetime-local" aria-label="Next follow-up" value={draft.nextFollowUp} onChange={event => edit({ nextFollowUp: event.target.value })} data-testid="input-edit-followup" />
-                    {dealSummary(selectedDeal).next.due && <p className={`text-xs ${dealSummary(selectedDeal).next.state === "overdue" ? "text-destructive" : "text-muted-foreground"}`} data-testid="text-detail-followup">Saved as {dealSummary(selectedDeal).next.due!.toLowerCase()}. Times are Eastern.</p>}
+                    {dealSummary(selectedDeal).next.due && <p className={`text-xs ${dealSummary(selectedDeal).next.state === "overdue" ? "text-destructive" : "text-muted-foreground"}`} data-testid="text-detail-followup">{dealSummary(selectedDeal).next.due}. Times are Eastern.</p>}
                   </div>
                 </section>
 
@@ -2141,7 +2220,7 @@ function PipelineWorkspace() {
                 ? <p className="text-sm text-muted-foreground" data-testid="text-review-pending">Sent for manager review.</p>
                 : <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3" data-testid="section-manager-review">
                     <p className="min-w-0 flex-1 basis-60 text-sm">When the merchant is ready to board, send the deal to a manager for review first.</p>
-                    <Button variant="outline" disabled={updateDealMutation.isPending || saving} onClick={() => updateDealMutation.mutate({ id: selectedDeal.id, boardingStatus: "pending_review", keepOpen: true })} data-testid="button-submit-for-review">Submit for Manager Review</Button>
+                    <Button variant="outline" disabled={updateDealMutation.isPending || saving} onClick={() => updateDealMutation.mutate({ id: selectedDeal.id, boardingStatus: "pending_review", keepOpen: true })} data-testid="button-submit-for-review">Send for review</Button>
                   </div>)}
               {showsHandoffReview(selectedDeal) && <OpportunityHandoffReview key={`handoff:${selectedDeal.id}`} dealId={selectedDeal.id}/>}
 
@@ -2150,7 +2229,7 @@ function PipelineWorkspace() {
                 <div className="border rounded-md p-3 space-y-2" data-testid="card-underwriting-checklist">
                   <p className="text-sm font-medium flex items-center gap-2">
                     <ListChecks className="w-4 h-4 text-primary" />
-                    Underwriting Checklist
+                    Underwriting checklist
                     {!uwTasksError && !uwTasksLoading && uwTasks.length > 0 && (
                       <Badge variant="secondary" className="ml-auto text-xs">
                         {uwTasks.filter((t: any) => t.status === "completed").length}/{uwTasks.length} done
@@ -2224,7 +2303,7 @@ function PipelineWorkspace() {
                 <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm sm:grid-cols-4">
                   <div><dt className="text-xs text-muted-foreground">Created</dt><dd title={selectedDeal.createdAt ? formatBusinessDateTime(selectedDeal.createdAt) : undefined} data-testid="text-detail-created">{selectedDeal.createdAt ? formatBusinessDate(selectedDeal.createdAt) : "Not recorded"}</dd></div>
                   <div><dt className="text-xs text-muted-foreground">Deal age</dt><dd data-testid="text-deal-age">{selectedDeal.createdAt ? plural(Math.max(0, Math.floor((Date.now() - new Date(selectedDeal.createdAt).getTime()) / 86400000)), "day") : "—"}</dd></div>
-                  <div><dt className="text-xs text-muted-foreground">Lead source</dt><dd className="break-words">{contactFacts.leadSource || "Not recorded"}</dd></div>
+                  <div><dt className="text-xs text-muted-foreground">Lead source</dt><dd className="break-words">{plainLabel(contactFacts.leadSource)}</dd></div>
                   <div><dt className="text-xs text-muted-foreground">Employees</dt><dd>{contactFacts.employees ?? "Not recorded"}</dd></div>
                 </dl>
                 {midSummaries[String(selectedDeal.id)] && <div><p className="mb-1 text-xs text-muted-foreground">Processing, last 30 days</p><DealMidBadge summary={midSummaries[String(selectedDeal.id)]} /></div>}
@@ -2242,9 +2321,9 @@ function PipelineWorkspace() {
                     <div>
                       <h4 className="text-sm font-semibold flex items-center gap-1.5">
                         <FileText className="w-4 h-4 text-blue-600" />
-                        Co-Branded Proposals
+                        Partner proposals
                       </h4>
-                      <p className="text-xs text-muted-foreground mt-0.5">Generate a white-labeled proposal for this merchant.</p>
+                      <p className="text-xs text-muted-foreground mt-0.5">Create a proposal with the partner's branding.</p>
                     </div>
                     <div className="flex items-center gap-2">
                       <Select value={proposalPlan} onValueChange={setProposalPlan}>
@@ -2252,10 +2331,10 @@ function PipelineWorkspace() {
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="interchangePlus">Interchange Plus</SelectItem>
-                          <SelectItem value="cashDiscount">Cash Discount</SelectItem>
-                          <SelectItem value="flatRate">Flat Rate</SelectItem>
-                          <SelectItem value="tieredReduction">Tiered Reduction</SelectItem>
+                          <SelectItem value="interchangePlus">Interchange plus</SelectItem>
+                          <SelectItem value="cashDiscount">Cash discount</SelectItem>
+                          <SelectItem value="flatRate">Flat rate</SelectItem>
+                          <SelectItem value="tieredReduction">Tiered reduction</SelectItem>
                         </SelectContent>
                       </Select>
                       <Button
@@ -2268,7 +2347,7 @@ function PipelineWorkspace() {
                         {generatingProposal ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
                         ) : (
-                          <><Plus className="w-3.5 h-3.5" /> Generate</>
+                          <><Plus className="w-3.5 h-3.5" /> Create</>
                         )}
                       </Button>
                     </div>
@@ -2296,7 +2375,7 @@ function PipelineWorkspace() {
                       </Button>
                     </div>
                   ) : dealProposals.length === 0 ? (
-                    <p className="text-xs text-muted-foreground">No proposals yet. Choose a plan, then Generate.</p>
+                    <p className="text-xs text-muted-foreground">No proposals yet. Choose a plan, then Create.</p>
                   ) : (
                     <div className="space-y-2">
                       {dealProposals.map(p => (
@@ -2330,42 +2409,32 @@ function PipelineWorkspace() {
                               variant="ghost"
                               size="icon"
                               className="h-7 w-7 rounded hover:bg-muted text-muted-foreground hover:text-foreground"
-                              onClick={() => {
-                                apiRequest("POST", `/api/co-branded-proposals/${p.id}/send`, {})
-                                  .then(() => toast({ title: "Proposal sent via GHL!" }))
-                                  .catch((err) => toast({ title: "Failed to send", description: err.message, variant: "destructive" }));
-                              }}
-                              title="Send via GHL"
+                              onClick={() => setProposalToSend({ id: p.id, merchantName: p.merchantName })}
+                              title="Send by email" aria-label="Send this proposal by email"
                               data-testid={`button-send-ghl-deal-proposal-${p.id}`}
                             >
                               <Send className="w-3.5 h-3.5" />
                             </Button>
                             <button
                               className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground"
-                              onClick={() => { navigator.clipboard.writeText(p.viewerUrl); toast({ title: "Link copied!" }); }}
-                              title="Copy link"
+                              onClick={() => { navigator.clipboard.writeText(p.viewerUrl); toast({ title: "Link copied" }); }}
+                              title="Copy link" aria-label="Copy the proposal link"
                               data-testid={`button-copy-deal-proposal-${p.id}`}
                             >
                               <Copy className="w-3.5 h-3.5" />
                             </button>
-                            <a href={p.viewerUrl} target="_blank" rel="noopener noreferrer" aria-label="Open proposal in a new tab">
-                              <button
-                                className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground"
-                                title="Open proposal"
-                                data-testid={`button-view-deal-proposal-${p.id}`}
-                              >
-                                <ExternalLink className="w-3.5 h-3.5" />
-                              </button>
+                            <a href={p.viewerUrl} target="_blank" rel="noopener noreferrer" aria-label="Open proposal in a new tab" title="Open proposal"
+                              className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground" data-testid={`button-view-deal-proposal-${p.id}`}>
+                              <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                             </a>
                             {/* #476 — Manually mark proposal as viewed */}
                             {!p.acceptedAt && p.viewCount === 0 && p.deliveredAt && (
                               <button
                                 className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground"
-                                title="Mark as viewed"
+                                title="Mark as viewed" aria-label="Mark this proposal as viewed"
                                 data-testid={`button-mark-viewed-proposal-${p.id}`}
                                 onClick={() => {
                                   updateDealMutation.mutate({ id: selectedDeal.id, proposalStatus: "viewed", keepOpen: true });
-                                  toast({ title: "Marked as viewed" });
                                 }}
                               >
                                 <Eye className="w-3.5 h-3.5" />
@@ -2384,7 +2453,7 @@ function PipelineWorkspace() {
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <h4 className="text-sm font-semibold flex items-center gap-1.5">
                       <Monitor className="w-4 h-4 text-primary" />
-                      Equipment Economics
+                      Terminal cost
                     </h4>
                     <Badge variant="outline" className="text-xs no-default-hover-elevate no-default-active-elevate">
                       {(selectedDeal as any).terminalRecommendation}
@@ -2393,19 +2462,19 @@ function PipelineWorkspace() {
 
                   {terminalEconLoading ? (
                     <div className="flex items-center gap-2 py-3 text-sm text-muted-foreground">
-                      <Loader2 className="w-4 h-4 animate-spin" /> Calculating payback...
+                      <Loader2 className="w-4 h-4 animate-spin" /> Working out the payback
                     </div>
                   ) : terminalEcon && terminalEcon.available ? (
                     <div className="space-y-3">
                       <div className="grid grid-cols-2 gap-2 text-sm">
                         <div className="bg-muted/40 rounded-md p-2.5">
-                          <div className="text-xs text-muted-foreground mb-0.5">Terminal Cost</div>
-                          <div className="font-semibold">${terminalEcon.terminalCost?.toFixed(0)}</div>
-                          <div className="text-xs text-muted-foreground">MSRP: ${terminalEcon.msrp?.toFixed(0)}</div>
+                          <div className="text-xs text-muted-foreground mb-0.5">Terminal cost</div>
+                          <div className="font-semibold">{formatMoney(terminalEcon.terminalCost)}</div>
+                          <div className="text-xs text-muted-foreground">List price {formatMoney(terminalEcon.msrp)}</div>
                         </div>
                         <div className="bg-muted/40 rounded-md p-2.5">
-                          <div className="text-xs text-muted-foreground mb-0.5">Monthly Gross Profit</div>
-                          <div className="font-semibold">{terminalEcon.estimatedMonthlyGrossProfit && terminalEcon.estimatedMonthlyGrossProfit > 0 ? `$${terminalEcon.estimatedMonthlyGrossProfit.toFixed(0)}` : "Not set"}</div>
+                          <div className="text-xs text-muted-foreground mb-0.5">Monthly gross profit</div>
+                          <div className="font-semibold">{terminalEcon.estimatedMonthlyGrossProfit && terminalEcon.estimatedMonthlyGrossProfit > 0 ? formatMoney(terminalEcon.estimatedMonthlyGrossProfit) : "Not recorded"}</div>
                         </div>
                       </div>
 
@@ -2418,22 +2487,22 @@ function PipelineWorkspace() {
                           <Clock className="w-4 h-4 shrink-0 opacity-70" />
                           <div>
                             <div className="text-sm font-semibold">
-                              {terminalEcon.paybackMonths != null ? `${terminalEcon.paybackMonths}-month payback` : "Payback N/A"}
+                              {terminalEcon.paybackMonths != null ? `Pays back in ${plural(terminalEcon.paybackMonths, "month")}` : "Payback not known"}
                             </div>
                             <div className="text-xs text-muted-foreground">
-                              ≤{terminalEcon.greenThreshold}mo = green · ≤{terminalEcon.yellowThreshold}mo = yellow
+                              Up to {terminalEcon.greenThreshold} months is on track. Over {terminalEcon.yellowThreshold} months needs a manager.
                             </div>
                           </div>
                         </div>
-                        {terminalEcon.tier === "green" && <Badge className="bg-green-100 text-green-700 border-green-200 no-default-hover-elevate no-default-active-elevate">On Track</Badge>}
+                        {terminalEcon.tier === "green" && <Badge className="bg-green-100 text-green-700 border-green-200 no-default-hover-elevate no-default-active-elevate">On track</Badge>}
                         {terminalEcon.tier === "yellow" && <Badge className="bg-amber-100 text-amber-700 border-amber-200 no-default-hover-elevate no-default-active-elevate">Caution</Badge>}
-                        {terminalEcon.tier === "red" && <Badge className="bg-red-100 text-red-700 border-red-200 no-default-hover-elevate no-default-active-elevate">Needs Approval</Badge>}
+                        {terminalEcon.tier === "red" && <Badge className="bg-red-100 text-red-700 border-red-200 no-default-hover-elevate no-default-active-elevate">Needs approval</Badge>}
                       </div>
 
                       {terminalEcon.leaseComparison && (
                         <div className="text-xs text-muted-foreground bg-muted/30 rounded-md p-2.5">
-                          vs. competitor lease: <strong>${terminalEcon.leaseComparison.competitorMonthlyLease}/mo × 36mo</strong> = ${terminalEcon.leaseComparison.savingsVsLease3Year.toLocaleString()} total cost
-                          — buying saves <strong className="text-green-600">${(terminalEcon.leaseComparison.savingsVsLease3Year - (terminalEcon.terminalCost || 0)).toLocaleString()}</strong>
+                          Leasing at {formatMoney(terminalEcon.leaseComparison.competitorMonthlyLease)} a month costs {formatMoney(terminalEcon.leaseComparison.savingsVsLease3Year)} over 3 years.
+                          Buying saves <strong>{formatMoney(terminalEcon.leaseComparison.savingsVsLease3Year - (terminalEcon.terminalCost || 0))}</strong>.
                         </div>
                       )}
 
@@ -2443,8 +2512,8 @@ function PipelineWorkspace() {
                         return (
                           <div className="flex items-center gap-2 flex-wrap" data-testid="terminal-approval-status">
                             {apStatus === "approved" && <span className="inline-flex items-center gap-1 text-xs text-green-700 bg-green-50 border border-green-200 px-2 py-1 rounded-md"><ShieldCheck className="w-3.5 h-3.5" /> Manager approved</span>}
-                            {apStatus === "pending_approval" && <span className="inline-flex items-center gap-1 text-xs text-amber-700 bg-amber-50 border border-amber-200 px-2 py-1 rounded-md"><ShieldAlert className="w-3.5 h-3.5" /> Awaiting manager approval</span>}
-                            {apStatus === "rejected" && <span className="inline-flex items-center gap-1 text-xs text-red-700 bg-red-50 border border-red-200 px-2 py-1 rounded-md"><ShieldX className="w-3.5 h-3.5" /> Manager rejected — use a different terminal</span>}
+                            {apStatus === "pending_approval" && <span className="inline-flex items-center gap-1 text-xs text-amber-700 bg-amber-50 border border-amber-200 px-2 py-1 rounded-md"><ShieldAlert className="w-3.5 h-3.5" /> Waiting for manager approval</span>}
+                            {apStatus === "rejected" && <span className="inline-flex items-center gap-1 text-xs text-red-700 bg-red-50 border border-red-200 px-2 py-1 rounded-md"><ShieldX className="w-3.5 h-3.5" /> Manager said no. Choose a different terminal</span>}
                           </div>
                         );
                       })()}
@@ -2492,12 +2561,12 @@ function PipelineWorkspace() {
                           onClick={() => handleCheckTerminalApproval(selectedDeal.id)}
                           data-testid="button-request-terminal-approval"
                         >
-                          <ShieldAlert className="w-3.5 h-3.5" /> Request Manager Approval
+                          <ShieldAlert className="w-3.5 h-3.5" /> Ask for manager approval
                         </Button>
                       )}
                     </div>
                   ) : terminalEcon && !terminalEcon.available ? (
-                    <p className="text-xs text-muted-foreground">Terminal model "{(selectedDeal as any).terminalRecommendation}" not in catalog. Add it in the Equipment Model Catalog to enable economics tracking.</p>
+                    <p className="text-xs text-muted-foreground">This terminal has no cost recorded. Add it to the equipment catalog to see the payback.</p>
                   ) : null}
                 </div>
               )}
@@ -2514,7 +2583,7 @@ function PipelineWorkspace() {
               </div>
             </div>
           )}
-          {selectedDeal && (
+          {selectedDeal && (closeReasonOpen || sharingDealId !== selectedDeal.id) && (
             <div className="shrink-0 border-t bg-background px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
               {saveError && <p role="alert" className="mb-2 text-sm text-destructive" data-testid="text-deal-save-error">{saveError}</p>}
               {closeReasonOpen ? (
@@ -2529,11 +2598,11 @@ function PipelineWorkspace() {
                   {!selectedDeal.archivedAt && <DropdownMenu>
                     <DropdownMenuTrigger asChild><Button variant="ghost" className="mr-auto" disabled={saving} data-testid="button-deal-detail-more"><MoreHorizontal className="h-4 w-4" aria-hidden="true" />More</Button></DropdownMenuTrigger>
                     <DropdownMenuContent align="start">
-                      <DropdownMenuItem onSelect={() => { setDetailOpen(false); dealActions.archive(selectedDeal.id); }} data-testid="button-archive-deal-detail"><Archive className="mr-2 h-4 w-4" aria-hidden="true" />Archive</DropdownMenuItem>
-                      {dealActions.trash && <DropdownMenuItem className="text-destructive" onSelect={() => { setDetailOpen(false); dealActions.trash!(selectedDeal.id); }} data-testid="button-trash-deal-detail"><Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />Delete to Trash</DropdownMenuItem>}
+                      <DropdownMenuItem onSelect={() => { if (!mayDiscard(dealDirty)) return; setDetailOpen(false); dealActions.archive(selectedDeal.id); }} data-testid="button-archive-deal-detail"><Archive className="mr-2 h-4 w-4" aria-hidden="true" />Archive</DropdownMenuItem>
+                      {dealActions.trash && <DropdownMenuItem className="text-destructive" onSelect={() => { if (!mayDiscard(dealDirty)) return; setDetailOpen(false); dealActions.trash!(selectedDeal.id); }} data-testid="button-trash-deal-detail"><Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />Delete to Trash</DropdownMenuItem>}
                     </DropdownMenuContent>
                   </DropdownMenu>}
-                  <Button variant="outline" className="ml-auto" disabled={saving} onClick={() => setDetailOpen(false)} data-testid="button-cancel-edit">Cancel</Button>
+                  <Button variant="outline" className="ml-auto" disabled={saving} onClick={() => { if (mayDiscard(dealDirty)) setDetailOpen(false); }} data-testid="button-cancel-edit">Cancel</Button>
                   <Button onClick={handleUpdateDeal} disabled={saving || updateDealMutation.isPending} data-testid="button-save-deal">{saving ? "Saving" : "Save changes"}</Button>
                 </div>
               )}
@@ -2545,13 +2614,14 @@ function PipelineWorkspace() {
       <Dialog open={configOpen} onOpenChange={setConfigOpen}>
         <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto" data-testid="dialog-configure-stages">
           <DialogHeader>
-            <DialogTitle>Configure Pipeline Stages</DialogTitle>
+            <DialogTitle>Stage names</DialogTitle>
+            <DialogDescription>A reference list of extra stage names. The sales board always shows its own 12 stages, so changes here do not move deals or add columns.</DialogDescription>
           </DialogHeader>
           <div className="space-y-4 pt-2">
             <div className="space-y-2">
               <Label>Pipeline</Label>
               <Select value={configPipeline} onValueChange={setConfigPipeline}>
-                <SelectTrigger data-testid="select-config-pipeline">
+                <SelectTrigger aria-label="Pipeline" data-testid="select-config-pipeline">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -2563,10 +2633,10 @@ function PipelineWorkspace() {
             </div>
 
             <div className="space-y-2">
-              <Label>Current Stages</Label>
+              <p className="text-sm font-medium">Saved names</p>
               {sortedStages.length === 0 ? (
                 <div className="text-sm text-muted-foreground py-4 text-center" data-testid="text-no-stages">
-                  No custom stages configured for this pipeline.
+                  No extra names saved for this pipeline.
                 </div>
               ) : (
                 <div className="space-y-2" data-testid="stage-list">
@@ -2586,7 +2656,7 @@ function PipelineWorkspace() {
                         {editingStage?.id === stage.id ? (
                           <div className="flex-1 flex items-center gap-2 flex-wrap">
                             <Input
-                              value={editStageName}
+                              aria-label="Stage name" value={editStageName}
                               onChange={(e) => setEditStageName(e.target.value)}
                               className="flex-1"
                               data-testid="input-edit-stage-name"
@@ -2595,7 +2665,8 @@ function PipelineWorkspace() {
                               {PRESET_COLORS.map((c) => (
                                 <button
                                   key={c}
-                                  className={`w-5 h-5 rounded-sm border-2 ${editStageColor === c ? "border-foreground" : "border-transparent"}`}
+                                  type="button" aria-label={`Color ${PRESET_COLORS.indexOf(c) + 1}`} aria-pressed={editStageColor === c}
+                                  className={`w-11 h-11 md:w-8 md:h-8 md:min-h-0! rounded-sm border-2 ${editStageColor === c ? "border-foreground" : "border-transparent"}`}
                                   style={{ backgroundColor: c }}
                                   onClick={() => setEditStageColor(c)}
                                   data-testid={`color-edit-${c.replace("#", "")}`}
@@ -2618,7 +2689,7 @@ function PipelineWorkspace() {
                             </span>
                             {dealCount > 0 && (
                               <Badge variant="secondary" className="text-xs no-default-hover-elevate no-default-active-elevate" data-testid={`badge-stage-deals-${stage.id}`}>
-                                {dealCount} deal{dealCount !== 1 ? "s" : ""}
+                                {plural(dealCount, "deal")}
                               </Badge>
                             )}
                             <Button
@@ -2673,9 +2744,9 @@ function PipelineWorkspace() {
             </div>
 
             <div className="space-y-2 border-t pt-4">
-              <Label>Add New Stage</Label>
+              <Label htmlFor="add-stage-name">Add a name</Label>
               <div className="flex items-center gap-2">
-                <Input
+                <Input id="add-stage-name"
                   value={addStageName}
                   onChange={(e) => setAddStageName(e.target.value)}
                   placeholder="Stage name"
@@ -2697,7 +2768,8 @@ function PipelineWorkspace() {
                 {PRESET_COLORS.map((c) => (
                   <button
                     key={c}
-                    className={`w-5 h-5 rounded-sm border-2 ${addStageColor === c ? "border-foreground" : "border-transparent"}`}
+                    type="button" aria-label={`Color ${PRESET_COLORS.indexOf(c) + 1}`} aria-pressed={addStageColor === c}
+                    className={`w-11 h-11 md:w-8 md:h-8 md:min-h-0! rounded-sm border-2 ${addStageColor === c ? "border-foreground" : "border-transparent"}`}
                     style={{ backgroundColor: c }}
                     onClick={() => setAddStageColor(c)}
                     data-testid={`color-add-${c.replace("#", "")}`}
@@ -2712,11 +2784,11 @@ function PipelineWorkspace() {
       <AlertDialog open={!!deleteConfirmStage} onOpenChange={(open) => { if (!open) setDeleteConfirmStage(null); }}>
         <AlertDialogContent data-testid="dialog-delete-stage-confirm">
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete Stage</AlertDialogTitle>
+            <AlertDialogTitle>Delete this stage name?</AlertDialogTitle>
             <AlertDialogDescription>
               {deleteConfirmStage && getDealsInStage(deleteConfirmStage.stageName) > 0
-                ? `Warning: There are ${getDealsInStage(deleteConfirmStage.stageName)} deal(s) currently in the "${deleteConfirmStage.stageName}" stage. Deleting this stage will not move those deals automatically. Are you sure you want to delete it?`
-                : `Are you sure you want to delete the "${deleteConfirmStage?.stageName}" stage? This action cannot be undone.`
+                ? `${plural(getDealsInStage(deleteConfirmStage.stageName), "deal")} in ${deleteConfirmStage.stageName} will stay where they are. This cannot be undone.`
+                : `${deleteConfirmStage?.stageName ?? "This name"} is removed from the list. This cannot be undone.`
               }
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -2726,7 +2798,7 @@ function PipelineWorkspace() {
               onClick={() => { if (deleteConfirmStage) deleteStageMutation.mutate(deleteConfirmStage.id); }}
               data-testid="button-confirm-delete-stage"
             >
-              {deleteStageMutation.isPending ? "Deleting..." : "Delete"}
+              {deleteStageMutation.isPending ? "Deleting…" : "Delete"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -1,3 +1,4 @@
+import { mayDiscard } from "@/lib/discard-changes";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -99,9 +100,10 @@ export function WorkflowSmsStepEditor({ target, onClose }: { target: WorkflowSms
     [target, body],
   );
   const previewBlocked = (preview?.findings.length ?? 0) > 0;
+  const requestClose = () => { if (mayDiscard(dirty)) onClose(); };
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
+    <Dialog open={open} onOpenChange={(o) => { if (!o) requestClose(); }}>
       <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto" data-testid="dialog-workflow-sms-editor">
         <DialogHeader>
           <DialogTitle>{target ? `${target.workflowName} - text message step ${target.stepIndex + 1}` : "Workflow text message"}</DialogTitle>
@@ -109,7 +111,7 @@ export function WorkflowSmsStepEditor({ target, onClose }: { target: WorkflowSms
             Preview the wording, then publish it. Publishing saves a new workflow version with this wording only; the workflow stays {target?.workflowEnabled ? "enabled" : "disabled"} and nothing is sent.
           </DialogDescription>
         </DialogHeader>
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div className="space-y-3">
             <div className="space-y-1">
               <Label htmlFor="wf-sms-body">Message text</Label>
@@ -136,7 +138,7 @@ export function WorkflowSmsStepEditor({ target, onClose }: { target: WorkflowSms
             onClick={() => publish.mutate()} data-testid="button-publish-workflow-sms">
             Publish wording
           </Button>
-          <Button className="min-h-11" variant="outline" onClick={onClose} data-testid="button-cancel-workflow-sms">Cancel</Button>
+          <Button className="min-h-11" variant="outline" onClick={requestClose} data-testid="button-cancel-workflow-sms">Cancel</Button>
           {!dirty && <p className="text-xs text-muted-foreground">Change the wording to publish.</p>}
         </div>
       </DialogContent>

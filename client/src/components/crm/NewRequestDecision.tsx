@@ -34,7 +34,7 @@ function useCommandKeys() {
 }
 
 type Staff = { id: string; name: string; email: string; role: string };
-function OwnerPicker({ value, onChange }: { value: string; onChange: (email: string) => void }) {
+function OwnerPicker({ value, onChange }: { value: string; onChange: (email: string, name?: string) => void }) {
   const id = useId();
   const [search, setSearch] = useState("");
   const [settled, setSettled] = useState("");
@@ -48,7 +48,7 @@ function OwnerPicker({ value, onChange }: { value: string; onChange: (email: str
     <div className="space-y-1.5">
       <Label htmlFor={id}>Owner</Label>
       {(settled || people.length >= STAFF_PAGE) && <Input aria-label="Search staff" placeholder="Search staff by name or email" maxLength={100} value={search} onChange={(event) => setSearch(event.target.value)} />}
-      <select id={id} required className={selectClass} value={value} onChange={(event) => onChange(event.target.value)} data-testid="select-new-request-owner">
+      <select id={id} required className={selectClass} value={value} onChange={(event) => onChange(event.target.value, people.find((person) => person.email === event.target.value)?.name)} data-testid="select-new-request-owner">
         <option value="">{staff.isLoading ? "Loading staff…" : "Choose an owner"}</option>
         {value && !people.some((person) => person.email === value) && <option value={value}>{value}</option>}
         {people.map((person) => <option key={person.id} value={person.email}>{person.name && person.name !== person.email ? `${person.name} (${person.email})` : person.email}</option>)}
@@ -100,6 +100,7 @@ export function ApproveRequestsForm({ ids, onDone, onCancel }: { ids: readonly s
     queryFn: async ({ signal }) => (await apiRequest("POST", `${NEW_REQUESTS_PATH}/preview`, { ids }, undefined, signal)).json(),
   });
   const [chosenOwner, setOwner] = useState<string | null>(null);
+  const [ownerName, setOwnerName] = useState<string | undefined>();
   const [choices, setChoices] = useState<Record<string, string>>({});
   const [names, setNames] = useState<Record<string, string>>({});
   const [failures, setFailures] = useState<Record<string, string>>({});
@@ -135,13 +136,13 @@ export function ApproveRequestsForm({ ids, onDone, onCancel }: { ids: readonly s
     }
     setBusy(false); setApproved(done); setFailures(failed);
     void refreshRequestLists();
-    if (!Object.keys(failed).length) onDone(`${plural(done.size, "request")} approved and assigned to ${owner}. ${done.size === 1 ? "Its deal is" : "Their deals are"} now in the Pipeline.`);
+    if (!Object.keys(failed).length) onDone(`${plural(done.size, "request")} approved and assigned to ${ownerName || owner}. ${done.size === 1 ? "Its deal is" : "Their deals are"} now in the Pipeline.`);
   };
 
   return (
     <form className="flex min-h-0 flex-1 flex-col" onSubmit={(event) => void submit(event)} data-testid="form-approve-requests">
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
-        <OwnerPicker value={owner} onChange={setOwner} />
+        <OwnerPicker value={owner} onChange={(email, name) => { setOwner(email); setOwnerName(name); }} />
         <ul className="divide-y rounded-md border">
           {items.map((item) => (
             <li key={item.requestId} className="space-y-2 p-3 text-sm">

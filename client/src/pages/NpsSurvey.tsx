@@ -23,7 +23,8 @@ interface SubmitResult {
 }
 
 const REVIEW_URLS = {
-  google: "https://search.google.com/local/writereview?placeid=ChIJN1t_tDeuEmsRUsoyG83frY4",
+  // The old link pointed at another company's listing. This opens Liberty's own listing until the owner supplies its direct review link.
+  google: "https://www.google.com/search?q=Liberty+Bancard+reviews",
   trustpilot: "https://www.trustpilot.com/review/libertybancard.com",
 };
 
@@ -83,10 +84,10 @@ export default function NpsSurvey() {
 
   const getScoreColor = (score: number, selected: boolean) => {
     if (!selected) return "border-border bg-background hover:bg-muted";
-    if (score >= 9) return "border-green-500 bg-green-500 text-white";
-    if (score >= 7) return "border-blue-500 bg-blue-500 text-white";
-    if (score >= 5) return "border-amber-500 bg-amber-500 text-white";
-    return "border-red-500 bg-red-500 text-white";
+    if (score >= 9) return "border-green-700 bg-green-700 text-white";
+    if (score >= 7) return "border-blue-700 bg-blue-700 text-white";
+    if (score >= 5) return "border-amber-700 bg-amber-700 text-white";
+    return "border-red-700 bg-red-700 text-white";
   };
 
   if (isLoading) {
@@ -100,10 +101,10 @@ export default function NpsSurvey() {
   if (isError || !survey) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-muted/20 px-4">
-        <Card className="max-w-md w-full">
+        <Card className="border-border max-w-md w-full">
           <CardContent className="pt-8 pb-8 text-center space-y-2">
-            <p className="text-lg font-semibold">Survey Not Found</p>
-            <p className="text-sm text-muted-foreground">This survey link is invalid or has expired.</p>
+            <p className="text-lg font-semibold">Survey not found</p>
+            <p className="text-sm text-muted-foreground">This link has expired or was copied incompletely.</p>
           </CardContent>
         </Card>
       </div>
@@ -113,11 +114,11 @@ export default function NpsSurvey() {
   if (survey.status === "already_submitted") {
     return (
       <div className="min-h-screen flex items-center justify-center bg-muted/20 px-4">
-        <Card className="max-w-md w-full">
+        <Card className="border-border max-w-md w-full">
           <CardContent className="pt-10 pb-10 text-center space-y-4">
             <CheckCircle className="w-14 h-14 text-green-500 mx-auto" />
-            <p className="text-lg font-semibold">Already Submitted</p>
-            <p className="text-sm text-muted-foreground">You've already completed this survey. Thank you!</p>
+            <p className="text-lg font-semibold">You already answered this survey</p>
+            <p className="text-sm text-muted-foreground">Thank you. Your answer is saved.</p>
           </CardContent>
         </Card>
       </div>
@@ -127,23 +128,23 @@ export default function NpsSurvey() {
   if (submitted && result) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-muted/20 px-4">
-        <Card className="max-w-lg w-full">
+        <Card className="border-border max-w-lg w-full">
           <CardContent className="pt-10 pb-10 text-center space-y-6">
             <CheckCircle className="w-14 h-14 text-green-500 mx-auto" />
             <div>
               <p className="text-xl font-bold">Thank you for your feedback!</p>
-              <p className="text-sm text-muted-foreground mt-1">Your response helps us improve our service.</p>
+              <p className="text-sm text-muted-foreground mt-1">Your answer is saved.</p>
             </div>
             {result.isPromoter && (
               <div className="space-y-4">
-                <p className="text-sm font-medium text-muted-foreground">We're glad you're happy! Would you mind sharing your experience?</p>
+                <p className="text-sm font-medium text-muted-foreground">Would you share your experience in a public review?</p>
                 <div className="flex flex-col sm:flex-row gap-3 justify-center">
                   <Button
                     onClick={() => trackClick("google")}
                     className="bg-blue-600 hover:bg-blue-700 text-white"
                     data-testid="button-google-review"
                   >
-                    Leave a Google Review
+                    Leave a Google review
                   </Button>
                   <Button
                     variant="outline"
@@ -157,7 +158,7 @@ export default function NpsSurvey() {
             )}
             {result.isDetractor && (
               <p className="text-sm text-muted-foreground">
-                We're sorry to hear you weren't fully satisfied. A member of our team will reach out to you shortly.
+                We are sorry we did not do better. Someone from our team will contact you.
               </p>
             )}
           </CardContent>
@@ -168,8 +169,8 @@ export default function NpsSurvey() {
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-muted/20 px-4 py-10">
-      <SEO title="Customer Satisfaction Survey" description="Share your Liberty Bancard experience in 30 seconds. Your feedback helps us improve service for every merchant." path={`/nps/${token || ""}`} noindex />
-      <Card className="max-w-2xl w-full" data-testid="nps-survey-card">
+      <SEO title="Customer survey" description="Share your Liberty Bancard experience in 30 seconds. Your feedback helps us improve service for every merchant." path={`/nps/${token || ""}`} noindex />
+      <Card className="border-border max-w-2xl w-full" data-testid="nps-survey-card">
         <CardHeader className="text-center pb-2">
           <div className="flex justify-center mb-3">
             <img src="/logo.svg" alt="Liberty Bancard" className="h-8" onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
@@ -178,24 +179,23 @@ export default function NpsSurvey() {
             How are we doing?
           </CardTitle>
           <p className="text-sm text-muted-foreground mt-1">
-            Day {survey.dayTrigger} check-in — your feedback helps us serve you better
+            One question, and a comment if you have one.
           </p>
         </CardHeader>
         <CardContent className="space-y-8 pt-4">
           <div className="space-y-4">
-            <p className="text-sm font-medium text-center">
-              How likely are you to recommend Liberty Bancard to a fellow business owner?
+            <p id="nps-question" className="text-base font-medium text-center">
+              How likely are you to recommend Liberty Bancard to another business owner?
             </p>
-            <div className="flex justify-between text-xs text-muted-foreground px-1">
-              <span>Not likely</span>
-              <span>Extremely likely</span>
-            </div>
-            <div className="grid grid-cols-11 gap-1" data-testid="nps-score-grid">
+            <p className="text-center text-sm text-muted-foreground">0 is not likely, 10 is extremely likely</p>
+            <div className="grid grid-cols-4 gap-2 sm:grid-cols-11 sm:gap-1.5" role="group" aria-labelledby="nps-question" data-testid="nps-score-grid">
               {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((score) => (
                 <button
+                  type="button"
+                  aria-pressed={selectedScore === score}
                   key={score}
                   onClick={() => setSelectedScore(score)}
-                  className={`h-10 rounded-md border-2 text-sm font-semibold transition-all ${getScoreColor(score, selectedScore === score)}`}
+                  className={`h-11 rounded-md border-2 text-sm font-semibold transition-all ${getScoreColor(score, selectedScore === score)}`}
                   data-testid={`nps-score-${score}`}
                 >
                   {score}
@@ -213,13 +213,15 @@ export default function NpsSurvey() {
           </div>
 
           <div className="space-y-2">
-            <label className="text-sm font-medium">
+            <label htmlFor="nps-comment" className="text-sm font-medium">
               Any comments? <span className="text-muted-foreground font-normal">(optional)</span>
             </label>
             <Textarea
+              id="nps-comment"
+              className="text-base"
               value={comment}
               onChange={(e) => setComment(e.target.value)}
-              placeholder="Tell us what you love or how we can improve..."
+              placeholder="What went well, or what we should fix"
               rows={3}
               data-testid="nps-comment"
             />
@@ -232,16 +234,16 @@ export default function NpsSurvey() {
               }
             }}
             disabled={selectedScore === null || submitMutation.isPending}
-            className="w-full"
+            className="min-h-11 w-full"
             data-testid="nps-submit-button"
           >
             {submitMutation.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-            {submitMutation.isPending ? "Submitting..." : "Submit Feedback"}
+            {submitMutation.isPending ? "Sending…" : "Send answer"}
           </Button>
 
-          <p className="text-xs text-muted-foreground text-center">
-            Your response is confidential and helps us improve our service.
-          </p>
+          {submitMutation.isError && (
+            <p role="alert" className="text-center text-sm text-destructive" data-testid="nps-submit-error">Your answer was not sent. Try again.</p>
+          )}
         </CardContent>
       </Card>
     </div>

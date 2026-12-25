@@ -1,10 +1,10 @@
 export const contactProfileFields=[
  {key:'firstName',label:'First name',type:'text',max:250},{key:'lastName',label:'Last name',type:'text',max:250},
- {key:'companyName',label:'Display company name',type:'text',max:250},{key:'title',label:'Job title',type:'text',max:250},
+ {key:'companyName',label:'Company name',type:'text',max:250},{key:'title',label:'Job title',type:'text',max:250},
  {key:'email',label:'Email',type:'email',max:254},{key:'phone',label:'Phone',type:'tel',max:80},
  {key:'vertical',label:'Industry',type:'text',max:120},{key:'monthlyVolume',label:'Reported monthly volume',type:'text',max:80},
  {key:'currentProvider',label:'Current processor',type:'text',max:250},{key:'preferredChannel',label:'Preferred contact method',type:'text',max:50},
- {key:'leadSource',label:'Lead source label',type:'text',max:250},{key:'referralSource',label:'Referral source',type:'text',max:250},
+ {key:'leadSource',label:'Lead source',type:'text',max:250},{key:'referralSource',label:'Referral source',type:'text',max:250},
  {key:'city',label:'City',type:'text',max:120},{key:'state',label:'State',type:'text',max:80},
  {key:'website',label:'Website',type:'url',max:1000},{key:'notes',label:'Internal notes',type:'textarea',max:10000},
 ] as const;

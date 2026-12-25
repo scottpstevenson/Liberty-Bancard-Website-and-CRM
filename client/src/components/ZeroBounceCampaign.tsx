@@ -1,335 +1,71 @@
 import { useState } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { formatBusinessDateTime, plural } from "@shared/crm-format";
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
+import { BUTTON } from "@/components/operator/GoLiveControls";
+import { Figures, Heading, Loaded } from "@/components/operator/MonitorPanels";
 import { Button } from "@/components/ui/button";
-import { Progress } from "@/components/ui/progress";
-import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
+import { useCrmQuery } from "@/hooks/use-crm-query";
+import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
-import {
-  Loader2, PlayCircle, XCircle, AlertTriangle, CheckCircle2, CalendarClock, Ban,
-} from "lucide-react";
+import { requestProblem } from "@/lib/request-problem";
 
-// ── Types (mirror GET /api/contacts/validate-emails-campaign) ────────────────
+// Mirrors GET /api/contacts/validate-emails-campaign.
+interface CampaignCounts { providerCompleted: number; retryableFailed: number; skippedPlaceholders: number; errors: number; pending: number; valid: number; blocked: number; remainingEligible: number }
+interface CampaignRun { id: string; state: "running" | "budget_stopped" | "interrupted" | "completed"; cancelRequested: boolean; lastHeartbeatAt: string | null; finishedAt: string | null }
+export interface CampaignResponse { active: boolean; campaign: { id: string; initialEligibleTotal: number } | null; counts?: CampaignCounts; latestRun?: CampaignRun | null }
+/** The server answers 503 when the paid checker is not connected. That is a setting, not a fault, so say so instead of "try again". */
+export const emailCheckProblem = (error: unknown) => (error instanceof Error && error.message.startsWith("503:") ? "Email checking is not connected. Nothing was charged." : requestProblem(error, "The email check did not start. Try again."));
+export const CAMPAIGN_KEY = ["/api/contacts/validate-emails-campaign"];
+const STALE_HEARTBEAT_MS = 5 * 60 * 1000, RUN_LIMIT = 500;
 
-interface CampaignCounts {
-  claimed: number;
-  providerCompleted: number;
-  retryableFailed: number;
-  skippedPlaceholders: number;
-  errors: number;
-  pending: number;
-  valid: number;
-  blocked: number;
-  remainingEligible: number;
-}
+type CardState = "not_started" | "running" | "paused" | "interrupted" | "run_finished" | "completed" | "cancelled";
+const STATUS: Record<CardState, string> = {
+  not_started: "Not started.", running: "Checking now.", paused: "Paused. Carry on when you are ready.", interrupted: "It stopped before the end. Carry on to finish it.",
+  run_finished: "This part is done. Carry on for the rest.", completed: "Every email is checked.", cancelled: "Stopped. You can start again.",
+};
 
-interface CampaignRun {
-  id: string;
-  state: "running" | "budget_stopped" | "interrupted" | "completed";
-  stopReason: string | null;
-  cancelRequested: boolean;
-  contactLimit: number;
-  lastHeartbeatAt: string | null;
-  startedAt: string | null;
-  finishedAt: string | null;
-}
-
-interface CampaignResponse {
-  active: boolean;
-  campaign: {
-    id: string;
-    initialEligibleTotal: number;
-    status: string;
-    createdAt: string;
-  } | null;
-  counts?: CampaignCounts;
-  latestRun?: CampaignRun | null;
-}
-
-const STALE_HEARTBEAT_MS = 5 * 60 * 1000;
-
-function relativeTime(iso: string | null): string {
-  if (!iso) return "never";
-  const diffMs = Date.now() - new Date(iso).getTime();
-  if (diffMs < 0) return "just now";
-  const sec = Math.floor(diffMs / 1000);
-  if (sec < 60) return `${sec}s ago`;
-  const min = Math.floor(sec / 60);
-  if (min < 60) return `${min} min ago`;
-  const hr = Math.floor(min / 60);
-  if (hr < 24) return `${hr}h ago`;
-  return `${Math.floor(hr / 24)}d ago`;
-}
-
-type CardState =
-  | "not_started"
-  | "running"
-  | "paused"
-  | "interrupted"
-  | "run_finished" // day's run done (contact limit / cohort pass), campaign not complete
-  | "completed"
-  | "cancelled";
-
-/**
- * Persistent multi-day ZeroBounce validation campaign tracker (task 1540C).
- * Polls the campaign summary every 10s ONLY while a run is in 'running' state;
- * otherwise fetches once on load and stays quiet.
- */
-export function ZeroBounceCampaign({
-  fallbackEligible,
-}: {
-  /** Eligible-contact count from quality-summary, used before a campaign exists. */
-  fallbackEligible: number | undefined;
-}) {
-  const { toast } = useToast();
+/** The paid check of email addresses, over as many days as it takes. It asks again only while a run is working. */
+export function ZeroBounceCampaign({ fallbackEligible }: { /** How many emails were never checked, used before the first run. */ fallbackEligible: number | undefined }) {
   const { user } = useAuth();
+  const { toast } = useToast();
   const qc = useQueryClient();
-  const isAdmin = (user as any)?.role === "admin";
-  const [locallyCancelled, setLocallyCancelled] = useState(false);
-
-  const { data, isLoading, error } = useQuery<CampaignResponse>({
-    queryKey: ["/api/contacts/validate-emails-campaign"],
-    queryFn: () =>
-      apiRequest("GET", "/api/contacts/validate-emails-campaign").then((r) => r.json()),
-    // Poll every 10s ONLY while a run is actively running — never when no
-    // campaign exists or the latest run is in a terminal state.
-    refetchInterval: (query) =>
-      (query.state.data as CampaignResponse | undefined)?.latestRun?.state === "running"
-        ? 10_000
-        : false,
-  });
-
+  const [stopped, setStopped] = useState(false);
+  const [asking, setAsking] = useState<"start" | "stop" | null>(null);
+  const query = useCrmQuery<CampaignResponse>({ queryKey: CAMPAIGN_KEY, refetchInterval: q => (q.state.data?.latestRun?.state === "running" ? 10_000 : false) });
+  const settle = () => { setAsking(null); void qc.invalidateQueries({ queryKey: CAMPAIGN_KEY }); };
   const startMutation = useMutation({
-    mutationFn: () =>
-      apiRequest("POST", "/api/contacts/validate-emails-batch", {
-        issue: "unvalidated_email",
-        limit: 500,
-      }).then((r) => r.json()),
-    onSuccess: (res: any) => {
-      setLocallyCancelled(false);
-      toast({
-        title: res.alreadyRunning ? "Run already in progress" : "Validation run started",
-        description: res.message,
-      });
-      qc.invalidateQueries({ queryKey: ["/api/contacts/validate-emails-campaign"] });
-    },
-    onError: (err: any) =>
-      toast({ title: "Could not start run", description: err.message, variant: "destructive" }),
+    mutationFn: async () => (await apiRequest("POST", "/api/contacts/validate-emails-batch", { issue: "unvalidated_email", limit: RUN_LIMIT })).json() as Promise<{ alreadyRunning?: boolean }>,
+    onSuccess: res => { setStopped(false); toast({ title: res.alreadyRunning ? "An email check is already running" : "Email check started" }); },
+    onError: error => toast({ title: emailCheckProblem(error), variant: "destructive" }), onSettled: settle,
   });
-
   const cancelMutation = useMutation({
-    mutationFn: (runId: string) =>
-      apiRequest("DELETE", `/api/contacts/validate-emails-batch/${runId}`).then((r) => r.json()),
-    onSuccess: (res: any) => {
-      setLocallyCancelled(true);
-      toast({ title: "Campaign cancelled", description: res.message });
-      qc.invalidateQueries({ queryKey: ["/api/contacts/validate-emails-campaign"] });
-    },
-    onError: (err: any) =>
-      toast({ title: "Cancel failed", description: err.message, variant: "destructive" }),
+    mutationFn: (runId: string) => apiRequest("DELETE", `/api/contacts/validate-emails-batch/${runId}`),
+    onSuccess: () => { setStopped(true); toast({ title: "Email check stopped" }); },
+    onError: error => toast({ title: requestProblem(error, "The email check was not stopped. Try again."), variant: "destructive" }), onSettled: settle,
   });
-
-  if (isLoading) {
-    return (
-      <Card>
-        <CardContent className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" /> Loading validation campaign…
-        </CardContent>
-      </Card>
-    );
-  }
-  if (error || !data) {
-    return (
-      <Card>
-        <CardContent className="py-6 text-sm text-red-600">
-          Could not load validation campaign status.
-        </CardContent>
-      </Card>
-    );
-  }
-
-  const run = data.latestRun ?? null;
-  const counts = data.counts;
-  const initialTotal = data.campaign?.initialEligibleTotal ?? 0;
-  const remaining = counts?.remainingEligible ?? 0;
-
-  // Heartbeat staleness (client-side display guard; the server also marks
-  // stale runs interrupted on every read).
-  const heartbeatStale =
-    run?.state === "running" &&
-    run.lastHeartbeatAt != null &&
-    Date.now() - new Date(run.lastHeartbeatAt).getTime() > STALE_HEARTBEAT_MS;
-
-  let cardState: CardState;
-  if (locallyCancelled && !data.active) cardState = "cancelled";
-  else if (!data.active || !data.campaign) cardState = "not_started";
-  else if (run?.state === "running" && !heartbeatStale) cardState = "running";
-  else if (run?.state === "running" && heartbeatStale) cardState = "interrupted";
-  else if (remaining === 0 && (counts?.pending ?? 0) === 0) cardState = "completed";
-  else if (run?.state === "budget_stopped") cardState = "paused";
-  else if (run?.state === "interrupted") cardState = "interrupted";
-  else if (run?.state === "completed") cardState = "run_finished";
-  else cardState = "not_started";
-
-  const isRunning = cardState === "running";
-  const progressPct =
-    initialTotal > 0 ? Math.min(100, ((counts?.providerCompleted ?? 0) / initialTotal) * 100) : 0;
-
-  const stateBadge: Record<CardState, { label: string; cls: string }> = {
-    not_started:   { label: "Not started",        cls: "text-gray-600 border-gray-300 bg-gray-50" },
-    running:       { label: "Running",            cls: "text-blue-700 border-blue-300 bg-blue-50" },
-    paused:        { label: "Paused",              cls: "text-amber-700 border-amber-300 bg-amber-50" },
-    interrupted:   { label: "Interrupted",         cls: "text-red-700 border-red-300 bg-red-50" },
-    run_finished:  { label: "Run finished",        cls: "text-amber-700 border-amber-300 bg-amber-50" },
-    completed:     { label: "Completed",           cls: "text-green-700 border-green-300 bg-green-50" },
-    cancelled:     { label: "Cancelled",           cls: "text-gray-600 border-gray-300 bg-gray-50" },
-  };
-
-  const startLabel =
-    cardState === "paused" ? "Resume"
-    : cardState === "interrupted" ? "Resume"
-    : cardState === "run_finished" ? "Resume"
-    : "Start Batch Run";
-
-  return (
-    <Card data-testid="zb-campaign-card">
-      <CardHeader className="pb-3">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div>
-            <CardTitle className="text-base flex items-center gap-2">
-              <CalendarClock className="h-4 w-4" /> Validation Campaign
-            </CardTitle>
-            <CardDescription>
-              Campaign-based ZeroBounce validation of eligible contacts.
-            </CardDescription>
-          </div>
-          <Badge variant="outline" className={`text-xs ${stateBadge[cardState].cls}`} data-testid="zb-campaign-state">
-            {stateBadge[cardState].label}
-          </Badge>
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {/* State-specific banner */}
-        {cardState === "not_started" && (
-          <p className="text-sm text-muted-foreground">
-            No campaign yet. {fallbackEligible != null ? (
-              <>
-                <span className="font-medium text-foreground">{fallbackEligible.toLocaleString()}</span>{" "}
-                contacts have unvalidated emails.
-              </>
-            ) : "Start a batch run to begin."}
-          </p>
-        )}
-        {cardState === "cancelled" && (
-          <div className="flex items-center gap-2 rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700">
-            <Ban className="h-4 w-4 shrink-0" />
-            Campaign cancelled. Starting a new run will create a fresh campaign.
-          </div>
-        )}
-        {cardState === "paused" && (
-          <div className="flex items-center gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-            <AlertTriangle className="h-4 w-4 shrink-0" />
-            The last validation run paused. You can resume it when ready.
-          </div>
-        )}
-        {cardState === "run_finished" && (
-          <div className="flex items-center gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-            <AlertTriangle className="h-4 w-4 shrink-0" />
-            Last run finished ({run?.stopReason === "contact_limit_reached" ? "run contact limit reached" : run?.stopReason ?? "done"}) — more contacts remain.
-          </div>
-        )}
-        {cardState === "interrupted" && (
-          <div className="flex items-center gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800" data-testid="zb-campaign-stalled">
-            <AlertTriangle className="h-4 w-4 shrink-0" />
-            <span>
-              Last run appears stalled (heartbeat &gt;5 min ago — last heartbeat{" "}
-              {relativeTime(run?.lastHeartbeatAt ?? null)}
-              {run?.stopReason ? `; reason: ${run.stopReason}` : ""}). Start a new run to resume.
-            </span>
-          </div>
-        )}
-        {cardState === "completed" && (
-          <div className="flex items-center gap-2 rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">
-            <CheckCircle2 className="h-4 w-4 shrink-0" />
-            All eligible contacts processed
-            {run?.finishedAt ? ` — completed ${new Date(run.finishedAt).toLocaleString()}` : ""}.
-          </div>
-        )}
-
-        {/* Progress + counters (any state with a campaign) */}
-        {data.active && counts && (
-          <>
-            <div className="space-y-1">
-              <div className="flex justify-between text-xs text-muted-foreground">
-                <span>
-                  {counts.providerCompleted.toLocaleString()} / {initialTotal.toLocaleString()} validated
-                </span>
-                <span>{Math.floor(progressPct)}%</span>
-              </div>
-              <Progress value={progressPct} className="h-2" />
-            </div>
-            <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground" data-testid="zb-campaign-counters">
-              <span>Completed: <span className="font-medium text-foreground">{counts.providerCompleted.toLocaleString()}</span></span>
-              <span>Retryable errors: <span className="font-medium text-foreground">{counts.retryableFailed.toLocaleString()}</span></span>
-              <span>Skipped (placeholders): <span className="font-medium text-foreground">{counts.skippedPlaceholders.toLocaleString()}</span></span>
-              <span>Remaining: <span className="font-medium text-foreground">{counts.remainingEligible.toLocaleString()}</span></span>
-              {cardState === "completed" && (
-                <>
-                  <span>Valid: <span className="font-medium text-green-700">{counts.valid.toLocaleString()}</span></span>
-                  <span>Blocked (unsafe): <span className="font-medium text-red-700">{counts.blocked.toLocaleString()}</span></span>
-                  <span>Errors: <span className="font-medium text-foreground">{counts.errors.toLocaleString()}</span></span>
-                </>
-              )}
-            </div>
-
-            {/* Heartbeat while running */}
-            {isRunning && (
-              <p className="text-xs text-muted-foreground">
-                Last heartbeat: {relativeTime(run?.lastHeartbeatAt ?? null)}
-                {run?.cancelRequested && " — cancellation requested, stopping between contacts…"}
-              </p>
-            )}
-          </>
-        )}
-
-        {/* Actions */}
-        <div className="flex flex-wrap items-center gap-2">
-          {cardState !== "completed" && (
-            <Button
-              size="sm"
-              onClick={() => startMutation.mutate()}
-              disabled={isRunning || startMutation.isPending}
-              data-testid="zb-campaign-start"
-            >
-              {startMutation.isPending
-                ? <Loader2 className="h-3 w-3 animate-spin mr-1" />
-                : <PlayCircle className="h-3 w-3 mr-1" />}
-              {startLabel}
-            </Button>
-          )}
-          {isAdmin && data.active && run && (cardState === "running" || cardState === "paused" || cardState === "interrupted" || cardState === "run_finished") && (
-            <Button
-              size="sm"
-              variant="outline"
-              className="text-red-600 border-red-300 hover:bg-red-50"
-              onClick={() => {
-                if (window.confirm("Cancel this validation campaign? The current run will stop and the next start creates a fresh campaign.")) {
-                  cancelMutation.mutate(run.id);
-                }
-              }}
-              disabled={cancelMutation.isPending}
-              data-testid="zb-campaign-cancel"
-            >
-              {cancelMutation.isPending
-                ? <Loader2 className="h-3 w-3 animate-spin mr-1" />
-                : <XCircle className="h-3 w-3 mr-1" />}
-              Cancel Run
-            </Button>
-          )}
-        </div>
-      </CardContent>
-    </Card>
-  );
+  return <section aria-label="Check email addresses" className="space-y-3" data-testid="zb-campaign-card"><Loaded query={query} what="the email check">{data => {
+    const run = data.latestRun ?? null, counts = data.counts, total = data.campaign?.initialEligibleTotal ?? 0, remaining = counts?.remainingEligible ?? 0;
+    const heartbeatStale = run?.state === "running" && run.lastHeartbeatAt != null && Date.now() - new Date(run.lastHeartbeatAt).getTime() > STALE_HEARTBEAT_MS;
+    let cardState: CardState = "not_started";
+    if (stopped && !data.active) cardState = "cancelled";
+    else if (!data.active || !data.campaign) cardState = "not_started";
+    else if (run?.state === "running") cardState = heartbeatStale ? "interrupted" : "running";
+    else if (remaining === 0 && (counts?.pending ?? 0) === 0) cardState = "completed";
+    else if (run?.state === "budget_stopped") cardState = "paused";
+    else if (run?.state === "interrupted") cardState = "interrupted";
+    else if (run?.state === "completed") cardState = "run_finished";
+    const isRunning = cardState === "running", begun = cardState === "paused" || cardState === "interrupted" || cardState === "run_finished";
+    const left = data.active ? remaining : fallbackEligible, next = left === undefined ? undefined : Math.min(left, RUN_LIMIT);
+    return <><Heading title="Check email addresses" action={<div className="flex flex-wrap gap-2">
+        {cardState !== "completed" && left !== 0 && <Button variant="outline" className={BUTTON} disabled={isRunning || startMutation.isPending} onClick={() => setAsking("start")} data-testid="zb-campaign-start">{startMutation.isPending ? "Starting…" : isRunning ? "Checking…" : begun ? "Carry on" : "Start checking"}</Button>}
+        {user?.role === "admin" && data.active && run && (isRunning || begun) && <Button variant="ghost" className={BUTTON} disabled={cancelMutation.isPending} onClick={() => setAsking("stop")} data-testid="zb-campaign-cancel">Stop the check</Button>}
+      </div>}><span data-testid="zb-campaign-state">{cardState === "not_started" && left === 0 ? "Every email is checked." : STATUS[cardState]}</span>{cardState === "not_started" && !!left && ` ${plural(left, "email")} never checked.`}{cardState === "completed" && run?.finishedAt && ` Finished ${formatBusinessDateTime(run.finishedAt)}.`}{isRunning && run?.cancelRequested && " Stopping after the current email."}</Heading>
+      {data.active && counts && <Figures testId="zb-campaign-counters" items={[{ label: "Checked", value: counts.providerCompleted.toLocaleString("en-US"), note: `of ${total.toLocaleString("en-US")}` }, { label: "Left to check", value: remaining.toLocaleString("en-US") }, { label: "Good", value: counts.valid.toLocaleString("en-US") }, { label: "Not safe to use", value: counts.blocked.toLocaleString("en-US") },
+        ...(counts.skippedPlaceholders ? [{ label: "Made up, skipped", value: counts.skippedPlaceholders.toLocaleString("en-US") }] : []), ...(counts.retryableFailed + counts.errors ? [{ label: "Will be tried again", value: (counts.retryableFailed + counts.errors).toLocaleString("en-US") }] : [])]} />}
+      <ConfirmDialog open={asking === "start"} title="Check email addresses?" description={`This is a paid check: one credit for each email${next ? `, up to ${next.toLocaleString("en-US")} now` : ""}. It tells you which ones work. Nobody is emailed.`} confirmLabel={begun ? "Carry on checking" : "Start checking"} busy={startMutation.isPending} onClose={() => setAsking(null)} onConfirm={() => startMutation.mutate()} testId="dialog-start-email-check" />
+      <ConfirmDialog open={asking === "stop"} title="Stop the email check?" description="Emails already checked keep their result. The next check starts a new count." destructive confirmLabel="Stop the check" cancelLabel="Keep checking" busy={cancelMutation.isPending} onClose={() => setAsking(null)} onConfirm={() => run && cancelMutation.mutate(run.id)} testId="dialog-stop-email-check" />
+    </>;
+  }}</Loaded></section>;
 }

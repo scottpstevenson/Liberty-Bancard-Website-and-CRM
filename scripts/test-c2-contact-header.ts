@@ -1,4 +1,4 @@
-import { formatBusinessDateTime } from "../shared/business-time";
+import { dueText } from "../client/src/lib/due-text";
 import assert from "node:assert/strict";
 import {mkdir,writeFile,readFile} from "node:fs/promises";
 import {stage3BHttpFixture} from "./fixtures/stage3-b-http";
@@ -72,7 +72,7 @@ async function login(zoom=1) {
   // The desktop-layout choice is stored before signing in: at native 200% zoom the page is under 768 CSS px wide, and a signed-in
   // landing page that is not part of the mobile app would otherwise show the choice notice instead of the dashboard.
   await b.evaluate("localStorage.setItem('liberty_setup_notice_hidden','true');localStorage.setItem('libertycrm_tour_completed','true');localStorage.setItem('prefer_desktop','true')");
-  await b.click('[data-testid="button-login"]');await b.waitFor(/Dashboard|Today|My Day/);
+  await b.click('[data-testid="button-login"]');await b.waitFor(/Dashboard|Today|My day/);
   await b.navigate(href());await until("!!document.querySelector('[data-testid=\"text-contact-name\"]')");
   const realClick=b.click;
   b.click=async selector=>{
@@ -97,26 +97,37 @@ async function capture(name:string) {
     return {viewport:{width:innerWidth,height:innerHeight,dpr:devicePixelRatio},
       documentWidth:document.documentElement.scrollWidth,
       header:box('[data-testid="contact-compact-header"]'),
-      navigation:box('nav[aria-label="CRM areas"]'),
+      // A phone has one section picker instead of two rows of tabs.
+      navigation:box(innerWidth<768?'[data-testid="contact-section-picker"]':'nav[aria-label="CRM areas"]'),
+      areaTabs:!!document.querySelector('nav[aria-label="CRM areas"]')?.getClientRects().length,
+      sections:document.querySelectorAll('[data-testid="contact-section-picker"] option').length,
+      content:box('[role=tabpanel][data-state=active]'),
       status:box('[data-testid="contact-authority-status"]'),
       nextAction:box('[data-testid="contact-next-action"]'),
       back:box('[data-testid="button-back"]'),
-      breadcrumb:box('[data-testid="contact-breadcrumb"]'),
+      title:box('[data-testid="text-contact-name"]'),
       h1Count:document.querySelectorAll('h1').length};
   })()`);
   await b!.screenshot(`${phase}-${name}`);
   await writeFile(`${dir}/${phase}-${name}.json`,JSON.stringify(metrics,null,2)+"\n");
   if(!before){
     assert.ok(metrics.documentWidth<=metrics.viewport.width+1,`${name}: horizontal overflow`);
-    for(const fact of ["header","navigation","status","nextAction"])assert.ok(metrics[fact]?.visible,`${name}: ${fact} missing`);
+    const phone=metrics.viewport.width<768;
+    // On a phone's Summary the Next steps card says the next action just below the header, so the header does not repeat it.
+    for(const fact of ["header","navigation","status",...(phone?[]:["nextAction"])])assert.ok(metrics[fact]?.visible,`${name}: ${fact} missing`);
     // Orientation controls share one row so they cost one line of height, and the header owns exactly one h1.
-    for(const fact of ["back","breadcrumb"])assert.ok(metrics[fact]?.visible,`${name}: ${fact} missing`);
-    assert.ok(Math.abs(metrics.breadcrumb.top-metrics.back.top)<metrics.back.height,`${name}: breadcrumb is not on the Back row`);
+    for(const fact of ["back","title"])assert.ok(metrics[fact]?.visible,`${name}: ${fact} missing`);
+    assert.ok(Math.abs(metrics.title.top-metrics.back.top)<metrics.back.height,`${name}: the name is not on the Back row`);
+    assert.equal(metrics.areaTabs,!phone,`${name}: area tabs on a desk, one section picker on a phone`);
+    if(phone){
+      assert.ok(metrics.sections>=10,`${name}: the picker lists every permitted section`);
+      if(!name.includes("200"))assert.ok(metrics.content.top<metrics.viewport.height/2,`${name}: the record must start in the first half of the screen`);
+    }
     assert.equal(metrics.h1Count,1,`${name}: exactly one h1`);
     assert.ok(metrics.navigation.top>=metrics.header.top&&metrics.navigation.top>=metrics.status.bottom-1,`${name}: area navigation must follow the status block`);
     assert.ok(metrics.navigation.top>=0&&metrics.navigation.bottom>metrics.navigation.top,`${name}: area navigation has no geometry`);
     if(!name.includes("200")){
-      for(const fact of ["status","nextAction","navigation"])assert.ok(metrics[fact].bottom<=metrics.viewport.height,`${name}: ${fact} below fold`);
+      for(const fact of ["status","navigation",...(phone?[]:["nextAction"])])assert.ok(metrics[fact].bottom<=metrics.viewport.height,`${name}: ${fact} below fold`);
     }
   }
   return metrics;
@@ -153,7 +164,7 @@ try {
     await key("Enter");
     await until("!!document.querySelector('[data-testid=\"section-sfp-readiness\"]')");
     await b!.click('[data-testid="contact-context-details-toggle"]');
-    checks.push("phone: one primary and one secondary in one row, the other four in the menu; five areas above fold; diagnostic details keyboard-expandable");
+    checks.push("phone: one primary and one secondary in one row, the other four in the menu; the section picker and the first record card above the fold; diagnostic details keyboard-expandable");
     await b!.call("Emulation.clearDeviceMetricsOverride");
     await until("document.querySelectorAll('[data-testid^=\"contact-secondary-\"]').length===2");
     // Real keyboard opens and closes the overflow, returning focus.
@@ -277,7 +288,7 @@ try {
     assert.equal(currentFacts.status,200);
     const followUp=currentFacts.body.headerDealFacts?.nextFollowUp;
     if(followUp){
-      const expected=`Follow up ${formatBusinessDateTime(followUp)}`;
+      const expected=`Follow up (${dueText(followUp)!.text.replace(/^[OD]/,first=>first.toLowerCase())})`;
       await until(`document.querySelector('[data-testid="contact-next-action"]')?.textContent.includes(${JSON.stringify(expected)})`);
     }else{
       await until(`document.querySelector('[data-testid="contact-next-action"]')?.textContent.includes('Complete task:')`);

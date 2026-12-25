@@ -37,11 +37,11 @@ assert.doesNotMatch(business, /"\d+ · /, "no numbered cards");
 assert.equal(business.match(/main_email/g)?.length, 2, "main_email is only typed and tested for presence");
 assert.match(business, /onFile = !!business\.main_email/, "the full address is never put on screen");
 
-assert.match(prospecting, /Candidate evidence \(masked\)/);
+assert.match(prospecting, /Possible emails, partly hidden/);
 assert.match(prospecting, /bestCandidateMasked/);
-assert.match(prospecting, /per-candidate source, observation time, or validation receipt details/);
-assert.match(prospecting, /label="Candidate preview"/);
-assert.match(prospecting, /Progress counters are unavailable; they are not zero/);
+assert.match(prospecting, /These emails have not been checked, so they cannot be used yet/);
+assert.match(prospecting, /label="The matches"/);
+assert.match(prospecting, /Progress could not be loaded/);
 
 assert.match(leadOps, /user\?\.role === "admin" && <ContactBusinessReconciliationPanel \/>/);
 assert.match(leadOps, /CONTACT_RECONCILIATION_PATH = "\/api\/admin\/contact-business-reconciliation"/);

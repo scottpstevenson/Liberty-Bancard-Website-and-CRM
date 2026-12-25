@@ -4,13 +4,13 @@ import {useAuth} from '@/hooks/use-auth';
 import {useCrmQuery} from '@/hooks/use-crm-query';
 import {apiRequest} from '@/lib/queryClient';
 import {Button} from '@/components/ui/button';
-const SOURCE:Record<string,string>={manual:'Added by a person',inbound_request:'Website request',sla:'Overdue response alert',ai:'AI suggestion'};
+const SOURCE:Record<string,string>={manual:'Added by a person',human:'Added by a person',inbound_request:'Website request',sla:'Overdue response alert',ai:'AI suggestion'};
 const words=(value:string)=>{const text=value.replaceAll('_',' ').toLowerCase();return text.charAt(0).toUpperCase()+text.slice(1)};
 export function TaskRecordedRelationships({taskId}:{taskId:number}){
  const read=useCrmQuery<{source:string;companies:Array<{id:number;name:string}>;policy:string}>({queryKey:[`/api/records/tasks/${taskId}/relationships`]});
  if(read.isLoading)return <p role="status" className="text-sm text-muted-foreground">Loading linked companies…</p>;
  if(read.isError)return <p role="alert" className="text-sm">Linked companies could not be loaded. <Button variant="ghost" size="sm" onClick={()=>void read.refetch()}>Try again</Button></p>;
- return <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-sm"><p><span className="text-muted-foreground">Created from: </span>{read.data?.source?SOURCE[read.data.source]??words(read.data.source):'Not recorded'}</p>{read.data?.companies.map(c=><Link key={c.id} href={`/dashboard/companies/${c.id}`} className="inline-flex min-h-11 items-center text-blue-600 hover:underline dark:text-blue-400 lg:min-h-0">Open {c.name}</Link>)}</div>;
+ return <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-sm"><p><span className="text-muted-foreground">Source: </span>{read.data?.source?SOURCE[read.data.source]??words(read.data.source):'Not recorded'}</p>{read.data?.companies.map(c=><Link key={c.id} href={`/dashboard/companies/${c.id}`} className="inline-flex min-h-11 items-center text-blue-600 hover:underline dark:text-blue-400 lg:min-h-0">Open {c.name}</Link>)}</div>;
 }
 /** Tasks whose website request link is missing or doubled. A list of its own, so it sits with the other manager reviews. */
 export function TaskSourceReviewQueue(){

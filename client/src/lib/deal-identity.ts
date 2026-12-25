@@ -1,3 +1,5 @@
+import { recordedEmail } from "./record-text";
+
 export interface DealIdentityContact {
   firstName?: string | null;
   lastName?: string | null;
@@ -35,7 +37,7 @@ export function getDealCardIdentity(
     .join(" ")
     .trim();
   const company = (contact.companyName || "").trim();
-  const email = (contact.email || "").trim();
+  const email = recordedEmail(contact.email) ?? "";
   const phone = (contact.phone || "").trim();
   const dealName = (deal.name || "").trim();
 
