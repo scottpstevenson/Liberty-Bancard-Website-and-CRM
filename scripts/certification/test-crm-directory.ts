@@ -205,5 +205,11 @@ try {
   await saveDirectory(pool);
   const mainLine=(await scores()).find(r=>r.kind==='contact' && r.source_id===507);
   assert.equal(mainLine.action,'ready');assert.equal(mainLine.phone_points,5);
+  await pool.query("insert into outbound_send_log values(null,' OWNER501@GMAIL.COM ',now(),'bounced'),(502,'info@store.test',now(),'sent')");
+  await saveDirectory(pool);
+  const afterBounce=(await scores()).filter(r=>r.kind==='contact' && [501,502].includes(r.source_id));
+  assert.deepEqual(afterBounce.map(r=>r.action),['hold','ready']);
+  assert.equal(afterBounce[0].reason,'suppressed or bounced');
+  assert.equal(afterBounce[0].score,0);
   console.log("Directory coverage, matching, holds, consent, locks, repeat refresh and rollback passed");
 } finally {await pool.end();}

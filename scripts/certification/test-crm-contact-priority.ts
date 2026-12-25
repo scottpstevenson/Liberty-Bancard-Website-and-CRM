@@ -14,7 +14,6 @@ try {
   await pool.query(directoryFixture);
   await pool.query(`
     alter table businesses add status text;
-    create table outbound_send_log(contact_id int,to_address text,sent_at timestamp);
     create table sequence_enrollments(contact_id int,status text);
     insert into businesses(id,website_domain,canonical_name,state,street_address,city,vertical)
     values (10,'repair.test','Repair Center','FL','100 Main','Miami','Auto Repair'),
@@ -29,7 +28,7 @@ try {
   `);
   assert(await saveDirectory(pool));
   await pool.query(`
-    insert into outbound_send_log values(null,'ALEX15@repair.test',now());
+    insert into outbound_send_log values(null,'ALEX15@repair.test',now(),'sent');
     insert into sequence_enrollments values(16,'paused');
     update contacts set updated_at=now()+interval '1 second' where id=17;
     insert into consent_subjects values(22,'alex18@repair.test');
