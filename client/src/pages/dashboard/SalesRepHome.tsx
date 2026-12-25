@@ -404,6 +404,7 @@ interface MyDayData {
     name: string | null;
     contactId: number | null;
     stage: string;
+    pipeline?: string | null;
     estimatedGrossProfitMonthly: string | null;
     estMonthlyRevenue: string | null;
     notes: string | null;
@@ -902,6 +903,9 @@ export default function SalesRepHome() {
             <div className="text-2xl font-bold" data-testid="text-open-deals-count">
               {Object.values(dealsByStage).flat().length}
             </div>
+            {Object.values(dealsByStage).flat().some(deal => deal.pipeline === "onboarding") && <p className="text-xs text-muted-foreground">
+              {Object.values(dealsByStage).flat().filter(deal => deal.pipeline === "onboarding").length} in onboarding
+            </p>}
           </CardContent>
         </Card>
         <Card data-testid="stat-tasks-due">
@@ -1094,7 +1098,7 @@ export default function SalesRepHome() {
                               href={stopped(contact, outbound).call.blocked ? undefined : `tel:${contact.phone}`}
                               aria-disabled={stopped(contact, outbound).call.blocked}
                               title={stopped(contact, outbound).call.reason}
-                              className="flex items-center gap-1 hover:text-primary"
+                              className="flex items-center gap-1 max-sm:min-h-11 max-sm:text-sm hover:text-primary"
                               data-testid={`link-call-${contact.id}`}
                               onClick={event=>{if(stopped(contact, outbound).call.blocked){event.preventDefault();return;}trackPhoneCallClick({ contactId: contact.id, sourcePage: "/dashboard/sales-rep" });}}
                             >

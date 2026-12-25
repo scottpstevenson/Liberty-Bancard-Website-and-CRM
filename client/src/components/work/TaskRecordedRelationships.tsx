@@ -4,7 +4,7 @@ import {useAuth} from '@/hooks/use-auth';
 import {useCrmQuery} from '@/hooks/use-crm-query';
 import {apiRequest} from '@/lib/queryClient';
 import {Button} from '@/components/ui/button';
-const SOURCE:Record<string,string>={manual:'Added by a person',inbound_request:'Website request',sla:'Overdue response alert',ai:'AI suggestion'};
+const SOURCE:Record<string,string>={manual:'Added by a person',human:'Added by a person',inbound_request:'Website request',sla:'Overdue response alert',ai:'AI suggestion'};
 const words=(value:string)=>{const text=value.replaceAll('_',' ').toLowerCase();return text.charAt(0).toUpperCase()+text.slice(1)};
 export function TaskRecordedRelationships({taskId}:{taskId:number}){
  const read=useCrmQuery<{source:string;companies:Array<{id:number;name:string}>;policy:string}>({queryKey:[`/api/records/tasks/${taskId}/relationships`]});

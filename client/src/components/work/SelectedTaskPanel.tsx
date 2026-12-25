@@ -131,7 +131,7 @@ function TaskLinks({ task }: { task: Task }) {
       {none && <span className="text-muted-foreground">No linked records</span>}
       {links.map(link => (
         <Link key={link.kind} href={link.href} className={style} data-testid={`selected-task-link-${link.kind}`}>
-          Open {link.label}
+          {link.label === "View deal" ? "Open deal" : `Open ${link.label}`}
         </Link>
       ))}
       {written.map(link => link.internal

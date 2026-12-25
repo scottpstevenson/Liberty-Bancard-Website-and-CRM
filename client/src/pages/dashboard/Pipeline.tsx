@@ -475,7 +475,8 @@ export default function Pipeline() {
 
 function PipelineWorkspace() {
   const archiveReview=useArchiveReview();
-  const trashReview=useRecoveryReview("deal",n=>{setDetailOpen(false);setSelectedDealIds(new Set());toast({title:`${plural(n,"deal")} updated`})});
+  const trashing=useRef(true);
+  const trashReview=useRecoveryReview("deal",n=>{setDetailOpen(false);setSelectedDealIds(new Set());toast(trashing.current?{title:`${plural(n,"deal")} moved to Trash`,description:"You can restore it from Trash."}:{title:`${plural(n,"deal")} restored`})});
   const { toast } = useToast();
   const { user } = useAuth();
   const isManagerOrAdmin = user?.role === "admin" || user?.role === "manager";
@@ -1627,8 +1628,8 @@ function PipelineWorkspace() {
     edit: setQuickEditDeal,
     move: moveDeal,
     archive: id => archiveDealMutation.mutate(id),
-    restore: id => isManagerOrAdmin ? void trashReview.review("restore",[id]) : restoreDealMutation.mutate(id),
-    trash: isManagerOrAdmin ? id => void trashReview.review("trash",[id]) : undefined,
+    restore: id => isManagerOrAdmin ? (trashing.current=false,trashReview.review("restore",[id])) : restoreDealMutation.mutate(id),
+    trash: isManagerOrAdmin ? id => (trashing.current=true,trashReview.review("trash",[id])) : undefined,
   };
   const cardContext: DealCardContext = {
     selectedIds: selectedDealIds, toggleSelection: toggleDealSelection, actions: dealActions, retention: retentionStates as Record<string,string>,

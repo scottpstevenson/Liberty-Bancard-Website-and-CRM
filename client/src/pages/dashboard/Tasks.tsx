@@ -330,7 +330,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
       setSelectedTaskIds(new Set());
       setBulkAssignOpen(false);
       setBulkAssignTo("");
-      toast({ title: data.replayed ? "Assignment already saved" : `${plural(data.count, "task")} assigned` });
+      toast({ title: data.replayed ? "Assignment already saved" : data.count ? `${plural(data.count, "task")} assigned` : "No change. They already own these tasks." });
     },
     onError: (err: Error,_variables,submitted) => {
       if(!accepts(submitted))return;
@@ -551,7 +551,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
     wasOpen.current = taskOpen;
   }, [taskOpen, selectedTask.id]);
   const startFollowUp = (task: Task) => {
-    openCreate({ title: `Follow up: ${task.title}`.replace(/^(Follow up: )+/i, "Follow up: ").slice(0, 200), description: "", assignedTo: user?.email ?? "", dueDate: "", priority: "normal",
+    openCreate({ title: `Follow up: ${task.title}`.replace(/^(Follow up: )+/i, "Follow up: ").slice(0, 200), description: "", assignedTo: workOwner(task) || (user?.role === "agent" ? user.email ?? "" : ""), dueDate: "", priority: "normal",
       dealId: task.dealId ? String(task.dealId) : "", contactId: task.contactId ? String(task.contactId) : "", ticketId: "" });
   };
 
