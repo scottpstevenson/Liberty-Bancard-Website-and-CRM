@@ -38,13 +38,13 @@ const ONBOARDING_STAGE_ORDER = [
 export class DealStageConflictError extends Error {
   readonly code = "DEAL_STAGE_STALE";
   constructor(readonly dealId: number, readonly expected: string, readonly actual: string) {
-    super(`Deal ${dealId} is at "${actual}", not expected "${expected}"`);
+    super(`This deal moved to ${actual} after you opened it (it was in ${expected}). Reload it and try again.`);
   }
 }
 export class DealStageIllegalTransitionError extends Error {
   readonly code = "DEAL_STAGE_ILLEGAL";
   constructor(readonly dealId: number, readonly from: string, readonly to: string) {
-    super(`Illegal deal-stage transition ${from} → ${to} for deal ${dealId}`);
+    super(`A deal in ${from} cannot move to ${to}. Stages only move forward.`);
   }
 }
 

@@ -21,6 +21,7 @@ export function UnassignedQueueBanner({
 }) {
   const plural = kind === "task" ? "tasks" : "tickets";
   if (summary.unassigned === 0 && !active && !review) return null;
+  const policy = <>{UNASSIGNED_POLICY_NOTE}{canClaim ? "" : " Ask a manager to assign it."}</>;
   const scope = kind === "ticket" ? " on this page" : "";
   return (
     <section aria-label={`Unassigned ${plural}`} className="crm-inline-notice" data-active={summary.unassigned > 0 || undefined} data-testid={`unassigned-queue-${kind}`}>
@@ -31,23 +32,20 @@ export function UnassignedQueueBanner({
             : `${summary.unassigned} unassigned ${summary.unassigned === 1 ? kind : plural}${scope}`}
           {summary.unassigned > 0 && summary.unassignedOverdue > 0 && ` · ${summary.unassignedOverdue} ${overdueLabel}`}
         </p>
-        <details className="crm-notice-help">
+        <details className={review ? "crm-notice-help max-sm:hidden" : "crm-notice-help"}>
           <summary>How assignment works</summary>
-          <p data-testid={`text-unassigned-policy-${kind}`}>
-            {UNASSIGNED_POLICY_NOTE}
-            {canClaim ? "" : " Ask a manager or administrator to claim or assign it."}
-          </p>
+          <p data-testid={`text-unassigned-policy-${kind}`}>{policy}</p>
         </details>
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          {review && <Button size="sm" variant="ghost" aria-expanded={review.open} onClick={review.onToggle} data-testid={`button-review-assignments-${kind}`}>{review.open ? "Hide assignment requests" : "Assignment requests"}</Button>}
+        <div className="ml-auto flex flex-wrap items-center gap-2 max-sm:gap-0">
+          {review && <Button size="sm" variant="ghost" aria-expanded={review.open} onClick={review.onToggle} data-testid={`button-review-assignments-${kind}`}>{review.open ? <>Hide<span className="max-sm:sr-only"> assignment requests</span></> : <><span className="max-sm:sr-only">Assignment </span><span className="max-sm:capitalize">requests</span></>}</Button>}
           {active ? (
             <Button size="sm" variant="outline" onClick={onShowAll} data-testid={`button-show-all-${kind}s`}>Show all {plural}</Button>
           ) : summary.unassigned > 0 && (
-            <Button size="sm" variant="outline" onClick={onShowUnassigned} data-testid={`button-show-unassigned-${kind}s`}>Show unassigned only</Button>
+            <Button size="sm" variant="outline" onClick={onShowUnassigned} data-testid={`button-show-unassigned-${kind}s`}>Show<span className="max-sm:sr-only"> unassigned only</span></Button>
           )}
         </div>
       </div>
-      {review?.open && <div className="mt-3 space-y-3 border-t pt-3">{review.content}</div>}
+      {review?.open && <div className="mt-3 space-y-3 border-t pt-3"><p className="crm-notice-help sm:hidden">{policy}</p>{review.content}</div>}
     </section>
   );
 }

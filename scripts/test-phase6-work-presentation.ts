@@ -147,7 +147,7 @@ ok(unassignedBlocker("task", { contactId: 4 }).includes("only that record's curr
 ok(unassignedBlocker("ticket", {}).includes("A manager or administrator must claim or assign it"), "an unlinked record names who can act");
 eq(claimConflictMessage(new Error('409: {"message":"Record changed; reload"}')), "Record changed; reload", "a JSON conflict is shown verbatim");
 eq(claimConflictMessage(new Error("409: plain body")), "plain body", "a plain conflict is shown verbatim");
-ok(claimConflictMessage(new Error("")).includes("Reload the queue"), "an empty error still tells the operator what to do");
+ok(claimConflictMessage(new Error("")).includes("Reload the page"), "an empty error still tells the operator what to do");
 const claimWiring = read("client/src/components/work/UnassignedQueueBanner.tsx");
 ok(!/assignmentPolicy|autoAssign|round.?robin/i.test(claimWiring.replace(/no assignment policy|No assignment policy/g, "")), "the queue banner contains no assignment policy");
 const tasksPage = read("client/src/pages/dashboard/Tasks.tsx");

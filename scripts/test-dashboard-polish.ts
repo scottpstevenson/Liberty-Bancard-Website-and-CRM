@@ -201,7 +201,7 @@ async function main() {
     const cardMatch = calSrc.match(/invalidDateEvents\.length > 0[\s\S]*?\n {10}\)\}/);
     assert("Bad-date warning card block found", !!cardMatch);
     assert(
-      "Card wires an edit (\"Fix Date\") action per row",
+      "Card wires an edit (\"Fix date\") action per row",
       !!cardMatch && /button-edit-invalid-date-/.test(cardMatch[0]) && /fixEventDateMutation\.mutate/.test(cardMatch[0])
     );
     assert(

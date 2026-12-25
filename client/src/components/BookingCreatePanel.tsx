@@ -4,6 +4,7 @@ import { apiRequest } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { plainLabel } from "@/lib/plain-label";
 import { resolveZonedWallTime, ZONED_REASON_COPY } from "@/lib/zoned-time";
 import { AuthorizedContactPicker, type ContactChoice } from "@/components/crm/AuthorizedContactPicker";
 import {
@@ -19,11 +20,13 @@ import {
  * Preview sends nothing and applying is refused by the server unless the owner enabled the booking writer.
  */
 const CREATE_KEY_SUFFIX = "create:new";
+const ZONE_NAMES: Record<string, string> = { "America/New_York": "Eastern time", "America/Chicago": "Central time", "America/Denver": "Mountain time", "America/Los_Angeles": "Pacific time" };
 const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 const ZONES = Array.from(new Set([browserZone(), "America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles", "UTC"]));
+const zoneName = (zone: string) => ZONE_NAMES[zone] ?? `${(zone.split("/").pop() ?? zone).replace(/_/g, " ")} time`;
 const NOTIFY_COPY: Record<string, string> = {
-  contact_not_notified: "The contact is not notified by this command (server-owned). Any native follow-up is a separate effect.",
-  contact_notified: "The contact would be notified by the provider.",
+  contact_not_notified: "The contact is not notified from here. GoHighLevel may still send its own messages.",
+  contact_notified: "GoHighLevel notifies the contact.",
 };
 const defaultStart = () => {
   const date = new Date(Date.now() + 24 * 60 * 60 * 1000);
@@ -94,8 +97,8 @@ export function BookingCreatePanel({ purpose: initialPurpose, canExecute, onSett
     } catch (error) {
       const body = errorBody(error);
       setPreview(null);
-      const reason = body.reason ? reasonText(body.reason) : (body.message ?? "unavailable");
-      setNotice({ tone: "error", text: `Preview failed: ${reason}. Nothing was created or sent.` });
+      const reason = body.reason ? reasonText(body.reason) : "The appointment could not be checked.";
+      setNotice({ tone: "error", text: `${reason} Nothing was booked or sent.` });
     } finally { setBusy(null); }
   };
 
@@ -107,7 +110,7 @@ export function BookingCreatePanel({ purpose: initialPurpose, canExecute, onSett
       commandId, operation: "create", payloadHash: preview.payloadHash, expectedVersion: null, start, durationMinutes, savedAt: Date.now(),
     };
     if (!storageKey || !writePending(storageKey, saved)) {
-      setBusy(null); setNotice({ tone: "error", text: "This browser cannot save the recovery record for this command, so nothing was sent. Allow site storage and try again." }); return;
+      setBusy(null); setNotice({ tone: "error", text: "This browser cannot save the recovery record for this appointment, so nothing was sent. Allow this site to store data and try again." }); return;
     }
     const settle = (state: string | undefined) => {
       if (state === "confirmed" || state === "refused" || state === "denied") { clearPending(storageKey); setPending(null); }
@@ -126,26 +129,28 @@ export function BookingCreatePanel({ purpose: initialPurpose, canExecute, onSett
         writePending(storageKey, adopted); setPending(adopted); setOutcome({ state: "denied", reason: body.reason });
       }
       else if (body.state === "denied" || body.reason) { setOutcome({ state: body.state ?? "denied", reason: body.reason }); settle(body.state ?? "denied"); }
-      else { settle(undefined); setNotice({ tone: "error", text: "The command status could not be read. It may or may not have run; check the provider calendar before creating another." }); }
+      else { settle(undefined); setNotice({ tone: "error", text: "The result could not be read, so the appointment may or may not have been booked. Check GoHighLevel before booking another." }); }
       onSettled();
     } finally { setBusy(null); }
   };
 
+  const previewTime = (iso: string) => {
+    const timeZone = preview?.context?.displayTimezone ?? zone;
+    // The short zone name (EDT or EST) tells the two 1:30 AMs apart on the day the clocks change.
+    return new Date(iso).toLocaleString("en-US", { timeZone, year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
+  };
   const formInvalid = !contact || !title.trim() || !start || !timeResolution.ok || !(Number(durationMinutes) >= 5 && Number(durationMinutes) <= 480);
 
   return (
     <section className="space-y-3" aria-labelledby="booking-create-h" data-testid="booking-create-panel">
-      <h3 id="booking-create-h" className="text-sm font-semibold">Create an appointment in the {purpose} provider calendar</h3>
-      <p className="text-xs text-muted-foreground">
-        Preview is read-only and sends nothing. {canExecute ? "Creating is refused unless the booking writer is enabled." : "Only an administrator can create."}
-        {" "}The contact is not notified by this command. Times are read in the zone you choose and sent as UTC.
-      </p>
+      <h3 id="booking-create-h" className="sr-only">Appointment details</h3>
+      {!canExecute && <p className="text-sm text-muted-foreground">You can check an appointment here. Only an administrator can book it.</p>}
       {pending && storageKey && (
-        <PendingRecovery pending={pending} storageKey={storageKey} canResolve={canExecute} testPrefix="booking-create" label="A previous create"
+        <PendingRecovery pending={pending} storageKey={storageKey} canResolve={canExecute} testPrefix="booking-create" label="An earlier appointment"
           onCleared={(o) => { setPending(null); if (o) setOutcome(o); onSettled(); }} />
       )}
       <div className="grid grid-cols-2 gap-2">
-        <div className="space-y-1"><Label htmlFor="booking-create-purpose">Purpose</Label>
+        <div className="space-y-1"><Label htmlFor="booking-create-purpose">Calendar</Label>
           <select id="booking-create-purpose" className="min-h-11 w-full rounded-md border bg-background px-2 text-sm" value={purpose}
             onChange={e => { setPurpose(e.target.value === "account" ? "account" : "sales"); reset(); }} data-testid="booking-create-purpose">
             <option value="sales">Sales</option><option value="account">Account</option>
@@ -153,11 +158,11 @@ export function BookingCreatePanel({ purpose: initialPurpose, canExecute, onSett
         <div className="space-y-1"><Label htmlFor="booking-create-zone">Time zone</Label>
           <select id="booking-create-zone" className="min-h-11 w-full rounded-md border bg-background px-2 text-sm" value={zone}
             onChange={e => { setZone(e.target.value); setOccurrence(""); reset(); }} data-testid="booking-create-zone">
-            {ZONES.map(z => <option key={z} value={z}>{z}</option>)}
+            {ZONES.map(z => <option key={z} value={z}>{zoneName(z)}</option>)}
           </select></div>
       </div>
       <div className="space-y-1">
-        <Label>Contact</Label>
+        <p className="text-sm font-medium">Contact</p>
         <AuthorizedContactPicker value={contact} onSelect={value => { setContact(value); reset(); }} testId="booking-create-contact" />
       </div>
       <div className="space-y-1">
@@ -185,38 +190,35 @@ export function BookingCreatePanel({ purpose: initialPurpose, canExecute, onSett
         </div>
       )}
       {timeResolution.ok && timeResolution.ambiguous && (
-        <p className="text-xs text-muted-foreground" data-testid="booking-create-occurrence-chosen">Repeated local time: using the {occurrence} occurrence (UTC{timeResolution.offsetMinutes < 0 ? "-" : "+"}{Math.abs(timeResolution.offsetMinutes / 60)}).</p>
+        <p className="text-xs text-muted-foreground" data-testid="booking-create-occurrence-chosen">The clocks change that day. This uses the {occurrence} time that hour comes round.</p>
       )}
       <Button type="button" variant="outline" className="min-h-11" disabled={busy !== null || pending !== null || formInvalid} onClick={() => void runPreview()} data-testid="button-booking-create-preview">
-        {busy === "preview" ? "Reviewing…" : "Preview appointment"}
+        {busy === "preview" ? "Checking…" : "Check appointment"}
       </Button>
       {preview && (
         <div className="rounded-md border p-3 text-sm space-y-2" role="status" data-testid="booking-create-preview-result">
-          <p className="font-medium">Create reviewed</p>
+          <p className="font-medium">Ready to book</p>
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs" data-testid="booking-create-preview-detail">
-            <dt className="text-muted-foreground">Recipient</dt><dd>{contact?.name ?? "Selected contact"}</dd>
-            <dt className="text-muted-foreground">Operation</dt><dd>Create</dd>
-            <dt className="text-muted-foreground">Purpose</dt><dd>{preview.context?.purpose === "account" ? "Account" : "Sales"}</dd>
-            <dt className="text-muted-foreground">Calendar</dt><dd>{preview.context?.calendarRef ?? "Resolved by the server"} (read only)</dd>
+            <dt className="text-muted-foreground">Contact</dt><dd>{contact?.name ?? "Selected contact"}</dd>
+            <dt className="text-muted-foreground">Calendar</dt><dd>{preview.context?.purpose === "account" ? "Account" : "Sales"}</dd>
             {preview.payload?.title && (<><dt className="text-muted-foreground">Title</dt><dd>{preview.payload.title}</dd></>)}
-            {preview.payload?.startTime && (<><dt className="text-muted-foreground">Start</dt><dd>{new Date(preview.payload.startTime).toLocaleString("en-US", { timeZone: preview.context?.displayTimezone ?? zone })} ({preview.context?.displayTimezone ?? zone}) = {preview.payload.startTime} UTC</dd></>)}
-            {preview.payload?.endTime && (<><dt className="text-muted-foreground">End</dt><dd>{preview.payload.endTime} UTC</dd></>)}
-            <dt className="text-muted-foreground">Calendar slot</dt>
-            <dd>{preview.context?.calendarConfig?.available ? `${preview.context.calendarConfig.slotMinutes} minutes configured` : `Not available from the calendar (${preview.context?.calendarConfig?.reason ?? "unknown"}); the length you entered is used`}</dd>
-            <dt className="text-muted-foreground">Notification</dt><dd>{NOTIFY_COPY[preview.context?.notificationPolicy ?? ""] ?? "Server-owned"}</dd>
-            <dt className="text-muted-foreground">Revision</dt><dd className="font-mono">{preview.context?.revision ?? preview.payloadHash.slice(0, 12)}</dd>
+            {preview.payload?.startTime && (<><dt className="text-muted-foreground">Start</dt><dd>{previewTime(preview.payload.startTime)}</dd></>)}
+            {preview.payload?.endTime && (<><dt className="text-muted-foreground">End</dt><dd>{previewTime(preview.payload.endTime)}</dd></>)}
+            <dt className="text-muted-foreground">Usual length</dt>
+            <dd>{preview.context?.calendarConfig?.available ? `${preview.context.calendarConfig.slotMinutes} minutes on this calendar` : "Not available, so the length you entered is used"}</dd>
+            <dt className="text-muted-foreground">Messages</dt><dd>{NOTIFY_COPY[preview.context?.notificationPolicy ?? ""] ?? "Not recorded"}</dd>
           </dl>
-          <p className="text-xs text-muted-foreground">{preview.note ?? "Preview only. Nothing was booked or sent."}</p>
+          <p className="text-xs text-muted-foreground">Nothing has been booked yet.</p>
           {canExecute ? (
             <Button type="button" className="min-h-11" disabled={busy !== null} onClick={() => void runExecute()} data-testid="button-booking-create-execute">
-              {busy === "execute" ? "Creating…" : "Create appointment"}
+              {busy === "execute" ? "Booking…" : "Book appointment"}
             </Button>
-          ) : <p className="text-xs text-muted-foreground" data-testid="booking-create-execute-denied">Creating is available to administrators only.</p>}
+          ) : <p className="text-xs text-muted-foreground" data-testid="booking-create-execute-denied">Only an administrator can book it.</p>}
         </div>
       )}
       {outcome && (
         <div className="rounded-md border p-3 text-sm" role="status" data-testid={`booking-create-outcome-${outcome.state}`}>
-          <p className="font-medium">{OUTCOME_COPY[outcome.state] ?? `Result: ${outcome.state}`}</p>
+          <p className="font-medium">{OUTCOME_COPY[outcome.state] ?? plainLabel(outcome.state)}</p>
           {outcome.reason && <p className="text-xs text-muted-foreground">{reasonText(outcome.reason)}</p>}
         </div>
       )}

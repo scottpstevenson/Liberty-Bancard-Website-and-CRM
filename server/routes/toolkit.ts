@@ -53,9 +53,9 @@ export function registerToolkitRoutes(app: Express, readerDependencies?: {
         ? "Provider transport is denied in this isolated candidate; AI execution is unavailable."
         : "AI execution uses the existing assistant authority; configuration is not release approval." },
       followups: { blocked: denied || !generationConfigured, reason: denied
-        ? "Provider transport is denied in this isolated candidate; follow-up generation is unavailable."
-        : generationConfigured ? "Generating drafts uses an AI provider; it does not send or enroll."
-          : "Follow-up generation is unavailable because its AI provider is not configured." },
+        ? "Follow-up drafts are turned off on this test server."
+        : generationConfigured ? "Drafts are written by AI. Nothing is sent."
+          : "Follow-up drafts are not available because AI is not set up." },
       bin: { blocked: denied, reason: denied
         ? "Public provider transport is denied in this isolated candidate; BIN lookup is unavailable."
         : "BIN lookup queries an external directory; no payment or card processing is performed." },

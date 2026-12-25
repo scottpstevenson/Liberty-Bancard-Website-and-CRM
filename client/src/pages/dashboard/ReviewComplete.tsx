@@ -9,17 +9,15 @@ import { apiRequest, queryClient, protectedScope } from "@/lib/queryClient";
 import { useAuth } from "@/hooks/use-auth";
 import { invalidateWorkFacts } from "@/hooks/use-work-commands";
 import { useOwnedToast as useToast } from "@/hooks/use-owned-toast";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Loader2 } from "lucide-react";
-import type { Contact } from "@shared/schema";
-import { useContacts } from "@/hooks/use-contacts";
-import { useCrmQuery } from "@/hooks/use-crm-query";
-import type { ContactDetailData } from "./contact-detail-tabs/shared";
+import { TaskPicker } from "@/components/work/TaskPicker";
+import { formatBusinessDate } from "@shared/crm-format";
 import { CrmPage, CrmPageHeader } from "@/components/crm/CrmPresentation";
 import { safeParams } from "@/lib/crm-destination-state";
 import { useContextualContact } from "@/hooks/use-contextual-contact";
@@ -30,25 +28,31 @@ const RECOMMENDED_PATHS = [
   "Keep Setup (No Change)",
 ] as const;
 
+// Saving a review moves the deal to Proposal Sent, and a deal only moves forward.
+const PAST_PROPOSAL: readonly string[] = ["Negotiation", "Negotiation / Follow-Up", "Verbal Commit", "Promise to Submit", "Closed Won", "Closed Lost", "Nurture / Not Now"];
+const canReview = (deal: { pipeline: string; stage: string }) => deal.pipeline === "sales" && !PAST_PROPOSAL.includes(deal.stage);
+
 const TERMINAL_OPTIONS = [
   "Needs terminal",
   "Existing ok",
   "Not sure",
 ] as const;
 
+const amount = (message: string) => z.string().refine(value => value.trim() !== "" && Number(value) > 0, message);
+
 const formSchema = z.object({
-  contactId: z.string().min(1, "Contact is required"),
-  dealId: z.string().min(1, "Deal is required"),
-  effectiveRate: z.string().min(1, "Effective rate is required"),
-  totalVolume: z.string().min(1, "Total volume is required"),
-  totalFees: z.string().min(1, "Total fees is required"),
+  contactId: z.string().min(1, "Choose a contact."),
+  dealId: z.string().min(1, "Choose a deal."),
+  effectiveRate: amount("Enter the rate, for example 3.25."),
+  totalVolume: amount("Enter the monthly volume."),
+  totalFees: amount("Enter the monthly fees."),
   costDriver1: z.string().optional(),
   costDriver2: z.string().optional(),
   costDriver3: z.string().optional(),
-  recommendedPath: z.string().min(1, "Recommended path is required"),
+  recommendedPath: z.string().min(1, "Choose what you recommend."),
   optionASummary: z.string().optional(),
   optionBSummary: z.string().optional(),
-  terminalRecommendation: z.string().min(1, "Terminal recommendation is required"),
+  terminalRecommendation: z.string().min(1, "Choose a terminal answer."),
   fundingNotes: z.string().optional(),
 });
 
@@ -62,7 +66,6 @@ export default function ReviewComplete() {
   const initialContactId = params.get("contactId") ?? "";
   const initialDealId = params.get("dealId") ?? "";
   const [selectedContactId, setSelectedContactId] = useState<string>(initialContactId);
-  const [contactSearch, setContactSearch] = useState("");
   const taskCommand = useRef<{ commandId: string; payload: Record<string, unknown>; key: string } | null>(null);
   const [partialOutcome, setPartialOutcome] = useState<string | null>(null);
 
@@ -92,20 +95,19 @@ export default function ReviewComplete() {
     const target=safeParams(search,["contactId","dealId"]);
     const contactId=target.get("contactId") ?? "";
     form.reset({...form.formState.defaultValues,contactId,dealId:target.get("dealId") ?? ""});
-    setSelectedContactId(contactId);taskCommand.current=null;setPartialOutcome(null);setContactSearch("");
+    setSelectedContactId(contactId);taskCommand.current=null;setPartialOutcome(null);
   },[actorContext,form]);
   useEffect(()=>{
     setSelectedContactId(initialContactId);form.setValue("contactId",initialContactId);form.setValue("dealId",initialDealId);
   },[search,form]);
 
-  const contactsQuery = useContacts({ limit: 50, offset: 0, search: contactSearch.trim() || undefined });
   const selectedContactQuery = useContextualContact(selectedContactId);
-  const selectedContact=selectedContactQuery.data?.contact;
-  const contacts:Contact[]=selectedContact && !contactsQuery.data?.data.some(row=>row.id===selectedContact.id)
-    ? [selectedContact,...(contactsQuery.data?.data ?? [])] : contactsQuery.data?.data ?? [];
   const contactDeals = selectedContactQuery.data?.deals?.filter(deal => deal.contactId === Number(selectedContactId) && !deal.archivedAt) ?? [];
-  const contactsLoading = contactsQuery.isLoading || (!!selectedContactId && selectedContactQuery.isLoading);
   const dealsLoading = !!selectedContactId && selectedContactQuery.isLoading;
+  const reviewable = contactDeals.filter(canReview);
+  const onlyDealId = reviewable.length === 1 ? String(reviewable[0].id) : "";
+  const pastDeal = contactDeals.find(deal => String(deal.id) === selectedDealId && !canReview(deal));
+  useEffect(() => { if (onlyDealId && !form.getValues("dealId")) form.setValue("dealId", onlyDealId); }, [onlyDealId, selectedContactId, form]);
 
   const submitMutation = useMutation({
     onMutate:()=>({context,scope:protectedScope(user)}),
@@ -127,6 +129,9 @@ export default function ReviewComplete() {
         };
       }
       const command=taskCommand.current;
+      // The options are added to the notes already on the deal. A second try does not add them twice.
+      const options = [values.optionASummary ? `Option A: ${values.optionASummary}` : "", values.optionBSummary ? `Option B: ${values.optionBSummary}` : ""].filter(Boolean).join("\n");
+      const savedNotes = displayedDeal.notes ?? "";
       await apiRequest("PUT", `/api/deals/${dealId}`, {
         stage: "Proposal Sent",
         expectedStage: displayedDeal.stage,
@@ -137,7 +142,7 @@ export default function ReviewComplete() {
         recommendedPath: values.recommendedPath,
         terminalRecommendation: values.terminalRecommendation,
         fundingNotes: values.fundingNotes || undefined,
-        notes: [values.optionASummary ? `Option A: ${values.optionASummary}` : "", values.optionBSummary ? `Option B: ${values.optionBSummary}` : ""].filter(Boolean).join("\n"),
+        ...(options && !savedNotes.includes(options) ? { notes: [savedNotes, options].filter(Boolean).join("\n\n") } : {}),
       });
 
       try {
@@ -155,8 +160,8 @@ export default function ReviewComplete() {
       taskCommand.current = null;
       setPartialOutcome(null);
       invalidateWorkFacts();
-      toast({ title: "Review complete", description: "Deal updated to Proposal Sent. Follow-up task created." });
-      form.reset();
+      toast({ title: "Review saved", description: "The deal is now in Proposal Sent, with a follow-up task due tomorrow." });
+      form.reset({ ...form.formState.defaultValues, contactId: "", dealId: "" });
       setSelectedContactId("");
     },
     onError: async (err: Error, values, submitted) => {
@@ -171,14 +176,14 @@ export default function ReviewComplete() {
         queryClient.setQueryData(["/api/contacts", Number(values.contactId), "detail",{section:"deals"},submitted.scope], (old: any) => old
           ? { ...old, deals: old.deals?.map((deal: any) => deal.id === authoritativeDeal.id ? authoritativeDeal : deal) }
           : old);
-        stageReadback = ` Server read-back confirms the current deal stage is “${authoritativeDeal.stage}”.`;
+        stageReadback = ` The deal is in ${authoritativeDeal.stage}.`;
       } catch {
-        stageReadback = " Server read-back was unavailable; deal stage remains unconfirmed.";
+        stageReadback = " The deal stage could not be checked.";
       }
       if(currentContext.current!==submitted?.context)return;
       void queryClient.invalidateQueries({ queryKey: ["/api/deals"] });
       if (err.message.startsWith("PARTIAL:")) setPartialOutcome(err.message.replace("PARTIAL: ", ""));
-      toast({ title: err.message.startsWith("PARTIAL:") ? "Review partially saved" : "Review not saved", description: `${err.message.replace("PARTIAL: ", "")}${stageReadback}`, variant: "destructive" });
+      toast({ title: err.message.startsWith("PARTIAL:") ? "Part of the review was saved" : "The review was not saved", description: `${humanErrorMessage(err).replace("PARTIAL: ", "")}${stageReadback}`, variant: "destructive" });
     },
   });
 
@@ -186,67 +191,28 @@ export default function ReviewComplete() {
     submitMutation.mutate(values);
   };
 
-  const getContactLabel = (c: Contact) =>
-    `${c.firstName} ${c.lastName}${c.companyName ? ` - ${c.companyName}` : ""}`;
-
-  if (contactsLoading || dealsLoading) {
-    return (
-      <CrmPage className="max-w-3xl space-y-5">
-        <CrmPageHeader title="Statement review" description="Loading authorized contact and deal context." />
-        <div className="w-full space-y-3" aria-label="Loading review context" role="status">
-          <div className="h-14 animate-pulse rounded bg-muted" /><div className="h-14 animate-pulse rounded bg-muted" />
-          <div className="h-14 animate-pulse rounded bg-muted" /><div className="h-32 animate-pulse rounded bg-muted" />
-        </div>
-      </CrmPage>
-    );
-  }
-
   return (
     <CrmPage className="max-w-3xl space-y-5">
-      <CrmPageHeader title="Statement review" description="Record the reviewed offer and create its follow-up task." />
+      <CrmPageHeader title="Statement review" titleTestId="text-reviewcomplete-title" description="Save what the statement showed and what you recommend. The deal moves to Proposal Sent and you get a follow-up task due tomorrow." />
       <Card>
-        <CardHeader>
-          <CardTitle data-testid="text-reviewcomplete-title">Review complete</CardTitle>
-        </CardHeader>
-        <CardContent>
+        <CardContent className="pt-6">
           {selectedContactQuery.isError && <div className="mb-4 rounded-md border border-destructive/40 p-3 text-sm" role="alert">
-            {humanErrorMessage(selectedContactQuery.error)} <Button variant="outline" className="ml-2" onClick={() => void selectedContactQuery.refetch()}>Retry</Button>
+            {humanErrorMessage(selectedContactQuery.error)} <Button variant="outline" className="ml-2" onClick={() => void selectedContactQuery.refetch()}>Try again</Button>
           </div>}
           {partialOutcome && <div className="mb-4 rounded-md border border-amber-500/50 bg-amber-500/10 p-3 text-sm" role="status">{partialOutcome}</div>}
           <Form {...form}>
-            <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+            <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6" noValidate>
               <FormField
                 control={form.control}
                 name="contactId"
                 render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Contact</FormLabel>
-                    <Input value={contactSearch} onChange={event => setContactSearch(event.currentTarget.value)}
-                      placeholder="Search name, company, email" aria-label="Search contacts" className="mb-2" />
-                    <Select
-                      value={field.value}
-                      onValueChange={(v) => {
-                        field.onChange(v);
-                        setSelectedContactId(v);
-                        form.setValue("dealId", v === initialContactId ? initialDealId : "");
-                      }}
-                    >
-                      <FormControl>
-                        <SelectTrigger data-testid="select-contact">
-                          <SelectValue placeholder="Select a contact" />
-                        </SelectTrigger>
-                      </FormControl>
-                      <SelectContent>
-                        {contactsQuery.isError && <SelectItem value="__contact-search-error" disabled>Contact search unavailable; retry the search</SelectItem>}
-                        {contactsQuery.isLoading && <SelectItem value="__contact-search-loading" disabled>Searching authorized contacts…</SelectItem>}
-                        {[...new Map([...(selectedContactQuery.data?.contact ? [selectedContactQuery.data.contact] : []), ...(contacts ?? [])].map(contact => [contact.id, contact])).values()].map((c) => (
-                          <SelectItem key={c.id} value={String(c.id)} data-testid={`select-contact-${c.id}`}>
-                            {getContactLabel(c)}
-                          </SelectItem>
-                        ))}
-                        {!contactsQuery.isError && !contactsQuery.isLoading && !contacts?.length && !selectedContactQuery.data?.contact && <SelectItem value="__contact-empty" disabled>No authorized contacts match this search</SelectItem>}
-                      </SelectContent>
-                    </Select>
+                  <FormItem data-testid="select-contact">
+                    <TaskPicker kind="contact" label="Contact" placeholder="Type a name or business" value={field.value} choose={(v) => {
+                      field.onChange(v);
+                      setSelectedContactId(v);
+                      form.setValue("dealId", v && v === initialContactId ? initialDealId : "");
+                      if (v) form.clearErrors("contactId");
+                    }} />
                     <FormMessage />
                   </FormItem>
                 )}
@@ -258,21 +224,22 @@ export default function ReviewComplete() {
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>Deal</FormLabel>
-                    <Select value={field.value} onValueChange={field.onChange} disabled={!selectedContactId}>
+                    <Select value={field.value} onValueChange={field.onChange} disabled={!selectedContactId || dealsLoading || (selectedContactQuery.isSuccess && contactDeals.length === 0)}>
                       <FormControl>
                         <SelectTrigger data-testid="select-deal">
-                          <SelectValue placeholder={selectedContactId ? "Select a deal" : "Select a contact first"} />
+                          <SelectValue placeholder={!selectedContactId ? "Choose a contact first" : dealsLoading ? "Loading deals…" : contactDeals.length === 0 ? "No deals for this contact" : "Choose a deal"} />
                         </SelectTrigger>
                       </FormControl>
                       <SelectContent>
                         {contactDeals.map((d) => (
-                          <SelectItem key={d.id} value={String(d.id)} data-testid={`select-deal-${d.id}`}>
-                            Deal #{d.id} - {d.stage} ({d.pipeline})
+                          <SelectItem key={d.id} value={String(d.id)} disabled={!canReview(d)} data-testid={`select-deal-${d.id}`}>
+                            {[d.name, d.stage].filter(Boolean).join(", ")}{contactDeals.filter(o => o.stage === d.stage && o.name === d.name).length > 1 ? `, added ${formatBusinessDate(d.createdAt)}` : ""}
                           </SelectItem>
                         ))}
-                        {!contactDeals.length && selectedContactId && !selectedContactQuery.isError && <SelectItem value="__deals-empty" disabled>No linked active deals are available for this contact</SelectItem>}
                       </SelectContent>
                     </Select>
+                    {(pastDeal || (selectedContactQuery.isSuccess && contactDeals.length > 0 && reviewable.length === 0)) && <p className="text-sm text-muted-foreground" role="status">
+                      {pastDeal ? `This deal is in ${pastDeal.stage}, so it is already past Proposal Sent.` : "This contact's deals are already past Proposal Sent."} Open the deal in Pipeline to change it.</p>}
                     <FormMessage />
                   </FormItem>
                 )}
@@ -284,9 +251,9 @@ export default function ReviewComplete() {
                   name="effectiveRate"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Effective Rate %</FormLabel>
+                      <FormLabel>Effective rate (%)</FormLabel>
                       <FormControl>
-                        <Input type="number" step="0.01" {...field} placeholder="e.g. 3.25" data-testid="input-effective-rate" />
+                        <Input type="number" inputMode="decimal" min="0" step="0.01" {...field} data-testid="input-effective-rate" />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -298,9 +265,9 @@ export default function ReviewComplete() {
                   name="totalVolume"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Total Volume</FormLabel>
+                      <FormLabel>Monthly volume ($)</FormLabel>
                       <FormControl>
-                        <Input type="number" step="0.01" {...field} placeholder="e.g. 50000" data-testid="input-total-volume" />
+                        <Input type="number" inputMode="decimal" min="0" step="0.01" {...field} data-testid="input-total-volume" />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -312,9 +279,9 @@ export default function ReviewComplete() {
                   name="totalFees"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Total Fees</FormLabel>
+                      <FormLabel>Monthly fees ($)</FormLabel>
                       <FormControl>
-                        <Input type="number" step="0.01" {...field} placeholder="e.g. 1500" data-testid="input-total-fees" />
+                        <Input type="number" inputMode="decimal" min="0" step="0.01" {...field} data-testid="input-total-fees" />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -322,15 +289,16 @@ export default function ReviewComplete() {
                 />
               </div>
 
-              <div className="space-y-4">
+              <fieldset className="space-y-2">
+                <legend className="text-sm font-medium">Biggest costs (optional)</legend>
                 <FormField
                   control={form.control}
                   name="costDriver1"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Top Cost Driver #1</FormLabel>
+                      <FormLabel className="sr-only">Biggest cost 1</FormLabel>
                       <FormControl>
-                        <Input {...field} placeholder="e.g. High interchange markup" data-testid="input-cost-driver-1" />
+                        <Input {...field} placeholder="For example, high interchange markup" data-testid="input-cost-driver-1" />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -342,9 +310,9 @@ export default function ReviewComplete() {
                   name="costDriver2"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Top Cost Driver #2</FormLabel>
+                      <FormLabel className="sr-only">Biggest cost 2</FormLabel>
                       <FormControl>
-                        <Input {...field} placeholder="e.g. Non-qualified surcharges" data-testid="input-cost-driver-2" />
+                        <Input {...field} placeholder="For example, non-qualified surcharges" data-testid="input-cost-driver-2" />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -356,26 +324,26 @@ export default function ReviewComplete() {
                   name="costDriver3"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Top Cost Driver #3</FormLabel>
+                      <FormLabel className="sr-only">Biggest cost 3</FormLabel>
                       <FormControl>
-                        <Input {...field} placeholder="e.g. Monthly fees" data-testid="input-cost-driver-3" />
+                        <Input {...field} placeholder="For example, monthly fees" data-testid="input-cost-driver-3" />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
                   )}
                 />
-              </div>
+              </fieldset>
 
               <FormField
                 control={form.control}
                 name="recommendedPath"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Recommended Path</FormLabel>
+                    <FormLabel>What you recommend</FormLabel>
                     <Select value={field.value} onValueChange={field.onChange}>
                       <FormControl>
                         <SelectTrigger data-testid="select-recommended-path">
-                          <SelectValue placeholder="Select recommended path" />
+                          <SelectValue placeholder="Choose one" />
                         </SelectTrigger>
                       </FormControl>
                       <SelectContent>
@@ -396,9 +364,9 @@ export default function ReviewComplete() {
                 name="optionASummary"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Option A Summary</FormLabel>
+                    <FormLabel>Option A (optional)</FormLabel>
                     <FormControl>
-                      <Textarea {...field} placeholder="Describe Option A..." data-testid="input-option-a" />
+                      <Textarea {...field} data-testid="input-option-a" />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -410,9 +378,9 @@ export default function ReviewComplete() {
                 name="optionBSummary"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Option B Summary</FormLabel>
+                    <FormLabel>Option B (optional)</FormLabel>
                     <FormControl>
-                      <Textarea {...field} placeholder="Describe Option B..." data-testid="input-option-b" />
+                      <Textarea {...field} data-testid="input-option-b" />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -424,11 +392,11 @@ export default function ReviewComplete() {
                 name="terminalRecommendation"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Terminal Recommendation</FormLabel>
+                    <FormLabel>Terminal</FormLabel>
                     <Select value={field.value} onValueChange={field.onChange}>
                       <FormControl>
                         <SelectTrigger data-testid="select-terminal-recommendation">
-                          <SelectValue placeholder="Select terminal recommendation" />
+                          <SelectValue placeholder="Choose one" />
                         </SelectTrigger>
                       </FormControl>
                       <SelectContent>
@@ -449,9 +417,9 @@ export default function ReviewComplete() {
                 name="fundingNotes"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Funding Notes</FormLabel>
+                    <FormLabel>Funding notes (optional)</FormLabel>
                     <FormControl>
-                      <Textarea {...field} placeholder="Funding preferences or notes..." data-testid="input-funding-notes" />
+                      <Textarea {...field} data-testid="input-funding-notes" />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -460,12 +428,12 @@ export default function ReviewComplete() {
 
               <Button
                 type="submit"
-                disabled={submitMutation.isPending}
-                className="w-full"
+                disabled={submitMutation.isPending || !!pastDeal}
+                className="min-h-11 max-sm:w-full"
                 data-testid="button-submit-review"
               >
                 {submitMutation.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-                {submitMutation.isPending ? "Saving..." : "Submit Review"}
+                {submitMutation.isPending ? "Saving…" : "Save review"}
               </Button>
             </form>
           </Form>

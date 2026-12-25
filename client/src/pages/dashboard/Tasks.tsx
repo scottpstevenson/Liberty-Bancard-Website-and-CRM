@@ -9,7 +9,8 @@ import {OwnershipReviewDialog} from "@/components/work/OwnershipReviewRequest";
 import { useState, useEffect, useLayoutEffect, useRef, Fragment, type MouseEvent, type ReactNode } from "react";
 import { useSearch, useLocation, Link } from "wouter";
 import { taskCohortState, buildTaskCohortHref, buildTaskSelectionHref, isOverdueTask, taskStateFilters } from "@/lib/crm-destination-state";
-import { taskActionVerb, taskEmptyState, taskRelatedLinks } from "@/lib/task-presentation";
+import { matchesTaskSearch, taskActionVerb, taskDueText, taskEmptyState, taskPriorityLabel, taskRelatedLinks } from "@/lib/task-presentation";
+import { mayDiscard } from "@/lib/discard-changes";
 import { plainTaskText } from "@shared/task-text";
 import { plural } from "@shared/crm-format";
 import { useOwnerNames } from "@/hooks/use-owner-names";
@@ -19,7 +20,7 @@ import { TaskSourceReviewQueue } from "@/components/work/TaskRecordedRelationshi
 import { TaskPicker } from "@/components/work/TaskPicker";
 import { SelectedTaskPanel } from "@/components/work/SelectedTaskPanel";
 import { useAuthorizedSelectedRecord } from "@/hooks/use-authorized-selected-record";
-import { formatBusinessDateTime, businessZoneNote, businessZoneAbbreviation, businessInputToInstant, instantToBusinessInput } from "@shared/business-time";
+import { formatBusinessDateTime, businessZoneNote, businessInputToInstant, instantToBusinessInput } from "@shared/business-time";
 import { useWorkCommands, invalidateWorkFacts } from "@/hooks/use-work-commands";
 import { useMutation } from "@tanstack/react-query";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
@@ -36,7 +37,7 @@ import { Label } from "@/components/ui/label";
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Plus, ArrowDown, ArrowRight, ArrowUp, ArrowUpDown, Sparkles, Loader2, ChevronDown, UserPlus, CheckCircle, Trash2, MessageSquare, MoreHorizontal, Pencil, SlidersHorizontal } from "lucide-react";
+import { Plus, ArrowDown, ArrowRight, ArrowUp, ArrowUpDown, Sparkles, Loader2, ChevronDown, UserPlus, CheckCircle, Trash2, MessageSquare, MoreHorizontal, Pencil, RotateCcw, Search, SlidersHorizontal } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useOwnedToast as useToast } from "@/hooks/use-owned-toast";
 import Comments from "@/components/Comments";
@@ -49,7 +50,12 @@ import type { Task } from "@shared/schema";
 import { isSlaGeneratedTask } from "@/lib/task-source";
 
 const STATUS_OPTIONS = ["pending", "in_progress", "completed", "cancelled"] as const;
-const PRIORITY_OPTIONS = ["normal", "high", "urgent"] as const;
+const PRIORITY_OPTIONS = ["low", "normal", "high", "urgent"] as const;
+const EMPTY_TASK = { title: "", description: "", assignedTo: "", dueDate: "", priority: "normal", dealId: "", contactId: "", ticketId: "" };
+const sameFields = (a: Record<string, unknown>, b: Record<string, unknown>) => Object.keys(a).every(key => a[key] === b[key]);
+/** A date typed without its time reads as empty, so the browser is asked before the due date is dropped without a word. */
+const dueHalfTyped = (testId: string) => Boolean(document.querySelector<HTMLInputElement>(`[data-testid="${testId}"]`)?.validity.badInput);
+const HALF_DUE = "Finish the due date and time, or clear it.";
 /** Rows drawn before "Show more". The whole authorized list is already loaded, so this only limits what is on screen. */
 const TASKS_PER_PAGE = 25;
 
@@ -99,32 +105,10 @@ function getStatusLabel(status: string | null): string {
   }
 }
 
-function getPriorityLabel(priority: string | null): string {
-  switch (priority) {
-    case "urgent": return "Urgent";
-    case "high": return "High";
-    case "normal": return "Normal";
-    default: return priority ? humanizeUnknownLabel(priority) : "Normal";
-  }
-}
+/** Only a priority that changes what to do first gets a badge; the rest stays quiet text. */
+const raisedPriority = (priority: string | null) => priority === "urgent" || priority === "high";
 
-function getStatusVariant(status: string | null): "default" | "secondary" | "outline" {
-  switch (status) {
-    case "completed": return "secondary";
-    case "in_progress": return "default";
-    default: return "outline";
-  }
-}
-
-function getPriorityVariant(priority: string | null): "destructive" | "default" | "secondary" {
-  switch (priority) {
-    case "urgent": return "destructive";
-    case "high": return "default";
-    default: return "secondary";
-  }
-}
-
-function getNextStatus(status: string | null): string | null {
+function getNextStatus(status: string | null): "in_progress" | "completed" | null {
   switch (status) {
     case "pending": return "in_progress";
     case "in_progress": return "completed";
@@ -162,6 +146,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
   const setFilterStatus = (status: string) => setCohort(status, filterDue);
   const [showFilters,setShowFilters]=useState(false);
   const [filterSource, setFilterSource] = useState<string>("all");
+  const [searchText, setSearchText] = useState("");
   const [selectedTaskIds, setSelectedTaskIds] = useState<Set<number>>(new Set());
   const [selectAll, setSelectAll] = useState(false);
   const [bulkAssignOpen, setBulkAssignOpen] = useState(false);
@@ -181,6 +166,8 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
     dueDate: "",
     priority: "normal",
   });
+  const editOriginal = useRef(editTaskFields);
+  const [formProblem, setFormProblem] = useState<{ field: "title" | "due"; text: string } | null>(null);
 
   const handleSourceFilterChange = (value: string) => {
     setFilterSource(value);
@@ -198,16 +185,12 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
     setBulkDeleteConfirmOpen(false);
   };
 
-  const [newTask, setNewTask] = useState({
-    title: "",
-    description: "",
-    assignedTo: "",
-    dueDate: "",
-    priority: "normal",
-    dealId: "",
-    contactId: "",
-    ticketId: "",
-  });
+  const [newTask, setNewTask] = useState(EMPTY_TASK);
+  // What the form opened with: a follow-up arrives half filled in, and that alone is nothing to lose.
+  const newTaskStart = useRef(EMPTY_TASK);
+  const openCreate = (start = EMPTY_TASK) => { newTaskStart.current = start; setNewTask(start); setFormProblem(null); setCreateOpen(true); };
+  const closeCreate = () => { if (mayDiscard(!sameFields(newTask, newTaskStart.current))) { setCreateOpen(false); setNewTask(EMPTY_TASK); setFormProblem(null); } };
+  const closeEdit = () => { if (mayDiscard(!sameFields(editTaskFields, editOriginal.current))) { setEditTaskId(null); setFormProblem(null); } };
   const actorContext=JSON.stringify(protectedScope(user));
   const commandContext=JSON.stringify([actorContext,filterSource,filterStatus,filterDue,filterOwner,cohort.requestTasks,createOpen,editTaskId,[...selectedTaskIds].sort()]);
   const currentContext=useRef(commandContext);currentContext.current=commandContext;
@@ -216,7 +199,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
   useEffect(()=>{
     setSelectedTaskIds(new Set());setSelectAll(false);setCreateOpen(false);setEditTaskId(null);
     setBulkAssignOpen(false);setBulkDeleteConfirmOpen(false);setExpandedTaskId(null);setBulkAssignTo("");setReviewTask(null);
-    setNewTask({title:"",description:"",assignedTo:"",dueDate:"",priority:"normal",dealId:"",contactId:"",ticketId:""});
+    setNewTask(EMPTY_TASK);setSearchText("");setFormProblem(null);
     setEditTaskFields({title:"",description:"",assignedTo:"",dueDate:"",priority:"normal"});
   },[actorContext]);
 
@@ -225,11 +208,11 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
     if(params.get("create")!=="task")return;
     params.delete("create");
     navigateCohort("/dashboard/tasks-appointments"+(params.size?"?"+params:""),{replace:true});
-    setCreateOpen(true);
+    openCreate();
   },[cohortSearch]);
   const requestedOwnershipQueue = new URLSearchParams(cohortSearch).get("ownershipQueue");
   useEffect(() => { if (requestedOwnershipQueue) setShowOwnership(true); }, [requestedOwnershipQueue]);
-  const listKey = JSON.stringify([filterStatus, filterDue, filterOwner, filterSource, cohort.requestTasks]);
+  const listKey = JSON.stringify([filterStatus, filterDue, filterOwner, filterSource, cohort.requestTasks, searchText]);
   // Another list, however it was reached (a filter, or the browser's Back button), starts with nothing ticked.
   useEffect(() => { setVisibleRows(TASKS_PER_PAGE); setSelectedTaskIds(new Set()); setSelectAll(false); setBulkDeleteConfirmOpen(false); }, [listKey]);
   const { data: tasks, isLoading, isError, refetch } = useQuery<Task[]>({
@@ -271,12 +254,12 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
       workCommands.finishCreate(_variables);
       invalidateWorkFacts();if(!accepts(submitted))return;
       setCreateOpen(false);
-      setNewTask({ title: "", description: "", assignedTo: "", dueDate: "", priority: "normal", dealId: "", contactId: "", ticketId: "" });
-      toast({ title: "Task created successfully" });
+      setNewTask(EMPTY_TASK);
+      toast({ title: "Task created" });
     },
     onError: (err: Error,_variables,submitted) => {
       if(!accepts(submitted))return;
-      toastError(err, { title: "Failed to create task" });
+      toastError(err, { title: "The task was not created" });
     },
   });
 
@@ -286,13 +269,14 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
       const res = await apiRequest("PUT", `/api/tasks/${id}`, data);
       return res.json();
     },
-    onSuccess: (_data,_variables,submitted) => {
+    onSuccess: (_data,variables,submitted) => {
       invalidateWorkFacts();if(!accepts(submitted))return;
-      toast({ title: "Task updated" });
+      const status = (variables as { status?: string }).status;
+      toast({ title: status === "in_progress" ? "Task started" : status === "completed" ? "Task completed" : status === "pending" ? "Task reopened" : "Task saved" });
     },
     onError: (err: Error,_variables,submitted) => {
       if(!accepts(submitted))return;
-      toastError(err, { title: "Failed to update task" });
+      toastError(err, { title: "The task was not changed" });
     },
   });
 
@@ -307,11 +291,11 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
     },
     onSuccess: (_data, task, submitted) => {
       invalidateWorkFacts();if(!accepts(submitted))return;
-      toast({ title: "Task claimed", description: `Task #${task.id} is now assigned to you.` });
+      toast({ title: "Task assigned to you", description: task.title });
     },
     onError: (err: Error, task, submitted) => {
       invalidateWorkFacts();if(!accepts(submitted))return;
-      toast({ title: `Task #${task.id} was not claimed`, description: claimConflictMessage(err), variant: "destructive" });
+      toast({ title: "The task was not assigned to you", description: claimConflictMessage(err), variant: "destructive" });
     },
   });
 
@@ -324,11 +308,11 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
     },
     onSuccess: (data: { generated: number },_variables,submitted) => {
       invalidateWorkFacts();if(!accepts(submitted))return;
-      toast({ title: `AI generated ${data.generated} new tasks`, description: "Tasks created based on stalling deals, SLA breaches, and cold leads." });
+      toast({ title: `${plural(data.generated, "task")} added`, description: "Based on deals that have stalled, late replies and leads nobody has called lately." });
     },
     onError: (err: Error,_variables,submitted) => {
       if(!accepts(submitted))return;
-      toastError(err, { title: "AI task generation failed" });
+      toastError(err, { title: "No tasks were added" });
     },
   });
 
@@ -343,11 +327,11 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
       setSelectedTaskIds(new Set());
       setBulkAssignOpen(false);
       setBulkAssignTo("");
-      toast({ title: data.replayed ? "Assignment already saved" : `${data.count} tasks reassigned` });
+      toast({ title: data.replayed ? "Assignment already saved" : `${plural(data.count, "task")} assigned` });
     },
     onError: (err: Error,_variables,submitted) => {
       if(!accepts(submitted))return;
-      toastError(err, { title: "Failed to assign tasks" });
+      toastError(err, { title: "The tasks were not assigned" });
     },
   });
 
@@ -360,11 +344,11 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
     onSuccess: (data,_variables,submitted) => {
       invalidateWorkFacts();if(!accepts(submitted))return;
       setSelectedTaskIds(new Set());
-      toast({ title: data.replayed ? "Completion already saved" : `${data.changed} tasks completed` });
+      toast({ title: data.replayed ? "Completion already saved" : `${plural(data.changed, "task")} completed` });
     },
     onError: (err: Error,_variables,submitted) => {
       if(!accepts(submitted))return;
-      toastError(err, { title: "Failed to complete tasks" });
+      toastError(err, { title: "The tasks were not completed" });
     },
   });
 
@@ -380,17 +364,17 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
       setSelectedTaskIds(new Set());
       setBulkDeleteConfirmOpen(false);
       if (replayed) {
-        toast({title:"Deletion already saved",description:`The original command retired ${deleted} tasks. No new deletion was executed.`});
+        toast({ title: "Already moved to Trash", description: `${plural(deleted, "task")} moved the first time. Nothing else changed.` });
       } else if (deleted < requested) {
-        toast({ title: `${deleted} of ${requested} tasks deleted`, description: "Some tasks may have already been deleted.", variant: "default" });
+        toast({ title: `${deleted} of ${plural(requested, "task")} moved to Trash`, description: "The others may already be there.", variant: "default" });
       } else {
-        toast({ title: `${deleted} task${deleted !== 1 ? "s" : ""} deleted` });
+        toast({ title: `${plural(deleted, "task")} moved to Trash`, description: "You can restore from Trash." });
       }
     },
     onError: (err: Error,_variables,submitted) => {
       if(!accepts(submitted))return;
       setBulkDeleteConfirmOpen(false);
-      toastError(err, { title: "Tasks were not confirmed in Trash" });
+      toastError(err, { title: "The tasks were not moved to Trash" });
     },
   });
 
@@ -407,19 +391,18 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
   };
 
   const handleCreateTask = () => {
-    if (!newTask.title) {
-      toast({ title: "Title is required", variant: "destructive" });
-      return;
-    }
+    if (!newTask.title.trim()) return setFormProblem({ field: "title", text: "Give the task a title." });
+    if (dueHalfTyped("input-task-duedate")) return setFormProblem({ field: "due", text: HALF_DUE });
+    setFormProblem(null);
     const payload: Record<string, unknown> = {
-      title: newTask.title,
+      title: newTask.title.trim(),
       description: newTask.description || undefined,
       assignedTo: newTask.assignedTo || undefined,
       priority: newTask.priority,
     };
     if (newTask.dueDate) {
       const due = businessInputToInstant(newTask.dueDate);
-      if (!due) { toast({ title: "Choose a valid due date and time", variant: "destructive" }); return; }
+      if (!due) return setFormProblem({ field: "due", text: HALF_DUE });
       payload.dueDate = due.toISOString();
     }
     if (newTask.dealId) payload.dealId = Number(newTask.dealId);
@@ -431,30 +414,28 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
   const openEditTask = (task: Task) => {
     // The edit field shows business-zone wall time, the same zone every due time is displayed in.
     const dueDateLocal = instantToBusinessInput(task.dueDate);
-    setEditTaskFields({
+    editOriginal.current = {
       title: task.title || "",
       description: task.description || "",
       assignedTo: task.assignedTo || "",
       dueDate: dueDateLocal,
-      priority: task.priority || "normal",
-    });
+      priority: taskPriorityLabel(task.priority).toLowerCase(),
+    };
+    setEditTaskFields(editOriginal.current);
+    setFormProblem(null);
     setEditTaskId(task.id);
     setEditTaskFence(task.authorityFence);
   };
 
   const handleSaveEditTask = () => {
     if (!editTaskId) return;
-    if (!editTaskFields.title.trim()) {
-      toast({ title: "Title is required", variant: "destructive" });
-      return;
-    }
+    if (!editTaskFields.title.trim()) return setFormProblem({ field: "title", text: "Give the task a title." });
+    if (dueHalfTyped("input-edit-task-duedate")) return setFormProblem({ field: "due", text: HALF_DUE });
     const editedDue = editTaskFields.dueDate ? businessInputToInstant(editTaskFields.dueDate) : null;
-    if (editTaskFields.dueDate && !editedDue) {
-      toast({ title: "Choose a valid due date and time", variant: "destructive" });
-      return;
-    }
+    if (editTaskFields.dueDate && !editedDue) return setFormProblem({ field: "due", text: HALF_DUE });
+    setFormProblem(null);
     // Explicitly send null for cleared optional fields so the server can persist the clear.
-    const payload: Record<string, unknown> = {
+    const all: Record<string, unknown> = {
       title: editTaskFields.title.trim(),
       description: editTaskFields.description.trim() || null,
       assignedTo: editTaskFields.assignedTo.trim() || null,
@@ -462,6 +443,9 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
       // Send null when dueDate is cleared so the server actually removes the deadline.
       dueDate: editedDue ? editedDue.toISOString() : null,
     };
+    // Only what was changed is sent, so correcting a title never re-decides who owns the task.
+    const payload = Object.fromEntries(Object.entries(all).filter(([key]) => editTaskFields[key as keyof typeof editTaskFields] !== editOriginal.current[key as keyof typeof editTaskFields]));
+    if (!Object.keys(payload).length) return setEditTaskId(null);
     updateTaskMutation.mutate(
       { id: editTaskId, ...workCommands.edit({ id: editTaskId, authorityFence: editTaskFence }, payload) },
       {
@@ -473,9 +457,9 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
   const handleAdvanceStatus = (task: Task) => {
     const next = getNextStatus(task.status);
     if (!next) return;
-    const updates: Record<string, unknown> = { status: next };
-    updateTaskMutation.mutate({ id: task.id, ...workCommands.edit(task, updates) });
+    setStatus(task, next);
   };
+  const setStatus = (task: Task, status: "pending" | "in_progress" | "completed") => updateTaskMutation.mutate({ id: task.id, ...workCommands.edit(task, { status }) });
 
   const savedTaskLayout=useSavedViewLayout("task");
   // A clicked column heading wins, then a saved view's own order, then whatever is due first.
@@ -494,9 +478,12 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
     if (filterOwner === "mine" && !(workOwner(t) && (workOwner(t)===user?.email || workOwner(t)===user?.id))) return false;
     if (filterOwner === "unassigned" && !isUnassignedWork(t)) return false;
     if (cohort.requestTasks !== "all" && !(requestCohortIds?.has(t.id))) return false;
-    return true;
+    return matchesTaskSearch(t, workOwner(t) ? staffName(workOwner(t)!) : "unassigned", searchText);
   }) || [];
-  const filteredTasks=sortSavedRows("task",unsortedTasks,{...savedTaskLayout,sorts:taskSorts as typeof savedTaskLayout.sorts},{owner:t=>workOwner(t)?staffName(workOwner(t)!):null});
+  const sortedTasks=sortSavedRows("task",unsortedTasks,{...savedTaskLayout,sorts:taskSorts as typeof savedTaskLayout.sorts},{owner:t=>workOwner(t)?staffName(workOwner(t)!):null});
+  // Finished work does not sit above work that is due, unless someone asked for an order of their own.
+  const isOpen = (t: Task) => t.status === "pending" || t.status === "in_progress";
+  const filteredTasks = columnSort || savedTaskLayout.sorts.length ? sortedTasks : [...sortedTasks.filter(isOpen), ...sortedTasks.filter(t => !isOpen(t))];
   const requestCohortMissing = requestCohortIds ? [...requestCohortIds].filter((id) => !tasks?.some((t) => t.id === id)).length : 0;
   const shownTasks = filteredTasks.slice(0, visibleRows);
   const openTasks = (tasks ?? []).filter(t => t.status === "pending" || t.status === "in_progress");
@@ -508,6 +495,16 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
   const clearAllFilters = () => {
     navigateCohort(buildTaskCohortHref(window.location.href, { status: "all", due: "all", owner: "all" }));
     handleSourceFilterChange("all");
+    setSearchText("");
+  };
+
+  // A dialog opened from a row's menu goes back to that row. The menu item that opened it is already gone, and so may be the row.
+  const menuTask = useRef<number | null>(null);
+  const returnToRow = (event: Event) => {
+    if (menuTask.current === null) return;
+    event.preventDefault();
+    (document.querySelector<HTMLElement>(`[data-testid="button-task-actions-${menuTask.current}"]`) ?? pageRef.current)?.focus({ preventScroll: true });
+    menuTask.current = null;
   };
 
   // One task fills the page; the list keeps its filters, sort and place underneath and comes back exactly as it was.
@@ -524,9 +521,8 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
     wasOpen.current = taskOpen;
   }, [taskOpen, selectedTask.id]);
   const startFollowUp = (task: Task) => {
-    setNewTask({ title: `Follow up: ${task.title}`.replace(/^(Follow up: )+/i, "Follow up: ").slice(0, 200), description: "", assignedTo: user?.email ?? "", dueDate: "", priority: "normal",
+    openCreate({ title: `Follow up: ${task.title}`.replace(/^(Follow up: )+/i, "Follow up: ").slice(0, 200), description: "", assignedTo: user?.email ?? "", dueDate: "", priority: "normal",
       dealId: task.dealId ? String(task.dealId) : "", contactId: task.contactId ? String(task.contactId) : "", ticketId: "" });
-    setCreateOpen(true);
   };
 
   // The row opens the task; its own links, checkbox and menu keep their own actions.
@@ -579,7 +575,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
       <DataState
         query={{ isLoading, isError, error: undefined, refetch }}
         loadingFallback={tasksLoadingFallback}
-        errorTitle="Failed to load tasks"
+        errorTitle="Tasks could not be loaded"
         testId="tasks"
       >
         {null}
@@ -602,8 +598,10 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
         actions={
           <>
             <div className="work-primary-filters flex flex-wrap items-center gap-2">
+            <div className="relative sm:w-44"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+              <Input type="search" className="pl-9" value={searchText} onChange={(e) => setSearchText(e.target.value)} placeholder="Search tasks" aria-label="Search tasks" data-testid="input-search-tasks" /></div>
             <Select value={filterStatus} onValueChange={handleStatusFilterChange}>
-              <SelectTrigger aria-label="Filter tasks by effective status" className="w-[136px]" data-testid="select-filter-status">
+              <SelectTrigger aria-label="Filter tasks by status" className="w-[136px]" data-testid="select-filter-status">
                 <SelectValue placeholder="Filter by status" />
               </SelectTrigger>
               <SelectContent>
@@ -639,7 +637,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
               <span className="sm:hidden">{showFilters?"Hide filters":filterOwner==="mine"&&filterStatus==="open"&&filterDue==="all"&&filterSource==="all"?"My open tasks · Filters":"Filters"}</span>
               <span className="hidden sm:inline">Filters{extraFilters ? ` (${extraFilters})` : ""}</span>
             </Button>
-            <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+            <Dialog open={createOpen} onOpenChange={(open) => open ? openCreate() : closeCreate()}>
               <DialogTrigger asChild>
                 <Button data-testid="button-new-task" className="gap-2">
                   <Plus className="w-4 h-4" />
@@ -653,38 +651,43 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
               </DialogHeader>
               <div className="space-y-4 pt-2">
                 <div className="space-y-2">
-                  <Label>Title</Label>
+                  <Label htmlFor="new-task-title">Title</Label>
                   <Input
+                    id="new-task-title"
+                    aria-invalid={formProblem?.field === "title" || undefined}
                     value={newTask.title}
                     onChange={(e) => setNewTask({ ...newTask, title: e.target.value })}
-                    placeholder="Task title"
+                    placeholder="What needs to be done?"
+                    maxLength={500}
                     data-testid="input-task-title"
-                    aria-label="Task title"
                   />
+                  {createOpen && formProblem?.field === "title" && <p role="alert" className="text-sm text-destructive">{formProblem.text}</p>}
                 </div>
                 <div className="space-y-2">
-                  <Label>Description</Label>
+                  <Label htmlFor="new-task-description">Details</Label>
                   <Textarea
+                    id="new-task-description"
                     value={newTask.description}
                     onChange={(e) => setNewTask({ ...newTask, description: e.target.value })}
-                    placeholder="Task description..."
+                    placeholder="Anything the person doing it should know"
                     data-testid="input-task-description"
-                    aria-label="Task description"
                   />
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="space-y-2">
-                    <TaskPicker kind="owner" label="Assigned to" value={newTask.assignedTo} choose={assignedTo=>setNewTask(current=>({...current,assignedTo}))}/>
+                    <TaskPicker kind="owner" label="Assigned to" placeholder={user?.role === "agent" ? "You, or type a name" : "Nobody yet. Type a name"} value={newTask.assignedTo} choose={assignedTo=>setNewTask(current=>({...current,assignedTo}))}/>
                   </div>
                   <div className="space-y-2">
-                    <Label>Due ({businessZoneAbbreviation()} business time)</Label>
+                    <Label htmlFor="new-task-due">Due (Eastern time)</Label>
                     <Input
+                      id="new-task-due"
+                      aria-invalid={formProblem?.field === "due" || undefined}
                       type="datetime-local"
                       value={newTask.dueDate}
                       onChange={(e) => setNewTask({ ...newTask, dueDate: e.target.value })}
                       data-testid="input-task-duedate"
-                      aria-label="Task due date and time in Eastern business time"
                     />
+                    {createOpen && formProblem?.field === "due" && <p role="alert" className="text-sm text-destructive">{formProblem.text}</p>}
                   </div>
                 </div>
                 <div className="space-y-2">
@@ -696,7 +699,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
                     </SelectTrigger>
                     <SelectContent>
                       {PRIORITY_OPTIONS.map((p) => (
-                        <SelectItem key={p} value={p}>{getPriorityLabel(p)}</SelectItem>
+                        <SelectItem key={p} value={p}>{taskPriorityLabel(p)}</SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
@@ -710,7 +713,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
                 </div>
               </div>
               <DialogFooter>
-                  <Button variant="outline" onClick={() => setCreateOpen(false)} data-testid="button-cancel-task">
+                  <Button variant="outline" onClick={closeCreate} data-testid="button-cancel-task">
                     Cancel
                   </Button>
                   <Button onClick={handleCreateTask} disabled={createTaskMutation.isPending} data-testid="button-submit-task">
@@ -773,7 +776,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
       )}
 
       <Dialog open={bulkDeleteConfirmOpen} onOpenChange={setBulkDeleteConfirmOpen}>
-        <DialogContent data-testid="dialog-bulk-delete-confirm">
+        <DialogContent data-testid="dialog-bulk-delete-confirm" onCloseAutoFocus={returnToRow}>
           <DialogHeader>
             <DialogTitle>Move {plural(selectedTaskIds.size, "task")} to Trash?</DialogTitle>
           </DialogHeader>
@@ -830,46 +833,50 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
       </Dialog>
 
       {/* ── Inline Task Edit Dialog ───────────────────────────────── */}
-      <Dialog open={editTaskId !== null} onOpenChange={(open) => { if (!open) setEditTaskId(null); }}>
-        <DialogContent data-testid="dialog-edit-task">
+      <Dialog open={editTaskId !== null} onOpenChange={(open) => { if (!open) closeEdit(); }}>
+        <DialogContent data-testid="dialog-edit-task" onCloseAutoFocus={returnToRow}>
           <DialogHeader>
             <DialogTitle>Edit task</DialogTitle>
             <DialogDescription>Changes are saved to the task history.</DialogDescription>
           </DialogHeader>
           <div className="space-y-4 pt-2">
             <div className="space-y-2">
-              <Label>Title <span className="text-destructive">*</span></Label>
+              <Label htmlFor="edit-task-title">Title</Label>
               <Input
+                id="edit-task-title"
+                maxLength={500}
+                aria-invalid={formProblem?.field === "title" || undefined}
                 value={editTaskFields.title}
                 onChange={(e) => setEditTaskFields((p) => ({ ...p, title: e.target.value }))}
-                placeholder="Task title"
                 data-testid="input-edit-task-title"
               />
+              {editTaskId !== null && formProblem?.field === "title" && <p role="alert" className="text-sm text-destructive">{formProblem.text}</p>}
             </div>
             <div className="space-y-2">
-              <Label>Description</Label>
+              <Label htmlFor="edit-task-description">Details</Label>
               <Textarea
+                id="edit-task-description"
                 value={editTaskFields.description}
                 onChange={(e) => setEditTaskFields((p) => ({ ...p, description: e.target.value }))}
-                placeholder="Task description..."
                 data-testid="input-edit-task-description"
                 rows={3}
               />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label>Assigned To</Label>
-                <TaskPicker kind="owner" label="Choose assignee" value={editTaskFields.assignedTo} choose={assignedTo=>setEditTaskFields(p=>({...p,assignedTo}))}/>
+                <TaskPicker kind="owner" label="Assigned to" placeholder="Nobody yet. Type a name" value={editTaskFields.assignedTo} choose={assignedTo=>setEditTaskFields(p=>({...p,assignedTo}))}/>
               </div>
               <div className="space-y-2">
-                <Label>Due ({businessZoneAbbreviation()} business time)</Label>
+                <Label htmlFor="edit-task-due">Due (Eastern time)</Label>
                 <Input
+                  id="edit-task-due"
                   type="datetime-local"
-                  aria-label="Task due date and time in Eastern business time"
+                  aria-invalid={formProblem?.field === "due" || undefined}
                   value={editTaskFields.dueDate}
                   onChange={(e) => setEditTaskFields((p) => ({ ...p, dueDate: e.target.value }))}
                   data-testid="input-edit-task-duedate"
                 />
+                {editTaskId !== null && formProblem?.field === "due" && <p role="alert" className="text-sm text-destructive">{formProblem.text}</p>}
               </div>
             </div>
             <div className="space-y-2">
@@ -878,19 +885,19 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
                 value={editTaskFields.priority}
                 onValueChange={(v) => setEditTaskFields((p) => ({ ...p, priority: v }))}
               >
-                <SelectTrigger data-testid="select-edit-task-priority">
+                <SelectTrigger aria-label="Priority" data-testid="select-edit-task-priority">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   {PRIORITY_OPTIONS.map((p) => (
-                    <SelectItem key={p} value={p}>{getPriorityLabel(p)}</SelectItem>
+                    <SelectItem key={p} value={p}>{taskPriorityLabel(p)}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
           </div>
           <DialogFooter>
-              <Button variant="outline" onClick={() => setEditTaskId(null)} data-testid="button-cancel-edit-task">
+              <Button variant="outline" onClick={closeEdit} data-testid="button-cancel-edit-task">
                 Cancel
               </Button>
               <Button
@@ -907,10 +914,11 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
       {taskOpen ? <SelectedTaskPanel
         selection={selectedTask}
         statusLabel={getStatusLabel}
-        priorityLabel={getPriorityLabel}
+        priorityLabel={taskPriorityLabel}
         onClear={clearSelectedTask}
         onEdit={openEditTask}
         onAdvance={handleAdvanceStatus}
+        onStatus={setStatus}
         onClaim={canClaim ? task => claimTaskMutation.mutate(task) : undefined}
         onFollowUp={startFollowUp}
         otherTasks={openTasks}
@@ -999,8 +1007,8 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
               <TableHead aria-sort={ariaSort("title")}>{sortHead("title", "Task")}</TableHead>
               <TableHead aria-sort={ariaSort("owner")} className="hidden lg:table-cell">{sortHead("owner", "Owner")}</TableHead>
               <TableHead aria-sort={ariaSort("dueDate")} className="hidden min-w-28 sm:table-cell">{sortHead("dueDate", "Due")}</TableHead>
-              <TableHead aria-sort={ariaSort("priority")}>{sortHead("priority", "Priority")}</TableHead>
-              <TableHead aria-sort={ariaSort("status")}>{sortHead("status", "Status")}</TableHead>
+              <TableHead aria-sort={ariaSort("priority")} className="hidden sm:table-cell">{sortHead("priority", "Priority")}</TableHead>
+              <TableHead aria-sort={ariaSort("status")} className="hidden sm:table-cell">{sortHead("status", "Status")}</TableHead>
               <TableHead className="hidden lg:table-cell">Related</TableHead>
               <TableHead className="w-12"><span className="sr-only">Actions</span></TableHead>
             </TableRow>
@@ -1020,7 +1028,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
                         Clear filters
                       </Button>
                     ) : (
-                      <Button size="sm" className="gap-1 mt-1" onClick={() => setCreateOpen(true)} data-testid="button-empty-create-task">
+                      <Button size="sm" className="gap-1 mt-1" onClick={() => openCreate()} data-testid="button-empty-create-task">
                         <Plus className="w-3.5 h-3.5" /> New task
                       </Button>
                     )}
@@ -1033,6 +1041,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
               const action = taskActionVerb(task.status);
               const owner=workOwner(task);
               const ownerLabel=owner&&(owner===user?.email||owner===user?.id)?"Me":owner?staffName(owner):"Unassigned";
+              const due=taskDueText(task.dueDate,overdue), raised=raisedPriority(task.priority), started=task.status==="in_progress";
               const unassigned=isUnassignedWork(task), description=plainTaskText(task.description), related=taskRelatedLinks(task);
               return (
                 <Fragment key={task.id}>
@@ -1047,9 +1056,9 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
                       data-testid={`checkbox-task-${task.id}`}
                     />
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="max-sm:[grid-column:2/4]!">
                     <div className="work-task-cell">
-                      <div className="flex min-w-0 items-center gap-2">
+                      <div className="flex min-w-0 items-center gap-2 max-sm:items-start">
                         <Link href={buildTaskSelectionHref(window.location.href, task.id)} onClick={() => { openedFromList.current = task.id; }} className="work-task-title font-medium hover:underline" title={task.title || undefined} data-testid={`text-task-title-${task.id}`} aria-label={`Open task ${task.id}: ${task.title || "Untitled task"}`}>{task.title || "Untitled task"}</Link>
                         {isSlaGeneratedTask(task) && (
                           <Badge variant="secondary" className="shrink-0 px-1.5 py-0 no-default-hover-elevate no-default-active-elevate" title="Created by an overdue response alert" data-testid={`badge-sla-${task.id}`}>
@@ -1058,34 +1067,35 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
                         )}
                       </div>
                       {description && (
-                        <p className="text-xs text-muted-foreground line-clamp-1" title={description} data-testid={`text-task-desc-${task.id}`}>{description}</p>
+                        <p className="text-xs text-muted-foreground line-clamp-1 max-sm:hidden" title={description} data-testid={`text-task-desc-${task.id}`}>{description}</p>
                       )}
                       {/* The owner, due and related columns hide at narrow widths; this line keeps each one visible exactly where its column is hidden. */}
-                      <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground lg:hidden empty:hidden" data-testid={`task-compact-meta-${task.id}`}>
-                        <span>Owner: {ownerLabel}</span>
-                        <span className={overdue ? "sm:hidden text-destructive" : "sm:hidden"}>Due: {formatDueDate(task.dueDate)}{overdue ? " (overdue)" : ""}</span>
+                      <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground max-sm:mt-1 lg:hidden empty:hidden" data-testid={`task-compact-meta-${task.id}`}>
+                        <span className={overdue ? "sm:hidden font-medium text-destructive" : "sm:hidden"}>{due.late ? `${due.late}, ${due.when}` : due.when}</span>
+                        {(raised || started) && <span className="sm:hidden font-medium text-foreground">{[raised ? `${taskPriorityLabel(task.priority)} priority` : null, started ? "In progress" : null].filter(Boolean).join(", ")}</span>}
+                        {!isOpen(task) && <span className="sm:hidden">{getStatusLabel(task.status)}</span>}
+                        <span className={unassigned ? "text-amber-800 dark:text-amber-300" : undefined}>{ownerLabel === "Me" ? "Yours" : ownerLabel}</span>
+                        {/* On a phone the whole card opens the task, so these read as text there instead of being tiny targets inside it. */}
+                        {related.filter(link => !/^View /.test(link.label)).map(link => <span key={link.kind} className="max-w-full truncate sm:hidden">{link.label}</span>)}
                         {related.map(link => (
-                          <Link key={link.kind} href={link.href} className="max-w-full truncate text-blue-600 dark:text-blue-400 hover:underline" data-testid={`link-task-${task.id}-compact-${link.kind}`}>{link.label}</Link>
+                          <Link key={link.kind} href={link.href} className="max-w-full truncate text-blue-600 dark:text-blue-400 hover:underline max-sm:hidden" data-testid={`link-task-${task.id}-compact-${link.kind}`}>{link.label}</Link>
                         ))}
                       </div>
                     </div>
                   </TableCell>
-                  <TableCell className="hidden lg:table-cell" data-testid={`text-task-assigned-${task.id}`}>
+                  <TableCell className="hidden whitespace-nowrap lg:table-cell" data-testid={`text-task-assigned-${task.id}`}>
                     <span className={unassigned ? "text-amber-800 dark:text-amber-300" : undefined} title={unassigned ? unassignedBlocker("task", task) : owner ?? undefined}>{ownerLabel}</span>
                   </TableCell>
                   <TableCell className="hidden sm:table-cell" data-testid={`text-task-due-${task.id}`}>
-                    <span className="block lg:whitespace-nowrap">{formatDueDate(task.dueDate)}</span>
-                    {overdue && <span className="block text-xs font-medium text-destructive" data-testid={`badge-overdue-${task.id}`}>Overdue</span>}
+                    <span className={task.dueDate ? "block whitespace-nowrap" : "block whitespace-nowrap text-muted-foreground"} title={task.dueDate ? formatDueDate(task.dueDate) : undefined}>{due.when}</span>
+                    {due.late && <span className="block whitespace-nowrap text-xs font-medium text-destructive" data-testid={`badge-overdue-${task.id}`}>{due.late}</span>}
                   </TableCell>
-                  <TableCell>
-                    <Badge variant={getPriorityVariant(task.priority)} className="no-default-hover-elevate no-default-active-elevate" data-testid={`badge-priority-${task.id}`}>
-                      {getPriorityLabel(task.priority)}
-                    </Badge>
+                  <TableCell className="hidden sm:table-cell">
+                    {raised ? <Badge variant={task.priority === "urgent" ? "destructive" : "secondary"} className="no-default-hover-elevate no-default-active-elevate" data-testid={`badge-priority-${task.id}`}>{taskPriorityLabel(task.priority)}</Badge>
+                      : <span className="text-muted-foreground" data-testid={`badge-priority-${task.id}`}>{taskPriorityLabel(task.priority)}</span>}
                   </TableCell>
-                  <TableCell>
-                    <Badge variant={getStatusVariant(task.status)} className="whitespace-nowrap no-default-hover-elevate no-default-active-elevate" data-testid={`badge-status-${task.id}`}>
-                      {getStatusLabel(task.status)}
-                    </Badge>
+                  <TableCell className="hidden whitespace-nowrap sm:table-cell">
+                    <span className={started ? "font-medium" : "text-muted-foreground"} data-testid={`badge-status-${task.id}`}>{getStatusLabel(task.status)}</span>
                   </TableCell>
                   <TableCell className="hidden lg:table-cell" data-testid={`text-task-related-${task.id}`}>
                     <div className="text-xs">
@@ -1095,14 +1105,20 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
                       {related.length === 0 && <span className="text-muted-foreground" aria-label="No linked records">—</span>}
                     </div>
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="max-sm:[grid-column:4]! max-sm:[grid-row:1]! max-sm:self-start">
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <Button size="icon" variant="ghost" aria-label={`Actions for ${task.title || `task ${task.id}`}`} data-testid={`button-task-actions-${task.id}`}><MoreHorizontal className="w-4 h-4" /></Button>
+                        <Button size="icon" variant="ghost" className="max-sm:-mr-2 max-sm:-mt-2" aria-label={`Actions for ${task.title || `task ${task.id}`}`} data-testid={`button-task-actions-${task.id}`}><MoreHorizontal className="w-4 h-4" /></Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
                         {action && <DropdownMenuItem disabled={updateTaskMutation.isPending} onClick={() => handleAdvanceStatus(task)} data-testid={`button-advance-${task.id}`}>
-                          <ArrowRight className="w-4 h-4 mr-2" />{action.verb}
+                          {action.next === "completed" ? <CheckCircle className="w-4 h-4 mr-2" /> : <ArrowRight className="w-4 h-4 mr-2" />}{action.verb}
+                        </DropdownMenuItem>}
+                        {task.status === "pending" && <DropdownMenuItem disabled={updateTaskMutation.isPending} onClick={() => setStatus(task, "completed")} data-testid={`button-complete-${task.id}`}>
+                          <CheckCircle className="w-4 h-4 mr-2" />Mark complete
+                        </DropdownMenuItem>}
+                        {(task.status === "completed" || task.status === "cancelled") && <DropdownMenuItem disabled={updateTaskMutation.isPending} onClick={() => setStatus(task, "pending")} data-testid={`button-reopen-${task.id}`}>
+                          <RotateCcw className="w-4 h-4 mr-2" />Reopen
                         </DropdownMenuItem>}
                         {canClaim && unassigned && action && <DropdownMenuItem disabled={claimTaskMutation.isPending} onClick={() => claimTaskMutation.mutate(task)} data-testid={`button-claim-task-${task.id}`}>
                           <UserPlus className="w-4 h-4 mr-2" />Assign to me
@@ -1110,14 +1126,14 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
                         {unassigned && <DropdownMenuItem onClick={() => setReviewTask(task)} data-testid={`button-review-ownership-${task.id}`}>
                           <UserPlus className="w-4 h-4 mr-2" />Ask a manager to assign it
                         </DropdownMenuItem>}
-                        <DropdownMenuItem onClick={() => openEditTask(task)} data-testid={`button-edit-task-${task.id}`}>
+                        <DropdownMenuItem onClick={() => { menuTask.current = task.id; openEditTask(task); }} data-testid={`button-edit-task-${task.id}`}>
                           <Pencil className="w-4 h-4 mr-2" />Edit
                         </DropdownMenuItem>
                         <DropdownMenuItem onClick={() => setExpandedTaskId(expandedTaskId === task.id ? null : task.id)} data-testid={`button-comments-${task.id}`}>
                           <MessageSquare className="w-4 h-4 mr-2" />{expandedTaskId === task.id ? "Hide comments" : "Comments"}
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
-                        <DropdownMenuItem className="text-destructive" onClick={() => { setSelectedTaskIds(new Set([task.id])); setBulkDeleteConfirmOpen(true); }} data-testid={`button-trash-task-${task.id}`}>
+                        <DropdownMenuItem className="text-destructive" onClick={() => { menuTask.current = task.id; setSelectedTaskIds(new Set([task.id])); setBulkDeleteConfirmOpen(true); }} data-testid={`button-trash-task-${task.id}`}>
                           <Trash2 className="w-4 h-4 mr-2" />Move to Trash
                         </DropdownMenuItem>
                       </DropdownMenuContent>

@@ -17,7 +17,7 @@ import {OwnershipReviewRequest} from "@/components/work/OwnershipReviewRequest";
 import { Link, useLocation, useSearch } from "wouter";
 import { apiRequest } from "@/lib/queryClient";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ArrowLeft, CalendarClock, Check, Mail, Pencil, Phone, Play, Plus } from "lucide-react";
+import { ArrowLeft, CalendarClock, Check, Mail, Pencil, Phone, Play, Plus, RotateCcw } from "lucide-react";
 import type { Task } from "@shared/schema";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -219,13 +219,15 @@ export type SelectedTaskRead = {
  * One task as its own page, read through the actor-scoped single-task authority. It is independent of the list filters, and an
  * unavailable id shows an honest state rather than the nearest or first task.
  */
-export function SelectedTaskPanel({ selection, statusLabel, priorityLabel, onClear, onEdit, onAdvance, onClaim, onFollowUp, otherTasks = [], taskHref, busy }: {
+export function SelectedTaskPanel({ selection, statusLabel, priorityLabel, onClear, onEdit, onAdvance, onStatus, onClaim, onFollowUp, otherTasks = [], taskHref, busy }: {
   selection: SelectedTaskRead;
   statusLabel: (status: string | null) => string;
   priorityLabel: (priority: string | null) => string;
   onClear: () => void;
   onEdit: (task: Task) => void;
   onAdvance: (task: Task) => void;
+  /** Finish a task that was never marked as started, or put a finished one back to work. */
+  onStatus?: (task: Task, status: "pending" | "completed") => void;
   onClaim?: (task: Task) => void;
   onFollowUp?: (task: Task) => void;
   /** Open tasks this person can already see, used to list what else is waiting for the same contact. */
@@ -263,18 +265,26 @@ export function SelectedTaskPanel({ selection, statusLabel, priorityLabel, onCle
           <p className="mt-1 text-muted-foreground">{unavailable?<>This task may have been deleted or reassigned. <Link className="underline" href="/dashboard/trash?section=work">Check your Trash</Link></>:"Try loading this task again."}</p>
           {!unavailable && <Button size="sm" variant="outline" className="mt-3 min-h-11 lg:min-h-0" onClick={() => selection.refetch()} data-testid="button-retry-selected-task">Retry</Button>}
         </section>
-      ) : <TaskRecord key={task.id} {...{ task, statusLabel, priorityLabel, onClear, onEdit, onAdvance, onClaim, onFollowUp, otherTasks, taskHref, busy, workReturn }} />}
+      ) : <TaskRecord key={task.id} {...{ task, statusLabel, priorityLabel, onClear, onEdit, onAdvance, onStatus, onClaim, onFollowUp, otherTasks, taskHref, busy, workReturn }} />}
     </div>
   );
 }
 
-function TaskRecord({ task, statusLabel, priorityLabel, onClear, onEdit, onAdvance, onClaim, onFollowUp, otherTasks, taskHref, busy, workReturn }: {
+function TaskRecord({ task, statusLabel, priorityLabel, onClear, onEdit, onAdvance, onStatus, onClaim, onFollowUp, otherTasks, taskHref, busy, workReturn }: {
   task: Task; statusLabel: (status: string | null) => string; priorityLabel: (priority: string | null) => string; onClear: () => void; onEdit: (task: Task) => void;
-  onAdvance: (task: Task) => void; onClaim?: (task: Task) => void; onFollowUp?: (task: Task) => void; otherTasks: Task[]; taskHref?: (id: number) => string; busy: boolean; workReturn: string | null;
+  onAdvance: (task: Task) => void; onStatus?: (task: Task, status: "pending" | "completed") => void; onClaim?: (task: Task) => void; onFollowUp?: (task: Task) => void; otherTasks: Task[]; taskHref?: (id: number) => string; busy: boolean; workReturn: string | null;
 }) {
   const staffName = useOwnerNames(), phone = useIsMobile(), heading = useRef<HTMLHeadingElement>(null);
   // The row or link that opened this is gone from the page, so a keyboard or screen reader starts at the task's own title.
   useEffect(() => { heading.current?.focus({ preventScroll: true }); }, []);
+  // Starting or finishing the task swaps the button that was pressed, which drops the keyboard to the top of the page. It goes to the next button instead.
+  const actions = useRef<HTMLDivElement>(null), lastStatus = useRef(task.status);
+  useEffect(() => {
+    if (busy || lastStatus.current === task.status) return;
+    lastStatus.current = task.status;
+    const lost = !document.activeElement || document.activeElement === document.body || actions.current?.contains(document.activeElement);
+    if (lost) (actions.current?.querySelector<HTMLElement>("button:not(:disabled)") ?? heading.current)?.focus({ preventScroll: true });
+  }, [task.status, busy]);
   const evidence = useTaskEvidence(task.id);
   const { person, loading, unchecked, known } = usePerson(task, evidence.data);
   const action = taskActionVerb(task.status), overdue = isOverdueTask(task, new Date()), owner = workOwner(task);
@@ -296,7 +306,7 @@ function TaskRecord({ task, statusLabel, priorityLabel, onClear, onEdit, onAdvan
           <h2 ref={heading} tabIndex={-1} className="text-xl font-semibold leading-tight break-words outline-none lg:text-2xl" data-testid="selected-task-title">{task.title || "Untitled task"}</h2>
           <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
             <Badge variant="outline" data-testid="selected-task-status">{statusLabel(task.status)}</Badge>
-            {task.priority && task.priority !== "normal" && <Badge variant="secondary">{priorityLabel(task.priority)} priority</Badge>}
+            {task.priority && !["Normal", "Low"].includes(priorityLabel(task.priority)) && <Badge variant="secondary">{priorityLabel(task.priority)} priority</Badge>}
             {overdue && <Badge variant="destructive" data-testid="selected-task-overdue">Overdue</Badge>}
           </div>
         </div>
@@ -317,8 +327,10 @@ function TaskRecord({ task, statusLabel, priorityLabel, onClear, onEdit, onAdvan
                 <span>{task.dueDate ? <>{overdue ? "Was due" : "Due"} <span data-testid="selected-task-due">{formatBusinessDateTime(task.dueDate, { invalid: "Invalid due date" })}</span></> : <span data-testid="selected-task-due">No follow-up date set</span>}</span>
               </p>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div ref={actions} className="flex flex-wrap gap-2">
               {action && <Button className="min-h-11 gap-2 lg:min-h-9" disabled={busy} onClick={() => onAdvance(task)} data-testid="button-selected-task-advance">{action.next === "completed" ? <Check className="h-4 w-4" aria-hidden="true" /> : <Play className="h-4 w-4" aria-hidden="true" />}{action.verb}</Button>}
+              {onStatus && task.status === "pending" && <Button variant="outline" className="min-h-11 gap-2 lg:min-h-9" disabled={busy} onClick={() => onStatus(task, "completed")} data-testid="button-selected-task-complete"><Check className="h-4 w-4" aria-hidden="true" />Mark complete</Button>}
+              {onStatus && (task.status === "completed" || task.status === "cancelled") && <Button variant="outline" className="min-h-11 gap-2 lg:min-h-9" disabled={busy} onClick={() => onStatus(task, "pending")} data-testid="button-selected-task-reopen"><RotateCcw className="h-4 w-4" aria-hidden="true" />Reopen task</Button>}
               {onFollowUp && <Button variant="outline" className="min-h-11 gap-2 lg:min-h-9" onClick={() => onFollowUp(task)} data-testid="button-selected-task-follow-up"><Plus className="h-4 w-4" aria-hidden="true" />Add follow-up</Button>}
             </div>
           </section>
