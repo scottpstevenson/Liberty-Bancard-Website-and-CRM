@@ -1,0 +1,1252 @@
+[
+ {
+  "kind": "google_category",
+  "text": "Italian restaurant",
+  "expected": "Restaurant"
+ },
+ {
+  "kind": "google_category",
+  "text": "Coffee shop",
+  "expected": "Restaurant"
+ },
+ {
+  "kind": "google_category",
+  "text": "Bar",
+  "expected": "Restaurant"
+ },
+ {
+  "kind": "google_category",
+  "text": "Caterer",
+  "expected": "Restaurant"
+ },
+ {
+  "kind": "google_category",
+  "text": "Pizza restaurant",
+  "expected": "Restaurant"
+ },
+ {
+  "kind": "google_category",
+  "text": "Sushi restaurant",
+  "expected": "Restaurant"
+ },
+ {
+  "kind": "google_category",
+  "text": "Cocktail bar",
+  "expected": "Restaurant"
+ },
+ {
+  "kind": "google_category",
+  "text": "Food truck",
+  "expected": "Restaurant"
+ },
+ {
+  "kind": "google_category",
+  "text": "Bakery",
+  "expected": "Food/Beverage"
+ },
+ {
+  "kind": "google_category",
+  "text": "Liquor store",
+  "expected": "Food/Beverage"
+ },
+ {
+  "kind": "google_category",
+  "text": "Brewery",
+  "expected": "Food/Beverage"
+ },
+ {
+  "kind": "google_category",
+  "text": "Grocery store",
+  "expected": "Food/Beverage"
+ },
+ {
+  "kind": "google_category",
+  "text": "Butcher shop",
+  "expected": "Food/Beverage"
+ },
+ {
+  "kind": "google_category",
+  "text": "Winery",
+  "expected": "Food/Beverage"
+ },
+ {
+  "kind": "google_category",
+  "text": "Candy store",
+  "expected": "Food/Beverage"
+ },
+ {
+  "kind": "google_category",
+  "text": "Auto repair shop",
+  "expected": "Auto"
+ },
+ {
+  "kind": "google_category",
+  "text": "Car dealer",
+  "expected": "Auto"
+ },
+ {
+  "kind": "google_category",
+  "text": "Car wash",
+  "expected": "Auto"
+ },
+ {
+  "kind": "google_category",
+  "text": "Tire shop",
+  "expected": "Auto"
+ },
+ {
+  "kind": "google_category",
+  "text": "Towing service",
+  "expected": "Auto"
+ },
+ {
+  "kind": "google_category",
+  "text": "Gas station",
+  "expected": "Auto"
+ },
+ {
+  "kind": "google_category",
+  "text": "Auto parts store",
+  "expected": "Auto"
+ },
+ {
+  "kind": "google_category",
+  "text": "Auto body shop",
+  "expected": "Auto"
+ },
+ {
+  "kind": "google_category",
+  "text": "Motorcycle dealer",
+  "expected": "Auto"
+ },
+ {
+  "kind": "google_category",
+  "text": "Oil change service",
+  "expected": "Auto"
+ },
+ {
+  "kind": "google_category",
+  "text": "Windshield repair service",
+  "expected": "Auto"
+ },
+ {
+  "kind": "google_category",
+  "text": "Clothing store",
+  "expected": "Retail"
+ },
+ {
+  "kind": "google_category",
+  "text": "Furniture store",
+  "expected": "Retail"
+ },
+ {
+  "kind": "google_category",
+  "text": "Jewelry store",
+  "expected": "Retail"
+ },
+ {
+  "kind": "google_category",
+  "text": "Shoe store",
+  "expected": "Retail"
+ },
+ {
+  "kind": "google_category",
+  "text": "Florist",
+  "expected": "Retail"
+ },
+ {
+  "kind": "google_category",
+  "text": "Book store",
+  "expected": "Retail"
+ },
+ {
+  "kind": "google_category",
+  "text": "Pawn shop",
+  "expected": "Retail"
+ },
+ {
+  "kind": "google_category",
+  "text": "Thrift store",
+  "expected": "Retail"
+ },
+ {
+  "kind": "google_category",
+  "text": "Mattress store",
+  "expected": "Retail"
+ },
+ {
+  "kind": "google_category",
+  "text": "Pet supply store",
+  "expected": "Retail"
+ },
+ {
+  "kind": "google_category",
+  "text": "Electronics store",
+  "expected": "Retail"
+ },
+ {
+  "kind": "google_category",
+  "text": "Hair salon",
+  "expected": "Salon/Spa"
+ },
+ {
+  "kind": "google_category",
+  "text": "Barber shop",
+  "expected": "Salon/Spa"
+ },
+ {
+  "kind": "google_category",
+  "text": "Nail salon",
+  "expected": "Salon/Spa"
+ },
+ {
+  "kind": "google_category",
+  "text": "Day spa",
+  "expected": "Salon/Spa"
+ },
+ {
+  "kind": "google_category",
+  "text": "Massage therapist",
+  "expected": "Salon/Spa"
+ },
+ {
+  "kind": "google_category",
+  "text": "Tanning salon",
+  "expected": "Salon/Spa"
+ },
+ {
+  "kind": "google_category",
+  "text": "Tattoo shop",
+  "expected": "Salon/Spa"
+ },
+ {
+  "kind": "google_category",
+  "text": "Dentist",
+  "expected": "Healthcare"
+ },
+ {
+  "kind": "google_category",
+  "text": "Veterinarian",
+  "expected": "Healthcare"
+ },
+ {
+  "kind": "google_category",
+  "text": "Pharmacy",
+  "expected": "Healthcare"
+ },
+ {
+  "kind": "google_category",
+  "text": "Chiropractor",
+  "expected": "Healthcare"
+ },
+ {
+  "kind": "google_category",
+  "text": "Physical therapist",
+  "expected": "Healthcare"
+ },
+ {
+  "kind": "google_category",
+  "text": "Medical spa",
+  "expected": "Healthcare"
+ },
+ {
+  "kind": "google_category",
+  "text": "Optometrist",
+  "expected": "Healthcare"
+ },
+ {
+  "kind": "google_category",
+  "text": "Urgent care center",
+  "expected": "Healthcare"
+ },
+ {
+  "kind": "google_category",
+  "text": "Hearing aid store",
+  "expected": "Healthcare"
+ },
+ {
+  "kind": "google_category",
+  "text": "Gym",
+  "expected": "Fitness/Recreation"
+ },
+ {
+  "kind": "google_category",
+  "text": "Yoga studio",
+  "expected": "Fitness/Recreation"
+ },
+ {
+  "kind": "google_category",
+  "text": "Bowling alley",
+  "expected": "Fitness/Recreation"
+ },
+ {
+  "kind": "google_category",
+  "text": "Golf course",
+  "expected": "Fitness/Recreation"
+ },
+ {
+  "kind": "google_category",
+  "text": "Martial arts school",
+  "expected": "Fitness/Recreation"
+ },
+ {
+  "kind": "google_category",
+  "text": "Climbing gym",
+  "expected": "Fitness/Recreation"
+ },
+ {
+  "kind": "google_category",
+  "text": "Amusement park",
+  "expected": "Fitness/Recreation"
+ },
+ {
+  "kind": "google_category",
+  "text": "Plumber",
+  "expected": "Construction"
+ },
+ {
+  "kind": "google_category",
+  "text": "HVAC contractor",
+  "expected": "Construction"
+ },
+ {
+  "kind": "google_category",
+  "text": "Roofing contractor",
+  "expected": "Construction"
+ },
+ {
+  "kind": "google_category",
+  "text": "Landscaper",
+  "expected": "Construction"
+ },
+ {
+  "kind": "google_category",
+  "text": "Electrician",
+  "expected": "Construction"
+ },
+ {
+  "kind": "google_category",
+  "text": "Tree service",
+  "expected": "Construction"
+ },
+ {
+  "kind": "google_category",
+  "text": "Plumbing supply store",
+  "expected": "Construction"
+ },
+ {
+  "kind": "google_category",
+  "text": "Building materials supplier",
+  "expected": "Construction"
+ },
+ {
+  "kind": "google_category",
+  "text": "Window installation service",
+  "expected": "Construction"
+ },
+ {
+  "kind": "google_category",
+  "text": "Personal injury attorney",
+  "expected": "Legal"
+ },
+ {
+  "kind": "google_category",
+  "text": "Notary public",
+  "expected": "Legal"
+ },
+ {
+  "kind": "google_category",
+  "text": "Immigration attorney",
+  "expected": "Legal"
+ },
+ {
+  "kind": "google_category",
+  "text": "Tax preparation service",
+  "expected": "Accounting"
+ },
+ {
+  "kind": "google_category",
+  "text": "Bookkeeping service",
+  "expected": "Accounting"
+ },
+ {
+  "kind": "google_category",
+  "text": "Staffing agency",
+  "expected": "Professional Services"
+ },
+ {
+  "kind": "google_category",
+  "text": "Architect",
+  "expected": "Professional Services"
+ },
+ {
+  "kind": "google_category",
+  "text": "Security guard service",
+  "expected": "Professional Services"
+ },
+ {
+  "kind": "google_category",
+  "text": "Locksmith",
+  "expected": "Professional Services"
+ },
+ {
+  "kind": "google_category",
+  "text": "Surveyor",
+  "expected": "Professional Services"
+ },
+ {
+  "kind": "google_category",
+  "text": "Interior designer",
+  "expected": "Professional Services"
+ },
+ {
+  "kind": "google_category",
+  "text": "Trucking company",
+  "expected": "Transportation"
+ },
+ {
+  "kind": "google_category",
+  "text": "Moving company",
+  "expected": "Transportation"
+ },
+ {
+  "kind": "google_category",
+  "text": "Limousine service",
+  "expected": "Transportation"
+ },
+ {
+  "kind": "google_category",
+  "text": "Car rental agency",
+  "expected": "Transportation"
+ },
+ {
+  "kind": "google_category",
+  "text": "Courier service",
+  "expected": "Transportation"
+ },
+ {
+  "kind": "google_category",
+  "text": "Property management company",
+  "expected": "Real Estate"
+ },
+ {
+  "kind": "google_category",
+  "text": "Self-storage facility",
+  "expected": "Real Estate"
+ },
+ {
+  "kind": "google_category",
+  "text": "Real estate agency",
+  "expected": "Real Estate"
+ },
+ {
+  "kind": "google_category",
+  "text": "Insurance agency",
+  "expected": "Insurance"
+ },
+ {
+  "kind": "google_category",
+  "text": "Hotel",
+  "expected": "Hospitality"
+ },
+ {
+  "kind": "google_category",
+  "text": "Travel agency",
+  "expected": "Hospitality"
+ },
+ {
+  "kind": "google_category",
+  "text": "Wedding venue",
+  "expected": "Hospitality"
+ },
+ {
+  "kind": "google_category",
+  "text": "Bed & breakfast",
+  "expected": "Hospitality"
+ },
+ {
+  "kind": "google_category",
+  "text": "House cleaning service",
+  "expected": "Cleaning Services"
+ },
+ {
+  "kind": "google_category",
+  "text": "Janitorial service",
+  "expected": "Cleaning Services"
+ },
+ {
+  "kind": "google_category",
+  "text": "Carpet cleaning service",
+  "expected": "Cleaning Services"
+ },
+ {
+  "kind": "google_category",
+  "text": "Dry cleaner",
+  "expected": "Cleaning Services"
+ },
+ {
+  "kind": "google_category",
+  "text": "Pressure washing service",
+  "expected": "Cleaning Services"
+ },
+ {
+  "kind": "google_category",
+  "text": "Print shop",
+  "expected": "Marketing/Media"
+ },
+ {
+  "kind": "google_category",
+  "text": "Photographer",
+  "expected": "Marketing/Media"
+ },
+ {
+  "kind": "imported_label",
+  "text": "Restaurants",
+  "expected": "Restaurant"
+ },
+ {
+  "kind": "imported_label",
+  "text": "Food & Beverages",
+  "expected": "Food/Beverage"
+ },
+ {
+  "kind": "imported_label",
+  "text": "Hospital & Health Care",
+  "expected": "Healthcare"
+ },
+ {
+  "kind": "imported_label",
+  "text": "Medical Practice",
+  "expected": "Healthcare"
+ },
+ {
+  "kind": "imported_label",
+  "text": "Dental",
+  "expected": "Healthcare"
+ },
+ {
+  "kind": "imported_label",
+  "text": "Law Practice",
+  "expected": "Legal"
+ },
+ {
+  "kind": "imported_label",
+  "text": "Legal Services",
+  "expected": "Legal"
+ },
+ {
+  "kind": "imported_label",
+  "text": "Accounting",
+  "expected": "Accounting"
+ },
+ {
+  "kind": "imported_label",
+  "text": "Real Estate",
+  "expected": "Real Estate"
+ },
+ {
+  "kind": "imported_label",
+  "text": "Commercial Real Estate",
+  "expected": "Real Estate"
+ },
+ {
+  "kind": "imported_label",
+  "text": "Insurance",
+  "expected": "Insurance"
+ },
+ {
+  "kind": "imported_label",
+  "text": "Construction",
+  "expected": "Construction"
+ },
+ {
+  "kind": "imported_label",
+  "text": "Civil Engineering",
+  "expected": "Professional Services"
+ },
+ {
+  "kind": "imported_label",
+  "text": "Architecture & Planning",
+  "expected": "Professional Services"
+ },
+ {
+  "kind": "imported_label",
+  "text": "Staffing and Recruiting",
+  "expected": "Professional Services"
+ },
+ {
+  "kind": "imported_label",
+  "text": "Marketing and Advertising",
+  "expected": "Marketing/Media"
+ },
+ {
+  "kind": "imported_label",
+  "text": "Printing",
+  "expected": "Marketing/Media"
+ },
+ {
+  "kind": "imported_label",
+  "text": "Photography",
+  "expected": "Marketing/Media"
+ },
+ {
+  "kind": "imported_label",
+  "text": "Information Technology and Services",
+  "expected": "Technology"
+ },
+ {
+  "kind": "imported_label",
+  "text": "Computer Software",
+  "expected": "Technology"
+ },
+ {
+  "kind": "imported_label",
+  "text": "Primary/Secondary Education",
+  "expected": "Education"
+ },
+ {
+  "kind": "imported_label",
+  "text": "Banking",
+  "expected": "Other"
+ },
+ {
+  "kind": "imported_label",
+  "text": "Financial Services",
+  "expected": "Other"
+ },
+ {
+  "kind": "imported_label",
+  "text": "Non-profit Organization Management",
+  "expected": "Other"
+ },
+ {
+  "kind": "imported_label",
+  "text": "Religious Institutions",
+  "expected": "Other"
+ },
+ {
+  "kind": "imported_label",
+  "text": "Government Administration",
+  "expected": "Other"
+ },
+ {
+  "kind": "imported_label",
+  "text": "Farming",
+  "expected": "Other"
+ },
+ {
+  "kind": "imported_label",
+  "text": "Wholesale",
+  "expected": "Other"
+ },
+ {
+  "kind": "imported_label",
+  "text": "Oil & Energy",
+  "expected": "Other"
+ },
+ {
+  "kind": "imported_label",
+  "text": "Automotive",
+  "expected": "Auto"
+ },
+ {
+  "kind": "imported_label",
+  "text": "Transportation/Trucking/Railroad",
+  "expected": "Transportation"
+ },
+ {
+  "kind": "imported_label",
+  "text": "Hospitality",
+  "expected": "Hospitality"
+ },
+ {
+  "kind": "imported_label",
+  "text": "Leisure, Travel & Tourism",
+  "expected": "Hospitality"
+ },
+ {
+  "kind": "imported_label",
+  "text": "Retail",
+  "expected": "Retail"
+ },
+ {
+  "kind": "imported_label",
+  "text": "Apparel & Fashion",
+  "expected": "Retail"
+ },
+ {
+  "kind": "imported_label",
+  "text": "Health, Wellness and Fitness",
+  "expected": "Fitness/Recreation"
+ },
+ {
+  "kind": "imported_label",
+  "text": "Machinery",
+  "expected": "Manufacturing"
+ },
+ {
+  "kind": "imported_label",
+  "text": "Security and Investigations",
+  "expected": "Professional Services"
+ },
+ {
+  "kind": "imported_label",
+  "text": "resto/bar",
+  "expected": "Restaurant"
+ },
+ {
+  "kind": "imported_label",
+  "text": "HVAC",
+  "expected": "Construction"
+ },
+ {
+  "kind": "imported_label",
+  "text": "auto repair & tires",
+  "expected": "Auto"
+ },
+ {
+  "kind": "imported_label",
+  "text": "hair salon",
+  "expected": "Salon/Spa"
+ },
+ {
+  "kind": "imported_label",
+  "text": "dr office",
+  "expected": "Healthcare"
+ },
+ {
+  "kind": "imported_label",
+  "text": "CPA firm",
+  "expected": "Accounting"
+ },
+ {
+  "kind": "imported_label",
+  "text": "daycare",
+  "expected": "Education"
+ },
+ {
+  "kind": "imported_label",
+  "text": "cleaning/janitorial",
+  "expected": "Cleaning Services"
+ },
+ {
+  "kind": "imported_label",
+  "text": "tattoo",
+  "expected": "Salon/Spa"
+ },
+ {
+  "kind": "imported_label",
+  "text": "Other",
+  "expected": null
+ },
+ {
+  "kind": "imported_label",
+  "text": "Services",
+  "expected": null
+ },
+ {
+  "kind": "imported_label",
+  "text": "Business Services",
+  "expected": null
+ },
+ {
+  "kind": "name",
+  "text": "Maple Ridge Family Dental",
+  "expected": "Healthcare"
+ },
+ {
+  "kind": "name",
+  "text": "Copperline Plumbing & Drain",
+  "expected": "Construction"
+ },
+ {
+  "kind": "name",
+  "text": "Sunnyvale Tire & Brake",
+  "expected": "Auto"
+ },
+ {
+  "kind": "name",
+  "text": "Bluebird Hair Studio",
+  "expected": "Salon/Spa"
+ },
+ {
+  "kind": "name",
+  "text": "Harbor Point Tax Services",
+  "expected": "Accounting"
+ },
+ {
+  "kind": "name",
+  "text": "Delgado Law Group",
+  "expected": "Legal"
+ },
+ {
+  "kind": "name",
+  "text": "Prairie Wind Roofing",
+  "expected": "Construction"
+ },
+ {
+  "kind": "name",
+  "text": "Lakeshore Pizzeria",
+  "expected": "Restaurant"
+ },
+ {
+  "kind": "name",
+  "text": "Granite State Moving Co",
+  "expected": "Transportation"
+ },
+ {
+  "kind": "name",
+  "text": "Evergreen Pest Control",
+  "expected": "Other"
+ },
+ {
+  "kind": "name",
+  "text": "Northgate Veterinary Clinic",
+  "expected": "Healthcare"
+ },
+ {
+  "kind": "name",
+  "text": "Pinecrest Realty",
+  "expected": "Real Estate"
+ },
+ {
+  "kind": "name",
+  "text": "Summit Peak Fitness",
+  "expected": "Fitness/Recreation"
+ },
+ {
+  "kind": "name",
+  "text": "Redwood Auto Body",
+  "expected": "Auto"
+ },
+ {
+  "kind": "name",
+  "text": "Silverline Janitorial",
+  "expected": "Cleaning Services"
+ },
+ {
+  "kind": "name",
+  "text": "Cedar Hollow Brewing Co",
+  "expected": "Food/Beverage"
+ },
+ {
+  "kind": "name",
+  "text": "Quickbyte Computer Repair",
+  "expected": "Technology"
+ },
+ {
+  "kind": "name",
+  "text": "Tri-County Heating & Air",
+  "expected": "Construction"
+ },
+ {
+  "kind": "name",
+  "text": "Oakmont Insurance Agency",
+  "expected": "Insurance"
+ },
+ {
+  "kind": "name",
+  "text": "Starlight Motel",
+  "expected": "Hospitality"
+ },
+ {
+  "kind": "name",
+  "text": "Riverbend Bakery",
+  "expected": "Food/Beverage"
+ },
+ {
+  "kind": "name",
+  "text": "Tucson Taco House",
+  "expected": "Restaurant"
+ },
+ {
+  "kind": "name",
+  "text": "Pixel Perfect Software Solutions",
+  "expected": "Technology"
+ },
+ {
+  "kind": "name",
+  "text": "Precision CNC Machine Shop",
+  "expected": "Manufacturing"
+ },
+ {
+  "kind": "name",
+  "text": "Golden Gate Nail Lounge",
+  "expected": "Salon/Spa"
+ },
+ {
+  "kind": "name",
+  "text": "Heritage Funeral Home",
+  "expected": "Other"
+ },
+ {
+  "kind": "name",
+  "text": "Lone Star Towing",
+  "expected": "Auto"
+ },
+ {
+  "kind": "name",
+  "text": "Coastal Wine & Spirits",
+  "expected": "Food/Beverage"
+ },
+ {
+  "kind": "name",
+  "text": "Willow Creek Photography",
+  "expected": "Marketing/Media"
+ },
+ {
+  "kind": "name",
+  "text": "Apex Staffing Solutions",
+  "expected": "Professional Services"
+ },
+ {
+  "kind": "name",
+  "text": "Blue Ridge Landscaping",
+  "expected": "Construction"
+ },
+ {
+  "kind": "name",
+  "text": "Metro Self Storage",
+  "expected": "Real Estate"
+ },
+ {
+  "kind": "name",
+  "text": "First Baptist Church of Marion",
+  "expected": "Other"
+ },
+ {
+  "kind": "name",
+  "text": "Paws & Claws Grooming",
+  "expected": "Other"
+ },
+ {
+  "kind": "name",
+  "text": "Rapid Courier Express",
+  "expected": "Transportation"
+ },
+ {
+  "kind": "name",
+  "text": "Sterling Bookkeeping",
+  "expected": "Accounting"
+ },
+ {
+  "kind": "name",
+  "text": "Mountain View Chiropractic",
+  "expected": "Healthcare"
+ },
+ {
+  "kind": "name",
+  "text": "Dream Day Wedding Venue",
+  "expected": "Hospitality"
+ },
+ {
+  "kind": "name",
+  "text": "Allied Locksmith",
+  "expected": "Professional Services"
+ },
+ {
+  "kind": "name",
+  "text": "Sparkle Car Wash",
+  "expected": "Auto"
+ },
+ {
+  "kind": "name",
+  "text": "Cornerstone Property Management",
+  "expected": "Real Estate"
+ },
+ {
+  "kind": "name",
+  "text": "Bayou Seafood Grill",
+  "expected": "Restaurant"
+ },
+ {
+  "kind": "name",
+  "text": "Peak Performance Martial Arts",
+  "expected": "Fitness/Recreation"
+ },
+ {
+  "kind": "name",
+  "text": "Hometown Hardware",
+  "expected": "Retail"
+ },
+ {
+  "kind": "name",
+  "text": "Vista Optometry",
+  "expected": "Healthcare"
+ },
+ {
+  "kind": "name",
+  "text": "Quick Print & Copy",
+  "expected": "Marketing/Media"
+ },
+ {
+  "kind": "name",
+  "text": "Frontier Charter Bus Lines",
+  "expected": "Transportation"
+ },
+ {
+  "kind": "name",
+  "text": "Little Sprouts Daycare",
+  "expected": "Education"
+ },
+ {
+  "kind": "name",
+  "text": "Bella Vita Day Spa",
+  "expected": "Salon/Spa"
+ },
+ {
+  "kind": "name",
+  "text": "Ace Electric Company",
+  "expected": "Construction"
+ },
+ {
+  "kind": "name",
+  "text": "Acme Holdings LLC",
+  "expected": null
+ },
+ {
+  "kind": "name",
+  "text": "Apex Enterprises",
+  "expected": null
+ },
+ {
+  "kind": "name",
+  "text": "Premier Solutions Inc",
+  "expected": null
+ },
+ {
+  "kind": "name",
+  "text": "Blue Sky Ventures",
+  "expected": null
+ },
+ {
+  "kind": "name",
+  "text": "Johnson & Sons",
+  "expected": null
+ },
+ {
+  "kind": "name",
+  "text": "Smith Brothers LLC",
+  "expected": null
+ },
+ {
+  "kind": "name",
+  "text": "Pinnacle Group",
+  "expected": null
+ },
+ {
+  "kind": "name",
+  "text": "Liberty Partners",
+  "expected": null
+ },
+ {
+  "kind": "name",
+  "text": "Eagle Industries",
+  "expected": null
+ },
+ {
+  "kind": "name",
+  "text": "Global Reach Inc",
+  "expected": null
+ },
+ {
+  "kind": "name",
+  "text": "Nexus Corp",
+  "expected": null
+ },
+ {
+  "kind": "name",
+  "text": "A1 Services",
+  "expected": null
+ },
+ {
+  "kind": "name",
+  "text": "Triple J Enterprises",
+  "expected": null
+ },
+ {
+  "kind": "name",
+  "text": "Cornerstone Group LLC",
+  "expected": null
+ },
+ {
+  "kind": "name",
+  "text": "Harmony Co",
+  "expected": null
+ },
+ {
+  "kind": "name",
+  "text": "United Alliance",
+  "expected": null
+ },
+ {
+  "kind": "name",
+  "text": "Zenith Associates",
+  "expected": null
+ },
+ {
+  "kind": "name",
+  "text": "Keystone Holdings",
+  "expected": null
+ },
+ {
+  "kind": "name",
+  "text": "RJM Inc",
+  "expected": null
+ },
+ {
+  "kind": "name",
+  "text": "Omega Services Group",
+  "expected": null
+ },
+ {
+  "kind": "name",
+  "text": "Horizon Ventures LLC",
+  "expected": null
+ },
+ {
+  "kind": "name",
+  "text": "Bellwether Co",
+  "expected": null
+ },
+ {
+  "kind": "name",
+  "text": "DMC Enterprises",
+  "expected": null
+ },
+ {
+  "kind": "name",
+  "text": "The Garcia Company",
+  "expected": null
+ },
+ {
+  "kind": "name",
+  "text": "Fox Run Associates",
+  "expected": null
+ },
+ {
+  "kind": "name",
+  "text": "Baker Street Capital",
+  "expected": null
+ },
+ {
+  "kind": "name",
+  "text": "Carpenter Family Dental",
+  "expected": "Healthcare"
+ },
+ {
+  "kind": "name",
+  "text": "Miller Tax Service",
+  "expected": "Accounting"
+ },
+ {
+  "kind": "name",
+  "text": "Ford Street Dental",
+  "expected": "Healthcare"
+ },
+ {
+  "kind": "name",
+  "text": "Chase Plumbing",
+  "expected": "Construction"
+ },
+ {
+  "kind": "name",
+  "text": "Hunter Law Office",
+  "expected": "Legal"
+ },
+ {
+  "kind": "name",
+  "text": "Fisher Insurance Group",
+  "expected": "Insurance"
+ },
+ {
+  "kind": "name",
+  "text": "Cook Chiropractic",
+  "expected": "Healthcare"
+ },
+ {
+  "kind": "name",
+  "text": "Barber & Sons Construction",
+  "expected": "Construction"
+ },
+ {
+  "kind": "name",
+  "text": "Mason Accounting",
+  "expected": "Accounting"
+ },
+ {
+  "kind": "name",
+  "text": "Butler Auto Glass",
+  "expected": "Auto"
+ },
+ {
+  "kind": "name",
+  "text": "Shepherd Realty",
+  "expected": "Real Estate"
+ },
+ {
+  "kind": "name",
+  "text": "Taylor Mason",
+  "expected": null
+ },
+ {
+  "kind": "name",
+  "text": "Painter Street Church",
+  "expected": "Other"
+ },
+ {
+  "kind": "name",
+  "text": "Brewer Realty",
+  "expected": "Real Estate"
+ },
+ {
+  "kind": "name",
+  "text": "Hotel Street Law Firm",
+  "expected": "Legal"
+ },
+ {
+  "kind": "name",
+  "text": "Pizza Lane Insurance",
+  "expected": "Insurance"
+ },
+ {
+  "kind": "name",
+  "text": "Farmer Roofing",
+  "expected": "Construction"
+ },
+ {
+  "kind": "name",
+  "text": "Lumber Street Bakery",
+  "expected": "Food/Beverage"
+ },
+ {
+  "kind": "name",
+  "text": "Shoemaker Pediatrics",
+  "expected": "Healthcare"
+ },
+ {
+  "kind": "name",
+  "text": "Gardner Law",
+  "expected": "Legal"
+ },
+ {
+  "kind": "name",
+  "text": "Bank Street Pizza",
+  "expected": "Restaurant"
+ },
+ {
+  "kind": "name",
+  "text": "Carter Auto Insurance",
+  "expected": "Insurance"
+ },
+ {
+  "kind": "name",
+  "text": "Hardware Row Realty",
+  "expected": "Real Estate"
+ },
+ {
+  "kind": "name",
+  "text": "Wine Street Accounting",
+  "expected": "Accounting"
+ }
+]

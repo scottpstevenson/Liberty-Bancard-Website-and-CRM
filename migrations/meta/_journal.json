@@ -3262,6 +3262,13 @@
       "when": 1800400330079,
       "tag": "0469_recent_list_lookups",
       "breakpoints": true
+    },
+    {
+      "idx": 466,
+      "version": "7",
+      "when": 1800400330082,
+      "tag": "0472_business_industry",
+      "breakpoints": true
     }
   ]
 }

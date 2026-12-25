@@ -12114,3 +12114,55 @@ export const voiceCallEvents = pgTable("voice_call_events", {
   check("voice_call_events_state_check",sql`${t.callState} IN ('missed','voicemail','answered','unknown')`),
   check("voice_call_events_provider_check",sql`${t.provider} IN ('google_voice','ghl')`),
 ]);
+
+// Descriptive industry of a business, for every industry and state. Separate from outreach targeting: no program,
+// effective-vertical or recipient reader uses these tables. One current row per business; every change is kept in the history table.
+export const businessIndustries = pgTable("business_industries", {
+  businessId: integer("business_id").primaryKey().references(() => businesses.id, { onDelete: "cascade" }),
+  status: text("status").notNull(),
+  industry: text("industry"), specialty: text("specialty"),
+  source: text("source"), confidence: numeric("confidence", { precision: 4, scale: 3 }),
+  reasonCodes: jsonb("reason_codes").notNull().default([]),
+  evidence: jsonb("evidence").notNull().default([]),
+  evidenceHash: text("evidence_hash").notNull(), rulesVersion: integer("rules_version").notNull(),
+  /** 1 = website or Google category, 2 = linked contact with a label, 3 = linked contact only; null = name only, never sent to AI. */
+  aiPriority: integer("ai_priority"),
+  /** Hash of exactly what AI would be shown. The held step is asked again only when this changes. */
+  aiInputHash: text("ai_input_hash"),
+  heldAskedHash: text("held_asked_hash"), heldAttempts: integer("held_attempts").notNull().default(0), heldDone: boolean("held_done").notNull().default(false),
+  siteDomain: text("site_domain"), siteState: text("site_state"), siteTypes: text("site_types"), siteContentHash: text("site_content_hash"),
+  siteAttempts: integer("site_attempts").notNull().default(0), siteCheckedAt: timestamp("site_checked_at", { withTimezone: true }),
+  /** Last AI answer that passed the checks: step, industry, confidence, quote, model, domain. */
+  aiAnswer: jsonb("ai_answer"),
+  decidedBy: text("decided_by"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  index("business_industries_ai_queue_idx").on(t.aiPriority, t.businessId).where(sql`status IN ('unresolved','no_evidence') AND ai_priority IS NOT NULL`),
+  index("business_industries_industry_idx").on(t.industry, t.businessId).where(sql`status='assigned'`),
+  check("business_industries_status_check", sql`status IN ('assigned','held','unresolved','no_evidence')`),
+  check("business_industries_assigned_check", sql`(status='assigned')=(industry IS NOT NULL) AND (status<>'assigned' OR (source IS NOT NULL AND confidence IS NOT NULL))`),
+]);
+export const businessIndustryHistory = pgTable("business_industry_history", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  businessId: integer("business_id").notNull(),
+  before: jsonb("before"), after: jsonb("after").notNull(),
+  actor: text("actor").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [index("business_industry_history_business_idx").on(t.businessId, t.id)]);
+
+// Spending ledger for industry AI requests. The worst case is reserved before a request leaves; an unclear result keeps it as spent.
+export const industryAiRequests = pgTable("industry_ai_requests", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  step: text("step").notNull(), model: text("model").notNull(), businessCount: integer("business_count").notNull(),
+  state: text("state").notNull().default("reserved"),
+  reservedMicros: bigint("reserved_micros", { mode: "number" }).notNull(), settledMicros: bigint("settled_micros", { mode: "number" }),
+  promptTokens: integer("prompt_tokens"), cachedTokens: integer("cached_tokens"), completionTokens: integer("completion_tokens"),
+  errorCode: text("error_code"), providerReference: text("provider_reference"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(), completedAt: timestamp("completed_at", { withTimezone: true }),
+}, t => [
+  index("industry_ai_requests_created_idx").on(t.createdAt),
+  check("industry_ai_requests_step_check", sql`step IN ('held','website')`),
+  check("industry_ai_requests_state_check", sql`state IN ('reserved','settled','released','unclear')`),
+  check("industry_ai_requests_amount_check", sql`reserved_micros>0 AND (settled_micros IS NULL OR settled_micros>=0)`),
+]);
