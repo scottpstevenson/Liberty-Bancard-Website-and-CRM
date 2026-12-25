@@ -36,6 +36,7 @@ export const NATIONWIDE_REASONS: Record<string, string> = {
   not_linked: "Not linked to a business yet",
   state_unknown: "The state is not known",
   industry_missing: "The industry is not known",
+  label_not_in_outreach: "The industry has a live email sequence, but outreach does not use the new industry labels yet",
   no_sequence: "No email sequence is live for this industry",
   shared_inbox: "Shared inbox such as info@. Held until a shared inbox rule is chosen",
   catch_all: "The company accepts all mail, so the address cannot be confirmed",
@@ -59,7 +60,8 @@ export async function nationwideReadiness() {
         WHEN region IS NULL THEN 'state_unknown'
         WHEN industry IS NULL THEN 'industry_missing'
         WHEN checked IS NULL THEN 'not_checked'
-        WHEN has_sequence IS NOT TRUE THEN 'no_sequence'
+        WHEN NOT has_sequence AND industry_has_sequence THEN 'label_not_in_outreach'
+        WHEN NOT has_sequence THEN 'no_sequence'
       END AS reason FROM leads)
     SELECT GROUPING(region,industry)::int AS level,GROUPING(reason)::int AS all_reasons,region,industry,reason,count(*)::int AS leads,
       count(*) FILTER(WHERE address IS NOT NULL AND first_for_address)::int AS emails,count(DISTINCT linked_business)::int AS businesses,

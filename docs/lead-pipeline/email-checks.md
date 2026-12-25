@@ -58,6 +58,10 @@ Suggested first use: 100 per run and 100 per day, then look at the results.
 | 8 | Linked business, shared inbox | Only with `includeSharedInboxes` |
 | 9, 10 | Not linked to a business (10 = shared inbox) | No, estimate only |
 
+"Industry known" means outreach's own industry or, when that is empty, the saved label in `business_industries`. Within a
+group, leads outreach can already use go first, then industries that have a live sequence, then the rest. Outreach itself does
+not read the saved labels, so such a lead is never counted as ready: its reason is `label_not_in_outreach` or `no_sequence`.
+
 Within a group, domains with no mail record go last. The same address on several contacts is checked once.
 
 Never bought: opted out, do not contact, complaint, bounced, on the consent suppression list, existing customer or open deal, active sales pipeline, already sent the cold emails, test or unconfirmed record, archived contact, closed business, state licence list source, outside the US, contact and business in different states, noreply-type mailbox, dead or throwaway domain, any current result, an unknown answer in the last 30 days, or a check still in progress. One such fact on any copy of an address, archived copies included, holds every copy.

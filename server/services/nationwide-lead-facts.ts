@@ -26,6 +26,9 @@ const stateMap = sql.raw(`'${JSON.stringify(usStates)}'::jsonb`);
  * `blocked`  first plain reason that rules the lead out whatever its email check says
  * `checked`  what is already known about the address (null: nothing current, so it could be checked)
  * `grp`      best-first group, 1 is best (see EMAIL_CHECK_GROUPS)
+ * `industry`          the industry outreach uses, else the saved industry label (business_industries)
+ * `has_sequence`      outreach itself would match this lead to a live sequence today
+ * `industry_has_sequence`  a live sequence exists for `industry`, even if outreach does not read the saved label yet
  */
 export function nationwideLeadsCte(input: { ttlDays: number; contactId?: number }): SQL {
   const mine = input.contactId === undefined ? null
@@ -112,13 +115,16 @@ export function nationwideLeadsCte(input: { ttlDays: number; contactId?: number 
           WHERE deal_contact.business_id=b.id AND lower(deal.stage) NOT IN ('lost','closed lost','disqualified'))) AS customer,
       EXISTS(SELECT 1 FROM sdr_merchants m WHERE m.business_id=b.id AND m.do_not_contact_flag) AS opted_out,
       ${businessHasDbprLineageSql(sql`b.id`)} AS licence_source,b.website_domain,
-      ${sql.raw(effectiveBusinessVerticalSql("b"))} AS industry
-    FROM businesses b WHERE b.id IN (SELECT linked_business FROM scope WHERE linked_business IS NOT NULL)
+      ${sql.raw(effectiveBusinessVerticalSql("b"))} AS outreach_industry,
+      COALESCE(${sql.raw(contactTargetVerticalSql("label.industry"))},CASE WHEN label.industry='Other' THEN label.specialty ELSE label.industry END) AS saved_industry
+    FROM businesses b LEFT JOIN business_industries label ON label.business_id=b.id AND label.status='assigned'
+    WHERE b.id IN (SELECT linked_business FROM scope WHERE linked_business IS NOT NULL)
   ),
   described AS (
     SELECT s.id,s.business_id,s.linked_business,s.address,s.token,s.generation,b.id IS NOT NULL AS linked,
       COALESCE(b.region,CASE WHEN b.id IS NULL OR b.state_missing THEN s.contact_region END) AS region,
-      CASE WHEN b.id IS NULL THEN s.contact_industry ELSE b.industry END AS industry,
+      CASE WHEN b.id IS NULL THEN s.contact_industry ELSE b.outreach_industry END AS outreach_industry,
+      CASE WHEN b.id IS NULL THEN s.contact_industry ELSE COALESCE(b.outreach_industry,b.saved_industry) END AS industry,
       ${sql.raw(mailboxKindSql("s.address", "COALESCE(b.website_domain,s.website)"))} AS kind,
       COALESCE(pf.status='a_only',FALSE) AS weak_domain,
       CASE
@@ -166,7 +172,8 @@ export function nationwideLeadsCte(input: { ttlDays: number; contactId?: number 
       END AS grp FROM described d
   ),
   leads AS (
-    SELECT g.*,industry IN (SELECT vertical FROM bound_verticals) AS has_sequence,
+    SELECT g.*,COALESCE(outreach_industry IN (SELECT vertical FROM bound_verticals),FALSE) AS has_sequence,
+      COALESCE(industry IN (SELECT vertical FROM bound_verticals),FALSE) AS industry_has_sequence,
       -- The same address on several contacts is one check and one lead: the best-placed contact keeps it.
       address IS NULL OR row_number() OVER (PARTITION BY address ORDER BY blocked IS NOT NULL,grp,id)=1 AS first_for_address
     FROM grouped g

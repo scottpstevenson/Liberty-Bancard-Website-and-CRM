@@ -176,7 +176,7 @@ export async function runNationwideEmailChecks(input: { startedBy: string }, dep
     const lineup = Math.ceil(Math.min(creditLimit, dayLeft) * 1.25) + 10;
     const leads = rows(await db.execute(sql`WITH ${nationwideLeadsCte({ ttlDays })}
       SELECT id,linked_business,token,generation FROM leads WHERE ${checkableLead} AND grp<=${maxGroup}
-      ORDER BY grp,weak_domain,id LIMIT ${lineup}`));
+      ORDER BY grp,weak_domain,has_sequence DESC,industry_has_sequence DESC,id LIMIT ${lineup}`));
     const deadline = Date.now() + RUN_TIME_LIMIT_MS;
     const lane = {
       selectCurrent: (contactId: number, tokenHash: string, tx?: any) => stillCheckable(contactId, tokenHash, ttlDays, maxGroup, tx),

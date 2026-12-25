@@ -6,11 +6,13 @@ import { applyCertificationProviderDenyBoundary, getBlockedCertificationNetworkA
 await assertDisposableTestInfrastructure({ operation: "nationwide email checks" });
 process.env.VG_PROVIDER_DENY_MODE = "1";
 applyCertificationProviderDenyBoundary({ fatal: true });
-const { pool } = await import("../../server/db");
+const { db, pool } = await import("../../server/db");
 const { labelZeroBounceResult, mailboxKind, mailboxKindSql } = await import("../../shared/email-check-labels");
 const checks = await import("../../server/services/nationwide-email-checks");
 const control = await import("../../server/services/provider-readiness-control");
 const { nationwideReadiness } = await import("../../server/services/nationwide-readiness");
+const { nationwideLeadsCte } = await import("../../server/services/nationwide-lead-facts");
+const { sql } = await import("drizzle-orm");
 const q = async (text: string, values: unknown[] = []) => (await pool.query(text, values)).rows;
 const token = (email: string) => createHash("sha256").update(email.trim().toLowerCase()).digest("hex");
 
@@ -131,6 +133,28 @@ try {
     [[1, 1, 1], [2, 1, 1], [3, 1, 1], [4, 1, 1], [7, 1, 1], [8, 1, 1], [9, 1, 1]]);
   assert.equal(estimate.payableNow.emails, 5, "shared and unlinked addresses are priced but not payable");
 
+  // A saved industry label moves a lead up, but never makes it ready: outreach does not read those labels.
+  const label = async (contactId: number, industry: string | null, specialty: string | null = null, status = "assigned") => {
+    const [{ business_id }] = await q(`SELECT business_id FROM contacts WHERE id=$1`, [contactId]);
+    await q(`INSERT INTO business_industries(business_id,status,industry,specialty,source,confidence,evidence_hash,rules_version)
+      VALUES($1,$2,$3,$4,'google_category',0.9,'test',1) ON CONFLICT (business_id) DO UPDATE SET status=$2,industry=$3,specialty=$4`,
+      [business_id, status, industry, specialty]);
+  };
+  const place = async (contactId: number) => (await db.execute(
+    sql`WITH ${nationwideLeadsCte({ ttlDays: 180, contactId })} SELECT grp,industry,has_sequence,industry_has_sequence FROM leads WHERE id=${contactId}`) as any).rows[0];
+  const seen = async (contactId: number) => { const p = await place(contactId); return [p.grp, p.industry, p.has_sequence, p.industry_has_sequence]; };
+  assert.deepEqual(await seen(ids.noIndustry), [4, null, false, false]);
+  await label(ids.noIndustry, "Auto");
+  assert.deepEqual(await seen(ids.noIndustry), [1, "Automotive", false, true], "the saved label uses the outreach name");
+  await label(ids.noIndustry, "Legal");
+  assert.deepEqual(await seen(ids.noIndustry), [1, "Legal", false, false]);
+  await label(ids.noIndustry, "Other", "Agriculture");
+  assert.deepEqual(await seen(ids.noIndustry), [1, "Agriculture", false, false]);
+  await label(ids.noIndustry, null, null, "held");
+  assert.deepEqual(await seen(ids.noIndustry), [4, null, false, false], "a held label is not a known industry");
+  await label(ids.website, "Legal");
+  assert.deepEqual(await seen(ids.website), [1, "Automotive", true, true], "the industry outreach uses comes first");
+
   // Per-run limit, best first.
   await open({ perRunCredits: 2 });
   const first = await run();
@@ -214,6 +238,19 @@ try {
     assert.equal((await q(`SELECT count(*)::int n FROM provider_operations op JOIN contacts c ON op.target_fingerprint=encode(sha256(convert_to(lower(trim(c.email)),'UTF8')),'hex') WHERE c.id=$1`, [id]))[0].n, 0, `${reason} is never bought`);
   assert.equal((await q(`SELECT count(*)::int n FROM (SELECT target_fingerprint FROM provider_operations WHERE state='completed' GROUP BY 1 HAVING count(*)>1) d`))[0].n, 0, "no address was bought twice");
 
+  // Inside a group, leads outreach can already use go first, then industries with a live sequence, then the rest.
+  await clearDay();
+  const legal = await lead({ email: "z1@many.test", vertical: null }), auto = await lead({ email: "z2@many.test", vertical: null });
+  await lead({ email: "z3@many.test" });
+  await label(legal, "Legal"); await label(auto, "Auto");
+  for (const expected of ["z3@many.test", "z2@many.test", "z1@many.test"]) {
+    await open({ perRunCredits: 1 });
+    await run();
+    // Leads left over from the outage above are in the same group and equal to z3, so they are used up first.
+    while (bought[0]?.startsWith("down") || bought[0]?.startsWith("p")) await run();
+    assert.deepEqual(bought, [expected]);
+  }
+
   // Readiness covers every state, and every lead has one plain reason.
   const report = await nationwideReadiness();
   const [{ total }] = await q(`SELECT count(*)::int total FROM contacts WHERE archived_at IS NULL`);
@@ -229,6 +266,8 @@ try {
   assert.ok(why.has("shared_inbox") && why.has("catch_all") && why.has("unknown"));
   const cell = (state: string) => report.cells.find(c => c.state === state && c.industry === "Automotive")!;
   assert.deepEqual([cell("NY").ready, cell("CA").ready, cell("OH").ready], [1, 1, 1], "leads outside Florida can be ready");
+  assert.equal(why.get("label_not_in_outreach")!.leads, 1, "a passed address with only a saved label is not called ready");
+  assert.equal(why.get("no_sequence")!.leads, 1);
   assert.ok(report.reasons.every(r => /^[A-Z]/.test(r.label) && !r.label.includes("_")));
   assert.equal(getBlockedCertificationNetworkAttemptCount(), 0);
   console.log("Nationwide email checks: order, limits, no repeat payment, exclusions, stop switch and readiness PASS");
