@@ -56,7 +56,7 @@ export default function MyEarnings() {
     queryKey: ["/api/payouts/my"],
     queryFn:async({signal})=>{
       const response=await fetch("/api/payouts/my",{credentials:"include",signal});
-      if(!response.ok)throw new Error("Your payout ledger is unavailable");
+      if(!response.ok)throw new Error("Your payouts could not be loaded");
       const data=await response.json();
       if(!Array.isArray(data) || data.some(p=>typeof p.agentShare!=="string" || !/^[-+]?\d+(\.\d+)?$/.test(p.agentShare.trim()) || !Number.isFinite(Number(p.agentShare)) || !["pending","approved","paid"].includes(p.status)))
         throw new Error("Payout amount observation incomplete");
