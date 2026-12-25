@@ -43,6 +43,7 @@ export const priorityCase = `case
  when work_kind='task' then 'follow_up'
  when reason='customer or deal' then 'hold'
  when verified and (email_points>0 or phone_points>0) then 'ready'
+ when verified and checkable then 'check_email'
  else 'research' end`;
 
 export async function readPriority(id:number){

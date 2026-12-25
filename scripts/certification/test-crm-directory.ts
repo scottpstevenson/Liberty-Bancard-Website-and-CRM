@@ -40,7 +40,8 @@ try {
   assert.equal((await current()).action,'respond');
   await pool.query(`insert into audit_logs values('sales_inbox_reply_sent','{"sourceMessage":"receipt"}')`);
   assert.equal((await current()).action,'ready');
-  assert(all.every(r=>r.score===0 && r.volume_points===0 && r.industry_points===0));
+  assert(all.find(r=>r.pick).score>0);
+  assert(all.every(r=>r.score>=0 && r.score<=100 && r.volume_points===0 && r.industry_points===0));
   assert.equal(all.filter(r=>r.queue==="match review").length,2);
   assert(!all.some(r=>r.pick && r.reason!=="reviewable"));
   assert.equal(await saveDirectory(pool,true),false);
@@ -172,5 +173,25 @@ try {
   await pool.query("update contacts set email='alison@rival.com' where id=60");
   await saveDirectory(pool);
   assert.equal((await affiliations())[0].parent_key,null);
+  await pool.query(`
+    insert into businesses(id,canonical_name,street_address,city,state) values(500,'Local Store','100 Main St','Miami','FL');
+    insert into contacts(id,business_id,company_name,title,address,city,state,email,email_status,email_validation_updated_at)
+    select n,500,'Local Store','Owner',case n when 503 then '102 Main St' when 504 then '100 Main St Suite 2'
+      when 502 then '100 Main St, Miami, FL 33101' else '100 Main Street' end,'Miami','Florida',
+      case n when 501 then 'owner501@gmail.com' when 502 then 'info@store.test' when 507 then null else n||'@store.test' end,
+      'valid',case n when 505 then now()-interval '100 days' when 506 then null else now() end from generate_series(501,510) n;
+    insert into contact_business_link_decisions select n,500,'verified',null from generate_series(501,510) n;
+    update contacts set phone='(305) 234-6678',email_status=null where id=508;
+    update contacts set bounced_at=now() where id=509;
+    update contacts set do_not_contact=true where id=510;
+  `);
+  await saveDirectory(pool);
+  const batch=(await scores()).filter(r=>r.kind==='contact' && r.source_id>=501);
+  assert.deepEqual(batch.map(r=>r.action),['ready','ready','hold','hold','check_email','check_email','research','ready','hold','hold']);
+  assert(batch.every(r=>!r.pick));
+  await pool.query("update businesses set main_phone='305-234-9876' where id=500");
+  await saveDirectory(pool);
+  const mainLine=(await scores()).find(r=>r.kind==='contact' && r.source_id===507);
+  assert.equal(mainLine.action,'ready');assert.equal(mainLine.phone_points,5);
   console.log("Directory coverage, matching, holds, consent, locks, repeat refresh and rollback passed");
 } finally {await pool.end();}

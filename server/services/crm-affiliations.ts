@@ -1,9 +1,10 @@
+import {stateKey,streetKey} from "./directory-evidence";
 // This projection never supplies a commercial decision, a location for marketing,
 // a score or consent. Keep the directory's original location evidence intact.
 export const createAffiliations = String.raw`
 create materialized view public.crm_affiliations_v1 as
 with companies as materialized (
- select id,canonical_name,lower(trim(city)) town,upper(trim(state)) st,
+ select id,canonical_name,lower(trim(city)) town,${stateKey("state")} st,
    nullif(regexp_replace(lower(canonical_name),'[^a-z0-9]','','g'),'') nm,
    nullif(regexp_replace(regexp_replace(lower(trim(website_domain)),'^(https?://)?(www[.])?',''),'[/:?#].*$',''),'') host,
    coalesce(do_not_visit,false) restricted,google_place_id,street_address,main_phone
@@ -13,24 +14,23 @@ with companies as materialized (
  from companies where host like '%.%' group by host
  having count(distinct nm)=1 and count(nm)=count(*) and not bool_or(restricted)
 ), people as materialized (
- select c.id,c.business_id,c.archived_at is null and c.record_class='production' and
-   lower(split_part(trim(c.email),'@',2))=regexp_replace(regexp_replace(lower(trim(c.website)),'^(https?://)?(www[.])?',''),'[/:?#].*$','') and
-   lower(trim(c.email)) ~ '^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$' current_record,d.company_id,d.suggested_id,d.decision,d.live,d.domain_match,d.name_match,d.shared_email_group,
+ select c.id,c.business_id,c.archived_at is null and c.record_class='production' current_record,d.company_id,d.suggested_id,d.decision,d.live,d.domain_match,d.name_match,d.shared_email_group,
    lower(trim(c.email)) addr,lower(split_part(trim(c.email),'@',2)) host,
    nullif(regexp_replace(lower(c.company_name),'[^a-z0-9]','','g'),'') nm,
-   lower(trim(c.city)) town,upper(trim(c.state)) st,
+   lower(trim(c.city)) town,${stateKey("c.state")} st,
    lower(trim(concat_ws(' ',c.first_name,c.last_name))) person,
-   nullif(regexp_replace(lower(c.address),'[^a-z0-9]','','g'),'') street,
+   nullif(regexp_replace(${streetKey('c.address','c.city','c.state')},'[^a-z0-9]','','g'),'') street,
    regexp_replace(regexp_replace(c.phone,'[^0-9]','','g'),'^1([0-9]{10})$','\1') phone
  from crm_directory_v2 d join contacts c on c.id=d.source_id where d.kind='contact'
 ), rivals as materialized (
  select distinct p.id from people p join contact_business_link_candidates k on k.contact_id=p.id
- left join companies b on b.id=k.business_id where (p.nm,p.host) is distinct from (b.nm,b.host)
+ left join companies b on b.id=k.business_id where k.business_id is distinct from p.company_id and (p.nm,p.host) is distinct from (b.nm,b.host)
 ), screened as materialized (
  select p.*,b.label,b.place,
  case when p.live is not true or p.current_record is not true or staff.source_id is not null then 'excluded'
  when p.decision in ('conflict','ambiguous') or pending.contact_id is not null then 'location or review hold'
  when v.contact_id is not null and (v.decision is distinct from 'verified' or v.business_id is distinct from p.business_id) then 'prior decision'
+ when r.id is not null then 'competing business'
  when p.domain_match is not true or p.host ~ '(^|[.])(yahoo[.]co[.]uk|me[.]com|proton(mail)?[.](com|me)|mail[.]com|comcast[.]net|att[.]net|bellsouth[.]net|verizon[.]net|msn[.]com|googlemail[.]com|cox[.]net|sbcglobal[.]net|godaddysites[.]com|wix[.]com|outlook[.]com|gmail[.]com)$' then 'corporate domain needed'
  when p.name_match is not true or p.shared_email_group is not null or length(p.person)<3 then 'personal mailbox needed'
  when b.nm is null or length(p.nm)<4 then 'shared or unknown company'
@@ -51,12 +51,12 @@ with companies as materialized (
  then s.nm||'@'||s.host end parent_key
  from screened s left join peers using(nm,host)
 ), sites as materialized (
- select b.id bid,l.id lid,b.nm,b.host,lower(trim(l.city)) town,upper(trim(l.state)) st,
-   regexp_replace(lower(l.street_address),'[^a-z0-9]','','g') street,
+ select b.id bid,l.id lid,b.nm,b.host,lower(trim(l.city)) town,${stateKey("l.state")} st,
+   regexp_replace(${streetKey('l.street_address','l.city','l.state')},'[^a-z0-9]','','g') street,
    regexp_replace(regexp_replace(l.phone,'[^0-9]','','g'),'^1([0-9]{10})$','\1') phone,l.google_place_id place
  from business_locations l join companies b on b.id=l.business_id where not b.restricted
  union all
- select id,null,nm,host,town,st,regexp_replace(lower(street_address),'[^a-z0-9]','','g'),
+ select id,null,nm,host,town,st,regexp_replace(${streetKey('street_address','town','st')},'[^a-z0-9]','','g'),
    regexp_replace(regexp_replace(main_phone,'[^0-9]','','g'),'^1([0-9]{10})$','\1'),google_place_id
  from companies where not restricted
 ), places as (

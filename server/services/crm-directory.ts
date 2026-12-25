@@ -1,3 +1,4 @@
+import {stateKey,streetKey,usableEmail,usablePhone} from "./directory-evidence";
 import {noWork,openWork} from "./sales-priority";
 import { createAffiliations } from "./crm-affiliations";
 import { createMerchants } from "./merchant-opportunities";
@@ -19,11 +20,12 @@ with registry as materialized (
  (c.archived_at is null
  and c.record_class='production' and not ${syntheticQaIdentitySql("c")}
  and not exists(select 1 from staff_test_records t where t.source_kind='contact' and t.source_id=c.id::text)) live,
- nullif(lower(trim(c.address)),'') street,
+ ${streetKey("c.address","c.city","c.state")} street,
+ (${usableEmail("c.email")} or (coalesce(c.phone_type,'') !~* 'fax|invalid|disconnected|do.not.call' and ${usablePhone("c.phone")})) channel,
  nullif(lower(trim(c.city)),'') town,
  nullif(regexp_replace(regexp_replace(lower(trim(website)),'^(https?://)?(www[.])?',''),'[/:?#].*$',''),'') site,
  nullif(regexp_replace(lower(company_name),'[^a-z0-9]','','g'),'') nm,lower(trim(email)) addr,lower(split_part(trim(email),'@',2)) mail,(title ~* '\m(owner|founder|president|ceo|cfo|chief executive officer|chief financial officer|controller|managing partner|finance director|proprietor)\M'
- and title !~* '\m(assistant|former|vice|retired|product owner|project owner)\M') leader,upper(trim(state)) st,lower(trim(vertical)) industry,first_name,last_name,title, coalesce(c.existing_merchant_customer,false)
+ and title !~* '\m(assistant|former|vice|retired|product owner|project owner)\M') leader,${stateKey("c.state")} st,lower(trim(vertical)) industry,first_name,last_name,title, coalesce(c.existing_merchant_customer,false)
  or lower(coalesce(c.status,'')) in ('customer','client','won','inactive','merged')
  or c.id in(select contact_id from deals where contact_id is not null
  and coalesce(lower(stage),'') not in ('lost','closed lost','disqualified')) customer,coalesce(c.do_not_contact,false)
@@ -39,11 +41,12 @@ with registry as materialized (
  or coalesce(c.unsubscribe_status,'')='unsubscribed'
  or coalesce(c.complaint_status,'')='reported' flagged from contacts c),
 biz as materialized (select b.id,r.vertical registry_vertical,coalesce(do_not_visit,false) restricted,record_class,record_class in ('canonical','production') real_row,
- coalesce(nullif(lower(trim(street_address)),''),nullif(r.street,'')) street,
+ ${streetKey("coalesce(nullif(trim(b.street_address),''),r.street)","b.city","b.state")} street,
+ ${usablePhone("b.main_phone")} main_line,
  nullif(lower(trim(city)),'') town,
  nullif(trim(google_place_id),'') place_id,
  nullif(regexp_replace(regexp_replace(lower(trim(website_domain)),'^(https?://)?(www[.])?',''),'[/:?#].*$',''),'') site,
- nullif(regexp_replace(lower(canonical_name),'[^a-z0-9]','','g'),'') nm,upper(trim(state)) st from businesses b left join registry r on r.business_id=b.id) , blocked as (select distinct lower(trim(cs.normalized_email)) addr from consent_subjects cs left join consent_subject_global_suppressions gs on gs.subject_id=cs.id
+ nullif(regexp_replace(lower(canonical_name),'[^a-z0-9]','','g'),'') nm,${stateKey("b.state")} st from businesses b left join registry r on r.business_id=b.id) , blocked as (select distinct lower(trim(cs.normalized_email)) addr from consent_subjects cs left join consent_subject_global_suppressions gs on gs.subject_id=cs.id
  and gs.is_suppressed left join consent_subject_channel_states es on es.subject_id=cs.id
  and es.channel='email'
  and es.permission_state in ('withdrawn','suppressed') where gs.subject_id is not null
@@ -125,9 +128,9 @@ resolved as (
  when customer or (site is not null and known) then 'customer or deal'
  when decision in ('conflict','ambiguous') then decision
  when repeats>1 and addr<>'' then 'shared address'
- when aligned is not true or nm is null then 'insufficient evidence'
+ when channel is not true and main_line is not true then 'insufficient evidence'
  else 'reviewable' end reason
- from matches
+ from matches m left join (select id as line_id,main_line from locations) lines on lines.line_id=case m.decision when 'existing' then m.existing when 'exact location' then m.candidate when 'corroborated' then m.local_id end
 ),
 identities as (
  select *,coalesce('business:'||company_id,
@@ -153,17 +156,17 @@ best as (
 select 'contact'::text kind,id source_id,record_class,archived,live,root representative_id,org,
  company_id,case when decision='review' then suggestion end suggested_id,decision,reason,score,
  coalesce(leader,false) leadership,coalesce(named,false) name_match,coalesce(aligned,false) domain_match,
- reason='reviewable' and org_rank=1 company_pick,reason='reviewable' and site_rank=1 site_pick,
+ reason='reviewable' and org_rank=1 company_pick,reason='reviewable' and site is not null and site_rank=1 site_pick,
  case when reason='reviewable' and org_rank=1 then id end primary_contact,
  case when live and repeats>1 then address_group end shared_email_group,
- 4 rule_version,transaction_timestamp() scored_at,null::text registry_vertical,business_id direct_business_id,
+ 5 rule_version,transaction_timestamp() scored_at,null::text registry_vertical,business_id direct_business_id,
  decision in ('exact location','corroborated') or (decision='existing' and verified_link) location_verified
 from ranked
 union all
 select 'business',id,record_class,false,real_row,root,'business:'||root,root,null,
  case when root=id then 'distinct' else 'same location' end,
  case when not real_row then 'excluded' when contact is null then 'no reviewable contact' else 'has primary' end,
- coalesce(best_score,0),null,null,null,false,false,contact,null,4,transaction_timestamp(),registry_vertical,null::integer,false
+ coalesce(best_score,0),null,null,null,false,false,contact,null,5,transaction_timestamp(),registry_vertical,null::integer,false
 from locations left join best on company_id=root
 `;
 

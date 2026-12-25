@@ -20,15 +20,15 @@ import {plainLabel} from "@/lib/plain-label";
 const base="/api/admin/crm-directory";
 /** Priorities rebuild every night, so more than 30 hours means one was missed. */
 const isOverADayOld=(saved:string|null|undefined)=>!!saved&&Date.now()-new Date(saved).getTime()>30*3_600_000;
-const queues={work:"Requests and commitments",ready:"Ready for review",ranked:"Best contact per website",leaders:"Named leaders",alternatives:"Other contacts",matching:"Matches to review",missing:"Businesses needing contacts",companies:"All businesses",contacts:"All contacts"};
-const fields=["businesses","contacts","uncovered","reviewable","picks","leaders","strong","volumes","validated"] as const;
+const queues={work:"Requests and commitments",ready:"Ready for review",check_email:"Needs email check",research:"Needs research",ranked:"Best contact per website",leaders:"Named leaders",alternatives:"Other contacts",matching:"Matches to review",missing:"Businesses needing contacts",companies:"All businesses",contacts:"All contacts"};
+const fields=["businesses","contacts","uncovered","reviewable","picks","leaders","strong","checks","volumes","validated"] as const;
 type Metric=typeof fields[number];
 type Group=Record<Metric,string>&{industry:string;region:string;saved:string};
-const factors={volume_points:"Monthly volume",role_points:"Decision role",industry_points:"Industry",ownership_points:"Independent",site_points:"Recent site evidence",email_points:"Recent email validation",address_points:"Location",phone_points:"Direct phone"};
+const factors={volume_points:"Monthly volume",role_points:"Decision role",industry_points:"Industry",ownership_points:"Independent",site_points:"Recent site evidence",email_points:"Recent email validation",address_points:"Location",phone_points:"Phone"};
 type Merchant=Record<keyof typeof factors,number>&{
   source_id:number;kind:string;company_id:number|null;best_contact:number|null;company:string;host:string;
   region:string;industry:string;industry_source:string;person:string;title:string;phone:string;main_phone:string;decision:string;reason:string;
-  action:string;action_owner:string|null;due_at:string|null;action_reason:string;identity_score:number;queue:string;volume:string;basis:string;email_status:string;
+  score:number;action:string;action_owner:string|null;due_at:string|null;action_reason:string;identity_score:number;queue:string;volume:string;basis:string;email_status:string;
   evidence_at:string;email_validation_updated_at:string;last_contacted_at:string;last_contact_channel:string;call_attempts:number;suggested_id:number|null;
 };
 type ResponseData={ready:boolean;groups:Group[];items:Merchant[];freshness?:DirectoryFreshness};
@@ -56,8 +56,9 @@ function Entry({x}:{x:Merchant}){
   const ownerName=useOwnerNames();
   const id=x.kind==="contact"?x.source_id:x.best_contact;
   const facts:[string,string][]=[
+    ["Evidence score",String(x.score)+" / 100"],
     ["Website",x.host||NOT_RECORDED],
-    ["Phone",x.phone||x.main_phone?formatPhone(x.phone||x.main_phone):NOT_RECORDED],
+    ["Phone",x.phone_points===5?formatPhone(x.main_phone):x.phone?formatPhone(x.phone):NOT_RECORDED],
     ["Monthly volume",x.volume?x.volume+(x.basis&&x.basis!=="Recorded"?` (${x.basis.replace(" · ",", ").toLowerCase()} confidence)`:""):NOT_RECORDED],
     ["Payment needs to ask about",payments(x.industry)],
     ["Industry comes from",(x.industry_source||NOT_RECORDED).replace(" · ",", ")],
@@ -68,7 +69,7 @@ function Entry({x}:{x:Merchant}){
   ];
   return <details className="group border-t">
     <summary className="grid min-h-14 cursor-pointer grid-cols-[6rem_1fr] items-center gap-x-3 px-3 py-2 hover:bg-muted/50 md:grid-cols-[6rem_2fr_1.3fr_1.6fr]">
-      <strong className="rounded-lg bg-accent p-2 text-center text-xs text-accent-foreground">{nextActionLabel(x.action)}</strong>
+      <strong className="rounded-lg bg-accent p-2 text-center text-xs text-accent-foreground">{nextActionLabel(x.action)}{x.score>0&&<span className="block text-xs">{x.score}/100</span>}</strong>
       <div className="min-w-0"><strong className="block break-words md:truncate">{x.company||x.host||"Unnamed record"}</strong><p className="text-muted-foreground md:truncate">{x.person||"No contact chosen"}{x.title?`, ${x.title}`:""}</p></div>
       <div className="col-start-2 text-muted-foreground md:col-auto">{known(x.industry,"Industry not recorded")}, {known(x.region,"state not recorded")}</div>
       <div className="col-start-2 md:col-auto">{guidance(x)}</div>
@@ -107,7 +108,7 @@ export default function MerchantOpportunities(){
   const control="h-11 min-w-0 max-w-full rounded-md border bg-background px-3 text-base md:h-9 md:text-sm";
   const filtered=Boolean(filter.industry||filter.region||filter.search);
   // On a phone the counts follow the list, so the businesses to call come first.
-  const totals=(show:string)=><dl className={"flex flex-wrap gap-x-6 gap-y-1 "+show}>{([["picks","websites with a contact"],["leaders","named leaders"],["strong","ready for review"],["uncovered","businesses needing a contact"]] as const).map(([k,v])=>
+  const totals=(show:string)=><dl className={"flex flex-wrap gap-x-6 gap-y-1 "+show}>{([["picks","websites with a contact"],["leaders","named leaders"],["strong","ready for review"],["checks","need an email check"],["uncovered","businesses needing a contact"]] as const).map(([k,v])=>
         <div key={k} className="flex items-baseline gap-1.5"><dt className="order-2 text-muted-foreground">{v}</dt><dd className="text-base font-semibold tabular-nums">{fmt(sum(scope,k))}</dd></div>)}</dl>;
   return <CrmPage className="space-y-4 text-sm">
     <header className="flex flex-wrap items-center justify-between gap-3"><div className="min-w-0"><PageTitle className="text-2xl font-semibold">Merchant opportunities</PageTitle>
@@ -140,11 +141,11 @@ export default function MerchantOpportunities(){
       <details className="rounded-xl border"><summary className="flex min-h-11 cursor-pointer items-center px-4 font-semibold">Totals by {dimension==="industry"?"industry":"state"} ({plural(rows.length,"row")})</summary>
         <div className="space-y-3 px-4 pb-4"><Button variant="outline" size="sm" className="min-h-11 md:min-h-9" onClick={()=>groupBy(dimension==="industry"?"region":"industry")}>{dimension==="industry"?"Show by state":"Show by industry"}</Button>
         <div className="max-h-96 overflow-auto"><table className="w-full text-right tabular-nums"><thead className="sticky top-0 bg-background"><tr>
-          <th className="p-2 text-left">{dimension==="industry"?"Industry":"State"}</th>{["Businesses","Contacts","Can review","Websites","Named leaders","40 or more","With volume","Email checked"].map(h=><th key={h} className="p-2">{h}</th>)}</tr></thead>
+          <th className="p-2 text-left">{dimension==="industry"?"Industry":"State"}</th>{["Businesses","Contacts","Can review","Websites","Named leaders","Ready for review","Needs email check","With volume","Email checked"].map(h=><th key={h} className="p-2">{h}</th>)}</tr></thead>
           <tbody>{rows.map(r=><tr key={r.label} className="border-t"><td className="p-2 text-left">{known(r.label,"Not recorded")}</td>{fields.filter(k=>k!=="uncovered").map(k=><td key={k} className="p-2">{fmt(sum(r.groups,k))}</td>)}</tr>)}</tbody></table></div>
         <p className="text-xs text-muted-foreground">One contact is counted per website. The last four columns describe those contacts. State comes from the business first, then the contact.</p></div>
       </details>
-      <details className="rounded-xl border"><summary className="flex min-h-11 cursor-pointer items-center px-4 font-semibold">How priorities work</summary><p className="max-w-[75ch] px-4 pb-4">Anyone waiting for an answer comes first, then open tasks. Ready for review means the business is confirmed and there is a recently checked email or a direct phone number. Records missing either need research. Anything on hold stays on hold. Card volume and industry are shown for context and do not change the order. Check permission before contacting anyone.</p></details>
+      <details className="rounded-xl border"><summary className="flex min-h-11 cursor-pointer items-center px-4 font-semibold">How priorities work</summary><p className="max-w-[75ch] px-4 pb-4">Anyone waiting for an answer comes first, then open tasks. Ready for review means the business is confirmed and there is a recently validated email or a plausible contact or business phone. A phone number has not necessarily been called. Confirmed affiliations with only an older or unchecked email need an email check. Other unresolved records need research. Within each group, points reflect confirmed affiliation (30), decision role (20), independence (10), recent website evidence (10), address (5), domain alignment (5), current email validation (10) and contact phone (10) or business line (5). Anything on hold stays on hold. Card volume and industry are shown for context and do not change the order. Check permission before contacting anyone.</p></details>
     </>}
   </CrmPage>;
 }

@@ -71,7 +71,7 @@ export const directoryName = (row: DirectoryRow) =>
 
 const ACTIONS: Record<string, string> = {
   respond: "Respond now", follow_up: "Follow up", scheduled: "Scheduled", ready: "Ready for review",
-  research: "Needs research", hold: "On hold", pending: "Not worked out yet",
+  check_email: "Needs email check", research: "Needs research", hold: "On hold", pending: "Not worked out yet",
 };
 /** The next step for a contact or business, as the saved list stores it. */
 export const nextActionLabel = (action: string | null | undefined) => ACTIONS[action ?? ""] ?? plainLabel(action);
@@ -81,6 +81,9 @@ const ACTION_REASONS: Record<string, string> = {
   meta_lead: "Answered a Facebook or Instagram ad", "Sales inbox reply": "Replied to a sales email", "Open task": "Has an open task",
   "Awaiting directory refresh": "Worked out at the next update", "Identity or eligibility review": "Check who this is, and whether they can be contacted",
   "Verified affiliation and recently validated email": "Business confirmed, and the email was checked recently",
+  "Verified affiliation and business phone": "Business confirmed. Check the main line before calling.",
+  "Verified affiliation and contact phone": "Business confirmed. Check the contact number before calling.",
+  "Confirm email before outreach": "Business confirmed. Verify or recheck the email address.",
   "Verified affiliation and direct phone": "Business confirmed, with a direct phone number",
   "Verify business affiliation": "Confirm which business they belong to", "Confirm a usable contact channel": "Find a working email or phone number",
 };

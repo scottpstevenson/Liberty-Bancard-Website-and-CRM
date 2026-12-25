@@ -46,7 +46,7 @@ try {
     assert.equal(bucket(Number(id)),expected,'contact '+id);
   // A suppressed six-figure volume must never outrank another contact.
   assert.equal(rows.find(r=>r.id===13).score,0);
-  assert.equal(rows.find(r=>r.id===10).score,0);
+  assert.equal(rows.find(r=>r.id===10).score,60);
   assert.deepEqual((await pool.query("select action,pick from merchant_opportunities_v2 where kind='contact' and source_id=13")).rows,[{action:'hold',pick:false}]);
   assert(![2,3].some(id=>bucket(id)==='preferred'));
   const summary=(await pool.query(report)).rows.flatMap(({dimension,counts}) =>

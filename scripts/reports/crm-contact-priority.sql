@@ -7,7 +7,7 @@ WITH sent AS MATERIALIZED (
     AND e.permission_state IN ('withdrawn','suppressed')
   WHERE g.subject_id IS NOT NULL OR e.id IS NOT NULL
 ), base AS MATERIALIZED (
-  SELECT c.id, m.score, m.identity_score, m.saved_at, a.saved_at affiliation_at,
+  SELECT c.id, m.action_order, m.score, m.identity_score, m.saved_at, a.saved_at affiliation_at,
     m.industry_source, m.basis, m.evidence_at, m.role_points, m.ownership_points, m.site_points,
     m.email_points, m.address_points, m.phone_points, m.industry_points, m.volume_points,
     coalesce(m.region,'Unknown') region, coalesce(m.industry,'Unknown') industry,
@@ -46,7 +46,7 @@ WITH sent AS MATERIALIZED (
            OR c.id IN (SELECT contact_id FROM contact_business_link_dispositions WHERE outcome='awaiting_review')
            THEN 'identity review'
          WHEN m.queue IS DISTINCT FROM 'reviewable' OR m.included IS NOT TRUE OR d.reason IS DISTINCT FROM 'reviewable'
-           OR d.domain_match IS NOT TRUE OR d.name_match IS NOT TRUE OR nullif(trim(c.email),'') IS NULL THEN 'evidence hold'
+           OR m.action NOT IN ('ready','check_email') THEN 'evidence hold'
          WHEN b.id IS NULL OR b.record_class IS NULL OR b.record_class NOT IN ('production','canonical') THEN 'no verified location'
          WHEN c.effective_vertical_status='mapped' AND b.effective_vertical_status='mapped'
            AND c.effective_vertical_id<>b.effective_vertical_id THEN 'industry conflict'
@@ -59,7 +59,7 @@ WITH sent AS MATERIALIZED (
   LEFT JOIN crm_affiliations_v1 a ON a.contact_id=c.id
   LEFT JOIN businesses b ON b.id=coalesce(d.company_id,a.branch_business_id)
 ), ranked AS (
-  SELECT id,row_number() OVER(PARTITION BY company_id,branch_location_id ORDER BY score DESC,identity_score DESC,id) pos
+  SELECT id,row_number() OVER(PARTITION BY company_id,branch_location_id ORDER BY action_order,score DESC,identity_score DESC,id) pos
   FROM base WHERE reason='candidate'
 ), report AS MATERIALIZED (
   SELECT base.*,CASE WHEN pos=1 AND branch_location_id IS NULL AND company_id IN (SELECT company_id FROM base WHERE reason='candidate' AND branch_location_id IS NOT NULL) THEN 'alternate' WHEN pos=1 THEN 'preferred' WHEN pos>1 THEN 'alternate' ELSE reason END bucket
