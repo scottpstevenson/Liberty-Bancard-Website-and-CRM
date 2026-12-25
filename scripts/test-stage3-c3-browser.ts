@@ -63,26 +63,26 @@ try{
 
   // ── 2. Six views are URL-addressable: click, reload, Back ──
   await b.navigate("/dashboard/lead-ops?tab=canonical&canonicalView=pipeline");
-  await b.waitFor(/Canonical enrichment|Pipeline/);
-  const viewButton=(n:number)=>`nav[aria-label="Canonical enrichment views"] button:nth-child(${n})`;
+  await b.waitFor(/Enrichment|Progress/);
+  const viewButton=(n:number)=>`nav[aria-label="Enrichment views"] button:nth-child(${n})`;
   await b.click(viewButton(3));
   for(let i=0;i<40&&!(await url()).includes("canonicalView=records");i++) await settle();
   check((await url()).includes("canonicalView=records"),"clicking Records writes canonicalView=records");
   await until(async()=>Boolean(await b!.evaluate(`(() => {
     const tab = document.querySelector('${viewButton(6)}');
     return tab && getComputedStyle(tab).pointerEvents !== "none";
-  })()`)), "Settings & Health accepts pointer events after the Records transition");
+  })()`)), "Settings and health accepts pointer events after the Records transition");
   await b.click(viewButton(6));
   for(let i=0;i<40&&!(await url()).includes("canonicalView=health");i++) await settle();
-  check((await url()).includes("canonicalView=health"),"clicking Settings & Health writes canonicalView=health");
+  check((await url()).includes("canonicalView=health"),"clicking Settings and health writes canonicalView=health");
   await b.evaluate("history.back()");
   for(let i=0;i<40&&!(await url()).includes("canonicalView=records");i++) await settle();
   check((await url()).includes("canonicalView=records"),"Back restores the previous canonical view");
   await b.navigate("/dashboard/lead-ops?tab=canonical&canonicalView=exceptions");
   await b.waitFor(/Exceptions/);
-  check((await b.evaluate(`document.querySelector('nav[aria-label="Canonical enrichment views"] [aria-current="page"]')?.textContent||""`) as string).includes("Exceptions"),"reload selects the same child view");
+  check((await b.evaluate(`document.querySelector('nav[aria-label="Enrichment views"] [aria-current="page"]')?.textContent||""`) as string).includes("Exceptions"),"reload selects the same child view");
   await b.navigate("/dashboard/lead-ops?tab=canonical&canonicalView=pipeline&view=records");
-  await b.waitFor(/Canonical enrichment|Pipeline/);
+  await b.waitFor(/Enrichment|Progress/);
   check(await count('[data-testid="canonical-view-issue"]')===1,"conflicting canonicalView and view report an issue instead of guessing");
 
   // ── 3. Source Prospects: server total beyond 500, search reaches row 600, no whole-table fetch ──

@@ -31,6 +31,9 @@ import type { CanonicalEnrichmentStatus } from "@shared/canonical-enrichment-sta
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/use-auth";
+import { TechnicalDetails } from "@/components/crm/TechnicalDetails";
+import { plainLabel } from "@/lib/plain-label";
+import { formatBusinessDateTime, NOT_RECORDED, plural } from "@shared/crm-format";
 import { UploadLedger } from "./UploadLedger";
 import { CanonicalBacklog } from "./CanonicalBacklog";
 import {
@@ -43,41 +46,34 @@ import {
 
 type ViewKey = "pipeline" | "backlog" | "records" | "imports" | "exceptions" | "health";
 
-const views: { key: ViewKey; label: string; eyebrow: string }[] = [
-  { key: "pipeline", label: "Pipeline", eyebrow: "At a glance" },
-  { key: "backlog", label: "Backlog", eyebrow: "What happens next" },
-  { key: "records", label: "Records", eyebrow: "Evidence & identity" },
-  { key: "imports", label: "Imports & Sources", eyebrow: "Source history" },
-  { key: "exceptions", label: "Exceptions", eyebrow: "Needs attention" },
-  { key: "health", label: "Settings & Health", eyebrow: "System context" },
+const views: { key: ViewKey; label: string }[] = [
+  { key: "pipeline", label: "Progress" },
+  { key: "backlog", label: "Backlog" },
+  { key: "records", label: "Records" },
+  { key: "imports", label: "Imports and sources" },
+  { key: "exceptions", label: "Needs attention" },
+  { key: "health", label: "Settings and health" },
 ];
 
 const numberFormat = new Intl.NumberFormat("en-US");
 
 function formatCount(value: number|null) {
-  return value===null ? "Unavailable" : numberFormat.format(value);
+  return typeof value === "number" ? numberFormat.format(value) : "—";
 }
 
 function formatDate(value: string) {
   const date = new Date(value);
   return Number.isNaN(date.getTime())
-    ? "Timestamp unavailable"
-    : new Intl.DateTimeFormat("en-US", {
-        dateStyle: "medium",
-        timeStyle: "short",
-      }).format(date);
+    ? NOT_RECORDED
+    : formatBusinessDateTime(date);
 }
 
 function formatOptionalDate(value: string | null) {
-  return value ? formatDate(value) : "Not yet observed";
-}
-
-function sumStates(states: Record<string, number>) {
-  return Object.values(states).reduce((total, count) => total + count, 0);
+  return value ? formatDate(value) : NOT_RECORDED;
 }
 
 function stateLabel(state: string) {
-  return state.replace(/[_-]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+  return plainLabel(state);
 }
 
 function StatTile({
@@ -95,8 +91,8 @@ function StatTile({
     <div className="rounded-xl border border-border/70 bg-card/80 p-4">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">{label}</p>
-          <p className="mt-2 font-mono text-2xl font-semibold tracking-tight text-foreground">{value}</p>
+          <p className="text-sm font-medium text-muted-foreground">{label}</p>
+          <p className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{value}</p>
         </div>
         <span className="rounded-lg bg-primary/10 p-2 text-primary">
           <Icon className="h-4 w-4" />
@@ -111,13 +107,11 @@ function NavCard({
   href,
   title,
   description,
-  label,
   icon: Icon,
 }: {
   href: string;
   title: string;
   description: string;
-  label: string;
   icon: typeof Database;
 }) {
   return (
@@ -134,7 +128,6 @@ function NavCard({
           <ArrowUpRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
         </span>
         <span className="mt-1 block text-sm leading-5 text-muted-foreground">{description}</span>
-        <span className="mt-3 inline-flex text-xs font-semibold uppercase tracking-[0.1em] text-primary">{label}</span>
       </span>
     </Link>
   );
@@ -154,7 +147,7 @@ function StateList({
     <div className="rounded-xl border border-border/70 bg-card p-4">
       <div className="flex items-baseline justify-between gap-3">
         <h3 className="font-semibold text-foreground">{title}</h3>
-        <span className="font-mono text-sm text-muted-foreground">{formatCount(total)} historical</span>
+        <span className="text-sm text-muted-foreground">{formatCount(total)}</span>
       </div>
       {entries.length ? (
         <div className="mt-4 space-y-3">
@@ -164,7 +157,7 @@ function StateList({
               <div key={state}>
                 <div className="mb-1.5 flex items-center justify-between text-sm">
                   <span className="capitalize text-muted-foreground">{stateLabel(state)}</span>
-                  <span className="font-mono text-foreground">{formatCount(count)}</span>
+                  <span className="text-foreground">{formatCount(count)}</span>
                 </div>
                 <div className="h-1.5 overflow-hidden rounded-full bg-muted">
                   <div
@@ -178,7 +171,7 @@ function StateList({
         </div>
       ) : (
         <p className="mt-4 rounded-lg bg-muted/60 px-3 py-4 text-sm text-muted-foreground">
-          No historical states are currently reported.
+          Nothing has run yet.
         </p>
       )}
     </div>
@@ -186,25 +179,22 @@ function StateList({
 }
 
 function SectionHeading({
-  kicker,
   title,
   description,
   detail,
 }: {
-  kicker: string;
   title: string;
   description: string;
-  /** Diagnostic provenance, kept behind an expandable control so scope stays concise. */
+  /** Where the numbers come from, kept closed so the heading stays short. */
   detail?: string;
 }) {
   return (
     <div className="mb-5">
-      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">{kicker}</p>
-      <h2 className="mt-1 text-xl font-semibold tracking-tight text-foreground">{title}</h2>
+      <h2 className="text-xl font-semibold tracking-tight text-foreground">{title}</h2>
       <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">{description}</p>
       {detail && (
         <details className="mt-1 max-w-3xl text-xs leading-5 text-muted-foreground">
-          <summary className="cursor-pointer rounded-sm underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">Data source and limits</summary>
+          <summary className="cursor-pointer rounded-sm underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">What this counts</summary>
           <p className="mt-1">{detail}</p>
         </details>
       )}
@@ -223,8 +213,8 @@ function CurrentSignal({
 }) {
   return (
     <div className="rounded-lg border border-border/70 bg-background/65 p-4">
-      <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">{label}</p>
-      <p className="mt-2 font-mono text-xl font-semibold tracking-tight text-foreground">{value}</p>
+      <p className="text-sm font-medium text-muted-foreground">{label}</p>
+      <p className="mt-2 text-xl font-semibold tracking-tight text-foreground">{value}</p>
       <p className="mt-2 text-xs leading-5 text-muted-foreground">{detail}</p>
     </div>
   );
@@ -259,79 +249,75 @@ export default function CanonicalEnrichment({ embedded = false }: { embedded?: b
         <div className="space-y-8">
           <section>
             <SectionHeading
-              kicker="Progress"
-              title="Preparation cursor and validation queue"
-              description="How far automatic preparation and email checking have got. A contact checked twice counts twice."
+              title="How far preparation has got"
+              description="Contacts are looked at one after another, then their email addresses are checked. A contact looked at twice counts twice."
               detail="Validation figures describe pending intents linked to persisted preparation, not a fresh eligibility decision."
             />
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               <CurrentSignal
-                label="Preparation observation"
-                value={data.automaticProgress.preparation.observed ? "Observed" : "Not yet observed"}
+                label="Automatic preparation"
+                value={data.automaticProgress.preparation.observed ? "Has run" : "Not run yet"}
                 detail={data.automaticProgress.preparation.observed
-                  ? "A preparation cursor record was present in this status read."
-                  : "No preparation cursor record was present. This is not evidence of success or failure."}
+                  ? "It picks up where it stopped each time."
+                  : "Nothing has been looked at yet."}
               />
               <CurrentSignal
-                label="Cursor · last cycle"
+                label="Last run"
                 value={data.automaticProgress.preparation.lastCycleAt
                   ? formatDate(data.automaticProgress.preparation.lastCycleAt)
-                  : "Not yet observed"}
-                detail={`Cycle ${formatCount(data.automaticProgress.preparation.cycles)} · after contact ID ${formatCount(data.automaticProgress.preparation.afterContactId)}`}
+                  : data.automaticProgress.preparation.observed ? NOT_RECORDED : "Not run yet"}
+                detail={`Been through every contact ${plural(data.automaticProgress.preparation.cycles, "time")}.`}
               />
               <CurrentSignal
-                label="Preparation counters"
-                value={`${formatCount(data.automaticProgress.preparation.scanned)} scanned`}
-                detail={`${formatCount(data.automaticProgress.preparation.prepared)} prepared · ${formatCount(data.automaticProgress.preparation.held)} held. Cumulative pass transitions, not unique recipients.`}
+                label="Contacts looked at"
+                value={data.automaticProgress.preparation.observed ? formatCount(data.automaticProgress.preparation.scanned) : "—"}
+                detail={data.automaticProgress.preparation.observed ? `${formatCount(data.automaticProgress.preparation.prepared)} prepared, ${formatCount(data.automaticProgress.preparation.held)} put on hold.` : "Shown after the first run."}
               />
               <CurrentSignal
-                label="Preparation-linked validation queue"
-                value={data.automaticProgress.validation.available ? `${formatCount(data.automaticProgress.validation.pending)} pending` : "Unavailable"}
-                detail={data.automaticProgress.validation.available ? `${formatCount(data.automaticProgress.validation.processing)} processing · oldest pending ${formatOptionalDate(data.automaticProgress.validation.oldestPendingAt)}` : "Programme preparation fields are not installed. Missing queue observations are not zero work."}
+                label="Email checks waiting"
+                value={data.automaticProgress.validation.available ? formatCount(data.automaticProgress.validation.pending) : "—"}
+                detail={data.automaticProgress.validation.available ? `${formatCount(data.automaticProgress.validation.processing)} running now.${data.automaticProgress.validation.oldestPendingAt ? ` Oldest has waited since ${formatDate(data.automaticProgress.validation.oldestPendingAt)}.` : ""}` : "This could not be counted. That is not zero."}
               />
             </div>
             {data.automaticProgress.preparation.priority ? (
               <div className="mt-3">
                 <CurrentSignal
-                  label="Bound-recipient priority pass"
-                  value={`${formatCount(data.automaticProgress.preparation.priority.scanned)} scanned`}
-                  detail={`${formatCount(data.automaticProgress.preparation.priority.prepared)} prepared · ${formatCount(data.automaticProgress.preparation.priority.held)} held · cycle ${formatCount(data.automaticProgress.preparation.priority.cycles)} · after contact ID ${formatCount(data.automaticProgress.preparation.priority.afterContactId)}. Separate from population coverage; cumulative transitions, not unique recipients.`}
+                  label="People already chosen, checked again"
+                  value={formatCount(data.automaticProgress.preparation.priority.scanned)}
+                  detail={`${formatCount(data.automaticProgress.preparation.priority.prepared)} prepared, ${formatCount(data.automaticProgress.preparation.priority.held)} put on hold. Counted separately from the numbers above.`}
                 />
               </div>
             ) : null}
             <div className="mt-3 flex items-start gap-3 rounded-xl border border-amber-300/70 bg-amber-50/70 p-4 dark:border-amber-900/70 dark:bg-amber-950/20">
               <PauseCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" />
               <p className="text-sm leading-6 text-muted-foreground">
-                Outbound remains paused. These figures show preparation only. They do not approve anyone for enrollment or sending.
+                Outreach is paused. Being prepared does not enroll or email anyone.
               </p>
             </div>
           </section>
 
           <section>
             <SectionHeading
-              kicker="Records"
               title="Contacts and businesses"
-              description="What is in the CRM now, with past totals. Past activity does not mean a contact is ready for outreach."
-              detail="Historical totals cover preparation, import and provider state; none of them is a qualification decision."
+              description="What is in the CRM now, and how much work has already run."
             />
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              <StatTile label="Contacts" value={formatCount(data.contacts.total)} note={`${formatCount(data.contacts.valid)} valid · ${formatCount(data.contacts.unvalidated)} unvalidated · ${formatCount(data.contacts.blocked)} blocked`} icon={Users} />
-              <StatTile label="Businesses" value={formatCount(data.businesses.total)} note={`Vertical classification: ${formatCount(data.businesses.mapped)} classified · ${formatCount(data.businesses.unresolved)} unresolved · ${formatCount(data.businesses.excluded)} excluded from vertical scope. Not business-to-contact affiliation.`} icon={Building2} />
-              <StatTile label={data.preparations.currentAvailable ? "Preparation history" : "Legacy preparation history"} value={formatCount(data.preparations.total)} note={data.preparations.currentAvailable ? "Historical preparation states; not enrollment or send success." : "Canonical preparation counts are unavailable until native fields install; only legacy history is shown."} icon={GitBranch} />
-              <StatTile label="Import / provider history" value={`${formatCount(data.imports.total)} / ${formatCount(data.providers.total)}`} note="Historical import and provider state totals." icon={FileInput} />
+              <StatTile label="Contacts" value={formatCount(data.contacts.total)} note={`${formatCount(data.contacts.valid)} with a checked email, ${formatCount(data.contacts.unvalidated)} not checked, ${formatCount(data.contacts.blocked)} blocked`} icon={Users} />
+              <StatTile label="Businesses" value={formatCount(data.businesses.total)} note={`${formatCount(data.businesses.mapped)} with an industry, ${formatCount(data.businesses.unresolved)} without one, ${formatCount(data.businesses.excluded)} outside the target industries`} icon={Building2} />
+              <StatTile label={data.preparations.currentAvailable ? "Preparations so far" : "Older preparations"} value={formatCount(data.preparations.total)} note={data.preparations.currentAvailable ? "Preparing someone does not enroll or email them." : "Current preparations could not be counted, so only older ones are shown."} icon={GitBranch} />
+              <StatTile label="Rows imported" value={formatCount(data.imports.total)} note={`${plural(data.providers.total, "paid lookup")} so far`} icon={FileInput} />
             </div>
           </section>
 
           <section>
             <SectionHeading
-              kicker="History"
               title="Past work by result"
-              description="Totals of what has already run. Nothing here starts work or allows a send."
+              description="What has already run, and how it ended."
             />
             <div className="grid gap-3 lg:grid-cols-3">
-              <StateList title={data.preparations.currentAvailable ? "Preparation history" : "Legacy preparation history · current unavailable"} total={data.preparations.total} states={data.preparations.byState} />
-              <StateList title="Import history" total={data.imports.total} states={data.imports.byState} />
-              <StateList title="Provider history" total={data.providers.total} states={data.providers.byState} />
+              <StateList title={data.preparations.currentAvailable ? "Preparations" : "Older preparations"} total={data.preparations.total} states={data.preparations.byState} />
+              <StateList title="Imports" total={data.imports.total} states={data.imports.byState} />
+              <StateList title="Paid lookups" total={data.providers.total} states={data.providers.byState} />
             </div>
           </section>
 
@@ -344,30 +330,29 @@ export default function CanonicalEnrichment({ embedded = false }: { embedded?: b
                   ) : (
                     <XCircle className="h-5 w-5 text-destructive" />
                   )}
-                  <CardTitle className="text-base">Native contract</CardTitle>
-                  <Badge variant={data.nativeContracts.state === "verified" ? "default" : "destructive"} className="ml-auto capitalize">
-                    {data.nativeContracts.state}
+                  <CardTitle className="text-base">Database safeguards</CardTitle>
+                  <Badge variant={data.nativeContracts.state === "verified" ? "default" : "destructive"} className="ml-auto">
+                    {plainLabel(data.nativeContracts.state)}
                   </Badge>
                 </div>
                 <CardDescription>
-                  Verified means the expected database safeguards were observed only; it does not establish runtime operation, record qualification, enrollment, or sending.
+                  These rules stop a contact being prepared twice or paid for twice.
                 </CardDescription>
               </CardHeader>
               <CardContent>
-                {data.nativeContracts.reason ? (
-                  <p className="rounded-lg border border-border bg-muted/50 p-3 text-sm leading-6 text-muted-foreground">{data.nativeContracts.reason}</p>
-                ) : (
-                  <p className="text-sm text-muted-foreground">No additional contract reason was reported.</p>
-                )}
+                <p className="text-sm text-muted-foreground">
+                  {data.nativeContracts.state === "verified" ? "They are all in place." : "They could not be confirmed, so preparation stays off. Tell an administrator."}
+                </p>
+                <TechnicalDetails label="Technical details" testId="enrichment-safeguards-technical" text={data.nativeContracts.reason} />
               </CardContent>
             </Card>
             <div className="rounded-xl border border-amber-300/70 bg-amber-50/70 p-5 dark:border-amber-900/70 dark:bg-amber-950/20">
               <div className="flex items-start gap-3">
                 <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700 dark:text-amber-400" />
                 <div>
-                  <h3 className="font-semibold text-foreground">Read the evidence, not the totals</h3>
+                  <h3 className="font-semibold text-foreground">Check the record before you act</h3>
                   <p className="mt-1 text-sm leading-6 text-muted-foreground">
-                    This summary does not qualify recipients, confirm enrollment, or authorize outreach. Follow a record into its existing detail and evidence screens before preparing any action.
+                    These totals do not say who can be contacted. Open the contact or business to see that.
                   </p>
                 </div>
               </div>
@@ -379,31 +364,29 @@ export default function CanonicalEnrichment({ embedded = false }: { embedded?: b
       {activeView === "records" && (
         <div>
           <SectionHeading
-            kicker="Record investigation"
             title="Look into a record"
             description="Open the lists behind these totals."
           />
           <div className="grid gap-3 md:grid-cols-2">
-            <NavCard href="/dashboard/contacts-leads" title="Contacts & Leads" description="Search the unified CRM record list and open contact details." label="Production contacts" icon={Users} />
-            <NavCard href="/dashboard/lead-ops?tab=businesses" title="Lead Ops businesses" description="Inspect existing business identity and canonical mapping records." label="Business records" icon={Building2} />
+            <NavCard href="/dashboard/contacts-leads" title="Contacts and leads" description="Search every contact and open their details." icon={Users} />
+            <NavCard href="/dashboard/lead-ops?tab=businesses" title="Businesses" description="Search every business and see who is linked to it." icon={Building2} />
             {isAdmin ? (
-              <NavCard href="/dashboard/contact-census" title="Contact Census" description="Review the existing census and its source-backed contact evidence." label="Inventory & evidence" icon={Database} />
+              <NavCard href="/dashboard/contact-census" title="Contact census" description="Count contacts by where they came from." icon={Database} />
             ) : (
               <div className="flex h-full items-start gap-4 rounded-xl border border-dashed border-border bg-muted/35 p-4">
                 <span className="mt-0.5 rounded-lg bg-muted p-2.5 text-muted-foreground"><Database className="h-4 w-4" /></span>
                 <span>
-                  <span className="block font-semibold text-foreground">Contact Census</span>
-                  <span className="mt-1 block text-sm leading-5 text-muted-foreground">This existing inventory screen is restricted to administrators.</span>
-                  <span className="mt-3 inline-flex text-xs font-semibold uppercase tracking-[0.1em] text-muted-foreground">Admin access only</span>
+                  <span className="block font-semibold text-foreground">Contact census</span>
+                  <span className="mt-1 block text-sm leading-5 text-muted-foreground">Only administrators can open this.</span>
                 </span>
               </div>
             )}
-            <NavCard href="/dashboard/lead-ops?tab=quality" title="Data Quality" description="Use existing quality views to investigate unresolved and inconsistent records." label="Quality review" icon={CircleHelp} />
+            <NavCard href="/dashboard/lead-ops?tab=quality" title="Data quality" description="Find records that are incomplete or disagree with each other." icon={CircleHelp} />
           </div>
           <div className="mt-5 flex items-start gap-3 rounded-xl border border-border bg-muted/40 p-4">
             <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
             <p className="text-sm leading-6 text-muted-foreground">
-              Valid, unvalidated, and blocked counts describe observed contact state only. They do not imply consent, campaign enrollment, or that a person is ready to receive outreach.
+              A checked email address does not mean the person agreed to be contacted.
             </p>
           </div>
         </div>
@@ -412,7 +395,6 @@ export default function CanonicalEnrichment({ embedded = false }: { embedded?: b
       {activeView === "imports" && (
         <div>
           <SectionHeading
-            kicker="Sources"
             title="Imports and source history"
             description="See which files and services records came from. Nothing is changed here."
           />
@@ -424,21 +406,21 @@ export default function CanonicalEnrichment({ embedded = false }: { embedded?: b
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="grid gap-3 md:grid-cols-3">
-                <StatTile label="Done" value={formatCount(data.registryProjection.fulfilled)} note="Records linked to a business. Not a count of people we can contact." icon={Building2} />
-                <StatTile label="Waiting" value={formatCount(data.registryProjection.pending)} note={`Oldest pending: ${formatOptionalDate(data.registryProjection.oldestPendingAt)}`} icon={Clock3} />
-                <StatTile label="On hold" value={formatCount(data.registryProjection.held)} note={`${formatCount(data.registryProjection.processing)} processing. Records on hold keep their next try time.`} icon={AlertTriangle} />
+                <StatTile label="Done" value={formatCount(data.registryProjection.fulfilled)} note="Linked to a business. Not a count of people we can contact." icon={Building2} />
+                <StatTile label="Waiting" value={formatCount(data.registryProjection.pending)} note={data.registryProjection.oldestPendingAt ? `Oldest has waited since ${formatDate(data.registryProjection.oldestPendingAt)}` : "Nothing is waiting."} icon={Clock3} />
+                <StatTile label="On hold" value={formatCount(data.registryProjection.held)} note={`${formatCount(data.registryProjection.processing)} running now. Records on hold are tried again later.`} icon={AlertTriangle} />
               </div>
               <p className="text-xs text-muted-foreground">{formatCount(data.registryProjection.sourceUnavailable)} source records came from imports that failed or sources we no longer use. There is nothing to do for them.</p>
               {data.registryProjection.recent.map(row=>(
                 <div key={row.itemId} className="rounded-lg border p-3 text-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-medium">{row.sourceSystem}</span>
+                    <span className="font-medium">{plainLabel(row.sourceSystem)}</span>
                     <Badge variant="outline">{stateLabel(row.reason ?? row.state)}</Badge>
                   </div>
-                  <p className="mt-1 break-all text-xs text-muted-foreground">Source item {row.itemId} · Import {row.importRunId}</p>
+                  <p className="mt-1 break-all text-xs text-muted-foreground">Source record {row.itemId}, import {row.importRunId}</p>
                   <div className="mt-2 flex flex-wrap items-center gap-3">
-                    {row.businessId ? <Link href={`/dashboard/lead-ops/business/${row.businessId}`} className="text-primary underline">Business #{row.businessId}</Link> : <span>Not linked to a business yet</span>}
-                    {row.state!=="completed" && <span className="text-xs text-muted-foreground">Next attempt: {formatOptionalDate(row.nextAttemptAt)}</span>}
+                    {row.businessId ? <Link href={`/dashboard/lead-ops/business/${row.businessId}`} className="inline-flex min-h-11 items-center text-primary underline md:min-h-0">Open the business</Link> : <span>Not linked to a business yet</span>}
+                    {row.state!=="completed" && <span className="text-xs text-muted-foreground">Next try: {formatOptionalDate(row.nextAttemptAt)}</span>}
                   </div>
                 </div>
               ))}
@@ -446,28 +428,27 @@ export default function CanonicalEnrichment({ embedded = false }: { embedded?: b
             </CardContent>
           </Card>
           <div className="mb-5 grid gap-3 sm:grid-cols-3">
-            <StatTile label="Import history" value={formatCount(data.imports.total)} note={`${formatCount(sumStates(data.imports.byState))} represented across reported states.`} icon={FileClock} />
-            <StatTile label="Provider history" value={formatCount(data.providers.total)} note="Historical provider state total, not a live delivery result." icon={Activity} />
-            <StatTile label={data.preparations.currentAvailable ? "Preparation history" : "Legacy preparation history"} value={formatCount(data.preparations.total)} note={data.preparations.currentAvailable ? "Separate from imports, validation, and enrollment." : "Current canonical counts unavailable; required native fields are absent."} icon={GitBranch} />
+            <StatTile label="Rows imported" value={formatCount(data.imports.total)} note="From files and connected services." icon={FileClock} />
+            <StatTile label="Paid lookups" value={formatCount(data.providers.total)} note="All paid lookups so far." icon={Activity} />
+            <StatTile label={data.preparations.currentAvailable ? "Preparations so far" : "Older preparations"} value={formatCount(data.preparations.total)} note={data.preparations.currentAvailable ? "People prepared for outreach. Nobody is enrolled by this." : "Current preparations could not be counted."} icon={GitBranch} />
           </div>
           <div className="grid gap-3 md:grid-cols-2">
-            <NavCard href="/dashboard/lead-ops?tab=imports" title="Lead Ops · Imports" description="Review existing import batches and source-origin details." label="Import records" icon={FileInput} />
+            <NavCard href="/dashboard/lead-ops?tab=imports" title="Lead imports" description="See past imports and bring in a new file." icon={FileInput} />
             {isAdmin ? (
-              <NavCard href="/dashboard/lead-ops?tab=staging&stagingTab=master-leads" title="Master Leads" description="Open the existing administrator-only staged-record inventory and source fields." label="Admin access only" icon={Database} />
+              <NavCard href="/dashboard/lead-ops?tab=staging&stagingTab=master-leads" title="Staged leads" description="Records waiting to become contacts." icon={Database} />
             ) : (
               <div className="flex h-full items-start gap-4 rounded-xl border border-dashed border-border bg-muted/35 p-4">
                 <span className="mt-0.5 rounded-lg bg-muted p-2.5 text-muted-foreground"><Database className="h-4 w-4" /></span>
                 <span>
-                  <span className="block font-semibold text-foreground">Master Leads</span>
-                  <span className="mt-1 block text-sm leading-5 text-muted-foreground">The staged-record inventory is restricted to administrators.</span>
-                  <span className="mt-3 inline-flex text-xs font-semibold uppercase tracking-[0.1em] text-muted-foreground">Admin access only</span>
+                  <span className="block font-semibold text-foreground">Staged leads</span>
+                  <span className="mt-1 block text-sm leading-5 text-muted-foreground">Only administrators can open this.</span>
                 </span>
               </div>
             )}
-            <NavCard href="/dashboard/lead-ops?tab=sources" title="Lead Ops · Sources" description="Review the existing source inventory and provenance context." label="Source evidence" icon={Database} />
-            <NavCard href="/dashboard/lead-ops?tab=provider-results" title="Provider Results" description="Inspect the existing per-call provider evidence log; results are not qualification or send authorization." label="Provider history" icon={Activity} />
-            <NavCard href="/dashboard/ghl-integration" title="GHL integration" description="Open the established integration surface for provider connection and sync context." label="Provider context" icon={Activity} />
-            <NavCard href="/dashboard/settings/integrations" title="Integration settings" description="Inspect configured integrations using the existing admin settings view." label="Source configuration" icon={HeartPulse} />
+            <NavCard href="/dashboard/lead-ops?tab=sources" title="Sources" description="Every place records come from." icon={Database} />
+            <NavCard href="/dashboard/lead-ops?tab=provider-results" title="Paid lookup results" description="What each paid lookup returned and cost." icon={Activity} />
+            <NavCard href="/dashboard/ghl-integration" title="GoHighLevel" description="Check the connection and the last sync." icon={Activity} />
+            <NavCard href="/dashboard/settings/integrations" title="Connections" description="See which outside services are connected." icon={HeartPulse} />
           </div>
         </div>
       )}
@@ -475,7 +456,6 @@ export default function CanonicalEnrichment({ embedded = false }: { embedded?: b
       {activeView === "exceptions" && (
         <div>
           <SectionHeading
-            kicker="Exceptions"
             title="What is held and why"
             description="Each reason links to the place where it can be fixed. Nothing is changed here."
           />
@@ -483,16 +463,15 @@ export default function CanonicalEnrichment({ embedded = false }: { embedded?: b
           <section className="mb-5 rounded-xl border border-border/70 bg-card p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">Current automatic preparation</p>
-                <h3 className="mt-1 font-semibold text-foreground">Held reasons reported by the cursor</h3>
+                <h3 className="font-semibold text-foreground">Why people were put on hold</h3>
                 <p className="mt-1 text-sm leading-5 text-muted-foreground">
                   {data.automaticProgress.preparation.observed
-                    ? `Cumulative held pass transitions: ${formatCount(data.automaticProgress.preparation.held)}. Counts are not unique recipients.`
-                    : "Preparation cursor not yet observed; no held-reason result can be inferred."}
+                    ? `Put on hold ${plural(data.automaticProgress.preparation.held, "time")}. Someone held twice counts twice.`
+                    : "Automatic preparation has not run yet."}
                 </p>
               </div>
               <Badge variant={data.automaticProgress.preparation.observed ? "outline" : "secondary"}>
-                {data.automaticProgress.preparation.observed ? "Observed" : "Not yet observed"}
+                {data.automaticProgress.preparation.observed ? "Has run" : "Not run yet"}
               </Badge>
             </div>
             {data.automaticProgress.preparation.observed && Object.keys(data.automaticProgress.preparation.reasons).length > 0 ? (
@@ -502,32 +481,32 @@ export default function CanonicalEnrichment({ embedded = false }: { embedded?: b
                   .map(([reason, count]) => (
                     <div key={reason} className="flex items-center justify-between gap-3 px-4 py-3">
                       <span className="text-sm text-foreground">{stateLabel(reason)}</span>
-                      <span className="font-mono text-sm text-muted-foreground">{formatCount(count)}</span>
+                      <span className="text-sm text-muted-foreground">{formatCount(count)}</span>
                     </div>
                   ))}
               </div>
             ) : (
               <p className="mt-4 rounded-lg border border-dashed border-border bg-muted/35 px-4 py-3 text-sm leading-5 text-muted-foreground">
                 {data.automaticProgress.preparation.observed
-                  ? "No held reasons were reported in the current cursor observation."
-                  : "Reason counts are unavailable until a preparation cursor is observed."}
+                  ? "Nobody has been put on hold."
+                  : "Reasons appear after the first run."}
               </p>
             )}
             <p className="mt-3 text-xs leading-5 text-muted-foreground">
-              Last cycle: {formatOptionalDate(data.automaticProgress.preparation.lastCycleAt)} · {data.automaticProgress.validation.available ? `Preparation-linked validation queue: ${formatCount(data.automaticProgress.validation.pending)} pending, ${formatCount(data.automaticProgress.validation.processing)} processing · oldest pending ${formatOptionalDate(data.automaticProgress.validation.oldestPendingAt)}.` : "Preparation-linked validation queue unavailable: required native fields are absent."}
+              {data.automaticProgress.preparation.lastCycleAt ? `Last run ${formatDate(data.automaticProgress.preparation.lastCycleAt)}. ` : ""}{data.automaticProgress.validation.available ? `${plural(data.automaticProgress.validation.pending ?? 0, "email check")} waiting.` : "Waiting email checks could not be counted."}
             </p>
           </section>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <StatTile label="Blocked contacts" value={formatCount(data.contacts.blocked)} note="Observed blocked contact count." icon={XCircle} />
-            <StatTile label="Unvalidated contacts" value={formatCount(data.contacts.unvalidated)} note="Validation state is not a send decision." icon={Clock3} />
-            <StatTile label="Vertical unresolved" value={formatCount(data.businesses.unresolved)} note="Businesses whose vertical is not yet classified. This is not a relationship or affiliation count." icon={AlertTriangle} />
-            <StatTile label="Excluded from vertical scope" value={formatCount(data.businesses.excluded)} note="Classified outside the target verticals; retained as a distinct status." icon={CircleHelp} />
+            <StatTile label="Blocked contacts" value={formatCount(data.contacts.blocked)} note="These cannot be emailed." icon={XCircle} />
+            <StatTile label="Email not checked" value={formatCount(data.contacts.unvalidated)} note="Their email address has not been checked yet." icon={Clock3} />
+            <StatTile label="No industry yet" value={formatCount(data.businesses.unresolved)} note="Businesses that still need an industry." icon={AlertTriangle} />
+            <StatTile label="Outside our industries" value={formatCount(data.businesses.excluded)} note="Businesses in industries we do not target." icon={CircleHelp} />
           </div>
           <div className="mt-5 grid gap-3 md:grid-cols-2">
-            <NavCard href="/dashboard/blocked-contacts" title="Blocked Contacts" description="Open the existing blocked-contact investigation view." label="Contact exceptions" icon={XCircle} />
-            <NavCard href="/dashboard/lead-ops?tab=quality" title="Lead Ops · Quality" description="Review unresolved vertical classification and conflicting or incomplete business evidence." label="Business exceptions" icon={AlertTriangle} />
-            <NavCard href="/dashboard/lead-ops?tab=businesses" title="Business inventory" description="Open canonical businesses; verified business-to-contact links are shown on each business." label="Business identity" icon={Building2} />
-            <NavCard href="/dashboard/data-health" title="Data Health" description="Open existing data health checks and their supporting details." label="Record health" icon={HeartPulse} />
+            <NavCard href="/dashboard/blocked-contacts" title="Blocked contacts" description="See who is blocked and why." icon={XCircle} />
+            <NavCard href="/dashboard/lead-ops?tab=quality" title="Data quality" description="Businesses with a missing industry or details that disagree." icon={AlertTriangle} />
+            <NavCard href="/dashboard/lead-ops?tab=businesses" title="Businesses" description="Open a business to see who is linked to it." icon={Building2} />
+            <NavCard href="/dashboard/data-health" title="Data health" description="Checks on the whole CRM." icon={HeartPulse} />
           </div>
         </div>
       )}
@@ -535,7 +514,6 @@ export default function CanonicalEnrichment({ embedded = false }: { embedded?: b
       {activeView === "health" && (
         <div>
           <SectionHeading
-            kicker="System"
             title="Settings and health"
             description="Links to system health and connection settings."
           />
@@ -547,15 +525,15 @@ export default function CanonicalEnrichment({ embedded = false }: { embedded?: b
               ) : (
                 <XCircle className="h-5 w-5 text-destructive" />
               )}
-              <span className="font-semibold">Native database safeguards</span>
-              <Badge variant={data.nativeContracts.state === "verified" ? "default" : "destructive"} className="capitalize">
-                {data.nativeContracts.state}
+              <span className="font-semibold">Database safeguards</span>
+              <Badge variant={data.nativeContracts.state === "verified" ? "default" : "destructive"} >
+                {plainLabel(data.nativeContracts.state)}
               </Badge>
-              {data.nativeContracts.reason && <span className="text-sm text-muted-foreground">{data.nativeContracts.reason}</span>}
             </div>
             <p className="mt-3 text-sm leading-6 text-muted-foreground">
-              Verified means the database safeguards are in place. It says nothing about whether records qualify or anything was sent.
+              These rules stop a contact being prepared twice or paid for twice.
             </p>
+            <TechnicalDetails label="Technical details" testId="enrichment-health-technical" text={data.nativeContracts.reason} />
           </div>
           <div className="mb-5 rounded-xl border border-border/70 bg-card p-5">
             <h3 className="font-semibold">Industry scan progress</h3>
@@ -571,28 +549,25 @@ export default function CanonicalEnrichment({ embedded = false }: { embedded?: b
             ) : <p className="mt-3 text-sm text-muted-foreground">No full scan has run yet.</p>}
           </div>
           <div className="grid gap-3 md:grid-cols-2">
-            <NavCard href="/dashboard/system-health" title="System Health" description="Review the current system and operational health surface." label="Health checks" icon={HeartPulse} />
-            <NavCard href="/dashboard/admin-hub" title="Admin Hub" description="Open existing administrative settings and governance tools." label="Settings" icon={ShieldCheck} />
-            <NavCard href="/dashboard/settings/integrations" title="Integrations" description="Inspect integration configuration in the established settings view." label="Provider settings" icon={Activity} />
-            <NavCard href="/dashboard/ghl-integration" title="GHL Integration" description="Review current provider integration status and related history." label="Provider history" icon={Database} />
+            <NavCard href="/dashboard/system-health" title="System health" description="Is everything running." icon={HeartPulse} />
+            <NavCard href="/dashboard/admin-hub" title="Admin hub" description="Settings for administrators." icon={ShieldCheck} />
+            <NavCard href="/dashboard/settings/integrations" title="Connections" description="See which outside services are connected." icon={Activity} />
+            <NavCard href="/dashboard/ghl-integration" title="GoHighLevel" description="Check the connection and the last sync." icon={Database} />
           </div>
         </div>
       )}
 
       {data.limitations.length > 0 && (
-        <section className="mt-8 rounded-xl border border-border/70 bg-muted/35 p-5">
-          <div className="flex items-start gap-3">
-            <CircleHelp className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-            <div>
-              <h2 className="text-sm font-semibold text-foreground">Known evidence limitations</h2>
+        <details className="mt-8 rounded-xl border border-border/70 bg-muted/35 px-5">
+          <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium text-foreground">About these counts</summary>
+              <div className="pb-4">
               <ul className="mt-2 space-y-1.5">
                 {data.limitations.map((limitation, index) => (
                   <li key={`${index}-${limitation}`} className="text-sm leading-6 text-muted-foreground">{limitation}</li>
                 ))}
               </ul>
-            </div>
-          </div>
-        </section>
+              </div>
+        </details>
       )}
     </>
   ) : null;
@@ -603,12 +578,12 @@ export default function CanonicalEnrichment({ embedded = false }: { embedded?: b
     <Shell className={embedded ? "text-foreground" : "text-foreground lg:min-h-[100dvh] lg:bg-background lg:px-8 lg:py-6"} data-testid="canonical-enrichment">
       {!embedded && (
         <Helmet>
-          <title>Canonical Enrichment | Liberty Bancard</title>
-          <meta name="description" content="Review canonical record, import, exception, and system evidence." />
+          <title>Enrichment | Liberty Bancard</title>
+          <meta name="description" content="See how contact and business records are being filled in and checked." />
         </Helmet>
       )}
       <div className={embedded ? "" : "mx-auto max-w-7xl"}>
-        {activeView!=="backlog"&&<ReadStatus query={{data,isLoading,isError,refetch,isFetching,dataUpdatedAt}} source="Enrichment status" scope="Selected canonical status view"/>}
+        {activeView!=="backlog"&&<ReadStatus query={{data,isLoading,isError,refetch,isFetching,dataUpdatedAt}} source="Enrichment status" scope="This view"/>}
         {viewState.issues.length > 0 && (
           <p role="status" className="mb-3 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm" data-testid="canonical-view-issue">
             {viewState.issues[0].reason}
@@ -618,15 +593,15 @@ export default function CanonicalEnrichment({ embedded = false }: { embedded?: b
           <div className="border-b border-border/70 px-4 py-4 sm:px-7 sm:py-6">
             <div className="flex flex-wrap items-start justify-between gap-5">
               <div className="max-w-3xl">
-                <PageTitle level={embedded ? 2 : undefined} className="text-2xl font-semibold tracking-tight">Canonical Enrichment</PageTitle>
+                <PageTitle level={embedded ? 2 : undefined} className="text-2xl font-semibold tracking-tight">Enrichment</PageTitle>
                 <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground sm:text-base">
-                  How merchant records are being filled in and checked, and what needs a person.
+                  How contact and business records are being filled in and checked.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2 lg:flex-col lg:items-end">
                 <Badge variant="outline" className="border-primary/25 bg-background/70 px-2.5 py-1 text-primary">
                   {activeView === "backlog" ? "Backlog"
-                    : activeView === "health" && isAdmin ? "Health and admin tools" : "Read-only status view"}
+                    : activeView === "health" && isAdmin ? "Health and admin tools" : "Nothing here changes a record"}
                 </Badge>
                 <Button variant="outline" size="sm" disabled={isFetching}
                   onClick={() => {
@@ -643,7 +618,7 @@ export default function CanonicalEnrichment({ embedded = false }: { embedded?: b
             </div>
           </div>
 
-          <nav aria-label="Canonical enrichment views" className="flex gap-1 overflow-x-auto px-3 py-1 sm:px-5" data-testid="canonical-view-rail">
+          <nav aria-label="Enrichment views" className="flex gap-1 overflow-x-auto px-3 py-1 sm:px-5" data-testid="canonical-view-rail">
             {views.map((view) => {
               const selected = activeView === view.key;
               return (
@@ -652,7 +627,6 @@ export default function CanonicalEnrichment({ embedded = false }: { embedded?: b
                   type="button"
                   onClick={() => setActiveView(view.key)}
                   aria-current={selected ? "page" : undefined}
-                  title={view.eyebrow}
                   className={`inline-flex min-h-11 shrink-0 items-center rounded-lg px-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                     selected
                       ? "bg-primary text-primary-foreground"
@@ -669,7 +643,7 @@ export default function CanonicalEnrichment({ embedded = false }: { embedded?: b
         {activeView === "backlog" && <CanonicalBacklog isAdmin={isAdmin} />}
 
         {activeView !== "backlog" && isLoading && (
-          <div className="space-y-5" aria-label="Loading canonical enrichment status" aria-busy="true">
+          <div className="space-y-5" aria-label="Loading enrichment status" aria-busy="true">
             <div className="h-5 w-56 animate-pulse rounded bg-muted" />
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               {[0, 1, 2, 3].map((item) => <div key={item} className="h-32 animate-pulse rounded-xl border border-border/60 bg-card" />)}
@@ -689,11 +663,10 @@ export default function CanonicalEnrichment({ embedded = false }: { embedded?: b
               <h2 className="mt-4 text-lg font-semibold">Status could not be loaded</h2>
               <p className="mt-2 text-sm leading-6 text-muted-foreground">
                 {humanErrorMessage(error)}
-                {" "}No stage or recipient readiness has been inferred.
               </p>
               <Button className="mt-5" onClick={() => refetch()} disabled={isFetching}>
                 <RefreshCw className={`mr-2 h-4 w-4 ${isFetching ? "animate-spin" : ""}`} />
-                Retry status
+                Try again
               </Button>
             </div>
           </section>
@@ -704,22 +677,21 @@ export default function CanonicalEnrichment({ embedded = false }: { embedded?: b
         {activeView !== "backlog" && !isLoading && !isError && !data && (
           <section className="rounded-2xl border border-border bg-card p-8 text-center">
             <Database className="mx-auto h-6 w-6 text-muted-foreground" />
-            <h2 className="mt-3 font-semibold">No status snapshot available</h2>
-            <p className="mt-1 text-sm text-muted-foreground">The status service returned no record summary. Refresh to try again.</p>
+            <h2 className="mt-3 font-semibold">No status yet</h2>
+            <p className="mt-1 text-sm text-muted-foreground">The server returned nothing. Refresh to try again.</p>
             <Button className="mt-4" variant="outline" onClick={() => refetch()}>Refresh status</Button>
           </section>
         )}
 
         {activeView !== "backlog" && data && data.contacts.total === 0 && data.businesses.total === 0 && (
           <p className="mt-5 rounded-xl border border-dashed border-border bg-muted/20 px-4 py-3 text-sm text-muted-foreground">
-            The current production inventory is empty. No record workflow or recipient activity is implied.
+            There are no contacts or businesses yet. Import a file to start.
           </p>
         )}
 
         {data && (
           <footer className="mt-7 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border/70 py-4 text-xs text-muted-foreground">
-            <span>Production inventory with historical work · source-reported status</span>
-            <span>Snapshot time: {formatDate(data.observedAt)}</span>
+            <span>Counted {formatDate(data.observedAt)}</span>
           </footer>
         )}
       </div>

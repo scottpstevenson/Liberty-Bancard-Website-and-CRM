@@ -27,26 +27,26 @@ const COUNTY_NAMES: Record<string, string> = { "12011": "Broward", "12086": "Mia
 const POLICY_CONCURRENCY = 4;
 
 const CODE_LABELS: Record<string, string> = {
-  contact_unavailable: "Contact is archived, suppressed, opted out or not a production contact",
-  active_sales_pipeline: "Active sales pipeline hold",
+  contact_unavailable: "Contact is archived, blocked, opted out or a test record",
+  active_sales_pipeline: "Already being worked in the sales pipeline",
   address_marked_undeliverable: "The contact's email is already marked invalid, bounced, unsafe or opted out",
   address_changed: "The email address changed after it was prepared",
-  link_not_current: "The contact no longer has a current verified link to this business",
-  business_not_current: "The business is no longer a current canonical business",
-  website_source_unreviewed: "The business website is a directory or government host and no independent ownership evidence exists; it stays in review",
-  vertical_not_accepted: "The business has no current accepted vertical in the program",
-  no_live_sequence: "No live sequence is bound to the business's vertical",
+  link_not_current: "The contact is no longer linked to this business",
+  business_not_current: "The business is no longer in use",
+  website_source_unreviewed: "The website is a directory or government site, so it does not prove who owns the business",
+  vertical_not_accepted: "The business has no target industry",
+  no_live_sequence: "No email sequence is live for this industry",
   outside_territory: "The business is outside the three program counties",
-  location_unresolved: "The business location cannot be resolved to a county",
-  no_fresh_validation: "No fresh valid address validation is on file (expired or never completed)",
-  validation_not_valid: "The latest validation answer is not valid",
-  membership_missing: "The owned sequence membership is missing",
-  already_released: "Already released by an operator; it is no longer held",
-  membership_not_paused: "The owned sequence membership is not paused",
-  membership_not_owned: "The sequence membership does not belong to this preparation",
-  package_content_changed: "The package content changed after this recipient was prepared; the normal preparation pass will refresh it",
-  prepared_facts_stale: "The recipient's recorded facts no longer match current records; the normal preparation pass will refresh them",
-  binding_changed: "The approved recipient, address, business, sequence or package changed since release",
+  location_unresolved: "The county of the business is not known",
+  no_fresh_validation: "The email address has no recent passed check",
+  validation_not_valid: "The email address failed its latest check",
+  membership_missing: "The person is not in the email sequence",
+  already_released: "Already released",
+  membership_not_paused: "The person is not paused in the email sequence",
+  membership_not_owned: "The person joined the email sequence another way",
+  package_content_changed: "The emails changed after this person was prepared. The next automatic run brings them up to date",
+  prepared_facts_stale: "The person's details changed. The next automatic run brings them up to date",
+  binding_changed: "The person, address, business or emails changed since the release",
 };
 const labelFor = (code: string) => CODE_LABELS[code]
   ?? (code.charAt(0).toUpperCase() + code.slice(1).toLowerCase().replace(/[_-]+/g, " "));
@@ -505,26 +505,26 @@ export async function computeSfpLaunchInventory(ctx?: LaunchReadContext): Promis
   const releaseBlockers: LaunchReleaseBlocker[] = [];
   const lifecycle = decideCr06PromotionalLifecycle({ boundary: "sequence_transport" });
   releaseBlockers.push({
-    key: "promotional_execution", label: "Promotional delivery authority",
+    key: "promotional_execution", label: "Permission to send marketing emails",
     state: lifecycle.allowed ? "ok" : "blocked",
-    detail: lifecycle.allowed ? "Promotional execution is admitted by the lifecycle authority."
-      : "The lifecycle authority refuses all promotional execution, so the sequence worker will not claim a promotional step, except for held recipients an administrator releases through the operator release (bounded by policy and actual sender capacity, a finite admission window and journey period, revocable).",
+    detail: lifecycle.allowed ? "Marketing emails are allowed."
+      : "Marketing emails are switched off, except for people an administrator releases. A release has a size limit and an end date, and can be revoked.",
   });
   try {
     const { getPauseState } = await import("./outbound-pause-authority");
     const pause = await getPauseState();
-    releaseBlockers.push({ key: "outbound_pause", label: "Outbound pause", state: pause.state === "paused" ? "blocked" : "ok",
-      detail: pause.state === "paused" ? "Outbound is paused. It stays paused until an operator releases it." : `Outbound pause state: ${pause.state}.` });
+    releaseBlockers.push({ key: "outbound_pause", label: "Outreach pause", state: pause.state === "paused" ? "blocked" : "ok",
+      detail: pause.state === "paused" ? "Outreach is paused. It stays paused until an administrator turns it back on." : "Outreach is not paused." });
   } catch {
-    releaseBlockers.push({ key: "outbound_pause", label: "Outbound pause", state: "unknown", detail: "The pause state could not be read." });
+    releaseBlockers.push({ key: "outbound_pause", label: "Outreach pause", state: "unknown", detail: "Whether outreach is paused could not be read." });
   }
   releaseBlockers.push({
-    key: "sender_capacity", label: "Sending identity and daily capacity",
+    key: "sender_capacity", label: "Sending mailbox and daily limit",
     state: !senderCapacity.sender?.usable || remainingCapacity <= 0 ? "blocked" : "ok",
     detail: !senderCapacity.sender
-      ? "The selected sending address has no sending identity."
+      ? "No mailbox is set up for the sending address."
       : !senderCapacity.sender.usable
-        ? "The selected sending identity is not switched on with a warm or warming state."
+        ? "The sending mailbox is not switched on and warmed up."
         : `${senderCapacity.sender.emailAddress}: ${senderCapacity.identityLimit === null ? "no mailbox limit"
           : `${senderCapacity.identityRemaining} of ${senderCapacity.identityLimit} remain for the mailbox`}. ${remainingCapacity} new contacts can be released. ${senderCapacity.committedFirstEmails} first emails and ${senderCapacity.committedNext24h - senderCapacity.committedFirstEmails} follow-ups are due in the next 24 hours.`,
   });
