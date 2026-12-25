@@ -308,12 +308,12 @@ function GhlAlertBanner({ role }: { role: UserRole }) {
     <div data-testid="banner-ghl-alert" className="liberty-notice" role="status">
       <Workflow className="w-4 h-4 shrink-0" aria-hidden="true" />
       <span className="liberty-notice-text">
-        {isUnconfigured?"GHL is not connected":"GHL sync needs attention"}<span className="liberty-notice-more">. Messages and activity may be incomplete.</span>
+        {isUnconfigured?"GoHighLevel is not connected":"GoHighLevel sync needs attention"}<span className="liberty-notice-more">. Messages and activity may be incomplete.</span>
       </span>
-      <Link href="/dashboard/ghl-integration" data-testid="link-ghl-banner-fix" aria-label="Open GHL settings">
-        <span className="liberty-notice-more">GHL settings</span><span className="liberty-notice-short">Fix</span>
+      <Link href="/dashboard/ghl-integration" data-testid="link-ghl-banner-fix" aria-label="Open GoHighLevel settings">
+        <span className="liberty-notice-more">Open settings</span><span className="liberty-notice-short">Fix</span>
       </Link>
-      <button type="button" onClick={() => setDismissed(true)} data-testid="button-ghl-banner-dismiss" aria-label="Dismiss GHL alert until next page load">
+      <button type="button" onClick={() => setDismissed(true)} data-testid="button-ghl-banner-dismiss" aria-label="Hide this until the page is reloaded">
         <X className="w-4 h-4" />
       </button>
     </div>

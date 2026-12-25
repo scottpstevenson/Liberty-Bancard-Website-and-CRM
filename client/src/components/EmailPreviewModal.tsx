@@ -1,3 +1,4 @@
+import { plainLabel } from "@/lib/plain-label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { Info } from "lucide-react";
@@ -155,7 +156,7 @@ function AssetFinalPreview({ asset }: { asset: NonNullable<EmailPreviewModalProp
     <div className="space-y-2" data-testid="asset-final-preview">
       {d.asset && (
         <p className="text-xs text-muted-foreground" data-testid="asset-preview-path">
-          {d.asset.assetName}, step {d.asset.stepOrder}. Path: {d.asset.path}{d.asset.signature ? `. Signature: ${d.asset.signature}` : ""}.
+          {d.asset.assetName}, step {d.asset.stepOrder}{/Gmail/.test(d.asset.path) ? ". Sent through Gmail" : /SMTP/.test(d.asset.path) ? ". Sent through the outreach mail server" : ""}{d.asset.signature ? `. Signature: ${plainLabel(d.asset.signature)}` : ""}.
         </p>
       )}
       {d.warnings.map((w) => <p key={w} role="status" className="text-xs rounded-md border border-amber-300 bg-amber-50 text-amber-900 p-2" data-testid="asset-preview-warning">{w}</p>)}
