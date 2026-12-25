@@ -232,6 +232,7 @@ try {
       await asAgent.navigate(recordUrl(id));
       // The history sits inside the record's closed "Data checks and record details" disclosure.
       await until(asAgent, "!!document.querySelector('[data-testid=\"contact-context-details-toggle\"]')", `diagnostics disclosure for contact ${id}`, 300);
+      await asAgent.settledAt('[data-testid="contact-context-details-toggle"]');
       await asAgent.click('[data-testid="contact-context-details-toggle"]');
       await until(asAgent, "!!document.querySelector('[data-testid=\"section-zerobounce-history\"]')", `validation history for contact ${id}`, 300);
       await until(asAgent, "!document.querySelector('[data-testid=\"section-zerobounce-history\"]')?.textContent?.includes('Loading')", `validation history settled for ${id}`, 200);
@@ -257,6 +258,7 @@ try {
     asAgent.failRead(`/api/contacts/${zbValid}/zerobounce-history`, { exact: true });
     await asAgent.navigate(recordUrl(zbValid));
     await until(asAgent, "!!document.querySelector('[data-testid=\"contact-context-details-toggle\"]')", "diagnostics disclosure (failed read)", 300);
+    await asAgent.settledAt('[data-testid="contact-context-details-toggle"]');
     await asAgent.click('[data-testid="contact-context-details-toggle"]');
     await until(asAgent, "!!document.querySelector('[data-testid=\"zb-history-unavailable\"]')", "validation history unavailable state", 300);
     check(/not the same as/.test(await text(asAgent, '[data-testid="zb-history-unavailable"]')) && !(await exists(asAgent, '[data-testid="badge-zb-not-validated"]')),

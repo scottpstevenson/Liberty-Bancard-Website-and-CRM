@@ -1,3 +1,13 @@
+/** True while a transition or one-off animation is running. Asking also applies pending styles, so a theme change made
+ * a moment ago is already counted. Endless ones (a loading spinner) are left out. */
+export const finiteMotion = "document.getAnimations().some(a=>a.playState==='running'&&Number.isFinite(a.effect?.getComputedTiming().endTime))";
+/** Colors read while a theme change is still fading belong to neither theme. Resolves false if motion never stops. */
+export const settledPaintExpression = `(async()=>{
+  const next=()=>new Promise(resolve=>setTimeout(resolve,25));
+  for(let i=0,still=0;i<200;i++){still=${finiteMotion}?0:still+1;if(still>=3)return true;await next();}
+  return false;
+})()`;
+
 /**
  * Read-only measurements of rendered employee content. Keep failures visible:
  * these measurements are not a substitute for action/role/overlay proofs.
