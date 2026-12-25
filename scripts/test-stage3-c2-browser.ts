@@ -644,9 +644,9 @@ try{
     // Truncate the committed body instead to prove the explicit UI retry path.
     h.loseNextSuccessfulResponse("PUT","/api/message-drafts","truncate");
     await browser.click('[data-testid="thread-save-draft"]');
-    await browser.waitFor(/Draft issue/);
+    await browser.waitFor(/The draft could not be saved/);
     assert.equal(h.responseLossCount(),draftLossBefore+1,"Draft proof requires the actual post-commit fault");
-    assert.ok(await browser.evaluate("document.body.innerText.includes('Draft issue:')"));
+    assert.ok(await browser.evaluate("document.body.innerText.includes('Your text is still here')"));
     assert.equal((await h.pool.query("SELECT count(*)::int n FROM rep_message_drafts WHERE body=$1",[draftText])).rows[0].n,1,
       "An unconfirmed save is nevertheless committed exactly once");
     await browser.click('[data-testid="thread-save-draft"]');await browser.waitFor(/Saved less than a minute ago/);
@@ -806,7 +806,7 @@ try{
        assert.ok(phoneSave);
        const phoneDraftFault=h.responseLossCount();
        h.loseNextSuccessfulResponse("PUT","/api/message-drafts","truncate");
-       await browser.click('[data-c2-test="phone-save-draft"]');await browser.waitFor(/Draft issue/);
+       await browser.click('[data-c2-test="phone-save-draft"]');await browser.waitFor(/The draft could not be saved/);
        assert.equal(h.responseLossCount(),phoneDraftFault+1);
        const phoneRetry=await browser.evaluate("(()=>{const e=Array.from(document.querySelectorAll('button')).find(b=>b.textContent.includes('Retry draft save'));if(!e)return false;e.setAttribute('data-c2-test','phone-retry-draft');return true})()");
        assert.ok(phoneRetry);
