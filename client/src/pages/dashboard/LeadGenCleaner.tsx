@@ -222,7 +222,7 @@ export default function LeadGenCleaner({ embedded = false }: { embedded?: boolea
       onDrop={(e) => { e.preventDefault(); setDragOver(false); handleFileUpload(e.dataTransfer.files); }}>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div>
-          <PageTitle className="text-2xl font-semibold" data-testid="text-page-title">Lead Gen Cleaner</PageTitle>
+          <PageTitle className="text-2xl font-semibold" data-testid="text-page-title">Lead list cleaner</PageTitle>
           <ReadAge testId="registry-age" asOf={stats?.asOf} failed={statsRead.isError || stats?.status === "stale"}
             refreshing={list.isFetching || statsRead.isFetching} onRefresh={refreshLists} />
         </div>

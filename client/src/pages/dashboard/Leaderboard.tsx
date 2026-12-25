@@ -226,7 +226,7 @@ export default function Leaderboard() {
     <CrmPage className="space-y-6" data-testid="leaderboard-page">
       {role==="agent"&&<AgentReportsNavigation />}
       <PageHeader
-        title="Team Leaderboard"
+        title="Team leaderboard"
         subtitle="What each active rep closed, sent and added"
         testId="text-leaderboard-title"
         actions={

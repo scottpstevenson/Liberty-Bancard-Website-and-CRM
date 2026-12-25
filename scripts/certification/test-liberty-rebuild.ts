@@ -757,7 +757,7 @@ try{
             await b.waitFor(/Recent activity/);
             console.log("PASS filtered company list return and reopen");
             await b.click('[data-testid="company-deals"] a[href*="pipeline"]');
-            await b.waitFor(/Sales Pipeline/);
+            await b.waitFor(/Sales pipeline/);
             assert.match(await b.evaluate("location.search"),/id=\d+/);
             await b.navigate("/dashboard/intake");
             await b.waitFor(/Department queues/);

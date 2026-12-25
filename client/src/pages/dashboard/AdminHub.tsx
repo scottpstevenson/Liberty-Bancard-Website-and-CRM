@@ -23,9 +23,9 @@ const SettingsIntegrations = lazy(() => import("./SettingsIntegrations"));
 
 type AdminTab = typeof adminTabs[number];
 const TAB_LABEL: Record<AdminTab, string> = {
-  "users": "User Management", "permissions": "Permissions", "audit-log": "Audit Log", "consent": "Consent Audit",
-  "pci": "PCI Assessment", "agents": "Agent Management", "integrations": "Integrations", "ghl": "GHL Integration",
-  "info-flow": "Information Flow", "gate-result": "Deploy Gate", "automations": "Automations",
+  "users": "User management", "permissions": "Permissions", "audit-log": "Audit log", "consent": "Consent history",
+  "pci": "PCI self-assessment", "agents": "Agent management", "integrations": "Integrations", "ghl": "GHL integration",
+  "info-flow": "Information flow", "gate-result": "Checks before an update", "automations": "Automations",
 };
 
 function Child({ children }: { children: ReactNode }) {

@@ -1459,10 +1459,10 @@ export default function Sequences() {
                       No contacts have been classified into verticals yet. Enrich your contacts first.{" "}
                       {canAccessOutreachHub ? (
                         <DashboardLink href="/dashboard/outreach-hub?tab=command" className="underline hover:text-foreground">
-                          Open Outreach Command Center
+                          Open Outreach page
                         </DashboardLink>
                       ) : (
-                        "Ask an admin to run enrichment from the Outreach Command Center."
+                        "Ask an admin to run enrichment from the Outreach page."
                       )}
                     </p>
                   )}

@@ -180,7 +180,7 @@ export default function DeliverabilitySettings() {
   return (
     <div className="mx-auto max-w-3xl flex-1 space-y-6 overflow-y-auto p-4 sm:p-6">
       <PageHeader
-        title="Deliverability Settings"
+        title="Deliverability settings"
         subtitle="How many emails may go out, when email pauses itself, and who may be reached while testing."
       />
 
@@ -329,7 +329,7 @@ export default function DeliverabilitySettings() {
           </div>
 
           <InfoNote>
-            Checked every 30 minutes. Once you have found the cause, turn email back on from the Outbound Launch Readiness page.
+            Checked every 30 minutes. Once you have found the cause, turn email back on from the Outreach readiness page.
           </InfoNote>
         </CardContent>
       </Card>

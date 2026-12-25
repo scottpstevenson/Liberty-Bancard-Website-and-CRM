@@ -481,7 +481,7 @@ export function WebsiteEmailLaneSummary() {
         )}
         <p className="text-muted-foreground">
           The controls on this tab do not change it. Its settings are on the{" "}
-          <Link href="/dashboard/outbound-readiness" className="underline" data-testid="link-website-lane-outbound-readiness">Outbound Launch Readiness page</Link>.
+          <Link href="/dashboard/outbound-readiness" className="underline" data-testid="link-website-lane-outbound-readiness">Outreach readiness page</Link>.
         </p>
       </CardContent>
     </Card>

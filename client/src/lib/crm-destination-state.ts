@@ -73,7 +73,7 @@ export const adminAreaTabs: Record<typeof adminAreas[number], readonly typeof ad
 };
 /** Resources destinations in display order. `managerOnly` mirrors each route's own allowedRoles. */
 export const resourcesDestinations = [
-  { label: "Knowledge Base", href: "/dashboard/knowledge-base", managerOnly: false },
+  { label: "Knowledge base", href: "/dashboard/knowledge-base", managerOnly: false },
   { label: "Training", href: "/dashboard/training", managerOnly: false },
   { label: "Playbooks", href: "/dashboard/playbooks", managerOnly: false },
   { label: "Collateral", href: "/assets", managerOnly: false },

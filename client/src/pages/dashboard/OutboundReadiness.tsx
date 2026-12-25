@@ -263,7 +263,7 @@ export default function OutboundReadiness() {
   return (
     <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-6">
       <PageHeader
-        title="Outbound Launch Readiness"
+        title="Outreach readiness"
         subtitle="What must be true before outreach is switched back on."
       />
 

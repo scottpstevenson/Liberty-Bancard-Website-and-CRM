@@ -111,7 +111,7 @@ try{
     browser=await openC2Browser({realInput:true});
     await browser.navigate("/login");await browser.waitFor(/Sign In/);
     await browser.set('[data-testid="input-email"]',h.email(role));await browser.set('[data-testid="input-password"]',h.password);
-    await browser.click('[data-testid="button-login"]');await browser.waitFor(/Dashboard|Today|My Day/);
+    await browser.click('[data-testid="button-login"]');await browser.waitFor(/Dashboard|Today|My day/);
     await browser.evaluate("localStorage.setItem('liberty_setup_notice_hidden','true');localStorage.setItem('libertycrm_tour_completed','true');localStorage.setItem('prefer_desktop','true')");
     // Literal assigned entrances retain real wrappers and compatibility
     // redirects. A destination observation is deliberately not an action pass.
@@ -326,7 +326,7 @@ try{
       assert.equal((await h.pool.query("SELECT count(*)::int n FROM ma_events WHERE entity_type='company' AND entity_id=$1",[companyId])).rows[0].n,beforeMaCancel);
       receipts.push({role,control:"Company counterparty authorized exact selection beyond first page / Escape Cancel",contactId:contacts[0].id,outcome:"zero immutable-event writes"});
     }
-    await browser.navigate("/dashboard/pipeline");await browser.waitFor(/Sales Pipeline/);await wait();
+    await browser.navigate("/dashboard/pipeline");await browser.waitFor(/Sales pipeline/);await wait();
     const beforePickerCancel=(await h.pool.query("SELECT count(*)::int n FROM deals")).rows[0].n;
     await browser.click('[data-testid="button-new-deal"]');await browser.waitFor(/Create a deal/);
     await wait();
@@ -501,7 +501,7 @@ try{
     receipts.push({role,control:"Board/List retain recorded legacy stage and exact linked identity",
       dealId:legacyDealId,recordedStage:"New",outcome:"passed",effects:"Read/view only; no stage normalization or writes"});
     for(const [page,title] of [
-      [role==="agent"?"/dashboard/my-day":"/dashboard",role==="agent"?"My Day":"Today"],
+      [role==="agent"?"/dashboard/my-day":"/dashboard",role==="agent"?"My day":"Today"],
       ["/dashboard/contacts","Contacts"],[`/dashboard/contacts/${contactId}?area=overview&section=overview`,"C2 Person"],
       [`/dashboard/pipeline?id=${dealId}`,"Pipeline"],
       ["/dashboard/comms-hub?channel=email","Inbox"],["/dashboard/tasks-appointments","Tasks"],

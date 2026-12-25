@@ -147,7 +147,7 @@ export default function OutreachQueue() {
   const trigger = "h-11 md:h-9";
   return (
     <CrmPage className="space-y-4 pb-12">
-      <CrmPageHeader title="Ready for Outreach" description="Leads that pass every contact rule for the chosen channel." />
+      <CrmPageHeader title="Ready for outreach" description="Leads that pass every contact rule for the chosen channel." />
 
       <div className="flex flex-wrap items-center gap-2">
         <Select value={channel} onValueChange={(value) => refilter(() => setChannel(value as Channel))}>
@@ -191,7 +191,7 @@ export default function OutreachQueue() {
           {!hasMore && (
             <p className="text-muted-foreground">
               See those in{" "}
-              <Link href="/dashboard/lead-ops?tab=sfp" className="underline" data-testid="link-queue-empty-sfp">South Florida Prospecting</Link>
+              <Link href="/dashboard/lead-ops?tab=sfp" className="underline" data-testid="link-queue-empty-sfp">South Florida prospecting</Link>
               . An admin releases them under{" "}
               <Link href="/dashboard/outbound-readiness" className="underline" data-testid="link-queue-empty-readiness">Outbound Readiness</Link>.
             </p>

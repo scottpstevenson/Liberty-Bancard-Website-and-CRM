@@ -154,7 +154,7 @@ export default function BlockedContacts() {
   return (
     <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-6">
       <PageHeader
-        title="Blocked Contacts"
+        title="Blocked contacts"
         subtitle="People outreach never contacts, and why."
       />
 

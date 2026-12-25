@@ -150,7 +150,7 @@ try {
     assert.equal(headings.length,1,`Persistent unique Onboarding page identity: ${route}`);
     rows.push({phase:"Onboarding unique H1",role:"admin",route,headings});
   }
-  await b.navigate("/dashboard/leaderboard");await b.waitFor(/Team Leaderboard/);
+  await b.navigate("/dashboard/leaderboard");await b.waitFor(/Team leaderboard/);
   await b.click('[data-testid="button-leaderboard-settings"]');
   await b.click('[data-testid="switch-showResponseRate"]');
   await b.click('[data-testid="button-save-settings"]');
@@ -240,7 +240,7 @@ try {
   }
   for(const period of leaderboardPeriods){
     await b.navigate(`/dashboard/leaderboard?period=${period==="week"?"month":"week"}&page=2`);
-    await b.waitFor(/Team Leaderboard/);
+    await b.waitFor(/Team leaderboard/);
     const originalUrl=await b.evaluate("location.href");
     await b.click('[data-testid="select-time-period"]');
     const labels:Record<string,string>={week:"Last 7 days",month:"This month",quarter:"This quarter",all:"All time"};
@@ -249,7 +249,7 @@ try {
     await b.click(`[role="option"]:nth-child(${option+1})`);
     assert.equal(await b.evaluate('new URLSearchParams(location.search).get("period")'),period);
     assert.equal(await b.evaluate('new URLSearchParams(location.search).has("page")'),false);
-    await b.call("Page.reload");await b.waitFor(/Team Leaderboard/);
+    await b.call("Page.reload");await b.waitFor(/Team leaderboard/);
     assert.equal(await b.evaluate('document.querySelector("[data-testid=select-time-period]").textContent.trim()'),labels[period]);
     await b.evaluate("history.back()");
     for(let attempt=0;attempt<60&&await b.evaluate("location.href")!==originalUrl;attempt++)await new Promise(r=>setTimeout(r,50));
@@ -983,7 +983,7 @@ try {
     "docs/certification/stage3-c4/browser",{realInput:true});
   await b.navigate("/dashboard/my-earnings");
   await settleStaffTour("agent");
-  await b.waitFor(/My Earnings/);
+  await b.waitFor(/My earnings/);
   await b.waitFor(/0\.30/);
   assert.equal(await b.evaluate('document.body.innerText.includes("$9,999")'),false,"Own earnings never include another agent's ledger");
   assert.equal(await b.evaluate('document.querySelectorAll("h1").length'),1);
@@ -994,7 +994,7 @@ try {
   assert.ok(agentLinks.every((a:any)=>a.height>=44));
   await b.screenshot("agent-earnings-scoped-links");
   await b.click('[data-testid="agent-reports-navigation"] a[href="/dashboard/leaderboard"]');
-  await b.waitFor(/Team Leaderboard/);
+  await b.waitFor(/Team leaderboard/);
   await b.waitFor(/deals loaded/);
   assert.equal(await b.evaluate('document.querySelectorAll("h1").length'),1);
   assert.equal(await b.evaluate('document.querySelector(\'[data-testid="agent-reports-navigation"] a[aria-current="page"]\').getAttribute("href")'),"/dashboard/leaderboard");

@@ -65,7 +65,7 @@ export default function ConversionFunnel() {
   return (
     <section className="min-w-0 space-y-5" data-testid="conversion-funnel-report" aria-labelledby="conversion-funnel-title">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div><h2 id="conversion-funnel-title" className="text-lg font-semibold">Conversion Funnel</h2><p className="text-sm text-muted-foreground">Leads that came in between the two dates, and how far each one got.</p></div>
+        <div><h2 id="conversion-funnel-title" className="text-lg font-semibold">Conversion funnel</h2><p className="text-sm text-muted-foreground">Leads that came in between the two dates, and how far each one got.</p></div>
         <Button asChild variant="outline" className="min-h-11"><a href={"/api/analytics/conversion-cohort/export?" + exportParams}><Download className="mr-2 h-4 w-4" aria-hidden="true" />Export</a></Button>
       </div>
       <form className="space-y-3" onSubmit={(e) => {

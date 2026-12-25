@@ -133,7 +133,7 @@ export default function KnowledgeBase() {
     <CrmPage className="space-y-6" data-testid="page-knowledge-base">
       <ResourcesNav current="/dashboard/knowledge-base" />
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <CrmPageHeader title="Knowledge Base" icon={<BookOpen className="w-6 h-6" />} titleTestId="heading-knowledge-base" />
+        <CrmPageHeader title="Knowledge base" icon={<BookOpen className="w-6 h-6" />} titleTestId="heading-knowledge-base" />
         <div className="flex items-center gap-3 flex-wrap">
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />

@@ -144,7 +144,7 @@ export default function MerchantPortfolio() {
 
   return (
     <CrmPage className="space-y-4 crm-domain-design crm-account-workspace">
-      <CrmPageHeader title="My Portfolio" description={!s ? "Active merchants" : `${plural(s.total, filtered ? "matching merchant" : "active merchant")}: ${s.critical + s.high} at high risk, ${plural(s.totalOpenTickets, "open ticket")}, ${plural(s.totalOpenTasks, "open task")}`} />
+      <CrmPageHeader title="My portfolio" description={!s ? "Active merchants" : `${plural(s.total, filtered ? "matching merchant" : "active merchant")}: ${s.critical + s.high} at high risk, ${plural(s.totalOpenTickets, "open ticket")}, ${plural(s.totalOpenTasks, "open task")}`} />
 
       <div className="grid grid-cols-2 gap-3 md:flex md:flex-wrap">
         <div className="relative col-span-2 min-w-0 md:min-w-64 md:flex-1">

@@ -75,7 +75,7 @@ export default function MyEarnings() {
     <CrmPage className="space-y-6" data-testid="page-my-earnings">
       <AgentReportsNavigation />
       <div>
-        <CrmPageHeader title="My Earnings" description="Your share of residuals, month by month" titleTestId="text-page-title" />
+        <CrmPageHeader title="My earnings" description="Your share of residuals, month by month" titleTestId="text-page-title" />
         <p className="text-xs text-muted-foreground">The currency is not recorded, so amounts have no dollar sign. {dataUpdatedAt ? `Data as of ${formatBusinessDateTime(new Date(dataUpdatedAt))}.` : ""}</p>
       </div>
       {isError ? <CrmDataState state="unavailable" message="Your earnings could not be loaded. This does not mean they are zero." onRetry={()=>void refetch()}/> : <>

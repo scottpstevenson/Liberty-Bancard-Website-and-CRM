@@ -827,7 +827,7 @@ export default function LeadCommandCenter() {
   return (
     <div className="space-y-4 p-4 md:p-6">
       <div>
-        <PageTitle className="text-2xl font-bold" data-testid="text-page-title">Lead Command Center</PageTitle>
+        <PageTitle className="text-2xl font-bold" data-testid="text-page-title">Lead command center</PageTitle>
         <p className="text-sm text-muted-foreground">{canUseProspects ? "Businesses from state filings, prospects and contacts." : "Businesses from state filings. Prospects are for managers and administrators."}</p>
       </div>
 

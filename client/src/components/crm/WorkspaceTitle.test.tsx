@@ -43,7 +43,7 @@ const title = () => byTest("text-page-title");
 
 // 1. A deep admin route: complete trail, links where they lead, the current crumb marked and not a link.
 await show({ role: "admin", location: "/dashboard/lead-ops", search: "tab=pipeline&ref=a1b2c3d4" });
-assert.deepEqual(crumbText(), ["Sales", "Lead Operations Center", "Inbound Operations", "Request"]);
+assert.deepEqual(crumbText(), ["Sales", "Lead operations", "Inbound requests", "Request"]);
 const nav = document.querySelector('nav[aria-label="Breadcrumb"]')!;
 assert.ok(nav && nav.querySelector("ol"), "a labelled breadcrumb list");
 assert.equal(nav.querySelectorAll("li[aria-hidden='true']").length, 3, "separators are hidden from assistive technology");
@@ -65,11 +65,11 @@ assert.equal(document.querySelectorAll("h1").length, 1);
 await act(async () => { (nav.querySelectorAll("a")[1] as HTMLElement).click(); });
 assert.equal(`${dom.window.location.pathname}${dom.window.location.search}`, "/dashboard/lead-ops", "the page crumb navigates");
 await show({ role: "admin", location: dom.window.location.pathname, search: dom.window.location.search.replace(/^\?/, "") });
-assert.deepEqual(crumbText(), ["Sales", "Lead Operations Center"], "no tab selected: no invented tab crumb");
+assert.deepEqual(crumbText(), ["Sales", "Lead operations"], "no tab selected: no invented tab crumb");
 await show({ role: "admin", location: "/dashboard/lead-ops", search: "tab=health" });
-assert.deepEqual(crumbText(), ["Sales", "Lead Operations Center", "Enrichment Program Health"], "the selected tab is named");
+assert.deepEqual(crumbText(), ["Sales", "Lead operations", "Enrichment health"], "the selected tab is named");
 await show({ role: "admin", location: "/dashboard/lead-ops", search: "tab=pipeline&ref=a1b2c3d4" });
-assert.deepEqual(crumbText(), ["Sales", "Lead Operations Center", "Inbound Operations", "Request"], "navigating back restores the full trail from the URL alone");
+assert.deepEqual(crumbText(), ["Sales", "Lead operations", "Inbound requests", "Request"], "navigating back restores the full trail from the URL alone");
 
 // 4. Home has no trail; the title is the visible h1 and names the area.
 await show({ role: "admin", location: "/dashboard", search: "" });
@@ -77,7 +77,7 @@ assert.equal(byTest("shell-breadcrumb"), null, "no breadcrumb where there is not
 assert.equal(title()?.textContent, "Home");
 assert.ok(!title()!.className.includes("sr-only"), "the title is visible when it is the whole location");
 await show({ role: "agent", location: "/dashboard/my-day", search: "" });
-assert.deepEqual(crumbText(), ["Home", "My Day"], "an agent's Home names its page");
+assert.deepEqual(crumbText(), ["Home", "My day"], "an agent's Home names its page");
 
 // 5. A record page shows the area only (its own heading and Back control name the origin), never "Dashboard".
 await show({ role: "admin", location: "/dashboard/contacts/123", search: "section=notes" });

@@ -2325,7 +2325,7 @@ export default function LeadOpsCenter() {
 
       {/* ── Page header ──────────────────────────────────────────────────── */}
       <div>
-        <PageTitle className="text-2xl font-bold tracking-tight">Lead Operations Center</PageTitle>
+        <PageTitle className="text-2xl font-bold tracking-tight">Lead operations</PageTitle>
         <p className="text-muted-foreground text-sm mt-0.5 max-sm:hidden">
           Businesses, sources and enrichment before outreach.
         </p>
@@ -2365,10 +2365,10 @@ export default function LeadOpsCenter() {
             <HeartPulse className="h-4 w-4" aria-hidden /> Data quality
           </TabsTrigger>
           <TabsTrigger value="pipeline" className={inArea("pipeline") ? "gap-1.5 min-h-[44px] text-sm" : "hidden"}>
-            <TrendingUp className="h-4 w-4" aria-hidden /> Inbound Operations
+            <TrendingUp className="h-4 w-4" aria-hidden /> Inbound requests
           </TabsTrigger>
           <TabsTrigger value="sfp" className={inArea("sfp") ? "gap-1.5 min-h-[44px] text-sm" : "hidden"}>
-            <MapPin className="h-4 w-4" aria-hidden /> South Florida Prospecting
+            <MapPin className="h-4 w-4" aria-hidden /> South Florida prospecting
           </TabsTrigger>
           <TabsTrigger value="provider-results" className={inArea("provider-results") ? "gap-1.5 min-h-[44px] text-sm" : "hidden"}>
             <Activity className="h-4 w-4" aria-hidden /> Paid lookup results
@@ -2377,7 +2377,7 @@ export default function LeadOpsCenter() {
             Pilot history (read-only)
           </TabsTrigger>
           <TabsTrigger value="health" className={inArea("health") ? "gap-1.5 min-h-[44px] text-sm" : "hidden"}>
-            <HeartPulse className="h-4 w-4" aria-hidden /> Enrichment Program Health
+            <HeartPulse className="h-4 w-4" aria-hidden /> Enrichment health
           </TabsTrigger>
           <TabsTrigger value="canonical" className={inArea("canonical") ? "gap-1.5 min-h-[44px] text-sm" : "hidden"}>
             <GitBranch className="h-4 w-4" aria-hidden /> Enrichment progress

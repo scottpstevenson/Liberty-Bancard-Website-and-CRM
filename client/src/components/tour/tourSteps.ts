@@ -156,7 +156,7 @@ const agentSteps: TourStep[] = [
   },
   {
     id: "agent-myday",
-    title: "My Day",
+    title: "My day",
     body: "Start here. It lists your due tasks, appointments and the contacts to call next.",
     iconName: "Star",
     accentBg: "bg-emerald-50 dark:bg-emerald-950",
@@ -189,7 +189,7 @@ const agentSteps: TourStep[] = [
   {
     id: "agent-leaderboard",
     title: "Reports and earnings",
-    body: "See your results in Reports and your commission in My Earnings.",
+    body: "See your results in Reports and your commission in My earnings.",
     iconName: "Trophy",
     accentBg: "bg-emerald-50 dark:bg-emerald-950",
     accentText: "text-emerald-600 dark:text-emerald-400",

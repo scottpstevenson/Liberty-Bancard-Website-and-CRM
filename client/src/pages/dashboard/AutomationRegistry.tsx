@@ -49,7 +49,7 @@ const PLAIN: Record<string, readonly [title: string, what: string]> = {
   "sdr-orchestrator": ["AI prospecting", "Finds prospects and plans outreach, on a schedule or when someone starts it."],
   sequences: ["Follow-up sequences", "Every 10 minutes, runs the next step for people in a sequence."],
   "sla-checks": ["Late work alerts", "Every 5 minutes, alerts the team when a reply or task is overdue."],
-  "system-audit": ["Weekly system check", "Every Monday, runs the full check shown on the System audit page."],
+  "system-audit": ["Weekly system check", "Every Monday, runs the full check shown on the Weekly check page."],
 };
 /** A status the page does not know is shown as written rather than guessed. */
 const STATUS_WORDS: Record<string, string> = { active: "On", control_disabled: "Off", disabled: "Off", not_selected: "Not used here", paused: "Paused", error: "Failing" };

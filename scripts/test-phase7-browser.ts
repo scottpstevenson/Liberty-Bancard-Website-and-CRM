@@ -295,7 +295,7 @@ try {
         const assistant = document.querySelector('[data-testid="dashboard-data-agent"]');
         const vertical = document.querySelector('#funnel-vertical');
         const headerControls=[...document.querySelectorAll('header button,header a,header input')].map(rect).filter(r=>r.width>0&&r.height>0);
-        return {headerOverlap:headerControls.some((a,i)=>headerControls.slice(i+1).some(b=>overlap(a,b))),tabsPresent:JSON.stringify(tabLabels)===JSON.stringify(['Overview','Opportunity movement','Growth Metrics','Conversion Funnel','Win/Loss']),tabsOverlap:tabs.some((a,i)=>tabs.slice(i+1).some(b=>overlap(a,b))),
+        return {headerOverlap:headerControls.some((a,i)=>headerControls.slice(i+1).some(b=>overlap(a,b))),tabsPresent:JSON.stringify(tabLabels)===JSON.stringify(['Overview','Opportunity movement','Growth metrics','Conversion funnel','Win/Loss']),tabsOverlap:tabs.some((a,i)=>tabs.slice(i+1).some(b=>overlap(a,b))),
           assistantPresent:!!assistant,verticalPresent:!!vertical,
           assistantCoversVertical:!!assistant&&!!vertical&&overlap(rect(assistant),rect(vertical))};
       })()`);

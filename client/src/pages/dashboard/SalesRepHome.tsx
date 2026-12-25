@@ -830,7 +830,7 @@ export default function SalesRepHome() {
     return (
       <div className="flex flex-col items-center justify-center py-20 gap-4" data-testid="my-day-error">
         <AlertTriangle className="w-10 h-10 text-muted-foreground" />
-        <p className="text-muted-foreground">My Day could not be loaded. This does not mean you have nothing to do.</p>
+        <p className="text-muted-foreground">My day could not be loaded. This does not mean you have nothing to do.</p>
         <Button variant="outline" onClick={() => void refetch()}>Try again</Button>
       </div>
     );
@@ -865,7 +865,7 @@ export default function SalesRepHome() {
     <CrmPage className="space-y-6" data-testid="my-day-page">
       {/* Header */}
       <div data-testid="text-my-day-title"><CrmPageHeader
-        title="My Day"
+        title="My day"
         description={`${new Date().getHours() < 12 ? "Good morning" : new Date().getHours() < 18 ? "Good afternoon" : "Good evening"}, ${user?.firstName || "there"} · ${today}`}
         secondaryActions={
           <>

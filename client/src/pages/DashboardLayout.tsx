@@ -169,16 +169,16 @@ const dailyWorkItems: MenuItem[] = [
   { icon: ClipboardList, label: "Intake Center", href: "/dashboard/intake", roles: ["admin", "manager"] },
   { icon: Brain,           label: "AI Advisor",           href: "/dashboard/chat",               roles: ["admin", "manager"] },
   // Agent
-  { icon: Star,            label: "My Day",               href: "/dashboard/my-day",             roles: ["agent"] },
-  { icon: Rocket,          label: "Ready for Outreach",   href: "/dashboard/outreach-queue",     roles: ["agent"], badgeKey: "outreachQueueCount" },
-  { icon: Briefcase,       label: "My Portfolio",         href: "/dashboard/portfolio",          roles: ["agent"] },
+  { icon: Star,            label: "My day",               href: "/dashboard/my-day",             roles: ["agent"] },
+  { icon: Rocket,          label: "Ready for outreach",   href: "/dashboard/outreach-queue",     roles: ["agent"], badgeKey: "outreachQueueCount" },
+  { icon: Briefcase,       label: "My portfolio",         href: "/dashboard/portfolio",          roles: ["agent"] },
   { icon: Users,           label: "My Contacts",          href: "/dashboard/contacts",           roles: ["agent"] },
   { icon: Target,          label: "My Leads",             href: "/dashboard/my-leads",           roles: ["agent"] },
   { icon: TrendingUp,      label: "My Pipeline",          href: "/dashboard/pipeline",           roles: ["agent"] },
   { icon: Inbox,           label: "Messages & Inbox",     href: "/dashboard/comms-hub",          roles: ["agent"], badgeKey: "smsUnread" },
   { icon: ClipboardList,   label: "Tasks & Appointments", href: "/dashboard/tasks-appointments", roles: ["agent"], badgeKey: "overdueTaskCount" },
   { icon: Brain,           label: "AI Advisor",           href: "/dashboard/chat",               roles: ["agent"] },
-  { icon: DollarSign,      label: "My Earnings",          href: "/dashboard/my-earnings",        roles: ["agent"] },
+  { icon: DollarSign,      label: "My earnings",          href: "/dashboard/my-earnings",        roles: ["agent"] },
 ];
 
 // toolsItems reserved for future per-role tool links
@@ -195,7 +195,7 @@ const merchantOpsItems: MenuItem[] = [
   // Onboarding + Onboarding Kickoff consolidated into a single entry;
   // the Onboarding page header has a direct "Onboarding Kickoff" button.
   { icon: Package,       label: "Onboarding",        href: "/dashboard/onboarding",            roles: ["admin", "manager"] },
-  { icon: ShieldAlert,   label: "Merchant Risk",     href: "/dashboard/merchant-risk",         roles: ["admin", "manager"] },
+  { icon: ShieldAlert,   label: "Merchant risk",     href: "/dashboard/merchant-risk",         roles: ["admin", "manager"] },
   { icon: Send,          label: "Boarding",          href: "/dashboard/boarding",              roles: ["admin", "manager"] },
 ];
 
@@ -205,9 +205,9 @@ const merchantOpsItems: MenuItem[] = [
 const outboundItems: MenuItem[] = [
   { icon: GitBranch, label: "Canonical Enrichment", href: "/dashboard/canonical-enrichment", roles: ["admin", "manager"] },
   { icon: Database, label: "Lead Ops Center",    href: "/dashboard/lead-ops",        roles: ["admin", "manager"] },
-  { icon: Rocket,   label: "Ready for Outreach", href: "/dashboard/outreach-queue",  roles: ["admin", "manager"], badgeKey: "outreachQueueCount" },
+  { icon: Rocket,   label: "Ready for outreach", href: "/dashboard/outreach-queue",  roles: ["admin", "manager"], badgeKey: "outreachQueueCount" },
   { icon: Zap,      label: "Outreach",            href: "/dashboard/outbound-center", roles: ["admin", "manager"] },
-  { icon: Upload,   label: "Lead Imports",        href: "/dashboard/lead-imports",    roles: ["admin", "manager"] },
+  { icon: Upload,   label: "Lead imports",        href: "/dashboard/lead-imports",    roles: ["admin", "manager"] },
 ];
 
 // ─── REPORTS & SETTINGS ───────────────────────────────────────────────────────
@@ -222,7 +222,7 @@ const reportsSettingsItems: MenuItem[] = [
 
 // ─── PARTNERS (collapsible) ────────────────────────────────────────────────────
 const partnersItems: MenuItem[] = [
-  { icon: Handshake, label: "Referral Program", href: "/dashboard/referral-program",      roles: ["admin", "manager"] },
+  { icon: Handshake, label: "Referral program", href: "/dashboard/referral-program",      roles: ["admin", "manager"] },
   { icon: Link2,     label: "Partner Orgs",     href: "/dashboard/partner-orgs",          roles: ["admin"] },
 ];
 
@@ -230,7 +230,7 @@ const partnersItems: MenuItem[] = [
 const resourcesItems: MenuItem[] = [
   { icon: BookOpen,    label: "Playbooks",     href: "/dashboard/playbooks",    roles: ["admin", "manager", "agent"] },
   { icon: BookOpen,    label: "Collateral",    href: "/assets",                 roles: ["agent"] },
-  { icon: HelpCircle,  label: "Knowledge Base", href: "/dashboard/knowledge-base" },
+  { icon: HelpCircle,  label: "Knowledge base", href: "/dashboard/knowledge-base" },
   { icon: GraduationCap, label: "Training",    href: "/dashboard/training",     roles: ["admin", "manager", "agent"] },
   { icon: ShieldCheck, label: "Security",      href: "/dashboard/security",     roles: ["admin", "manager", "agent", "merchant"] },
 ];
@@ -239,8 +239,8 @@ const resourcesItems: MenuItem[] = [
 // Shown only when admin dev-mode toggle is on. All routes still work when navigated directly.
 const devModeLeadEngineItems: MenuItem[] = [
   { icon: Bot,        label: "SDR Hub",             href: "/dashboard/sdr-hub",             roles: ["admin", "manager"] },
-  { icon: Brain,      label: "Lead Command Center", href: "/dashboard/lead-command-center", roles: ["admin", "manager"] },
-  { icon: Sparkles,   label: "Lead Intelligence",   href: "/dashboard/lead-intelligence",   roles: ["admin", "manager"] },
+  { icon: Brain,      label: "Lead command center", href: "/dashboard/lead-command-center", roles: ["admin", "manager"] },
+  { icon: Sparkles,   label: "Lead intelligence",   href: "/dashboard/lead-intelligence",   roles: ["admin", "manager"] },
   { icon: CreditCard, label: "Card BIN Lookup",     href: "/dashboard/bin-lookup",          roles: ["admin", "manager", "agent"] },
   { icon: PhoneCall,  label: "Call Outcome",        href: "/dashboard/call-outcome",        roles: ["admin", "manager", "agent"] },
   { icon: FileCheck,  label: "Review Complete",     href: "/dashboard/review-complete",     roles: ["admin", "manager", "agent"] },
@@ -249,23 +249,23 @@ const devModeLeadEngineItems: MenuItem[] = [
 
 const devModeAutomationItems: MenuItem[] = [
   { icon: BarChart3,      label: "Automation Overview", href: "/dashboard/automation",         roles: ["admin", "manager"] },
-  { icon: Zap,            label: "Workflow Automation", href: "/dashboard/workflows",          roles: ["admin", "manager"] },
+  { icon: Zap,            label: "Workflow automation", href: "/dashboard/workflows",          roles: ["admin", "manager"] },
   { icon: ListOrdered,    label: "Sequences",           href: "/dashboard/sequences",          roles: ["admin", "manager"] },
   { icon: Megaphone,      label: "Campaigns",           href: "/dashboard/campaigns",          roles: ["admin", "manager"] },
-  { icon: FileBarChart,   label: "Sequence Report",     href: "/dashboard/sequence-report",    roles: ["admin", "manager"] },
-  { icon: GitBranch,      label: "Stage Rules",         href: "/dashboard/stage-rules",        roles: ["admin", "manager"] },
+  { icon: FileBarChart,   label: "Sequence report",     href: "/dashboard/sequence-report",    roles: ["admin", "manager"] },
+  { icon: GitBranch,      label: "Stage rules",         href: "/dashboard/stage-rules",        roles: ["admin", "manager"] },
   { icon: Mail,           label: "Outbound Health",     href: "/dashboard/deliverability-hub", roles: ["admin", "manager"] },
-  { icon: RocketIcon,     label: "Go-Live Controls",    href: "/dashboard/activation",         roles: ["admin", "manager"] },
-  { icon: FlaskConical,   label: "Setup Wizard",        href: "/dashboard/setup-wizard",       roles: ["admin", "manager"] },
-  { icon: ArrowRightLeft, label: "Round-Robin",         href: "/dashboard/round-robin",        roles: ["admin", "manager"] },
-  { icon: Database,       label: "Data Requests",       href: "/dashboard/data-requests",      roles: ["admin", "manager"] },
-  { icon: Activity,       label: "System Audit",        href: "/dashboard/system-audit",       roles: ["admin", "manager"] },
+  { icon: RocketIcon,     label: "Go-live controls",    href: "/dashboard/activation",         roles: ["admin", "manager"] },
+  { icon: FlaskConical,   label: "Setup and tests",        href: "/dashboard/setup-wizard",       roles: ["admin", "manager"] },
+  { icon: ArrowRightLeft, label: "Round robin",         href: "/dashboard/round-robin",        roles: ["admin", "manager"] },
+  { icon: Database,       label: "Privacy requests",       href: "/dashboard/data-requests",      roles: ["admin", "manager"] },
+  { icon: Activity,       label: "Weekly check",        href: "/dashboard/system-audit",       roles: ["admin", "manager"] },
   { icon: Monitor,        label: "System Operations",   href: "/dashboard/system-health",      roles: ["admin", "manager"] },
 ];
 
 const devModeGrowthItems: MenuItem[] = [
-  { icon: UserPlus,   label: "Agent Management",   href: "/dashboard/agent-management",          roles: ["admin", "manager"] },
-  { icon: Handshake,  label: "Referral Program",   href: "/dashboard/referral-program",          roles: ["admin", "manager"] },
+  { icon: UserPlus,   label: "Agent management",   href: "/dashboard/agent-management",          roles: ["admin", "manager"] },
+  { icon: Handshake,  label: "Referral program",   href: "/dashboard/referral-program",          roles: ["admin", "manager"] },
   { icon: Link2,      label: "Partner Referrals",  href: "/dashboard/partner-referral-pipeline", roles: ["admin", "manager"] },
   { icon: HeartPulse, label: "Merchant Success",   href: "/dashboard/merchant-success",          roles: ["admin", "manager"] },
   { icon: BookOpen,   label: "Case Study Intake",  href: "/dashboard/case-study-intake",         roles: ["admin", "manager"] },
@@ -275,12 +275,12 @@ const devModeGrowthItems: MenuItem[] = [
 ];
 
 const devModeSystemItems: MenuItem[] = [
-  { icon: Workflow,   label: "GHL Integration",  href: "/dashboard/ghl-integration",      roles: ["admin", "manager"] },
+  { icon: Workflow,   label: "GHL integration",  href: "/dashboard/ghl-integration",      roles: ["admin", "manager"] },
   { icon: FileText,   label: "Content Hub",      href: "/dashboard/content-hub",          roles: ["admin", "manager"] },
   { icon: UserCog,    label: "Admin Hub",        href: "/dashboard/admin-hub",            roles: ["admin", "manager"] },
-  { icon: Database,   label: "Data Requests",    href: "/dashboard/data-requests",        roles: ["admin", "manager"] },
+  { icon: Database,   label: "Privacy requests",    href: "/dashboard/data-requests",        roles: ["admin", "manager"] },
   { icon: Settings,   label: "Integrations",     href: "/dashboard/settings/integrations", roles: ["admin", "manager"] },
-  { icon: UserPlus,   label: "Agent Management", href: "/dashboard/agent-management",     roles: ["admin", "manager"] },
+  { icon: UserPlus,   label: "Agent management", href: "/dashboard/agent-management",     roles: ["admin", "manager"] },
 ];
 
 function filterByRole(items: MenuItem[], role: UserRole): MenuItem[] {

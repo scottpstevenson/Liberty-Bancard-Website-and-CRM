@@ -21,7 +21,7 @@ const areas: Area[] = [
   ["Insights & tools","Settings", [["Users","admin-hub?tab=users","admin"],["Agents","admin-hub?tab=agents"],["Permissions","admin-hub?tab=permissions","admin"],["Security","security","all"],
     ["Integrations","admin-hub?tab=integrations"],["GHL integration","ghl-integration"],["GHL conflicts","ghl-conflicts"],["Queue holds","queue-holds","admin"],["Information flow","admin-hub?tab=info-flow","admin"],
     ["Workflow automation","workflows"],["Automation controls","automation"],["Automation registry","automation-registry","admin"],["Stage rules","stage-rules"],["Round robin","round-robin"],
-    ["Consent audit","admin-hub?tab=consent"],["Audit log","admin-hub?tab=audit-log","admin"],["Data health","data-health"],["Privacy requests","data-requests","admin"],["PCI assessment","admin-hub?tab=pci"],["Identity crosswalk","identity-crosswalk","admin"],["System audit","system-audit"],["System health","system-health"],
+    ["Consent history","admin-hub?tab=consent"],["Audit log","admin-hub?tab=audit-log","admin"],["Data health","data-health"],["Privacy requests","data-requests","admin"],["PCI self-assessment","admin-hub?tab=pci"],["Record matching","identity-crosswalk","admin"],["Weekly check","system-audit"],["System health","system-health"],
     ["Trash","trash","all"]]],
 ];
 
@@ -73,15 +73,15 @@ const settingsLayout: Array<[string,string[]]> = [
   ["People and access",["Users","Agents","Permissions","Security"]],
   ["Connections",["Integrations","GHL integration","GHL conflicts","Queue holds","Information flow"]],
   ["Automation",["Workflow automation","Automation controls","Automation registry","Stage rules","Round robin"]],
-  ["Data and audit",["Consent audit","Audit log","Data health","Privacy requests","PCI assessment","Identity crosswalk","System audit","System health"]],
+  ["Data and audit",["Consent history","Audit log","Data health","Privacy requests","PCI self-assessment","Record matching","Weekly check","System health"]],
   ["Trash",["Trash"]],
 ];
 /** Release and go-live pages keep their addresses. They join the menu only with the developer tools setting on. */
 const releaseTools: NavItem[] = [
-  {label:"Deploy gate",href:"/dashboard/admin-hub?tab=gate-result"},
+  {label:"Checks before an update",href:"/dashboard/admin-hub?tab=gate-result"},
   {label:"System readiness",href:"/dashboard/system-health?tab=readiness"},
   {label:"Go-live controls",href:"/dashboard/activation"},
-  {label:"Setup wizard",href:"/dashboard/setup-wizard"},
+  {label:"Setup and tests",href:"/dashboard/setup-wizard"},
 ];
 export function areaSections(role:string,areaName:string,developer=false):NavSection[]{
   if(areaName!=="Settings")return [];
