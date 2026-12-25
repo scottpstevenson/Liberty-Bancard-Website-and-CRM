@@ -37,11 +37,11 @@ export function UnassignedQueueBanner({
           <p data-testid={`text-unassigned-policy-${kind}`}>{policy}</p>
         </details>
         <div className="ml-auto flex flex-wrap items-center gap-2 max-sm:gap-0">
-          {review && <Button size="sm" variant="ghost" aria-expanded={review.open} onClick={review.onToggle} data-testid={`button-review-assignments-${kind}`}>{review.open ? <>Hide<span className="max-sm:sr-only"> assignment requests</span></> : <><span className="max-sm:sr-only">Assignment </span><span className="max-sm:capitalize">requests</span></>}</Button>}
+          {review && <Button size="sm" variant="ghost" aria-expanded={review.open} onClick={review.onToggle} data-testid={`button-review-assignments-${kind}`}>{review.open ? <span>Hide<span className="max-sm:sr-only"> assignment requests</span></span> : <span><span className="max-sm:sr-only">Assignment </span><span className="max-sm:capitalize">requests</span></span>}</Button>}
           {active ? (
             <Button size="sm" variant="outline" onClick={onShowAll} data-testid={`button-show-all-${kind}s`}>Show all {plural}</Button>
           ) : summary.unassigned > 0 && (
-            <Button size="sm" variant="outline" onClick={onShowUnassigned} data-testid={`button-show-unassigned-${kind}s`}>Show<span className="max-sm:sr-only"> unassigned only</span></Button>
+            <Button size="sm" variant="outline" onClick={onShowUnassigned} data-testid={`button-show-unassigned-${kind}s`}><span>Show<span className="max-sm:sr-only"> unassigned only</span></span></Button>
           )}
         </div>
       </div>

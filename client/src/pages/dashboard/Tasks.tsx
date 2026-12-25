@@ -54,6 +54,9 @@ const PRIORITY_OPTIONS = ["low", "normal", "high", "urgent"] as const;
 const EMPTY_TASK = { title: "", description: "", assignedTo: "", dueDate: "", priority: "normal", dealId: "", contactId: "", ticketId: "" };
 const sameFields = (a: Record<string, unknown>, b: Record<string, unknown>) => Object.keys(a).every(key => a[key] === b[key]);
 /** A date typed without its time reads as empty, so the browser is asked before the due date is dropped without a word. */
+/** A name typed into a picker but never picked would save as nobody, so the form stops and points at it. */
+const nameNotPicked = () => Boolean(document.querySelector('[role="dialog"] input[data-unpicked]'));
+const NOT_PICKED = "You typed a name but did not pick one. Choose it from the list, or clear the box.";
 const dueHalfTyped = (testId: string) => Boolean(document.querySelector<HTMLInputElement>(`[data-testid="${testId}"]`)?.validity.badInput);
 const HALF_DUE = "Finish the due date and time, or clear it.";
 /** Rows drawn before "Show more". The whole authorized list is already loaded, so this only limits what is on screen. */
@@ -167,7 +170,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
     priority: "normal",
   });
   const editOriginal = useRef(editTaskFields);
-  const [formProblem, setFormProblem] = useState<{ field: "title" | "due"; text: string } | null>(null);
+  const [formProblem, setFormProblem] = useState<{ field: "title" | "due" | "picker"; text: string } | null>(null);
 
   const handleSourceFilterChange = (value: string) => {
     setFilterSource(value);
@@ -390,9 +393,15 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
     });
   };
 
+  // A refused save takes the person to the field that needs fixing, even when it has scrolled out of view.
+  useEffect(() => {
+    if (formProblem) document.querySelector<HTMLElement>(`[role="dialog"] ${formProblem.field === "picker" ? "input[data-unpicked]" : '[aria-invalid="true"]'}`)?.focus();
+  }, [formProblem]);
+
   const handleCreateTask = () => {
     if (!newTask.title.trim()) return setFormProblem({ field: "title", text: "Give the task a title." });
     if (dueHalfTyped("input-task-duedate")) return setFormProblem({ field: "due", text: HALF_DUE });
+    if (nameNotPicked()) return setFormProblem({ field: "picker", text: NOT_PICKED });
     setFormProblem(null);
     const payload: Record<string, unknown> = {
       title: newTask.title.trim(),
@@ -431,6 +440,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
     if (!editTaskId) return;
     if (!editTaskFields.title.trim()) return setFormProblem({ field: "title", text: "Give the task a title." });
     if (dueHalfTyped("input-edit-task-duedate")) return setFormProblem({ field: "due", text: HALF_DUE });
+    if (nameNotPicked()) return setFormProblem({ field: "picker", text: NOT_PICKED });
     const editedDue = editTaskFields.dueDate ? businessInputToInstant(editTaskFields.dueDate) : null;
     if (editTaskFields.dueDate && !editedDue) return setFormProblem({ field: "due", text: HALF_DUE });
     setFormProblem(null);
@@ -712,6 +722,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
                   })}
                 </div>
               </div>
+              {createOpen && formProblem?.field === "picker" && <p role="alert" className="text-sm text-destructive">{formProblem.text}</p>}
               <DialogFooter>
                   <Button variant="outline" onClick={closeCreate} data-testid="button-cancel-task">
                     Cancel
@@ -896,6 +907,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
               </Select>
             </div>
           </div>
+          {editTaskId !== null && formProblem?.field === "picker" && <p role="alert" className="text-sm text-destructive">{formProblem.text}</p>}
           <DialogFooter>
               <Button variant="outline" onClick={closeEdit} data-testid="button-cancel-edit-task">
                 Cancel
@@ -937,19 +949,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
                 <SelectItem value="sla">From overdue alerts</SelectItem>
               </SelectContent>
             </Select>
-            <Button
-              variant="outline"
-              title={aiCapability.reason} data-testid="button-ai-generate-tasks"
-              className="gap-2"
-              onClick={() => generateTasksMutation.mutate()}
-              disabled={generateTasksMutation.isPending || aiCapability.blocked}
-            >
-              {generateTasksMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-              Generate tasks
-            </Button>
-          <div role="status" className={aiCapability.blocked?"text-sm text-muted-foreground":"sr-only"} data-testid="work-ai-capability-reason"><p>{aiCapability.blocked?"AI task suggestions are not available right now. Your task list is not affected.":"AI suggestions are available."}</p>{aiCapability.blocked&&<TechnicalDetails text={aiCapability.reason} testId="task-ai-details"/>}</div>
-        </div>
-        <div className="work-saved-views"><SavedFilterBar
+          <div className="work-saved-views"><SavedFilterBar
           entityType="task"
           currentFilters={{ filterStatus, filterSource, filterDue, filterOwner }}
           onApplyFilter={(filters) => {
@@ -960,7 +960,21 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
             setBulkAssignOpen(false);
             setBulkDeleteConfirmOpen(false);
           }}
-        /></div>
+          /></div>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t pt-3">
+            <Button
+              variant="outline"
+              data-testid="button-ai-generate-tasks"
+              className="gap-2"
+              onClick={() => generateTasksMutation.mutate()}
+              disabled={generateTasksMutation.isPending || aiCapability.blocked}
+            >
+              {generateTasksMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+              Suggest tasks with AI
+            </Button>
+          <div role="status" className={aiCapability.blocked?"text-sm text-muted-foreground":"sr-only"} data-testid="work-ai-capability-reason"><p>{aiCapability.blocked?"AI task suggestions are not available right now. Your task list is not affected.":"AI suggestions are available."}</p>{aiCapability.blocked&&<TechnicalDetails text={aiCapability.reason} testId="task-ai-details"/>}</div>
+        </div>
       </div>
 
       <UnassignedQueueBanner
