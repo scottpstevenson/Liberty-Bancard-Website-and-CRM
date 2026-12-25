@@ -7,15 +7,13 @@ import { nextActionLabel, nextActionReason } from "@/lib/directory-words";
 import { useOwnerNames } from "@/hooks/use-owner-names";
 import { formatBusinessDate, formatBusinessDateTime, NOT_RECORDED } from "@shared/crm-format";
 import { useToast } from "@/hooks/use-toast";
-import { useOutboundPauseObservation } from "@/hooks/use-outbound-pause-observation";
 import { AuthorizedContactPicker, type ContactChoice } from "@/components/crm/AuthorizedContactPicker";
 import { ReadProblem } from "@/components/crm/ReadAge";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Loader2, RefreshCw, Sparkles, CheckCircle2, XCircle, AlertTriangle, Shield, Route } from "lucide-react";
+import { Loader2, RefreshCw, Sparkles, CheckCircle2, XCircle, AlertTriangle, Shield } from "lucide-react";
 
 interface LeadIntelligenceData {
   contact: {
@@ -54,7 +52,6 @@ interface LeadIntelligenceData {
     missing: string[];
   } | null;
   routing: {
-    recommendations: Array<{ sequenceName: string; reason: string }>;
     complianceStatus: {
       allowed: boolean;
       reason: string;
@@ -88,7 +85,6 @@ export default function LeadIntelligence() {
   const { toast } = useToast();
   const [selected, setSelected] = useState<ContactChoice | null>(null);
   const contactId = selected?.id ?? null;
-  const pause = useOutboundPauseObservation();
   const nameOf = useOwnerNames();
   const ownerName = (owner: string | null) => owner ? nameOf(owner) : "Unassigned";
 
@@ -103,18 +99,6 @@ export default function LeadIntelligence() {
     mutationFn: async ({ dealId }: { dealId: number; contactId: number | null }) => (await apiRequest("POST", `/api/lead-intelligence/blueprint/${dealId}`)).json(),
     onSuccess: (_result, input) => { void refresh(input.contactId); toast({ title: "Sales plan written" }); },
     onError: () => toast({ title: "The sales plan was not written", description: "The AI writing service did not answer. Ask an administrator to check that it is connected, then try again.", variant: "destructive" }),
-  });
-
-  const routeMutation = useMutation({
-    mutationFn: async (id: number): Promise<{ sequenceNames?: string[]; reason?: string; complianceBlocked?: boolean }> => (await apiRequest("POST", `/api/lead-intelligence/route/${id}`)).json(),
-    onSuccess: (result, id) => {
-      void refresh(id);
-      // The server answers 200 when it declines, so say what really happened.
-      const added = result.sequenceNames ?? [];
-      if (added.length > 0) toast({ title: "Added to a sequence", description: added.join(", ") });
-      else toast({ title: "Not added to a sequence", description: result.complianceBlocked ? "This contact cannot be emailed right now. Check their email status and permissions." : "No active sequence fits this contact, or they are already in it.", variant: "destructive" });
-    },
-    onError: (error) => toast({ title: "Not added to a sequence", description: humanErrorMessage(error), variant: "destructive" }),
   });
 
   const plan = intel?.blueprint?.blueprintGeneratedAt ? intel.blueprint : null;
@@ -149,7 +133,7 @@ export default function LeadIntelligence() {
               <dl className="grid gap-3 sm:grid-cols-3">
                 <Fact label="Owner" value={ownerName(intel.scoring.action_owner)} testId="text-action-owner" />
                 <Fact label="Due" value={intel.scoring.due_at ? formatBusinessDateTime(intel.scoring.due_at) : null} testId="text-action-due" />
-                <Fact label="Worked out" value={intel.scoring.saved_at ? formatBusinessDateTime(intel.scoring.saved_at) : "At the next nightly update"} testId="text-action-saved" />
+                <Fact label="Worked out" value={intel.scoring.saved_at ? formatBusinessDateTime(intel.scoring.saved_at) : "At the next update"} testId="text-action-saved" />
               </dl>
             </CardContent>
           </Card>
@@ -255,25 +239,7 @@ export default function LeadIntelligence() {
                     </ul>
                   </div>
                 )}
-
-                <div>
-                  <p className="mb-1 text-xs text-muted-foreground">Sequences that fit</p>
-                  {intel.routing.recommendations.length > 0 ? (
-                    <ul className="space-y-2">
-                      {intel.routing.recommendations.map((r, i) => (
-                        <li key={i} data-testid={`recommendation-${i}`}><p className="text-sm font-medium">{r.sequenceName}</p><p className="text-xs text-muted-foreground">{r.reason}</p></li>
-                      ))}
-                    </ul>
-                  ) : <p className="text-sm text-muted-foreground">No active sequence fits this contact yet.</p>}
-                </div>
-
-                <div className="space-y-1">
-                  <Button size="sm" variant="outline" className="min-h-11 md:min-h-9" onClick={() => routeMutation.mutate(contactId)} disabled={pause.blocked || routeMutation.isPending} aria-describedby="route-blocked" data-testid="button-route-sequence">
-                    {routeMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-2" aria-hidden /> : <Route className="w-4 h-4 mr-2" aria-hidden />}
-                    Add to the best sequence
-                  </Button>
-                  {pause.blocked && <p id="route-blocked" className="text-xs text-muted-foreground" role="status" data-testid="text-route-blocked">Not available while outreach is paused. {pause.reason}</p>}
-                </div>
+                <p className="text-xs text-muted-foreground">A person chooses the sequence. Nothing on this page adds this contact to one.</p>
               </CardContent>
             </Card>
           </div>

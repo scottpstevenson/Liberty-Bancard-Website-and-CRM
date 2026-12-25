@@ -30,8 +30,6 @@ interface QueueContact extends ReachFacts {
   vertical: string | null;
   city: string | null;
   state: string | null;
-  leadScore: number | null;
-  scoreTier: "hot" | "warm" | "cold" | "unqualified";
   assignedTo: string | null;
   createdAt: string;
   lastScoredAt: string | null;
@@ -85,7 +83,6 @@ export default function OutreachQueue() {
   const [page, setPage] = useState(1);
   const [cursor, setCursor] = useState(0);
   const LIMIT = 50;
-  const [filterScore, setFilterScore] = useState("all");
   const [filterVertical, setFilterVertical] = useState("all");
   const [filterAssigned, setFilterAssigned] = useState("all");
   const [channel, setChannel] = useState<Channel>("email");
@@ -95,13 +92,12 @@ export default function OutreachQueue() {
     page: String(page),
     limit: String(LIMIT),
     ...(cursor ? { cursor: String(cursor) } : {}),
-    ...(filterScore !== "all" ? { score: filterScore } : {}),
     ...(filterVertical !== "all" ? { vertical: filterVertical } : {}),
     ...(filterAssigned !== "all" && isAdmin ? { assignedTo: filterAssigned } : {}),
     channel,
   });
   const queueQuery = useQuery<QueuePage>({
-    queryKey: ["/api/outreach-queue", cursor, filterScore, filterVertical, filterAssigned, channel],
+    queryKey: ["/api/outreach-queue", cursor, filterVertical, filterAssigned, channel],
     queryFn: async () => {
       const r = await fetch(`/api/outreach-queue?${queueParams}`, { credentials: "include" });
       if (!r.ok) throw new ApiRequestError(r.status, await r.text());

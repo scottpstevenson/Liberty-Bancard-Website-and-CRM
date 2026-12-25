@@ -79,7 +79,7 @@ export const nextActionLabel = (action: string | null | undefined) => ACTIONS[ac
 const ACTION_REASONS: Record<string, string> = {
   statement_upload: "Sent a statement", general_inquiry: "Asked a question on the website", equipment_inquiry: "Asked about equipment",
   meta_lead: "Answered a Facebook or Instagram ad", "Sales inbox reply": "Replied to a sales email", "Open task": "Has an open task",
-  "Awaiting directory refresh": "Worked out at the next nightly update", "Identity or eligibility review": "Check who this is, and whether they can be contacted",
+  "Awaiting directory refresh": "Worked out at the next update", "Identity or eligibility review": "Check who this is, and whether they can be contacted",
   "Verified affiliation and recently validated email": "Business confirmed, and the email was checked recently",
   "Verified affiliation and direct phone": "Business confirmed, with a direct phone number",
   "Verify business affiliation": "Confirm which business they belong to", "Confirm a usable contact channel": "Find a working email or phone number",

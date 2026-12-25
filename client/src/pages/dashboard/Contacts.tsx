@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode }
 import { useMutation } from "@tanstack/react-query";
 import { Columns3, Plus, Search, UserCheck } from "lucide-react";
 import { Link, useLocation, useSearch } from "wouter";
-import { z } from "zod";
 import SavedFilterBar from "@/components/SavedFilterBar";
 import { useArchiveReview } from "@/components/crm/ArchiveReview";
 import { BulkRecordImpactReview, type BulkListFilter } from "@/components/crm/BulkRecordImpactReview";
@@ -40,7 +39,7 @@ import { destinationUrl, peopleState } from "@/lib/crm-destination-state";
 import { exportToCSV } from "@/lib/export-csv";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { contactStatuses, readableCode, recordedEmail } from "@/lib/record-text";
-import { formatAge, formatBusinessDate, plural } from "@shared/crm-format";
+import { formatAge, formatBusinessDate, formatBusinessDateTime, plural } from "@shared/crm-format";
 import { contactSortFields, readColumnSort, type ColumnSort } from "@shared/crm-list-filters";
 import { rememberOpener } from "@/lib/return-focus";
 import { savedContactKeys } from "@shared/liberty-saved-view";
@@ -71,7 +70,7 @@ const optionalColumns: Record<ColumnKey, { name: string; weight: number; sort?: 
   lifecycle: { name: "Lifecycle", sort: "lifecycle", weight: 13, empty: (c) => !c.lifecycleState, cell: (c) => (c.lifecycleState ? <Line>{readableCode(c.lifecycleState)}</Line> : none("Not set")) },
   industry: { name: "Industry", sort: "vertical", weight: 13, empty: (c) => !c.vertical, cell: (c) => (c.vertical ? <Line>{c.vertical}</Line> : none("Not recorded")) },
   tags: { name: "Tags", weight: 13, empty: (c) => !c.tags?.length, cell: (c) => (c.tags?.length ? <Line>{c.tags.join(", ")}</Line> : none("None")) },
-  score: { name: "Follow-up", weight: 9, empty: (c) => !c.nextSlaDueAt, cell: (c) => c.nextSlaDueAt ? <Line>{new Date(c.nextSlaDueAt).toLocaleString()}</Line> : none("No deadline") },
+  score: { name: "Reply due", weight: 9, empty: (c) => !c.nextSlaDueAt, cell: (c) => c.nextSlaDueAt ? <Line>{formatBusinessDateTime(c.nextSlaDueAt)}</Line> : none("No deadline") },
   source: { name: "Source", sort: "source", weight: 12, empty: (c) => !c.leadSource, cell: (c) => (c.leadSource ? <Line>{readableCode(c.leadSource)}</Line> : none("Not recorded")) },
   contacted: { name: "Last contacted", sort: "lastContacted", weight: 13, empty: (c) => !c.lastContactedAt, cell: (c) => age(c.lastContactedAt) },
   touch: { name: "Last message or call", weight: 14, empty: (c) => !c.lastCommunicationAt, cell: (c) => age(c.lastCommunicationAt) },
