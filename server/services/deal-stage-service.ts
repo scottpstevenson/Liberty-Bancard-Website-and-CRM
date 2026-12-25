@@ -48,6 +48,13 @@ export class DealStageIllegalTransitionError extends Error {
   }
 }
 
+/** Won and lost reports count by the day a deal closed, so closing records it and reopening clears it. */
+export function closeDateChange(from: string, to: string): { closedAt?: Date | null } {
+  const closed = (stage: string) => stage === "Closed Won" || stage === "Closed Lost";
+  if (closed(to)) return { closedAt: new Date() };
+  return closed(from) ? { closedAt: null } : {};
+}
+
 function isLegalTransition(pipeline: string, from: string, to: string): boolean {
   if (from === to) return true;
   if(pipeline==="partner_recruitment"){const a=PARTNER_STAGE_ORDER.indexOf(from as never),b=PARTNER_STAGE_ORDER.indexOf(to as never);return a>=0&&b>=0&&(to==="Declined"||b>a);}
@@ -248,7 +255,7 @@ export async function advanceDealStageInTx(
     }
 
     const [transitioned] = await tx.update(deals)
-      .set({ stage: newStage, updatedAt: sql`NOW()` })
+      .set({ stage: newStage, updatedAt: sql`NOW()`, ...closeDateChange(dealRow.stage, newStage) })
       .where(and(eq(deals.id, dealId), eq(deals.stage, dealRow.stage)))
       .returning();
     stagedDeal = transitioned ?? null;
