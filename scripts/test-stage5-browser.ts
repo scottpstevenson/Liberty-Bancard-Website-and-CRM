@@ -253,7 +253,7 @@ try {
       await contactReady("contact record from Open");
       await until(`!!document.querySelector('[data-testid="card-deal-${target}"]')`, "deal card");
       assert.equal(await selectedDeal(), `card-deal-${target}`, `${w}px: Open selects the authorized deal`);
-      assert.equal(await backLabel(), "Back to MID Registry", "Back names the registry");
+      assert.equal(await backLabel(), "Back to merchant IDs", "Back names the registry");
       await noOverflow(`contact from registry ${w}/${theme}`);
       await b.screenshot(`mid-registry-open-contact-${w}`);
       const contactLoc = await loc();
@@ -261,7 +261,7 @@ try {
       await b.navigate(contactLoc);
       await contactReady("contact after reload");
       await until(`!!document.querySelector('${tid("card-deal-" + target)}[data-selected="true"]')`, "selection after reload");
-      assert.equal(await backLabel(), "Back to MID Registry", "reload keeps the return target");
+      assert.equal(await backLabel(), "Back to merchant IDs", "reload keeps the return target");
       // Back returns to the exact registry state.
       await clickTid("button-back");
       await until(`location.pathname==='/dashboard/boarding' && !!document.querySelector('${tid("view-mid-registry")}')`, "registry after Back");
@@ -302,7 +302,7 @@ try {
       await until(`!!document.querySelector('${tid("text-requested-deal-unavailable")}')`, "unavailable-deal notice");
       assert.equal(await selectedDeal(), "", "a foreign deal is never selected or revealed");
       assert.ok(!(await b.evaluate(`!!document.querySelector('${tid("card-deal-" + foreign)}')`)), "a foreign deal card is not rendered");
-      assert.equal(await backLabel(), "Back to MID Registry", "a valid return survives an unusable deal id");
+      assert.equal(await backLabel(), "Back to merchant IDs", "a valid return survives an unusable deal id");
       for (const badDeal of ["abc", "0", "-3", "1e3", `${target}&dealId=${foreign}`]) {
         await b.navigate(`/dashboard/contacts/${cid}?area=sales-work&section=deals&dealId=${badDeal}`);
         await contactReady(`malformed dealId ${badDeal}`);

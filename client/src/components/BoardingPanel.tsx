@@ -257,7 +257,7 @@ export default function BoardingPanel({ dealId, dealStage, dealPipeline, onStatu
       const known = typeof data?.status === "string" && data.status.length > 0;
       toast({
         title: known ? `Status: ${STATUS_CONFIG[data.status]?.label || data.status}` : "Status checked",
-        description: data?.midMasked ? `MID assigned: ${data.midMasked}` : data?.message
+        description: data?.midMasked ? `Merchant ID assigned: ${data.midMasked}` : data?.message
           ?? (known ? undefined : "The processor did not report a new status."),
       });
       invalidate();

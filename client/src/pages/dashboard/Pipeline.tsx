@@ -1367,10 +1367,10 @@ function PipelineWorkspace() {
     if (midChanged && !draft.mid.trim()) {
       toast({
         title: "A merchant ID cannot be cleared here",
-        description: "Close it in the MID Registry instead, so it stays in the history.",
+        description: "Close it in Merchant IDs instead, so it stays in the history.",
         action: (
-          <ToastAction altText="Open the MID Registry" onClick={() => navigatePipeline("/dashboard/boarding?view=mid-registry")} data-testid="toast-action-mid-registry">
-            Open MID Registry
+          <ToastAction altText="Open Merchant IDs" onClick={() => navigatePipeline("/dashboard/boarding?view=mid-registry")} data-testid="toast-action-mid-registry">
+            Open Merchant IDs
           </ToastAction>
         ),
         variant: "destructive",

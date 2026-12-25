@@ -1002,7 +1002,7 @@ function ContactDetailRecord() {
     [registryReturn, workReturn, user?.id, user?.role, recordPath],
   );
   const backTarget = registryReturn ?? workReturn ?? recordOrigin?.href ?? readReturnUrl("people", user?.id) ?? "/dashboard/contacts";
-  const backLabel = registryReturn ? "Back to MID Registry" : workReturn ? "Back to Work" : recordOrigin ? `Back to ${recordOrigin.areaLabel}` : "Back to Contacts";
+  const backLabel = registryReturn ? "Back to merchant IDs" : workReturn ? "Back to Work" : recordOrigin ? `Back to ${recordOrigin.areaLabel}` : "Back to Contacts";
   const noteIntents=useRetainedLocalIntent();
   const isManagerOrAdmin = user?.role === "admin" || user?.role === "manager";
   const [isEditing, setIsEditing] = useState(false);
