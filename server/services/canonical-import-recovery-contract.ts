@@ -5,6 +5,12 @@ export type CanonicalImportRecoveryClaim={itemId:string;claimToken:string};
 // The old qualification predates identity-based shared-mailbox matching.
 // Preserve old receipts, but requalify their original items under this contract.
 export const CANONICAL_IMPORT_FULFILLMENT_QUALIFICATION_VERSION="mailbox_business_identity_v2";
+/** One item's own receipts, found by its key before anything else is checked. Without the OFFSET 0 fence, Postgres
+ * also reads every item's receipts for the same action, once per waiting item, and the claim passes its 10-second limit. */
+export function itemReceiptsSql() {
+  return sql`(SELECT own.entity_type,own.action,own.actor_id,own.details FROM audit_logs own
+    WHERE own.entity_key=item.id::text OFFSET 0)`;
+}
 /** An original staging infrastructure failure is not an identity/safety denial.
  * Retry only this evidenced failure class, preserving its immutable receipt.
  * Other originally failed imports do not become recoverable by default. */
@@ -17,9 +23,8 @@ export function canonicalRecoverableImportAccountingSql() {
         'CANONICAL_IMPORT_INSUFFICIENT_ORGANIZATION_EVIDENCE',
         'CANONICAL_IMPORT_CONTACT_AFFILIATION_HELD','CANONICAL_IMPORT_STABLE_SOURCE_CONFLICT',
         'CANONICAL_IMPORT_BUSINESS_IDENTITY_MISSING')
-      AND EXISTS(SELECT 1 FROM audit_logs partial_hold
+      AND EXISTS(SELECT 1 FROM ${itemReceiptsSql()} partial_hold
         WHERE partial_hold.entity_type='cro03_enrichment_item'
-          AND partial_hold.entity_key=item.id::text
           AND partial_hold.action='canonical_import_hold_evidence'
           AND partial_hold.details->>'holdEvidenceVersion'='native_revision_bound_v1'
           AND partial_hold.details->>'executionId'=accounting.execution_id::text
@@ -55,8 +60,8 @@ export function canonicalCreatedOriginalRetrySql() {
       OR (item.state IN ('completed','running') AND item.terminal_code='CANONICAL_LOCAL_IMPORT_FULFILLED')
       OR (item.state IN ('blocked','running') AND item.terminal_code IN ('CANONICAL_IMPORT_RECOVERY_RETRY_REQUIRED',
           'CANONICAL_IMPORT_IDENTITY_BRIDGE_NATIVE_GUARD_MISSING')
-        AND EXISTS(SELECT 1 FROM audit_logs receipt
-          WHERE receipt.entity_type='cro03_enrichment_item' AND receipt.entity_key=item.id::text
+        AND EXISTS(SELECT 1 FROM ${itemReceiptsSql()} receipt
+          WHERE receipt.entity_type='cro03_enrichment_item'
             AND receipt.action IN ('canonical_import_row_claimed','canonical_import_capability_opportunity')
             AND receipt.actor_id='system:canonical-import-recovery'
             AND receipt.details->>'executionId'=accounting.execution_id::text

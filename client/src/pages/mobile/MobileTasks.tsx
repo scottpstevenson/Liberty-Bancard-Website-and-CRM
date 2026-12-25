@@ -11,8 +11,11 @@ import { apiRequest } from "@/lib/queryClient";
 import { decodeTaskRows, isPendingTask, taskPresentationState } from "@/lib/task-source";
 import { Link } from "wouter";
 import { taskRelatedLinks } from "@/lib/task-presentation";
+import { plainTaskText, taskTextLinks } from "@shared/task-text";
 import { isDueBusinessToday, formatBusinessDateTime, businessZoneNote, businessZoneAbbreviation, businessInputToInstant } from "@shared/business-time";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+
+const linkStyle = "inline-flex min-h-11 items-center text-xs font-medium text-blue-700 underline dark:text-blue-400";
 
 function isOverdue(task: Task): boolean {
   if (!task.dueDate || !isPendingTask(task)) return false;
@@ -227,7 +230,9 @@ export default function MobileTasks() {
           )
         ) : (
           <div className="px-4 space-y-2">
-            {displayTasks.map(task => (
+            {displayTasks.map(task => {
+              const description = plainTaskText(task.description), related = taskRelatedLinks(task), written = taskTextLinks(task.description);
+              return (
               <div
                 key={task.id}
                 data-testid={`card-task-${task.id}`}
@@ -255,8 +260,8 @@ export default function MobileTasks() {
                   <div className={`font-medium text-sm ${!isPendingTask(task) ? "line-through text-gray-500 dark:text-gray-400" : "text-gray-900 dark:text-white"}`}>
                     {task.title}
                   </div>
-                  {task.description && (
-                    <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 line-clamp-2">{task.description}</div>
+                  {description && (
+                    <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 line-clamp-2" data-testid={`text-task-description-${task.id}`}>{description}</div>
                   )}
                   <div className="flex items-center gap-2 mt-1.5 flex-wrap">
                     {task.dueDate && (
@@ -281,17 +286,20 @@ export default function MobileTasks() {
                       Owner: {task.assignedTo || "Unassigned"}
                     </span>
                   </div>
-                  {taskRelatedLinks(task).length > 0 && (
+                  {related.length + written.length > 0 && (
                     <div className="mt-1.5 flex flex-wrap gap-x-4" data-testid={`task-related-${task.id}`}>
-                      {taskRelatedLinks(task).map(link => (
-                        <Link key={link.kind} href={link.href} className="inline-flex min-h-11 items-center text-xs font-medium text-blue-700 underline dark:text-blue-400"
+                      {related.map(link => (
+                        <Link key={link.kind} href={link.href} className={linkStyle}
                           data-testid={`link-task-${task.id}-${link.kind}`}>{link.label}</Link>
                       ))}
+                      {written.map(link => link.internal
+                        ? <Link key={link.href} href={link.href} className={linkStyle} data-testid={`link-task-${task.id}-written`}>{link.label}</Link>
+                        : <a key={link.href} href={link.href} target="_blank" rel="noopener noreferrer" className={linkStyle} data-testid={`link-task-${task.id}-written`}>{link.label}</a>)}
                     </div>
                   )}
                 </div>
               </div>
-            ))}
+            );})}
           </div>
         )}
       </div>

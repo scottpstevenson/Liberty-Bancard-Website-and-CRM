@@ -176,6 +176,15 @@ try {
       terminal_code='CANONICAL_LOCAL_IMPORT_FULFILLED',next_attempt_at=clock_timestamp()-interval '1 minute'
       FROM cro03_enrichment_batches batch WHERE batch.id=item.batch_id AND batch.idempotency_key=$1`,
     [`csv-source:${mixedExecution}:9`]);
+    const claimPlan=await db.transaction(async tx=>{
+      await tx.execute(sql`SET LOCAL enable_seqscan=off`);
+      return (await tx.execute(sql`EXPLAIN (FORMAT JSON) ${canonicalImportRecoveryClaimSql("hold")}`) as any).rows[0]["QUERY PLAN"];
+    });
+    const receiptScans:string[]=[];
+    JSON.stringify(claimPlan,(_key,node)=>{
+      if(node?.["Index Name"]?.startsWith("audit_logs"))receiptScans.push(node["Index Name"]);return node;});
+    check(receiptScans.length===3 && receiptScans.every(name=>name==="audit_logs_entity_key_idx"),
+      `Each claim looks up receipts by item, never the whole receipt history (${receiptScans.join(", ")})`);
     let baselineLegacy=0;
     try {
       await db.transaction(async tx=>{

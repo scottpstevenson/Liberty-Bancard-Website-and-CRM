@@ -279,13 +279,15 @@ function TaskRecord({ task, statusLabel, priorityLabel, onClear, onEdit, onAdvan
   const { person, loading, unchecked, known } = usePerson(task, evidence.data);
   const action = taskActionVerb(task.status), overdue = isOverdueTask(task, new Date()), owner = workOwner(task);
   const next = taskNextStep({ status: task.status, evidence: evidence.data ?? null, phone: person.phone, email: person.email, reach: person.reach });
+  // Some tasks hold only the address of the page to review.
+  const page = taskTextLinks(task.description).find(link => link.internal);
   // The website writes a one-line summary into the task. Once the full submission is shown, repeating it adds nothing.
   const fromWebsite = /^Inbound [a-z_]+ request\b/.test(task.description?.trim() ?? ""), summaryOnly = fromWebsite && Boolean(evidence.data?.request?.answers);
   const description = summaryOnly || evidence.isLoading && /^Inbound /.test(task.description ?? "") ? null : plainTaskText(task.description);
   // That summary carries a reference number and form details, so it is never offered as the instruction itself.
   const reading = evidence.isLoading || loading, canCall = Boolean(person.phone) && !person.reach.call, canEmail = Boolean(person.email) && !person.reach.email;
   const step = reading ? null : unchecked && task.status !== "completed" && task.status !== "cancelled" ? "Open the contact and check that they can be contacted before you do anything else."
-    : next ?? (fromWebsite ? `${canCall && canEmail ? "Call or email" : canCall ? "Call" : canEmail ? "Email" : "Contact"} them about their website request.` : description);
+    : next ?? (fromWebsite ? `${canCall && canEmail ? "Call or email" : canCall ? "Call" : canEmail ? "Email" : "Contact"} them about their website request.` : description ?? (page ? `Choose ${page.label} to see what needs doing.` : null));
   const more = task.contactId ? otherTasks.filter(other => other.id !== task.id && other.contactId === task.contactId && (other.status === "pending" || other.status === "in_progress")).slice(0, 5) : [];
   return (
     <article aria-label={`Task: ${task.title || "Untitled task"}`} className="space-y-4" data-testid="selected-task-panel" data-task-id={task.id}>

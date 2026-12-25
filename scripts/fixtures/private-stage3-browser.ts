@@ -1,4 +1,5 @@
 import {walkthroughExpression} from "./walkthrough-state";
+import {finiteMotion} from "./crm-visual-metrics";
 import {existsSync} from "node:fs";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
@@ -142,18 +143,36 @@ export async function privateStage3Browser(base:string,cookie:string,originalFet
     // Navigation can replace the document before its body exists. Wait for
     // the next document; do not misclassify this as an application exception.
     const text=()=>evaluate("document.body?.innerText ?? ''");
+    // CDP can omit loadingFailed for a request discarded by a full
+    // document replacement. Only the current document can affect the page.
+    const outstandingReads=async()=>{
+      const loader=(await call("Page.getFrameTree")).frameTree.frame.loaderId;
+      return ()=>[...inFlight].filter(id=>requestRows.get(id)?.documentId===loader);
+    };
+    // A control below cards that are still loading moves when they arrive, so a real click can land beside it.
+    const settledAt=async(selector:string)=>{
+      const outstanding=await outstandingReads(),deadline=Date.now()+30000;
+      let stableSince=0,previous:number|null=null;
+      for(;;){
+        const state=await evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});
+          return {top:e?e.getBoundingClientRect().top+scrollY:null,moving:${finiteMotion}};})()`);
+        if(state.top===null||state.moving||state.top!==previous||outstanding().length)stableSince=0;
+        else if(!stableSince)stableSince=Date.now();
+        else if(Date.now()-stableSince>=350)return;
+        previous=state.top;
+        assert.ok(Date.now()<deadline,`${selector}: page did not settle ${JSON.stringify({...state,pending:outstanding().map(id=>requestRows.get(id)?.url.split("?")[0])})}`);
+        await new Promise(resolve=>setTimeout(resolve,50));
+      }
+    };
     const screenshot=async(name:string)=>{
       assert.match(name,/^[a-z0-9-]+$/i);
       if(options.reviewCapture){
-        // CDP can omit loadingFailed for a request discarded by a full
-        // document replacement. Only the current document can affect this shot.
-        const loader=(await call("Page.getFrameTree")).frameTree.frame.loaderId;
-        const outstanding=()=>[...inFlight].filter(id=>requestRows.get(id)?.documentId===loader);
+        const outstanding=await outstandingReads();
         const deadline=Date.now()+15000;
         let stableSince=0;
         for(;;){
           const state=await evaluate(`(()=>{const audit=${walkthroughExpression()};
-            const moving=document.getAnimations().some(a=>a.playState==='running'&&Number.isFinite(a.effect?.getComputedTiming().endTime));
+            const moving=${finiteMotion};
             return {...audit,moving,ready:document.readyState==='complete'&&document.fonts.status==='loaded'&&document.styleSheets.length>0};
           })()`);
           if(!state.ready||state.moving||state.loading||outstanding().length)stableSince=0;
@@ -238,7 +257,7 @@ export async function privateStage3Browser(base:string,cookie:string,originalFet
       onInputStart?.();
       await call("Input.insertText",{text:value});
     };
-    return {call,evaluate,text,waitFor,click,set,screenshot,close,exceptions,requests,readFaults,
+    return {call,evaluate,text,waitFor,settledAt,click,set,screenshot,close,exceptions,requests,readFaults,
       failRead:(path:string|null,options:{exact?:boolean}={})=>{failPath=path;failExact=options.exact===true;},
       delayRead:(path:string|null,ms=0)=>{delayPath=path;delayMs=ms;},
       acceptDialogs:(accept:boolean)=>{acceptDialog=accept;},

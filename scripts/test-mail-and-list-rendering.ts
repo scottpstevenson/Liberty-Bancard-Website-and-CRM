@@ -17,6 +17,8 @@ assert.equal(mailSender("support@shop.example").automated, false, "Another compa
 assert.equal(mailSubject("Liberty Bancard: New lead"), "New lead"); assert.equal(mailSubject(null), "(No subject)");
 assert.equal(mailPreview("Re: Terminals", "Terminals are down since noon", false), "Terminals are down since noon", "A person's first words stay");
 assert.equal(mailPreview("Hello", "See https://shop.example/a/very/long/path today"), "See link today");
+assert.equal(mailPreview("Hello", "We&#39;re open &amp; Tom said &quot;hi&quot;&nbsp;&#x2014; Jo"), `We're open & Tom said "hi" — Jo`, "Gmail's punctuation codes read as punctuation");
+assert.equal(mailPreview("Hello", "Type &amp;#39; or R&D &unknown; &#0; &#xD800;"), "Type &#39; or R&D &unknown; &#0; &#xD800;", "Decoded once, and anything else is left as written");
 const now = new Date("2026-12-24T18:00:00Z");
 assert.equal(mailTime("2026-12-24T15:55:00Z", now), "10:55 AM"); assert.equal(mailTime("2025-03-03T18:00:00Z", now), "Mar 3, 2025"); assert.equal(mailTime("not a date", now), "");
 const reply = splitQuoted("Yes please.\n\nOn Tue, Dec 1, 2026, Sam wrote:\n> Shall we?"); assert.equal(reply.text, "Yes please."); assert.match(reply.quoted, /Shall we/);
@@ -36,7 +38,7 @@ assert.match(html(MailList, { rows, label: "Messages", selected: "2", onOpen() {
 console.log("PASS repeated alerts fold into one row that names its count and unread mail, and nothing is hidden");
 
 const attack = `<img src=x onerror=alert(1)><script>alert(2)</script>`;
-for (const out of [html(MailList, { rows: [row("x", { sender: attack, subject: attack, preview: attack })], label: "Messages" }), html(MessageHeading, { subject: attack, sender: mailSender(attack), at: null }), html(MessageText, { body: attack })]) {
+for (const out of [html(MailList, { rows: [row("x", { sender: attack, subject: attack, preview: attack })], label: "Messages" }), html(MailList, { rows: [row("y", { preview: mailPreview("x", "&lt;img src=x onerror=alert(1)&gt;") })], label: "Messages" }), html(MessageHeading, { subject: attack, sender: mailSender(attack), at: null }), html(MessageText, { body: attack })]) {
   assert.doesNotMatch(out, /<img|<script/i); assert.match(out, /&lt;img/);
 }
 console.log("PASS markup inside a message, subject or sender name is shown as text");

@@ -8,7 +8,7 @@ import { privateStage3Browser } from "./fixtures/private-stage3-browser";
 import { verifyCandidateIdentity } from "./fixtures/candidate-build-identity";
 import { assertDisposableTestInfrastructure } from "./test-infrastructure-guard";
 import { contactAreaSections } from "../client/src/lib/crm-destination-state";
-import { crmVisualMetricsExpression } from "./fixtures/crm-visual-metrics";
+import { crmVisualMetricsExpression, settledPaintExpression } from "./fixtures/crm-visual-metrics";
 import { cpus, availableParallelism } from "node:os";
 
 await assertDisposableTestInfrastructure({operation:"C2 protected compiled browser",requireRedis:true});
@@ -518,6 +518,7 @@ try{
           await browser.call("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"reduce"}]});
           for(const theme of ["light","dark"]){
             await browser.evaluate(`document.documentElement.classList.${theme==="dark"?"add":"remove"}('dark')`);await wait();
+            assert.equal(await browser.evaluate(settledPaintExpression),true,`${page} ${width} ${theme}: colors settled`);
             const metrics=await browser.evaluate(crmVisualMetricsExpression);
             const tree=await browser.call("Accessibility.getFullAXTree");
             const unnamed=tree.nodes.filter((node:any)=>!node.ignored&&["button","textbox","combobox","checkbox","tab"].includes(node.role?.value)&&!node.name?.value)
