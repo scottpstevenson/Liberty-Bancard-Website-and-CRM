@@ -7,6 +7,7 @@ import {buildForecast} from "@shared/forecast";
 import {registerConversionFunnelRoutes} from "./conversion-funnel";
 import { storedAmountNumericRawSql } from "../utils/amount-sql";
 import type { Express } from "express";
+import { z } from "zod";
 import { readTaskMetrics, taskReadPredicate } from "../services/task-read-authority";
 import { isAuthenticated, isDashboardUser, requireRole } from "../replit_integrations/auth";
 import { storage } from "../storage";
@@ -24,6 +25,14 @@ import { readPipelineAnalytics, readLifecycleDistribution, contactReadPredicate,
 // every 2h in prod) and is NOT triggered from HTTP requests. Doing it per-request was
 // the primary cause of db:pool_pressure: up to 2 000 per-subject graph-resolution queries
 // at concurrency=8 ran on every analytics page load.
+
+/** Only the settings on the form. The row also carries its id and dates, which must never be written back. */
+const leaderboardSettingsUpdate = z.object({
+  showDeals: z.boolean(), showRevenue: z.boolean(), showProposals: z.boolean(), showCallsMade: z.boolean(),
+  showResponseRate: z.boolean(), visibleToAgents: z.boolean(),
+  monthlyDealGoal: z.number().int().min(0).max(100000),
+  monthlyRevenueGoal: z.string().trim().regex(/^\d{1,12}(\.\d{1,2})?$/),
+}).partial();
 
 export function registerAnalyticsRoutes(app: Express, readOptions?: {
   leaderboardQuery?:(source:"callLogs"|"creatorEvents",query:string)=>Promise<{rows:any[]}>;
@@ -976,11 +985,11 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
             return owner === agentName || owner === agent.email?.toLowerCase();
           });
 
-          const currentDeals = agentDeals.filter(d => d.stage === "Closed Won" && isCurrent(d.closedAt || d.updatedAt));
-          const prevDeals = agentDeals.filter(d => d.stage === "Closed Won" && isPrev(d.closedAt || d.updatedAt));
+          const currentDeals = agentDeals.filter(d => d.stage === "Closed Won" && isCurrent(d.closedAt));
+          const prevDeals = agentDeals.filter(d => d.stage === "Closed Won" && isPrev(d.closedAt));
           // #530 — Close rate: won / (won + lost) in the period
-          const currentLostDeals = agentDeals.filter(d => d.stage === "Closed Lost" && isCurrent(d.closedAt || d.updatedAt));
-          const prevLostDeals = agentDeals.filter(d => d.stage === "Closed Lost" && isPrev(d.closedAt || d.updatedAt));
+          const currentLostDeals = agentDeals.filter(d => d.stage === "Closed Lost" && isCurrent(d.closedAt));
+          const prevLostDeals = agentDeals.filter(d => d.stage === "Closed Lost" && isPrev(d.closedAt));
 
           const currentProposals = agentDeals.filter(d => isCurrent(d.proposalEmailSentAt));
           const prevProposals = agentDeals.filter(d => isPrev(d.proposalEmailSentAt));
@@ -1002,9 +1011,9 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
           const isCurrentUser = !!(currentUserId && agent.userId === currentUserId);
 
           // Response Rate = proposals sent / total deals touched in the period (as %)
-          // "Touched" = deal exists in the period (created or updated)
-          const currentTouched = agentDeals.filter(d => isCurrent(d.createdAt || d.updatedAt));
-          const prevTouched = agentDeals.filter(d => isPrev(d.createdAt || d.updatedAt));
+          // Deals created in the period, as the page explains.
+          const currentTouched = agentDeals.filter(d => isCurrent(d.createdAt));
+          const prevTouched = agentDeals.filter(d => isPrev(d.createdAt));
           const currentResponseRate = currentTouched.length > 0
             ? Math.round((currentProposals.length / currentTouched.length) * 100)
             : null;
@@ -1069,7 +1078,9 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
     const role = (req.user as any)?.role;
     if (role !== "admin" && role !== "manager") return res.status(403).json({ message: "Admin/Manager only" });
     try {
-      const updates = req.body;
+      const parsed = leaderboardSettingsUpdate.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: "Enter each goal as a whole number of 0 or more." });
+      const updates = parsed.data;
       const [existing] = await db.select().from(leaderboardSettings).limit(1);
       if (existing) {
         const [updated] = await db.update(leaderboardSettings)

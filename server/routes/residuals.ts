@@ -5,7 +5,7 @@ import { db } from "../db";
 import { uploadCsv } from "./helpers";
 import { parse } from "csv-parse/sync";
 import { sendGhlInternalNotification } from "../services/ghl";
-import { sql, eq, isNotNull } from "drizzle-orm";
+import { sql, eq, inArray, isNotNull } from "drizzle-orm";
 import { serverError } from "../utils/server-error";
 import { applyPercentToMinor, minorToCurrency, parseCurrencyToMinor } from "../services/money";
 import { readResidualGroupScope } from "../services/revenue-read-authority";
@@ -19,6 +19,27 @@ function parseNum(v: any): number {
   return isNaN(n) ? 0 : n;
 }
 
+/** A money cell from a statement file: null when it is blank or not a plain amount, never 0. */
+function statementMoney(v: unknown): bigint | null {
+  try { return parseCurrencyToMinor(v == null ? null : String(v)); } catch { return null; }
+}
+
+/** Sum of a column, or null when any line has no amount (a partial sum would look complete). */
+function sumOrNull(values: (bigint | null)[]): string | null {
+  if (!values.length || values.some(v => v === null)) return null;
+  return minorToCurrency((values as bigint[]).reduce((a, b) => a + b, 0n));
+}
+
+/** Compares a statement amount with what the CRM expected. Unknown on either side means nothing to compare. */
+function compareResidual(net: bigint | null, expected: bigint | null, thresholdPct: number, thresholdAmtMinor: bigint) {
+  if (net === null || expected === null) return { variance: null, variancePct: null, varianceStatus: "in_range" };
+  const variance = net - expected, abs = variance < 0n ? -variance : variance;
+  const variancePct = percentFromMinor(variance, expected);
+  const outside = (expected !== 0n && Math.abs(variancePct) > thresholdPct) || abs > thresholdAmtMinor;
+  return { variance, variancePct, varianceStatus: !outside ? "in_range" : variance < 0n ? "under" : "over" };
+}
+const moneyText = (v: bigint | null) => v === null ? null : minorToCurrency(v);
+
 function parseMoneyMinor(v: unknown): bigint {
   if (v === null || v === undefined || String(v).trim() === "") return 0n;
   return parseCurrencyToMinor(String(v));
@@ -30,7 +51,7 @@ function percentFromMinor(numerator: bigint, denominator: bigint): number {
   return Number((numerator * 10_000n) / denominator) / 100;
 }
 
-function detectColumnMap(headers: string[]): Record<string, string> {
+export function detectColumnMap(headers: string[]): Record<string, string> {
   const lower = headers.map(h => h.toLowerCase().trim());
   const find = (...keys: string[]) => {
     for (const k of keys) {
@@ -39,12 +60,14 @@ function detectColumnMap(headers: string[]): Record<string, string> {
     }
     return "";
   };
+  // A plain "Residual" column. "Net sales" is volume and must never be read as the residual.
+  const residual = headers[lower.findIndex(h => h.includes("residual") && !h.includes("net"))] ?? "";
   return {
     mid: find("mid", "merchant id", "merchant_id", "account number", "account") || "",
     merchantName: find("dba", "merchant name", "merchant_name", "business name") || "",
     volume: find("volume", "net sales", "gross sales", "sales vol") || "",
-    grossResidual: find("gross residual", "gross_residual", "total residual") || "",
-    netResidual: find("net residual", "net_residual", "net") || "",
+    grossResidual: find("gross residual", "gross_residual", "total residual") || residual,
+    netResidual: find("net residual", "net_residual", "net income", "net revenue", "net payout", "net amount") || headers[lower.indexOf("net")] || "",
     transactions: find("transactions", "txn count", "txn_count", "transaction count", "trans count", "item count", "items") || "",
     processingCost: find("processing cost", "processing_cost", "interchange", "fees", "cost", "expense") || "",
   };
@@ -69,35 +92,53 @@ export function registerResidualsRoutes(app: Express) {
         return res.status(403).json({ message: "Admin or manager role required" });
       }
       if (!req.file) {
-        return res.status(400).json({ message: "No file uploaded" });
+        return res.status(400).json({ message: "Choose a CSV file first." });
       }
 
       const { month, varianceThresholdPct, varianceThresholdAmt } = req.body;
-      if (!month) {
-        return res.status(400).json({ message: "month is required (YYYY-MM format)" });
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(month ?? ""))) {
+        return res.status(400).json({ message: "Choose the statement month." });
       }
 
-      const thresholdPct = parseNum(varianceThresholdPct) || 5;
+      const thresholdPct = String(varianceThresholdPct ?? "").trim() ? parseNum(varianceThresholdPct) : 5;
       const configuredThresholdAmtMinor = parseMoneyMinor(varianceThresholdAmt || "50");
       const thresholdAmtDecimal = minorToCurrency(configuredThresholdAmtMinor);
 
-      const records = parseFileBuffer(req.file.buffer);
+      let records: Record<string, string>[];
+      try { records = parseFileBuffer(req.file.buffer); }
+      catch { return res.status(400).json({ message: "This file could not be read as a CSV. Export the statement as CSV and try again." }); }
       if (records.length === 0) {
-        return res.status(400).json({ message: "File contains no data rows" });
+        return res.status(400).json({ message: "This file has no lines under its heading row." });
       }
 
       const headers = Object.keys(records[0]);
       const colMap = detectColumnMap(headers);
+      const missing = [!colMap.mid && "MID", !colMap.grossResidual && !colMap.netResidual && "residual"].filter(Boolean);
+      if (missing.length) {
+        return res.status(400).json({ message: `No ${missing.join(" or ")} heading was found in this file, so nothing was imported. The first row needs a MID heading and a gross or net residual heading.` });
+      }
+      const midsInFile = records.map(r => (r[colMap.mid] || "").trim()).filter(Boolean);
+      if (!midsInFile.length) {
+        return res.status(400).json({ message: `Every line is missing its MID, so nothing was imported.` });
+      }
+      // Only one line per account and statement can be counted when the statement is confirmed.
+      const repeated = [...new Set(midsInFile.filter((m, i) => midsInFile.findIndex(x => x.toLowerCase() === m.toLowerCase()) !== i))];
+      if (repeated.length) {
+        return res.status(400).json({ message: `MID ${repeated.slice(0, 3).join(", ")}${repeated.length > 3 ? ` and ${repeated.length - 3} more` : ""} appears on more than one line. Combine those lines into one per MID, then import again.` });
+      }
 
-      const { merchantProfiles, merchantResiduals, deals, agentMerchants, companies } = await import("@shared/schema");
+      const { merchantProfiles, merchantResiduals, deals, agentMerchants, companies, merchantMids } = await import("@shared/schema");
 
-      const [allProfiles, allMerchants, allDeals, allAgentMerchants, allCompanies] = await Promise.all([
+      const [allProfiles, allMerchants, allDeals, allAgentMerchants, allCompanies, registeredMids] = await Promise.all([
         db.select().from(merchantProfiles),
         db.select().from(merchantResiduals),
         db.select().from(deals),
         db.select().from(agentMerchants),
         db.select().from(companies),
+        db.select({ mid: merchantMids.mid, dealId: merchantMids.dealId }).from(merchantMids).where(isNotNull(merchantMids.dealId)),
       ]);
+      // MIDs added on a merchant's record. Without this they showed as "needs a match".
+      const midToRegisteredDeal = new Map(registeredMids.map(m => [m.mid.trim().toLowerCase(), m.dealId]));
 
       const dealMap = new Map<number, typeof allDeals[0]>();
       for (const d of allDeals) {
@@ -151,9 +192,9 @@ export function registerResidualsRoutes(app: Express) {
         matchedRows: 0,
         unmatchedRows: 0,
         flaggedRows: 0,
-        totalGrossResidual: "0",
-        totalNetResidual: "0",
-        totalVariance: "0",
+        totalGrossResidual: null,
+        totalNetResidual: null,
+        totalVariance: null,
         varianceThresholdPct: thresholdPct,
         varianceThresholdAmtDecimal: thresholdAmtDecimal,
       });
@@ -162,9 +203,6 @@ export function registerResidualsRoutes(app: Express) {
       let matched = 0;
       let unmatched = 0;
       let flagged = 0;
-      let totalGross = 0n;
-      let totalNet = 0n;
-      let totalVariance = 0n;
       const thresholdAmtMinor = parseMoneyMinor(thresholdAmtDecimal);
 
       for (const record of records) {
@@ -172,18 +210,10 @@ export function registerResidualsRoutes(app: Express) {
         if (!mid) continue;
 
         const merchantName = colMap.merchantName ? record[colMap.merchantName] || "" : "";
-        const volume = colMap.volume ? parseNum(record[colMap.volume]) : 0;
-        let grossResidual = 0n;
-        let netResidual = 0n;
-        try {
-          grossResidual = colMap.grossResidual ? parseMoneyMinor(record[colMap.grossResidual]) : 0n;
-          netResidual = colMap.netResidual ? parseMoneyMinor(record[colMap.netResidual]) : grossResidual;
-        } catch {
-          // Financial cells are strict: malformed and over-scale values do not
-          // become a rounded monetary value.
-          grossResidual = 0n;
-          netResidual = 0n;
-        }
+        // Financial cells are strict: a blank or malformed cell stays unknown.
+        const volume = colMap.volume ? statementMoney(record[colMap.volume]) : null;
+        const grossResidual = colMap.grossResidual ? statementMoney(record[colMap.grossResidual]) : null;
+        const netResidual = colMap.netResidual ? statementMoney(record[colMap.netResidual]) : grossResidual;
 
         // Parse transactions and processing cost from the file if available.
         // Absent or empty cells produce null.  Any cell that cannot be
@@ -226,9 +256,6 @@ export function registerResidualsRoutes(app: Express) {
           }
         })();
 
-        totalGross += grossResidual;
-        totalNet += netResidual;
-
         const midKey = mid.toLowerCase();
         const matchedProfile = midToProfile.get(midKey);
         const matchedResiduals = midToResidual.get(midKey) || [];
@@ -238,45 +265,25 @@ export function registerResidualsRoutes(app: Express) {
         const matchedDeal = midToDeal.get(midKey);
         const matchedAgentMerchant = midToAgentMerchant.get(midKey);
 
-        const isMatched = !!(matchedProfile || latestResidual || matchedDeal || matchedAgentMerchant);
+        const registeredDealId = midToRegisteredDeal.get(midKey) ?? null;
+        const isMatched = !!(matchedProfile || latestResidual || matchedDeal || matchedAgentMerchant || registeredDealId);
 
         // Compute expected residual: prefer deal.estimatedNetProfitMonthly from the
-        // linked deal record; fall back to most recent residual history; then 0.
-        let expectedResidual = 0n;
+        // linked deal record; fall back to most recent residual history; else unknown.
+        let expectedResidual: bigint | null = null;
         const linkedDealId =
           matchedProfile?.dealId ??
           latestResidual?.dealId ??
           matchedDeal?.id ??
           matchedAgentMerchant?.dealId ??
-          null;
-        if (linkedDealId) {
-          const deal = dealMap.get(linkedDealId);
-          if (deal?.estimatedNetProfitMonthly) {
-            expectedResidual = parseMoneyMinor(deal.estimatedNetProfitMonthly);
-          }
-        }
-        if (expectedResidual === 0n && latestResidual) {
-          expectedResidual = parseMoneyMinor(latestResidual.netRevenue);
+          registeredDealId;
+        if (linkedDealId) expectedResidual = statementMoney(dealMap.get(linkedDealId)?.estimatedNetProfitMonthly);
+        if (!expectedResidual && latestResidual) {
+          expectedResidual = statementMoney(latestResidual.netRevenue) ?? expectedResidual;
         }
 
-        const variance = isMatched ? netResidual - expectedResidual : 0n;
-        const variancePct = percentFromMinor(variance, expectedResidual);
-
-        let varianceStatus = "in_range";
-        if (isMatched) {
-          const absVariance = variance < 0n ? -variance : variance;
-          const absPct = expectedResidual !== 0n ? Math.abs(variancePct) : 0;
-          // Flag if the dollar threshold is exceeded (always), or if the pct threshold
-          // is exceeded when we have an expected value to compare against.
-          const exceedsPct = expectedResidual !== 0n && absPct > thresholdPct;
-          const exceedsAmt = absVariance > thresholdAmtMinor;
-          if (exceedsPct || exceedsAmt) {
-            varianceStatus = variance < 0n ? "under" : "over";
-            flagged++;
-          }
-        }
-
-        totalVariance += variance;
+        const { variance, variancePct, varianceStatus } = compareResidual(netResidual, isMatched ? expectedResidual : null, thresholdPct, thresholdAmtMinor);
+        if (varianceStatus !== "in_range") flagged++;
 
         // Agent attribution: prefer prior residual, then agentMerchants by deal, then 0
         let agentId: number | null = null;
@@ -307,12 +314,12 @@ export function registerResidualsRoutes(app: Express) {
           importId: importRecord.id,
           mid,
           merchantName: resolvedMerchantName || mid,
-          volume: String(volume),
-          grossResidual: minorToCurrency(grossResidual),
-          netResidual: minorToCurrency(netResidual),
-          expectedResidual: minorToCurrency(expectedResidual),
-          variance: minorToCurrency(variance),
-          variancePct: String(variancePct),
+          volume: moneyText(volume),
+          grossResidual: moneyText(grossResidual),
+          netResidual: moneyText(netResidual),
+          expectedResidual: moneyText(expectedResidual),
+          variance: moneyText(variance),
+          variancePct: variancePct === null ? null : String(variancePct),
           varianceStatus,
           isMatched,
           matchedDealId: linkedDealId,
@@ -335,12 +342,12 @@ export function registerResidualsRoutes(app: Express) {
         matchedRows: matched,
         unmatchedRows: unmatched,
         flaggedRows: flagged,
-        totalGrossResidual: minorToCurrency(totalGross),
-        totalNetResidual: minorToCurrency(totalNet),
-        totalVariance: minorToCurrency(totalVariance),
+        totalGrossResidual: sumOrNull(rowsToInsert.map(r => statementMoney(r.grossResidual))),
+        totalNetResidual: sumOrNull(rowsToInsert.map(r => statementMoney(r.netResidual))),
+        totalVariance: sumOrNull(rowsToInsert.map(r => statementMoney(r.variance)).filter(v => v !== null)),
       });
 
-      res.status(201).json(updated);
+      res.status(201).json({ ...updated, skippedLines: records.length - rowsToInsert.length });
     } catch (err: any) {
       console.error("[Residuals Import]", err);
       serverError(res, err);
@@ -354,7 +361,11 @@ export function registerResidualsRoutes(app: Express) {
         return res.status(403).json({ message: "Admin or manager role required" });
       }
       const imports = await storage.getResidualImports();
-      res.json(imports);
+      const { users } = await import("@shared/schema");
+      const ids = [...new Set(imports.map(i => i.importedBy).filter((v): v is string => !!v))];
+      const people = ids.length ? await db.select({ id: users.id, first: users.firstName, last: users.lastName, email: users.email }).from(users).where(inArray(users.id, ids)) : [];
+      const nameOf = new Map(people.map(p => [p.id, [p.first, p.last].filter(Boolean).join(" ") || p.email]));
+      res.json(imports.map(i => ({ ...i, importedByName: i.importedBy ? nameOf.get(i.importedBy) ?? (i.importedBy.includes("@") ? i.importedBy : null) : null })));
     } catch (err: any) {
       serverError(res, err);
     }
@@ -388,20 +399,39 @@ export function registerResidualsRoutes(app: Express) {
         return res.status(400).json({ message: "Import already confirmed" });
       }
 
+      // The same account confirmed twice for one month would be added up twice.
+      const { rows: [overlap] } = await db.execute(sql`
+        SELECT count(DISTINCT lower(trim(n.mid)))::int AS accounts
+        FROM residual_import_rows n
+        JOIN merchant_residuals o ON lower(trim(o.merchant_mid)) = lower(trim(n.mid))
+          AND o.month = ${importRecord.month} AND o.import_id <> ${importRecord.id}
+        WHERE n.import_id = ${importRecord.id} AND n.is_matched`);
+      const overlapping = Number(overlap?.accounts ?? 0);
+      if (overlapping && req.body?.countAgain !== true) {
+        return res.status(409).json({ code: "ALREADY_COUNTED", accounts: overlapping,
+          message: `This month already counts ${overlapping} of these merchant accounts from another statement. Confirming would count ${overlapping === 1 ? "it" : "them"} twice.` });
+      }
+
       // ── Compute commissions before entering the lock (reads only, no writes) ──
       const rows = await storage.getResidualImportRows(importRecord.id);
+      // An unknown amount must not become a zero commission.
+      const withoutAmount = rows.filter(r => r.isMatched && statementMoney(r.netResidual) === null);
+      if (withoutAmount.length) {
+        return res.status(400).json({ message: `MID ${withoutAmount.slice(0, 3).map(r => r.mid).join(", ")}${withoutAmount.length > 3 ? ` and ${withoutAmount.length - 3} more` : ""} has no residual amount in this file. Correct the file, delete this statement and import it again.` });
+      }
 
       // Cache agent and deal/partnerOrg lookups to avoid redundant DB hits per row
       const agentCache = new Map<number, { commissionSplitPercent: number } | null>();
       const dealCache = new Map<number, { partnerOrgId: number | null } | null>();
       const partnerOrgCache = new Map<number, { commissionRate: number } | null>();
 
-      type ResidualPayload = { row: typeof rows[0]; agentCommission: string; partnerCommission: string };
+      type ResidualPayload = { row: typeof rows[0]; agentCommission: string; partnerCommission: string | null };
       const residualsToInsert: ResidualPayload[] = [];
 
       for (const row of rows) {
         if (row.isMatched && row.matchedDealId) {
           // --- Agent commission ---
+          const net = statementMoney(row.netResidual), gross = statementMoney(row.grossResidual);
           let agentCommission = "0";
           if (row.agentId) {
             if (!agentCache.has(row.agentId)) {
@@ -410,15 +440,13 @@ export function registerResidualsRoutes(app: Express) {
             }
             const agentData = agentCache.get(row.agentId);
             if (agentData) {
-              const computed = applyPercentToMinor(
-                parseCurrencyToMinor(row.netResidual || "0"), agentData.commissionSplitPercent,
-              );
+              const computed = applyPercentToMinor(net!, agentData.commissionSplitPercent);
               agentCommission = minorToCurrency(computed > 0n ? computed : 0n);
             }
           }
 
           // --- Partner org commission ---
-          let partnerCommission = "0";
+          let partnerCommission: string | null = "0";
           if (!dealCache.has(row.matchedDealId)) {
             const deal = await storage.getDeal(row.matchedDealId);
             dealCache.set(row.matchedDealId, deal ? { partnerOrgId: deal.partnerOrgId ?? null } : null);
@@ -431,10 +459,9 @@ export function registerResidualsRoutes(app: Express) {
               partnerOrgCache.set(orgId, org ? { commissionRate: org.commissionRate ?? 10 } : null);
             }
             const orgData = partnerOrgCache.get(orgId);
-            if (orgData) {
-              const computed = applyPercentToMinor(
-                parseCurrencyToMinor(row.grossResidual || "0"), orgData.commissionRate,
-              );
+            if (orgData && gross === null) partnerCommission = null;
+            else if (orgData) {
+              const computed = applyPercentToMinor(gross!, orgData.commissionRate);
               partnerCommission = minorToCurrency(computed > 0n ? computed : 0n);
             }
           }
@@ -480,9 +507,9 @@ export function registerResidualsRoutes(app: Express) {
                partner_commission, volume_change, revenue_change, flags, created_at)
             VALUES
               (NULL, ${importRecord.id}, ${row.matchedDealId}, NULL, ${row.mid}, ${row.merchantName || ""},
-               ${importRecord.month}, ${row.volume || "0"}, ${txnCount}, ${row.grossResidual || "0"}, ${procCost},
-               ${row.netResidual || "0"}, ${row.agentId || null}, ${agentCommission}, ${partnerCommission},
-               NULL, NULL, ${(row.varianceStatus !== "in_range" ? [row.varianceStatus ?? "flagged"] : [])},
+               ${importRecord.month}, ${row.volume}, ${txnCount}, ${row.grossResidual}, ${procCost},
+               ${row.netResidual}, ${row.agentId || null}, ${agentCommission}, ${partnerCommission},
+               NULL, NULL, ${row.varianceStatus !== "in_range" ? sql`ARRAY[${row.varianceStatus ?? "flagged"}]::text[]` : sql`'{}'::text[]`},
                NOW())
             ON CONFLICT (import_id, merchant_mid) WHERE import_id IS NOT NULL DO NOTHING
           `);
@@ -642,7 +669,7 @@ export function registerResidualsRoutes(app: Express) {
       const rowId = Number(req.params.rowId);
       const { dealId } = req.body;
       if (!dealId || isNaN(Number(dealId))) {
-        return res.status(400).json({ message: "dealId is required" });
+        return res.status(400).json({ message: "Choose a deal first." });
       }
 
       const importRecord = await storage.getResidualImport(importId);
@@ -671,23 +698,9 @@ export function registerResidualsRoutes(app: Express) {
         if (company) merchantName = company.dba || company.legalName || merchantName;
       }
 
-      let expectedResidual = 0n;
-      if (deal.estimatedNetProfitMonthly) {
-        expectedResidual = parseMoneyMinor(deal.estimatedNetProfitMonthly);
-      }
-
-      const netResidual = parseMoneyMinor(row.netResidual);
-      const variance = netResidual - expectedResidual;
-      const variancePct = percentFromMinor(variance, expectedResidual);
-
-      const thresholdPct = importRecord.varianceThresholdPct ?? 5;
-      const thresholdAmt = parseMoneyMinor(importRecord.varianceThresholdAmtDecimal);
-      let varianceStatus = "in_range";
-      const exceedsPct = expectedResidual !== 0n && Math.abs(variancePct) > thresholdPct;
-      const exceedsAmt = (variance < 0n ? -variance : variance) > thresholdAmt;
-      if (exceedsPct || exceedsAmt) {
-        varianceStatus = variance < 0n ? "under" : "over";
-      }
+      const expectedResidual = statementMoney(deal.estimatedNetProfitMonthly);
+      const { variance, variancePct, varianceStatus } = compareResidual(statementMoney(row.netResidual), expectedResidual,
+        importRecord.varianceThresholdPct ?? 5, parseMoneyMinor(importRecord.varianceThresholdAmtDecimal));
 
       let agentId: number | null = null;
       let agentName: string | null = null;
@@ -702,9 +715,9 @@ export function registerResidualsRoutes(app: Express) {
         matchedDealId: deal.id,
         matchedProfileId: profile?.id ?? null,
         merchantName: merchantName || row.mid,
-        expectedResidual: minorToCurrency(expectedResidual),
-        variance: minorToCurrency(variance),
-        variancePct: String(variancePct),
+        expectedResidual: moneyText(expectedResidual),
+        variance: moneyText(variance),
+        variancePct: variancePct === null ? null : String(variancePct),
         varianceStatus,
         agentId,
         agentName,
@@ -724,14 +737,13 @@ export function registerResidualsRoutes(app: Express) {
       // Recompute import-level aggregate counts based on previous row state
       const wasFlagged = row.varianceStatus && row.varianceStatus !== "in_range" && row.isMatched;
       const isFlaggedNow = varianceStatus !== "in_range";
-      const prevVariance = parseMoneyMinor(row.variance);
-      const varianceDelta = variance - (row.isMatched ? prevVariance : 0n);
+      const variances = (await storage.getResidualImportRows(importId)).map(r => statementMoney(r.isMatched ? r.variance : null));
 
       await storage.updateResidualImport(importId, {
         matchedRows: (importRecord.matchedRows ?? 0) + (row.isMatched ? 0 : 1),
         unmatchedRows: Math.max(0, (importRecord.unmatchedRows ?? 0) - (row.isMatched ? 0 : 1)),
         flaggedRows: (importRecord.flaggedRows ?? 0) + (isFlaggedNow ? 1 : 0) - (wasFlagged ? 1 : 0),
-        totalVariance: minorToCurrency(parseMoneyMinor(importRecord.totalVariance) + varianceDelta),
+        totalVariance: sumOrNull(variances.filter(v => v !== null)),
       });
 
       res.json(updatedRow);

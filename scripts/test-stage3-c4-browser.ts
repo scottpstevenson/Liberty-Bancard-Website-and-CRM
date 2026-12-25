@@ -595,14 +595,14 @@ try {
   await h.pool.query(`INSERT INTO agent_payouts(agent_user_id,period_month,agent_share,gross_residual,status)
     VALUES($1,$2,'','','pending')`,[h.userId("manager"),new Date().toISOString().slice(0,7)]);
   await b.navigate("/dashboard/reporting?tab=financial&financialTab=revenue&revenueView=payouts");
-  await b.waitFor(/Payout ledger/);
+  await b.waitFor(/Agent payouts/);
   assert.match(await b.evaluate('document.querySelector("[data-testid^=card-payout-period-]").innerText'),/Gross: Not recorded/);
   b.failRead("/api/payouts",{exact:true});await b.call("Page.reload");
   await b.waitFor(/Payouts could not be loaded/);
   assert.equal(await b.evaluate('!!document.querySelector("[data-testid=text-no-payouts]")'),false,"Failed ledger is not an empty/zero-income result");
   assert.equal(await b.evaluate('!!document.querySelector("[data-testid^=card-payout-period-]")'),false,"Failed read cannot display stale allocation totals");
   b.failRead(null);await b.click('[data-testid="tab-content-payouts"] [data-testid="button-retry"]');
-  await b.waitFor(/Payout ledger/);
+  await b.waitFor(/Agent payouts/);
   await b.screenshot("payout-recorded-not-native-receipt");
   b.failRead("/api/campaigns",{exact:true});
   await b.navigate("/dashboard/reporting?tab=outreach-analytics");
