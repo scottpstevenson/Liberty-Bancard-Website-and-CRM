@@ -9,6 +9,7 @@ import { taskSelectionHref } from "@/lib/crm-destination-state";
 import { plainLabel } from "@/lib/plain-label";
 import { recordedEmail } from "@/lib/record-text";
 import { Button } from "@/components/ui/button";
+import { DueText } from "@/components/crm/DueText";
 import { Chip, LoadProblem, Panel, sectionButton, SectionLoading, textLink } from "@/pages/dashboard/contact-detail-tabs/shared";
 import { companyChangeLabel } from "@/lib/company-changes";
 
@@ -62,11 +63,6 @@ export function WhoToContact({ companyId, main, people, loading, failed, onRetry
 }
 
 const time = (value: string | null | undefined) => { const at = value ? new Date(value).getTime() : NaN; return Number.isNaN(at) ? null : at; };
-function Due({ at }: { at: number | null }) {
-  if (at === null) return <span className="text-muted-foreground">No due date</span>;
-  const late = at < Date.now();
-  return <span className={late ? "font-medium text-destructive" : "text-muted-foreground"}>{late ? "Overdue since" : "Due"} {formatBusinessDateTime(new Date(at))}</span>;
-}
 
 /** Open tasks and the follow-ups set on open deals, soonest first. */
 function NextSteps({ work, main }: { work: CompanyWork; main: CompanyMainContact | null | undefined }) {
@@ -75,7 +71,7 @@ function NextSteps({ work, main }: { work: CompanyWork; main: CompanyMainContact
     ...work.opportunities.filter(deal => !["closed", "none"].includes(dealNextStep({ stage: deal.stage, nextFollowUp: deal.nextFollowUp }).state))
       .map(deal => ({ key: `deal-${deal.id}`, href: `/dashboard/pipeline?id=${deal.id}`, title: `Follow up on ${deal.name || "their deal"}`, at: time(deal.nextFollowUp) })),
   ].sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity));
-  const row = (step: typeof steps[number]) => <li key={step.key}><Link href={step.href} className={rowLink} data-testid={`company-next-${step.key}`}><span className="min-w-0 break-words font-medium">{step.title}</span><Due at={step.at} /></Link></li>;
+  const row = (step: typeof steps[number]) => <li key={step.key}><Link href={step.href} className={rowLink} data-testid={`company-next-${step.key}`}><span className="min-w-0 break-words font-medium">{step.title}</span><DueText at={step.at === null ? null : new Date(step.at)} /></Link></li>;
   return (
     <section className="rounded-lg border border-l-4 border-l-primary bg-card p-4" aria-label="Next steps" data-testid="company-next-steps">
       <h3 className="text-base font-semibold">Next steps</h3>

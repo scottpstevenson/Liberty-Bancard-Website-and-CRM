@@ -42,6 +42,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { contactStatuses, readableCode, recordedEmail } from "@/lib/record-text";
 import { formatAge, formatBusinessDate, plural } from "@shared/crm-format";
 import { contactSortFields, readColumnSort, type ColumnSort } from "@shared/crm-list-filters";
+import { rememberOpener } from "@/lib/return-focus";
 import { savedContactKeys } from "@shared/liberty-saved-view";
 
 type ContactRow = {
@@ -220,7 +221,7 @@ export default function Contacts() {
     setLocation(destinationUrl(peoplePath, checked.params, window.location.hash));
   };
 
-  const trashReview = useRecoveryReview("contact", (n) => { setSelectedIds(new Set()); refreshContactWork(); toast({ title: `${plural(n, "contact")} updated` }); });
+  const trashReview = useRecoveryReview("contact", () => { setSelectedIds(new Set()); refreshContactWork(); });
   const archiveReview = useArchiveReview(), lifecycleIntents = useRef<Record<string, { key: string; payload: unknown }>>({});
   const archiveContactMutation = useMutation({
     mutationFn: async (contact: ContactRow) => {
@@ -235,6 +236,7 @@ export default function Contacts() {
     // A missing receipt can follow a successful write. Read again; do not repeat the change.
     onError: () => toast({ title: "We couldn’t confirm the archive", description: "Refresh the list before you try again.", variant: "destructive", action: <ToastAction altText="Refresh the contact list" onClick={refreshContactWork}>Refresh list</ToastAction> }),
   });
+  const duplicatesOpener = useRef<(event: Event) => void>();
   const scoreIntents = useRef(new Map<string, string>()), scoring = useRef(false);
   const scoreSelected = async () => {
     if (!isManagerOrAdmin || !user?.id || !Number.isSafeInteger(user.accountVersion) || scoring.current) return;
@@ -305,14 +307,14 @@ export default function Contacts() {
   const cardFacts = <fieldset><legend className="mb-1 text-sm font-medium">Columns</legend><p className="text-sm text-muted-foreground">Name and company are always shown. Up to {mostColumns} more fit.</p>
     {(Object.keys(optionalColumns) as ColumnKey[]).map((key) => { const shown = view.columns.includes(key); return <label key={key} className="flex min-h-9 items-center gap-2 text-sm max-md:min-h-11"><input type="checkbox" className="!min-h-0 h-4 w-4 shrink-0" checked={shown} disabled={!shown && view.columns.length >= mostColumns} onChange={() => view.choose(shown ? view.columns.filter((name) => name !== key) : [...view.columns, key])} data-testid={`contact-column-${key}`} />{optionalColumns[key].name}</label>; })}
     <Button type="button" variant="outline" className="mt-2 min-h-11 w-full" onClick={() => view.choose(null)}>Use the standard columns</Button></fieldset>;
-  const scopeText: Record<string, string> = { production: "test records not counted", all: "every record type", unknown: "not classified yet" };
+  const scopeText: Record<string, string> = { production: "test records not counted", all: "every record type", unknown: "not approved yet" };
 
   return <CrmPage className="space-y-3">
     <CrmPageHeader title={totalContacts === undefined ? "Contacts" : `Contacts (${totalContacts.toLocaleString("en-US")})`} titleTestId="stat-count-all"
       secondaryActions={<><span className="max-md:hidden"><WorkflowHelp role={user?.role ?? ""} openTour={openTour} /></span>
         <RowMenu label="More contact actions" testId="contact-list-actions" text="More">
           {listFilter && <DropdownMenuItem disabled={!totalContacts} onSelect={() => setBulkEdit({ ids: [] })} data-testid="edit-whole-list">Edit everything in this list</DropdownMenuItem>}
-          <DropdownMenuItem onSelect={() => setDuplicatesOpen(true)} data-testid="button-find-duplicates">Find duplicates</DropdownMenuItem>
+          {isManagerOrAdmin && <DropdownMenuItem onSelect={() => { duplicatesOpener.current = rememberOpener(); setDuplicatesOpen(true); }} data-testid="button-find-duplicates">Find duplicates</DropdownMenuItem>}
           <DropdownMenuItem onSelect={() => setViewsOpen((open) => !open)} data-testid="toggle-saved-views">{showViews ? "Hide saved views" : "Saved views"}</DropdownMenuItem>
           <DropdownMenuItem onSelect={exportList} data-testid="button-export-contacts">{isManagerOrAdmin ? "Export this list" : "Export this page"}</DropdownMenuItem>
           {isManagerOrAdmin && flag("blocked") && <DropdownMenuItem onSelect={() => download("/api/contacts/blocked/export-csv", "blocked-contacts")} data-testid="button-export-blocked-contacts">Export blocked contacts</DropdownMenuItem>}
@@ -347,7 +349,8 @@ export default function Contacts() {
 
     {isLoading ? <div role="status" className="space-y-2"><span className="sr-only">Loading contacts</span>{[1, 2, 3, 4, 5, 6].map((n) => <Skeleton key={n} className="h-14 w-full" />)}</div>
       : isError || !contactsResult ? <CrmDataState state="unavailable" message="Contacts could not be loaded." onRetry={() => void refetch()} />
-      : !contacts.length ? <EmptyContacts filtered={!!searchTerm || activeFilters.length > 0} past={offset > 0} manager={isManagerOrAdmin} mine={activeFilters.length === 1 && assignedToMe && !searchTerm} onClear={clearFilters} onFirstPage={() => setPage(0)} onArchived={() => updatePeopleParam("archived", "true")} onAdd={() => setIsDialogOpen(true)} />
+      : !contacts.length ? <EmptyContacts filtered={!!searchTerm || activeFilters.length > 0} past={offset > 0} manager={isManagerOrAdmin} mine={activeFilters.length === 1 && assignedToMe && !searchTerm} onClear={clearFilters} onFirstPage={() => setPage(0)} onArchived={() => updatePeopleParam("archived", "true")} onAdd={() => setIsDialogOpen(true)}
+          onUnapproved={searchTerm && recordClassFilter === "production" ? () => updatePeopleParam("recordClass", "unknown") : undefined} />
       : <RecordTable caption="Contacts" columns={columns} rows={contacts} testId="contacts-table" sort={columnSort} onSort={(next) => changeSort(sortValue(next))} rowTestId={(c) => `contacts-table-row-${c.id}`} onOpen={openContact} actions={rowMenu}
         selection={{ selected: (c) => selectedIds.has(c.id), onToggle: toggleSelect, allSelected: selectedIds.size === contacts.length, onToggleAll: () => setSelectedIds(selectedIds.size === contacts.length ? new Set() : new Set(contacts.map((c) => c.id))), label: contactLinkLabel, testId: (c) => `checkbox-contact-${c.id}`, allTestId: "checkbox-select-all" }} />}
     <nav aria-label="Contact pages" className="flex flex-wrap items-center justify-between gap-2 text-sm" data-testid="contacts-pagination">
@@ -359,24 +362,24 @@ export default function Contacts() {
 
     <ContactListFilters open={filtersOpen} onOpenChange={setFiltersOpen} params={peopleParams} onChange={updatePeopleParam} onClear={clearFilters} facets={facets} classCounts={classCounts} manager={isManagerOrAdmin} admin={user?.role === "admin"}
       owners={owners} mine={assignmentFilterSupported} sort={savedOrder || sort} sorts={sorts} onSort={changeSort}>{mobile && cardFacts}</ContactListFilters>
-    <ContactCreateDrawer open={isDialogOpen || creatingContact} onOpenChange={changeCreateDialog} />
+    <ContactCreateDrawer open={isDialogOpen || creatingContact} onOpenChange={changeCreateDialog} onCreated={(contact) => setLocation(`/dashboard/contacts/${contact.id}`)} />
     {editingProfile && <ContactProfileEditor contact={editingProfile} open onOpenChange={(open) => { if (!open) setEditingProfile(null); }} />}
     {changing && <ContactChangeDrawer {...changing} onClose={() => setChanging(null)} onSaved={(notSaved) => { if (changing.contacts.length > 1) setSelectedIds(new Set(notSaved)); refreshContactWork(); }} />}
     {isManagerOrAdmin && <BulkRecordImpactReview kind="contact" ids={bulkEdit?.ids ?? []} open={!!bulkEdit} onOpenChange={(open) => { if (!open) setBulkEdit(null); }} onChanged={() => { setSelectedIds(new Set()); refreshContactWork(); }} listFilter={listFilter} initialPatch={bulkEdit?.patch} startWithList={!!bulkEdit && !bulkEdit.ids.length} />}
     {message && <ContactMessageDrawer contactIds={ticked.map((c) => c.id)} channel={message} onClose={() => setMessage(null)} onUnclear={() => setSelectedIds(new Set())} />}
-    <ContactDuplicateFinder key={JSON.stringify([user?.id, user?.accountVersion])} open={duplicatesOpen} onOpenChange={setDuplicatesOpen} />
+    {isManagerOrAdmin && <ContactDuplicateFinder key={JSON.stringify([user?.id, user?.accountVersion])} open={duplicatesOpen} onOpenChange={setDuplicatesOpen} onCloseAutoFocus={(event) => duplicatesOpener.current?.(event)} />}
     {archiveReview.dialog}{trashReview.dialog}
   </CrmPage>;
 }
 
 /** Says why the list is empty. "Add your first contact" appears only when there is none at all, archived and Trash included. */
-function EmptyContacts({ filtered, past, manager, mine, onClear, onFirstPage, onArchived, onAdd }: { filtered: boolean; past: boolean; manager: boolean; mine: boolean; onClear: () => void; onFirstPage: () => void; onArchived: () => void; onAdd: () => void }) {
+function EmptyContacts({ filtered, past, manager, mine, onClear, onFirstPage, onArchived, onAdd, onUnapproved }: { filtered: boolean; past: boolean; manager: boolean; mine: boolean; onClear: () => void; onFirstPage: () => void; onArchived: () => void; onAdd: () => void; onUnapproved?: () => void }) {
   // Only this empty state asks for the put-away count.
   const { data: away, isLoading, isError } = useContactsFacets({ recordClass: "production", archived: manager ? "true" : undefined });
   const hidden = manager ? away?.total ?? 0 : 0;
   const [title, detail] = past ? ["Nothing on this page", "The list is shorter than it was."]
     : mine ? ["No contacts are assigned to you", manager ? "Set an owner on a contact to see it here." : "Ask a manager to assign one, or add a new contact."]
-    : filtered ? ["No contacts match", "Change or clear the search and filters."]
+    : filtered ? ["No contacts match", onUnapproved ? "Change or clear the search and filters. A contact added in the CRM stays off this list until it is approved." : "Change or clear the search and filters."]
     : !manager ? ["No contacts are assigned to you", "You see a contact here once you own it. Ask a manager to assign one, or add a new contact."]
     : isLoading ? ["No active contacts", "Checking archived contacts and Trash…"]
     : isError ? ["No active contacts", "Archived contacts and Trash could not be checked."]
@@ -384,7 +387,7 @@ function EmptyContacts({ filtered, past, manager, mine, onClear, onFirstPage, on
     : ["No contacts yet", "Add your first contact to start tracking leads and merchants."];
   return <div role="status" className="space-y-3 rounded-lg border bg-card p-6 text-center" data-testid="empty-contacts"><p className="font-medium" data-testid="text-empty-contacts">{title}</p><p className="text-sm text-muted-foreground">{detail}</p>
     <div className="flex flex-wrap justify-center gap-2">
-      {past ? <Button variant="outline" className="min-h-11" onClick={onFirstPage}>Go to the first page</Button> : filtered ? <Button variant="outline" className="min-h-11" onClick={onClear}>Clear search and filters</Button> : <>
+      {past ? <Button variant="outline" className="min-h-11" onClick={onFirstPage}>Go to the first page</Button> : filtered ? <><Button variant="outline" className="min-h-11" onClick={onClear}>Clear search and filters</Button>{onUnapproved && <Button variant="outline" className="min-h-11" onClick={onUnapproved} data-testid="button-search-unapproved">Search contacts not approved yet</Button>}</> : <>
         {hidden > 0 && <Button variant="outline" className="min-h-11" onClick={onArchived}>Show them</Button>}<Button className="min-h-11" onClick={onAdd} data-testid="button-empty-add-contact">Add contact</Button></>}
     </div></div>;
 }

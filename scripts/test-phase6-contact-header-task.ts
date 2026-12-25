@@ -14,7 +14,7 @@ import { contacts, tasks } from "../shared/schema";
 import { db } from "../server/db";
 import { readContactNextTask } from "../server/services/task-read-authority";
 import { headerNextAction } from "../client/src/lib/contact-header-presentation";
-import { formatBusinessDateTime } from "../shared/business-time";
+import { dueText } from "../client/src/lib/due-text";
 
 let checks = 0;
 const ok = (value: unknown, message: string) => { assert.ok(value, message); checks++; };
@@ -36,8 +36,12 @@ eq(headerNextAction({ ...base, nextFollowUp: null, pendingTasksLoaded: true }).t
 eq(headerNextAction({ ...base, nextFollowUp: null, pendingTask: { id: 5, title: "Legacy" }, pendingTasksLoaded: true }).href, "/dashboard/tasks-appointments?tab=tasks&taskId=5", "the legacy fallback still links the exact task");
 const followUp = "2026-11-12T03:30:00.000Z"; // 10:30 PM EST on Nov 11: the device date and the business date differ in most zones
 eq(headerNextAction({ ...base, nextFollowUp: followUp, activeDealId: 7, taskFacts: known }),
-  { text: `Follow up ${formatBusinessDateTime(followUp)}`, href: "/dashboard/pipeline?id=7" }, "a follow-up reads in business time and still wins over a task");
-ok(formatBusinessDateTime(followUp).includes("Nov 11, 2026") && /\bEST\b/.test(formatBusinessDateTime(followUp)), "the follow-up states Eastern time and the Eastern calendar day");
+  { text: `Follow up (${dueText(followUp)!.text.replace(/^O/, "o")})`, href: "/dashboard/pipeline?id=7" }, "a follow-up reads in business time and still wins over a task");
+eq(dueText(followUp, new Date("2026-11-12T12:00:00.000Z")), { text: "Overdue 1 day", late: true, exact: "Nov 11, 2026, 10:30 PM EST" }, "lateness counts Eastern calendar days, and the exact Eastern time is kept");
+eq(dueText(followUp, new Date("2026-11-12T03:00:00.000Z"))!.text, "Due today, 10:30 PM", "later the same Eastern day is due today, not tomorrow");
+eq(dueText(followUp, new Date("2026-11-10T15:00:00.000Z"))!.text, "Due tomorrow, 10:30 PM", "the next Eastern day is due tomorrow");
+eq(dueText(followUp, new Date("2026-11-02T15:00:00.000Z"))!.text, "Due Wed, Nov 11, 10:30 PM", "further away names the Eastern weekday and date");
+eq(dueText("garbage"), null, "an unreadable date has no wording");
 eq(headerNextAction({ ...base, nextFollowUp: "garbage", taskFacts: known }).text, "Follow-up date needs review", "an unreadable follow-up is named, not hidden");
 const presentation = read("client/src/lib/contact-header-presentation.ts");
 ok(!/toLocale(?:Date|Time)?String/.test(presentation), "the header presentation never formats in the device zone");

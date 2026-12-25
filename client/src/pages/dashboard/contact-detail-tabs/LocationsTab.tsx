@@ -38,7 +38,7 @@ function LinkLocationDialog({ contact, linked, onClose, onLinked }: { contact: C
   return (
     <Dialog open onOpenChange={open => { if (!open && !save.isPending) onClose(); }}>
       <DialogContent data-testid="dialog-link-location" aria-busy={save.isPending}>
-        <DialogHeader className="text-left"><DialogTitle>Add a Location</DialogTitle><DialogDescription>Choose the contact for that location. It must already be in the CRM.</DialogDescription></DialogHeader>
+        <DialogHeader className="text-left"><DialogTitle>Add a location</DialogTitle><DialogDescription>Choose the contact for that location. It must already be in the CRM.</DialogDescription></DialogHeader>
         <form id="link-location-form" className="space-y-4" onSubmit={event => { event.preventDefault(); if (chosen) save.mutate(); }}>
           {chosen ? <div className="space-y-2">
             <p className="text-sm font-medium">Location</p>

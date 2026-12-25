@@ -40,11 +40,13 @@ export function directoryMatch(row: DirectoryRow): string {
   if (row.kind === "business") return row.representative_id === row.source_id ? "" : "Same place as another record";
   if (row.affiliation_scope === "branch" && row.parent_name) return `Branch of ${row.parent_name}`;
   if (row.affiliation_scope === "parent" && row.parent_name) return `Part of ${row.parent_name}`;
+  // The business name is already on the line above, so it is not said twice.
+  const same = !!name && row.company?.trim().toLowerCase() === name.toLowerCase();
   switch (row.decision) {
-    case "existing": return name ? `Linked to ${name}` : "Linked to a business";
+    case "existing": return same ? "Linked" : name ? `Linked to ${name}` : "Linked to a business";
     case "exact location": return "Matched by name, website and address";
     case "corroborated": return "Matched by name and place";
-    case "review": return name ? `Could be ${name}` : "Possible match to check";
+    case "review": return same ? "Same name as a business on file. Check it matches" : name ? `Could be ${name}` : "Possible match to check";
     case "conflict": return "Business details disagree";
     case "ambiguous": return "More than one business fits";
     case "unlinked": return "No business record yet";

@@ -1,6 +1,6 @@
 import {useEffect,useId,useRef,useState} from 'react';
 import {useAuth} from '@/hooks/use-auth';import {useCrmActorIdentity} from '@/hooks/use-crm-query';
-import {apiRequest,queryClient} from '@/lib/queryClient';
+import {toast} from '@/hooks/use-toast';import {apiRequest,queryClient} from '@/lib/queryClient';
 import {readSaveProblem,type SaveProblem} from '@/lib/record-save-error';
 import {contactProfileFields,contactProfileDraft,contactProfilePatch,type ContactProfileKey,type EditableContactProfile} from '@shared/contact-profile-fields';
 import {Button} from '@/components/ui/button';import {Input} from '@/components/ui/input';import {Label} from '@/components/ui/label';import {Textarea} from '@/components/ui/textarea';
@@ -32,7 +32,7 @@ export function ContactProfileEditor({contact,open,onOpenChange,onSaved}:{contac
     expectedValues:Object.fromEntries(Object.keys(sent).map(key=>[key,key in latest?latest[key]:stored(base,key as ContactProfileKey)])),
     expectedActorId:user.id,expectedAccountVersion:user.accountVersion})).json();
    if(version!==generation.current)return;if(result?.id!==base.id)throw Error('Confirmation unavailable');
-   onOpenChange(false);onSaved?.();await refresh();
+   onOpenChange(false);onSaved?.();toast({title:'Contact saved'});await refresh();
   }catch(error){if(version===generation.current){setProblem(readSaveProblem(error,'contact'));setChoices({})}}
   finally{if(version===generation.current)setBusy(false)}
  }

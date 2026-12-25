@@ -128,7 +128,7 @@ const recovery = read("client/src/components/crm/RecoveryActions.tsx");
 ok(!/frozen|eligible ·|purge|cascade|local change|in Liberty|enrollments;|impact preview/i.test(recovery.slice(recovery.indexOf("const noun="))), "the delete and restore dialog has no internal words");
 
 // Delete without a typed reason
-eq([writtenReason(NO_REASON), writtenReason("  "), writtenReason(" Duplicate ")], [null, null, "Duplicate"], "a reason shows only when somebody wrote one");
+eq([writtenReason(NO_REASON), writtenReason("  "), writtenReason("Delete selected tasks to local Trash"), writtenReason(" Duplicate ")], [null, null, null, "Duplicate"], "a reason shows only when somebody wrote one");
 ok(NO_REASON.length >= 10, "the saved note satisfies the stored length rule");
 for (const file of ["WorkTrashPanel", "RecordChangeActions", "MasterTrashPanel", "DraftTrashPanel"]) {
   const source = read(`client/src/components/crm/${file}.tsx`);

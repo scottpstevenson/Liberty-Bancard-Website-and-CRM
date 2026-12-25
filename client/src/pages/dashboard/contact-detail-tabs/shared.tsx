@@ -164,6 +164,15 @@ export function ClassificationBadge({ intent }: { intent: string }) {
 }
 
 const messageKind = (channel: unknown) => channel === "sms" ? "Text" : channel === "email" ? "Email" : "Message";
+const actionNames: Record<string, string> = {
+  local_record_metadata_changed: "Contact details changed", contact_assigned: "Owner changed", contact_bulk_assigned: "Owner changed", contact_initial_assignment: "Owner set",
+  contact_marked_dnc: "Marked do not contact", contact_dnd_set: "Marked do not contact", contact_intake_matched: "New request matched to this contact", prospect_converted: "Added from a prospect",
+  contact_company_linked: "Company linked", contact_company_unlinked: "Company unlinked", contact_snoozed: "Snoozed",
+  contact_unsubscribed: "Unsubscribed from email", contact_email_unsubscribed_via_link: "Unsubscribed from email", contact_unsubscribed_inbox: "Unsubscribed from email", contact_email_bounced: "Email bounced",
+  recovery_archive: "Archived", contact_archived: "Archived", recovery_trash: "Moved to Trash", recovery_restore: "Restored", contact_restored: "Restored",
+  inbound_email_received: "Email received", email_logged: "Email logged", statement_uploaded: "Statement uploaded",
+  sequence_enrolled: "Added to an email or text series", sequence_stopped_contact_replied: "Series stopped because they replied",
+};
 /** An event as a person would say it. An action added later still reads as words, never as its code. */
 export function getActionMeta(event: ActivityEvent): { icon: typeof Activity; label: string } {
   const inbound = event.details?.direction === "inbound";
@@ -187,7 +196,7 @@ export function getActionMeta(event: ActivityEvent): { icon: typeof Activity; la
     case "workflow_triggered":
     case "workflow_auto_triggered": return { icon: Zap, label: "Automatic steps started" };
     case "inbound_message_processed": return { icon: PhoneIncoming, label: `${messageKind(event.details?.channel)} received` };
-    default: return { icon: Activity, label: words(event.action) ?? "Change recorded" };
+    default: return { icon: Activity, label: actionNames[event.action] ?? words(event.action) ?? "Change recorded" };
   }
 }
 
@@ -227,4 +236,11 @@ export function DocFileIcon({ mimeType }: { mimeType: string | null | undefined 
   if (mimeType.startsWith("image/")) return <FileImage className="h-5 w-5 text-purple-500" />;
   if (mimeType === "application/pdf") return <FileText className="h-5 w-5 text-red-500" />;
   return <File className="h-5 w-5 text-muted-foreground" />;
+}
+
+/** The saved reason for a suggested offer. Two of them are written for the system rather than for the person reading. */
+export function offerReason(text: string): string {
+  if (/^AI unavailable/i.test(text)) return "There was not enough on this contact to be sure, so this is the usual first offer.";
+  const industry = /^Contact is in the (.+) vertical with no stronger routing signal\.?$/i.exec(text);
+  return industry ? `This business is in ${industry[1]}, and nothing else points to a different offer.` : text;
 }

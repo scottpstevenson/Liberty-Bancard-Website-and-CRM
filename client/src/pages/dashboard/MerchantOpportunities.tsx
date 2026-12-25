@@ -4,12 +4,14 @@ import {PageTitle} from "@/components/ui/page-header";
 import {useState} from "react";
 import { RefreshCw, Search } from "lucide-react";
 import {keepPreviousData,useQuery,useMutation} from "@tanstack/react-query";
+import {toast} from "@/hooks/use-toast";
 import {apiRequest} from "@/lib/queryClient";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
 import {Skeleton} from "@/components/ui/skeleton";
 import {CrmPage} from "@/components/crm/CrmPresentation";
 import {ReadAge, ReadProblem} from "@/components/crm/ReadAge";
+import {directoryStatus} from "@/lib/directory-words";
 import {plainLabel} from "@/lib/plain-label";
 
 const base="/api/admin/crm-directory";
@@ -35,7 +37,7 @@ const labels=(rows:Group[],key:"region"|"industry")=>Array.from(new Set(rows.map
 const known=(v:string,missing:string)=>!v||v==="Unknown"?missing:v;
 
 function guidance(x:Merchant){
-  if(x.queue==="held")return "On hold: "+plainLabel(x.reason).toLowerCase();
+  if(x.queue==="held")return "On hold: "+directoryStatus(x).label.toLowerCase();
   if(x.queue==="match review"||x.decision==="review")return "Compare the business name and address";
   if(x.queue==="needs contact")return "Find a decision maker in existing records";
   if(!x.role_points)return "Confirm who handles payments";
@@ -99,7 +101,7 @@ export default function MerchantOpportunities(){
   const query=useQuery<ResponseData>({queryKey:[base+"/merchants",filter],retry:false,refetchOnWindowFocus:false,placeholderData:keepPreviousData,
     queryFn:async()=> (await apiRequest("GET",base+"/merchants?"+new URLSearchParams(filter))).json()});
   const build=useMutation({mutationFn:()=>apiRequest("POST",base+"/refresh",{action:"refresh-directory-v1"}),
-    onSettled:()=>query.refetch()});
+    onSuccess:()=>{toast({title:"Scores updated"})},onSettled:()=>query.refetch()});
   const data=query.data;
   const groups=data?.groups??[];
   const scope=groups.filter(g=>(!filter.region||g.region===filter.region)&&(!filter.industry||g.industry===filter.industry));
@@ -107,10 +109,13 @@ export default function MerchantOpportunities(){
     .sort((a,b)=>sum(b.groups,"picks")-sum(a.groups,"picks"));
   const control="h-11 min-w-0 max-w-full rounded-md border bg-background px-3 text-base md:h-9 md:text-sm";
   const filtered=Boolean(filter.industry||filter.region||filter.search);
+  // On a phone the counts follow the list, so the businesses to call come first.
+  const totals=(show:string)=><dl className={"flex flex-wrap gap-x-6 gap-y-1 "+show}>{([["picks","websites with a contact"],["leaders","named leaders"],["strong","scoring 40 or more"],["uncovered","businesses needing a contact"]] as const).map(([k,v])=>
+        <div key={k} className="flex items-baseline gap-1.5"><dt className="order-2 text-muted-foreground">{v}</dt><dd className="text-base font-semibold tabular-nums">{fmt(sum(scope,k))}</dd></div>)}</dl>;
   return <CrmPage className="space-y-4 text-sm">
-    <header className="flex flex-wrap items-center justify-between gap-3"><div className="min-w-0"><PageTitle className="text-2xl font-semibold">Merchant Opportunities</PageTitle>
-      <p className="text-muted-foreground">Existing records worth a call, best first. Internal only; a place on this list is not permission to send.</p></div>
-      {data&&<Button className="min-h-11 md:min-h-9" disabled={build.isPending} onClick={()=>build.mutate()}><RefreshCw className={"mr-1.5 h-4 w-4"+(build.isPending?" motion-safe:animate-spin":"")} aria-hidden/>{build.isPending?"Updating scores":data.ready?"Update scores":"Build scores"}</Button>}</header>
+    <header className="flex flex-wrap items-center justify-between gap-3"><div className="min-w-0"><PageTitle className="text-2xl font-semibold">Merchant opportunities</PageTitle>
+      <p className="text-muted-foreground">Existing records worth a call, best first. <span className="max-md:hidden">A place on this list is not permission to email or text.</span></p></div>
+      {data&&<Button className="min-h-11 aria-disabled:opacity-60 md:min-h-9" aria-disabled={build.isPending} onClick={()=>{if(!build.isPending)build.mutate()}}><RefreshCw className={"mr-1.5 h-4 w-4"+(build.isPending?" motion-safe:animate-spin":"")} aria-hidden/>{build.isPending?"Updating scores":data.ready?"Update scores":"Build scores"}</Button>}</header>
     {build.isError&&<p role="alert" className="text-destructive">The update could not be confirmed. Check when the scores were last built before trying again.</p>}
     {query.isError&&!query.isPlaceholderData&&!data&&<ReadProblem error={query.error} subject="The opportunity list" onRetry={()=>void query.refetch()} retrying={query.isFetching}/>}
     {query.isLoading&&<div role="status" aria-label="Loading opportunities" className="space-y-3"><Skeleton className="h-11 w-full"/><Skeleton className="h-20 w-full"/><Skeleton className="h-64 w-full"/></div>}
@@ -121,19 +126,19 @@ export default function MerchantOpportunities(){
           <div className="relative min-w-0 flex-1 sm:max-w-sm"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden/>
           <Input className="h-11 pl-9 text-base md:h-9 md:text-sm" aria-label="Search this list" placeholder="Business, website or name" maxLength={100} value={text} onChange={e=>type(e.target.value)}/></div>
           <Button variant="outline" className="min-h-11 md:min-h-9">Search</Button></form>
-        <select className={control} aria-label="List" value={filter.queue} onChange={e=>change({queue:e.target.value})}>{Object.entries(queues).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>
-        {(["industry","region"] as const).map(k=><select key={k} className={control} aria-label={k==="industry"?"Industry":"State"} value={filter[k]} onChange={e=>change({[k]:e.target.value})}>
+        <select className={control+" max-md:w-full"} aria-label="List" value={filter.queue} onChange={e=>change({queue:e.target.value})}>{Object.entries(queues).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>
+        {(["industry","region"] as const).map(k=><select key={k} className={control+" max-md:flex-1 max-md:basis-32"} aria-label={k==="industry"?"Industry":"State"} value={filter[k]} onChange={e=>change({[k]:e.target.value})}>
         <option value="">{k==="industry"?"All industries":"All states"}</option>{labels(groups,k).map(v=><option key={v} value={v}>{known(v,"Not recorded")}</option>)}</select>)}
         {filtered&&<Button variant="ghost" className="min-h-11 md:min-h-9" onClick={()=>{type("");change({industry:"",region:"",search:""})}}>Clear</Button>}
       </div>
-      <dl className="flex flex-wrap gap-x-6 gap-y-1">{([["picks","websites with a contact"],["leaders","named leaders"],["strong","scoring 40 or more"],["uncovered","businesses needing a contact"]] as const).map(([k,v])=>
-        <div key={k} className="flex items-baseline gap-1.5"><dt className="order-2 text-muted-foreground">{v}</dt><dd className="text-base font-semibold tabular-nums">{fmt(sum(scope,k))}</dd></div>)}</dl>
+      {totals("max-md:hidden")}
       <div className="flex flex-wrap items-center gap-x-3"><span className="text-xs text-muted-foreground">Scores</span><ReadAge asOf={groups[0]?.saved} refreshing={query.isFetching||build.isPending} failed={query.isError}/>{isOverADayOld(groups[0]?.saved)&&<span role="status" className="text-xs text-amber-800 dark:text-amber-300">These scores missed their nightly update.</span>}</div>
       <section aria-label="Opportunities" className="rounded-xl border" aria-busy={query.isPlaceholderData}>
         {data.items.slice(0,PAGE).map(x=><Entry key={x.kind+x.source_id} x={x}/>)}
         {!data.items.length&&<p className="p-6 text-center text-muted-foreground">{filtered?"Nothing matches these filters.":"Nothing is in this list right now."}</p>}
         {(filter.page!=="0"||data.items.length>PAGE)&&<div className="flex items-center justify-between border-t p-3"><Button variant="outline" className="min-h-11 md:min-h-9" disabled={filter.page==="0"||query.isPlaceholderData} onClick={()=>change({page:String(Number(filter.page)-1)})}>Previous</Button>Page {Number(filter.page)+1}<Button variant="outline" className="min-h-11 md:min-h-9" disabled={data.items.length<=PAGE||query.isPlaceholderData} onClick={()=>change({page:String(Number(filter.page)+1)})}>Next</Button></div>}
       </section>
+      {totals("md:hidden")}
       <details className="rounded-xl border"><summary className="flex min-h-11 cursor-pointer items-center px-4 font-semibold">Totals by {dimension==="industry"?"industry":"state"} ({plural(rows.length,"row")})</summary>
         <div className="space-y-3 px-4 pb-4"><Button variant="outline" size="sm" className="min-h-11 md:min-h-9" onClick={()=>groupBy(dimension==="industry"?"region":"industry")}>{dimension==="industry"?"Show by state":"Show by industry"}</Button>
         <div className="max-h-96 overflow-auto"><table className="w-full text-right tabular-nums"><thead className="sticky top-0 bg-background"><tr>

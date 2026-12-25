@@ -184,7 +184,13 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
     try {
       const contactId = Number(req.params.id);
       if (!Number.isInteger(contactId) || contactId <= 0) return res.status(400).json({ message: "Invalid contact ID" });
-      return res.json({ candidates: await findIdentityCandidates(contactId) });
+      const contact = await storage.getContact(contactId);
+      if (!contact) return res.status(404).json({ message: "Contact not found" });
+      // Both sides of the choice are shown, so the record the manager started from comes back with its possible duplicates.
+      return res.json({
+        contact: { id: contact.id, first_name: contact.firstName, last_name: contact.lastName, company_name: contact.companyName, email: contact.email, phone: contact.phone, status: contact.status },
+        candidates: await findIdentityCandidates(contactId),
+      });
     } catch (error: any) {
       return serverError(res, error);
     }

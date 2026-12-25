@@ -16,6 +16,7 @@ import {MasterRetentionArchive} from '@/components/crm/MasterRetentionArchive';
 import {RecordChangeDrawer,type MasterAction} from '@/components/crm/RecordChangeActions';
 import {Line,RecordTable,type RecordColumn} from '@/components/crm/RecordTable';
 import {RowMenu} from '@/components/crm/RowMenu';
+import {DueText} from '@/components/crm/DueText';
 import {Badge} from '@/components/ui/badge';
 import {Button} from '@/components/ui/button';
 import {DropdownMenuItem,DropdownMenuSeparator} from '@/components/ui/dropdown-menu';
@@ -33,8 +34,8 @@ const columns:RecordColumn<Item>[]=[
  {key:'company',sortKey:'name',label:'Company',name:'Company',width:'24%',cell:c=><><Link state={companyOrigin()} href={`/dashboard/companies/${c.id}`} title={c.legalName} className="block truncate font-medium hover:underline max-md:flex max-md:min-h-11 max-md:items-center max-md:whitespace-normal max-md:break-words">{c.legalName}</Link>{(c.dba||c.localState==='archived'||c.recordClass!=='production')&&<Line muted>{[c.dba&&`DBA ${c.dba}`,c.localState==='archived'&&'Archived',c.recordClass==='unknown'?'Not classified yet':c.recordClass!=='production'&&'Test record'].filter(Boolean).join(', ')}</Line>}</>},
  {key:'owner',sortKey:'owner',wideOnly:true,label:'Owner',name:'Owner',width:'14%',cell:c=><Line>{c.workspaceSteward??none('No owner')}</Line>},
  {key:'contact',sortKey:'contact',label:'Main contact',name:'Main contact',width:'18%',cardHidden:c=>!c.mainContact,cell:c=>c.mainContact?<><Line>{c.mainContact.name??'Name not recorded'}</Line>{c.mainContact.phone&&<PhoneLink phone={c.mainContact.phone} person={c.mainContact} className="text-xs text-muted-foreground max-md:text-sm"/>}</>:none('Not recorded')},
- {key:'stage',sortKey:'stage',label:'Stage',name:'Stage',width:'14%',cardHidden:c=>!c.lifecycleStage,cell:c=>c.lifecycleStage?<Badge variant="outline" className="max-w-full"><span className="truncate" title={c.lifecycleStage}>{c.lifecycleStage}</span></Badge>:none('No deal')},
- {key:'next',sortKey:'nextStep',label:'Next step',name:'Next step',width:'18%',cardHidden:c=>!c.nextAction,cell:c=>c.nextAction?<><Line>{c.nextAction}</Line>{c.nextActionDue&&<Line muted className={Date.parse(c.nextActionDue)<Date.now()?'text-destructive':undefined}>{`Due ${formatBusinessDate(c.nextActionDue)}`}</Line>}</>:none('No open task')},
+ {key:'stage',sortKey:'stage',label:'Stage',name:'Stage',width:'14%',cardHidden:c=>!c.lifecycleStage,cell:c=>c.lifecycleStage?<Badge variant="outline" className="max-w-full whitespace-normal">{c.lifecycleStage}</Badge>:none('No deal')},
+ {key:'next',sortKey:'nextStep',label:'Next step',name:'Next step',width:'18%',cardHidden:c=>!c.nextAction,cell:c=>c.nextAction?<><Line>{c.nextAction}</Line>{c.nextActionDue&&<Line muted><DueText at={c.nextActionDue}/></Line>}</>:none('No open task')},
  {key:'touch',sortKey:'lastContact',wideOnly:true,label:'Last contact',name:'Last contact',width:'12%',cardHidden:c=>!c.lastCommunicationAt,cell:c=><Line>{c.lastCommunicationAt?formatBusinessDate(c.lastCommunicationAt):none('None recorded')}</Line>},
 ];
 const sorts:SortChoice[]=[['name.asc','Name, A to Z'],['name.desc','Name, Z to A'],['nextStep.asc','Next step due first'],['lastContact.desc','Contacted most recently'],['lastContact.asc','Longest since contact'],['owner.asc','Owner, A to Z'],['stage.asc','Stage, earliest first'],['stage.desc','Stage, latest first']];

@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
-import { formatBusinessDate, formatBusinessDateTime } from "@shared/crm-format";
+import { formatBusinessDate } from "@shared/crm-format";
+import { DueText } from "@/components/crm/DueText";
 import type { Ticket as TicketType } from "@shared/schema";
 import { Button } from "@/components/ui/button";
 import { useStaffNames } from "@/hooks/use-staff-names";
@@ -55,7 +56,7 @@ export function TicketsTab({ tickets, contactId }: { tickets: TicketType[]; cont
           <p className="text-muted-foreground">
             {ticket.category && <><span data-testid={`badge-ticket-category-${ticket.id}`}>{words(ticket.category)}</span>, </>}opened {formatBusinessDate(ticket.createdAt)}, {nameOf(ticket.assignedTo)}
           </p>
-          {deadline && <p className={deadline.getTime() < Date.now() ? "font-medium text-destructive" : "text-muted-foreground"}>{deadline.getTime() < Date.now() ? "Overdue since" : "Due"} {formatBusinessDateTime(deadline)}</p>}
+          {deadline && <p><DueText at={deadline} /></p>}
         </div>
         {!urgent && !closed(ticket) && <Button variant="outline" size="sm" className={sectionButton} disabled={escalatingId === ticket.id || escalateMutation.isPending} aria-label={`Mark urgent: ${ticket.subject}`}
           onClick={() => { setEscalatingId(ticket.id); escalateMutation.mutate(ticket.id); }} data-testid={`button-escalate-ticket-${ticket.id}`}>{escalatingId === ticket.id ? "Saving…" : "Mark urgent"}</Button>}

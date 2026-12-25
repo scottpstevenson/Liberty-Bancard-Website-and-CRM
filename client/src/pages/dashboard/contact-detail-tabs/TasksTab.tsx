@@ -2,8 +2,9 @@ import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { Check, Pencil } from "lucide-react";
-import { formatBusinessDate, formatBusinessDateTime, plural } from "@shared/crm-format";
+import { formatBusinessDate, plural } from "@shared/crm-format";
 import type { Task as TaskType } from "@shared/schema";
+import { DueText } from "@/components/crm/DueText";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -65,7 +66,7 @@ function TaskActions({ task }: { task: TaskType }) {
 }
 
 function TaskRow({ task, person }: { task: TaskType; person: string }) {
-  const state = stateOf(task), done = finished(task), time = due(task), late = !done && time < Date.now();
+  const state = stateOf(task), done = finished(task), time = due(task);
   const priority = task.priority?.toLowerCase();
   return (
     <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 py-3 text-sm" data-testid={`card-task-${task.id}`}>
@@ -78,7 +79,7 @@ function TaskRow({ task, person }: { task: TaskType; person: string }) {
         </div>
         <p className="text-muted-foreground">
           {done ? (state === "completed" && task.completedAt ? `Done ${formatBusinessDate(task.completedAt)}` : time === Infinity ? "No due date" : `Was due ${formatBusinessDate(task.dueDate)}`)
-            : time === Infinity ? "No due date" : <span className={late ? "font-medium text-destructive" : undefined}>{late ? "Overdue since" : "Due"} {formatBusinessDateTime(task.dueDate!)}</span>}
+            : time === Infinity ? "No due date" : <DueText at={task.dueDate} />}
           , <span className="inline-block max-w-full break-words" data-testid={`text-task-assignee-${task.id}`}>{person}</span>
         </p>
       </div>
