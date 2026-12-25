@@ -2088,8 +2088,8 @@ export function BusinessesTab({ userRole }: { userRole: string }) {
 }
 
 const AREA_LABEL = {
-  inventory: "Inventory", "sources-imports": "Sources & Imports", enrichment: "Enrichment",
-  "qualification-staging": "Qualification & Staging", "program-health": "Program Health",
+  inventory: "Businesses", "sources-imports": "Sources and imports", enrichment: "Enrichment",
+  "qualification-staging": "Review", "program-health": "Health",
 } as const;
 /** First leaf opened by an area link. Canonical keeps its own view parameter. */
 const AREA_ENTRY = {
@@ -2113,6 +2113,8 @@ export default function LeadOpsCenter() {
   const [activeTab, setActiveTabState] = useState(tabFromUrl);
   const areaTabs = prospectingAreaTabs[prospectingAreaForTab(activeTab)] as readonly string[];
   const inArea = (tab: string) => areaTabs.includes(tab);
+  const areaHref = `/dashboard/lead-ops?tab=${AREA_ENTRY[prospectingAreaForTab(activeTab)]}`;
+  const areaEntries = prospectingAreas.map(area => ({ label: AREA_LABEL[area], href: `/dashboard/lead-ops?tab=${AREA_ENTRY[area]}`, allowed: true }));
   const stagingTabFromUrl = (() => {
     const t = new URLSearchParams(urlSearch).get("stagingTab");
     return t && (STAGING_SUBTABS as readonly string[]).includes(t) ? t : "master-leads";
@@ -2175,7 +2177,8 @@ export default function LeadOpsCenter() {
   const healthQuery = useCrmQuery<LeadOpsHealth|PreparingLeadHealth>({
     queryKey: ["/api/lead-ops/health"],
     queryFn: ({ signal }) => crmFetch("/api/lead-ops/health", signal),
-    enabled: onPipeline,
+    // Managers see these counts on the Public records tab, where the admin import tools are not shown.
+    enabled: onPipeline || (activeTab === "sources" && user?.role !== "admin"),
     staleTime: 60_000,
     refetchOnWindowFocus: false,
     retry:false,
@@ -2329,76 +2332,19 @@ export default function LeadOpsCenter() {
   const config = configQuery.data;
 
   return (
-    <div className="space-y-6 pb-12">
+    <div className="space-y-4 pb-12 sm:space-y-6">
 
       {/* ── Page header ──────────────────────────────────────────────────── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <PageTitle className="text-2xl font-bold tracking-tight">Lead Operations Center</PageTitle>
-          <p className="text-muted-foreground text-sm mt-0.5">
-            Businesses, sources and enrichment before outreach.
-          </p>
-        </div>
-        {/* Occasional repair actions live behind a named disclosure so the first screen is for prospecting work. The actions,
-            their role checks and their server routes are unchanged; only where they are offered moved. */}
-        <details className="rounded-md border bg-card text-card-foreground px-3 text-sm sm:max-w-sm" data-testid="lead-ops-maintenance">
-          <summary className="flex min-h-11 cursor-pointer items-center gap-1.5 font-medium" data-testid="lead-ops-maintenance-summary">
-            Maintenance tools<ChevronDown className="ml-auto h-4 w-4 text-muted-foreground" aria-hidden="true" />
-          </summary>
-          <div className="space-y-2 pb-3">
-            <p className="text-xs text-muted-foreground">Occasional repair actions. They change records, so they are kept out of the daily view.</p>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant="outline" size="sm"
-            onClick={() => writebackMutation.mutate()}
-            disabled={writebackMutation.isPending}
-            className="gap-1.5 bg-card text-card-foreground"
-          >
-            {writebackMutation.isPending ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-            Sync Owner Data
-          </Button>
-
-          {user?.role === "admin" && (
-            <AlertDialog>
-              <AlertDialogTrigger asChild>
-                <Button variant="outline" size="sm" className="gap-1.5 border-red-200 text-red-700 hover:bg-red-50 dark:border-red-800 dark:text-red-400 dark:hover:bg-red-950">
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Clear SLA Flood
-                </Button>
-              </AlertDialogTrigger>
-              <AlertDialogContent>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>Clear stuck SLA tasks?</AlertDialogTitle>
-                  <AlertDialogDescription>
-                    This will resolve all pending "SLA Alert" tasks for leads that have no email and no phone — contacts that can't be reached yet. They'll be re-created automatically once enrichment adds contact data.
-                  </AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction
-                    className="bg-red-600 hover:bg-red-700"
-                    onClick={() => clearSlaMutation.mutate()}
-                  >
-                    Clear Tasks
-                  </AlertDialogAction>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
-          )}
-        </div>
-          </div>
-        </details>
+      <div>
+        <PageTitle className="text-2xl font-bold tracking-tight">Lead Operations Center</PageTitle>
+        <p className="text-muted-foreground text-sm mt-0.5 max-sm:hidden">
+          Businesses, sources and enrichment before outreach.
+        </p>
       </div>
 
       {/* ── Five Prospecting areas; the leaf tabs below are the secondary selector for the current area ── */}
-      <CrmAreaNav
-        current={`/dashboard/lead-ops?tab=${AREA_ENTRY[prospectingAreaForTab(activeTab)]}`}
-        entries={prospectingAreas.map(area => ({
-          label: AREA_LABEL[area],
-          href: `/dashboard/lead-ops?tab=${AREA_ENTRY[area]}`,
-          allowed: true,
-        }))}
-      />
+      <CrmAreaNav label="Lead Ops areas" className="max-sm:hidden" current={areaHref} entries={areaEntries} />
+      <CrmAreaNav label="Lead Ops area" className="w-full text-base sm:hidden" current={areaHref} entries={areaEntries} onSelectArea={navigate} />
 
       {/* ── MI-08: Unified Lead Ops Workspace Tabs ───────────────────────────── */}
       <PageHeadingLevel level={2}>
@@ -2409,25 +2355,25 @@ export default function LeadOpsCenter() {
             <Building2 className="h-4 w-4" aria-hidden /> Businesses
           </TabsTrigger>
           <TabsTrigger value="prospects" className={inArea("prospects") ? "gap-1.5 min-h-[44px] text-sm" : "hidden"}>
-            <Layers className="h-4 w-4" aria-hidden /> Source Prospects
+            <Layers className="h-4 w-4" aria-hidden /> Source prospects
           </TabsTrigger>
           <TabsTrigger value="imports" className={inArea("imports") ? "gap-1.5 min-h-[44px] text-sm" : "hidden"}>
             <GitBranch className="h-4 w-4" aria-hidden /> Imports
           </TabsTrigger>
           <TabsTrigger value="staging" className={inArea("staging") ? "gap-1.5 min-h-[44px] text-sm" : "hidden"}>
-            <GitBranch className="h-4 w-4" aria-hidden /> Staging &amp; Promotion
+            <GitBranch className="h-4 w-4" aria-hidden /> Imported leads
           </TabsTrigger>
           <TabsTrigger value="sources" className={inArea("sources") ? "gap-1.5 min-h-[44px] text-sm" : "hidden"}>
-            <Layers className="h-4 w-4" aria-hidden /> Sources
+            <Layers className="h-4 w-4" aria-hidden /> Public records
           </TabsTrigger>
           <TabsTrigger value="census" className={inArea("census") ? "gap-1.5 min-h-[44px] text-sm" : "hidden"}>
-            <BarChart3 className="h-4 w-4" aria-hidden /> Census
+            <BarChart3 className="h-4 w-4" aria-hidden /> Qualification check
           </TabsTrigger>
           <TabsTrigger value="intelligence" className={inArea("intelligence") ? "gap-1.5 min-h-[44px] text-sm" : "hidden"}>
             <BarChart3 className="h-4 w-4" aria-hidden /> Intelligence
           </TabsTrigger>
           <TabsTrigger value="quality" className={inArea("quality") ? "gap-1.5 min-h-[44px] text-sm" : "hidden"}>
-            <HeartPulse className="h-4 w-4" aria-hidden /> Data Quality
+            <HeartPulse className="h-4 w-4" aria-hidden /> Data quality
           </TabsTrigger>
           <TabsTrigger value="pipeline" className={inArea("pipeline") ? "gap-1.5 min-h-[44px] text-sm" : "hidden"}>
             <TrendingUp className="h-4 w-4" aria-hidden /> Inbound Operations
@@ -2436,7 +2382,7 @@ export default function LeadOpsCenter() {
             <MapPin className="h-4 w-4" aria-hidden /> South Florida Prospecting
           </TabsTrigger>
           <TabsTrigger value="provider-results" className={inArea("provider-results") ? "gap-1.5 min-h-[44px] text-sm" : "hidden"}>
-            <Activity className="h-4 w-4" aria-hidden /> Provider Results
+            <Activity className="h-4 w-4" aria-hidden /> Paid lookup results
           </TabsTrigger>
           <TabsTrigger value="pilot" className={inArea("pilot") ? "gap-1.5 min-h-[44px] text-sm" : "hidden"}>
             Pilot history (read-only)
@@ -2445,7 +2391,7 @@ export default function LeadOpsCenter() {
             <HeartPulse className="h-4 w-4" aria-hidden /> Enrichment Program Health
           </TabsTrigger>
           <TabsTrigger value="canonical" className={inArea("canonical") ? "gap-1.5 min-h-[44px] text-sm" : "hidden"}>
-            <GitBranch className="h-4 w-4" aria-hidden /> Canonical Enrichment
+            <GitBranch className="h-4 w-4" aria-hidden /> Enrichment progress
           </TabsTrigger>
         </TabsList>
 
@@ -2458,8 +2404,8 @@ export default function LeadOpsCenter() {
         </TabsContent>
 
         <TabsContent value="imports" className="space-y-4">
-          <ScheduledDiscoveryPanel />
           <LeadImports />
+          <ScheduledDiscoveryPanel />
         </TabsContent>
 
         {/* ── Businesses tab ─────────────────────────────────────────────── */}
@@ -2471,34 +2417,28 @@ export default function LeadOpsCenter() {
         {/* ── Staging & Promotion tab: Master Leads (all-origin inventory) vs
              Promotion Review (MI-07 controlled-cohort pipeline), split per #1957 ── */}
         <TabsContent value="staging" className="space-y-4">
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm">Pipeline staging inventory</CardTitle>
-              <CardDescription className="text-xs">
-                Where imported records are now. Moving them forward is a separate admin action.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="pt-0">
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-                {[
-                  ["Pending", "pending"],
-                  ["Staged", "staged"],
-                  ["Duplicate", "duplicate"],
-                  ["Suppressed", "suppressed"],
-                  ["Failed", "failed"],
-                  ["Promoted", "promoted"],
-                ].map(([label, key]) => (
-                  <div key={key} className="rounded border px-3 py-2">
-                    <div className="text-xs text-muted-foreground">{label}</div>
-                    <div className="text-lg font-semibold">{stagingCountsQuery.data?.[key] ?? "—"}</div>
-                  </div>
-                ))}
-              </div>
-              {stagingCountsQuery.isError && (
-                <div className="text-xs text-red-600 mt-2">The staging counts could not be loaded. {humanErrorMessage(stagingCountsQuery.error)}</div>
-              )}
-            </CardContent>
-          </Card>
+          <section aria-labelledby="staging-counts-title" className="rounded-lg border bg-card px-4 py-3">
+            <h2 id="staging-counts-title" className="text-sm font-semibold">Records from the enrichment process</h2>
+            <p className="text-sm text-muted-foreground">Leads that came through imports and lookups. Older leads are counted in the list below.</p>
+            <dl className="mt-3 grid grid-cols-3 gap-x-4 gap-y-3 sm:grid-cols-6">
+              {[
+                ["Waiting", "pending"],
+                ["Ready for review", "staged"],
+                ["Duplicates", "duplicate"],
+                ["Held back", "suppressed"],
+                ["Failed", "failed"],
+                ["Added to contacts", "promoted"],
+              ].map(([label, key]) => (
+                <div key={key} className="flex flex-col-reverse justify-end">
+                  <dt className="text-xs text-muted-foreground">{label}</dt>
+                  <dd className="text-lg font-semibold">{countText(stagingCountsQuery.data?.[key])}</dd>
+                </div>
+              ))}
+            </dl>
+            {stagingCountsQuery.isError && (
+              <p role="alert" className="mt-2 text-sm text-destructive">These counts could not be loaded. {humanErrorMessage(stagingCountsQuery.error)}</p>
+            )}
+          </section>
           <Tabs
             value={user?.role === "admin" ? stagingTab : "promotion-review"}
             onValueChange={handleStagingTabChange}
@@ -2510,9 +2450,9 @@ export default function LeadOpsCenter() {
                   managers too, so this subtab stays admin-only here to avoid handing
                   managers a client UI for admin-gated server routes (#1957). */}
               {user?.role === "admin" && (
-                <TabsTrigger value="master-leads" data-testid="tab-master-leads">Master Leads</TabsTrigger>
+                <TabsTrigger value="master-leads" data-testid="tab-master-leads">All imported leads</TabsTrigger>
               )}
-              <TabsTrigger value="promotion-review" data-testid="tab-promotion-review">Promotion Review</TabsTrigger>
+              <TabsTrigger value="promotion-review" data-testid="tab-promotion-review">Waiting for review</TabsTrigger>
             </TabsList>
             {user?.role === "admin" && (
               <TabsContent value="master-leads" className="space-y-4 mt-4">
@@ -2537,11 +2477,10 @@ export default function LeadOpsCenter() {
               <CardHeader className="pb-2">
                 <div className="flex items-center gap-2">
                   <Layers className="h-4 w-4 text-blue-600" aria-hidden />
-                  <CardTitle className="text-sm">Sources (view only)</CardTitle>
-                  <Badge variant="outline" className="text-xs px-1.5 py-0 h-5">Manager view</Badge>
+                  <CardTitle className="text-sm">Public records (view only)</CardTitle>
                 </div>
                 <CardDescription className="text-xs">
-                  Import controls are restricted to admins. You can view pipeline counts in the Health tab.
+                  Only an admin can import public records. These are the totals so far.
                 </CardDescription>
               </CardHeader>
               <CardContent className="pt-0">
@@ -2561,10 +2500,7 @@ export default function LeadOpsCenter() {
                     </div>
                   ))}
                 </div>
-                <div className="text-xs text-muted-foreground flex items-center gap-1.5">
-                  <ShieldAlert className="h-3.5 w-3.5 text-amber-500" aria-hidden />
-                  Contact an admin to import or configure data sources.
-                </div>
+                <p className="text-sm text-muted-foreground">Ask an admin to import records or change a source.</p>
               </CardContent>
             </Card>
           )}
@@ -3253,6 +3189,56 @@ export default function LeadOpsCenter() {
         </TabsContent>
       </Tabs>
       </PageHeadingLevel>
+
+      {/* Occasional repair actions live behind a named disclosure so the first screen is for prospecting work. The actions,
+          their role checks and their server routes are unchanged; only where they are offered moved. */}
+      <details className="rounded-md border bg-card text-card-foreground px-3 text-sm sm:max-w-md" data-testid="lead-ops-maintenance">
+        <summary className="flex min-h-11 cursor-pointer items-center gap-1.5 font-medium" data-testid="lead-ops-maintenance-summary">
+          Maintenance tools<ChevronDown className="ml-auto h-4 w-4 text-muted-foreground" aria-hidden="true" />
+        </summary>
+        <div className="space-y-2 pb-3">
+          <p className="text-xs text-muted-foreground">Occasional repair actions. They change records, so they are kept out of the daily view.</p>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          variant="outline" size="sm"
+          onClick={() => writebackMutation.mutate()}
+          disabled={writebackMutation.isPending}
+          className="gap-1.5 bg-card text-card-foreground"
+        >
+          {writebackMutation.isPending ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+          Sync Owner Data
+        </Button>
+
+        {user?.role === "admin" && (
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button variant="outline" size="sm" className="gap-1.5 border-red-200 text-red-700 hover:bg-red-50 dark:border-red-800 dark:text-red-400 dark:hover:bg-red-950">
+                <Trash2 className="h-3.5 w-3.5" />
+                Clear SLA Flood
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Clear stuck SLA tasks?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  This will resolve all pending "SLA Alert" tasks for leads that have no email and no phone — contacts that can't be reached yet. They'll be re-created automatically once enrichment adds contact data.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction
+                  className="bg-red-600 hover:bg-red-700"
+                  onClick={() => clearSlaMutation.mutate()}
+                >
+                  Clear Tasks
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        )}
+      </div>
+        </div>
+      </details>
     </div>
   );
 }

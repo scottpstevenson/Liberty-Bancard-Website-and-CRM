@@ -30,18 +30,14 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
+import { TechnicalDetails } from "@/components/crm/TechnicalDetails";
+import { plainLabel } from "@/lib/plain-label";
+import { countyName } from "@/lib/outreach-labels";
+import { formatBusinessDateTime, plural } from "@shared/crm-format";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
-import { Loader2, RefreshCw, Database, AlertCircle, Upload } from "lucide-react";
 import { getCsrfToken } from "@/lib/queryClient";
 
 interface SourceAdapter {
@@ -72,23 +68,11 @@ interface ImportRunStatus {
   error_text: string | null;
 }
 
-function StatusBadge({ status }: { status: string }) {
-  const variants: Record<string, string> = {
-    active: "bg-green-100 text-green-800 border-green-200",
-    unverified: "bg-gray-100 text-gray-600 border-gray-200",
-    failed: "bg-red-100 text-red-800 border-red-200",
-    pending: "bg-yellow-100 text-yellow-800 border-yellow-200",
-    completed: "bg-green-100 text-green-800 border-green-200",
-    running: "bg-blue-100 text-blue-800 border-blue-200",
-    queued: "bg-yellow-100 text-yellow-800 border-yellow-200",
-    cancelled: "bg-gray-100 text-gray-600 border-gray-200",
-  };
-  return (
-    <span className={`text-xs px-2 py-0.5 rounded-full border font-medium ${variants[status] ?? "bg-gray-100 text-gray-600 border-gray-200"}`}>
-      {status}
-    </span>
-  );
-}
+const STATUS_TEXT: Record<string, string> = {
+  active: "Ready to import", unverified: "Not checked yet", failed: "Failed", pending: "Being set up",
+  completed: "Finished", running: "Running", queued: "Waiting to start", cancelled: "Cancelled",
+};
+const statusText = (status: string) => STATUS_TEXT[status] ?? plainLabel(status);
 
 function RunProgress({ runId, onComplete }: { runId: string; onComplete: () => void }) {
   const [run, setRun] = useState<ImportRunStatus | null>(null);
@@ -131,91 +115,38 @@ function RunProgress({ runId, onComplete }: { runId: string; onComplete: () => v
     };
   }, [runId]);
 
-  if (!run) return <Loader2 className="h-3 w-3 animate-spin text-blue-500" />;
-
+  if (!run) return <span role="status">Starting</span>;
   return (
-    <div className="space-y-0.5 text-xs">
-      <StatusBadge status={run.status} />
-      {(run.records_processed ?? 0) > 0 && (
-        <div className="text-muted-foreground pl-1">
-          {run.records_processed} rows · {run.records_new} new · {run.records_updated} updated
-          {run.records_tombstoned > 0 && ` · ${run.records_tombstoned} tombstoned`}
-        </div>
-      )}
-      {run.error_text && (
-        <div className="text-red-600 pl-1 truncate max-w-xs" title={run.error_text}>
-          {run.error_text}
-        </div>
-      )}
+    <div role="status" className="text-sm">
+      {statusText(run.status)}
+      {(run.records_processed ?? 0) > 0 && <span className="text-muted-foreground">. {plural(run.records_processed, "row")} read, {run.records_new} new, {run.records_updated} updated{run.records_tombstoned > 0 && `, ${run.records_tombstoned} marked as gone`}</span>}
+      {run.error_text && <TechnicalDetails testId={`source-run-${run.id}-technical`} label="Technical details" text={run.error_text} />}
     </div>
   );
 }
 
 /** Confirmation dialog shown after the admin selects a CSV file. */
-function ImportConfirmDialog({
-  adapterKey,
-  sourceName,
-  file,
-  onConfirm,
-  onCancel,
-}: {
-  adapterKey: string;
+function ImportConfirmDialog({ sourceName, file, onConfirm, onCancel }: {
   sourceName: string;
   file: File;
   onConfirm: (isFullSnapshot: boolean) => void;
   onCancel: () => void;
 }) {
   const [isFullSnapshot, setIsFullSnapshot] = useState(false);
-
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onCancel(); }}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle className="text-sm">Confirm Import</DialogTitle>
-          <DialogDescription className="text-xs">
-            Importing <span className="font-medium">{file.name}</span> ({Math.round(file.size / 1024)} KB)
-            into <span className="font-mono text-xs">{adapterKey}</span> — {sourceName}.
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="space-y-3 py-2">
-          <div className="flex items-start gap-3 rounded-md border border-amber-200 bg-amber-50 p-3">
-            <Checkbox
-              id="fullSnapshot"
-              checked={isFullSnapshot}
-              onCheckedChange={(v) => setIsFullSnapshot(v === true)}
-            />
-            <div className="space-y-1">
-              <Label htmlFor="fullSnapshot" className="text-xs font-semibold cursor-pointer">
-                Full snapshot (enables tombstoning)
-              </Label>
-              <p className="text-xs text-muted-foreground">
-                Check this <strong>only if</strong> the file is the <em>complete</em> current dataset
-                from this source — not a filtered, county-only, or partial export.
-                When checked, any active record absent from this file will be marked tombstoned.
-                This action is irreversible.
-              </p>
-            </div>
-          </div>
-          {!isFullSnapshot && (
-            <p className="text-xs text-muted-foreground pl-1">
-              Without full snapshot: records are added/updated but nothing is tombstoned (safe for partial files).
-            </p>
-          )}
-        </div>
-
-        <DialogFooter className="gap-2">
-          <Button variant="outline" size="sm" onClick={onCancel}>Cancel</Button>
-          <Button
-            size="sm"
-            variant={isFullSnapshot ? "destructive" : "default"}
-            onClick={() => onConfirm(isFullSnapshot)}
-          >
-            {isFullSnapshot ? "Import & Tombstone" : "Import"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <ConfirmDialog
+      open title={`Import ${file.name}?`} description={`The records go into ${sourceName} and are held for review. Nobody is contacted.`}
+      confirmLabel={isFullSnapshot ? "Import and mark missing records" : "Import file"} destructive={isFullSnapshot}
+      onConfirm={() => onConfirm(isFullSnapshot)} onClose={onCancel}
+    >
+      <div className="flex items-start gap-3">
+        <Checkbox id="fullSnapshot" className="mt-1" checked={isFullSnapshot} onCheckedChange={(v) => setIsFullSnapshot(v === true)} />
+        <Label htmlFor="fullSnapshot" className="cursor-pointer space-y-1 font-normal leading-normal">
+          <span className="block font-medium">This file is the complete list from this source</span>
+          <span className="block text-sm text-muted-foreground">Any record missing from the file is marked as gone, and that cannot be undone. Leave this off for a partial or filtered file.</span>
+        </Label>
+      </div>
+    </ConfirmDialog>
   );
 }
 
@@ -286,23 +217,13 @@ export function SourceRegistryPanel() {
     refetch();
   }, [refetch]);
 
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center py-12 text-muted-foreground">
-        <Loader2 className="h-5 w-5 animate-spin mr-2" />
-        Loading source registry…
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="flex items-center gap-2 text-red-600 py-6">
-        <AlertCircle className="h-4 w-4" />
-        Failed to load source registry
-      </div>
-    );
-  }
+  if (isLoading) return <p role="status" className="py-6 text-sm text-muted-foreground">Loading public record sources</p>;
+  if (error) return (
+    <div role="alert" className="space-y-2 py-6 text-sm">
+      <p>The public record sources could not be loaded.</p>
+      <Button variant="outline" className="min-h-11" onClick={() => refetch()}>Try again</Button>
+    </div>
+  );
 
   const adapters = data?.adapters ?? [];
 
@@ -311,7 +232,6 @@ export function SourceRegistryPanel() {
       {/* Full-snapshot confirmation dialog — shown after file selection */}
       {pendingConfirm && (
         <ImportConfirmDialog
-          adapterKey={pendingConfirm.adapterKey}
           sourceName={pendingConfirm.sourceName}
           file={pendingConfirm.file}
           onConfirm={(isFullSnapshot) => doUpload(pendingConfirm.adapterKey, pendingConfirm.file, isFullSnapshot)}
@@ -321,35 +241,21 @@ export function SourceRegistryPanel() {
 
       <Card>
         <CardHeader className="pb-3">
-          <div className="flex items-center justify-between">
-            <div>
-              <CardTitle className="text-base flex items-center gap-2">
-                <Database className="h-4 w-4 text-muted-foreground" />
-                South Florida Source Registry
-              </CardTitle>
-              <CardDescription className="text-xs mt-1">
-                Government operating-merchant data sources (DBPR, county business tax).
-                To import: download the CSV from the adapter's source URL, then click Import CSV and select the file.
-                Schedules are off. Imports run manually until automatic importing is approved.
-              </CardDescription>
-            </div>
-            <Button variant="ghost" size="sm" onClick={() => refetch()} className="h-7 px-2">
-              <RefreshCw className="h-3.5 w-3.5" />
-            </Button>
-          </div>
+          <CardTitle className="text-lg">Public records</CardTitle>
+          <CardDescription>
+            Government lists of operating businesses. Download the CSV from the source website, then import it here. Nothing is imported automatically.
+          </CardDescription>
         </CardHeader>
         <CardContent className="p-0">
-          <div className="overflow-x-auto">
             <Table>
               <TableHeader>
-                <TableRow className="text-xs">
-                  <TableHead>Adapter</TableHead>
+                <TableRow>
                   <TableHead>Source</TableHead>
+                  <TableHead>County</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead className="text-right">Records</TableHead>
-                  <TableHead>Last Import</TableHead>
-                  <TableHead>Progress</TableHead>
-                  <TableHead className="w-28"></TableHead>
+                  <TableHead>Last import</TableHead>
+                  <TableHead>Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -360,43 +266,19 @@ export function SourceRegistryPanel() {
                   const uploadError = uploadErrors[adapter.adapterKey];
 
                   return (
-                    <TableRow key={adapter.adapterKey} className="text-xs">
-                      <TableCell className="font-mono text-xs text-muted-foreground">
-                        {adapter.adapterKey}
+                    <TableRow key={adapter.adapterKey}>
+                      <TableCell className="font-medium">
+                        {adapter.sourceName}
+                        {adapter.termsUrl && <a href={adapter.termsUrl} target="_blank" rel="noreferrer" className="flex min-h-11 items-center text-sm font-normal underline lg:min-h-0">Open the source website</a>}
                       </TableCell>
-                      <TableCell>
-                        <div className="font-medium text-xs">{adapter.sourceName}</div>
-                        {adapter.countyFips && (
-                          <div className="text-xs text-muted-foreground">FIPS {adapter.countyFips}</div>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <StatusBadge status={adapter.status} />
-                      </TableCell>
-                      <TableCell className="text-right font-mono">
-                        {adapter.recordCount.toLocaleString()}
-                      </TableCell>
-                      <TableCell className="text-xs text-muted-foreground">
-                        {adapter.lastCompletedAt
-                          ? new Date(adapter.lastCompletedAt).toLocaleString()
-                          : "—"}
-                        {adapter.lastImportStatus && !isRunning && (
-                          <div><StatusBadge status={adapter.lastImportStatus} /></div>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        {isRunning ? (
-                          <RunProgress
-                            runId={activeRunId}
-                            onComplete={() => handleRunComplete(adapter.adapterKey)}
-                          />
-                        ) : uploadError ? (
-                          <span className="text-red-600 text-xs" title={uploadError}>
-                            {uploadError.length > 40 ? uploadError.slice(0, 40) + "…" : uploadError}
-                          </span>
-                        ) : (
-                          <span className="text-muted-foreground">—</span>
-                        )}
+                      <TableCell>{adapter.countyFips ? countyName(adapter.countyFips) : "All of Florida"}</TableCell>
+                      <TableCell>{isRunning
+                        ? <RunProgress runId={activeRunId!} onComplete={() => handleRunComplete(adapter.adapterKey)} />
+                        : uploadError ? <span className="text-destructive">The import failed. {uploadError}</span> : statusText(adapter.status)}</TableCell>
+                      <TableCell className="text-right tabular-nums">{adapter.recordCount.toLocaleString()}</TableCell>
+                      <TableCell className="text-muted-foreground">
+                        {adapter.lastCompletedAt ? formatBusinessDateTime(adapter.lastCompletedAt) : "Never"}
+                        {adapter.lastImportStatus && adapter.lastImportStatus !== "completed" && !isRunning && `, ${statusText(adapter.lastImportStatus).toLowerCase()}`}
                       </TableCell>
                       <TableCell>
                         {adapter.canImport ? (
@@ -406,6 +288,7 @@ export function SourceRegistryPanel() {
                               type="file"
                               accept=".csv,text/csv"
                               className="hidden"
+                              aria-label={`CSV file for ${adapter.sourceName}`}
                               ref={(el) => { fileInputRefs.current[adapter.adapterKey] = el; }}
                               onChange={(e) => {
                                 const file = e.target.files?.[0];
@@ -415,22 +298,17 @@ export function SourceRegistryPanel() {
                               }}
                             />
                             <Button
-                              size="sm"
                               variant="outline"
-                              className="h-6 px-2 text-xs"
+                              className="min-h-11 lg:min-h-9"
+                              aria-label={`Import CSV into ${adapter.sourceName}`}
                               disabled={isRunning || isUploading}
                               onClick={() => fileInputRefs.current[adapter.adapterKey]?.click()}
                             >
-                              {isUploading || isRunning ? (
-                                <Loader2 className="h-3 w-3 animate-spin" />
-                              ) : (
-                                <Upload className="h-3 w-3 mr-1" />
-                              )}
-                              {isRunning ? "Running" : isUploading ? "Uploading…" : "Import CSV"}
+                              {isRunning ? "Running" : isUploading ? "Uploading" : "Import CSV"}
                             </Button>
                           </>
                         ) : (
-                          <span className="text-xs text-muted-foreground italic">Unverified</span>
+                          <span className="text-sm text-muted-foreground">Import opens once this source is checked</span>
                         )}
                       </TableCell>
                     </TableRow>
@@ -438,10 +316,6 @@ export function SourceRegistryPanel() {
                 })}
               </TableBody>
             </Table>
-          </div>
-          <div className="px-4 py-2 text-xs text-muted-foreground border-t">
-            Records are held for review first. No outreach or enrichment spend is triggered by import.
-          </div>
         </CardContent>
       </Card>
     </>

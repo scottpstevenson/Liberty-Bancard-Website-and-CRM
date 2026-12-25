@@ -1,6 +1,7 @@
-import { formatBusinessDate } from "@shared/crm-format";
+import { formatBusinessDate, NOT_RECORDED, plural } from "@shared/crm-format";
+import { countText, plainLabel } from "@/lib/plain-label";
 import { EmailLink, PhoneLink } from "@/components/crm/ReachLinks";
-import { describeReadError, humanErrorMessage } from "@/lib/api-error";
+import { ApiRequestError, describeReadError, humanErrorMessage } from "@/lib/api-error";
 import { useState, useCallback, useEffect } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -26,13 +27,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Search, Sparkles, Loader2, UserPlus, Users, MoreVertical, RefreshCw, ChevronDown, PlayCircle, LayoutList } from "lucide-react";
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
+import { Search, Sparkles, Loader2, UserPlus, Users, RefreshCw } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { PageReads } from "@/components/crm/ReadAge";
 import { useSearch as useLocationSearch } from "wouter";
@@ -58,9 +54,19 @@ function getStatusBadgeClass(status: string | null | undefined) {
   }
 }
 
-function formatDate(date: string | Date | null | undefined) {
-  if (!date) return "--";
-  return formatBusinessDate(date);
+const STATUS_LABEL: Record<string, string> = { raw: "New", campaign_assigned: "Matched to a campaign" };
+const statusLabel = (status: string | null | undefined) => STATUS_LABEL[status ?? "raw"] ?? plainLabel(status);
+/** Either mark counts: a prospect can carry the flag while its status still says something else. */
+const isBlocked = (prospect: Prospect) => prospect.doNotContact === true || prospect.status === "do_not_contact";
+const isHotAndOpen = (p: Prospect) => (p.score === "hot" || p.qualificationScore === "A") && p.status !== "converted" && !p.contactId;
+const isMatchable = (p: Prospect) => Boolean(p.score) && !["campaign_assigned", "converted", "do_not_contact"].includes(p.status ?? "") && !p.doNotContact;
+const missing = <span className="text-sm text-muted-foreground">{NOT_RECORDED}</span>;
+
+/** Why a prospect could not become a contact. */
+function convertProblem(error: unknown): string {
+  if (error instanceof ApiRequestError && error.code === "readiness_below_threshold")
+    return "This prospect needs more details first. Add an email, phone, owner name or industry, then try again.";
+  return humanErrorMessage(error);
 }
 
 const PAGE_SIZE = 50;
@@ -123,8 +129,6 @@ export default function Prospects() {
   }, [prospectsResult, page, lastPage]);
 
   const { data: prospectLists } = useCrmQuery<ProspectList[]>({ queryKey: ["/api/prospect-lists"] });
-  const { data: sequences = [] } = useCrmQuery<any[]>({ queryKey: ["/api/sequences"] });
-  const { data: workflows = [] } = useCrmQuery<any[]>({ queryKey: ["/api/workflows"] });
 
   // Verticals come from the whole table, not only the loaded page.
   const { data: verticalsResult } = useCrmQuery<{ verticals: string[] }>({
@@ -136,6 +140,10 @@ export default function Prospects() {
   });
   const verticals = verticalsResult?.verticals ?? [];
 
+  const hotAndOpen = (prospects ?? []).filter(isHotAndOpen);
+  const matchable = (prospects ?? []).filter(isMatchable);
+  const [confirming, setConfirming] = useState<"match" | "convert" | null>(null);
+
   // ── Mutations ──────────────────────────────────────────────────────────────
   const enrichMutation = useMutation({
     mutationFn: async (prospectId: number) => {
@@ -143,10 +151,10 @@ export default function Prospects() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/prospects"] });
-      toast({ title: "Enrichment started", description: "The prospect is being enriched." });
+      toast({ title: "Added to the enrichment queue", description: "Details are looked up once enrichment is turned on. Nothing was spent." });
     },
     onError: (error: Error) => {
-      toast({ title: "Enrichment failed", description: humanErrorMessage(error), variant: "destructive" });
+      toast({ title: "Could not add to the enrichment queue", description: humanErrorMessage(error), variant: "destructive" });
     },
   });
 
@@ -163,28 +171,28 @@ export default function Prospects() {
       queryClient.invalidateQueries({ queryKey: ["/api/prospects"] });
       setSelectedIds(new Set());
       toast({
-        title: `${data.queued} prospects queued for enrichment`,
-        description: data.failed > 0 ? `${data.failed} failed to queue.` : "Results will appear shortly.",
+        title: `${plural(data.queued, "prospect")} added to the enrichment queue`,
+        description: `${data.failed > 0 ? `${data.failed} could not be added. ` : ""}Details are looked up once enrichment is turned on. Nothing was spent.`,
       });
     },
-    onError: (err: Error) => toast({ title: "Bulk enrich failed", description: humanErrorMessage(err), variant: "destructive" }),
+    onError: (err: Error) => toast({ title: "Could not add to the enrichment queue", description: humanErrorMessage(err), variant: "destructive" }),
   });
 
   const routeProspectsMutation = useMutation({
     mutationFn: async () => {
-      const enrichedIds = prospects
-        ?.filter(p => p.score && p.status !== "campaign_assigned" && p.status !== "converted" && p.status !== "do_not_contact")
-        .map(p => p.id) || [];
-      if (enrichedIds.length === 0) throw new Error("No eligible prospects to route");
-      const res = await apiRequest("POST", "/api/ai/route-prospects-bulk", { prospectIds: enrichedIds });
+      const res = await apiRequest("POST", "/api/ai/route-prospects-bulk", { prospectIds: matchable.map(p => p.id) });
       return res.json();
     },
     onSuccess: (data: { routed: number }) => {
       queryClient.invalidateQueries({ queryKey: ["/api/prospects"] });
-      toast({ title: `AI routed ${data.routed} prospects`, description: "Prospects matched to campaigns by vertical and score." });
+      setConfirming(null);
+      toast(data.routed > 0
+        ? { title: `${plural(data.routed, "prospect")} matched to a campaign`, description: "Matched by industry. Nobody was enrolled or contacted." }
+        : { title: "No prospects were matched", description: "There is no campaign set up to match prospects to. Campaigns for this need a name that starts with SDR-." });
     },
     onError: (err: Error) => {
-      toast({ title: "AI routing failed", description: humanErrorMessage(err), variant: "destructive" });
+      setConfirming(null);
+      toast({ title: "Prospects could not be matched", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -193,34 +201,43 @@ export default function Prospects() {
       const res = await apiRequest("POST", `/api/prospects/${prospectId}/convert`);
       return res.json();
     },
-    onSuccess: () => {
+    onSuccess: (data: { status?: string }) => {
       queryClient.invalidateQueries({ queryKey: ["/api/prospects"] });
       queryClient.invalidateQueries({ queryKey: ["/api/contacts"] });
       queryClient.invalidateQueries({ queryKey: ["/api/deals"] });
-      toast({ title: "Prospect converted to contact", description: "Contact, deal, scoring, and routing all triggered." });
+      toast(data?.status === "already_converted"
+        ? { title: "Already a contact", description: "This prospect was converted earlier. Nothing changed." }
+        : { title: "Prospect converted", description: "A contact and a New Lead opportunity were created. Nothing was sent." });
     },
     onError: (err: Error) => {
-      toast({ title: "Conversion failed", description: humanErrorMessage(err), variant: "destructive" });
+      toast({ title: "Prospect could not be converted", description: convertProblem(err), variant: "destructive" });
     },
   });
 
   const batchConvertMutation = useMutation({
     mutationFn: async () => {
-      const hotIds = prospects
-        ?.filter(p => (p.score === "hot" || p.qualificationScore === "A") && p.status !== "converted" && !p.contactId)
-        .map(p => p.id) || [];
-      if (hotIds.length === 0) throw new Error("No hot/A-scored prospects to convert");
-      const res = await apiRequest("POST", "/api/prospects/convert-batch", { prospectIds: hotIds });
+      const res = await apiRequest("POST", "/api/prospects/convert-batch", { prospectIds: hotAndOpen.map(p => p.id) });
       return res.json();
     },
-    onSuccess: (data: { converted: number }) => {
+    onSuccess: (data: { summary?: { converted: number; skipped: number; failed: number } }) => {
       queryClient.invalidateQueries({ queryKey: ["/api/prospects"] });
       queryClient.invalidateQueries({ queryKey: ["/api/contacts"] });
       queryClient.invalidateQueries({ queryKey: ["/api/deals"] });
-      toast({ title: `${data.converted} prospects converted`, description: "All converted to contacts with deals, scoring, and sequence enrollment." });
+      setConfirming(null);
+      const { converted = 0, skipped = 0, failed = 0 } = data.summary ?? {};
+      toast({
+        title: `${plural(converted, "prospect")} converted`,
+        description: [
+          converted > 0 && "Each now has a contact and a New Lead opportunity. Nothing was sent.",
+          skipped > 0 && `${skipped} skipped because they need more details or were already converted.`,
+          failed > 0 && `${failed} could not be converted. Try them one at a time to see why.`,
+        ].filter(Boolean).join(" "),
+        ...(failed > 0 && converted === 0 ? { variant: "destructive" as const } : {}),
+      });
     },
     onError: (err: Error) => {
-      toast({ title: "Batch conversion failed", description: humanErrorMessage(err), variant: "destructive" });
+      setConfirming(null);
+      toast({ title: "Prospects could not be converted", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -228,7 +245,6 @@ export default function Prospects() {
   // Search, filters and sort are applied by the server; these tallies describe
   // only the rows currently loaded on this page and are labeled as such.
   const filteredProspects = prospects;
-  const totalCount   = serverTotal;
   const pageCount    = prospects?.length || 0;
   const enrichedCount = filteredProspects?.filter((p) => p.status === "enriched").length || 0;
   const hotCount     = filteredProspects?.filter((p) => p.score === "hot").length || 0;
@@ -236,37 +252,6 @@ export default function Prospects() {
   const coldCount    = filteredProspects?.filter((p) => p.score === "cold").length || 0;
   const pageStart    = serverTotal === 0 ? 0 : page * PAGE_SIZE + 1;
   const pageEnd      = page * PAGE_SIZE + pageCount;
-
-  const selectedProspectsWithContact = (prospects || []).filter(p => selectedIds.has(p.id) && p.contactId);
-
-  const enrollSequenceMutation = useMutation({
-    mutationFn: async (sequenceId: number) => {
-      const promises = selectedProspectsWithContact.map((p) =>
-        apiRequest("POST", "/api/sequence-enrollments", { sequenceId, contactId: p.contactId, status: "active" })
-      );
-      return Promise.all(promises);
-    },
-    onSuccess: () => {
-      toast({ title: "Enrolled", description: "Selected prospects enrolled in sequence." });
-      setSelectedIds(new Set());
-    },
-    onError: (err: Error) => toast({ title: "Enrollment failed", description: humanErrorMessage(err), variant: "destructive" }),
-  });
-
-  const addToWorkflowMutation = useMutation({
-    mutationFn: async (workflowId: number) => {
-      const selected = (prospects || []).filter(p => selectedIds.has(p.id));
-      const promises = selected.map((p) =>
-        apiRequest("POST", `/api/workflows/${workflowId}/run`, { entityType: "prospect", entityId: p.id })
-      );
-      return Promise.all(promises);
-    },
-    onSuccess: () => {
-      toast({ title: "Workflow started", description: "Selected prospects added to workflow." });
-      setSelectedIds(new Set());
-    },
-    onError: (err: Error) => toast({ title: "Workflow error", description: humanErrorMessage(err), variant: "destructive" }),
-  });
 
   // ── Bulk selection helpers ─────────────────────────────────────────────────
   const allPageSelected = (filteredProspects?.length || 0) > 0 && (filteredProspects || []).every(p => selectedIds.has(p.id));
@@ -301,45 +286,14 @@ export default function Prospects() {
   }
 
   return (
-    <div className="space-y-6">
-      {/* ── Stats ─────────────────────────────────────────────────────────── */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
-        <Card><CardContent className="p-4">
-          <div className="text-sm text-muted-foreground" data-testid="label-total-prospects">Total matching (all pages)</div>
-          <div className="text-2xl font-bold" data-testid="count-total-prospects">{totalCount}</div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4">
-          <div className="text-sm text-muted-foreground" data-testid="label-enriched-count">Enriched (this page)</div>
-          <div className="text-2xl font-bold" data-testid="count-enriched">{enrichedCount}</div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4">
-          <div className="text-sm text-muted-foreground" data-testid="label-hot-count">Hot (this page)</div>
-          <div className="text-2xl font-bold text-red-600 dark:text-red-400" data-testid="count-hot">{hotCount}</div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4">
-          <div className="text-sm text-muted-foreground" data-testid="label-warm-count">Warm (this page)</div>
-          <div className="text-2xl font-bold text-amber-600 dark:text-amber-400" data-testid="count-warm">{warmCount}</div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4">
-          <div className="text-sm text-muted-foreground" data-testid="label-cold-count">Cold (this page)</div>
-          <div className="text-2xl font-bold text-blue-600 dark:text-blue-400" data-testid="count-cold">{coldCount}</div>
-        </CardContent></Card>
-      </div>
-
-      <p className="text-xs text-muted-foreground" data-testid="text-prospects-scope" role="note">
-        Source Prospects (staging records from imports and discovery), read from the server with its filtered total.
-        Totals count every matching row; Enriched/Hot/Warm/Cold count only the {pageCount} rows on this page.
-      </p>
-
-      {prospectsResult && <PageReads reads={[["The lead list", prospectsRead]]} testId="prospects" />}
-
+    <div className="space-y-4">
       {/* ── Toolbar ───────────────────────────────────────────────────────── */}
-      <div className="flex flex-col sm:flex-row gap-3 flex-wrap items-end">
-        <div className="relative w-full sm:w-80">
-          <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-[minmax(16rem,1fr)_repeat(4,minmax(8rem,11rem))]">
+        <div className="relative col-span-full lg:col-span-1">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
           <Input
-            placeholder="Search by company, email, or owner…"
-            className="pl-9"
+            placeholder="Search company, email or owner"
+            className="min-h-11 pl-9"
             value={searchInput}
             aria-label="Search source prospects"
             onChange={(e) => setSearchInput(e.target.value)}
@@ -348,11 +302,11 @@ export default function Prospects() {
         </div>
 
         <Select value={selectedListId} onValueChange={setSelectedListId}>
-          <SelectTrigger className="w-full sm:w-56" data-testid="select-prospect-list">
-            <SelectValue placeholder="All Lists" />
+          <SelectTrigger className="min-h-11" aria-label="Import list" data-testid="select-prospect-list">
+            <SelectValue placeholder="All lists" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all" data-testid="select-item-all-lists">All Lists</SelectItem>
+            <SelectItem value="all" data-testid="select-item-all-lists">All lists</SelectItem>
             {prospectLists?.map((list) => (
               <SelectItem key={list.id} value={String(list.id)} data-testid={`select-item-list-${list.id}`}>
                 {list.name}
@@ -362,17 +316,17 @@ export default function Prospects() {
         </Select>
 
         <Select value={filterVertical} onValueChange={setFilterVertical}>
-          <SelectTrigger className="w-full sm:w-44">
-            <SelectValue placeholder="All verticals" />
+          <SelectTrigger className="min-h-11" aria-label="Industry">
+            <SelectValue placeholder="All industries" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All verticals</SelectItem>
-            {verticals.map(v => <SelectItem key={v} value={v}>{v}</SelectItem>)}
+            <SelectItem value="all">All industries</SelectItem>
+            {verticals.map(v => <SelectItem key={v} value={v}>{plainLabel(v)}</SelectItem>)}
           </SelectContent>
         </Select>
 
         <Select value={filterScore} onValueChange={setFilterScore}>
-          <SelectTrigger className="w-full sm:w-36">
+          <SelectTrigger className="min-h-11" aria-label="Score">
             <SelectValue placeholder="All scores" />
           </SelectTrigger>
           <SelectContent>
@@ -384,149 +338,139 @@ export default function Prospects() {
         </Select>
 
         <Select value={scoreSort} onValueChange={(v) => setScoreSort(v as "none" | "asc" | "desc")} data-testid="select-score-sort">
-          <SelectTrigger className="w-full sm:w-40">
+          <SelectTrigger className="min-h-11" aria-label="Sort order">
             <SelectValue placeholder="Sort by score" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="none">Default order</SelectItem>
-            <SelectItem value="desc">Score: High → Low</SelectItem>
-            <SelectItem value="asc">Score: Low → High</SelectItem>
+            <SelectItem value="none">Newest first</SelectItem>
+            <SelectItem value="desc">Highest score first</SelectItem>
+            <SelectItem value="asc">Lowest score first</SelectItem>
           </SelectContent>
         </Select>
-
-        <Button
-          variant="outline"
-          data-testid="button-ai-route-prospects"
-          className="gap-2 shrink-0"
-          onClick={() => routeProspectsMutation.mutate()}
-          disabled={routeProspectsMutation.isPending}
-        >
-          {routeProspectsMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-          AI Route (this page)
-        </Button>
-
-        <Button
-          data-testid="button-batch-convert"
-          className="gap-2 shrink-0"
-          onClick={() => batchConvertMutation.mutate()}
-          disabled={batchConvertMutation.isPending}
-        >
-          {batchConvertMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Users className="w-4 h-4" />}
-          Convert Hot Leads (this page)
-        </Button>
       </div>
+
+      {/* ── Counts and page actions ───────────────────────────────────────── */}
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+        <div className="min-w-0 text-sm">
+          <p><span data-testid="label-total-prospects">Total matching: </span><strong data-testid="count-total-prospects">{prospectsResult ? serverTotal : "—"}</strong></p>
+          {/* Search, filters and sort run on the server; these four describe only the rows loaded on this page. */}
+          <p className="text-muted-foreground" data-testid="text-prospects-scope">
+            On this page: <span data-testid="count-enriched">{prospects ? countText(enrichedCount) : "—"}</span> <span data-testid="label-enriched-count">enriched</span>
+            {", "}<span data-testid="count-hot">{prospects ? countText(hotCount) : "—"}</span> <span data-testid="label-hot-count">hot</span>
+            {", "}<span data-testid="count-warm">{prospects ? countText(warmCount) : "—"}</span> <span data-testid="label-warm-count">warm</span>
+            {", "}<span data-testid="count-cold">{prospects ? countText(coldCount) : "—"}</span> <span data-testid="label-cold-count">cold</span>
+          </p>
+          {prospectsResult && <PageReads reads={[["The lead list", prospectsRead]]} testId="prospects" />}
+        </div>
+        <div className="flex flex-wrap gap-2 max-sm:w-full max-sm:[&>button]:flex-1">
+          <Button
+            variant="outline"
+            data-testid="button-ai-route-prospects"
+            className="min-h-11 gap-2"
+            onClick={() => setConfirming("match")}
+            disabled={matchable.length === 0}
+          >
+            <Sparkles className="h-4 w-4" aria-hidden="true" />
+            Match to campaigns
+          </Button>
+          <Button
+            variant="outline"
+            data-testid="button-batch-convert"
+            className="min-h-11 gap-2"
+            onClick={() => setConfirming("convert")}
+            disabled={hotAndOpen.length === 0}
+          >
+            <Users className="h-4 w-4" aria-hidden="true" />
+            Convert hot ({hotAndOpen.length})
+          </Button>
+        </div>
+      </div>
+      <ConfirmDialog
+        open={confirming === "match"}
+        testId="dialog-match-prospects"
+        title={`Match ${plural(matchable.length, "prospect")} to campaigns?`}
+        description="Each scored prospect on this page is matched to a campaign by industry and marked as matched. Nobody is enrolled or contacted."
+        confirmLabel="Match to campaigns"
+        busy={routeProspectsMutation.isPending}
+        onConfirm={() => routeProspectsMutation.mutate()}
+        onClose={() => setConfirming(null)}
+      />
+      <ConfirmDialog
+        open={confirming === "convert"}
+        testId="dialog-convert-prospects"
+        title={`Convert ${plural(hotAndOpen.length, "hot prospect")}?`}
+        description="Each one on this page becomes a contact with a New Lead opportunity. Do not contact marks carry over. Nothing is sent. This cannot be undone in bulk."
+        confirmLabel="Convert prospects"
+        busy={batchConvertMutation.isPending}
+        onConfirm={() => batchConvertMutation.mutate()}
+        onClose={() => setConfirming(null)}
+      />
 
       {/* ── Bulk action bar (shown when something is selected) ────────────── */}
       {someSelected && (
-        <div className="flex items-center gap-3 px-4 py-2.5 bg-blue-50 dark:bg-blue-950/30 rounded-lg border border-blue-200 dark:border-blue-800">
-          <Checkbox
-            checked={allPageSelected}
-            onCheckedChange={toggleAll}
-            aria-label="Select all prospects on this page"
-            className="shrink-0"
-          />
-          <span className="text-sm font-medium text-blue-800 dark:text-blue-300">
-            {selectedIds.size} prospect{selectedIds.size !== 1 ? "s" : ""} selected
-          </span>
-          <Button
-            size="sm"
-            variant="default"
-            className="gap-1.5 h-8"
-            onClick={() => bulkEnrichMutation.mutate([...selectedIds])}
-            disabled={bulkEnrichMutation.isPending}
-          >
-            {bulkEnrichMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-            Enrich Selected ({selectedIds.size})
-          </Button>
-          {selectedProspectsWithContact.length > 0 && (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button size="sm" variant="outline" className="gap-1.5 h-8" disabled={enrollSequenceMutation.isPending} data-testid="button-enroll-sequence">
-                  {enrollSequenceMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <PlayCircle className="h-3.5 w-3.5" />}
-                  Enroll in Sequence
-                  <ChevronDown className="h-3.5 w-3.5" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start">
-                {sequences.length === 0 ? (
-                  <DropdownMenuItem disabled>No sequences available</DropdownMenuItem>
-                ) : (
-                  sequences.map((seq: any) => (
-                    <DropdownMenuItem key={seq.id} onClick={() => enrollSequenceMutation.mutate(seq.id)} data-testid={`menu-sequence-${seq.id}`}>
-                      {seq.name}
-                    </DropdownMenuItem>
-                  ))
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button size="sm" variant="outline" className="gap-1.5 h-8" disabled={addToWorkflowMutation.isPending} data-testid="button-add-workflow">
-                {addToWorkflowMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <LayoutList className="h-3.5 w-3.5" />}
-                Add to Workflow
-                <ChevronDown className="h-3.5 w-3.5" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start">
-              {workflows.length === 0 ? (
-                <DropdownMenuItem disabled>No workflows available</DropdownMenuItem>
-              ) : (
-                workflows.map((wf: any) => (
-                  <DropdownMenuItem key={wf.id} onClick={() => addToWorkflowMutation.mutate(wf.id)} data-testid={`menu-workflow-${wf.id}`}>
-                    {wf.name}
-                  </DropdownMenuItem>
-                ))
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <Button
-            size="sm" variant="ghost" className="h-8 text-muted-foreground"
-            onClick={() => setSelectedIds(new Set())}
-          >
-            Clear selection
-          </Button>
+        <div className="space-y-2 rounded-lg border bg-muted/40 px-4 py-3" role="region" aria-label="Selected prospects">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="mr-2 text-sm font-medium" role="status">{plural(selectedIds.size, "prospect")} selected</span>
+            <Button variant="outline" className="min-h-11" onClick={toggleAll}>
+              {allPageSelected ? "Unselect this page" : "Select this page"}
+            </Button>
+            <Button
+              className="min-h-11 gap-2"
+              onClick={() => bulkEnrichMutation.mutate([...selectedIds])}
+              disabled={bulkEnrichMutation.isPending}
+            >
+              {bulkEnrichMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <RefreshCw className="h-4 w-4" aria-hidden="true" />}
+              Queue for enrichment
+            </Button>
+            <Button variant="outline" className="min-h-11" disabled aria-describedby="prospects-blocked-actions" data-testid="button-enroll-sequence">Enroll in sequence</Button>
+            <Button variant="outline" className="min-h-11" disabled aria-describedby="prospects-blocked-actions" data-testid="button-add-workflow">Add to workflow</Button>
+            <Button variant="ghost" className="min-h-11" onClick={() => setSelectedIds(new Set())}>Clear selection</Button>
+          </div>
+          <p id="prospects-blocked-actions" className="text-sm text-muted-foreground" data-testid="text-prospects-blocked-actions">
+            Sequences and workflows cannot be started from this list. They run on contacts, so convert the prospect first. Outreach is paused.
+          </p>
         </div>
       )}
 
       {/* ── Table ────────────────────────────────────────────────────────── */}
       <Card>
         <CardContent className="p-0 overflow-x-auto">
-          <Table className="min-w-[960px]">
+          <Table className="min-w-[960px] lg:[&_td]:px-3 lg:[&_th]:px-3">
             <TableHeader>
               <TableRow>
                 <TableHead className="w-10">
                   <Checkbox
                     checked={allPageSelected}
                     onCheckedChange={toggleAll}
-                    aria-label="Select all"
+                    aria-label="Select all prospects on this page"
                     data-testid="checkbox-select-all-prospects"
                   />
                 </TableHead>
-                <TableHead>Company Name</TableHead>
-                <TableHead>Owner Name</TableHead>
-                <TableHead>Email</TableHead>
-                <TableHead>Phone</TableHead>
-                <TableHead>Vertical</TableHead>
+                <TableHead className="lg:min-w-40">Company</TableHead>
+                <TableHead>Owner</TableHead>
+                <TableHead>Email and phone</TableHead>
+                <TableHead>Industry</TableHead>
                 <TableHead>Score</TableHead>
                 <TableHead>Status</TableHead>
-                <TableHead>Last Contacted</TableHead>
-                <TableHead className="text-right w-20">Actions</TableHead>
+                <TableHead>Last contacted</TableHead>
+                <TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {prospectsLoading ? (
                 Array.from({ length: 5 }).map((_, i) => (
                   <TableRow key={i} data-testid={`skeleton-row-${i}`}>
-                    {Array.from({ length: 10 }).map((_, j) => (
+                    {Array.from({ length: 9 }).map((_, j) => (
                       <TableCell key={j}><Skeleton className="h-4 w-full" /></TableCell>
                     ))}
                   </TableRow>
                 ))
               ) : filteredProspects?.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={10} className="text-center h-24 text-muted-foreground" data-testid="text-no-prospects">
-                    No prospects found
+                  <TableCell colSpan={9} className="text-center h-24 text-muted-foreground" data-testid="text-no-prospects">
+                    {searchTerm || filterVertical !== "all" || filterScore !== "all" || selectedListId !== "all"
+                      ? "No prospects match. Clear the search or filters to see more."
+                      : "No prospects yet. They appear here after a list is imported or a business search runs."}
                   </TableCell>
                 </TableRow>
               ) : (
@@ -537,49 +481,49 @@ export default function Prospects() {
                     className={selectedIds.has(prospect.id) ? "bg-blue-50/50 dark:bg-blue-950/20" : ""}
                   >
                     <TableCell>
-                      <Checkbox
-                        checked={selectedIds.has(prospect.id)}
-                        onCheckedChange={() => toggleOne(prospect.id)}
-                        aria-label={`Select ${prospect.companyName}`}
-                      />
+                      <label className="flex max-lg:h-11 max-lg:w-11 max-lg:items-center max-lg:justify-center">
+                        <Checkbox
+                          checked={selectedIds.has(prospect.id)}
+                          onCheckedChange={() => toggleOne(prospect.id)}
+                          aria-label={`Select ${prospect.companyName || "this prospect"}`}
+                        />
+                      </label>
                     </TableCell>
                     <TableCell className="font-medium" data-testid={`text-company-${prospect.id}`}>
                       <div className="flex items-center gap-1.5">
-                        {prospect.companyName || "--"}
+                        {prospect.companyName || "Name not recorded"}
                         {(prospect as any).linkedinEnrichedAt && (
-                          <Badge variant="outline" className="text-xs px-1 py-0 h-4 border-blue-200 bg-blue-50 text-blue-700 dark:bg-blue-950/30 dark:text-blue-300" data-testid={`badge-li-${prospect.id}`} title="LinkedIn enriched">Li</Badge>
+                          <Badge variant="outline" className="text-xs border-blue-200 bg-blue-50 text-blue-700 dark:bg-blue-950/30 dark:text-blue-300" data-testid={`badge-li-${prospect.id}`} >LinkedIn checked</Badge>
                         )}
                       </div>
                     </TableCell>
                     <TableCell data-testid={`text-owner-${prospect.id}`}>
-                      {[prospect.ownerFirstName, prospect.ownerLastName].filter(Boolean).join(" ") || <span className="text-muted-foreground text-xs">--</span>}
+                      {[prospect.ownerFirstName, prospect.ownerLastName].filter(Boolean).join(" ") || missing}
                     </TableCell>
-                    <TableCell data-testid={`text-email-${prospect.id}`}>
-                      {prospect.email
-                        ? <EmailLink email={prospect.email} person={{ doNotContact: prospect.status === "do_not_contact" }} className="text-sm" />
-                        : <span className="text-muted-foreground text-xs">--</span>
-                      }
-                    </TableCell>
-                    <TableCell data-testid={`text-phone-${prospect.id}`}>
-                      {prospect.phone
-                        ? <PhoneLink phone={prospect.phone} person={{ doNotContact: prospect.status === "do_not_contact" }} className="text-sm" />
-                        : <span className="text-muted-foreground text-xs">--</span>
-                      }
+                    <TableCell>
+                      <div className="flex flex-col items-start lg:gap-1">
+                        <span data-testid={`text-email-${prospect.id}`}>{prospect.email
+                          ? <EmailLink email={prospect.email} person={{ doNotContact: isBlocked(prospect) }} className="text-sm" />
+                          : <span className="text-muted-foreground">No email</span>}</span>
+                        <span data-testid={`text-phone-${prospect.id}`}>{prospect.phone
+                          ? <PhoneLink phone={prospect.phone} person={{ doNotContact: isBlocked(prospect) }} className="text-sm" />
+                          : <span className="text-muted-foreground">No phone</span>}</span>
+                      </div>
                     </TableCell>
                     <TableCell data-testid={`text-vertical-${prospect.id}`}>
                       {prospect.vertical
-                        ? <Badge variant="outline" className="text-xs px-1.5">{prospect.vertical}</Badge>
-                        : <span className="text-muted-foreground text-xs">--</span>
+                        ? <Badge variant="outline" className="text-xs">{plainLabel(prospect.vertical)}</Badge>
+                        : missing
                       }
                     </TableCell>
                     <TableCell>
-                      <div className="flex flex-col gap-1">
+                      <div className="flex flex-wrap gap-1 lg:flex-col lg:items-start">
                         <Badge
                           variant="outline"
                           className={`no-default-hover-elevate no-default-active-elevate ${getScoreBadgeClass(prospect.score)}`}
                           data-testid={`badge-score-${prospect.id}`}
                         >
-                          {prospect.score || "unqualified"}
+                          {prospect.score ? plainLabel(prospect.score) : "Not scored"}
                         </Badge>
                         {(prospect.score === "hot" || prospect.score === "warm") &&
                           !prospect.phone &&
@@ -589,47 +533,50 @@ export default function Prospects() {
                             className="no-default-hover-elevate no-default-active-elevate text-amber-600 border-amber-400 bg-amber-50 dark:bg-amber-950/30 dark:text-amber-400 dark:border-amber-700 text-xs"
                             data-testid={`badge-not-contactable-${prospect.id}`}
                           >
-                            Not contactable yet
+                            No way to reach yet
                           </Badge>
                         )}
                       </div>
                     </TableCell>
                     <TableCell>
-                      <Badge
-                        variant="outline"
-                        className={`no-default-hover-elevate no-default-active-elevate ${getStatusBadgeClass(prospect.status)}`}
-                        data-testid={`badge-status-${prospect.id}`}
-                      >
-                        {prospect.status || "raw"}
-                      </Badge>
+                      <div className="flex flex-wrap gap-1 lg:flex-col lg:items-start">
+                        <Badge
+                          variant="outline"
+                          className={`no-default-hover-elevate no-default-active-elevate ${getStatusBadgeClass(prospect.status)}`}
+                          data-testid={`badge-status-${prospect.id}`}
+                        >
+                          {statusLabel(prospect.status)}
+                        </Badge>
+                        {prospect.doNotContact && prospect.status !== "do_not_contact" && (
+                          <Badge variant="outline" className={`no-default-hover-elevate no-default-active-elevate ${getStatusBadgeClass("do_not_contact")}`} data-testid={`badge-dnc-${prospect.id}`}>Do not contact</Badge>
+                        )}
+                      </div>
                     </TableCell>
                     <TableCell data-testid={`text-last-contacted-${prospect.id}`}>
-                      {formatDate(prospect.lastContactedAt)}
+                      {prospect.lastContactedAt ? formatBusinessDate(prospect.lastContactedAt) : missing}
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex items-center justify-end gap-1">
-                        <Button
-                          variant="ghost" size="icon"
-                          onClick={() => enrichMutation.mutate(prospect.id)}
-                          disabled={enrichMutation.isPending}
-                          aria-label="Enrich prospect"
-                          data-testid={`button-enrich-${prospect.id}`}
-                          title="Re-enrich"
-                        >
-                          <Sparkles className="h-4 w-4" />
-                        </Button>
                         {prospect.status !== "converted" && !prospect.contactId && (
                           <Button
-                            variant="ghost" size="icon"
+                            variant="outline" className="min-h-11 gap-2 lg:min-h-9 lg:px-3"
                             onClick={() => convertMutation.mutate(prospect.id)}
                             disabled={convertMutation.isPending}
-                            aria-label="Convert to contact"
+                            aria-label={`Convert ${prospect.companyName || "this prospect"} to a contact`}
                             data-testid={`button-convert-${prospect.id}`}
-                            title="Convert to contact"
                           >
-                            <UserPlus className="h-4 w-4" />
+                            <UserPlus className="h-4 w-4 lg:hidden" aria-hidden="true" />Convert
                           </Button>
                         )}
+                        <Button
+                          variant="ghost" className="min-h-11 gap-2 lg:min-h-9 lg:px-3"
+                          onClick={() => enrichMutation.mutate(prospect.id)}
+                          disabled={enrichMutation.isPending}
+                          aria-label={`Queue lookup for ${prospect.companyName || "this prospect"}`}
+                          data-testid={`button-enrich-${prospect.id}`}
+                        >
+                          <Sparkles className="h-4 w-4 lg:hidden" aria-hidden="true" />Queue lookup
+                        </Button>
                       </div>
                     </TableCell>
                   </TableRow>
@@ -641,12 +588,12 @@ export default function Prospects() {
       </Card>
       <nav className="flex flex-wrap items-center justify-between gap-3" aria-label="Source prospect pages" data-testid="prospects-pagination">
         <span className="text-sm text-muted-foreground" data-testid="text-prospects-range">
-          {serverTotal === 0 ? "No matching prospects" : `Showing ${pageStart}–${pageEnd} of ${serverTotal} matching`}
+          {serverTotal === 0 ? "No matching prospects" : `Showing ${pageStart} to ${pageEnd} of ${serverTotal}`}
         </span>
         <div className="flex items-center gap-2">
-          <Button variant="outline" disabled={page <= 0 || prospectsLoading} onClick={() => { setPage(page - 1); setSelectedIds(new Set()); }} data-testid="button-prospects-prev">Previous</Button>
+          <Button variant="outline" className="min-h-11" disabled={page <= 0 || prospectsLoading} onClick={() => { setPage(page - 1); setSelectedIds(new Set()); }} data-testid="button-prospects-prev">Previous</Button>
           <span className="text-sm">Page {page + 1} of {lastPage + 1}</span>
-          <Button variant="outline" disabled={page >= lastPage || prospectsLoading} onClick={() => { setPage(page + 1); setSelectedIds(new Set()); }} data-testid="button-prospects-next">Next</Button>
+          <Button variant="outline" className="min-h-11" disabled={page >= lastPage || prospectsLoading} onClick={() => { setPage(page + 1); setSelectedIds(new Set()); }} data-testid="button-prospects-next">Next</Button>
         </div>
       </nav>
     </div>

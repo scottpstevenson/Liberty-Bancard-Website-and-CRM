@@ -22,7 +22,7 @@ const open=async(role:'admin'|'manager',width:number)=>{
  browser=await privateStage3Browser(h.base,h.sessions.get(role)!.cookie,h.originalFetch,'.local/audit-fixes/global-budget-browser',{realInput:true});
  await browser.call('Emulation.setDeviceMetricsOverride',{width,height:950,deviceScaleFactor:1,mobile:false});
  await browser.navigate('/dashboard/lead-ops?tab=imports');
- await browser.waitFor(/Scheduled Outscraper discovery|Open this page in the desktop layout/);
+ await browser.waitFor(/Scheduled business searches|Open this page in the desktop layout/);
  if((await browser.text()).includes('Open this page in the desktop layout'))await browser.click('[data-testid="button-open-desktop-layout"]');
  await browser.waitFor(/Outscraper budget for the whole CRM/);
  const actor=await h.request(role,'GET','/api/auth/user');
