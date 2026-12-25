@@ -1,17 +1,24 @@
-import { useState } from "react";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useState, type ReactNode } from "react";
+import { useMutation } from "@tanstack/react-query";
 import { Link } from "wouter";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Loader2, Zap, Package, Workflow, ChevronDown, ChevronRight, Mail, MessageSquare, Clock, ListChecks, Bell, FileText, Tag, Shield, ArrowRight, ExternalLink, Sparkles, Play, BarChart3, Route, Ticket, Brain, FileSearch, Activity, CheckCircle2, AlertCircle, Pause, RefreshCw, AlertTriangle, DollarSign, Power } from "lucide-react";
-import { apiRequest, queryClient } from "@/lib/queryClient";
-import { useToast } from "@/hooks/use-toast";
+import { formatBusinessDateTime, formatMoney, plural } from "@shared/crm-format";
+import type { CollateralPacket, Workflow as WorkflowType, MessageTemplate } from "@shared/schema";
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
+import { CrmDataState, CrmPage, CrmPageHeader } from "@/components/crm/CrmPresentation";
+import { RecordEditDrawer } from "@/components/crm/RecordEditDrawer";
 import { WorkflowSmsStepEditor, type WorkflowSmsStepTarget } from "@/components/dashboard/WorkflowSmsStepEditor";
 import { WorkflowEmailStepEditor, type WorkflowEmailStepTarget } from "@/components/dashboard/WorkflowEmailStepEditor";
-import type { CollateralPacket, Workflow as WorkflowType, MessageTemplate } from "@shared/schema";
+import { TechnicalSection } from "@/components/operator/StatusSummary";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { useAuth } from "@/hooks/use-auth";
+import { useCrmQuery } from "@/hooks/use-crm-query";
+import { useToast } from "@/hooks/use-toast";
+import { countText, plainLabel } from "@/lib/plain-label";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { requestProblem } from "@/lib/request-problem";
 
 interface AIAction {
   key: string;
@@ -41,483 +48,142 @@ interface CommandCenterData {
   killSwitch: KillSwitchState;
 }
 
-function formatRelativeTime(dateStr: string | null): string {
-  if (!dateStr) return "Never";
-  const now = Date.now();
-  const then = new Date(dateStr).getTime();
-  const diffMs = now - then;
-  if (diffMs < 0) return "Just now";
-  const seconds = Math.floor(diffMs / 1000);
-  if (seconds < 60) return "Just now";
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes} minute${minutes !== 1 ? "s" : ""} ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} hour${hours !== 1 ? "s" : ""} ago`;
-  const days = Math.floor(hours / 24);
-  if (days < 30) return `${days} day${days !== 1 ? "s" : ""} ago`;
-  const months = Math.floor(days / 30);
-  return `${months} month${months !== 1 ? "s" : ""} ago`;
+const COMMAND_CENTER = "/api/ai/command-center";
+type AiJob = { label: string; text: string; endpoint?: string; when?: string; question?: string };
+const AI_JOBS: Record<string, AiJob> = {
+  generate_tasks: { label: "Suggest tasks", text: "Creates follow-up tasks for quiet deals, late tickets and overdue work.", endpoint: "/api/ai/generate-tasks" },
+  auto_progress: { label: "Move deals forward", text: "Moves a deal to its next stage when the paperwork for this one is done.", endpoint: "/api/ai/auto-progress-deals", question: "Deals that are ready move to their next stage now. Any stage rule that is on can then create tasks." },
+  route_prospects: { label: "Assign new leads", text: "Gives up to 50 unassigned leads an owner.", endpoint: "/api/ai/route-prospects-bulk", question: "Up to 50 leads without an owner are assigned now." },
+  insights: { label: "Business summary", text: "Writes three to five suggestions from today's numbers. Uses paid AI.", endpoint: "/api/ai/insights" },
+  classify_tickets: { label: "Sort new tickets", text: "Sets the topic and urgency of a ticket.", when: "Runs when a ticket arrives" },
+  statement_analysis: { label: "Read statements", text: "Reads the fees on a merchant's statement.", when: "Runs when a statement is uploaded" },
+};
+const AI_HEALTH: Record<string, string> = {
+  not_configured: "AI is not connected. Everything else in the CRM works without it.",
+  credential_error: "The AI account did not accept the CRM's sign-in in the last day. Ask your administrator to renew it.",
+  quota_exceeded: "The AI account reached its usage limit in the last day. AI work may fail until it resets.",
+};
+
+function resultText(data: any): string {
+  if (typeof data?.reason === "string") return data.reason;
+  if (typeof data?.generated === "number") return `${plural(data.generated, "task")} created.`;
+  if (typeof data?.routed === "number") return `${plural(data.routed, "lead")} assigned.`;
+  if (typeof data?.progressed === "number") return `${plural(data.progressed, "deal")} moved.`;
+  return "Done.";
 }
 
-const AI_ACTION_ICONS: Record<string, typeof Sparkles> = {
-  generate_tasks: ListChecks,
-  auto_progress: BarChart3,
-  route_prospects: Route,
-  classify_tickets: Ticket,
-  insights: Brain,
-  statement_analysis: FileSearch,
-};
+function Section({ title, description, action, children }: { title: string; description?: ReactNode; action?: ReactNode; children: ReactNode }) {
+  return <section className="space-y-3">
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="min-w-0"><h2 className="text-lg font-semibold">{title}</h2>{description && <p className="text-sm text-muted-foreground">{description}</p>}</div>
+      {action}
+    </div>
+    {children}
+  </section>;
+}
 
-const AI_ACTION_ENDPOINTS: Record<string, string | null> = {
-  generate_tasks: "/api/ai/generate-tasks",
-  auto_progress: "/api/ai/auto-progress-deals",
-  route_prospects: "/api/ai/route-prospects-bulk",
-  classify_tickets: null,
-  insights: "/api/ai/insights",
-  statement_analysis: null,
-};
-
-function AICommandCenter() {
+function AiControls() {
   const { toast } = useToast();
-  const [runningAction, setRunningAction] = useState<string | null>(null);
-  const [runningAll, setRunningAll] = useState(false);
-  const [showResumeDialog, setShowResumeDialog] = useState(false);
-  const [capInput, setCapInput] = useState<string>("");
-  const [editingCap, setEditingCap] = useState(false);
+  const isAdmin = useAuth().user?.role === "admin";
+  const [asking, setAsking] = useState<string | null>(null);
+  const [capOpen, setCapOpen] = useState(false);
+  const [capInput, setCapInput] = useState("");
+  const [capProblem, setCapProblem] = useState("");
+  const [insights, setInsights] = useState<string | null>(null);
+  const { data, isLoading, isError, refetch } = useCrmQuery<CommandCenterData>({ queryKey: [COMMAND_CENTER] });
+  const refresh = () => queryClient.invalidateQueries({ queryKey: [COMMAND_CENTER] });
 
-  const { data: commandCenter, isLoading: commandCenterLoading } = useQuery<CommandCenterData>({
-    queryKey: ["/api/ai/command-center"],
+  const pause = useMutation({
+    mutationFn: async (paused: boolean) => (await apiRequest("POST", `/api/ai/kill-switch/${paused ? "pause" : "resume"}`)).json(),
+    onSuccess: (_result, paused) => { setAsking(null); refresh(); toast({ title: paused ? "AI paused" : "AI resumed" }); },
+  });
+  const cap = useMutation({
+    mutationFn: async (capDollars: number | null) => (await apiRequest("POST", "/api/ai/kill-switch/spend-cap", { capDollars })).json(),
+    onSuccess: (_result, capDollars) => { setCapOpen(false); refresh(); toast({ title: capDollars === null ? "Daily limit removed" : "Daily limit saved" }); },
+    onError: (error: Error) => setCapProblem(requestProblem(error, "The limit was not saved. Try again.")),
+  });
+  const run = useMutation({
+    mutationFn: async (key: string) => (await apiRequest("POST", AI_JOBS[key].endpoint!, key === "route_prospects" ? {} : undefined)).json(),
+    onSuccess: (result, key) => {
+      refresh(); setAsking(null);
+      // An AI account problem comes back as a normal answer with an error inside it.
+      if (result?.error) return toast({ title: `${AI_JOBS[key].label} did not finish`, description: AI_HEALTH[result.errorType === "quota" ? "quota_exceeded" : result.errorType === "credential" ? "credential_error" : ""] ?? "AI is not available right now. Try again later.", variant: "destructive" });
+      if (typeof result?.insights === "string") return setInsights(result.insights);
+      toast({ title: `${AI_JOBS[key].label} finished`, description: resultText(result) });
+    },
+    onError: (error: Error, key) => { setAsking(null); toast({ title: `${AI_JOBS[key].label} did not finish`, description: requestProblem(error, "AI could not be reached. Try again later."), variant: "destructive" }); },
   });
 
-  const pauseMutation = useMutation({
-    mutationFn: async () => {
-      const res = await apiRequest("POST", "/api/ai/kill-switch/pause");
-      return res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/ai/command-center"] });
-      toast({ title: "AI Paused", description: "All AI operations have been halted immediately." });
-    },
-    onError: (err: Error) => {
-      toast({ title: "Failed to pause AI", description: err.message, variant: "destructive" });
-    },
-  });
+  if (isLoading) return <Section title="AI"><CrmDataState state="loading" message="Loading AI controls…" /></Section>;
+  if (isError || !data) return <Section title="AI"><CrmDataState state="unavailable" message="The AI controls could not be read, so it is not known whether AI is running. Try again." onRetry={() => void refetch()} /></Section>;
 
-  const resumeMutation = useMutation({
-    mutationFn: async () => {
-      const res = await apiRequest("POST", "/api/ai/kill-switch/resume");
-      if (res.status === 409) {
-        const body = await res.json();
-        throw new Error(body.message ?? "Cannot resume while spend cap is still exceeded.");
-      }
-      return res.json();
-    },
-    onSuccess: () => {
-      setShowResumeDialog(false);
-      queryClient.invalidateQueries({ queryKey: ["/api/ai/command-center"] });
-      toast({ title: "AI Resumed", description: "AI operations are now active again." });
-    },
-    onError: (err: Error) => {
-      setShowResumeDialog(false);
-      toast({ title: "Cannot Resume AI", description: err.message, variant: "destructive" });
-    },
-  });
-
-  const spendCapMutation = useMutation({
-    mutationFn: async (capDollars: number | null) => {
-      const res = await apiRequest("POST", "/api/ai/kill-switch/spend-cap", { capDollars });
-      return res.json();
-    },
-    onSuccess: () => {
-      setEditingCap(false);
-      queryClient.invalidateQueries({ queryKey: ["/api/ai/command-center"] });
-      toast({ title: "Spend cap saved", description: "Daily AI spend cap updated." });
-    },
-    onError: (err: Error) => {
-      toast({ title: "Failed to save cap", description: err.message, variant: "destructive" });
-    },
-  });
-
-  const runActionMutation = useMutation({
-    mutationFn: async (actionKey: string) => {
-      const endpoint = AI_ACTION_ENDPOINTS[actionKey];
-      if (!endpoint) return null;
-      const res = await apiRequest("POST", endpoint, actionKey === "route_prospects" ? {} : undefined);
-      return res.json();
-    },
-    onSuccess: (data, actionKey) => {
-      queryClient.invalidateQueries({ queryKey: ["/api/ai/command-center"] });
-      const label = commandCenter?.aiActions.find(a => a.key === actionKey)?.label || actionKey;
-
-      // Credential / quota error returned as structured 200 (not a thrown HTTP error)
-      if (data?.error && data?.message) {
-        toast({
-          title: data.errorType === "credential" ? "AI Credentials Issue" : data.errorType === "quota" ? "AI Quota Exceeded" : "AI Unavailable",
-          description: data.message,
-          variant: "destructive",
-        });
-        return;
-      }
-
-      if (data?.reason) {
-        toast({
-          title: "No Action Taken",
-          description: `${label}: ${data.reason}`,
-        });
-        return;
-      }
-
-      const countLabel = data?.generated !== undefined
-        ? `${data.generated} task${data.generated === 1 ? "" : "s"} generated`
-        : data?.routed !== undefined
-        ? `${data.routed} prospect${data.routed === 1 ? "" : "s"} routed`
-        : data?.progressed !== undefined
-        ? `${data.progressed} deal${data.progressed === 1 ? "" : "s"} progressed`
-        : undefined;
-
-      toast({
-        title: "AI Action Complete",
-        description: countLabel ? `${label}: ${countLabel}` : `Successfully ran ${label}`,
-      });
-    },
-    onError: (error: Error) => {
-      toast({
-        title: "Action Failed",
-        description: error.message,
-        variant: "destructive",
-      });
-    },
-  });
-
-  const handleRunAction = async (actionKey: string) => {
-    setRunningAction(actionKey);
-    try {
-      await runActionMutation.mutateAsync(actionKey);
-    } finally {
-      setRunningAction(null);
-    }
-  };
-
-  const handleRunAll = async () => {
-    setRunningAll(true);
-    try {
-      const [tasksRes, progressRes] = await Promise.all([
-        apiRequest("POST", "/api/ai/generate-tasks"),
-        apiRequest("POST", "/api/ai/auto-progress-deals"),
-      ]);
-      const [tasksData, progressData] = await Promise.all([tasksRes.json(), progressRes.json()]);
-
-      queryClient.invalidateQueries({ queryKey: ["/api/ai/command-center"] });
-
-      // Surface any structured credential/quota errors returned as 200
-      const aiError = (tasksData?.error && tasksData) || (progressData?.error && progressData);
-      if (aiError) {
-        toast({
-          title: aiError.errorType === "credential" ? "AI Credentials Issue" : aiError.errorType === "quota" ? "AI Quota Exceeded" : "AI Unavailable",
-          description: aiError.message || "One or more AI operations could not complete.",
-          variant: "destructive",
-        });
-        return;
-      }
-
-      toast({
-        title: "All AI Operations Complete",
-        description: "Successfully ran task generation and deal auto-progression.",
-      });
-    } catch (error: any) {
-      toast({
-        title: "Run All Failed",
-        description: error.message || "An error occurred",
-        variant: "destructive",
-      });
-    } finally {
-      setRunningAll(false);
-    }
-  };
-
-  if (commandCenterLoading) {
-    return (
-      <Card data-testid="card-ai-command-center">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Sparkles className="w-5 h-5" />
-            AI Command Center
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="flex items-center justify-center h-32">
-            <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
-          </div>
-        </CardContent>
-      </Card>
-    );
-  }
-
-  const aiActions = commandCenter?.aiActions || [];
-  const workflowStats = commandCenter?.workflowStats || { totalRuns: 0, last24h: 0 };
-  const health = commandCenter?.health;
-  const isUnhealthy = health && health.status !== "healthy";
-  const killSwitch = commandCenter?.killSwitch;
-  const isPaused = killSwitch?.paused ?? false;
-  const dailySpendDollars = ((killSwitch?.dailySpendCents ?? 0) / 100).toFixed(2);
-  const spendCapDollars = killSwitch?.spendCapCents != null ? (killSwitch.spendCapCents / 100).toFixed(2) : null;
-  const pauseReasonLabel =
-    killSwitch?.pausedReason === "daily_spend_cap"
-      ? "Auto-paused: daily spend cap reached"
-      : "Manually paused by admin";
-
+  const { paused, pausedReason, dailySpendCents, spendCapCents } = data.killSwitch;
+  const job = asking ? AI_JOBS[asking] : undefined;
+  const health = data.health && data.health.status !== "healthy" ? AI_HEALTH[data.health.status] : null;
   return (
-    <>
-    {/* Resume confirmation dialog */}
-    <Dialog open={showResumeDialog} onOpenChange={setShowResumeDialog}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Resume AI Operations?</DialogTitle>
-          <DialogDescription>
-            This will re-enable all AI calls — proposals, advisor, executive snapshots, and scheduled AI ops.
-            Only resume if you are confident the issue that caused the pause has been resolved.
-          </DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => setShowResumeDialog(false)}>Cancel</Button>
-          <Button
-            onClick={() => resumeMutation.mutate()}
-            disabled={resumeMutation.isPending}
-            data-testid="button-confirm-resume-ai"
-          >
-            {resumeMutation.isPending && <Loader2 className="w-4 h-4 animate-spin mr-2" />}
-            Yes, Resume AI
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-
-    <Card data-testid="card-ai-command-center">
-      {isPaused && (
-        <div className="flex items-center gap-3 px-6 py-3 bg-destructive/10 border-b border-destructive/20 rounded-t-lg" data-testid="banner-ai-paused">
-          <AlertTriangle className="w-5 h-5 text-destructive shrink-0" />
-          <div className="flex-1 min-w-0">
-            <span className="text-sm font-semibold text-destructive">AI Operations Paused — </span>
-            <span className="text-sm text-destructive/80">{pauseReasonLabel}</span>
-          </div>
-          <Button
-            size="sm"
-            variant="outline"
-            className="border-destructive/40 text-destructive hover:bg-destructive/10 shrink-0"
-            onClick={() => setShowResumeDialog(true)}
-            disabled={resumeMutation.isPending}
-            data-testid="button-resume-ai-banner"
-          >
-            <Power className="w-3 h-3 mr-1" />
-            Resume AI
-          </Button>
+    <Section title={paused ? "AI is paused" : "AI is on"}
+      description={paused ? pausedReason === "daily_spend_cap" ? "It stopped by itself because today's spending limit was reached." : "An administrator paused it. Nothing in the CRM uses AI until it is resumed." : "Pause it to stop all AI work in the CRM straight away."}
+      action={isAdmin && (paused
+        ? <Button className="min-h-11" onClick={() => { pause.reset(); setAsking("resume"); }} data-testid="button-resume-ai">Resume AI</Button>
+        : <Button variant="outline" className="min-h-11" onClick={() => { pause.reset(); setAsking("pause"); }} data-testid="button-pause-ai">Pause AI</Button>)}>
+      <div className="rounded-lg border bg-card" data-testid="card-ai-command-center">
+        {health && <p role="status" className="border-b px-4 py-3 text-sm" data-testid="ai-health-banner">{health}</p>}
+        <div className="flex flex-wrap items-center justify-between gap-x-6 border-b px-4 py-2 text-sm" data-testid="kill-switch-spend-panel">
+          <p>Spent today: <span className="font-semibold tabular-nums" data-testid="text-daily-spend">{formatMoney(dailySpendCents / 100, { cents: true })}</span>. Daily limit: <span className="font-semibold tabular-nums" data-testid="text-spend-cap">{spendCapCents == null ? "none" : formatMoney(spendCapCents / 100, { cents: true })}</span></p>
+          {isAdmin && <Button variant="outline" className="min-h-11" onClick={() => { setCapProblem(""); setCapInput(spendCapCents == null ? "" : (spendCapCents / 100).toFixed(2)); setCapOpen(true); }} data-testid="button-edit-spend-cap">Change limit</Button>}
         </div>
-      )}
-      <CardHeader className="flex flex-row items-center justify-between gap-3 flex-wrap">
-        <div>
-          <CardTitle className="flex items-center gap-2">
-            <Sparkles className="w-5 h-5" />
-            AI Command Center
-          </CardTitle>
-          <p className="text-sm text-muted-foreground mt-1">Run or pause AI-driven actions (task generation, deal auto-progress, prospect routing) and control the daily AI spend cap.</p>
-        </div>
-        <div className="flex items-center gap-3 flex-wrap">
-          <div className="flex items-center gap-2 text-sm text-muted-foreground" data-testid="text-workflow-stats">
-            <Badge variant="secondary">{workflowStats.totalRuns} total runs</Badge>
-            <Badge variant="outline">{workflowStats.last24h} last 24h</Badge>
-          </div>
-          {!isPaused && (
-            <Button
-              onClick={handleRunAll}
-              disabled={runningAll}
-              data-testid="button-run-all-ai"
-            >
-              {runningAll ? (
-                <Loader2 className="w-4 h-4 animate-spin mr-2" />
-              ) : (
-                <Play className="w-4 h-4 mr-2" />
-              )}
-              Run All AI Operations
-            </Button>
-          )}
-          {isPaused ? (
-            <Button
-              variant="outline"
-              className="border-destructive/40 text-destructive hover:bg-destructive/10"
-              onClick={() => setShowResumeDialog(true)}
-              disabled={resumeMutation.isPending}
-              data-testid="button-resume-ai"
-            >
-              <Power className="w-4 h-4 mr-2" />
-              Resume AI
-            </Button>
-          ) : (
-            <Button
-              variant="destructive"
-              onClick={() => pauseMutation.mutate()}
-              disabled={pauseMutation.isPending}
-              data-testid="button-pause-ai"
-            >
-              {pauseMutation.isPending ? (
-                <Loader2 className="w-4 h-4 animate-spin mr-2" />
-              ) : (
-                <Pause className="w-4 h-4 mr-2" />
-              )}
-              Pause All AI
-            </Button>
-          )}
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-5">
-        {/* Kill switch spend cap row */}
-        <div className="flex items-center gap-4 p-3 rounded-lg bg-muted/50 border flex-wrap" data-testid="kill-switch-spend-panel">
-          <DollarSign className="w-4 h-4 text-muted-foreground shrink-0" />
-          <div className="flex items-center gap-2 text-sm flex-1 flex-wrap">
-            <span className="text-muted-foreground">Today's AI spend:</span>
-            <span className="font-semibold" data-testid="text-daily-spend">${dailySpendDollars}</span>
-            <span className="text-muted-foreground mx-2">·</span>
-            <span className="text-muted-foreground">Daily cap:</span>
-            {editingCap ? (
-              <form
-                className="flex items-center gap-2"
-                onSubmit={e => {
-                  e.preventDefault();
-                  const val = parseFloat(capInput);
-                  spendCapMutation.mutate(isNaN(val) ? null : val);
-                }}
-              >
-                <Input
-                  autoFocus
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  placeholder="e.g. 5.00"
-                  className="w-28 h-7 text-sm"
-                  value={capInput}
-                  onChange={e => setCapInput(e.target.value)}
-                  data-testid="input-spend-cap"
-                />
-                <Button type="submit" size="sm" className="h-7" disabled={spendCapMutation.isPending}>
-                  {spendCapMutation.isPending ? <Loader2 className="w-3 h-3 animate-spin" /> : "Save"}
-                </Button>
-                <Button type="button" size="sm" variant="ghost" className="h-7" onClick={() => setEditingCap(false)}>
-                  Cancel
-                </Button>
-                {spendCapDollars && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    className="h-7 text-destructive"
-                    onClick={() => spendCapMutation.mutate(null)}
-                    disabled={spendCapMutation.isPending}
-                  >
-                    Remove cap
-                  </Button>
-                )}
-              </form>
-            ) : (
-              <>
-                <span className="font-semibold" data-testid="text-spend-cap">
-                  {spendCapDollars ? `$${spendCapDollars}` : "None"}
-                </span>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="h-6 px-2 text-xs"
-                  onClick={() => {
-                    setCapInput(spendCapDollars ?? "");
-                    setEditingCap(true);
-                  }}
-                  data-testid="button-edit-spend-cap"
-                >
-                  Edit
-                </Button>
-              </>
-            )}
-          </div>
-        </div>
-        {isUnhealthy && health?.message && (
-          <div
-            className="flex items-start gap-3 rounded-md border border-yellow-200 bg-yellow-50 dark:border-yellow-900 dark:bg-yellow-950/40 px-4 py-3 text-sm text-yellow-800 dark:text-yellow-300"
-            data-testid="ai-health-banner"
-          >
-            <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
-            <div>
-              <span className="font-semibold mr-1">
-                {health.status === "not_configured" && "AI Not Configured —"}
-                {health.status === "credential_error" && "AI Credentials Invalid —"}
-                {health.status === "quota_exceeded" && "AI Quota Exceeded —"}
-              </span>
-              {health.message}
-            </div>
-          </div>
-        )}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3" data-testid="ai-actions-grid">
-          {aiActions.map((action) => {
-            const Icon = AI_ACTION_ICONS[action.key] || Sparkles;
-            const endpoint = AI_ACTION_ENDPOINTS[action.key];
-            const isRunning = runningAction === action.key;
-            const noEndpoint = endpoint === null;
-
-            return (
-              <Card key={action.key} className="overflow-visible" data-testid={`card-ai-action-${action.key}`}>
-                <div className="p-4 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
-                        <Icon className="w-4 h-4 text-primary" />
-                      </div>
-                      <span className="text-sm font-medium truncate">{action.label}</span>
-                    </div>
-                    {noEndpoint ? (
-                      <Badge variant="outline" className="shrink-0" data-testid={`badge-auto-${action.key}`}>
-                        {action.key === "classify_tickets" ? "Auto" : "On Upload"}
-                      </Badge>
-                    ) : (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => handleRunAction(action.key)}
-                        disabled={isRunning || runningAll}
-                        data-testid={`button-run-${action.key}`}
-                      >
-                        {isRunning ? (
-                          <Loader2 className="w-3 h-3 animate-spin" />
-                        ) : (
-                          "Run Now"
-                        )}
-                      </Button>
-                    )}
-                  </div>
-                  <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                    <span data-testid={`text-runs-${action.key}`}>{action.totalRuns} runs</span>
-                    <span data-testid={`text-last-run-${action.key}`}>{formatRelativeTime(action.lastRun)}</span>
-                  </div>
-                </div>
-              </Card>
-            );
+        <ul className="divide-y" data-testid="ai-actions-grid">
+          {data.aiActions.map((action) => {
+            const item = AI_JOBS[action.key] ?? { label: action.label, text: "" };
+            return <li key={action.key} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-2.5 text-sm" data-testid={`card-ai-action-${action.key}`}>
+              <div className="min-w-0 flex-1 basis-48">
+                <p className="font-medium">{item.label}</p>
+                <p className="text-muted-foreground">{item.text}</p>
+                <p className="text-muted-foreground"><span data-testid={`text-runs-${action.key}`}>{action.totalRuns ? `Ran ${plural(action.totalRuns, "time")}` : "Has not run yet"}</span>{action.lastRun && <>, last on <span data-testid={`text-last-run-${action.key}`}>{formatBusinessDateTime(action.lastRun)}</span></>}</p>
+              </div>
+              {item.endpoint
+                ? <Button variant="outline" className="min-h-11" disabled={paused || run.isPending} aria-label={`Run: ${item.label}`} onClick={() => item.question ? setAsking(action.key) : run.mutate(action.key)} data-testid={`button-run-${action.key}`}>{run.isPending && run.variables === action.key ? "Running…" : "Run now"}</Button>
+                : item.when && <span className="text-muted-foreground" data-testid={`badge-auto-${action.key}`}>{item.when}</span>}
+            </li>;
           })}
-        </div>
-      </CardContent>
-    </Card>
-    </>
+        </ul>
+      </div>
+
+      <ConfirmDialog open={asking === "pause"} title="Pause all AI?" description="Suggestions, statement reading and written summaries stop straight away for everyone, until an administrator resumes them." confirmLabel="Pause AI"
+        busy={pause.isPending} problem={pause.isError ? requestProblem(pause.error, "AI was not paused. Try again.") : undefined} onClose={() => setAsking(null)} onConfirm={() => pause.mutate(true)} testId="dialog-pause-ai" />
+      <ConfirmDialog open={asking === "resume"} title="Resume AI?" description="All AI work starts again, including scheduled work, and counts toward today's spending. Resume only when the reason it was paused is dealt with." confirmLabel="Resume AI"
+        busy={pause.isPending} problem={pause.isError ? requestProblem(pause.error, "AI was not resumed. If today's limit is still reached, raise the limit first.") : undefined} onClose={() => setAsking(null)} onConfirm={() => pause.mutate(false)} testId="dialog-resume-ai" />
+      <ConfirmDialog open={Boolean(job?.question)} title={`${job?.label ?? "Run"} now?`} description={job?.question ?? ""} confirmLabel={job?.label ?? "Run"}
+        busy={run.isPending} onClose={() => setAsking(null)} onConfirm={() => asking && run.mutate(asking)} testId="dialog-run-ai" />
+      <RecordEditDrawer open={capOpen} onOpenChange={setCapOpen} title="Daily AI spending limit" description="AI pauses by itself for the rest of the day when this is reached." saving={cap.isPending} submitLabel="Save limit" submitTestId="button-save-spend-cap"
+        dirty={capInput !== (spendCapCents == null ? "" : (spendCapCents / 100).toFixed(2))}
+        extraActions={spendCapCents != null && <Button type="button" variant="ghost" className="min-h-11" disabled={cap.isPending} onClick={() => cap.mutate(null)} data-testid="button-remove-spend-cap">Remove limit</Button>}
+        onSubmit={() => {
+          const dollars = Number(capInput);
+          if (!capInput.trim() || !Number.isFinite(dollars) || dollars < 0 || dollars > 100_000) return setCapProblem("Enter an amount from 0 to 100,000.");
+          setCapProblem(""); cap.mutate(dollars);
+        }}>
+        <div className="space-y-1"><Label htmlFor="ai-cap">Limit in dollars</Label><Input id="ai-cap" className="min-h-11" inputMode="decimal" value={capInput} onChange={(e) => { setCapProblem(""); setCapInput(e.target.value); }} data-testid="input-spend-cap" /></div>
+        {capProblem && <p role="alert" className="text-sm text-destructive">{capProblem}</p>}
+      </RecordEditDrawer>
+      <RecordEditDrawer open={insights !== null} onOpenChange={(open) => { if (!open) setInsights(null); }} title="Business summary" description="Written by AI from today's numbers. Check it before acting on it." cancelLabel="Close" testId="drawer-ai-insights">
+        <p className="whitespace-pre-wrap text-sm">{insights?.replaceAll("**", "")}</p>
+      </RecordEditDrawer>
+    </Section>
   );
 }
 
-const ACTION_LABELS: Record<string, { label: string; icon: typeof Mail }> = {
-  send_ghl_email: { label: "Send Email", icon: Mail },
-  send_ghl_sms: { label: "Send SMS", icon: MessageSquare },
-  send_packet: { label: "Send Packet", icon: Package },
-  create_task: { label: "Create Task", icon: ListChecks },
-  send_notification: { label: "Internal Notification", icon: Bell },
-  update_deal: { label: "Update Deal", icon: FileText },
-  update_contact_tags: { label: "Update Tags", icon: Tag },
-  generate_proposal: { label: "Generate Proposal", icon: FileText },
-  request_review: { label: "Request Review", icon: Shield },
-  create_audit_log: { label: "Audit Log", icon: Shield },
-  wait: { label: "Wait / Delay", icon: Clock },
+const ACTION_LABELS: Record<string, string> = {
+  send_ghl_email: "Send an email", send_ghl_sms: "Send a text message", send_packet: "Send a sales packet", create_task: "Create a task",
+  send_notification: "Notify staff", update_deal: "Update the deal", update_contact_tags: "Change contact tags", generate_proposal: "Prepare a proposal",
+  request_review: "Ask for a review", create_audit_log: "Write to the audit log", wait: "Wait",
 };
+const TRIGGER_LABELS: Record<string, string> = {
+  contact_created: "A contact is added", deal_created: "A deal is added", deal_stage_changed: "A deal changes stage", ticket_created: "A support ticket is opened", form_submitted: "A website form is sent in",
+  deal_sla_breach: "A deal misses its response time", ticket_sla_breach: "A ticket misses its response time", go_live_milestone: "A merchant reaches a go-live step",
+  scheduled: "On a schedule", manual: "Only when someone presses Run", application_reminder: "An application reminder is due", inbound_message: "A message arrives",
+};
+const RUN_STATUS: Record<string, string> = { running: "Running", waiting: "Waiting for its next step", completed: "Finished", failed: "Did not finish", blocked: "Blocked" };
 
 function stripHtml(html: string): string {
   const div = document.createElement("div");
@@ -525,359 +191,76 @@ function stripHtml(html: string): string {
   return div.textContent || div.innerText || "";
 }
 
-function formatHours(hours: number): string {
-  if (hours < 1) return `${Math.round(hours * 60)} minutes`;
-  if (hours < 24) return `${hours} hour${hours !== 1 ? "s" : ""}`;
-  const days = Math.round(hours / 24);
-  return `${days} day${days !== 1 ? "s" : ""}`;
+const hoursText = (hours: number) => hours < 1 ? plural(Math.round(hours * 60), "minute") : hours < 24 ? plural(hours, "hour") : plural(Math.round(hours / 24), "day");
+
+/** A row that opens to show what is inside it. The contents mount only once opened. */
+function Expandable({ title, note, testId, toggleTestId, children }: { title: ReactNode; note: ReactNode; testId: string; toggleTestId: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return <li data-testid={testId}><details onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <summary className="min-h-11 cursor-pointer px-4 py-2.5 text-sm" data-testid={toggleTestId}><span className="font-medium">{title}</span><span className="block pl-4 text-muted-foreground">{note}</span></summary>
+    {open && <div className="space-y-3 px-4 pb-4 pl-8 text-sm">{children}</div>}
+  </details></li>;
 }
 
-function ActionDetail({ action, index, onEditEmail, onEditSms }: { action: any; index: number; onEditEmail?: () => void; onEditSms?: () => void }) {
-  const config = ACTION_LABELS[action.type] || { label: action.type, icon: ArrowRight };
-  const Icon = config.icon;
-
-  return (
-    <div className="flex gap-3 py-3" data-testid={`action-detail-${index}`}>
-      <div className="flex flex-col items-center shrink-0">
-        <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center">
-          <Icon className="w-4 h-4 text-primary" />
-        </div>
-        <div className="w-px flex-1 bg-border mt-1" />
-      </div>
-      <div className="flex-1 min-w-0 pb-2">
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-sm font-medium">{config.label}</span>
-          <Badge variant="outline" className="text-xs">{`Step ${index + 1}`}</Badge>
-        </div>
-
-        {action.type === "wait" && (
-          <p className="text-sm text-muted-foreground mt-1">
-            Wait {formatHours(action.hours)} before next step
-          </p>
-        )}
-
-        {action.type === "send_ghl_email" && (
-          <div className="mt-2 space-y-1">
-            {action.subject && (
-              <p className="text-sm"><span className="text-muted-foreground">Subject:</span> {action.subject}</p>
-            )}
-            <div className="text-sm text-muted-foreground bg-muted/50 rounded-md p-3 mt-1 whitespace-pre-wrap" data-testid={`action-email-body-${index}`}>
-              {stripHtml(action.body || "")}
-            </div>
-            {onEditEmail && !action.templateId && (
-              <Button variant="outline" size="sm" className="mt-2" onClick={onEditEmail} data-testid={`button-edit-email-wording-${index}`}>
-                Edit wording
-              </Button>
-            )}
-            {action.templateId && (
-              <p className="text-xs text-muted-foreground mt-1">Sends a stored template. Edit its wording from the message templates.</p>
-            )}
-          </div>
-        )}
-
-        {action.type === "send_ghl_sms" && (
-          <div className="mt-2">
-            <div className="text-sm text-muted-foreground bg-muted/50 rounded-md p-3 whitespace-pre-wrap" data-testid={`action-sms-body-${index}`}>
-              {action.body || ""}
-            </div>
-            {onEditSms && !action.templateId && (
-              <Button variant="outline" size="sm" className="mt-2" onClick={onEditSms} data-testid={`button-edit-sms-wording-${index}`}>
-                Edit wording
-              </Button>
-            )}
-            {action.templateId && (
-              <p className="text-xs text-muted-foreground mt-1">Sends a stored template. Edit its wording from the message templates.</p>
-            )}
-          </div>
-        )}
-
-        {action.type === "create_task" && (
-          <div className="mt-1 space-y-1">
-            <p className="text-sm">{action.title}</p>
-            <div className="flex items-center gap-2 flex-wrap">
-              {action.dueHours != null && <Badge variant="secondary" className="text-xs">Due: {formatHours(action.dueHours)}</Badge>}
-              {action.priority && <Badge variant="secondary" className="text-xs">Priority: {action.priority}</Badge>}
-              {action.assignedTo && <Badge variant="secondary" className="text-xs">Assigned: {action.assignedTo}</Badge>}
-            </div>
-          </div>
-        )}
-
-        {action.type === "send_notification" && (
-          <div className="mt-1 space-y-1">
-            <p className="text-sm">{action.title}</p>
-            <p className="text-sm text-muted-foreground">{action.message}</p>
-            {action.channel && <Badge variant="secondary" className="text-xs">Channel: {action.channel}</Badge>}
-          </div>
-        )}
-
-        {action.type === "update_deal" && (
-          <div className="mt-1 space-y-1">
-            {action.stage && <p className="text-sm"><span className="text-muted-foreground">Move to stage:</span> {action.stage}</p>}
-            {action.notes && <p className="text-sm text-muted-foreground">{action.notes}</p>}
-          </div>
-        )}
-
-        {action.type === "update_contact_tags" && (
-          <div className="mt-1 flex items-center gap-1 flex-wrap">
-            {action.addTags?.map((tag: string) => (
-              <Badge key={tag} variant="secondary" className="text-xs">+{tag}</Badge>
-            ))}
-            {action.removeTags?.map((tag: string) => (
-              <Badge key={tag} variant="destructive" className="text-xs">-{tag}</Badge>
-            ))}
-          </div>
-        )}
-
-        {action.type === "request_review" && (
-          <p className="text-sm text-muted-foreground mt-1">Request a Google review from the merchant</p>
-        )}
-
-        {action.type === "create_audit_log" && (
-          <p className="text-sm text-muted-foreground mt-1">Log: {action.logAction}</p>
-        )}
-
-        {action.type === "send_packet" && (
-          <p className="text-sm text-muted-foreground mt-1">Auto-select and send matching collateral packet based on deal offer path/vertical</p>
-        )}
-
-        {action.type === "generate_proposal" && (
-          <p className="text-sm text-muted-foreground mt-1">Generate a statement analysis proposal for the merchant</p>
-        )}
-      </div>
-    </div>
-  );
+function StepDetail({ action, index, onEditEmail, onEditSms }: { action: any; index: number; onEditEmail?: () => void; onEditSms?: () => void }) {
+  const message = action.type === "send_ghl_email" ? stripHtml(action.body || "") : action.type === "send_ghl_sms" ? action.body || "" : null;
+  const onEdit = action.type === "send_ghl_email" ? onEditEmail : onEditSms;
+  const facts = [
+    action.type === "wait" && action.hours != null && hoursText(action.hours),
+    action.type !== "send_ghl_email" && action.title,
+    action.type === "send_notification" && action.message,
+    action.type === "create_task" && action.dueHours != null && `Due in ${hoursText(action.dueHours)}`,
+    action.type === "create_task" && action.assignedTo && `For ${action.assignedTo}`,
+    action.type === "update_deal" && action.stage && `Move to ${action.stage}`,
+    action.type === "update_deal" && action.notes,
+    action.type === "update_contact_tags" && action.addTags?.length && `Add ${action.addTags.join(", ")}`,
+    action.type === "update_contact_tags" && action.removeTags?.length && `Remove ${action.removeTags.join(", ")}`,
+    action.type === "send_packet" && "Chosen to match the deal's offer or industry",
+  ].filter(Boolean) as string[];
+  return <li className="space-y-1" data-testid={`action-detail-${index}`}>
+    <p><span className="font-medium">{index + 1}. {ACTION_LABELS[action.type] ?? plainLabel(action.type)}</span>{facts.length > 0 && <span className="text-muted-foreground">: {facts.join(". ")}</span>}</p>
+    {message !== null && <div className="space-y-2 border-l-2 pl-3">
+      {action.subject && <p>Subject: {action.subject}</p>}
+      <p className="whitespace-pre-wrap break-words text-muted-foreground" data-testid={`action-${action.type === "send_ghl_email" ? "email" : "sms"}-body-${index}`}>{message || "No message written."}</p>
+      {action.templateId ? <p className="text-muted-foreground">Uses a saved message. Change its wording under Messages in GoHighLevel settings.</p>
+        : onEdit && <Button variant="outline" className="min-h-11" onClick={onEdit} data-testid={`button-edit-${action.type === "send_ghl_email" ? "email" : "sms"}-wording-${index}`}>Edit wording</Button>}
+    </div>}
+  </li>;
 }
 
-function WorkflowCard({ workflow }: { workflow: WorkflowType }) {
-  const [expanded, setExpanded] = useState(false);
+function WorkflowRow({ workflow }: { workflow: WorkflowType }) {
   const [emailTarget, setEmailTarget] = useState<WorkflowEmailStepTarget | null>(null);
   const [smsTarget, setSmsTarget] = useState<WorkflowSmsStepTarget | null>(null);
-  const actions = Array.isArray(workflow.actions) ? workflow.actions : [];
-  const actionTypeCounts: Record<string, number> = {};
-  actions.forEach((a: any) => {
-    const label = ACTION_LABELS[a.type]?.label || a.type;
-    actionTypeCounts[label] = (actionTypeCounts[label] || 0) + 1;
-  });
-
-  const triggerLabels: Record<string, string> = {
-    contact_created: "When a new contact is created",
-    deal_stage_changed: "When a deal changes stage",
-    ticket_created: "When a ticket is created",
-    form_submitted: "When a form is submitted",
-    deal_sla_breach: "When a deal SLA is breached",
-    ticket_sla_breach: "When a ticket SLA is breached",
-    go_live_milestone: "When a merchant goes live",
-  };
-
-  const triggerDetail = triggerLabels[workflow.triggerType] || workflow.triggerType;
-  const triggerConfig = workflow.triggerConfig as Record<string, any> | null;
-
-  return (
-    <Card className="overflow-visible" data-testid={`card-workflow-${workflow.id}`}>
-      <div
-        className="flex items-center justify-between gap-3 p-4 cursor-pointer hover-elevate rounded-md"
-        onClick={() => setExpanded(!expanded)}
-        data-testid={`button-expand-workflow-${workflow.id}`}
-      >
-        <div className="flex items-center gap-3 min-w-0 flex-1">
-          <Workflow className="w-4 h-4 text-muted-foreground shrink-0" />
-          <div className="min-w-0">
-            <div className="font-medium text-sm truncate">{workflow.name}</div>
-            <div className="text-xs text-muted-foreground mt-0.5">{triggerDetail}</div>
-          </div>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <Badge variant="secondary" className="text-xs">{actions.length} step{actions.length !== 1 ? "s" : ""}</Badge>
-          <Badge variant={workflow.enabled ? "default" : "secondary"} className="text-xs">
-            {workflow.enabled ? "Active" : "Disabled"}
-          </Badge>
-          {expanded ? <ChevronDown className="w-4 h-4 text-muted-foreground" /> : <ChevronRight className="w-4 h-4 text-muted-foreground" />}
-        </div>
-      </div>
-
-      {expanded && (
-        <CardContent className="pt-0 border-t">
-          <div className="pt-4">
-            <div className="mb-3">
-              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-2">Trigger</p>
-              <div className="flex items-center gap-2 flex-wrap">
-                <Badge variant="outline" className="text-xs">{workflow.triggerType}</Badge>
-                {triggerConfig?.toStage && <Badge variant="secondary" className="text-xs">To: {triggerConfig.toStage}</Badge>}
-                {triggerConfig?.formType && <Badge variant="secondary" className="text-xs">Form: {triggerConfig.formType}</Badge>}
-                {triggerConfig?.stage && <Badge variant="secondary" className="text-xs">Stage: {triggerConfig.stage}</Badge>}
-                {triggerConfig?.maxMinutes && <Badge variant="secondary" className="text-xs">SLA: {formatHours(triggerConfig.maxMinutes / 60)}</Badge>}
-              </div>
-            </div>
-
-            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-2">Action Sequence</p>
-            <div className="flex flex-wrap gap-1 mb-4">
-              {Object.entries(actionTypeCounts).map(([label, count]) => (
-                <Badge key={label} variant="secondary" className="text-xs">{label}{count > 1 ? ` x${count}` : ""}</Badge>
-              ))}
-            </div>
-
-            <div className="pl-1">
-              {actions.map((action: any, i: number) => (
-                <ActionDetail key={i} action={action} index={i}
-                  onEditEmail={workflow.retiredAt ? undefined : () => setEmailTarget({
-                    workflowId: workflow.id, workflowName: workflow.name, workflowVersion: workflow.version,
-                    workflowEnabled: workflow.enabled, stepIndex: i, subject: action.subject ?? null, body: action.body ?? "",
-                  })}
-                  onEditSms={workflow.retiredAt ? undefined : () => setSmsTarget({
-                    workflowId: workflow.id, workflowName: workflow.name, workflowVersion: workflow.version,
-                    workflowEnabled: workflow.enabled, stepIndex: i, body: action.body ?? "",
-                  })} />
-              ))}
-            </div>
-            <WorkflowEmailStepEditor target={emailTarget} onClose={() => setEmailTarget(null)} />
-            <WorkflowSmsStepEditor target={smsTarget} onClose={() => setSmsTarget(null)} />
-          </div>
-        </CardContent>
-      )}
-    </Card>
-  );
+  const actions: any[] = Array.isArray(workflow.actions) ? workflow.actions : [];
+  const config = workflow.triggerConfig as Record<string, any> | null;
+  const target = (stepIndex: number) => ({ workflowId: workflow.id, workflowName: workflow.name, workflowVersion: workflow.version, workflowEnabled: workflow.enabled, stepIndex });
+  return <Expandable testId={`card-workflow-${workflow.id}`} toggleTestId={`button-expand-workflow-${workflow.id}`} title={workflow.name}
+    note={`${workflow.retiredAt ? "Retired" : workflow.enabled ? "On" : "Paused"}. ${TRIGGER_LABELS[workflow.triggerType] ?? plainLabel(workflow.triggerType)}${config?.toStage ? `, to ${config.toStage}` : ""}. ${plural(actions.length, "step")}.`}>
+    {actions.length === 0 ? <p>No steps, so this workflow does nothing.</p> : <ol className="space-y-3">{actions.map((action, i) => <StepDetail key={i} action={action} index={i}
+      onEditEmail={workflow.retiredAt ? undefined : () => setEmailTarget({ ...target(i), subject: action.subject ?? null, body: action.body ?? "" })}
+      onEditSms={workflow.retiredAt ? undefined : () => setSmsTarget({ ...target(i), body: action.body ?? "" })} />)}</ol>}
+    <WorkflowEmailStepEditor target={emailTarget} onClose={() => setEmailTarget(null)} />
+    <WorkflowSmsStepEditor target={smsTarget} onClose={() => setSmsTarget(null)} />
+  </Expandable>;
 }
 
-function PacketCard({ packet }: { packet: CollateralPacket }) {
-  const [expanded, setExpanded] = useState(false);
-
-  return (
-    <Card className="overflow-visible" data-testid={`card-packet-${packet.id}`}>
-      <div
-        className="flex items-center justify-between gap-3 p-4 cursor-pointer hover-elevate rounded-md"
-        onClick={() => setExpanded(!expanded)}
-        data-testid={`button-expand-packet-${packet.id}`}
-      >
-        <div className="flex items-center gap-3 min-w-0 flex-1">
-          <Package className="w-4 h-4 text-muted-foreground shrink-0" />
-          <div className="min-w-0">
-            <div className="font-medium text-sm truncate">{packet.name}</div>
-            <div className="text-xs text-muted-foreground mt-0.5">
-              {packet.offerPath ? `Offer: ${packet.offerPath}` : packet.vertical ? `Vertical: ${packet.vertical}` : "General"}
-            </div>
-          </div>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <Badge variant={packet.isActive ? "default" : "secondary"} className="text-xs">
-            {packet.isActive ? "Active" : "Inactive"}
-          </Badge>
-          {expanded ? <ChevronDown className="w-4 h-4 text-muted-foreground" /> : <ChevronRight className="w-4 h-4 text-muted-foreground" />}
-        </div>
-      </div>
-
-      {expanded && (
-        <CardContent className="pt-0 border-t">
-          <div className="pt-4 space-y-3">
-            {packet.description && (
-              <p className="text-sm text-muted-foreground">{packet.description}</p>
-            )}
-
-            {packet.offerPath && (
-              <div>
-                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1">Offer Path</p>
-                <Badge variant="outline" className="text-xs">{packet.offerPath}</Badge>
-              </div>
-            )}
-
-            {packet.vertical && (
-              <div>
-                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1">Vertical</p>
-                <Badge variant="outline" className="text-xs">{packet.vertical}</Badge>
-              </div>
-            )}
-
-            {packet.tags && packet.tags.length > 0 && (
-              <div>
-                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1">Tags</p>
-                <div className="flex flex-wrap gap-1">
-                  {packet.tags.map((tag) => (
-                    <Badge key={tag} variant="secondary" className="text-xs">{tag}</Badge>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {packet.pages && packet.pages.length > 0 && (
-              <div>
-                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1">Included Pages</p>
-                <div className="space-y-1">
-                  {packet.pages.map((page) => (
-                    <Link key={page} href={page} data-testid={`link-packet-page-${page}`}>
-                      <div className="flex items-center gap-2 text-sm text-primary hover-elevate rounded-md p-2 cursor-pointer">
-                        <ExternalLink className="w-3 h-3 shrink-0" />
-                        <span>{page.split("/").pop()?.replace(/-/g, " ").replace(/\b\w/g, c => c.toUpperCase())}</span>
-                      </div>
-                    </Link>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        </CardContent>
-      )}
-    </Card>
-  );
+function PacketRow({ packet }: { packet: CollateralPacket }) {
+  return <Expandable testId={`card-packet-${packet.id}`} toggleTestId={`button-expand-packet-${packet.id}`} title={packet.name}
+    note={`${packet.isActive ? "In use" : "Not in use"}. ${packet.offerPath ? `For the ${plainLabel(packet.offerPath).toLowerCase()} offer` : packet.vertical ? `For ${plainLabel(packet.vertical).toLowerCase()} businesses` : "For any business"}.`}>
+    {packet.description && <p>{packet.description}</p>}
+    {packet.tags && packet.tags.length > 0 && <p className="text-muted-foreground">Tags: {packet.tags.join(", ")}</p>}
+    {packet.pages && packet.pages.length > 0 && <div><p className="font-medium">Pages in this packet</p><ul>{packet.pages.map((page) => <li key={page}><Link href={page} className="inline-flex min-h-6 items-center text-primary underline underline-offset-4 max-md:min-h-11" data-testid={`link-packet-page-${page}`}>{plainLabel(page.split("/").pop())}</Link></li>)}</ul></div>}
+  </Expandable>;
 }
 
-function TemplateCard({ template }: { template: MessageTemplate }) {
-  const [expanded, setExpanded] = useState(false);
+function TemplateRow({ template }: { template: MessageTemplate }) {
   const isEmail = template.channel === "email";
-
-  return (
-    <Card className="overflow-visible" data-testid={`card-template-${template.id}`}>
-      <div
-        className="flex items-center justify-between gap-3 p-4 cursor-pointer hover-elevate rounded-md"
-        onClick={() => setExpanded(!expanded)}
-        data-testid={`button-expand-template-${template.id}`}
-      >
-        <div className="flex items-center gap-3 min-w-0 flex-1">
-          {isEmail ? <Mail className="w-4 h-4 text-muted-foreground shrink-0" /> : <MessageSquare className="w-4 h-4 text-muted-foreground shrink-0" />}
-          <div className="min-w-0">
-            <div className="font-medium text-sm truncate">{template.name}</div>
-            <div className="text-xs text-muted-foreground mt-0.5">{template.category} / {template.channel}</div>
-          </div>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <Badge variant="outline" className="text-xs">{template.channel}</Badge>
-          <Badge variant={template.isActive ? "default" : "secondary"} className="text-xs">
-            {template.isActive ? "Active" : "Inactive"}
-          </Badge>
-          {expanded ? <ChevronDown className="w-4 h-4 text-muted-foreground" /> : <ChevronRight className="w-4 h-4 text-muted-foreground" />}
-        </div>
-      </div>
-
-      {expanded && (
-        <CardContent className="pt-0 border-t">
-          <div className="pt-4 space-y-3">
-            {template.subject && (
-              <div>
-                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1">Subject Line</p>
-                <p className="text-sm">{template.subject}</p>
-              </div>
-            )}
-
-            <div>
-              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1">Message Body</p>
-              <div className="text-sm text-muted-foreground bg-muted/50 rounded-md p-3 whitespace-pre-wrap" data-testid={`template-body-${template.id}`}>
-                {isEmail ? stripHtml(template.body) : template.body}
-              </div>
-            </div>
-
-            {template.mergeFields && template.mergeFields.length > 0 && (
-              <div>
-                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1">Merge Fields</p>
-                <div className="flex flex-wrap gap-1">
-                  {template.mergeFields.map((field) => (
-                    <Badge key={field} variant="secondary" className="text-xs">{`{{${field}}}`}</Badge>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        </CardContent>
-      )}
-    </Card>
-  );
+  return <Expandable testId={`card-template-${template.id}`} toggleTestId={`button-expand-template-${template.id}`} title={template.name}
+    note={`${isEmail ? "Email" : template.channel === "sms" ? "Text message" : plainLabel(template.channel)}. ${plainLabel(template.category)}. ${template.isActive ? "In use" : "Not in use"}.`}>
+    {template.subject && <p>Subject: {template.subject}</p>}
+    <p className="whitespace-pre-wrap break-words text-muted-foreground" data-testid={`template-body-${template.id}`}>{isEmail ? stripHtml(template.body) : template.body}</p>
+    {template.mergeFields && template.mergeFields.length > 0 && <p className="text-muted-foreground">Filled in for each person: {template.mergeFields.map((field) => plainLabel(field).toLowerCase()).join(", ")}</p>}
+  </Expandable>;
 }
 
 interface WorkflowRun {
@@ -893,303 +276,73 @@ interface WorkflowRun {
   createdAt: string;
 }
 
-function RecentWorkflowRuns() {
-  const [showAll, setShowAll] = useState(false);
-
-  const { data: runs, isLoading } = useQuery<WorkflowRun[]>({
-    queryKey: ["/api/workflow-runs"],
-    refetchInterval: 15000,
-  });
-
-  const { data: workflows } = useQuery<WorkflowType[]>({
-    queryKey: ["/api/workflows"],
-  });
-
-  const workflowMap = new Map<number, string>();
-  workflows?.forEach(w => workflowMap.set(w.id, w.name));
-
-  if (isLoading) {
-    return (
-      <Card data-testid="card-recent-runs">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Activity className="w-5 h-5" />
-            Recent Workflow Runs
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="flex items-center justify-center h-24">
-            <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
-          </div>
-        </CardContent>
-      </Card>
-    );
-  }
-
-  const sortedRuns = [...(runs || [])].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-  const displayRuns = showAll ? sortedRuns : sortedRuns.slice(0, 10);
-
-  const statusCounts = {
-    completed: sortedRuns.filter(r => r.status === "completed").length,
-    running: sortedRuns.filter(r => r.status === "running").length,
-    waiting: sortedRuns.filter(r => r.status === "waiting").length,
-    failed: sortedRuns.filter(r => r.status === "failed").length,
-  };
-
-  const StatusIcon = ({ status }: { status: string }) => {
-    switch (status) {
-      case "completed": return <CheckCircle2 className="w-4 h-4 text-green-500" />;
-      case "running": return <RefreshCw className="w-4 h-4 text-blue-500 animate-spin" />;
-      case "waiting": return <Pause className="w-4 h-4 text-yellow-500" />;
-      case "failed": return <AlertCircle className="w-4 h-4 text-red-500" />;
-      default: return <Activity className="w-4 h-4 text-muted-foreground" />;
-    }
-  };
-
-  return (
-    <Card data-testid="card-recent-runs">
-      <CardHeader className="flex flex-row items-center justify-between gap-3 flex-wrap">
-        <div>
-          <CardTitle className="flex items-center gap-2">
-            <Activity className="w-5 h-5" />
-            Run History
-          </CardTitle>
-          <p className="text-sm text-muted-foreground mt-1">Every run of the workflows below, with each step and result.</p>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          {statusCounts.completed > 0 && <Badge variant="secondary" data-testid="badge-runs-completed">{statusCounts.completed} completed</Badge>}
-          {statusCounts.running > 0 && <Badge variant="default" data-testid="badge-runs-running">{statusCounts.running} running</Badge>}
-          {statusCounts.waiting > 0 && <Badge variant="outline" data-testid="badge-runs-waiting">{statusCounts.waiting} waiting</Badge>}
-          {statusCounts.failed > 0 && <Badge variant="destructive" data-testid="badge-runs-failed">{statusCounts.failed} failed</Badge>}
-        </div>
-      </CardHeader>
-      <CardContent>
-        {displayRuns.length === 0 ? (
-          <p className="text-sm text-muted-foreground text-center py-6" data-testid="text-no-runs">No workflow runs recorded yet. Runs appear here when workflows are triggered.</p>
-        ) : (
-          <div className="space-y-2">
-            {displayRuns.map(run => {
-              const logEntries = Array.isArray(run.log) ? run.log : [];
-              const actionsSummary = logEntries.filter((l: any) => l.action && l.action !== "started").map((l: any) => l.action).slice(0, 3);
-              const stepsCompleted = logEntries.filter((l: any) => l.status === "completed").length;
-              const stepsFailed = logEntries.filter((l: any) => l.status === "failed").length;
-
-              return (
-                <div key={run.id} className="flex items-center gap-3 p-3 rounded-md border" data-testid={`run-item-${run.id}`}>
-                  <StatusIcon status={run.status} />
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-sm font-medium truncate">{workflowMap.get(run.workflowId!) || `Workflow #${run.workflowId}`}</span>
-                      <Badge variant={run.status === "completed" ? "secondary" : run.status === "failed" ? "destructive" : "outline"} className="text-xs">
-                        {run.status}
-                      </Badge>
-                    </div>
-                    <div className="flex items-center gap-2 text-xs text-muted-foreground mt-0.5 flex-wrap">
-                      <span>{formatRelativeTime(run.createdAt)}</span>
-                      {stepsCompleted > 0 && <span>{stepsCompleted} step{stepsCompleted !== 1 ? "s" : ""} done</span>}
-                      {stepsFailed > 0 && <span className="text-red-500">{stepsFailed} failed</span>}
-                      {run.entityType && <Badge variant="outline" className="text-xs">{run.entityType} #{run.entityId}</Badge>}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1 flex-wrap shrink-0">
-                    {actionsSummary.map((action: string, i: number) => {
-                      const config = ACTION_LABELS[action];
-                      return config ? (
-                        <Badge key={i} variant="secondary" className="text-xs">{config.label}</Badge>
-                      ) : null;
-                    })}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-        {sortedRuns.length > 10 && (
-          <div className="mt-3 flex justify-center">
-            <Button variant="ghost" size="sm" onClick={() => setShowAll(!showAll)} data-testid="button-toggle-all-runs">
-              {showAll ? "Show Less" : `Show All (${sortedRuns.length})`}
-            </Button>
-          </div>
-        )}
-      </CardContent>
-    </Card>
-  );
+function RecentRuns({ workflows }: { workflows: WorkflowType[] | undefined }) {
+  const { data: runs, isLoading, isError, refetch } = useCrmQuery<WorkflowRun[]>({ queryKey: ["/api/workflow-runs"], refetchInterval: 15000 });
+  const names = new Map((workflows ?? []).map((workflow) => [workflow.id, workflow.name]));
+  const latest = [...(runs ?? [])].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).slice(0, 5);
+  return <Section title="Latest workflow runs" action={<Link href="/dashboard/workflows?wf_tab=runs" className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline underline-offset-4" data-testid="button-toggle-all-runs">See run history</Link>}>
+    <div data-testid="card-recent-runs">
+      {isLoading ? <CrmDataState state="loading" message="Loading runs…" />
+        : isError || !runs ? <CrmDataState state="unavailable" message="Workflow runs could not be read. Try again." onRetry={() => void refetch()} />
+        : latest.length === 0 ? <p className="rounded-lg border bg-card px-4 py-3 text-sm text-muted-foreground" data-testid="text-no-runs">No workflow has run yet. Each run appears here with its result.</p>
+        : <ul className="divide-y rounded-lg border bg-card">{latest.map((run) => {
+          const failed = (Array.isArray(run.log) ? run.log : []).filter((step: any) => step.status === "failed").length;
+          return <li key={run.id} className="flex flex-wrap justify-between gap-x-6 px-4 py-2.5 text-sm" data-testid={`run-item-${run.id}`}>
+            <span className="font-medium">{names.get(run.workflowId) ?? "A workflow no longer listed"}</span>
+            <span className={run.status === "failed" ? "text-destructive" : "text-muted-foreground"}>{RUN_STATUS[run.status] ?? plainLabel(run.status)}{failed > 0 && `, ${plural(failed, "step")} failed`}. {formatBusinessDateTime(run.createdAt)}</span>
+          </li>;
+        })}</ul>}
+    </div>
+  </Section>;
 }
 
-function ProposalSettings() {
+function ProposalSending() {
   const { toast } = useToast();
-  const { data: autoSendSetting, isLoading } = useQuery<{ enabled: boolean }>({
-    queryKey: ["/api/settings/proposal-auto-send"],
+  const canChange = ["admin", "manager"].includes(useAuth().user?.role ?? "");
+  const [asking, setAsking] = useState(false);
+  const { data, isLoading, isError, refetch } = useCrmQuery<{ enabled: boolean }>({ queryKey: ["/api/settings/proposal-auto-send"] });
+  const change = useMutation({
+    mutationFn: async (enabled: boolean) => (await apiRequest("PUT", "/api/settings/proposal-auto-send", { enabled })).json(),
+    onSuccess: (result) => { setAsking(false); queryClient.invalidateQueries({ queryKey: ["/api/settings/proposal-auto-send"] }); toast({ title: result.enabled ? "Proposals will be emailed automatically" : "Proposals will wait for a review" }); },
+    onError: (error: Error, enabled) => { if (!enabled) toast({ title: "The setting was not changed", description: requestProblem(error, "Try again."), variant: "destructive" }); },
   });
+  const on = data?.enabled === true;
+  return <Section title="Proposals from statements">
+    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 rounded-lg border bg-card px-4 py-3 text-sm" data-testid="card-proposal-settings">
+      {isError ? <CrmDataState state="unavailable" message="This setting could not be read. Try again." onRetry={() => void refetch()} /> : <>
+        <div className="min-w-0 flex-1 basis-48"><p className="font-medium">{isLoading ? "Loading…" : on ? "Emailed to the merchant automatically" : "Held for your team to check first"}</p><p className="text-muted-foreground">{on ? "A proposal is emailed as soon as a statement has been read." : "Someone reviews each proposal before it goes to the merchant."}</p></div>
+        <label className="flex min-h-11 items-center gap-2"><Switch checked={on} disabled={!canChange || isLoading || change.isPending} aria-label="Email proposals automatically" onCheckedChange={(next) => { change.reset(); if (next) setAsking(true); else change.mutate(false); }} data-testid="button-toggle-auto-send" />Email automatically</label>
+      </>}
+    </div>
+    <ConfirmDialog open={asking} title="Email proposals automatically?" description="Merchants will receive each proposal without anyone on your team checking it first." confirmLabel="Email automatically" busy={change.isPending}
+      problem={change.isError ? requestProblem(change.error, "The setting was not changed. Try again.") : undefined} onClose={() => setAsking(false)} onConfirm={() => change.mutate(true)} testId="dialog-auto-send" />
+  </Section>;
+}
 
-  const toggleMutation = useMutation({
-    mutationFn: async (enabled: boolean) => {
-      const res = await apiRequest("PUT", "/api/settings/proposal-auto-send", { enabled });
-      return res.json();
-    },
-    onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ["/api/settings/proposal-auto-send"] });
-      toast({
-        title: data.enabled ? "Auto-Send Enabled" : "Auto-Send Disabled",
-        description: data.enabled
-          ? "Proposals will be automatically emailed to merchants after generation."
-          : "Proposals will be held for rep review before sending.",
-      });
-    },
-    onError: (err: Error) => {
-      toast({ title: "Update Failed", description: err.message, variant: "destructive" });
-    },
-  });
-
-  const isEnabled = autoSendSetting?.enabled === true;
-
-  return (
-    <Card data-testid="card-proposal-settings">
-      <CardHeader>
-        <CardTitle className="text-base flex items-center gap-2">
-          <FileSearch className="w-4 h-4" />
-          Proposal Settings
-        </CardTitle>
-        <p className="text-sm text-muted-foreground mt-1">Controls whether statement-analysis proposals email themselves to the merchant automatically, or wait for rep review.</p>
-      </CardHeader>
-      <CardContent>
-        <div className="flex items-center justify-between gap-4">
-          <div className="flex-1">
-            <p className="text-sm font-medium text-foreground mb-1">
-              Auto-Send Proposals
-            </p>
-            <p className="text-xs text-muted-foreground">
-              {isEnabled
-                ? "Proposals are automatically generated and emailed to merchants when a statement is uploaded."
-                : "Proposals are generated but held for rep review before sending to the merchant."}
-            </p>
-          </div>
-          <Button
-            variant={isEnabled ? "default" : "outline"}
-            size="sm"
-            className="gap-2 shrink-0"
-            onClick={() => toggleMutation.mutate(!isEnabled)}
-            disabled={isLoading || toggleMutation.isPending}
-            data-testid="button-toggle-auto-send"
-          >
-            {toggleMutation.isPending ? (
-              <Loader2 className="w-3 h-3 animate-spin" />
-            ) : isEnabled ? (
-              <CheckCircle2 className="w-3 h-3" />
-            ) : (
-              <Pause className="w-3 h-3" />
-            )}
-            {isEnabled ? "Auto-Send ON" : "Hold for Review"}
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
-  );
+/** One closed list. Its count shows a dash until it is known, so a failed read never looks like an empty list. */
+function Library<T>({ title, query, testId, empty, emptyTestId, children }: { title: string; query: { data?: T[]; isLoading: boolean; isError: boolean; refetch: () => unknown }; testId: string; empty: string; emptyTestId: string; children: (row: T) => ReactNode }) {
+  return <TechnicalSection title={`${title} (${countText(query.isError ? null : query.data?.length)})`} testId={testId}>
+    {query.isLoading ? <CrmDataState state="loading" /> : query.isError ? <CrmDataState state="unavailable" message="This list could not be read. Try again." onRetry={() => void query.refetch()} />
+      : !query.data?.length ? <p className="text-sm text-muted-foreground" data-testid={emptyTestId}>{empty}</p>
+      : <ul className="-mx-4 -my-4 divide-y">{query.data.map(children)}</ul>}
+  </TechnicalSection>;
 }
 
 export default function Automation() {
-  const { data: packets, isLoading: packetsLoading } = useQuery<CollateralPacket[]>({
-    queryKey: ["/api/collateral-packets"],
-  });
-
-  const { data: workflows, isLoading: workflowsLoading } = useQuery<WorkflowType[]>({
-    queryKey: ["/api/workflows"],
-  });
-
-  const { data: templates, isLoading: templatesLoading } = useQuery<MessageTemplate[]>({
-    queryKey: ["/api/message-templates"],
-  });
-
-  const isLoading = packetsLoading || workflowsLoading || templatesLoading;
-
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center h-64" data-testid="automation-loading">
-        <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
-      </div>
-    );
-  }
-
+  const packets = useCrmQuery<CollateralPacket[]>({ queryKey: ["/api/collateral-packets"] });
+  const workflows = useCrmQuery<WorkflowType[]>({ queryKey: ["/api/workflows"] });
+  const templates = useCrmQuery<MessageTemplate[]>({ queryKey: ["/api/message-templates"] });
   return (
-    <div className="space-y-8" data-testid="automation-page">
-      <div>
-        <div className="flex items-center gap-3">
-          <Zap className="w-5 h-5 text-muted-foreground" />
-          <h2 className="text-xl font-semibold" data-testid="text-automation-title">Automation</h2>
-        </div>
-        <p className="text-sm text-muted-foreground mt-1">
-          What runs on its own, what it did, and the messages it uses.
-        </p>
-      </div>
-
-      <div>
-        <div className="flex items-center gap-2 mb-3">
-          <DollarSign className="w-4 h-4 text-muted-foreground" />
-          <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">Proposal Settings</h3>
-        </div>
-        <ProposalSettings />
-      </div>
-
-      <div>
-        <div className="flex items-center gap-2 mb-3">
-          <Sparkles className="w-4 h-4 text-muted-foreground" />
-          <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">AI Command Center</h3>
-        </div>
-        <AICommandCenter />
-      </div>
-
-      <div>
-        <div className="flex items-center gap-2 mb-3">
-          <Activity className="w-4 h-4 text-muted-foreground" />
-          <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">Run History</h3>
-        </div>
-        <RecentWorkflowRuns />
-      </div>
-
-      <div>
-        <div className="flex items-center gap-2 mb-4">
-          <Workflow className="w-4 h-4 text-muted-foreground" />
-          <h3 className="text-base font-semibold">Workflow Definitions ({workflows?.length || 0})</h3>
-        </div>
-        <p className="text-sm text-muted-foreground mb-4">Automated sequences that run when triggers fire. Click any workflow to see every step and the exact messages sent to merchants.</p>
-        <div className="space-y-3" data-testid="workflow-list">
-          {workflows && workflows.length > 0 ? (
-            workflows.map((w) => <WorkflowCard key={w.id} workflow={w} />)
-          ) : (
-            <p className="text-sm text-muted-foreground text-center py-8" data-testid="text-workflows-empty">No workflows configured</p>
-          )}
-        </div>
-      </div>
-
-      <div>
-        <div className="flex items-center gap-2 mb-4">
-          <Mail className="w-4 h-4 text-muted-foreground" />
-          <h3 className="text-base font-semibold">Message Templates ({templates?.length || 0})</h3>
-        </div>
-        <p className="text-sm text-muted-foreground mb-4">The saved emails and texts that workflows use. Choose one to read it in full.</p>
-        <div className="space-y-3" data-testid="template-list">
-          {templates && templates.length > 0 ? (
-            templates.map((t) => <TemplateCard key={t.id} template={t} />)
-          ) : (
-            <p className="text-sm text-muted-foreground text-center py-8" data-testid="text-templates-empty">No message templates configured</p>
-          )}
-        </div>
-      </div>
-
-      <div>
-        <div className="flex items-center gap-2 mb-4">
-          <Package className="w-4 h-4 text-muted-foreground" />
-          <h3 className="text-base font-semibold">Sales Collateral ({packets?.length || 0})</h3>
-        </div>
-        <p className="text-sm text-muted-foreground mb-4">Sales enablement packets auto-matched and sent to merchants based on their offer path or industry vertical. Click to see what each packet contains.</p>
-        <div className="space-y-3" data-testid="packet-list">
-          {packets && packets.length > 0 ? (
-            packets.map((p) => <PacketCard key={p.id} packet={p} />)
-          ) : (
-            <p className="text-sm text-muted-foreground text-center py-8" data-testid="text-packets-empty">No collateral packets configured</p>
-          )}
-        </div>
-      </div>
-    </div>
+    <CrmPage className="space-y-6" data-testid="automation-page">
+      <CrmPageHeader title="Automation controls" titleTestId="text-automation-title" description="Turn AI and automatic sending on or off, and read exactly what the CRM sends." />
+      <AiControls />
+      <ProposalSending />
+      <RecentRuns workflows={workflows.data} />
+      <Section title="What the CRM uses" description="Open a list to read every step and message in full.">
+        <Library title="Workflow steps" query={workflows} testId="workflow-list" emptyTestId="text-workflows-empty" empty="No workflows yet. Create one under Workflow automation.">{(row) => <WorkflowRow key={row.id} workflow={row} />}</Library>
+        <Library title="Saved messages" query={templates} testId="template-list" emptyTestId="text-templates-empty" empty="No saved messages yet. They appear here once added in GoHighLevel settings.">{(row) => <TemplateRow key={row.id} template={row} />}</Library>
+        <Library title="Sales packets" query={packets} testId="packet-list" emptyTestId="text-packets-empty" empty="No sales packets yet. A packet is a set of pages matched to a merchant's offer or industry.">{(row) => <PacketRow key={row.id} packet={row} />}</Library>
+      </Section>
+    </CrmPage>
   );
 }

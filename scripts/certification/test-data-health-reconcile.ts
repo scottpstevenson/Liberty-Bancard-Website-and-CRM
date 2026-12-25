@@ -283,7 +283,7 @@ try {
       await writer.query(`INSERT INTO contacts (first_name,last_name,phone,email,company_name,record_class) VALUES('Dh','Race2','',$1,$2,'production')`, [emailRace, `Dh race2 ${nonce}`]);
       await writer.query("COMMIT");
       const res = await applyP;
-      check(res.receipt.outcomes[0].status === "not_current" && /unique active production match/.test(res.receipt.outcomes[0].detail) && await dealContact(dRace) == null,
+      check(res.receipt.outcomes[0].status === "not_current" && /no longer matches exactly one contact/.test(res.receipt.outcomes[0].detail) && await dealContact(dRace) == null,
         "After the writer commits a second matching contact, the link is refused (ambiguous) and the deal stays unlinked");
     } finally { await writer.query("ROLLBACK").catch(() => undefined); writer.release(); await applyP?.catch(() => undefined); }
     const writerSrc = (await import("node:fs")).readFileSync("server/services/contact-writer.ts", "utf8");

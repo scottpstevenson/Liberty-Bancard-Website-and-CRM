@@ -334,7 +334,7 @@ try {
   await b.click('[data-testid="tab-runs"]');
   await until(async () => (await count('[data-testid^="row-run-"]')) > 0, "run rows");
   check((await count('[data-testid^="row-run-"]')) === 25, "the first page renders exactly 25 runs");
-  check(new RegExp(`of ${runTotal}$`).test((await text('[data-testid="text-run-range"]')).trim()) && new RegExp(`Run History \\(${runTotal}\\)`).test(await text('[data-testid="tab-runs"]')),
+  check(new RegExp(`of ${runTotal}$`).test((await text('[data-testid="text-run-range"]')).trim()) && new RegExp(`Run history \\(${runTotal}\\)`).test(await text('[data-testid="tab-runs"]')),
     `the range and tab show the server total (${runTotal}), not the loaded row count`);
   const firstRun = requestsToRuns().at(0)!;
   check(/limit=25/.test(firstRun) && /offset=0/.test(firstRun) && !b.requests.some((r) => r.url === "/api/workflow-runs"),
@@ -345,11 +345,11 @@ try {
   check((await count('[data-testid^="row-run-"]')) === 25, "Next shows the following 25 runs from the server");
   await b.set('[data-testid="input-run-search"]', "contact #990001");
   await until(async () => (await count('[data-testid^="row-run-"]')) === 1, "search narrows to one run");
-  check(/Showing 1–1 of 1/.test(await text('[data-testid="text-run-range"]')) && /contact #990001/.test(await text('[data-testid^="row-run-"]')),
+  check(/Showing 1–1 of 1/.test(await text('[data-testid="text-run-range"]')) && /contact #990001/i.test(await text('[data-testid^="row-run-"]')),
     "searching resets to the first page and the server returns the matching run");
   await b.set('[data-testid="input-run-search"]', `zebra-${tag}`);
   await until(async () => (await count('[data-testid^="row-run-"]')) === 2, "search by workflow name");
-  check(await b.evaluate(`[...document.querySelectorAll('[data-testid^="text-run-status-"]')].some(e=>e.textContent==='completed · 1 step with unresolved or failed outcome')`), "a historical run with an undelivered step still reads 'completed · 1 step with unresolved or failed outcome'");
+  check(await b.evaluate(`[...document.querySelectorAll('[data-testid^="text-run-status-"]')].some(e=>e.textContent==='Finished, but 1 step needs a check')`), "a historical run with an undelivered step still reads 'Finished, but 1 step needs a check'");
   await b.set('[data-testid="input-run-search"]', `no-such-run-${tag}`);
   await until(async () => (await count('[data-testid="run-history-empty"]')) === 1, "empty search");
   check(/No workflow runs match this search/.test(await text('[data-testid="run-history-empty"]')), "a search with no match says so, and offers no stale rows");
@@ -450,7 +450,7 @@ try {
   await b.navigate(`/dashboard/workflows?wf_tab=runs&wf_q=${encodeURIComponent(`4c2-zebra-${tag}`)}&wf_run=${historicalRunId}`);
   await until(async () => (await count('[data-testid="run-detail-owed"]')) === 1 || (await count('[data-testid="run-detail-not-on-page"]')) === 1, "historical run detail");
   const owedText = await text('[data-testid="run-detail-owed"]');
-  check(/Historical unresolved step — review required/.test(owedText) && !/Next owed step/.test(owedText) && (await count('[data-testid="button-retry-run"]')) === 0,
+  check(/Old step that did not finish/.test(owedText) && !/Next step to finish/.test(owedText) && (await count('[data-testid="button-retry-run"]')) === 0,
     "an old completed run with an undelivered step is labelled as a historical unresolved step and offers no retry");
   check(!/\{"|status":/.test(owedText), "raw provider JSON is not shown inline; it sits in the collapsed diagnostics");
   await closeRunByKeyboard();

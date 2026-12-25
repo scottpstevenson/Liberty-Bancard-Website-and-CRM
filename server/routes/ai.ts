@@ -480,7 +480,6 @@ Respond ONLY with valid JSON.`
   // === AI COMMAND CENTER STATUS ===
   app.get("/api/ai/command-center", requireRole("admin", "manager"), async (req, res) => {
     try {
-      const logs = await storage.getAuditLogs();
       const aiActions = [
         { key: "generate_tasks", label: "Smart Task Generation", actionType: "ai_tasks_generated" },
         { key: "auto_progress", label: "Deal Auto-Progression", actionType: "deal_auto_progressed" },
@@ -490,15 +489,11 @@ Respond ONLY with valid JSON.`
         { key: "statement_analysis", label: "Statement Analysis", actionType: "statement_analyzed" },
       ];
 
-      const result = aiActions.map(action => {
-        const relevant = logs.filter(l => l.action === action.actionType);
-        const lastRun = relevant.length > 0 ? relevant[0].createdAt : null;
-        return {
-          ...action,
-          totalRuns: relevant.length,
-          lastRun,
-        };
-      });
+      // Counted per action: reading only the newest audit entries reported "never" once other activity pushed a run out of them.
+      const result = await Promise.all(aiActions.map(async action => {
+        const { rows, total } = await storage.getAuditLogsByActions([action.actionType], { limit: 1 });
+        return { ...action, totalRuns: total, lastRun: rows[0]?.createdAt ?? null };
+      }));
 
       const workflowRunsList = await storage.getWorkflowRuns();
       const totalWorkflowRuns = workflowRunsList.length;

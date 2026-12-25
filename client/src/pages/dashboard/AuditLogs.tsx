@@ -1,13 +1,17 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { Link } from "wouter";
+import { ChevronDown, ChevronUp, RotateCcw, SlidersHorizontal } from "lucide-react";
+import { formatBusinessDateTime, plural } from "@shared/crm-format";
+import { CrmDataState, CrmPageHeader } from "@/components/crm/CrmPresentation";
+import { RecordEditDrawer } from "@/components/crm/RecordEditDrawer";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Skeleton } from "@/components/ui/skeleton";
-import { User, Bot, Settings, ChevronDown, ChevronUp, Filter, RotateCcw } from "lucide-react";
-import { format } from "date-fns";
+import { useCrmQuery } from "@/hooks/use-crm-query";
+import { plainLabel } from "@/lib/plain-label";
+import { apiRequest } from "@/lib/queryClient";
+import { zonedWallTimeToUtcMs } from "@/lib/zoned-time";
 
 interface AuditLogEntry {
   id: number;
@@ -23,26 +27,29 @@ interface AuditLogEntry {
   createdAt: string;
 }
 
-const ENTITY_TYPES = [
-  "all",
-  "contact",
-  "deal",
-  "merchant_application",
-  "onboarding_step",
-  "commission_tier",
-  "residual_report",
-  "user",
-];
-
-const ACTOR_TYPES = ["all", "user", "ai", "system"];
+const ENTITY_TYPES: Record<string, string> = {
+  all: "All records", contact: "Contacts", deal: "Deals", task: "Tasks", document: "Documents", workflow: "Workflows",
+  merchant_application: "Merchant applications", onboarding_step: "Onboarding steps", commission_tier: "Commission tiers",
+  residual_report: "Residual reports", inbound_request: "Website requests", user: "Users", system: "CRM settings and upkeep",
+};
+const ACTOR_TYPES: Record<string, string> = { all: "Anyone", user: "A person", ai: "AI", system: "The CRM itself" };
+/** Stored event codes whose words alone would not make sense to a reader. */
+const ACTIONS: Record<string, string> = {
+  production_seed_convergence_completed: "Standard setup checked", contact_marked_dnc: "Contact marked do not contact",
+  zerobounce_auto_run_updated: "Automatic email checking changed", rev06a_credential_probe_recorded: "Payment connection checked",
+  rev06a_sandbox_merchant_key_verified: "Test payment key checked", cro03a_policy_activated: "Tracking policy turned on",
+  mi09_pool_authority_decision_updated: "Shared lead list setting changed", document_view: "Document opened",
+  work_trash: "Work moved to Trash", work_restore: "Work restored from Trash", inbound_assignment_decided: "Website request assigned",
+};
+const OPENABLE: Record<string, (id: number) => string> = { contact: (id) => `/dashboard/contacts/${id}`, deal: (id) => `/dashboard/deals/${id}` };
 
 const HIDDEN_FIELDS = new Set([
-  "updatedAt", "createdAt", "archivedAt", "scoreBreakdown",
+  "updatedAt", "createdAt", "version", "archivedAt", "scoreBreakdown",
   "dealBlueprint", "savingsProposal", "boardingLog", "linkedinEnrichmentLog",
 ]);
 
 function formatFieldName(key: string): string {
-  return key.replace(/([A-Z])/g, " $1").replace(/^./, (s) => s.toUpperCase()).trim();
+  return plainLabel(key.replace(/([A-Z])/g, " $1"));
 }
 
 function formatValue(val: unknown): string {
@@ -50,6 +57,7 @@ function formatValue(val: unknown): string {
   if (typeof val === "boolean") return val ? "Yes" : "No";
   if (typeof val === "string" && val === "") return "—";
   if (typeof val === "object") return JSON.stringify(val).slice(0, 80);
+  if (typeof val === "string" && /^\d{4}-\d\d-\d\dT\d\d:/.test(val)) return formatBusinessDateTime(val);
   return String(val);
 }
 
@@ -66,110 +74,37 @@ function computeDiff(before: Record<string, unknown> | null, after: Record<strin
   return changes;
 }
 
-function actorTypeBadge(actorType: string | null) {
-  if (actorType === "ai") return (
-    <Badge variant="secondary" className="text-xs gap-1 bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200">
-      <Bot className="h-3 w-3" />AI
-    </Badge>
-  );
-  if (actorType === "system") return (
-    <Badge variant="outline" className="text-xs gap-1">
-      <Settings className="h-3 w-3" />System
-    </Badge>
-  );
-  return (
-    <Badge variant="outline" className="text-xs gap-1">
-      <User className="h-3 w-3" />User
-    </Badge>
-  );
-}
+const actionLabel = (action: string) => ACTIONS[action] ?? plainLabel(action);
 
-function actorLabel(entry: AuditLogEntry): string {
-  if (entry.actorType === "ai") return entry.actorId ? `AI: ${entry.actorId}` : "AI";
-  if (entry.actorType === "system") return "System";
-  return entry.userId ? `User ${entry.userId.slice(0, 8)}` : "Unknown";
-}
-
-function entityTypeBadge(entityType: string) {
-  const colors: Record<string, string> = {
-    contact: "bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200",
-    deal: "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200",
-    merchant_application: "bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200",
-    onboarding_step: "bg-teal-100 text-teal-800 dark:bg-teal-900 dark:text-teal-200",
-    commission_tier: "bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200",
-    residual_report: "bg-indigo-100 text-indigo-800 dark:bg-indigo-900 dark:text-indigo-200",
-    user: "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200",
-  };
-  return (
-    <Badge variant="outline" className={`text-xs ${colors[entityType] || ""}`}>
-      {entityType.replace(/_/g, " ")}
-    </Badge>
-  );
-}
-
-function actionLabel(action: string): string {
-  return action.replace(/_/g, " ").replace(/^./, (s) => s.toUpperCase());
-}
-
-function AuditLogRow({ entry }: { entry: AuditLogEntry }) {
+function AuditLogRow({ entry, staff }: { entry: AuditLogEntry; staff: Map<string, string> }) {
   const [expanded, setExpanded] = useState(false);
-  const diff = computeDiff(entry.beforeState, entry.afterState);
-  const isCreate = entry.action.endsWith("_created") || entry.beforeState === null;
+  // Without a "before" copy there is nothing to compare, so nothing is claimed about what changed.
+  const diff = entry.beforeState ? computeDiff(entry.beforeState, entry.afterState) : [];
+  const who = entry.actorType === "ai" ? "AI" : entry.actorType === "system" ? "The CRM"
+    : entry.userId ? staff.get(entry.userId) ?? "A user no longer listed" : "A person (name not recorded)";
+  const name = entry.details && typeof entry.details.name === "string" ? entry.details.name : null;
+  const open = entry.entityId != null ? OPENABLE[entry.entityType]?.(entry.entityId) : undefined;
 
   return (
-    <div className="border-b last:border-0 py-3 px-4" data-testid={`audit-row-${entry.id}`}>
-      <div className="flex flex-wrap items-start gap-2 justify-between">
-        <div className="flex flex-wrap items-center gap-2 min-w-0">
-          {actorTypeBadge(entry.actorType)}
-          {entityTypeBadge(entry.entityType)}
-          <span className="text-sm font-medium" data-testid={`audit-action-${entry.id}`}>
-            {actionLabel(entry.action)}
-          </span>
-          {entry.entityId && (
-            <span className="text-xs text-muted-foreground">#{entry.entityId}</span>
-          )}
-        </div>
-        <div className="text-xs text-muted-foreground whitespace-nowrap" data-testid={`audit-time-${entry.id}`}>
-          {format(new Date(entry.createdAt), "MMM d, yyyy HH:mm")}
-        </div>
+    <li className="px-4 py-2.5" data-testid={`audit-row-${entry.id}`}>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+        <p className="min-w-0 break-words text-sm font-medium" data-testid={`audit-action-${entry.id}`}>{actionLabel(entry.action)}{name && <span className="font-normal">: {name}</span>}</p>
+        <p className="text-xs text-muted-foreground" data-testid={`audit-time-${entry.id}`}>{formatBusinessDateTime(entry.createdAt)}</p>
       </div>
-
-      <div className="mt-1 text-xs text-muted-foreground" data-testid={`audit-actor-${entry.id}`}>
-        {actorLabel(entry)}
+      <div className="flex flex-wrap items-center gap-x-4 text-sm text-muted-foreground">
+        <span data-testid={`audit-actor-${entry.id}`}>{who}</span>
+        {open && <Link href={open} className="inline-flex min-h-6 items-center text-primary underline underline-offset-4 max-md:min-h-11">Open {entry.entityType}</Link>}
+        {diff.length > 0 && <button type="button" className="inline-flex min-h-6 items-center gap-1 underline underline-offset-4 hover:text-foreground max-md:min-h-11" aria-expanded={expanded} onClick={() => setExpanded(!expanded)} data-testid={`audit-toggle-${entry.id}`}>
+          {plural(diff.length, "field")} changed {expanded ? <ChevronUp className="h-3 w-3" aria-hidden="true" /> : <ChevronDown className="h-3 w-3" aria-hidden="true" />}
+        </button>}
+        <details><summary className="inline-flex min-h-6 cursor-pointer items-center underline underline-offset-4 max-md:min-h-11">Details</summary>
+          <p className="break-all pb-1 text-xs">Event {entry.action}, record type {entry.entityType}{entry.entityId != null && `, record ${entry.entityId}`}{entry.actorId && `, made by ${entry.actorId}`}, entry {entry.id}</p>
+        </details>
       </div>
-
-      {!isCreate && diff.length > 0 && (
-        <div className="mt-2">
-          <button
-            className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-            onClick={() => setExpanded(!expanded)}
-            data-testid={`audit-toggle-${entry.id}`}
-          >
-            {expanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
-            {diff.length} field{diff.length !== 1 ? "s" : ""} changed
-          </button>
-          {expanded && (
-            <div className="mt-2 space-y-1 rounded-md border p-2 bg-muted/30" data-testid={`audit-diff-${entry.id}`}>
-              {diff.map((d, i) => (
-                <div key={i} className="text-xs grid grid-cols-[auto_1fr] gap-x-2 items-start">
-                  <span className="font-medium text-muted-foreground whitespace-nowrap">{d.field}:</span>
-                  <span className="min-w-0 break-all">
-                    {d.from !== "—" && (
-                      <span className="line-through text-red-500 dark:text-red-400 mr-1">{d.from}</span>
-                    )}
-                    <span className="text-green-700 dark:text-green-400">{d.to}</span>
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      {isCreate && (
-        <p className="mt-1 text-xs text-muted-foreground italic">Record created</p>
-      )}
-    </div>
+      {expanded && <dl className="mt-1 space-y-1 border-l-2 pl-3 text-sm" data-testid={`audit-diff-${entry.id}`}>
+        {diff.map((d) => <div key={d.field} className="break-words"><dt className="inline font-medium">{d.field}: </dt><dd className="inline">from <span className="text-muted-foreground">{d.from === "—" ? "blank" : d.from}</span> to <span>{d.to === "—" ? "blank" : d.to}</span></dd></div>)}
+      </dl>}
+    </li>
   );
 }
 
@@ -183,237 +118,102 @@ function buildQueryString(filters: Record<string, string>) {
 
 const AUDIT_PAGE_SIZE = 100;
 
+type Filters = { entityType: string; actorType: string; entityId: string; actorId: string; userId: string; startDate: string; endDate: string };
+const NO_FILTERS: Filters = { entityType: "all", actorType: "all", entityId: "", actorId: "", userId: "all", startDate: "", endDate: "" };
+const easternIso = (date: string, time: string) => new Date(zonedWallTimeToUtcMs(`${date}T${time}`, "America/New_York")).toISOString();
+const nextDay = (date: string) => new Date(Date.parse(`${date}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+
 export default function AuditLogs() {
-  const [filters, setFilters] = useState({
-    entityType: "all",
-    actorType: "all",
-    entityId: "",
-    actorId: "",
-    startDate: "",
-    endDate: "",
-  });
-  const [applied, setApplied] = useState(filters);
+  const [filters, setFilters] = useState(NO_FILTERS);
+  const [applied, setApplied] = useState(NO_FILTERS);
+  const [open, setOpen] = useState(false);
+  const [problem, setProblem] = useState("");
   const [pageLimit, setPageLimit] = useState(AUDIT_PAGE_SIZE);
+  const set = (change: Partial<Filters>) => { setProblem(""); setFilters((f) => ({ ...f, ...change })); };
+
+  const people = useCrmQuery<Array<{ id: string; name: string }>>({
+    queryKey: ["/api/records/staff", "names"], staleTime: 300_000,
+    queryFn: async ({ signal }) => (await apiRequest("GET", "/api/records/staff?q=&reviewers=false", undefined, undefined, signal)).json(),
+  });
+  const staffList = Array.isArray(people.data) ? people.data : [];
+  const staff = new Map(staffList.map((person) => [person.id, person.name]));
 
   const qs = buildQueryString({
-    entityType: applied.entityType,
-    actorType: applied.actorType,
-    entityId: applied.entityId,
-    actorId: applied.actorId,
-    startDate: applied.startDate ? new Date(applied.startDate).toISOString() : "",
-    endDate: applied.endDate ? new Date(applied.endDate + "T23:59:59").toISOString() : "",
+    entityType: applied.entityType, actorType: applied.actorType, entityId: applied.entityId, actorId: applied.actorId, userId: applied.userId,
+    startDate: applied.startDate ? easternIso(applied.startDate, "00:00") : "",
+    endDate: applied.endDate ? new Date(Date.parse(easternIso(nextDay(applied.endDate), "00:00")) - 1).toISOString() : "",
     limit: String(pageLimit),
   });
-
-  const { data: logs, isLoading, refetch } = useQuery<AuditLogEntry[]>({
+  const { data: logs, isLoading, isError, isFetching, refetch } = useCrmQuery<AuditLogEntry[]>({
     queryKey: ["/api/audit-logs", qs],
-    queryFn: async () => {
-      const base = "/api/audit-logs";
-      const res = await fetch(qs ? `${base}?${qs}` : base, { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to fetch audit logs");
-      return res.json();
-    },
+    queryFn: async ({ signal }) => (await apiRequest("GET", `/api/audit-logs?${qs}`, undefined, undefined, signal)).json(),
     staleTime: 30000,
   });
 
+  const chosen = Object.keys(NO_FILTERS).filter((key) => applied[key as keyof Filters] !== NO_FILTERS[key as keyof Filters]).length;
   const applyFilters = () => {
-    setApplied({ ...filters });
-    setPageLimit(AUDIT_PAGE_SIZE);
+    if (filters.startDate && filters.endDate && filters.endDate < filters.startDate) return setProblem("Choose an end date on or after the start date.");
+    setApplied({ ...filters, actorId: filters.actorId.trim() }); setPageLimit(AUDIT_PAGE_SIZE); setOpen(false);
   };
-  const resetFilters = () => {
-    const empty = { entityType: "all", actorType: "all", entityId: "", actorId: "", startDate: "", endDate: "" };
-    setFilters(empty);
-    setApplied(empty);
-    setPageLimit(AUDIT_PAGE_SIZE);
-  };
-
-  const aiCount = logs?.filter((l) => l.actorType === "ai").length ?? 0;
-  const humanCount = logs?.filter((l) => l.actorType === "user").length ?? 0;
-  const systemCount = logs?.filter((l) => l.actorType === "system").length ?? 0;
+  const resetFilters = () => { setProblem(""); setFilters(NO_FILTERS); setApplied(NO_FILTERS); setPageLimit(AUDIT_PAGE_SIZE); setOpen(false); };
 
   return (
-    <div className="space-y-6" data-testid="audit-logs-page">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-2xl font-bold">Audit Log</h2>
-          <p className="text-sm text-muted-foreground mt-1">
-            Immutable record of all entity changes — who changed what and when
-          </p>
+    <div className="space-y-4" data-testid="audit-logs-page">
+      <CrmPageHeader title="Audit log" description="Who changed what, and when. Entries cannot be edited or deleted here."
+        secondaryActions={<>
+          <Button variant="outline" className="min-h-11 gap-2" onClick={() => { setFilters(applied); setOpen(true); }} data-testid="audit-filters"><SlidersHorizontal className="h-4 w-4" aria-hidden="true" />{chosen ? `Filters (${chosen})` : "Filters"}</Button>
+          <Button variant="outline" className="min-h-11 gap-2" disabled={isFetching} onClick={() => refetch()} data-testid="button-refresh-logs"><RotateCcw className="h-4 w-4" aria-hidden="true" />Refresh</Button>
+        </>} />
+
+      <RecordEditDrawer open={open} onOpenChange={setOpen} title="Filter the audit log" submitLabel="Show entries" submitTestId="button-apply-filters" onSubmit={applyFilters}
+        extraActions={<Button type="button" variant="ghost" className="min-h-11" onClick={resetFilters} data-testid="button-reset-filters">Clear all</Button>}>
+        <div className="space-y-1">
+          <Label htmlFor="audit-type">Kind of record</Label>
+          <Select value={filters.entityType} onValueChange={(v) => set({ entityType: v })}>
+            <SelectTrigger id="audit-type" className="min-h-11" data-testid="filter-entity-type"><SelectValue /></SelectTrigger>
+            <SelectContent>{Object.entries(ENTITY_TYPES).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
+          </Select>
         </div>
-        <Button variant="outline" size="sm" onClick={() => refetch()} data-testid="button-refresh-logs">
-          <RotateCcw className="h-4 w-4 mr-1" /> Refresh
-        </Button>
-      </div>
-
-      {/* Summary KPIs */}
-      {!isLoading && logs && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-          <Card>
-            <CardContent className="pt-4 pb-4">
-              <div className="text-2xl font-bold" data-testid="kpi-total">{logs.length}</div>
-              <div className="text-xs text-muted-foreground">Entries loaded (this view{logs.length >= pageLimit ? `, capped at ${pageLimit}` : ""})</div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="pt-4 pb-4">
-              <div className="text-2xl font-bold text-blue-600" data-testid="kpi-human">{humanCount}</div>
-              <div className="text-xs text-muted-foreground">Human Changes</div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="pt-4 pb-4">
-              <div className="text-2xl font-bold text-purple-600" data-testid="kpi-ai">{aiCount}</div>
-              <div className="text-xs text-muted-foreground">AI-Initiated</div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="pt-4 pb-4">
-              <div className="text-2xl font-bold text-gray-500" data-testid="kpi-system">{systemCount}</div>
-              <div className="text-xs text-muted-foreground">System Changes</div>
-            </CardContent>
-          </Card>
+        <div className="space-y-1">
+          <Label htmlFor="audit-record">Record number (optional)</Label>
+          <Input id="audit-record" inputMode="numeric" maxLength={9} value={filters.entityId} onChange={(e) => set({ entityId: e.target.value.replace(/\D/g, "") })} className="min-h-11" data-testid="filter-entity-id" />
+          <p className="text-xs text-muted-foreground">The number at the end of the web address when the record is open.</p>
         </div>
-      )}
+        <div className="space-y-1">
+          <Label htmlFor="audit-actor-type">Changed by</Label>
+          <Select value={filters.actorType} onValueChange={(v) => set({ actorType: v, actorId: "", userId: "all" })}>
+            <SelectTrigger id="audit-actor-type" className="min-h-11" data-testid="filter-actor-type"><SelectValue /></SelectTrigger>
+            <SelectContent>{Object.entries(ACTOR_TYPES).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
+        {filters.actorType === "user" && <div className="space-y-1">
+          <Label htmlFor="audit-person">Person</Label>
+          <Select value={filters.userId} onValueChange={(v) => set({ userId: v })}>
+            <SelectTrigger id="audit-person" className="min-h-11" data-testid="filter-user"><SelectValue /></SelectTrigger>
+            <SelectContent><SelectItem value="all">Any person</SelectItem>{staffList.map((person) => <SelectItem key={person.id} value={person.id}>{person.name || "Name not recorded"}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>}
+        {filters.actorType === "ai" && <div className="space-y-1">
+          <Label htmlFor="audit-ai">AI assistant name (optional)</Label>
+          <Input id="audit-ai" maxLength={100} value={filters.actorId} onChange={(e) => set({ actorId: e.target.value })} className="min-h-11" data-testid="filter-actor-id" />
+        </div>}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="space-y-1"><Label htmlFor="audit-from">From</Label><Input id="audit-from" type="date" value={filters.startDate} onChange={(e) => set({ startDate: e.target.value })} className="min-h-11" data-testid="filter-start-date" /></div>
+          <div className="space-y-1"><Label htmlFor="audit-to">To</Label><Input id="audit-to" type="date" value={filters.endDate} onChange={(e) => set({ endDate: e.target.value })} className="min-h-11" data-testid="filter-end-date" /></div>
+        </div>
+        {problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}
+      </RecordEditDrawer>
 
-      {/* Filters */}
-      <Card data-testid="audit-filters">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base flex items-center gap-2">
-            <Filter className="h-4 w-4" /> Filters
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="space-y-1">
-              <label className="text-xs font-medium text-muted-foreground">Entity Type</label>
-              <Select value={filters.entityType} onValueChange={(v) => setFilters((f) => ({ ...f, entityType: v }))}>
-                <SelectTrigger data-testid="filter-entity-type">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {ENTITY_TYPES.map((t) => (
-                    <SelectItem key={t} value={t}>{t === "all" ? "All Types" : t.replace(/_/g, " ")}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-xs font-medium text-muted-foreground">Actor Type</label>
-              <Select value={filters.actorType} onValueChange={(v) => setFilters((f) => ({ ...f, actorType: v }))}>
-                <SelectTrigger data-testid="filter-actor-type">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {ACTOR_TYPES.map((t) => (
-                    <SelectItem key={t} value={t}>{t === "all" ? "All Actors" : t.charAt(0).toUpperCase() + t.slice(1)}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-xs font-medium text-muted-foreground">Entity ID</label>
-              <Input
-                placeholder="e.g. 42"
-                value={filters.entityId}
-                onChange={(e) => setFilters((f) => ({ ...f, entityId: e.target.value }))}
-                data-testid="filter-entity-id"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-xs font-medium text-muted-foreground">Actor / Advisor</label>
-              <Input
-                placeholder="e.g. user ID or ai-advisor name"
-                value={filters.actorId}
-                onChange={(e) => setFilters((f) => ({ ...f, actorId: e.target.value }))}
-                data-testid="filter-actor-id"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-xs font-medium text-muted-foreground">Date Range</label>
-              <div className="flex gap-1">
-                <Input
-                  type="date"
-                  value={filters.startDate}
-                  onChange={(e) => setFilters((f) => ({ ...f, startDate: e.target.value }))}
-                  className="flex-1"
-                  aria-label="From date" data-testid="filter-start-date"
-                />
-                <Input
-                  type="date"
-                  value={filters.endDate}
-                  onChange={(e) => setFilters((f) => ({ ...f, endDate: e.target.value }))}
-                  className="flex-1"
-                  aria-label="To date" data-testid="filter-end-date"
-                />
-              </div>
-            </div>
-          </div>
-
-          <div className="flex gap-2">
-            <Button onClick={applyFilters} size="sm" data-testid="button-apply-filters">
-              Apply Filters
-            </Button>
-            <Button variant="outline" size="sm" onClick={resetFilters} data-testid="button-reset-filters">
-              Reset
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Log entries */}
-      <Card data-testid="audit-log-list">
-        <CardHeader className="pb-2">
-          <CardTitle className="text-base">
-            {isLoading
-              ? "Loading..."
-              : logs && logs.length >= pageLimit
-              ? `${logs.length} entries (showing first ${pageLimit})`
-              : `${logs?.length ?? 0} entries`}
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="p-0">
-          {isLoading ? (
-            <div className="space-y-3 p-4">
-              {[1, 2, 3, 4, 5].map((i) => (
-                <div key={i} className="space-y-2">
-                  <div className="flex gap-2">
-                    <Skeleton className="h-5 w-16" />
-                    <Skeleton className="h-5 w-20" />
-                    <Skeleton className="h-5 w-32" />
-                  </div>
-                  <Skeleton className="h-3 w-24" />
-                </div>
-              ))}
-            </div>
-          ) : !logs || logs.length === 0 ? (
-            <div className="py-12 text-center text-muted-foreground" data-testid="audit-empty">
-              No audit log entries found
-            </div>
-          ) : (
-            <div data-testid="audit-entries">
-              {logs.map((entry) => (
-                <AuditLogRow key={entry.id} entry={entry} />
-              ))}
-            </div>
-          )}
-        </CardContent>
-        {logs && logs.length >= pageLimit && (
-          <div className="flex justify-center px-4 py-3 border-t" data-testid="audit-load-more-row">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setPageLimit((p) => p + AUDIT_PAGE_SIZE)}
-              data-testid="button-audit-load-more"
-            >
-              Load {AUDIT_PAGE_SIZE} more
-            </Button>
-          </div>
-        )}
-      </Card>
+      {isLoading ? <CrmDataState state="loading" message="Loading the audit log…" />
+        : isError || !logs ? <CrmDataState state="unavailable" message="The audit log could not be read. Try again." onRetry={() => void refetch()} />
+        : logs.length === 0 ? <div data-testid="audit-empty"><CrmDataState state={chosen ? "no-match" : "empty"} message={chosen ? "No entries match these filters. Clear them to see everything." : "Nothing recorded yet. Changes to records appear here."} /></div>
+        : <div className="rounded-lg border bg-card" data-testid="audit-log-list">
+          <p className="border-b px-4 py-2 text-sm text-muted-foreground" role="status">{logs.length >= pageLimit ? `Newest ${logs.length} entries` : plural(logs.length, "entry", "entries")}</p>
+          <ul className="divide-y" data-testid="audit-entries">{logs.map((entry) => <AuditLogRow key={entry.id} entry={entry} staff={staff} />)}</ul>
+          {logs.length >= pageLimit && <div className="border-t p-3 text-center" data-testid="audit-load-more-row">
+            <Button variant="outline" className="min-h-11" onClick={() => setPageLimit((p) => p + AUDIT_PAGE_SIZE)} data-testid="button-audit-load-more">Load {AUDIT_PAGE_SIZE} more</Button>
+          </div>}
+        </div>}
     </div>
   );
 }
