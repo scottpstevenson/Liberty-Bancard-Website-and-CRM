@@ -253,6 +253,9 @@ export const contacts = pgTable("contacts", {
   recordClass: text("record_class").notNull().default("unknown"),
 }, (table) => [
   index("contacts_active_email_idx").on(table.email).where(sql`archived_at IS NULL`),
+  // Finding everyone at one company by its website or email domain; without these each lookup reads every contact.
+  index("contacts_company_website_idx").on(sql`crm_identity_domain(${table.website})`).where(sql`archived_at IS NULL`),
+  index("contacts_company_email_host_idx").on(sql`lower(split_part(btrim(${table.email}),'@',2))`).where(sql`archived_at IS NULL`),
   index("contacts_phone_idx").on(table.phone),
   uniqueIndex("contacts_ghl_contact_id_unique").on(table.ghlContactId).where(sql`ghl_contact_id IS NOT NULL AND BTRIM(ghl_contact_id) <> ''`),
   index("contacts_created_at_idx").on(table.createdAt),
@@ -549,6 +552,7 @@ export const providerOperations = pgTable("provider_operations", {
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 }, (table) => [
   index("provider_operations_outscraper_budget_idx").on(table.createdAt).where(sql`${table.provider}='outscraper'`),
+  index("provider_operations_zerobounce_day_idx").on(table.createdAt).where(sql`${table.provider}='zerobounce'`),
   uniqueIndex("provider_operations_idempotency_schema_uidx").on(table.provider, table.idempotencyKey),
   uniqueIndex("provider_operations_provider_request_uidx").on(table.provider, table.providerRequestId)
     .where(sql`${table.providerRequestId} IS NOT NULL`),
@@ -737,6 +741,39 @@ export const zerobounceAmbiguousRecoveries = pgTable("zerobounce_ambiguous_recov
   check("zerobounce_ambiguous_recoveries_hash_check", sql`${table.emailTokenHash} ~ '^[a-f0-9]{64}$'`),
   check("zerobounce_ambiguous_recoveries_state_check", sql`${table.state} IN ('authorized','consumed','revoked')`),
   index("zerobounce_ambiguous_recoveries_authorization_idx").on(table.authorizationKey, table.state),
+]);
+
+// ZeroBounce's exact answer beside its append-only receipt. A label never authorizes a send.
+export const emailCheckResults = pgTable("email_check_results", {
+  operationId: uuid("operation_id").primaryKey().references(() => providerOperations.id, { onDelete: "restrict" }),
+  emailTokenHash: text("email_token_hash").notNull(),
+  label: text("label").notNull(),
+  providerStatus: text("provider_status"),
+  providerSubStatus: text("provider_sub_status"),
+  checkedAt: timestamp("checked_at", { withTimezone: true }).notNull().defaultNow(),
+}, table => [
+  check("email_check_results_hash_check", sql`${table.emailTokenHash} ~ '^[a-f0-9]{64}$'`),
+  check("email_check_results_label_check", sql`${table.label} IN ('valid','shared_inbox','catch_all','unknown','invalid','spam_trap','abuse','disposable','global_suppression','do_not_mail')`),
+  index("email_check_results_address_idx").on(table.emailTokenHash, table.checkedAt.desc()),
+]);
+
+// One bounded nationwide email-checking run. credits_used can never pass credit_limit.
+export const nationwideEmailCheckRuns = pgTable("nationwide_email_check_runs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  state: text("state").notNull().default("running"),
+  creditLimit: integer("credit_limit").notNull(),
+  creditsUsed: integer("credits_used").notNull().default(0),
+  processed: integer("processed").notNull().default(0),
+  stopReason: text("stop_reason"),
+  startedBy: text("started_by").notNull(),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+}, table => [
+  check("nationwide_email_check_runs_state_check", sql`${table.state} IN ('running','finished','stopped')`),
+  check("nationwide_email_check_runs_limit_check", sql`${table.creditLimit} > 0`),
+  check("nationwide_email_check_runs_used_check", sql`${table.creditsUsed} >= 0 AND ${table.creditsUsed} <= ${table.creditLimit}`),
+  uniqueIndex("nationwide_email_check_runs_single_uidx").on(table.state).where(sql`state = 'running'`),
 ]);
 
 // CRO-03 durable enrichment factory. Membership/evidence rows are immutable;
@@ -10279,6 +10316,12 @@ export const freeDiscoveryCandidates = pgTable("free_discovery_candidates", {
   envelopeKeyVersion: integer("envelope_key_version").notNull().default(1),
   normalizedValueHash: text("normalized_value_hash").notNull(),
   maskedValue: text("masked_value").notNull(),
+  /** What kind of address was published: 'business_inbox' | 'named_person' | 'provider_mailbox'. Never a validity claim. NULL on rows recorded before labels existed. */
+  emailKind: text("email_kind"),
+  /** How it was published: 'mailto' | 'visible_text' | 'jsonld'. */
+  evidenceKind: text("evidence_kind"),
+  /** The page on the business's own site that published it. */
+  sourceUrl: text("source_url"),
   /** Set only once a governed promotion writes the value into cro03c_candidate_evidence — immutable provenance link, never rewritten. */
   promotedCandidateEvidenceId: uuid("promoted_candidate_evidence_id").references(() => cro03cCandidateEvidence.id, { onDelete: "set null" }),
   promotedAt: timestamp("promoted_at", { withTimezone: true }),
@@ -10288,8 +10331,44 @@ export const freeDiscoveryCandidates = pgTable("free_discovery_candidates", {
   index("free_discovery_candidates_business_idx").on(table.businessId),
   index("free_discovery_candidates_contact_idx").on(table.contactId),
   index("free_discovery_candidates_domain_idx").on(table.domain),
+  check("free_discovery_candidates_email_kind_chk", sql`email_kind IN ('business_inbox','named_person','provider_mailbox')`),
+  check("free_discovery_candidates_evidence_kind_chk", sql`evidence_kind IN ('mailto','visible_text','jsonld')`),
 ]);
 export type FreeDiscoveryCandidate = typeof freeDiscoveryCandidates.$inferSelect;
+
+/**
+ * Durable memory of the free website email check (migration 0473): one row per business and website. A completed row is
+ * final for that website and rule version; only a changed website, a newer rule version or a due retry reopens it.
+ */
+export const websiteEmailChecks = pgTable("website_email_checks", {
+  businessId: integer("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+  domain: text("domain").notNull(),
+  ruleVersion: integer("rule_version").notNull(),
+  status: text("status").notNull().default("claimed"),
+  outcome: text("outcome"),
+  attempts: integer("attempts").notNull().default(0),
+  emailsFound: integer("emails_found").notNull().default(0),
+  emailsStaged: integer("emails_staged").notNull().default(0),
+  pagesRead: jsonb("pages_read").notNull().default(sql`'[]'::jsonb`),
+  generationId: uuid("generation_id").references(() => freeDiscoveryGenerations.id, { onDelete: "set null" }),
+  claimToken: uuid("claim_token"),
+  claimExpiresAt: timestamp("claim_expires_at", { withTimezone: true }),
+  lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true }),
+  nextRetryAt: timestamp("next_retry_at", { withTimezone: true }),
+  completedAt: timestamp("completed_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ name: "website_email_checks_pkey", columns: [table.businessId, table.domain] }),
+  index("website_email_checks_domain_idx").on(table.domain),
+  index("website_email_checks_open_idx").on(table.status, table.nextRetryAt).where(sql`status IN ('claimed','retry')`),
+  check("website_email_checks_status_chk", sql`status IN ('claimed','completed','retry','exhausted')`),
+  check("website_email_checks_outcome_chk", sql`outcome IN ('emails_found','no_email','site_unavailable','temporary_failure')`),
+  check("website_email_checks_state_chk", sql`(status <> 'claimed' OR (claim_token IS NOT NULL AND claim_expires_at IS NOT NULL))
+    AND (status <> 'retry' OR next_retry_at IS NOT NULL)
+    AND (status <> 'completed' OR (completed_at IS NOT NULL AND outcome IN ('emails_found','no_email','site_unavailable')))`),
+]);
+export type WebsiteEmailCheck = typeof websiteEmailChecks.$inferSelect;
 
 // ── South Florida Prospecting (migration 0277/0278) ─────────────────────────
 // Declared in the Drizzle schema as well as SQL migrations because production
@@ -12113,4 +12192,56 @@ export const voiceCallEvents = pgTable("voice_call_events", {
   index("voice_call_events_occurred_idx").on(t.occurredAt.desc()),
   check("voice_call_events_state_check",sql`${t.callState} IN ('missed','voicemail','answered','unknown')`),
   check("voice_call_events_provider_check",sql`${t.provider} IN ('google_voice','ghl')`),
+]);
+
+// Descriptive industry of a business, for every industry and state. Separate from outreach targeting: no program,
+// effective-vertical or recipient reader uses these tables. One current row per business; every change is kept in the history table.
+export const businessIndustries = pgTable("business_industries", {
+  businessId: integer("business_id").primaryKey().references(() => businesses.id, { onDelete: "cascade" }),
+  status: text("status").notNull(),
+  industry: text("industry"), specialty: text("specialty"),
+  source: text("source"), confidence: numeric("confidence", { precision: 4, scale: 3 }),
+  reasonCodes: jsonb("reason_codes").notNull().default([]),
+  evidence: jsonb("evidence").notNull().default([]),
+  evidenceHash: text("evidence_hash").notNull(), rulesVersion: integer("rules_version").notNull(),
+  /** 1 = website or Google category, 2 = linked contact with a label, 3 = linked contact only; null = name only, never sent to AI. */
+  aiPriority: integer("ai_priority"),
+  /** Hash of exactly what AI would be shown. The held step is asked again only when this changes. */
+  aiInputHash: text("ai_input_hash"),
+  heldAskedHash: text("held_asked_hash"), heldAttempts: integer("held_attempts").notNull().default(0), heldDone: boolean("held_done").notNull().default(false),
+  siteDomain: text("site_domain"), siteState: text("site_state"), siteTypes: text("site_types"), siteContentHash: text("site_content_hash"),
+  siteAttempts: integer("site_attempts").notNull().default(0), siteCheckedAt: timestamp("site_checked_at", { withTimezone: true }),
+  /** Last AI answer that passed the checks: step, industry, confidence, quote, model, domain. */
+  aiAnswer: jsonb("ai_answer"),
+  decidedBy: text("decided_by"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  index("business_industries_ai_queue_idx").on(t.aiPriority, t.businessId).where(sql`status IN ('unresolved','no_evidence') AND ai_priority IS NOT NULL`),
+  index("business_industries_industry_idx").on(t.industry, t.businessId).where(sql`status='assigned'`),
+  check("business_industries_status_check", sql`status IN ('assigned','held','unresolved','no_evidence')`),
+  check("business_industries_assigned_check", sql`(status='assigned')=(industry IS NOT NULL) AND (status<>'assigned' OR (source IS NOT NULL AND confidence IS NOT NULL))`),
+]);
+export const businessIndustryHistory = pgTable("business_industry_history", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  businessId: integer("business_id").notNull(),
+  before: jsonb("before"), after: jsonb("after").notNull(),
+  actor: text("actor").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [index("business_industry_history_business_idx").on(t.businessId, t.id)]);
+
+// Spending ledger for industry AI requests. The worst case is reserved before a request leaves; an unclear result keeps it as spent.
+export const industryAiRequests = pgTable("industry_ai_requests", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  step: text("step").notNull(), model: text("model").notNull(), businessCount: integer("business_count").notNull(),
+  state: text("state").notNull().default("reserved"),
+  reservedMicros: bigint("reserved_micros", { mode: "number" }).notNull(), settledMicros: bigint("settled_micros", { mode: "number" }),
+  promptTokens: integer("prompt_tokens"), cachedTokens: integer("cached_tokens"), completionTokens: integer("completion_tokens"),
+  errorCode: text("error_code"), providerReference: text("provider_reference"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(), completedAt: timestamp("completed_at", { withTimezone: true }),
+}, t => [
+  index("industry_ai_requests_created_idx").on(t.createdAt),
+  check("industry_ai_requests_step_check", sql`step IN ('held','website')`),
+  check("industry_ai_requests_state_check", sql`state IN ('reserved','settled','released','unclear')`),
+  check("industry_ai_requests_amount_check", sql`reserved_micros>0 AND (settled_micros IS NULL OR settled_micros>=0)`),
 ]);

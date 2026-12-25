@@ -79,6 +79,12 @@ export function parseUnlabeledDiscoveryGate(value: unknown): UnlabeledDiscoveryG
   return { enabled: true, perRunRequests, dailyRequests, dailyCredits, maxCreditsPerRequest };
 }
 
+/** Which ledger partition a run spends from, and which endpoints' reported charges can disprove its attested maximum. */
+export interface AllowanceScope { allowanceKey: string; endpoints: readonly ("/places" | "/search")[] }
+export const UNLABELED_ALLOWANCE_SCOPE: AllowanceScope = {
+  allowanceKey: UNLABELED_DISCOVERY_ALLOWANCE_KEY, endpoints: ["/places", "/search"],
+};
+
 export async function readUnlabeledDiscoveryGate(): Promise<UnlabeledDiscoveryGate> {
   const row = rows(await db.execute(sql`
     SELECT value FROM system_settings WHERE key=${UNLABELED_DISCOVERY_SETTING_KEY} LIMIT 1
@@ -90,14 +96,14 @@ type Executor = { execute: (query: any) => Promise<any> };
 
 /** Requests and credits counted against the last 24 hours: reserved worst case until a charge is known. */
 export async function readUnlabeledDiscoveryLedgerUsage(
-  executor: Executor = db,
+  executor: Executor = db, allowanceKey: string = UNLABELED_DISCOVERY_ALLOWANCE_KEY,
 ): Promise<{ requests: number; credits: number; unknownChargeRequests: number }> {
   const row = rows(await executor.execute(sql`
     SELECT COUNT(*) FILTER (WHERE state<>'not_sent')::integer AS requests,
            COALESCE(SUM(COALESCE(settled_credits,reserved_credits)) FILTER (WHERE state<>'not_sent'),0)::integer AS credits,
            COUNT(*) FILTER (WHERE state IN ('reserved','settled_unknown'))::integer AS unknown_charge
       FROM sfp_serper_credit_ledger
-     WHERE allowance_key=${UNLABELED_DISCOVERY_ALLOWANCE_KEY} AND created_at>NOW()-INTERVAL '24 hours'
+     WHERE allowance_key=${allowanceKey} AND created_at>NOW()-INTERVAL '24 hours'
   `))[0];
   return {
     requests: Number(row?.requests ?? 0),
@@ -107,10 +113,10 @@ export async function readUnlabeledDiscoveryLedgerUsage(
 }
 
 /** Largest charge ever settled in the durable ledger (no time window; the ledger is never pruned). */
-async function ledgerMaxCharge(executor: Executor): Promise<number> {
+async function ledgerMaxCharge(executor: Executor, allowanceKey: string): Promise<number> {
   const row = rows(await executor.execute(sql`
     SELECT COALESCE(MAX(settled_credits),0)::integer AS m FROM sfp_serper_credit_ledger
-     WHERE allowance_key=${UNLABELED_DISCOVERY_ALLOWANCE_KEY}
+     WHERE allowance_key=${allowanceKey}
   `))[0];
   return Number(row?.m ?? 0);
 }
@@ -120,10 +126,10 @@ async function ledgerMaxCharge(executor: Executor): Promise<number> {
  * all history (any caller). Best-effort corroboration only: it can show an attestation is
  * wrong, never that it is right.
  */
-async function telemetryMaxCharge(executor: Executor): Promise<number> {
+async function telemetryMaxCharge(executor: Executor, endpoints: readonly string[]): Promise<number> {
   const row = rows(await executor.execute(sql`
     SELECT COALESCE(MAX(reported_credits),0)::integer AS m FROM serper_lookup_attempts
-     WHERE endpoint IN ('/places','/search') AND reported_credits IS NOT NULL
+     WHERE endpoint IN (${sql.join(endpoints.map((e) => sql`${e}`), sql`, `)}) AND reported_credits IS NOT NULL
   `))[0];
   return Number(row?.m ?? 0);
 }
@@ -157,6 +163,8 @@ export interface RequestAllowance {
 export interface DurableAllowanceOptions {
   /** How long a request waits for another run's in-flight request before being denied. */
   inFlightWaitMs?: number;
+  /** Ledger partition; the unlabeled-discovery scope when omitted. */
+  scope?: AllowanceScope;
 }
 
 export function createDurableRequestAllowance(
@@ -165,6 +173,7 @@ export function createDurableRequestAllowance(
   executor: Executor & { transaction: (fn: (tx: any) => Promise<any>) => Promise<any> } = db as any,
   options: DurableAllowanceOptions = {},
 ): RequestAllowance {
+  const { allowanceKey, endpoints } = options.scope ?? UNLABELED_ALLOWANCE_SCOPE;
   const inFlightWaitMs = options.inFlightWaitMs ?? 30_000;
   let telemetryMax: number | null = null;
   let runRequests = 0;
@@ -180,18 +189,18 @@ export function createDurableRequestAllowance(
     if (runRequests >= gate.perRunRequests) return { ok: false as const, reason: "per_run_requests" as AllowanceDenial, bound: 0 };
     const bound = gate.maxCreditsPerRequest;
     // A charge above the attested maximum proves the attestation wrong: closed until re-attested.
-    if (telemetryMax === null) telemetryMax = await telemetryMaxCharge(tx);
-    if (Math.max(telemetryMax, await ledgerMaxCharge(tx)) > bound) {
+    if (telemetryMax === null) telemetryMax = await telemetryMaxCharge(tx, endpoints);
+    if (Math.max(telemetryMax, await ledgerMaxCharge(tx, allowanceKey)) > bound) {
       return { ok: false as const, reason: "bound_exceeded" as AllowanceDenial, bound };
     }
-    const usage = await readUnlabeledDiscoveryLedgerUsage(tx);
+    const usage = await readUnlabeledDiscoveryLedgerUsage(tx, allowanceKey);
     if (gate.dailyRequests !== null && usage.requests + 1 > gate.dailyRequests) return { ok: false as const, reason: "daily_requests" as AllowanceDenial, bound };
     if (gate.dailyCredits !== null && usage.credits + bound > gate.dailyCredits) return { ok: false as const, reason: "daily_credits" as AllowanceDenial, bound };
     if (opts.forReservation) {
       // One request in flight across every run: an underestimate cannot be spent concurrently.
       const inFlight = rows(await tx.execute(sql`
         SELECT 1 FROM sfp_serper_credit_ledger
-         WHERE allowance_key=${UNLABELED_DISCOVERY_ALLOWANCE_KEY} AND state='reserved'
+         WHERE allowance_key=${allowanceKey} AND state='reserved'
            AND created_at>NOW()-make_interval(mins => ${IN_FLIGHT_STALE_MINUTES}) LIMIT 1`));
       if (inFlight.length) return { ok: false as const, reason: "request_in_flight" as AllowanceDenial, bound };
     }
@@ -215,12 +224,12 @@ export function createDurableRequestAllowance(
       for (;;) {
         try {
           const outcome = await executor.transaction(async (tx: any) => {
-            await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${"sfp_serper_allowance:" + UNLABELED_DISCOVERY_ALLOWANCE_KEY},0))`);
+            await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${"sfp_serper_allowance:" + allowanceKey},0))`);
             const result = await evaluate(tx, { forReservation: true });
             if (!result.ok) return result;
             const inserted = rows(await tx.execute(sql`
               INSERT INTO sfp_serper_credit_ledger(allowance_key,run_token,endpoint,reserved_credits,state)
-              VALUES(${UNLABELED_DISCOVERY_ALLOWANCE_KEY},${runToken}::uuid,${endpoint.slice(0, 20)},${result.bound},'reserved')
+              VALUES(${allowanceKey},${runToken}::uuid,${endpoint.slice(0, 20)},${result.bound},'reserved')
               RETURNING id`))[0];
             return { ok: true as const, bound: result.bound, id: String(inserted.id) };
           });

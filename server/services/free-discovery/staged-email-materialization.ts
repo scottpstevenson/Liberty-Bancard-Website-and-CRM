@@ -38,6 +38,7 @@ import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { db } from "../../db";
 import { unseal } from "../cro03/candidate-evidence-service";
+import { MAILBOX_PROVIDER_DOMAINS } from "../sdr/published-email-policy";
 import { writeContact } from "../contact-writer";
 import { hashEmailToken, normalizeEmailToken } from "../provider-readiness-control";
 import { isCanonicallySuppressed } from "../cro03/sfp-outreach-policy";
@@ -62,12 +63,6 @@ const PLACEHOLDER_DOMAINS = new Set([
 const PLACEHOLDER_LOCALS = new Set([
   "name", "yourname", "user", "username", "email", "youremail", "test", "example", "sample", "you",
 ]);
-const MAILBOX_PROVIDER_DOMAINS = new Set([
-  "gmail.com", "googlemail.com", "yahoo.com", "yahoo.co.uk", "outlook.com", "hotmail.com", "live.com",
-  "aol.com", "icloud.com", "me.com", "msn.com", "proton.me", "protonmail.com", "mail.com",
-  "comcast.net", "att.net", "bellsouth.net", "sbcglobal.net", "verizon.net", "cox.net",
-]);
-
 const stripWww = (value: unknown) =>
   String(value ?? "").trim().toLowerCase().replace(/^www\./, "");
 const nameToken = (value: unknown) => String(value ?? "").toLowerCase()

@@ -1,8 +1,14 @@
+import { labelZeroBounceResult, type EmailCheckLabel } from "@shared/email-check-labels";
+
 export interface ZeroBounceResult {
   status: "valid" | "invalid" | "unsafe" | "unverified" | "unknown";
   provider: "zerobounce";
   verifiedAt: string;
   subStatus?: string | null;
+  /** ZeroBounce's own status word, before the coarse mapping. Present only for a completed check. */
+  providerStatus?: string;
+  /** Exact plain label (shared inbox, spam trap, catch-all...). Present only for a completed check. */
+  label?: EmailCheckLabel;
   skipped?: boolean;
   /** Normalized only; never expose URLs, tokens, provider bodies, or raw errors. */
   reason?: "not_configured" | "http_4xx" | "http_5xx" | "timeout" | "transport" | "parse_error";
@@ -141,8 +147,14 @@ export async function verifyEmail(
     const raw = (data.status || "").toLowerCase();
     const subStatus = data.sub_status || null;
 
+    const label = labelZeroBounceResult(raw, subStatus);
+
     let mapped: ZeroBounceResult["status"];
-    if (raw === "valid") {
+    // ZeroBounce reports a role address on an accept-all domain as "valid". Shared inboxes stay blocked
+    // until the owner chooses a policy for them, however they were reported.
+    if (label === "shared_inbox") {
+      mapped = "unsafe";
+    } else if (raw === "valid") {
       mapped = "valid";
     } else if (["invalid", "abuse", "spamtrap", "do_not_mail"].includes(raw)) {
       mapped = "unsafe";
@@ -157,6 +169,8 @@ export async function verifyEmail(
       provider: "zerobounce",
       verifiedAt: new Date().toISOString(),
       subStatus,
+      providerStatus: raw,
+      label,
       outcome: "completed",
     };
   } catch (err: any) {

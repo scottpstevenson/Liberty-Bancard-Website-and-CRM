@@ -49,7 +49,7 @@ const REVIEWED_SQL_RESOURCES: Record<string, string> = {
   // during consolidation. Pin the source blob; this does not allow query exports.
   "docs/tasks/phase8-evidence/production-catalog-query.sql": "713417709f7d91293e8d36aeb97b5c3bb1702a34",
   // Single aggregate SELECT read by test-crm-contact-priority.ts; no writes, no contact identifiers in its output.
-  "scripts/reports/crm-contact-priority.sql": "52258e62a71ee75a2847c59029a6daf6b25d7b15",
+  "scripts/reports/crm-contact-priority.sql": "a73d7bb9e9528ed10945f3f608d577283a0155cd",
   "docs/certification/canonical-enrichment-native-before.sql": "b6042155865a5db03a50fa984e35876a7c9553d5",
   "docs/certification/canonical-enrichment-native-console.sql": "883c4b565adced5fc8abc344b6c9876b164f6a48",
   "docs/certification/canonical-enrichment-native-verify.sql": "343395c0873e2e23ba5ea36d9a8c4e4f00c0d6e8",
