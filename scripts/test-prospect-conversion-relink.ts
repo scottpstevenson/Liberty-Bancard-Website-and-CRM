@@ -14,8 +14,9 @@
  * Run with: npx tsx scripts/test-prospect-conversion-relink.ts
  */
 import { db, pool } from "../server/db";
-import { sql } from "drizzle-orm";
-import { finalizeLegacyProspectContactLink } from "../server/services/prospect-conversion";
+import { eq, sql } from "drizzle-orm";
+import { prospects } from "../shared/schema";
+import { convertProspectDurably, finalizeLegacyProspectContactLink } from "../server/services/prospect-conversion";
 import { previewProspectConversionRelinks } from "../server/services/prospect-conversion-relink";
 
 let passed = 0;
@@ -34,6 +35,8 @@ const RUN_ID = Date.now() % 10_000_000;
 const TAG = `t1956-relink-${RUN_ID}`;
 const contactIds: number[] = [];
 const prospectIds: number[] = [];
+// Contacts with consent history cannot be deleted (that history is append-only), so they are archived instead.
+const consentContactIds: number[] = [];
 
 async function createContact(emailSuffix: string) {
   const rows = (await db.execute(sql`
@@ -58,6 +61,9 @@ async function createProspect(opts: { email?: string | null; ownerEmail?: string
 }
 
 async function cleanup() {
+  if (consentContactIds.length > 0) {
+    await db.execute(sql`UPDATE contacts SET archived_at = now() WHERE id = ANY(${sql.raw(`ARRAY[${consentContactIds.join(",")}]::int[]`)})`);
+  }
   if (prospectIds.length > 0) {
     await db.execute(sql`DELETE FROM prospects WHERE id = ANY(${sql.raw(`ARRAY[${prospectIds.join(",")}]::int[]`)})`);
   }
@@ -139,6 +145,19 @@ async function main() {
 
     const [prospectBAfter] = (await db.execute(sql`SELECT contact_id FROM prospects WHERE id = ${prospectB}`)).rows as any[];
     assert("preview never wrote contact_id (read-only)", prospectBAfter.contact_id === null);
+
+    // --- Case G: a do-not-contact prospect must become a do-not-contact contact ---
+    for (const blocked of [true, false]) {
+      const id = await createProspect({ email: `${TAG}-dnc-${blocked}@example.com` });
+      await db.execute(sql`UPDATE prospects SET do_not_contact = ${blocked} WHERE id = ${id}`);
+      const [row] = await db.select().from(prospects).where(eq(prospects.id, id));
+      const result = await convertProspectDurably(row, null);
+      assert(`prospect with do_not_contact=${blocked} converts`, result.status === "converted");
+      if (result.status !== "converted") continue;
+      consentContactIds.push(result.contactId);
+      const [contact] = (await db.execute(sql`SELECT do_not_contact FROM contacts WHERE id = ${result.contactId}`)).rows as any[];
+      assert(`converted contact has do_not_contact=${blocked}`, contact.do_not_contact === blocked);
+    }
   } catch (err) {
     testErr = err;
   } finally {
