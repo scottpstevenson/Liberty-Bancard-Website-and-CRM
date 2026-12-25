@@ -1,3 +1,4 @@
+import { contentCreatorId } from "../services/content-creator-id";
 import type { Express } from "express";
 import { isAuthenticated } from "../replit_integrations/auth";
 import { storage } from "../storage";
@@ -89,7 +90,7 @@ export function registerContentRoutes(app: Express) {
     if (updates.content && Array.isArray(updates.content)) {
       for (const sec of updates.content) {
         if (!SECTION_TYPES.includes(sec?.type)) {
-          return res.status(400).json({ error: "Invalid section type: " + sec?.type });
+          return res.status(400).json({ error: "Invalid section type: " + sec?.type, message: "Part of this post is in a format that cannot be saved. Remove that section and add it again." });
         }
       }
     }
@@ -112,7 +113,8 @@ export function registerContentRoutes(app: Express) {
     const updates: any = { status };
     if (status === "scheduled") {
       const when = req.body?.scheduledAt ? new Date(req.body.scheduledAt) : null;
-      if (!when || isNaN(when.getTime())) return res.status(400).json({ error: "scheduledAt required" });
+      if (!when || isNaN(when.getTime())) return res.status(400).json({ error: "scheduledAt required", message: "Choose a publish date and time." });
+      if (when <= new Date()) return res.status(400).json({ error: "scheduledAt in the past", message: "Choose a publish date and time in the future." });
       updates.scheduledAt = when;
     }
     const post = await storage.updateGeneratedBlogPost(id, updates);
@@ -228,7 +230,7 @@ Guidelines:
         cluster: cluster || null,
         seoTitle: data.seoTitle || data.title,
         internalLinks: internalLinks || null,
-        createdBy: (req.user as any)?.id || null,
+        createdBy: contentCreatorId(req.user),
       });
 
       res.json(saved);

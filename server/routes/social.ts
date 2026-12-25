@@ -1,3 +1,4 @@
+import { contentCreatorId } from "../services/content-creator-id";
 import type { Express } from "express";
 import { isAuthenticated } from "../replit_integrations/auth";
 import { storage } from "../storage";
@@ -54,8 +55,8 @@ export function registerSocialRoutes(app: Express) {
   app.post("/api/social/posts", isAuthenticated, async (req, res) => {
     if (!isAdminOrManager(req)) return res.status(403).json({ error: "Admin/Manager only" });
     const parsed = createSchema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ error: parsed.error.message });
-    const data: any = { ...parsed.data, createdBy: (req.user as any)?.id || null };
+    if (!parsed.success) return res.status(400).json({ error: "Invalid post", message: "Check the post text, hashtags and link, then save again." });
+    const data: any = { ...parsed.data, createdBy: contentCreatorId(req.user) };
     if (data.scheduledAt) data.scheduledAt = new Date(data.scheduledAt);
     const created = await storage.createSocialPost(data);
     res.json(created);
@@ -68,6 +69,8 @@ export function registerSocialRoutes(app: Express) {
     if (updates.scheduledAt && typeof updates.scheduledAt === "string") {
       updates.scheduledAt = new Date(updates.scheduledAt);
     }
+    // Staff set this after putting the post on LinkedIn themselves; keep the day they said so.
+    if (updates.status === "published") updates.publishedAt = (await storage.getSocialPost(id))?.publishedAt ?? new Date();
     const post = await storage.updateSocialPost(id, updates);
     if (!post) return res.status(404).json({ error: "Not found" });
     res.json(post);
@@ -262,7 +265,7 @@ Return ONLY JSON:
           linkUrl: linkUrl || null,
           status: "draft",
           pillar: pillar || null,
-          createdBy: (req.user as any)?.id || null,
+          createdBy: contentCreatorId(req.user),
         });
         created.push(row);
       }
