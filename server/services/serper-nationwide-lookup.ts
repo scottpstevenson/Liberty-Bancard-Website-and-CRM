@@ -40,6 +40,7 @@ export const NATIONWIDE_LOOKUP_CALLER = "server/services/serper-nationwide-looku
 const STAGE_KEY = "serper_nationwide_lookup";
 const ALLOWANCE_SCOPE: AllowanceScope = { allowanceKey: NATIONWIDE_ALLOWANCE_KEY, endpoints: ["/places"] };
 const MAX_CONSECUTIVE_FAILURES = 3;
+const PROCESSING_ERROR = "processing_error";
 
 // ── Setting ──────────────────────────────────────────────────────────────────
 
@@ -155,6 +156,12 @@ export async function selectNationwideLookupTargets(limit: number): Promise<Nati
     businessId: Number(r.id), businessName: String(r.canonical_name), streetAddress: r.street_address ?? null, city: r.city ?? null,
     state: r.state ?? null, postalCode: r.postal_code ?? null, phone: r.main_phone ?? null,
   }));
+}
+
+/** True when the last attempt was also bought and then could not be processed. */
+async function failedProcessingBefore(businessId: number): Promise<boolean> {
+  return rows(await db.execute(sql`SELECT 1 FROM sfp_serper_lookup_memory WHERE business_id=${businessId}
+    AND purpose=${NATIONWIDE_LOOKUP_PROFILE.purpose} AND reason_summary=${PROCESSING_ERROR}`)).length > 0;
 }
 
 /** Policy exclusions as they stand now. The lookup's own claim and memory are judged by the claim, not here. */
@@ -507,11 +514,13 @@ export async function runNationwideSerperLookup(
     } catch (error: any) {
       run.errors++;
       console.error(`[serper-nationwide-lookup] business ${target.businessId} failed: ${String(error?.cause?.code ?? error?.code ?? error?.name ?? "error")}`);
-      // The money is spent either way; remembering the failure briefly stops one bad row from being bought on every run.
+      // The money is spent either way. Once may be a passing fault, so it is retried soon; twice in a row is this
+      // business, which then waits as long as an undecided one instead of being bought every hour.
       if (claimed) {
-        claimed = (await recordSerperLookupOutcome({
-          businessId: target.businessId, claimToken, outcome: { kind: "provider_failure", reason: "processing_error", requestsUsed: spentHere }, discoveredDomain: false,
-        }, NATIONWIDE_LOOKUP_PROFILE).catch(() => null)) === null;
+        claimed = (await (async () => recordSerperLookupOutcome({
+          businessId: target.businessId, claimToken, discoveredDomain: false,
+          outcome: { kind: (await failedProcessingBefore(target.businessId)) ? "ambiguous" : "provider_failure", reason: PROCESSING_ERROR, requestsUsed: spentHere },
+        }, NATIONWIDE_LOOKUP_PROFILE))().catch(() => null)) === null;
       }
       if (++failuresInARow >= MAX_CONSECUTIVE_FAILURES) { run.stoppedBy = "consecutive_errors"; break; }
     } finally {

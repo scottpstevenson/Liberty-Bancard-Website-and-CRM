@@ -364,6 +364,23 @@ await retire(); await resetLedger();
   check(sent.length - before === 1 && !!(await remembered(flagged)) && !(await remembered(later))?.outcome_class, "a business marked do-not-contact during the run is skipped before its request");
 }
 
+console.log("An answer that cannot be saved");
+await retire(); await resetLedger();
+{
+  await pool.query(`CREATE FUNCTION test_refuse_save() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused by test'; END $$`);
+  await pool.query(`CREATE TRIGGER test_refuse_save BEFORE INSERT ON audit_logs FOR EACH ROW WHEN (NEW.action='serper_nationwide_listing_accepted') EXECUTE FUNCTION test_refuse_save()`);
+  const id = await business({ name: "Cedar Dental", street: "101 Health Avenue", city: "Tulsa", state: "OK", zip: "74103" });
+  respond = () => found(listing({ website: `https://unsaved-${tag}.test` }));
+  let r = await run();
+  check(r.errors === 1 && r.accepted === 0 && (await row(id)).website_domain === null, "nothing is half-saved", r);
+  let m = await remembered(id);
+  check(m.outcome_class === "provider_failure" && m.expires_at.getTime() - m.observed_at.getTime() <= 3_600_000, "the first time it is tried again soon");
+  await pool.query(`UPDATE sfp_serper_lookup_memory SET expires_at=now()-interval '1 minute' WHERE business_id=$1`, [id]);
+  r = await run(); m = await remembered(id);
+  check(r.errors === 1 && m.expires_at.getTime() - m.observed_at.getTime() >= 80 * 86_400_000, "the second time in a row it waits the long wait instead of being bought hourly", m);
+  await pool.query(`DROP TRIGGER test_refuse_save ON audit_logs`);
+}
+
 check(sent.every(s => s.endpoint === "/places"), "no general web search was ever sent");
 const stuck = await one(`SELECT count(*)::int n FROM sfp_serper_lookup_memory WHERE purpose='nationwide_business_lookup' AND claim_token IS NOT NULL`);
 check(stuck.n === 0, "no claim is left behind");
