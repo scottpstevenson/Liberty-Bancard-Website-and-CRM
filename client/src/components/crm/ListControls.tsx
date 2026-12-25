@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { useCrmQuery } from "@/hooks/use-crm-query";
 import { destinationUrl, taskSelectionHref } from "@/lib/crm-destination-state";
 import { apiRequest } from "@/lib/queryClient";
-import { formatBusinessDate } from "@shared/crm-format";
+import { dueText } from "@/lib/due-text";
 import { lastContactChoices, nextStepChoices, type ColumnSort } from "@shared/crm-list-filters";
 
 /** The one shape of a list's controls: search, one button for sort and filters, then a chip for each filter that is on.
@@ -77,10 +77,9 @@ export type NextStepFacts = { followUpAt: string | null; dealId: number | null; 
 export function NextStep({ step }: { step: NextStepFacts }) {
   const link = (href: string | null, text: string, title = text) => (href
     ? <Link href={href} title={title} className="block truncate hover:underline max-md:whitespace-normal max-md:py-3">{text}</Link> : <Line title={title}>{text}</Line>);
-  if (step?.followUpAt) {
-    const late = Date.parse(step.followUpAt) < Date.now(), text = `Follow up ${formatBusinessDate(step.followUpAt)}`;
-    return <>{link(step.dealId ? `/dashboard/pipeline?id=${step.dealId}` : null, text)}{late && <Line className="text-xs text-destructive">Overdue</Line>}</>;
-  }
-  if (step?.task) return <>{link(taskSelectionHref(step.task.id), step.task.title)}{step.task.dueAt && <Line muted className={Date.parse(step.task.dueAt) < Date.now() ? "text-destructive" : undefined}>{`Due ${formatBusinessDate(step.task.dueAt)}`}</Line>}</>;
+  const due = dueText(step?.followUpAt ?? step?.task?.dueAt ?? null);
+  const when = due && <Line muted={!due.late} title={due.exact} className={due.late ? "text-xs text-destructive" : "text-xs"}>{due.text}</Line>;
+  if (step?.followUpAt) return <>{link(step.dealId ? `/dashboard/pipeline?id=${step.dealId}` : null, "Follow up")}{when}</>;
+  if (step?.task) return <>{link(taskSelectionHref(step.task.id), step.task.title)}{when}</>;
   return <span className="block truncate text-muted-foreground">No next step</span>;
 }
