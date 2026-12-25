@@ -59,6 +59,11 @@ const ALLOWED_DIRECT_DBPR_PREDICATE_CALLERS = new Set([
   "server/services/queue-manager.ts",
   "server/services/provider-readiness-control.ts",
   "server/workers/cro08a-scheduler.worker.ts",
+  // Lead pipeline selection filters: each only leaves state-licence records out of a lookup, a website read or an email
+  // check. None allows a contact or a send; the paid check re-runs evaluateContactDecisions() before every credit.
+  "server/services/serper-nationwide-lookup.ts",
+  "server/services/free-discovery/website-email-check.ts",
+  "server/services/nationwide-lead-facts.ts",
   // cro08a/source-scope.ts defines its OWN local isDbprSourceSystem() (a
   // different, cro08a-scoped classifier) — not a call into dbpr.ts's export.
   "server/services/cro08a/source-scope.ts",
