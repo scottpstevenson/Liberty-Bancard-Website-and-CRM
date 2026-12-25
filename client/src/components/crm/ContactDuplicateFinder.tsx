@@ -6,7 +6,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { mergeConflictText, mergeStatusText } from "@/lib/merge-words";
+import { mergeConflictText, mergeRefusedText, mergeStatusText } from "@/lib/merge-words";
+import { readSaveProblem } from "@/lib/record-save-error";
 import { recordedEmail } from "@/lib/record-text";
 import { cn } from "@/lib/utils";
 import { formatPhone, NOT_RECORDED, plural } from "@shared/crm-format";
@@ -55,10 +56,16 @@ export function ContactDuplicateFinder({ open, onOpenChange }: { open: boolean; 
   const clearCheck = () => { setCheck(null); setStatus(null); setProblem(""); };
   const startOver = () => { if (locked) return; setPicked(null); setPair(null); setOtherId(null); setKeepId(null); clearCheck(); };
 
-  const work = async (failed: string, run: () => Promise<void>, uncertain = false) => {
+  const work = async (failed: string, run: () => Promise<void>, step?: "approve" | "execute" | "undo") => {
     if (busy) return;
     setBusy(true); setProblem("");
-    try { await run(); } catch { if (uncertain) setStatus("unconfirmed"); setProblem(failed); } finally { setBusy(false); }
+    try { await run(); } catch (error) {
+      // A plain refusal changed nothing, so it is not a result to doubt.
+      if (step && readSaveProblem(error).status === 409) {
+        if (step !== "undo") { setCheck(null); setStatus(null); }
+        setProblem(mergeRefusedText(step, readSaveProblem(error).code));
+      } else { if (step) setStatus("unconfirmed"); setProblem(failed); }
+    } finally { setBusy(false); }
   };
   const find = (choice: ContactChoice | null) => {
     setPicked(choice); setPair(null); setOtherId(null); setKeepId(null); clearCheck();
@@ -89,7 +96,7 @@ export function ContactDuplicateFinder({ open, onOpenChange }: { open: boolean; 
     void queryClient.invalidateQueries({ predicate: (query) => /^\/api\/(contacts|search|home)/.test(String(query.queryKey[0])) });
     if (next === "completed" || next === "reconciliation_pending") toast({ title: "Contacts merged" });
     if (next === "undone") toast({ title: "Merge undone" });
-  }, true);
+  }, action);
   const readSaved = () => check && void work("The saved status is still not available. Try again later.", async () => {
     const { operation } = await (await apiRequest("GET", `/api/contact-merge-operations/${check.operationId}/evidence`)).json();
     setStatus(readStatus(operation));

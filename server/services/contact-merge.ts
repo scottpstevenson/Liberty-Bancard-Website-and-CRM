@@ -13,6 +13,8 @@ export type ManifestEntry = {
   column?: string;
   rowIdColumn?: string;
   lockMode?: "share_row_exclusive";
+  /** Only one row per contact (and these columns) may exist. Where the kept contact has its own, the other row stays put. */
+  onePerContact?: readonly string[];
   disposition: Disposition;
 };
 
@@ -45,13 +47,16 @@ export const CONTACT_MERGE_MANIFEST: readonly ManifestEntry[] = [
   { key: "inbound_acknowledgements_recipient", table: "inbound_acknowledgements", column: "recipient_contact_id", disposition: "manual_block" },
   { key: "website_lifecycle_intents", table: "website_lifecycle_intents", column: "contact_id", disposition: "manual_block" },
   { key: "website_lifecycle_admissions", table: "website_lifecycle_admissions", column: "contact_id", disposition: "manual_block" },
-  ...["calendar_events","call_logs","chargebacks","co_branded_proposals","contact_ai_cache","contact_companies",
+  ...["calendar_events","call_logs","chargebacks","co_branded_proposals","contact_companies",
     "deals","documents","enrichment_runs","equipment_orders","equipment_shipments",
     "ghl_activity_log","health_alerts","inbox_items","lead_sources","live_chats","merchant_applications",
     "merchant_health_scores","merchant_mids","merchant_profiles","merchant_residuals","mid_daily_stats",
     "nps_responses","promotional_enrollment_jobs","prospects","rate_review_requests","referrals",
     "review_requests","rfis","save_cases","sdr_lead_state","statement_proposals","statement_requests","statement_reviews",
-    "sync_conflicts","tasks","testimonial_submissions","tickets","contact_nba"].map(table => ({ key: table, table, column: "contact_id", disposition: "transfer" as const })),
+    "sync_conflicts","tasks","testimonial_submissions","tickets"].map(table => ({ key: table, table, column: "contact_id", disposition: "transfer" as const })),
+  // Worked out again for each contact, so the kept contact's own row wins.
+  { key: "contact_ai_cache", table: "contact_ai_cache", column: "contact_id", onePerContact: ["cache_key"], disposition: "transfer" },
+  { key: "contact_nba", table: "contact_nba", column: "contact_id", onePerContact: [], disposition: "transfer" },
   // Sequence history and active work are never reassigned by a contact merge.
   // Active deprecated work is an explicit preflight block; completed history
   // stays attached to the original contact.
@@ -373,6 +378,12 @@ async function buildPreviewData(executor: any, survivorContactId: number, deprec
     LIMIT 1
   `))[0];
   if (proposalDealConflict) conflicts.push("STATEMENT_PROPOSAL_DEAL_UNIQUENESS_CONFLICT");
+  // Two open save cases are two pieces of live work; only one may be open per contact, so a person closes one first.
+  const openSaveCases = rows(await executor.execute(sql`
+    SELECT count(DISTINCT contact_id)::int AS count FROM save_cases
+    WHERE contact_id IN (${survivorContactId}, ${deprecatedContactId}) AND status = 'open'
+  `))[0];
+  if (Number(openSaveCases?.count ?? 0) === 2) conflicts.push("OPEN_SAVE_CASE_CONFLICT");
   const blockedPointers = CONTACT_MERGE_MANIFEST.filter(entry => entry.disposition === "manual_block" && entry.table && entry.column);
   for (const entry of blockedPointers) {
     const blocked = rows(await executor.execute(sql.raw(`SELECT 1 FROM "${entry.table}" WHERE "${entry.column}" = ${deprecatedContactId} LIMIT 1`)))[0];
@@ -564,10 +575,12 @@ export async function executeContactMerge(operationId: string, actorId: string) 
 
     await tx.execute(sql`UPDATE contact_merge_operations SET status = 'executing', updated_at = now() WHERE id = ${operationId}`);
     for (const entry of TRANSFER_ENTRIES) {
-      const predicate = `"${entry.column}" = ${deprecatedId}`;
+      const held = entry.onePerContact && `SELECT 1 FROM "${entry.table}" kept WHERE kept."${entry.column}" = ${survivorId}`
+        + entry.onePerContact.map(key => ` AND kept."${key}" = t."${key}"`).join("");
+      const predicate = `t."${entry.column}" = ${deprecatedId}` + (held ? ` AND NOT EXISTS (${held})` : "");
       const recordIds = rows(await tx.execute(sql.raw(`SELECT id, md5(row_to_json(t)::text) AS record_hash FROM "${entry.table}" t WHERE ${predicate} FOR UPDATE`)));
       if (!recordIds.length) continue;
-      await tx.execute(sql.raw(`UPDATE "${entry.table}" SET "${entry.column}" = ${survivorId} WHERE ${predicate}`));
+      await tx.execute(sql.raw(`UPDATE "${entry.table}" t SET "${entry.column}" = ${survivorId} WHERE ${predicate}`));
       for (const record of recordIds) {
         const recordId = String(record.id);
         const after = rows(await tx.execute(sql.raw(`SELECT md5(row_to_json(t)::text) AS record_hash FROM "${entry.table}" t WHERE id = ${dbIdLiteral(record.id)}`)))[0];
@@ -581,6 +594,16 @@ export async function executeContactMerge(operationId: string, actorId: string) 
         `);
       }
     }
+    // A suggestion that stayed with the archived contact must not keep asking for work. Undo opens it again.
+    const closedSuggestions = rows(await tx.execute(sql`
+      UPDATE contact_nba SET status = 'SUPERSEDED' WHERE contact_id = ${deprecatedId} AND status = 'OPEN' RETURNING id
+    `));
+    for (const suggestion of closedSuggestions) await tx.execute(sql`
+      INSERT INTO contact_merge_relationship_actions (
+        operation_id, manifest_version, relation_key, source_record_id, action, before_snapshot, after_snapshot
+      ) VALUES (${operationId}, ${CONTACT_MERGE_MANIFEST_VERSION}, 'contact_nba', ${String(suggestion.id)}, 'close',
+        ${JSON.stringify({ status: "OPEN" })}::jsonb, ${JSON.stringify({ status: "SUPERSEDED" })}::jsonb)
+    `);
     // Pending campaign work is terminalized rather than transferred. Its
     // history remains on its original subject; this intentionally makes undo
     // fail closed instead of resurrecting a potential duplicate send.
@@ -657,7 +680,7 @@ export async function executeContactMerge(operationId: string, actorId: string) 
       "OVERLAPPING_MERGE", "CONTACT_NOT_FOUND", "INSUFFICIENT_ELIGIBLE_IDENTITY_EVIDENCE",
       "ARCHIVED_CONTACT", "RECORD_CLASS_MISMATCH", "DISTINCT_GHL_IDS",
       "SAME_GHL_ID_MANUAL_REVIEW", "ACTIVE_ENROLLMENT_REQUIRES_REVIEW",
-      "STATEMENT_PROPOSAL_DEAL_UNIQUENESS_CONFLICT",
+      "STATEMENT_PROPOSAL_DEAL_UNIQUENESS_CONFLICT", "OPEN_SAVE_CASE_CONFLICT",
     ].includes(error.code) || MANUAL_BLOCK_CONFLICT_CODES.has(error.code))) {
       await db.execute(sql`
         UPDATE contact_merge_operations
@@ -788,6 +811,14 @@ export async function undoContactMerge(operationId: string, actorId: string) {
       await tx.execute(sql.raw(`UPDATE "${entry.table}" SET "${entry.column}" = ${deprecatedId} WHERE id = ${dbIdLiteral(action.source_record_id)} AND "${entry.column}" = ${survivorId}`));
       await tx.execute(sql`UPDATE contact_merge_relationship_actions SET undone_at = now(), status = 'undone' WHERE id = ${action.id}`);
     }
+    const closed = rows(await tx.execute(sql`
+      UPDATE contact_merge_relationship_actions SET undone_at = now(), status = 'undone'
+      WHERE operation_id = ${operationId} AND relation_key = 'contact_nba' AND action = 'close' AND undone_at IS NULL
+      RETURNING source_record_id
+    `));
+    for (const row of closed) await tx.execute(sql`
+      UPDATE contact_nba SET status = 'OPEN' WHERE id = ${Number(row.source_record_id)} AND contact_id = ${deprecatedId} AND status = 'SUPERSEDED'
+    `);
     await tx.execute(sql`UPDATE contact_merge_redirects SET active = false, retired_at = now() WHERE id = ${redirect.id}`);
     await tx.execute(sql`UPDATE contacts SET archived_at = NULL, updated_at = now() WHERE id = ${deprecatedId}`);
     await tx.execute(sql`INSERT INTO contact_merge_undo_records (operation_id, requested_by, status, completed_at) VALUES (${operationId}, ${actorId}, 'completed', now())`);

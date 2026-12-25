@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Ban, CalendarPlus, Check, Mail, Pencil, Phone } from "lucide-react";
@@ -121,6 +121,13 @@ function SuppressionStatusCard({ contact }: { contact: Contact }) {
     staleTime: 30_000,
   });
 
+  // The form goes away when it is saved or cancelled, so the keyboard moves to what took its place.
+  const status = useRef<HTMLDivElement>(null), opener = useRef<HTMLButtonElement>(null), moveTo = useRef<"status" | "opener" | null>(null);
+  useEffect(() => {
+    const target = moveTo.current === "status" ? status.current : moveTo.current === "opener" ? opener.current : null;
+    if (target) { moveTo.current = null; target.focus(); }
+  });
+
   const markDnc = useMutation({
     mutationFn: () => apiRequest("POST", `/api/contacts/${contact.id}/mark-dnc`, { reason: dncReason, source: "manual_crm" }),
     onSuccess: () => {
@@ -130,6 +137,7 @@ function SuppressionStatusCard({ contact }: { contact: Contact }) {
       qc.invalidateQueries({ queryKey: [`/api/contacts/${contact.id}/suppression-status`] });
       toast({ title: "Marked do not contact", description: dncReason });
       setDncReason("");
+      moveTo.current = "status";
       setShowDncForm(false);
     },
     onError: (err: any) => toast({ title: "Not marked do not contact", description: humanErrorMessage(err, "Your reason is still here. Try again."), variant: "destructive" }),
@@ -144,7 +152,7 @@ function SuppressionStatusCard({ contact }: { contact: Contact }) {
   return (
     <OverviewCard title="Contact permission" testId="card-suppression-status">
       {isError && <p role="alert" className="mb-2 text-sm">Do-not-contact status could not be loaded. Check before you reach out.</p>}
-      {(s?.isSuppressed || blocks.length > 0) && <div className="mb-2 flex items-start gap-2 rounded-md border border-destructive/40 p-3 text-sm">
+      {(s?.isSuppressed || blocks.length > 0) && <div ref={status} tabIndex={-1} className="mb-2 flex items-start gap-2 rounded-md border border-destructive/40 p-3 text-sm">
         <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" aria-hidden="true" />
         <div><p className="font-medium">Automatic messages are off for this contact.</p>{blocks.map(block => <p key={block}>{block}</p>)}
           {s?.doNotContact && s.dncReason && <p className="text-muted-foreground">{s.dncReason}{s.dncDate ? `, ${formatBusinessDate(s.dncDate)}` : ""}</p>}
@@ -158,14 +166,14 @@ function SuppressionStatusCard({ contact }: { contact: Contact }) {
       {!isLoading && !s?.doNotContact && (showDncForm ? (
         <div className="mt-3 space-y-2">
           <Label htmlFor="dnc-reason" className="text-sm">What did they say? This is kept as proof of the request.</Label>
-          <Input id="dnc-reason" value={dncReason} onChange={e => setDncReason(e.target.value)} placeholder="Example: asked us to stop calling" data-testid="input-dnc-reason" />
+          <Input id="dnc-reason" autoFocus value={dncReason} onChange={e => setDncReason(e.target.value)} placeholder="Example: asked us to stop calling" data-testid="input-dnc-reason" />
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="destructive" className="min-h-11 lg:min-h-9" disabled={dncReason.trim().length < 3 || markDnc.isPending} onClick={() => markDnc.mutate()} data-testid="btn-confirm-dnc">Mark do not contact</Button>
-            <Button size="sm" variant="ghost" className="min-h-11 lg:min-h-9" onClick={() => { setShowDncForm(false); setDncReason(""); }}>Cancel</Button>
+            <Button size="sm" variant="ghost" className="min-h-11 lg:min-h-9" onClick={() => { moveTo.current = "opener"; setShowDncForm(false); setDncReason(""); }}>Cancel</Button>
           </div>
         </div>
       ) : (
-        <Button size="sm" variant="outline" className="mt-3 min-h-11 gap-2 text-destructive lg:min-h-9" onClick={() => setShowDncForm(true)} data-testid="btn-mark-dnc"><Ban className="h-4 w-4" aria-hidden="true" />Mark do not contact</Button>
+        <Button ref={opener} size="sm" variant="outline" className="mt-3 min-h-11 gap-2 text-destructive lg:min-h-9" onClick={() => setShowDncForm(true)} data-testid="btn-mark-dnc"><Ban className="h-4 w-4" aria-hidden="true" />Mark do not contact</Button>
       ))}
     </OverviewCard>
   );

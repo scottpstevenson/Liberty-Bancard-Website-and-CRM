@@ -43,6 +43,11 @@ export function ContactCreateDrawer({ open, onOpenChange, onCreated }: { open: b
     setProblem(null);
     try {
       const contact = await create.mutateAsync({ firstName: draft.firstName.trim(), lastName: draft.lastName.trim(), phone: draft.phone.trim(), email: draft.email.trim(), companyName: draft.companyName.trim(), vertical: draft.vertical || undefined, notes: draft.notes || undefined, status: "New" });
+      if (contact._intakeOutcome === "matched_existing") {
+        // The server opened the saved record and kept it as it was, so what was typed stays on screen.
+        setProblem({ status: null, code: null, message: "This person is already in the CRM with the same name and email, so nothing was added or changed.", existingContactId: contact.id, currentVersion: null, conflicts: [] });
+        return;
+      }
       reset();
       onOpenChange(false);
       toast({ title: "Contact saved", description: [contact.firstName, contact.lastName].filter(Boolean).join(" ") });

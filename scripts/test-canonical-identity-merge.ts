@@ -109,6 +109,15 @@ async function main() {
       FROM voice_call_events t WHERE contact_id=${deprecated.id}
       ORDER BY kind,id`) as any).rows;
     const evidenceBefore = await historicalEvidence();
+    // Both contacts already have a next step and the same cached summary. Each may exist only once per contact.
+    for (const id of [survivor.id, deprecated.id]) {
+      await db.execute(sql`INSERT INTO contact_nba(contact_id,action_type,reason_code,status) VALUES(${id},'CALL_NOW','merge_fixture','OPEN')`);
+      await db.execute(sql`INSERT INTO contact_ai_cache(contact_id,cache_key,output,generated_at) VALUES(${id},'merge_fixture','{}'::jsonb,now())`);
+    }
+    await db.execute(sql`INSERT INTO contact_ai_cache(contact_id,cache_key,output,generated_at) VALUES(${deprecated.id},'merge_fixture_only','{}'::jsonb,now())`);
+    const onePerContact = async (id: number) => (await db.execute(sql`
+      SELECT (SELECT string_agg(status, ',') FROM contact_nba WHERE contact_id=${id}) AS nba,
+        (SELECT count(*)::int FROM contact_ai_cache WHERE contact_id=${id}) AS cached`) as any).rows[0];
     assert(["journey", "provider", "voice"].every(kind => evidenceBefore.some((row: any) => row.kind === kind)),
       "Real journey, provider and call evidence exists before preview");
 
@@ -157,10 +166,22 @@ async function main() {
     const [movedDeal] = (await db.execute(sql`SELECT contact_id FROM deals WHERE id = ${transferDealId}`) as any).rows;
     assert(Number(movedDeal.contact_id) === survivor.id, "reversible relationship transfer updates the survivor");
 
+    const [keptOwn, stayed] = [await onePerContact(survivor.id), await onePerContact(deprecated.id)];
+    assert(keptOwn.nba === "OPEN" && keptOwn.cached === 2, "the kept contact keeps its own next step and gains only what it lacked");
+    assert(stayed.nba === "SUPERSEDED" && stayed.cached === 1, "the archived contact's own next step stays with it and stops asking for work");
+
     const replay = await merge.executeContactMerge(freshPreview.operationId, "bt07-admin");
     assert(replay.id === completed.id, "replay returns the existing durable operation");
     assert(JSON.stringify(await historicalEvidence())===JSON.stringify(evidenceBefore),
       "preview, execution and replay retain original Phase 7 subjects and complete evidence bytes");
+
+    const caseSurvivor = await makeContact("case-survivor", `bt07-case-${nonce}@example.test`);
+    const caseDeprecated = await makeContact("case-deprecated", `BT07-case-${nonce}@example.test`);
+    for (const id of [caseSurvivor.id, caseDeprecated.id]) await db.execute(sql`INSERT INTO save_cases(contact_id,status,risk_tier) VALUES(${id},'open','high')`);
+    const casePreview = await merge.previewContactMerge({ survivorContactId: caseSurvivor.id, deprecatedContactId: caseDeprecated.id,
+      idempotencyKey: crypto.randomUUID(), actorId: "bt07-admin", actorRole: "admin", fieldDecisions: { email: "survivor", phone: "survivor" } });
+    operationIds.push(casePreview.operationId);
+    assert(casePreview.conflicts.includes("OPEN_SAVE_CASE_CONFLICT"), "two open save cases are named in the review instead of failing the merge");
 
     const scoringSurvivor=await makeContact("scoring-survivor",`bt07-score-${nonce}@example.test`);
     const scoringDeprecated=await makeContact("scoring-deprecated",`BT07-score-${nonce}@example.test`);
@@ -194,6 +215,9 @@ async function main() {
     // evidence, consent subjects, or outbound history; it retires the redirect.
     const undone = await merge.undoContactMerge(freshPreview.operationId, "bt07-admin");
     assert(undone.status === "undone", "admin undo restores reversible local operation state");
+    const [survivorBack, deprecatedBack] = [await onePerContact(survivor.id), await onePerContact(deprecated.id)];
+    assert(survivorBack.nba === "OPEN" && survivorBack.cached === 1 && deprecatedBack.nba === "OPEN" && deprecatedBack.cached === 2,
+      "undo gives each contact its own next step and summaries back");
     const [restoredDeal] = (await db.execute(sql`SELECT contact_id FROM deals WHERE id = ${transferDealId}`) as any).rows;
     assert(Number(restoredDeal.contact_id) === deprecated.id, "undo restores transferred relationship ownership");
 
