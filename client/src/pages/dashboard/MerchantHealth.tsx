@@ -40,6 +40,7 @@ import {
 } from "lucide-react";
 import type { HealthAlert, MerchantHealthScore, Agent } from "@shared/schema";
 import { PageHeader } from "@/components/crm/CrmPresentation";
+import { MerchantStatLine } from "@/components/crm/MerchantStatLine";
 import { formatBusinessDate, plural } from "@shared/crm-format";
 import { formatBusinessDateTime } from "@shared/business-time";
 import { easternDate } from "@shared/conversion-funnel";
@@ -83,6 +84,12 @@ const TIER_CONFIG: Record<string, { badge: "destructive" | "outline" | "secondar
   Medium: { badge: "outline", bgClass: "bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800", textClass: "text-amber-600 dark:text-amber-400", label: "Medium risk" },
   Low: { badge: "secondary", bgClass: "bg-green-50 dark:bg-green-950/30 border-green-200 dark:border-green-800", textClass: "text-green-700 dark:text-green-400", label: "Low risk" },
 };
+
+/** Some alert titles are written by the nightly checks in shorthand. */
+const alertTitle = (title: string) => title
+  .replace(/^\[Churn Risk - (\w+)\] /, "$1 risk of leaving: ")
+  .replace(/^Churn Signal: /, "Signs of leaving: ")
+  .replace(/^NPS Detractor: Day (\d+) Score (\d+)\/10/, "Low survey score: $2 out of 10 (day $1 survey)");
 
 function getAlertIcon(alertType: string) {
   return ALERT_TYPE_CONFIG[alertType]?.icon ?? AlertTriangle;
@@ -249,7 +256,7 @@ export default function MerchantHealth() {
         acknowledgedAt: new Date().toISOString(),
       });
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/health-alerts"] }),
+    onSuccess: () => { toast({ title: "Alert acknowledged" }); return queryClient.invalidateQueries({ queryKey: ["/api/health-alerts"] }); },
     onError: (err: unknown) => toast({ title: "The alert was not updated", description: plainError(err), variant: "destructive" }),
   });
 
@@ -260,7 +267,7 @@ export default function MerchantHealth() {
         resolvedAt: new Date().toISOString(),
       });
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/health-alerts"] }),
+    onSuccess: () => { toast({ title: "Alert resolved" }); return queryClient.invalidateQueries({ queryKey: ["/api/health-alerts"] }); },
     onError: (err: unknown) => toast({ title: "The alert was not updated", description: plainError(err), variant: "destructive" }),
   });
 
@@ -279,15 +286,16 @@ export default function MerchantHealth() {
   const filteredChurnScores = churnScores;
 
   return (
-    <div className="space-y-8" data-testid="page-merchant-health">
+    <div className="space-y-4" data-testid="page-merchant-health">
       <PageHeader
         title="Merchant health"
         testId="text-page-title"
       />
-      <dl className="grid grid-cols-3 gap-3 rounded-lg border bg-card p-4">
-        {([["Critical alerts", criticalCount, "text-critical-count"], ["Warnings", warningCount, "text-warning-count"], ["High or critical risk", summaryUnavailable ? "—" : churnCriticalCount + churnHighCount, "text-churn-risk-count"]] as const)
-          .map(([label, value, testId]) => <div key={label}><dt className="text-sm text-muted-foreground">{label}</dt><dd className="text-xl font-semibold tabular-nums" data-testid={testId}>{value}</dd></div>)}
-      </dl>
+      <MerchantStatLine label="Merchant health totals" items={[
+        { label: criticalCount === 1 ? "critical alert" : "critical alerts", value: criticalCount, testId: "text-critical-count", tone: Number(criticalCount) > 0 ? "danger" : undefined },
+        { label: warningCount === 1 ? "warning" : "warnings", value: warningCount, testId: "text-warning-count" },
+        { label: "at high or critical risk of leaving", value: summaryUnavailable ? "—" : churnCriticalCount + churnHighCount, testId: "text-churn-risk-count" },
+      ]} />
 
       <Tabs value={activeTab} onValueChange={setActiveTab} data-testid="merchant-health-tabs">
         {healthSelection.issues.length > 0 && <p role="status">That view does not exist, so alerts are shown.</p>}
@@ -300,7 +308,7 @@ export default function MerchantHealth() {
         </TabsList></div>
 
         {/* ─── Alerts Tab ─── */}
-        <TabsContent value="alerts" data-testid="tab-content-alerts" className="mt-6 space-y-6">
+        <TabsContent value="alerts" data-testid="tab-content-alerts" className="mt-4 space-y-4">
           {alertsError && <CrmDataState state="unavailable" message="Alerts could not be loaded." onRetry={()=>void retryAlerts()}/>}
           <Select value={activeFilter} onValueChange={setActiveFilter}><SelectTrigger className="min-h-11 w-full sm:w-56" aria-label="Alert type" data-testid="filter-alert-types"><SelectValue /></SelectTrigger>
             <SelectContent>{FILTER_OPTIONS.map(opt => <SelectItem key={opt.key} value={opt.key}>{opt.key === "all" ? "All alert types" : opt.label}</SelectItem>)}</SelectContent></Select>
@@ -332,27 +340,27 @@ export default function MerchantHealth() {
                           </div>
                           <div className="min-w-0 space-y-1">
                             <div className="flex items-center gap-2 flex-wrap">
-                              <span className="font-medium text-sm" data-testid={`text-alert-title-${alert.id}`}>{alert.title}</span>
+                              <span className="font-medium text-sm" data-testid={`text-alert-title-${alert.id}`}>{alertTitle(alert.title)}</span>
                               <Badge variant={severityStyle.badge} data-testid={`badge-severity-${alert.id}`}>{alert.severity === "warning" ? "Warning" : alert.severity === "info" ? "For information" : "Critical"}</Badge>
                               {typeConfig && <Badge variant="secondary" data-testid={`badge-type-${alert.id}`}>{typeConfig.label}</Badge>}
                             </div>
                             {alert.description && (
                               <p className="text-sm text-muted-foreground" data-testid={`text-alert-desc-${alert.id}`}>{alert.description}</p>
                             )}
-                            <div className="flex flex-wrap gap-4 text-xs text-muted-foreground">
-
+                            <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
                               {alert.currentValue && <span>Current: {alert.currentValue}</span>}
                               {alert.threshold && <span>Limit: {alert.threshold}</span>}
                               {alert.createdAt && <span>{formatBusinessDate(alert.createdAt)}</span>}
                             </div>
                             {alert.status === "acknowledged" && alert.acknowledgedAt && (
-                              <p className="text-xs text-muted-foreground italic">
+                              <p className="text-sm text-muted-foreground">
                                 Acknowledged {formatBusinessDate(alert.acknowledgedAt)}
                               </p>
                             )}
                           </div>
                         </div>
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {alert.contactId && <Button variant="ghost" className="min-h-11" onClick={() => setLocation(`/dashboard/contacts/${alert.contactId}`)} data-testid={`button-open-merchant-${alert.id}`}>Open merchant</Button>}
                           {alert.status === "active" && (
                             <Button
                               variant="outline"
@@ -384,7 +392,7 @@ export default function MerchantHealth() {
         </TabsContent>
 
         {/* ─── Churn Risk Tab ─── */}
-        <TabsContent value="churn-risk" data-testid="tab-content-churn-risk" className="mt-6 space-y-6">
+        <TabsContent value="churn-risk" data-testid="tab-content-churn-risk" className="mt-4 space-y-4">
           {churnError && <CrmDataState state="unavailable" message="Saved risk scores could not be loaded." onRetry={()=>void refetchChurn()}/>}
           {summaryError && <CrmDataState state="unavailable" message="The risk totals could not be loaded." onRetry={()=>void retrySummary()}/>}
           {agentsError && <CrmDataState state="unavailable" message="The agent list could not be loaded." onRetry={()=>void retryAgents()}/>}
@@ -433,8 +441,8 @@ export default function MerchantHealth() {
                 <SelectItem value="Services">Services</SelectItem>
                 <SelectItem value="Hospitality">Hospitality</SelectItem>
                 <SelectItem value="Automotive">Automotive</SelectItem>
-                <SelectItem value="Professional Services">Professional Services</SelectItem>
-                <SelectItem value="Beauty & Wellness">Beauty & Wellness</SelectItem>
+                <SelectItem value="Professional Services">Professional services</SelectItem>
+                <SelectItem value="Beauty & Wellness">Beauty and wellness</SelectItem>
                 <SelectItem value="Other">Other</SelectItem>
               </SelectContent>
             </Select>
@@ -459,9 +467,8 @@ export default function MerchantHealth() {
 
             <Button
               variant="ghost"
-              size="sm"
               onClick={() => refetchChurn()}
-              className="ml-auto"
+              className="ml-auto min-h-11"
               data-testid="button-refresh-churn"
             >
               <RefreshCw className="h-4 w-4 mr-1" />
@@ -546,7 +553,7 @@ export default function MerchantHealth() {
         </TabsContent>
 
         {/* ─── Signal Settings Tab (#1336) ─── */}
-        <TabsContent value="signal-settings" data-testid="tab-content-signal-settings" className="mt-6">
+        <TabsContent value="signal-settings" data-testid="tab-content-signal-settings" className="mt-4">
           {thresholdError && <CrmDataState state="unavailable" message="The alert limits could not be loaded." onRetry={()=>void retryThresholds()}/>}
           {user?.role!=="admin" && <p className="text-sm text-muted-foreground">Only an administrator can change these limits.</p>}
           <Card data-testid="card-churn-signal-settings">
@@ -562,7 +569,7 @@ export default function MerchantHealth() {
             <CardContent className="space-y-6">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="space-y-2">
-                  <label className="text-sm font-medium">
+                  <label htmlFor="limit-volume-drop" className="text-sm font-medium">
                     Card volume falls by
                     <span className="text-muted-foreground font-normal ml-2">(compared with the month before)</span>
                   </label>
@@ -572,6 +579,8 @@ export default function MerchantHealth() {
                       min={1}
                       max={100}
                       step={1}
+                      id="limit-volume-drop"
+                      inputMode="decimal"
                       value={volDraft}
                       onChange={e => setVolDraft(e.target.value)}
                       className="w-32"
@@ -587,7 +596,7 @@ export default function MerchantHealth() {
                 </div>
 
                 <div className="space-y-2">
-                  <label className="text-sm font-medium">
+                  <label htmlFor="limit-chargebacks" className="text-sm font-medium">
                     Chargebacks reach
                     <span className="text-muted-foreground font-normal ml-2">(% of transactions)</span>
                   </label>
@@ -597,6 +606,8 @@ export default function MerchantHealth() {
                       min={0.01}
                       max={100}
                       step={0.01}
+                      id="limit-chargebacks"
+                      inputMode="decimal"
                       value={cbDraft}
                       onChange={e => setCbDraft(e.target.value)}
                       className="w-32"
@@ -612,7 +623,7 @@ export default function MerchantHealth() {
                 </div>
               </div>
 
-              {user?.role==="admin" && <div className="flex items-center gap-3 pt-2 border-t">
+              {user?.role==="admin" && <div className="flex flex-wrap items-center gap-3 border-t pt-4 [&_button]:min-h-11">
                 <Button
                   onClick={() => saveThresholdsMutation.mutate()}
                   disabled={saveThresholdsMutation.isPending||thresholdLoading||thresholdError||!thresholdInitialized}
@@ -684,7 +695,7 @@ function NpsStatsTab() {
   })();
 
   return (
-    <TabsContent value="nps" data-testid="tab-content-nps" className="mt-6">
+    <TabsContent value="nps" data-testid="tab-content-nps" className="mt-4">
       {responsesError && <CrmDataState state="unavailable" message="Survey responses could not be loaded, so there is no monthly trend." onRetry={()=>void retryResponses()}/>}
       {responsesLoading && null}
       {statsError ? <CrmDataState state="unavailable" message="Survey scores could not be loaded." onRetry={()=>void retryStats()}/> : isLoading ? (
@@ -727,22 +738,22 @@ function NpsStatsTab() {
               <div className="grid grid-cols-3 gap-4 text-center">
                 <div>
                   <p className="text-2xl font-bold text-green-600">{stats.promoters}</p>
-                  <p className="text-xs text-muted-foreground mt-0.5">Promoters (9–10)</p>
-                  <p className="text-xs text-green-600 font-medium">
+                  <p className="text-xs text-muted-foreground mt-0.5">Happy (9 or 10)</p>
+                  <p className="text-xs text-muted-foreground font-medium">
                     {stats.scored > 0 ? `${Math.round((stats.promoters / stats.scored) * 100)}%` : "—"}
                   </p>
                 </div>
                 <div>
                   <p className="text-2xl font-bold text-amber-500">{stats.passives}</p>
-                  <p className="text-xs text-muted-foreground mt-0.5">Passives (7–8)</p>
-                  <p className="text-xs text-amber-500 font-medium">
+                  <p className="text-xs text-muted-foreground mt-0.5">Neutral (7 or 8)</p>
+                  <p className="text-xs text-muted-foreground font-medium">
                     {stats.scored > 0 ? `${Math.round((stats.passives / stats.scored) * 100)}%` : "—"}
                   </p>
                 </div>
                 <div>
                   <p className="text-2xl font-bold text-red-600">{stats.detractors}</p>
-                  <p className="text-xs text-muted-foreground mt-0.5">Detractors (0–6)</p>
-                  <p className="text-xs text-red-600 font-medium">
+                  <p className="text-xs text-muted-foreground mt-0.5">Unhappy (0 to 6)</p>
+                  <p className="text-xs text-muted-foreground font-medium">
                     {stats.scored > 0 ? `${Math.round((stats.detractors / stats.scored) * 100)}%` : "—"}
                   </p>
                 </div>
@@ -766,13 +777,13 @@ function NpsStatsTab() {
                 <CardTitle className="text-sm">Net promoter score by month (last 6 months with responses)</CardTitle>
               </CardHeader>
               <CardContent>
-                <table className="sr-only"><caption>Net promoter score by month</caption><thead><tr><th>Month</th><th>NPS</th><th>Scored records</th></tr></thead><tbody>{monthlyTrend.map(m=><tr key={m.month}><td>{m.month}</td><td>{m.nps}</td><td>{m.count}</td></tr>)}</tbody></table>
+                <table className="sr-only"><caption>Net promoter score by month</caption><thead><tr><th>Month</th><th>Score</th><th>Responses</th></tr></thead><tbody>{monthlyTrend.map(m=><tr key={m.month}><td>{m.month}</td><td>{m.nps}</td><td>{m.count}</td></tr>)}</tbody></table>
                 <div className="flex items-end gap-2 h-24">
                   {monthlyTrend.map(m => {
                     const pct = (Math.max(-100, Math.min(100, m.nps)) + 100) / 2;
                     return (
                       <div key={m.month} className="flex flex-col items-center gap-1 flex-1">
-                        <span className={`text-xs font-medium ${m.nps >= 0 ? "text-green-600" : "text-red-600"}`}>
+                        <span className="text-xs font-medium">
                           {m.nps > 0 ? "+" : ""}{m.nps}
                         </span>
                         <div className="w-full flex items-end justify-center">
@@ -782,7 +793,7 @@ function NpsStatsTab() {
                             style={{ height: `${Math.max(4, pct * 0.64)}px`, maxHeight: "64px", minHeight: "4px" }}
                           />
                         </div>
-                        <span className="text-xs text-muted-foreground">{m.month.slice(5)}</span>
+                        <span className="text-xs text-muted-foreground">{new Date(`${m.month}-15T12:00:00Z`).toLocaleDateString("en-US", { month: "short" })}</span>
                       </div>
                     );
                   })}

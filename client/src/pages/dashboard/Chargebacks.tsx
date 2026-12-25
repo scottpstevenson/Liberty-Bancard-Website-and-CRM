@@ -1,5 +1,5 @@
 import { PageTitle } from "@/components/ui/page-header";
-import { useState, useRef } from "react";
+import { useEffect, useState, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient, getCsrfToken } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -10,7 +10,6 @@ import { RecordPicker } from "@/components/communications/RecordPicker";
 import { ChargebackMidSelect } from "@/components/crm/ChargebackMidSelect";
 import type { Chargeback } from "@shared/schema";
 import { CHARGEBACK_STATUSES, CHARGEBACK_CARD_BRANDS, CHARGEBACK_DEADLINE_DAYS } from "@shared/schema";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,17 +17,21 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { CrmDataState } from "@/components/crm/CrmPresentation";
+import { MerchantStatLine } from "@/components/crm/MerchantStatLine";
+import { mayDiscard } from "@/lib/discard-changes";
+import { plainError } from "@/lib/report-error";
+import { formatBusinessDate, formatBusinessDateTime, formatMoney, plural } from "@shared/crm-format";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
-  AlertTriangle, Plus, DollarSign, Clock, CheckCircle, XCircle, TrendingDown,
-  ShieldAlert, FileText, ChevronRight, X, Loader2, ArrowUpRight, Sparkles,
+  AlertTriangle, Plus, Clock, FileText, X, Loader2, Sparkles,
   ClipboardCopy, Download, Check, AlertCircle, HelpCircle, ChevronDown, ChevronUp,
   UploadCloud, Send,
 } from "lucide-react";
 
 const STATUS_CONFIG: Record<string, { label: string; variant: "default" | "secondary" | "destructive" | "outline"; className?: string }> = {
   New: { label: "New", variant: "secondary" },
-  "Under Review": { label: "Under Review", variant: "outline" },
+  "Under Review": { label: "Under review", variant: "outline" },
   Responded: { label: "Responded", variant: "default" },
   Won: { label: "Won", variant: "default", className: "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200" },
   Lost: { label: "Lost", variant: "destructive" },
@@ -64,17 +67,17 @@ function isOverdue(cb: Chargeback): boolean {
 function daysUntilDeadline(cb: Chargeback): number | null {
   if (!cb.responseDeadline) return null;
   const diff = new Date(cb.responseDeadline).getTime() - Date.now();
-  return Math.ceil(diff / (1000 * 60 * 60 * 24));
+  return Math.ceil(diff / (1000 * 60 * 60 * 24)) || 0;
 }
 
-function formatCurrency(amount: number) {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(amount);
-}
+const formatCurrency = (amount: number) => formatMoney(amount);
 
-function formatDate(d: string | Date | null | undefined) {
-  if (!d) return "—";
-  return new Date(d).toLocaleDateString();
-}
+/** Sale dates and deadlines are stored as whole days, so they are read as that day and never shifted by a time zone. */
+const day = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+const formatDay = (d: string | Date | null | undefined) => d ? day.format(new Date(d)) : "Not recorded";
+const deadlineNote = (days: number | null) => days === null ? "" : days < 0 ? `${plural(-days, "day")} late` : days === 0 ? "due today" : `${plural(days, "day")} left`;
+const reasonText = (code: string) => code.replace(/\s+–\s+/, ": ");
+const messageOf = async (res: Response, fallback: string) => ((await res.json().catch(() => null))?.message as string | undefined) || fallback;
 
 interface ChargebackFormState {
   contactId: string;
@@ -120,9 +123,9 @@ type AiPacket = {
 };
 
 function WinLikelihoodBadge({ estimate }: { estimate: string }) {
-  if (estimate === "High") return <Badge className="bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200">High Win Likelihood</Badge>;
-  if (estimate === "Moderate") return <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200">Moderate Win Likelihood</Badge>;
-  if (estimate === "Low") return <Badge variant="destructive">Low Win Likelihood</Badge>;
+  if (estimate === "High") return <Badge className="bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200">Good chance of winning</Badge>;
+  if (estimate === "Moderate") return <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200">Fair chance of winning</Badge>;
+  if (estimate === "Low") return <Badge variant="destructive">Low chance of winning</Badge>;
   return <Badge variant="outline">{estimate}</Badge>;
 }
 
@@ -135,9 +138,11 @@ function ChecklistStatusIcon({ status }: { status: string }) {
 interface CopilotPanelProps {
   chargeback: Chargeback;
   onClose: () => void;
+  onDirtyChange: (dirty: boolean) => void;
+  merchant?: string;
 }
 
-function CopilotPanel({ chargeback: cb, onClose }: CopilotPanelProps) {
+function CopilotPanel({ chargeback: cb, onClose, onDirtyChange, merchant }: CopilotPanelProps) {
   const { toast } = useToast();
   const [submissionMid,setSubmissionMid]=useState("");
   const {mutation:submission}=useChargebackSubmission(cb.id,cb.contactId);
@@ -157,19 +162,19 @@ function CopilotPanel({ chargeback: cb, onClose }: CopilotPanelProps) {
   const generateMutation = useMutation({
     mutationFn: async () => {
       const res = await apiRequest("POST", `/api/ai/chargeback-copilot/${cb.id}`, {});
-      if (!res.ok) { const err = await res.json(); throw new Error(err.message || "Generation failed"); }
+      if (!res.ok) { const err = await res.json(); throw new Error(err.message || "Try again in a few minutes."); }
       return res.json();
     },
     onSuccess: (data) => {
       if (data?.error) {
-        toast({ title: data.errorType === "credential" ? "AI Credentials Issue" : data.errorType === "quota" ? "AI Quota Exceeded" : "AI Unavailable", description: data.message || "Evidence packet generation is temporarily unavailable.", variant: "destructive" });
+        toast({ title: "Evidence packet not written", description: data.errorType === "credential" ? "The AI service is not set up. Ask an admin to check it." : data.errorType === "quota" ? "The AI service has reached its limit. Try again later." : "The AI service did not answer. Try again in a few minutes.", variant: "destructive" });
         return;
       }
       syncState(data.packet as AiPacket);
       queryClient.invalidateQueries({ queryKey: ["/api/chargebacks"] });
-      toast({ title: "Evidence packet generated", description: "Review and edit before finalizing." });
+      toast({ title: "Evidence packet written", description: "Check it and make your changes, then save it." });
     },
-    onError: (err: any) => toast({ title: "Generation failed", description: err.message, variant: "destructive" }),
+    onError: (err: any) => toast({ title: "Evidence packet not written", description: plainError(err), variant: "destructive" }),
   });
 
   const finalizeMutation = useMutation({
@@ -178,24 +183,23 @@ function CopilotPanel({ chargeback: cb, onClose }: CopilotPanelProps) {
         editedRebuttal,
         editedChecklist,
       });
-      if (!res.ok) { const err = await res.json(); throw new Error(err.message || "Finalization failed"); }
+      if (!res.ok) { const err = await res.json(); throw new Error(err.message || "Try again in a moment."); }
       return res.json();
     },
     onSuccess: (data) => {
       const p = data.chargeback?.aiEvidencePacket as AiPacket;
       if (p) syncState(p);
       queryClient.invalidateQueries({ queryKey: ["/api/chargebacks"] });
-      toast({ title: "Packet finalized", description: "Changes saved. Ready to download." });
+      toast({ title: "Evidence packet saved", description: "It is ready to download." });
     },
-    onError: (err: any) => toast({ title: "Finalization failed", description: err.message, variant: "destructive" }),
+    onError: (err: any) => toast({ title: "Evidence packet not saved", description: plainError(err), variant: "destructive" }),
   });
 
   const downloadPdfMutation = useMutation({
     mutationFn: async () => {
       const res = await fetch(`/api/chargebacks/${cb.id}/pdf`, { credentials: "include" });
       if (!res.ok) {
-        const err = await res.json().catch(() => ({ message: "Failed to generate PDF" }));
-        throw new Error(err.message || "Failed to generate PDF");
+        throw new Error(await messageOf(res, "The PDF could not be made. Try again in a moment."));
       }
       return res.blob();
     },
@@ -209,7 +213,7 @@ function CopilotPanel({ chargeback: cb, onClose }: CopilotPanelProps) {
       a.remove();
       URL.revokeObjectURL(url);
     },
-    onError: (err: any) => toast({ title: "Download failed", description: err.message, variant: "destructive" }),
+    onError: (err: any) => toast({ title: "PDF not downloaded", description: plainError(err), variant: "destructive" }),
   });
 
   // #285 — Submit evidence packet to card brand
@@ -219,10 +223,14 @@ function CopilotPanel({ chargeback: cb, onClose }: CopilotPanelProps) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/chargebacks"] });
-      toast({ title: "Evidence queued", description: "It has not been sent to the processor yet." });
+      toast({ title: "Evidence queued", description: "It has not reached the processor yet." });
     },
-      onError: (err: any) => toast({ title: "Acceptance not confirmed", description: `${err.message} Retry unchanged and refresh submission status.`, variant: "destructive" }),
+      onError: (err: any) => toast({ title: "We could not confirm that this was queued", description: `${plainError(err)} Refresh the status below before you try again.`, variant: "destructive" }),
   });
+
+  const dirty = !!packet && (editedRebuttal !== (packet.editedRebuttal || packet.rebuttalletter || "") || JSON.stringify(editedChecklist) !== JSON.stringify(packet.evidenceChecklist || []));
+  useEffect(() => { onDirtyChange(dirty); return () => onDirtyChange(false); }, [dirty]);
+  const close = () => { if (mayDiscard(dirty)) onClose(); };
 
   const updateChecklistItem = (i: number, changes: Partial<ChecklistItem>) => {
     setEditedChecklist(prev => prev.map((c, idx) => idx === i ? { ...c, ...changes } : c));
@@ -238,7 +246,7 @@ function CopilotPanel({ chargeback: cb, onClose }: CopilotPanelProps) {
       `Reason Code: ${cb.reasonCode}`,
       `Card Brand: ${cb.cardBrand}`,
       `Amount: ${formatCurrency(cb.amount)}`,
-      `Transaction Date: ${formatDate(cb.transactionDate)}`,
+      `Transaction Date: ${formatDay(cb.transactionDate)}`,
       "",
       "REBUTTAL LETTER",
       "=".repeat(40),
@@ -251,10 +259,14 @@ function CopilotPanel({ chargeback: cb, onClose }: CopilotPanelProps) {
       `WIN LIKELIHOOD: ${packet.winLikelihood.estimate}`,
       packet.winLikelihood.rationale,
     ].join("\n");
-    await navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-    toast({ title: "Copied to clipboard" });
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+      toast({ title: "Evidence packet copied" });
+    } catch {
+      toast({ title: "Not copied", description: "Download the PDF instead.", variant: "destructive" });
+    }
   };
 
   const included = editedChecklist.filter(c => c.status === "included").length;
@@ -265,18 +277,13 @@ function CopilotPanel({ chargeback: cb, onClose }: CopilotPanelProps) {
       {/* Header */}
       <div className="flex items-start justify-between gap-4 pb-4 border-b shrink-0">
         <div>
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-5 h-5 text-primary" />
-            <h2 className="text-lg font-bold">AI Chargeback Copilot</h2>
-          </div>
+          <DialogTitle className="text-lg font-semibold">Evidence packet</DialogTitle>
           <p className="text-sm text-muted-foreground mt-0.5">
-            {cb.reasonCode} &nbsp;·&nbsp; {cb.cardBrand} &nbsp;·&nbsp; {formatCurrency(cb.amount)}
-            {packet?.merchantProfile?.merchantName && (
-              <> &nbsp;·&nbsp; <span className="font-medium text-foreground">{packet.merchantProfile.merchantName}</span></>
-            )}
+            {(merchant || packet?.merchantProfile?.merchantName) && <span className="block font-medium text-foreground">{merchant || packet?.merchantProfile?.merchantName}</span>}
+            {formatCurrency(cb.amount)}, {cb.cardBrand}, {reasonText(cb.reasonCode)}
           </p>
         </div>
-        <Button variant="ghost" size="icon" aria-label="Close copilot" onClick={onClose} data-testid="button-close-copilot">
+        <Button variant="ghost" size="icon" className="h-11 w-11 shrink-0" aria-label="Close evidence packet" onClick={close} data-testid="button-close-copilot">
           <X className="w-4 h-4" />
         </Button>
       </div>
@@ -287,8 +294,7 @@ function CopilotPanel({ chargeback: cb, onClose }: CopilotPanelProps) {
           <div className="text-center">
             <p className="font-semibold text-base">No evidence packet yet</p>
             <p className="text-sm text-muted-foreground mt-1 max-w-md">
-              AI will analyze this chargeback, map the reason code strategy, draft a rebuttal letter,
-              and generate a complete evidence checklist based on your merchant's transaction history.
+              AI writes a first letter to the card company and a list of the proof you need. You check and change it before anything is sent.
             </p>
           </div>
           <Button
@@ -298,7 +304,7 @@ function CopilotPanel({ chargeback: cb, onClose }: CopilotPanelProps) {
             data-testid="button-generate-packet"
           >
             {generateMutation.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Sparkles className="w-4 h-4 mr-2" />}
-            {generateMutation.isPending ? "Analyzing chargeback…" : "Build Evidence Packet"}
+            {generateMutation.isPending ? "Writing…" : "Write evidence packet"}
           </Button>
         </div>
       ) : (
@@ -309,33 +315,35 @@ function CopilotPanel({ chargeback: cb, onClose }: CopilotPanelProps) {
             <div className="space-y-5">
               <div className="flex flex-wrap items-center gap-2">
                 <WinLikelihoodBadge estimate={packet.winLikelihood.estimate} />
-                <Badge variant="outline">{included}/{total} evidence ready</Badge>
-                {packet.finalizedAt && <Badge className="bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200">Finalized</Badge>}
-                <span className="text-xs text-muted-foreground ml-auto">Generated {new Date(packet.generatedAt).toLocaleString()}</span>
+                <Badge variant="outline">{included} of {total} items ready</Badge>
+                {packet.finalizedAt && <Badge className="bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200">Saved</Badge>}
+                <span className="text-xs text-muted-foreground ml-auto">Written {formatBusinessDateTime(packet.generatedAt)}</span>
               </div>
 
               {packet.reasonCodeContext && (
                 <div className="rounded-md bg-muted/60 px-4 py-3 text-sm border">
-                  <p className="font-medium text-xs text-muted-foreground uppercase tracking-wide mb-1">Dispute Context</p>
+                  <p className="mb-1 font-medium">About this type of dispute</p>
                   <p>{packet.reasonCodeContext}</p>
                 </div>
               )}
 
               <div className="space-y-1">
-                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Win Likelihood Rationale</p>
+                <p className="text-sm font-semibold">Why we think so</p>
                 <p className="text-sm">{packet.winLikelihood.rationale}</p>
               </div>
 
               {/* Editable Evidence Checklist */}
               <div className="space-y-2">
-                <div
-                  className="flex items-center justify-between cursor-pointer select-none"
+                <button
+                  type="button"
+                  className="flex min-h-11 w-full items-center justify-between text-left"
+                  aria-expanded={checklistOpen}
                   onClick={() => setChecklistOpen(v => !v)}
                   data-testid="button-toggle-checklist"
                 >
-                  <p className="text-sm font-semibold">Evidence Checklist ({included}/{total} ready)</p>
+                  <span className="text-sm font-semibold">Proof to include ({included} of {total} ready)</span>
                   {checklistOpen ? <ChevronUp className="w-4 h-4 text-muted-foreground" /> : <ChevronDown className="w-4 h-4 text-muted-foreground" />}
-                </div>
+                </button>
                 {checklistOpen && (
                   <div className="border rounded-md divide-y" data-testid="evidence-checklist">
                     {editedChecklist.map((c, i) => (
@@ -348,14 +356,15 @@ function CopilotPanel({ chargeback: cb, onClose }: CopilotPanelProps) {
                             onValueChange={(val) => updateChecklistItem(i, { status: val as ChecklistItem["status"] })}
                           >
                             <SelectTrigger
-                              className="h-6 w-24 text-xs px-2"
+                              className="min-h-11 w-32 shrink-0"
+                              aria-label={`${c.item}: status`}
                               data-testid={`select-checklist-status-${i}`}
                             >
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
-                              <SelectItem value="included">Included</SelectItem>
-                              <SelectItem value="partial">Partial</SelectItem>
+                              <SelectItem value="included">Ready</SelectItem>
+                              <SelectItem value="partial">Partly ready</SelectItem>
                               <SelectItem value="missing">Missing</SelectItem>
                             </SelectContent>
                           </Select>
@@ -363,8 +372,8 @@ function CopilotPanel({ chargeback: cb, onClose }: CopilotPanelProps) {
                         <Input
                           value={c.notes || ""}
                           onChange={e => updateChecklistItem(i, { notes: e.target.value })}
-                          placeholder="Add notes…"
-                          className="h-7 text-xs"
+                          placeholder="Add a note"
+                          aria-label={`${c.item}: note`}
                           data-testid={`input-checklist-notes-${i}`}
                         />
                       </div>
@@ -376,15 +385,12 @@ function CopilotPanel({ chargeback: cb, onClose }: CopilotPanelProps) {
 
             {/* RIGHT COLUMN — rebuttal letter */}
             <div className="space-y-2 flex flex-col">
-              <div className="flex items-center justify-between">
-                <p className="text-sm font-semibold">Rebuttal Letter</p>
-                <span className="text-xs text-muted-foreground">Edit before finalizing</span>
-              </div>
+              <Label htmlFor="rebuttal-letter">Letter to the card company</Label>
               <Textarea
                 value={editedRebuttal}
                 onChange={e => setEditedRebuttal(e.target.value)}
-                className="font-mono text-sm resize-none flex-1 min-h-[420px]"
-                placeholder="Rebuttal letter will appear here…"
+                id="rebuttal-letter"
+                className="flex-1 min-h-[420px]"
                 data-testid="textarea-rebuttal"
               />
             </div>
@@ -394,16 +400,16 @@ function CopilotPanel({ chargeback: cb, onClose }: CopilotPanelProps) {
 
       {/* Action bar — always visible */}
       {packet && (
-        <div className="flex flex-wrap gap-2 pt-3 border-t shrink-0">
+        <div className="flex flex-wrap items-end gap-2 pt-3 border-t shrink-0 [&_button]:min-h-11">
           <Button
-            onClick={() => generateMutation.mutate()}
+            onClick={() => { if (mayDiscard(dirty)) generateMutation.mutate(); }}
             disabled={generateMutation.isPending}
             variant="outline"
             size="sm"
             data-testid="button-regenerate"
           >
             {generateMutation.isPending ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <Sparkles className="w-3 h-3 mr-1" />}
-            Regenerate
+            Write again
           </Button>
 
           <Button
@@ -413,7 +419,7 @@ function CopilotPanel({ chargeback: cb, onClose }: CopilotPanelProps) {
             data-testid="button-finalize"
           >
             {finalizeMutation.isPending ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <Check className="w-3 h-3 mr-1" />}
-            Finalize & Save
+            Save packet
           </Button>
 
           <Button
@@ -443,17 +449,17 @@ function CopilotPanel({ chargeback: cb, onClose }: CopilotPanelProps) {
             <Button
               onClick={() => submitToCardBrandMutation.mutate()}
               disabled={submitToCardBrandMutation.isPending || submission.isSuccess || !submissionMid.trim() || cb.status.toLowerCase() === "responded"}
-              variant={cb.status === "responded" ? "outline" : "default"}
+              variant={cb.status.toLowerCase() === "responded" ? "outline" : "default"}
               size="sm"
               data-testid="button-submit-to-card-brand"
-              className={cb.status === "responded" ? "border-green-300 text-green-700" : ""}
+              className={cb.status.toLowerCase() === "responded" ? "border-green-300 text-green-700" : ""}
             >
               {submitToCardBrandMutation.isPending
                 ? <Loader2 className="w-3 h-3 mr-1 animate-spin" />
-                : cb.status === "responded"
+                : cb.status.toLowerCase() === "responded"
                   ? <Check className="w-3 h-3 mr-1 text-green-600" />
                   : <Send className="w-3 h-3 mr-1" />}
-              {submission.isSuccess ? "Accepted / queued" : cb.status.toLowerCase() === "responded" ? "Final response recorded" : "Queue evidence intent"}
+              {submission.isSuccess ? "Accepted and queued" : cb.status.toLowerCase() === "responded" ? "Response recorded" : "Send to the processor"}
             </Button>
           )}
         </div>
@@ -466,13 +472,18 @@ function CopilotPanel({ chargeback: cb, onClose }: CopilotPanelProps) {
 interface DetailPanelProps {
   chargeback: Chargeback;
   onClose: () => void;
-  onUpdated: () => void;
+  /** The saved row, so the panel stays open and shows what was stored. */
+  onUpdated: (saved: Chargeback) => void;
   onOpenCopilot: () => void;
+  merchant?: string;
+  onDirtyChange: (dirty: boolean) => void;
 }
 
-function ChargebackDetailPanel({ chargeback: cb, onClose, onUpdated, onOpenCopilot }: DetailPanelProps) {
+function ChargebackDetailPanel({ chargeback: cb, onClose, onUpdated, onOpenCopilot, merchant, onDirtyChange }: DetailPanelProps) {
   const { toast } = useToast();
   const [notes, setNotes] = useState(cb.notes || "");
+  const notesChanged = notes !== (cb.notes || "");
+  useEffect(() => { onDirtyChange(notesChanged); return () => onDirtyChange(false); }, [notesChanged]);
   const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -481,13 +492,13 @@ function ChargebackDetailPanel({ chargeback: cb, onClose, onUpdated, onOpenCopil
       const res = await apiRequest("PATCH", `/api/chargebacks/${cb.id}`, body);
       return res.json();
     },
-    onSuccess: () => {
+    onSuccess: (saved: Chargeback) => {
       queryClient.invalidateQueries({ queryKey: ["/api/chargebacks"] });
       queryClient.invalidateQueries({ queryKey: ["/api/chargebacks/stats"] });
-      toast({ title: "Chargeback updated" });
-      onUpdated();
+      toast({ title: "Chargeback saved" });
+      onUpdated(saved);
     },
-    onError: () => toast({ title: "Update failed", variant: "destructive" }),
+    onError: (err: Error) => toast({ title: "Chargeback not saved", description: plainError(err), variant: "destructive" }),
   });
 
   async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
@@ -496,13 +507,13 @@ function ChargebackDetailPanel({ chargeback: cb, onClose, onUpdated, onOpenCopil
 
     const evidenceFiles = (cb.evidenceFiles as any[]) || [];
     if (evidenceFiles.length >= MAX_EVIDENCE_FILES) {
-      toast({ title: `Maximum ${MAX_EVIDENCE_FILES} evidence files per chargeback`, variant: "destructive" });
+      toast({ title: `You can add up to ${MAX_EVIDENCE_FILES} files`, variant: "destructive" });
       return;
     }
 
     const file = files[0];
     if (file.size > MAX_EVIDENCE_BYTES) {
-      toast({ title: "File too large — maximum 10 MB per file", variant: "destructive" });
+      toast({ title: "This file is too large", description: "Choose a file of 10 MB or less.", variant: "destructive" });
       if (fileInputRef.current) fileInputRef.current.value = "";
       return;
     }
@@ -521,13 +532,13 @@ function ChargebackDetailPanel({ chargeback: cb, onClose, onUpdated, onOpenCopil
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        throw new Error(data.message || "Upload failed");
+        throw new Error(data.message || "Try again in a moment.");
       }
       queryClient.invalidateQueries({ queryKey: ["/api/chargebacks"] });
-      toast({ title: "Evidence file uploaded" });
-      onUpdated();
+      toast({ title: "File uploaded" });
+      onUpdated(await res.json());
     } catch (err: any) {
-      toast({ title: err.message || "Upload failed", variant: "destructive" });
+      toast({ title: "File not uploaded", description: plainError(err), variant: "destructive" });
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -550,80 +561,74 @@ function ChargebackDetailPanel({ chargeback: cb, onClose, onUpdated, onOpenCopil
             </Badge>
             {overdue && (
               <Badge variant="destructive" data-testid="badge-detail-overdue">
-                <AlertTriangle className="w-3 h-3 mr-1" /> OVERDUE
+                <AlertTriangle className="w-3 h-3 mr-1" /> Late
               </Badge>
             )}
             <Badge variant="outline" data-testid="badge-detail-brand">{cb.cardBrand}</Badge>
           </div>
-          <p className="text-2xl font-bold mt-2" data-testid="text-detail-amount">{formatCurrency(cb.amount)}</p>
-          <p className="text-sm text-muted-foreground" data-testid="text-detail-reason-code">{cb.reasonCode}</p>
+          <DialogTitle className="mt-2 text-xl font-semibold"><span data-testid="text-detail-amount">{formatCurrency(cb.amount)}</span>{merchant ? `, ${merchant}` : ""}</DialogTitle>
+          <p className="text-sm text-muted-foreground" data-testid="text-detail-reason-code">{reasonText(cb.reasonCode)}</p>
         </div>
-        <Button variant="ghost" size="icon" aria-label="Close detail" onClick={onClose} data-testid="button-close-detail">
+        <Button variant="ghost" size="icon" className="h-11 w-11 shrink-0" aria-label="Close chargeback" onClick={onClose} data-testid="button-close-detail">
           <X className="w-4 h-4" />
         </Button>
       </div>
 
       <Button
         onClick={onOpenCopilot}
-        className="w-full"
+        className="min-h-11 w-full"
         variant={aiPacket ? "outline" : "default"}
         data-testid="button-open-copilot"
       >
         <Sparkles className="w-4 h-4 mr-2" />
-        {aiPacket ? "View / Edit Evidence Packet" : "Build Evidence Packet (AI)"}
+        {aiPacket ? "Open evidence packet" : "Write evidence packet"}
         {aiPacket && (
           <Badge variant="secondary" className="ml-2 text-xs">
-            {(aiPacket as any).finalizedAt ? "Finalized" : "Draft"}
+            {(aiPacket as any).finalizedAt ? "Saved" : "Draft"}
           </Badge>
         )}
       </Button>
 
       {/* #1445 — Download PDF Evidence Packet (available once AI packet is finalized) */}
       {aiPacket && (aiPacket as any).finalizedAt && (
-        <a
-          href={`/api/chargebacks/${cb.id}/pdf`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="w-full"
-          data-testid="link-download-pdf"
-        >
-          <Button variant="outline" className="w-full border-green-400 text-green-700 hover:bg-green-50 dark:text-green-400 dark:border-green-700">
+        <Button asChild variant="outline" className="min-h-11 w-full">
+          <a href={`/api/chargebacks/${cb.id}/pdf`} target="_blank" rel="noopener noreferrer" data-testid="link-download-pdf">
             <Download className="w-4 h-4 mr-2" />
-            Download PDF Evidence Packet
-          </Button>
-        </a>
+            Download evidence PDF
+          </a>
+        </Button>
       )}
 
       <div className="grid grid-cols-2 gap-4 text-sm">
         <div>
-          <span className="text-muted-foreground block">Transaction Date</span>
-          <span className="font-medium" data-testid="text-detail-tx-date">{formatDate(cb.transactionDate)}</span>
+          <span className="text-muted-foreground block">Date of sale</span>
+          <span className="font-medium" data-testid="text-detail-tx-date">{formatDay(cb.transactionDate)}</span>
         </div>
         <div>
-          <span className="text-muted-foreground block">Response Deadline</span>
+          <span className="text-muted-foreground block">Answer by</span>
           <span className={`font-medium ${overdue ? "text-red-600 dark:text-red-400" : days !== null && days <= 7 ? "text-amber-600 dark:text-amber-400" : ""}`} data-testid="text-detail-deadline">
             {cb.responseDeadline ? (
               <>
-                {formatDate(cb.responseDeadline)}
+                {formatDay(cb.responseDeadline)}
                 {days !== null && !["Won", "Lost"].includes(cb.status) && (
-                  <span className="ml-1 text-xs">({overdue ? `${Math.abs(days)}d overdue` : `${days}d left`})</span>
+                  <span className="ml-1 text-xs">({deadlineNote(days)})</span>
                 )}
               </>
-            ) : "—"}
+            ) : "Not recorded"}
           </span>
         </div>
         <div>
-          <span className="text-muted-foreground block">Card Brand</span>
+          <span className="text-muted-foreground block">Card</span>
           <span className="font-medium" data-testid="text-detail-card-brand">{cb.cardBrand}</span>
         </div>
         <div>
-          <span className="text-muted-foreground block">Created</span>
-          <span className="font-medium" data-testid="text-detail-created">{formatDate(cb.createdAt)}</span>
+          <span className="text-muted-foreground block">Added</span>
+          <span className="font-medium" data-testid="text-detail-created">{formatBusinessDate(cb.createdAt)}</span>
         </div>
         {cb.respondedAt && (
           <div>
-            <span className="text-muted-foreground block">Responded At</span>
-            <span className="font-medium" data-testid="text-detail-responded">{formatDate(cb.respondedAt)}</span>
+            <span className="text-muted-foreground block">Answered</span>
+            <span className="font-medium" data-testid="text-detail-responded">{formatBusinessDate(cb.respondedAt)}</span>
           </div>
         )}
         {cb.outcome && (
@@ -636,59 +641,61 @@ function ChargebackDetailPanel({ chargeback: cb, onClose, onUpdated, onOpenCopil
 
       {cb.reasonDescription && (
         <div>
-          <p className="text-sm text-muted-foreground mb-1">Reason Description</p>
+          <p className="text-sm text-muted-foreground mb-1">More about the reason</p>
           <p className="text-sm" data-testid="text-detail-reason-desc">{cb.reasonDescription}</p>
         </div>
       )}
 
       <div className="border-t pt-4">
-        <p className="text-sm font-medium mb-2">Update Status</p>
-        <div className="flex flex-wrap gap-2">
+        <p className="text-sm font-medium mb-2" id="cb-status-label">Status</p>
+        <div className="flex flex-wrap gap-2" role="group" aria-labelledby="cb-status-label">
           {CHARGEBACK_STATUSES.map(s => (
             <Button
               key={s}
-              size="sm"
+              className="min-h-11"
+              aria-pressed={cb.status === s}
               variant={cb.status === s ? "default" : "outline"}
               onClick={() => {
                 const body: Record<string, any> = { status: s };
                 if (s === "Won" || s === "Lost") body.outcome = s;
+                else if (cb.outcome) body.outcome = null; // a reopened dispute has no result any more
                 if (s === "Responded") body.respondedAt = new Date().toISOString();
                 updateMutation.mutate(body);
               }}
               disabled={updateMutation.isPending}
               data-testid={`button-status-${s.toLowerCase().replace(/\s+/g, "-")}`}
             >
-              {s}
+              {STATUS_CONFIG[s]?.label ?? s}
             </Button>
           ))}
         </div>
       </div>
 
       <div className="border-t pt-4">
-        <p className="text-sm font-medium mb-2">Notes</p>
+        <Label htmlFor="cb-notes" className="mb-2 block">Notes</Label>
         <Textarea
+          id="cb-notes"
           value={notes}
           onChange={e => setNotes(e.target.value)}
-          placeholder="Add notes about this chargeback..."
           rows={3}
           data-testid="textarea-notes"
         />
         <Button
-          size="sm"
-          className="mt-2"
+          variant="outline"
+          className="mt-2 min-h-11"
           onClick={() => updateMutation.mutate({ notes })}
-          disabled={updateMutation.isPending}
+          disabled={updateMutation.isPending || !notesChanged}
           data-testid="button-save-notes"
         >
-          Save Notes
+          Save notes
         </Button>
       </div>
 
       <div className="border-t pt-4">
         <div className="flex items-center justify-between mb-2">
-          <p className="text-sm font-medium">Evidence Files ({evidenceFiles.length}/{MAX_EVIDENCE_FILES})</p>
+          <p className="text-sm font-medium">Files ({evidenceFiles.length} of {MAX_EVIDENCE_FILES})</p>
           {evidenceFiles.length > 0 && (
-            <span className="text-xs text-muted-foreground">PDF, JPG, PNG, CSV · 10 MB max</span>
+            <span className="text-xs text-muted-foreground">PDF, JPG, PNG or CSV, 10 MB or less</span>
           )}
         </div>
 
@@ -717,13 +724,13 @@ function ChargebackDetailPanel({ chargeback: cb, onClose, onUpdated, onOpenCopil
                         : `${(f.fileSize / (1024 * 1024)).toFixed(1)} MB`}
                     </span>
                   )}
-                  <span className="text-xs text-muted-foreground shrink-0">{formatDate(f.uploadedAt)}</span>
+                  <span className="text-xs text-muted-foreground shrink-0">{formatBusinessDate(f.uploadedAt)}</span>
                   {f.storageKey && (
                     <a
                       href={downloadUrl}
                       download={f.name}
-                      className="shrink-0 text-muted-foreground hover:text-foreground"
-                      aria-label="Download"
+                      className="inline-flex h-11 w-11 shrink-0 items-center justify-center text-muted-foreground hover:text-foreground"
+                      aria-label={`Download ${f.name}`}
                     >
                       <Download className="w-3.5 h-3.5" />
                     </a>
@@ -759,15 +766,15 @@ function ChargebackDetailPanel({ chargeback: cb, onClose, onUpdated, onOpenCopil
               ) : (
                 <>
                   <UploadCloud className="w-5 h-5" />
-                  <span><span className="text-primary font-medium">Click to upload</span> evidence file</span>
-                  <span className="text-xs">PDF, JPG, PNG, CSV · max 10 MB</span>
+                  <span className="font-medium text-primary">Add a file</span>
+                  <span className="text-xs">PDF, JPG, PNG or CSV, 10 MB or less</span>
                 </>
               )}
             </button>
           </div>
         ) : (
           <p className="text-xs text-muted-foreground text-center py-2">
-            Maximum {MAX_EVIDENCE_FILES} files reached. Remove a file to upload another.
+            This chargeback has the most files it can hold ({MAX_EVIDENCE_FILES}).
           </p>
         )}
       </div>
@@ -793,8 +800,7 @@ export default function Chargebacks() {
     try {
       const res = await fetch(`/api/chargebacks/${cbId}/pdf`, { credentials: "include" });
       if (!res.ok) {
-        const err = await res.json().catch(() => ({ message: "Failed to generate PDF" }));
-        throw new Error(err.message || "Failed to generate PDF");
+        throw new Error(await messageOf(res, "The PDF could not be made. Try again in a moment."));
       }
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
@@ -806,7 +812,7 @@ export default function Chargebacks() {
       a.remove();
       URL.revokeObjectURL(url);
     } catch (err: any) {
-      toast({ title: "Download failed", description: err.message, variant: "destructive" });
+      toast({ title: "PDF not downloaded", description: plainError(err), variant: "destructive" });
     } finally {
       setDownloadingPdfId(null);
     }
@@ -817,11 +823,11 @@ export default function Chargebacks() {
   if (brandFilter !== "all") queryParams.set("cardBrand", brandFilter);
   if (overdueFilter) queryParams.set("overdueOnly", "true");
 
-  const { data: chargebackList = [], isLoading } = useQuery<Chargeback[]>({
+  const { data: chargebackList = [], isLoading, isError, refetch } = useQuery<Chargeback[]>({
     queryKey: ["/api/chargebacks", statusFilter, brandFilter, overdueFilter],
     queryFn: async () => {
       const res = await fetch(`/api/chargebacks?${queryParams}`, { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to load");
+      if (!res.ok) throw new Error("Chargebacks could not be loaded");
       return res.json();
     },
   });
@@ -831,6 +837,31 @@ export default function Chargebacks() {
   }>({
     queryKey: ["/api/chargebacks/stats"],
   });
+
+  // Names come from the contact read, so a person only sees the merchants they are allowed to open.
+  const contactIds = [...new Set(chargebackList.flatMap(cb => cb.contactId ? [cb.contactId] : []))].sort((a, b) => a - b);
+  const { data: merchantNames = {} } = useQuery<Record<number, string>>({
+    queryKey: ["/api/contacts", "chargeback-merchants", contactIds],
+    enabled: contactIds.length > 0,
+    queryFn: async ({ signal }) => {
+      const names: Record<number, string> = {};
+      const waiting = [...contactIds];
+      await Promise.all(Array.from({ length: Math.min(4, waiting.length) }, async () => {
+        for (let id = waiting.shift(); id; id = waiting.shift()) {
+          const contact = await fetch(`/api/contacts/${id}`, { credentials: "include", signal }).then(res => res.ok ? res.json() : null).catch(() => null);
+          const name = contact?.companyName || [contact?.firstName, contact?.lastName].filter(Boolean).join(" ");
+          if (name) names[id] = name;
+        }
+      }));
+      return names;
+    },
+  });
+
+  // Asked before a dialog with typed text is closed.
+  const [panelDirty, setPanelDirty] = useState(false);
+  const formDirty = Object.keys(DEFAULT_FORM).some(key => form[key as keyof ChargebackFormState] !== DEFAULT_FORM[key as keyof ChargebackFormState]);
+  const closeCreate = () => { if (mayDiscard(formDirty)) { setShowCreate(false); setForm(DEFAULT_FORM); } };
+  const amountBad = form.amount !== "" && !(Number(form.amount) > 0);
 
   const createMutation = useMutation({
     mutationFn: async () => {
@@ -849,109 +880,52 @@ export default function Chargebacks() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/chargebacks"] });
       queryClient.invalidateQueries({ queryKey: ["/api/chargebacks/stats"] });
-      toast({ title: "Chargeback logged successfully" });
+      toast({ title: "Chargeback added" });
       setShowCreate(false);
       setForm(DEFAULT_FORM);
     },
     onError: (err: any) => {
-      toast({ title: "Failed to log chargeback", description: err.message, variant: "destructive" });
+      toast({ title: "Chargeback not added", description: plainError(err), variant: "destructive" });
     },
   });
 
   const deadlineDays = CHARGEBACK_DEADLINE_DAYS[form.cardBrand] ?? 30;
 
-  if (isLoading) {
-    return (
-      <div className="space-y-6" data-testid="chargebacks-loading">
-        <Skeleton className="h-8 w-48" />
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          {[...Array(4)].map((_, i) => <Skeleton key={i} className="h-28" />)}
-        </div>
-        <Skeleton className="h-64" />
-      </div>
-    );
-  }
-
   return (
-    <div className="space-y-6" data-testid="page-chargebacks">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <PageTitle className="text-2xl font-bold" data-testid="text-page-title">Chargebacks</PageTitle>
-          <p className="text-muted-foreground mt-1">Track disputes, manage deadlines, and win more chargebacks</p>
-        </div>
-        <Button onClick={() => setShowCreate(true)} data-testid="button-log-chargeback">
-          <Plus className="w-4 h-4 mr-2" /> Log Chargeback
+    <div className="space-y-4" data-testid="page-chargebacks">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <PageTitle className="text-2xl font-bold" data-testid="text-page-title">Chargebacks</PageTitle>
+        <Button className="min-h-11" onClick={() => setShowCreate(true)} data-testid="button-log-chargeback">
+          <Plus className="w-4 h-4 mr-2" /> Add chargeback
         </Button>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <Card data-testid="card-stat-open">
-          <CardHeader className="pb-2 flex flex-row items-center justify-between">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Open Disputes</CardTitle>
-            <ShieldAlert className="w-4 h-4 text-amber-500" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold" data-testid="text-stat-open">{stats?.open ?? 0}</div>
-            <p className="text-xs text-muted-foreground">Requiring action</p>
-          </CardContent>
-        </Card>
+      <MerchantStatLine label="Chargeback totals" items={[
+        { label: "open", value: stats?.open ?? "—", testId: "text-stat-open", itemTestId: "card-stat-open" },
+        { label: "late", value: stats?.overdue ?? "—", testId: "text-stat-overdue", itemTestId: "card-stat-overdue", tone: stats?.overdue ? "danger" : undefined, selected: overdueFilter, onSelect: () => setOverdueFilter(v => !v) },
+        { label: "in open disputes", value: stats ? formatCurrency(stats.totalAtRiskAmount) : "—", testId: "text-stat-at-risk", itemTestId: "card-stat-at-risk" },
+        { label: stats?.thisMonthWinRateBasis?.denominator ? `won this month (${stats.thisMonthWinRateBasis.numerator} of ${stats.thisMonthWinRateBasis.denominator})` : "decided this month", value: stats?.thisMonthWinRate == null ? stats ? "None" : "—" : `${stats.thisMonthWinRate}%`, testId: "text-stat-winrate", itemTestId: "card-stat-winrate" },
+      ]} />
 
-        <Card data-testid="card-stat-overdue">
-          <CardHeader className="pb-2 flex flex-row items-center justify-between">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Overdue</CardTitle>
-            <AlertTriangle className="w-4 h-4 text-red-500" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-red-600 dark:text-red-400" data-testid="text-stat-overdue">{stats?.overdue ?? 0}</div>
-            <p className="text-xs text-muted-foreground">Past deadline</p>
-          </CardContent>
-        </Card>
-
-        <Card data-testid="card-stat-winrate">
-          <CardHeader className="pb-2 flex flex-row items-center justify-between">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Win rate this month</CardTitle>
-            <CheckCircle className="w-4 h-4 text-green-500" />
-          </CardHeader>
-          <CardContent>
-            <div className={`text-2xl font-bold ${stats?.thisMonthWinRate == null ? "text-muted-foreground" : "text-green-600 dark:text-green-400"}`} data-testid="text-stat-winrate">{stats?.thisMonthWinRate == null ? "—" : `${stats.thisMonthWinRate}%`}</div>
-            <p className="text-xs text-muted-foreground" data-testid="text-stat-winrate-basis">
-              {stats?.thisMonthWinRateBasis ? `${stats.thisMonthWinRateBasis.numerator} won of ${stats.thisMonthWinRateBasis.denominator} decided this month` : "This month's decided disputes"}
-              {" · "}all time: {stats?.won ?? 0} won / {stats?.lost ?? 0} lost
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card data-testid="card-stat-at-risk">
-          <CardHeader className="pb-2 flex flex-row items-center justify-between">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Total at risk</CardTitle>
-            <DollarSign className="w-4 h-4 text-primary" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold" data-testid="text-stat-at-risk">{formatCurrency(stats?.totalAtRiskAmount ?? 0)}</div>
-            <p className="text-xs text-muted-foreground">Open dispute value</p>
-          </CardContent>
-        </Card>
-      </div>
-
-      <div className="flex flex-wrap gap-3 items-center">
+      <div className="flex flex-wrap items-center gap-2">
         <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="w-40" data-testid="select-status-filter">
-            <SelectValue placeholder="All Statuses" />
+          <SelectTrigger className="min-w-0 flex-1 sm:w-44 sm:flex-none" aria-label="Status" data-testid="select-status-filter">
+            <SelectValue placeholder="All statuses" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Statuses</SelectItem>
+            <SelectItem value="all">All statuses</SelectItem>
             {CHARGEBACK_STATUSES.map(s => (
-              <SelectItem key={s} value={s}>{s}</SelectItem>
+              <SelectItem key={s} value={s}>{STATUS_CONFIG[s]?.label ?? s}</SelectItem>
             ))}
           </SelectContent>
         </Select>
 
         <Select value={brandFilter} onValueChange={setBrandFilter}>
-          <SelectTrigger className="w-40" data-testid="select-brand-filter">
-            <SelectValue placeholder="All Card Brands" />
+          <SelectTrigger className="min-w-0 flex-1 sm:w-40 sm:flex-none" aria-label="Card" data-testid="select-brand-filter">
+            <SelectValue placeholder="All cards" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Card Brands</SelectItem>
+            <SelectItem value="all">All cards</SelectItem>
             {CHARGEBACK_CARD_BRANDS.map(b => (
               <SelectItem key={b} value={b}>{b}</SelectItem>
             ))}
@@ -960,173 +934,129 @@ export default function Chargebacks() {
 
         <Button
           variant={overdueFilter ? "default" : "outline"}
-          size="sm"
+          className="min-h-11"
+          aria-pressed={overdueFilter}
           onClick={() => setOverdueFilter(v => !v)}
           data-testid="button-filter-overdue"
         >
-          <Clock className="w-4 h-4 mr-1" /> Overdue Only
+          <Clock className="w-4 h-4 mr-1" /> Late only
         </Button>
 
         {(statusFilter !== "all" || brandFilter !== "all" || overdueFilter) && (
           <Button
             variant="ghost"
-            size="sm"
+            className="min-h-11"
             onClick={() => { setStatusFilter("all"); setBrandFilter("all"); setOverdueFilter(false); }}
             data-testid="button-clear-filters"
           >
-            <X className="w-3 h-3 mr-1" /> Clear Filters
+            Clear filters
           </Button>
         )}
       </div>
 
-      <Card data-testid="card-chargeback-list">
-        <CardHeader>
-          <CardTitle className="text-base flex items-center gap-2">
-            <TrendingDown className="w-4 h-4" />
-            Chargeback Log
-            <Badge variant="secondary">{chargebackList.length}</Badge>
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          {chargebackList.length === 0 ? (
-            <div className="text-center py-12" data-testid="text-no-chargebacks">
-              <ShieldAlert className="w-12 h-12 text-muted-foreground mx-auto mb-3" />
-              <p className="text-muted-foreground font-medium">No chargebacks found</p>
-              <p className="text-sm text-muted-foreground mt-1">Log your first chargeback using the button above</p>
+      <section aria-label="Chargebacks" data-testid="card-chargeback-list">
+        {isError ? <CrmDataState state="unavailable" message="Chargebacks could not be loaded." onRetry={() => void refetch()} />
+          : isLoading ? <div className="space-y-2" data-testid="chargebacks-loading">{[1, 2, 3, 4].map(i => <Skeleton key={i} className="h-24" />)}</div>
+          : chargebackList.length === 0 ? (
+            <div className="rounded-lg border bg-card px-4 py-10 text-center" data-testid="text-no-chargebacks">
+              <p className="font-medium">No chargebacks found</p>
+              <p className="mt-1 text-sm text-muted-foreground">{statusFilter !== "all" || brandFilter !== "all" || overdueFilter ? "Change or clear the filters to see more." : "When a merchant tells you about one, use Add chargeback so the deadline is tracked."}</p>
             </div>
           ) : (
-            <div className="space-y-2">
+            <ul className="divide-y rounded-lg border bg-card">
               {chargebackList.map(cb => {
                 const overdue = isOverdue(cb);
                 const days = daysUntilDeadline(cb);
                 const statusConf = STATUS_CONFIG[cb.status] || STATUS_CONFIG["New"];
                 const aiPacket = cb.aiEvidencePacket as AiPacket | null;
+                const open = !["Won", "Lost"].includes(cb.status);
+                const merchant = cb.contactId ? merchantNames[cb.contactId] : undefined;
                 return (
-                  <div
-                    key={cb.id}
-                    className={`flex flex-wrap items-center justify-between gap-3 p-4 rounded-md border cursor-pointer hover:bg-muted/50 transition-colors ${overdue ? "border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/20" : ""}`}
-                    onClick={() => setSelectedCb(cb)}
-                    data-testid={`row-chargeback-${cb.id}`}
-                  >
-                    <div className="flex items-start gap-3 min-w-0 flex-1">
-                      <div className={`mt-0.5 shrink-0 ${overdue ? "text-red-500" : "text-muted-foreground"}`}>
-                        {overdue ? <AlertTriangle className="w-5 h-5" /> : <ShieldAlert className="w-5 h-5" />}
-                      </div>
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-semibold text-sm" data-testid={`text-cb-amount-${cb.id}`}>
-                            {formatCurrency(cb.amount)}
-                          </span>
-                          <Badge variant="outline" data-testid={`badge-cb-brand-${cb.id}`}>{cb.cardBrand}</Badge>
-                          <Badge className={statusConf.className} variant={statusConf.variant} data-testid={`badge-cb-status-${cb.id}`}>
-                            {statusConf.label}
-                          </Badge>
-                          {overdue && (
-                            <Badge variant="destructive" data-testid={`badge-cb-overdue-${cb.id}`}>OVERDUE</Badge>
-                          )}
-                          {aiPacket && (
-                            <Badge
-                              variant="outline"
-                              className="border-primary/40 text-primary text-xs"
-                              data-testid={`badge-cb-ai-${cb.id}`}
-                            >
-                              <Sparkles className="w-3 h-3 mr-1" />
-                              {aiPacket.finalizedAt ? "Finalized" : "AI Draft"}
-                            </Badge>
-                          )}
-                        </div>
-                        <p className="text-sm text-muted-foreground" data-testid={`text-cb-reason-${cb.id}`}>{cb.reasonCode}</p>
-                        <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
-                          <span>Tx: {formatDate(cb.transactionDate)}</span>
-                          {cb.responseDeadline && (
-                            <span className={overdue ? "text-red-500 font-medium" : days !== null && days <= 7 ? "text-amber-500 font-medium" : ""}>
-                              Deadline: {formatDate(cb.responseDeadline)}
-                              {!["Won", "Lost"].includes(cb.status) && days !== null && (
-                                <span className="ml-1">({overdue ? `${Math.abs(days)}d overdue` : `${days}d left`})</span>
-                              )}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
+                  <li key={cb.id} className="flex flex-col gap-1 px-4 py-3 md:flex-row md:items-center md:gap-4" data-testid={`row-chargeback-${cb.id}`}>
+                    <button type="button" className="min-w-0 flex-1 space-y-0.5 rounded-sm text-left hover:underline" onClick={() => setSelectedCb(cb)} aria-label={`Open the ${formatCurrency(cb.amount)} chargeback${merchant ? ` for ${merchant}` : ""}`}>
+                      <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <span className="num font-semibold" data-testid={`text-cb-amount-${cb.id}`}>{formatCurrency(cb.amount)}</span>
+                        <span className="min-w-0 break-words font-medium" data-testid={`text-cb-merchant-${cb.id}`}>{merchant ?? (cb.contactId ? "" : "No merchant linked")}</span>
+                        <Badge className={statusConf.className} variant={statusConf.variant} data-testid={`badge-cb-status-${cb.id}`}>{statusConf.label}</Badge>
+                        {overdue && <Badge variant="destructive" data-testid={`badge-cb-overdue-${cb.id}`}>Late</Badge>}
+                        {aiPacket && <Badge variant="outline" data-testid={`badge-cb-ai-${cb.id}`}>{aiPacket.finalizedAt ? "Packet saved" : "Packet draft"}</Badge>}
+                      </span>
+                      <span className="block text-sm text-muted-foreground"><span data-testid={`badge-cb-brand-${cb.id}`}>{cb.cardBrand}</span>, <span data-testid={`text-cb-reason-${cb.id}`}>{reasonText(cb.reasonCode)}</span></span>
+                      <span className="block text-sm text-muted-foreground">
+                        Sale {formatDay(cb.transactionDate)}
+                        {cb.responseDeadline && <span className={open && overdue ? "font-medium text-[hsl(var(--crm-danger-text))]" : open && days !== null && days <= 7 ? "font-medium text-foreground" : ""}>. Answer by {formatDay(cb.responseDeadline)}{open ? ` (${deadlineNote(days)})` : ""}</span>}
+                      </span>
+                    </button>
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
                       <Button
-                        size="sm"
-                        variant={aiPacket ? "outline" : "ghost"}
-                        className="text-xs"
-                        onClick={e => { e.stopPropagation(); setCopilotCb(cb); }}
+                        variant="outline"
+                        className="min-h-11 md:min-h-9"
+                        onClick={() => setCopilotCb(cb)}
                         data-testid={`button-copilot-${cb.id}`}
                       >
-                        <Sparkles className="w-3 h-3 mr-1" />
-                        {aiPacket ? "View Packet" : "Build Packet"}
+                        {aiPacket ? "Open packet" : "Write packet"}
                       </Button>
-                      <Button
-                        size="sm"
+                      {aiPacket && <Button
                         variant="ghost"
-                        className="text-xs"
-                        onClick={e => {
-                          if (!aiPacket) {
-                            e.stopPropagation();
-                            toast({ title: "No evidence packet", description: "Build an evidence packet first before downloading the PDF.", variant: "destructive" });
-                            return;
-                          }
-                          downloadRowPdf(e, cb.id);
-                        }}
+                        className="min-h-11 md:min-h-9"
+                        onClick={e => void downloadRowPdf(e, cb.id)}
                         disabled={downloadingPdfId === cb.id}
-                        aria-label={`Download PDF for chargeback ${cb.id}`}
+                        aria-label={`Download the evidence PDF${merchant ? ` for ${merchant}` : ""}`}
                         data-testid={`button-pdf-${cb.id}`}
-                        title={aiPacket ? "Download evidence PDF" : "Build packet first"}
                       >
-                        {downloadingPdfId === cb.id
-                          ? <Loader2 className="w-3 h-3 animate-spin" />
-                          : <Download className="w-3 h-3" />}
-                      </Button>
-                      <ChevronRight className="w-4 h-4 text-muted-foreground" />
+                        {downloadingPdfId === cb.id ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Download className="w-4 h-4 mr-1" />}
+                        PDF
+                      </Button>}
                     </div>
-                  </div>
+                  </li>
                 );
               })}
-            </div>
+            </ul>
           )}
-        </CardContent>
-      </Card>
+      </section>
 
-      <Dialog open={showCreate} onOpenChange={setShowCreate}>
-        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto" data-testid="dialog-create-chargeback">
-          <DialogHeader>
-            <DialogTitle>Log New Chargeback</DialogTitle>
+      <Dialog open={showCreate} onOpenChange={open => { if (!open) closeCreate(); }}>
+        <DialogContent className="flex max-h-[90dvh] max-w-lg flex-col gap-0 p-0" data-testid="dialog-create-chargeback">
+          <DialogHeader className="border-b p-4 pr-12">
+            <DialogTitle>Add chargeback</DialogTitle>
           </DialogHeader>
-          <div className="space-y-4">
-            <RecordPicker kind="contact" label="Contact (optional)" placeholder="Choose a contact" testId="input-contact-id" value={form.contactId ? Number(form.contactId) : undefined} onSelect={choice => setForm(p => ({ ...p, contactId: choice ? String(choice.id) : "" }))} />
+          <div className="flex-1 space-y-4 overflow-y-auto p-4">
+            <RecordPicker kind="contact" label="Merchant (optional)" placeholder="Choose a merchant" testId="input-contact-id" value={form.contactId ? Number(form.contactId) : undefined} onSelect={choice => setForm(p => ({ ...p, contactId: choice ? String(choice.id) : "" }))} />
             <DealPicker label="Deal (optional)" testId="input-deal-id" value={form.dealId ? Number(form.dealId) : null} onChange={id => setForm(p => ({ ...p, dealId: id ? String(id) : "" }))} />
 
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-1">
-                <Label>Transaction Date *</Label>
+                <Label htmlFor="cb-date">Date of sale</Label>
                 <Input
+                  id="cb-date"
                   type="date"
+                  max={new Date().toLocaleDateString("en-CA")}
                   value={form.transactionDate}
                   onChange={e => setForm(p => ({ ...p, transactionDate: e.target.value }))}
                   data-testid="input-transaction-date"
                 />
               </div>
               <div className="space-y-1">
-                <Label>Amount ($) *</Label>
+                <Label htmlFor="cb-amount">Amount ($)</Label>
                 <Input
+                  id="cb-amount"
                   type="number"
+                  inputMode="decimal"
+                  min="0.01"
                   step="0.01"
-                  placeholder="0.00"
+                  aria-invalid={amountBad}
                   value={form.amount}
                   onChange={e => setForm(p => ({ ...p, amount: e.target.value }))}
                   data-testid="input-amount"
                 />
+                {amountBad && <p className="text-sm text-destructive" role="alert">Enter an amount above 0.</p>}
               </div>
             </div>
 
             <div className="space-y-1">
-              <Label>Card Brand *</Label>
+              <Label htmlFor="cb-brand">Card</Label>
               <Select value={form.cardBrand} onValueChange={v => setForm(p => ({ ...p, cardBrand: v }))}>
-                <SelectTrigger data-testid="select-card-brand">
+                <SelectTrigger id="cb-brand" data-testid="select-card-brand">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -1135,29 +1065,28 @@ export default function Chargebacks() {
                   ))}
                 </SelectContent>
               </Select>
-              <p className="text-xs text-muted-foreground">
-                Response deadline auto-set to <strong>{deadlineDays} days</strong> from transaction date ({form.cardBrand} standard)
-              </p>
+              <p className="text-sm text-muted-foreground">The answer is due {deadlineDays} days after the sale for {form.cardBrand}. The deadline is set for you.</p>
             </div>
 
             <div className="space-y-1">
-              <Label>Reason Code *</Label>
+              <Label htmlFor="cb-reason">Reason</Label>
               <Select value={form.reasonCode} onValueChange={v => setForm(p => ({ ...p, reasonCode: v }))}>
-                <SelectTrigger data-testid="select-reason-code">
-                  <SelectValue placeholder="Select reason code..." />
+                <SelectTrigger id="cb-reason" data-testid="select-reason-code">
+                  <SelectValue placeholder="Choose the reason on the notice" />
                 </SelectTrigger>
                 <SelectContent>
                   {REASON_CODE_OPTIONS.map(r => (
-                    <SelectItem key={r} value={r}>{r}</SelectItem>
+                    <SelectItem key={r} value={r}>{reasonText(r)}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
 
             <div className="space-y-1">
-              <Label>Reason Description (optional)</Label>
+              <Label htmlFor="cb-reason-more">More about the reason (optional)</Label>
               <Input
-                placeholder="Brief description of the dispute"
+                id="cb-reason-more"
+                maxLength={500}
                 value={form.reasonDescription}
                 onChange={e => setForm(p => ({ ...p, reasonDescription: e.target.value }))}
                 data-testid="input-reason-description"
@@ -1165,9 +1094,10 @@ export default function Chargebacks() {
             </div>
 
             <div className="space-y-1">
-              <Label>Notes (optional)</Label>
+              <Label htmlFor="cb-form-notes">Notes (optional)</Label>
               <Textarea
-                placeholder="Additional notes..."
+                id="cb-form-notes"
+                maxLength={5000}
                 value={form.notes}
                 onChange={e => setForm(p => ({ ...p, notes: e.target.value }))}
                 rows={3}
@@ -1175,34 +1105,34 @@ export default function Chargebacks() {
               />
             </div>
 
-            <div className="flex gap-2 justify-end pt-2">
-              <Button variant="outline" onClick={() => { setShowCreate(false); setForm(DEFAULT_FORM); }} data-testid="button-cancel-create">
+          </div>
+            <div className="flex justify-end gap-2 border-t p-4 pb-[max(1rem,env(safe-area-inset-bottom))] [&_button]:min-h-11">
+              <Button variant="outline" onClick={closeCreate} data-testid="button-cancel-create">
                 Cancel
               </Button>
               <Button
                 onClick={() => createMutation.mutate()}
-                disabled={createMutation.isPending || !form.transactionDate || !form.amount || !form.reasonCode}
+                disabled={createMutation.isPending || !form.transactionDate || !form.amount || amountBad || !form.reasonCode}
                 data-testid="button-submit-create"
               >
                 {createMutation.isPending && <Loader2 className="w-4 h-4 mr-1 animate-spin" />}
-                Log Chargeback
+                Add chargeback
               </Button>
             </div>
-          </div>
         </DialogContent>
       </Dialog>
 
-      <Dialog open={!!selectedCb && !copilotCb} onOpenChange={open => !open && setSelectedCb(null)}>
-        <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto" data-testid="dialog-chargeback-detail">
+      <Dialog open={!!selectedCb && !copilotCb} onOpenChange={open => { if (!open && mayDiscard(panelDirty)) setSelectedCb(null); }}>
+        <DialogContent className="max-h-[90dvh] max-w-xl overflow-y-auto [&>.crm-dialog-close]:hidden" aria-describedby={undefined} data-testid="dialog-chargeback-detail">
           {selectedCb && (
             <ChargebackDetailPanel
               chargeback={selectedCb}
-              onClose={() => setSelectedCb(null)}
-              onUpdated={() => {
-                queryClient.invalidateQueries({ queryKey: ["/api/chargebacks"] });
-                setSelectedCb(null);
-              }}
+              merchant={selectedCb.contactId ? merchantNames[selectedCb.contactId] : undefined}
+              onDirtyChange={setPanelDirty}
+              onClose={() => { if (mayDiscard(panelDirty)) setSelectedCb(null); }}
+              onUpdated={setSelectedCb}
               onOpenCopilot={() => {
+                if (!mayDiscard(panelDirty)) return;
                 setCopilotCb(selectedCb);
                 setSelectedCb(null);
               }}
@@ -1211,11 +1141,13 @@ export default function Chargebacks() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={!!copilotCb} onOpenChange={open => !open && setCopilotCb(null)}>
-        <DialogContent className="max-w-[95vw] w-full h-[95vh] flex flex-col p-6 gap-0 overflow-hidden" data-testid="dialog-copilot">
+      <Dialog open={!!copilotCb} onOpenChange={open => { if (!open && mayDiscard(panelDirty)) setCopilotCb(null); }}>
+        <DialogContent size="workspace" className="flex h-[95dvh] flex-col gap-0 overflow-y-auto p-4 sm:p-6 lg:overflow-hidden [&>.crm-dialog-close]:hidden" aria-describedby={undefined} data-testid="dialog-copilot">
           {copilotCb && (
             <CopilotPanel
               chargeback={copilotCb}
+              merchant={copilotCb.contactId ? merchantNames[copilotCb.contactId] : undefined}
+              onDirtyChange={setPanelDirty}
               onClose={() => setCopilotCb(null)}
             />
           )}

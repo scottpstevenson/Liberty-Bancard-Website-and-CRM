@@ -11,8 +11,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { plainError } from "@/lib/report-error";
-import { formatBusinessDate } from "@shared/crm-format";
-import { CheckCircle, Clock, AlertTriangle, FileText, Users, Activity, RefreshCw, ClipboardList, Upload } from "lucide-react";
+import { formatBusinessDate, plural } from "@shared/crm-format";
+import { CheckCircle, Clock, AlertTriangle, FileText, RefreshCw, ClipboardList, Upload } from "lucide-react";
 import { useState, useRef } from "react";
 import { getCsrfToken } from "@/lib/queryClient";
 import type {
@@ -27,6 +27,7 @@ import {
   MERCHANT_ONBOARDING_STAGE_KEYS,
   MERCHANT_ONBOARDING_STAGE_LABELS,
 } from "@shared/schema";
+import { MerchantStatLine } from "@/components/crm/MerchantStatLine";
 import { useAuth } from "@/hooks/use-auth";
 import { getDealCardIdentity } from "@/lib/deal-identity";
 
@@ -82,25 +83,6 @@ const STATUS_CONFIG: Record<string, { label: string; variant: "default" | "secon
   rejected: { label: "Rejected", variant: "destructive", icon: AlertTriangle },
 };
 
-function KpiCard({ label, value, sub, icon: Icon, color }: { label: string; value: number | string; sub?: string; icon: React.ComponentType<{ className?: string }>; color: string }) {
-  return (
-    <Card data-testid={`kpi-card-${label.toLowerCase().replace(/\s/g, "-")}`}>
-      <CardContent className="p-4 sm:p-5">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <p className="text-xs text-muted-foreground ">{label}</p>
-            <p className={`text-2xl font-bold mt-1 ${color}`} data-testid={`kpi-value-${label.toLowerCase().replace(/\s/g, "-")}`}>{value}</p>
-            {sub && <p className="text-xs text-muted-foreground mt-0.5">{sub}</p>}
-          </div>
-          <div className={`p-2 rounded-lg ${color === "text-blue-600 dark:text-blue-400" ? "bg-blue-100 dark:bg-blue-900/40" : color === "text-amber-600 dark:text-amber-400" ? "bg-amber-100 dark:bg-amber-900/40" : color === "text-red-600 dark:text-red-400" ? "bg-red-100 dark:bg-red-900/40" : "bg-emerald-100 dark:bg-emerald-900/40"}`}>
-            <Icon className={`w-5 h-5 ${color}`} />
-          </div>
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
 function ChecklistRow({
   dealId,
   itemKey,
@@ -137,19 +119,19 @@ function ChecklistRow({
     <div className="flex items-center justify-between gap-2 py-1.5" data-testid={`checklist-row-${dealId}-${itemKey}`}>
       <div className="flex items-center gap-2 min-w-0">
         <StatusIcon className={`w-4 h-4 shrink-0 ${currentStatus === "approved" ? "text-emerald-600 dark:text-emerald-400" : currentStatus === "rejected" ? "text-red-500" : currentStatus === "received" ? "text-blue-500" : "text-muted-foreground"}`} />
-        <span className="text-xs truncate">{label}</span>
+        <span className="text-sm">{label}</span>
       </div>
       <Select
         value={currentStatus}
         onValueChange={(val) => mutation.mutate(val)}
         disabled={mutation.isPending}
       >
-        <SelectTrigger className="min-h-11 w-[150px] shrink-0 text-base md:text-sm" data-testid={`select-status-${dealId}-${itemKey}`}>
+        <SelectTrigger aria-label={`${label}: status`} className="min-h-11 w-[150px] shrink-0 text-base md:text-sm" data-testid={`select-status-${dealId}-${itemKey}`}>
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
           {availableStatuses.map((s) => (
-            <SelectItem key={s} value={s} className="text-xs">
+            <SelectItem key={s} value={s} >
               {STATUS_CONFIG[s]?.label ?? s}
             </SelectItem>
           ))}
@@ -292,7 +274,7 @@ function DealChecklistCard({ entry, canApprove }: { entry: BoardEntry; canApprov
               })()}
               {typeof documentsCount === "number" && documentsCount > 0 && (
                 <Badge variant="outline" className="text-xs text-indigo-600 border-indigo-300" data-testid={`badge-docs-count-${deal.id}`}>
-                  {documentsCount} doc{documentsCount !== 1 ? "s" : ""}
+                  {plural(documentsCount, "file")}
                 </Badge>
               )}
               {overdueFlag && (
@@ -314,7 +296,7 @@ function DealChecklistCard({ entry, canApprove }: { entry: BoardEntry; canApprov
             <p className="text-xs text-muted-foreground">{stats.totalItems ? `${stats.approvedItems} of ${stats.totalItems} approved` : "No checklist"}</p>
           </div>
         </div>
-        <Progress value={stats.progressPct} className="h-1.5 mt-2" data-testid={`progress-bar-${deal.id}`} />
+        {stats.totalItems > 0 && <Progress value={stats.progressPct} className="h-1.5 mt-2" aria-label={`${stats.progressPct}% of documents approved`} data-testid={`progress-bar-${deal.id}`} />}
       </CardHeader>
       <CardContent className="px-4 pb-4 space-y-4">
         {/* Workflow Stage Progress */}
@@ -389,8 +371,8 @@ function InlineDocUpload({ dealId, contactId }: { dealId: number; contactId: num
         body: formData,
       });
       if (!res.ok) {
-        const err = await res.json().catch(() => ({ message: "Upload failed" }));
-        throw new Error(err.message || "Upload failed");
+        const err = await res.json().catch(() => ({ message: "" }));
+        throw new Error(err.message || "The file could not be uploaded. Try again.");
       }
       queryClient.invalidateQueries({ queryKey: ["/api/onboarding-board"] });
       toast({ title: "Document uploaded", description: file.name });
@@ -439,26 +421,26 @@ export default function OnboardingBoard() {
     queryKey: ["/api/onboarding-board"],
     queryFn: async () => {
       const res = await fetch("/api/onboarding-board", { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to load board");
+      if (!res.ok) throw new Error("Checklists could not be loaded");
       return res.json();
     },
     refetchInterval: 60000,
   });
 
-  const { data: kpis, isLoading: kpiLoading, isError: kpiError, refetch: retryKpis } = useQuery<KpiData>({
+  const { data: kpis, isError: kpiError, refetch: retryKpis } = useQuery<KpiData>({
     queryKey: ["/api/operator/onboarding-kpis"],
     queryFn: async () => {
       const res = await fetch("/api/operator/onboarding-kpis", { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to load KPIs");
+      if (!res.ok) throw new Error("Totals could not be loaded");
       return res.json();
     },
     refetchInterval: 60000,
   });
 
-  const stages = ["all", ...Array.from(new Set((boardData || []).map((e) => e.deal.stage || "Unknown")))];
+  const stages = ["all", ...Array.from(new Set((boardData || []).map((e) => e.deal.stage || "No stage")))];
 
   const filtered = (boardData || []).filter(
-    (e) => stageFilter === "all" || (e.deal.stage || "Unknown") === stageFilter
+    (e) => stageFilter === "all" || (e.deal.stage || "No stage") === stageFilter
   );
 
   const sortedEntries = [...filtered].sort((a, b) => {
@@ -467,14 +449,14 @@ export default function OnboardingBoard() {
   });
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
           <h2 className="text-lg font-semibold" data-testid="text-board-title">Document checklists</h2>
         </div>
         <Button
           variant="outline"
-          size="sm"
+          className="min-h-11"
           onClick={async () => {
             const [board,kpi]=await Promise.all([refetch(),retryKpis()]);
             toast({title:board.isError || kpi.isError ? "Not fully refreshed" : "Refreshed",
@@ -489,23 +471,16 @@ export default function OnboardingBoard() {
       </div>
 
       {kpiError && <CrmDataState state="unavailable" message="The totals could not be loaded. The checklists below are still correct." onRetry={()=>void retryKpis()}/>}
-      {kpiLoading ? (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          {[1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-24" />)}
-        </div>
-      ) : kpis ? (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3" data-testid="kpi-grid">
-          <KpiCard label="In onboarding" value={kpis.totalActive} icon={Users} color="text-blue-600 dark:text-blue-400" />
-          <KpiCard label="Documents to collect" value={kpis.pendingDocs} icon={FileText} color="text-amber-600 dark:text-amber-400" />
-          <KpiCard label="No update in 2 days" value={kpis.overdueItems} icon={AlertTriangle} color="text-red-600 dark:text-red-400" />
-          <KpiCard label="Approved this month" value={kpis.completedThisMonth} icon={CheckCircle} color="text-emerald-600 dark:text-emerald-400" />
-        </div>
-      ) : null}
+      {!kpiError && <MerchantStatLine label="Checklist totals" testId="kpi-grid" items={([
+        ["In onboarding", kpis?.totalActive], ["Documents to collect", kpis?.pendingDocs], ["No update in 2 days", kpis?.overdueItems], ["Approved this month", kpis?.completedThisMonth],
+      ] as Array<[string, number | undefined]>).map(([label, value]) => {
+        const id = label.toLowerCase().replace(/\s/g, "-");
+        return { label: label.charAt(0).toLowerCase() + label.slice(1), value: value ?? "—", testId: `kpi-value-${id}`, itemTestId: `kpi-card-${id}`, tone: label === "No update in 2 days" && value ? "danger" as const : undefined };
+      })} />}
 
       <div className="flex items-center gap-3 flex-wrap">
         <Select value={stageFilter} onValueChange={setStageFilter}>
-          <SelectTrigger className="w-[200px]" data-testid="select-stage-filter">
-            <Activity className="w-4 h-4 mr-2" />
+          <SelectTrigger className="w-[200px]" aria-label="Stage" data-testid="select-stage-filter">
             <SelectValue placeholder="Filter by stage" />
           </SelectTrigger>
           <SelectContent>
@@ -532,7 +507,7 @@ export default function OnboardingBoard() {
             <div className="text-center space-y-1">
               <h3 className="text-lg font-semibold">No merchants in onboarding</h3>
               <p className="text-sm text-muted-foreground">
-                {stageFilter !== "all" ? "Choose another stage." : "Start one from a won deal with New onboarding."}
+                {stageFilter !== "all" ? "Choose another stage." : "Go to By stage and use New onboarding to start one from a won deal."}
               </p>
             </div>
           </CardContent>

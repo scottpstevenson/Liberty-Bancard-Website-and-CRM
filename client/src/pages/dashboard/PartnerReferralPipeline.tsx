@@ -113,7 +113,7 @@ export default function PartnerReferralPipeline() {
       <ScopedMetricStrip className="grid-cols-2 sm:grid-cols-3 md:grid-cols-3 xl:grid-cols-3" scopeId="PartnerReferralPipeline" availability={metricAvailability(partnersRead)}>
         {([["Active partners", metric(isLoading || !partnersRead.data ? "" : `${activePartners} of ${partners.length}`), "kpi-total-partners"], ["Referred merchants", metric(totalReferrals), "kpi-total-referrals"],
           ["Card volume on open deals", metric(pipelineSummary.total === null ? "Not recorded" : `${formatMoney(pipelineSummary.total)}${pipelineSummary.status === "partial" ? " so far" : ""}`), "kpi-pipeline-value"]] as const).map(([label, value, testId]) => (
-          <Card key={testId} data-testid={testId}><CardContent className="p-4"><p className="text-sm text-muted-foreground">{label}</p><p className="text-xl font-semibold tabular-nums">{value}</p>{testId === "kpi-pipeline-value" && pipelineSummary.unknownDeals > 0 && <p className="mt-1 text-xs text-muted-foreground">{pipelineSummary.unknownDeals} {pipelineSummary.unknownDeals === 1 ? "deal has" : "deals have"} no usable volume</p>}</CardContent></Card>))}
+          <Card key={testId} data-testid={testId} className={testId === "kpi-pipeline-value" ? "col-span-2 sm:col-span-1" : undefined}><CardContent className="px-4 py-2"><p className="text-sm text-muted-foreground">{label}</p><p className="text-xl font-semibold tabular-nums">{value}</p>{testId === "kpi-pipeline-value" && pipelineSummary.unknownDeals > 0 && <p className="mt-1 text-xs text-muted-foreground">{pipelineSummary.unknownDeals} {pipelineSummary.unknownDeals === 1 ? "deal has" : "deals have"} no volume recorded</p>}</CardContent></Card>))}
       </ScopedMetricStrip>
 
       {/* Filters */}
@@ -121,6 +121,7 @@ export default function PartnerReferralPipeline() {
         <div className="relative flex-1 min-w-48">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
           <Input
+            aria-label="Search partners"
             placeholder="Search partners…"
             value={search}
             onChange={e => setSearch(e.target.value)}

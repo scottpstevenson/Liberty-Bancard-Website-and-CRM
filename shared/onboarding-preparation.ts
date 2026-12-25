@@ -12,7 +12,7 @@ export const onboardingPreparationFields = z.object({
   terminalNeeded: z.enum(["yes","no","already_has"]),
   goLiveDate: dateOnly,
   fundingNotes: z.string().max(2000).default(""),
-  underwritingDocs: z.array(z.enum(["Bank Statement","Processing Statement","Voided Check","Government ID"])).max(4).default([]),
+  underwritingDocs: z.array(z.enum(["Business License","Bank Statement","Processing Statement","Voided Check","Government ID"])).max(5).default([]),
 }).strict();
 export type OnboardingPreparationFields = z.infer<typeof onboardingPreparationFields>;
 export type OnboardingPreparationStatus = {

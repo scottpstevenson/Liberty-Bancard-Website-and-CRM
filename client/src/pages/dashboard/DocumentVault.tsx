@@ -8,34 +8,30 @@ import { useLocation } from "wouter";
 import { apiRequest, getCsrfToken } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { DOCUMENT_CATEGORIES } from "@shared/schema";
-import type { Document, Contact } from "@shared/schema";
+import type { Document } from "@shared/schema";
+import { formatBusinessDate, plural } from "@shared/crm-format";
+import { plainError } from "@/lib/report-error";
+import { MerchantStatLine } from "@/components/crm/MerchantStatLine";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
-  FolderOpen, Search, Download, Trash2, Filter, FileText,
+  FolderOpen, Search, Download, FileText,
   FileImage, File, Calendar, User, Building2, ExternalLink,
   CheckCircle2, XCircle, Clock, Archive, Package,
 } from "lucide-react";
-import { PageHeader, ProvenanceNote } from "@/components/crm/CrmPresentation";
+import { PageHeader } from "@/components/crm/CrmPresentation";
 
 function formatFileSize(bytes: number | null | undefined): string {
-  if (!bytes) return "—";
+  if (!bytes) return "Size not recorded";
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function formatDate(dateStr: string | Date | null | undefined): string {
-  if (!dateStr) return "—";
-  return new Date(dateStr).toLocaleDateString("en-US", {
-    year: "numeric", month: "short", day: "numeric",
-  });
 }
 
 function getCategoryColor(category: string | null | undefined): string {
@@ -56,7 +52,7 @@ function getStatusInfo(status: string | null | undefined): { label: string; clas
     case "approved": return { label: "Approved", className: "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200", icon: CheckCircle2 };
     case "rejected": return { label: "Rejected", className: "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200", icon: XCircle };
     case "archived": return { label: "Archived", className: "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400", icon: Archive };
-    default: return { label: "Pending", className: "bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200", icon: Clock };
+    default: return { label: "Waiting for review", className: "bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200", icon: Clock };
   }
 }
 
@@ -66,6 +62,10 @@ function FileIcon({ mimeType }: { mimeType: string | null | undefined }) {
   if (mimeType === "application/pdf") return <FileText className="h-5 w-5 text-red-500" />;
   return <File className="h-5 w-5 text-muted-foreground" />;
 }
+
+/** The stored category names stay as they are; only what people read is in sentence case. */
+const categoryLabel = (name: string | null | undefined) => !name ? "Other" : name === "KYC" ? "Identity check" : name.replace(/ ([A-Z])(?=[a-z])/g, (_, c) => ` ${c.toLowerCase()}`);
+const isWaiting = (doc: { status?: string | null }) => !doc.status || doc.status === "pending";
 
 type DocumentWithContact = Document & { contactName?: string; companyName?: string;contactRecordClass?:string;contactArchivedAt?:string|null };
 
@@ -80,14 +80,13 @@ export default function DocumentVault() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [isBulkDownloading, setIsBulkDownloading] = useState(false);
+  const [rejecting, setRejecting] = useState<DocumentWithContact | null>(null);
   const actorIdentity=useCrmActorIdentity();
   useEffect(()=>{setSelectedIds(new Set());},[actorIdentity]);
-  const { data: docs = [], isLoading: docsLoading,isError:docsError,error:docsReadError,refetch:retryDocuments } = useQuery<Document[]>({
-    queryKey: ["/api/merchant-documents", categoryFilter, statusFilter,recordScope],
+  const { data: docs = [], isLoading: docsLoading,isError:docsError,error:docsReadError,refetch:retryDocuments } = useQuery<DocumentWithContact[]>({
+    queryKey: ["/api/merchant-documents",recordScope],
     queryFn: async ({signal}) => {
       const params = new URLSearchParams({recordScope});
-      if (categoryFilter !== "all") params.set("category", categoryFilter);
-      if (statusFilter !== "all") params.set("status", statusFilter);
       const res = await fetch(`/api/merchant-documents?${params}`, { credentials: "include",signal });
       if (!res.ok) throw new Error(`${res.status}: Document records unavailable`);
       const rows=await res.json();
@@ -96,45 +95,31 @@ export default function DocumentVault() {
     },
   });
 
-  const { data: contactsRes,isLoading:contactsLoading,isError:contactsError,refetch:retryContactNames } = useQuery<{ data: Contact[]; total: number }>({
-    queryKey: ["/api/contacts"],
-    enabled:!docsLoading&&!docsError&&docs.some(doc=>doc.contactId!=null),
-  });
-  const contacts = contactsLoading||contactsError?[]:contactsRes?.data ?? [];
-  const contactMap = new Map(contacts.map(c => [c.id, c]));
-
-  const enrichedDocs: DocumentWithContact[] = docs.map(doc => {
-    const contact = doc.contactId ? contactMap.get(doc.contactId) : undefined;
-    return {
-      ...doc,
-      contactName: contact ? `${contact.firstName} ${contact.lastName}` : doc.contactId!=null?`Contact #${doc.contactId} — name unavailable in loaded directory`:undefined,
-      companyName: contact?.companyName || undefined,
-    };
-  });
-
-  const filtered = enrichedDocs.filter(doc => {
+  const filtered = docs.filter(doc => {
+    if (categoryFilter !== "all" && (doc.category || "Other") !== categoryFilter) return false;
+    if (statusFilter !== "all" && (statusFilter === "pending" ? !isWaiting(doc) : doc.status !== statusFilter)) return false;
     if (!search) return true;
     const q = search.toLowerCase();
     return (
       doc.fileName.toLowerCase().includes(q) ||
       (doc.contactName?.toLowerCase().includes(q)) ||
       (doc.companyName?.toLowerCase().includes(q)) ||
-      (doc.category?.toLowerCase().includes(q)) ||
+      (categoryLabel(doc.category).toLowerCase().includes(q)) ||
       (doc.uploadedBy?.toLowerCase().includes(q))
     );
   });
 
   const statusMutation = useMutation({
     mutationFn: async ({ id, status }: { id: number; status: string }) => {
-      if(docsLoading||docsError||!docs.some(doc=>doc.id===id))throw new Error("Current document read required");
+      if(docsLoading||docsError||!docs.some(doc=>doc.id===id))throw new Error("This list has changed. Reload it and try again.");
       await apiRequest("PATCH", `/api/merchant-documents/${id}/status`, { status });
     },
-    onSuccess: () => {
+    onSuccess: (_done, { status }) => {
       queryClient.invalidateQueries({ queryKey: ["/api/merchant-documents"] });
-      toast({ title: "Document status updated" });
+      toast({ title: status === "approved" ? "Document approved" : "Document rejected" });
     },
-    onError: () => {
-      toast({ title: "Failed to update status", variant: "destructive" });
+    onError: (err) => {
+      toast({ title: "The document was not changed", description: plainError(err), variant: "destructive" });
     },
   });
 
@@ -165,7 +150,7 @@ export default function DocumentVault() {
 
   async function handleBulkDownload() {
     if(docsLoading||docsError||Array.from(selectedIds).some(id=>!docs.some(doc=>doc.id===id))){
-      toast({title:"Current document read required",variant:"destructive"});return;
+      toast({title:"The list has changed",description:"Reload it, choose the files again, then download.",variant:"destructive"});return;
     }
     const ids = Array.from(selectedIds);
     if (!ids.length) return;
@@ -183,7 +168,7 @@ export default function DocumentVault() {
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({ message: "Download failed" }));
-        throw new Error(err.message);
+        throw new Error(err.message || "Try again in a moment.");
       }
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
@@ -192,107 +177,51 @@ export default function DocumentVault() {
       a.download = `documents_${Date.now()}.zip`;
       a.click();
       URL.revokeObjectURL(url);
-      toast({ title: `Downloaded ${ids.length} document${ids.length !== 1 ? "s" : ""} as ZIP` });
+      toast({ title: `Downloaded ${plural(ids.length, "document")}` });
     } catch (err: any) {
-      toast({ title: "Bulk download failed", description: err.message, variant: "destructive" });
+      toast({ title: "The documents were not downloaded", description: plainError(err), variant: "destructive" });
     } finally {
       setIsBulkDownloading(false);
     }
   }
 
+  const filtersOn = !!search || categoryFilter !== "all" || statusFilter !== "all";
+  const total = (n: number) => docsLoading ? "Loading" : docsError ? "Unavailable" : n;
+  const waitingOnly = statusFilter === "pending";
+
   return (
-    <CrmPage className="space-y-6" data-testid="document-vault-page">
+    <CrmPage className="space-y-4" data-testid="document-vault-page">
       <PageHeader
-        title="Document Vault"
-        subtitle="All merchant KYC documents across all records"
+        title="Document vault"
         testId="text-vault-title"
         actions={
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             {selectedIds.size > 0 && (
               <Button
                 variant="outline"
-                size="sm"
+                className="min-h-11"
                 onClick={handleBulkDownload}
                 disabled={isBulkDownloading}
                 data-testid="button-bulk-download"
               >
                 <Package className="h-4 w-4 mr-2" />
-                {isBulkDownloading ? "Downloading..." : `Download ${selectedIds.size} as ZIP`}
+                {isBulkDownloading ? "Downloading…" : `Download ${plural(selectedIds.size, "file")}`}
               </Button>
             )}
             {selectedIds.size>0&&<RecordChangeActions kind="document" ids={Array.from(selectedIds)} onChanged={()=>setSelectedIds(new Set())}/>}
             <div className="text-sm text-muted-foreground" data-testid="text-doc-count">
-              {docsLoading?"Document count loading":docsError?"Document count unavailable":`${docs.length} document${docs.length!==1?"s":""}`}
+              {docsLoading?"Loading documents…":docsError?"Document count unavailable":plural(docs.length,"document")}
             </div>
           </div>
         }
       />
 
-      {/* Pending KYC Summary Card — quick-filter shortcut */}
-      {(() => {
-        const pendingKycCount = docs.filter(d => d.category === "KYC" && (!d.status || d.status === "pending")).length;
-        const isKycPendingActive = categoryFilter === "KYC" && statusFilter === "pending";
-        const togglePending=()=>{
-          setCategoryFilter(isKycPendingActive?"all":"KYC");
-          setStatusFilter(isKycPendingActive?"all":"pending");
-        };
-        return (
-          <Card
-            className={`cursor-pointer transition-all hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring border-amber-300 dark:border-amber-700 ${isKycPendingActive ? "ring-2 ring-amber-500" : ""}`}
-            role="button" tabIndex={0} aria-pressed={isKycPendingActive}
-            onClick={togglePending}
-            onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();togglePending();}}}
-            data-testid="card-pending-kyc"
-          >
-            <CardContent className="py-3 flex items-center gap-3">
-              <div className="w-9 h-9 rounded-lg bg-amber-100 dark:bg-amber-900 flex items-center justify-center shrink-0">
-                <Clock className="w-5 h-5 text-amber-600 dark:text-amber-400" />
-              </div>
-              <div>
-                <div className={`${docsLoading||docsError?"text-sm":"text-2xl"} font-bold text-amber-700 dark:text-amber-400`} data-testid="count-pending-kyc">
-                  {docsLoading?"Loading":docsError?"Unavailable":pendingKycCount}
-                </div>
-                <div className="text-xs text-muted-foreground">Pending KYC</div>
-              </div>
-            </CardContent>
-          </Card>
-        );
-      })()}
-
-      {/* Category Summary Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-2 sm:gap-3">
-        {DOCUMENT_CATEGORIES.slice(0, 8).map(cat => (
-          <Card
-            key={cat}
-            className={`cursor-pointer transition-all hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring ${categoryFilter === cat ? "ring-2 ring-primary" : ""}`}
-            role="button" tabIndex={0} aria-pressed={categoryFilter===cat}
-            onClick={() => setCategoryFilter(categoryFilter === cat ? "all" : cat)}
-            onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();setCategoryFilter(categoryFilter===cat?"all":cat);}}}
-            data-testid={`card-category-${cat.replace(/\s+/g, "-").toLowerCase()}`}
-          >
-            <CardContent className="flex items-center justify-between gap-2 px-3 py-2.5 text-left sm:block sm:px-6 sm:py-3 sm:text-center">
-              <div className={`${docsLoading||docsError?"text-sm":"text-base sm:text-2xl"} order-last font-bold sm:break-words`} data-testid={`count-category-${cat.replace(/\s+/g, "-").toLowerCase()}`}>
-                {docsLoading?"Loading":docsError?"Unavailable":categoryCount[cat] || 0}
-              </div>
-              <div className="text-xs text-muted-foreground leading-tight sm:mt-0.5">{cat}</div>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
-
-      <ProvenanceNote testId="document-vault-provenance"
-        summary="Counts and search cover the category and status you chose. Contact names are matched where possible, so this is not complete relationship coverage.">
-        <p>A document without a matching contact shows no name.</p>
-        <p>Counts are read one after another, so they can differ slightly while files are being added.</p>
-      </ProvenanceNote>
-      {contactsError&&<CrmDataState state="unavailable" message="Contact names could not be loaded. The documents below are complete." onRetry={()=>void retryContactNames()}/>}
-      <div className="flex flex-wrap items-center gap-3 text-sm"><p>{recordScope==='production'?'Real customers only. Documents from test, archived or unreviewed contacts are hidden.':'All documents, including those from test and unreviewed contacts.'}</p><Button variant="outline" size="sm" onClick={()=>{setRecordScope(v=>v==='production'?'all':'production');setSelectedIds(new Set())}}>{recordScope==='production'?'Show unreviewed and history':'Show production'}</Button></div>
-      {/* Filters */}
-      <div className="flex flex-wrap gap-3 items-center">
-        <div className="relative flex-1 min-w-[200px]">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative w-full sm:w-auto sm:min-w-64 sm:flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
-            placeholder="Search by name, merchant, category..."
+            placeholder="Search by file, merchant or type"
+            aria-label="Search documents"
             value={search}
             onChange={e => setSearch(e.target.value)}
             className="pl-9"
@@ -300,39 +229,52 @@ export default function DocumentVault() {
           />
         </div>
         <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-          <SelectTrigger className="w-48" data-testid="select-category-filter">
-            <Filter className="h-4 w-4 mr-2" />
-            <SelectValue placeholder="All categories" />
+          <SelectTrigger className="min-w-0 flex-1 sm:w-52 sm:flex-none" aria-label="Type of document" data-testid="select-category-filter">
+            <SelectValue placeholder="All types" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Categories</SelectItem>
+            <SelectItem value="all">All types</SelectItem>
             {DOCUMENT_CATEGORIES.map(cat => (
-              <SelectItem key={cat} value={cat}>{cat}</SelectItem>
+              <SelectItem key={cat} value={cat}>{categoryLabel(cat)}{categoryCount[cat] ? ` (${categoryCount[cat]})` : ""}</SelectItem>
             ))}
           </SelectContent>
         </Select>
         <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="w-40" data-testid="select-status-filter">
+          <SelectTrigger className="min-w-0 flex-1 sm:w-48 sm:flex-none" aria-label="Document status" data-testid="select-status-filter">
             <SelectValue placeholder="All statuses" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Statuses</SelectItem>
-            <SelectItem value="pending">Pending</SelectItem>
+            <SelectItem value="all">All statuses</SelectItem>
+            <SelectItem value="pending">Waiting for review</SelectItem>
             <SelectItem value="approved">Approved</SelectItem>
             <SelectItem value="rejected">Rejected</SelectItem>
             <SelectItem value="archived">Archived</SelectItem>
           </SelectContent>
         </Select>
-        {(search || categoryFilter !== "all" || statusFilter !== "all") && (
+        {filtersOn && (
           <Button
             variant="outline"
-            size="sm"
+            className="min-h-11"
             onClick={() => { setSearch(""); setCategoryFilter("all"); setStatusFilter("all"); }}
             data-testid="button-clear-filters"
           >
-            Clear Filters
+            Clear filters
           </Button>
         )}
+      </div>
+
+      <MerchantStatLine label="Document totals" testId="document-totals" items={[
+        { label: "waiting for review", value: total(docs.filter(isWaiting).length), testId: "count-pending-kyc", itemTestId: "card-pending-kyc", selected: waitingOnly, onSelect: () => setStatusFilter(waitingOnly ? "all" : "pending") },
+        ...DOCUMENT_CATEGORIES.filter(cat => docsLoading || docsError ? cat === "Application" : categoryCount[cat]).map(cat => {
+          const id = cat.replace(/\s+/g, "-").toLowerCase();
+          return { label: categoryLabel(cat), value: total(categoryCount[cat]), testId: `count-category-${id}`, itemTestId: `card-category-${id}`,
+            selected: categoryFilter === cat, onSelect: () => setCategoryFilter(categoryFilter === cat ? "all" : cat) };
+        }),
+      ]} className="max-sm:hidden" />
+
+      <div className="flex flex-wrap items-center gap-x-1 text-sm text-muted-foreground">
+        <span>{recordScope==='production'?'Files from test, archived and unreviewed contacts are hidden.':'Showing every file, including test, archived and unreviewed contacts.'}</span>
+        <Button variant="ghost" className="min-h-11 px-2 text-primary underline underline-offset-4" onClick={()=>{setRecordScope(v=>v==='production'?'all':'production');setSelectedIds(new Set())}} data-testid="button-toggle-document-scope">{recordScope==='production'?'Show them':'Hide them'}</Button>
       </div>
 
       {/* Documents Table */}
@@ -347,9 +289,9 @@ export default function DocumentVault() {
             <FolderOpen className="w-12 h-12 mx-auto mb-3 opacity-30" />
             <p className="font-medium">No documents found</p>
             <p className="text-sm mt-1">
-              {search || categoryFilter !== "all" || statusFilter !== "all"
-                ? "Try adjusting your filters"
-                : "Documents uploaded from merchant records will appear here"}
+              {filtersOn
+                ? "Change or clear the filters to see more."
+                : "A file appears here when a merchant or a colleague uploads it to a merchant record."}
             </p>
           </CardContent>
         </Card>
@@ -364,8 +306,7 @@ export default function DocumentVault() {
                   aria-label="Select all documents"
                   data-testid="checkbox-select-all"
                 />
-                {filtered.length} document{filtered.length !== 1 ? "s" : ""}
-                {(search || categoryFilter !== "all" || statusFilter !== "all") && " matching filters"}
+                {filtersOn ? `${filtered.length} of ${plural(docs.length, "document")}` : plural(docs.length, "document")}
               </CardTitle>
               {selectedIds.size > 0 && (
                 <span className="text-sm text-muted-foreground">{selectedIds.size} selected</span>
@@ -397,7 +338,7 @@ export default function DocumentVault() {
                     <div className="flex-1 min-w-0">
                       <p className="font-medium text-sm break-words lg:truncate" data-testid={`text-doc-filename-${doc.id}`}>
                         {doc.fileName}
-                        {recordScope==='all'&&<span className="block text-xs text-muted-foreground">Identity: {doc.contactRecordClass??'unknown'}{doc.contactArchivedAt?' · Contact archived':''}</span>}
+                        {recordScope==='all'&&<span className="block text-xs text-muted-foreground">{doc.contactArchivedAt?'Archived contact':!doc.contactId?'No contact linked':['production','merchant','customer'].includes(doc.contactRecordClass??'')?'Reviewed contact':/test|demo|synthetic/.test(doc.contactRecordClass??'')?'Test contact':'Contact not reviewed yet'}</span>}
                       </p>
                       <div className="flex flex-wrap items-center gap-2 mt-1">
                         {doc.companyName && (
@@ -415,7 +356,7 @@ export default function DocumentVault() {
 
                     <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto lg:shrink-0">
                       <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${getCategoryColor(doc.category)}`} data-testid={`badge-doc-category-${doc.id}`}>
-                        {doc.category || "Other"}
+                        {categoryLabel(doc.category)}
                       </span>
                       <span className={`flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full ${statusInfo.className}`} data-testid={`badge-doc-status-${doc.id}`}>
                         <StatusIcon className="h-3 w-3" />
@@ -425,7 +366,7 @@ export default function DocumentVault() {
                         {formatFileSize(doc.fileSize)}
                       </span>
                       <span className="flex items-center gap-1 text-xs text-muted-foreground" data-testid={`text-doc-date-${doc.id}`}>
-                        <Calendar className="h-3 w-3" /> {formatDate(doc.createdAt)}
+                        <Calendar className="h-3 w-3" /> {formatBusinessDate(doc.createdAt)}
                       </span>
                     </div>
 
@@ -435,7 +376,7 @@ export default function DocumentVault() {
                         <Button
                           variant="ghost"
                           size="sm"
-                          className="h-7 px-2 text-xs text-green-700 hover:text-green-800 hover:bg-green-50 dark:text-green-400"
+                          className="min-h-11 px-2 text-sm lg:min-h-9 text-green-700 hover:text-green-800 hover:bg-green-50 dark:text-green-400"
                           onClick={() => statusMutation.mutate({ id: doc.id, status: 'approved' })}
                           disabled={statusMutation.isPending}
                           aria-label={`Approve ${doc.fileName}`}
@@ -448,8 +389,8 @@ export default function DocumentVault() {
                         <Button
                           variant="ghost"
                           size="sm"
-                          className="h-7 px-2 text-xs text-red-700 hover:text-red-800 hover:bg-red-50 dark:text-red-400"
-                          onClick={() => statusMutation.mutate({ id: doc.id, status: 'rejected' })}
+                          className="min-h-11 px-2 text-sm lg:min-h-9 text-red-700 hover:text-red-800 hover:bg-red-50 dark:text-red-400"
+                          onClick={() => setRejecting(doc)}
                           disabled={statusMutation.isPending}
                           aria-label={`Reject ${doc.fileName}`}
                           data-testid={`button-reject-doc-${doc.id}`}
@@ -461,7 +402,7 @@ export default function DocumentVault() {
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="h-8 w-8"
+                          className="h-11 w-11 lg:h-9 lg:w-9"
                           onClick={() => setLocation(`/dashboard/contacts/${doc.contactId}`)}
                           aria-label={`View merchant record for ${doc.fileName}`}
                           data-testid={`button-view-merchant-${doc.id}`}
@@ -473,7 +414,7 @@ export default function DocumentVault() {
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="h-8 w-8"
+                        className="h-11 w-11 lg:h-9 lg:w-9"
                         onClick={async () => {
                           try {
                             const res = await fetch(`/api/merchant-documents/${doc.id}/access-token`, { credentials: "include" });
@@ -481,7 +422,7 @@ export default function DocumentVault() {
                             const { url } = await res.json();
                             window.open(url, "_blank");
                           } catch {
-                            toast({ title: "Download failed", description: "Could not generate download link", variant: "destructive" });
+                            toast({ title: "The file could not be opened", description: "Try again in a moment. If it keeps happening, ask for the file to be uploaded again.", variant: "destructive" });
                           }
                         }}
                         aria-label={`Download ${doc.fileName}`}
@@ -500,7 +441,18 @@ export default function DocumentVault() {
         </Card>
       )}
 
-      <p className="text-xs text-muted-foreground">Documents are retained evidence. Archive through Edit record → Retention status. Restore returns the file to pending review and preserves its original bytes and links.</p>
+      <AlertDialog open={!!rejecting} onOpenChange={open => { if (!open) setRejecting(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Reject this document?</AlertDialogTitle>
+            <AlertDialogDescription>{rejecting?.fileName} is marked rejected and the team is told it must be sent again. You can still approve it later.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => { if (rejecting) statusMutation.mutate({ id: rejecting.id, status: "rejected" }); }} data-testid="button-confirm-reject-doc">Reject document</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </CrmPage>
   );
 }

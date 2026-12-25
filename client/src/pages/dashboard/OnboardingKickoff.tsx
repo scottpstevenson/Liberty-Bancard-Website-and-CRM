@@ -14,6 +14,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -25,7 +26,7 @@ import { onboardingPreparationFields } from "@shared/onboarding-preparation";
 import { useAuth } from "@/hooks/use-auth";
 import { actorIdentity } from "@/lib/queryClient";
 import { plainError } from "@/lib/report-error";
-import { formatBusinessDate } from "@shared/crm-format";
+import { formatBusinessDate, plural } from "@shared/crm-format";
 
 const UNDERWRITING_DOCS = [
   "Business License",
@@ -36,8 +37,8 @@ const UNDERWRITING_DOCS = [
 ] as const;
 
 const formSchema = z.object({
-  contactId: z.string().min(1, "Contact is required"),
-  dealId: z.string().min(1, "Deal is required"),
+  contactId: z.string().min(1, "Choose a contact"),
+  dealId: z.string().min(1, "Choose a deal"),
   terminalNeeded: onboardingPreparationFields.shape.terminalNeeded,
   goLiveDate: onboardingPreparationFields.shape.goLiveDate,
   fundingNotes: z.string().max(2000).optional(),
@@ -98,9 +99,10 @@ export default function OnboardingKickoff() {
   });
   const deals = dealsRes?.deals;
 
-  const contactDeals = deals?.filter(
+  // Only a won deal can start onboarding, so won deals come first.
+  const contactDeals = (deals?.filter(
     (d) => d.contactId === Number(selectedContactId)
-  ) || [];
+  ) || []).sort((a, b) => Number(b.stage === "Closed Won") - Number(a.stage === "Closed Won"));
   const selectedDealId=Number(form.watch("dealId"));
   useEffect(()=>setResult(null),[selectedContactId,selectedDealId]);
   const preparation=useQuery<{expectedSourceVersion:string;sourceDealId:number;selectedDealId:number;
@@ -188,16 +190,14 @@ export default function OnboardingKickoff() {
   const getContactLabel = (c: Contact) =>
     `${c.firstName} ${c.lastName}${c.companyName ? ` - ${c.companyName}` : ""}`;
 
-  if (contactsLoading || (selectedContactId && dealsLoading)) {
+  // Only the first read hides the page. Typing in the search box must never take the box away.
+  const [ready, setReady] = useState(false);
+  useEffect(() => { if (!contactsLoading) setReady(true); }, [contactsLoading]);
+  if (!ready) {
     return (
       <div className="crm-page max-w-2xl mx-auto space-y-4" data-testid="onboardingkickoff-loading">
-        <header>
-          <PageTitle data-testid="text-onboardingkickoff-title">New onboarding</PageTitle>
-          <p className="mt-1 text-sm text-muted-foreground">Start onboarding from a won deal.</p>
-        </header>
-        <div className="flex items-center justify-center h-64">
-          <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
-        </div>
+        <PageTitle data-testid="text-onboardingkickoff-title">New onboarding</PageTitle>
+        <CrmDataState state="loading" message="Loading contacts…"/>
       </div>
     );
   }
@@ -206,16 +206,15 @@ export default function OnboardingKickoff() {
     <div className="crm-page max-w-2xl mx-auto" data-testid="onboardingkickoff-page">
       <header className="mb-4">
         <PageTitle data-testid="text-onboardingkickoff-title">New onboarding</PageTitle>
-        <p className="mt-1 text-sm text-muted-foreground">Start onboarding from a won deal.</p>
+        <p className="mt-1 text-sm text-muted-foreground">Start from a won deal. This adds an onboarding deal with a document checklist and tasks. The won deal stays as it is, and nothing is sent to the merchant.</p>
       </header>
-      <p className="text-sm mb-4">This creates a linked onboarding deal with a document checklist and tasks. The won deal stays as it is, and nothing is sent to the merchant.</p>
       {preparation.isLoading && selectedDealId>0 && <CrmDataState state="loading" message="Checking this deal…"/>}
       {preparation.isError && <CrmDataState state="unavailable" message="This deal cannot start onboarding. Choose a deal that is Closed Won and assigned to you." onRetry={()=>void preparation.refetch()}/>}
-      {(captured || visibleCommand) && <section aria-label="Onboarding started" className="border rounded-lg p-4 mb-4 space-y-3">
+      {(captured || visibleCommand) && <section aria-label="Onboarding started" className="border rounded-lg p-4 mb-4 space-y-3 [&_button]:mr-2 [&_button]:min-h-11">
         <h2 className="font-semibold">{!visibleCommand ? "We could not confirm that this was saved" : visibleCommand.state==="prepared" ? "Onboarding started" : "Onboarding partly started"}</h2>
         {visibleCommand && <><p className="text-sm">Target go-live date: {formatBusinessDate(`${visibleCommand.targetGoLiveDate}T17:00:00Z`)}</p>
           <ul className="text-sm">{visibleCommand.steps.map(step=><li key={step.key}>{step.key==="checklist" ? "Document checklist" : step.key}: {step.unavailable ? "could not be found, check it by hand" : step.accepted ? "ready" : "not done yet"}</li>)}</ul>
-          <DashboardLink className="underline" href={`/dashboard/onboarding?tab=board&contactId=${visibleCommand.contactId}&dealId=${visibleCommand.onboardingDealId}`}>Open onboarding checklist</DashboardLink></>}
+          <DashboardLink className="inline-flex min-h-11 items-center underline underline-offset-4" href={`/dashboard/onboarding?tab=board&contactId=${visibleCommand.contactId}&dealId=${visibleCommand.onboardingDealId}`}>Open onboarding checklist</DashboardLink></>}
         <Button type="button" data-testid="button-read-preparation" variant="outline" disabled={readbackMutation.isPending || submitMutation.isPending} onClick={()=>readbackMutation.mutate(false)}>Check whether it saved</Button>
         <Button type="button" data-testid="button-retry-preparation" disabled={!visibleCommand || visibleCommand.state!=="partial" || visibleCommand.steps.some(s=>s.unavailable) || readbackMutation.isPending || submitMutation.isPending}
           onClick={()=>readbackMutation.mutate(true)}>Finish the missing steps</Button>
@@ -223,16 +222,20 @@ export default function OnboardingKickoff() {
       {contactsError && <CrmDataState state="unavailable" message="Contacts could not be loaded." onRetry={()=>void retryContacts()}/>}
       {exactContact.isError && <CrmDataState state="unavailable" message="The selected contact could not be loaded." onRetry={()=>void exactContact.refetch()}/>}
       {dealsError && <CrmDataState state="unavailable" message="Deals for this contact could not be loaded." onRetry={()=>void retryDeals()}/>}
-      <label className="text-sm">Search contacts<Input value={contactSearch}
-        onChange={event=>{setContactSearch(event.target.value);setContactOffset(0);}}/></label>
-      <nav aria-label="Contact search pages" className="my-3 flex flex-wrap gap-3">
-        <Button variant="outline" disabled={contactOffset===0} onClick={()=>setContactOffset(Math.max(0,contactOffset-50))}>Previous</Button>
-        <Button variant="outline" disabled={contactsLoading || contactsError || !contactsRes || contactsRes.data.length<50} onClick={()=>setContactOffset(contactOffset+50)}>Next</Button>
-      </nav>
       <Card>
         <CardContent>
           <Form {...form}>
-            <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+            <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-5 pt-4">
+              <div className="space-y-2">
+                <Label htmlFor="kickoff-contact-search">Find the contact</Label>
+                <Input id="kickoff-contact-search" type="search" value={contactSearch} placeholder="Name, business or email" disabled={captured}
+                  onChange={event=>{setContactSearch(event.target.value);setContactOffset(0);}} data-testid="input-contact-search"/>
+                <p className="text-sm text-muted-foreground" role="status">{contactsLoading ? "Searching…" : contactsError || !contactsRes ? "" : contactsRes.data.length===0 ? "No contact matches. Try another name or email." : `${plural(contactsRes.data.length,"contact")}${contactsRes.data.length===50?" or more":""} to choose from below.`}</p>
+                {(contactOffset>0 || contactsRes?.data.length===50) && <nav aria-label="Contact search pages" className="flex flex-wrap gap-2">
+                  <Button type="button" variant="outline" className="min-h-11" disabled={contactOffset===0} onClick={()=>setContactOffset(Math.max(0,contactOffset-50))}>Previous 50</Button>
+                  <Button type="button" variant="outline" className="min-h-11" disabled={contactsLoading || contactsError || !contactsRes || contactsRes.data.length<50} onClick={()=>setContactOffset(contactOffset+50)}>Next 50</Button>
+                </nav>}
+              </div>
               <FormField
                 control={form.control}
                 name="contactId"
@@ -250,7 +253,7 @@ export default function OnboardingKickoff() {
                     >
                       <FormControl>
                         <SelectTrigger data-testid="select-contact">
-                          <SelectValue placeholder="Select a contact" />
+                          <SelectValue placeholder="Choose a contact" />
                         </SelectTrigger>
                       </FormControl>
                       <SelectContent>
@@ -275,7 +278,7 @@ export default function OnboardingKickoff() {
                     <Select value={field.value} onValueChange={field.onChange} disabled={!selectedContactId || captured || submitMutation.isPending || readbackMutation.isPending}>
                       <FormControl>
                         <SelectTrigger data-testid="select-deal">
-                          <SelectValue placeholder={selectedContactId ? "Select a deal" : "Select a contact first"} />
+                          <SelectValue placeholder={!selectedContactId ? "Choose a contact first" : dealsLoading ? "Loading deals…" : contactDeals.length ? "Choose a deal" : "This contact has no deals"} />
                         </SelectTrigger>
                       </FormControl>
                       <SelectContent>
@@ -300,7 +303,7 @@ export default function OnboardingKickoff() {
                     <Select value={field.value} onValueChange={field.onChange}>
                       <FormControl>
                         <SelectTrigger data-testid="select-terminal-needed">
-                          <SelectValue placeholder="Select" />
+                          <SelectValue placeholder="Choose yes or no" />
                         </SelectTrigger>
                       </FormControl>
                       <SelectContent>
@@ -318,7 +321,7 @@ export default function OnboardingKickoff() {
                 name="goLiveDate"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Go-live target date</FormLabel>
+                    <FormLabel>Target go-live date</FormLabel>
                     <FormControl>
                       <Input type="date" {...field} data-testid="input-go-live-date" />
                     </FormControl>
@@ -332,9 +335,9 @@ export default function OnboardingKickoff() {
                 name="fundingNotes"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Funding preference notes</FormLabel>
+                    <FormLabel>Notes about funding (optional)</FormLabel>
                     <FormControl>
-                      <Textarea {...field} placeholder="Funding preferences..." data-testid="input-funding-notes" />
+                      <Textarea {...field} placeholder="For example, next-day deposits" data-testid="input-funding-notes" />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -346,15 +349,15 @@ export default function OnboardingKickoff() {
                 name="underwritingDocs"
                 render={() => (
                   <FormItem>
-                    <FormLabel>Underwriting docs checklist</FormLabel>
-                    <div className="space-y-3 pt-1">
+                    <FormLabel>Documents already received (optional)</FormLabel>
+                    <div className="pt-1">
                       {UNDERWRITING_DOCS.map((doc) => (
                         <FormField
                           key={doc}
                           control={form.control}
                           name="underwritingDocs"
                           render={({ field }) => (
-                            <FormItem className="flex flex-row items-center gap-3 space-y-0">
+                            <FormItem className="flex min-h-11 flex-row items-center gap-3 space-y-0">
                               <FormControl>
                                 <Checkbox
                                   checked={field.value?.includes(doc)}
@@ -369,7 +372,7 @@ export default function OnboardingKickoff() {
                                   data-testid={`checkbox-doc-${doc.replace(/\s+/g, "-").toLowerCase()}`}
                                 />
                               </FormControl>
-                              <FormLabel className="font-normal">{doc}</FormLabel>
+                              <FormLabel className="flex min-h-11 flex-1 cursor-pointer items-center font-normal">{doc === "Government ID" ? doc : doc.charAt(0) + doc.slice(1).toLowerCase()}</FormLabel>
                             </FormItem>
                           )}
                         />
@@ -383,14 +386,14 @@ export default function OnboardingKickoff() {
               <Button
                 type="submit"
                 disabled={submitMutation.isPending || readbackMutation.isPending || captured || !preparation.data || preparation.isError || !!visibleCommand}
-                className="w-full"
+                className="min-h-11 w-full"
                 data-testid="button-submit-onboarding"
               >
                 {submitMutation.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
                 Start onboarding
               </Button>
               <p className="text-sm text-muted-foreground">These answers are saved as notes for planning. If an onboarding deal already exists, it is kept as it is.</p>
-              <Button type="button" data-testid="button-cancel-preparation" variant="outline" disabled={captured || submitMutation.isPending || readbackMutation.isPending}
+              <Button type="button" data-testid="button-cancel-preparation" variant="ghost" className="min-h-11 w-full" disabled={captured || submitMutation.isPending || readbackMutation.isPending}
                 onClick={()=>{form.reset();setSelectedContactId("");setResult(null);}}>Clear form</Button>
             </form>
           </Form>

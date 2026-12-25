@@ -121,7 +121,7 @@ export default function PartnerPortalAdmin() {
   const activePartners = partners.filter(p => p.status === "active").length;
   const totalReferrals = partners.reduce((s, p) => s + (p.referredMerchantCount || 0), 0);
   const pipelineSummary = summarizeOpenPipelineVolume(partners);
-  const earningPartners = partners.filter(p => (p.totalConversions ?? 0) > 0).length;
+  const earningPartners = partners.filter(p => p.convertedMerchantCount > 0).length;
 
   return (
     <CrmPage className="space-y-4" data-testid="page-partner-portal-admin">
@@ -129,7 +129,7 @@ export default function PartnerPortalAdmin() {
       <ScopedMetricStrip className="grid-cols-2 sm:grid-cols-4 md:grid-cols-4 xl:grid-cols-4" scopeId="PartnerPortalAdmin" availability={metricAvailability(partnersRead)}>
         {([["Active partners", activePartners, "kpi-active-partners"], ["Referred merchants", totalReferrals, "kpi-total-referrals"], ["Partners with a conversion", earningPartners, "kpi-earning-partners"],
           ["Card volume on open deals", pipelineSummary.total === null ? "Not recorded" : `${formatMoney(pipelineSummary.total)}${pipelineSummary.status === "partial" ? " so far" : ""}`, "kpi-pipeline-value"]] as const).map(([label, value, testId]) => (
-          <Card key={testId} data-testid={testId}><CardContent className="p-4"><p className="text-sm text-muted-foreground">{label}</p><p className="text-xl font-semibold tabular-nums">{metric(value)}</p>{testId === "kpi-pipeline-value" && pipelineSummary.unknownDeals > 0 && <p className="mt-1 text-xs text-muted-foreground">{pipelineSummary.unknownDeals} {pipelineSummary.unknownDeals === 1 ? "deal has" : "deals have"} no usable volume</p>}</CardContent></Card>))}
+          <Card key={testId} data-testid={testId}><CardContent className="px-4 py-2"><p className="text-sm text-muted-foreground">{label}</p><p className="text-xl font-semibold tabular-nums">{metric(value)}</p>{testId === "kpi-pipeline-value" && pipelineSummary.unknownDeals > 0 && <p className="mt-1 text-xs text-muted-foreground">{pipelineSummary.unknownDeals} {pipelineSummary.unknownDeals === 1 ? "deal has" : "deals have"} no volume recorded</p>}</CardContent></Card>))}
       </ScopedMetricStrip>
 
       {/* Partner list */}

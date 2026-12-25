@@ -132,7 +132,7 @@ export default function BoardingTracker() {
   const switcher = <BoardingViewSwitch view={viewState.value} setView={viewState.setValue} />;
   if (viewState.value === "mid-registry") {
     return (
-      <CrmPage className="space-y-6" data-testid="page-mid-registry">
+      <CrmPage className="space-y-4" data-testid="page-mid-registry">
         <Helmet><title>Merchant IDs | Liberty Bancard</title></Helmet>
         <PageHeader title="Merchant IDs" />
         {switcher}
@@ -177,6 +177,9 @@ function BoardingSubmissionsView({ switcher, viewIssues }: { switcher: ReactNode
   const submissions = isLoading||isError?[]:data?.submissions || [];
   const counts = isLoading||isError?{}:data?.counts || {};
 
+  /** Null while loading, after a failed read, and for "All", which has no recorded total of its own. */
+  const tabTotal = (status: string) => isLoading || isError || status === "all" ? null : counts[status] ?? null;
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return submissions;
@@ -215,7 +218,7 @@ function BoardingSubmissionsView({ switcher, viewIssues }: { switcher: ReactNode
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({ message: "Refresh failed" }));
-        throw new Error(err.message || "Refresh failed");
+        throw new Error(err.message || "The statuses could not be refreshed. Try again later.");
       }
       return res.json() as Promise<BulkRefreshResult>;
     },
@@ -235,7 +238,7 @@ function BoardingSubmissionsView({ switcher, viewIssues }: { switcher: ReactNode
         });
       } else {
         toast({
-          title: "Refresh failed",
+          title: "Statuses not refreshed",
           description: `None of the ${plural(result.attempted, "submission")} could be checked. Nothing was changed.`,
           variant: "destructive",
         });
@@ -244,7 +247,7 @@ function BoardingSubmissionsView({ switcher, viewIssues }: { switcher: ReactNode
     },
     onError: (err: any) => {
       toast({
-        title: "Refresh failed",
+        title: "Statuses not refreshed",
         description: plainError(err),
         variant: "destructive",
       });
@@ -256,7 +259,7 @@ function BoardingSubmissionsView({ switcher, viewIssues }: { switcher: ReactNode
   ).length;
 
   return (
-    <CrmPage className="space-y-6" data-testid="page-boarding-tracker">
+    <CrmPage className="space-y-4" data-testid="page-boarding-tracker">
       <Helmet>
         <title>Boarding | Liberty Bancard</title>
       </Helmet>
@@ -283,32 +286,12 @@ function BoardingSubmissionsView({ switcher, viewIssues }: { switcher: ReactNode
       {switcher}
       {viewIssues.map((issue) => <p key={issue.key} role="status" className="text-sm text-destructive">{issue.reason}</p>)}
 
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-        {(
-          [
-            "submitted",
-            "under_review",
-            "more_info_needed",
-            "approved",
-            "declined",
-          ] as BoardingStatus[]
-        ).map((s) => (
-          <Card key={s} data-testid={`kpi-${s}`}>
-            <CardContent className="p-4">
-              <p className="text-xs text-muted-foreground">{getStatusLabel(s)}</p>
-              <p className={`text-2xl font-bold text-foreground mt-1 break-words`}>
-                {isLoading||isError?"—":counts[s] ?? "—"}
-              </p>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
-
       <div className="flex items-center gap-3 flex-wrap">
         <div className="relative flex-1 min-w-48">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
           <Input
-            placeholder="Search by merchant, application or merchant ID"
+            placeholder="Search by merchant or reference"
+            aria-label="Search by merchant, processor reference or merchant ID"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="pl-9"
@@ -317,7 +300,7 @@ function BoardingSubmissionsView({ switcher, viewIssues }: { switcher: ReactNode
         </div>
       </div>
 
-      <ViewSelect label="Status" value={statusFilter} options={STATUS_TABS} onChange={setStatusFilter} />
+      <ViewSelect label="Status" value={statusFilter} options={STATUS_TABS.map(tab => ({ ...tab, label: tabTotal(tab.value) === null ? tab.label : `${tab.label} (${tabTotal(tab.value)})` }))} onChange={setStatusFilter} />
       <Tabs
         className="hidden md:block"
         value={statusFilter}
@@ -332,13 +315,14 @@ function BoardingSubmissionsView({ switcher, viewIssues }: { switcher: ReactNode
               data-testid={`tab-boarding-${tab.value}`}
             >
               {tab.label}
+              {tab.value !== "all" && <span className="num ml-1.5 text-muted-foreground" data-testid={`kpi-${tab.value}`}>{tabTotal(tab.value) ?? "—"}</span>}
             </TabsTrigger>
           ))}
         </TabsList>
       </Tabs>
       {statusState.issues.map(issue=><p key={issue.key} role="status" className="text-sm text-destructive">{issue.reason}</p>)}
 
-      {!isLoading&&!isError&&data&&<p className="text-sm text-muted-foreground">Statuses as last recorded, read {formatBusinessDateTime(data.read.asOf)}. Use Refresh statuses to ask the processor again.</p>}
+      {!isLoading&&!isError&&data&&<p className="text-sm text-muted-foreground">Checked {formatBusinessDateTime(data.read.asOf)}. Refresh statuses to ask the processor again.</p>}
       <DataState
         query={{ isLoading,isError,error,refetch,dataUpdatedAt, data: filtered }}
         errorTitle="Boarding submissions could not be loaded"
@@ -347,8 +331,8 @@ function BoardingSubmissionsView({ switcher, viewIssues }: { switcher: ReactNode
         emptyTitle="No boarding submissions"
         emptyMessage={
           search || statusFilter !== "all"
-            ? "No submission matches these filters."
-            : "Deals submitted to the processor will appear here."
+            ? "Change the search or status to see more."
+            : "A deal appears here once it is sent to a processor. Send one from its page in the Pipeline."
         }
         testId="boarding"
       >
@@ -446,7 +430,7 @@ function BoardingSubmissionsView({ switcher, viewIssues }: { switcher: ReactNode
               },
             ]}
             mobileCard={(s) => (
-              <Card data-testid={`card-boarding-${s.dealId}`}>
+              <Card className="rounded-none border-0 shadow-none" data-testid={`card-boarding-${s.dealId}`}>
                 <CardContent className="p-4 space-y-2">
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
@@ -478,16 +462,16 @@ function BoardingSubmissionsView({ switcher, viewIssues }: { switcher: ReactNode
                       <span>{formatDate(s.boardingSubmittedAt)}</span>
                     </div>
                     <div>
-                      <span className="text-muted-foreground">Pending: </span>
+                      <span className="text-muted-foreground">Waiting: </span>
                       <span className="font-medium">{s.daysPending !== null ? plural(s.daysPending, "day") : "—"}</span>
                     </div>
                   </div>
                   {s.latestLogMessage && (
-                    <p className="text-xs text-muted-foreground truncate">{s.latestLogMessage}</p>
+                    <p className="text-xs text-muted-foreground">{s.latestLogMessage}</p>
                   )}
                   {s.contactId && (
                     <Link href={`/dashboard/contacts/${s.contactId}`}>
-                      <Button variant="outline" size="sm" className="w-full gap-1" aria-label={`Open ${s.merchantName}`} data-testid={`button-open-${s.dealId}`}>
+                      <Button variant="outline" size="sm" className="min-h-11 w-full gap-1" aria-label={`Open ${s.merchantName}`} data-testid={`button-open-${s.dealId}`}>
                         <ExternalLink className="w-3.5 h-3.5" />
                         Open
                       </Button>
