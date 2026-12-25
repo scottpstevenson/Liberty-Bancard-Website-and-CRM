@@ -116,10 +116,11 @@ function Collaboration({target,selected}:{target?:RecordRef;selected?:string}){
        {t.completedAt?<Check size={18} className="text-emerald-600"/>:<ClipboardCheck size={18} className="text-muted-foreground"/>}
        <div className="flex-1 min-w-32 break-words"><p className="font-medium text-sm">{t.task}</p>
         <p className="text-xs text-muted-foreground mt-1">{t.declinedAt?"Declined "+date(t.declinedAt):t.completedAt?"Completed "+date(t.completedAt):t.acceptedAt?"Accepted "+date(t.acceptedAt):"Not accepted yet"}</p></div>
-       {!target&&!t.declinedAt&&!t.acceptedAt&&<Button variant="outline" disabled={pending} onClick={()=>send({action:"decline",grantId:row.id,taskId:t.id},"Task declined.")}>Decline</Button>}
-       {!target&&!t.declinedAt&&!t.completedAt&&<Button disabled={pending} data-testid={t.acceptedAt?"complete-delegation":"accept-delegation"}
+       {!target&&!t.declinedAt&&!t.completedAt&&<div className="flex justify-end gap-2 max-sm:w-full max-sm:[&>button]:flex-1">
+       {!t.acceptedAt&&<Button variant="outline" disabled={pending} onClick={()=>send({action:"decline",grantId:row.id,taskId:t.id},"Task declined.")}>Decline</Button>}
+       <Button disabled={pending} data-testid={t.acceptedAt?"complete-delegation":"accept-delegation"}
         onClick={()=>send({action:t.acceptedAt?"complete":"accept",grantId:row.id,taskId:t.id},t.acceptedAt?"Task completed.":"Task accepted.")}>
-        {t.acceptedAt?"Complete task":"Accept task"}</Button>}
+        {t.acceptedAt?"Complete task":"Accept task"}</Button></div>}
      </div>)}
      {target&&<form className="flex flex-wrap gap-2 border-t p-3" onSubmit={e=>{
       e.preventDefault();const value=String(new FormData(e.currentTarget).get("task")??"").trim();

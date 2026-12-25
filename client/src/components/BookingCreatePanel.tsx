@@ -30,7 +30,8 @@ const NOTIFY_COPY: Record<string, string> = {
 };
 const defaultStart = () => {
   const date = new Date(Date.now() + 24 * 60 * 60 * 1000);
-  date.setMinutes(0, 0, 0);
+  // The same hour tomorrow, kept inside a working day so an evening booking never starts at 3 AM.
+  date.setHours(Math.min(16, Math.max(9, date.getHours())), 0, 0, 0);
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:00`;
 };

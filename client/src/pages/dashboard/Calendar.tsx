@@ -1,3 +1,4 @@
+import { recordedEmail } from "@/lib/record-text";
 import { Link as DashboardLink } from "wouter";
 import { PageTitle } from "@/components/ui/page-header";
 import { useState, useMemo, useEffect } from "react";
@@ -495,7 +496,7 @@ export default function CalendarPage({ embedded = false }: { embedded?: boolean 
           if (res.status === 403 || res.status === 404) return; // not visible to this actor: keep the id, not a failure
           if (!res.ok) { failed += 1; return; }
           const c = await res.json();
-          const name = [c.firstName, c.lastName].filter(Boolean).join(" ") || c.companyName || c.email;
+          const name = [c.firstName, c.lastName].filter(Boolean).join(" ") || c.companyName || recordedEmail(c.email);
           if (name) names[id] = name; else failed += 1;
         } catch (error) {
           if ((error as Error).name === "AbortError") throw error;

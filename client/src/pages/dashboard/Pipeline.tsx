@@ -11,6 +11,7 @@ import {useSavedViewLayout} from "@/hooks/use-saved-view-layout";
 import {defaultSavedLayout} from "@shared/saved-view-presentation";
 import {OpportunityHandoffReview} from "@/components/crm/OpportunityHandoffReview";
 import "@/styles/crm-domain-design.css";
+import { recordedEmail } from "@/lib/record-text";
 import {ShareRecordPanel} from "@/components/crm/Collaboration";
 import { NewRequestsLane } from "@/components/crm/NewRequestsLane";
 import { OriginalRequestCard } from "@/components/crm/OriginalRequestCard";
@@ -1528,8 +1529,8 @@ function PipelineWorkspace() {
   });
   const listed = selectedDeal as (DealRow & { contactLeadSource?: string | null; contactEmployeeCount?: number | string | null }) | null;
   const contactFacts = needsContact
-    ? { name: [linkedContact?.firstName, linkedContact?.lastName].filter(Boolean).join(" ").trim(), company: linkedContact?.companyName?.trim() || null, email: linkedContact?.email || null, phone: linkedContact?.phone || null, leadSource: linkedContact?.leadSource || null, employees: linkedContact?.employeeCount ?? null }
-    : { name: listed?.contactName?.trim() || "", company: listed?.companyName?.trim() || null, email: listed?.contactEmail || null, phone: listed?.contactPhone || null, leadSource: listed?.contactLeadSource || null, employees: listed?.contactEmployeeCount ?? null };
+    ? { name: [linkedContact?.firstName, linkedContact?.lastName].filter(Boolean).join(" ").trim(), company: linkedContact?.companyName?.trim() || null, email: recordedEmail(linkedContact?.email), phone: linkedContact?.phone || null, leadSource: linkedContact?.leadSource || null, employees: linkedContact?.employeeCount ?? null }
+    : { name: listed?.contactName?.trim() || "", company: listed?.companyName?.trim() || null, email: recordedEmail(listed?.contactEmail), phone: listed?.contactPhone || null, leadSource: listed?.contactLeadSource || null, employees: listed?.contactEmployeeCount ?? null };
 
   // Everything the page shows comes from one list: the authorized rows, then the filters and the search on this screen.
   const criteria = dealFilterCriteria(filters);
@@ -2581,7 +2582,7 @@ function PipelineWorkspace() {
               </div>
             </div>
           )}
-          {selectedDeal && (
+          {selectedDeal && (closeReasonOpen || sharingDealId !== selectedDeal.id) && (
             <div className="shrink-0 border-t bg-background px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
               {saveError && <p role="alert" className="mb-2 text-sm text-destructive" data-testid="text-deal-save-error">{saveError}</p>}
               {closeReasonOpen ? (

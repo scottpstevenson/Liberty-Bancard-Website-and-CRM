@@ -1,3 +1,4 @@
+import { recordedEmail } from "@/lib/record-text";
 import { useState, useEffect } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
@@ -1130,11 +1131,11 @@ export default function SalesRepHome() {
                               <span className="sr-only"> {contact.firstName} {contact.lastName}</span>
                             </Link>
                           </Button>
-                          <a href={stopped(contact, outbound).email.blocked ? undefined : `mailto:${contact.email}`} aria-disabled={stopped(contact, outbound).email.blocked} title={stopped(contact, outbound).email.reason} data-testid={`link-email-${contact.id}`}
+                          {recordedEmail(contact.email) && <a href={stopped(contact, outbound).email.blocked ? undefined : `mailto:${contact.email}`} aria-disabled={stopped(contact, outbound).email.blocked} title={stopped(contact, outbound).email.reason} data-testid={`link-email-${contact.id}`}
                             aria-label={`Email ${contact.firstName} ${contact.lastName}`}
                             className={`inline-flex h-11 w-11 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${stopped(contact, outbound).email.blocked ? "cursor-not-allowed opacity-50" : "hover:bg-muted"}`}>
                             <Mail className="h-4 w-4" aria-hidden="true" />
-                          </a>
+                          </a>}
                         </div>
                       </div>
                     </div>
