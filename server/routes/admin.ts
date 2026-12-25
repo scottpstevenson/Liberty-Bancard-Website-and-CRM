@@ -34,12 +34,14 @@ import { getPilotRepIdsAsync, invalidatePilotCache } from "./field-territories";
 import { registerContactLinkCoverageRoutes } from "./contact-link-coverage";
 import {registerImportLockDiagnosticRoutes} from "./import-lock-diagnostics";
 import {registerTestimonialRoutes} from "./testimonials";
+import {registerSerperNationwideRoutes} from "./serper-nationwide";
 import { ownerEmailSql } from "../services/owner-email";
 
 export function registerAdminRoutes(app: Express) {
   registerAgentSplitApprovalRoutes(app);
   registerContactLinkCoverageRoutes(app);
   registerImportLockDiagnosticRoutes(app);
+  registerSerperNationwideRoutes(app);
 
   app.get("/api/admin/contact-business-matches/preview", isDashboardUser, requireRole("admin"), async (req, res) => {
     const parsed = z.object({

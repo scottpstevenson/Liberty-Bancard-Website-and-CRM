@@ -7,6 +7,23 @@ import { checkAiGate, recordAiSpend } from "./ai-audit-logger";
 import { toProperCase } from "./sunbiz-scraper";
 import { isSerperConfigured, searchBusiness, searchBusinessEmail, searchBusinessContacts } from "./serper";
 
+export const REGISTRY_SERPER_SETTING_KEY = "serper_registry_lookup";
+
+/**
+ * Whether registry entities may be looked up through Serper. Off unless system_settings.serper_registry_lookup is
+ * exactly { "enabled": true }: these are filings, mostly without a phone or storefront, and searches for them are paid.
+ */
+export async function readRegistrySerperEnabled(): Promise<boolean> {
+  const value = await storage.getSystemSetting(REGISTRY_SERPER_SETTING_KEY).catch(() => null) as any;
+  return !!value && typeof value === "object" && !Array.isArray(value) && value.enabled === true;
+}
+
+/** "off" skips the Serper steps. Only an installation without any Serper key uses the older Google pages instead. */
+async function registrySerperMode(): Promise<"on" | "off" | "unconfigured"> {
+  if (!isSerperConfigured()) return "unconfigured";
+  return (await readRegistrySerperEnabled()) ? "on" : "off";
+}
+
 function getOpenAI() {
   return new OpenAI({
     apiKey: process.env.AI_INTEGRATIONS_OPENAI_API_KEY,
@@ -761,6 +778,8 @@ export async function enrichSunbizEntity(entityId: number): Promise<SunbizEntity
   const sources: string[] = [];
   const city = entity.principalCity?.replace(/\s*(FL|FLA|FLORIDA)\s*$/i, "").trim() || undefined;
   const address = entity.principalAddress || undefined;
+  const serperMode = await registrySerperMode();
+  const known = { streetAddress: entity.principalAddress, postalCode: entity.principalZip, phone: entity.phone };
 
   let officers = (entity.officers as any[]) || [];
   let registeredAgentName = entity.registeredAgentName || null;
@@ -783,9 +802,9 @@ export async function enrichSunbizEntity(entityId: number): Promise<SunbizEntity
   }
 
   if (!website) {
-    if (isSerperConfigured()) {
+    if (serperMode === "on") {
       console.log(`[Enrich] Step 2: Serper business search`);
-      const serperResult = await searchBusiness(entity.entityName, city);
+      const serperResult = await searchBusiness(entity.entityName, city, "FL", known);
       if (serperResult.website) {
         website = serperResult.website;
         sources.push(...serperResult.sources);
@@ -799,7 +818,7 @@ export async function enrichSunbizEntity(entityId: number): Promise<SunbizEntity
         foundPhones.push(...serperResult.phones);
         console.log(`[Enrich]   → Serper found phones: ${serperResult.phones.join(", ")}`);
       }
-    } else {
+    } else if (serperMode === "unconfigured") {
       console.log(`[Enrich] Step 2: Google website search (Serper not configured)`);
       website = await searchGoogleForWebsite(entity.entityName, city);
       if (website) {
@@ -882,13 +901,13 @@ export async function enrichSunbizEntity(entityId: number): Promise<SunbizEntity
   }
 
   if (foundEmails.length === 0 || foundPhones.length === 0) {
-    if (isSerperConfigured()) {
+    if (serperMode === "on") {
       console.log(`[Enrich] Step 9: Serper contact search`);
-      const sc = await searchBusinessContacts(entity.entityName, city, address);
+      const sc = await searchBusinessContacts(entity.entityName, city, address, "FL");
       if (sc.emails.length > 0) { foundEmails.push(...sc.emails); sources.push(...sc.sources); }
       if (sc.phones.length > 0) { foundPhones.push(...sc.phones); sources.push(...sc.sources); }
       if (sc.website && !website) { website = sc.website; sources.push("serper_contacts_website"); }
-    } else {
+    } else if (serperMode === "unconfigured") {
       console.log(`[Enrich] Step 9: Google direct contact search`);
       const gc = await searchGoogleForContacts(entity.entityName, city, address);
       if (gc.emails.length > 0) { foundEmails.push(...gc.emails); sources.push("google_contacts"); }
@@ -934,10 +953,10 @@ export async function enrichSunbizEntity(entityId: number): Promise<SunbizEntity
   }
 
   if (foundEmails.length === 0) {
-    if (isSerperConfigured()) {
+    if (serperMode === "on") {
       console.log(`[Enrich] Step 13: Serper email search`);
       const domain = website || undefined;
-      const se = await searchBusinessEmail(entity.entityName, domain, city);
+      const se = await searchBusinessEmail(entity.entityName, domain, city, "FL");
       if (se.emails.length > 0) {
         foundEmails.push(...se.emails);
         sources.push(...se.sources);
@@ -946,7 +965,7 @@ export async function enrichSunbizEntity(entityId: number): Promise<SunbizEntity
       if (se.phones.length > 0 && foundPhones.length === 0) {
         foundPhones.push(...se.phones);
       }
-    } else {
+    } else if (serperMode === "unconfigured") {
       console.log(`[Enrich] Step 13: Google email search`);
       const clean = cleanEntityName(entity.entityName);
       const emailQuery = city ? `"${clean}" "${city}" FL email "@"` : `"${clean}" Florida email "@"`;
@@ -1629,16 +1648,18 @@ export async function deepEnrichEntity(entityId: number): Promise<{
   let foundEmails: string[] = [];
   let foundPhones: string[] = [];
   const sources: string[] = [];
+  const serperMode = await registrySerperMode();
+  const known = { streetAddress: entity.principalAddress, postalCode: entity.principalZip, phone: entity.phone };
 
   if (!website) {
-    if (isSerperConfigured()) {
+    if (serperMode === "on") {
       try {
-        const sr = await withTimeout(() => searchBusiness(searchName, city), 10000, { website: null, emails: [], phones: [], knowledgeGraphPhone: null, knowledgeGraphWebsite: null, organicUrls: [], sources: [], providerAttempted: false });
+        const sr = await withTimeout(() => searchBusiness(searchName, city, "FL", known), 10000, { website: null, emails: [], phones: [], knowledgeGraphPhone: null, knowledgeGraphWebsite: null, organicUrls: [], sources: [], providerAttempted: false });
         if (sr.website) { website = sr.website; sources.push(...sr.sources); }
         if (sr.emails.length > 0) foundEmails.push(...sr.emails);
         if (sr.phones.length > 0) foundPhones.push(...sr.phones);
       } catch (err) { console.warn(`[DeepEnrich] Serper search failed for ${entityId}:`, err); }
-    } else {
+    } else if (serperMode === "unconfigured") {
       try {
         const w = await withTimeout(() => searchGoogleForWebsite(searchName, city), 8000, null);
         if (w) { website = w; sources.push("google"); }
@@ -1683,14 +1704,14 @@ export async function deepEnrichEntity(entityId: number): Promise<{
   }
 
   if (foundPhones.length === 0 || foundEmails.length === 0) {
-    if (isSerperConfigured()) {
+    if (serperMode === "on") {
       try {
-        const sc = await withTimeout(() => searchBusinessContacts(searchName, city, entity!.principalAddress || undefined), 10000, { emails: [], phones: [], website: null, sources: [] });
+        const sc = await withTimeout(() => searchBusinessContacts(searchName, city, entity!.principalAddress || undefined, "FL"), 10000, { emails: [], phones: [], website: null, sources: [] });
         if (sc.phones.length > 0) { foundPhones.push(...sc.phones); sources.push(...sc.sources); }
         if (sc.emails.length > 0) { foundEmails.push(...sc.emails); sources.push(...sc.sources); }
         if (sc.website && !website) { website = sc.website; }
       } catch (err) { console.warn(`[DeepEnrich] Serper contacts failed for ${entityId}:`, err); }
-    } else {
+    } else if (serperMode === "unconfigured") {
       try {
         const gc = await withTimeout(() => searchGoogleForContacts(searchName, city, entity!.principalAddress || undefined), 8000, { emails: [], phones: [], website: null });
         if (gc.phones.length > 0) { foundPhones.push(...gc.phones); sources.push("google_contacts"); }

@@ -670,7 +670,7 @@ async function runLookup(
 
   const buildGeoLocation = (): string => {
     const parts = [input.city, input.state].filter(Boolean);
-    return parts.length > 0 ? parts.join(", ") : "Florida, US";
+    return parts.length > 0 ? parts.join(", ") : "United States";
   };
 
   const geoLocation = buildGeoLocation();
@@ -751,7 +751,8 @@ async function runLookup(
         phone: p.phoneNumber ?? null,
         category: p.category ?? null,
         rating: p.rating ?? null,
-        reviewsCount: p.reviewsCount ?? null,
+        // Serper names this field ratingCount; reviewsCount is kept for retained older payloads.
+        reviewsCount: p.ratingCount ?? p.reviewsCount ?? null,
         source: "places" as const,
       };
     });
