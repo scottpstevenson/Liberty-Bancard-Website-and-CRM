@@ -20,6 +20,7 @@ import {
   terminateCertificationChild,
 } from "./certification-child-process";
 import { assertCertificationServerReady } from "./certification-server-readiness";
+import { selectSuites } from "./pr-suite-selection";
 import { assertDisposableTestInfrastructure } from "./test-infrastructure-guard";
 
 const RUNNABLE_CAPABILITIES = new Set<SuiteCapability>([
@@ -50,6 +51,32 @@ function parseCapabilities(): SuiteCapability[] {
     throw new Error("Provide exactly one --capability value.");
   }
   return selected;
+}
+
+/**
+ * Pull requests pass --changed-since <ref> --budget-seconds <n> to run only the suites closest to the change.
+ * Without it, every suite of the capability runs.
+ */
+async function closestSuites(suites: SuiteManifestEntry[]): Promise<SuiteManifestEntry[]> {
+  const option = (name: string) => {
+    const index = process.argv.indexOf(name);
+    return index === -1 ? undefined : process.argv[index + 1] ?? "";
+  };
+  const since = option("--changed-since");
+  if (since === undefined) return suites;
+  const budgetSeconds = Number(option("--budget-seconds"));
+  if (!/^[\w^~./-]+$/.test(since) || since.startsWith("-") || !(budgetSeconds > 0)) {
+    throw new Error("--changed-since needs a Git reference and a positive --budget-seconds.");
+  }
+  const changed = execFileSync("git", ["diff", "--name-only", "--no-renames", since, "HEAD"], { encoding: "utf8" })
+    .split("\n").filter(Boolean);
+  const { selected, deferred, estimatedSeconds } =
+    await selectSuites(suites.map((suite) => suite.script), changed, budgetSeconds);
+  console.log(`${changed.length} changed file(s): running ${selected.length} of ${suites.length} suites, about ${estimatedSeconds}s.`);
+  if (deferred.length > 0) {
+    console.log(`Also close to this change, left for the full run on main:\n${deferred.map((script) => `  - ${script}`).join("\n")}`);
+  }
+  return suites.filter((suite) => selected.includes(suite.script));
 }
 
 async function runSuite(suite: SuiteManifestEntry, capability: SuiteCapability): Promise<void> {
@@ -227,7 +254,7 @@ async function runSuite(suite: SuiteManifestEntry, capability: SuiteCapability):
 
 async function main(): Promise<void> {
   const [capability] = parseCapabilities();
-  const suites = SUITE_MANIFEST.filter((suite) => suite.capability === capability);
+  const suites = await closestSuites(SUITE_MANIFEST.filter((suite) => suite.capability === capability));
   if (suites.length === 0) throw new Error(`No suites registered for ${capability}.`);
 
   if (capability === "deterministic-integration" || capability === "server-required") {

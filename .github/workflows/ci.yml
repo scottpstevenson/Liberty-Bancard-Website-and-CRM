@@ -1,10 +1,11 @@
 name: CI
 
 on:
+  # Pull requests run the shorter pr-checks.yml. The full list runs once a change reaches main,
+  # or on any branch from the Actions page ("Run workflow").
   push:
-    branches: ["**"]
-  pull_request:
-    branches: ["**"]
+    branches: [main]
+  workflow_dispatch:
 
 jobs:
   # ── Static job: typecheck + file-scan suites (no DB, no network) ────────────
