@@ -20,7 +20,7 @@ import { Progress } from "@/components/ui/progress";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { Loader2, Mail, Shield, AlertTriangle, Plus, Trash2, RefreshCw, Activity, Server, Gauge, Pause, Play, Settings, TrendingUp, BarChart3 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { VERTICALS } from "@shared/schema";
 
 interface SendingIdentity {
@@ -144,12 +144,14 @@ function getWarmupBadge(status: string | null) {
 /** The server keeps an inbox between 20 and 35 a day; say so here instead of changing what was typed. */
 const limitInRange = (value: string) => /^\d+$/.test(value.trim()) && Number(value) >= 20 && Number(value) <= 35;
 
-function EditInboxDialog({ identity, onClose }: { identity: SendingIdentity; onClose: () => void }) {
+function EditInboxDialog({ identity, onClose, onDirtyChange }: { identity: SendingIdentity; onClose: () => void; onDirtyChange: (dirty: boolean) => void }) {
   const { toast } = useToast();
   const [dailyLimit, setDailyLimit] = useState(String(identity.dailyLimit || 30));
   const [warmupStatus, setWarmupStatus] = useState(identity.warmupStatus || "warming");
   const [label, setLabel] = useState(identity.label);
   const [vertical, setVertical] = useState(identity.verticalAssignment || "");
+  const dirty = label !== identity.label || dailyLimit !== String(identity.dailyLimit || 30) || warmupStatus !== (identity.warmupStatus || "warming") || vertical !== (identity.verticalAssignment || "");
+  useEffect(() => { onDirtyChange(dirty); return () => onDirtyChange(false); }, [dirty, onDirtyChange]);
 
   const updateMutation = useMutation({
     mutationFn: async (updates: Record<string, unknown>) => {
@@ -222,6 +224,8 @@ function IdentityHealthTable({ data }: { data: InboxHealthData }) {
   const { toast } = useToast();
   const [deleting, setDeleting] = useState<SendingIdentity | null>(null);
   const [editingIdentity, setEditingIdentity] = useState<SendingIdentity | null>(null);
+  const [editDirty, setEditDirty] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
 
   const bulkActionMutation = useMutation({
@@ -317,9 +321,11 @@ function IdentityHealthTable({ data }: { data: InboxHealthData }) {
         onClose={() => setDeleting(null)}
         testId="dialog-delete-inbox"
       />
-      <Dialog open={!!editingIdentity} onOpenChange={(open) => { if (!open) setEditingIdentity(null); }}>
-        {editingIdentity && <EditInboxDialog identity={editingIdentity} onClose={() => setEditingIdentity(null)} />}
+      <Dialog open={!!editingIdentity} onOpenChange={(open) => { if (open) return; if (editDirty) setDiscarding(true); else setEditingIdentity(null); }}>
+        {editingIdentity && <EditInboxDialog identity={editingIdentity} onClose={() => setEditingIdentity(null)} onDirtyChange={setEditDirty} />}
       </Dialog>
+      <ConfirmDialog open={discarding} title="Discard your changes?" description="What you typed has not been saved." confirmLabel="Discard" cancelLabel="Keep editing" destructive
+        onConfirm={() => { setDiscarding(false); setEditingIdentity(null); }} onClose={() => setDiscarding(false)} testId="dialog-discard-inbox" />
       {selectedIds.size > 0 && (
         <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg bg-muted p-3" data-testid="bulk-action-bar">
           <span className="text-sm font-medium">{selectedIds.size} selected</span>

@@ -1,3 +1,4 @@
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
 import { PageTitle } from "@/components/ui/page-header";
 import { TechnicalDetails } from "@/components/crm/TechnicalDetails";
 import { ReadProblem } from "@/components/crm/ReadAge";
@@ -86,6 +87,7 @@ export default function EmailHealth() {
     open: false,
     mode: "add",
   });
+  const [discarding, setDiscarding] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState<SendingIdentity | null>(null);
   const [form, setForm] = useState<Partial<SendingIdentity>>({ ...IDENTITY_DEFAULTS });
 
@@ -173,6 +175,9 @@ export default function EmailHealth() {
     },
     onError: (err: any) => toast({ title: "Not saved", description: humanErrorMessage(err), variant: "destructive" }),
   });
+
+  const formDirty = JSON.stringify(form) !== JSON.stringify(identityDialog.identity ?? IDENTITY_DEFAULTS);
+  const requestCloseIdentity = () => { if (formDirty) setDiscarding(true); else setIdentityDialog(d => ({ ...d, open: false })); };
 
   const openAdd = () => {
     setForm({ ...IDENTITY_DEFAULTS });
@@ -447,7 +452,7 @@ export default function EmailHealth() {
       </Card>
 
       {/* Add / Edit Identity Dialog */}
-      <Dialog open={identityDialog.open} onOpenChange={(open) => setIdentityDialog(d => ({ ...d, open }))}>
+      <Dialog open={identityDialog.open} onOpenChange={(open) => { if (!open) requestCloseIdentity(); }}>
         <DialogContent className="sm:max-w-md" data-testid="dialog-identity-form">
           <DialogHeader>
             <DialogTitle>{identityDialog.mode === "add" ? "Add inbox" : "Edit inbox"}</DialogTitle>
@@ -553,7 +558,7 @@ export default function EmailHealth() {
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setIdentityDialog(d => ({ ...d, open: false }))} data-testid="button-identity-cancel">
+            <Button variant="outline" onClick={requestCloseIdentity} data-testid="button-identity-cancel">
               Cancel
             </Button>
             <Button
@@ -569,6 +574,9 @@ export default function EmailHealth() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog open={discarding} title="Discard your changes?" description="What you typed has not been saved." confirmLabel="Discard" cancelLabel="Keep editing" destructive
+        onConfirm={() => { setDiscarding(false); setIdentityDialog(d => ({ ...d, open: false })); }} onClose={() => setDiscarding(false)} testId="dialog-discard-identity" />
 
       {/* Delete Confirm Dialog */}
       <Dialog open={!!deleteConfirm} onOpenChange={(open) => !open && setDeleteConfirm(null)}>

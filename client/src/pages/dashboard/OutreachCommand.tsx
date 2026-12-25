@@ -9,6 +9,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ReadStatus } from "@/components/ui/data-state";
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -46,6 +47,7 @@ export default function OutreachCommand() {
   const { toast } = useToast();
   const [activeTab, setActiveTab] = useState("overview");
   const [editingSig, setEditingSig] = useState<string | null>(null);
+  const [discardingSig, setDiscardingSig] = useState(false);
   const [sigForm, setSigForm] = useState({ name: "", title: "", phone: "", email: "", calendlyLink: "" });
 
   // The server answers with its last good counts and refreshes them behind the scenes; ask again soon only while a group is on its way.
@@ -188,7 +190,7 @@ export default function OutreachCommand() {
           <Alert data-testid="alert-signatures-live">
             <Mail className="h-4 w-4" />
             <AlertDescription>
-              This signature is added to the end of campaign emails. A change applies to emails sent after you save it. Outreach is paused, so nothing goes out now.
+              This signature is added to the end of campaign emails. A change applies to emails sent after you save it. Saving sends nothing.
             </AlertDescription>
           </Alert>
           {signaturesLoading && <p className="text-sm text-muted-foreground" data-testid="signatures-loading">Loading signatures…</p>}
@@ -218,7 +220,10 @@ export default function OutreachCommand() {
           ))}
 
           {editingSig && (
-            <Dialog open={!!editingSig} onOpenChange={() => setEditingSig(null)}>
+            <Dialog open={!!editingSig} onOpenChange={() => {
+              const saved = signatures?.[editingSig]?.signature as Record<string, string> | undefined;
+              if (saved && Object.entries(sigForm).some(([field, value]) => value !== (saved[field] ?? ""))) setDiscardingSig(true); else setEditingSig(null);
+            }}>
               <DialogContent data-testid="dialog-edit-signature">
                 <DialogHeader><DialogTitle>Edit {editingSig} signature</DialogTitle></DialogHeader>
                 <div className="space-y-3">
@@ -235,6 +240,8 @@ export default function OutreachCommand() {
               </DialogContent>
             </Dialog>
           )}
+          <ConfirmDialog open={discardingSig} title="Discard your changes?" description="What you typed has not been saved." confirmLabel="Discard" cancelLabel="Keep editing" destructive
+            onConfirm={() => { setDiscardingSig(false); setEditingSig(null); }} onClose={() => setDiscardingSig(false)} testId="dialog-discard-signature" />
         </TabsContent>
       </Tabs>
     </div>
