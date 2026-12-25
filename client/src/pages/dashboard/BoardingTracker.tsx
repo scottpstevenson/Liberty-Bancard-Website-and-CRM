@@ -370,7 +370,7 @@ function BoardingSubmissionsView({ switcher, viewIssues }: { switcher: ReactNode
               {
                 header: "Status",
                 cell: (s) => (
-                  <Badge variant={getStatusVariant(s.boardingStatus)} data-testid={`badge-status-${s.dealId}`}>
+                  <Badge className="whitespace-normal" variant={getStatusVariant(s.boardingStatus)} data-testid={`badge-status-${s.dealId}`}>
                     {getStatusLabel(s.boardingStatus)}
                   </Badge>
                 ),

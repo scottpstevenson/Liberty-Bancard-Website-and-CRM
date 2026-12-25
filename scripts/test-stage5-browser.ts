@@ -124,7 +124,7 @@ try {
     await b.navigate("/dashboard/merchant-applications");
     await until(`document.body.innerText.includes('S5BR ${tag} Bistro')`, "application row");
     assert.ok(!(await b.evaluate("document.body.innerText") as string).includes(`S5BR ${tag} Unreviewed`), "an application without a reviewed contact is not listed as a real merchant");
-    assert.match(await b.evaluate(`document.querySelector('[data-testid="application-record-scope"]')?.textContent||''`) as string, /1 hidden by this filter/, "the hidden application is counted");
+    assert.match(await b.evaluate(`document.querySelector('[data-testid="application-record-scope"]')?.textContent||''`) as string, /1 application hidden: a test, archived or unreviewed contact/, "the hidden application is counted");
     await noOverflow(`applications ${w}/${theme}`);
     await b.screenshot(`applications-${w}-${theme}`);
     checks.push(`Merchant Applications ${w}px ${theme}: list renders from the read model; no horizontal overflow`);
@@ -333,7 +333,7 @@ try {
     try {
       await rb.call("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
       await rb.navigate("/dashboard/boarding?view=mid-registry");
-      await rbUntil(rb, `document.body.innerText.includes('MID registry unavailable') || location.pathname !== '/dashboard/boarding'`, "agent denied/redirected");
+      await rbUntil(rb, `document.body.innerText.includes('You do not have access to merchant IDs') || location.pathname !== '/dashboard/boarding'`, "agent denied/redirected");
       const t = await rb.evaluate("document.body.innerText") as string;
       for (const m of allMids) assert.ok(!t.includes(m) && !t.includes(masked(m)), "agent never sees any MID value");
       assert.ok(!(await rb.evaluate(`!!document.querySelector('[data-testid^="button-close-mid-"]')`)), "agent has no Close local MID record action");

@@ -858,10 +858,12 @@ export function registerPartnerOrgsRoutes(app: Express) {
       }
       const orgId = Number(req.params.id);
       const existing = await storage.getPartnerOrgUserByEmail(email.toLowerCase());
-      if (existing && existing.partnerOrgId === orgId) {
-        return res.status(409).json({ message: "User already exists in this org." });
+      // Someone still waiting to set a password gets a new link instead of a dead end.
+      const pending = existing && existing.partnerOrgId === orgId && existing.status === "pending" ? existing : null;
+      if (existing && existing.partnerOrgId === orgId && !pending) {
+        return res.status(409).json({ message: "Someone with this email already has a sign-in here." });
       }
-      const user = await storage.createPartnerOrgUser({
+      const user = pending ?? await storage.createPartnerOrgUser({
         partnerOrgId: orgId,
         email: email.toLowerCase(),
         firstName,
