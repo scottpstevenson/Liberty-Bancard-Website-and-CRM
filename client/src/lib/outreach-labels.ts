@@ -34,3 +34,18 @@ export function knownCount(value: unknown): string {
   const count = Number(value);
   return Number.isFinite(count) ? count.toLocaleString("en-US") : "—";
 }
+
+const BUSINESS_NEXT_STEPS: Record<string, string> = {
+  ready_to_promote: "Ready to add as a contact",
+  resolve_conflicts_before_promotion: "Clear the open problems first",
+  resolve_duplicate_contact_before_promotion: "Check the matching contact first",
+  staged_awaiting_review: "Waiting for review",
+  run_email_discovery: "Find an email address",
+  approve_catch_all_for_outreach: "Decide whether to use this email",
+  run_free_enrichment: "Look up more details",
+  already_promoted: "Already a contact",
+  suppressed_no_action: "Do not contact",
+  monitor: "Nothing to do right now",
+};
+/** What the server says is safe to do next with a business, in the same words on the list and on its page. */
+export const businessNextStep = (code: string | null | undefined) => BUSINESS_NEXT_STEPS[code ?? ""] ?? plainLabel(code);
