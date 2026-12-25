@@ -75,7 +75,11 @@ assert.equal(peopleState("assignedToMe=true&assignedToMe=false",false,true).para
 checks+=4;
 const check=(value:unknown,message:string)=>{assert.ok(value,message);checks++;};
 const app=fs.readFileSync("client/src/App.tsx","utf8");
-const patterns=[...new Set([...app.matchAll(/path="(\/dashboard[^"]*)"/g)].map(m=>m[1]))].sort();
+const declared=[...new Set([...app.matchAll(/path="(\/dashboard[^"]*)"/g)].map(m=>m[1]))].sort();
+// The signed-in "page not found" fallback is not a page, so it is not in the registry. It must stay last, after every real route.
+check(app.lastIndexOf('path="/dashboard/*"')===app.lastIndexOf('path="/dashboard'),"the dashboard fallback comes after every dashboard route");
+const patterns=declared.filter(p=>p!=="/dashboard/*");
+assert.equal(patterns.length,declared.length-1,"exactly one dashboard fallback");checks++;
 assert.deepEqual(crmRoutes.map(r=>r.pattern).sort(),patterns);checks++;
 assert.deepEqual(crmRoutes.find(r=>r.pattern==="/dashboard/trash")?.wrapperRoles,["admin","manager","agent"]);checks++;
 check(crmRoutes.length===153 && new Set(crmRoutes.map(r=>r.id)).size===153,"complete single-owner registry");

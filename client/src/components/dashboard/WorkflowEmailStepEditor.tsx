@@ -1,3 +1,4 @@
+import { mayDiscard } from "@/lib/discard-changes";
 import { FinalEmailPreview, type FinalMessagePreview } from "./MessageFinalPreview";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
@@ -103,9 +104,10 @@ export function WorkflowEmailStepEditor({ target, onClose }: { target: WorkflowE
     [target, subject, body],
   );
   const previewBlocked = (preview?.findings.length ?? 0) > 0;
+  const requestClose = () => { if (mayDiscard(dirty)) onClose(); };
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
+    <Dialog open={open} onOpenChange={(o) => { if (!o) requestClose(); }}>
       <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto" data-testid="dialog-workflow-email-editor">
         <DialogHeader>
           <DialogTitle>{target ? `${target.workflowName} - email step ${target.stepIndex + 1}` : "Workflow email"}</DialogTitle>
@@ -113,7 +115,7 @@ export function WorkflowEmailStepEditor({ target, onClose }: { target: WorkflowE
             Preview the wording, then publish it. Publishing saves a new workflow version with this wording only; the workflow stays {target?.workflowEnabled ? "enabled" : "disabled"} and nothing is sent.
           </DialogDescription>
         </DialogHeader>
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div className="space-y-3">
             <div className="space-y-1">
               <Label htmlFor="wf-email-subject">Subject</Label>
@@ -147,7 +149,7 @@ export function WorkflowEmailStepEditor({ target, onClose }: { target: WorkflowE
             onClick={() => publish.mutate()} data-testid="button-publish-workflow-email">
             Publish wording
           </Button>
-          <Button className="min-h-11" variant="outline" onClick={onClose} data-testid="button-cancel-workflow-email">Cancel</Button>
+          <Button className="min-h-11" variant="outline" onClick={requestClose} data-testid="button-cancel-workflow-email">Cancel</Button>
           {!dirty && <p className="text-xs text-muted-foreground">Change the wording to publish.</p>}
         </div>
       </DialogContent>
