@@ -3,9 +3,9 @@
  *
  * For accepted, in-territory businesses whose free website email search finished with nothing usable (and which
  * hold no staged, main or contact email), spend ONE Serper /search request to find the business's own contact
- * pages, read at most MAX_PAGES of them with the bounded first-party reader, and stage any role inbox found as
- * ordinary first-party evidence. The existing staged-email materializer, audited relationship writer and recipient
- * preparation take it from there; this stage creates no contact, link, queue, enrollment or send.
+ * pages, read at most MAX_PAGES of them with the bounded first-party reader, and stage the addresses published there
+ * (business inboxes, named people, Gmail-type; see sdr/published-email-policy.ts) as ordinary first-party
+ * evidence. The existing staged-email materializer, audited relationship writer and recipient preparation take it from there; this stage creates no contact, link, queue, enrollment or send.
  *
  * Rules:
  *  - Only the existing SerperGateway is used. Gateway blocks stop the run and record nothing.
@@ -13,20 +13,25 @@
  *    addresses and are not stored; only the URL, host, position and the returned field NAMES are retained.
  *  - Each attempt is one durable row: the claim (one active claim per business), the idempotent operation key, the
  *    retained provider evidence, request count versus reported credits (NULL = not reported), and the remembered
- *    outcome. Unchanged inputs are not bought again until the outcome expires or the rule version changes.
+ *    outcome. A finished lookup is never bought again for the same website; time alone is not a reason. Provider failures
+ *    and unreadable pages are retried after they expire, MAX_TEMPORARY_ATTEMPTS times in all.
  *  - The stage is closed unless system_settings.serper_contact_page_stage is {enabled:true, perRunRequests:N>0}. It
  *    shares no allowance with the unlabeled-discovery scope and adds no cap of its own beyond the per-run limit.
+ *  - Selection stays inside the active program's territory unless that setting also says nationwide:true. Nationwide
+ *    selection takes any state and industry, but only sites the free website email check has already finished with.
  */
 import crypto from "node:crypto";
 import { sql } from "drizzle-orm";
 import { db } from "../db";
 import type { SerperGatewayResult } from "./serper-gateway";
-import {
-  extractCandidatesFromPage, isRoleInboxEmail, registrableDomain, selectContactDiscoveryEmail,
-} from "./sdr/contactpage-enrichment";
+import { extractPublishedEmails, isSameSiteDomain, selectPublishedEmails, type RawPublishedEmail } from "./sdr/published-email-policy";
+import { extractJsonLdEmails } from "./sdr/jsonld-enrichment";
 
 /** Bump when query construction, URL selection, page reading or acceptance can change an outcome. */
-export const SERPER_CONTACT_PAGE_RULE_VERSION = 1;
+export const SERPER_CONTACT_PAGE_RULE_VERSION = 2;
+/** Versions 1 and 2 buy the same query, so a version 1 lookup is still paid for; the free check rereads its pages. */
+const OLDEST_REUSABLE_RULE_VERSION = 1;
+export const MAX_TEMPORARY_ATTEMPTS = 3;
 export const SERPER_CONTACT_PAGE_SETTING_KEY = "serper_contact_page_stage";
 export const SERPER_CONTACT_PAGE_CALL_SITE = "serper-contact-page-stage";
 export const MAX_RESULT_URLS = 10;
@@ -40,13 +45,13 @@ const PAGE_GAP_MS = 500;
 
 const rows = (result: any): any[] => result?.rows ?? result ?? [];
 
-export interface ContactPageStageGate { enabled: boolean; perRunRequests: number }
+export interface ContactPageStageGate { enabled: boolean; perRunRequests: number; nationwide: boolean }
 export function parseContactPageStageGate(raw: unknown): ContactPageStageGate {
   const v = raw as any;
   if (v && v.enabled === true && Number.isInteger(v.perRunRequests) && v.perRunRequests > 0) {
-    return { enabled: true, perRunRequests: v.perRunRequests };
+    return { enabled: true, perRunRequests: v.perRunRequests, nationwide: v.nationwide === true };
   }
-  return { enabled: false, perRunRequests: 0 };
+  return { enabled: false, perRunRequests: 0, nationwide: false };
 }
 export async function readContactPageStageGate(): Promise<ContactPageStageGate> {
   const row = rows(await db.execute(sql`SELECT value FROM system_settings WHERE key=${SERPER_CONTACT_PAGE_SETTING_KEY}`))[0];
@@ -63,19 +68,25 @@ export function contactPageQuery(domain: string): string {
 const fingerprintOf = (domain: string) => crypto.createHash("sha256")
   .update(JSON.stringify({ domain, query: contactPageQuery(domain), rule: SERPER_CONTACT_PAGE_RULE_VERSION })).digest("hex");
 
-/** Selector exclusion: an unexpired claim, or an unexpired outcome under the same domain and rule version. */
-export const contactPageMemoryExclusion = sql`NOT EXISTS (
-  SELECT 1 FROM serper_contact_page_lookups l, businesses bx
-   WHERE l.business_id = keyed.id AND bx.id = keyed.id AND (
-     (l.status = 'claimed' AND l.claim_expires_at > now())
-     OR (l.status <> 'claimed' AND l.expires_at > now() AND l.rule_version = ${SERPER_CONTACT_PAGE_RULE_VERSION}
-         AND l.domain = split_part(regexp_replace(lower(btrim(bx.website_domain)),'^(https?://)?(www[.])?','','i'),'/',1))))`;
+/**
+ * Selector exclusion: an unexpired claim, any finished lookup of the same website, a temporary failure that has not expired
+ * yet, or a website that has used up its temporary failures (abandoned claims count: they may have cost a request). A changed website opens the business again.
+ */
+const sameWebsite = sql`l.business_id = keyed.id AND bx.id = keyed.id AND l.rule_version >= ${OLDEST_REUSABLE_RULE_VERSION}
+  AND l.domain = split_part(regexp_replace(lower(btrim(bx.website_domain)),'^(https?://)?(www[.])?','','i'),'/',1)`;
+export const contactPageMemoryExclusion = sql`(NOT EXISTS (
+  SELECT 1 FROM serper_contact_page_lookups l WHERE l.business_id = keyed.id AND l.status = 'claimed' AND l.claim_expires_at > now())
+  AND NOT EXISTS (
+  SELECT 1 FROM serper_contact_page_lookups l, businesses bx WHERE ${sameWebsite} AND l.status <> 'claimed'
+     AND (l.outcome_class NOT IN ('provider_failure','pages_unreadable') OR l.expires_at > now()))
+  AND (SELECT count(*) FROM serper_contact_page_lookups l, businesses bx WHERE ${sameWebsite}
+     AND (l.outcome_class IS NULL OR l.outcome_class IN ('provider_failure','pages_unreadable'))) < ${MAX_TEMPORARY_ATTEMPTS})`;
 
 export interface PageRead { status: "fetched" | "unreachable"; httpOk: boolean; html?: string }
 export interface ContactPageStageDeps {
   search: (payload: object) => Promise<SerperGatewayResult>;
   readPage: (url: string) => Promise<PageRead>;
-  select: (limit: number) => Promise<Array<{ businessId: number; domain: string }>>;
+  select: (limit: number, scope: { nationwide: boolean }) => Promise<Array<{ businessId: number; domain: string }>>;
   sleep: (ms: number) => Promise<void>;
   readGate: () => Promise<ContactPageStageGate>;
 }
@@ -93,7 +104,7 @@ async function defaultDeps(): Promise<ContactPageStageDeps> {
       if (!resp) return { status: "unreachable", httpOk: false };
       return { status: "fetched", httpOk: resp.ok, html: resp.ok ? (resp.body ?? "") : undefined };
     },
-    select: limit => selectBusinessesAfterFreeEmailSearch({ limit, extraWhere: contactPageMemoryExclusion }),
+    select: (limit, { nationwide }) => selectBusinessesAfterFreeEmailSearch({ limit, nationwide, extraWhere: contactPageMemoryExclusion }),
     sleep: ms => new Promise(r => setTimeout(r, ms)),
     readGate: readContactPageStageGate,
   };
@@ -106,7 +117,6 @@ export function parseSearchResults(data: any, domain: string): {
 } {
   const organic: any[] = Array.isArray(data?.organic) ? data.organic : [];
   const fields = new Set<string>(Object.keys(data && typeof data === "object" ? data : {}).map(k => `response.${k}`));
-  const site = registrableDomain(domain);
   const resultUrls: ResultUrl[] = [];
   for (const item of organic.slice(0, MAX_RESULT_URLS)) {
     for (const k of Object.keys(item ?? {})) fields.add(`organic.${k}`);
@@ -117,7 +127,7 @@ export function parseSearchResults(data: any, domain: string): {
     resultUrls.push({
       url: `${parsed.origin}${parsed.pathname}${parsed.search}`.slice(0, 400), host,
       position: Number.isFinite(item?.position) ? Number(item.position) : null,
-      domainMatch: registrableDomain(host) === site,
+      domainMatch: isSameSiteDomain(host, domain),
     });
   }
   const credits = typeof data?.credits === "number" && Number.isFinite(data.credits) && data.credits >= 0
@@ -215,36 +225,24 @@ export async function runContactPageStageForBusiness(
   }
 
   const pageLog: Array<{ url: string; status: string; httpOk: boolean; candidates: number; readAt: string }> = [];
-  const found = new Map<string, { email: string; sourceUrl: string; evidenceType: "mailto" | "visible_text" }>();
+  const raw: RawPublishedEmail[] = [];
   for (const [i, page] of pages.entries()) {
     if (i > 0) await deps.sleep(PAGE_GAP_MS);
     let read: PageRead;
     try { read = await deps.readPage(page.url); } catch { read = { status: "unreachable", httpOk: false }; }
-    const candidates = read.html ? extractCandidatesFromPage(read.html, page.url) : [];
+    const candidates = read.html ? [...extractJsonLdEmails(read.html, page.url), ...extractPublishedEmails(read.html, page.url)] : [];
     pageLog.push({ url: page.url, status: read.status, httpOk: read.httpOk, candidates: candidates.length, readAt: new Date().toISOString() });
-    for (const c of candidates) {
-      const prior = found.get(c.email);
-      if (!prior || (c.evidenceType === "mailto" && prior.evidenceType !== "mailto")) found.set(c.email, c);
-    }
+    raw.push(...candidates);
   }
   const withPages = { ...common, pages: pageLog, status: "completed" as const };
   if (pageLog.every(p => !p.httpOk)) {
     await finish(id, token, { ...withPages, outcome: "pages_unreadable", ttlMs: UNREADABLE_TTL_DAYS * 86400000 });
     return { ...sent, outcome: "pages_unreadable" };
   }
-  // The shared hard gate (same registrable domain or a hosted mailbox) applies to every candidate; only role inboxes are
-  // business-level evidence, so named addresses never become business candidates here.
-  const eligible = [...found.values()].map(c => ({ c, sel: selectContactDiscoveryEmail([c], domain) }))
-    .filter(x => x.sel.email);
-  if (eligible.length === 0) {
+  const accepted = selectPublishedEmails(raw, domain, MAX_STAGED_PER_BUSINESS);
+  if (accepted.length === 0) {
     await finish(id, token, { ...withPages, outcome: "pages_no_email", ttlMs: NEGATIVE_TTL_DAYS * 86400000 });
     return { ...sent, outcome: "pages_no_email" };
-  }
-  const roles = eligible.filter(x => isRoleInboxEmail(x.c.email))
-    .sort((a, b) => b.sel.confidence - a.sel.confidence || a.c.email.localeCompare(b.c.email)).slice(0, MAX_STAGED_PER_BUSINESS);
-  if (roles.length === 0) {
-    await finish(id, token, { ...withPages, outcome: "no_role_email", ttlMs: NEGATIVE_TTL_DAYS * 86400000 });
-    return { ...sent, outcome: "no_role_email" };
   }
 
   const { createFreeDiscoveryGeneration, completeFreeDiscoveryGeneration, recordFreeDiscoveryCandidate } =
@@ -254,11 +252,11 @@ export async function runContactPageStageForBusiness(
     reason: "serper_contact_page_stage", purpose: "email_discovery",
   });
   const candidateIds: string[] = [];
-  for (const { c, sel } of roles) {
+  for (const c of accepted) {
     const rec = await recordFreeDiscoveryCandidate({
       generationId: generation.id, subjectType: "business", businessId: target.businessId, domain,
-      email: c.email, source: "first_party_contact_page", attributionScope: "role", confidence: sel.confidence,
-      refreshDomainCache: false,
+      email: c.email, source: "first_party_contact_page", attributionScope: "role", confidence: c.confidence,
+      emailKind: c.kind, evidenceKind: c.evidenceKind, sourceUrl: c.sourceUrl, refreshDomainCache: false,
     });
     candidateIds.push(rec.id);
   }
@@ -287,7 +285,7 @@ export async function runSerperContactPageStage(
   if (!gate.enabled) return { ...run, reason: "stage_closed" };
   const budget = Math.min(gate.perRunRequests, Math.max(1, opts.limit ?? gate.perRunRequests));
   run.ran = true;
-  const targets = await deps.select(budget);
+  const targets = await deps.select(budget, { nationwide: gate.nationwide });
   let consecutiveFailures = 0;
   for (const target of targets) {
     if (run.requests >= budget) { run.stoppedBy = "per_run_requests"; break; }

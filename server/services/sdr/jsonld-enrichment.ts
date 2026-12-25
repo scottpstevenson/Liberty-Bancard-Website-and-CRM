@@ -2,6 +2,7 @@ import { db } from "../../db";
 import { sdrMerchants, sdrMerchantContacts } from "@shared/schema";
 import { eq, and, sql } from "drizzle-orm";
 import { isSafeFetchTarget } from "./url-safety";
+import { cleanSourceUrl, selectPublishedEmails, type PublishedEmail, type RawPublishedEmail } from "./published-email-policy";
 
 const BUSINESS_TYPES = new Set([
   "LocalBusiness", "Dentist", "AutoRepair", "MedicalBusiness", "JewelryStore",
@@ -73,6 +74,44 @@ function extractJsonLdFromHtml(html: string): JsonLdResult {
     }
   }
   return bestResult;
+}
+
+/** Things that carry a person's or a document's address, not the business's. Their business children are still read. */
+const NOT_A_BUSINESS = /^(Person|Article|NewsArticle|BlogPosting|Blog|WebSite|WebPage|Review|Comment|Event|Offer|Product|JobPosting|CreativeWork|ImageObject|VideoObject)$/;
+const MAX_JSONLD_NODES = 2000;
+const MAX_JSONLD_DEPTH = 12;
+
+/**
+ * Addresses a business publishes about itself in structured data: any schema.org business or organization type, `@graph`
+ * lists and contact points. People and authors are skipped. Acceptance is decided by the published email policy.
+ */
+export function extractJsonLdEmails(html: string, sourceUrl: string): RawPublishedEmail[] {
+  const found = new Map<string, RawPublishedEmail>();
+  const source = cleanSourceUrl(sourceUrl);
+  let visited = 0;
+  const walk = (node: unknown, inBusiness: boolean, depth: number): void => {
+    if (!node || typeof node !== "object" || depth > MAX_JSONLD_DEPTH || ++visited > MAX_JSONLD_NODES) return;
+    if (Array.isArray(node)) { for (const item of node) walk(item, inBusiness, depth + 1); return; }
+    const obj = node as Record<string, unknown>;
+    const types = (Array.isArray(obj["@type"]) ? obj["@type"] : [obj["@type"]])
+      .filter((t): t is string => typeof t === "string").map(t => t.replace(/^.*[/#]/, ""));
+    const contactPoint = types.includes("ContactPoint");
+    // A typed node is a business unless it is a known person/document type; a contact point counts inside a business.
+    const business = types.length > 0 && !contactPoint && !types.some(t => NOT_A_BUSINESS.test(t));
+    if (business || (contactPoint && inBusiness)) {
+      for (const value of Array.isArray(obj.email) ? obj.email : [obj.email]) {
+        if (typeof value !== "string") continue;
+        const email = value.trim().replace(/^mailto:/i, "").split("?")[0].trim().toLowerCase();
+        if (email.includes("@") && !found.has(email)) found.set(email, { email, sourceUrl: source, evidenceKind: "jsonld", context: "" });
+      }
+    }
+    const inside = business || (inBusiness && types.length === 0);
+    for (const [key, value] of Object.entries(obj)) if (key !== "email") walk(value, inside, depth + 1);
+  };
+  for (const match of html.matchAll(/<script\b[^>]*type\s*=\s*["']?application\/ld\+json["']?[^>]*>([\s\S]*?)<\/script>/gi)) {
+    try { walk(JSON.parse(match[1].replace(/^\s*<!--|-->\s*$/g, "")), false, 0); } catch { /* broken structured data is skipped */ }
+  }
+  return [...found.values()];
 }
 
 async function fetchHomepageHtml(website: string): Promise<string | null> {
@@ -172,8 +211,10 @@ export async function runJsonLdEnrichmentBatch(limit = 50): Promise<{ processed:
 export interface JsonLdBusinessResult {
   emailFound: boolean;
   emailCount: number;
-  /** Actual normalized email addresses extracted from JSON-LD schema markup. */
+  /** Accepted, normalized addresses from structured data on the business's own site. */
   emails: string[];
+  /** The same addresses with their type label and source page. */
+  published?: PublishedEmail[];
   /** true when the fetch round-trip completed (even if no data); false on transport/SSRF failure */
   fetchCompleted: boolean;
 }
@@ -204,12 +245,11 @@ export async function runJsonLdBusinessEnrichment(
   if (!resp.ok) return { emailFound: false, emailCount: 0, emails: [], fetchCompleted: true };
 
   // body is eagerly read by safeFetch — no separate async read needed
-  const html = resp.body ?? "";
-  const result = extractJsonLdFromHtml(html);
-  const emails: string[] = result.email ? [result.email] : [];
+  const published = selectPublishedEmails(extractJsonLdEmails(resp.body ?? "", resp.url), new URL(websiteUrl).hostname, 5);
+  const emails: string[] = published.map(e => e.email);
   const emailFound = emails.length > 0;
   const emailCount = emails.length;
 
   console.log(`[JSON-LD-Business] Business ${businessId}: emailFound=${emailFound}`);
-  return { emailFound, emailCount, emails, fetchCompleted: true };
+  return { emailFound, emailCount, emails, published, fetchCompleted: true };
 }

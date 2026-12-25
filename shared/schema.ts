@@ -10279,6 +10279,12 @@ export const freeDiscoveryCandidates = pgTable("free_discovery_candidates", {
   envelopeKeyVersion: integer("envelope_key_version").notNull().default(1),
   normalizedValueHash: text("normalized_value_hash").notNull(),
   maskedValue: text("masked_value").notNull(),
+  /** What kind of address was published: 'business_inbox' | 'named_person' | 'provider_mailbox'. Never a validity claim. NULL on rows recorded before labels existed. */
+  emailKind: text("email_kind"),
+  /** How it was published: 'mailto' | 'visible_text' | 'jsonld'. */
+  evidenceKind: text("evidence_kind"),
+  /** The page on the business's own site that published it. */
+  sourceUrl: text("source_url"),
   /** Set only once a governed promotion writes the value into cro03c_candidate_evidence — immutable provenance link, never rewritten. */
   promotedCandidateEvidenceId: uuid("promoted_candidate_evidence_id").references(() => cro03cCandidateEvidence.id, { onDelete: "set null" }),
   promotedAt: timestamp("promoted_at", { withTimezone: true }),
@@ -10288,8 +10294,44 @@ export const freeDiscoveryCandidates = pgTable("free_discovery_candidates", {
   index("free_discovery_candidates_business_idx").on(table.businessId),
   index("free_discovery_candidates_contact_idx").on(table.contactId),
   index("free_discovery_candidates_domain_idx").on(table.domain),
+  check("free_discovery_candidates_email_kind_chk", sql`email_kind IN ('business_inbox','named_person','provider_mailbox')`),
+  check("free_discovery_candidates_evidence_kind_chk", sql`evidence_kind IN ('mailto','visible_text','jsonld')`),
 ]);
 export type FreeDiscoveryCandidate = typeof freeDiscoveryCandidates.$inferSelect;
+
+/**
+ * Durable memory of the free website email check (migration 0473): one row per business and website. A completed row is
+ * final for that website and rule version; only a changed website, a newer rule version or a due retry reopens it.
+ */
+export const websiteEmailChecks = pgTable("website_email_checks", {
+  businessId: integer("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+  domain: text("domain").notNull(),
+  ruleVersion: integer("rule_version").notNull(),
+  status: text("status").notNull().default("claimed"),
+  outcome: text("outcome"),
+  attempts: integer("attempts").notNull().default(0),
+  emailsFound: integer("emails_found").notNull().default(0),
+  emailsStaged: integer("emails_staged").notNull().default(0),
+  pagesRead: jsonb("pages_read").notNull().default(sql`'[]'::jsonb`),
+  generationId: uuid("generation_id").references(() => freeDiscoveryGenerations.id, { onDelete: "set null" }),
+  claimToken: uuid("claim_token"),
+  claimExpiresAt: timestamp("claim_expires_at", { withTimezone: true }),
+  lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true }),
+  nextRetryAt: timestamp("next_retry_at", { withTimezone: true }),
+  completedAt: timestamp("completed_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ name: "website_email_checks_pkey", columns: [table.businessId, table.domain] }),
+  index("website_email_checks_domain_idx").on(table.domain),
+  index("website_email_checks_open_idx").on(table.status, table.nextRetryAt).where(sql`status IN ('claimed','retry')`),
+  check("website_email_checks_status_chk", sql`status IN ('claimed','completed','retry','exhausted')`),
+  check("website_email_checks_outcome_chk", sql`outcome IN ('emails_found','no_email','site_unavailable','temporary_failure')`),
+  check("website_email_checks_state_chk", sql`(status <> 'claimed' OR (claim_token IS NOT NULL AND claim_expires_at IS NOT NULL))
+    AND (status <> 'retry' OR next_retry_at IS NOT NULL)
+    AND (status <> 'completed' OR (completed_at IS NOT NULL AND outcome IN ('emails_found','no_email','site_unavailable')))`),
+]);
+export type WebsiteEmailCheck = typeof websiteEmailChecks.$inferSelect;
 
 // ── South Florida Prospecting (migration 0277/0278) ─────────────────────────
 // Declared in the Drizzle schema as well as SQL migrations because production
