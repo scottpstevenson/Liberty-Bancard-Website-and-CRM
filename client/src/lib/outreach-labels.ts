@@ -19,6 +19,15 @@ const PROMOTION_BLOCKERS: Record<string, string> = {
 };
 export const promotionBlockerLabel = (code: string | null | undefined) => PROMOTION_BLOCKERS[code ?? ""] ?? plainLabel(code);
 
+const CONSENT_TIERS: Record<string, string> = {
+  cold_no_consent: "No consent on file", warm_no_pewc: "Has been in touch, no written consent", pewc_full_automation: "Full written consent",
+};
+/** What a contact has agreed to, in words. */
+export const consentTierLabel = (tier: string | null | undefined) => CONSENT_TIERS[tier ?? ""] ?? plainLabel(tier);
+
+const CHANNELS: Record<string, string> = { email: "Email", sms: "Text message", task: "Task", voice_ai: "Call" };
+export const channelLabel = (channel: string | null | undefined) => CHANNELS[channel ?? ""] ?? plainLabel(channel);
+
 /** A count from the server, which may arrive as text. A missing count is a dash, never 0. */
 export function knownCount(value: unknown): string {
   if (value === null || value === undefined || value === "") return "—";

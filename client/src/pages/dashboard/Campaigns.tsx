@@ -3,6 +3,8 @@ import { Link as DashboardLink } from "wouter";
 import {RecordChangeActions} from "@/components/crm/RecordChangeActions";
 import {useReviewTarget} from "@/hooks/use-review-target";
 import { useState, useEffect } from "react";
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
+import { channelLabel } from "@/lib/outreach-labels";
 import { ContentWorkspaceEntrance } from "@/components/dashboard/ContentWorkspace";
 import { useAuth } from "@/hooks/use-auth";
 import { useMutation } from "@tanstack/react-query";
@@ -154,6 +156,10 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
   const [showApproveDialog, setShowApproveDialog] = useState(false);
+  const [confirmActivate, setConfirmActivate] = useState(false);
+  const [trashStep, setTrashStep] = useState<CampaignStep | null>(null);
+  const stepsLocked = currentPackage || campaign.status !== "draft";
+  const stepsLockedReason = currentPackage ? "Edit this in the content workspace above" : "Only a draft campaign can be edited";
   const [approveConfirmText, setApproveConfirmText] = useState("");
   const REQUIRED_APPROVE_CONFIRM = "APPROVE CAMPAIGN LAUNCH";
 
@@ -194,7 +200,7 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
       toast({ title: "Campaign approved for launch" });
     },
     onError: (err: Error) => {
-      toast({ title: "Approval failed", description: humanErrorMessage(err), variant: "destructive" });
+      toast({ title: "Campaign not approved", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -217,12 +223,12 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/campaigns", campaign.id, "steps"] });
       queryClient.invalidateQueries({ queryKey: ["/api/campaigns", campaign.id, "approval"] });
-      toast({ title: "Step added", description: "Campaign step has been created." });
+      toast({ title: "Step added" });
       setShowStepForm(false);
       stepForm.reset({ stepOrder: (steps?.length || 0) + 2, stepType: "initial_outreach", delayDays: 0, subject: "", bodyTemplate: "", channel: "email" });
     },
     onError: (err: Error) => {
-      toast({ title: "Failed to add step", description: humanErrorMessage(err), variant: "destructive" });
+      toast({ title: "Step not added", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -233,10 +239,11 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/campaigns", campaign.id, "steps"] });
       queryClient.invalidateQueries({ queryKey: ["/api/campaigns", campaign.id, "approval"] });
-      toast({ title: "Step deleted" });
+      setTrashStep(null);
+      toast({ title: "Step moved to Trash" });
     },
     onError: (err: Error) => {
-      toast({ title: "Failed to delete step", description: humanErrorMessage(err), variant: "destructive" });
+      toast({ title: "Step not deleted", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -247,11 +254,11 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/campaigns", campaign.id, "steps"] });
       queryClient.invalidateQueries({ queryKey: ["/api/campaigns", campaign.id, "approval"] });
-      toast({ title: "Step updated", description: "Campaign step has been saved." });
+      toast({ title: "Step saved" });
       setEditingStep(null);
     },
     onError: (err: Error) => {
-      toast({ title: "Failed to update step", description: humanErrorMessage(err), variant: "destructive" });
+      toast({ title: "Step not saved", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -283,7 +290,7 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
       queryClient.invalidateQueries({ queryKey: ["/api/campaigns", campaign.id, "audience-preview"] });
     },
     onError: (err: Error) => {
-      toast({ title: "Preview failed to start", description: humanErrorMessage(err), variant: "destructive" });
+      toast({ title: "Audience not counted", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -312,10 +319,10 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
       const diffNote = diff !== undefined && diff !== 0
         ? ` (preview showed ${d.previewEligibleCount} eligible — ${Math.abs(diff)} ${diff < 0 ? "fewer" : "more"} than preview due to live contactability check)`
         : "";
-      toast({ title: "Messages queued", description: `${queued} messages queued${mode}.${diffNote}` });
+      toast({ title: "Messages queued", description: `${plural(queued, "message")} queued${mode}.${diffNote}` });
     },
     onError: (err: Error) => {
-      toast({ title: "Queue failed", description: humanErrorMessage(err), variant: "destructive" });
+      toast({ title: "Messages not queued", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -324,12 +331,13 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
       const res = await apiRequest("PUT", `/api/campaigns/${campaign.id}/toggle-status`, {});
       return res.json();
     },
-    onSuccess: () => {
+    onSuccess: (updated: Campaign) => {
       queryClient.invalidateQueries({ queryKey: ["/api/campaigns"] });
-      toast({ title: "Campaign updated" });
+      setConfirmActivate(false);
+      toast({ title: updated?.status === "active" ? "Campaign activated" : "Campaign paused" });
     },
     onError: (err: Error) => {
-      toast({ title: "Update failed", description: humanErrorMessage(err), variant: "destructive" });
+      toast({ title: "Campaign not changed", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -338,10 +346,10 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
       <RecordChangeActions kind="campaign" ids={[campaign.id]}/>
       {campaign.status === "draft" && !currentPackage && <CampaignDraftSettings campaign={campaign} />}
       {isCrmMode && (
-        <div className="rounded-md border bg-blue-50/50 dark:bg-blue-950/20 p-3 space-y-2">
+        <div className="space-y-2 rounded-md border bg-muted/30 p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <p className="text-xs font-medium text-blue-700 dark:text-blue-300">Audience from CRM contacts</p>
+              <p className="text-sm font-medium">Audience from CRM contacts</p>
               <p className="text-xs text-muted-foreground">
                 Industries: {campaign.targetVerticals?.map((v) => plainLabel(v)).join(", ") || "all"}
               </p>
@@ -349,19 +357,19 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
             <Button
               variant="outline"
               size="sm"
-              className="text-xs h-7"
+              className="max-md:min-h-11"
               onClick={() => startPreviewMutation.mutate()}
               disabled={previewRunning}
               data-testid={`button-audience-preview-${campaign.id}`}
             >
               <Eye className="w-3 h-3 mr-1" />
-              {previewRunning ? "Computing…" : previewStatus === "done" ? "Re-run Preview" : "Preview Audience"}
+              {previewRunning ? "Counting…" : previewStatus === "done" ? "Count again" : "Count audience"}
             </Button>
           </div>
           {previewRunning && (
             <div className="flex items-center gap-2 text-xs text-muted-foreground" data-testid="alert-preview-running">
               <Skeleton className="h-3 w-3 rounded-full" />
-              <span>Computing exact eligible count across all contacts in vertical(s)… this may take a moment.</span>
+              <span>Counting who can be contacted. This may take a moment.</span>
             </div>
           )}
           {previewStatus === "error" && (
@@ -374,10 +382,10 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
               {/* Summary row */}
               <div className="flex flex-wrap items-center gap-3 text-sm">
                 <span className="font-medium text-green-700 dark:text-green-400" data-testid="text-eligible-count">
-                  {audiencePreview.eligibleCount.toLocaleString()} eligible
+                  {audiencePreview.eligibleCount.toLocaleString()} can be contacted
                 </span>
                 <span className="text-muted-foreground">
-                  of {audiencePreview.totalInVerticals.toLocaleString()} in vertical{(campaign.targetVerticals?.length ?? 0) !== 1 ? "s" : ""}
+                  of {plural(audiencePreview.totalInVerticals, "contact")} in {(campaign.targetVerticals?.length ?? 0) === 1 ? "this industry" : "these industries"}
                 </span>
                 {audiencePreview.blockedCount > 0 && (
                   <span className="text-orange-600 dark:text-orange-400 text-xs">
@@ -393,7 +401,7 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
                   {(audiencePreview.excludedByReadiness ?? 0) > 0 && (
                     <div className="p-2 space-y-1">
                       <div className="flex justify-between font-medium text-red-700 dark:text-red-400">
-                        <span>Excluded by readiness</span>
+                        <span>Left out by readiness score</span>
                         <span data-testid="text-excluded-by-readiness">{audiencePreview.excludedByReadiness}</span>
                       </div>
                       {audiencePreview.readinessSubReasons && (
@@ -406,13 +414,13 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
                           )}
                           {audiencePreview.readinessSubReasons.stale_score > 0 && (
                             <div className="flex justify-between">
-                              <span>Stale / outdated score</span>
+                              <span>Score is out of date</span>
                               <span>{audiencePreview.readinessSubReasons.stale_score}</span>
                             </div>
                           )}
                           {audiencePreview.readinessSubReasons.below_threshold > 0 && (
                             <div className="flex justify-between">
-                              <span>Below threshold ({audiencePreview.readinessThreshold ?? 0})</span>
+                              <span>Score below {audiencePreview.readinessThreshold ?? 0}</span>
                               <span>{audiencePreview.readinessSubReasons.below_threshold}</span>
                             </div>
                           )}
@@ -423,27 +431,27 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
                   {/* 2. Blocked by contactability */}
                   {(audiencePreview.blockedByContactability ?? 0) > 0 && (
                     <div className="p-2 flex justify-between font-medium text-orange-700 dark:text-orange-400">
-                      <span>Blocked by contactability</span>
+                      <span>Cannot be contacted</span>
                       <span data-testid="text-blocked-by-contactability">{audiencePreview.blockedByContactability}</span>
                     </div>
                   )}
                   {/* 3. Already queued */}
                   {(audiencePreview.alreadyQueued ?? 0) > 0 && (
                     <div className="p-2 flex justify-between text-muted-foreground">
-                      <span>Already in queue</span>
+                      <span>Already waiting to send</span>
                       <span data-testid="text-already-queued">{audiencePreview.alreadyQueued}</span>
                     </div>
                   )}
                   {/* 4. Queueable */}
                   <div className="p-2 flex justify-between font-semibold text-green-700 dark:text-green-400">
-                    <span>Queueable (ready to send)</span>
+                    <span>Can be added</span>
                     <span data-testid="text-queueable">{audiencePreview.queueable ?? audiencePreview.eligibleCount}</span>
                   </div>
                   {audiencePreview.readinessModelVersionUsed !== undefined && (
                     <div className="p-2 flex justify-between text-muted-foreground text-xs">
-                      <span>Readiness model v{audiencePreview.readinessModelVersionUsed}</span>
+                      <span>Scores from version {audiencePreview.readinessModelVersionUsed}</span>
                       {audiencePreview.readinessThreshold != null && (
-                        <span>Threshold: {audiencePreview.readinessThreshold}</span>
+                        <span>Lowest score: {audiencePreview.readinessThreshold}</span>
                       )}
                     </div>
                   )}
@@ -453,7 +461,7 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
               {/* Sample contacts */}
               {audiencePreview.sampleContacts.length > 0 && (
                 <div className="space-y-1">
-                  <p className="text-xs text-muted-foreground font-medium">Sample contacts:</p>
+                  <p className="text-xs text-muted-foreground font-medium">Sample contacts</p>
                   {audiencePreview.sampleContacts.map((c) => (
                     <div key={c.id} className="flex items-center justify-between text-xs gap-2 p-1 rounded bg-background/80">
                       <span className="font-medium truncate">{c.name}</span>
@@ -477,13 +485,13 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
             onClick={() => setShowApproveDialog(true)}
             data-testid={`button-approve-launch-${campaign.id}`}
           >
-            Approve for Launch
+            Approve for launch
           </Button>
         )}
         <Button
           variant="outline"
           size="sm"
-          onClick={() => toggleStatusMutation.mutate()}
+          onClick={() => campaign.status === "active" ? toggleStatusMutation.mutate() : setConfirmActivate(true)}
           disabled={
             (currentPackage && campaign.status !== "active") || toggleStatusMutation.isPending ||
             (campaign.status !== "active" && campaign.status !== "paused" && campaign.status !== "draft") ||
@@ -513,35 +521,39 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
               queueMutation.mutate();
             }
           }}
-          disabled={currentPackage || queueMutation.isPending || (isCrmMode && previewStatus !== "done")}
-          title={
-            currentPackage ? "These recipients are released from Enrichment" :
-            isCrmMode && previewStatus === "idle" ? "Preview the audience first" :
-            isCrmMode && previewStatus === "running" ? "The audience is still being counted" :
-            isCrmMode && previewStatus === "error" ? "The preview failed. Run it again first" :
-            undefined
-          }
+          disabled
+          title="Messages are not queued from this page"
           data-testid={`button-queue-messages-${campaign.id}`}
         >
           <Send className="w-4 h-4 mr-1" />
-          {queueMutation.isPending ? "Queuing..." : isCrmMode && audiencePreview ? `Queue ${audiencePreview.eligibleCount.toLocaleString()} Contacts` : "Queue Messages"}
+          {queueMutation.isPending ? "Adding…" : isCrmMode && audiencePreview ? `Queue messages for ${plural(audiencePreview.eligibleCount, "contact")}` : "Queue messages"}
         </Button>
+        {!currentPackage && (campaign.status === "draft" || campaign.status === "paused") && approvalStatus && !approvalStatus.approved && (
+          <p className="basis-full text-sm text-muted-foreground" data-testid={`text-approval-needed-${campaign.id}`}>{isAdmin ? "Approve it before you activate it." : "An administrator must approve it before you can activate it."}</p>
+        )}
+        <p className="basis-full text-sm text-muted-foreground" data-testid={`text-queue-blocked-${campaign.id}`}>
+          Messages are not queued from here, and outreach stays paused until an administrator turns it on. People are released from <DashboardLink href="/dashboard/canonical-enrichment" className="underline">Enrichment</DashboardLink>.
+        </p>
         {isCrmMode && previewStatus === "idle" && (
           <p className="text-xs text-muted-foreground self-center" data-testid="text-preview-required-hint">
-            Preview audience first to enable queueing
+            Count the audience to see who could be contacted. Counting sends nothing.
           </p>
         )}
         {isCrmMode && previewRunning && (
           <p className="text-xs text-muted-foreground self-center" data-testid="text-preview-computing-hint">
-            Preview computing…
+            Counting the audience…
           </p>
         )}
       </div>
 
+      <ConfirmDialog open={confirmActivate} title={`Activate ${campaign.name}?`} description="The campaign becomes active. This does not send anything: outreach stays paused until an administrator turns it on, and people are released separately."
+        confirmLabel="Activate campaign" busy={toggleStatusMutation.isPending} onConfirm={() => toggleStatusMutation.mutate()} onClose={() => setConfirmActivate(false)} testId={`dialog-activate-campaign-${campaign.id}`} />
+      <ConfirmDialog open={trashStep !== null} title={`Move step ${trashStep?.stepOrder ?? ""} to Trash?`} description="It is taken out of this campaign. You can restore it from Trash while the campaign is a draft. The campaign will need approval again."
+        confirmLabel="Move to Trash" destructive busy={deleteStepMutation.isPending} onConfirm={() => trashStep && deleteStepMutation.mutate(trashStep.id)} onClose={() => setTrashStep(null)} testId={`dialog-trash-step-${campaign.id}`} />
       <AlertDialog open={showQueueConfirm} onOpenChange={setShowQueueConfirm}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Queue Campaign Messages</AlertDialogTitle>
+            <AlertDialogTitle>Queue messages for {campaign.name}?</AlertDialogTitle>
             <AlertDialogDescription asChild>
               <div className="space-y-2">
                 <p>
@@ -551,7 +563,7 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
                 {audiencePreview ? (
                   <div className="rounded-md border bg-muted/40 p-3 space-y-1 text-sm">
                     <div className="flex justify-between">
-                      <span>Eligible contacts</span>
+                      <span>Contacts who can get it</span>
                       <span className="font-medium">{audiencePreview.eligibleCount.toLocaleString()}</span>
                     </div>
                     <div className="flex justify-between text-muted-foreground">
@@ -565,7 +577,7 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
                   </div>
                 ) : (
                   <p className="text-muted-foreground text-sm">
-                    Run "Preview Audience" first to see eligible contact counts before queuing.
+                    Count the audience first to see who would get a message.
                   </p>
                 )}
                 <p className="text-xs text-muted-foreground">
@@ -582,10 +594,10 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
               data-testid={`button-queue-confirm-${campaign.id}`}
             >
               {previewStatus !== "done" || !audiencePreview
-                ? "Preview Required"
+                ? "Count the audience first"
                 : audiencePreview.eligibleCount > 0
-                  ? `Queue ${audiencePreview.eligibleCount.toLocaleString()} Messages`
-                  : "No Eligible Contacts"}
+                  ? `Queue ${plural(audiencePreview.eligibleCount, "message")}`
+                  : "Nobody to message"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -594,18 +606,19 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
       <Dialog open={showApproveDialog} onOpenChange={(open) => { setShowApproveDialog(open); if (!open) setApproveConfirmText(""); }}>
         <DialogContent data-testid={`dialog-approve-launch-${campaign.id}`}>
           <DialogHeader>
-            <DialogTitle>Approve "{campaign.name}" for Launch</DialogTitle>
+            <DialogTitle>Approve {campaign.name} for launch?</DialogTitle>
           </DialogHeader>
           <div className="space-y-3">
             <p className="text-sm text-muted-foreground">
-              This records an admin launch approval scoped to the campaign's current content. Any further
-              edit to the campaign or its steps invalidates this approval and requires re-approval.
+              You are approving the messages as they are now. If anyone
+              edits the campaign or its steps, it needs approval again. Approving does not send anything.
             </p>
             <div className="space-y-1">
-              <label className="text-sm font-medium">
+              <label htmlFor={`approve-confirm-${campaign.id}`} className="text-sm font-medium">
                 Type <strong>{REQUIRED_APPROVE_CONFIRM}</strong> to confirm
               </label>
               <Input
+                id={`approve-confirm-${campaign.id}`}
                 value={approveConfirmText}
                 onChange={(e) => setApproveConfirmText(e.target.value)}
                 placeholder={REQUIRED_APPROVE_CONFIRM}
@@ -621,7 +634,7 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
                 disabled={approveConfirmText !== REQUIRED_APPROVE_CONFIRM || approveMutation.isPending}
                 data-testid={`button-approve-confirm-${campaign.id}`}
               >
-                {approveMutation.isPending ? "Approving…" : "Approve for Launch"}
+                {approveMutation.isPending ? "Approving…" : "Approve for launch"}
               </Button>
             </div>
           </div>
@@ -635,11 +648,11 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
             variant="outline"
             size="sm"
             onClick={() => setShowStepForm(!showStepForm)}
-            disabled={currentPackage}
-            title={currentPackage ? "Use Open content workspace above to edit the paired package" : undefined}
+            disabled={stepsLocked}
+            title={stepsLocked ? stepsLockedReason : undefined}
             data-testid={`button-add-step-${campaign.id}`}
           >
-            <Plus className="w-4 h-4 mr-1" /> Add Step
+            <Plus className="w-4 h-4 mr-1" /> Add step
           </Button>
         </div>
 
@@ -663,23 +676,24 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
                 </Badge>
                 <div className="flex items-center gap-1 text-sm text-muted-foreground">
                   <Mail className="w-3 h-3" />
-                  <span>{step.channel || "email"}</span>
+                  <span>{channelLabel(step.channel || "email")}</span>
                 </div>
                 <span className="text-sm font-medium">{plainLabel(step.stepType)}</span>
                 {step.delayDays ? (
                   <div className="flex items-center gap-1 text-sm text-muted-foreground">
                     <Clock className="w-3 h-3" />
-                    <span>{step.delayDays}d delay</span>
+                    <span>wait {plural(step.delayDays, "day")}</span>
                   </div>
                 ) : null}
                 {step.subject ? (
-                  <span className="text-sm text-muted-foreground truncate max-w-[200px]">{step.subject}</span>
+                  <span className="min-w-0 break-words text-sm text-muted-foreground">{step.subject}</span>
                 ) : null}
                 <div className="ml-auto flex items-center gap-1">
                   <Button
                     variant="ghost"
                     size="icon"
-                    aria-label="Preview step"
+                    aria-label={`Preview step ${step.stepOrder}`}
+                    className="max-md:h-11 max-md:w-11"
                     onClick={() => setPreviewStep(step)}
                     data-testid={`button-preview-step-${step.id}`}
                   >
@@ -688,9 +702,10 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
                   <Button
                     variant="ghost"
                     size="icon"
-                    aria-label="Edit step"
-                    disabled={currentPackage}
-                    title={currentPackage ? "Edit the paired package in Content workspace" : undefined}
+                    aria-label={`Edit step ${step.stepOrder}`}
+                    className="max-md:h-11 max-md:w-11"
+                    disabled={stepsLocked}
+                    title={stepsLocked ? stepsLockedReason : undefined}
                     onClick={() => {
                       if (editingStep?.id === step.id) {
                         setEditingStep(null);
@@ -708,9 +723,11 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
                   <Button
                     variant="ghost"
                     size="icon"
-                    aria-label="Delete step"
-                    onClick={() => deleteStepMutation.mutate(step.id)}
-                    disabled={currentPackage || deleteStepMutation.isPending}
+                    aria-label={`Move step ${step.stepOrder} to Trash`}
+                    onClick={() => setTrashStep(step)}
+                    className="max-md:h-11 max-md:w-11"
+                    title={stepsLocked ? stepsLockedReason : "Move this step to Trash"}
+                    disabled={stepsLocked || deleteStepMutation.isPending}
                     data-testid={`button-delete-step-${step.id}`}
                   >
                     <Trash2 className="w-4 h-4" />
@@ -720,7 +737,7 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
               {editingStep?.id === step.id && (
                 <div className="mt-2 p-3 rounded-md border bg-background space-y-3">
                   <div className="space-y-1">
-                    <label className="text-xs font-medium text-muted-foreground uppercase tracking-wide" htmlFor={`edit-subject-${step.id}`}>
+                    <label className="text-xs font-medium text-muted-foreground" htmlFor={`edit-subject-${step.id}`}>
                       Subject
                     </label>
                     <Input
@@ -732,8 +749,8 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
                   </div>
                   <div className="space-y-1">
                     <div className="flex items-center justify-between">
-                      <label className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
-                        Body Template
+                      <label className="text-xs font-medium text-muted-foreground">
+                        Message
                       </label>
                       <div className="flex rounded border overflow-hidden text-xs">
                         <button
@@ -773,8 +790,8 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
                     )}
                   </div>
                   <div className="space-y-1">
-                    <label className="text-xs font-medium text-muted-foreground uppercase tracking-wide" htmlFor={`edit-delay-${step.id}`}>
-                      Delay (days)
+                    <label className="text-xs font-medium text-muted-foreground" htmlFor={`edit-delay-${step.id}`}>
+                      Wait, days
                     </label>
                     <Input
                       id={`edit-delay-${step.id}`}
@@ -800,7 +817,7 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
                       onClick={() => updateStepMutation.mutate({ stepId: step.id, subject: editSubject, bodyTemplate: editBodyTemplate, delayDays: editDelayDays })}
                       data-testid={`button-save-edit-step-${step.id}`}
                     >
-                      {updateStepMutation.isPending ? "Saving..." : "Save"}
+                      {updateStepMutation.isPending ? "Saving…" : "Save step"}
                     </Button>
                   </div>
                 </div>
@@ -810,7 +827,7 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
           </div>
         ) : (
           <p className="text-sm text-muted-foreground" data-testid={`text-no-steps-${campaign.id}`}>
-            No steps configured yet.
+            No steps yet. {stepsLocked ? "Only a draft campaign can get new steps." : "Add the first email."}
           </p>
         )}
 
@@ -825,7 +842,7 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
                       name="stepOrder"
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel>Step Order</FormLabel>
+                          <FormLabel>Position</FormLabel>
                           <FormControl>
                             <Input
                               type="number"
@@ -843,7 +860,7 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
                       name="stepType"
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel>Step Type</FormLabel>
+                          <FormLabel>Type</FormLabel>
                           <Select onValueChange={field.onChange} defaultValue={field.value}>
                             <FormControl>
                               <SelectTrigger data-testid={`select-step-type-${campaign.id}`}>
@@ -851,9 +868,9 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
                               </SelectTrigger>
                             </FormControl>
                             <SelectContent>
-                              <SelectItem value="initial_outreach">Initial Outreach</SelectItem>
-                              <SelectItem value="follow_up">Follow Up</SelectItem>
-                              <SelectItem value="break_up">Break Up</SelectItem>
+                              <SelectItem value="initial_outreach">First email</SelectItem>
+                              <SelectItem value="follow_up">Follow-up</SelectItem>
+                              <SelectItem value="break_up">Last email</SelectItem>
                             </SelectContent>
                           </Select>
                           <FormMessage />
@@ -865,7 +882,7 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
                       name="delayDays"
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel>Delay (days)</FormLabel>
+                          <FormLabel>Wait, days</FormLabel>
                           <FormControl>
                             <Input
                               type="number"
@@ -897,7 +914,7 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
                     name="bodyTemplate"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>Body Template</FormLabel>
+                        <FormLabel>Message</FormLabel>
                         <FormControl>
                           <Textarea
                             {...field}
@@ -934,7 +951,7 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
                       Cancel
                     </Button>
                     <Button type="submit" size="sm" disabled={addStepMutation.isPending} data-testid={`button-save-step-${campaign.id}`}>
-                      {addStepMutation.isPending ? "Saving..." : "Save Step"}
+                      {addStepMutation.isPending ? "Saving..." : "Add step"}
                     </Button>
                   </div>
                 </form>
@@ -1010,6 +1027,7 @@ function StuckSendingBanner({ onDismiss }: { onDismiss: () => void }) {
             type="button"
             aria-label="Dismiss"
             onClick={onDismiss}
+              title="Hide this until you reload"
             className="text-amber-500 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-200"
             data-testid="button-dismiss-stuck-banner"
           >
@@ -1034,11 +1052,11 @@ function StuckSendingBanner({ onDismiss }: { onDismiss: () => void }) {
             <table className="w-full text-xs" data-testid="table-stuck-sending">
               <thead>
                 <tr className="border-b bg-muted/50">
-                  <th className="px-3 py-2 text-left font-medium">ID</th>
+                  <th className="px-3 py-2 text-left font-medium">Message</th>
                   <th className="px-3 py-2 text-left font-medium">Campaign</th>
                   <th className="px-3 py-2 text-left font-medium">To</th>
                   <th className="px-3 py-2 text-left font-medium">Subject</th>
-                  <th className="px-3 py-2 text-left font-medium">Sending At</th>
+                  <th className="px-3 py-2 text-left font-medium">Started</th>
                   <th className="px-3 py-2 text-left font-medium">Error</th>
                 </tr>
               </thead>
@@ -1069,6 +1087,7 @@ function StuckSendingBanner({ onDismiss }: { onDismiss: () => void }) {
 export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
   const { toast } = useToast();
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [audienceSource, setAudienceSource] = useState<"prospect" | "crm">("prospect");
   const [campaignView, setCampaignView] = useState("campaigns");
@@ -1108,12 +1127,12 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/campaigns"] });
-      toast({ title: "Campaign created", description: "Your new campaign has been created." });
+      toast({ title: "Campaign created", description: "It is a draft. Nothing is sent." });
       setIsCreateOpen(false);
       form.reset({ name: "", description: "", targetVerticals: [], targetScores: [], aiPersonalization: true, dailySendLimit: 200 });
     },
     onError: (err: Error) => {
-      toast({ title: "Failed to create campaign", description: humanErrorMessage(err), variant: "destructive" });
+      toast({ title: "Campaign not created", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -1122,13 +1141,16 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
 
   // Ownership grouping comes only from the catalog authority. When it is unavailable the filter is not offered and no
   // campaign is hidden or relabeled; "Other" is everything the authority did not mark current or historical.
-  const [ownershipFilter, setOwnershipFilter] = useState<"all" | "current" | "historical" | "other">("current");
+  const createDirty = form.formState.isDirty;
+  const [ownershipChoice, setOwnershipFilter] = useState<"all" | "current" | "historical" | "other" | null>(null);
   const ownershipOf = (id: number): "current" | "historical" | "other" => {
     const cls = catalogClassByCampaign?.get(id)?.catalogClass;
     return cls === "current" || cls === "historical" ? cls : "other";
   };
   const ownershipCounts = { current: 0, historical: 0, other: 0 };
   if (catalogClassByCampaign) campaigns?.forEach((c) => { ownershipCounts[ownershipOf(c.id)]++; });
+  // Start on the current package, but never on an empty group while other campaigns exist.
+  const ownershipFilter = ownershipChoice ?? (ownershipCounts.current > 0 ? "current" : "all");
   const missingReview=useReviewTarget("reviewCampaign",isError?undefined:campaigns,id=>{
     setOwnershipFilter("all");
     setExpandedId(id);
@@ -1159,7 +1181,7 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
           <option value="readiness">Delivery readiness</option>
         </select>
         <div className="[&:has([aria-expanded=true])]:order-last [&:has([aria-expanded=true])]:basis-full sm:ml-auto"><ContentWorkspaceEntrance /></div>
-        <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
+        <Dialog open={isCreateOpen} onOpenChange={(open) => { if (!open && createDirty) setConfirmDiscard(true); else setIsCreateOpen(open); }}>
           <DialogTrigger asChild>
             <Button className="gap-2" data-testid="button-create-campaign">
               <Plus className="w-4 h-4" /> New campaign
@@ -1178,7 +1200,7 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
                     <FormItem>
                       <FormLabel>Campaign name</FormLabel>
                       <FormControl>
-                        <Input {...field} placeholder="e.g. Q1 Restaurant Outreach" data-testid="input-campaign-name" />
+                        <Input {...field} placeholder="Spring restaurant outreach" data-testid="input-campaign-name" />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -1191,7 +1213,7 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
                     <FormItem>
                       <FormLabel>Description</FormLabel>
                       <FormControl>
-                        <Textarea {...field} rows={2} placeholder="Campaign description..." data-testid="input-campaign-description" />
+                        <Textarea {...field} rows={2} placeholder="What this campaign is for" data-testid="input-campaign-description" />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -1418,6 +1440,8 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
         </Dialog>
       </div>
 
+      <ConfirmDialog open={confirmDiscard} title="Discard this new campaign?" description="What you typed has not been saved." confirmLabel="Discard" cancelLabel="Keep editing" destructive
+        onConfirm={() => { form.reset(); setConfirmDiscard(false); setIsCreateOpen(false); }} onClose={() => setConfirmDiscard(false)} testId="dialog-discard-campaign" />
       {campaignView === "readiness" ? <ReadinessIntelligencePanel /> : (
         <>
       {campaigns && <ReadAge asOf={dataUpdatedAt} refreshing={isFetching} failed={isError} onRefresh={() => void refetch()} testId="campaigns-age" />}
@@ -1440,7 +1464,7 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
           </div>
         )}
         {listedCampaigns.length === 0 && (
-          <p className="text-sm text-muted-foreground" data-testid="text-ownership-empty">{wanted ? "No campaigns match your search." : "No campaigns in this group."}</p>
+          <p className="text-sm text-muted-foreground" data-testid="text-ownership-empty">{wanted ? "No campaigns match your search." : "No campaigns in this group. Choose All to see the rest."}</p>
         )}
         {missingReview&&<p role="status">That campaign is unavailable in this account.</p>}
         <ul className="divide-y rounded-lg border bg-card" aria-label="Campaigns">
@@ -1463,7 +1487,7 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
                       <Badge variant="outline" className={getStatusBadgeClass(campaign.status)} data-testid={`badge-campaign-status-${campaign.id}`}>{plainLabel(campaign.status, "Draft")}</Badge>
                       {campaign.name.startsWith("SDR-") && <Badge variant="secondary" data-testid={`badge-template-${campaign.id}`}>Template</Badge>}
                       {(assetClass?.catalogClass === "current" || assetClass?.catalogClass === "historical") && (
-                        <span className="text-xs text-muted-foreground" title={assetClass.reason} data-testid={`badge-catalog-class-${campaign.id}`}>{assetClass.catalogClass === "current" ? "Current" : "Past"}</span>
+                        <span className="text-xs text-muted-foreground" title={assetClass.catalogClass === "current" ? "Part of the package in use now" : "From an older package"} data-testid={`badge-catalog-class-${campaign.id}`}>{assetClass.catalogClass === "current" ? "Current" : "Past"}</span>
                       )}
                     </div>
                     <p className="text-sm text-muted-foreground md:truncate" data-testid={targetList ? `text-target-list-${campaign.id}` : `badge-crm-mode-${campaign.id}`}>{audience}{campaign.totalSteps ? `. ${plural(campaign.totalSteps, "step")}` : ""}</p>
@@ -1471,7 +1495,7 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
                   </div>
                   <dl className="grid grid-cols-4 gap-x-4 text-sm">
                     {([["Sent", campaign.totalSent, "sent"], ["Opened", campaign.totalOpened, "opened"], ["Replied", campaign.totalReplied, "replied"], ["Bounced", campaign.totalBounced, "bounced"]] as const).map(([label, value, key]) => (
-                      <div key={key}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="font-semibold tabular-nums" data-testid={`text-total-${key}-${campaign.id}`}>{countText(value ?? 0)}</dd></div>
+                      <div key={key}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="font-semibold tabular-nums" data-testid={`text-total-${key}-${campaign.id}`}>{countText(value)}</dd></div>
                     ))}
                   </dl>
                   <Button variant="outline" size="sm" className="min-h-11 md:min-h-9" aria-expanded={isExpanded} onClick={() => setExpandedId(isExpanded ? null : campaign.id)} data-testid={`button-expand-campaign-${campaign.id}`}>

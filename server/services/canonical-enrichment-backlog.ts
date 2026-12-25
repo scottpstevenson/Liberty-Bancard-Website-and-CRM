@@ -26,6 +26,7 @@ const FREE_RECHECK_DAYS = 90;
 /** Plain-language reason labels. Unknown codes fall back to a humanized form, never a hidden bucket. */
 const REASON_LABELS: Record<string, string> = {
   awaiting_link_pass: "Waiting to be linked to a business",
+  awaiting_registry_backfill: "Waiting to become a business",
   LEGACY_CONTACT_FIELDS_ONLY: "Only the contact's own details exist. Nothing else confirms the business",
   CANDIDATE_NOT_INDEPENDENTLY_CORROBORATED: "A candidate business exists but is not independently corroborated",
   GHL_ORGANIZATION_EVIDENCE_NOT_RETAINED: "The GoHighLevel record does not name a business",
