@@ -84,7 +84,7 @@ export function registerPilotPreviewRoutes(app: Express) {
         // Verify all requested rep IDs exist as active agents
         if (safeRepIds.length > 0) {
           const agentCheckRows = await db.execute(sql`
-            SELECT a.user_id FROM agents a WHERE a.user_id = ANY(${safeRepIds}::varchar[]) AND a.status = 'active'
+            SELECT a.user_id FROM agents a WHERE a.user_id = ANY(${sql.param(safeRepIds)}::varchar[]) AND a.status = 'active'
           `);
           const validAgentUserIds = new Set((agentCheckRows.rows as any[]).map(r => String(r.user_id)));
           const invalidReps = safeRepIds.filter(id => !validAgentUserIds.has(id));
@@ -95,14 +95,14 @@ export function registerPilotPreviewRoutes(app: Express) {
         // Verify requested contacts are assigned to the pilot reps (in-scope check)
         if (safeContactIds.length > 0 && safeRepIds.length > 0) {
           const pilotAgentEmailRows = await db.execute(sql`
-            SELECT email FROM agents WHERE user_id = ANY(${safeRepIds}::varchar[]) AND status = 'active'
+            SELECT email FROM agents WHERE user_id = ANY(${sql.param(safeRepIds)}::varchar[]) AND status = 'active'
           `);
           const pilotEmails = (pilotAgentEmailRows.rows as any[]).map(r => String(r.email));
           if (pilotEmails.length > 0) {
             const outOfScopeRows = await db.execute(sql`
               SELECT COUNT(*) AS cnt FROM contacts
-              WHERE id = ANY(${safeContactIds}::integer[])
-                AND (assigned_to IS NULL OR lower(btrim(assigned_to)) != ALL(${pilotEmails.map(normalizeOwnerEmail)}::text[]))
+              WHERE id = ANY(${sql.param(safeContactIds)}::integer[])
+                AND (assigned_to IS NULL OR lower(btrim(assigned_to)) != ALL(${sql.param(pilotEmails.map(normalizeOwnerEmail))}::text[]))
             `);
             const outOfScope = Number((outOfScopeRows.rows[0] as any)?.cnt ?? 0);
             if (outOfScope > 0) {
@@ -114,9 +114,9 @@ export function registerPilotPreviewRoutes(app: Express) {
         if (safeLocationIds.length > 0 && safeContactIds.length > 0) {
           const outOfScopeLocRows = await db.execute(sql`
             SELECT COUNT(*) AS cnt FROM businesses b
-            WHERE b.id = ANY(${safeLocationIds}::integer[])
+            WHERE b.id = ANY(${sql.param(safeLocationIds)}::integer[])
               AND NOT EXISTS (
-                SELECT 1 FROM contacts c WHERE c.business_id = b.id AND c.id = ANY(${safeContactIds}::integer[])
+                SELECT 1 FROM contacts c WHERE c.business_id = b.id AND c.id = ANY(${sql.param(safeContactIds)}::integer[])
               )
           `);
           const outOfScopeLocs = Number((outOfScopeLocRows.rows[0] as any)?.cnt ?? 0);
@@ -135,7 +135,7 @@ export function registerPilotPreviewRoutes(app: Express) {
                  a.id AS agent_id, a.status AS agent_status
           FROM users u
           LEFT JOIN agents a ON a.user_id = u.id AND a.status = 'active'
-          WHERE u.id = ANY(${safeRepIds}::varchar[])
+          WHERE u.id = ANY(${sql.param(safeRepIds)}::varchar[])
         `);
         const foundRepIds = new Set((repRows.rows as any[]).map(r => r.id));
 
@@ -168,7 +168,7 @@ export function registerPilotPreviewRoutes(app: Express) {
                    b.record_class
             FROM contacts c
             LEFT JOIN businesses b ON b.id = c.business_id
-            WHERE c.id = ANY(${safeContactIds}::integer[])
+            WHERE c.id = ANY(${sql.param(safeContactIds)}::integer[])
           `),
           // Deferred decisions indicate unresolved identity; no direct contact_id in the table
           db.execute(sql`
@@ -176,7 +176,7 @@ export function registerPilotPreviewRoutes(app: Express) {
             FROM contact_identity_candidates ic
             JOIN contact_identity_decisions d ON d.candidate_id = ic.id
             WHERE ic.candidate_type = 'contact'
-              AND ic.candidate_id = ANY(${safeContactIds}::integer[])
+              AND ic.candidate_id = ANY(${sql.param(safeContactIds)}::integer[])
               AND d.decision IN ('defer','supersede')
             GROUP BY ic.candidate_id
           `),
@@ -221,7 +221,7 @@ export function registerPilotPreviewRoutes(app: Express) {
         const locRows = await db.execute(sql`
           SELECT id, record_class, latitude, longitude, street_address, do_not_visit, canonical_name
           FROM businesses
-          WHERE id = ANY(${safeLocationIds}::integer[])
+          WHERE id = ANY(${sql.param(safeLocationIds)}::integer[])
         `);
         const foundLocIds = new Set((locRows.rows as any[]).map(r => Number(r.id)));
 
@@ -282,8 +282,8 @@ export function registerPilotPreviewRoutes(app: Express) {
           INSERT INTO sales_rep_pilot_previews
             (readiness_run_id, preview_fingerprint, expires_at, rep_user_ids, candidate_contact_ids, candidate_location_ids, policy_version, verdict_summary, created_by_user_id)
           VALUES
-            (${null}, ${fingerprint}, ${expiresAt}::timestamptz, ${safeRepIds}::text[],
-             ${safeContactIds}::integer[], ${safeLocationIds}::integer[],
+            (${null}, ${fingerprint}, ${expiresAt}::timestamptz, ${sql.param(safeRepIds)}::text[],
+             ${sql.param(safeContactIds)}::integer[], ${sql.param(safeLocationIds)}::integer[],
              ${POLICY_VERSION}, ${JSON.stringify(verdictSummary)}::jsonb, ${createdByUserId})
           ON CONFLICT (preview_fingerprint) DO UPDATE SET expires_at = EXCLUDED.expires_at
         `);

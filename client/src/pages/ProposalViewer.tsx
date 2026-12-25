@@ -15,12 +15,10 @@ import {
   Target,
   Shield,
   Phone,
-  Mail,
-  Calendar,
   XCircle,
-  ArrowRight,
 } from "lucide-react";
 import { trackPhoneCallClick } from "@/lib/analytics";
+import { ProposalNextStep } from "@/components/public/ProposalNextStep";
 import { PublicThemeShell } from "@/components/PublicThemeShell";
 
 interface PlanData {
@@ -57,6 +55,7 @@ interface ProposalData {
   recommendedTerminal: string;
   urgencyCtas: string[];
   complianceDisclaimer: string;
+  accepted: boolean;
   feeBreakdown: {
     currentInterchange: string;
     currentMarkup: string;
@@ -362,42 +361,7 @@ function ProposalDocument() {
           </Card>
         )}
 
-        <Card className="border-sky-200 bg-sky-50" data-testid="card-cta">
-          <CardContent className="p-6 sm:p-8 text-center">
-            <h2 className="text-2xl font-bold text-slate-900 mb-3">
-              Questions, or ready to go ahead?
-            </h2>
-            <p className="text-slate-600 mb-6 max-w-lg mx-auto">
-              Call or email us. We will go through the options with you and answer your questions.
-            </p>
-
-            {urgencyCtas && urgencyCtas.length > 0 && (
-              <div className="space-y-2 mb-6 max-w-md mx-auto">
-                {urgencyCtas.map((cta, i) => (
-                  <div key={i} className="text-sm text-sky-700 flex items-center gap-2 justify-center">
-                    <ArrowRight className="w-3.5 h-3.5 shrink-0" />
-                    {cta}
-                  </div>
-                ))}
-              </div>
-            )}
-
-            <div className="flex flex-col sm:flex-row gap-3 justify-center">
-              <Button size="lg" className="gap-2 bg-sky-600 hover:bg-sky-700 w-full sm:w-auto" asChild>
-                <a href="tel:7863759726" data-testid="link-proposal-call" onClick={() => trackPhoneCallClick({ sourcePage: "/proposal" })}>
-                  <Phone className="w-4 h-4" />
-                  Call 786-375-9726
-                </a>
-              </Button>
-              <Button size="lg" variant="outline" className="gap-2 w-full sm:w-auto" asChild>
-                <a href="mailto:sales@libertybancard.com" data-testid="link-proposal-email">
-                  <Mail className="w-4 h-4" />
-                  Email us
-                </a>
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
+        <ProposalNextStep token={token} accepted={proposal.accepted} urgencyCtas={urgencyCtas} />
 
         {complianceDisclaimer && (
           <p className="text-xs text-slate-600 text-center px-4 pb-8" data-testid="text-compliance-disclaimer">

@@ -287,6 +287,8 @@ export const MANDATORY_SUITES: Suite[] = [
   {name:"Payarc Traditional workflow",script:"scripts/test-payarc-traditional-workflow.ts",timeoutSecs:180,requiresDisposableTestDatabase:true},
   {name:"CRM access permissions by role and owner",script:"scripts/test-access-permissions.ts",timeoutSecs:180,requiresDisposableTestDatabase:true},
   {name:"New request review and Pipeline handoff",script:"scripts/test-new-request-review.ts",timeoutSecs:120,requiresDisposableTestDatabase:true},
+  {name:"Customer proposal acceptance",script:"scripts/test-proposal-acceptance.ts",timeoutSecs:120,requiresDisposableTestDatabase:true},
+  {name:"Database lookups that take a list",script:"scripts/test-list-lookups.ts",timeoutSecs:120,requiresDisposableTestDatabase:true},
   {name:"Proposal, goal and unsaved text screens",script:"scripts/test-review-screens.ts",timeoutSecs:60},
   {name:"New requests lane and original request card",script:"scripts/test-new-requests-lane.ts",timeoutSecs:60},
   {name:"Unified Intake Center",script:"scripts/test-intake-center.ts",timeoutSecs:120,requiresDisposableTestDatabase:true},

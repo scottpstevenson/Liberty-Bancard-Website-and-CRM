@@ -372,7 +372,7 @@ export async function linkPricingArtifactsToPolicy(
   const updated = rows(await db.execute(sql`
     UPDATE mi09_pricing_artifacts
        SET linked_policy_id = ${policyId}::uuid
-     WHERE id = ANY(${[...artifactIds]}::uuid[])
+     WHERE id = ANY(${sql.param([...artifactIds])}::uuid[])
     RETURNING id
   `));
   return { updated: updated.length };
@@ -429,7 +429,7 @@ export async function createPilotDefinition(
         SELECT DISTINCT ON (provider_key)
                provider_key, unit_type, currency, amount_micros, billing_semantics
           FROM mi09_pricing_artifacts
-         WHERE provider_key = ANY(${selectedProviders}::text[])
+         WHERE provider_key = ANY(${sql.param(selectedProviders)}::text[])
          ORDER BY provider_key, captured_at DESC
       `));
       pricingByProvider = new Map(artifacts.map((artifact: any) => [String(artifact.provider_key), artifact]));

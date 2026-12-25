@@ -86,7 +86,7 @@ export function registerFieldSalesRollbackRoutes(app: Express) {
               released_at = NOW()
           FROM field_routes fr
           WHERE frs.route_id = fr.id
-            AND fr.rep_user_id = ANY(${pilotRepUserIds}::varchar[])
+            AND fr.rep_user_id = ANY(${sql.param(pilotRepUserIds)}::varchar[])
             AND frs.status = 'claimed'
           RETURNING frs.id
         `);
@@ -127,7 +127,7 @@ export function registerFieldSalesRollbackRoutes(app: Express) {
           SET status = 'cancelled',
               cancelled_at = NOW(),
               cancelled_by_user_id = ${actorId}
-          WHERE rep_user_id = ANY(${pilotRepUserIds}::varchar[])
+          WHERE rep_user_id = ANY(${sql.param(pilotRepUserIds)}::varchar[])
             AND status = 'open'
           RETURNING id
         `);

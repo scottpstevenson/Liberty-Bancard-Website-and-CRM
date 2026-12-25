@@ -918,6 +918,7 @@ Return JSON with:
         recommendedTerminal: proposal.recommendedTerminal,
         urgencyCtas: proposal.urgencyCtas,
         complianceDisclaimer: proposal.complianceDisclaimer,
+        accepted: deal.proposalStatus === "accepted",
         feeBreakdown: proposal.feeBreakdown ? {
           currentInterchange: proposal.feeBreakdown.currentInterchange,
           currentMarkup: proposal.feeBreakdown.currentMarkup,
@@ -941,40 +942,52 @@ Return JSON with:
       const { db } = await import("../db");
       const { deals } = await import("@shared/schema");
       const { eq } = await import("drizzle-orm");
-      const [deal] = await db.select().from(deals).where(eq(deals.proposalToken, token)).limit(1);
+      const { advanceDealStageInTx, advanceDealStageAfterCommit } = await import("../services/deal-stage-service");
 
-      if (!deal || !deal.savingsProposal || deal.archivedAt
-        || ((deal.savingsProposal as { pricingBasisVersion?: string }).pricingBasisVersion === "written-quote-v1" && !deal.proposalEmailSentAt)) {
-        return res.status(404).json({ message: "Proposal not found" });
-      }
+      // The status, stage, audit row and owner notice are saved together, on a locked row. A second click or a retry
+      // after a failure can then neither repeat them nor leave a deal accepted in its old stage.
+      const outcome = await db.transaction(async (tx) => {
+        const [deal] = await tx.select().from(deals).where(eq(deals.proposalToken, token)).limit(1).for("update");
+        if (!deal || !deal.savingsProposal || deal.archivedAt
+          || ((deal.savingsProposal as { pricingBasisVersion?: string }).pricingBasisVersion === "written-quote-v1" && !deal.proposalEmailSentAt)) {
+          return { found: false as const };
+        }
+        if (deal.proposalStatus === "accepted") return { found: true as const, repeated: true as const };
 
-      // Idempotent — already accepted
-      if (deal.proposalStatus === "accepted") {
+        // Advance deal stage from "Proposal Sent" → "Negotiation / Follow-Up" on acceptance
+        const nextStage = deal.stage === "Proposal Sent" ? "Negotiation / Follow-Up" : deal.stage;
+        await tx.update(deals).set({ proposalStatus: "accepted", updatedAt: new Date() }).where(eq(deals.id, deal.id));
+        const transition = nextStage === deal.stage ? null
+          : await advanceDealStageInTx(tx, deal.id, nextStage, "public_proposal_accepted", {
+              reason: "Public proposal acceptance",
+              actor: "system",
+              expectedStage: deal.stage,
+            });
+        await auditChange({
+          action: "proposal_accepted",
+          entityType: "deal",
+          entityId: deal.id,
+          actorType: "system",
+          details: { tokenFingerprint, contactId: deal.contactId, acceptedAt: new Date().toISOString(), previousStage: deal.stage, nextStage },
+        }, tx);
+        const merchantName = (deal.savingsProposal as ProposalData).merchantName || "A customer";
+        await storage.createNotification({
+          channel: "app",
+          title: "Proposal accepted",
+          message: `${merchantName} accepted their proposal and expects a call about the next step.`,
+          type: "success",
+          metadata: { dealId: deal.id, eventType: "proposal_accepted" },
+        }, tx);
+        return { found: true as const, repeated: false as const, dealId: deal.id, nextStage, transition };
+      });
+
+      if (!outcome.found) return res.status(404).json({ message: "Proposal not found" });
+      if (outcome.repeated) {
         return res.json({ message: "Proposal already accepted. A representative will be in touch shortly." });
       }
-
-      // Advance deal stage from "Proposal Sent" → "Negotiation" on acceptance
-      const nextStage = deal.stage === "Proposal Sent" ? "Negotiation / Follow-Up" : deal.stage;
-      await storage.updateDeal(deal.id, {
-        proposalStatus: "accepted",
-      });
-      if (nextStage !== deal.stage) {
-        const { advanceDealStage } = await import("../services/deal-stage-service");
-        await advanceDealStage(deal.id, nextStage, "public_proposal_accepted", {
-          reason: "Public proposal acceptance",
-          actor: "system",
-          expectedStage: deal.stage,
-        });
+      if (outcome.transition?.applied && outcome.transition.stagedDeal) {
+        await advanceDealStageAfterCommit(outcome.transition.stagedDeal, outcome.dealId, outcome.nextStage, "public_proposal_accepted");
       }
-
-      // Write audit log — fire-and-forget, never block the response
-      storage.createAuditLog({
-        action: "proposal_accepted",
-        entityType: "deal",
-        entityId: deal.id,
-        actorType: "system",
-        details: { tokenFingerprint, contactId: deal.contactId, acceptedAt: new Date().toISOString(), previousStage: deal.stage, nextStage },
-      }).catch(() => {});
 
       res.json({ message: "Thank you! A Liberty Bancard representative will be in touch shortly to finalize your account setup." });
     } catch (err: any) {

@@ -190,7 +190,7 @@ export async function readCandidateEvidence(
            envelope_tag, envelope_key_version, created_at
       FROM cro03c_candidate_evidence
      WHERE generation_id = ${generationId}::uuid
-       AND disposition = ANY(${dispositions}::text[])
+       AND disposition = ANY(${sql.param(dispositions)}::text[])
        ${opts?.subjectType ? sql`AND subject_type = ${opts.subjectType}` : sql``}
      ORDER BY source_rank ASC, confidence DESC
   `));

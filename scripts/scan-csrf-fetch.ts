@@ -80,6 +80,8 @@ const EXEMPT_FILES = new Set([
   "client/src/components/ChatWidget.tsx",
   // TOKEN_AUTH_FLOW: co-branded proposal viewer — accept via URL token, not session cookie
   "client/src/pages/CoBrandedProposalViewer.tsx",
+  // TOKEN_AUTH_FLOW: customer proposal page — accept via URL token, not session cookie
+  "client/src/components/public/ProposalNextStep.tsx",
   // TOKEN_AUTH_FLOW: NPS survey — token-authenticated submit + public review click tracking
   //   Token comes from email link; no session cookie involved.
   "client/src/pages/NpsSurvey.tsx",
