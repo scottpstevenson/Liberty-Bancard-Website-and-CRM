@@ -153,7 +153,7 @@ export function TodayWorkQueue({ role, embedded }: { role: string | null | undef
         </Link>}
         {role === "admin" && <Link href="/dashboard/outbound-center?tab=release" className="flex min-h-11 items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2 text-sm hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <span><span className="block font-semibold">Campaign release</span><span className="text-xs text-muted-foreground">
-            {campaigns.isError ? "Release status unavailable" : campaigns.data
+            {campaigns.isError ? "This could not be loaded" : campaigns.data
               ? `${Object.values(campaigns.data.holds ?? {}).reduce((sum, count) => sum + count, 0)} held journeys${campaigns.data.sequenceReleasePending ? " · Sending approval pending" : ""}`
               : "Checking release status…"}
           </span></span>
@@ -162,7 +162,7 @@ export function TodayWorkQueue({ role, embedded }: { role: string | null | undef
         {permitted.intake && <Link href="/dashboard/merchant-risk?tab=health" className="flex min-h-11 items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2 text-sm hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <span><span className="block font-semibold">Merchant alerts</span><span className="text-xs text-muted-foreground">
             {merchantAlerts.isPending ? "Checking alerts…" : Array.isArray(merchantAlerts.data)
-              ? `${merchantAlerts.data.length} active alert${merchantAlerts.data.length === 1 ? "" : "s"}` : "Alerts unavailable"}
+              ? `${merchantAlerts.data.length} active alert${merchantAlerts.data.length === 1 ? "" : "s"}` : "This could not be loaded"}
           </span></span>
           <ArrowUpRight className="size-4 shrink-0 text-primary" aria-hidden="true" />
         </Link>}
