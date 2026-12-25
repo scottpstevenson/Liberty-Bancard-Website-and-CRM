@@ -52,6 +52,31 @@ type Catalog = {
   legacy: { campaigns: Array<{ catalogClass?: string }>; sequences: Array<{ catalogClass?: string }> };
 };
 
+const PROGRAM_STATE: Record<string, string> = {
+  review_ready: "Ready for review",
+  approved_inactive: "Approved, not in use",
+  not_prepared: "No group prepared",
+  building: "Preparing a group",
+  ready_held: "A group is prepared and on hold",
+  superseded: "Replaced by a newer version",
+};
+
+/** The server sends these rows with the database's own column names; reading them by any other name showed "No pilot programs" after a load that worked. */
+export function readCr06Programs(body: { governed: Array<Record<string, any>>; legacy: Catalog["legacy"] }): Catalog {
+  return {
+    legacy: body.legacy,
+    governed: body.governed.map((row) => ({
+      id: row.id,
+      identityKey: row.identity_key,
+      artifactKind: row.artifact_kind,
+      governanceState: row.governance_state,
+      preparationState: row.preparation_state,
+      contentHash: row.content_hash,
+      document: row.document ?? {},
+    })),
+  };
+}
+
 async function jsonRequest(method: string, url: string, body?: unknown, idempotencyKey?: string) {
   const response = await apiRequest(method, url, body, idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined);
   return response.json();
@@ -85,8 +110,9 @@ export default function Cr06Governance() {
   const manifest = useQuery<Manifest>({
     queryKey: ["/api/admin/cr06/manifest"],
   });
-  const catalog = useQuery<Catalog>({
+  const catalog = useQuery<Parameters<typeof readCr06Programs>[0], Error, Catalog>({
     queryKey: ["/api/admin/cr06/catalog"],
+    select: readCr06Programs,
   });
   const cro07Status = useQuery<Cro07Status>({
     queryKey: ["/api/admin/cro07/status"],
@@ -185,7 +211,7 @@ export default function Cr06Governance() {
                   <div>
                     <p className="text-sm font-medium">{program.document.name ?? "Program without a name"}</p>
                     <p className="text-xs text-muted-foreground">{program.document.audience}</p>
-                    <p className="text-xs text-muted-foreground">{plainLabel(program.governanceState)}. {plainLabel(program.preparationState)}.</p>
+                    <p className="text-xs text-muted-foreground">{PROGRAM_STATE[program.governanceState] ?? plainLabel(program.governanceState)}. {PROGRAM_STATE[program.preparationState] ?? plainLabel(program.preparationState)}.</p>
                   </div>
                   {program.governanceState === "review_ready" && isAdmin && (
                     <Button size="sm" className="min-h-11 self-start md:min-h-9" disabled={busy} onClick={() => open({ step: "approve", program })}>Approve program</Button>
@@ -245,7 +271,8 @@ export default function Cr06Governance() {
             </>}
           </div>
           <p id="cr06-next-step" className="text-sm text-muted-foreground" role="status">
-            {missing ?? (!preflight ? "Check the group first. This changes nothing." : !preflight.eligible ? "This group cannot be prepared. Nobody in it passes every rule."
+            {missing ?? (!preflight ? "Check the group first. This changes nothing." : !preflight.cohort ? "No group has this reference. Check it and try again."
+              : !preflight.eligible ? "This group cannot be prepared. Nobody in it passes every rule."
               : !isAdmin ? "This group passes. An administrator can prepare it." : allowed ? "This group is allowed for 1 hour. Prepare it next." : "This group passes. Allow it for 1 hour, then prepare it.")}
           </p>
           {preflight && (

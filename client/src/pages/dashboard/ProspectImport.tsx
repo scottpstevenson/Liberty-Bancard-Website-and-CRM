@@ -27,6 +27,7 @@ function getStatusBadgeClass(status: string | null | undefined) {
   switch (status) {
     case "ready":
     case "completed":
+    case "complete":
       return "bg-green-100 text-green-800 border-green-200 dark:bg-green-900/30 dark:text-green-300 dark:border-green-800";
     case "processing":
     case "running":

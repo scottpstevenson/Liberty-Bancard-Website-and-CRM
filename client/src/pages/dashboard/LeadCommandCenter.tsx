@@ -179,7 +179,7 @@ function DetailRow({ row }: { row: UnifiedRow }) {
         <div className="space-y-1.5 text-muted-foreground">
           <div className="flex items-start gap-2">
             <span className="font-medium text-foreground min-w-[80px]">Name:</span>
-            <span>{row.name || "--"}</span>
+            <span>{row.name || "Not recorded"}</span>
           </div>
           {row.dba && (
             <div className="flex items-start gap-2">
@@ -651,7 +651,7 @@ export default function LeadCommandCenter() {
                       <TableCell>
                         <div>
                           <div className="font-medium text-sm max-w-[220px] truncate" title={row.name}>
-                            {row.name || "--"}
+                            {row.name || "Not recorded"}
                           </div>
                           {(row.email || row.phone) && (
                             <div className="flex items-center gap-2 mt-0.5">
@@ -670,7 +670,7 @@ export default function LeadCommandCenter() {
                         </div>
                       </TableCell>
                       <TableCell>
-                        <div className="text-sm max-w-[140px] truncate">{row.owner || "--"}</div>
+                        <div className="text-sm max-w-[140px] truncate">{row.owner || "Not recorded"}</div>
                       </TableCell>
                       <TableCell>
                         <div className="text-sm">{row.city}{row.state ? `, ${row.state}` : ""}</div>
@@ -687,10 +687,10 @@ export default function LeadCommandCenter() {
                         </div>
                       </TableCell>
                       <TableCell>
-                        <span className="text-sm font-medium">{row.qualificationScore}</span>
+                        <span className="text-sm font-medium">{row.qualificationScore === "--" ? "—" : row.qualificationScore}</span>
                       </TableCell>
                       <TableCell>
-                        <span className="text-sm">{row.estimatedResidual}</span>
+                        <span className="text-sm">{row.estimatedResidual === "--" ? "—" : row.estimatedResidual}</span>
                       </TableCell>
                     </TableRow>
                     {expandedRows.has(row.id) && (

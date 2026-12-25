@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CatalogTruthView, describeCr06Programs, describeCr06ObjectClasses } from "../client/src/components/dashboard/CatalogTruthPanel";
+import { readCr06Programs } from "../client/src/pages/dashboard/Cr06Governance";
 import type { CatalogTruth, CatalogPackage, ReadinessFact } from "../shared/catalog-truth-contract";
 import { RETIRED_PILOT_ENTRANCES } from "../server/services/pilot-entrance-retirement";
 
@@ -102,5 +103,14 @@ check("retired-entrance replacement guidance names the selected program owner, n
     assert.match(e.authority, /current package path/);
     assert.doesNotMatch(e.authority, /^CR-06/);
   }
+});
+check("loaded pilot programs are read by the column names the server sends", () => {
+  // getCr06Catalog returns the rows of cr06_artifacts as they are, so the names are snake_case.
+  const { governed } = readCr06Programs({ legacy: { campaigns: [], sequences: [] }, governed: [
+    { id: "p1", identity_key: "premium-auto-repair-fl-v2", artifact_kind: "program", governance_state: "review_ready", preparation_state: "not_prepared", content_hash: "abc", document: { name: "Auto repair" } },
+    { id: "c1", identity_key: "premium-auto-repair-fl-email-1-v2", artifact_kind: "content_version", governance_state: "review_ready", preparation_state: "not_prepared", content_hash: "def", document: null },
+  ] });
+  assert.deepEqual(governed.filter((row) => row.artifactKind === "program").map((row) => [row.id, row.governanceState, row.contentHash, row.document.name]), [["p1", "review_ready", "abc", "Auto repair"]]);
+  assert.deepEqual(governed[1].document, {});
 });
 console.log(`${checks} mount checks passed`);
