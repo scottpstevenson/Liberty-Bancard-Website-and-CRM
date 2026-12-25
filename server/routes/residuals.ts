@@ -1,3 +1,4 @@
+import { detectColumnMap } from "../services/statement-columns";
 import type { Express } from "express";
 import { isAuthenticated, isDashboardUser, requireRole } from "../replit_integrations/auth";
 import { storage } from "../storage";
@@ -49,28 +50,6 @@ function parseMoneyMinor(v: unknown): bigint {
 function percentFromMinor(numerator: bigint, denominator: bigint): number {
   if (denominator === 0n) return 0;
   return Number((numerator * 10_000n) / denominator) / 100;
-}
-
-export function detectColumnMap(headers: string[]): Record<string, string> {
-  const lower = headers.map(h => h.toLowerCase().trim());
-  const find = (...keys: string[]) => {
-    for (const k of keys) {
-      const idx = lower.findIndex(h => h.includes(k));
-      if (idx !== -1) return headers[idx];
-    }
-    return "";
-  };
-  // A plain "Residual" column. "Net sales" is volume and must never be read as the residual.
-  const residual = headers[lower.findIndex(h => h.includes("residual") && !h.includes("net"))] ?? "";
-  return {
-    mid: find("mid", "merchant id", "merchant_id", "account number", "account") || "",
-    merchantName: find("dba", "merchant name", "merchant_name", "business name") || "",
-    volume: find("volume", "net sales", "gross sales", "sales vol") || "",
-    grossResidual: find("gross residual", "gross_residual", "total residual") || residual,
-    netResidual: find("net residual", "net_residual", "net income", "net revenue", "net payout", "net amount") || headers[lower.indexOf("net")] || "",
-    transactions: find("transactions", "txn count", "txn_count", "transaction count", "trans count", "item count", "items") || "",
-    processingCost: find("processing cost", "processing_cost", "interchange", "fees", "cost", "expense") || "",
-  };
 }
 
 function parseFileBuffer(buffer: Buffer): Record<string, string>[] {
@@ -868,7 +847,8 @@ export function registerResidualsRoutes(app: Express) {
       // Verify row exists first so we can distinguish 404 from 409.
       const payout = await storage.getAgentPayout(id);
       if (!payout) return res.status(404).json({ message: "Payout not found" });
-      const { notes } = req.body;
+      // The page sends no body, and an absent body is undefined, not {}.
+      const { notes } = req.body ?? {};
       // Atomic conditional update: only succeeds if status is still 'approved'.
       const updated = await storage.transitionPayoutStatus(id, "approved", "paid", {
         paidAt: new Date(),

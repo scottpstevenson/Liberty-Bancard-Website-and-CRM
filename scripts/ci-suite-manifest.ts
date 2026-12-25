@@ -1032,6 +1032,12 @@ const RAW_SUITE_MANIFEST: SuiteManifestDefinition[] = [
     providerDenial: "pure functions only; no database, network, queues, or providers",
   },
   {
+    name: "CRM report pages: statement columns, staff ids, SEO wording and scorecard weeks",
+    script: "scripts/test-report-pages-rules.tsx",
+    capability: "deterministic-static",
+    providerDenial: "pure functions only; no database, network, queues, or providers",
+  },
+  {
     name: "CR-05 Task, Inbox, and Statement Authority Contract",
     script: "scripts/test-task1721-inbox-statement-structure.ts",
     capability: "deterministic-static",

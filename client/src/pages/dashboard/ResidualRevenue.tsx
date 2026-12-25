@@ -1606,7 +1606,11 @@ export function PayoutsTab() {
       return res.json();
     },
     onSuccess: (data) => {
-      toast({ title: "Payouts created", description: `${plural(data.generated,"agent payout")} for ${monthLabel(selectedMonth)}.` });
+      // The server also returns payouts it left alone because they are approved or paid.
+      const waiting = (data.rows as AgentPayout[]).filter(row => row.status === "pending").length;
+      toast(waiting > 0
+        ? { title: "Payouts created", description: `${plural(waiting,"agent payout")} for ${monthLabel(selectedMonth)}, ready to approve.` }
+        : { title: "No payouts to create", description: `${monthLabel(selectedMonth)} has no confirmed statement line with both a deal and an agent, or its payouts are already approved.` });
       refetch();
     },
     onError: (err: Error) => toast({ title: "Payouts not created", description: plainError(err), variant: "destructive" }),

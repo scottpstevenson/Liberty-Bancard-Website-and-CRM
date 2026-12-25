@@ -599,13 +599,13 @@ function CtaSection() {
   return (
     <section className="mt-12 border-t border-border pt-10">
       <div className="flex flex-col sm:flex-row items-center gap-4">
-        <Button className="gap-2" asChild>
+        <Button className="min-h-11" asChild>
           <Link href="/upload-statement" data-testid="link-cta-upload">
             <Upload className="w-4 h-4" />
             Upload Statement
           </Link>
         </Button>
-        <Button variant="outline" className="gap-2" asChild>
+        <Button variant="outline" className="min-h-11" asChild>
           <a href={CALENDAR_URL} target="_blank" rel="noopener noreferrer" data-testid="link-cta-book-call">
             <Calendar className="w-4 h-4" />
             Book a review call
@@ -744,7 +744,8 @@ function IndexPage({ content }: { content: ContentPage }) {
           placeholder={`Search ${totalItems} resources…`}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          className="pl-9 max-w-md"
+          className="min-h-11 pl-9 max-w-md"
+          aria-label="Search the library"
           data-testid="input-asset-search"
         />
       </div>
@@ -789,18 +790,17 @@ function NotFoundAsset() {
   return (
     <div className="text-center py-20">
       <AlertCircle className="w-12 h-12 text-muted-foreground mx-auto mb-4" />
-      <h1 className="text-2xl font-bold text-foreground mb-2" data-testid="text-asset-not-found">Asset Not Found</h1>
-      <p className="text-muted-foreground mb-6">The page you are looking for does not exist in the asset library.</p>
+      <h1 className="text-2xl font-bold text-foreground mb-2" data-testid="text-asset-not-found">Page not found</h1>
+      <p className="text-muted-foreground mb-6">This page is not in the sales library.</p>
       <div className="flex items-center justify-center gap-4">
-        <Button variant="outline" className="gap-2" asChild>
+        <Button variant="outline" className="min-h-11" asChild>
           <Link href="/assets" data-testid="link-back-to-assets">
-            <FolderOpen className="w-4 h-4" />
-            Browse Asset Library
+            Open the library
           </Link>
         </Button>
-        <Button className="gap-2" asChild>
+        <Button className="min-h-11" asChild>
           <Link href="/" data-testid="link-back-to-home">
-            Go Home
+            Go to the home page
           </Link>
         </Button>
       </div>

@@ -25,8 +25,8 @@ export default function PlaybooksHub() {
     )}
     <Tabs value={tab} onValueChange={goTab} className="space-y-4">
       <TabsList>
-        <TabsTrigger value="marketing" data-testid="tab-playbook-marketing">Marketing Playbook</TabsTrigger>
-        {canSeeGrowth && <TabsTrigger value="growth" data-testid="tab-playbook-growth">Growth Playbook</TabsTrigger>}
+        <TabsTrigger value="marketing" data-testid="tab-playbook-marketing">Marketing playbook</TabsTrigger>
+        {canSeeGrowth && <TabsTrigger value="growth" data-testid="tab-playbook-growth">Growth playbook</TabsTrigger>}
       </TabsList>
       <TabsContent value="marketing"><MarketingPlaybook /></TabsContent>
       {canSeeGrowth && <TabsContent value="growth"><GrowthPlaybook /></TabsContent>}
