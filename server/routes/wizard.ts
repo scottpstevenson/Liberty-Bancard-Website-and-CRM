@@ -5,7 +5,7 @@ import { requireRole } from "../replit_integrations/auth";
 import { storage } from "../storage";
 import { db } from "../db";
 import { contacts, followUpSequences, auditLogs, sequenceEnrollments } from "@shared/schema";
-import { eq, and, like, ilike, sql as readinessSql } from "drizzle-orm";
+import { eq, and, like, ilike, isNull, sql as readinessSql } from "drizzle-orm";
 import { featureFlags } from "../services/feature-flags";
 import { sendGhlEmail } from "../services/ghl";
 import {
@@ -73,7 +73,7 @@ function wizardProviderTestBlocked(res: import("express").Response): boolean {
   res.status(409).json({
     ok: false,
     blocked: true,
-    reason: "Provider test sends are disabled unless the isolated fail-fast transport is active.",
+    reason: "Test messages are blocked on this CRM, so nothing was sent. Your developer can run them on the test copy.",
   });
   return true;
 }
@@ -320,7 +320,7 @@ export function registerWizardRoutes(app: Express): void {
     try {
       const contact = await storage.getContact(contactId);
       if (!contact || !isWizardTestContact(contact)) {
-        return res.status(403).json({ ok: false, detail: "Wizard tests may only target a wizard_test_contact" });
+        return res.status(403).json({ ok: false, detail: "Tests can only go to the test contact made here." });
       }
       const result = await sendGhlEmail({
         contactId,
@@ -331,10 +331,10 @@ export function registerWizardRoutes(app: Express): void {
       return res.json({
         ok: result.success,
         messageId: result.messageId,
-        detail: result.success ? "Email sent successfully" : (result.error ?? "Send failed"),
+        detail: result.success ? "Test email sent." : (/^[A-Z0-9_]+$/.test(result.error ?? "") ? "The test email was not sent. A check on who may be emailed stopped it." : "The test email was not sent. GoHighLevel is not connected or did not accept it."),
       });
     } catch (err: any) {
-      return res.json({ ok: false, detail: safeMessage(err.message, "Send failed") });
+      return res.json({ ok: false, detail: "The test email was not sent. GoHighLevel did not accept it." });
     }
   });
 
@@ -344,19 +344,19 @@ export function registerWizardRoutes(app: Express): void {
     if (wizardProviderTestBlocked(res)) return;
 
     if (!featureFlags.SMS_ENABLED) {
-      return res.json({ ok: false, blocked: true, reason: "SMS_ENABLED is off — enable in Phase 6" });
+      return res.json({ ok: false, blocked: true, reason: "Automatic texts are off, so nothing was sent." });
     }
 
     try {
       const contact = await storage.getContact(contactId);
       if (!contact || !isWizardTestContact(contact)) {
-        return res.status(403).json({ ok: false, detail: "Wizard tests may only target a wizard_test_contact" });
+        return res.status(403).json({ ok: false, detail: "Tests can only go to the test contact made here." });
       }
       const { sendGhlSms } = await import("../services/ghl");
       await sendGhlSms({ contactId, body: "Liberty Bancard setup wizard test SMS — please ignore." });
-      return res.json({ ok: true, detail: "SMS sent successfully" });
+      return res.json({ ok: true, detail: "Test text sent." });
     } catch (err: any) {
-      return res.json({ ok: false, detail: safeMessage(err.message, "SMS send failed") });
+      return res.json({ ok: false, detail: "The test text was not sent. GoHighLevel did not accept it." });
     }
   });
 
@@ -366,18 +366,18 @@ export function registerWizardRoutes(app: Express): void {
     if (wizardProviderTestBlocked(res)) return;
 
     if (!featureFlags.VOICE_AI_ENABLED) {
-      return res.json({ ok: false, blocked: true, reason: "VOICE_AI_ENABLED is off — enable in Phase 6" });
+      return res.json({ ok: false, blocked: true, reason: "Automatic calls are off, so nothing was started." });
     }
 
     try {
       const [contact] = await db.select().from(contacts).where(eq(contacts.id, contactId)).limit(1);
       if (!contact) return res.json({ ok: false, detail: "Test contact not found" });
-      if (!isWizardTestContact(contact)) return res.status(403).json({ ok: false, detail: "Wizard tests may only target a wizard_test_contact" });
+      if (!isWizardTestContact(contact)) return res.status(403).json({ ok: false, detail: "Tests can only go to the test contact made here." });
       if (!contact.phone) {
-        return res.json({ ok: false, detail: "Test contact has no phone number — add one in Phase 2 to test voice" });
+        return res.json({ ok: false, detail: "The test contact has no phone number. Archive it and create one with a phone." });
       }
       if (!contact.ghlContactId) {
-        return res.json({ ok: false, detail: "Contact not yet synced to GHL — wait for the next sync tick (~45 s) and retry" });
+        return res.json({ ok: false, detail: "The test contact is not in GoHighLevel yet. Wait a minute and try again." });
       }
 
       const { enrollInGhlWorkflow } = await import("../services/ghl-workflows");
@@ -390,11 +390,11 @@ export function registerWizardRoutes(app: Express): void {
         ok: resultAny2.enrolled,
         method: resultAny2.method ?? null,
         detail: resultAny2.enrolled
-          ? `Voice AI workflow triggered for ${contact.firstName ?? contact.email} (GHL contact ${contact.ghlContactId})`
-          : (resultAny2.reason ?? "GHL voice workflow not configured — set GHL_WORKFLOW_VOICE_AI_OUTREACH in env or via the Workflow ID Manager"),
+          ? "Test call started."
+          : "The call workflow is not set up in GoHighLevel. Add its ID under GoHighLevel settings, Workflow IDs.",
       });
     } catch (err: any) {
-      return res.json({ ok: false, detail: safeMessage(err.message, "Voice AI initiation failed") });
+      return res.json({ ok: false, detail: "The test call was not started. GoHighLevel did not accept it." });
     }
   });
 
@@ -404,18 +404,18 @@ export function registerWizardRoutes(app: Express): void {
     if (wizardProviderTestBlocked(res)) return;
 
     if (!featureFlags.RINGLESS_VM_ENABLED) {
-      return res.json({ ok: false, blocked: true, reason: "RINGLESS_VM_ENABLED is off — enable in Phase 6" });
+      return res.json({ ok: false, blocked: true, reason: "Voicemail without ringing is off, so nothing was sent." });
     }
 
     try {
       const [contact] = await db.select().from(contacts).where(eq(contacts.id, contactId)).limit(1);
       if (!contact) return res.json({ ok: false, detail: "Test contact not found" });
-      if (!isWizardTestContact(contact)) return res.status(403).json({ ok: false, detail: "Wizard tests may only target a wizard_test_contact" });
+      if (!isWizardTestContact(contact)) return res.status(403).json({ ok: false, detail: "Tests can only go to the test contact made here." });
       if (!contact.phone) {
-        return res.json({ ok: false, detail: "Test contact has no phone number — add one in Phase 2 to test ringless VM" });
+        return res.json({ ok: false, detail: "The test contact has no phone number. Archive it and create one with a phone." });
       }
       if (!contact.ghlContactId) {
-        return res.json({ ok: false, detail: "Contact not yet synced to GHL — wait for the next sync tick (~45 s) and retry" });
+        return res.json({ ok: false, detail: "The test contact is not in GoHighLevel yet. Wait a minute and try again." });
       }
 
       const { enrollInGhlWorkflow } = await import("../services/ghl-workflows");
@@ -428,92 +428,32 @@ export function registerWizardRoutes(app: Express): void {
         ok: resultAny.enrolled,
         method: resultAny.method ?? null,
         detail: resultAny.enrolled
-          ? `Ringless voicemail workflow triggered for ${contact.firstName ?? contact.email} (GHL contact ${contact.ghlContactId})`
-          : (resultAny.reason ?? "GHL ringless VM workflow not configured — set GHL_WORKFLOW_RINGLESS_VM in env or via the Workflow ID Manager"),
+          ? "Test voicemail sent."
+          : "The voicemail workflow is not set up in GoHighLevel. Add its ID under GoHighLevel settings, Workflow IDs.",
       });
     } catch (err: any) {
-      return res.json({ ok: false, detail: safeMessage(err.message, "Ringless VM initiation failed") });
+      return res.json({ ok: false, detail: "The test voicemail was not sent. GoHighLevel did not accept it." });
     }
   });
 
-  // ── Phase 4A: Sequence Enrollment ──────────────────────────────────────────
-  app.post("/api/wizard/test-sequence", requireRole("admin", "manager"), async (req, res) => {
-    const { contactId, sequenceId: rawSequenceId } = req.body as {
-      contactId: number;
-      sequenceId?: number;
-    };
-
-    if (!contactId) return res.status(400).json({ ok: false, error: "contactId is required" });
-
-    let sequence: any;
-
-    if (rawSequenceId) {
-      sequence = await (storage as any).getSequence(rawSequenceId);
-    } else {
-      // Find the "Inbound Confirmation" sequence by name
-      const allSeqs = await (storage as any).getSequences();
-      sequence = allSeqs.find(
-        (s: any) =>
-          s.name?.toLowerCase().includes("inbound confirmation") ||
-          s.name?.toLowerCase().includes("inbound lead")
-      ) ?? allSeqs[0];
-    }
-
-    if (!sequence) {
-      return res.json({ ok: false, error: "No sequences found — create a sequence first" });
-    }
-
-    if (sequence.status !== "active") {
+  // ── Phase 4A: Sequence check ───────────────────────────────────────────────
+  // Shows what a new lead would get. It adds nobody: enrolling here would skip the checks that decide who may be enrolled.
+  app.post("/api/wizard/test-sequence", requireRole("admin", "manager"), async (_req, res) => {
+    try {
+      const rows = await db.select().from(followUpSequences).where(isNull(followUpSequences.retiredAt)).orderBy(followUpSequences.id);
+      const sequence = rows.find((s) => /inbound confirmation|inbound lead/i.test(s.name ?? "")) ?? rows[0];
+      if (!sequence) return res.json({ ok: false, error: "There is no sequence yet. Create one under Marketing first." });
+      const found = { sequenceName: sequence.name, sequenceId: sequence.id };
+      if (!decideCr06SequenceLifecycle(sequence).allowed) return res.json({ ok: false, error: `"${sequence.name}" is not approved to run, so nobody would be added.`, ...found });
+      const steps = await storage.getSequenceSteps(sequence.id);
+      if (!steps?.length) return res.json({ ok: false, error: `"${sequence.name}" has no steps yet. Add one first.`, ...found });
       return res.json({
-        ok: false,
-        error: `Sequence "${sequence.name}" is paused — activate it in Phase 6 first`,
-        sequenceName: sequence.name,
-        sequenceId: sequence.id,
+        ok: true, ...found, active: sequence.status === "active",
+        steps: steps.map((s: any) => ({ stepNumber: s.stepNumber, type: s.type, delayHours: s.delayHours, subject: s.subject ?? null })),
       });
+    } catch (err) {
+      return serverError(res, err);
     }
-    const cr06Decision = decideCr06SequenceLifecycle(sequence);
-    if (!cr06Decision.allowed) {
-      return res.json({ ok: false, error: cr06Decision.reasonCode, sequenceName: sequence.name, sequenceId: sequence.id });
-    }
-
-    const steps = await storage.getSequenceSteps(sequence.id);
-
-    if (!steps || steps.length === 0) {
-      return res.json({
-        ok: false,
-        error: `Sequence "${sequence.name}" has no steps — add at least one step before testing enrollment`,
-        sequenceName: sequence.name,
-        sequenceId: sequence.id,
-      });
-    }
-
-    const enrollment = await storage.createSequenceEnrollment({
-      contactId,
-      sequenceId: sequence.id,
-      status: "active",
-      currentStep: 0,
-      metadata: { wizardTest: true },
-    } as any);
-
-    if (!enrollment) {
-      return res.json({ ok: false, error: "Failed to create enrollment — contact may already be enrolled" });
-    }
-
-    const nextStepAt = new Date(Date.now() + (steps[0]?.delayHours ?? 0) * 3600_000).toISOString();
-
-    return res.json({
-      ok: true,
-      enrollmentId: enrollment.id,
-      sequenceName: sequence.name,
-      sequenceId: sequence.id,
-      steps: steps.map((s: any) => ({
-        stepNumber: s.stepNumber,
-        type: s.type,
-        delayHours: s.delayHours,
-        subject: s.subject ?? null,
-      })),
-      nextStepAt,
-    });
   });
 
   app.delete("/api/wizard/test-sequence/:enrollmentId", requireRole("admin", "manager"), async (req, res) => {
@@ -526,9 +466,9 @@ export function registerWizardRoutes(app: Express): void {
       .where(eq(sequenceEnrollments.id, enrollmentId))
       .limit(1);
 
-    if (!enrollment) return res.status(404).json({ error: "Enrollment not found" });
+    if (!enrollment) return res.status(404).json({ error: "Enrollment not found", message: "This test was not found. It may already be stopped." });
     if (!(enrollment.metadata as any)?.wizardTest) {
-      return res.status(403).json({ error: "This enrollment was not created by the Setup Wizard and cannot be cancelled here" });
+      return res.status(403).json({ error: "not_wizard_enrollment", message: "Only a test started here can be stopped here." });
     }
 
     await storage.updateSequenceEnrollment(enrollmentId, { status: "cancelled" } as any);
@@ -542,11 +482,11 @@ export function registerWizardRoutes(app: Express): void {
     wizardUpload.single("file"),
     async (req, res) => {
       if (!req.file) {
-        return res.status(400).json({ error: "No file uploaded or file too large (max 5MB)" });
+        return res.status(400).json({ error: "no_file", message: "Choose a PDF up to 5 MB." });
       }
 
       if (!req.file.mimetype.includes("pdf")) {
-        return res.status(400).json({ error: "Only PDF files are accepted for statement analysis" });
+        return res.status(400).json({ error: "not_pdf", message: "Choose a PDF file." });
       }
 
       try {
@@ -590,17 +530,18 @@ export function registerWizardRoutes(app: Express): void {
     if (!email) return res.status(400).json({ error: "email is required" });
 
     const contact = await writeContact({
-      mode: "local_first",
+      mode: "local_only", // a made-up person: never copied to GoHighLevel
       mutation: {
         firstName: "Wizard",
         lastName: "Test",
         email,
+        phone: "",
         companyName: "WizardTest LLC",
         tags: ["wizard_application_test"],
       } as any,
       provenance: {
-        sourceCategory: "public_form",
-        sourceType: "get_started_form",
+        sourceCategory: "manual_crm",
+        sourceType: "dashboard",
         eventKey: `wizard:test-app:${Date.now()}:${Math.random().toString(36).slice(2)}`,
         actorType: "admin",
         actorId: String((req.user as any)?.id ?? "wizard"),
@@ -714,7 +655,7 @@ export function registerWizardRoutes(app: Express): void {
     }
 
     if (!confirmReason || String(confirmReason).trim().length < 10) {
-      return res.status(400).json({ error: "confirmReason must be at least 10 characters" });
+      return res.status(400).json({ error: "confirmReason must be at least 10 characters", message: "Give a reason of at least 10 letters." });
     }
 
     const actorEmail = (req.user as any)?.email ?? "unknown";

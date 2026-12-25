@@ -1,1257 +1,341 @@
-import { humanErrorMessage } from "@/lib/api-error";
-import { PageTitle } from "@/components/ui/page-header";
-import { useState, useRef, useCallback } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useAuth } from "@/hooks/use-auth";
-import {useRetainedLocalIntent} from "@/hooks/use-retained-local-intent";
-import { apiRequest, getCsrfToken } from "@/lib/queryClient";
-import { useToast } from "@/hooks/use-toast";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Link, useLocation, useSearch } from "wouter";
+import { formatBusinessDateTime, plural } from "@shared/crm-format";
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
+import { CrmDataState, CrmPageHeader } from "@/components/crm/CrmPresentation";
+import { ViewSelect } from "@/components/crm/ViewSelect";
+import { BUTTON, Field } from "@/components/operator/GoLiveControls";
+import { Empty, Heading, LINK, Loaded, Rows } from "@/components/operator/MonitorPanels";
+import { StatusSummary, TechnicalSection, type StatusItem } from "@/components/operator/StatusSummary";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import { Separator } from "@/components/ui/separator";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-} from "@/components/ui/dialog";
-import {
-  CheckCircle2,
-  XCircle,
-  AlertCircle,
-  Loader2,
-  ChevronDown,
-  ChevronUp,
-  FlaskConical,
-  Wifi,
-  User,
-  Mail,
-  MessageSquare,
-  Phone,
-  Voicemail,
-  Layers,
-  FileText,
-  Calendar,
-  ClipboardList,
-  Activity,
-  ToggleLeft,
-  ToggleRight,
-  ExternalLink,
-  Trash2,
-  Play,
-  X as XIcon,
-  Upload,
-  MapPin,
-} from "lucide-react";
 import { Switch } from "@/components/ui/switch";
-
-type StatusDot = "idle" | "loading" | "ok" | "warn" | "error";
-
-function StatusIndicator({ status }: { status: StatusDot }) {
-  if (status === "loading") return <Loader2 className="w-4 h-4 animate-spin text-blue-500" />;
-  if (status === "ok") return <CheckCircle2 className="w-4 h-4 text-green-500" />;
-  if (status === "warn") return <AlertCircle className="w-4 h-4 text-yellow-500" />;
-  if (status === "error") return <XCircle className="w-4 h-4 text-red-500" />;
-  return <div className="w-4 h-4 rounded-full border-2 border-muted-foreground/30" />;
-}
-
-function PhaseCard({
-  phase,
-  title,
-  description,
-  status,
-  children,
-}: {
-  phase: number;
-  title: string;
-  description: string;
-  status: StatusDot;
-  children: React.ReactNode;
-}) {
-  const [open, setOpen] = useState(phase === 1);
-
-  return (
-    <Card className="mb-4" data-testid={`card-phase-${phase}`}>
-      <CardHeader
-        className="cursor-pointer select-none pb-3"
-        onClick={() => setOpen((o) => !o)}
-        data-testid={`header-phase-${phase}`}
-      >
-        <div className="flex items-center gap-3">
-          <div className="flex-shrink-0 w-7 h-7 rounded-full bg-primary/10 text-primary text-xs font-bold flex items-center justify-center">
-            {phase}
-          </div>
-          <div className="flex-1 min-w-0">
-            <CardTitle className="text-base flex items-center gap-2">
-              <StatusIndicator status={status} />
-              {title}
-            </CardTitle>
-            <CardDescription className="mt-0.5 text-xs">{description}</CardDescription>
-          </div>
-          <div className="flex-shrink-0 text-muted-foreground">
-            {open ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-          </div>
-        </div>
-      </CardHeader>
-      {open && <CardContent className="pt-0">{children}</CardContent>}
-    </Card>
-  );
-}
-
-function ConnectivityRow({
-  label,
-  data,
-}: {
-  label: string;
-  data?: { ok: boolean; detail: string; latencyMs?: number; queueMode?: "bullmq_redis" | "legacy_interval_partial" | "unavailable"; configured?: boolean };
-}) {
-  if (!data) return null;
-  return (
-    <div className="flex items-center gap-3 py-2 border-b last:border-0" data-testid={`row-connectivity-${label.toLowerCase()}`}>
-      <StatusIndicator status={data.ok ? "ok" : "warn"} />
-      <span className="font-medium text-sm w-28 shrink-0">{label}</span>
-      <span className="text-sm text-muted-foreground flex-1">{data.detail}</span>
-      {data.latencyMs !== undefined && data.ok && (
-        <span className="text-xs text-muted-foreground shrink-0">{data.latencyMs}ms</span>
-      )}
-      {data.queueMode && data.queueMode !== "bullmq_redis" && (
-        <Badge variant="outline" className="text-yellow-600 border-yellow-400 text-xs shrink-0">{data.queueMode}</Badge>
-      )}
-    </div>
-  );
-}
-
-// ─── Phase 1 ──────────────────────────────────────────────────────────────────
-function Phase1Connectivity() {
-  const { data, isLoading, isError, refetch } = useQuery<{
-    ghl: { ok: boolean; latencyMs: number; detail: string };
-    redis: { ok: boolean; queueMode: "bullmq_redis" | "legacy_interval_partial" | "unavailable"; detail: string };
-    openai: { ok: boolean; detail: string };
-    smtp: { ok: boolean; configured: boolean; detail: string };
-    webhookSecret: { ok: boolean; detail: string };
-  }>({
-    queryKey: ["/api/wizard/connectivity"],
-    staleTime: 30_000,
-    retry: false,
-  });
-
-  const overallStatus: StatusDot = isLoading
-    ? "loading"
-    : isError
-    ? "error"
-    : data
-    ? Object.values(data).every((v: any) => v.ok)
-      ? "ok"
-      : Object.values(data).some((v: any) => v.ok)
-      ? "warn"
-      : "error"
-    : "idle";
-
-  return (
-    <PhaseCard
-      phase={1}
-      title="Connectivity"
-      description="Auto-runs on load — checks GHL, Redis, OpenAI, SMTP, and webhook secret."
-      status={overallStatus}
-    >
-      {isLoading && (
-        <div className="flex items-center gap-2 text-sm text-muted-foreground py-2">
-          <Loader2 className="w-4 h-4 animate-spin" /> Running connectivity checks…
-        </div>
-      )}
-      {isError && (
-        <p className="text-sm text-destructive py-2">Connectivity check failed. Is the server running?</p>
-      )}
-      {data && (
-        <div className="divide-y">
-          <ConnectivityRow label="GHL" data={data.ghl} />
-          <ConnectivityRow label="Redis" data={data.redis} />
-          <ConnectivityRow label="OpenAI" data={data.openai} />
-          <ConnectivityRow label="SMTP" data={data.smtp} />
-          <ConnectivityRow label="Webhook" data={data.webhookSecret} />
-        </div>
-      )}
-      {data?.redis?.queueMode !== "bullmq_redis" && (
-        <div className="mt-3 p-3 rounded-md bg-yellow-50 dark:bg-yellow-950 border border-yellow-200 dark:border-yellow-800 text-sm text-yellow-800 dark:text-yellow-200">
-          ⚠ BullMQ queue mode: {data?.redis?.queueMode}. Set <code className="text-xs bg-yellow-100 dark:bg-yellow-900 px-1 rounded">REDIS_URL</code> to enable durable queues.
-        </div>
-      )}
-      <Button
-        size="sm"
-        variant="outline"
-        className="mt-3"
-        onClick={() => refetch()}
-        disabled={isLoading}
-        data-testid="button-recheck-connectivity"
-      >
-        {isLoading ? <><Loader2 className="w-3 h-3 animate-spin mr-1" />Checking…</> : "Re-check"}
-      </Button>
-    </PhaseCard>
-  );
-}
-
-// ─── Phase 2 ──────────────────────────────────────────────────────────────────
-function Phase2TestContact({
-  testContactId,
-  setTestContactId,
-}: {
-  testContactId: number | null;
-  setTestContactId: (id: number | null) => void;
-}) {
-  const { user } = useAuth();
-  const { toast } = useToast();
-  const [email, setEmail] = useState((user as any)?.email ?? "");
-  const [phone, setPhone] = useState("");
-
-  const createMutation = useMutation({
-    mutationFn: async (body: { email: string; phone?: string }) => {
-      const res = await apiRequest("POST", "/api/wizard/test-contact", body);
-      return res.json();
-    },
-    onSuccess: (data: any) => {
-      setTestContactId(data.contactId);
-      toast({
-        title: data.alreadyExisted ? "Test contact already exists" : "Test contact created",
-        description: `Contact ID: ${data.contactId} — ${data.email}`,
-      });
-    },
-    onError: (err: any) => {
-      toast({ title: "Failed to create test contact", description: err.message, variant: "destructive" });
-    },
-  });
-
-  const deleteMutation = useMutation({
-    mutationFn: (contactId: number) =>
-      apiRequest("DELETE", `/api/wizard/test-contact/${contactId}`),
-    onSuccess: () => {
-      setTestContactId(null);
-      toast({ title: "Test contact archived" });
-    },
-    onError: (err: any) => {
-      toast({ title: "Unable to archive test contact", description: err.message, variant: "destructive" });
-    },
-  });
-
-  const status: StatusDot = testContactId ? "ok" : "idle";
-
-  return (
-    <PhaseCard
-      phase={2}
-      title="Test Contact Setup"
-      description="Create a tagged test contact to use for all live-fire tests below."
-      status={status}
-    >
-      {testContactId ? (
-        <div className="flex items-center gap-3 p-3 rounded-md bg-green-50 dark:bg-green-950 border border-green-200 dark:border-green-800 mb-3">
-          <CheckCircle2 className="w-4 h-4 text-green-600" />
-          <div className="flex-1 text-sm">
-            <span className="font-medium">Test contact active</span>
-            <span className="text-muted-foreground ml-2">ID: {testContactId}</span>
-          </div>
-          <Button
-            size="sm"
-            variant="outline"
-            className="text-destructive border-destructive/30 hover:bg-destructive/5"
-            onClick={() => deleteMutation.mutate(testContactId)}
-            disabled={deleteMutation.isPending}
-            data-testid="button-delete-test-contact"
-          >
-            {deleteMutation.isPending ? <Loader2 className="w-3 h-3 animate-spin" /> : <Trash2 className="w-3 h-3" />}
-            <span className="ml-1">Archive test contact</span>
-          </Button>
-        </div>
-      ) : (
-        <div className="space-y-3 mb-4">
-          <div className="space-y-1">
-            <Label htmlFor="wizard-email" className="text-sm">Email (admin email pre-filled)</Label>
-            <Input
-              id="wizard-email"
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="admin@example.com"
-              data-testid="input-wizard-email"
-            />
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="wizard-phone" className="text-sm">Test phone (optional, for SMS/voice tests)</Label>
-            <Input
-              id="wizard-phone"
-              type="tel"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              placeholder="+15555550100"
-              data-testid="input-wizard-phone"
-            />
-          </div>
-        </div>
-      )}
-
-      {!testContactId && (
-        <Button
-          size="sm"
-          onClick={() => createMutation.mutate({ email, phone: phone || undefined })}
-          disabled={!email || createMutation.isPending}
-          data-testid="button-create-test-contact"
-        >
-          {createMutation.isPending ? <><Loader2 className="w-3 h-3 animate-spin mr-1" />Creating…</> : "Create Test Contact"}
-        </Button>
-      )}
-    </PhaseCard>
-  );
-}
-
-// ─── Phase 3 ──────────────────────────────────────────────────────────────────
-function ChannelTestCard({
-  icon: Icon,
-  label,
-  channel,
-  contactId,
-  flagEnabled,
-  flagName,
-  onResult,
-}: {
-  icon: any;
-  label: string;
-  channel: string;
-  contactId: number | null;
-  flagEnabled: boolean;
-  flagName: string;
-  onResult?: (channel: string, ok: boolean) => void;
-}) {
-  const { toast } = useToast();
-  const [result, setResult] = useState<{ ok: boolean; detail: string; blocked?: boolean } | null>(null);
-
-  const mutation = useMutation({
-    mutationFn: async () => {
-      const res = await apiRequest("POST", `/api/wizard/test-send/${channel}`, { contactId });
-      return res.json();
-    },
-    onSuccess: (data: any) => {
-      setResult(data);
-      onResult?.(channel, !!data.ok);
-      toast({
-        title: data.ok ? `${label} test sent` : `${label} test failed`,
-        description: data.detail || data.reason,
-        variant: data.ok ? "default" : "destructive",
-      });
-    },
-    onError: (err: any) => {
-      setResult({ ok: false, detail: humanErrorMessage(err) });
-      onResult?.(channel, false);
-      toast({ title: "Send error", description: err.message, variant: "destructive" });
-    },
-  });
-
-  const disabled = !contactId || !flagEnabled;
-  const tooltipMsg = !contactId
-    ? "Create a test contact first (Phase 2)"
-    : !flagEnabled
-    ? `${flagName} is off — enable in Phase 6`
-    : "";
-
-  return (
-    <div className="border rounded-lg p-4 space-y-2" data-testid={`card-channel-${channel}`}>
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <Icon className="w-4 h-4 text-muted-foreground" />
-          <span className="font-medium text-sm">{label}</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <Badge
-            variant={flagEnabled ? "default" : "outline"}
-            className={flagEnabled ? "bg-green-100 text-green-800 border-green-300" : "text-muted-foreground"}
-          >
-            {flagEnabled ? "ON" : "OFF"}
-          </Badge>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => mutation.mutate()}
-            disabled={disabled || mutation.isPending}
-            title={tooltipMsg}
-            data-testid={`button-send-${channel}`}
-          >
-            {mutation.isPending ? <Loader2 className="w-3 h-3 animate-spin" /> : <Play className="w-3 h-3" />}
-            <span className="ml-1">Send Test</span>
-          </Button>
-        </div>
-      </div>
-
-      {result && (
-        <div
-          className={`flex items-start gap-2 text-xs p-2 rounded ${
-            result.ok
-              ? "bg-green-50 dark:bg-green-950 text-green-800 dark:text-green-200"
-              : result.blocked
-              ? "bg-yellow-50 dark:bg-yellow-950 text-yellow-800 dark:text-yellow-200"
-              : "bg-red-50 dark:bg-red-950 text-red-800 dark:text-red-200"
-          }`}
-          data-testid={`result-channel-${channel}`}
-        >
-          {result.ok ? <CheckCircle2 className="w-3 h-3 mt-0.5 shrink-0" /> :
-           result.blocked ? <AlertCircle className="w-3 h-3 mt-0.5 shrink-0" /> :
-           <XCircle className="w-3 h-3 mt-0.5 shrink-0" />}
-          <span>{result.detail ?? result.blocked}</span>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function Phase3LiveChannelTests({
-  testContactId,
-  flagStates,
-}: {
-  testContactId: number | null;
-  flagStates: Record<string, { enabled: boolean }>;
-}) {
-  const channels = [
-    { icon: Mail, label: "Email", channel: "email", flagName: "EMAIL", flagEnabled: true },
-    { icon: MessageSquare, label: "SMS", channel: "sms", flagName: "SMS_ENABLED", flagEnabled: flagStates.SMS_ENABLED?.enabled ?? false },
-    { icon: Phone, label: "Voice AI", channel: "voice", flagName: "VOICE_AI_ENABLED", flagEnabled: flagStates.VOICE_AI_ENABLED?.enabled ?? false },
-    { icon: Voicemail, label: "Ringless VM", channel: "voicemail", flagName: "RINGLESS_VM_ENABLED", flagEnabled: flagStates.RINGLESS_VM_ENABLED?.enabled ?? false },
-  ];
-
-  const [channelResults, setChannelResults] = useState<Record<string, boolean | null>>({});
-  const anyOk = Object.values(channelResults).some((v) => v === true);
-  const anyFail = Object.values(channelResults).some((v) => v === false);
-  const status: StatusDot = !testContactId ? "idle" : anyOk ? "ok" : anyFail ? "warn" : "idle";
-
-  return (
-    <PhaseCard
-      phase={3}
-      title="Live Channel Tests"
-      description="Send live test messages to your test contact. Email always available; SMS/voice require their flags to be ON."
-      status={status}
-    >
-      {!testContactId && (
-        <div className="text-sm text-muted-foreground mb-3 p-2 rounded bg-muted/40">
-          ← Create a test contact in Phase 2 first
-        </div>
-      )}
-      <div className="grid gap-3 sm:grid-cols-2">
-        {channels.map((ch) => (
-          <ChannelTestCard
-            key={ch.channel}
-            {...ch}
-            contactId={testContactId}
-            onResult={(channel, ok) => setChannelResults((prev) => ({ ...prev, [channel]: ok }))}
-          />
-        ))}
-      </div>
-    </PhaseCard>
-  );
-}
-
-// ─── Phase 4 ──────────────────────────────────────────────────────────────────
-function Phase4AutomationTests({ testContactId }: { testContactId: number | null }) {
-  const { toast } = useToast();
-  const [enrollmentResult, setEnrollmentResult] = useState<any>(null);
-  const [appResult, setAppResult] = useState<any>(null);
-  const [statementResult, setStatementResult] = useState<any>(null);
-  const [appEmail, setAppEmail] = useState("");
-  const [isDragging, setIsDragging] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
-
-  const sequenceMutation = useMutation({
-    mutationFn: async () => {
-      const res = await apiRequest("POST", "/api/wizard/test-sequence", { contactId: testContactId });
-      return res.json();
-    },
-    onSuccess: (data: any) => {
-      setEnrollmentResult(data);
-      toast({
-        title: data.ok ? "Enrolled in sequence" : "Sequence enrollment failed",
-        description: data.ok ? `Enrolled in "${data.sequenceName}"` : (data.error ?? "Unknown error"),
-        variant: data.ok ? "default" : "destructive",
-      });
-    },
-    onError: (err: any) => toast({ title: "Error", description: err.message, variant: "destructive" }),
-  });
-
-  const cancelEnrollmentMutation = useMutation({
-    mutationFn: (id: number) => apiRequest("DELETE", `/api/wizard/test-sequence/${id}`),
-    onSuccess: () => {
-      setEnrollmentResult(null);
-      toast({ title: "Enrollment cancelled" });
-    },
-    onError: (err: any) => toast({ title: "Error", description: err.message, variant: "destructive" }),
-  });
-
-  const applicationMutation = useMutation({
-    mutationFn: async () => {
-      const res = await apiRequest("POST", "/api/wizard/test-application", { email: appEmail });
-      return res.json();
-    },
-    onSuccess: (data: any) => {
-      setAppResult(data);
-      toast({ title: data.ok ? "Test application created" : "Failed", description: data.ok ? `Deal #${data.dealId} created` : "Error" });
-    },
-    onError: (err: any) => toast({ title: "Error", description: err.message, variant: "destructive" }),
-  });
-
-  const [bookingLinks, setBookingLinks] = useState<any>(null);
-  const [bookingLoading, setBookingLoading] = useState(false);
-
-  const loadBookingLinks = async () => {
-    setBookingLoading(true);
-    try {
-      const res = await fetch("/api/wizard/booking-links", { credentials: "include" });
-      setBookingLinks(await res.json());
-    } catch (err: any) {
-      toast({ title: "Error loading booking links", description: err.message, variant: "destructive" });
-    } finally {
-      setBookingLoading(false);
-    }
-  };
-
-  const analyzeFile = async (file: File) => {
-    const form = new FormData();
-    form.append("file", file);
-    const csrfToken = getCsrfToken();
-    try {
-      const res = await fetch("/api/wizard/test-statement", {
-        method: "POST",
-        credentials: "include",
-        headers: csrfToken ? { "X-CSRF-Token": csrfToken } : {},
-        body: form,
-      });
-      const data = await res.json();
-      setStatementResult(data);
-      toast({ title: "Statement analyzed", description: `${data.processorDetected ?? "Unknown processor"} — ${data.effectiveRate ?? "N/A"}` });
-    } catch (err: any) {
-      toast({ title: "Analysis failed", description: err.message, variant: "destructive" });
-    }
-  };
-
-  const handleDrop = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragging(false);
-    const file = e.dataTransfer.files[0];
-    if (file) analyzeFile(file);
-  }, []);
-
-  const overallStatus: StatusDot =
-    enrollmentResult?.ok || appResult?.ok || statementResult?.processorDetected
-      ? "ok"
-      : "idle";
-
-  return (
-    <PhaseCard
-      phase={4}
-      title="Automation Tests"
-      description="Verify sequence enrollment, AI statement analysis, booking links, and deal creation."
-      status={overallStatus}
-    >
-      {/* 4A: Sequence Enrollment */}
-      <div className="mb-5">
-        <div className="flex items-center gap-2 mb-2">
-          <Layers className="w-4 h-4 text-muted-foreground" />
-          <span className="font-semibold text-sm">4A — Sequence Enrollment</span>
-        </div>
-        {!testContactId && (
-          <p className="text-xs text-muted-foreground mb-2">← Create a test contact in Phase 2 first</p>
-        )}
-        {enrollmentResult?.ok ? (
-          <div className="p-3 rounded-md bg-green-50 dark:bg-green-950 border border-green-200 dark:border-green-800 space-y-2">
-            <div className="flex items-center justify-between">
-              <div className="text-sm font-medium text-green-800 dark:text-green-200">
-                Enrolled in "{enrollmentResult.sequenceName}"
-              </div>
-              <Button
-                size="sm"
-                variant="ghost"
-                className="text-destructive h-7"
-                onClick={() => cancelEnrollmentMutation.mutate(enrollmentResult.enrollmentId)}
-                disabled={cancelEnrollmentMutation.isPending}
-                data-testid="button-cancel-enrollment"
-              >
-                <XIcon className="w-3 h-3 mr-1" />Cancel
-              </Button>
-            </div>
-            <div className="text-xs text-green-700 dark:text-green-300 space-y-1">
-              {enrollmentResult.steps?.slice(0, 3).map((s: any, i: number) => (
-                <div key={i}>
-                  Step {s.stepNumber}: {s.type} — {s.delayHours}h delay{s.subject ? ` — "${s.subject}"` : ""}
-                </div>
-              ))}
-              {enrollmentResult.steps?.length > 3 && (
-                <div>…and {enrollmentResult.steps.length - 3} more steps</div>
-              )}
-            </div>
-          </div>
-        ) : enrollmentResult && !enrollmentResult.ok ? (
-          <div className="p-3 rounded-md bg-yellow-50 dark:bg-yellow-950 border border-yellow-200 dark:border-yellow-800 text-sm text-yellow-800 dark:text-yellow-200 mb-2" data-testid="result-sequence">
-            {enrollmentResult.error}
-          </div>
-        ) : null}
-        <Button
-          size="sm"
-          variant="outline"
-          className="mt-2"
-          onClick={() => sequenceMutation.mutate()}
-          disabled={!testContactId || sequenceMutation.isPending || !!enrollmentResult?.ok}
-          data-testid="button-test-sequence"
-        >
-          {sequenceMutation.isPending ? <><Loader2 className="w-3 h-3 animate-spin mr-1" />Enrolling…</> : "Test Sequence Enrollment"}
-        </Button>
-      </div>
-
-      <Separator className="my-4" />
-
-      {/* 4B: Statement Analysis */}
-      <div className="mb-5">
-        <div className="flex items-center gap-2 mb-2">
-          <FileText className="w-4 h-4 text-muted-foreground" />
-          <span className="font-semibold text-sm">4B — Statement AI Audit</span>
-        </div>
-        <div
-          className={`border-2 border-dashed rounded-lg p-6 text-center transition-colors cursor-pointer ${
-            isDragging ? "border-primary bg-primary/5" : "border-muted-foreground/25 hover:border-primary/50"
-          }`}
-          onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
-          onDragLeave={() => setIsDragging(false)}
-          onDrop={handleDrop}
-          onClick={() => fileRef.current?.click()}
-          data-testid="dropzone-statement"
-        >
-          <Upload className="w-6 h-6 mx-auto mb-2 text-muted-foreground" />
-          <p className="text-sm text-muted-foreground">Drop a PDF statement here or click to browse</p>
-          <p className="text-xs text-muted-foreground mt-1">PDF only — max 5MB</p>
-          <input
-            ref={fileRef}
-            type="file"
-            accept=".pdf"
-            className="hidden"
-            onChange={(e) => { const f = e.target.files?.[0]; if (f) analyzeFile(f); }}
-            data-testid="input-statement-file"
-          />
-        </div>
-        {statementResult && (
-          <div className="mt-3 border rounded-lg overflow-hidden" data-testid="table-statement-result">
-            <table className="w-full text-sm">
-              <tbody>
-                {[
-                  ["Processor", statementResult.processorDetected ?? "N/A"],
-                  ["Effective Rate", statementResult.effectiveRate ?? "N/A"],
-                  ["Monthly Volume", statementResult.monthlyVolume ?? "N/A"],
-                  ["Estimated Savings", statementResult.estimatedSavings ?? "N/A"],
-                  ["Analysis Time", statementResult.durationMs ? `${statementResult.durationMs}ms` : "N/A"],
-                ].map(([label, value]) => (
-                  <tr key={label} className="border-b last:border-0">
-                    <td className="px-3 py-2 font-medium text-muted-foreground w-40">{label}</td>
-                    <td className="px-3 py-2">{value}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-      <Separator className="my-4" />
-
-      {/* 4C: Booking Links */}
-      <div className="mb-5">
-        <div className="flex items-center gap-2 mb-2">
-          <Calendar className="w-4 h-4 text-muted-foreground" />
-          <span className="font-semibold text-sm">4C — Booking Links</span>
-        </div>
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={loadBookingLinks}
-          disabled={bookingLoading}
-          data-testid="button-load-booking-links"
-        >
-          {bookingLoading ? <><Loader2 className="w-3 h-3 animate-spin mr-1" />Loading…</> : "Check Booking Links"}
-        </Button>
-        {bookingLinks && (
-          <div className="mt-3 space-y-2" data-testid="list-booking-links">
-            {bookingLinks.calendars?.map((cal: any) => (
-              <div key={cal.key} className="flex items-center gap-2 text-sm border rounded-md p-2">
-                <CheckCircle2 className="w-3 h-3 text-green-500 shrink-0" />
-                <span className="font-medium w-24 shrink-0">{cal.name}</span>
-                <span className="text-muted-foreground text-xs flex-1 truncate">{cal.calendarId}</span>
-                <a
-                  href={cal.bookingUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-primary hover:underline flex items-center gap-1 shrink-0"
-                  data-testid={`link-booking-${cal.key}`}
-                >
-                  <ExternalLink className="w-3 h-3" /> Open
-                </a>
-              </div>
-            ))}
-            {bookingLinks.unconfigured?.map((key: string) => (
-              <div key={key} className="flex items-center gap-2 text-sm border rounded-md p-2 opacity-50">
-                <XCircle className="w-3 h-3 text-muted-foreground shrink-0" />
-                <span className="text-muted-foreground">{key} — not configured</span>
-              </div>
-            ))}
-            {!bookingLinks.configured && bookingLinks.unconfigured?.length > 0 && (
-              <p className="text-xs text-muted-foreground mt-1">
-                Set <code>GHL_CALENDAR_ID</code> and related env vars to enable booking links.
-              </p>
-            )}
-          </div>
-        )}
-      </div>
-
-      <Separator className="my-4" />
-
-      {/* 4D: Application Test */}
-      <div>
-        <div className="flex items-center gap-2 mb-2">
-          <ClipboardList className="w-4 h-4 text-muted-foreground" />
-          <span className="font-semibold text-sm">4D — Merchant Application Test</span>
-        </div>
-        <div className="flex gap-2 mb-2">
-          <Input
-            type="email"
-            placeholder="test+app@example.com"
-            value={appEmail}
-            onChange={(e) => setAppEmail(e.target.value)}
-            className="flex-1"
-            data-testid="input-app-email"
-          />
-          <Button
-            size="sm"
-            onClick={() => applicationMutation.mutate()}
-            disabled={!appEmail || applicationMutation.isPending}
-            data-testid="button-test-application"
-          >
-            {applicationMutation.isPending ? <Loader2 className="w-3 h-3 animate-spin" /> : "Create Test Deal"}
-          </Button>
-        </div>
-        {appResult?.ok && (
-          <div className="flex items-center gap-2 p-3 rounded-md bg-green-50 dark:bg-green-950 border border-green-200 dark:border-green-800 text-sm text-green-800 dark:text-green-200" data-testid="result-application">
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-            <span>Deal #{appResult.dealId} created</span>
-            <a
-              href={appResult.dealUrl}
-              className="ml-auto text-primary hover:underline flex items-center gap-1 shrink-0"
-              data-testid="link-view-deal"
-            >
-              View deal <ExternalLink className="w-3 h-3" />
-            </a>
-          </div>
-        )}
-      </div>
-    </PhaseCard>
-  );
-}
-
-// ─── Phase 5 ──────────────────────────────────────────────────────────────────
-function Phase5QueueHealth() {
-  const [result, setResult] = useState<any>(null);
-  const [loading, setLoading] = useState(false);
-  const { toast } = useToast();
-
-  const check = async () => {
-    setLoading(true);
-    try {
-      const res = await fetch("/api/wizard/queue-health", { credentials: "include" });
-      const data = await res.json();
-      setResult(data);
-    } catch (err: any) {
-      toast({ title: "Queue health check failed", description: err.message, variant: "destructive" });
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const status: StatusDot = !result
-    ? "idle"
-    : result.queues?.some((q: any) => q.isStale)
-    ? "warn"
-    : "ok";
-
-  return (
-    <PhaseCard
-      phase={5}
-      title="Queue & Cron Health"
-      description="Verify BullMQ workers are running and processing jobs on schedule."
-      status={status}
-    >
-      {result?.queueMode && result.queueMode !== "bullmq_redis" && (
-        <div className="mb-3 p-3 rounded-md bg-yellow-50 dark:bg-yellow-950 border border-yellow-200 dark:border-yellow-800 text-sm text-yellow-800 dark:text-yellow-200">
-          ⚠ BullMQ queue mode: {result.queueMode}. Queue diagnostics do not indicate durable processing.
-        </div>
-      )}
-      {result?.queues && (
-        <div className="overflow-x-auto mb-3">
-          <table className="w-full text-sm" data-testid="table-queue-health">
-            <thead>
-              <tr className="border-b text-xs text-muted-foreground">
-                <th className="text-left py-1 pr-3">Queue</th>
-                <th className="text-left py-1 pr-3">Status</th>
-                <th className="text-left py-1 pr-3">Waiting</th>
-                <th className="text-left py-1 pr-3">Failed</th>
-                <th className="text-left py-1">Last Run</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {result.queues.map((q: any) => (
-                <tr key={q.name} data-testid={`row-queue-${q.name}`}>
-                  <td className="py-2 pr-3 font-mono text-xs">{q.name}</td>
-                  <td className="py-2 pr-3">
-                    {q.isStale ? (
-                      <Badge className="bg-red-100 text-red-800 border-red-300 text-xs">STALE</Badge>
-                    ) : q.paused ? (
-                      <Badge variant="outline" className="text-yellow-600 border-yellow-400 text-xs">PAUSED</Badge>
-                    ) : (
-                      <Badge className="bg-green-100 text-green-800 border-green-300 text-xs">OK</Badge>
-                    )}
-                  </td>
-                  <td className="py-2 pr-3 text-xs">{q.waiting}</td>
-                  <td className="py-2 pr-3 text-xs">{q.failed > 0 ? <span className="text-red-600">{q.failed}</span> : q.failed}</td>
-                  <td className="py-2 text-xs text-muted-foreground">
-                    {q.lastCompletedAt
-                      ? new Date(q.lastCompletedAt).toLocaleString()
-                      : "Never"}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      <Button
-        size="sm"
-        variant="outline"
-        onClick={check}
-        disabled={loading}
-        data-testid="button-check-queue-health"
-      >
-        {loading ? <><Loader2 className="w-3 h-3 animate-spin mr-1" />Checking…</> : <><Activity className="w-3 h-3 mr-1" />Check Queue Health</>}
-      </Button>
-    </PhaseCard>
-  );
-}
-
-// ─── Phase 6 ──────────────────────────────────────────────────────────────────
-const FLAG_METADATA: Record<string, { label: string; impact: string }> = {
-  LEGACY_OUTREACH_ENABLED:    { label: "Legacy Outreach",   impact: "Enables automated cold email sends via sequence worker" },
-  ORCHESTRATOR_ENABLED:       { label: "AI Orchestrator",   impact: "Starts AI SDR autonomous lead scoring + routing" },
-  SMS_ENABLED:                { label: "SMS",               impact: "Enables SMS channel — requires TCPA PEWC consent" },
-  VOICE_AI_ENABLED:           { label: "Voice AI",          impact: "Enables AI voice calls — requires TCPA consent" },
-  RINGLESS_VM_ENABLED:        { label: "Ringless VM",       impact: "Enables ringless voicemail drops" },
-  NIGHTLY_DISCOVERY_ENABLED:  { label: "Nightly Discovery", impact: "Enables nightly Sunbiz/Outscraper lead discovery" },
-  SDR_ENABLED:                { label: "SDR",               impact: "Enables the AI SDR worker to process leads" },
-  FREE_ENRICHMENT_ENABLED:    { label: "Free Enrichment",   impact: "Enables the no-cost JSON-LD/RDAP/contact-page enrichment pipeline required before any paid provider pilot" },
-};
-
-function FlagRow({
-  flagKey,
-  state,
-  onToggle,
-  isAdmin,
-}: {
-  flagKey: string;
-  state: { enabled: boolean; source: string; envVarName: string };
-  onToggle: (flag: string, enabled: boolean, reason: string) => void;
-  isAdmin: boolean;
-}) {
-  const meta = FLAG_METADATA[flagKey] ?? { label: flagKey, impact: "Feature flag" };
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [reason, setReason] = useState("");
-
-  const sourceLabel: Record<string, { text: string; variant: "outline" | "default" | "secondary" }> = {
-    env:         { text: "ENV VAR", variant: "outline" },
-    db_override: { text: "DB OVERRIDE", variant: "default" },
-    default:     { text: "DEFAULT", variant: "secondary" },
-  };
-  const sl = sourceLabel[state.source] ?? { text: state.source, variant: "outline" };
-
-  const handleConfirm = () => {
-    if (reason.trim().length < 10) return;
-    onToggle(flagKey, !state.enabled, reason.trim());
-    setDialogOpen(false);
-    setReason("");
-  };
-
-  return (
-    <div className="flex items-start gap-3 py-3 border-b last:border-0" data-testid={`row-flag-${flagKey}`}>
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="font-medium text-sm">{meta.label}</span>
-          <Badge variant={sl.variant} className="text-xs">{sl.text}</Badge>
-          {state.source === "env" && (
-            <span className="text-xs text-muted-foreground">{state.envVarName}</span>
-          )}
-        </div>
-        <p className="text-xs text-muted-foreground mt-0.5">{meta.impact}</p>
-      </div>
-      <div className="flex items-center gap-2 shrink-0">
-        <Badge
-          className={state.enabled
-            ? "bg-green-100 text-green-800 border-green-300"
-            : "bg-muted text-muted-foreground"}
-        >
-          {state.enabled ? "ENABLED" : "DISABLED"}
-        </Badge>
-        {isAdmin && (
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => setDialogOpen(true)}
-            disabled={state.source === "env"}
-            title={state.source === "env" ? "Set via environment variable — DB override is secondary" : undefined}
-            data-testid={`button-toggle-flag-${flagKey}`}
-            className="h-7 px-2"
-          >
-            {state.enabled ? <ToggleRight className="w-4 h-4 text-green-600" /> : <ToggleLeft className="w-4 h-4 text-muted-foreground" />}
-          </Button>
-        )}
-      </div>
-
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{state.enabled ? "Disable" : "Enable"} {meta.label}?</DialogTitle>
-            <DialogDescription>
-              {meta.impact}. This change is written to the database and takes effect immediately (30s cache).
-              {state.source === "env" && " Note: an environment variable is also set and will take priority."}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-2">
-            <Label htmlFor={`reason-${flagKey}`} className="text-sm font-medium">
-              Reason for this change <span className="text-muted-foreground">(required, min 10 chars)</span>
-            </Label>
-            <Textarea
-              id={`reason-${flagKey}`}
-              placeholder="e.g. Enabling SMS for go-live — PEWC consent verified in audit"
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              rows={3}
-              data-testid="input-flag-reason"
-            />
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
-            <Button
-              variant={state.enabled ? "destructive" : "default"}
-              onClick={handleConfirm}
-              disabled={reason.trim().length < 10}
-              data-testid="button-confirm-flag-toggle"
-            >
-              {state.enabled ? "Disable" : "Enable"} {meta.label}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </div>
-  );
-}
-
-function Phase6GoLive({ flagStates, setFlagStates }: {
-  flagStates: Record<string, { enabled: boolean; source: string; envVarName: string }>;
-  setFlagStates: (s: Record<string, { enabled: boolean; source: string; envVarName: string }>) => void;
-}) {
-  const { user } = useAuth();
-  const isAdmin = (user as any)?.role === "admin";
-  const { toast } = useToast();
-  const queryClient = useQueryClient();
-
-  const [sequences, setSequences] = useState<any[]>([]);
-  const sequenceIntents=useRetainedLocalIntent();
-  const [seqLoading, setSeqLoading] = useState(false);
-
-  const loadSequences = async () => {
-    setSeqLoading(true);
-    try {
-      const res = await fetch("/api/sequences?limit=200", { credentials: "include" });
-      if(!res.ok) throw new Error("Sequence list unavailable. Retry before taking action.");
-      const data = await res.json();
-      const all: any[] = Array.isArray(data) ? data : (data.sequences ?? data.data ?? []);
-      setSequences(all.filter((s: any) => s.name?.startsWith("W6")));
-    } catch (err: any) {
-      toast({ title: "Failed to load sequences", description: err.message, variant: "destructive" });
-    } finally {
-      setSeqLoading(false);
-    }
-  };
-
-  const toggleSequence = async (id: number, currentStatus: string) => {
-    const csrfToken = getCsrfToken();
-    try {
-      const row=sequences.find(row=>row.id===id);
-      if(!row?.version || row.retiredAt) throw new Error("Sequence unavailable or retired. Reload before changing its state.");
-      const res = await fetch(`/api/sequences/${id}/toggle-status`, {
-        method: "PUT",
-        credentials: "include",
-        headers: { "Content-Type": "application/json", ...(csrfToken ? { "X-CSRF-Token": csrfToken } : {}) },
-        body:JSON.stringify(sequenceIntents.payload(`toggle:${id}`,{expectedVersion:row.version})),
-      });
-      if(!res.ok) {
-        const error=await res.json();
-        throw new Error(error.message || "Sequence change not applied");
-      }
-      const updated = await res.json();
-      sequenceIntents.accepted(`toggle:${id}`);
-      setSequences((prev) =>
-        prev.map((s) => (s.id === id ? { ...s, ...updated } : s))
-      );
-      toast({ title: `Sequence ${updated.status === "active" ? "activated" : "paused"}` });
-    } catch (err: any) {
-      toast({ title: "Toggle failed", description: err.message, variant: "destructive" });
-    }
-  };
-
-  const activateAll = async () => {
-    const paused = sequences.filter((s) => s.status !== "active");
-    for (const seq of paused) {
-      await toggleSequence(seq.id, seq.status);
-    }
-    toast({ title: "All W6 sequences activated" });
-  };
-
-  const handleFlagToggle = async (flag: string, enabled: boolean, reason: string) => {
-    const csrfRes = await fetch("/api/csrf-token", { credentials: "include" });
-    const { token } = await csrfRes.json();
-
-    const res = await fetch("/api/wizard/feature-flag", {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json", "X-CSRF-Token": token },
-      body: JSON.stringify({ flag, enabled, confirmReason: reason }),
-    });
-
-    if (!res.ok) {
-      const err = await res.json();
-      toast({ title: "Flag change failed", description: err.error, variant: "destructive" });
-      return;
-    }
-
-    const updated = await res.json();
-    toast({ title: `${flag} ${updated.enabled ? "enabled" : "disabled"} (DB override)` });
-
-    const refetch = await fetch("/api/wizard/feature-flags", { credentials: "include" });
-    if (refetch.ok) setFlagStates(await refetch.json());
-  };
-
-  const status: StatusDot = Object.keys(flagStates).length > 0 ? "warn" : "idle";
-
-  return (
-    <PhaseCard
-      phase={6}
-      title="Go-Live Activation Summary"
-      description="Activate W6 sequences and toggle feature flags with an audit trail."
-      status={status}
-    >
-      {/* 6A: W6 Sequences */}
-      <div className="mb-5">
-        <div className="flex items-center justify-between mb-2">
-          <div className="flex items-center gap-2">
-            <Layers className="w-4 h-4 text-muted-foreground" />
-            <span className="font-semibold text-sm">6A — W6 Sequence Activator</span>
-          </div>
-          <div className="flex gap-2">
-            <Button size="sm" variant="outline" onClick={loadSequences} disabled={seqLoading} data-testid="button-load-sequences">
-              {seqLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : "Load"}
-            </Button>
-            {sequences.length > 0 && (
-              <Button size="sm" onClick={activateAll} data-testid="button-activate-all-sequences">
-                Activate All W6
-              </Button>
-            )}
-          </div>
-        </div>
-        {sequences.length === 0 && !seqLoading && (
-          <p className="text-xs text-muted-foreground">Click Load to fetch W6 sequences.</p>
-        )}
-        {sequences.map((seq) => (
-          <div key={seq.id} className="flex items-center gap-2 py-2 border-b last:border-0" data-testid={`row-sequence-${seq.id}`}>
-            <div className="flex-1 min-w-0">
-              <span className="text-sm font-medium truncate block">{seq.name}</span>
-              <span className="text-xs text-muted-foreground">{seq.stepCount ?? 0} steps</span>
-            </div>
-            <Badge
-              className={seq.status === "active"
-                ? "bg-green-100 text-green-800 border-green-300 text-xs"
-                : "bg-muted text-muted-foreground text-xs"}
-            >
-              {seq.status === "active" ? "Active" : "Paused"}
-            </Badge>
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-7"
-              onClick={() => toggleSequence(seq.id, seq.status)}
-              data-testid={`button-toggle-sequence-${seq.id}`}
-            >
-              {seq.status === "active" ? "Pause" : "Activate"}
-            </Button>
-          </div>
-        ))}
-      </div>
-
-      <Separator className="my-4" />
-
-      {/* 6B: Feature Flags */}
-      <div>
-        <div className="flex items-center gap-2 mb-3">
-          <Activity className="w-4 h-4 text-muted-foreground" />
-          <span className="font-semibold text-sm">6B — Feature Flag Controls</span>
-          {!isAdmin && (
-            <span className="text-xs text-muted-foreground">(read-only for managers — admin required to toggle)</span>
-          )}
-        </div>
-        {Object.entries(flagStates).map(([key, state]) => (
-          <FlagRow
-            key={key}
-            flagKey={key}
-            state={state}
-            onToggle={handleFlagToggle}
-            isAdmin={isAdmin}
-          />
-        ))}
-        {Object.keys(flagStates).length === 0 && (
-          <p className="text-xs text-muted-foreground">Loading feature flags…</p>
-        )}
-      </div>
-
-      <Separator className="my-4" />
-
-      {/* 6C: Field Sales Pilot */}
-      <FieldSalesPilotPanel isAdmin={isAdmin} />
-    </PhaseCard>
-  );
-}
-
-// ─── Field Sales Pilot Panel ──────────────────────────────────────────────────
-function FieldSalesPilotPanel({ isAdmin }: { isAdmin: boolean }) {
-  const { toast } = useToast();
-  const queryClient = useQueryClient();
-  const [togglingId, setTogglingId] = useState<string | null>(null);
-
-  const { data, isLoading } = useQuery<{
-    reps: { id: string; email: string | null; firstName: string | null; lastName: string | null; role: string | null; inPilot: boolean }[];
-    pilotIds: string[];
-  }>({
-    queryKey: ["/api/admin/field-sales-pilot"],
-    staleTime: 30_000,
-  });
-
-  const toggle = async (userId: string, currentlyIn: boolean) => {
-    setTogglingId(userId);
-    try {
-      const csrfToken = getCsrfToken();
-      const res = await fetch(`/api/admin/field-sales-pilot/${userId}`, {
-        method: "PUT",
-        credentials: "include",
-        headers: { "Content-Type": "application/json", ...(csrfToken ? { "X-CSRF-Token": csrfToken } : {}) },
-        body: JSON.stringify({ enabled: !currentlyIn }),
-      });
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.message ?? "Toggle failed");
-      }
-      queryClient.invalidateQueries({ queryKey: ["/api/admin/field-sales-pilot"] });
-      toast({ title: `Rep ${currentlyIn ? "removed from" : "added to"} Field Sales pilot` });
-    } catch (err: any) {
-      toast({ title: "Toggle failed", description: err.message, variant: "destructive" });
-    } finally {
-      setTogglingId(null);
-    }
-  };
-
-  const reps = data?.reps ?? [];
-  const pilotCount = reps.filter((r) => r.inPilot).length;
-
-  return (
-    <div>
-      <div className="flex items-center justify-between mb-3">
-        <div className="flex items-center gap-2">
-          <MapPin className="w-4 h-4 text-muted-foreground" />
-          <span className="font-semibold text-sm">6C — Field Sales Pilot Reps</span>
-          {pilotCount > 0 && (
-            <Badge className="bg-blue-100 text-blue-800 border-blue-300 text-xs">{pilotCount} in pilot</Badge>
-          )}
-        </div>
-        {!isAdmin && (
-          <span className="text-xs text-muted-foreground">admin required to toggle</span>
-        )}
-      </div>
-      <p className="text-xs text-muted-foreground mb-3">
-        Toggle per-rep access to Field Day without a redeploy. Reps in the pilot list can use the
-        Field Sales module when <code className="font-mono">FIELD_SALES_ENABLED</code> is on.
-        Admins and managers always have access regardless of this list.
-      </p>
-      {isLoading && <p className="text-xs text-muted-foreground">Loading reps…</p>}
-      {!isLoading && reps.length === 0 && (
-        <p className="text-xs text-muted-foreground">No rep accounts found.</p>
-      )}
-      {reps.map((rep) => {
-        const name = [rep.firstName, rep.lastName].filter(Boolean).join(" ") || rep.email || rep.id;
-        const isBusy = togglingId === rep.id;
-        return (
-          <div key={rep.id} className="flex items-center gap-3 py-2 border-b last:border-0">
-            <div className="flex-1 min-w-0">
-              <span className="text-sm font-medium truncate block">{name}</span>
-              <span className="text-xs text-muted-foreground">{rep.email ?? rep.id} · {rep.role}</span>
-            </div>
-            {rep.inPilot && (
-              <Badge className="bg-green-100 text-green-800 border-green-300 text-xs shrink-0">Pilot</Badge>
-            )}
-            <Switch
-              checked={rep.inPilot}
-              disabled={!isAdmin || isBusy}
-              onCheckedChange={() => toggle(rep.id, rep.inPilot)}
-              aria-label={`Toggle Field Sales pilot for ${name}`}
-            />
-            {isBusy && <Loader2 className="w-3 h-3 animate-spin shrink-0" />}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-// ─── Main Component ─────────────────────────────────────────────────────────
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
+import { useAuth } from "@/hooks/use-auth";
+import { useCrmQuery } from "@/hooks/use-crm-query";
+import { useRetainedLocalIntent } from "@/hooks/use-retained-local-intent";
+import { useToast } from "@/hooks/use-toast";
+import { apiRequest, getCsrfToken } from "@/lib/queryClient";
+import { requestProblem } from "@/lib/request-problem";
+
+const TABS = [
+  { value: "connections", label: "Connections" },
+  { value: "messages", label: "Test messages" },
+  { value: "automations", label: "Test automations" },
+  { value: "jobs", label: "Background work" },
+  { value: "switches", label: "Switches" },
+] as const;
+type Flags = Record<string, { enabled: boolean; source: string; envVarName: string }>;
+const FLAGS_KEY = ["/api/wizard/feature-flags"];
+
+/** Checks that each part of the CRM works, using a made-up contact. The working pages stay where they are. */
 export default function SetupWizard() {
-  const [testContactId, setTestContactId] = useState<number | null>(null);
-  const [flagStates, setFlagStates] = useState<Record<string, { enabled: boolean; source: string; envVarName: string }>>({});
+  const [, navigate] = useLocation();
+  const asked = new URLSearchParams(useSearch()).get("tab");
+  const tab = TABS.some(t => t.value === asked) ? asked! : "connections";
+  const change = (value: string) => navigate(`/dashboard/setup-wizard?tab=${value}`);
+  const [contact, setContact] = useState<TestContact | null>(null);
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
+  return <div className="space-y-6" data-testid="setup-wizard">
+    <CrmPageHeader title="Setup and tests" description="See what is connected, and try each part with a test contact." titleTestId="text-page-title" />
+    <Tabs value={tab} onValueChange={change} className="space-y-6">
+      <ViewSelect label="Setup section" value={tab} options={TABS} onChange={change} testId="select-setup-tab" />
+      <div className="hidden md:block"><TabsList className="h-auto flex-wrap justify-start gap-1" aria-label="Setup sections">{TABS.map(t => <TabsTrigger key={t.value} value={t.value} data-testid={`tab-setup-${t.value}`}>{t.label}</TabsTrigger>)}</TabsList></div>
+      <TabsContent value="connections"><Connections /></TabsContent>
+      <TabsContent value="messages"><Messages contact={contact} setContact={setContact} /></TabsContent>
+      <TabsContent value="automations"><Automations /></TabsContent>
+      <TabsContent value="jobs"><Jobs /></TabsContent>
+      <TabsContent value="switches"><Switches isAdmin={isAdmin} /></TabsContent>
+    </Tabs>
+  </div>;
+}
 
-  const flagQuery = useQuery<Record<string, { enabled: boolean; source: string; envVarName: string }>>({
-    queryKey: ["/api/wizard/feature-flags"],
-    staleTime: 30_000,
-    retry: false,
+// ── Connections ─────────────────────────────────────────────────────────────────────
+type Check = { ok: boolean; detail: string; configured?: boolean; queueMode?: string };
+type Connectivity = Record<"ghl" | "redis" | "openai" | "smtp" | "webhookSecret", Check>;
+
+function connectionItems(data: Connectivity): StatusItem[] {
+  const { ghl, redis, openai, smtp, webhookSecret } = data;
+  const missing = /not configured|missing/i;
+  return [
+    { id: "ghl", testId: "row-connectivity-ghl", label: "GoHighLevel", tone: ghl.ok ? "ok" : missing.test(ghl.detail) ? "off" : "attention", status: ghl.ok ? "connected" : missing.test(ghl.detail) ? "not connected" : "did not answer", text: ghl.ok ? undefined : "Email, texts and calls go out through GoHighLevel. Your developer adds the access.", href: "/dashboard/settings/ghl", linkLabel: "Open GoHighLevel settings" },
+    { id: "webhook", testId: "row-connectivity-webhook", label: "Updates from GoHighLevel", tone: webhookSecret.ok ? "ok" : ghl.ok ? "attention" : "off", status: webhookSecret.ok ? "checked before they are accepted" : "not set up", text: webhookSecret.ok ? undefined : "The CRM cannot check that an update really came from GoHighLevel. Your developer adds the shared secret." },
+    { id: "redis", testId: "row-connectivity-redis", label: "Background work", tone: redis.ok ? "ok" : redis.queueMode === "unavailable" && /REDIS_URL/.test(redis.detail) ? "off" : "attention", status: redis.ok ? "ready" : /REDIS_URL/.test(redis.detail) ? "not set up here" : "did not answer", text: redis.ok ? undefined : "Work that runs by itself, such as follow-ups and checks, does not run without it." },
+    { id: "openai", testId: "row-connectivity-openai", label: "AI", tone: openai.ok ? "ok" : /key/i.test(openai.detail) ? "attention" : "off", status: openai.ok ? "ready" : /key/i.test(openai.detail) ? "refused the saved access" : "did not answer", text: openai.ok ? undefined : "Statement reading and AI suggestions are not available." },
+    { id: "smtp", testId: "row-connectivity-smtp", label: "Direct email", tone: smtp.ok ? "ok" : "off", status: smtp.ok ? "set up" : "not set up", text: smtp.ok ? undefined : "This is optional. Email goes out through GoHighLevel instead." },
+  ];
+}
+
+function Connections() {
+  const query = useCrmQuery<Connectivity>({ queryKey: ["/api/wizard/connectivity"], staleTime: 30_000 });
+  return <div className="space-y-6">
+    <Loaded query={query} what="the connections">{data => {
+      const items = connectionItems(data), ready = items.filter(i => i.tone === "ok").length;
+      return <>
+        <StatusSummary testId="summary-connectivity" label="Connections" headline={`${ready} of ${items.length} connections ready`} items={items} />
+        <TechnicalSection title="Technical details" testId="technical-connectivity"><Rows>{Object.entries(data).map(([key, check]) => <li key={key} className="px-4 py-2"><span className="font-medium">{key}</span>: <span className="break-words">{check.detail}</span></li>)}</Rows></TechnicalSection>
+      </>;
+    }}</Loaded>
+    <Button variant="outline" className={BUTTON} disabled={query.isFetching} onClick={() => void query.refetch()} data-testid="button-recheck-connectivity">{query.isFetching ? "Checking…" : "Check again"}</Button>
+  </div>;
+}
+
+// ── Test contact and messages ───────────────────────────────────────────────────────
+type TestContact = { id: number; email: string };
+type Answer = { ok: boolean; text: string };
+const Result = ({ answer, testId }: { answer?: Answer; testId: string }) => answer ? <p role="status" className={`text-sm ${answer.ok ? "" : "text-destructive"}`} data-testid={testId}>{answer.text}</p> : null;
+const validEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+
+const CHANNELS = [
+  { channel: "email", label: "Email", button: "Send test email", flag: null },
+  { channel: "sms", label: "Text", button: "Send test text", flag: "SMS_ENABLED" },
+  { channel: "voice", label: "AI call", button: "Start test call", flag: "VOICE_AI_ENABLED" },
+  { channel: "voicemail", label: "Voicemail without ringing", button: "Send test voicemail", flag: "RINGLESS_VM_ENABLED" },
+] as const;
+
+function Messages({ contact, setContact }: { contact: TestContact | null; setContact: (contact: TestContact | null) => void }) {
+  const { user } = useAuth();
+  const { toast } = useToast();
+  const [email, setEmail] = useState(user?.email ?? "");
+  const [phone, setPhone] = useState("");
+  const [problem, setProblem] = useState("");
+  const [archiving, setArchiving] = useState(false);
+  const [answers, setAnswers] = useState<Record<string, Answer>>({});
+  const flags = useCrmQuery<Flags>({ queryKey: FLAGS_KEY, staleTime: 30_000 });
+  const create = useMutation({
+    mutationFn: async () => (await apiRequest("POST", "/api/wizard/test-contact", { email: email.trim(), phone: phone.trim() || undefined })).json() as Promise<{ contactId: number; email: string; alreadyExisted: boolean }>,
+    onSuccess: data => { setContact({ id: data.contactId, email: data.email }); setProblem(""); toast({ title: data.alreadyExisted ? "Using the test contact you already had" : "Test contact created" }); },
+    onError: error => setProblem(requestProblem(error, "The test contact was not created. Try again.")),
   });
-
-  const resolvedFlags = flagQuery.data ?? flagStates;
-
-  const updateFlags = (s: Record<string, { enabled: boolean; source: string; envVarName: string }>) => {
-    setFlagStates(s);
-  };
-
-  return (
-    <div className="max-w-3xl mx-auto py-6 px-4 space-y-2">
-      <div className="flex items-center gap-3 mb-6">
-        <FlaskConical className="w-6 h-6 text-primary" />
-        <div>
-          <PageTitle className="text-xl font-bold">Setup & Activation Wizard</PageTitle>
-          <p className="text-sm text-muted-foreground">
-            Step through each phase to verify your platform is ready for live operations.
-          </p>
+  const archive = useMutation({
+    mutationFn: () => apiRequest("DELETE", `/api/wizard/test-contact/${contact!.id}`),
+    onSuccess: () => { setContact(null); setAnswers({}); setArchiving(false); toast({ title: "Test contact archived" }); },
+    onError: error => toast({ title: requestProblem(error, "The test contact was not archived. Try again."), variant: "destructive" }),
+  });
+  const send = useMutation({
+    mutationFn: async (channel: string) => (await apiRequest("POST", `/api/wizard/test-send/${channel}`, { contactId: contact!.id })).json() as Promise<{ ok: boolean; detail?: string; reason?: string }>,
+    onSuccess: (data, channel) => setAnswers(old => ({ ...old, [channel]: { ok: data.ok, text: data.detail ?? data.reason ?? (data.ok ? "Sent." : "It was not sent.") } })),
+    onError: (error, channel) => setAnswers(old => ({ ...old, [channel]: { ok: false, text: requestProblem(error, "It was not sent. Try again.") } })),
+  });
+  const submit = () => { if (!validEmail(email)) return setProblem("Enter a full email address, such as name@example.com."); create.mutate(); };
+  return <div className="space-y-8">
+    <section aria-label="Test contact" className="space-y-3"><Heading title="1. Test contact">Use your own email and phone. The tests below go to this contact only.</Heading>
+      {contact ? <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card px-4 py-3 text-sm" data-testid="card-test-contact">
+        <p><span className="font-medium">Testing with</span> <Link className={LINK} href={`/dashboard/contacts/${contact.id}`}>{contact.email}</Link></p>
+        <Button variant="outline" className={BUTTON} onClick={() => setArchiving(true)} data-testid="button-delete-test-contact">Archive test contact</Button>
+      </div> : <form className="space-y-4" noValidate onSubmit={event => { event.preventDefault(); submit(); }}>
+        <div className="grid gap-4 md:grid-cols-2">
+          <Field id="wizard-email" label="Email" type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} problem={problem} data-testid="input-wizard-email" />
+          <Field id="wizard-phone" label="Phone (optional)" type="tel" autoComplete="tel" value={phone} onChange={e => setPhone(e.target.value)} hint="Needed for a text, call or voicemail test." data-testid="input-wizard-phone" />
         </div>
-      </div>
+        <Button type="submit" className={BUTTON} disabled={create.isPending} data-testid="button-create-test-contact">{create.isPending ? "Creating…" : "Create test contact"}</Button>
+      </form>}
+    </section>
+    <section aria-label="Test messages" className="space-y-3"><Heading title="2. Test messages">{contact ? `Each button sends one message to ${contact.email}.` : "Create the test contact first."}</Heading>
+      <Rows>{CHANNELS.map(({ channel, label, button, flag }) => {
+        const state = flag ? flags.data?.[flag] : undefined, on = !flag || state?.enabled === true;
+        return <li key={channel} className="space-y-2 px-4 py-3" data-testid={`card-channel-${channel}`}><div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="min-w-0 flex-1 basis-40"><span className="font-medium">{label}</span>{flag && <>: {state ? on ? "on" : "off" : "could not be read"}</>}{flag && state && !on && <span className="block text-muted-foreground">Turned off, so there is nothing to test. An admin can turn it on under Switches.</span>}</p>
+          <Button variant="outline" className={BUTTON} disabled={!contact || !on || send.isPending} onClick={() => send.mutate(channel)} data-testid={`button-send-${channel}`}>{send.isPending && send.variables === channel ? "Sending…" : button}</Button>
+        </div><Result answer={answers[channel]} testId={`result-channel-${channel}`} /></li>;
+      })}</Rows>
+    </section>
+    <ConfirmDialog open={archiving} title="Archive the test contact?" description="It leaves the contact lists. Its history is kept, and you can create a new one any time." confirmLabel="Archive test contact" busy={archive.isPending} onClose={() => setArchiving(false)} onConfirm={() => archive.mutate()} testId="dialog-archive-test-contact" />
+  </div>;
+}
 
-      <Phase1Connectivity />
-      <Phase2TestContact testContactId={testContactId} setTestContactId={setTestContactId} />
-      <Phase3LiveChannelTests testContactId={testContactId} flagStates={resolvedFlags} />
-      <Phase4AutomationTests testContactId={testContactId} />
-      <Phase5QueueHealth />
-      <Phase6GoLive flagStates={flagQuery.data ?? flagStates} setFlagStates={updateFlags} />
-    </div>
-  );
+// ── Automations ─────────────────────────────────────────────────────────────────────
+type SequenceCheck = { ok: boolean; error?: string; active?: boolean; sequenceName?: string; steps?: Array<{ stepNumber: number; type: string; delayHours: number; subject: string | null }> };
+type Statement = { processorDetected?: string | null; effectiveRate?: string | null; monthlyVolume?: string | null; estimatedSavings?: string | null };
+type Booking = { configured: boolean; calendars: Array<{ key: string; name: string; calendarId: string; bookingUrl: string }>; unconfigured: string[] };
+const STEP: Record<string, string> = { email: "Email", sms: "Text", call: "Call", voicemail: "Voicemail", task: "Task", linkedin: "LinkedIn", wait: "Wait" };
+const CALENDARS: Record<string, string> = { GHL_CALENDAR_ID: "Default", GHL_CALENDAR_MEDICAL: "Medical", GHL_CALENDAR_DENTAL: "Dental", GHL_CALENDAR_MEDSPA: "Med spa", GHL_CALENDAR_AUTO: "Auto", GHL_CALENDAR_RESTAURANT: "Restaurant" };
+const wait = (hours: number) => !hours ? "straight away" : hours % 24 === 0 ? `after ${plural(hours / 24, "day")}` : `after ${plural(hours, "hour")}`;
+
+function Automations() {
+  const { toast } = useToast();
+  const [asking, setAsking] = useState(false);
+  const [appEmail, setAppEmail] = useState("");
+  const [appProblem, setAppProblem] = useState("");
+  const [checkBooking, setCheckBooking] = useState(false);
+  const fail = (error: unknown, text: string) => toast({ title: requestProblem(error, text), variant: "destructive" });
+  const sequence = useMutation({ mutationFn: async () => (await apiRequest("POST", "/api/wizard/test-sequence", {})).json() as Promise<SequenceCheck>, onError: error => fail(error, "The sequence could not be checked. Try again.") });
+  const application = useMutation({ mutationFn: async () => (await apiRequest("POST", "/api/wizard/test-application", { email: appEmail.trim() })).json() as Promise<{ ok: boolean; dealId: number; dealUrl: string }>, onSuccess: () => toast({ title: "Test application created" }), onSettled: () => setAsking(false), onError: error => fail(error, "The test application was not created. Try again.") });
+  const statement = useMutation({ mutationFn: async (file: File) => { const form = new FormData(); form.append("file", file); const token = getCsrfToken(), res = await fetch("/api/wizard/test-statement", { method: "POST", credentials: "include", headers: token ? { "X-CSRF-Token": token } : {}, body: form }); if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`); return res.json() as Promise<Statement>; } });
+  const [fileProblem, setFileProblem] = useState("");
+  const pickFile = (file?: File) => {
+    if (!file) return;
+    if (file.type !== "application/pdf") return setFileProblem("Choose a PDF file.");
+    if (file.size > 5 * 1024 * 1024) return setFileProblem("This file is over 5 MB. Choose a smaller one.");
+    setFileProblem(""); statement.mutate(file);
+  };
+  const booking = useCrmQuery<Booking>({ queryKey: ["/api/wizard/booking-links"], enabled: checkBooking });
+  const checked = sequence.data?.ok ? sequence.data : null;
+  return <div className="space-y-8">
+    <section aria-label="Follow-up sequence" className="space-y-3"><Heading title="Follow-up sequence">Shows the messages a new lead would get. Nobody is added and nothing is sent.</Heading>
+      {checked && <div className="space-y-2 rounded-lg border bg-card px-4 py-3 text-sm" data-testid="result-sequence">
+        <p className="font-medium">{checked.sequenceName}: {checked.active ? "on" : "paused"}</p>
+        <ol className="space-y-1 text-muted-foreground">{checked.steps?.map(step => <li key={step.stepNumber}>{STEP[step.type] ?? "Step"} {wait(step.delayHours)}{step.subject ? `: ${step.subject}` : ""}</li>)}</ol>
+      </div>}
+      {sequence.data?.error && <p role="status" className="text-sm" data-testid="result-sequence">{sequence.data.error}</p>}
+      <Button variant="outline" className={BUTTON} disabled={sequence.isPending} onClick={() => sequence.mutate()} data-testid="button-test-sequence">{sequence.isPending ? "Checking…" : "Check the sequence"}</Button>
+    </section>
+    <section aria-label="Statement reading" className="space-y-3"><Heading title="Statement reading">Reads a processing statement with AI. Nothing is saved.</Heading>
+      <div className="space-y-1.5"><Label htmlFor="wizard-statement">Statement, PDF up to 5 MB</Label>
+        <input id="wizard-statement" type="file" accept="application/pdf,.pdf" disabled={statement.isPending} onChange={e => { pickFile(e.target.files?.[0]); e.target.value = ""; }} className="block min-h-11 w-full max-w-md rounded-md border bg-card px-3 py-2 text-base file:mr-3 file:border-0 file:bg-transparent file:font-medium" data-testid="input-statement-file" /></div>
+      {fileProblem && <p role="alert" className="text-sm text-destructive">{fileProblem}</p>}
+      {statement.isPending && <p role="status" className="text-sm">Reading the statement…</p>}
+      {statement.isError && !fileProblem && <p role="alert" className="text-sm text-destructive">{requestProblem(statement.error, "The statement could not be read. AI may not be connected: see Connections.")}</p>}
+      {statement.data && !statement.isPending && (Object.values({ a: statement.data.processorDetected, b: statement.data.effectiveRate, c: statement.data.monthlyVolume }).some(Boolean)
+        ? <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-[12rem_1fr]" data-testid="table-statement-result">{([["Processor", statement.data.processorDetected], ["Effective rate", statement.data.effectiveRate], ["Monthly volume", statement.data.monthlyVolume], ["Estimated savings", statement.data.estimatedSavings]] as const).map(([label, value]) => <div key={label} className="contents"><dt className="text-muted-foreground">{label}</dt><dd>{value || "Not found"}</dd></div>)}</dl>
+        : <p role="status" className="text-sm" data-testid="table-statement-result">Nothing could be read from this file. Try a clearer statement, or check that AI is connected.</p>)}
+    </section>
+    <section aria-label="Booking links" className="space-y-3"><Heading title="Booking links">The calendars people use to book a call.</Heading>
+      {!checkBooking ? <Button variant="outline" className={BUTTON} onClick={() => setCheckBooking(true)} data-testid="button-load-booking-links">Check booking links</Button>
+        : <Loaded query={booking} what="the booking links">{data => <div className="space-y-2" data-testid="list-booking-links">
+          {!data.configured && <p className="text-sm">No booking calendar is set up yet. Your developer adds them from GoHighLevel.</p>}
+          <Rows>{data.calendars.map(cal => <li key={cal.key} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2"><span className="font-medium">{cal.name}</span><a className={LINK} href={cal.bookingUrl} target="_blank" rel="noopener noreferrer" data-testid={`link-booking-${cal.key}`}>Open {cal.name} calendar</a></li>)}
+            {data.unconfigured.map(key => <li key={key} className="flex min-h-11 items-center justify-between gap-2 px-4 py-2"><span>{CALENDARS[key] ?? "Other"}</span><span className="text-muted-foreground">Not set up</span></li>)}</Rows>
+        </div>}</Loaded>}
+    </section>
+    <section aria-label="Merchant application" className="space-y-3"><Heading title="Merchant application">Creates a test contact and a deal, as if someone filled in the website form. Delete both afterwards.</Heading>
+      <form noValidate className="flex flex-wrap items-end gap-3" onSubmit={event => { event.preventDefault(); if (!validEmail(appEmail)) return setAppProblem("Enter a full email address, such as name@example.com."); setAppProblem(""); setAsking(true); }}>
+        <div className="min-w-0 flex-1 basis-60 md:max-w-sm"><Field id="wizard-app-email" label="Email for the test application" type="email" value={appEmail} onChange={e => setAppEmail(e.target.value)} problem={appProblem} data-testid="input-app-email" /></div>
+        <Button type="submit" variant="outline" className={BUTTON} disabled={application.isPending} data-testid="button-test-application">Create test application</Button>
+      </form>
+      {application.data?.ok && <p className="text-sm" data-testid="result-application">Test application created. <Link className={LINK} href={application.data.dealUrl} data-testid="link-view-deal">Open the contact</Link></p>}
+    </section>
+    <ConfirmDialog open={asking} title="Create a test application?" description={`This adds a contact with ${appEmail.trim()} and a new deal in the sales pipeline. They count in reports until you delete them.`} confirmLabel="Create test application" busy={application.isPending} onClose={() => setAsking(false)} onConfirm={() => application.mutate()} testId="dialog-test-application" />
+  </div>;
+}
+
+// ── Background work ─────────────────────────────────────────────────────────────────
+type Queue = { name: string; probeStatus: string; freshnessStatus: string; lastCompletedAt: string | null; isStale: boolean; waiting: number | null; failed: number | null; paused: boolean | null };
+const QUEUES: Array<[string, string]> = [["ghl-sync", "GoHighLevel updates"], ["sequences", "Follow-up sequences"], ["sla-checks", "Overdue work checks"], ["enrichment", "Missing details"], ["digests", "Summary emails"], ["discovery", "Finding new leads"], ["mid-ingestion", "Merchant account imports"]];
+const queueLabel = (name: string) => QUEUES.find(([key]) => name.includes(key))?.[1] ?? "Other work";
+
+function queueItem(queue: Queue): StatusItem {
+  const base = { id: queue.name, testId: `row-queue-${queue.name}`, label: queueLabel(queue.name) };
+  if (queue.probeStatus !== "ok") return { ...base, tone: "unknown", status: "could not be read" };
+  const text = `${queue.lastCompletedAt ? `Last finished ${formatBusinessDateTime(queue.lastCompletedAt)}.` : "No finished job seen yet."} ${queue.waiting ?? "—"} waiting, ${queue.failed ?? "—"} failed.`;
+  if (queue.isStale) return { ...base, tone: "attention", status: "late", text };
+  if (queue.paused) return { ...base, tone: "off", status: "paused", text };
+  if (queue.failed) return { ...base, tone: "attention", status: plural(queue.failed, "failed job"), text, href: "/dashboard/queue-holds", linkLabel: "Open held jobs" };
+  return { ...base, tone: queue.lastCompletedAt ? "ok" : "off", status: queue.lastCompletedAt ? "running" : "nothing done yet", text };
+}
+
+function Jobs() {
+  // The server answers 503 when background work is not running in this copy of the CRM. That is an answer, not a fault.
+  const query = useCrmQuery<{ queues: Queue[]; queueMode: string }>({ queryKey: ["/api/wizard/queue-health"] });
+  const notRunning = query.isError && /^503:/.test(query.error instanceof Error ? query.error.message : "");
+  return <div className="space-y-6">
+    {query.isLoading ? <CrmDataState state="loading" message="Checking background work…" />
+      : notRunning ? <StatusSummary testId="summary-queue-health" label="Background work" headline="Background work is not running here" items={[{ id: "off", label: "Work that runs by itself", tone: "off", status: "off", text: "Follow-ups, checks and updates wait until it is turned on. Your developer turns it on when the CRM goes live." }]} />
+      : <Loaded query={query} what="background work">{data => data.queues.length ? <StatusSummary testId="summary-queue-health" label="Background work" items={data.queues.map(queueItem)} /> : <Empty>There is no background work to show.</Empty>}</Loaded>}
+    <Button variant="outline" className={BUTTON} disabled={query.isFetching} onClick={() => void query.refetch()} data-testid="button-check-queue-health">{query.isFetching ? "Checking…" : "Check again"}</Button>
+  </div>;
+}
+
+// ── Switches ────────────────────────────────────────────────────────────────────────
+const FLAGS: Record<string, [label: string, does: string]> = {
+  LEGACY_OUTREACH_ENABLED: ["Outreach email by sequence", "Follow-up sequences send cold email by themselves."],
+  SDR_ENABLED: ["Lead work by AI", "The AI works through new leads."],
+  ORCHESTRATOR_ENABLED: ["Older planner", "Scores leads and decides the next step by itself."],
+  SMS_ENABLED: ["Automatic texts", "Contacts must have agreed in writing first."],
+  VOICE_AI_ENABLED: ["Automatic calls", "Contacts must have agreed in writing first."],
+  RINGLESS_VM_ENABLED: ["Voicemail without ringing", "Contacts must have agreed in writing first."],
+  NIGHTLY_DISCOVERY_ENABLED: ["Finding new leads at night", "Looks for new businesses every night. Paid searches can cost money."],
+  FREE_ENRICHMENT_ENABLED: ["Free look-up of missing details", "Reads public websites. It costs nothing."],
+  SUNBIZ_ENRICHMENT_ENABLED: ["Florida registry look-up", "Adds details from the Florida business registry."],
+  CALL_ASSIST_ENABLED: ["Call help", "Shows reps suggestions during a call."],
+  FIELD_SALES_ENABLED: ["Field sales", "Opens the field visit pages to the reps in the trial."],
+};
+type Sequence = { id: number; name: string; status: string; version?: number; retiredAt?: string | null; stepCount?: number };
+const SEQUENCES_KEY = ["/api/sequences?limit=200"];
+
+function Switches({ isAdmin }: { isAdmin: boolean }) {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const [changing, setChanging] = useState<string | null>(null);
+  const [reason, setReason] = useState("");
+  const flags = useCrmQuery<Flags>({ queryKey: FLAGS_KEY, staleTime: 30_000 });
+  const state = changing ? flags.data?.[changing] : undefined, label = changing ? FLAGS[changing]?.[0] ?? changing : "";
+  const save = useMutation({
+    mutationFn: async () => (await apiRequest("POST", "/api/wizard/feature-flag", { flag: changing, enabled: !state!.enabled, confirmReason: reason.trim() })).json() as Promise<{ enabled: boolean }>,
+    onSuccess: data => { toast({ title: `${label} turned ${data.enabled ? "on" : "off"}` }); void qc.invalidateQueries({ queryKey: FLAGS_KEY }); setChanging(null); setReason(""); },
+    onError: error => toast({ title: requestProblem(error, "The switch was not changed. Try again."), variant: "destructive" }),
+  });
+  return <div className="space-y-8">
+    <section aria-label="Switches" className="space-y-3"><Heading title="What the CRM may do by itself">{isAdmin ? "Each change is written down with your reason. The outreach pause still applies." : "Only an admin can change these."}</Heading>
+      <Loaded query={flags} what="the switches">{data => <Rows>{Object.entries(data).map(([key, flag]) => {
+        const [name, does] = FLAGS[key] ?? [key, ""], fixed = flag.source === "env";
+        return <li key={key} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3" data-testid={`row-flag-${key}`}>
+          <div className="min-w-0 flex-1 basis-44"><p><span className="font-medium">{name}</span>: {flag.enabled ? "on" : "off"}</p><p className="text-muted-foreground">{does}{fixed && " Set by your developer, so it cannot be changed here."}</p></div>
+          {isAdmin && !fixed && <Button variant="outline" className={BUTTON} onClick={() => { setReason(""); setChanging(key); }} aria-label={`Turn ${flag.enabled ? "off" : "on"} ${name}`} data-testid={`button-toggle-flag-${key}`}>{flag.enabled ? "Turn off" : "Turn on"}</Button>}
+        </li>;
+      })}</Rows>}</Loaded>
+    </section>
+    <SequenceSwitches />
+    <FieldTrial isAdmin={isAdmin} />
+    <ConfirmDialog open={!!changing && !!state} title={`Turn ${state?.enabled ? "off" : "on"}: ${label}?`} description={`${changing ? FLAGS[changing]?.[1] ?? "" : ""} The change starts within a minute.`} destructive={state?.enabled} confirmLabel={state?.enabled ? "Turn off" : "Turn on"} busy={save.isPending} disabled={reason.trim().length < 10} onClose={() => setChanging(null)} onConfirm={() => save.mutate()} testId="dialog-flag">
+      <div className="space-y-1.5"><Label htmlFor="flag-reason">Why are you changing this?</Label><Textarea id="flag-reason" className="text-base" rows={3} value={reason} onChange={e => setReason(e.target.value)} aria-describedby="flag-reason-note" data-testid="input-flag-reason" /><p id="flag-reason-note" className="text-sm text-muted-foreground">At least 10 letters. It is kept in the audit log.</p></div>
+    </ConfirmDialog>
+  </div>;
+}
+
+/** The sequences prepared for going live. Their names all start with W6 on the server. */
+function SequenceSwitches() {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const intents = useRetainedLocalIntent();
+  const [asking, setAsking] = useState<Sequence[] | null>(null);
+  const query = useCrmQuery<Sequence[] | { sequences?: Sequence[]; data?: Sequence[] }>({ queryKey: SEQUENCES_KEY });
+  const rows = (Array.isArray(query.data) ? query.data : query.data?.sequences ?? query.data?.data ?? []).filter(s => s.name?.startsWith("W6") && !s.retiredAt);
+  const change = useMutation({
+    mutationFn: async (list: Sequence[]) => {
+      let done = 0;
+      for (const row of list) {
+        if (!row.version) throw new Error("This sequence changed. Refresh the page and try again.");
+        await apiRequest("PUT", `/api/sequences/${row.id}/toggle-status`, intents.payload(`toggle:${row.id}`, { expectedVersion: row.version }));
+        intents.accepted(`toggle:${row.id}`); done += 1;
+      }
+      return done;
+    },
+    onSuccess: (done, list) => toast({ title: list.length > 1 ? `${plural(done, "sequence")} turned on` : list[0].status === "active" ? "Sequence paused" : "Sequence turned on" }),
+    onError: error => toast({ title: requestProblem(error, "The change was not made. Check the list and try again."), variant: "destructive" }),
+    onSettled: () => { setAsking(null); void qc.invalidateQueries({ queryKey: SEQUENCES_KEY }); },
+  });
+  const paused = rows.filter(row => row.status !== "active"), one = asking?.length === 1 ? asking[0] : null, pausing = one?.status === "active";
+  return <section aria-label="Go-live sequences" className="space-y-3">
+    <Heading title="Go-live sequences" action={paused.length > 1 ? <Button variant="outline" className={BUTTON} onClick={() => setAsking(paused)} data-testid="button-activate-all-sequences">Turn on all {paused.length}</Button> : undefined}>The follow-up sequences prepared for launch.</Heading>
+    <Loaded query={query} what="the sequences">{() => rows.length ? <Rows>{rows.map(row => <li key={row.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3" data-testid={`row-sequence-${row.id}`}>
+      <p className="min-w-0 flex-1 basis-44"><span className="font-medium">{row.name.replace(/^W6\s*[—:-]?\s*/, "")}</span>: {row.status === "active" ? "on" : "paused"}{typeof row.stepCount === "number" && <span className="block text-muted-foreground">{plural(row.stepCount, "step")}</span>}</p>
+      <Button variant="outline" className={BUTTON} disabled={change.isPending} onClick={() => setAsking([row])} data-testid={`button-toggle-sequence-${row.id}`}>{row.status === "active" ? "Pause" : "Turn on"}</Button></li>)}</Rows>
+      : <Empty>No go-live sequences to show. You see the ones you may change; the others are under Marketing.</Empty>}</Loaded>
+    <ConfirmDialog open={!!asking} title={pausing ? "Pause this sequence?" : one ? "Turn on this sequence?" : `Turn on ${plural(asking?.length ?? 0, "sequence")}?`} description={pausing ? "People in it stop getting messages until you turn it on again." : "People in it get its messages whenever outreach is on."} confirmLabel={pausing ? "Pause sequence" : one ? "Turn on sequence" : "Turn on sequences"} busy={change.isPending} onClose={() => setAsking(null)} onConfirm={() => change.mutate(asking!)} testId="dialog-sequence-switch" />
+  </section>;
+}
+
+type Rep = { id: string; email: string | null; firstName: string | null; lastName: string | null; role: string | null; inPilot: boolean };
+const TRIAL_KEY = ["/api/admin/field-sales-pilot"];
+const ROLE: Record<string, string> = { admin: "Admin", manager: "Manager", agent: "Rep" };
+function FieldTrial({ isAdmin }: { isAdmin: boolean }) {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const query = useCrmQuery<{ reps: Rep[] }>({ queryKey: TRIAL_KEY, staleTime: 30_000 });
+  const change = useMutation({
+    mutationFn: (rep: Rep) => apiRequest("PUT", `/api/admin/field-sales-pilot/${rep.id}`, { enabled: !rep.inPilot }),
+    onSuccess: (_, rep) => { void qc.invalidateQueries({ queryKey: TRIAL_KEY }); toast({ title: rep.inPilot ? "Removed from the field sales trial" : "Added to the field sales trial" }); },
+    onError: error => toast({ title: requestProblem(error, "The change was not saved. Try again."), variant: "destructive" }),
+  });
+  return <section aria-label="Field sales trial" className="space-y-3"><Heading title="Field sales trial">Reps in the trial can use the field visit pages while Field sales is on. Admins and managers always can.{!isAdmin && " Only an admin can change this list."}</Heading>
+    <Loaded query={query} what="the reps">{data => data.reps.length ? <Rows>{data.reps.map(rep => {
+      const name = [rep.firstName, rep.lastName].filter(Boolean).join(" ") || rep.email || "No name";
+      return <li key={rep.id}><label className="flex min-h-14 items-center justify-between gap-3 px-4 py-2"><span className="min-w-0"><span className="block font-medium">{name}</span><span className="block break-words text-muted-foreground">{[rep.email, ROLE[rep.role ?? ""]].filter(Boolean).join(", ")}</span></span>
+        <Switch checked={rep.inPilot} disabled={!isAdmin || change.isPending} onCheckedChange={() => change.mutate(rep)} aria-label={`${name} is in the field sales trial`} /></label></li>;
+    })}</Rows> : <Empty>There are no rep accounts yet.</Empty>}</Loaded>
+  </section>;
 }
