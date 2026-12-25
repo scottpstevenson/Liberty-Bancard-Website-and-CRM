@@ -9,7 +9,7 @@ import {runCanonicalTransaction,boundCanonicalWriteTransaction} from "./canonica
 import {captureRecoveryFailure,safeDatabaseFailure} from "../lib/lock-trace";
 import {CanonicalImportRecoveryFailure,isRecoverableImportRowFailure} from "./canonical-import-recovery-outcomes";
 import {startAutomaticImportLockCapture} from "./primary-lock-capture";
-import {canonicalRecoverableImportAccountingSql,CANONICAL_IMPORT_FULFILLMENT_QUALIFICATION_VERSION} from "./canonical-import-recovery-contract";
+import {canonicalRecoverableImportAccountingSql,itemReceiptsSql,CANONICAL_IMPORT_FULFILLMENT_QUALIFICATION_VERSION} from "./canonical-import-recovery-contract";
 import {retainedResolvedIdentitySql,verifyProviderImportIdentity,
   loadProviderImportIdentity,hasBridgeEvidenceNativeGuard} from "./provider-import-identity";
 export type RecoveryWorkClass="ordinary"|"legacy"|"hold";
@@ -81,8 +81,8 @@ export function canonicalImportRecoveryClaimSql(preferred:RecoveryWorkClass="ord
         OR (item.state='running' AND item.current_provider='canonical_local_import'
            AND item.lease_expires_at<=clock_timestamp())
          OR (item.state='completed' AND item.terminal_code='CANONICAL_LOCAL_IMPORT_FULFILLED'
-            AND (${!!replay}::boolean OR NOT EXISTS (SELECT 1 FROM audit_logs fulfillment
-             WHERE fulfillment.entity_type='cro03_enrichment_item' AND fulfillment.entity_key=item.id::text
+            AND (${!!replay}::boolean OR NOT EXISTS (SELECT 1 FROM ${itemReceiptsSql()} fulfillment
+             WHERE fulfillment.entity_type='cro03_enrichment_item'
                AND fulfillment.action='canonical_import_row_fulfilled'
                 AND fulfillment.details->>'qualificationVersion'=${CANONICAL_IMPORT_FULFILLMENT_QUALIFICATION_VERSION}))))
       AND (${!!replay}::boolean OR item.next_attempt_at<=clock_timestamp())
