@@ -48,7 +48,6 @@ const enrollmentMutationCounts: Record<string, number> = {
   "server/routes/campaigns.ts": 2,
   "server/routes/contacts.ts": 1,
   "server/routes/deals.ts": 1,
-  "server/routes/wizard.ts": 1,
   "server/services/abandoned-statement-worker.ts": 1,
   "server/services/bulk-enrollment-job.ts": 1,
   "server/services/canonical-recipient-preparation.ts": 1,
