@@ -137,14 +137,14 @@ export function LeadQueuePanel() {
             <StatCard
               title="Overdue"
               value={data.overdueHighScoreCount}
-              sub={`Score ${data.threshold} or more, not contacted in ${formatDurationMinutes(data.slaMins)}`}
+              sub="Past their reply deadline"
               icon={AlertTriangle}
               urgent={data.overdueHighScoreCount > 0}
             />
             <StatCard
               title="No next action"
               value={data.stalledLeadsCount}
-              sub={`Score ${data.threshold} or more`}
+              sub="Has a reply deadline, but no suggested step"
               icon={CheckCircle2}
               urgent={data.stalledLeadsCount > 0}
             />
@@ -165,7 +165,6 @@ export function LeadQueuePanel() {
                     <thead>
                       <tr className="border-b text-muted-foreground text-xs">
                         <th className="text-left px-4 py-2 font-medium">Contact</th>
-                        <th className="text-left px-4 py-2 font-medium">Score</th>
                         <th className="text-left px-4 py-2 font-medium">Owner</th>
                         <th className="text-left px-4 py-2 font-medium">Overdue by</th>
                         <th className="text-left px-4 py-2 font-medium">Was due</th>
@@ -182,14 +181,6 @@ export function LeadQueuePanel() {
                               {lead.name || lead.email}
                             </DashboardLink>
                             <div className="text-xs text-muted-foreground">{lead.email}</div>
-                          </td>
-                          <td className="px-4 py-2">
-                            <Badge
-                              variant={lead.leadScore >= 70 ? "destructive" : "secondary"}
-                              className="text-xs"
-                            >
-                              {lead.leadScore}
-                            </Badge>
                           </td>
                           <td className="px-4 py-2 text-sm">
                             {lead.assignedTo ?? <span className="text-muted-foreground">No owner</span>}
@@ -213,13 +204,13 @@ export function LeadQueuePanel() {
             <Card>
               <CardContent className="py-6 text-center text-muted-foreground text-sm">
                 <CheckCircle2 className="w-5 h-5 mx-auto mb-2 text-green-500" />
-                No overdue leads. No lead that scores {data.threshold} or more has waited over {formatDurationMinutes(data.slaMins)} without contact.
+                No overdue leads. Nobody is past their reply deadline.
               </CardContent>
             </Card>
           )}
 
           <p className="text-xs text-muted-foreground text-right">
-            Updated {formatBusinessDateTime(data.asOf)}
+            Reply deadline: {formatDurationMinutes(data.slaMins)}. Updated {formatBusinessDateTime(data.asOf)}
           </p>
         </>
       ) : null}

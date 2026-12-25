@@ -42,7 +42,7 @@ export async function runDeadlineChecks(pool:Pool,leadScoreThreshold=Number.pars
    tickets:await late('tickets','x.sla_deadline',"crm_work_is_active('ticket',x.id) AND x.resolved_at IS NULL AND coalesce(x.status,'') NOT IN('Resolved','Closed')"),
    conversations:await late('inbox_items','x.sla_due_at',"coalesce(x.status,'new')<>'resolved' AND EXISTS(SELECT 1 FROM contacts c WHERE c.id=x.contact_id AND c.archived_at IS NULL AND c.record_class='production')"),
    chargebacks:await late('chargebacks','x.response_deadline',"x.status NOT IN('Won','Lost')"),
-   leads:await late('contacts','x.next_sla_due_at',"x.archived_at IS NULL AND x.record_class='production' AND x.lead_score>=$1",[leadScoreThreshold]),effects:'record_only'};
+   leads:await late('contacts','x.next_sla_due_at',"x.archived_at IS NULL AND x.record_class='production'",[]),effects:'record_only'};
   const {rows:[runs]}=await client.query(`SELECT count(*) FILTER(WHERE status='waiting')::int AS waiting,
     count(*) FILTER(WHERE status='waiting' AND next_run_at<=(now() AT TIME ZONE 'UTC'))::int AS due,
     min(next_run_at) FILTER(WHERE status='waiting' AND next_run_at<=(now() AT TIME ZONE 'UTC')) AT TIME ZONE 'UTC' AS oldest,

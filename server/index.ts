@@ -634,15 +634,7 @@ app.use((req, _res, next) => {
         // Continue with non-outbound startup (routes, seeds, etc.)
       }
 
-      if (!certificationDenyMode && _bgProfileAllowsNonBullmqWork && process.env.NODE_ENV === "production") {
-        const { pool } = await import("./db");
-        const { saveDirectory } = await import("./services/crm-directory");
-        // The crm-directory-refresh job calls the same function; its advisory lock and 6-hour check keep one refresh.
-        const checkInventory = () => void saveDirectory(pool,true).catch(error =>
-          console.error("Merchant refresh failed",error.code));
-        setInterval(checkInventory, 15*60_000).unref();
-        setTimeout(checkInventory, 120_000).unref();
-      }
+      // Saved directory refresh is owned exclusively by the crm-directory-refresh BullMQ capability.
 
       // BullMQ durable job queue — replaces setInterval workers for GHL sync,
       // SLA checks, sequence processing, enrichment, discovery, and digests.

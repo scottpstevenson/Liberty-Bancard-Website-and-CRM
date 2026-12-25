@@ -1,3 +1,5 @@
+import { plainLabel } from "@/lib/plain-label";
+
 /**
  * Plain wording for the Directory list. The saved list stores short codes for how a contact was matched and whether it can
  * be used; this file is the only place they turn into words, so a code is never shown to a person.
@@ -66,3 +68,22 @@ export function directoryHref(row: Pick<DirectoryRow, "kind" | "source_id">): st
 }
 export const directoryName = (row: DirectoryRow) =>
   (row.kind === "business" ? row.label : row.person || row.company || row.label)?.trim() || "Unnamed record";
+
+const ACTIONS: Record<string, string> = {
+  respond: "Respond now", follow_up: "Follow up", scheduled: "Scheduled", ready: "Ready for review",
+  research: "Needs research", hold: "On hold", pending: "Not worked out yet",
+};
+/** The next step for a contact or business, as the saved list stores it. */
+export const nextActionLabel = (action: string | null | undefined) => ACTIONS[action ?? ""] ?? plainLabel(action);
+
+const ACTION_REASONS: Record<string, string> = {
+  statement_upload: "Sent a statement", general_inquiry: "Asked a question on the website", equipment_inquiry: "Asked about equipment",
+  meta_lead: "Answered a Facebook or Instagram ad", "Sales inbox reply": "Replied to a sales email", "Open task": "Has an open task",
+  "Awaiting directory refresh": "Worked out at the next nightly update", "Identity or eligibility review": "Check who this is, and whether they can be contacted",
+  "Verified affiliation and recently validated email": "Business confirmed, and the email was checked recently",
+  "Verified affiliation and direct phone": "Business confirmed, with a direct phone number",
+  "Verify business affiliation": "Confirm which business they belong to", "Confirm a usable contact channel": "Find a working email or phone number",
+};
+/** Why that is the next step. Reasons for a hold use the same words as the Directory list. */
+export const nextActionReason = (reason: string | null | undefined) =>
+  !reason ? "Update the priorities to see the next step" : ACTION_REASONS[reason] ?? STATUS[reason]?.[0] ?? plainLabel(reason);

@@ -1,5 +1,7 @@
+import {noWork,openWork} from "./sales-priority";
 import { createAffiliations } from "./crm-affiliations";
 import { createMerchants } from "./merchant-opportunities";
+import {syntheticQaIdentitySql} from "../../shared/synthetic-qa-identity";
 // Versioned, additive migration. Only an explicit admin action builds this snapshot.
 export const createDirectory = String.raw`
 CREATE MATERIALIZED VIEW public.crm_directory_v2 AS
@@ -15,7 +17,8 @@ with registry as materialized (
  group by a.business_id
 ), people as materialized (select c.id,c.business_id,c.record_class,c.archived_at is not null archived,
  (c.archived_at is null
- and c.record_class='production') live,
+ and c.record_class='production' and not ${syntheticQaIdentitySql("c")}
+ and not exists(select 1 from staff_test_records t where t.source_kind='contact' and t.source_id=c.id::text)) live,
  nullif(lower(trim(c.address)),'') street,
  nullif(lower(trim(c.city)),'') town,
  nullif(regexp_replace(regexp_replace(lower(trim(website)),'^(https?://)?(www[.])?',''),'[/:?#].*$',''),'') site,
@@ -65,7 +68,7 @@ locations as materialized (
  from biz
 ),
 addresses as (
- select nm,site,st,town,street,min(root) candidate,count(distinct root) variants
+ select nm,site,st,town,street,min(root) candidate,count(distinct root) variants,bool_or(restricted) restricted
  from locations where real_row and street ~ '[0-9]' and length(nm)>=3 and site like '%.%' and st<>''
  group by 1,2,3,4,5
 ),
@@ -80,25 +83,33 @@ local_keys as materialized (
  group by 1,2,3
 ),
 matches as materialized (
- select f.*,b.root existing,a.candidate,coalesce(g.suggestion,l.root) suggestion,l.root local_id,
+ select f.*,b.root existing,a.candidate,coalesce(b.root,g.suggestion,l.root) suggestion,l.root local_id,
+ coalesce(v.decision='verified' and v.business_id=f.business_id,false) verified_link,
  case when not live or live is null then 'excluded'
- when business_id is not null and (b.root is null or b.site<>f.site or
-    (a.variants=1 and a.candidate<>b.root) or b.street<>f.street or b.town<>f.town or b.st<>f.st) then 'conflict'
- when b.root is not null then 'existing'
  when pending.contact_id is not null then 'ambiguous'
- when l.restricted then 'conflict'
+ when v.contact_id is not null and (v.decision is distinct from 'verified' or v.business_id is distinct from f.business_id) then 'conflict'
+ when f.business_id is not null and (b.root is null or b.restricted
+    or (b.site is not null and f.site is not null and b.site<>f.site)
+    or (a.variants=1 and a.candidate<>b.root)
+    or (b.street is not null and f.street is not null and b.street<>f.street)
+    or (b.town is not null and f.town is not null and b.town<>f.town)
+    or (b.st is not null and f.st is not null and b.st<>f.st)) then 'conflict'
+ when b.root is not null and v.decision='verified' then 'existing'
+ when b.root is not null and (b.site is null or f.site is null or b.street is null or f.street is null
+    or b.town is null or f.town is null or b.st is null or f.st is null) then 'review'
+ when b.root is not null then 'existing'
+ when l.restricted or a.restricted then 'conflict'
  when a.variants=1 then 'exact location'
  when g.branches>1 then 'ambiguous'
  when l.root is not null and (l.site<>f.site or
  (l.street is not null and f.street is not null and
  regexp_replace(l.street,'[^a-z0-9]','','g')<>regexp_replace(f.street,'[^a-z0-9]','','g'))) then 'conflict'
- when l.root is not null and
- ((l.street ~ '[0-9]' and length(l.street)>=6 and l.street !~ '^p[. ]*o[. ]*box'
- and regexp_replace(l.street,'[^a-z0-9]','','g')=regexp_replace(f.street,'[^a-z0-9]','','g'))
- or (l.site=f.site and f.aligned and g.branches=1)) then 'corroborated'
+ when l.root is not null and l.street ~ '[0-9]' and length(l.street)>=6 and l.street !~ '^p[. ]*o[. ]*box'
+ and regexp_replace(l.street,'[^a-z0-9]','','g')=regexp_replace(f.street,'[^a-z0-9]','','g') then 'corroborated'
  when g.branches=1 or l.root is not null then 'review'
  else 'unlinked' end decision
  from facts f left join locations b on b.id=f.business_id and b.real_row
+ left join contact_business_link_decisions v on v.contact_id=f.id and v.superseded_at is null
  left join local_keys lk on (lk.nm,lk.st,lk.town)=(f.nm,f.st,f.town)
  left join locations l on l.id=lk.local_id and lk.branches=1
  left join (select distinct contact_id from contact_business_link_dispositions where outcome='awaiting_review') pending on pending.contact_id=f.id
@@ -145,20 +156,24 @@ select 'contact'::text kind,id source_id,record_class,archived,live,root represe
  reason='reviewable' and org_rank=1 company_pick,reason='reviewable' and site_rank=1 site_pick,
  case when reason='reviewable' and org_rank=1 then id end primary_contact,
  case when live and repeats>1 then address_group end shared_email_group,
- 2 rule_version,transaction_timestamp() scored_at,null::text registry_vertical
+ 4 rule_version,transaction_timestamp() scored_at,null::text registry_vertical,business_id direct_business_id,
+ decision in ('exact location','corroborated') or (decision='existing' and verified_link) location_verified
 from ranked
 union all
 select 'business',id,record_class,false,real_row,root,'business:'||root,root,null,
  case when root=id then 'distinct' else 'same location' end,
  case when not real_row then 'excluded' when contact is null then 'no reviewable contact' else 'has primary' end,
- coalesce(best_score,0),null,null,null,false,false,contact,null,2,transaction_timestamp(),registry_vertical
+ coalesce(best_score,0),null,null,null,false,false,contact,null,4,transaction_timestamp(),registry_vertical,null::integer,false
 from locations left join best on company_id=root
 `;
 
 import type { Pool } from "pg";
+import {directoryFreshness,DIRECTORY_STATE_KEY,DIRECTORY_DEFINITION_VERSION,DIRECTORY_REFRESH_MS} from "./directory-snapshot-status";
 
 export async function saveDirectory(pool: Pool, scheduled=false) {
   const client = await pool.connect();
+  const attemptAt = new Date().toISOString();
+  let ownsRefresh = false;
   try {
     await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ");
     await client.query("SET LOCAL statement_timeout = '300s'");
@@ -166,11 +181,22 @@ export async function saveDirectory(pool: Pool, scheduled=false) {
     const { rows: [state] } = await client.query(
       "SELECT pg_try_advisory_xact_lock(261222, 912) AS acquired, to_regclass('public.crm_directory_v2') AS saved, to_regclass('public.merchant_opportunities_v2') AS merchants"
     );
-    if (!state.acquired || (scheduled && (!state.merchants || (await client.query(
-      "select 1 from public.merchant_opportunities_v2 where saved_at>now()-interval '6 hours' limit 1"
-    )).rowCount))) {
+    if (!state.acquired) { await client.query("ROLLBACK"); return false; }
+    ownsRefresh = true;
+    const freshness = await directoryFreshness(client);
+    if (scheduled && (freshness.state === 'never_built' || freshness.state === 'failed'
+      || (freshness.state === 'current' && freshness.ageMs !== null && freshness.ageMs < DIRECTORY_REFRESH_MS))) {
       await client.query("ROLLBACK");
       return false;
+    }
+    // REFRESH retains installed SQL. Replace the dependency set only when the version changes,
+    // in this same transaction: a failure leaves the complete previous generation intact.
+    if (!freshness.definitionCurrent) {
+      await client.query("DROP MATERIALIZED VIEW IF EXISTS public.merchant_opportunities_v2");
+      await client.query("DROP MATERIALIZED VIEW IF EXISTS public.crm_affiliations_v1");
+      await client.query("DROP MATERIALIZED VIEW IF EXISTS public.crm_directory_v2");
+      state.saved = null;
+      state.merchants = null;
     }
     if (state.saved) {
       await client.query("REFRESH MATERIALIZED VIEW CONCURRENTLY public.crm_directory_v2");
@@ -187,7 +213,9 @@ export async function saveDirectory(pool: Pool, scheduled=false) {
     if (state.merchants) {
       await client.query("REFRESH MATERIALIZED VIEW CONCURRENTLY public.merchant_opportunities_v2");
     } else {
-      await client.query(createMerchants);
+      const {rows:[deps]}=await client.query("select to_regclass('public.tasks') tasks,to_regclass('public.crm_intake_accountability') intake");
+      if(Boolean(deps.tasks)!==Boolean(deps.intake)) throw new Error("Incomplete work sources");
+      await client.query(deps.tasks ? createMerchants.replace(noWork,openWork).replace("/*owner*/null::text","c.assigned_to") : createMerchants);
       await client.query("CREATE UNIQUE INDEX merchant_sources_v2 ON public.merchant_opportunities_v2(kind,source_id)");
       await client.query("CREATE UNIQUE INDEX merchant_picks_v2 ON public.merchant_opportunities_v2(host) WHERE pick");
       await client.query("CREATE INDEX merchant_saved_v2 ON public.merchant_opportunities_v2(saved_at)");
@@ -201,10 +229,31 @@ export async function saveDirectory(pool: Pool, scheduled=false) {
         and count(*) filter(where score is null or score not between 0 and 100)=0 as complete
       FROM public.crm_directory_v2`);
     if (!check.complete) throw new Error("Incomplete CRM snapshot");
+    const {rows:[keys]}=await client.query(`select
+      not exists ((select 'contact' kind,id source_id from contacts union all select 'business',id from businesses)
+        except select kind,source_id from public.crm_directory_v2)
+      and not exists (select source_id from public.crm_directory_v2 where kind='contact'
+        except select contact_id from public.crm_affiliations_v1)
+      and not exists (select kind,source_id from public.crm_directory_v2
+        except select kind,source_id from public.merchant_opportunities_v2) complete`);
+    if (!keys.complete) throw new Error("Incomplete CRM snapshot keys");
+    await client.query(`insert into system_settings(key,value,updated_at) values($1,
+      jsonb_build_object('definitionVersion',$2::int,'lastAttemptAt',$3::text,'lastSuccessAt',transaction_timestamp()),now())
+      on conflict(key) do update set value=excluded.value,updated_at=now()`,
+      [DIRECTORY_STATE_KEY,DIRECTORY_DEFINITION_VERSION,attemptAt]);
     await client.query("COMMIT");
     return true;
   } catch (error) {
     await client.query("ROLLBACK");
+    if (ownsRefresh) {
+      const code = String((error as {code?:string}).code??'');
+      // A failed older attempt cannot replace a newer success/failure receipt. Never retain raw errors or PII.
+      await client.query(`insert into system_settings(key,value,updated_at) values($1,
+        jsonb_build_object('lastAttemptAt',$2::text,'lastFailureAt',$2::text,'failureCode',$3::text),now())
+        on conflict(key) do update set value=system_settings.value || excluded.value,updated_at=now()
+        where coalesce(system_settings.value->>'lastAttemptAt','')<=$2`,
+        [DIRECTORY_STATE_KEY,attemptAt,/^[A-Z0-9]{5}$/.test(code)?code:'REFRESH_FAILED']).catch(()=>{});
+    }
     throw error;
   } finally { client.release(); }
 }
@@ -243,21 +292,53 @@ export const directoryFilters = {
   excluded: "live is not true",
 } as const;
 
-export function directoryPage(view: keyof typeof directoryFilters, includeAffiliations = true) {
+/** One bucket per active contact, independent of outreach eligibility. A domain alone never confirms a branch. */
+const affiliationRows = `
+with affiliation as (
+ select d.source_id,d.direct_business_id historical_business_id,
+ d.reason='reviewable' reviewable, (d.site_pick and d.leadership and d.name_match) priority,
+ case when d.decision in ('conflict','ambiguous') or a.evidence in ('prior decision','competing business','location or review hold')
+   or (a.branch_business_id is not null and d.company_id is not null and a.branch_business_id<>d.company_id) then 'uncertain'
+ when a.scope='branch' or d.location_verified then 'location'
+ when a.scope='parent' then 'parent'
+ when d.company_id is not null or d.suggested_id is not null or d.direct_business_id is not null then 'uncertain'
+ else 'unmatched' end bucket
+ from public.crm_directory_v2 d
+ left join public.crm_affiliations_v1 a on a.contact_id=d.source_id
+ where d.kind='contact' and d.live
+)`;
+
+// Each live contact contributes to exactly one row. Leadership picks are a subset of reviewable.
+export const directoryContactCoverage = `${affiliationRows}
+select case when reviewable and priority then 'leadership pick'
+            when reviewable then 'other reviewable' else 'outside review pool' end as cohort,
+       bucket, count(*) as contacts
+from affiliation group by 1,2 order by 1,2`;
+
+export const directoryAffiliationSummary = `${affiliationRows}
+select count(*) filter(where bucket in ('location','parent')) affiliated,
+ count(*) filter(where bucket='location') confirmed_location,
+ count(*) filter(where bucket='parent') parent_only,
+ count(*) filter(where bucket='uncertain') affiliation_uncertain,
+ count(*) filter(where bucket='unmatched') unmatched,
+ count(*) filter(where historical_business_id is not null) historical_direct
+from affiliation`;
+
+export function directoryPage(view: keyof typeof directoryFilters, includeAffiliations = true, includeAffiliationSummary = includeAffiliations) {
   const filter = directoryFilters[view];
   return `
-        select summary.*, (select coalesce(json_agg(item),'[]') from (
+        select summary.*, ${includeAffiliationSummary ? "affiliation_totals.*," : ""} (select coalesce(json_agg(item),'[]') from (
           select d.kind,d.source_id,d.representative_id,d.company_id,d.suggested_id,d.decision,d.reason,
             d.score,d.leadership,d.name_match,d.domain_match,d.primary_contact,d.record_class,d.shared_email_group,
+            ${includeAffiliationSummary ? "d.direct_business_id historical_business_id," : ""}
             ${includeAffiliations ? "a.scope as affiliation_scope, a.parent_name, a.branch_business_id, a.branch_location_id, a.evidence as affiliation_evidence," : ""}
-            nullif(concat_ws(' ',nullif(trim(c.first_name),''),nullif(trim(c.last_name),'')),'') person,c.company_name company,c.title,m.canonical_name business_name,
             case when d.kind='business' then b.canonical_name else concat_ws(' ',c.first_name,c.last_name,c.company_name) end label
           from (select * from public.crm_directory_v2 where ${filter}
             order by score desc,kind,source_id limit 26 offset $1) d
           ${includeAffiliations ? "left join public.crm_affiliations_v1 a on d.kind='contact' and a.contact_id=d.source_id" : ""}
           left join public.contacts c on d.kind='contact' and c.id=d.source_id
           left join public.businesses b on d.kind='business' and b.id=d.source_id
-          left join public.businesses m on d.kind='contact' and m.id=coalesce(d.company_id,d.suggested_id)
           order by d.score desc,d.kind,d.source_id
-        ) item) items from (${directorySummary}) summary`;
+        ) item) items from (${directorySummary}) summary
+        ${includeAffiliationSummary ? `cross join (${directoryAffiliationSummary}) affiliation_totals` : ""}`;
 }

@@ -203,7 +203,7 @@ async function selectNextCandidates(
           SELECT 1 FROM zerobounce_attempts a
            WHERE a.campaign_id = $1 AND a.contact_id = c.id
         )
-      ORDER BY COALESCE(c.lead_score, 0) DESC, c.id
+      ORDER BY c.id
       LIMIT $2`,
     [campaignId, limit],
   );

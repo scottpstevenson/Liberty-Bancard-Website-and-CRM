@@ -411,7 +411,6 @@ async function autoPromoteProspects(): Promise<number> {
         status: "New",
         tags: ["sunbiz-auto", ...(prospect.tags || [])],
         notes: prospect.aiSummary || prospect.notes || undefined,
-        leadScore: prospect.score === "hot" ? 80 : prospect.score === "warm" ? 60 : 40,
       });
 
       const priorityScore = prospect.score === "hot" ? 90
@@ -852,7 +851,6 @@ export async function runSunbizCanaryForEntityIds(
         status: "New",
         tags: ["sunbiz-auto", "canary", ...(prospect.tags || [])],
         notes: prospect.aiSummary || prospect.notes || undefined,
-        leadScore: prospect.score === "hot" ? 80 : prospect.score === "warm" ? 60 : 40,
       });
 
       const priorityScore = prospect.score === "hot" ? 90

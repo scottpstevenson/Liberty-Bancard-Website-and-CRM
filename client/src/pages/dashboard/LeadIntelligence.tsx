@@ -3,7 +3,8 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { humanErrorMessage } from "@/lib/api-error";
 import { plainLabel } from "@/lib/plain-label";
-import { knownCount } from "@/lib/outreach-labels";
+import { nextActionLabel, nextActionReason } from "@/lib/directory-words";
+import { useOwnerNames } from "@/hooks/use-owner-names";
 import { formatBusinessDate, formatBusinessDateTime, NOT_RECORDED } from "@shared/crm-format";
 import { useToast } from "@/hooks/use-toast";
 import { useOutboundPauseObservation } from "@/hooks/use-outbound-pause-observation";
@@ -29,16 +30,7 @@ interface LeadIntelligenceData {
     lookingReason: string;
     referralSource: string;
   };
-  scoring: {
-    leadScore: number;
-    revPotentialScore: number;
-    switchabilityScore: number;
-    uwConfidenceScore: number;
-    engagementScore: number;
-    scoreBreakdown: string;
-    lastScoredAt: string;
-    tier: string;
-  };
+  scoring: {action:string;action_reason:string;action_owner:string|null;due_at:string|null;saved_at:string|null};
   blueprint: {
     dealId: number;
     recommendedProgram: string;
@@ -86,34 +78,7 @@ interface LeadIntelligenceData {
   } | null;
 }
 
-function getTierColor(tier: string) {
-  switch (tier?.toLowerCase()) {
-    case "hot":
-      return "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200";
-    case "warm":
-      return "bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200";
-    case "cold":
-      return "bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200";
-    default:
-      return "bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-200";
-  }
-}
-
-const TIER_LABELS: Record<string, string> = { hot: "Hot", warm: "Warm", cold: "Cold", unqualified: "Not qualified" };
 const CHANNEL_LABELS: Record<string, string> = { task: "Task", call_reminder: "Call reminder", email: "Email", sms: "Text message", call: "Call" };
-
-function ScoreBar({ label, detail, score, max, testId }: { label: string; detail: string; score: number; max: number; testId: string }) {
-  const pct = max > 0 ? Math.round((score / max) * 100) : 0;
-  return (
-    <div className="space-y-1">
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="text-sm">{label} <span className="text-xs text-muted-foreground">{detail}</span></span>
-        <span className="shrink-0 text-sm font-medium">{score} of {max}</span>
-      </div>
-      <Progress value={pct} className="h-2" aria-label={`${label}: ${score} of ${max}`} data-testid={testId} />
-    </div>
-  );
-}
 
 function Fact({ label, value, testId }: { label: string; value: string | null | undefined; testId: string }) {
   return <div><dt className="text-xs text-muted-foreground">{label}</dt><dd className="text-sm font-medium" data-testid={testId}>{value || NOT_RECORDED}</dd></div>;
@@ -124,6 +89,8 @@ export default function LeadIntelligence() {
   const [selected, setSelected] = useState<ContactChoice | null>(null);
   const contactId = selected?.id ?? null;
   const pause = useOutboundPauseObservation();
+  const nameOf = useOwnerNames();
+  const ownerName = (owner: string | null) => owner ? nameOf(owner) : "Unassigned";
 
   const intelQuery = useQuery<LeadIntelligenceData>({
     queryKey: ["/api/lead-intelligence/full", contactId],
@@ -131,12 +98,6 @@ export default function LeadIntelligence() {
   });
   const intel = intelQuery.data;
   const refresh = (id: number | null) => queryClient.invalidateQueries({ queryKey: ["/api/lead-intelligence/full", id] });
-
-  const scoreMutation = useMutation({
-    mutationFn: async (id: number) => (await apiRequest("POST", `/api/lead-intelligence/score/${id}`)).json(),
-    onSuccess: (_result, id) => { void refresh(id); toast({ title: "Score updated" }); },
-    onError: (error) => toast({ title: "The score was not updated", description: humanErrorMessage(error), variant: "destructive" }),
-  });
 
   const blueprintMutation = useMutation({
     mutationFn: async ({ dealId }: { dealId: number; contactId: number | null }) => (await apiRequest("POST", `/api/lead-intelligence/blueprint/${dealId}`)).json(),
@@ -156,15 +117,14 @@ export default function LeadIntelligence() {
     onError: (error) => toast({ title: "Not added to a sequence", description: humanErrorMessage(error), variant: "destructive" }),
   });
 
-  const scored = !!intel?.scoring.lastScoredAt;
   const plan = intel?.blueprint?.blueprintGeneratedAt ? intel.blueprint : null;
 
   return (
     <div className="space-y-4">
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle className="text-base">How strong is this lead?</CardTitle>
-          <CardDescription>Pick a contact to see their score, missing documents, a sales plan and what is allowed.</CardDescription>
+          <CardTitle className="text-base">What does this lead need?</CardTitle>
+          <CardDescription>Pick a contact to see the next step, missing documents, a sales plan and what is allowed.</CardDescription>
         </CardHeader>
         <CardContent data-testid="contact-selector">
           <AuthorizedContactPicker value={selected} onSelect={setSelected} testId="intelligence-contact" />
@@ -182,30 +142,15 @@ export default function LeadIntelligence() {
 
       {contactId && intel && (
         <>
-          <Card data-testid="card-score-overview">
-            <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
-              <CardTitle className="text-base">Lead score</CardTitle>
-              <Button variant="outline" size="sm" className="min-h-11 md:min-h-9" onClick={() => scoreMutation.mutate(contactId)} disabled={scoreMutation.isPending} data-testid="button-rescore">
-                {scoreMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-2" aria-hidden /> : <RefreshCw className="w-4 h-4 mr-2" aria-hidden />}
-                {scored ? "Update score" : "Score this contact"}
-              </Button>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {scored ? <>
-                <div className="flex flex-wrap items-center gap-3">
-                  <span className="text-4xl font-semibold" data-testid="text-lead-score">{knownCount(intel.scoring.leadScore)}</span>
-                  <span className="text-sm text-muted-foreground">out of 100</span>
-                  <Badge className={getTierColor(intel.scoring.tier)} data-testid="badge-tier">{TIER_LABELS[intel.scoring.tier] ?? plainLabel(intel.scoring.tier)}</Badge>
-                </div>
-                {intel.scoring.scoreBreakdown && <p className="max-w-prose text-sm" data-testid="text-score-breakdown">{intel.scoring.scoreBreakdown}</p>}
-                <div className="grid gap-3 lg:grid-cols-2 lg:gap-x-8">
-                  <ScoreBar label="Possible revenue" detail="card volume and industry" score={intel.scoring.revPotentialScore} max={30} testId="progress-revenue-potential" />
-                  <ScoreBar label="Likely to switch" detail="current provider and contract" score={intel.scoring.switchabilityScore} max={25} testId="progress-switchability" />
-                  <ScoreBar label="Likely to be approved" detail="risk and time in business" score={intel.scoring.uwConfidenceScore} max={25} testId="progress-underwriting-confidence" />
-                  <ScoreBar label="Interest shown" detail="replies and activity" score={intel.scoring.engagementScore} max={20} testId="progress-engagement-intent" />
-                </div>
-                <p className="text-xs text-muted-foreground" data-testid="text-last-scored">Scored {formatBusinessDateTime(intel.scoring.lastScoredAt)}</p>
-              </> : <p className="text-sm text-muted-foreground" data-testid="text-lead-score">This contact has not been scored yet.</p>}
+          <Card data-testid="card-next-action">
+            <CardHeader><CardTitle className="text-base">Next step</CardTitle></CardHeader>
+            <CardContent className="space-y-3">
+              <div className="flex flex-wrap items-center gap-2"><Badge>{nextActionLabel(intel.scoring.action)}</Badge><p className="text-sm">{nextActionReason(intel.scoring.action_reason)}</p></div>
+              <dl className="grid gap-3 sm:grid-cols-3">
+                <Fact label="Owner" value={ownerName(intel.scoring.action_owner)} testId="text-action-owner" />
+                <Fact label="Due" value={intel.scoring.due_at ? formatBusinessDateTime(intel.scoring.due_at) : null} testId="text-action-due" />
+                <Fact label="Worked out" value={intel.scoring.saved_at ? formatBusinessDateTime(intel.scoring.saved_at) : "At the next nightly update"} testId="text-action-saved" />
+              </dl>
             </CardContent>
           </Card>
 

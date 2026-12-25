@@ -7,14 +7,12 @@
  * each step, so a failure in one stage never silently blocks downstream stages.
  *
  * Pipeline order:
- *   1. Lead scoring    — scoreContact() → leadScore + component scores
  *   2. Smart routing   — routeContact() → sequence enrollment
  *   3. Lifecycle       — advance to ENGAGED (idempotent if already past)
  *   4. NBA             — NBAService.computeNBA() → persisted recommendation
- *   5. Lead SLA timer  — write next_sla_due_at for high-score leads
+ *   5. Lead SLA timer  — write next_sla_due_at for leads with a response deadline
  *
  * Tune via env vars:
- *   LEAD_SLA_SCORE_THRESHOLD  (default 40) — minimum leadScore for SLA tracking
  *   LEAD_SLA_MINUTES          (default 60) — minutes before escalation
  */
 
@@ -22,16 +20,11 @@ import { db } from "../db";
 import { contacts } from "@shared/schema";
 import { eq } from "drizzle-orm";
 import { storage } from "../storage";
-import { scoreContact } from "./lead-scoring";
 import { routeContact } from "./smart-router";
 import { LifecycleService } from "./lifecycle-service";
 import { NBAService } from "./nba-service";
 
 // Configurable thresholds (tune without redeploy via env vars)
-export const LEAD_SLA_SCORE_THRESHOLD = parseInt(
-  process.env.LEAD_SLA_SCORE_THRESHOLD ?? "40",
-  10,
-);
 export const LEAD_SLA_MINUTES = parseInt(
   process.env.LEAD_SLA_MINUTES ?? "60",
   10,
@@ -74,23 +67,6 @@ export async function processNewLead(
     errors: [],
     durationMs: 0,
   };
-
-  // ── Step 1: Lead scoring ──────────────────────────────────────────────────
-  try {
-    const breakdown = await scoreContact(contactId);
-    result.score = breakdown?.total ?? null;
-    await storage.createAuditLog({
-      action: "lead_pipeline_scored",
-      entityType: "contact",
-      entityId: contactId,
-      actorType: "system",
-      details: { source, score: result.score },
-    });
-  } catch (err: any) {
-    const msg = `score failed: ${err?.message}`;
-    console.error(`[processNewLead] #${contactId} ${msg}`);
-    result.errors.push(msg);
-  }
 
   // ── Step 2: Smart routing (sequence enrollment) ───────────────────────────
   try {
@@ -152,10 +128,7 @@ export async function processNewLead(
   }
 
   // ── Step 5: Lead SLA timer ────────────────────────────────────────────────
-  // Only set for leads that clear the score threshold and don't already have
-  // a timer set. Does not overwrite an existing (earlier) timer.
-  const score = result.score ?? 0;
-  if (score >= LEAD_SLA_SCORE_THRESHOLD) {
+  {
     try {
       const [existing] = await db
         .select({ nextSlaDueAt: contacts.nextSlaDueAt })
@@ -177,7 +150,6 @@ export async function processNewLead(
           actorType: "system",
           details: {
             source,
-            score,
             nextSlaDueAt: nextSlaDueAt.toISOString(),
             slaMins: LEAD_SLA_MINUTES,
           },
@@ -196,7 +168,6 @@ export async function processNewLead(
 
   console.log(
     `[processNewLead] #${contactId} complete in ${result.durationMs}ms` +
-    ` — score=${result.score ?? "n/a"}` +
     ` lifecycle=${result.lifecycleState ?? "n/a"}` +
     ` nba=${result.nbaActionType ?? "n/a"}` +
     ` slaDue=${result.nextSlaDueAt?.toISOString() ?? "none"}` +

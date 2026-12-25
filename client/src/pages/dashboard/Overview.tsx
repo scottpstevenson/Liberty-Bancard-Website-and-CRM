@@ -1054,65 +1054,65 @@ export default function Overview() {
           </div>
 
           {/* Lead scoring tiers */}
-          {pipelineStats && (
+          {pipelineStats?.contactsByTier && (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6" data-testid="section-pipeline-stats">
               <Card data-testid="card-tier-hot">
                 <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-                  <CardTitle className="text-sm font-medium text-muted-foreground">Hot leads, score 70 or more</CardTitle>
-                  <Flame className="w-4 h-4 text-red-500" />
+                  <CardTitle className="text-sm font-medium text-muted-foreground">Respond now</CardTitle>
+                  <MessageSquare className="w-4 h-4 text-red-500" aria-hidden />
                 </CardHeader>
                 <CardContent>
-                  <div className="text-2xl font-bold text-red-600" data-testid="text-hot-count">{pipelineStats.contactsByTier.hot || 0}</div>
-                  <p className="text-xs text-muted-foreground mt-1">Contact these first</p>
+                  <div className="text-2xl font-bold text-red-600" data-testid="text-hot-count">{pipelineStats.contactsByTier.respond || 0}</div>
+                  <p className="text-xs text-muted-foreground mt-1">People waiting for an answer</p>
                 </CardContent>
               </Card>
 
               <Card data-testid="card-tier-warm">
                 <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-                  <CardTitle className="text-sm font-medium text-muted-foreground">Warm leads, score 45 to 69</CardTitle>
-                  <Thermometer className="w-4 h-4 text-orange-500" />
+                  <CardTitle className="text-sm font-medium text-muted-foreground">Follow up</CardTitle>
+                  <Clock className="w-4 h-4 text-orange-500" aria-hidden />
                 </CardHeader>
                 <CardContent>
-                  <div className="text-2xl font-bold text-orange-600" data-testid="text-warm-count">{pipelineStats.contactsByTier.warm || 0}</div>
-                  <p className="text-xs text-muted-foreground mt-1">Keep in touch</p>
+                  <div className="text-2xl font-bold text-orange-600" data-testid="text-warm-count">{pipelineStats.contactsByTier.follow_up || 0}</div>
+                  <p className="text-xs text-muted-foreground mt-1">Open or overdue tasks</p>
                 </CardContent>
               </Card>
 
               <Card data-testid="card-tier-cold">
                 <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-                  <CardTitle className="text-sm font-medium text-muted-foreground">Cold leads, score 20 to 44</CardTitle>
-                  <Snowflake className="w-4 h-4 text-blue-500" />
+                  <CardTitle className="text-sm font-medium text-muted-foreground">Scheduled</CardTitle>
+                  <AlarmClock className="w-4 h-4 text-blue-500" aria-hidden />
                 </CardHeader>
                 <CardContent>
-                  <div className="text-2xl font-bold text-blue-600" data-testid="text-cold-count">{pipelineStats.contactsByTier.cold || 0}</div>
-                  <p className="text-xs text-muted-foreground mt-1">Check in now and then</p>
+                  <div className="text-2xl font-bold text-blue-600" data-testid="text-cold-count">{pipelineStats.contactsByTier.scheduled || 0}</div>
+                  <p className="text-xs text-muted-foreground mt-1">Tasks due later</p>
                 </CardContent>
               </Card>
 
               <Card data-testid="card-awaiting-outreach">
                 <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-                  <CardTitle className="text-sm font-medium text-muted-foreground">Not contacted yet</CardTitle>
+                  <CardTitle className="text-sm font-medium text-muted-foreground">Ready for review</CardTitle>
                   <Mail className="w-4 h-4 text-purple-500" />
                 </CardHeader>
                 <CardContent>
                   <div className="text-2xl font-bold text-purple-600" data-testid="text-awaiting-outreach">{pipelineStats.awaitingOutreach || 0}</div>
-                  <p className="text-xs text-muted-foreground mt-1">Scored, no contact made</p>
+                  <p className="text-xs text-muted-foreground mt-1">Business confirmed, with an email or phone</p>
                 </CardContent>
               </Card>
             </div>
           )}
 
           {/* Scoring summary + deals by stage */}
-          {pipelineStats && (
+          {pipelineStats?.contactsByTier && (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6" data-testid="section-scoring-summary">
               <Card data-testid="card-scoring-progress">
                 <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-                  <CardTitle className="text-sm font-medium text-muted-foreground">Leads scored</CardTitle>
+                  <CardTitle className="text-sm font-medium text-muted-foreground">Contacts with a next action</CardTitle>
                   <Target className="w-4 h-4 text-primary" />
                 </CardHeader>
                 <CardContent>
                   <div className="text-2xl font-bold" data-testid="text-scored-count">{pipelineStats.scored.toLocaleString()}</div>
-                  <p className="text-xs text-muted-foreground mt-1">{pipelineStats.unscored.toLocaleString()} still to score</p>
+                  <p className="text-xs text-muted-foreground mt-1">{pipelineStats.unscored.toLocaleString()} need research</p>
                   <div className="mt-2 w-full bg-muted rounded-full h-2">
                     <div
                       className="bg-primary h-2 rounded-full transition-all"

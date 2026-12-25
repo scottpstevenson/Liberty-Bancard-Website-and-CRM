@@ -47,12 +47,11 @@ import { savedContactKeys } from "@shared/liberty-saved-view";
 
 type ContactRow = {
   id: number; firstName: string | null; lastName: string | null; companyName: string | null; email: string | null; phone: string | null; status: string | null;
-  vertical: string | null; rawVertical?: string | null; tags: string[] | null; leadScore: number | null; leadSource: string | null; lifecycleState: string | null; emailStatus: string | null;
+  vertical: string | null; rawVertical?: string | null; tags: string[] | null; nextSlaDueAt?: string | null; leadSource: string | null; lifecycleState: string | null; emailStatus: string | null;
   doNotContact?: boolean; optOutStatus?: string | null; optOutChannel?: string | null; assignedTo: string | null; assignedToName?: string | null; archivedAt: string | null; editVersion: number; lifecycleVersion: number; recordClass: string;
   updatedAt: string | null; lastContactedAt: string | null; lastCommunicationAt?: string | null; nextAllowedContactDate?: string | null; createdAt: string | null;
   nextStep?: NextStepFacts;
 };
-const scoreReceipt = z.object({ scored: z.number().int().nonnegative(), contactIds: z.array(z.number().int().positive()), replayed: z.boolean() });
 
 /** Visible, accessible name for a contact link; records without a person name fall back to company, email, then id. */
 function contactLinkLabel(c: { id: number; firstName?: string | null; lastName?: string | null; companyName?: string | null; email?: string | null }): string {
@@ -72,7 +71,7 @@ const optionalColumns: Record<ColumnKey, { name: string; weight: number; sort?: 
   lifecycle: { name: "Lifecycle", sort: "lifecycle", weight: 13, empty: (c) => !c.lifecycleState, cell: (c) => (c.lifecycleState ? <Line>{readableCode(c.lifecycleState)}</Line> : none("Not set")) },
   industry: { name: "Industry", sort: "vertical", weight: 13, empty: (c) => !c.vertical, cell: (c) => (c.vertical ? <Line>{c.vertical}</Line> : none("Not recorded")) },
   tags: { name: "Tags", weight: 13, empty: (c) => !c.tags?.length, cell: (c) => (c.tags?.length ? <Line>{c.tags.join(", ")}</Line> : none("None")) },
-  score: { name: "Lead score", sort: "score", weight: 9, empty: (c) => c.leadScore === null, cell: (c) => (c.leadScore === null || c.leadScore === undefined ? none("Not scored") : <Line>{`${c.leadScore} of 100`}</Line>) },
+  score: { name: "Follow-up", weight: 9, empty: (c) => !c.nextSlaDueAt, cell: (c) => c.nextSlaDueAt ? <Line>{new Date(c.nextSlaDueAt).toLocaleString()}</Line> : none("No deadline") },
   source: { name: "Source", sort: "source", weight: 12, empty: (c) => !c.leadSource, cell: (c) => (c.leadSource ? <Line>{readableCode(c.leadSource)}</Line> : none("Not recorded")) },
   contacted: { name: "Last contacted", sort: "lastContacted", weight: 13, empty: (c) => !c.lastContactedAt, cell: (c) => age(c.lastContactedAt) },
   touch: { name: "Last message or call", weight: 14, empty: (c) => !c.lastCommunicationAt, cell: (c) => age(c.lastCommunicationAt) },
@@ -108,12 +107,12 @@ function useContactColumns() {
 }
 
 const sorts: SortChoice[] = [["", "Newest first"], ["name.asc", "Name, A to Z"], ["name.desc", "Name, Z to A"], ["nextStep.asc", "Next step due first"], ["lastContacted.desc", "Contacted most recently"],
-  ["lastContacted.asc", "Longest since contact"], ["owner.asc", "Owner, A to Z"], ["status.asc", "Status, A to Z"], ["score.desc", "Highest lead score"], ["lastActivity.desc", "Updated most recently"]];
+  ["lastContacted.asc", "Longest since contact"], ["owner.asc", "Owner, A to Z"], ["status.asc", "Status, A to Z"], ["lastActivity.desc", "Updated most recently"]];
 /** Order names from older links and saved views, in today's words. */
-const olderSorts: Record<string, string> = { activity_desc: "lastContacted.desc", activity_asc: "lastContacted.asc", score_desc: "score.desc", leadScore: "score.desc", alpha: "name.asc", name: "name.asc", updatedAt: "lastActivity.desc", createdAtAsc: "created.asc" };
+const olderSorts: Record<string, string> = { activity_desc: "lastContacted.desc", activity_asc: "lastContacted.asc", score_desc: "lastActivity.desc", leadScore: "lastActivity.desc", alpha: "name.asc", name: "name.asc", updatedAt: "lastActivity.desc", createdAtAsc: "created.asc" };
 const exportColumns = [
   { key: "firstName", label: "First Name" }, { key: "lastName", label: "Last Name" }, { key: "email", label: "Email" }, { key: "phone", label: "Phone" }, { key: "companyName", label: "Company" },
-  { key: "status", label: "Status" }, { key: "emailStatus", label: "Email Status" }, { key: "leadScore", label: "Lead Score" }, { key: "createdAt", label: "Created At" },
+  { key: "status", label: "Status" }, { key: "emailStatus", label: "Email Status" }, { key: "createdAt", label: "Created At" },
 ];
 function download(url: string, name: string) {
   const link = document.createElement("a");
@@ -237,26 +236,6 @@ export default function Contacts() {
     onError: () => toast({ title: "We couldn’t confirm the archive", description: "Refresh the list before you try again.", variant: "destructive", action: <ToastAction altText="Refresh the contact list" onClick={refreshContactWork}>Refresh list</ToastAction> }),
   });
   const duplicatesOpener = useRef<(event: Event) => void>();
-  const scoreIntents = useRef(new Map<string, string>()), scoring = useRef(false);
-  const scoreSelected = async () => {
-    if (!isManagerOrAdmin || !user?.id || !Number.isSafeInteger(user.accountVersion) || scoring.current) return;
-    const contactIds = Array.from(selectedIds).sort((a, b) => a - b), key = JSON.stringify([user.id, user.accountVersion, contactIds]), commandId = scoreIntents.current.get(key) ?? crypto.randomUUID();
-    scoreIntents.current.set(key, commandId);
-    scoring.current = true;
-    try {
-      const receipt = scoreReceipt.parse(await (await apiRequest("POST", "/api/contacts/score-selected", { contactIds, commandId, expectedActorId: user.id, expectedAccountVersion: user.accountVersion })).json());
-      const returned = receipt.contactIds.slice().sort((a, b) => a - b);
-      if (receipt.scored !== contactIds.length || returned.length !== contactIds.length || returned.some((id, i) => id !== contactIds[i])) throw new Error("Score receipt mismatch");
-      scoreIntents.current.delete(key);
-      refreshContactWork();
-      toast({ title: `${plural(receipt.scored, "contact")} scored` });
-    } catch {
-      toast({ title: "Lead scores couldn’t be confirmed", description: "Refresh the list and check that every ticked contact is active before scoring again.", variant: "destructive", action: <ToastAction altText="Refresh contacts without scoring again" onClick={refreshContactWork}>Refresh list</ToastAction> });
-    } finally {
-      scoring.current = false;
-      setSelectedIds(new Set());
-    }
-  };
 
   const toggleSelect = (row: ContactRow, event: MouseEvent) => {
     const ids = contacts.map((c) => c.id), from = ids.indexOf(lastSelectedId.current ?? -1), to = ids.indexOf(row.id);
@@ -330,7 +309,6 @@ export default function Contacts() {
       {isManagerOrAdmin && <RowMenu label="More actions for ticked contacts" testId="button-bulk-actions" text="More">
         <DropdownMenuItem onSelect={() => setChanging({ contacts: changeable(ticked), changes: ["owner", "lifecycle", "vertical"] })} data-testid="bulk-reassign-rep">Change owner, stage or industry</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => setBulkEdit({ ids: ticked.map((c) => c.id) })}>Edit other fields</DropdownMenuItem>
-        <DropdownMenuItem disabled={selectedIds.size > 100} onSelect={() => void scoreSelected()} data-testid="bulk-rescore">Score leads{selectedIds.size > 100 && " (100 at most)"}</DropdownMenuItem>
         <DropdownMenuSeparator /><DropdownMenuItem onSelect={() => trashReview.review("archive", ticked.map((c) => c.id))} data-testid="button-bulk-archive">Archive</DropdownMenuItem>
         <DropdownMenuItem className="text-destructive" onSelect={() => trashReview.review("trash", ticked.map((c) => c.id))} data-testid="button-bulk-trash">Delete to Trash</DropdownMenuItem>
       </RowMenu>}

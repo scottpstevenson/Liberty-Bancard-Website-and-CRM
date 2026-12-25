@@ -14,7 +14,7 @@ const forwardTo = "sales-inbox-forward@libertybancard.com";
 const sender = "<staff-inbound@fixture.test>";
 Object.assign(process.env, {
   SFP_COLD_IMAP_HOST: "mailforge.fixture.test",
-  SFP_COLD_SMTP_HOST: "mailforge.fixture.test",
+  SFP_COLD_SMTP_HOST: "core.thecentralunity.com",
   SFP_COLD_SMTP_FROM: account,
   SFP_COLD_SMTP_USER: account,
   SFP_COLD_SMTP_PASS: "disposable-fixture-only",
@@ -59,7 +59,7 @@ ImapFlow.prototype.fetchOne = async () => ({ seq: 1, ...fixture });
 ImapFlow.prototype.download = async () => ({ meta: {}, content: Readable.from(["Plain fixture text."]) });
 ImapFlow.prototype.close = () => {};
 nodemailer.createTransport = ((options: any) => {
-  assert.equal(options.host, "mailforge.fixture.test");
+  assert.equal(options.host, "core.thecentralunity.com");
   assert.equal(options.secure, true);
   assert.equal(options.auth.user, account);
   return {
@@ -150,7 +150,7 @@ try {
   assert.equal((await call(replyContent, "manager")).status, 404);
   assert.deepEqual((await call(replyContent, "admin")).data, {
     content: { html: wire[0].html, text: wire[0].text },
-    smtpReceipt: { response: "250 2.0.0 Ok: queued as 4kSalesReply", queueId: "4kSalesReply" },
+    smtpReceipt: { route: { host: "core.thecentralunity.com", port: 465, tls: "implicit TLS" }, response: "250 2.0.0 Ok: queued as 4kSalesReply", queueId: "4kSalesReply" },
   });
   const pixel = wire[0].html.match(/src="([^"]+\/email-engagement\/open\/[^"]+)"/)?.[1];
   const click = wire[0].html.match(/href="([^"]+\/email-engagement\/click\/[^"]+)"/)?.[1];
@@ -259,7 +259,7 @@ try {
   assert.ok(bounced.data.items[0].bouncedAt);
   assert.deepEqual((await call(`/api/inbox/sent-email/${sentForward.data.receiptId}/content`, "admin")).data, {
     content: { html: wire[1].html, text: wire[1].text },
-    smtpReceipt: { response: "250 2.0.0 Accepted", queueId: null },
+    smtpReceipt: { route: { host: "core.thecentralunity.com", port: 465, tls: "implicit TLS" }, response: "250 2.0.0 Accepted", queueId: null },
   }, "A later bounce preserves the original message and acceptance response even without a queue ID");
   assert.equal((await call("/api/inbox/sent-email?search=statement", "manager")).data.items.length, 0);
 
@@ -343,6 +343,15 @@ try {
   ImapFlow.prototype.fetchOne = async uid => Number(uid) === 2 ? { seq: 2, ...second } : { seq: 1, ...firstCopy };
   const matched = await call("/api/inbox/sales?folder=junk&category=prospect","admin");
   assert.ok(matched.data.items.some((item:any)=>item.id===junkId && item.kind==="prospect"));
+  await pool.query("UPDATE outbound_send_log SET to_address=$1 WHERE id=$2",[staff, older.rows[0].id]);
+  const internalDetail = await call(`/api/inbox/sales/${encodeURIComponent(junkId)}`, "admin");
+  assert.equal(internalDetail.data.kind, "other");
+  assert.equal(internalDetail.data.workSourceKey, null);
+  const staffPage = await call("/api/inbox/sales?folder=junk&category=prospect","admin");
+  assert.deepEqual(staffPage.data.items, []);
+  const otherPage = await call("/api/inbox/sales?folder=junk&category=other","admin");
+  assert.ok(otherPage.data.items.some((item:any)=>item.id===junkId && item.kind==="other"));
+  await pool.query("UPDATE outbound_send_log SET to_address=$1 WHERE id=$2",[prospect, older.rows[0].id]);
   const opened = await call(`/api/inbox/sales/${encodeURIComponent(junkId)}`, "admin");
   assert.equal(opened.status, 200);
   assert.equal(opened.data.contactId, contact);

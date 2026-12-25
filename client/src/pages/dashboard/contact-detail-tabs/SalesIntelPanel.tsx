@@ -27,13 +27,6 @@ interface SalesIntelPanelProps {
   nextFollowUp?: string | Date | null; // from first deal
 }
 
-function leadTemp(score: number | null | undefined): { label: string; color: string; icon: React.ReactNode } {
-  if (score == null) return { label: "Unknown", color: "text-muted-foreground", icon: <Thermometer className="h-3.5 w-3.5" /> };
-  if (score >= 80) return { label: "Hot", color: "text-red-600", icon: <Flame className="h-3.5 w-3.5 text-red-500" /> };
-  if (score >= 50) return { label: "Warm", color: "text-orange-500", icon: <Thermometer className="h-3.5 w-3.5 text-orange-400" /> };
-  return { label: "Cold", color: "text-blue-500", icon: <Snowflake className="h-3.5 w-3.5 text-blue-400" /> };
-}
-
 function channelIcon(ch: string | null | undefined) {
   if (!ch) return <Phone className="h-3.5 w-3.5" />;
   const lc = ch.toLowerCase();
@@ -57,9 +50,7 @@ function daysSinceColor(days: number): string {
 }
 
 export function SalesIntelPanel({ contact, nextFollowUp }: SalesIntelPanelProps) {
-  const temp = leadTemp(contact.leadScore);
   const days = daysSince(contact.lastContactedAt);
-  const engagePct = Math.min(100, Math.max(0, contact.engagementScore ?? 0));
   const nextFollowUpStr = nextFollowUp instanceof Date ? nextFollowUp.toISOString() : nextFollowUp;
   const googlePaidSearch = contact.utmSource?.toLowerCase() === "google" && contact.utmMedium?.toLowerCase() === "cpc";
   const source = contact.importBatchId
@@ -71,12 +62,6 @@ export function SalesIntelPanel({ contact, nextFollowUp }: SalesIntelPanelProps)
     : null;
 
   const items: { label: string; value: React.ReactNode; icon: React.ReactNode; tooltip?: string }[] = [
-    {
-      label: "Lead Temp",
-      icon: temp.icon,
-      value: <span className={`text-xs font-semibold ${temp.color}`}>{temp.label}</span>,
-      tooltip: contact.leadScore != null ? `Lead score: ${contact.leadScore}` : "No score yet",
-    },
     ...(contact.vertical ? [{
       label: "Vertical",
       icon: <Package className="h-3.5 w-3.5 text-indigo-400" />,
@@ -122,22 +107,6 @@ export function SalesIntelPanel({ contact, nextFollowUp }: SalesIntelPanelProps)
         <span className="text-xs text-muted-foreground">None scheduled</span>
       ),
       tooltip: nextFollowUpStr ? formatBusinessDateTime(nextFollowUpStr) : nextFollowUp === undefined ? "Not loaded for this section" : "No next follow-up scheduled",
-    },
-    {
-      label: "Engagement",
-      icon: <TrendingUp className="h-3.5 w-3.5 text-blue-400" />,
-      value: (
-        <div className="flex items-center gap-1.5">
-          <div className="h-1.5 w-14 rounded-full bg-muted overflow-hidden">
-            <div
-              className="h-full rounded-full bg-blue-500 transition-all"
-              style={{ width: `${engagePct}%` }}
-            />
-          </div>
-          <span className="text-xs text-muted-foreground">{engagePct}</span>
-        </div>
-      ),
-      tooltip: `Engagement score: ${engagePct}/100`,
     },
     ...(source ? [{
       label: "Source",

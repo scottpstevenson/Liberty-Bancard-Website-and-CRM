@@ -1,6 +1,5 @@
 import { integerStaffId } from "../services/integer-staff-id";
 import {bindWorkActor,WorkCommandError} from "../services/work-item-command";
-import {scoreSelectedContacts,selectedScoreRequest} from "../services/selected-contact-scoring";
 import type { Express } from "express";
 import { isAuthenticated, isAdmin, isAffiliate, isDashboardUser, requireRole } from "../replit_integrations/auth";
 import rateLimit from "express-rate-limit";
@@ -13,7 +12,6 @@ import { contacts, users } from "@shared/schema";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { INDUSTRY_SLUGS } from "@shared/blog-slugs";
 import { getArticlesByCategory, helpCategories } from "../../client/src/lib/help-center-data";
-import { calculateQuizBonusFn, calculateRevenuePotentialFn, calculateSwitchabilityFn, calculateUnderwritingConfidenceFn, scoreContact } from "../services/lead-scoring";
 import { importCordataEnrichment, importFullCorevt, isWorkerRunning, startDailyOutreachInBackground, stopDailyOutreachWorker } from "../services/daily-outreach";
 import { readOutreachStatus } from "../services/outreach-status";
 import { runBulkFastClassification } from "../services/sunbiz-enrichment";
@@ -976,198 +974,9 @@ Guidelines:
   });
 
 
-  app.post("/api/contacts/score-selected", requireRole("admin", "manager"), async (req,res) => {
-    try {
-      const body=selectedScoreRequest.parse(req.body);
-      const actor=bindWorkActor(req.user,body.expectedActorId,body.expectedAccountVersion);
-      res.set("Cache-Control","no-store").json(await scoreSelectedContacts(actor,body));
-    } catch (error) {
-      if(error instanceof z.ZodError)return res.status(400).json({message:"Choose 1–100 distinct contacts with a valid command and account."});
-      if(error instanceof WorkCommandError)return res.status(error.status).json({message:error.message});
-      serverError(res,error);
-    }
-  });
-
-  // === MASS SCORING ===
-  app.post("/api/contacts/mass-score", requireRole("admin", "manager"), async (req, res) => {
-    // A selected-action caller must never silently fall back to a global scan.
-    if (!z.object({}).strict().safeParse(req.body ?? {}).success || Object.keys(req.query).length) {
-      return res.status(400).json({message:"Use the selected-contact scoring action for a selection."});
-    }
-    const batchSize = 500;
-    let totalScored = 0;
-    const tierCounts = { hot: 0, warm: 0, cold: 0, unqualified: 0 };
-
-    try {
-      const countResult = await pool.query(
-        `SELECT COUNT(*) as cnt FROM contacts WHERE archived_at IS NULL AND (last_scored_at IS NULL OR last_scored_at < NOW() - INTERVAL '24 hours')`
-      );
-      const totalContacts = parseInt(countResult.rows[0].cnt, 10);
-
-      res.writeHead(200, {
-        "Content-Type": "text/event-stream",
-        "Cache-Control": "no-cache",
-        Connection: "keep-alive",
-      });
-
-      const sendProgress = (data: any) => {
-        res.write(`data: ${JSON.stringify(data)}\n\n`);
-      };
-
-      sendProgress({ type: "start", totalContacts });
-
-      let lastId = 0;
-      while (true) {
-        const batchResult = await pool.query(
-          `SELECT id FROM contacts WHERE archived_at IS NULL AND (last_scored_at IS NULL OR last_scored_at < NOW() - INTERVAL '24 hours') AND id > $1 ORDER BY id LIMIT $2`,
-          [lastId, batchSize]
-        );
-
-        if (batchResult.rows.length === 0) break;
-
-        for (const row of batchResult.rows) {
-          lastId = row.id;
-          try {
-            const contact = await storage.getContact(row.id);
-            if (!contact) continue;
-
-            const contactDeals = await storage.getDealsByContact(row.id);
-            const primaryDeal = contactDeals[0] || null;
-
-            const revPotential = calculateRevenuePotentialFn(contact, primaryDeal);
-            const switchability = calculateSwitchabilityFn(contact);
-            const uwConfidence = calculateUnderwritingConfidenceFn(contact, primaryDeal);
-            const quizBonus = calculateQuizBonusFn(contact);
-
-            const engagementScore = 5;
-
-            const total = revPotential.score + switchability.score + uwConfidence.score + engagementScore + quizBonus.score;
-            const tier = total >= 70 ? "hot" : total >= 45 ? "warm" : total >= 20 ? "cold" : "unqualified";
-            tierCounts[tier]++;
-
-            await updateContactLocalFirst(row.id, {
-              leadScore: total,
-              revPotentialScore: revPotential.score,
-              switchabilityScore: switchability.score,
-              uwConfidenceScore: uwConfidence.score,
-              engagementScore: engagementScore,
-              scoreBreakdown: {
-                revPotential: { score: revPotential.score, max: 30, factors: revPotential.factors },
-                switchability: { score: switchability.score, max: 25, factors: switchability.factors },
-                uwConfidence: { score: uwConfidence.score, max: 25, factors: uwConfidence.factors },
-                engagement: { score: engagementScore, max: 20, factors: { default: 5 } },
-                quizBonus: { score: quizBonus.score, max: 20, factors: quizBonus.factors },
-                total,
-                tier,
-              },
-              lastScoredAt: new Date(),
-            });
-
-            totalScored++;
-          } catch (err) {
-            console.error(`Mass scoring failed for contact ${row.id}:`, err);
-          }
-        }
-
-        sendProgress({ type: "progress", scored: totalScored, total: totalContacts, tierCounts });
-      }
-
-      sendProgress({ type: "complete", totalScored, tierCounts });
-      res.end();
-    } catch (err: any) {
-      console.error("Mass scoring error:", err);
-      if (!res.headersSent) {
-        serverError(res, err);
-      } else {
-        res.write(`data: ${JSON.stringify({ type: "error", message: err.message })}\n\n`);
-        res.end();
-      }
-    }
-  });
-
-
-  // === MASS DEAL CREATION ===
-  app.post("/api/contacts/mass-create-deals", requireRole("admin", "manager"), async (req, res) => {
-    const batchSize = 500;
-    let dealsCreated = 0;
-    let skipped = 0;
-
-    try {
-      const countResult = await pool.query(
-        `SELECT COUNT(*) as cnt FROM contacts c WHERE c.archived_at IS NULL AND c.lead_score >= 45 AND NOT EXISTS (SELECT 1 FROM deals d WHERE d.contact_id = c.id)`
-      );
-      const totalEligible = parseInt(countResult.rows[0].cnt, 10);
-
-      res.writeHead(200, {
-        "Content-Type": "text/event-stream",
-        "Cache-Control": "no-cache",
-        Connection: "keep-alive",
-      });
-
-      const sendProgress = (data: any) => {
-        res.write(`data: ${JSON.stringify(data)}\n\n`);
-      };
-
-      sendProgress({ type: "start", totalEligible });
-
-      let lastId = 0;
-      while (true) {
-        const batchResult = await pool.query(
-          `SELECT c.id, c.lead_score, c.vertical, c.monthly_volume, c.lead_source, c.first_name, c.last_name, c.company_name
-           FROM contacts c
-           WHERE c.archived_at IS NULL AND c.lead_score >= 45
-             AND NOT EXISTS (SELECT 1 FROM deals d WHERE d.contact_id = c.id)
-             AND c.id > $1
-           ORDER BY c.id
-           LIMIT $2`,
-          [lastId, batchSize]
-        );
-
-        if (batchResult.rows.length === 0) break;
-
-        for (const row of batchResult.rows) {
-          lastId = row.id;
-          try {
-            const score = row.lead_score || 0;
-            const isHot = score >= 70;
-            const stage = isHot ? "New Lead" : "Nurture / Not Now";
-            const merchantTier = isHot ? "Strategic" : score >= 50 ? "Growth" : "Starter";
-
-            await storage.createDeal({
-              contactId: row.id,
-              pipeline: "sales",
-              stage,
-              priorityScore: score,
-              merchantTier,
-              leadSource: row.lead_source || "imported",
-              totalVolume: row.monthly_volume || null,
-              notes: `Auto-created from mass scoring. Contact: ${row.first_name} ${row.last_name}${row.company_name ? ` (${row.company_name})` : ""}. Score: ${score}, Tier: ${isHot ? "hot" : "warm"}.`,
-            });
-            dealsCreated++;
-          } catch (err) {
-            console.error(`Deal creation failed for contact ${row.id}:`, err);
-            skipped++;
-          }
-        }
-
-        sendProgress({ type: "progress", created: dealsCreated, skipped, total: totalEligible });
-      }
-
-      sendProgress({ type: "complete", dealsCreated, skipped });
-      res.end();
-    } catch (err: any) {
-      console.error("Mass deal creation error:", err);
-      if (!res.headersSent) {
-        serverError(res, err);
-      } else {
-        res.write(`data: ${JSON.stringify({ type: "error", message: err.message })}\n\n`);
-        res.end();
-      }
-    }
-  });
-
-
-  // BT-07: automatic and bulk contact merges are permanently disabled.
+  // Score-based bulk writes could create deals using historical values.
+  app.post(["/api/contacts/score-selected","/api/contacts/mass-score","/api/contacts/mass-create-deals"],
+    requireRole("admin","manager"), (_req,res)=>res.status(410).json({message:"Review priorities in Merchant Opportunities. Create deals individually."}));
   app.post("/api/contacts/deduplicate", isDashboardUser, requireRole("admin", "manager"), async (req, res) => {
     await storage.createAuditLog({
       action: "legacy_contact_deduplicate_blocked",

@@ -6,7 +6,7 @@ import { z } from "zod";
 import { DateValidationError } from "../utils/date-coerce";
 import { insertProspectListSchema, insertProspectSchema } from "@shared/schema";
 import { enqueuePromotionalEnrollment } from "../services/promotional-enrollment-eligibility";
-import { scoreContact } from "../services/lead-scoring";
+import { readPriority } from "../services/sales-priority";
 import { generateDealBlueprint } from "../services/deal-blueprint";
 import { getRoutingRecommendation, routeContact } from "../services/smart-router";
 import { getEntityDetail, parseSunbizCsv, searchSunbiz, streamCorevtFromZip } from "../services/sunbiz-scraper";
@@ -353,7 +353,6 @@ export function registerProspectsRoutes(app: Express) {
       }
 
       const { contactId: convertedContactId, dealId } = conversion;
-      scoreContact(convertedContactId).catch(err => console.error("[Convert] Scoring error:", err));
       routeContact(convertedContactId).catch(err => console.error("[Convert] Routing error:", err));
       generateDealBlueprint(dealId).catch(err => console.error("[Convert] Blueprint error:", err));
       storage.getMatchingStageRules("sales", null, "New Lead").then(async (rules) => {
@@ -508,7 +507,6 @@ export function registerProspectsRoutes(app: Express) {
         try {
           const conversion = await convertProspectDurably(prospect, (req.user as any)?.id?.toString());
           if (conversion.status === "converted") {
-            scoreContact(conversion.contactId).catch(() => {});
             routeContact(conversion.contactId).catch(() => {});
             generateDealBlueprint(conversion.dealId).catch(() => {});
             let enrollmentOutcome: { status: string; jobId?: string } = { status: "not_attempted" };
@@ -1369,36 +1367,15 @@ export function registerProspectsRoutes(app: Express) {
 
 
   // === LEAD INTELLIGENCE ENGINE ===
-  app.post("/api/lead-intelligence/score/:contactId", isAuthenticated, async (req, res) => {
-    try {
-      const contactId = Number(req.params.contactId);
-      const breakdown = await scoreContact(contactId);
-      if (!breakdown) return res.status(404).json({ message: "Contact not found" });
-      res.json(breakdown);
-    } catch (err: any) {
-      serverError(res, err);
-    }
+  app.get("/api/lead-intelligence/score/:contactId", isAuthenticated, async (req,res) => {
+    const contact=await storage.getContact(Number(req.params.contactId));
+    const user=req.user as {role?:string;email?:string|null};
+    if(!contact || (user.role==="agent" && !canAccessOwner(user,contact.assignedTo,true)))
+      return res.status(404).json({message:"Contact not found"});
+    res.json(await readPriority(contact.id));
   });
-
-  app.get("/api/lead-intelligence/score/:contactId", isAuthenticated, async (req, res) => {
-    try {
-      const contact = await storage.getContact(Number(req.params.contactId));
-      if (!contact) return res.status(404).json({ message: "Contact not found" });
-      res.json({
-        leadScore: contact.leadScore || 0,
-        revPotentialScore: contact.revPotentialScore || 0,
-        switchabilityScore: contact.switchabilityScore || 0,
-        uwConfidenceScore: contact.uwConfidenceScore || 0,
-        engagementScore: contact.engagementScore || 0,
-        scoreBreakdown: contact.scoreBreakdown || null,
-        lastScoredAt: contact.lastScoredAt,
-        tier: (contact.leadScore || 0) >= 70 ? "hot" : (contact.leadScore || 0) >= 45 ? "warm" : (contact.leadScore || 0) >= 20 ? "cold" : "unqualified",
-      });
-    } catch (err: any) {
-      serverError(res, err);
-    }
-  });
-
+  app.post(["/api/lead-intelligence/score/:contactId","/api/lead-intelligence/score-batch"],isAuthenticated,(_req,res)=>
+    res.status(410).json({message:"Priorities refresh with the CRM directory."}));
   app.post("/api/lead-intelligence/blueprint/:dealId", isAuthenticated, async (req, res) => {
     try {
       const dealId = Number(req.params.dealId);
@@ -1501,18 +1478,9 @@ export function registerProspectsRoutes(app: Express) {
       const contactDeals = await storage.getDealsByContact(contactId);
       const primaryDeal = contactDeals[0] || null;
 
-      const scoring = {
-        leadScore: contact.leadScore || 0,
-        revPotentialScore: contact.revPotentialScore || 0,
-        switchabilityScore: contact.switchabilityScore || 0,
-        uwConfidenceScore: contact.uwConfidenceScore || 0,
-        engagementScore: contact.engagementScore || 0,
-        scoreBreakdown: typeof contact.scoreBreakdown === 'object' && contact.scoreBreakdown
-          ? (contact.scoreBreakdown as any).summary || JSON.stringify(contact.scoreBreakdown)
-          : contact.scoreBreakdown || "",
-        lastScoredAt: contact.lastScoredAt,
-        tier: (contact.leadScore || 0) >= 70 ? "hot" : (contact.leadScore || 0) >= 45 ? "warm" : (contact.leadScore || 0) >= 20 ? "cold" : "unqualified",
-      };
+      const user=req.user as {role?:string;email?:string|null};
+      if(user.role==="agent" && !canAccessOwner(user,contact.assignedTo,true)) return res.sendStatus(404);
+      const scoring=await readPriority(contactId);
 
       let blueprint = null;
       let docReadiness = null;
@@ -1594,27 +1562,6 @@ export function registerProspectsRoutes(app: Express) {
     }
   });
 
-  app.post("/api/lead-intelligence/score-batch", isAuthenticated, async (req, res) => {
-    try {
-      const { contactIds } = req.body;
-      if (!Array.isArray(contactIds)) return res.status(400).json({ message: "contactIds array required" });
-      let scored = 0;
-      const user = req.user as { role?: string; email?: string | null } | undefined;
-      for (const id of contactIds.slice(0, 50)) {
-        try {
-          // An agent can only re-score contacts assigned to them; others are skipped, not reported.
-          if (user?.role === "agent" && !canAccessOwner(user, (await storage.getContact(Number(id)))?.assignedTo, true)) continue;
-          await scoreContact(id);
-          scored++;
-        } catch (e: any) {
-          console.error(`[Prospects] scoreContact failed for id ${id}:`, e.message);
-        }
-      }
-      res.json({ scored, total: contactIds.length });
-    } catch (err: any) {
-      serverError(res, err);
-    }
-  });
 
 
   // === BATCH RE-ENRICHMENT & CLASSIFICATION ===
