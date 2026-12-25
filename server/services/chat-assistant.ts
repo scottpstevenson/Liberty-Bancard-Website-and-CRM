@@ -112,8 +112,8 @@ export async function getOrCreateSession(opts: {
 
   const { rows } = await db.execute(sql`
     INSERT INTO assistant_sessions
-      (audience, user_id, user_id_locked, capability_token_hash, contact_id, ip_hash, expires_at, metadata)
-    VALUES (${opts.audience}, ${opts.authenticated ? opts.userId ?? null : null},
+      (id, audience, user_id, user_id_locked, capability_token_hash, contact_id, ip_hash, expires_at, metadata)
+    VALUES (${crypto.randomUUID()}, ${opts.audience}, ${opts.authenticated ? opts.userId ?? null : null},
             ${opts.authenticated ?? false}, ${capabilityTokenHash},
             ${opts.contactId ?? null}, ${ipHash}, ${expiresAt.toISOString()},
             ${opts.advisorScope === undefined ? null : JSON.stringify({ advisorScope: opts.advisorScope })}::jsonb)

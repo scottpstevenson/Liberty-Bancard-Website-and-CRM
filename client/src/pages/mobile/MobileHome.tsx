@@ -4,7 +4,7 @@ import { queryClient, protectedScope } from "@/lib/queryClient";
 import { useAuth } from "@/hooks/use-auth";
 import { useLocation } from "wouter";
 import { useOfflineQueue } from "@/hooks/use-offline-queue";
-import { ChevronRight, Zap, MapPin } from "lucide-react";
+import { Calendar, ChevronRight, Zap, MapPin } from "lucide-react";
 import { MobileHeader, CompleteButton } from "./mobile-parts";
 import { countText } from "@/lib/plain-label";
 import { plural } from "@shared/crm-format";

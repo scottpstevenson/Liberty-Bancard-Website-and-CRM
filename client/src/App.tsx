@@ -1126,7 +1126,7 @@ function PublicLayout() {
   usePageTracking();
   const isDashboard = location.startsWith("/dashboard");
   const isThanksPage = location.startsWith("/thanks");
-  const isAuthPage = location === "/login" || location === "/forgot-password" || location === "/reset-password" || location === "/verify-email";
+  const isAuthPage = ["/login", "/forgot-password", "/reset-password", "/verify-email", "/activate-portal", "/activate-rep"].includes(location);
   const isMobile = location.startsWith("/mobile");
   const isTerminalOffer = location === "/offers/auto-repair" || location === "/offers/restaurants";
   const isUploadStatement = location.startsWith("/upload-statement");

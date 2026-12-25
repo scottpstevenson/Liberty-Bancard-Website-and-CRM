@@ -33,13 +33,13 @@ export function mobileDestinationFor(pathname: string, search: string, hash = ""
   const keys = meaningfulKeys(search);
 
   if (path === "/dashboard") {
-    return keys.length === 0 ? { kind: "redirect", href: MOBILE_HOME } : chooseFor(pathname, search, hash, "This overview view has no mobile equivalent.");
+    return keys.length === 0 ? { kind: "redirect", href: MOBILE_HOME } : chooseFor(pathname, search, hash, "The phone app does not have this view of Home.");
   }
 
   const contact = /^\/dashboard\/contacts\/([^/]+)$/.exec(path);
   if (contact) {
     const id = parseLocalEntityId("contactId", contact[1]);
-    if (!id) return chooseFor(pathname, search, hash, "That contact link is not a valid record address.");
+    if (!id) return chooseFor(pathname, search, hash, "This contact link is not complete.");
     const mobileContact = `/mobile/contacts/${id.value}${safeFragment(hash)}`;
     if (keys.length === 0) return { kind: "redirect", href: mobileContact };
     // The mobile contact page is one scrolling record. A desktop link that names a record area, section or return
@@ -48,7 +48,7 @@ export function mobileDestinationFor(pathname: string, search: string, hash = ""
     // same contact on mobile knowingly.
     return {
       kind: "choose",
-      reason: "The mobile contact page has no separate sections or return context, so it would not show the part of the record this link names.",
+      reason: "The phone app does not show the part of the contact this link opens.",
       desktopHref: `${pathname}${search.startsWith("?") ? search : `?${search}`}${hash}`,
       mobileHref: mobileContact,
     };
@@ -57,13 +57,13 @@ export function mobileDestinationFor(pathname: string, search: string, hash = ""
   if (path === "/dashboard/contacts") {
     return keys.length === 0
       ? { kind: "redirect", href: "/mobile/contacts" }
-      : chooseFor(pathname, search, hash, "The mobile contact list cannot apply these filters, so it would show a different list.");
+      : chooseFor(pathname, search, hash, "The phone app cannot use these filters, so it would show a different list.");
   }
 
   if (path === "/dashboard/pipeline") {
     return keys.length === 0
       ? { kind: "redirect", href: "/mobile/pipeline" }
-      : chooseFor(pathname, search, hash, "The mobile pipeline cannot open this selection or filter.");
+      : chooseFor(pathname, search, hash, "The phone app cannot open this pipeline view or filter.");
   }
 
   if (path === "/dashboard/comms-hub") {
@@ -75,7 +75,7 @@ export function mobileDestinationFor(pathname: string, search: string, hash = ""
     if (workspace.issues.length === 0) {
       return { kind: "redirect", href: buildInboxWorkspaceHref(`/mobile/inbox${search ? `?${search.replace(/^\?/, "")}` : ""}${safeFragment(hash)}`, workspace) };
     }
-    return chooseFor(pathname, search, hash, "This message view has a selection the mobile inbox cannot apply.");
+    return chooseFor(pathname, search, hash, "The phone app cannot open this inbox view.");
   }
 
   if (path === "/dashboard/tasks-appointments") {
@@ -84,10 +84,10 @@ export function mobileDestinationFor(pathname: string, search: string, hash = ""
     const onlyPlainTasks = keys.every((key) => key === "tab") && (tab.length === 0 || (tab.length === 1 && tab[0] === "tasks"));
     return onlyPlainTasks
       ? { kind: "redirect", href: "/mobile/tasks" }
-      : chooseFor(pathname, search, hash, "The mobile task list cannot open this task, filter or calendar view.");
+      : chooseFor(pathname, search, hash, "The phone app cannot open this task, filter or calendar.");
   }
 
-  return chooseFor(pathname, search, hash, "This workspace is not part of the mobile app.");
+  return chooseFor(pathname, search, hash, "This page is not in the phone app.");
 }
 
 /** Blocked contacts use the People filter contract (`blocked=true`); there is no "blocked" tab. */

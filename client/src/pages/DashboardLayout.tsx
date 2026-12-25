@@ -730,14 +730,14 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
                 <SidebarMenuItem>
                   <SidebarMenuButton onClick={openTour} data-testid="button-sidebar-replay-tour">
                     <HelpCircle className="w-4 h-4" />
-                    <span>Replay Tour</span>
+                    <span>Replay tour</span>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
               )}
               <SidebarMenuItem>
                 <SidebarMenuButton onClick={() => logout()} data-testid="button-logout">
                   <LogOut className="w-4 h-4" />
-                  <span>Sign Out</span>
+                  <span>Sign out</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             </SidebarMenu>

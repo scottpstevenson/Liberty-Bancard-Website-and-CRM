@@ -84,7 +84,7 @@ try {
   // Invalid selector falls back visibly, never silently narrows.
   await browser.navigate("/dashboard/tasks-appointments?tab=tasks&due=bogus");
   await until(has(`row-task-${future}`));
-  assert.match(await browser.evaluate("document.body.innerText") as string, /due: invalid selection/);
+  assert.match(await browser.evaluate("document.body.innerText") as string, /This link asked for a view that does not exist, so the usual one is shown/);
   checks.push("an invalid due value shows all tasks and says so");
 
   // Pipeline: created=7d.

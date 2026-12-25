@@ -60,43 +60,39 @@ export function InternalSidebarChat({ collapsed, onToggle }: { collapsed: boolea
     setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: "smooth" }), 50);
   }, []);
 
-  // Initialize session
+  const openSession = useCallback(async (existing: string | null) => {
+    const data = await apiPost("/api/assistant/session", { sessionId: existing ?? undefined }).catch(() => null);
+    const id = typeof data?.sessionId === "string" ? data.sessionId : null;
+    setSessionId(id);
+    return id;
+  }, []);
+
   useEffect(() => {
     if (collapsed) return;
-    (async () => {
-      try {
-        // Check readiness
-        const ready = await fetch("/api/assistant/readiness").then(r => r.json());
-        setStatus(ready.status ?? "unavailable");
-
-        // Create session
-        const csrfToken = await getCsrfToken();
-        const data = await fetch("/api/assistant/session", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", ...(csrfToken ? { "x-csrf-token": csrfToken } : {}) },
-          credentials: "include",
-          body: JSON.stringify({ sessionId: sessionId ?? undefined }),
-        }).then(r => r.json());
-
-        if (data.sessionId) setSessionId(data.sessionId);
-      } catch { setStatus("unavailable"); }
+    void (async () => {
+      const ready = await fetch("/api/assistant/readiness").then(r => r.json()).catch(() => null);
+      const id = await openSession(sessionId);
+      setStatus(ready && ready.status !== "unavailable" && id ? "ready" : "unavailable");
     })();
   }, [collapsed]);
 
   useEffect(() => { scrollToBottom(); }, [messages, scrollToBottom]);
 
   const sendMessage = useCallback(async (text: string) => {
-    if (!text.trim() || loading || !sessionId) return;
+    if (!text.trim() || loading) return;
     const userMsg: Message = { id: Date.now(), role: "user", content: text.trim() };
     setMessages(prev => [...prev, userMsg]);
     setInput("");
     setLoading(true);
 
     try {
-      const data = await apiPost("/api/assistant/chat", { sessionId, message: text.trim() });
+      // The first try to connect can fail; asking a question tries once more instead of doing nothing.
+      const session = sessionId ?? await openSession(null);
+      if (!session) throw new Error("No assistant session");
+      const data = await apiPost("/api/assistant/chat", { sessionId: session, message: text.trim() });
       if (data.error) {
         setMessages(prev => [...prev, {
-          id: Date.now() + 1, role: "assistant", content: data.error, lowConfidence: true,
+          id: Date.now() + 1, role: "assistant", content: data.error,
         }]);
       } else {
         setMessages(prev => [...prev, {
@@ -113,13 +109,12 @@ export function InternalSidebarChat({ collapsed, onToggle }: { collapsed: boolea
       setMessages(prev => [...prev, {
         id: Date.now() + 1, role: "assistant",
         content: "The question did not go through. Try again.",
-        lowConfidence: true,
       }]);
     } finally {
       setLoading(false);
       scrollToBottom();
     }
-  }, [loading, sessionId, scrollToBottom]);
+  }, [loading, sessionId, openSession, scrollToBottom]);
 
   const handleFeedback = useCallback(async (msgId: number, rating: "thumbs_up" | "thumbs_down") => {
     if (!sessionId) return;
@@ -131,19 +126,8 @@ export function InternalSidebarChat({ collapsed, onToggle }: { collapsed: boolea
 
   const clearChat = useCallback(() => {
     setMessages([]);
-    setSessionId(null);
-    // Will re-create session on next message
-    (async () => {
-      const csrfToken = await getCsrfToken();
-      const data = await fetch("/api/assistant/session", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...(csrfToken ? { "x-csrf-token": csrfToken } : {}) },
-        credentials: "include",
-        body: JSON.stringify({}),
-      }).then(r => r.json());
-      if (data.sessionId) setSessionId(data.sessionId);
-    })();
-  }, []);
+    void openSession(null);
+  }, [openSession]);
 
   if (collapsed) {
     return (
