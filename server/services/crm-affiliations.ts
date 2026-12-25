@@ -30,7 +30,6 @@ with companies as materialized (
  case when p.live is not true or p.current_record is not true or staff.source_id is not null then 'excluded'
  when p.decision in ('conflict','ambiguous') or pending.contact_id is not null then 'location or review hold'
  when v.contact_id is not null and (v.decision is distinct from 'verified' or v.business_id is distinct from p.business_id) then 'prior decision'
- when r.id is not null then 'competing business'
  when p.domain_match is not true or p.host ~ '(^|[.])(yahoo[.]co[.]uk|me[.]com|proton(mail)?[.](com|me)|mail[.]com|comcast[.]net|att[.]net|bellsouth[.]net|verizon[.]net|msn[.]com|googlemail[.]com|cox[.]net|sbcglobal[.]net|godaddysites[.]com|wix[.]com|outlook[.]com|gmail[.]com)$' then 'corporate domain needed'
  when p.name_match is not true or p.shared_email_group is not null or length(p.person)<3 then 'personal mailbox needed'
  when b.nm is null or length(p.nm)<4 then 'shared or unknown company'

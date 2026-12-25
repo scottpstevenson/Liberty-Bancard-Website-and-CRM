@@ -126,7 +126,7 @@ select a.kind,a.source_id,a.company_id,a.decision,a.reason,a.identity_score,a.in
  coalesce(t.rank_points,a.rank_points) score,coalesce(t.action,a.action) action,coalesce(t.action_order,a.action_order) action_order,
  coalesce(t.action_reason,a.action_reason) action_reason,coalesce(t.action_owner,a.action_owner) action_owner,coalesce(t.due_at,a.due_at) due_at,
  case when a.queue='business' and t.source_id is null then 'needs contact' else a.queue end queue,
- p.source_id is not null as pick,t.source_id as best_contact,transaction_timestamp() saved_at,5 rule_version,
+ p.source_id is not null as pick,t.source_id as best_contact,transaction_timestamp() saved_at,6 rule_version,
  case when a.industry in ('Other','Unknown') and t.industry not in ('Unknown','Other') then 'Linked contact · '||t.industry_source else a.industry_source end industry_source
 from scored a left join picks p on a.kind='contact' and p.source_id=a.source_id
 left join best h on a.kind='business' and a.included and a.company_id=h.company_id
