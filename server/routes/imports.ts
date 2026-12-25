@@ -1,4 +1,4 @@
-import { contentCreatorId } from "../services/content-creator-id";
+import { integerStaffId } from "../services/integer-staff-id";
 import {bindWorkActor,WorkCommandError} from "../services/work-item-command";
 import {scoreSelectedContacts,selectedScoreRequest} from "../services/selected-contact-scoring";
 import type { Express } from "express";
@@ -304,7 +304,7 @@ Guidelines:
         faqs: postData.faqs || null,
         status,
         scheduledAt: scheduledAt || null,
-        createdBy: contentCreatorId(req.user),
+        createdBy: integerStaffId(req.user),
       });
 
       res.json(saved);

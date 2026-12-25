@@ -1,13 +1,12 @@
 import { useState, useId } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { decodeJsonResponse, isRecord } from "@/lib/decode-json-response";
@@ -16,12 +15,10 @@ import { ResourcesNav } from "@/components/dashboard/ResourcesNav";
 import { CrmDataState, CrmPage, CrmPageHeader } from "@/components/crm/CrmPresentation";
 import { useC4RetainedSelection } from "@/hooks/use-c4-retained-selection";
 import { knowledgeAdminViews } from "@/lib/crm-destination-state";
-import {
-  BookOpen, Plus, RefreshCw, Globe, Lock, Users, Archive,
-  CheckCircle2, Clock, HelpCircle, ThumbsUp, ThumbsDown, Eye,
-  Layers, AlertTriangle, Zap, FileText
-} from "lucide-react";
-import { cn } from "@/lib/utils";
+import { ThumbsDown, ThumbsUp } from "lucide-react";
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
+import { plainError } from "@/lib/report-error";
+import { formatBusinessDate, formatBusinessDateTime, plural } from "@shared/crm-format";
 
 interface KnowledgeSource {
   id: number;
@@ -44,21 +41,13 @@ interface Stats {
   openaiConfigured: boolean;
 }
 
-const AUDIENCE_ICONS: Record<string, JSX.Element> = {
-  public: <Globe className="w-3 h-3" />,
-  merchant: <Users className="w-3 h-3" />,
-  staff: <Lock className="w-3 h-3" />,
-  all: <Layers className="w-3 h-3" />,
-};
-
-const STATUS_COLORS: Record<string, string> = {
-  draft: "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300",
-  published: "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300",
-  archived: "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400",
-};
+const AUDIENCE: Record<string, string> = { public: "Everyone, website visitors included", merchant: "Signed-in merchants", staff: "Staff only", all: "Everyone who is signed in" };
+const STATUS: Record<string, string> = { draft: "Draft", published: "Published", archived: "Archived" };
+const LIMIT = 50_000;
 
 const isReindexReceipt = (v: unknown): v is { ok: true; sources: number; chunks: number } =>
   isRecord(v) && v.ok === true && Number.isFinite(v.sources) && Number.isFinite(v.chunks);
+const isPublishReceipt = (v: unknown): v is { source: { indexed: boolean } } => isRecord(v) && isRecord(v.source) && typeof v.source.indexed === "boolean";
 const isIndexReceipt = (v: unknown): v is { ok: true; chunksWritten: number } =>
   isRecord(v) && v.ok === true && Number.isFinite(v.chunksWritten);
 
@@ -72,6 +61,8 @@ export default function KnowledgeAdmin() {
   const queryClient = useQueryClient();
   const [newSourceOpen, setNewSourceOpen] = useState(false);
   const [editSource, setEditSource] = useState<KnowledgeSource | null>(null);
+  const [archiving, setArchiving] = useState<KnowledgeSource | null>(null);
+  const [discarding, setDiscarding] = useState(false);
   const [form, setForm] = useState({ title: "", audience: "public", content: "" });
 
   const { data: statsData, isError: statsError, refetch: retryStats } = useQuery<Stats>({
@@ -103,19 +94,20 @@ export default function KnowledgeAdmin() {
       queryClient.invalidateQueries({ queryKey: ["/api/knowledge/stats"] });
       setNewSourceOpen(false);
       setForm({ title: "", audience: "public", content: "" });
-      toast({ title: "Source created", description: "Knowledge source added successfully." });
+      toast({ title: "Draft saved", description: "Publish it when the AI assistant may use it." });
     },
-    onError: () => toast({ title: "Error", description: "Failed to create source.", variant: "destructive" }),
-  });
+      });
 
   const publishMutation = useMutation({
-    mutationFn: (id: number) => apiRequest("POST", `/api/knowledge/sources/${id}/publish`),
-    onSuccess: () => {
+    mutationFn: async (id: number) => decodeJsonResponse(await apiRequest("POST", `/api/knowledge/sources/${id}/publish`), isPublishReceipt, "Publish"),
+    onSuccess: (receipt) => {
       queryClient.invalidateQueries({ queryKey: ["/api/knowledge/sources"] });
       queryClient.invalidateQueries({ queryKey: ["/api/knowledge/stats"] });
-      toast({ title: "Published", description: "Source is now live." });
+      setEditSource(null);
+      if (receipt.source.indexed) toast({ title: "Source published", description: "The AI assistant can use it now." });
+      else toast({ title: "The source is still a draft", description: "The AI service did not answer, so it could not be published. Try again in a few minutes.", variant: "destructive" });
     },
-    onError: () => toast({ title: "Error", description: "Publish failed.", variant: "destructive" }),
+    onError: (e: Error) => toast({ title: "The source was not published", description: plainError(e, "It is still a draft. Try again in a few minutes."), variant: "destructive" }),
   });
 
   const archiveMutation = useMutation({
@@ -123,9 +115,10 @@ export default function KnowledgeAdmin() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/knowledge/sources"] });
       queryClient.invalidateQueries({ queryKey: ["/api/knowledge/stats"] });
-      toast({ title: "Archived" });
+      setArchiving(null);
+      toast({ title: "Source archived" });
     },
-    onError: () => toast({ title: "Archive failed", description: "The source was not archived. It is unchanged; try again.", variant: "destructive" }),
+    onError: () => toast({ title: "The source was not archived", description: "Nothing changed. Try again in a moment.", variant: "destructive" }),
   });
 
   const indexMutation = useMutation({
@@ -133,12 +126,12 @@ export default function KnowledgeAdmin() {
       const res = await apiRequest("POST", `/api/knowledge/sources/${id}/index`);
       return decodeJsonResponse(res, isIndexReceipt, "Index");
     },
-    onSuccess: (receipt, id) => {
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/knowledge/sources"] });
       queryClient.invalidateQueries({ queryKey: ["/api/knowledge/stats"] });
-      toast({ title: "Indexed", description: `Source ${id}: ${receipt.chunksWritten} chunk${receipt.chunksWritten === 1 ? "" : "s"} written.` });
+      toast({ title: "Source refreshed", description: "The AI assistant uses the latest text." });
     },
-    onError: (e: Error) => toast({ title: "Index failed", description: e.message || "The source was not indexed.", variant: "destructive" }),
+    onError: (e: Error) => toast({ title: "The source was not refreshed", description: plainError(e, "The assistant keeps using the earlier text. Try again in a few minutes."), variant: "destructive" }),
   });
 
   const reindexMutation = useMutation({
@@ -149,9 +142,9 @@ export default function KnowledgeAdmin() {
     onSuccess: (receipt) => {
       queryClient.invalidateQueries({ queryKey: ["/api/knowledge/sources"] });
       queryClient.invalidateQueries({ queryKey: ["/api/knowledge/stats"] });
-      toast({ title: "Re-indexed", description: `${receipt.sources} sources, ${receipt.chunks} chunks.` });
+      toast({ title: "Sources refreshed", description: `The AI assistant uses the latest text of ${plural(receipt.sources, "source")}.` });
     },
-    onError: (e: Error) => toast({ title: "Re-index failed", description: e.message, variant: "destructive" }),
+    onError: (e: Error) => toast({ title: "The sources were not refreshed", description: plainError(e, "The assistant keeps using the earlier text. Try again in a few minutes."), variant: "destructive" }),
   });
 
   const resolveMutation = useMutation({
@@ -159,9 +152,9 @@ export default function KnowledgeAdmin() {
       apiRequest("POST", `/api/knowledge/unanswered/${id}/resolve`, { note }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/knowledge/unanswered"] });
-      toast({ title: "Marked resolved" });
+      toast({ title: "Question closed" });
     },
-    onError: () => toast({ title: "Could not mark resolved", description: "The question is still open; try again.", variant: "destructive" }),
+    onError: () => toast({ title: "The question was not closed", description: "It is still in the list. Try again in a moment.", variant: "destructive" }),
   });
 
   const sources = sourcesData?.sources ?? [];
@@ -169,295 +162,123 @@ export default function KnowledgeAdmin() {
   const unanswered = unansweredData?.questions ?? [];
   const feedback = feedbackData?.feedback ?? [];
 
+  const typed = form.title.trim() !== "" || form.content.trim() !== "";
+  const openNew = (start = { title: "", audience: "public", content: "" }) => { createMutation.reset(); setForm(start); setNewSourceOpen(true); };
+  const closeNew = () => { if (createMutation.isPending) return; if (typed) setDiscarding(true); else setNewSourceOpen(false); };
+  const stale = (what: string, label: string, retry: () => void) => <div role="alert" className="flex flex-wrap items-center gap-3 py-2 text-sm"><span>These {what} may be out of date; the latest could not be loaded.</span><Button variant="outline" className="min-h-11" onClick={retry}>{label}</Button></div>;
+
   return (
     <CrmPage className="space-y-6" data-testid="knowledge-admin-page">
       <ResourcesNav current="/dashboard/knowledge-admin" />
-      {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <CrmPageHeader title="Knowledge Base Admin" icon={<BookOpen className="w-6 h-6" />}
-          description="Manage the Liberty Bancard knowledge sources that ground the AI assistant." />
-        <div className="flex gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => reindexMutation.mutate()}
-            disabled={reindexMutation.isPending || !stats?.openaiConfigured}
-            data-testid="button-reindex-all"
-          >
-            <RefreshCw className={cn("w-4 h-4 mr-1.5", reindexMutation.isPending && "animate-spin")} />
-            Re-index All
-          </Button>
-          <Button size="sm" onClick={() => setNewSourceOpen(true)} data-testid="button-add-source">
-            <Plus className="w-4 h-4 mr-1.5" />
-            Add Source
-          </Button>
+        <CrmPageHeader title="Knowledge for the AI assistant" description="The approved Liberty text the assistant answers from. It uses published sources only." />
+        <div className="flex flex-wrap gap-2">
+          <Button className="min-h-11" onClick={() => openNew()} data-testid="button-add-source">Add source</Button>
+          <Button variant="outline" className="min-h-11" onClick={() => reindexMutation.mutate()} disabled={reindexMutation.isPending || !stats?.openaiConfigured || !stats.publishedSources} data-testid="button-reindex-all">{reindexMutation.isPending ? "Refreshing…" : "Refresh all"}</Button>
         </div>
       </div>
 
-      {/* Stats */}
-      {statsError && <div role="alert" className="space-y-2">
-        <p>Whole-library statistics unavailable.</p>
-        <Button variant="outline" onClick={() => void retryStats()}>Retry statistics</Button>
-      </div>}
-      {stats && !statsError && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          {[
-            { label: "Total Sources", value: stats.totalSources, icon: <FileText className="w-4 h-4 text-muted-foreground" /> },
-            { label: "Published", value: stats.publishedSources, icon: <CheckCircle2 className="w-4 h-4 text-emerald-500" /> },
-            { label: "Indexed Chunks", value: stats.totalChunks, icon: <Layers className="w-4 h-4 text-primary" /> },
-            {
-              label: "OpenAI",
-              value: stats.openaiConfigured ? "Configured" : "Not Set",
-              icon: <Zap className={cn("w-4 h-4", stats.openaiConfigured ? "text-emerald-500" : "text-amber-500")} />,
-            },
-          ].map(s => (
-            <Card key={s.label}>
-              <CardContent className="p-4 flex items-center gap-3">
-                {s.icon}
-                <div>
-                  <p className="text-xs text-muted-foreground">{s.label}</p>
-                  <p className="font-bold text-lg leading-tight">{s.value}</p>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
+      {statsError ? <div role="alert" className="space-y-2">
+        <p>The totals could not be loaded.</p>
+        <Button variant="outline" className="min-h-11" onClick={() => void retryStats()}>Load totals again</Button>
+      </div> : stats && (
+        <dl className="flex flex-wrap gap-x-8 gap-y-3 rounded-lg border bg-card px-4 py-3">
+          {([["Sources", stats.totalSources], ["Published", stats.publishedSources], ["In use by the assistant", stats.indexedSources]] as const).map(([label, value]) =>
+            <div key={label}><dt className="text-sm text-muted-foreground">{label}</dt><dd className="text-xl font-semibold tabular-nums">{value}</dd></div>)}
+        </dl>
       )}
-
       {stats && !statsError && !stats.openaiConfigured && (
-        <div className="flex items-center gap-2 p-3 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-lg text-amber-800 dark:text-amber-200 text-sm">
-          <AlertTriangle className="w-4 h-4 shrink-0" />
-          OpenAI is not configured. Sources can be created and published, but embeddings will not be generated and AI retrieval will fall back to keyword search. Configure <code className="mx-1 text-xs bg-amber-100 dark:bg-amber-900/40 px-1 py-0.5 rounded">AI_INTEGRATIONS_OPENAI_API_KEY</code> to enable semantic search.
-        </div>
+        <p role="status" className="rounded-lg border bg-card px-4 py-3 text-sm">The AI service is not set up, so sources cannot be published or refreshed. You can still write drafts. Ask an admin to connect it.</p>
       )}
 
       <Tabs value={tabSelection.value} onValueChange={(v) => tabSelection.setValue(v as typeof knowledgeAdminViews[number])}>
-        <TabsList className="flex-wrap h-auto gap-1">
-          <TabsTrigger value="sources" data-testid="tab-sources">Sources ({sourcesState === "unavailable" ? "unavailable" : sourcesState === "loading" ? "loading" : sources.length})</TabsTrigger>
-          <TabsTrigger value="unanswered" data-testid="tab-unanswered">
-            Unanswered {unansweredState === "unavailable" ? "(unavailable)" : unanswered.length > 0 && <Badge variant="destructive" className="ml-1 h-4 text-[10px]">{unanswered.length}</Badge>}
-          </TabsTrigger>
+        <TabsList>
+          <TabsTrigger value="sources" data-testid="tab-sources">Sources{sourcesState === "ready" || sourcesState === "stale" ? ` (${sources.length})` : ""}</TabsTrigger>
+          <TabsTrigger value="unanswered" data-testid="tab-unanswered">Unanswered{unanswered.length > 0 ? ` (${unanswered.length}${unanswered.length === 50 ? "+" : ""})` : ""}</TabsTrigger>
           <TabsTrigger value="feedback" data-testid="tab-feedback">Feedback</TabsTrigger>
         </TabsList>
 
-        {/* Sources tab */}
         <TabsContent value="sources" className="mt-4">
-          <p className="text-xs text-muted-foreground">Statistics above cover the whole library. This list shows all sources.</p>
           {sourcesState === "unavailable" ? (
-            <div role="alert" className="py-6 space-y-3">
-              <p>Knowledge sources could not be loaded. This does not mean there are none.</p>
-              <Button variant="outline" onClick={() => void retrySources()}>Retry sources</Button>
+            <div role="alert" className="space-y-3 py-6">
+              <p>The sources could not be loaded. This does not mean there are none.</p>
+              <Button variant="outline" className="min-h-11" onClick={() => void retrySources()}>Retry sources</Button>
             </div>
           ) : sourcesState === "loading" ? (
-            <div className="text-center py-8 text-muted-foreground text-sm">Loading sources…</div>
+            <CrmDataState state="loading" message="Loading sources…" />
           ) : sources.length === 0 ? (
-            <div className="text-center py-12 text-muted-foreground">
-              <BookOpen className="w-8 h-8 mx-auto mb-3 opacity-30" />
-              <p>No knowledge sources yet.</p>
-              <p className="text-xs mt-1">Add sources to ground the AI assistant in Liberty Bancard content.</p>
-            </div>
+            <CrmDataState state="empty" message="No sources yet. Add one, such as an answer to a common question, then publish it so the assistant can use it." />
           ) : (
-            <div className="space-y-2">
-              {sourcesState === "stale" && (
-                <div role="alert" className="flex items-center gap-3 text-sm text-amber-800 dark:text-amber-200">
-                  <span>Showing the last loaded sources; refreshing failed.</span>
-                  <Button size="sm" variant="outline" onClick={() => void retrySources()}>Retry sources</Button>
-                </div>
-              )}
-              {sources.map(src => (
-                <Card key={src.id} className="hover:shadow-sm transition-shadow" data-testid={`source-card-${src.id}`}>
-                  <CardContent className="p-4">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-medium text-sm truncate">{src.title}</span>
-                          <span className={cn("text-[10px] px-1.5 py-0.5 rounded-full font-medium", STATUS_COLORS[src.status])}>
-                            {src.status}
-                          </span>
-                          <span className="flex items-center gap-0.5 text-[10px] text-muted-foreground border rounded px-1 py-0.5">
-                            {AUDIENCE_ICONS[src.audience] ?? <Globe className="w-3 h-3" />}
-                            {src.audience}
-                          </span>
-                          <span className="text-[10px] text-muted-foreground">v{src.version}</span>
-                        </div>
-                        <div className="flex gap-3 mt-1 text-[10px] text-muted-foreground">
-                          {src.lastIndexedAt && (
-                            <span className="flex items-center gap-0.5">
-                              <CheckCircle2 className="w-2.5 h-2.5 text-emerald-500" />
-                              Indexed {new Date(src.lastIndexedAt).toLocaleDateString()}
-                            </span>
-                          )}
-                          {!src.lastIndexedAt && src.status === "published" && (
-                            <span className="flex items-center gap-0.5 text-amber-600">
-                              <Clock className="w-2.5 h-2.5" /> Not indexed
-                            </span>
-                          )}
-                          <span>Updated {new Date(src.updatedAt).toLocaleDateString()}</span>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1 shrink-0 flex-wrap justify-end">
-                        {src.status === "draft" && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="h-7 text-xs"
-                            onClick={() => publishMutation.mutate(src.id)}
-                            disabled={publishMutation.isPending}
-                            data-testid={`button-publish-${src.id}`}
-                          >
-                            Publish
-                          </Button>
-                        )}
-                        {src.status === "published" && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="h-7 text-xs"
-                            onClick={() => indexMutation.mutate(src.id)}
-                            disabled={indexMutation.isPending || !stats?.openaiConfigured}
-                            data-testid={`button-index-${src.id}`}
-                          >
-                            <RefreshCw className={cn("w-3 h-3 mr-1", indexMutation.isPending && "animate-spin")} />
-                            Re-index
-                          </Button>
-                        )}
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-7 text-xs"
-                          onClick={() => setEditSource(src)}
-                          data-testid={`button-view-${src.id}`}
-                        >
-                          <Eye className="w-3 h-3 mr-1" />
-                          View
-                        </Button>
-                        {src.status !== "archived" && (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="h-7 text-xs text-muted-foreground"
-                            onClick={() => archiveMutation.mutate(src.id)}
-                            aria-label={`Archive source ${src.title ?? src.id}`}
-                            data-testid={`button-archive-${src.id}`}
-                          >
-                            <Archive className="w-3 h-3" />
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
+            <div className="rounded-lg border bg-card px-4">
+              {sourcesState === "stale" && stale("sources", "Retry sources", () => void retrySources())}
+              <ul className="divide-y">{sources.map(src => (
+                <li key={src.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3" data-testid={`source-card-${src.id}`}>
+                  <div className="min-w-0 flex-1 basis-64">
+                    <p className="flex flex-wrap items-center gap-2 text-sm font-medium"><span className="min-w-0 break-words">{src.title}</span><Badge variant={src.status === "published" ? "default" : "outline"}>{STATUS[src.status] ?? "Other"}</Badge></p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">{AUDIENCE[src.audience] ?? "Audience not recorded"} · Updated {formatBusinessDate(src.updatedAt)}{src.status === "published" && !src.lastIndexedAt ? " · Not in use yet, choose Refresh" : ""}</p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {src.status === "draft" && <Button variant="outline" className="min-h-11" aria-label={`Publish ${src.title}`} onClick={() => publishMutation.mutate(src.id)} disabled={publishMutation.isPending || !stats?.openaiConfigured} data-testid={`button-publish-${src.id}`}>{publishMutation.isPending && publishMutation.variables === src.id ? "Publishing…" : "Publish"}</Button>}
+                    {src.status === "published" && <Button variant="outline" className="min-h-11" aria-label={`Refresh ${src.title}`} onClick={() => indexMutation.mutate(src.id)} disabled={indexMutation.isPending || !stats?.openaiConfigured} data-testid={`button-index-${src.id}`}>{indexMutation.isPending && indexMutation.variables === src.id ? "Refreshing…" : "Refresh"}</Button>}
+                    <Button variant="ghost" className="min-h-11" aria-label={`View ${src.title}`} onClick={() => setEditSource(src)} data-testid={`button-view-${src.id}`}>View</Button>
+                    {src.status !== "archived" && <Button variant="ghost" className="min-h-11" onClick={() => setArchiving(src)} aria-label={`Archive source ${src.title ?? src.id}`} data-testid={`button-archive-${src.id}`}>Archive</Button>}
+                  </div>
+                </li>))}</ul>
             </div>
           )}
         </TabsContent>
 
-        {/* Unanswered tab */}
         <TabsContent value="unanswered" className="mt-4">
           {unansweredState === "loading" ? (
             <CrmDataState state="loading" message="Loading unanswered questions…" />
           ) : unansweredState === "unavailable" ? (
             <CrmDataState state="unavailable" message="Unanswered questions could not be loaded." onRetry={() => void unansweredQuery.refetch()} />
           ) : unanswered.length === 0 ? (
-            <div className="text-center py-12 text-muted-foreground">
-              <HelpCircle className="w-8 h-8 mx-auto mb-3 opacity-30" />
-              <p>No unanswered questions.</p>
-              <p className="text-xs mt-1">Questions the AI couldn't answer well will appear here for review.</p>
-            </div>
+            <CrmDataState state="empty" message="No unanswered questions. Questions the assistant could not answer well show here." />
           ) : (
-            <div className="space-y-3">
-              {unansweredState === "stale" && (
-                <div role="alert" className="flex items-center gap-3 text-sm text-amber-800 dark:text-amber-200">
-                  <span>Showing the last loaded questions; refreshing failed.</span>
-                  <Button size="sm" variant="outline" onClick={() => void unansweredQuery.refetch()}>Retry</Button>
-                </div>
-              )}
-              {unanswered.map((q: any) => (
-                <Card key={q.id} data-testid={`unanswered-${q.id}`}>
-                  <CardContent className="p-4 space-y-2">
-                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                      <Badge variant="outline" className="text-[10px]">{q.audience}</Badge>
-                      <span>{new Date(q.created_at).toLocaleString()}</span>
-                    </div>
-                    <p className="text-sm font-medium">"{q.question}"</p>
-                    {q.ai_response && (
-                      <p className="text-xs text-muted-foreground border-l-2 pl-2 italic">{q.ai_response.slice(0, 200)}…</p>
-                    )}
-                    <div className="flex gap-2">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-7 text-xs"
-                        onClick={() => resolveMutation.mutate({ id: q.id, note: "Reviewed — no action needed" })}
-                        data-testid={`button-resolve-${q.id}`}
-                      >
-                        Mark Resolved
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-7 text-xs"
-                        onClick={() => {
-                          setForm({ title: `FAQ: ${q.question.slice(0, 60)}`, audience: q.audience, content: "" });
-                          setNewSourceOpen(true);
-                        }}
-                        data-testid={`button-create-from-${q.id}`}
-                      >
-                        <Plus className="w-3 h-3 mr-1" />
-                        Create Source
-                      </Button>
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
+            <div className="rounded-lg border bg-card px-4">
+              {unansweredState === "stale" && stale("questions", "Retry questions", () => void unansweredQuery.refetch())}
+              <ul className="divide-y">{unanswered.map((q: any) => (
+                <li key={q.id} className="space-y-2 py-3" data-testid={`unanswered-${q.id}`}>
+                  <p className="break-words text-sm font-medium">{q.question}</p>
+                  <p className="text-xs text-muted-foreground">{AUDIENCE[q.audience] ?? "Audience not recorded"} · {formatBusinessDateTime(q.created_at)}</p>
+                  {q.ai_response && <details className="text-sm text-muted-foreground"><summary className="inline-flex min-h-11 cursor-pointer items-center">What the assistant said</summary><p className="whitespace-pre-wrap break-words pb-2">{q.ai_response}</p></details>}
+                  <div className="flex flex-wrap gap-2">
+                    <Button variant="outline" className="min-h-11" onClick={() => openNew({ title: `Question: ${q.question.slice(0, 80)}`, audience: AUDIENCE[q.audience] ? q.audience : "public", content: "" })} data-testid={`button-create-from-${q.id}`}>Write the answer</Button>
+                    <Button variant="ghost" className="min-h-11" disabled={resolveMutation.isPending} onClick={() => resolveMutation.mutate({ id: q.id, note: "Reviewed, no action needed" })} data-testid={`button-resolve-${q.id}`}>Close question</Button>
+                  </div>
+                </li>))}</ul>
             </div>
           )}
         </TabsContent>
 
-        {/* Feedback tab */}
         <TabsContent value="feedback" className="mt-4">
           {feedbackState === "loading" ? (
             <CrmDataState state="loading" message="Loading feedback…" />
           ) : feedbackState === "unavailable" ? (
             <CrmDataState state="unavailable" message="Feedback could not be loaded." onRetry={() => void feedbackQuery.refetch()} />
           ) : feedback.length === 0 ? (
-            <div className="text-center py-12 text-muted-foreground text-sm">No feedback yet.</div>
+            <CrmDataState state="empty" message="No feedback yet. It shows here when someone rates an answer from the assistant." />
           ) : (
-            <div className="space-y-2">
-              {feedbackState === "stale" && (
-                <div role="alert" className="flex items-center gap-3 text-sm text-amber-800 dark:text-amber-200">
-                  <span>Showing the last loaded feedback; refreshing failed.</span>
-                  <Button size="sm" variant="outline" onClick={() => void feedbackQuery.refetch()}>Retry</Button>
-                </div>
-              )}
-              {feedback.map((f: any) => (
-                <Card key={f.id}>
-                  <CardContent className="p-3 flex items-start gap-3">
-                    <div className={cn("mt-0.5", f.rating === "thumbs_up" ? "text-emerald-500" : "text-red-500")}>
-                      {f.rating === "thumbs_up" ? <ThumbsUp className="w-4 h-4" /> : <ThumbsDown className="w-4 h-4" />}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-xs text-muted-foreground">{new Date(f.created_at).toLocaleString()}</p>
-                      {f.message_content && (
-                        <p className="text-sm mt-0.5 line-clamp-2">{f.message_content}</p>
-                      )}
-                      {f.comment && (
-                        <p className="text-xs text-muted-foreground mt-0.5 italic">"{f.comment}"</p>
-                      )}
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
+            <div className="rounded-lg border bg-card px-4">
+              {feedbackState === "stale" && stale("ratings", "Retry feedback", () => void feedbackQuery.refetch())}
+              <ul className="divide-y">{feedback.map((f: any) => (
+                <li key={f.id} className="flex items-start gap-3 py-3">
+                  {f.rating === "thumbs_up" ? <ThumbsUp className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" /> : <ThumbsDown className="mt-0.5 h-4 w-4 shrink-0 text-destructive" aria-hidden="true" />}
+                  <div className="min-w-0 flex-1"><p className="text-sm font-medium">{f.rating === "thumbs_up" ? "Helpful" : "Not helpful"} <span className="text-xs font-normal text-muted-foreground">{formatBusinessDateTime(f.created_at)}</span></p>
+                    {f.comment && <p className="break-words text-sm">{f.comment}</p>}
+                    {f.message_content && <p className="line-clamp-3 break-words text-sm text-muted-foreground">{f.message_content}</p>}</div>
+                </li>))}</ul>
             </div>
           )}
         </TabsContent>
       </Tabs>
 
-      {/* Add Source Dialog */}
-      <Dialog open={newSourceOpen} onOpenChange={setNewSourceOpen}>
+      <Dialog open={newSourceOpen} onOpenChange={(open) => { if (!open) closeNew(); }}>
         <DialogContent className="max-w-2xl">
           <DialogHeader>
-            <DialogTitle>Add Knowledge Source</DialogTitle>
+            <DialogTitle>Add a source</DialogTitle>
+            <DialogDescription>Text the assistant may answer from once you publish it.</DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">
             <div>
@@ -468,22 +289,20 @@ export default function KnowledgeAdmin() {
                 aria-required="true"
                 value={form.title}
                 onChange={e => setForm(f => ({ ...f, title: e.target.value }))}
-                placeholder="e.g., FAQ: Chargeback Prevention"
-                className="mt-1"
+                placeholder="How to prevent chargebacks"
+                maxLength={200}
+                className="mt-1 min-h-11"
                 data-testid="input-source-title"
               />
             </div>
             <div>
-              <label htmlFor={audienceId} className="text-sm font-medium">Audience</label>
+              <label htmlFor={audienceId} className="text-sm font-medium">Audience: who may get this answer</label>
               <Select value={form.audience} onValueChange={v => setForm(f => ({ ...f, audience: v }))}>
-                <SelectTrigger id={audienceId} className="mt-1" data-testid="select-source-audience">
+                <SelectTrigger id={audienceId} className="mt-1 min-h-11" data-testid="select-source-audience">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="public">Public — visible to all visitors</SelectItem>
-                  <SelectItem value="merchant">Merchant — authenticated merchants only</SelectItem>
-                  <SelectItem value="staff">Staff — authorized staff only</SelectItem>
-                  <SelectItem value="all">All — all authenticated users</SelectItem>
+                  {Object.entries(AUDIENCE).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
@@ -496,66 +315,49 @@ export default function KnowledgeAdmin() {
                 aria-describedby={contentHelpId}
                 value={form.content}
                 onChange={e => setForm(f => ({ ...f, content: e.target.value }))}
-                placeholder="Paste or type the approved Liberty Bancard content here…"
+                placeholder="Paste or type the approved text"
                 className="crm-prose-editor mt-1"
                 data-testid="textarea-source-content"
               />
-              <p id={contentHelpId} className="text-xs text-muted-foreground mt-1">{form.content.length.toLocaleString()} characters. Saved as a draft; nothing is published until you publish it.</p>
+              <p id={contentHelpId} className="text-xs text-muted-foreground mt-1">{form.content.length.toLocaleString("en-US")} of 50,000 characters. It is saved as a draft.</p>
               {createMutation.isError && (
-                <p role="alert" className="text-sm text-destructive mt-2">The source was not created. Your text is kept; fix the problem and try again.</p>
+                <p role="alert" className="text-sm text-destructive mt-2">{plainError(createMutation.error, "The draft was not saved. Your text is still here; try again in a moment.")}</p>
               )}
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setNewSourceOpen(false)}>Cancel</Button>
+            <Button variant="outline" className="min-h-11" onClick={closeNew}>Cancel</Button>
             <Button
-              onClick={() => createMutation.mutate({ ...form, status: "draft" })}
-              disabled={createMutation.isPending || !form.title || !form.content}
+              className="min-h-11"
+              onClick={() => createMutation.mutate({ ...form, title: form.title.trim(), status: "draft" })}
+              disabled={createMutation.isPending || !form.title.trim() || !form.content.trim() || form.content.length > LIMIT}
               data-testid="button-create-source"
             >
-              {createMutation.isPending ? "Creating…" : "Create Draft"}
+              {createMutation.isPending ? "Saving…" : "Save draft"}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      {/* View/Edit Source Dialog */}
       {editSource && (
-        <Dialog open={!!editSource} onOpenChange={() => setEditSource(null)}>
-          <DialogContent className="max-w-2xl max-h-[80vh]">
+        <Dialog open onOpenChange={() => setEditSource(null)}>
+          <DialogContent className="max-w-2xl">
             <DialogHeader>
-              <DialogTitle>{editSource.title}</DialogTitle>
+              <DialogTitle className="break-words">{editSource.title}</DialogTitle>
+              <DialogDescription>{STATUS[editSource.status] ?? "Other"} · {AUDIENCE[editSource.audience] ?? "Audience not recorded"}{editSource.lastIndexedAt ? ` · In use since ${formatBusinessDate(editSource.lastIndexedAt)}` : ""}</DialogDescription>
             </DialogHeader>
-            <div className="overflow-y-auto space-y-3">
-              <div className="flex gap-2 flex-wrap">
-                <Badge variant="outline">{editSource.status}</Badge>
-                <Badge variant="outline">{editSource.audience}</Badge>
-                <Badge variant="outline">v{editSource.version}</Badge>
-                {editSource.lastIndexedAt && (
-                  <Badge variant="outline" className="text-emerald-700">
-                    <CheckCircle2 className="w-3 h-3 mr-1" />
-                    Indexed {new Date(editSource.lastIndexedAt).toLocaleDateString()}
-                  </Badge>
-                )}
-              </div>
-              <div className="bg-muted rounded-lg p-3 text-sm leading-5 whitespace-pre-wrap max-h-[400px] overflow-y-auto">
-                {editSource.content ?? "Content not loaded."}
-              </div>
+            <div className="max-h-[50vh] overflow-y-auto whitespace-pre-wrap break-words rounded-md border p-3 text-sm leading-5" tabIndex={0} aria-label="Source text">
+              {editSource.content ?? "The text could not be loaded. Close this and refresh the page."}
             </div>
             <DialogFooter>
-              <Button variant="outline" onClick={() => setEditSource(null)}>Close</Button>
-              {editSource.status === "draft" && (
-                <Button
-                  onClick={() => { publishMutation.mutate(editSource.id); setEditSource(null); }}
-                  disabled={publishMutation.isPending}
-                >
-                  Publish
-                </Button>
-              )}
+              <Button variant="outline" className="min-h-11" onClick={() => setEditSource(null)}>Close</Button>
+              {editSource.status === "draft" && <Button className="min-h-11" onClick={() => publishMutation.mutate(editSource.id)} disabled={publishMutation.isPending || !stats?.openaiConfigured}>{publishMutation.isPending ? "Publishing…" : "Publish"}</Button>}
             </DialogFooter>
           </DialogContent>
         </Dialog>
       )}
+      <ConfirmDialog open={!!archiving} title="Archive this source?" description={`The assistant stops using “${archiving?.title}”. The text stays in this list as archived and cannot be published again here.`} confirmLabel="Archive source" busy={archiveMutation.isPending} onConfirm={() => archiving && archiveMutation.mutate(archiving.id)} onClose={() => setArchiving(null)} testId="dialog-archive-source" />
+      <ConfirmDialog open={discarding} title="Close without saving?" description="The text you typed has not been saved." confirmLabel="Close without saving" cancelLabel="Keep writing" destructive onConfirm={() => { setDiscarding(false); setNewSourceOpen(false); }} onClose={() => setDiscarding(false)} testId="dialog-discard-source" />
     </CrmPage>
   );
 }

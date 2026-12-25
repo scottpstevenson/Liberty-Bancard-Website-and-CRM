@@ -22,6 +22,6 @@ export function useToolCapability(tool: "ai" | "followups" | "bin") {
   });
   return { ...query, blocked: query.data?.[tool].blocked ?? true,
     reason: query.data?.[tool].reason ?? (query.isLoading
-      ? "Checking tool capability; execution is disabled."
-      : "Tool capability observation unavailable; execution is disabled.") };
+      ? "Checking whether this can be used…"
+      : "The CRM could not tell whether this can be used, so it is off. Refresh the page.") };
 }

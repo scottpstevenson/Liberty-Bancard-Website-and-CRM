@@ -337,7 +337,7 @@ export default function SocialComposer() {
         destructive={asking?.kind === "delete"}
         busy={acting.isPending}
         problem={acting.isError ? plainError(acting.error, asking?.kind === "ready" ? "The post was not published. If sending is paused for the whole CRM, it has to be turned back on first." : undefined) : undefined}
-        onConfirm={() => asking && acting.mutate(asking.post.id)}
+        onConfirm={() => { if (!asking) return; if (asking.kind === "delete") deleteMutation.mutate(asking.post.id); else publishMutation.mutate(asking.post.id); }}
         onClose={() => setAsking(null)}
         testId="dialog-social-post"
       />

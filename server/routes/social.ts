@@ -1,4 +1,4 @@
-import { contentCreatorId } from "../services/content-creator-id";
+import { integerStaffId } from "../services/integer-staff-id";
 import type { Express } from "express";
 import { isAuthenticated } from "../replit_integrations/auth";
 import { storage } from "../storage";
@@ -56,7 +56,7 @@ export function registerSocialRoutes(app: Express) {
     if (!isAdminOrManager(req)) return res.status(403).json({ error: "Admin/Manager only" });
     const parsed = createSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: "Invalid post", message: "Check the post text, hashtags and link, then save again." });
-    const data: any = { ...parsed.data, createdBy: contentCreatorId(req.user) };
+    const data: any = { ...parsed.data, createdBy: integerStaffId(req.user) };
     if (data.scheduledAt) data.scheduledAt = new Date(data.scheduledAt);
     const created = await storage.createSocialPost(data);
     res.json(created);
@@ -265,7 +265,7 @@ Return ONLY JSON:
           linkUrl: linkUrl || null,
           status: "draft",
           pillar: pillar || null,
-          createdBy: contentCreatorId(req.user),
+          createdBy: integerStaffId(req.user),
         });
         created.push(row);
       }

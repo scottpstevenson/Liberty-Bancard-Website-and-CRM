@@ -1,11 +1,10 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { CrmDataState } from "@/components/crm/CrmPresentation";
+import { plainError } from "@/lib/report-error";
 import { SEO } from "@/components/SEO";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { CheckCircle2, AlertTriangle, ExternalLink, Search, RefreshCw } from "lucide-react";
 
 interface SeoCoverageRow {
   path: string;
@@ -29,238 +28,102 @@ interface SeoCoverageResponse {
   rows: SeoCoverageRow[];
 }
 
+/** The server's finding, as something a person can act on. Unmatched text is shown under Technical details only. */
+export function seoIssue(warning: string): string {
+  const n = /\((\d+)[<>]/.exec(warning)?.[1];
+  if (/^title too short/.test(warning)) return `Title is too short: ${n} characters, aim for 30 to 65.`;
+  if (/^title too long/.test(warning)) return `Title is too long: ${n} characters, aim for 30 to 65.`;
+  if (/^description too short/.test(warning)) return `Description is too short: ${n} characters, aim for 100 to 165.`;
+  if (/^description too long/.test(warning)) return `Description is too long: ${n} characters, aim for 100 to 165.`;
+  if (/^declared noindex/.test(warning)) return "This page should stay out of Google, but it does not say so.";
+  if (/^HTTP 404/.test(warning)) return "The page was not found.";
+  if (/^HTTP /.test(warning)) return "The page did not open.";
+  const links = /^only (\d+) internal link/.exec(warning)?.[1];
+  if (links) return `Links to ${links} other ${links === "1" ? "page" : "pages"} on the site; aim for 5 or more.`;
+  if (/probe/.test(warning)) return "The page could not be checked.";
+  return "Needs a look. See Technical details.";
+}
+
+const FIRST = 20;
+
 export default function SeoHealth() {
   const [search, setSearch] = useState("");
   const [showOnlyWarnings, setShowOnlyWarnings] = useState(false);
+  const [all, setAll] = useState(false);
 
-  const { data, isLoading, refetch, isRefetching } = useQuery<SeoCoverageResponse>({
+  const { data, isLoading, isError, error, refetch, isRefetching } = useQuery<SeoCoverageResponse>({
     queryKey: ["/api/admin/seo-coverage"],
   });
 
   const filtered = useMemo(() => {
     if (!data) return [];
     const q = search.trim().toLowerCase();
-    return data.rows.filter((r) => {
-      if (showOnlyWarnings && r.warnings.length === 0) return false;
-      if (!q) return true;
-      return (
-        r.path.toLowerCase().includes(q) ||
-        r.title.toLowerCase().includes(q) ||
-        r.description.toLowerCase().includes(q)
-      );
-    });
+    return data.rows
+      .filter((r) => (!showOnlyWarnings || r.warnings.length > 0) && (!q || [r.path, r.title, r.description].some((x) => x.toLowerCase().includes(q))))
+      .sort((a, b) => Number(b.warnings.length > 0) - Number(a.warnings.length > 0));
   }, [data, search, showOnlyWarnings]);
+  const shown = all ? filtered : filtered.slice(0, FIRST);
+  const yes = (row: SeoCoverageRow, value: boolean) => row.probed ? (value ? "Yes" : "No") : "Not checked";
 
   return (
     <div className="space-y-6">
-      <SEO
-        title="SEO Health"
-        description="Per-route SEO coverage report for Liberty Bancard."
-        path="/dashboard/seo-health"
-        noindex
-      />
+      <SEO title="SEO Health" description="How each public page of the Liberty Bancard website is set up for search engines." path="/dashboard/seo-health" noindex />
 
-      <div className="flex items-start justify-between gap-4 flex-wrap">
-        <div>
-          <h2 className="text-2xl font-display font-bold" data-testid="text-seo-health-title">SEO Health</h2>
-          <p className="text-sm text-muted-foreground mt-1">
-            Per-route SEO coverage: title length, description length, OG image, JSON-LD, sitemap inclusion.
-          </p>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h2 className="text-2xl font-display font-bold" data-testid="text-seo-health-title">SEO health</h2>
+          <p className="mt-1 text-sm text-muted-foreground">How each public page of the website is set up for Google and Bing.</p>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => refetch()}
-          disabled={isRefetching}
-          data-testid="button-refresh-seo"
-        >
-          <RefreshCw className={`w-4 h-4 mr-2 ${isRefetching ? "animate-spin" : ""}`} />
-          Refresh
-        </Button>
+        <Button variant="outline" className="min-h-11" onClick={() => refetch()} disabled={isRefetching} data-testid="button-refresh-seo">{isRefetching ? "Checking…" : "Check again"}</Button>
       </div>
 
-      {data && (
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-          <KpiCard label="Total Routes" value={data.totals.total} testId="kpi-total" />
-          <KpiCard label="Indexable" value={data.totals.indexable} testId="kpi-indexable" />
-          <KpiCard label="Noindex" value={data.totals.noindex} testId="kpi-noindex" />
-          <KpiCard
-            label="With Warnings"
-            value={data.totals.withWarnings}
-            tone={data.totals.withWarnings > 0 ? "warn" : "ok"}
-            testId="kpi-warnings"
-          />
-          <KpiCard label="In Sitemap" value={data.totals.inSitemap} testId="kpi-sitemap" />
-        </div>
-      )}
+      {isLoading && <CrmDataState state="loading" message="Checking every public page. This can take a minute." />}
+      {isError && <CrmDataState state="unavailable" message={plainError(error, "The pages could not be checked.")} onRetry={() => void refetch()} />}
 
-      {data && (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-sm">Webmaster Verification</CardTitle>
-          </CardHeader>
-          <CardContent className="text-sm space-y-2">
-            <VerifyRow
-              label="Google Search Console (GSC_VERIFICATION)"
-              ok={data.env.gscVerificationConfigured}
-            />
-            <VerifyRow
-              label="Bing Webmaster Tools (BING_VERIFICATION)"
-              ok={data.env.bingVerificationConfigured}
-            />
-            <p className="text-xs text-muted-foreground pt-2">
-              Set <code>GSC_VERIFICATION</code> and <code>BING_VERIFICATION</code> as server-side env vars.
-              The server injects the verification <code>&lt;meta&gt;</code> tags into every SSR page shell and
-              the SPA index.html at startup — no separate <code>VITE_*</code> variables are needed.
-            </p>
-          </CardContent>
-        </Card>
-      )}
+      {data && <>
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-3 rounded-lg border bg-card px-4 py-3 sm:grid-cols-5">
+          {([["Pages", data.totals.total, "kpi-total"], ["Need work", data.totals.withWarnings, "kpi-warnings"], ["Can appear in Google", data.totals.indexable, "kpi-indexable"], ["Kept out of Google", data.totals.noindex, "kpi-noindex"], ["On the site map", data.totals.inSitemap, "kpi-sitemap"]] as const).map(([label, value, testId]) =>
+            <div key={testId}><dt className="text-sm text-muted-foreground">{label}</dt><dd className="text-xl font-semibold tabular-nums" data-testid={testId}>{value}</dd></div>)}
+        </dl>
 
-      <Card>
-        <CardHeader className="pb-3">
-          <div className="flex items-center justify-between gap-3 flex-wrap">
-            <CardTitle className="text-sm">Per-Route Coverage</CardTitle>
-            <div className="flex items-center gap-2 flex-wrap">
-              <div className="relative">
-                <Search className="w-4 h-4 absolute left-2.5 top-2.5 text-muted-foreground" />
-                <Input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Filter routes..."
-                  className="pl-8 h-9 w-56"
-                  data-testid="input-seo-filter"
-                />
-              </div>
-              <Button
-                size="sm"
-                variant={showOnlyWarnings ? "default" : "outline"}
-                onClick={() => setShowOnlyWarnings((v) => !v)}
-                data-testid="button-toggle-warnings"
-              >
-                <AlertTriangle className="w-4 h-4 mr-1.5" />
-                {showOnlyWarnings ? "Showing warnings" : "Show only warnings"}
-              </Button>
-            </div>
+        <section className="space-y-3" aria-labelledby="seo-pages">
+          <h3 id="seo-pages" className="text-base font-semibold">Pages</h3>
+          <div className="flex flex-wrap items-center gap-3">
+            <Input type="search" aria-label="Search pages" placeholder="Search pages" value={search} onChange={(e) => setSearch(e.target.value)} className="min-h-11 w-full sm:w-72" data-testid="input-seo-filter" />
+            <Button variant={showOnlyWarnings ? "default" : "outline"} className="min-h-11" aria-pressed={showOnlyWarnings} onClick={() => setShowOnlyWarnings((v) => !v)} data-testid="button-toggle-warnings">Only pages that need work</Button>
           </div>
-        </CardHeader>
-        <CardContent>
-          {isLoading ? (
-            <div className="text-sm text-muted-foreground py-8 text-center">Loading…</div>
-          ) : filtered.length === 0 ? (
-            <div className="text-sm text-muted-foreground py-8 text-center">No routes match your filter.</div>
+          {filtered.length === 0 ? (
+            <p className="py-4 text-sm text-muted-foreground">{showOnlyWarnings && !search ? "No page needs work." : "No page matches. Clear the search to see them all."}</p>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm" data-testid="table-seo-coverage">
-                <thead className="text-left text-xs text-muted-foreground border-b">
-                  <tr>
-                    <th className="py-2 pr-3">Route</th>
-                    <th className="py-2 pr-3">Title (chars)</th>
-                    <th className="py-2 pr-3">Desc (chars)</th>
-                    <th className="py-2 pr-3">OG</th>
-                    <th className="py-2 pr-3">JSON-LD</th>
-                    <th className="py-2 pr-3">Links</th>
-                    <th className="py-2 pr-3">Sitemap</th>
-                    <th className="py-2 pr-3">Index</th>
-                    <th className="py-2 pr-3">Warnings</th>
-                    <th className="py-2 pr-3"></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filtered.map((row) => (
-                    <tr
-                      key={row.path}
-                      className="border-b last:border-b-0 hover:bg-muted/30"
-                      data-testid={`row-seo-${row.path.replace(/[^a-z0-9]+/gi, "-")}`}
-                    >
-                      <td className="py-2 pr-3 font-mono text-xs">{row.path}</td>
-                      <td className="py-2 pr-3">
-                        <LengthBadge len={row.titleLength} good={[30, 65]} />
-                      </td>
-                      <td className="py-2 pr-3">
-                        <LengthBadge len={row.descriptionLength} good={[100, 165]} />
-                      </td>
-                      <td className="py-2 pr-3">{row.hasOgImage ? "✓" : "—"}</td>
-                      <td className="py-2 pr-3">{row.hasJsonLd ? "✓" : "—"}</td>
-                      <td className="py-2 pr-3 font-mono text-xs" data-testid={`text-internal-links-${row.path.replace(/[^a-z0-9]+/gi, "-")}`}>{row.internalLinks}</td>
-                      <td className="py-2 pr-3">{row.inSitemap ? "✓" : "—"}</td>
-                      <td className="py-2 pr-3">
-                        {row.noindex ? (
-                          <Badge variant="outline" className="text-xs">noindex</Badge>
-                        ) : (
-                          <Badge className="text-xs">index</Badge>
-                        )}
-                      </td>
-                      <td className="py-2 pr-3 text-xs">
-                        {row.warnings.length === 0 ? (
-                          <span className="inline-flex items-center text-green-600">
-                            <CheckCircle2 className="w-3.5 h-3.5 mr-1" /> ok
-                          </span>
-                        ) : (
-                          <span className="text-amber-600" title={row.warnings.join("; ")}>
-                            {row.warnings.length} issue{row.warnings.length !== 1 ? "s" : ""}
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-2 pr-3">
-                        <a
-                          href={row.path}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-primary hover:underline inline-flex items-center text-xs"
-                          data-testid={`link-open-${row.path.replace(/[^a-z0-9]+/gi, "-")}`}
-                        >
-                          Open <ExternalLink className="w-3 h-3 ml-1" />
-                        </a>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ul className="divide-y rounded-lg border bg-card px-4" data-testid="table-seo-coverage">
+              {shown.map((row) => { const id = row.path.replace(/[^a-z0-9]+/gi, "-"); return (
+                <li key={row.path} className="py-3" data-testid={`row-seo-${id}`}>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0"><p className="break-words text-sm font-medium">{row.title}</p><p className="break-all text-xs text-muted-foreground">{row.path}</p></div>
+                    <a href={row.path} target="_blank" rel="noopener noreferrer" className="-my-2 inline-flex min-h-11 shrink-0 items-center text-sm underline underline-offset-2" aria-label={`Open ${row.path} in a new tab`} data-testid={`link-open-${id}`}>Open</a>
+                  </div>
+                  {row.warnings.length > 0 && <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm">{row.warnings.map((w) => <li key={w}>{seoIssue(w)}</li>)}</ul>}
+                  <details className="text-xs text-muted-foreground"><summary className="inline-flex min-h-11 cursor-pointer items-center">{row.noindex ? "Kept out of Google" : "Can appear in Google"}{row.inSitemap ? ", on the site map" : ", not on the site map"} · Technical details</summary>
+                    <dl className="grid grid-cols-2 gap-x-6 gap-y-2 pb-2 sm:grid-cols-5">
+                      <div><dt>Title length</dt><dd className="text-foreground">{row.titleLength}</dd></div>
+                      <div><dt>Description length</dt><dd className="text-foreground">{row.descriptionLength}</dd></div>
+                      <div><dt>Share image (OG)</dt><dd className="text-foreground">{yes(row, row.hasOgImage)}</dd></div>
+                      <div><dt>Structured data (JSON-LD)</dt><dd className="text-foreground">{yes(row, row.hasJsonLd)}</dd></div>
+                      <div><dt>Links to other pages</dt><dd className="text-foreground" data-testid={`text-internal-links-${id}`}>{row.probed ? row.internalLinks : "Not checked"}</dd></div>
+                      {row.warnings.length > 0 && <div className="col-span-full"><dt>Checker messages</dt><dd className="break-words text-foreground">{row.warnings.join("; ")}</dd></div>}
+                    </dl></details>
+                </li>); })}
+            </ul>
           )}
-        </CardContent>
-      </Card>
+          {filtered.length > FIRST && <Button variant="outline" className="min-h-11" aria-expanded={all} onClick={() => setAll((v) => !v)} data-testid="button-seo-show-all">{all ? "Show fewer" : `Show all ${filtered.length} pages`}</Button>}
+        </section>
+
+        <section className="space-y-2 rounded-lg border bg-card px-4 py-3" aria-labelledby="seo-owner">
+          <h3 id="seo-owner" className="text-base font-semibold">Proof that Liberty owns the site</h3>
+          <dl className="space-y-1 text-sm">{([["Google Search Console", data.env.gscVerificationConfigured], ["Bing Webmaster Tools", data.env.bingVerificationConfigured]] as const).map(([label, ok]) => <div key={label} className="flex justify-between gap-3"><dt className="text-muted-foreground">{label}</dt><dd>{ok ? "Set up" : "Not set up"}</dd></div>)}</dl>
+          <details className="text-xs text-muted-foreground"><summary className="inline-flex min-h-11 cursor-pointer items-center">Technical details</summary><p>Whoever runs the server sets GSC_VERIFICATION and BING_VERIFICATION, then restarts it. Both tags are then added to every page.</p></details>
+        </section>
+      </>}
     </div>
-  );
-}
-
-function KpiCard({ label, value, tone, testId }: { label: string; value: number; tone?: "ok" | "warn"; testId?: string }) {
-  const color = tone === "warn" ? "text-amber-600" : "text-foreground";
-  return (
-    <Card>
-      <CardContent className="p-4">
-        <div className="text-xs text-muted-foreground">{label}</div>
-        <div className={`text-2xl font-display font-bold mt-1 ${color}`} data-testid={testId}>
-          {value}
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-function VerifyRow({ label, ok }: { label: string; ok: boolean }) {
-  return (
-    <div className="flex items-center justify-between">
-      <span className="text-muted-foreground">{label}</span>
-      {ok ? (
-        <Badge className="bg-green-100 text-green-800 hover:bg-green-100">configured</Badge>
-      ) : (
-        <Badge variant="outline">not set</Badge>
-      )}
-    </div>
-  );
-}
-
-function LengthBadge({ len, good }: { len: number; good: [number, number] }) {
-  const inRange = len >= good[0] && len <= good[1];
-  return (
-    <span
-      className={`inline-flex items-center rounded px-1.5 py-0.5 text-xs font-mono ${
-        inRange ? "bg-green-100 text-green-800" : "bg-amber-100 text-amber-800"
-      }`}
-    >
-      {len}
-    </span>
   );
 }

@@ -1,4 +1,4 @@
-import { contentCreatorId } from "../services/content-creator-id";
+import { integerStaffId } from "../services/integer-staff-id";
 import type { Express } from "express";
 import { isAuthenticated } from "../replit_integrations/auth";
 import { storage } from "../storage";
@@ -230,7 +230,7 @@ Guidelines:
         cluster: cluster || null,
         seoTitle: data.seoTitle || data.title,
         internalLinks: internalLinks || null,
-        createdBy: contentCreatorId(req.user),
+        createdBy: integerStaffId(req.user),
       });
 
       res.json(saved);
