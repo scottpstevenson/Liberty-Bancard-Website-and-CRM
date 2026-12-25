@@ -158,7 +158,7 @@ function ThreadView({ item, onBack }: { item: InboxItem; onBack: () => void }) {
         </div>
       )}
       {item.channel !== "voicemail" && <div className="px-4 pb-2 text-xs text-muted-foreground" role="status" data-crm-paused="true">
-         {outbound.reason} {draft.error ? `Draft issue: ${draft.error}` : draft.savedAt ? `Draft saved ${timeAgo(draft.savedAt)}` : "Your draft is kept only when you save it."}
+         {outbound.reason} {draft.error ? draft.error : draft.savedAt ? `Draft saved ${timeAgo(draft.savedAt)}` : "Your draft is kept only when you save it."}
         {draft.error && <button type="button" disabled={draft.loading || draft.save.isPending}
           className="ml-2 min-h-11 underline" onClick={() => draft.ready
             ? draft.retrySave({ subject: item.subject || "Re: Your inquiry", body: reply })

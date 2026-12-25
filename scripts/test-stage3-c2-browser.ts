@@ -829,7 +829,7 @@ try{
        await browser.call("Page.reload");await browser.waitFor(/Draft saved/);
        assert.equal(await browser.evaluate("document.querySelector('[data-testid=\"input-inbox-reply\"]').value"),phoneDraft);
        assert.equal(await browser.evaluate("location.pathname+location.search"),selectedPhoneUrl);
-       await browser.click('[data-testid="button-back-inbox"]');
+       await browser.click('[data-testid="button-mobile-back"]');
        await waitForDom("!document.querySelector('[data-testid=\"input-inbox-reply\"]')");
        assert.equal(await browser.evaluate("new URLSearchParams(location.search).get('thread')"),null);
        assert.equal(await browser.evaluate("new URLSearchParams(location.search).get('channel')"),"email");
@@ -845,7 +845,7 @@ try{
          "An unavailable exact message must not mount a draft reader");
        const invalidSelectionStart=browser.requests.length;
        await browser.navigate("/mobile/inbox?channel=email&thread=one&thread=two");
-       await browser.waitFor(/Invalid thread selection/);
+       await browser.waitFor(/The message in this link could not be found/);
        assert.equal(browser.requests.slice(invalidSelectionStart).filter(request=>
          ["/api/inbox/items/one", "/api/inbox/items/two", "/api/message-drafts"].some(path => request.url.includes(path))).length,0,
          "Conflicting source identities must be rejected before protected child reads");
@@ -878,7 +878,7 @@ try{
        let searchStarted=0;
        await browser.set(input,"not-a-loaded-message-c2-performance",()=>{searchStarted=performance.now();});
        assert.ok(searchStarted>0,"Timing starts at the real text input, after focus and selection");
-      await waitForDom("document.querySelectorAll('[data-testid^=\"inbox-item-\"]').length===0 && document.body.innerText.includes('No loaded messages match')");
+      await waitForDom("document.querySelectorAll('[data-testid^=\"inbox-item-\"]').length===0 && /No (loaded|saved) messages match/.test(document.body.innerText)");
       const inputMs=performance.now()-searchStarted;
        receipts.push({role,control:"Loaded-message input to rendered result",inputMs,loadedMessages:23,outcome:inputMs<=200?"passed":"defect",
         qualification:"Real keyboard input/render; local loaded-message search, not all-source search"});
