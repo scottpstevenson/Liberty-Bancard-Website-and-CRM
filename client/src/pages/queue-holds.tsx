@@ -1,17 +1,13 @@
 /**
- * Queue Holds & Backlog Preview admin page.
- *
- * Two sections side-by-side (or stacked on mobile):
- *  1. Hold Ledger — current active holds + coordinator state
- *  2. Backlog Preview — per-source risk preview, polled every 30s
- *
- * The backlog preview card is wrapped in an ErrorBoundary so a crashed card
- * cannot crash the hold ledger section.
+ * Queue holds: what is held back and what is waiting, in plain words first.
+ * The full hold list, queue states and per-source counts sit in the closed technical section below it.
  */
 
 import { humanErrorMessage } from "@/lib/api-error";
 import React, { useEffect, useRef, useCallback, Component } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { StatusSummary, TechnicalSection, type StatusItem } from "@/components/operator/StatusSummary";
+import { formatBusinessDateTime, plural } from "@shared/crm-format";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -24,7 +20,6 @@ import {
   CheckCircle2,
   Clock,
   Loader2,
-  Database,
   Layers,
 } from "lucide-react";
 
@@ -53,7 +48,7 @@ class BacklogPreviewErrorBoundary extends Component<
           <CardHeader>
             <CardTitle className="text-base font-semibold flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 text-destructive" />
-              Backlog Preview
+              Waiting work by source
             </CardTitle>
           </CardHeader>
           <CardContent>
@@ -175,7 +170,7 @@ function BacklogPreviewCard() {
         <div className="flex items-center justify-between">
           <CardTitle className="text-base font-semibold flex items-center gap-2">
             <Layers className="w-4 h-4" />
-            Backlog Preview
+            Waiting work by source
             {data?.partial && (
               <Badge variant="outline" className="text-xs text-amber-800 border-amber-300 bg-amber-50 dark:text-amber-300 dark:bg-amber-950 dark:border-amber-700 ml-1">
                 partial
@@ -187,18 +182,17 @@ function BacklogPreviewCard() {
             size="sm"
             onClick={() => refetch()}
             disabled={isFetching}
-            className="h-7 px-2 gap-1"
+            className="min-h-9 gap-1 px-2 max-md:min-h-11"
           >
             <RefreshCw className={`w-3 h-3 ${isFetching ? "animate-spin" : ""}`} />
             <span className="text-xs">Refresh</span>
           </Button>
         </div>
         <p className="text-xs text-muted-foreground mt-1">
-          Risk preview only — sources overlap and{" "}
-          <strong>must not be summed</strong>. Updated every 30 s.
+          The same person can be counted in more than one row, so do not add them up. Updates every 30 seconds.
           {data?.generatedAt && (
             <span className="ml-1">
-              Last: {new Date(data.generatedAt).toLocaleTimeString()}
+              Last updated {formatBusinessDateTime(data.generatedAt)}.
             </span>
           )}
         </p>
@@ -207,11 +201,11 @@ function BacklogPreviewCard() {
         {!data && isFetching ? (
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 className="w-4 h-4 animate-spin" />
-            Loading backlog preview…
+            Loading waiting work…
           </div>
         ) : !data && backlogError ? (
           <div className="space-y-2 text-sm text-destructive" role="alert" data-testid="backlog-unavailable">
-            <p>Backlog preview request failed: {humanErrorMessage(backlogError)}.</p>
+            <p>Waiting work did not load: {humanErrorMessage(backlogError)}.</p>
             <Button size="sm" variant="outline" onClick={() => refetch()}>Retry</Button>
           </div>
         ) : !data ? (
@@ -445,8 +439,7 @@ function EligibilityRow({
 
 function formatWhen(value: string | null): string {
   if (!value) return "not recorded";
-  const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? value : d.toLocaleString();
+  return formatBusinessDateTime(value, { invalid: value });
 }
 
 function HoldLedgerSection() {
@@ -467,26 +460,26 @@ function HoldLedgerSection() {
         <div className="flex items-center justify-between">
           <CardTitle className="text-base font-semibold flex items-center gap-2">
             <Server className="w-4 h-4" />
-            Hold Ledger
+            Held jobs and queue state
           </CardTitle>
-          <Button variant="ghost" size="sm" onClick={() => refetch()} disabled={isFetching} className="h-7 px-2 gap-1">
+          <Button variant="ghost" size="sm" onClick={() => refetch()} disabled={isFetching} className="min-h-9 gap-1 px-2 max-md:min-h-11">
             <RefreshCw className={`w-3 h-3 ${isFetching ? "animate-spin" : ""}`} />
             <span className="text-xs">Refresh</span>
           </Button>
         </div>
-        <p className="text-xs text-muted-foreground">Read-only. Viewing, refreshing or retrying never reconciles, clears, resumes or releases anything.</p>
+        <p className="text-xs text-muted-foreground">Read only. Looking or refreshing never changes, clears or releases anything.</p>
       </CardHeader>
       <CardContent>
         {isLoading ? (
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 className="w-4 h-4 animate-spin" />
-            Loading hold ledger…
+            Loading held jobs…
           </div>
         ) : error && !live ? (
           <div className="space-y-2 text-sm text-destructive" role="alert" data-testid="hold-ledger-unavailable">
             <div className="flex items-center gap-2">
               <AlertTriangle className="w-4 h-4" />
-              Hold ledger unavailable: {humanErrorMessage(error)}.
+              Held jobs did not load: {humanErrorMessage(error)}.
             </div>
             <Button size="sm" variant="outline" onClick={() => refetch()}>Retry</Button>
           </div>
@@ -599,28 +592,45 @@ function HoldLedgerSection() {
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
+/** The page's answer in plain words. It reads the same two requests as the technical panels, so the two cannot disagree. */
+function HeldWorkSummary() {
+  const holds = useQuery<QueueHoldsDecoded>({ queryKey: ["/api/admin/queue-holds"], select: (raw) => decodeQueueHolds(raw), retry: 1, refetchOnWindowFocus: false });
+  const backlog = useQuery<BacklogPreview>({ queryKey: ["/api/admin/queue-holds/backlog-preview"], retry: 1, refetchOnWindowFocus: false, staleTime: 25_000 });
+  if (holds.isLoading || backlog.isLoading) return <div role="status" className="rounded-lg border bg-card px-4 py-6 text-sm text-muted-foreground">Checking what is held…</div>;
+  const live = holds.data && (holds.data.kind === "ok" || holds.data.kind === "degraded") ? holds.data : null;
+  const unread = { tone: "unknown", status: "Could not be read", text: "This does not mean it is empty. Refresh the page, or open the technical details." } as const;
+  const items: StatusItem[] = [];
+  const pause = live?.pause?.state;
+  items.push({ id: "outreach", label: "Outreach messages", ...(!pause ? unread : pause === "paused" ? { tone: "off", status: "Paused", text: "No campaign or sequence message goes out until an administrator turns outreach back on." } as const : { tone: "ok", status: "On" } as const) });
+  const active = live?.holds.filter((hold) => hold.active) ?? [];
+  items.push({ id: "holds", label: "Held jobs", ...(!live || live.kind !== "ok" ? unread : active.length ? { tone: "attention", status: plural(active.length, "job"), text: "These are stopped until the reason is cleared. The technical details name each one." } as const : { tone: "ok", status: "None" } as const) });
+  const wrong = live?.reconciliation.filter(reconciliationDiverges).length ?? 0;
+  if (wrong) items.push({ id: "queues", label: "Job queues", tone: "attention", status: `${plural(wrong, "queue")} not in the expected state`, text: "Ask your developer to look at the technical details." });
+  const data = backlog.data;
+  const steps = data?.sequenceEnrollments.data, messages = data?.outboundMessages.data, handoffs = data?.deferredGhlEnrollments.data, updates = data?.postEnrichmentIntents.data;
+  items.push({ id: "steps", label: "Sequence steps due", ...(!steps ? unread : { tone: "ok", status: steps.due ? `${plural(steps.due, "person", "people")} waiting` : "None", text: steps.due && steps.byAge.over24h ? `${steps.byAge.over24h} have waited more than a day.` : undefined } as const) });
+  items.push({ id: "messages", label: "Messages waiting to go out", ...(!messages ? unread : messages.staleSending ? { tone: "attention", status: `${messages.staleSending} stuck for over 30 minutes`, text: "They were handed over but never confirmed. Check with your developer before sending again." } as const : { tone: "ok", status: messages.queued + messages.sending ? plural(messages.queued + messages.sending, "message") : "None" } as const) });
+  items.push({ id: "handoffs", label: "GoHighLevel handoffs waiting", ...(!handoffs ? unread : handoffs.terminalFailed ? { tone: "attention", status: `${handoffs.terminalFailed} failed and will not retry`, text: `${handoffs.pending} more waiting.` } as const : { tone: "ok", status: handoffs.pending ? String(handoffs.pending) : "None" } as const) });
+  items.push({ id: "updates", label: "Contacts waiting for a check after new details arrived", ...(!updates ? unread : updates.failed ? { tone: "attention", status: `${updates.failed} failed`, text: `${updates.pending} more waiting.` } as const : { tone: "ok", status: updates.pending ? String(updates.pending) : "None" } as const) });
+  if (data && data.bullmq.status !== "ok") items.push({ id: "jobs", label: "Background job system", tone: "unknown", status: "Not connected here", text: "Normal on a test copy. On the live website, tell your developer. The other counts on this page do not depend on it." });
+  return <StatusSummary items={items} testId="summary-queue-holds" label="Held and waiting work" />;
+}
+
 export default function QueueHoldsPage() {
+  const queryClient = useQueryClient();
   return (
-    <CrmPage className="container mx-auto p-6 max-w-6xl space-y-6">
-      {/* Header */}
-      <CrmPageHeader title="Queue Holds & Backlog Preview" icon={<Database className="w-6 h-6" />}
-        description={<>
-          Admin-only. Hold ledger shows active logical job holds and coordinator state.
-          Backlog preview shows a per-source risk estimate of queued work — sources overlap
-          and{" "}
-          <strong>must not be summed</strong>.
-        </>} />
-
-      {/* Two-column layout on large screens */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Hold Ledger */}
-        <HoldLedgerSection />
-
-        {/* Backlog Preview — isolated by ErrorBoundary */}
-        <BacklogPreviewErrorBoundary>
-          <BacklogPreviewCard />
-        </BacklogPreviewErrorBoundary>
-      </div>
+    <CrmPage className="space-y-4">
+      <CrmPageHeader title="Queue holds" description="Work the CRM is holding back, and what is waiting. This page only shows information: nothing here sends or releases anything."
+        secondaryActions={<Button variant="outline" onClick={() => void queryClient.invalidateQueries({ queryKey: ["/api/admin/queue-holds"], exact: false })} data-testid="button-refresh-holds"><RefreshCw className="h-4 w-4" aria-hidden="true" />Refresh</Button>} />
+      <HeldWorkSummary />
+      <TechnicalSection keepMounted testId="technical-queue-holds">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <HoldLedgerSection />
+          <BacklogPreviewErrorBoundary>
+            <BacklogPreviewCard />
+          </BacklogPreviewErrorBoundary>
+        </div>
+      </TechnicalSection>
     </CrmPage>
   );
 }

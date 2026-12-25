@@ -4,6 +4,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { Link } from "wouter";
 import { ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { PageHeadingLevel } from "@/components/ui/page-header";
 import { CrmPage, CrmPageHeader } from "@/components/crm/CrmPresentation";
 import { GhlInboundSyncSummary } from "@/components/dashboard/GhlInboundSyncSummary";
 import { adminSelectorState, type adminTabs } from "@/lib/crm-destination-state";
@@ -28,7 +29,7 @@ const TAB_LABEL: Record<AdminTab, string> = {
 };
 
 function Child({ children }: { children: ReactNode }) {
-  return <Suspense fallback={<div className="py-12 text-center text-muted-foreground animate-pulse" role="status">Loading…</div>}>{children}</Suspense>;
+  return <PageHeadingLevel level={2}><Suspense fallback={<div className="py-12 text-center text-muted-foreground animate-pulse" role="status">Loading…</div>}>{children}</Suspense></PageHeadingLevel>;
 }
 
 export default function AdminHub() {

@@ -10,6 +10,8 @@ import { Switch } from "@/components/ui/switch";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { getApiErrorMessage, valueOrUnknown } from "@/lib/ghlTruth";
 import { useToast } from "@/hooks/use-toast";
+import { TechnicalSection } from "@/components/operator/StatusSummary";
+import { formatBusinessDateTime, plural } from "@shared/crm-format";
 import { GhlNativeReviewForm, type GhlApprovalStatus, type GhlNativeSafetySnapshot } from "@/components/dashboard/GhlNativeReviewForm";
 
 interface NativeReview {
@@ -98,7 +100,7 @@ interface NativeSafetyResponse extends GhlNativeSafetySnapshot {
 function showTime(value: string | null | undefined): string {
   if (!value) return "Unknown";
   const timestamp = new Date(value);
-  return Number.isNaN(timestamp.getTime()) ? value : timestamp.toLocaleString();
+  return Number.isNaN(timestamp.getTime()) ? value : formatBusinessDateTime(value);
 }
 
 const readable = (value: string | number | boolean | null | undefined) =>
@@ -162,7 +164,7 @@ export function GhlSyncControlCard({ canControl, summaryOnly = false }: { canCon
 
   const patchControl = useMutation({
     mutationFn: async (change: Record<string, unknown>) => {
-      if (!control) throw new Error("GHL sync control is unavailable; refresh before changing it.");
+      if (!control) throw new Error("The sync switch did not load. Refresh the page, then try again.");
       const response = await apiRequest("PATCH", "/api/admin/ghl/sync-control", {
         expectedEpoch: control.epoch,
         ...change,
@@ -172,11 +174,11 @@ export function GhlSyncControlCard({ canControl, summaryOnly = false }: { canCon
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/admin/ghl/sync-control"] });
       queryClient.invalidateQueries({ queryKey: ["/api/admin/ghl/sync-truth"] });
-      toast({ title: "GHL sync control updated", description: "The server accepted the control change." });
+      toast({ title: "GoHighLevel sync saved" });
     },
     onError: (error) => toast({
-      title: "Could not update GHL sync control",
-      description: getApiErrorMessage(error, "The control update failed."),
+      title: "GoHighLevel sync was not changed",
+      description: getApiErrorMessage(error, "Refresh the page, then try again."),
       variant: "destructive",
     }),
   });
@@ -217,6 +219,11 @@ export function GhlSyncControlCard({ canControl, summaryOnly = false }: { canCon
   const worker = truth?.runtime?.worker;
   const backlog = truth?.runtime?.queueBacklog;
   const isTruthUnavailable = truthQuery.isError || !truth || !truth.runtime;
+  const exportBacklog = truth?.runtime?.exportBacklog;
+  const waitingToSend = exportBacklog ? exportBacklog.eligiblePending + exportBacklog.eligibleRetryDue + exportBacklog.eligibleRetryWaiting : null;
+  const syncSentence = waitingToSend === null ? "How many contacts are waiting to be sent is not known right now."
+    : waitingToSend === 0 ? "No contact changes are waiting to be sent."
+    : `${plural(waitingToSend, "contact change")} ${waitingToSend === 1 ? "is" : "are"} waiting to be sent${control?.enabled ? "." : ". Nothing goes out while this is off."}`;
   const nativeReviewCurrent = !nativeSafetyQuery.isError
     && nativeSafety?.state === "reviewed_current"
     && nativeSafety.nativeReview?.state === "approved";
@@ -228,17 +235,17 @@ export function GhlSyncControlCard({ canControl, summaryOnly = false }: { canCon
           <div>
             <CardTitle className="flex items-center gap-2 text-base">
               <Activity className="h-4 w-4" />
-              GHL CRM Sync
+              Updates sent to GoHighLevel
               {control ? (
                 <Badge variant={control.enabled ? "default" : "secondary"}>
-                  {control.transitioning ? "Control transition held" : `Sync ${control.enabled ? "enabled" : "disabled"}`}
+                  {control.transitioning ? "Changing" : control.enabled ? "On" : "Off"}
                 </Badge>
               ) : (
-                <Badge variant="outline">Sync state unknown</Badge>
+                <Badge variant="outline">Not known</Badge>
               )}
             </CardTitle>
             <CardDescription className="mt-1">
-              Sends CRM changes to GHL. Turning it off does not pause messages, and incoming sync has its own control.
+              Copies contact and deal changes from this CRM to GoHighLevel. It never sends a message. Updates coming in from GoHighLevel have their own switch.
             </CardDescription>
           </div>
           {truthQuery.isFetching && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Refreshing sync truth" />}
@@ -275,11 +282,10 @@ export function GhlSyncControlCard({ canControl, summaryOnly = false }: { canCon
 
         {!summaryOnly && control && canControl && (
           <div className="grid gap-3 rounded-md border p-3 sm:grid-cols-2" data-testid="section-ghl-sync-control" role="group" aria-label="Outgoing CRM export controls">
-            <div className="text-sm font-semibold sm:col-span-2">Outgoing CRM export (separate from incoming sync)</div>
             <div className="flex items-center justify-between gap-3">
               <div>
-                <div className="text-sm font-medium">CRM sync</div>
-                <div className="text-xs text-muted-foreground">Controls this sync worker only</div>
+                <div className="text-sm font-medium">Send contact and deal changes</div>
+                <div className="text-xs text-muted-foreground">Names, phones, emails, companies and deals</div>
               </div>
               <Switch
                 checked={control.enabled}
@@ -290,8 +296,8 @@ export function GhlSyncControlCard({ canControl, summaryOnly = false }: { canCon
             </div>
             <div className="flex items-center justify-between gap-3">
               <div>
-                <div className="text-sm font-medium">Permission-field writes</div>
-                <div className="text-xs text-muted-foreground">Separate from the general CRM sync switch</div>
+                <div className="text-sm font-medium">Send opt-outs and consent</div>
+                <div className="text-xs text-muted-foreground">Has its own switch</div>
               </div>
               <Switch
                 checked={control.permissionsEnabled}
@@ -300,35 +306,42 @@ export function GhlSyncControlCard({ canControl, summaryOnly = false }: { canCon
                 aria-label="Enable GHL permission field writes"
               />
             </div>
-            <div className="flex min-w-0 gap-2 sm:col-span-2">
+          </div>
+        )}
+
+        {!isTruthUnavailable && <p className="text-sm" data-testid="text-ghl-sync-plain">{syncSentence}</p>}
+        {!nativeReviewCurrent && !nativeSafetyQuery.isLoading && <p className="text-sm text-muted-foreground">Changes to tags, stages and custom fields in GoHighLevel are blocked until an administrator records a review of its workflows.</p>}
+
+        <TechnicalSection title={summaryOnly ? "Technical details" : "Technical details and workflow review"} keepMounted={!summaryOnly} testId="technical-ghl-sync">
+        {!summaryOnly && control && canControl && <div className="space-y-2" role="group" aria-label="Which server runs the sync">
+          <p className="text-sm font-medium">Which server runs the sync</p>
+            <div className="flex min-w-0 flex-wrap gap-2">
               <Input
                 aria-label="GHL sync owner profile"
                 value={ownerProfileDraft}
                 onChange={(event) => setOwnerProfileDraft(event.target.value)}
-                placeholder="Owner profile"
-                className="min-w-0"
+                placeholder="Job group in charge"
+                className="min-w-0 flex-1 basis-48"
               />
               <Button
                 variant="outline"
                 disabled={patchControl.isPending || ownerProfileDraft === (control.ownerProfile ?? "")}
                 onClick={() => patchControl.mutate({ ownerProfile: ownerProfileDraft.trim() || null })}
               >
-                Save owner
+                Save job group
               </Button>
               <Button
                 variant="outline"
                 disabled={patchControl.isPending}
                 onClick={() => patchControl.mutate({ selectCurrentRuntime: true })}
               >
-                Select this runtime
+                Use this server
               </Button>
             </div>
-            <div className="text-xs text-muted-foreground sm:col-span-2">
+            <div className="text-xs text-muted-foreground">
               If someone else changes this first, refresh and try again. Version {control.epoch}.
             </div>
-          </div>
-        )}
-
+        </div>}
         <section aria-label="GHL sync runtime truth" data-testid="section-ghl-runtime-truth">
           <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold">
             <Database className="h-4 w-4 text-muted-foreground" />
@@ -546,9 +559,7 @@ export function GhlSyncControlCard({ canControl, summaryOnly = false }: { canCon
               : "unknown"}.
           </div>
         )}
-        {summaryOnly && truthQuery.isError && (
-          <div className="text-xs text-destructive flex items-center gap-1"><AlertTriangle className="h-3 w-3" />GHL worker truth could not be verified.</div>
-        )}
+        </TechnicalSection>
       </CardContent>
     </Card>
   );
