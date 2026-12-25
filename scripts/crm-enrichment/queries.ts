@@ -1,4 +1,117 @@
--- Runs inside an isolated clone transaction. Only derived IDs, labels and flags persist.
+export const queries = {
+  "candidates": String.raw`-- One row per CRM business. Never use a registered office as operating evidence.
+with obs as materialized (
+ select payload->'rawSourceRow' r,observed_at
+ from cro03_source_observations where payload->'rawSourceRow' ? 'business_status'
+), latest as materialized (
+ select distinct on (r->>'place_id') r->>'place_id' place,r,observed_at
+ from obs where nullif(trim(r->>'place_id'),'') is not null
+ order by r->>'place_id',observed_at desc nulls last,
+ (r->>'business_status'='OPERATIONAL') asc nulls first,md5(r::text)
+), places as materialized (
+ select id,google_place_id place from businesses where nullif(trim(google_place_id),'') is not null
+ union select business_id,google_place_id from business_locations where nullif(trim(google_place_id),'') is not null
+), unique_places as (
+ select id,min(place) place from
+ (select *,count(*) over(partition by place) owners from places) p
+ group by id having count(*)=1 and max(owners)=1
+), links as materialized (
+ select d.source_id, d.live,case when mapped.method is not null then 'corroborated' else d.decision end decision,d.reason,d.leadership,d.name_match,c.website,c.email,
+ c.first_name,c.last_name,c.is_decision_maker,c.status,c.existing_merchant_customer,
+ unnest(array[mapped.bid,c.business_id,a.branch_business_id]) id
+ from crm_directory_v2 d join contacts c on c.id=d.source_id join crm_evidence_contacts_v3 mapped on mapped.id=c.id
+ left join crm_affiliations_v1 a on a.contact_id=c.id
+ where d.kind='contact'
+), held_links as materialized (
+ select distinct unnest(array[c.business_id,d.company_id,d.suggested_id,a.branch_business_id,a.suggested_id]) id
+ from contacts c join crm_directory_v2 d on d.kind='contact' and d.source_id=c.id
+ left join crm_affiliations_v1 a on a.contact_id=c.id
+ where c.existing_merchant_customer or c.do_not_contact or c.do_not_auto_contact or c.opted_out_email
+ or c.suppression_reason is not null or c.archived_at is not null or a.scope='held' or not d.live
+ or d.decision in ('ambiguous','conflict','excluded')
+ or c.id in (select contact_id from deals where stage is distinct from 'Closed Lost')
+ or c.id::text in (select source_id from staff_test_records where source_kind in ('contacts','contact'))
+ or lower(trim(c.email)) in (select normalized_email from consent_subjects where id in
+   (select subject_id from consent_subject_global_suppressions where is_suppressed union
+    select subject_id from consent_subject_channel_states where permission_state='withdrawn'))
+), people as (
+ select id,bool_or(live and decision in ('existing','exact location','corroborated')) linked,
+ bool_or(live and decision in ('existing','exact location','corroborated') and
+ (leadership or is_decision_maker) and length(trim(first_name))>1 and length(trim(last_name))>1) leader,
+ bool_or(live and reason='reviewable' and (leadership or is_decision_maker) and name_match) contactable,
+ bool_or(reason in ('customer or deal','suppressed or bounced') or decision in ('conflict','ambiguous','excluded')
+ or existing_merchant_customer or not live or lower(status) in ('customer','client','won','inactive','merged')) held,
+ bool_or(nullif(trim(website),'') is not null or (email like '%@%' and lower(split_part(email,'@',2)) not in
+ ('gmail.com','yahoo.com','outlook.com','icloud.com','hotmail.com','aol.com'))) retained
+ from links where id is not null group by 1
+), unique_hosts as (
+ select hostof(website_domain) host,min(id) bid from businesses where website_domain is not null
+ group by 1 having count(*)=1
+), potential as materialized (
+ select h.bid,c.id cid,d.reason,d.decision,d.company_id,d.suggested_id,c.business_id,c.city,c.company_name,c.phone
+ from contacts c join crm_directory_v2 d on d.kind='contact' and d.source_id=c.id
+ join unique_hosts h on h.host=lower(trim(split_part(c.email,'@',2)))
+ where d.live and (d.leadership or c.is_decision_maker)
+ and length(trim(c.first_name))>1 and length(trim(c.last_name))>1
+ and h.host not in ('gmail.com','outlook.com','hotmail.com','aol.com','icloud.com','yahoo.com','live.com','msn.com','proton.me')
+ and d.decision in ('unlinked','review') and d.reason='reviewable'
+ and c.id::text not in (select source_id from staff_test_records where source_kind in ('contact','contacts') and source_id is not null)
+ and not exists(select from deals where contact_id=c.id and stage is distinct from 'Closed Lost')
+), suggestions as (
+ select distinct b.id from potential x join businesses b on b.id=x.bid
+ where coalesce(x.suggested_id,b.id)=b.id and coalesce(x.business_id,b.id)=b.id and x.company_id is null
+ and (tel(x.phone)=tel(b.main_phone) or (norm(x.company_name)=norm(b.canonical_name) and norm(x.city)=norm(b.city)))
+), evidence as materialized (
+ select b.id,b.record_class,trim(b.canonical_name) name,trim(b.city) city,trim(b.state) state,
+ b.country,b.status,b.do_not_visit,b.effective_vertical_status,b.main_email,
+ tel(b.main_phone) phone,nullif(trim(b.street_address),'') street,p.place,m.industry,m.basis industry_source,m.non_maps,m.closed,m.linked as link_count,m.leaders as leader_count,
+ nullif(trim(b.website_domain),'') is not null website,
+ s.id is not null suggested,coalesce(c.linked,false) linked,coalesce(c.leader,false) leader,coalesce(c.contactable,false) contactable,
+ (coalesce(c.held,false) or k.id is not null) held,coalesce(c.retained,false) or nullif(trim(l.r->>'website'),'') is not null
+ or nullif(trim(l.r->>'domain'),'') is not null retained,
+ l.r->>'business_status' listing,l.observed_at,l.r->>'state' listing_state,
+ norm(b.city)=norm(l.r->>'city') city_ok,
+ tel(b.main_phone)=tel(l.r->>'phone') and tel(b.main_phone) !~ '^[0-9]{3}55501[0-9]{2}$|^([0-9])\1{9}$' phone_ok,
+ b.street_address ~ '^[0-9]+ ' and b.street_address !~* 'P[.]? *O[.]? *BOX'
+ and length(norm(b.street_address))>=6 and (norm(l.r->>'street')=norm(b.street_address)
+ or norm(l.r->>'address') like norm(b.street_address)||'%') street_ok,
+ norm(b.canonical_name)=norm(l.r->>'name') name_ok,
+ count(*) over(partition by tel(b.main_phone)) phones,
+ count(*) over(partition by norm(b.street_address),norm(b.city)) streets
+ from businesses b left join unique_places p using(id) left join latest l using(place)
+ left join held_links k using(id) left join people c using(id) left join suggestions s using(id) join crm_evidence_businesses_v3 m on m.id=b.id
+)
+select e.*,case when phones=1 then 1 when streets=1 then 2 else 3 end tier,
+ (record_class='canonical' and country='US' and not do_not_visit and status='new' and not held
+ and coalesce(effective_vertical_status,'') not in ('excluded','conflicting')
+
+ and not exists(select from sfp_identity_quarantines q where q.business_id=e.id and cleared_at is null)
+ and not exists(select from bound h where h.bid=e.id and nullif(trim(h.host),'') is not null)
+ and not exists(select from sdr_merchants m where m.business_id=e.id and (nullif(trim(m.website),'') is not null or nullif(trim(m.domain),'') is not null))
+ and not exists(select from free_discovery_candidates f where f.business_id=e.id and f.field like '%website%')
+ and not exists(select from selected h where h.bid=e.id and h.status <> 'missing_evidence')
+ and not exists(select from crm_pilot_queue q where q.bid=e.id and q.reserved_at is not null)
+ ) as available
+from evidence e order by contactable desc,leader desc,suggested desc,linked desc,tier,name_ok desc nulls last,id
+`,
+  "current": String.raw`-- Positive allowlist. Exclude even expired search memory for this first pilot.
+select b.id from businesses b join jsonb_to_recordset($1::jsonb) t(id int,name text,city text,state text)
+ on b.id=t.id and trim(b.canonical_name)=t.name and trim(b.city)=t.city and upper(trim(b.state))=t.state
+where b.record_class='canonical' and b.country='US' and not b.do_not_visit and b.status='new'
+ and nullif(trim(b.website_domain),'') is null and nullif(trim(b.main_email),'') is null
+ and not exists(select from sdr_merchants m where m.business_id=b.id and
+  (m.last_serper_checked_at is not null or nullif(trim(m.domain),'') is not null or nullif(trim(m.website),'') is not null))
+ and not exists(select from provider_operations o where o.provider='serper' and o.target_fingerprint='business:'||b.id::text)
+ and not exists(select from sfp_identity_quarantines q where q.business_id=b.id and cleared_at is null)
+ and not exists(select from serper_contact_page_lookups where business_id=b.id) and not exists(select from sfp_serper_lookup_memory m where m.business_id=b.id)
+ and not exists(select from sfp_stage_items i left join provider_operations o on o.id=i.provider_operation_id
+   where i.business_id=b.id and (o.provider='serper' or i.provider='serper'))
+ and not exists(select from contacts c where c.business_id=b.id and
+  (c.existing_merchant_customer or c.do_not_contact or c.do_not_auto_contact or c.opted_out_email
+   or c.suppression_reason is not null or c.archived_at is not null or nullif(trim(c.website),'') is not null
+   or exists(select from deals d where d.contact_id=c.id and d.stage is distinct from 'Closed Lost')))
+`,
+  "reconcile": String.raw`-- Runs inside an isolated clone transaction. Only derived IDs, labels and flags persist.
 create function pg_temp.brand(v text) returns text language sql immutable as $$
  select norm(regexp_replace(trim(lower(v)), '([ ,]+(l[.]?l[.]?c|incorporated|inc|corp|corporation|ltd)[.]?)+$','','i'))
 $$;
@@ -172,3 +285,42 @@ group by p.nm,p.city,p.st,p.host,p.street having count(distinct n.industry)=1;
 create table if not exists crm_evidence_groups_v3 (industry text primary key, groups_n int, contacts_n int);
 delete from crm_evidence_groups_v3;
 insert into crm_evidence_groups_v3 select industry,count(*),sum(contacts) from independent_groups group by 1;
+`,
+  "safeguards": String.raw`-- Single read-only statement. No CRM records returned.
+select current_setting('transaction_read_only')='on' as readonly,
+ s.enabled and s.state='closed' and p.enabled and p.circuit_state='closed' as enabled,
+ -- With no canonical period the consumed counter is cumulative across months.
+ -- Keep all pending reservations charged against the current gateway window.
+ least(s.local_budget-s.window_calls-p.reserved_units,
+       case when p.window_started_at is null and p.window_ends_at is null then
+         coalesce(p.local_budget_units, s.local_budget)-s.window_calls-p.reserved_units
+       when now() between p.window_started_at and p.window_ends_at then
+         coalesce(p.local_budget_units, s.local_budget)-p.reserved_units-p.consumed_units
+       else 0 end,
+       coalesce(s.provider_balance,2147483647)) as remaining,
+ (select count(*)>0 and bool_and(status is not distinct from 'paused') from follow_up_sequences
+  where sequence_family like 'sfp-v2-cold-%') as paused,
+ (select count(*)::int from sequence_enrollments e join follow_up_sequences q on q.id=e.sequence_id
+  where q.sequence_family like 'sfp-v2-cold-%' and e.status='active') as active,
+ (select (value #>> '{}')::int from system_settings where key='outboundDailyEmailCap') as account,
+ (select daily_limit from sending_identities where email_address='sales@meetlibertybancard.com') as sender,
+ (select count(*)::int from provider_operations o where o.provider='serper' and o.billing_state in ('ambiguous','reserved')
+  and o.target_fingerprint !~ '^business:[1-9][0-9]*$' and not exists(select from sfp_stage_items i where i.provider_operation_id=o.id)) as unmapped
+from serper_control s join provider_controls p on p.provider='serper' where s.id=1
+`,
+  "summary": String.raw`with b as (select industry,count(*) businesses,count(*) filter(where linked>0) businesses_with_contacts,
+ count(*) filter(where leaders>0) businesses_with_named_leader,
+ count(*)filter(where basis='name') name_only_labels from crm_evidence_businesses_v3 group by 1),
+bo as (select old industry,count(*) businesses_before from crm_evidence_businesses_v3 group by 1),
+c as (select industry,count(*) contacts,count(bid) linked_contacts,count(method) new_links,
+ count(*) filter(where bid is null and scope='parent') parent_only,
+ count(*)filter(where bid is null) without_direct_link from crm_evidence_contacts_v3 group by 1),
+co as (select old industry,count(*) contacts_before,count(original) linked_before from crm_evidence_contacts_v3 group by 1)
+select industry,coalesce(businesses_before,0) businesses_before,coalesce(businesses,0) businesses,
+ coalesce(businesses_with_contacts,0) businesses_with_contacts,coalesce(businesses_with_named_leader,0) businesses_with_named_leader,
+ coalesce(contacts_before,0) contacts_before,coalesce(contacts,0) contacts,coalesce(linked_before,0) linked_before,
+ coalesce(linked_contacts,0) linked_contacts,coalesce(new_links,0) new_links,coalesce(parent_only,0) parent_only,
+ coalesce(without_direct_link,0) without_direct_link,coalesce(name_only_labels,0) name_only_labels,coalesce(groups_n,0) contact_only_groups,coalesce(contacts_n,0) contacts_in_groups
+ from b full join bo using(industry) full join c using(industry) full join co using(industry) full join crm_evidence_groups_v3 using(industry) order by businesses desc,industry
+`,
+} as const;

@@ -1,5 +1,5 @@
+import {queries} from './queries';
 import pg from 'pg';
-import {readFileSync} from 'node:fs';
 import {strict as assert} from 'node:assert';
 async function rebuild(){
  const root=process.env.S!;
@@ -10,7 +10,7 @@ async function rebuild(){
   if((await db.query('show data_directory')).rows[0].data_directory!==root+'/data')throw Error('clone');
   await db.query("begin isolation level repeatable read;set local enable_nestloop=off;set local statement_timeout='240s';set local lock_timeout='4s'");
   assert((await db.query('select pg_try_advisory_xact_lock(122424,1250) ok')).rows[0].ok);
-  await db.query(readFileSync(new URL('./reconcile.sql',import.meta.url),'utf8'));
+  await db.query(queries.reconcile);
   const proof=(await db.query(`select
    (select count(*) from org)=(select count(*) from businesses) as businesses,
    (select count(*) from people_new)=(select count(*) from contacts) as contacts,

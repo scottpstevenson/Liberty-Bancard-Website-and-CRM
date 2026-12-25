@@ -9,8 +9,9 @@ fi
 umask 077
 tmp=$(mktemp -d /tmp/liberty-classification.XXXXXX)
 trap 'rm -rf -- "$tmp"' EXIT
+node scripts/reports/queries.mjs business-snapshot > "$tmp/query.sql"
 env -i PATH="$PATH" PGPASSFILE=/dev/null psql -X -qAtw -v ON_ERROR_STOP=1 -h "$1" -p "$2" -d "$3" \
-  -f scripts/reports/business-snapshot.sql > "$tmp/inventory.jsonl" 2>"$tmp/errors" || {
+  -f "$tmp/query.sql" > "$tmp/inventory.jsonl" 2>"$tmp/errors" || {
     echo 'Snapshot read failed. No classification emitted.' >&2; exit 1;
   }
 node_modules/.bin/tsx scripts/business-industry-dry-run.ts "$tmp/inventory.jsonl"

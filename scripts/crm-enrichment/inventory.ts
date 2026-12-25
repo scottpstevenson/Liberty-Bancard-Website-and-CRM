@@ -1,5 +1,6 @@
+import {queries} from './queries';
 import pg from 'pg';
-import {readFileSync,writeFileSync} from 'node:fs';
+import {writeFileSync} from 'node:fs';
 import {evaluate,select,type Row} from './selection';
 import {filterUnique} from './ledger';
 async function inventory(){
@@ -10,7 +11,7 @@ async function inventory(){
  try{
   await db.query('BEGIN READ ONLY; SET LOCAL enable_nestloop=off');
   if((await db.query('show data_directory')).rows[0].data_directory!==root+'/data')throw Error('clone');
-  const rows:Row[]=(await db.query(readFileSync(new URL('./candidates.sql',import.meta.url),'utf8'))).rows;
+  const rows:Row[]=(await db.query(queries.candidates)).rows;
   const asOf=new Date(process.argv[2]??'2026-12-24T23:59:59Z');
   if(!Number.isFinite(+asOf))throw Error('Invalid inventory date');
   if(new Set(rows.map(b=>b.id)).size!==rows.length)throw Error('Duplicate business');
@@ -37,7 +38,7 @@ async function inventory(){
     for(const [label,flag] of Object.entries(flags))counts[label]=(counts[label]??0)+(flag?1:0);
    }
   }
-  const summary=(await db.query(readFileSync(new URL('./summary.sql',import.meta.url),'utf8'))).rows;
+  const summary=(await db.query(queries.summary)).rows;
   const report=summary.map(r=>({...r,...(evidence.get(r.industry)??{supported:0,no_place:0,maps_and_address:0})}));
   const keys=Object.keys(report[0]);
   const totals=Object.fromEntries(keys.map(k=>[k,k==='industry'?'TOTAL':report.reduce((n,r)=>n+Number(r[k]),0)]));

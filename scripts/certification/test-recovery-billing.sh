@@ -13,8 +13,8 @@ CREATE TABLE provider_attempts(operation_id int,dispatch_marked_at timestamp);
 INSERT INTO provider_operations SELECT n,'apollo','lookup',case when n=1 then 'reserved' when n=6 then 'committed' else 'ambiguous' end,'failed',
  case when n=1 then 'private_id' end, case when n=2 then 'private_receipt' end FROM generate_series(1,6) n;
 INSERT INTO provider_attempts VALUES(1,now()),(1,now()),(3,null),(4,now()),(4,null);
-\i scripts/reports/recovery-billing.sql
 SQL
+node scripts/reports/queries.mjs recovery-billing | psql -XqAtw -v ON_ERROR_STOP=1 -h "$tmp" -p 55481 -d postgres >>"$tmp/out"
 python3 - "$tmp/out" <<'PY'
 import sys
 s=open(sys.argv[1]).read()

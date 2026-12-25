@@ -1,12 +1,12 @@
+import {queries} from './queries';
 import pg from 'pg';
-import {readFileSync,statSync} from 'node:fs';
+import {statSync} from 'node:fs';
 import {createConnection} from 'node:net';
-import {fileURLToPath} from 'node:url';
 import {setup,filterUnique,safe,seed,dispatch,size,fingerprint} from './ledger';
 import {select} from './selection';
 import type {Business} from './match';
 const root=process.env.S!;
-const sql=(name:string)=>readFileSync(fileURLToPath(new URL('./'+name+'.sql',import.meta.url)),'utf8');
+const sql=(name:keyof typeof queries)=>queries[name];
 async function session(what:string){
  const s=createConnection(root+'/pilot/session');
  s.on("connect",()=>s.write(what));

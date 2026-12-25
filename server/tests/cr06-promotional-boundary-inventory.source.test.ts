@@ -63,7 +63,6 @@ const enrollmentMutationCounts: Record<string, number> = {
   "server/services/sdr/voice-orchestrator.ts": 1,
   "server/services/sequence-worker.ts": 1,
   "server/services/sfp-seed-test.ts": 1,
-  "server/services/smart-router.ts": 1,
   "server/services/statement-acquisition.ts": 1,
   "server/services/vas-upsell.ts": 1,
   "server/services/workflow-executor.ts": 1,

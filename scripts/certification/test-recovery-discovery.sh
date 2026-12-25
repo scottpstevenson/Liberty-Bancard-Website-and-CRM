@@ -10,7 +10,8 @@ trap cleanup EXIT
 initdb -D "$tmp/db" -A trust -U fixture --no-locale -E UTF8 >/dev/null
 pg_ctl -D "$tmp/db" -o "-h '' -k $tmp -p 55487" -l "$tmp/log" -w start >/dev/null
 db=(psql -XqAtw -h "$tmp" -p 55487 -U fixture -d postgres -v ON_ERROR_STOP=1)
-report=scripts/reports/recovery-discovery.sql
+report="$tmp/report.sql"
+node scripts/reports/queries.mjs recovery-discovery > "$report"
 "${db[@]}" <<'SQL'
 CREATE TABLE businesses(id integer primary key, state text default 'Florida', country text default 'US', record_class text default 'canonical',status text default 'new',do_not_visit boolean,main_email text);
 CREATE TABLE sfp_programs(is_active boolean,taxonomy_version int);

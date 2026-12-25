@@ -54,7 +54,7 @@ try {
   `);
   assert(await saveDirectory(pool));
   await pool.query("update contacts set updated_at=now()+interval '1 hour' where id=23");
-  const report=readFileSync('scripts/reports/recovery-affiliations.sql','utf8');
+  const report=(await import('./scripts/reports/queries.mjs')).reports['recovery-affiliations'];
   async function run(){
     const res=await pool.query(report);
     assert.equal(res.at(-1).command,'ROLLBACK');
