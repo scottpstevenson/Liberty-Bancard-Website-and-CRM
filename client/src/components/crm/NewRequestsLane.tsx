@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { ChevronDown, MoreHorizontal } from "lucide-react";
 import { useCrmQuery } from "@/hooks/use-crm-query";
@@ -136,6 +136,8 @@ export function NewRequestsLane({ variant }: { variant: "pipeline" | "page" }) {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [decision, setDecision] = useState<Decision | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  // The row that was decided is gone, so the keyboard carries on from the result instead of the top of the page.
+  const resultRef = useRef<HTMLDivElement>(null);
   const requests = useCrmQuery<NewRequestPage>({
     queryKey: [NEW_REQUESTS_PATH, rejected ? "rejected" : "waiting", size, page],
     queryFn: async ({ signal }) => (await apiRequest("GET", `${NEW_REQUESTS_PATH}?${new URLSearchParams({ limit: String(size), offset: String(page * size), view: rejected ? "rejected" : "waiting" })}`, undefined, undefined, signal)).json(),
@@ -173,7 +175,7 @@ export function NewRequestsLane({ variant }: { variant: "pipeline" | "page" }) {
         )}
       </div>
       {message && (
-        <div role="status" className="flex flex-wrap items-center gap-x-3 border-b bg-muted/50 px-4 py-2 text-sm" data-testid="text-new-requests-result">
+        <div role="status" tabIndex={-1} ref={resultRef} className="flex flex-wrap items-center gap-x-3 border-b bg-muted/50 px-4 py-2 text-sm" data-testid="text-new-requests-result">
           <span className="min-w-0 break-words">{message}</span>
           <button type="button" className="min-h-11 underline underline-offset-4 md:min-h-0" onClick={() => setMessage(null)}>Dismiss</button>
         </div>
@@ -201,7 +203,7 @@ export function NewRequestsLane({ variant }: { variant: "pipeline" | "page" }) {
         </nav>
       )}
       <Dialog open={!!decision} onOpenChange={(next) => { if (!next) setDecision(null); }}>
-        <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0" data-testid="dialog-new-request-decision">
+        <DialogContent onCloseAutoFocus={(event) => { if (resultRef.current) { event.preventDefault(); resultRef.current.focus(); } }} className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0" data-testid="dialog-new-request-decision">
           <DialogHeader className="shrink-0 border-b px-5 py-4 pr-14 text-left">
             <DialogTitle>{decision?.kind === "reject" ? "Reject" : "Approve and assign"}{(decision?.rows.length ?? 0) > 1 ? ` ${decision!.rows.length} requests` : " request"}</DialogTitle>
             <DialogDescription>{decision?.kind === "reject" ? "The request leaves the queue. Nothing is deleted." : "Check what changes, choose the owner, then approve."}</DialogDescription>

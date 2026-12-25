@@ -21,7 +21,7 @@ export function canClaimUnassignedWork(role: string | null | undefined) {
 }
 
 export const UNASSIGNED_POLICY_NOTE =
-  "Nothing is assigned automatically and no assignment policy is applied here. Assign one at a time from its Actions menu or from Edit. If it is linked to a contact, only that contact's owner can take it.";
+  "Nothing here is assigned automatically. Assign one from its menu or from Edit. Work linked to a contact goes to the person who owns that contact.";
 
 /** A conflict from the fenced command is an answer, not a failure to retry blindly. */
 export function claimConflictMessage(error: unknown): string {
@@ -31,7 +31,7 @@ export function claimConflictMessage(error: unknown): string {
     const parsed = JSON.parse(body) as { message?: unknown };
     if (typeof parsed.message === "string" && parsed.message) return parsed.message;
   } catch { /* not JSON */ }
-  return body || "The claim was not accepted. Reload the queue and try again.";
+  return body || "It may have changed or been assigned already. Reload the page and try again.";
 }
 
 export type UnassignedSummary = { unassigned: number; unassignedOverdue: number; loaded: number };
@@ -50,7 +50,7 @@ export function summarizeUnassigned<T extends WorkOwnerSubject>(rows: readonly T
 /** The visible review blocker for a record that has no owner. */
 export function unassignedBlocker(kind: "task" | "ticket", links: { contactId?: number | null; dealId?: number | null; ticketId?: number | null }): string {
   if (links.contactId || links.dealId || links.ticketId) {
-    return `This ${kind} has no owner. It is linked to another record, so only that record's current owner can be assigned until an approved ownership handoff is recorded.`;
+    return `This ${kind} has no owner. It is linked to another record, so only that record's current owner can take it. Change who owns the record first to give it to someone else.`;
   }
   return `This ${kind} has no owner and no linked record. A manager or administrator must claim or assign it.`;
 }

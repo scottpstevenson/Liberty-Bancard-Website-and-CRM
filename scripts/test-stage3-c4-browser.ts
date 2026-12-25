@@ -566,7 +566,7 @@ try {
       endTime:new Date(Date.parse(calendarWindow.end)+3600000),ownerId:h.userId("admin")},
   ]).returning();
   await b.navigate("/dashboard/tasks-appointments?tab=calendar");
-  await b.waitFor(/Some calendar information is missing/);
+  await b.waitFor(/The sales calendar is not connected, so its appointments are not shown here/);
   const calendarRequest=b.requests.find(r=>r.url.startsWith("/api/calendar-events?"));
   assert.ok(calendarRequest && calendarRequest.status===200,"Actual authorized Calendar reader was used");
   const requestedWindow=new URL(calendarRequest.url,h.base).searchParams;

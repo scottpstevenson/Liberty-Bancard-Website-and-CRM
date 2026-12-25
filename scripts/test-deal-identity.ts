@@ -4,6 +4,7 @@
  * Run: npx tsx scripts/test-deal-identity.ts
  */
 import { getDealCardIdentity } from "../client/src/lib/deal-identity";
+import { submittedRequestIdentity } from "../shared/submitted-request";
 
 let passed = 0;
 let failed = 0;
@@ -33,6 +34,23 @@ assert(
   "email not in secondary when company fills it",
   getDealCardIdentity(D, { firstName: "Jane", lastName: "Doe", companyName: "ACME", email: "jane@acme.com" }).secondary,
   "ACME"
+);
+
+console.log("\n── Internal stand-in address ──");
+assert(
+  "a missing email never shows as an address",
+  getDealCardIdentity(D, { email: "no-email-28@no-email.libertybancard.internal", phone: "3055550128" }),
+  { primary: "3055550128", secondary: null }
+);
+assert(
+  "a request without an email reads as one",
+  submittedRequestIdentity({ attributionRefs: {}, submittedEmail: null, contact: { firstName: "Dana", email: "no-email-28@no-email.libertybancard.internal" } }).email,
+  null
+);
+assert(
+  "a real address is kept",
+  submittedRequestIdentity({ attributionRefs: {}, submittedEmail: "dana@merchant.example" }).email,
+  "dana@merchant.example"
 );
 
 console.log("\n── Company-only (no name) ──");

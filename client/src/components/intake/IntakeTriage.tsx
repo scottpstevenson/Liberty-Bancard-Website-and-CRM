@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { useUrlParam } from "@/hooks/use-url-param";
+import { plainLabel } from "@/lib/plain-label";
 import { apiRequest } from "@/lib/queryClient";
 import { IntakeRecordActions, intakeDeliveryStateLabel, type IntakeKind } from "./IntakeRecordActions";
 
@@ -69,7 +70,7 @@ export function IntakeTriage({ kind }: { kind: IntakeKind }) {
       {triage.isLoading ? <Skeleton className="mt-3 h-24" /> : triage.isError ? (
         <CrmDataState state="unavailable" message="Follow-up status could not be loaded." onRetry={() => void triage.refetch()} />
       ) : !triage.data?.length ? (
-        <p className="mt-3 text-sm text-muted-foreground">No items in this view.</p>
+        <p className="mt-3 text-sm text-muted-foreground">{view === "attention" ? "Nothing needs attention right now." : "Nothing matches this filter."}</p>
       ) : (
         <ul className="mt-2 divide-y" data-testid="intake-triage">
           {triage.data.map(row => {
@@ -79,24 +80,24 @@ export function IntakeTriage({ kind }: { kind: IntakeKind }) {
               <li key={row.id} className="grid gap-3 py-3 text-sm sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1.1fr)_auto] xl:items-center">
                 <div className="min-w-0">
                   <p className="break-words font-medium">{row.name || "Submission"}</p>
-                  <p className="text-muted-foreground">{row.status.replaceAll("_", " ")} · {row.id.replaceAll("-", "").slice(0, 8).toUpperCase()}</p>
+                  <p className="text-muted-foreground">{plainLabel(row.status)}</p>
                 </div>
                 <div className="min-w-0">
                   <p className="break-words">{row.owner || "Unassigned"}</p>
-                  <p className="text-muted-foreground">{Number.isFinite(due) ? `Due ${deadlineFormat.format(due)}` : "No deadline recorded"}</p>
+                  <p className="text-muted-foreground">{Number.isFinite(due) ? `Due ${deadlineFormat.format(due)}` : "No due date"}</p>
                   {row.response_due_at&&<p className="text-muted-foreground">Response target {deadlineFormat.format(Date.parse(row.response_due_at))}</p>}
                   {row.response_overdue&&<Badge variant="destructive">Response overdue</Badge>}
                   {missed && <Badge variant="destructive" className="mt-1">Deadline missed</Badge>}
                 </div>
                 <details className="text-muted-foreground" open={row.staff_alert_waiting || ["failed", "uncertain"].includes(row.staff_alert_state ?? "") || undefined}>
                   <summary className="cursor-pointer py-2 font-medium">Email status</summary>
-                  <p>Confirmation email · {row.receipt_state ? intakeDeliveryStateLabel(row.receipt_state) : "No attempt recorded"}</p>
-                  <p>Staff alert · {row.staff_alert_waiting ? "Not sent yet" : row.staff_alert_state ? intakeDeliveryStateLabel(row.staff_alert_state) : "No attempt recorded"}</p>
+                  <p>Confirmation email · {row.receipt_state ? intakeDeliveryStateLabel(row.receipt_state) : "None sent"}</p>
+                  <p>Staff alert · {row.staff_alert_waiting ? "Not sent yet" : row.staff_alert_state ? intakeDeliveryStateLabel(row.staff_alert_state) : "None sent"}</p>
                 </details>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 xl:flex-col xl:items-end">
                   <IntakeRecordActions kind={kind} id={row.id} label="Review" />
                   {row.task_id && <DashboardLink className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline underline-offset-4"
-                    href={`/dashboard/tasks-appointments?tab=tasks&taskId=${row.task_id}`}>Open assigned task</DashboardLink>}
+                    href={`/dashboard/tasks-appointments?tab=tasks&taskId=${row.task_id}`}>Open task</DashboardLink>}
                 </div>
               </li>
             );

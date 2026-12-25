@@ -7,7 +7,7 @@ import { IntakeAutomationStatus } from "@/components/intake/IntakeAutomationStat
 import type { IntakeKind } from "@/components/intake/IntakeRecordActions";
 import { useSearch } from "wouter";
 import { lazy, Suspense, useState } from "react";
-import { Inbox, FileText, Building2, Users, Handshake, UserRoundPlus } from "lucide-react";
+import { ChevronDown, Inbox, FileText, Building2, Users, Handshake, UserRoundPlus } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { useC4RetainedSelection } from "@/hooks/use-c4-retained-selection";
 import { CrmPage, CrmPageHeader, CrmDataState } from "@/components/crm/CrmPresentation";
@@ -28,8 +28,8 @@ function FollowUp({ kinds }: { kinds: IntakeKind[] }) {
   const linked = new URLSearchParams(useSearch()).has("intakeQueue");
   const [open, setOpen] = useState(linked);
   return (
-    <details className="rounded-lg border bg-card" open={open} onToggle={(event) => setOpen(event.currentTarget.open)} data-testid="intake-follow-up">
-      <summary className="flex min-h-11 cursor-pointer items-center px-4 text-sm font-medium">Follow-up queue</summary>
+    <details className="group rounded-lg border bg-card" open={open} onToggle={(event) => setOpen(event.currentTarget.open)} data-testid="intake-follow-up">
+      <summary className="flex min-h-11 cursor-pointer items-center px-4 text-sm font-medium">Follow-up queue<ChevronDown className="ml-auto h-4 w-4 shrink-0 text-muted-foreground group-open:rotate-180" aria-hidden="true" /></summary>
       {open && <div className="space-y-4 border-t p-4">{kinds.map((kind) => <IntakeTriage key={kind} kind={kind} />)}</div>}
     </details>
   );
@@ -48,7 +48,7 @@ export default function IntakeCenter() {
           <TabsList aria-label="Intake categories" className="inline-flex h-auto min-w-full justify-start gap-1 bg-transparent p-0">
             {intakeViews.map(view => {
               const Icon = icons[view];
-              return <TabsTrigger key={view} value={view} className="min-h-11 shrink-0 gap-2 rounded-lg px-4 text-sm data-[state=active]:bg-primary data-[state=active]:text-primary-foreground" data-testid={`intake-tab-${view}`}><Icon className="h-4 w-4 shrink-0" aria-hidden />{intakeViewLabels[view]}</TabsTrigger>;
+              return <TabsTrigger key={view} value={view} className="min-h-11! shrink-0 gap-2 rounded-lg px-4 text-sm data-[state=active]:bg-primary data-[state=active]:text-primary-foreground" data-testid={`intake-tab-${view}`}><Icon className="h-4 w-4 shrink-0" aria-hidden />{intakeViewLabels[view]}</TabsTrigger>;
             })}
           </TabsList>
         </div>

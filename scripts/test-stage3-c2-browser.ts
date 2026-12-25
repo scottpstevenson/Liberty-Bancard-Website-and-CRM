@@ -227,7 +227,7 @@ try{
     await browser.set('[data-testid="input-duration"]',"2");
     h.loseNextSuccessfulResponse("POST","/api/call-logs");
     const callLossBefore=h.responseLossCount();
-    await browser.click('[data-testid="button-log-only-skip"]');await browser.waitFor(/Local Call Log Saved/);
+    await browser.click('[data-testid="button-log-only-skip"]');await browser.waitFor(/Call saved/);
     assert.equal(h.responseLossCount(),callLossBefore+1,"The post-commit response fault must actually execute");
     assert.equal((await h.pool.query("SELECT count(*)::int n FROM call_logs WHERE contact_id=$1",[contactId])).rows[0].n,logCount+1);
     assert.equal((await h.pool.query("SELECT duration FROM call_logs WHERE contact_id=$1 ORDER BY id DESC LIMIT 1",[contactId])).rows[0].duration,120);
@@ -248,7 +248,7 @@ try{
       await browser.set('[data-testid="input-task-title"]',taskTitle);
       for(const [kind,term,id] of [["contact","C2 Person 601",contactId],["owner",h.email("agent"),h.email("agent")]] as const){
         const selected=`[data-testid="task-${kind}-selection"]`;
-        // Reopening the unpublished draft after Cancel preserves its named choices.
+        // Cancel asks first, then clears the draft, so a chosen name is only replaced when one is still there.
         if(await browser.evaluate(`!!document.querySelector(${JSON.stringify(selected)})`)) await browser.click(selected);
         await browser.set(`[data-testid="task-${kind}-search"]`,term);
         const option=`[data-testid="task-${kind}-option-${id}"]`;
@@ -256,7 +256,8 @@ try{
         await browser.click(option);
       }
     };
-    await fillTask();await browser.click('[data-testid="button-cancel-task"]');await wait();
+    await fillTask();browser.acceptDialogs(true);
+    try { await browser.click('[data-testid="button-cancel-task"]');await wait();await waitForDom(`!document.querySelector('[data-testid="input-task-title"]')`); } finally { browser.acceptDialogs(false); }
     assert.equal((await h.pool.query("SELECT count(*)::int n FROM tasks WHERE title=$1",[taskTitle])).rows[0].n,0);
     await fillTask();const workLossBefore=h.responseLossCount();h.loseNextSuccessfulResponse("POST","/api/tasks","truncate");
     await browser.click('[data-testid="button-submit-task"]');
@@ -267,7 +268,7 @@ try{
     // The persisted command is real, but an absent reply is not durable UI success.
     assert.equal((await h.pool.query("SELECT count(*)::int n FROM tasks WHERE title=$1",[taskTitle])).rows[0].n,1);
     assert.ok(await browser.evaluate("!!document.querySelector('[data-testid=\"button-submit-task\"]')"));
-    await browser.click('[data-testid="button-submit-task"]');await browser.waitFor(/Task created successfully/);await wait();
+    await browser.click('[data-testid="button-submit-task"]');await browser.waitFor(/Task created/);await wait();
     assert.equal((await h.pool.query("SELECT count(*)::int n FROM tasks WHERE title=$1",[taskTitle])).rows[0].n,1);
     await fillTask();await browser.click('[data-testid="button-submit-task"]');
     await waitForDom("!document.querySelector('[data-testid=\"button-submit-task\"]')");
@@ -288,7 +289,7 @@ try{
     });
     assert.equal(concurrent.status,200);
     await browser.click('[data-testid="button-task-bulk-actions"]');await wait();
-    await browser.click('[data-testid="button-bulk-complete"]');await browser.waitFor(/Failed to complete tasks/);await wait();
+    await browser.click('[data-testid="button-bulk-complete"]');await browser.waitFor(/The tasks were not completed/);await wait();
     assert.equal((await h.pool.query("SELECT count(*)::int n FROM tasks WHERE title=$1 AND authority_state='completed'",[taskTitle])).rows[0].n,0,
       "Work bulk is atomic: one stale member cannot partially complete the other");
     assert.equal(await browser.evaluate("document.querySelectorAll('[data-testid^=\"checkbox-task-\"][data-state=\"checked\"]').length"),2);
@@ -320,7 +321,7 @@ try{
     }
     await browser.navigate("/dashboard/pipeline");await browser.waitFor(/Sales Pipeline/);await wait();
     const beforePickerCancel=(await h.pool.query("SELECT count(*)::int n FROM deals")).rows[0].n;
-    await browser.click('[data-testid="button-new-deal"]');await browser.waitFor(/Create New Deal/);
+    await browser.click('[data-testid="button-new-deal"]');await browser.waitFor(/Create a deal/);
     await wait();
     await browser.set('[data-testid="new-deal-contact-search"]',"C2 Person 1 Synthetic");
     await waitForDom(`Boolean(document.querySelector('[data-testid="new-deal-contact-option-${contacts[0].id}"]'))`);
@@ -345,7 +346,7 @@ try{
     };
     const keyboardDealId=keyboardDeals.get(role)!;
     await browser.click(`[data-testid="button-deal-actions-${keyboardDealId}"]`);await wait();
-    await browser.click(`[data-testid="menu-quick-edit-deal-${keyboardDealId}"]`);await browser.waitFor(/Edit opportunity details/);
+    await browser.click(`[data-testid="menu-quick-edit-deal-${keyboardDealId}"]`);await browser.waitFor(/Edit deal details/);
     await waitForDom(`!!document.querySelector('[data-testid="edit-linked-profile"]')`);
     await browser.click('[data-testid="edit-linked-profile"]');
     const quickCancelBefore=(await h.pool.query("SELECT first_name,company_name FROM contacts WHERE id=$1",[contactId])).rows[0];
@@ -384,7 +385,7 @@ try{
     const keyboardStage=async(stage:string,expectedStage=stage)=>{
       if(role==="agent"){
         await browser.evaluate(`document.querySelector('[data-testid="button-open-deal-${keyboardDealId}"]').focus()`);
-        await keyboardKey("Enter","Enter",13);await browser.waitFor(/Deal Details/);await wait();
+        await keyboardKey("Enter","Enter",13);await browser.waitFor(/Deal details/);await wait();
         await browser.evaluate("document.querySelector('[data-testid=\"select-edit-stage\"]').focus()");
         await keyboardKey("Enter","Enter",13);await wait();
         await waitForDom("document.activeElement?.closest('[role=\"listbox\"]')!==null");

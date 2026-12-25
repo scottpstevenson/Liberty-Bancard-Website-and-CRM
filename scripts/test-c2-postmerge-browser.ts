@@ -108,7 +108,7 @@ try {
   await browser.screenshot("calendar-replacement-fields");
   browser.failRead(`/api/calendar-events/${repairId}`);
   await browser.click(`[data-testid="button-save-fix-event_${repairId}"]`);
-  await browser.waitFor(/Failed to fix date/);
+  await browser.waitFor(/The date was not changed/);
   assert.equal(await browser.evaluate("document.body.innerText.includes('Event date fixed')"),false);
   assert.equal((await h.pool.query("SELECT start_time FROM calendar_events WHERE id=$1",[repairId])).rows[0].start_time.toISOString(), original.startTime);
   checks.push("real signed-in repair write failure retains SQL record/editor and shows error without success");

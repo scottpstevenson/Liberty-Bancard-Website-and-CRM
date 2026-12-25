@@ -14,7 +14,7 @@ export function volumeInputValue(stored: string | number | null | undefined): st
   return amount === null ? String(stored) : amount.toLocaleString("en-US", { maximumFractionDigits: 2 });
 }
 
-/** The one monthly volume input: New Deal, Edit lead, the deal record, the contact's deal form and the phone screens. */
+/** The one monthly volume input: New deal, Edit deal, the deal record, the contact's deal form and the phone screens. */
 export function MonthlyVolumeField({ value, onChange, disabled, statedVolumeBand, testId = "input-deal-monthly-volume", className }: {
   value: string;
   onChange: (value: string) => void;

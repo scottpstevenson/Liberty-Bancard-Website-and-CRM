@@ -4,6 +4,8 @@ import { apiRequest } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { plainLabel } from "@/lib/plain-label";
+import { formatBusinessDateTime } from "@shared/crm-format";
 
 /**
  * Governed provider booking command for one existing appointment (reschedule / cancel). Preview is read-only. Execute is
@@ -19,29 +21,30 @@ export type Outcome = { state: string; reason?: string; appointmentId?: string; 
 export function reasonText(reason: string | undefined): string {
   if (!reason) return "";
   const m = /^(sales|account)_calendar_unavailable(?::(.*))?$/.exec(reason);
-  if (m) return `The ${m[1]} calendar is not available${m[2] ? ` (${m[2]})` : ""}. Nothing falls back to another calendar.`;
-  return REASON_COPY[reason] ?? reason;
+  if (m) return `The ${m[1]} calendar is not connected, so nothing can be booked in it.`;
+  return REASON_COPY[reason] ?? plainLabel(reason);
 }
 
 export const OUTCOME_COPY: Record<string, string> = {
-  confirmed: "Confirmed: the provider record matches the reviewed change.",
-  unconfirmed: "Unconfirmed: the provider accepted it but the read-back did not match. Check the provider calendar before trying again.",
-  unknown: "Unknown: the provider may have processed it. It is not retried automatically; check the provider calendar.",
-  refused: "Refused by the provider. Nothing changed.",
-  denied: "Denied before any provider call. Nothing changed.",
+  confirmed: "Done. GoHighLevel shows the change.",
+  unconfirmed: "Not confirmed. GoHighLevel accepted the change but shows something different. Check GoHighLevel before trying again.",
+  unknown: "Not known. GoHighLevel may have made the change. Check GoHighLevel before trying again.",
+  refused: "GoHighLevel refused the change. Nothing changed.",
+  denied: "Not sent. Nothing changed.",
 };
 
 export const REASON_COPY: Record<string, string> = {
-  booking_writer_not_enabled: "The booking writer is not enabled for this deployment, so no provider change can be made from here.",
-  expected_version_required: "The reviewed appointment version is missing. Preview again.",
-  payload_changed_since_preview: "The request changed since the preview. Preview again.",
-  saved_command_accepted_check_provider_record: "The saved command was recorded as accepted by the provider. Confirm the appointment time in the provider calendar.",
-  command_id_bound_to_different_request: "This command id was already used for a different request. Preview again.",
-  unresolved_prior_create: "An earlier create from your account has no confirmed result. Resolve it below before creating another appointment.",
-  intent_record_unavailable: "The reviewed request could not be recorded, so nothing was sent. Try again.",
-  local_contact_required: "Choose a contact from the authorized contact search. A new appointment cannot be created without one.",
+  booking_writer_not_enabled: "Booking from this CRM is turned off. Make the change in GoHighLevel.",
+  expected_version_required: "The appointment could not be checked. Check it again.",
+  payload_changed_since_preview: "The details changed after you checked them. Check them again.",
+  saved_command_accepted_check_provider_record: "GoHighLevel accepted this change earlier. Confirm the time in GoHighLevel.",
+  command_id_bound_to_different_request: "Something changed. Check the details again.",
+  unresolved_prior_create: "An earlier appointment you made has no confirmed result. Settle it below before making another.",
+  intent_record_unavailable: "The change could not be saved here, so nothing was sent. Try again.",
+  local_contact_required: "Choose a contact.",
   local_contact_not_found: "That contact no longer exists. Choose another contact.",
-  local_contact_not_linked_to_provider: "That contact is not linked to the provider calendar system, so an appointment cannot be created for it from here.",
+  appointment_not_readable: "The appointment could not be read from GoHighLevel. Try again.",
+  local_contact_not_linked_to_provider: "This contact is not in GoHighLevel yet, so an appointment cannot be booked for them from here.",
 };
 
 /**
@@ -146,7 +149,7 @@ export function BookingCommandPanel({ appointmentId, contactId, title, purpose, 
     } catch (error) {
       const body = errorBody(error);
       setPreview(null);
-      setNotice({ tone: "error", text: `Preview failed: ${body.reason ?? body.message ?? "unavailable"}. Nothing was changed or sent.` });
+      setNotice({ tone: "error", text: `${body.reason ? reasonText(body.reason) : "The change could not be checked."} Nothing was changed or sent.` });
     } finally { setBusy(null); }
   };
 
@@ -156,7 +159,7 @@ export function BookingCommandPanel({ appointmentId, contactId, title, purpose, 
     // The identity is saved BEFORE the request: a reload or lost response can never lose an unresolved command.
     const saved: PendingCommand = { commandId, operation, payloadHash: preview.payloadHash, expectedVersion: preview.currentVersion, start, durationMinutes, savedAt: Date.now() };
     if (!storageKey || !writePending(storageKey, saved)) {
-      setBusy(null); setNotice({ tone: "error", text: "This browser cannot save the recovery record for this command, so nothing was sent. Allow site storage and try again." }); return;
+      setBusy(null); setNotice({ tone: "error", text: "This browser cannot save the recovery record for this change, so nothing was sent. Allow this site to store data and try again." }); return;
     }
     const settle = (state: string | undefined) => {
       // confirmed / refused / denied are definite; anything else stays pending until checked.
@@ -173,26 +176,25 @@ export function BookingCommandPanel({ appointmentId, contactId, title, purpose, 
     } catch (error) {
       const body = errorBody(error);
       if (body.state === "denied" || body.reason) { setOutcome({ state: body.state ?? "denied", reason: body.reason }); settle(body.state ?? "denied"); }
-      else { settle(undefined); setNotice({ tone: "error", text: "The command status could not be read. It may or may not have run; check the provider calendar before trying again." }); }
+      else { settle(undefined); setNotice({ tone: "error", text: "The result could not be read, so the change may or may not have been made. Check GoHighLevel before trying again." }); }
       onSettled();
     } finally { setBusy(null); }
   };
 
   return (
     <section className="space-y-3" aria-labelledby="drawer-booking-command-h" data-testid="drawer-booking-command">
-      <h3 id="drawer-booking-command-h" className="text-sm font-semibold">Change this appointment in the provider calendar</h3>
+      <h3 id="drawer-booking-command-h" className="text-sm font-semibold">Move or cancel in GoHighLevel</h3>
       <p className="text-xs text-muted-foreground">
-        Preview is read-only and sends nothing. {canExecute ? "Applying a change is refused unless the booking writer is enabled." : "Only an administrator can apply a change."}
-        {" "}The contact is not notified by this command.
+        Check the change first. {canExecute ? "Nothing changes until you confirm it." : "Only an administrator can confirm it."} The contact is not notified.
       </p>
       {pending && storageKey && (
-        <PendingRecovery pending={pending} storageKey={storageKey} canResolve={canExecute} testPrefix="booking" label={`A previous ${pending.operation} for this appointment`}
+        <PendingRecovery pending={pending} storageKey={storageKey} canResolve={canExecute} testPrefix="booking" label={pending.operation === "cancel" ? "An earlier cancellation of this appointment" : "An earlier move of this appointment"}
           onCleared={(o) => { setPending(null); if (o) setOutcome(o); onSettled(); }} />
       )}
-      <div className="flex gap-2" role="group" aria-label="Operation">
+      <div className="flex gap-2" role="group" aria-label="Change">
         {(["reschedule", "cancel"] as const).map(op => (
-          <Button key={op} type="button" size="sm" variant={operation === op ? "default" : "outline"} className="min-h-11 capitalize"
-            aria-pressed={operation === op} onClick={() => { setOperation(op); reset(); }} data-testid={`booking-op-${op}`}>{op}</Button>
+          <Button key={op} type="button" size="sm" variant={operation === op ? "default" : "outline"} className="min-h-11"
+            aria-pressed={operation === op} onClick={() => { setOperation(op); reset(); }} data-testid={`booking-op-${op}`}>{op === "cancel" ? "Cancel it" : "Move it"}</Button>
         ))}
       </div>
       {operation === "reschedule" && (
@@ -204,25 +206,25 @@ export function BookingCommandPanel({ appointmentId, contactId, title, purpose, 
         </div>
       )}
       <Button type="button" variant="outline" className="min-h-11" disabled={busy !== null || pending !== null} onClick={() => void runPreview()} data-testid="button-booking-preview">
-        {busy === "preview" ? "Reading provider record…" : "Preview change"}
+        {busy === "preview" ? "Checking…" : "Check change"}
       </Button>
       {preview && (
         <div className="rounded-md border p-3 text-sm space-y-2" role="status" data-testid="booking-preview-result">
-          <p className="font-medium capitalize">{preview.operation} reviewed</p>
-          {preview.payload?.startTime && <p className="text-xs">New time: {new Date(preview.payload.startTime).toLocaleString()}</p>}
-          <p className="text-xs text-muted-foreground">{preview.note ?? "Preview only. Nothing was booked or sent."}</p>
+          <p className="font-medium">{preview.operation === "cancel" ? "Ready to cancel this appointment" : "Ready to move this appointment"}</p>
+          {preview.payload?.startTime && <p className="text-xs">New time: {formatBusinessDateTime(preview.payload.startTime)}</p>}
+          <p className="text-xs text-muted-foreground">Nothing has changed yet.</p>
           {canExecute ? (
             <Button type="button" className="min-h-11" disabled={busy !== null || preview.currentVersion === null} onClick={() => void runExecute()} data-testid="button-booking-execute">
-              {busy === "execute" ? "Applying…" : `Apply ${preview.operation}`}
+              {busy === "execute" ? "Saving…" : preview.operation === "cancel" ? "Cancel appointment" : "Move appointment"}
             </Button>
-          ) : <p className="text-xs text-muted-foreground" data-testid="booking-execute-denied">Applying is available to administrators only.</p>}
-          {preview.currentVersion === null && <p className="text-xs text-amber-700 dark:text-amber-400">The provider did not return a version for this appointment, so it cannot be changed from here.</p>}
+          ) : <p className="text-xs text-muted-foreground" data-testid="booking-execute-denied">Only an administrator can confirm this.</p>}
+          {preview.currentVersion === null && <p className="text-xs text-amber-700 dark:text-amber-400">GoHighLevel does not allow this appointment to be changed from here.</p>}
         </div>
       )}
       {outcome && (
         <div className="rounded-md border p-3 text-sm" role="status" data-testid={`booking-outcome-${outcome.state}`}>
-          <p className="font-medium">{OUTCOME_COPY[outcome.state] ?? `Result: ${outcome.state}`}</p>
-          {outcome.reason && <p className="text-xs text-muted-foreground">{REASON_COPY[outcome.reason] ?? outcome.reason}</p>}
+          <p className="font-medium">{OUTCOME_COPY[outcome.state] ?? plainLabel(outcome.state)}</p>
+          {outcome.reason && <p className="text-xs text-muted-foreground">{reasonText(outcome.reason)}</p>}
         </div>
       )}
       {notice && <p role="alert" className="text-sm" data-testid="booking-notice">{notice.text}</p>}
@@ -255,17 +257,17 @@ export function PendingRecovery({ pending, storageKey, canResolve, testPrefix, l
       if (body.state === "accepted" && (body.confirmation === "confirmed" || body.resolved)) { release({ state: "confirmed" }); return; }
       setNeedsResolution(true);
       if (body.state === "accepted") {
-        setNotice(`The provider accepted this command but the provider record could not be matched to the reviewed change (${(body.confirmation ?? "unverified").replace(/_/g, " ")}). It stays saved. Check the provider calendar, then record what you found.`);
+        setNotice(`GoHighLevel accepted this change but shows something different. Check GoHighLevel, then record what you found.`);
       } else {
-        setNotice("Still unknown. The provider may have processed it. It is not retried automatically and stays saved. Check the provider calendar, then record what you found.");
+        setNotice("Still not known. GoHighLevel may have made the change. Check GoHighLevel, then record what you found.");
       }
     } catch (error) {
       const text = error instanceof Error ? error.message : String(error);
       if (/^404:/.test(text)) {
         setNeedsResolution(true);
-        setNotice("Not observed: no receipt for this command is visible yet. That does not prove it was not sent; the original request may still be in flight. It stays saved.");
+        setNotice("No result yet. That does not prove it was not sent: it may still be on its way. Check again in a few minutes.");
       } else {
-        setNotice("The saved command could not be checked right now. It is kept; try again.");
+        setNotice("The result could not be checked. Try again.");
       }
     } finally { setBusy(null); }
   };
@@ -277,40 +279,40 @@ export function PendingRecovery({ pending, storageKey, canResolve, testPrefix, l
       release({ state: resolution === "created_verified" ? "confirmed" : "refused", reason: resolution === "created_verified" ? "resolved_by_operator_created" : "resolved_by_operator_not_created" });
     } catch (error) {
       const body = errorBody(error);
-      setNotice(`Not recorded: ${body.reason ? (RESOLVE_COPY[body.reason] ?? body.reason) : (body.message ?? "unavailable")}. The command stays saved.`);
+      setNotice(`Not recorded. ${body.reason ? (RESOLVE_COPY[body.reason] ?? plainLabel(body.reason)) : "Try again"}.`);
     } finally { setBusy(null); }
   };
 
   return (
     <div className="rounded-md border p-3 text-sm space-y-2" role="status" data-testid={`${testPrefix}-pending-saved`}>
       <p className="font-medium">{label} has no confirmed result.</p>
-      <p className="text-xs text-muted-foreground">Check the saved result before making another change. Nothing is sent by checking. It is released only by a refusal, an exact provider match, or a recorded resolution.</p>
+      <p className="text-xs text-muted-foreground">Check the result before making another change. Checking sends nothing.</p>
       <Button type="button" variant="outline" className="min-h-11" disabled={busy !== null} onClick={() => void check()} data-testid={`button-${testPrefix}-check-saved`}>
-        {busy === "check" ? "Checking…" : "Check saved result"}
+        {busy === "check" ? "Checking…" : "Check result"}
       </Button>
       {notice && <p role="alert" className="text-xs" data-testid={`${testPrefix}-notice`}>{notice}</p>}
       {needsResolution && (canResolve ? (
         <div className="space-y-2 border-t pt-2" data-testid={`${testPrefix}-resolution`}>
-          <Label htmlFor={`${testPrefix}-resolution-kind`}>After checking the provider calendar</Label>
+          <Label htmlFor={`${testPrefix}-resolution-kind`}>What does GoHighLevel show?</Label>
           <select id={`${testPrefix}-resolution-kind`} className="min-h-11 w-full rounded-md border bg-background px-2 text-sm" value={resolution}
             onChange={e => setResolution(e.target.value === "created_verified" ? "created_verified" : "not_created")} data-testid={`${testPrefix}-resolution-kind`}>
-            <option value="not_created">It was not created</option>
-            <option value="created_verified">It exists and I verified it</option>
+            <option value="not_created">The change was not made</option>
+            <option value="created_verified">The change was made</option>
           </select>
           <Input value={note} maxLength={300} placeholder="What did you check?" aria-label="What did you check" onChange={e => setNote(e.target.value)} data-testid={`${testPrefix}-resolution-note`} />
           <Button type="button" variant="outline" className="min-h-11" disabled={busy !== null || note.trim().length < 5} onClick={() => void resolve()} data-testid={`button-${testPrefix}-resolve`}>
-            {busy === "resolve" ? "Recording…" : "Record resolution"}
+            {busy === "resolve" ? "Saving…" : "Save what you found"}
           </Button>
         </div>
-      ) : <p className="text-xs text-muted-foreground" data-testid={`${testPrefix}-resolution-admin-only`}>Only an administrator can record a resolution.</p>)}
+      ) : <p className="text-xs text-muted-foreground" data-testid={`${testPrefix}-resolution-admin-only`}>Only an administrator can record what GoHighLevel shows.</p>)}
     </div>
   );
 }
 
 const RESOLVE_COPY: Record<string, string> = {
-  still_in_flight: "that command may still be in flight; wait two minutes and check again",
-  receipt_says_accepted: "the provider accepted it, so it cannot be recorded as not created",
-  no_receipt_to_verify: "there is no receipt to verify",
-  already_refused: "it was already refused, so nothing was created",
-  command_started_concurrently: "the command started while resolving; check again",
+  still_in_flight: "It may still be on its way. Wait two minutes and check again",
+  receipt_says_accepted: "GoHighLevel accepted it, so it cannot be recorded as not made",
+  no_receipt_to_verify: "There is nothing to confirm",
+  already_refused: "It was already refused, so nothing was made",
+  command_started_concurrently: "It started just now. Check again",
 };

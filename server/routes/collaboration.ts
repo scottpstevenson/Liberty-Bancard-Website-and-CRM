@@ -37,7 +37,8 @@ const eligible=sql`account_state='active' AND role IN ('admin','manager','agent'
 const cleanDeal=sql`d.archived_at IS NULL AND d.record_class='production'
  AND NOT EXISTS(SELECT 1 FROM contacts qa WHERE qa.id=d.contact_id AND (qa.archived_at IS NOT NULL OR qa.record_class<>'production' OR ${sql.raw(syntheticQaIdentitySql("qa"))}))`;
 async function control(tx:Tx,u:Viewer,kind:"company"|"deal",recordId:number){
- const target=kind==="deal"?sql`SELECT d.contact_id,o.id AS owner,concat('Deal #',d.id,' · ',d.stage) AS label
+ const target=kind==="deal"?sql`SELECT d.contact_id,o.id AS owner,concat_ws(' · ',coalesce(
+    (SELECT nullif(btrim(coalesce(nullif(btrim(n.company_name),''),concat_ws(' ',n.first_name,n.last_name))),'') FROM contacts n WHERE n.id=d.contact_id),nullif(btrim(d.name),''),'Deal #'||d.id),d.stage) AS label
   FROM deals d JOIN users o ON lower(btrim(o.email))=lower(nullif(btrim(d.owner),'')) WHERE d.id=${recordId} AND ${cleanDeal}
   ORDER BY (o.account_state='active') DESC,o.id FOR SHARE OF d,o`:
  sql`SELECT o.id AS owner,c.legal_name AS label FROM companies c JOIN users o ON o.id=c.steward_user_id

@@ -6,6 +6,8 @@ export interface SubmittedRequestIdentity {
   contactName: string | null; businessName: string | null; phone: string | null; email: string | null; statedVolume: string | null;
 }
 const text = (value: string | null | undefined) => value?.trim() || null;
+/** A lead without an email is stored under an internal stand-in address, which is not something anybody can write to. */
+const address = (value: string | null | undefined) => (/@no-email\.libertybancard\.internal$/i.test(value?.trim() ?? "") ? null : text(value));
 
 /** Who sent a request, as they wrote it; the linked contact fills only what the form did not ask. */
 export function submittedRequestIdentity(input: { attributionRefs: unknown; submittedEmail: string | null; contact?: ContactFacts | null }): SubmittedRequestIdentity {
@@ -15,7 +17,7 @@ export function submittedRequestIdentity(input: { attributionRefs: unknown; subm
   return {
     contactName: answers.get("Requester") ?? text([contact.firstName, contact.lastName].filter(Boolean).join(" ")),
     businessName: answers.get("Business") ?? text(contact.companyName),
-    phone: answers.get("Phone") ?? text(contact.phone), email: text(input.submittedEmail) ?? text(contact.email),
+    phone: answers.get("Phone") ?? text(contact.phone), email: address(input.submittedEmail) ?? address(contact.email),
     statedVolume: volume && /^\d+(\.\d+)?$/.test(volume) ? formatMoney(volume) : volume,
   };
 }

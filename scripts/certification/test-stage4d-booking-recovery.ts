@@ -235,7 +235,7 @@ check(/const writePending = \(key: string, value: PendingCommand\): boolean/.tes
   "if the browser cannot save the recovery record, nothing is sent (both create and change)");
 check(/PendingRecovery/.test(create) && /PendingRecovery/.test(panel) && !/clearPending\(storageKey\); setPending\(null\);\s*\n\s*setNotice\(\{ tone: "info", text: "No record of that command exists/.test(panel + create),
   "create and change share one recovery component; the old 404-clears-and-claims-nothing-was-sent handler is gone");
-check(/Not observed: no receipt for this command is visible yet\. That does not prove it was not sent/.test(panel) && !/nothing was sent\. You can preview again/.test(panel + create),
+check(/No result yet\. That does not prove it was not sent/.test(panel) && !/nothing was sent\. You can preview again/.test(panel + create),
   "a 404 is described as 'not observed', never as 'nothing was sent'");
 const recoveryFn = panel.split("export function PendingRecovery")[1] ?? "";
 check(/state === "refused"[\s\S]{0,80}release/.test(recoveryFn) && /confirmation === "confirmed" \|\| body\.resolved/.test(recoveryFn) && !/body\.state === "accepted"[^\n]*release\(\{ state: "unconfirmed"/.test(recoveryFn),

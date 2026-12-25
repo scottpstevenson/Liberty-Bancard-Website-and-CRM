@@ -4,17 +4,19 @@ import { formatDistanceToNow } from "date-fns";
 import { useDroppable } from "@dnd-kit/core";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { AlertTriangle, Archive, Bell, Bot, Clock, Eye, FileText, Loader2, MoreVertical, Pencil, Plus, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
+import { AlertTriangle, Archive, ArrowRight, Bell, Bot, Clock, Eye, FileText, Loader2, MoreVertical, Pencil, Plus, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { retentionLabel } from "@/hooks/use-recovery-states";
 import { getDealCardIdentity } from "@/lib/deal-identity";
 import type { DealRow } from "@/lib/save-deal";
 import type { ConfirmationFailedStatus } from "@/hooks/use-confirmation-failed-batch";
 import { plural } from "@shared/crm-format";
 import { compactMoney, dealIdleDays, dealSummary, dealVolumeTotals, type DealSummary } from "@shared/deal-summary";
-import type { CoBrandedProposal } from "@shared/schema";
+import { SALES_STAGES, type CoBrandedProposal } from "@shared/schema";
+import { apiRequest } from "@/lib/queryClient";
+import { useCrmQuery } from "@/hooks/use-crm-query";
 
 /** What a deal is called everywhere on this page, and the other name worth knowing (never an email or phone number). */
 export function dealNames(deal: DealRow): { title: string; subtitle: string | null } {
@@ -29,11 +31,29 @@ export function dealNames(deal: DealRow): { title: string; subtitle: string | nu
 export type DealActions = {
   open: (deal: DealRow) => void;
   edit: (deal: DealRow) => void;
+  /** Moves the deal, or asks for the reason first when the stage closes it. */
+  move: (deal: DealRow, stage: string) => void;
   archive: (id: number) => void;
   restore: (id: number) => void;
   /** Present only for people who may move deals to Trash. */
   trash?: (id: number) => void;
 };
+
+/** The stages this deal may move to, read when the list opens. The server checks the move again. */
+function MoveStageItems({ deal, onMove }: { deal: DealRow; onMove: (stage: string) => void }) {
+  const { data, isError } = useCrmQuery<{ stages: string[] }>({
+    queryKey: ["/api/deals", deal.id, "transition-options"],
+    queryFn: async ({ signal }) => (await apiRequest("GET", `/api/deals/${deal.id}/transition-options`, undefined, undefined, signal)).json(),
+    staleTime: 0,
+  });
+  if (isError) return <p className="px-2 py-1.5 text-sm" role="alert">The stages did not load. Close this menu and try again.</p>;
+  if (!data) return <p className="px-2 py-1.5 text-sm text-muted-foreground" role="status">Loading stages</p>;
+  const stages = SALES_STAGES.filter((stage) => data.stages.includes(stage));
+  if (!stages.length) return <p className="px-2 py-1.5 text-sm text-muted-foreground">This deal cannot move from {deal.stage}.</p>;
+  return stages.map((stage) => (
+    <DropdownMenuItem key={stage} onSelect={() => onMove(stage)} data-testid={`menu-move-deal-${deal.id}-${stage.replace(/\s+/g, "-").toLowerCase()}`}>{stage}</DropdownMenuItem>
+  ));
+}
 
 export function DealActionsMenu({ deal, actions, trashTestId, trigger }: { deal: DealRow; actions: DealActions; trashTestId?: string; trigger?: ReactNode }) {
   const [, navigate] = useLocation();
@@ -50,10 +70,18 @@ export function DealActionsMenu({ deal, actions, trashTestId, trigger }: { deal:
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" onClick={(event) => event.stopPropagation()}>
         <DropdownMenuItem onSelect={() => actions.edit(deal)} data-testid={`menu-quick-edit-deal-${deal.id}`}>
-          <Pencil className="mr-2 h-4 w-4" aria-hidden="true" />Edit lead
+          <Pencil className="mr-2 h-4 w-4" aria-hidden="true" />Edit deal
         </DropdownMenuItem>
+        {!deal.archivedAt && (
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger className="focus:text-accent-foreground data-[state=open]:text-accent-foreground" data-testid={`menu-move-deal-${deal.id}`}><ArrowRight className="mr-2 h-4 w-4" aria-hidden="true" />Move to stage</DropdownMenuSubTrigger>
+            <DropdownMenuSubContent collisionPadding={12} className="max-h-[min(24rem,var(--radix-dropdown-menu-content-available-height))] overflow-y-auto">
+              <MoveStageItems deal={deal} onMove={(stage) => actions.move(deal, stage)} />
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+        )}
         <DropdownMenuItem onSelect={() => navigate(`/dashboard/chat${vertical ? `?vertical=${encodeURIComponent(vertical)}` : ""}`)} data-testid={`menu-ai-advisor-deal-${deal.id}`}>
-          <Bot className="mr-2 h-4 w-4" aria-hidden="true" />Ask AI Advisor
+          <Bot className="mr-2 h-4 w-4" aria-hidden="true" />Ask the AI advisor
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         {deal.archivedAt ? (
@@ -87,6 +115,9 @@ export function NextStepText({ next, dealId, className = "" }: { next: DealSumma
     </div>
   );
 }
+
+export const NO_OWNER = "No owner";
+export const NO_OWNER_TONE = "font-medium text-amber-800 dark:text-amber-300";
 
 const chip = "inline-flex max-w-full items-center gap-1 rounded border px-1.5 py-0.5 text-xs font-medium";
 const TONES = {
@@ -171,6 +202,8 @@ export const DealCard = memo(function DealCard({ deal, context }: { deal: DealRo
   const { title, subtitle } = dealNames(deal);
   const summary = dealSummary(deal);
   const key = String(deal.id);
+  // A missing owner is marked on the Owner line itself, so the card does not say it twice.
+  const noOwner = summary.warning === NO_OWNER;
   return (
     // The name button is the keyboard and screen-reader way in; the rest of the card is a larger pointer target for it.
     <article ref={setNodeRef} {...listeners} style={{ transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.4 : deal.archivedAt ? 0.7 : 1 }}
@@ -191,12 +224,12 @@ export const DealCard = memo(function DealCard({ deal, context }: { deal: DealRo
         <dt className="text-muted-foreground">{summary.volume.label}</dt>
         <dd className={`truncate tabular-nums ${summary.volume.kind === "none" ? "text-muted-foreground" : "font-medium"}`} data-testid={`deal-fact-volume-${deal.id}`} title={summary.volume.text}>{summary.volume.text}</dd>
         <dt className="text-muted-foreground">Owner</dt>
-        <dd className={`truncate ${summary.owner.state === "none" ? "text-muted-foreground" : ""}`} data-testid={`deal-fact-owner-${deal.id}`} data-state={summary.owner.state} title={summary.owner.email ?? undefined}>{summary.owner.name}</dd>
+        <dd className={`truncate ${noOwner ? NO_OWNER_TONE : summary.owner.state === "none" ? "text-muted-foreground" : ""}`} data-testid={`deal-fact-owner-${deal.id}`} data-state={summary.owner.state} title={summary.owner.email ?? undefined}>{summary.owner.name}</dd>
         <dt className="text-muted-foreground">{summary.next.state === "closed" ? "Status" : "Next step"}</dt>
         <dd className="min-w-0"><NextStepText next={summary.next} dealId={deal.id} /></dd>
       </dl>
       <div className="mt-1.5 empty:hidden">
-        <DealStatus deal={deal} warning={summary.warning} retention={context.retention[key]} proposals={context.proposals[key]} proposalsFailed={context.proposalsFailed[key]}
+        <DealStatus deal={deal} warning={noOwner ? null : summary.warning} retention={context.retention[key]} proposals={context.proposals[key]} proposalsFailed={context.proposalsFailed[key]}
           proposalsRetrying={context.proposalsRetrying[key]} onRetryProposals={context.retryProposals}
           confirmationFailed={deal.contactId != null ? context.confirmationFailed?.get(deal.contactId) : undefined} />
       </div>
@@ -215,7 +248,7 @@ export function DealColumn({ stage, colorClass, deals, context, onAddDeal, filte
       <header className="mb-1.5 rounded-md border bg-muted px-3 py-1 text-foreground">
         <div className="flex items-center gap-2">
           <span aria-hidden="true" className={`${colorClass} h-2 w-2 shrink-0 rounded-full`} />
-          <h2 className="min-w-0 flex-1 truncate text-sm font-semibold leading-5" title={stage}>{stage}</h2>
+          <h2 className="min-w-0 flex-1 text-sm font-semibold leading-5">{stage}</h2>
           <span className="text-sm font-semibold tabular-nums" data-testid={`badge-count-${slug}`}>{deals.length}</span>
         </div>
         <p className="truncate text-xs text-muted-foreground" data-testid={`text-stage-revenue-${slug}`}>

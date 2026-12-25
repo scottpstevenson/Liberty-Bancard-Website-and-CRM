@@ -9,7 +9,7 @@ import {
   BUSINESS_TIMEZONE, businessDayKey, businessInputToInstant, businessZoneAbbreviation, businessZoneNote, formatBusinessDateTime,
   instantToBusinessInput, isDueBusinessToday, isSameBusinessDay,
 } from "../shared/business-time";
-import { taskActionVerb, taskEmptyState, taskRelatedLinks } from "../client/src/lib/task-presentation";
+import { matchesTaskSearch, taskActionVerb, taskDueText, taskEmptyState, taskPriorityLabel, taskRelatedLinks } from "../client/src/lib/task-presentation";
 import { documentIdFromSearch, statementReviewHref, websiteRequestHref } from "../client/src/lib/statement-request-paths";
 import {
   canClaimUnassignedWork, claimConflictMessage, isUnassignedWork, summarizeUnassigned, unassignedBlocker, workOwner,
@@ -61,6 +61,20 @@ eq(taskActionVerb("in_progress"), { verb: "Mark complete", next: "completed" }, 
 eq(taskActionVerb("completed"), null, "a completed task offers no transition");
 eq(taskActionVerb("cancelled"), null, "a cancelled task offers no transition");
 eq(taskActionVerb(null), null, "an unknown status offers no transition");
+
+// A row says one word per priority, a due time without a needless year, and is found by anything it shows.
+eq(["urgent", "high", "low", "normal", "medium", null].map(taskPriorityLabel), ["Urgent", "High", "Low", "Normal", "Normal", "Normal"], "medium and normal are one priority and read as one");
+const noonJan15 = new Date("2027-01-15T17:00:00Z");
+eq(taskDueText("2027-01-15T19:30:00Z", false, noonJan15), { when: "Today, 2:30 PM", late: null }, "a task due today says Today in Eastern time");
+eq(taskDueText("2027-01-16T14:00:00Z", false, noonJan15), { when: "Tomorrow, 9:00 AM", late: null }, "a task due the next day says Tomorrow");
+eq(taskDueText("2027-01-05T14:00:00Z", true, noonJan15), { when: "Jan 5, 9:00 AM", late: "10 days overdue" }, "a late task says how late");
+eq(taskDueText("2027-01-15T14:00:00Z", true, noonJan15), { when: "Today, 9:00 AM", late: "Overdue" }, "a task late by hours is overdue, not 0 days overdue");
+eq(taskDueText("2026-12-31T14:00:00Z", true, noonJan15).when, "Dec 31, 2026, 9:00 AM", "another year is named");
+eq(taskDueText(null, false, noonJan15), { when: "No due date", late: null }, "a task without a due date says so");
+const searchable = { title: "Call about terminals", description: "Ask for March", contactName: "Pat Example", dealName: "Harbor Cafe" };
+ok(matchesTaskSearch(searchable, "Avery Stone", "harbor avery"), "search reads the deal and the owner together");
+ok(matchesTaskSearch(searchable, "Avery Stone", "  "), "a blank search keeps every task");
+ok(!matchesTaskSearch(searchable, "Avery Stone", "harbor jordan"), "every typed word has to match");
 eq(taskEmptyState(3, 2), null, "rows present means no empty state");
 eq(taskEmptyState(0, 0)?.kind, "none_exist", "no loaded tasks says none exist");
 const noMatch = taskEmptyState(7, 0);
@@ -147,7 +161,7 @@ ok(unassignedBlocker("task", { contactId: 4 }).includes("only that record's curr
 ok(unassignedBlocker("ticket", {}).includes("A manager or administrator must claim or assign it"), "an unlinked record names who can act");
 eq(claimConflictMessage(new Error('409: {"message":"Record changed; reload"}')), "Record changed; reload", "a JSON conflict is shown verbatim");
 eq(claimConflictMessage(new Error("409: plain body")), "plain body", "a plain conflict is shown verbatim");
-ok(claimConflictMessage(new Error("")).includes("Reload the queue"), "an empty error still tells the operator what to do");
+ok(claimConflictMessage(new Error("")).includes("Reload the page"), "an empty error still tells the operator what to do");
 const claimWiring = read("client/src/components/work/UnassignedQueueBanner.tsx");
 ok(!/assignmentPolicy|autoAssign|round.?robin/i.test(claimWiring.replace(/no assignment policy|No assignment policy/g, "")), "the queue banner contains no assignment policy");
 const tasksPage = read("client/src/pages/dashboard/Tasks.tsx");

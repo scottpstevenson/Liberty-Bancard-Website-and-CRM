@@ -60,6 +60,15 @@ export async function resolveWorkAssignee(identity: string, tx: Tx, locked?: Use
   return rows[0];
 }
 
+/** The rule is unchanged: linked work follows the owner of its contact or deal. This only says so, naming the owner the caller can already see. */
+async function ownerMismatch(tx: Tx, links: { contact?: { assignedTo: string | null }; dealOwner?: string | null }) {
+  const [what, email] = links.contact ? ["contact", links.contact.assignedTo] as const : ["deal", links.dealOwner ?? null] as const;
+  const [owner] = email?.trim() ? await tx.select({ firstName: users.firstName, lastName: users.lastName }).from(users).where(sql`lower(${users.email})=lower(btrim(${email}::text))`).limit(1) : [];
+  const name = [owner?.firstName, owner?.lastName].filter(Boolean).join(" ") || "someone else";
+  return new WorkCommandError(email?.trim() ? `The linked ${what} belongs to ${name}, so only they can own this. Choose them, or change who owns the ${what} first. Nothing was changed.`
+    : `The linked ${what} has no owner yet. Give the ${what} an owner first, then assign this to the same person. Nothing was changed.`, 409);
+}
+
 /** Locks and authorizes actual/prospective endpoints, including explicit null
  * clears; classes/owners cannot change between validation and work commit. */
 export async function validateLinks(tx: Tx, row: any, actor: UserRow | undefined, recordClass: string, includeTrashedLinks=false): Promise<{
@@ -160,7 +169,7 @@ export async function commandWorkItems(input: {
       linksById.set(before.id, links);
       if (updates.assignedTo && ((links.contact && !sameOwnerEmail(links.contact.assignedTo, updates.assignedTo)) ||
         (links.dealOwner !== undefined && !sameOwnerEmail(links.dealOwner, updates.assignedTo)))) {
-        throw new WorkCommandError("Assignee does not own the linked contact. Use the approved record ownership handoff first; no work was reassigned.", 409);
+        throw await ownerMismatch(tx, links);
       }
     }
     if (!["native_dispatch","native_finalize"].includes(input.operation || "")) {
@@ -302,7 +311,7 @@ export async function createHumanTask(input: {
     const links = await validateLinks(tx,{...fields,canonicalAssignee:fields.assignedTo},actor,input.recordClass);
     if (assignee && ((links.contact && !sameOwnerEmail(links.contact.assignedTo,assignee.email)) ||
       (links.dealOwner!==undefined && !sameOwnerEmail(links.dealOwner,assignee.email)))) {
-      throw new WorkCommandError("Assignee does not own the linked record. Use the approved ownership handoff first.",409);
+      throw await ownerMismatch(tx, links);
     }
     const commandKey = `human-create:${actor.id}:${input.commandId}`;
     const commandHash = hash(input);

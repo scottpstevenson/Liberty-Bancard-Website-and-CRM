@@ -1,3 +1,4 @@
+import { recordedEmail } from "@/lib/record-text";
 import { useState, useEffect } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
@@ -11,7 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -21,9 +22,15 @@ import {
   Phone, Mail, User, Clock, TrendingUp, Target, CheckCircle2, AlertTriangle,
   Loader2, CalendarDays, PhoneCall, Link2, Copy, ChevronRight, Star,
   BookOpen, LayoutDashboard, Users, ClipboardList, Calendar, FileText,
-  ExternalLink, XCircle, Activity, MessageSquare, Voicemail, Video,
+  ChevronDown, ExternalLink, XCircle, Activity, MessageSquare, Voicemail, Video,
   Trophy, TrendingDown, Minus, Crown, Medal, Award, Smartphone, QrCode, Calculator,
 } from "lucide-react";
+import { mayDiscard } from "@/lib/discard-changes";
+import { plainLabel } from "@/lib/plain-label";
+import { humanErrorMessage } from "@/lib/api-error";
+import { taskDueText, taskPriorityLabel } from "@/lib/task-presentation";
+import { formatMoney, formatPhone, plural } from "@shared/crm-format";
+import { winRateDisplay } from "@shared/win-rate";
 import { SALES_STAGES } from "@shared/schema";
 import { trackPhoneCallClick } from "@/lib/analytics";
 import { CrmPage, CrmPageHeader, ScopedMetricStrip } from "@/components/crm/CrmPresentation";
@@ -81,7 +88,7 @@ function UpcomingMeetingsWidget() {
     if (ts === null || ts === undefined || ts === "") return "—";
     const ms = typeof ts === "number" ? ts : Date.parse(ts);
     const d = new Date(ms);
-    if (isNaN(d.getTime())) return String(ts);
+    if (isNaN(d.getTime())) return "Time not recorded";
     return d.toLocaleString("en-US", { timeZone: BUSINESS_TIMEZONE, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
   }
 
@@ -90,7 +97,7 @@ function UpcomingMeetingsWidget() {
       <CardHeader className="pb-3">
         <CardTitle className="text-base flex items-center gap-2">
           <Calendar className="w-4 h-4 text-primary" />
-          Upcoming Meetings
+          Upcoming meetings
         </CardTitle>
       </CardHeader>
       <CardContent>
@@ -102,16 +109,16 @@ function UpcomingMeetingsWidget() {
           </div>
         ) : isError ? (
           <div className="py-4 text-center text-xs text-destructive" role="alert">
-            Appointment provider read failed; no empty list is assumed.
-            <Button size="sm" variant="outline" className="mt-2 block mx-auto" onClick={() => void refetch()}>Retry</Button>
+            Your meetings could not be loaded.
+            <Button size="sm" variant="outline" className="mt-2 block mx-auto" onClick={() => void refetch()}>Try again</Button>
           </div>
         ) : !data?.configured ? (
-          <p className="text-xs text-muted-foreground text-center py-4">
-            Configure GHL calendar to see upcoming meetings
+          <p className="text-sm text-muted-foreground">
+            The calendar is not connected, so meetings do not show here. An administrator can connect it.
           </p>
         ) : appointments.length === 0 ? (
-          <p className="text-xs text-muted-foreground text-center py-4" role="status">
-            {partial ? "No matching meetings in this partial provider window." : "No upcoming appointments scheduled"}
+          <p className="text-sm text-muted-foreground" role="status">
+            {partial ? "No meetings found, but some calendars did not load." : "No meetings coming up."}
           </p>
         ) : (
           <div className="space-y-2">
@@ -125,10 +132,10 @@ function UpcomingMeetingsWidget() {
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="text-sm font-medium truncate">{appt.contactName}</span>
                     {appt.noShow && (
-                      <Badge variant="destructive" className="text-[10px] h-4">No-Show</Badge>
+                      <Badge variant="destructive" className="text-xs">No-show</Badge>
                     )}
                     {appt.status && appt.status !== "booked" && !appt.noShow && (
-                      <Badge variant="secondary" className="text-[10px] h-4 capitalize">{appt.status}</Badge>
+                      <Badge variant="secondary" className="text-xs">{plainLabel(appt.status)}</Badge>
                     )}
                   </div>
                   <div className="flex items-center gap-1 text-xs text-muted-foreground mt-0.5">
@@ -136,7 +143,7 @@ function UpcomingMeetingsWidget() {
                     <span className="truncate">{formatApptTime(appt.startTime)}</span>
                   </div>
                   {appt.locationName && (
-                    <p className="text-[10px] text-muted-foreground mt-0.5">{appt.locationName}</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">{appt.locationName}</p>
                   )}
                 </div>
                 {appt.ghlLink && (
@@ -144,7 +151,7 @@ function UpcomingMeetingsWidget() {
                     href={appt.ghlLink}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="shrink-0 text-primary hover:underline text-xs flex items-center gap-0.5"
+                    className="inline-flex min-h-11 shrink-0 items-center gap-1 text-sm text-primary underline underline-offset-4 lg:min-h-0"
                     data-testid={`appt-join-${appt.id}`}
                   >
                     Join <ExternalLink className="w-3 h-3" />
@@ -154,7 +161,7 @@ function UpcomingMeetingsWidget() {
             ))}
           </div>
         )}
-        {data && (data.asOf || partial) && <p className="pt-2 text-xs text-muted-foreground" data-testid="text-appointments-source">
+        {data?.configured && (data.asOf || partial) && <p className="pt-2 text-xs text-muted-foreground" data-testid="text-appointments-source">
           {[data.asOf ? `Last checked ${formatBusinessDateTime(data.asOf)}` : "", partial ? "This list may be incomplete" : ""].filter(Boolean).join(". ")}
         </p>}
       </CardContent>
@@ -168,7 +175,8 @@ interface LeaderboardEntry {
   initials: string;
   rank: number;
   dealsClosed: number;
-  revenueManaged: number;
+  revenueManaged: number | null;
+  dealsDecided?: number;
   proposalsSent: number;
   callsMade: number;
   responseRate: number;
@@ -192,14 +200,15 @@ interface LeaderboardResponse {
   };
 }
 
-function formatRevenueShort(val: number): string {
+function formatRevenueShort(val: number | null): string {
+  if (val === null) return "Not recorded";
   if (val >= 1_000_000) return `$${(val / 1_000_000).toFixed(1)}M`;
   if (val >= 1_000) return `$${(val / 1_000).toFixed(1)}K`;
   return `$${Math.round(val)}`;
 }
 
 function YourRankCard() {
-  const { data, isLoading } = useQuery<LeaderboardResponse>({
+  const { data, isLoading, isError, refetch } = useQuery<LeaderboardResponse>({
     queryKey: ["/api/leaderboard", "month"],
     queryFn: async ({ signal }) => {
       const res = await fetch("/api/leaderboard?period=month", { credentials: "include", signal });
@@ -215,13 +224,25 @@ function YourRankCard() {
         <CardHeader className="pb-3">
           <CardTitle className="text-base flex items-center gap-2">
             <Trophy className="w-4 h-4 text-yellow-500" />
-            Your Rank
+            Your rank
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
           <Skeleton className="h-10 w-full" />
           <Skeleton className="h-4 w-full" />
           <Skeleton className="h-4 w-full" />
+        </CardContent>
+      </Card>
+    );
+  }
+
+  if (isError) {
+    return (
+      <Card data-testid="card-your-rank">
+        <CardHeader className="pb-3"><CardTitle className="text-base">Your rank</CardTitle></CardHeader>
+        <CardContent className="space-y-2 text-sm" role="alert">
+          <p>Your rank could not be loaded.</p>
+          <Button variant="outline" size="sm" onClick={() => void refetch()}>Try again</Button>
         </CardContent>
       </Card>
     );
@@ -245,14 +266,14 @@ function YourRankCard() {
         <CardHeader className="pb-3">
           <CardTitle className="text-base flex items-center gap-2">
             <Trophy className="w-4 h-4 text-yellow-500" />
-            Your Rank
+            Your rank
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <p className="text-xs text-muted-foreground text-center py-4" data-testid="text-no-rank">
+          <p className="text-sm text-muted-foreground" data-testid="text-no-rank">
             {settings && !settings.visibleToAgents
-              ? "Leaderboard hidden by your team admin."
-              : "Rank will appear once you have activity this month."}
+              ? "An administrator has hidden the leaderboard."
+              : "You are not on the leaderboard yet. Ask your manager to add you."}
           </p>
         </CardContent>
       </Card>
@@ -262,7 +283,7 @@ function YourRankCard() {
   const dealGoal = settings?.monthlyDealGoal ?? 0;
   const revenueGoal = settings ? parseFloat(settings.monthlyRevenueGoal) || 0 : 0;
   const dealPct = dealGoal > 0 ? Math.min(100, Math.round((me.dealsClosed / dealGoal) * 100)) : null;
-  const revenuePct = revenueGoal > 0 ? Math.min(100, Math.round((me.revenueManaged / revenueGoal) * 100)) : null;
+  const revenuePct = revenueGoal > 0 ? Math.min(100, Math.round(((me.revenueManaged ?? 0) / revenueGoal) * 100)) : null;
 
   const rankDelta = prevRank > 0 ? prevRank - myRank! : 0; // positive = moved up
   const RankIcon = myRank === 1 ? Crown : myRank === 2 ? Medal : myRank === 3 ? Award : Trophy;
@@ -274,7 +295,7 @@ function YourRankCard() {
         <CardTitle className="text-base flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Trophy className="w-4 h-4 text-yellow-500" />
-            Your Rank
+            Your rank
           </div>
           <Button variant="ghost" size="sm" asChild data-testid="link-leaderboard">
             <Link href="/dashboard/leaderboard">
@@ -320,7 +341,7 @@ function YourRankCard() {
             <div className="flex items-center justify-between text-xs">
               <span className="font-medium flex items-center gap-1.5">
                 <Target className="w-3 h-3 text-primary" />
-                Deals Closed
+                Deals won
               </span>
               <span className="text-muted-foreground" data-testid="text-rank-deals-value">
                 {me.dealsClosed} / {dealGoal}
@@ -335,7 +356,7 @@ function YourRankCard() {
             <div className="flex items-center justify-between text-xs">
               <span className="font-medium flex items-center gap-1.5">
                 <TrendingUp className="w-3 h-3 text-green-600" />
-                Revenue
+                Volume won
               </span>
               <span className="text-muted-foreground" data-testid="text-rank-revenue-value">
                 {formatRevenueShort(me.revenueManaged)} / {formatRevenueShort(revenueGoal)}
@@ -345,26 +366,12 @@ function YourRankCard() {
           </div>
         )}
 
-        {/* #543 — Show close rate stat */}
-        {(() => {
-          const closeRate = (me as any).closeRate as number | undefined;
-          const prevCloseRate = (me as any).prevCloseRate as number | undefined;
-          if (closeRate == null) return null;
-          const delta = prevCloseRate != null ? closeRate - prevCloseRate : 0;
-          return (
-            <div className="flex items-center justify-between text-xs pt-1 border-t" data-testid="rank-close-rate">
-              <span className="font-medium text-muted-foreground">Close Rate</span>
-              <span className="font-semibold" data-testid="text-rank-close-rate">
-                {Math.round(closeRate * 100)}%
-                {Math.abs(delta) >= 0.01 && (
-                  <span className={`ml-1 text-[10px] ${delta > 0 ? "text-green-600" : "text-red-500"}`}>
-                    {delta > 0 ? "▲" : "▼"}{Math.round(Math.abs(delta) * 100)}%
-                  </span>
-                )}
-              </span>
-            </div>
-          );
-        })()}
+        {(me.dealsDecided ?? 0) > 0 && (
+          <div className="flex items-center justify-between border-t pt-2 text-xs" data-testid="rank-close-rate">
+            <span className="font-medium text-muted-foreground">Win rate</span>
+            <span className="font-semibold" data-testid="text-rank-close-rate">{winRateDisplay(me.dealsClosed, me.dealsDecided ?? 0).value}</span>
+          </div>
+        )}
       </CardContent>
     </Card>
   );
@@ -394,8 +401,10 @@ interface MyDayData {
   }>;
   dealsByStage: Record<string, Array<{
     id: number;
+    name: string | null;
     contactId: number | null;
     stage: string;
+    pipeline?: string | null;
     estimatedGrossProfitMonthly: string | null;
     estMonthlyRevenue: string | null;
     notes: string | null;
@@ -437,6 +446,8 @@ interface MyDayData {
   contactedCount: number;
 }
 
+type DayDeal = MyDayData["dealsByStage"][string][number];
+
 const STAGE_COLORS: Record<string, string> = {
   "New Lead": "bg-blue-500",
   "Statement Received": "bg-indigo-500",
@@ -450,14 +461,6 @@ const STAGE_COLORS: Record<string, string> = {
   "Closed Lost": "bg-red-500",
 };
 
-function formatPhone(phone: string): string {
-  const digits = phone.replace(/\D/g, "");
-  if (digits.length === 10) {
-    return `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}`;
-  }
-  return phone;
-}
-
 function formatRelative(dateStr: string | null): string {
   if (!dateStr) return "Never";
   const diff = Date.now() - new Date(dateStr).getTime();
@@ -467,6 +470,16 @@ function formatRelative(dateStr: string | null): string {
   if (days < 7) return `${days}d ago`;
   if (days < 30) return `${Math.floor(days / 7)}w ago`;
   return `${Math.floor(days / 30)}mo ago`;
+}
+
+type Toast = ReturnType<typeof useToast>["toast"];
+async function copyLink(url: string, toast: Toast, description: string) {
+  try {
+    await navigator.clipboard.writeText(url);
+    toast({ title: "Link copied", description });
+  } catch {
+    toast({ title: "The link was not copied", description: "Select the link and copy it yourself.", variant: "destructive" });
+  }
 }
 
 function LogActivityDialog({
@@ -492,113 +505,103 @@ function LogActivityDialog({
       onClose();
       setNotes("");
     },
-    onError: (err: Error) => toast({ title: "Failed to log", description: err.message, variant: "destructive" }),
+    onError: (err: Error) => toast({ title: "The activity was not logged", description: humanErrorMessage(err, "Your note is still here. Try again."), variant: "destructive" }),
   });
+  const requestClose = () => { if (!logMutation.isPending && mayDiscard(!!notes.trim())) onClose(); };
 
   return (
-    <Dialog open={open} onOpenChange={onClose}>
+    <Dialog open={open} onOpenChange={(next) => { if (!next) requestClose(); }}>
       <DialogContent data-testid="dialog-log-activity">
         <DialogHeader>
-          <DialogTitle>Log Activity — {contactName}</DialogTitle>
+          <DialogTitle>Log activity with {contactName}</DialogTitle>
+          <DialogDescription>Adds to their history and updates when you last spoke. Nothing is sent to them.</DialogDescription>
         </DialogHeader>
-        <div className="space-y-4 pt-2">
+        <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); if (!logMutation.isPending) logMutation.mutate(); }}>
           <div className="space-y-2">
-            <Label>Activity Type</Label>
+            <Label htmlFor="log-activity-type">What did you do?</Label>
             <Select value={type} onValueChange={setType}>
-              <SelectTrigger data-testid="select-activity-type">
+              <SelectTrigger id="log-activity-type" data-testid="select-activity-type">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="call">Phone Call</SelectItem>
+                <SelectItem value="call">Phone call</SelectItem>
                 <SelectItem value="email">Email</SelectItem>
-                <SelectItem value="sms">SMS</SelectItem>
+                <SelectItem value="sms">Text message</SelectItem>
                 <SelectItem value="meeting">Meeting</SelectItem>
                 <SelectItem value="voicemail">Voicemail</SelectItem>
               </SelectContent>
             </Select>
           </div>
           <div className="space-y-2">
-            <Label>Notes (optional)</Label>
+            <Label htmlFor="log-activity-notes">Notes (optional)</Label>
             <Input
+              id="log-activity-notes"
               value={notes}
+              maxLength={1000}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="What happened?"
               data-testid="input-activity-notes"
             />
           </div>
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={onClose} data-testid="button-cancel-log">Cancel</Button>
-            <Button
-              onClick={() => logMutation.mutate()}
-              disabled={logMutation.isPending}
-              data-testid="button-submit-log"
-            >
-              {logMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
-              Log Activity
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={logMutation.isPending} onClick={requestClose} data-testid="button-cancel-log">Cancel</Button>
+            <Button type="submit" disabled={logMutation.isPending} data-testid="button-submit-log">
+              {logMutation.isPending ? "Saving…" : "Log activity"}
             </Button>
-          </div>
-        </div>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );
 }
 
-function MoveStageDialog({
-  dealId,
-  currentStage,
-  open,
-  onClose,
-}: {
-  dealId: number;
-  currentStage: string;
-  open: boolean;
-  onClose: () => void;
-}) {
+/** Moves a deal the same way the Pipeline does: only to a stage the server allows. Winning or losing asks for a reason, so that happens on the deal. */
+function MoveStageDialog({ deal, title, onClose }: { deal: { id: number; stage: string }; title: string; onClose: () => void }) {
   const { toast } = useToast();
-  const [stage, setStage] = useState(currentStage);
+  const [stage, setStage] = useState("");
+  const options = useQuery<{ stages: string[] }>({
+    queryKey: ["/api/deals", deal.id, "transition-options"],
+    queryFn: async ({ signal }) => (await apiRequest("GET", `/api/deals/${deal.id}/transition-options`, undefined, undefined, signal)).json(),
+    staleTime: 0,
+  });
+  const stages = SALES_STAGES.filter((item) => options.data?.stages.includes(item) && item !== "Closed Won" && item !== "Closed Lost");
 
   const moveMutation = useMutation({
-    mutationFn: () => apiRequest("PATCH", `/api/my-day/deals/${dealId}/stage`, { stage,expectedStage:currentStage }),
+    mutationFn: () => apiRequest("PUT", `/api/deals/${deal.id}`, { stage, expectedStage: deal.stage }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/my-day"] });
-      toast({ title: "Deal stage updated" });
+      queryClient.invalidateQueries({ queryKey: ["/api/deals"] });
+      toast({ title: `Deal moved to ${stage}` });
       onClose();
     },
-    onError: (err: Error) => toast({ title: "Failed to update", description: err.message, variant: "destructive" }),
+    onError: (err: Error) => toast({ title: "The deal was not moved", description: humanErrorMessage(err, "Reload the page, then try again."), variant: "destructive" }),
   });
 
   return (
-    <Dialog open={open} onOpenChange={onClose}>
+    <Dialog open onOpenChange={(next) => { if (!next && !moveMutation.isPending) onClose(); }}>
       <DialogContent data-testid="dialog-move-stage">
         <DialogHeader>
-          <DialogTitle>Move Deal Stage</DialogTitle>
+          <DialogTitle>Move {title}</DialogTitle>
+          <DialogDescription>Now in {deal.stage}. To mark it won or lost, <Link className="underline underline-offset-4" href={`/dashboard/pipeline?id=${deal.id}`}>open the deal</Link>.</DialogDescription>
         </DialogHeader>
-        <div className="space-y-4 pt-2">
-          <div className="space-y-2">
-            <Label>New Stage</Label>
-            <Select value={stage} onValueChange={setStage}>
-              <SelectTrigger data-testid="select-new-stage">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {SALES_STAGES.map((s) => (
-                  <SelectItem key={s} value={s}>{s}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={onClose} data-testid="button-cancel-stage">Cancel</Button>
-            <Button
-              onClick={() => moveMutation.mutate()}
-              disabled={moveMutation.isPending || stage === currentStage}
-              data-testid="button-confirm-stage"
-            >
-              {moveMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
-              Move Stage
-            </Button>
-          </div>
+        <div className="space-y-2">
+          <Label htmlFor="move-stage">Move to</Label>
+          <Select value={stage} onValueChange={setStage} disabled={!stages.length}>
+            <SelectTrigger id="move-stage" data-testid="select-new-stage">
+              <SelectValue placeholder={options.isLoading ? "Loading stages" : "Choose a stage"} />
+            </SelectTrigger>
+            <SelectContent>
+              {stages.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          {options.isError && <p role="alert" className="text-sm">The stages could not be loaded. <Button type="button" size="sm" variant="outline" onClick={() => void options.refetch()}>Try again</Button></p>}
         </div>
+        <DialogFooter>
+          <Button variant="outline" disabled={moveMutation.isPending} onClick={onClose} data-testid="button-cancel-stage">Cancel</Button>
+          <Button onClick={() => moveMutation.mutate()} disabled={moveMutation.isPending || !stage} data-testid="button-confirm-stage">
+            {moveMutation.isPending ? "Moving…" : "Move deal"}
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
@@ -613,10 +616,10 @@ function OnePagerDialog({ open, onClose, agentName }: { open: boolean; onClose: 
     { value: "restaurant", label: "Restaurant" },
     { value: "retail", label: "Retail" },
     { value: "healthcare", label: "Healthcare" },
-    { value: "home-services", label: "Home Services" },
-    { value: "ecommerce", label: "E-Commerce" },
-    { value: "cash-discount", label: "Cash Discount" },
-    { value: "compare-rates", label: "Compare Rates" },
+    { value: "home-services", label: "Home services" },
+    { value: "ecommerce", label: "Online store" },
+    { value: "cash-discount", label: "Cash discount" },
+    { value: "compare-rates", label: "Compare rates" },
   ];
 
   const slug = selectedVertical;
@@ -631,10 +634,7 @@ function OnePagerDialog({ open, onClose, agentName }: { open: boolean; onClose: 
   const baseUrl = window.location.origin;
   const generatedUrl = `${baseUrl}/sales/${slug}?${utmParams.toString()}`;
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(generatedUrl);
-    toast({ title: "Link copied!", description: "Send this link to your prospect." });
-  };
+  const handleCopy = () => void copyLink(generatedUrl, toast, "Paste it into your message.");
 
   return (
     <Dialog open={open} onOpenChange={onClose}>
@@ -642,14 +642,15 @@ function OnePagerDialog({ open, onClose, agentName }: { open: boolean; onClose: 
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Link2 className="w-4 h-4" />
-            Generate Shareable One-Pager
+            Share a one-pager
           </DialogTitle>
+          <DialogDescription>A web page about Liberty for one type of business. The link shows us it came from you.</DialogDescription>
         </DialogHeader>
         <div className="space-y-4 pt-2">
           <div className="space-y-2">
-            <Label>Vertical / Industry</Label>
+            <Label htmlFor="one-pager-industry">Industry</Label>
             <Select value={selectedVertical} onValueChange={setSelectedVertical}>
-              <SelectTrigger data-testid="select-vertical">
+              <SelectTrigger id="one-pager-industry" data-testid="select-vertical">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -660,22 +661,23 @@ function OnePagerDialog({ open, onClose, agentName }: { open: boolean; onClose: 
             </Select>
           </div>
           <div className="space-y-2">
-            <Label>Prospect Name (optional — for tracking)</Label>
+            <Label htmlFor="one-pager-prospect">Business name (optional)</Label>
             <Input
+              id="one-pager-prospect"
               value={prospectName}
               onChange={(e) => setProspectName(e.target.value)}
-              placeholder="e.g. Joe's Pizza"
+              placeholder="For example, Joe's Pizza"
               data-testid="input-prospect-name"
             />
           </div>
           <div className="rounded-md border bg-muted/50 p-3 space-y-2">
-            <p className="text-xs font-medium text-muted-foreground">Generated Link</p>
-            <p className="text-xs break-all font-mono" data-testid="text-generated-url">{generatedUrl}</p>
+            <p className="text-xs font-medium text-muted-foreground">Your link</p>
+            <p className="text-xs break-all" data-testid="text-generated-url">{generatedUrl}</p>
           </div>
           <div className="flex gap-2">
             <Button className="flex-1" onClick={handleCopy} data-testid="button-copy-link">
               <Copy className="w-4 h-4 mr-2" />
-              Copy Link
+              Copy link
             </Button>
             <Button
               variant="outline"
@@ -685,9 +687,6 @@ function OnePagerDialog({ open, onClose, agentName }: { open: boolean; onClose: 
               Preview
             </Button>
           </div>
-          <p className="text-xs text-muted-foreground">
-            Share this link via text or email. Activity is tracked back to you automatically.
-          </p>
         </div>
       </DialogContent>
     </Dialog>
@@ -706,22 +705,19 @@ function MobileAppCard() {
       .catch(() => setQrDataUrl(""));
   }, [mobileUrl]);
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(mobileUrl);
-    toast({ title: "Link copied", description: "Mobile app URL copied to clipboard." });
-  };
+  const handleCopy = () => void copyLink(mobileUrl, toast, "Open it on your phone.");
 
   return (
-    <Card data-testid="card-mobile-app" className="border-blue-200 dark:border-blue-900 bg-gradient-to-br from-blue-50/60 to-transparent dark:from-blue-950/20">
+    <Card data-testid="card-mobile-app">
       <CardHeader className="pb-3">
         <CardTitle className="text-base flex items-center gap-2">
-          <Smartphone className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-          Mobile Field App
+          <Smartphone className="w-4 h-4 text-primary" />
+          Use the CRM on your phone
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
         <p className="text-xs text-muted-foreground">
-          Take the CRM with you in the field. Scan the QR code with your phone or open it directly.
+          Scan this with your phone's camera to open the phone version.
         </p>
         <div className="flex items-start gap-3">
           {qrDataUrl ? (
@@ -737,15 +733,15 @@ function MobileAppCard() {
             </div>
           )}
           <div className="flex-1 min-w-0 space-y-1.5">
-            <Button size="sm" variant="default" className="w-full h-8 text-xs" asChild data-testid="link-open-mobile">
+            <Button size="sm" variant="outline" className="min-h-11 w-full text-xs lg:min-h-9" asChild data-testid="link-open-mobile">
               <a href="/mobile" target="_blank" rel="noopener noreferrer">
                 <ExternalLink className="w-3 h-3 mr-1.5" />
-                Open Mobile App
+                Open phone version
               </a>
             </Button>
             <Button size="sm" variant="outline" className="w-full h-8 text-xs" onClick={handleCopy} data-testid="button-copy-mobile-url">
               <Copy className="w-3 h-3 mr-1.5" />
-              Copy Link
+              Copy link
             </Button>
             <Button
               size="sm"
@@ -754,7 +750,7 @@ function MobileAppCard() {
               onClick={() => setShowInstructions((v) => !v)}
               data-testid="button-toggle-install-instructions"
             >
-              {showInstructions ? "Hide" : "Add to Home Screen"}
+              {showInstructions ? "Hide steps" : "Add to home screen"}
               <ChevronRight className={`w-3 h-3 ml-1 transition-transform ${showInstructions ? "rotate-90" : ""}`} />
             </Button>
           </div>
@@ -779,7 +775,8 @@ export default function SalesRepHome() {
   const { user } = useAuth();
   const { toast } = useToast();
   const [logActivityContact, setLogActivityContact] = useState<{ id: number; name: string } | null>(null);
-  const [moveStageDeal, setMoveStageDeal] = useState<{ id: number; stage: string } | null>(null);
+  const [moveStageDeal, setMoveStageDeal] = useState<DayDeal | null>(null);
+  const [shownContacts, setShownContacts] = useState(8);
   const [onePagerOpen, setOnePagerOpen] = useState(false);
 
   // "Today" is the business day, requested explicitly rather than inherited from a server default.
@@ -833,13 +830,18 @@ export default function SalesRepHome() {
     return (
       <div className="flex flex-col items-center justify-center py-20 gap-4" data-testid="my-day-error">
         <AlertTriangle className="w-10 h-10 text-muted-foreground" />
-        <p className="text-muted-foreground">Could not load your dashboard. Existing results are not replaced with zeros.</p>
-        <Button variant="outline" onClick={() => void refetch()}>Retry</Button>
+        <p className="text-muted-foreground">My Day could not be loaded. This does not mean you have nothing to do.</p>
+        <Button variant="outline" onClick={() => void refetch()}>Try again</Button>
       </div>
     );
   }
 
   const { contacts = [], dealsByStage = {}, quota, closedWonThisMonth = 0, tasksToday = [], recentActivity = [], closedDealsHistory = [], totalAssignedContacts = 0, contactedCount = 0 } = data ?? {};
+
+  const dealTitle = (deal: { name?: string | null; contactId?: number | null }) => {
+    const contact = contacts.find((item) => item.id === deal.contactId);
+    return deal.name?.trim() || contact?.companyName?.trim() || `${contact?.firstName ?? ""} ${contact?.lastName ?? ""}`.trim() || "Unnamed deal";
+  };
 
   const stagesWithDeals = SALES_STAGES.filter(
     (s) => s !== "Closed Won" && s !== "Closed Lost" && (dealsByStage[s]?.length ?? 0) > 0
@@ -871,7 +873,7 @@ export default function SalesRepHome() {
               <Link2 className="w-4 h-4 mr-2" />
               Share one-pager
             </Button>
-            <Button variant="outline" size="sm" asChild>
+            <Button variant="outline" size="sm" className="min-h-11" asChild>
               <Link href="/assets" data-testid="link-collateral">
                 <BookOpen className="w-4 h-4 mr-2" />
                 Collateral
@@ -882,48 +884,568 @@ export default function SalesRepHome() {
       /></div>
 
       {/* Quick Stats */}
-      <ScopedMetricStrip className="md:grid-cols-4 xl:grid-cols-4" scopeId="owned-my-day" sourceLabel="Your records only. Contacts and deals count what is loaded on this page.">
+      <ScopedMetricStrip className="md:grid-cols-4 xl:grid-cols-4" scopeId="owned-my-day" sourceLabel="Only your own records are counted.">
         <Card data-testid="stat-contacts-today">
           <CardContent className="pt-4 pb-3">
             <div className="flex items-center gap-2 text-muted-foreground text-xs mb-1">
               <Users className="w-3.5 h-3.5" />
-               Contacts in call view
+              My contacts
             </div>
-            <div className="text-2xl font-bold" data-testid="text-contacts-count">{contacts.length}</div>
+            <div className="text-2xl font-bold" data-testid="text-contacts-count">{totalAssignedContacts}</div>
           </CardContent>
         </Card>
         <Card data-testid="stat-open-deals">
           <CardContent className="pt-4 pb-3">
             <div className="flex items-center gap-2 text-muted-foreground text-xs mb-1">
               <TrendingUp className="w-3.5 h-3.5" />
-              Open deals in view
+              Open deals
             </div>
             <div className="text-2xl font-bold" data-testid="text-open-deals-count">
               {Object.values(dealsByStage).flat().length}
             </div>
+            {Object.values(dealsByStage).flat().some(deal => deal.pipeline === "onboarding") && <p className="text-xs text-muted-foreground">
+              {Object.values(dealsByStage).flat().filter(deal => deal.pipeline === "onboarding").length} in onboarding
+            </p>}
           </CardContent>
         </Card>
         <Card data-testid="stat-tasks-due">
           <CardContent className="pt-4 pb-3">
-            <div className="text-xs text-muted-foreground">Due and overdue work</div>
+            <div className="text-xs text-muted-foreground">Tasks due</div>
             <div className="text-2xl font-semibold tabular-nums" data-testid="text-tasks-count">{data?.taskQueue?.total ?? "—"}</div>
             <p className="text-xs text-muted-foreground">
-              {overdueTasks.length} overdue of {tasksToday.length} shown below
+              {(data?.taskQueue?.total ?? 0) > tasksToday.length ? `${overdueTasks.length} of the first ${tasksToday.length} are overdue` : `${overdueTasks.length} overdue`}
             </p>
           </CardContent>
         </Card>
         <Card data-testid="stat-closed-won">
           <CardContent className="pt-4 pb-3">
-            <div className="text-xs text-muted-foreground">Closed won this month</div>
+            <div className="text-xs text-muted-foreground">Won this month</div>
             <div className="text-2xl font-semibold tabular-nums" data-testid="text-closed-won-count">{closedWonThisMonth}</div>
           </CardContent>
         </Card>
       </ScopedMetricStrip>
+      {/* #1445 — Save Cases priority card: open retention cases assigned to this rep */}
+      {openSaveCases.length > 0 && (
+        <Card className="border-red-200 dark:border-red-800 bg-red-50/30 dark:bg-red-950/10" data-testid="card-save-cases">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-red-600" />
+              Merchants at risk of leaving
+              <Badge variant="destructive" className="ml-auto text-xs">{openSaveCases.length}</Badge>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="p-0">
+            <div className="divide-y divide-red-100 dark:divide-red-900">
+              {openSaveCases.slice(0, 5).map((sc) => (
+                <div
+                  key={sc.id}
+                  className="px-4 py-2.5 flex items-center justify-between gap-3"
+                  data-testid={`save-case-row-${sc.id}`}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-medium truncate">
+                      {sc.contact?.firstName || sc.contact?.lastName
+                        ? `${sc.contact.firstName ?? ""} ${sc.contact.lastName ?? ""}`.trim()
+                        : "Name not recorded"}
+                    </div>
+                    <div className="text-xs text-muted-foreground flex items-center gap-2 mt-0.5">
+                      <Badge variant="destructive" className="text-xs py-0 px-1.5">{plainLabel(sc.riskTier)} risk</Badge>
+                      <span>Risk score {sc.churnScore}</span>
+                      {sc.playbookDay != null && <span>Day {sc.playbookDay} of the plan</span>}
+                    </div>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="min-h-11 flex-shrink-0 text-xs lg:min-h-9"
+                    asChild
+                  >
+                    <Link href={`/dashboard/contacts/${sc.contactId}`} data-testid={`link-save-case-${sc.id}`}>
+                      View <ChevronRight className="w-3 h-3 ml-1" />
+                    </Link>
+                  </Button>
+                </div>
+              ))}
+              {openSaveCases.length > 5 && (
+                <div className="px-4 py-2 text-xs text-muted-foreground">
+                  {openSaveCases.length - 5} more
+                </div>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Main Content Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
+
+        <div className="min-w-0 space-y-4 xl:col-span-2">
+          {/* Tasks Due Today */}
+          <Card data-testid="card-tasks-today">
+            <CardHeader className="pb-3">
+              <div className="flex items-center justify-between">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <ClipboardList className="w-4 h-4 text-primary" />
+                  Tasks due
+                </CardTitle>
+                <Button variant="ghost" size="sm" asChild data-testid="link-all-tasks">
+                  <Link href="/dashboard/tasks">
+                    All tasks <ChevronRight className="w-3 h-3 ml-1" />
+                  </Link>
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent className="p-0">
+              {tasksToday.length === 0 ? (
+                <div className="px-4 py-6 text-center text-sm text-muted-foreground" data-testid="text-no-tasks">
+                  Nothing is due today or overdue.
+                </div>
+              ) : (
+                <div className="divide-y" data-testid="tasks-list">
+                  {tasksToday.slice(0, 8).map((task) => {
+                    const isOverdue = task.dueDate && new Date(task.dueDate) < new Date() && task.status !== "completed";
+                    return (
+                      <div
+                        key={task.id}
+                        className="px-4 py-2.5 flex items-start gap-2"
+                        data-testid={`task-row-${task.id}`}
+                      >
+                        <div className="flex-1 min-w-0">
+                          <Link href={taskSelectionHref(task.id)} className="flex min-h-11 items-center break-words text-sm font-medium hover:underline lg:min-h-0" data-testid={`text-task-title-${task.id}`}
+                            title={task.title}>
+                            {task.title}
+                          </Link>
+                          {task.dueDate && (
+                            <div className={`text-xs mt-0.5 ${isOverdue ? "text-destructive" : "text-muted-foreground"}`} data-testid={`text-task-due-${task.id}`}>
+                              {(({ when, late }) => late ? `${late}, due ${when}` : `Due ${when}`)(taskDueText(task.dueDate, !!isOverdue))}
+                              {["high", "urgent"].includes(task.priority ?? "") && ` · ${taskPriorityLabel(task.priority)} priority`}
+                            </div>
+                          )}
+                        </div>
+                        {task.status === "completed" && (
+                          <CheckCircle2 className="w-4 h-4 text-green-600 shrink-0" />
+                        )}
+                      </div>
+                    );
+                  })}
+                  {(data?.taskQueue?.total ?? tasksToday.length) > 8 && (
+                    <Link href="/dashboard/tasks" className="flex min-h-11 items-center px-4 text-sm font-medium text-primary underline underline-offset-4">
+                      See all {data?.taskQueue?.total ?? tasksToday.length} tasks due
+                    </Link>
+                  )}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+
+          {/* Contacts to call */}
+          <Card data-testid="card-contacts-today">
+            <CardHeader className="pb-3">
+              <div className="flex items-center justify-between">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <Phone className="w-4 h-4 text-primary" />
+                  Contacts to call
+                </CardTitle>
+                <Button variant="ghost" size="sm" asChild data-testid="link-all-contacts">
+                  <Link href="/dashboard/contacts">
+                    All contacts <ChevronRight className="w-3 h-3 ml-1" />
+                  </Link>
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent className="p-0">
+              {contacts.length === 0 ? (
+                <div className="px-6 py-8 text-center text-sm text-muted-foreground" data-testid="text-no-contacts">
+                  No contacts are assigned to you yet. Your manager assigns them.
+                </div>
+              ) : (
+                <div className="divide-y" data-testid="contacts-list">
+                  {contacts.slice(0, shownContacts).map((contact) => (
+                    <div
+                      key={contact.id}
+                      className="px-4 py-3 hover:bg-muted/30 transition-colors"
+                      data-testid={`contact-row-${contact.id}`}
+                    >
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-medium text-sm" data-testid={`text-contact-name-${contact.id}`}>
+                              {contact.firstName} {contact.lastName}
+                            </span>
+                            {contact.dealStage && (
+                              <Badge
+                                variant="outline"
+                                className="text-xs"
+                                data-testid={`badge-contact-stage-${contact.id}`}
+                              >
+                                {contact.dealStage}
+                              </Badge>
+                            )}
+                            {contact.leadScore > 70 && (
+                              <Badge variant="secondary" className="text-xs" data-testid={`badge-hot-${contact.id}`}>
+                                Strong lead
+                              </Badge>
+                            )}
+                          </div>
+                          {contact.companyName && (
+                            <div className="text-xs text-muted-foreground mt-0.5" data-testid={`text-contact-company-${contact.id}`}>
+                              {contact.companyName}
+                            </div>
+                          )}
+                          <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground flex-wrap">
+                            <a
+                              href={stopped(contact, outbound).call.blocked ? undefined : `tel:${contact.phone}`}
+                              aria-disabled={stopped(contact, outbound).call.blocked}
+                              title={stopped(contact, outbound).call.reason}
+                              className="flex items-center gap-1 max-sm:min-h-11 max-sm:text-sm hover:text-primary"
+                              data-testid={`link-call-${contact.id}`}
+                              onClick={event=>{if(stopped(contact, outbound).call.blocked){event.preventDefault();return;}trackPhoneCallClick({ contactId: contact.id, sourcePage: "/dashboard/sales-rep" });}}
+                            >
+                              <Phone className="w-3 h-3" />
+                              {formatPhone(contact.phone)}
+                            </a>
+                            <span className="flex items-center gap-1">
+                              <Clock className="w-3 h-3" />
+                              {contact.lastContactedAt ? `Last contact ${formatRelative(contact.lastContactedAt).toLowerCase()}` : "Not contacted yet"}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 flex-shrink-0">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 text-xs px-2"
+                            onClick={() => setLogActivityContact({ id: contact.id, name: `${contact.firstName} ${contact.lastName}` })}
+                            data-testid={`button-log-activity-${contact.id}`}
+                          >
+                            <PhoneCall className="w-3 h-3 mr-1" />
+                            Log
+                            <span className="sr-only"> activity with {contact.firstName} {contact.lastName}</span>
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 text-xs px-2"
+                            asChild
+                          >
+                            <Link href={`/dashboard/contacts/${contact.id}`} data-testid={`link-view-contact-${contact.id}`}>
+                              <User className="w-3 h-3 mr-1" />
+                              View
+                              <span className="sr-only"> {contact.firstName} {contact.lastName}</span>
+                            </Link>
+                          </Button>
+                          {recordedEmail(contact.email) && <a href={stopped(contact, outbound).email.blocked ? undefined : `mailto:${contact.email}`} aria-disabled={stopped(contact, outbound).email.blocked} title={stopped(contact, outbound).email.reason} data-testid={`link-email-${contact.id}`}
+                            aria-label={`Email ${contact.firstName} ${contact.lastName}`}
+                            className={`inline-flex h-11 w-11 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${stopped(contact, outbound).email.blocked ? "cursor-not-allowed opacity-50" : "hover:bg-muted"}`}>
+                            <Mail className="h-4 w-4" aria-hidden="true" />
+                          </a>}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                  {contacts.length > shownContacts && (
+                    <Button variant="ghost" className="min-h-11 w-full rounded-none" onClick={() => setShownContacts(contacts.length)} data-testid="button-more-contacts">
+                      Show {contacts.length - shownContacts} more
+                    </Button>
+                  )}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* My Pipeline Strip */}
+          <Card data-testid="card-pipeline">
+            <CardHeader className="pb-3">
+              <div className="flex items-center justify-between">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <TrendingUp className="w-4 h-4 text-primary" />
+                  My open deals
+                </CardTitle>
+                <Button variant="ghost" size="sm" asChild data-testid="link-full-pipeline">
+                  <Link href="/dashboard/pipeline">
+                    Open pipeline <ChevronRight className="w-3 h-3 ml-1" />
+                  </Link>
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent>
+              {stagesWithDeals.length === 0 ? (
+                <div className="py-6 text-center text-sm text-muted-foreground" data-testid="text-no-pipeline">
+                  You have no open deals. Deals you own appear here.
+                </div>
+              ) : (
+                <div className="space-y-3" data-testid="pipeline-stages">
+                  {stagesWithDeals.map((stage) => {
+                    const stageDeals = dealsByStage[stage] ?? [];
+                    const colorClass = STAGE_COLORS[stage] ?? "bg-slate-500";
+                    return (
+                      <div key={stage} data-testid={`stage-section-${stage.replace(/\s+/g, "-").toLowerCase()}`}>
+                        <div className="flex items-center gap-2 mb-2">
+                          <div className={`w-2 h-2 rounded-full ${colorClass}`} />
+                          <span className="text-sm font-medium">{stage}</span>
+                          <Badge variant="secondary" className="text-xs ml-auto">
+                            {stageDeals.length} deal{stageDeals.length !== 1 ? "s" : ""}
+                          </Badge>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 ml-4">
+                          {stageDeals.slice(0, 4).map((deal) => {
+                            const profit = deal.estimatedGrossProfitMonthly
+                              ? `Est. profit ${formatMoney(deal.estimatedGrossProfitMonthly)} a month`
+                              : deal.estMonthlyRevenue
+                              ? `Est. revenue ${formatMoney(deal.estMonthlyRevenue)} a month`
+                              : null;
+
+                            return (
+                              <div
+                                key={deal.id}
+                                className="border rounded-md p-2.5 bg-card text-sm flex items-center justify-between gap-2"
+                                data-testid={`deal-card-${deal.id}`}
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <Link href={`/dashboard/pipeline?id=${deal.id}`} className="block break-words font-medium hover:underline" data-testid={`text-deal-contact-${deal.id}`}>
+                                    {dealTitle(deal)}
+                                  </Link>
+                                  <div className="flex items-center gap-2 text-xs text-muted-foreground mt-0.5 flex-wrap">
+                                    {profit && <span data-testid={`text-deal-value-${deal.id}`}>{profit}</span>}
+                                    <span className="flex items-center gap-0.5">
+                                      <CalendarDays className="w-3 h-3" />
+                                      Created {formatRelative(deal.createdAt).toLowerCase()}
+                                    </span>
+                                  </div>
+                                </div>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-7 text-xs px-2 shrink-0"
+                                  onClick={() => setMoveStageDeal(deal)}
+                                  data-testid={`button-move-stage-${deal.id}`}
+                                >
+                                  Move
+                                  <span className="sr-only"> {dealTitle(deal)} to another stage</span>
+                                </Button>
+                              </div>
+                            );
+                          })}
+                          {stageDeals.length > 4 && (
+                            <div className="text-xs text-muted-foreground py-1 ml-1">
+                              +{stageDeals.length - 4} more in this stage
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+          {/* #518 — Upcoming Deal Follow-ups (inside left column) */}
+          {(() => {
+          const now = Date.now();
+          const weekAhead = now + 7 * 24 * 60 * 60 * 1000;
+          const upcoming = Object.values(dealsByStage).flat().filter(d => {
+            if (!d.nextFollowUp) return false;
+            const t = new Date(d.nextFollowUp).getTime();
+            return t <= weekAhead;
+          }).sort((a, b) => new Date(a.nextFollowUp!).getTime() - new Date(b.nextFollowUp!).getTime());
+          if (upcoming.length === 0) return null;
+          return (
+            <Card data-testid="card-upcoming-follow-ups">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <CalendarDays className="w-4 h-4 text-amber-500" />
+                  Deal follow-ups
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                {upcoming.slice(0, 5).map(deal => {
+                  const at = taskDueText(deal.nextFollowUp, new Date(deal.nextFollowUp!).getTime() < now);
+                  return (
+                    <div key={deal.id} className="flex items-center justify-between text-sm border rounded-md px-3 py-2" data-testid={`follow-up-${deal.id}`}>
+                      <div>
+                        <Link href={`/dashboard/pipeline?id=${deal.id}`} className="inline-flex min-h-11 items-center font-medium hover:underline lg:min-h-0">{dealTitle(deal)}</Link>
+                        <div className="text-xs text-muted-foreground">{deal.stage}</div>
+                      </div>
+                      <div className={`shrink-0 pl-3 text-right text-xs font-medium ${at.late ? "text-destructive" : "text-muted-foreground"}`}>
+                        {at.late ?? at.when}
+                      </div>
+                    </div>
+                  );
+                })}
+              </CardContent>
+            </Card>
+          );
+          })()}
+        </div>
+
+        {/* Right Column */}
+        <div className="min-w-0 space-y-4">
       <TodayWorkQueue role={user?.role} />
-      <details className="rounded-lg border p-4">
-        <summary className="min-h-11 cursor-pointer font-semibold">Sales insights and handoffs</summary>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2">
-        {/* Retain the original secondary capabilities without nine primary summary cards. */}
+        {/* #972 — At-risk deals: no follow-up set + no activity for 10+ days */}
+        {(() => {
+          const atRisk = Object.values(dealsByStage).flat().filter((d: any) => {
+            if (d.archivedAt || d.stage === "Closed Won" || d.stage === "Closed Lost") return false;
+            if (d.nextFollowUp) return false; // has follow-up scheduled — OK
+            const lastActivity = d.updatedAt ? new Date(d.updatedAt).getTime() : 0;
+            const daysStale = Math.floor((Date.now() - lastActivity) / 86400000);
+            return daysStale >= 10;
+          });
+          if (atRisk.length === 0) return null;
+          return (
+            <Card className="border-orange-200 dark:border-orange-800" data-testid="card-at-risk-deals">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <AlertTriangle className="h-4 w-4 text-orange-500" aria-hidden="true" />
+                  Deals going quiet ({atRisk.length})
+                </CardTitle>
+                <p className="text-xs text-muted-foreground">No follow-up date, and nothing changed for 10 days or more</p>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                {atRisk.slice(0, 5).map((deal: any) => {
+                  const daysStale = Math.floor((Date.now() - new Date(deal.updatedAt).getTime()) / 86400000);
+                  return (
+                    <div key={deal.id} className="flex items-center justify-between text-sm border border-orange-100 rounded-md px-3 py-2 dark:border-orange-900" data-testid={`at-risk-deal-${deal.id}`}>
+                      <div>
+                        <Link href={`/dashboard/pipeline?id=${deal.id}`} className="inline-flex min-h-11 items-center font-medium hover:underline lg:min-h-0">{dealTitle(deal)}</Link>
+                        <div className="text-xs text-muted-foreground">{deal.stage}</div>
+                      </div>
+                      <span className="text-xs text-orange-600 dark:text-orange-400 font-medium">{plural(daysStale, "day")}</span>
+                    </div>
+                  );
+                })}
+              </CardContent>
+            </Card>
+          );
+        })()}
+
+          {/* Your Rank */}
+          <YourRankCard />
+
+          {/* Upcoming Meetings */}
+          <UpcomingMeetingsWidget />
+
+          {/* Quota Progress */}
+          <Card data-testid="card-quota">
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base flex items-center gap-2">
+                <Target className="w-4 h-4 text-green-600" />
+                Quota
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {!quota ? (
+                <div className="text-sm text-muted-foreground" data-testid="text-no-quota">
+                  You have no quota for this month. Your manager sets it.
+                </div>
+              ) : (
+                <>
+                  <div className="text-xs text-muted-foreground font-medium mb-1" data-testid="text-quota-period">
+                    {quota.period}
+                  </div>
+                  <div className="space-y-2" data-testid="quota-deals-progress">
+                    <div className="flex items-center justify-between text-sm">
+                      <span>Deals won</span>
+                      <span className="font-medium">
+                        {quota.actualDeals ?? 0} / {quota.targetDeals ?? 0}
+                      </span>
+                    </div>
+                    <Progress
+                      value={quotaDealsPercent ?? 0}
+                      className="h-2"
+                    />
+                    <div className="text-xs text-right text-muted-foreground">{quotaDealsPercent ?? 0}%</div>
+                  </div>
+                  {quotaRevenueTarget > 0 && (
+                    <div className="space-y-2" data-testid="quota-revenue-progress">
+                      <div className="flex items-center justify-between text-sm">
+                        <span>Revenue</span>
+                        <span className="font-medium">
+                          ${quotaRevenueActual.toLocaleString()} / ${quotaRevenueTarget.toLocaleString()}
+                        </span>
+                      </div>
+                      <Progress value={quotaRevenuePercent ?? 0} className="h-2" />
+                      <div className="text-xs text-right text-muted-foreground">{quotaRevenuePercent ?? 0}%</div>
+                    </div>
+                  )}
+                  {closedWonThisMonth > 0 && (
+                    <div className="rounded-md bg-green-50 dark:bg-green-950/20 border border-green-200 dark:border-green-800 p-2 text-xs text-green-700 dark:text-green-400 flex items-center gap-2" data-testid="text-closed-won-banner">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      {closedWonThisMonth} deal{closedWonThisMonth !== 1 ? "s" : ""} won this month
+                    </div>
+                  )}
+                </>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Recent Activity */}
+          <Card data-testid="card-recent-activity">
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base flex items-center gap-2">
+                <Activity className="w-4 h-4 text-primary" />
+                Recent activity
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="p-0">
+              {recentActivity.length === 0 ? (
+                <div className="px-4 py-6 text-center text-sm text-muted-foreground" data-testid="text-no-recent-activity">
+                  Nothing logged yet. Use Log next to a contact after a call, email or meeting.
+                </div>
+              ) : (
+                <div className="divide-y" data-testid="recent-activity-list">
+                  {recentActivity.map((entry) => {
+                    const contactName = entry.contactFirstName
+                      ? `${entry.contactFirstName} ${entry.contactLastName ?? ""}`.trim()
+                      : entry.contactCompanyName ?? "Name not recorded";
+                    const activityType = entry.outcome ?? "activity";
+                    const typeLabel = plainLabel(activityType);
+                    const icon = activityType === "call" ? Phone
+                      : activityType === "email" ? Mail
+                      : activityType === "sms" ? MessageSquare
+                      : activityType === "voicemail" ? Voicemail
+                      : activityType === "meeting" ? Video
+                      : Activity;
+                    const IconComponent = icon;
+                    return (
+                      <div
+                        key={entry.id}
+                        className="px-4 py-2.5 flex items-start gap-2.5"
+                        data-testid={`activity-row-${entry.id}`}
+                      >
+                        <div className="mt-0.5 w-6 h-6 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0">
+                          <IconComponent className="w-3 h-3 text-primary" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-sm font-medium truncate" data-testid={`text-activity-contact-${entry.id}`}>
+                              {contactName}
+                            </span>
+                            <Badge variant="secondary" className="text-xs" data-testid={`badge-activity-type-${entry.id}`}>
+                              {typeLabel}
+                            </Badge>
+                          </div>
+                          {entry.summary && (
+                            <p className="text-xs text-muted-foreground mt-0.5 truncate" data-testid={`text-activity-notes-${entry.id}`}>
+                              {entry.summary}
+                            </p>
+                          )}
+                          <div className="text-xs text-muted-foreground mt-0.5 flex items-center gap-1" data-testid={`text-activity-time-${entry.id}`}>
+                            <Clock className="w-2.5 h-2.5" />
+                            {formatRelative(entry.createdAt)}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+      <details className="group rounded-xl border bg-card px-4">
+        <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold">More numbers<ChevronDown className="ml-auto h-4 w-4 shrink-0 text-muted-foreground group-open:rotate-180" aria-hidden="true" /></summary>
+        <div className="grid gap-3 pb-4 sm:grid-cols-2">
         {(() => {
           // closedDealsHistory is pre-sorted by close date desc by the server
           let streak = 0;
@@ -936,11 +1458,10 @@ export default function SalesRepHome() {
             <div data-testid="stat-win-streak">
               <div>
                 <div className="flex items-center gap-2 text-muted-foreground text-xs mb-1">
-                  Consecutive wins in loaded history
+                  Wins in a row
                 </div>
                 <div className="text-2xl font-bold text-amber-500" data-testid="text-win-streak">{streak}</div>
-                <div className="text-xs text-muted-foreground">consecutive wins</div>
-              </div>
+                              </div>
             </div>
           );
         })()}
@@ -952,10 +1473,10 @@ export default function SalesRepHome() {
               <div>
                 <div className="flex items-center gap-2 text-muted-foreground text-xs mb-1">
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  Contact rate
+                  Contacts reached
                 </div>
                 <div className="text-2xl font-bold" data-testid="text-contact-rate">{rate}%</div>
-                <div className="text-xs text-muted-foreground">{contactedCount}/{totalAssignedContacts} reached</div>
+                <div className="text-xs text-muted-foreground">{contactedCount} of {totalAssignedContacts}</div>
               </div>
             </div>
           );
@@ -971,7 +1492,7 @@ export default function SalesRepHome() {
               <div>
                 <div className="flex items-center gap-2 text-muted-foreground text-xs mb-1">
                   <FileText className="w-3.5 h-3.5 text-purple-500" />
-                  Proposals pending
+                  Proposals waiting for an answer
                 </div>
                 <div className="text-2xl font-bold text-purple-600" data-testid="text-pending-proposal-count">
                   {awaitingProposals.length}
@@ -1017,534 +1538,12 @@ export default function SalesRepHome() {
         </div>
       </details>
 
-      {/* #1445 — Save Cases priority card: open retention cases assigned to this rep */}
-      {openSaveCases.length > 0 && (
-        <Card className="border-red-200 dark:border-red-800 bg-red-50/30 dark:bg-red-950/10" data-testid="card-save-cases">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 text-red-600" />
-              Open Save Cases
-              <Badge variant="destructive" className="ml-auto text-xs">{openSaveCases.length}</Badge>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-0">
-            <div className="divide-y divide-red-100 dark:divide-red-900">
-              {openSaveCases.slice(0, 5).map((sc) => (
-                <div
-                  key={sc.id}
-                  className="px-4 py-2.5 flex items-center justify-between gap-3"
-                  data-testid={`save-case-row-${sc.id}`}
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="text-sm font-medium truncate">
-                      {sc.contact?.firstName || sc.contact?.lastName
-                        ? `${sc.contact.firstName ?? ""} ${sc.contact.lastName ?? ""}`.trim()
-                        : `Contact #${sc.contactId}`}
-                    </div>
-                    <div className="text-xs text-muted-foreground flex items-center gap-2 mt-0.5">
-                      <Badge variant="destructive" className="text-xs py-0 px-1.5">{sc.riskTier}</Badge>
-                      <span>Score: {sc.churnScore}</span>
-                      <span>Day {sc.playbookDay ?? 0} of playbook</span>
-                    </div>
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="h-7 text-xs border-red-300 text-red-700 hover:bg-red-50 dark:text-red-400 dark:border-red-700 flex-shrink-0"
-                    asChild
-                  >
-                    <Link href={`/dashboard/contacts/${sc.contactId}`} data-testid={`link-save-case-${sc.id}`}>
-                      View <ChevronRight className="w-3 h-3 ml-1" />
-                    </Link>
-                  </Button>
-                </div>
-              ))}
-              {openSaveCases.length > 5 && (
-                <div className="px-4 py-2 text-xs text-muted-foreground">
-                  +{openSaveCases.length - 5} more open save cases
-                </div>
-              )}
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Main Content Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
-
-        {/* My Contacts Today */}
-        <div className="xl:col-span-2 space-y-4">
-          <Card data-testid="card-contacts-today">
-            <CardHeader className="pb-3">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-base flex items-center gap-2">
-                  <Phone className="w-4 h-4 text-primary" />
-                  My Contacts Today
-                </CardTitle>
-                <Button variant="ghost" size="sm" asChild data-testid="link-all-contacts">
-                  <Link href="/dashboard/contacts">
-                    View All <ChevronRight className="w-3 h-3 ml-1" />
-                  </Link>
-                </Button>
-              </div>
-            </CardHeader>
-            <CardContent className="p-0">
-              {contacts.length === 0 ? (
-                <div className="px-6 py-8 text-center text-sm text-muted-foreground" data-testid="text-no-contacts">
-                  No contacts assigned yet. Contact your manager to get contacts assigned.
-                </div>
-              ) : (
-                <div className="divide-y" data-testid="contacts-list">
-                  {contacts.slice(0, 20).map((contact) => (
-                    <div
-                      key={contact.id}
-                      className="px-4 py-3 hover:bg-muted/30 transition-colors"
-                      data-testid={`contact-row-${contact.id}`}
-                    >
-                      <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-medium text-sm" data-testid={`text-contact-name-${contact.id}`}>
-                              {contact.firstName} {contact.lastName}
-                            </span>
-                            {contact.dealStage && (
-                              <Badge
-                                variant="outline"
-                                className="text-xs"
-                                data-testid={`badge-contact-stage-${contact.id}`}
-                              >
-                                {contact.dealStage}
-                              </Badge>
-                            )}
-                            {contact.leadScore > 70 && (
-                              <Badge className="text-xs bg-amber-500 hover:bg-amber-500" data-testid={`badge-hot-${contact.id}`}>
-                                Hot
-                              </Badge>
-                            )}
-                          </div>
-                          {contact.companyName && (
-                            <div className="text-xs text-muted-foreground mt-0.5" data-testid={`text-contact-company-${contact.id}`}>
-                              {contact.companyName}
-                            </div>
-                          )}
-                          <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground flex-wrap">
-                            <a
-                              href={stopped(contact, outbound).call.blocked ? undefined : `tel:${contact.phone}`}
-                              aria-disabled={stopped(contact, outbound).call.blocked}
-                              title={stopped(contact, outbound).call.reason}
-                              className="flex items-center gap-1 hover:text-primary"
-                              data-testid={`link-call-${contact.id}`}
-                              onClick={event=>{if(stopped(contact, outbound).call.blocked){event.preventDefault();return;}trackPhoneCallClick({ contactId: contact.id, sourcePage: "/dashboard/sales-rep" });}}
-                            >
-                              <Phone className="w-3 h-3" />
-                              {formatPhone(contact.phone)}
-                            </a>
-                            <span className="flex items-center gap-1">
-                              <Clock className="w-3 h-3" />
-                              Last: {formatRelative(contact.lastContactedAt)}
-                            </span>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1.5 flex-shrink-0">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="h-7 text-xs px-2"
-                            onClick={() => setLogActivityContact({ id: contact.id, name: `${contact.firstName} ${contact.lastName}` })}
-                            data-testid={`button-log-activity-${contact.id}`}
-                          >
-                            <PhoneCall className="w-3 h-3 mr-1" />
-                            Log
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="h-7 text-xs px-2"
-                            asChild
-                          >
-                            <Link href={`/dashboard/contacts/${contact.id}`} data-testid={`link-view-contact-${contact.id}`}>
-                              <User className="w-3 h-3 mr-1" />
-                              View
-                            </Link>
-                          </Button>
-                          <a href={stopped(contact, outbound).email.blocked ? undefined : `mailto:${contact.email}`} aria-disabled={stopped(contact, outbound).email.blocked} title={stopped(contact, outbound).email.reason} data-testid={`link-email-${contact.id}`}>
-                            <Button disabled={stopped(contact, outbound).email.blocked} size="sm" variant="ghost" className="h-7 w-7 p-0">
-                              <Mail className="w-3 h-3" />
-                            </Button>
-                          </a>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          {/* My Pipeline Strip */}
-          <Card data-testid="card-pipeline">
-            <CardHeader className="pb-3">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-base flex items-center gap-2">
-                  <TrendingUp className="w-4 h-4 text-primary" />
-                  My Pipeline
-                </CardTitle>
-                <Button variant="ghost" size="sm" asChild data-testid="link-full-pipeline">
-                  <Link href="/dashboard/pipeline">
-                    Full Pipeline <ChevronRight className="w-3 h-3 ml-1" />
-                  </Link>
-                </Button>
-              </div>
-            </CardHeader>
-            <CardContent>
-              {stagesWithDeals.length === 0 ? (
-                <div className="py-6 text-center text-sm text-muted-foreground" data-testid="text-no-pipeline">
-                  No active deals yet. Deals assigned to you will appear here.
-                </div>
-              ) : (
-                <div className="space-y-3" data-testid="pipeline-stages">
-                  {stagesWithDeals.map((stage) => {
-                    const stageDeals = dealsByStage[stage] ?? [];
-                    const colorClass = STAGE_COLORS[stage] ?? "bg-slate-500";
-                    return (
-                      <div key={stage} data-testid={`stage-section-${stage.replace(/\s+/g, "-").toLowerCase()}`}>
-                        <div className="flex items-center gap-2 mb-2">
-                          <div className={`w-2 h-2 rounded-full ${colorClass}`} />
-                          <span className="text-sm font-medium">{stage}</span>
-                          <Badge variant="secondary" className="text-xs ml-auto">
-                            {stageDeals.length} deal{stageDeals.length !== 1 ? "s" : ""}
-                          </Badge>
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 ml-4">
-                          {stageDeals.slice(0, 4).map((deal) => {
-                            const contact = contacts.find((c) => c.id === deal.contactId);
-                            const profit = deal.estimatedGrossProfitMonthly
-                              ? `$${parseFloat(deal.estimatedGrossProfitMonthly).toLocaleString()}/mo`
-                              : deal.estMonthlyRevenue
-                              ? `$${parseFloat(deal.estMonthlyRevenue).toLocaleString()}/mo`
-                              : null;
-
-                            const createdDate = new Date(deal.createdAt);
-                            const daysInStage = Math.floor((Date.now() - createdDate.getTime()) / 86400000);
-
-                            return (
-                              <div
-                                key={deal.id}
-                                className="border rounded-md p-2.5 bg-card text-sm flex items-center justify-between gap-2"
-                                data-testid={`deal-card-${deal.id}`}
-                              >
-                                <div className="min-w-0 flex-1">
-                                  <div className="font-medium truncate" data-testid={`text-deal-contact-${deal.id}`}>
-                                    {contact ? `${contact.firstName} ${contact.lastName}` : `Deal #${deal.id}`}
-                                  </div>
-                                  <div className="flex items-center gap-2 text-xs text-muted-foreground mt-0.5 flex-wrap">
-                                    {profit && <span data-testid={`text-deal-value-${deal.id}`}>{profit}</span>}
-                                    <span className="flex items-center gap-0.5">
-                                      <CalendarDays className="w-3 h-3" />
-                                      {daysInStage}d in stage
-                                    </span>
-                                  </div>
-                                </div>
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  className="h-7 text-xs px-2 shrink-0"
-                                  onClick={() => setMoveStageDeal({ id: deal.id, stage: deal.stage })}
-                                  data-testid={`button-move-stage-${deal.id}`}
-                                >
-                                  Move
-                                </Button>
-                              </div>
-                            );
-                          })}
-                          {stageDeals.length > 4 && (
-                            <div className="text-xs text-muted-foreground py-1 ml-1">
-                              +{stageDeals.length - 4} more in this stage
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-          {/* #518 — Upcoming Deal Follow-ups (inside left column) */}
-          {(() => {
-          const now = Date.now();
-          const weekAhead = now + 7 * 24 * 60 * 60 * 1000;
-          const upcoming = Object.values(dealsByStage).flat().filter(d => {
-            if (!d.nextFollowUp) return false;
-            const t = new Date(d.nextFollowUp).getTime();
-            return t >= now && t <= weekAhead;
-          }).sort((a, b) => new Date(a.nextFollowUp!).getTime() - new Date(b.nextFollowUp!).getTime());
-          if (upcoming.length === 0) return null;
-          return (
-            <Card data-testid="card-upcoming-follow-ups">
-              <CardHeader className="pb-3">
-                <CardTitle className="text-base flex items-center gap-2">
-                  <CalendarDays className="w-4 h-4 text-amber-500" />
-                  Upcoming Follow-ups
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2">
-                {upcoming.slice(0, 5).map(deal => {
-                  const contact = contacts.find(c => c.id === deal.contactId);
-                  return (
-                    <div key={deal.id} className="flex items-center justify-between text-sm border rounded-md px-3 py-2" data-testid={`follow-up-${deal.id}`}>
-                      <div>
-                        <div className="font-medium">{contact ? `${contact.firstName} ${contact.lastName}` : `Deal #${deal.id}`}</div>
-                        <div className="text-xs text-muted-foreground">{deal.stage}</div>
-                      </div>
-                      <div className="text-xs text-amber-600 dark:text-amber-400 font-medium flex items-center gap-1">
-                        {/* #581 — Highlight today's follow-ups */}
-                        {new Date(deal.nextFollowUp!).toDateString() === new Date().toDateString() && (
-                          <span className="bg-amber-500 text-white text-[10px] px-1 py-0 rounded font-bold">TODAY</span>
-                        )}
-                        {new Date(deal.nextFollowUp!).toLocaleDateString()}
-                      </div>
-                    </div>
-                  );
-                })}
-              </CardContent>
-            </Card>
-          );
-          })()}
-        </div>
-
-        {/* #972 — At-risk deals: no follow-up set + no activity for 10+ days */}
-        {(() => {
-          const atRisk = Object.values(dealsByStage).flat().filter((d: any) => {
-            if (d.archivedAt || d.stage === "Closed Won" || d.stage === "Closed Lost") return false;
-            if (d.nextFollowUp) return false; // has follow-up scheduled — OK
-            const lastActivity = d.updatedAt ? new Date(d.updatedAt).getTime() : 0;
-            const daysStale = Math.floor((Date.now() - lastActivity) / 86400000);
-            return daysStale >= 10;
-          });
-          if (atRisk.length === 0) return null;
-          return (
-            <Card className="border-orange-200 dark:border-orange-800" data-testid="card-at-risk-deals">
-              <CardHeader className="pb-3">
-                <CardTitle className="text-base flex items-center gap-2">
-                  <AlertTriangle className="h-4 w-4 text-orange-500" aria-hidden="true" />
-                  At-Risk Deals ({atRisk.length})
-                </CardTitle>
-                <p className="text-xs text-muted-foreground">No follow-up scheduled, idle 10+ days</p>
-              </CardHeader>
-              <CardContent className="space-y-2">
-                {atRisk.slice(0, 5).map((deal: any) => {
-                  const contact = contacts.find((c: any) => c.id === deal.contactId);
-                  const daysStale = Math.floor((Date.now() - new Date(deal.updatedAt).getTime()) / 86400000);
-                  return (
-                    <div key={deal.id} className="flex items-center justify-between text-sm border border-orange-100 rounded-md px-3 py-2 dark:border-orange-900" data-testid={`at-risk-deal-${deal.id}`}>
-                      <div>
-                        <div className="font-medium">{contact ? `${contact.firstName} ${contact.lastName}` : `Deal #${deal.id}`}</div>
-                        <div className="text-xs text-muted-foreground">{deal.stage}</div>
-                      </div>
-                      <span className="text-xs text-orange-600 dark:text-orange-400 font-medium">{daysStale}d idle</span>
-                    </div>
-                  );
-                })}
-              </CardContent>
-            </Card>
-          );
-        })()}
-
-        {/* Right Column */}
-        <div className="space-y-4">
-          {/* Mobile Field App */}
-          <MobileAppCard />
-
-          {/* Your Rank */}
-          <YourRankCard />
-
-          {/* Upcoming Meetings */}
-          <UpcomingMeetingsWidget />
-
-          {/* Quota Progress */}
-          <Card data-testid="card-quota">
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base flex items-center gap-2">
-                <Target className="w-4 h-4 text-green-600" />
-                Quota Progress
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {!quota ? (
-                <div className="text-sm text-muted-foreground text-center py-4" data-testid="text-no-quota">
-                  No quota set for this period.
-                  <br />
-                  <span className="text-xs">Contact your manager to set a target.</span>
-                </div>
-              ) : (
-                <>
-                  <div className="text-xs text-muted-foreground font-medium mb-1" data-testid="text-quota-period">
-                    {quota.period}
-                  </div>
-                  <div className="space-y-2" data-testid="quota-deals-progress">
-                    <div className="flex items-center justify-between text-sm">
-                      <span>Deals Closed</span>
-                      <span className="font-medium">
-                        {quota.actualDeals ?? 0} / {quota.targetDeals ?? 0}
-                      </span>
-                    </div>
-                    <Progress
-                      value={quotaDealsPercent ?? 0}
-                      className="h-2"
-                    />
-                    <div className="text-xs text-right text-muted-foreground">{quotaDealsPercent ?? 0}%</div>
-                  </div>
-                  {quotaRevenueTarget > 0 && (
-                    <div className="space-y-2" data-testid="quota-revenue-progress">
-                      <div className="flex items-center justify-between text-sm">
-                        <span>Revenue</span>
-                        <span className="font-medium">
-                          ${quotaRevenueActual.toLocaleString()} / ${quotaRevenueTarget.toLocaleString()}
-                        </span>
-                      </div>
-                      <Progress value={quotaRevenuePercent ?? 0} className="h-2" />
-                      <div className="text-xs text-right text-muted-foreground">{quotaRevenuePercent ?? 0}%</div>
-                    </div>
-                  )}
-                  {closedWonThisMonth > 0 && (
-                    <div className="rounded-md bg-green-50 dark:bg-green-950/20 border border-green-200 dark:border-green-800 p-2 text-xs text-green-700 dark:text-green-400 flex items-center gap-2" data-testid="text-closed-won-banner">
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      {closedWonThisMonth} deal{closedWonThisMonth !== 1 ? "s" : ""} closed this month!
-                    </div>
-                  )}
-                </>
-              )}
-            </CardContent>
-          </Card>
-
-          {/* Tasks Due Today */}
-          <Card data-testid="card-tasks-today">
-            <CardHeader className="pb-3">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-base flex items-center gap-2">
-                  <ClipboardList className="w-4 h-4 text-primary" />
-                  My Tasks
-                </CardTitle>
-                <Button variant="ghost" size="sm" asChild data-testid="link-all-tasks">
-                  <Link href="/dashboard/tasks">
-                    All Tasks <ChevronRight className="w-3 h-3 ml-1" />
-                  </Link>
-                </Button>
-              </div>
-            </CardHeader>
-            <CardContent className="p-0">
-              {tasksToday.length === 0 ? (
-                <div className="px-4 py-6 text-center text-sm text-muted-foreground" data-testid="text-no-tasks">
-                  No tasks due today.
-                </div>
-              ) : (
-                <div className="divide-y" data-testid="tasks-list">
-                  {tasksToday.slice(0, 8).map((task) => {
-                    const isOverdue = task.dueDate && new Date(task.dueDate) < new Date() && task.status !== "completed";
-                    return (
-                      <div
-                        key={task.id}
-                        className="px-4 py-2.5 flex items-start gap-2"
-                        data-testid={`task-row-${task.id}`}
-                      >
-                        <div className={`mt-0.5 w-2 h-2 rounded-full flex-shrink-0 ${
-                          task.priority === "urgent" ? "bg-red-500" :
-                          task.priority === "high" ? "bg-amber-500" : "bg-slate-400"
-                        }`} />
-                        <div className="flex-1 min-w-0">
-                          <Link href={taskSelectionHref(task.id)} className="block text-sm font-medium truncate hover:underline" data-testid={`text-task-title-${task.id}`}
-                            aria-label={`Open task ${task.id}: ${task.title}`}>
-                            {task.title}
-                          </Link>
-                          {task.dueDate && (
-                            <div className={`text-xs mt-0.5 ${isOverdue ? "text-destructive" : "text-muted-foreground"}`} data-testid={`text-task-due-${task.id}`}>
-                              {isOverdue ? "Overdue · " : ""}
-                              {formatRelative(task.dueDate)}
-                            </div>
-                          )}
-                        </div>
-                        {task.status === "completed" && (
-                          <CheckCircle2 className="w-4 h-4 text-green-600 shrink-0" />
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          {/* Recent Activity */}
-          <Card data-testid="card-recent-activity">
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base flex items-center gap-2">
-                <Activity className="w-4 h-4 text-primary" />
-                Recent Activity
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="p-0">
-              {recentActivity.length === 0 ? (
-                <div className="px-4 py-6 text-center text-sm text-muted-foreground" data-testid="text-no-recent-activity">
-                  No activity logged yet. Use "Log" on a contact to get started.
-                </div>
-              ) : (
-                <div className="divide-y" data-testid="recent-activity-list">
-                  {recentActivity.map((entry) => {
-                    const contactName = entry.contactFirstName
-                      ? `${entry.contactFirstName} ${entry.contactLastName ?? ""}`.trim()
-                      : entry.contactCompanyName ?? "Unknown";
-                    const activityType = entry.outcome ?? "activity";
-                    const typeLabel = activityType.charAt(0).toUpperCase() + activityType.slice(1);
-                    const icon = activityType === "call" ? Phone
-                      : activityType === "email" ? Mail
-                      : activityType === "sms" ? MessageSquare
-                      : activityType === "voicemail" ? Voicemail
-                      : activityType === "meeting" ? Video
-                      : Activity;
-                    const IconComponent = icon;
-                    return (
-                      <div
-                        key={entry.id}
-                        className="px-4 py-2.5 flex items-start gap-2.5"
-                        data-testid={`activity-row-${entry.id}`}
-                      >
-                        <div className="mt-0.5 w-6 h-6 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0">
-                          <IconComponent className="w-3 h-3 text-primary" />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="text-sm font-medium truncate" data-testid={`text-activity-contact-${entry.id}`}>
-                              {contactName}
-                            </span>
-                            <Badge variant="secondary" className="text-[10px] h-4 px-1" data-testid={`badge-activity-type-${entry.id}`}>
-                              {typeLabel}
-                            </Badge>
-                          </div>
-                          {entry.summary && (
-                            <p className="text-xs text-muted-foreground mt-0.5 truncate" data-testid={`text-activity-notes-${entry.id}`}>
-                              {entry.summary}
-                            </p>
-                          )}
-                          <div className="text-[10px] text-muted-foreground mt-0.5 flex items-center gap-1" data-testid={`text-activity-time-${entry.id}`}>
-                            <Clock className="w-2.5 h-2.5" />
-                            {formatRelative(entry.createdAt)}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
           {/* Quick Links */}
           <Card data-testid="card-quick-links">
             <CardHeader className="pb-3">
               <CardTitle className="text-base flex items-center gap-2">
                 <LayoutDashboard className="w-4 h-4 text-primary" />
-                Quick Access
+                Shortcuts
               </CardTitle>
             </CardHeader>
             <CardContent className="grid grid-cols-2 gap-2">
@@ -1553,15 +1552,15 @@ export default function SalesRepHome() {
                 { href: "/dashboard/pipeline", icon: TrendingUp, label: "Pipeline" },
                 { href: "/dashboard/tasks", icon: ClipboardList, label: "Tasks" },
                 { href: "/dashboard/calendar", icon: Calendar, label: "Calendar" },
-                { href: "/dashboard/call-outcome", icon: PhoneCall, label: "Log Call" },
+                { href: "/dashboard/call-outcome", icon: PhoneCall, label: "Log call" },
                 { href: "/assets", icon: FileText, label: "Collateral" },
-                { href: "/sales/agent-calculator", icon: Calculator, label: "Earnings Calc" },
+                { href: "/sales/agent-calculator", icon: Calculator, label: "Earnings calculator" },
               ].map((item) => (
                 <Button
                   key={item.href}
                   variant="outline"
                   size="sm"
-                  className="justify-start h-9 text-xs"
+                  className="min-h-11 justify-start text-xs lg:min-h-9"
                   asChild
                 >
                   <Link href={item.href} data-testid={`quick-link-${item.label.toLowerCase().replace(/\s/g, "-")}`}>
@@ -1572,6 +1571,9 @@ export default function SalesRepHome() {
               ))}
             </CardContent>
           </Card>
+          {/* Mobile Field App */}
+          <MobileAppCard />
+
         </div>
       </div>
 
@@ -1586,9 +1588,9 @@ export default function SalesRepHome() {
       )}
       {moveStageDeal && (
         <MoveStageDialog
-          dealId={moveStageDeal.id}
-          currentStage={moveStageDeal.stage}
-          open={!!moveStageDeal}
+          key={moveStageDeal.id}
+          deal={moveStageDeal}
+          title={dealTitle(moveStageDeal)}
           onClose={() => setMoveStageDeal(null)}
         />
       )}

@@ -76,7 +76,7 @@ export default function MyEarnings() {
       <AgentReportsNavigation />
       <div>
         <CrmPageHeader title="My Earnings" description="Your share of residuals, month by month" titleTestId="text-page-title" />
-        <p className="text-xs text-muted-foreground">Payouts carry no currency, so amounts are shown without a symbol. {dataUpdatedAt ? `Data as of ${formatBusinessDateTime(new Date(dataUpdatedAt))}.` : ""}</p>
+        <p className="text-xs text-muted-foreground">The currency is not recorded, so amounts have no dollar sign. {dataUpdatedAt ? `Data as of ${formatBusinessDateTime(new Date(dataUpdatedAt))}.` : ""}</p>
       </div>
       {isError ? <CrmDataState state="unavailable" message="Your earnings could not be loaded. This does not mean they are zero." onRetry={()=>void refetch()}/> : <>
 
@@ -197,7 +197,7 @@ export default function MyEarnings() {
                           ? formatBusinessDate(payout.paidAt)
                           : <span className="text-xs">—</span>}
                       </TableCell>
-                      <TableCell className="text-xs text-muted-foreground max-w-[180px] truncate">
+                      <TableCell className="min-w-[160px] max-w-[280px] whitespace-normal break-words text-xs text-muted-foreground">
                         {payout.notes || <span>—</span>}
                       </TableCell>
                     </TableRow>

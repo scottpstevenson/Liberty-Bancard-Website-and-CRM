@@ -40,16 +40,17 @@ export function registerTicketsTasksRoutes(app: Express) {
         owner:`select email as id,concat_ws(' ',first_name,last_name) as title,email as detail from users
           where account_state='active' and role in ('admin','manager','agent') and email is not null
           and email not ilike '%libertybancard.internal' and ($2::text is null or ${ownerEmailText("email","$2")})`,
-        contact:`select id,concat_ws(' ',first_name,last_name) as title,concat_ws(' · ',company_name,email) as detail
+        contact:`select id,concat_ws(' ',first_name,last_name) as title,concat_ws(' · ',nullif(btrim(company_name),''),case when email not ilike '%@no-email.libertybancard.internal' then email end) as detail
           from contacts where archived_at is null and record_class='production' and ($2::text is null or ${ownerEmailText("assigned_to","$2")})`,
-        deal:`select d.id,concat_ws(' · ',d.offer_path,d.stage) as title,concat_ws(' ',c.company_name,c.first_name,c.last_name) as detail
+        deal:`select d.id,coalesce(nullif(btrim(c.company_name),''),nullif(btrim(concat_ws(' ',c.first_name,c.last_name)),''),'Deal #'||d.id) as title,
+          concat_ws(' · ',case when nullif(btrim(c.company_name),'') is not null then nullif(btrim(concat_ws(' ',c.first_name,c.last_name)),'') end,d.stage) as detail
           from deals d left join contacts c on c.id=d.contact_id and c.archived_at is null and ($2::text is null or ${ownerEmailText("c.assigned_to","$2")})
           where d.archived_at is null and d.record_class='production' and ($2::text is null or ${ownerEmailText("d.owner","$2")})`,
         ticket:`select t.id,t.subject as title,t.status as detail from tickets t left join contacts c on c.id=t.contact_id
           where crm_work_is_active('ticket',t.id) AND ($2::text is null or (${ownerEmailText("c.assigned_to","$2")} and c.archived_at is null))`
       };
       const rows=await pool.query(`select * from (${statements[String(kind)]}) visible
-        where concat_ws(' ',title,detail,id::text) ilike $1 order by title,id limit 15`,[term,management?null:actor.email]);
+        where concat_ws(' ',title,detail,id::text) ilike $1 order by (id::text=$3) desc,title,id limit 15`,[term,management?null:actor.email,q.trim()]);
       res.set("Cache-Control","no-store").json(rows.rows);
     } catch(error){serverError(res,error)}
   });

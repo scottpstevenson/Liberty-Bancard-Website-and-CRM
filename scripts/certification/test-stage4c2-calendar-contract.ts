@@ -192,7 +192,7 @@ check(/\/api\/appointments\/booking\/execute", isDashboardUser, requireRole\("ad
 check(/ghl_booking_writer_enabled/.test(toolkit), "execute is bound to the owner-controlled writer switch");
 const cal = read("client/src/pages/dashboard/Calendar.tsx");
 check(/\/api\/appointments\/range/.test(cal) && !/"\/api\/appointments"\)/.test(cal), "the month calendar reads the selected-range endpoint");
-check(/Add local event/.test(cal) && /does not book a GoHighLevel appointment/.test(cal), "local events are labelled as local and not as bookings");
+check(/"Add event"/.test(cal) && /Saved in this CRM only/.test(cal) && /does not book a GoHighLevel appointment/.test(cal), "local events are labelled as local and not as bookings");
 check(/Intl\.DateTimeFormat\(\)\.resolvedOptions\(\)\.timeZone/.test(cal), "the calendar names its display timezone");
 check(!/only the inbound confirmation slot|reference only — outbound/i.test(read("client/src/pages/dashboard/GhlWorkflowManager.tsx")), "workflow guidance no longer contradicts the supported handoffs");
 check(getBlockedCertificationNetworkAttemptCount() === 0, "no provider network attempt occurred during the certification");
