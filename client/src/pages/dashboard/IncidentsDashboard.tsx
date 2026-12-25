@@ -94,7 +94,7 @@ export default function IncidentsDashboard() {
       </section>}
 
       {(data.queueSummary.length > 0 || data.ghlFailures.length > 0 || data.dlqItems.length > 0) && <TechnicalSection>
-        {data.queueSummary.length > 0 && <div className="text-sm"><p className="font-medium">Job lists</p><ul className="grid gap-x-8 sm:grid-cols-2">{data.queueSummary.map((q) => <li key={q.name} className="flex flex-wrap justify-between gap-x-4"><span className="break-all">{q.name}</span><span className="text-muted-foreground">{q.failed === null ? "could not be read" : `${q.failed} failed, ${q.active ?? "–"} running, ${q.waiting ?? "–"} waiting`}</span></li>)}</ul></div>}
+        {data.queueSummary.length > 0 && <div className="text-sm"><p className="font-medium">Job lists</p><ul className="grid gap-x-8 sm:grid-cols-2">{data.queueSummary.map((q) => <li key={q.name} className="flex flex-wrap justify-between gap-x-4"><span className="break-all">{q.name}</span><span className="text-muted-foreground">{q.failed === null ? "could not be read" : `${q.failed} failed, ${q.active ?? "—"} running, ${q.waiting ?? "—"} waiting`}</span></li>)}</ul></div>}
         {data.dlqItems.length > 0 && <ul className="space-y-1 text-sm">{data.dlqItems.map((item) => <li key={item.id} className="break-all text-muted-foreground">{item.queueName}, {item.jobName}, {item.id}</li>)}</ul>}
         {data.ghlFailures.length > 0 && <ul className="space-y-1 text-sm">{data.ghlFailures.map((f) => <li key={f.id} className="break-words text-muted-foreground">{f.action}, {f.entityKey ?? "no key"}: {String(f.details?.error ?? f.details?.message ?? "no reason recorded")}</li>)}</ul>}
       </TechnicalSection>}

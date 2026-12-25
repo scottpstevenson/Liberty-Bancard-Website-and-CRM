@@ -1,3 +1,4 @@
+import { plainLabel } from "@/lib/plain-label";
 /** The server describes each GoHighLevel workflow for developers. These say the same thing for the people who run the business. */
 const plain = (text: string) => text.replace(/Replit CRM/g, "CRM").replace(/Replit(['’]s)?/g, "the CRM$1").replace(/\bGHL\b/g, "GoHighLevel").replace(/\bSDR\b/g, "Sales")
   .replace(/ \([a-z0-9]+(_[a-z0-9]+)+\)/g, "").replace(/\bthis slot\b/g, "this entry").replace(/\bslot\b/g, "entry");
@@ -15,7 +16,7 @@ export const workflowDescription = (description: string) => /voicemail_drop/.tes
 
 /** Sequence names as they are saved carry a "V-" or "SDR" code. The saved name stays the key; this is what people read. */
 export const sequenceTitle = (name: string) => name.replace(/^V-/, "").replace(/^SDR: /, "").replace(/SDR Outbound \+ Drip/, "Outreach and follow-up")
-  .replace(/SDR Outbound Prospecting/, "Outreach to new businesses").replace(/\bSDR\b/g, "Sales").replace(/ [—–] /g, ": ");
+  .replace(/SDR Outbound Prospecting/, "Outreach to new businesses").replace(/\bSDR\b/g, "Sales").replace(/ [—–] /g, ": ").replace(/^\w+$/, (code) => (code.includes("_") ? plainLabel(code) : code));
 export const SEQUENCE_KINDS: Record<string, string> = {
   sales: "Sales", education: "Education", onboarding: "Onboarding", risk: "Risk", hardware: "Terminals", nurture: "Nurture", reactivation: "Win back", inbound: "New enquiries", operations: "Account care",
   sdr: "Outreach", sdr_outbound: "Outreach", sdr_cold_outbound: "Outreach", sdr_reply_engaged: "Replied", sdr_statement_chase: "Statement reminder", sdr_proposal_followup: "Proposal follow-up", sdr_noshow_recovery: "Missed appointment",

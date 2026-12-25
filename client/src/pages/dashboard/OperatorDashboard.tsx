@@ -30,7 +30,7 @@ import { LeadQueuePanel } from "@/components/dashboard/LeadQueuePanel";
 import LaunchReadinessPage from "./LaunchReadiness";
 import AiLearningCenter from "./AiLearningCenter";
 import type { OperatorSdrStatsResponse } from "@shared/operator-dashboard-types";
-import { AiActivityPanel, AiHealthPanel, ConversionPanel, DeploymentReadinessCard, GhlDeferredQueuePanel, LifecycleCommandCenter, NewLeadEnrollPanel, RegistryImportPanel, SaveCasesPanel, ScoreAllPanel, SdrCommandCenter, SerperControlPanel, StageHealthPanel, StatementUploadFailuresPanel, VerticalCoveragePanel } from "@/components/operator/InsightPanels";
+import { activityLabel, AiActivityPanel, AiHealthPanel, ConversionPanel, DeploymentReadinessCard, GhlDeferredQueuePanel, LifecycleCommandCenter, NewLeadEnrollPanel, RegistryImportPanel, SaveCasesPanel, ScoreAllPanel, SdrCommandCenter, SerperControlPanel, StageHealthPanel, StatementUploadFailuresPanel, VerticalCoveragePanel } from "@/components/operator/InsightPanels";
 import { useCrmQuery } from "@/hooks/use-crm-query";
 import { Heading, Loaded, BounceFailurePanel, CommHealthPanel, DeletedRecordsPanel, GhlConnectionPanel, GhlInvalidContactsPanel, JobHealthPanel, LowConfidencePanel, OperatorKpiPanel, PipelineSilenceThresholdsPanel, ReadinessChecklistWidget, RecentSendsWidget, SendMonitoringPanel, SilentSequencesWidget, StuckLeadsPanel, SubjectAuditPanel, SyncConflictsPanel, WebhookEventViewer, WorkerHeartbeatPanel, WorkerIntervalsPanel } from "@/components/operator/MonitorPanels";
 
@@ -73,7 +73,7 @@ function QueueMetricsPanel() {
   const dlqList = Array.isArray(dlqData?.items) ? dlqData.items : [];
   const queueUnavailable = metricsError || metrics?.status === "not_initialized" || (metrics?.status === "degraded" && queueList.length === 0);
   const dlqUnavailable = dlqError || dlqData?.status === "not_initialized" || dlqData?.status === "degraded";
-  const total = (key: "active" | "waiting" | "failed") => (metricsLoading || queueUnavailable ? "–" : countText(queueList.reduce((sum, q) => sum + q[key], 0)));
+  const total = (key: "active" | "waiting" | "failed") => (metricsLoading || queueUnavailable ? "—" : countText(queueList.reduce((sum, q) => sum + q[key], 0)));
   const state = (q: QueueMetric) => (q.workerSelected === false ? "Off" : q.paused ? "Paused" : q.workerActive === false ? "Not started" : q.lastCompletedAt ? "Running" : "Ready, has not run yet");
   const when = (value: string | number | null | undefined, empty: string) => (value ? formatBusinessDateTime(new Date(value)) : empty);
 
@@ -158,7 +158,7 @@ const OPERATOR_NAV_GROUPS: OperatorNavGroup[] = [
       { value: "recent-sends", label: "Recent messages", icon: Send },
       { value: "send-monitoring", label: "Sending today", icon: Activity },
       { value: "silent-sequences", label: "Sequences not sending", icon: Flag },
-      { value: "pipeline-silence-thresholds", label: "Quiet sequence alerts", icon: Settings },
+      { value: "pipeline-silence-thresholds", label: "Quiet stage alerts", icon: Settings },
       { value: "bounce-failure", label: "Bounces and failures", icon: XCircle },
       { value: "comm-health", label: "Email health", icon: Mail },
     ],
@@ -570,8 +570,7 @@ function CommandCenter() {
   const topBlock = blockRows
     .filter((r) => r.blockReason)
     .sort((a, b) => Number(b.cnt) - Number(a.cnt))[0];
-  const funnelTop = funnelRows[0];
-  const funnelTopCount = funnelTop?.count ?? 0;
+  const activity = funnelRows.filter((row) => row.count > 0);
 
   const viewLink = (view: string, linkLabel: string) => ({ href: systemUrl("", "", "monitor", view as typeof operatorViews[number]), linkLabel });
   const items: StatusItem[] = [];
@@ -604,7 +603,7 @@ function CommandCenter() {
   else add("blocks", "Messages held back", totalBlocked > 50 ? "attention" : "ok", totalBlocked ? `${totalBlocked.toLocaleString()} in the last 30 days` : "none in the last 30 days", "comm-health", totalBlocked ? "See why" : "See email health", topBlock?.blockReason ? `Most common reason: ${plainLabel(topBlock.blockReason).toLowerCase()}.` : undefined);
 
   if (!funnel.data) add("conversion", "Lead activity", "unknown", "could not be read", "conversion", "See conversion");
-  else add("conversion", "Lead activity", funnelTopCount > 0 ? "ok" : "off", funnelTopCount > 0 ? "recorded in the last 30 days" : "none recorded in the last 30 days", "conversion", "See conversion");
+  else add("conversion", "Lead activity", activity.length > 0 ? "ok" : "off", activity.length > 0 ? "recorded in the last 30 days" : "none recorded in the last 30 days", "conversion", "See conversion");
 
   const anyLoading = [readiness, queue, dlq, circuit, sdr, funnel, blocks].some((q) => q.isLoading);
   if (anyLoading) return <CrmDataState state="loading" message="Checking what needs you…" />;
@@ -621,8 +620,8 @@ function CommandCenter() {
         </section>
         <section aria-labelledby="lead-steps" data-testid="snapshot-funnel">
           <h2 id="lead-steps" className="text-lg font-semibold">Lead activity, last 30 days</h2>
-          {!funnel.data ? <p className="mt-1 text-sm text-muted-foreground">Could not be read.</p> : funnelTopCount === 0 ? <p className="mt-1 text-sm text-muted-foreground">Nothing recorded yet.</p>
-            : <dl className="mt-1 divide-y text-sm">{funnelRows.slice(0, 5).map((row) => <div key={row.eventName} className="flex justify-between gap-4 py-2"><dt>{plainLabel(row.stage)}</dt><dd className="font-medium tabular-nums">{row.count.toLocaleString()}</dd></div>)}</dl>}
+          {!funnel.data ? <p className="mt-1 text-sm text-muted-foreground">Could not be read.</p> : activity.length === 0 ? <p className="mt-1 text-sm text-muted-foreground">Nothing recorded yet.</p>
+            : <dl className="mt-1 divide-y text-sm">{activity.slice(0, 5).map((row) => <div key={row.eventName} className="flex justify-between gap-4 py-2"><dt>{activityLabel(row)}</dt><dd className="font-medium tabular-nums">{row.count.toLocaleString()}</dd></div>)}</dl>}
         </section>
       </div>
     </div>

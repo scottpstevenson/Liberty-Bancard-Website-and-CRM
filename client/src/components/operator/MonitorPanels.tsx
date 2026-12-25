@@ -21,7 +21,7 @@ import { ONBOARDING_STAGES, SALES_STAGES } from "@shared/schema";
 
 export const LINK = "inline-flex min-h-6 items-center text-primary underline underline-offset-4 max-md:min-h-11";
 export const ago = (value: string | number | null | undefined) => (value ? `${formatAge(new Date(value))} ago` : "never");
-export const percent = (value: number | null | undefined) => (typeof value === "number" ? `${value}%` : "–");
+export const percent = (value: number | null | undefined) => (typeof value === "number" ? `${value}%` : "—");
 export const read = (url: string) => async () => (await apiRequest("GET", url)).json();
 
 /** Loading, "could not be read" and the contents: a panel never shows an empty list for something it could not read. */
@@ -39,7 +39,7 @@ export function Empty({ children, testId }: { children: ReactNode; testId?: stri
 export type Figure = { label: string; value: ReactNode; note?: ReactNode; testId?: string };
 /** Numbers as one quiet list. No icons and no colour: a number is only good or bad next to its note. */
 export function Figures({ items, testId }: { items: Figure[]; testId?: string }) {
-  return <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-3 xl:grid-cols-4" data-testid={testId}>{items.map((item) => <div key={item.label} className="bg-card px-4 py-3">
+  return <dl className="flex flex-wrap gap-px overflow-hidden rounded-lg border bg-border" data-testid={testId}>{items.map((item) => <div key={item.label} className="min-w-0 grow basis-[calc(50%-1px)] bg-card px-4 py-3 sm:basis-[calc(33.333%-1px)] xl:basis-[calc(25%-1px)]">
     <dt className="text-sm text-muted-foreground">{item.label}</dt><dd className="text-xl font-semibold tabular-nums" data-testid={item.testId}>{item.value}</dd>{item.note && <dd className="text-sm text-muted-foreground">{item.note}</dd>}
   </div>)}</dl>;
 }
@@ -108,7 +108,7 @@ export function OperatorKpiPanel() {
         { label: "Proposals sent", value: countText(k.proposalsSent) },
         { label: "Deals won", value: countText(k.closedWon), note: `${k.closedLost} lost` },
         { label: "Emails that bounced", value: percent(k.bounceRate), note: k.bounceRate === null ? "No emails sent" : undefined, testId: "kpi-value-bounce-rate" },
-        { label: "Form confirmations sent today", value: confirmations.data && confirmations.data.denominator > 0 ? `${confirmations.data.numerator} of ${confirmations.data.denominator}` : "–", note: !confirmations.data ? "Could not be read" : confirmations.data.denominator === 0 ? "No forms today" : undefined, testId: "text-confirmation-counts" },
+        { label: "Form confirmations sent today", value: confirmations.data && confirmations.data.denominator > 0 ? `${confirmations.data.numerator} of ${confirmations.data.denominator}` : "—", note: !confirmations.data ? "Could not be read" : confirmations.data.denominator === 0 ? "No forms today" : undefined, testId: "text-confirmation-counts" },
       ]} />
       <h3 className="font-semibold">Right now</h3>
       <Figures items={[
@@ -136,9 +136,9 @@ export function SendMonitoringPanel() {
       <Figures items={[
         { label: "Sent today", value: countText(a.totalSentToday), note: a.totalDailyLimit ? `of ${a.totalDailyLimit.toLocaleString()} allowed` : undefined },
         { label: "Addresses on", value: countText(a.activeIdentities), note: `of ${a.totalIdentities}` },
-        { label: "Contacts that bounced today", value: bounces.data ? countText(bounces.data.contactsWrittenBackToday) : "–", note: bounces.isError ? "Could not be read" : undefined },
-        { label: "Through GoHighLevel, 24 hours", value: a.channelCountsAvailable === false ? "–" : countText(a.ghlSendsLast24h), note: a.channelCountsAvailable === false ? "Could not be read" : undefined, testId: "channel-count-ghl" },
-        { label: "Through the CRM's own email, 24 hours", value: a.channelCountsAvailable === false ? "–" : countText(a.smtpFallbacksLast24h), testId: "channel-count-smtp" },
+        { label: "Contacts that bounced today", value: bounces.data ? countText(bounces.data.contactsWrittenBackToday) : "—", note: bounces.isError ? "Could not be read" : undefined },
+        { label: "Through GoHighLevel, 24 hours", value: a.channelCountsAvailable === false ? "—" : countText(a.ghlSendsLast24h), note: a.channelCountsAvailable === false ? "Could not be read" : undefined, testId: "channel-count-ghl" },
+        { label: "Through the CRM's own email, 24 hours", value: a.channelCountsAvailable === false ? "—" : countText(a.smtpFallbacksLast24h), testId: "channel-count-smtp" },
       ]} />
       {(a.smtpFallbacksLast24h ?? 0) > 0 && <p className="text-sm" data-testid="banner-smtp-fallback-warning">GoHighLevel was not available for {plural(a.smtpFallbacksLast24h!, "email")}, so the CRM sent {a.smtpFallbacksLast24h === 1 ? "it" : "them"} itself. <Link href="/dashboard/system-health?tab=monitor&view=comm-health" className={LINK}>See email health</Link></p>}
       {identities.length === 0 ? <Empty>No outreach addresses have been added. <Link href="/dashboard/admin-hub?tab=integrations" className={LINK}>Add one in Integrations</Link></Empty>
@@ -306,9 +306,9 @@ function ThresholdForm({ saved }: { saved: Record<string, number> }) {
       {bad(value) && <p role="alert" className="w-full text-destructive">Enter the hours as a number above 0.</p>}
     </li>)}</Rows>}
     <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => { e.preventDefault(); if (!stage || bad(hours)) return; setDraft((p) => ({ ...p, [keyOf(pipeline, stage)]: hours })); setStage(""); setHours(""); }}>
-      <div className="space-y-1"><Label htmlFor="quiet-pipeline">Pipeline</Label><Select value={pipeline} onValueChange={(v) => { setPipeline(v); setStage(""); }}><SelectTrigger id="quiet-pipeline" className="min-h-11 w-44"><SelectValue /></SelectTrigger><SelectContent>{Object.keys(PIPELINE_STAGES).map((p) => <SelectItem key={p} value={p}>{PIPELINE_LABELS[p] ?? plainLabel(p)}</SelectItem>)}</SelectContent></Select></div>
-      <div className="space-y-1"><Label htmlFor="quiet-stage">Stage</Label><Select value={stage} onValueChange={setStage}><SelectTrigger id="quiet-stage" className="min-h-11 w-52" data-testid="thresh-new-key"><SelectValue placeholder="Choose a stage" /></SelectTrigger><SelectContent>{stages.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent></Select></div>
-      <div className="space-y-1"><Label htmlFor="quiet-hours">Hours</Label><Input id="quiet-hours" type="number" inputMode="numeric" min={25} value={hours} onChange={(e) => setHours(e.target.value)} className="min-h-11 w-24" data-testid="thresh-new-val" /></div>
+      <div className="grid gap-1"><Label htmlFor="quiet-pipeline">Pipeline</Label><Select value={pipeline} onValueChange={(v) => { setPipeline(v); setStage(""); }}><SelectTrigger id="quiet-pipeline" className="min-h-11 w-44"><SelectValue /></SelectTrigger><SelectContent>{Object.keys(PIPELINE_STAGES).map((p) => <SelectItem key={p} value={p}>{PIPELINE_LABELS[p] ?? plainLabel(p)}</SelectItem>)}</SelectContent></Select></div>
+      <div className="grid gap-1"><Label htmlFor="quiet-stage">Stage</Label><Select value={stage} onValueChange={setStage}><SelectTrigger id="quiet-stage" className="min-h-11 w-52" data-testid="thresh-new-key"><SelectValue placeholder="Choose a stage" /></SelectTrigger><SelectContent>{stages.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent></Select></div>
+      <div className="grid gap-1"><Label htmlFor="quiet-hours">Hours</Label><Input id="quiet-hours" type="number" inputMode="numeric" min={1} value={hours} onChange={(e) => setHours(e.target.value)} className="min-h-11 w-24" data-testid="thresh-new-val" /></div>
       <Button type="submit" variant="outline" className="min-h-11" disabled={!stage || bad(hours)} data-testid="thresh-add-btn">Add to list</Button>
     </form>
     {hours !== "" && !bad(hours) && Number(hours) < 24 && <p className="text-sm text-muted-foreground">The check starts at 24 hours, so a shorter time changes nothing.</p>}

@@ -154,18 +154,18 @@ export default function SecuritySettings() {
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
               {status?.enabled ? (
-                <ShieldCheck className="w-6 h-6 text-green-500" />
+                <ShieldCheck className="w-6 h-6 text-green-700 dark:text-green-400" />
               ) : (
                 <ShieldOff className="w-6 h-6 text-muted-foreground" />
               )}
               <div>
-                <CardTitle className="leading-tight">Two-factor authentication</CardTitle>
+                <CardTitle className="text-lg leading-tight">Two-factor authentication</CardTitle>
                 <CardDescription>Asks for a code from your phone as well as your password.</CardDescription>
               </div>
             </div>
             <Badge
               variant={status?.enabled ? "default" : "secondary"}
-              className={status?.enabled ? "bg-green-500/10 text-green-600 dark:text-green-400 border-green-200" : ""}
+              className={status?.enabled ? "bg-green-500/10 text-green-700 dark:text-green-400 border-green-200" : ""}
               data-testid="badge-2fa-status"
             >
               {status?.enabled ? "On" : "Off"}
@@ -295,7 +295,7 @@ export default function SecuritySettings() {
       {status?.enabled && status.trustedDeviceCount > 0 && (
         <Card data-testid="card-trusted-devices">
           <CardHeader>
-            <CardTitle className="flex items-center gap-2">
+            <CardTitle className="flex items-center gap-2 text-lg">
               <Smartphone className="w-5 h-5" />
               Trusted devices
             </CardTitle>
