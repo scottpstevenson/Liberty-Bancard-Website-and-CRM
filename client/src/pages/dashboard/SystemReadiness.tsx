@@ -1,842 +1,161 @@
-import { humanErrorMessage } from "@/lib/api-error";
-import {WorkerRuntimeSummary} from "@/components/WorkerRuntimeSummary";
 import { useState } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { PageHeader } from "@/components/crm/CrmPresentation";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { useMutation } from "@tanstack/react-query";
+import { formatBusinessDateTime, plural } from "@shared/crm-format";
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
+import { CrmDataState, CrmPageHeader } from "@/components/crm/CrmPresentation";
+import { statusHeadline, StatusSummary, TechnicalSection, type StatusItem, type StatusTone } from "@/components/operator/StatusSummary";
 import { Button } from "@/components/ui/button";
-import { Separator } from "@/components/ui/separator";
+import { WorkerRuntimeSummary } from "@/components/WorkerRuntimeSummary";
+import { useAuth } from "@/hooks/use-auth";
+import { useCrmQuery } from "@/hooks/use-crm-query";
 import { apiRequest } from "@/lib/queryClient";
-import {
-  CheckCircle2,
-  XCircle,
-  AlertTriangle,
-  RefreshCw,
-  Zap,
-  Mail,
-  Brain,
-  Database,
-  Bot,
-  Send,
-  Server,
-  ShieldAlert,
-  FlaskConical,
-  ClipboardList,
-  Activity,
-  Clock,
-  ChevronDown,
-  ChevronUp,
-  Loader2,
-} from "lucide-react";
+import { requestProblem } from "@/lib/request-problem";
 
 interface ReadinessData {
-  ghl: {
-    status: "ok" | "expired" | "unconfigured";
-    configured: boolean;
-    locationName?: string;
-    workflowIdsConfigured: number;
-    workflowIdsTotal: number;
-    workflowReadiness?: {
-      supportedTotal: number; supportedConfigured: number; referenceOnlyTotal: number; referenceOnlyConfigured: number;
-      missingSupported: Array<{ id: string; effect: string }>; needsAttention: boolean;
-    };
-  };
-  smtp: {
-    configured: boolean;
-    host: string | null;
-    port: number;
-    user: string | null;
-    from: string | null;
-  };
+  ghl: { status: "ok" | "expired" | "unconfigured"; configured: boolean; locationName?: string; workflowReadiness?: { supportedTotal: number; supportedConfigured: number; referenceOnlyTotal: number; referenceOnlyConfigured: number; missingSupported: Array<{ id: string; effect: string }>; needsAttention: boolean } };
+  smtp: { configured: boolean; host: string | null; port: number; user: string | null; from: string | null };
   openai: { configured: boolean };
   redis: { real: boolean; url: string };
-  sdr: {
-    sdrEnabled: boolean;
-    orchestratorEnabled: boolean;
-    legacyOutreachEnabled: boolean;
-    voiceAiEnabled: boolean;
-    smsEnabled: boolean;
-    nightlyDiscoveryEnabled: boolean;
-  };
-  sendingIdentities: { activeCount: number | null; available?:boolean };
+  sdr: { sdrEnabled: boolean; orchestratorEnabled: boolean; legacyOutreachEnabled: boolean; voiceAiEnabled: boolean; smsEnabled: boolean; nightlyDiscoveryEnabled: boolean };
+  sendingIdentities: { activeCount: number | null; available?: boolean };
   env: Record<string, boolean>;
   actions: string[];
-  overallHealthy: boolean;
-  criticalIssues: number;
 }
-
-interface TestEmailResult {
-  sequenceId: number;
-  sequenceName: string;
-  stepOrder: number;
-  stepType: string;
-  subject: string;
-  status: "sent" | "failed" | "skipped";
-  detail: string;
-  route: string;
-  sentAt: string | null;
-}
-
 interface TestEmailsResponse {
-  ok: boolean;
-  testRecipient: string;
-  route: string;
-  outboundGlobalPaused: boolean;
-  activeSequences: number;
-  summary: { total: number; sent: number; failed: number; skipped: number };
-  results: TestEmailResult[];
+  testRecipient: string; activeSequences: number; summary: { total: number; sent: number; failed: number; skipped: number };
+  results: Array<{ sequenceId: number; sequenceName: string; stepOrder: number; subject: string; status: "sent" | "failed" | "skipped"; detail: string }>;
 }
-
-interface GoNoGoGate {
-  gate: string;
-  status: "go" | "no_go" | "blocked" | "warning";
-  notes: string;
-}
-
 interface GoNoGoReport {
-  generatedAt: string;
-  lastFlowAuditAt: string | null;
-  lastInternalTestEmailsAt: string | null;
-  lastTestSummary: Record<string, unknown> | null;
-  outboundGlobalPaused: boolean;
-  outboundState?: "paused" | "activating" | "unpaused" | "unavailable";
-  activeSequences: number;
-  gates: GoNoGoGate[];
-  overallGo: boolean;
+  generatedAt: string; lastFlowAuditAt: string | null; lastInternalTestEmailsAt: string | null; activeSequences: number;
+  gates: Array<{ gate: string; status: "go" | "no_go" | "blocked" | "warning"; notes: string }>;
 }
-
-interface FlowStageResult {
-  stage: string;
-  description: string;
-  severity: "blocker" | "warning" | "informational";
-  found: boolean;
-  lastSeenAt: string | null;
-  note: string;
-}
-
 interface FlowAuditResponse {
-  ok: boolean;
   ranAt: string;
-  blockers: number;
-  warnings: number;
-  pipelineStages: FlowStageResult[];
-  additionalChecks: Array<{
-    check: string;
-    ok: boolean;
-    severity: "blocker" | "warning" | "informational";
-    note: string;
-  }>;
+  pipelineStages: Array<{ stage: string; description: string; severity: "blocker" | "warning" | "informational"; found: boolean; lastSeenAt: string | null; note: string }>;
+  additionalChecks: Array<{ check: string; ok: boolean; severity: "blocker" | "warning" | "informational"; note: string }>;
 }
 
-function StatusIcon({ ok, warn }: { ok: boolean; warn?: boolean }) {
-  if (ok) return <CheckCircle2 className="w-5 h-5 text-green-500 shrink-0" />;
-  if (warn) return <AlertTriangle className="w-5 h-5 text-yellow-500 shrink-0" />;
-  return <XCircle className="w-5 h-5 text-red-500 shrink-0" />;
+const LOOKUPS = ["serperApiKey", "apolloApiKey", "apifyToken", "outscraperKey"];
+const GATE: Record<GoNoGoReport["gates"][number]["status"], { tone: StatusTone; status: string }> = {
+  go: { tone: "ok", status: "ready" }, warning: { tone: "attention", status: "needs a check" }, blocked: { tone: "off", status: "off" }, no_go: { tone: "attention", status: "not ready" },
+};
+const SEEN: Record<FlowAuditResponse["pipelineStages"][number]["severity"], StatusTone> = { blocker: "attention", warning: "attention", informational: "off" };
+
+/** Every row says what stops working and who can fix it. Something nobody has set up yet is "not set up", not a fault. */
+function setupItems(data: ReadinessData): StatusItem[] {
+  const { ghl, smtp, env, sendingIdentities: senders } = data;
+  const missing = ghl.workflowReadiness?.missingSupported.length ?? 0;
+  const lookups = LOOKUPS.filter((key) => env[key]).length;
+  const ghlLink = { href: "/dashboard/ghl-integration?tab=settings", linkLabel: "Open GoHighLevel settings" };
+  return [
+    ghl.status === "ok" ? { id: "ghl", label: "GoHighLevel", tone: "ok", status: "connected" }
+      : ghl.status === "expired" ? { id: "ghl", label: "GoHighLevel", tone: "attention", status: "access has expired", text: "Calls, texts and replies are not reaching the CRM. Ask your developer to renew the access.", ...ghlLink }
+      : { id: "ghl", label: "GoHighLevel", tone: "off", status: "not connected", text: "Calls, texts and replies stay in GoHighLevel. Ask your developer to connect it.", ...ghlLink },
+    ...(ghl.configured && !env.ghlWebhookSecret ? [{ id: "ghl-check", label: "Messages from GoHighLevel", tone: "attention", status: "not checked for forgery", text: "Ask your developer to add the GoHighLevel webhook secret." } as StatusItem] : []),
+    !ghl.workflowReadiness ? { id: "handoffs", label: "GoHighLevel workflows", tone: "unknown", status: "could not be checked", text: "Refresh to try again." }
+      : missing ? { id: "handoffs", label: "GoHighLevel workflows", tone: ghl.configured ? "attention" : "off", status: `${missing} of ${ghl.workflowReadiness.supportedTotal} have no ID`, text: "Those follow-ups are skipped. Sequences are not affected.", href: "/dashboard/ghl-workflow-ids", linkLabel: "Add workflow IDs" }
+      : { id: "handoffs", label: "GoHighLevel workflows", tone: "ok", status: "all have an ID" },
+    smtp.configured ? { id: "email", label: "Email from the CRM", tone: "ok", status: "set up" }
+      : smtp.host ? { id: "email", label: "Email from the CRM", tone: "attention", status: "password missing", text: "Proposals, welcome emails and alerts are not being sent. Ask your developer to add the email password." }
+      : { id: "email", label: "Email from the CRM", tone: "off", status: "not set up", text: "Proposals, welcome emails and alerts depend on GoHighLevel alone. Ask your developer to add an email account." },
+    senders.activeCount === null ? { id: "senders", label: "Outreach senders", tone: "unknown", status: "could not be read", text: "Refresh to try again." }
+      : senders.activeCount >= 3 ? { id: "senders", label: "Outreach senders", tone: "ok", status: plural(senders.activeCount, "address", "addresses") }
+      : { id: "senders", label: "Outreach senders", tone: senders.activeCount ? "attention" : "off", status: senders.activeCount ? `${plural(senders.activeCount, "address", "addresses")} ready` : "none ready", text: "Three or more keep each address under its daily limit.", href: "/dashboard/admin-hub?tab=integrations", linkLabel: "Open integrations" },
+    data.openai.configured ? { id: "ai", label: "AI", tone: "ok", status: "set up" } : { id: "ai", label: "AI", tone: "off", status: "not set up", text: "Suggestions, reply sorting and written proposals are not available. Ask your developer to add an AI key." },
+    data.redis.real ? { id: "jobs", label: "Background work", tone: "ok", status: "set up" } : { id: "jobs", label: "Background work", tone: "off", status: "not set up", text: "Imports, sequences and reminders do not run by themselves. Ask your developer to connect the job service." },
+    env.adminEmail ? { id: "digest", label: "Daily and weekly summary emails", tone: "ok", status: "have a recipient" } : { id: "digest", label: "Daily and weekly summary emails", tone: "off", status: "no recipient", text: "Nobody receives them. Tell your developer who should." },
+    { id: "lookups", label: "Business lookups", tone: lookups === LOOKUPS.length ? "ok" : "off", status: `${lookups} of ${LOOKUPS.length} services set up`, text: lookups ? undefined : "New businesses are not found or filled in automatically." },
+  ];
 }
 
-function StatusBadge({ status }: { status: "ok" | "warning" | "error" }) {
-  if (status === "ok") return <Badge className="bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300">Connected</Badge>;
-  if (status === "warning") return <Badge className="bg-yellow-100 text-yellow-800 dark:bg-yellow-900/40 dark:text-yellow-300">Warning</Badge>;
-  return <Badge variant="destructive">Not Configured</Badge>;
+function setupHeadline(items: StatusItem[]): string {
+  if (items.some((item) => item.tone === "attention" || item.tone === "unknown")) return statusHeadline(items);
+  const off = items.filter((item) => item.tone === "off").length;
+  return off ? `${plural(off, "part")} of the CRM ${off === 1 ? "is" : "are"} not set up yet` : "Everything is set up";
 }
 
-function FlagRow({ label, enabled }: { label: string; enabled: boolean }) {
-  return (
-    <div className="flex items-center justify-between py-1.5">
-      <span className="text-sm text-muted-foreground">{label}</span>
-      {enabled
-        ? <Badge className="bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300 text-xs">Enabled</Badge>
-        : <Badge variant="outline" className="text-xs text-muted-foreground">Disabled</Badge>}
-    </div>
-  );
-}
-
-function EnvRow({ label, present }: { label: string; present: boolean }) {
-  return (
-    <div className="flex items-center gap-2 py-1">
-      <StatusIcon ok={present} />
-      <span className="text-sm font-mono">{label}</span>
-      {!present && <span className="text-xs text-muted-foreground ml-auto">Not set</span>}
-    </div>
-  );
-}
-
-function GoNoGoBadge({ status }: { status: "go" | "no_go" | "blocked" | "warning" }) {
-  if (status === "go")
-    return <Badge className="bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300 font-mono text-xs">✅ GO</Badge>;
-  if (status === "blocked")
-    return <Badge className="bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400 font-mono text-xs">🚫 BLOCKED</Badge>;
-  if (status === "warning")
-    return <Badge className="bg-yellow-100 text-yellow-800 dark:bg-yellow-900/40 dark:text-yellow-300 font-mono text-xs">⚠️ REVIEW</Badge>;
-  return <Badge variant="destructive" className="font-mono text-xs">❌ NO-GO</Badge>;
-}
-
-function SeverityBadge({ severity }: { severity: "blocker" | "warning" | "informational" }) {
-  if (severity === "blocker")
-    return <Badge variant="destructive" className="text-xs shrink-0">Blocker</Badge>;
-  if (severity === "warning")
-    return <Badge className="bg-yellow-100 text-yellow-800 dark:bg-yellow-900/40 dark:text-yellow-300 text-xs shrink-0">Warning</Badge>;
-  return <Badge variant="outline" className="text-xs shrink-0 text-muted-foreground">Info</Badge>;
-}
-
-function TestResultRow({ r }: { r: TestEmailResult }) {
-  return (
-    <div className={`flex items-start gap-3 rounded-md px-3 py-2 text-sm ${
-      r.status === "sent" ? "bg-green-50 dark:bg-green-950/20"
-        : r.status === "failed" ? "bg-red-50 dark:bg-red-950/20"
-        : "bg-muted/40"
-    }`}>
-      {r.status === "sent"
-        ? <CheckCircle2 className="w-4 h-4 text-green-500 shrink-0 mt-0.5" />
-        : r.status === "failed"
-        ? <XCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
-        : <AlertTriangle className="w-4 h-4 text-yellow-500 shrink-0 mt-0.5" />}
-      <div className="min-w-0 flex-1">
-        <p className="font-medium truncate">{r.sequenceName} — Step {r.stepOrder}</p>
-        <p className="text-xs text-muted-foreground truncate">{r.subject}</p>
-        <p className="text-xs text-muted-foreground mt-0.5">{r.detail}</p>
-      </div>
-      <div className="text-right shrink-0">
-        <Badge variant="outline" className="text-xs">{r.route}</Badge>
-      </div>
-    </div>
-  );
+function TechnicalList({ data }: { data: ReadinessData }) {
+  const flags: Array<[string, boolean]> = [["Outreach", data.sdr.sdrEnabled], ["Automatic outreach planning", data.sdr.orchestratorEnabled], ["Older outreach tool", data.sdr.legacyOutreachEnabled], ["AI phone calls", data.sdr.voiceAiEnabled], ["Text messages", data.sdr.smsEnabled], ["Nightly search for new businesses", data.sdr.nightlyDiscoveryEnabled]];
+  return <div className="space-y-4 text-sm">
+    <div data-testid="card-sdr-flags"><p className="font-medium">Switched on by your developer</p><ul>{flags.map(([label, on]) => <li key={label} className="flex justify-between gap-4"><span>{label}</span><span className="text-muted-foreground">{on ? "On" : "Off"}</span></li>)}</ul></div>
+    {data.actions.length > 0 && <div><p className="font-medium">For your developer</p><ul className="list-disc space-y-1 pl-5 text-muted-foreground">{data.actions.map((action, i) => <li key={i} className="break-words" data-testid={`action-item-${i}`}>{action}</li>)}</ul></div>}
+    <div><p className="font-medium">Settings found</p><ul className="grid gap-x-8 sm:grid-cols-2">{Object.entries(data.env).map(([key, found]) => <li key={key} className="flex justify-between gap-4"><span className="break-all">{key}</span><span className="text-muted-foreground">{found ? "Yes" : "No"}</span></li>)}</ul></div>
+    <p className="text-muted-foreground">Email account: {data.smtp.host ? `${data.smtp.host}, port ${data.smtp.port}` : "none"}. GoHighLevel account: {data.ghl.locationName ?? "none"}.</p>
+  </div>;
 }
 
 export default function SystemReadiness() {
-  const queryClient = useQueryClient();
-  const { data, isLoading, refetch, isFetching } = useQuery<ReadinessData>({
-    queryKey: ["/api/admin/system-readiness"],
-    refetchInterval: 30_000,
-    staleTime: 25_000,
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
+  const readiness = useCrmQuery<ReadinessData>({ queryKey: ["/api/admin/system-readiness"], refetchInterval: 30_000, staleTime: 25_000 });
+  const report = useCrmQuery<GoNoGoReport>({ queryKey: ["/api/wizard/gonogo-report"], staleTime: 60_000 });
+  const [asking, setAsking] = useState(false);
+  const [problem, setProblem] = useState("");
+
+  const testEmails = useMutation({
+    mutationFn: async () => (await apiRequest("POST", "/api/wizard/test-sequence-emails", {})).json() as Promise<TestEmailsResponse>,
+    onSuccess: () => { setAsking(false); void report.refetch(); },
+    onError: (error: Error) => setProblem(requestProblem(error, "The test emails were not sent. Try again.")),
+  });
+  const flow = useMutation({
+    mutationFn: async () => (await apiRequest("POST", "/api/wizard/flow-audit", {})).json() as Promise<FlowAuditResponse>,
+    onSuccess: () => void report.refetch(),
   });
 
-  const { data: goNoGo, refetch: refetchGoNoGo } = useQuery<GoNoGoReport>({
-    queryKey: ["/api/wizard/gonogo-report"],
-    staleTime: 60_000,
-  });
-
-  const [testEmailsResult, setTestEmailsResult] = useState<TestEmailsResponse | null>(null);
-  const [showAllResults, setShowAllResults] = useState(false);
-  const [flowAuditResult, setFlowAuditResult] = useState<FlowAuditResponse | null>(null);
-
-  const testEmailsMutation = useMutation({
-    mutationFn: async () => {
-      const res = await apiRequest("POST", "/api/wizard/test-sequence-emails", {});
-      return res.json() as Promise<TestEmailsResponse>;
-    },
-    onSuccess: (data) => {
-      setTestEmailsResult(data);
-      refetchGoNoGo();
-    },
-  });
-
-  const flowAuditMutation = useMutation({
-    mutationFn: async () => {
-      const res = await apiRequest("POST", "/api/wizard/flow-audit", {});
-      return res.json() as Promise<FlowAuditResponse>;
-    },
-    onSuccess: (data) => {
-      setFlowAuditResult(data);
-      refetchGoNoGo();
-    },
-  });
-
-  const ghlStatus = data?.ghl.status === "ok" ? "ok" : data?.ghl.status === "expired" ? "warning" : "error";
-  const smtpStatus = data?.smtp.configured ? "ok" : data?.smtp.host ? "warning" : "error";
-
-  const displayedResults = showAllResults ? (testEmailsResult?.results ?? []) : (testEmailsResult?.results ?? []).slice(0, 5);
-
+  const { data } = readiness;
+  const items = data ? setupItems(data) : [];
   return (
-    <div className="space-y-6 pb-12">
-      <PageHeader
-        title="System Readiness"
-        subtitle="Configuration and observed runtime status. Worker selection, pause controls and completed work are separate facts."
-        actions={
-          <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching} data-testid="button-refresh-readiness">
-            <RefreshCw className={`w-4 h-4 mr-2 ${isFetching ? "animate-spin" : ""}`} />
-            Refresh
-          </Button>
-        }
-      />
+    <div className="space-y-6">
+      <CrmPageHeader title="System readiness" description="What is set up, what is missing, and what that stops."
+        secondaryActions={<Button variant="outline" onClick={() => { void readiness.refetch(); void report.refetch(); }} disabled={readiness.isFetching} data-testid="button-refresh-readiness">{readiness.isFetching ? "Checking…" : "Check again"}</Button>} />
 
-      {isLoading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <Card key={i} className="animate-pulse">
-              <CardContent className="h-32" />
-            </Card>
-          ))}
-        </div>
-      ) : data ? (
-        <>
-          {/* Overall Banner */}
-          <div
-            data-testid="banner-overall-health"
-            className={`flex items-center gap-4 rounded-lg border px-5 py-4 ${
-              data.overallHealthy
-                ? "bg-green-50 border-green-200 dark:bg-green-950/30 dark:border-green-800"
-                : data.criticalIssues > 0
-                ? "bg-red-50 border-red-200 dark:bg-red-950/30 dark:border-red-800"
-                : "bg-yellow-50 border-yellow-200 dark:bg-yellow-950/30 dark:border-yellow-800"
-            }`}
-          >
-            {data.overallHealthy ? (
-              <CheckCircle2 className="w-7 h-7 text-green-600 shrink-0" />
-            ) : data.criticalIssues > 0 ? (
-              <XCircle className="w-7 h-7 text-red-600 shrink-0" />
-            ) : (
-              <AlertTriangle className="w-7 h-7 text-yellow-600 shrink-0" />
-            )}
-            <div>
-              <p className="font-semibold text-sm">
-                {data.overallHealthy
-                  ? "Readiness checks passed. Review worker observations and outbound permission separately."
-                  : data.criticalIssues > 0
-                  ? `${data.criticalIssues} critical issue${data.criticalIssues > 1 ? "s" : ""}. See the details below.`
-                  : `${data.actions.length} action item${data.actions.length > 1 ? "s" : ""} — system is partially configured.`}
-              </p>
-              <p className="text-xs text-muted-foreground mt-0.5">Auto-refreshes every 30 seconds</p>
+      {readiness.isLoading ? <CrmDataState state="loading" message="Checking what is set up…" />
+        : !data ? <CrmDataState state="unavailable" message="Setup could not be checked. Try again." onRetry={() => void readiness.refetch()} />
+        : <StatusSummary testId="banner-overall-health" label="What is set up" items={items} headline={setupHeadline(items)} />}
+
+      <section className="space-y-2" aria-labelledby="background-jobs-heading" data-testid="card-redis-status">
+        <h2 id="background-jobs-heading" className="text-lg font-semibold">Background jobs</h2>
+        <WorkerRuntimeSummary />
+      </section>
+
+      <section className="space-y-2" aria-labelledby="sending-checks" data-testid="card-gonogo-report">
+        <h2 id="sending-checks" className="text-lg font-semibold">Before messages go out</h2>
+        {report.isLoading ? <CrmDataState state="loading" message="Checking…" />
+          : !report.data ? <CrmDataState state="unavailable" message="These checks could not be read. Try again." onRetry={() => void report.refetch()} />
+          : <StatusSummary label="Before messages go out" note={`Checked ${formatBusinessDateTime(report.data.generatedAt)}.`} items={report.data.gates.map((gate) => ({ id: gate.gate, label: gate.gate, ...GATE[gate.status], text: gate.notes }))} />}
+      </section>
+
+      {isAdmin && <section className="space-y-3" aria-labelledby="try-it">
+        <h2 id="try-it" className="text-lg font-semibold">Try it out</h2>
+        <div className="divide-y rounded-lg border bg-card text-sm">
+          <div className="space-y-3 p-4" data-testid="card-flow-audit">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0 flex-1 basis-60"><h3 className="font-medium">Follow a lead through the CRM</h3><p className="text-muted-foreground">Looks at past activity to see whether each step, from website form to reply, has ever worked. Nothing is sent.{report.data?.lastFlowAuditAt && ` Last done ${formatBusinessDateTime(report.data.lastFlowAuditAt)}.`}</p></div>
+              <Button variant="outline" className="min-h-11" onClick={() => flow.mutate()} disabled={flow.isPending} data-testid="button-run-flow-audit">{flow.isPending ? "Checking…" : "Check the steps"}</Button>
             </div>
+            {flow.isError && <p role="alert" className="text-destructive">{requestProblem(flow.error, "The steps could not be checked. Try again.")}</p>}
+            {flow.data && <StatusSummary label="Lead steps" note={`Checked ${formatBusinessDateTime(flow.data.ranAt)}.`} items={[
+              ...flow.data.pipelineStages.map((s): StatusItem => ({ id: s.stage, label: s.stage, tone: s.found ? "ok" : SEEN[s.severity], status: s.found ? `last seen ${formatBusinessDateTime(s.lastSeenAt)}` : "not seen yet", text: s.found ? undefined : s.note })),
+              ...flow.data.additionalChecks.map((c): StatusItem => ({ id: c.check, label: c.check, tone: c.ok ? "ok" : SEEN[c.severity], status: c.ok ? "yes" : "no", text: c.note })),
+            ]} />}
           </div>
-
-          {/* Action Items */}
-          {data.actions.length > 0 && (
-            <Card className="border-orange-200 dark:border-orange-800">
-              <CardHeader className="pb-3">
-                <CardTitle className="text-base flex items-center gap-2">
-                  <ShieldAlert className="w-4 h-4 text-orange-500" />
-                  Action Items ({data.actions.length})
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2">
-                {data.actions.map((action, i) => {
-                  const isCritical = action.toLowerCase().includes("silently failing") || action.toLowerCase().includes("fail") || action.toLowerCase().includes("security");
-                  return (
-                    <div key={i} data-testid={`action-item-${i}`} className={`flex items-start gap-3 rounded-md px-3 py-2 ${isCritical ? "bg-red-50 dark:bg-red-950/20" : "bg-yellow-50 dark:bg-yellow-950/20"}`}>
-                      {isCritical
-                        ? <XCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
-                        : <AlertTriangle className="w-4 h-4 text-yellow-500 shrink-0 mt-0.5" />}
-                      <p className="text-sm">{action}</p>
-                    </div>
-                  );
-                })}
-              </CardContent>
-            </Card>
-          )}
-
-          {/* Integration Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-
-            {/* GHL */}
-            <Card data-testid="card-ghl-status">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Zap className="w-4 h-4 text-primary" />
-                    GoHighLevel CRM
-                  </div>
-                  <StatusBadge status={ghlStatus} />
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2 text-sm">
-                <div className="flex items-center gap-2">
-                  <StatusIcon ok={data.ghl.configured} />
-                  <span>Integration Token</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <StatusIcon ok={data.env.ghlLocationId} />
-                  <span>Location ID</span>
-                </div>
-                {data.ghl.locationName && (
-                  <p className="text-xs text-muted-foreground pl-7">📍 {data.ghl.locationName}</p>
-                )}
-                <Separator />
-                {data.ghl.workflowReadiness ? (
-                  <>
-                    <div className="flex items-center justify-between">
-                      <span className="text-muted-foreground">Supported handoff workflow IDs</span>
-                      <span className={`font-mono font-semibold text-xs ${data.ghl.workflowReadiness.needsAttention ? "text-amber-600 dark:text-amber-400" : "text-green-600"}`}>
-                        {data.ghl.workflowReadiness.supportedConfigured}/{data.ghl.workflowReadiness.supportedTotal}
-                      </span>
-                    </div>
-                    {data.ghl.workflowReadiness.missingSupported.map(m => (
-                      <p key={m.id} className="text-xs text-amber-700 dark:text-amber-400">{m.id}: {m.effect}</p>
-                    ))}
-                    <p className="text-xs text-muted-foreground">
-                      Reference-only workflow IDs: {data.ghl.workflowReadiness.referenceOnlyConfigured}/{data.ghl.workflowReadiness.referenceOnlyTotal} saved.
-                      These do not affect readiness or sequence sending.
-                    </p>
-                  </>
-                ) : (
-                  <p className="text-xs text-muted-foreground">Workflow ID readiness unavailable.</p>
-                )}
-                <div className="flex items-center gap-2">
-                  <StatusIcon ok={data.env.ghlWebhookSecret} />
-                  <span>Webhook Secret</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <StatusIcon ok={data.env.ghlBookingLink} warn={!data.env.ghlBookingLink} />
-                  <span>Default Booking Link</span>
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* SMTP */}
-            <Card data-testid="card-smtp-status">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Mail className="w-4 h-4 text-primary" />
-                    SMTP Email Fallback
-                  </div>
-                  <StatusBadge status={smtpStatus} />
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2 text-sm">
-                <div className="flex items-center gap-2">
-                  <StatusIcon ok={data.env.smtpHost} />
-                  <span>SMTP_HOST</span>
-                  {data.smtp.host && <span className="text-xs text-muted-foreground ml-auto font-mono">{data.smtp.host}:{data.smtp.port}</span>}
-                </div>
-                <div className="flex items-center gap-2">
-                  <StatusIcon ok={data.env.smtpUser} />
-                  <span>SMTP_USER</span>
-                  {data.smtp.user && <span className="text-xs text-muted-foreground ml-auto font-mono truncate max-w-[120px]">{data.smtp.user}</span>}
-                </div>
-                <div className="flex items-center gap-2">
-                  <StatusIcon ok={data.env.smtpPass} />
-                  <span>SMTP_PASS</span>
-                  {!data.env.smtpPass && <span className="text-xs text-red-600 dark:text-red-400 ml-auto">Required for delivery</span>}
-                </div>
-                {!data.smtp.configured && (
-                  <>
-                    <Separator />
-                    <p className="text-xs text-red-600 dark:text-red-400">
-                      Without SMTP, transactional emails (proposals, merchant welcome, rep alerts, digests) rely solely on GHL and will silently fail when GHL is down.
-                    </p>
-                  </>
-                )}
-              </CardContent>
-            </Card>
-
-            {/* OpenAI */}
-            <Card data-testid="card-openai-status">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Brain className="w-4 h-4 text-primary" />
-                    OpenAI / AI Engine
-                  </div>
-                  <StatusBadge status={data.openai.configured ? "ok" : "error"} />
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2 text-sm">
-                <div className="flex items-center gap-2">
-                  <StatusIcon ok={data.openai.configured} />
-                  <span>AI_INTEGRATIONS_OPENAI_API_KEY</span>
-                </div>
-                {!data.openai.configured && (
-                  <p className="text-xs text-red-600 dark:text-red-400">
-                    AI enrichment, intent classification, deal blueprints, and proposal generation will all fail without this key.
-                  </p>
-                )}
-                {data.openai.configured && (
-                  <p className="text-xs text-muted-foreground">
-                    Powers: enrichment, reply classification, blueprints, proposals, conversation AI, campaign content.
-                  </p>
-                )}
-              </CardContent>
-            </Card>
-
-            {/* Redis / Queue */}
-            <Card data-testid="card-redis-status">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Database className="w-4 h-4 text-primary" />
-                    Redis / Job Queue
-                  </div>
-                  <Badge variant="outline">{data.redis.real?"Configured":"Not configured"}</Badge>
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2 text-sm">
-                <div className="flex items-center gap-2">
-                  <StatusIcon ok={data.redis.real} warn={!data.redis.real} />
-                  <span>REDIS_URL</span>
-                </div>
-                {!data.redis.real ? (
-                  <p className="text-xs text-yellow-600 dark:text-yellow-400">
-                    REDIS_URL is not configured. BullMQ queues are unavailable; no in-memory queue is used.
-                  </p>
-                ) : (
-                  <p className="text-xs text-muted-foreground">
-                    Redis configuration is not proof of worker activity.
-                  </p>
-                )}
-              <WorkerRuntimeSummary />
-              </CardContent>
-            </Card>
-
-            {/* SDR Feature Flags */}
-            <Card data-testid="card-sdr-flags">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium flex items-center gap-2">
-                  <Bot className="w-4 h-4 text-primary" />
-                  SDR Feature Flags
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <FlagRow label="SDR Pipeline" enabled={data.sdr.sdrEnabled} />
-                <FlagRow label="Orchestrator" enabled={data.sdr.orchestratorEnabled} />
-                <FlagRow label="Legacy Outreach" enabled={data.sdr.legacyOutreachEnabled} />
-                <FlagRow label="Voice AI" enabled={data.sdr.voiceAiEnabled} />
-                <FlagRow label="SMS" enabled={data.sdr.smsEnabled} />
-                <FlagRow label="Nightly Discovery" enabled={data.sdr.nightlyDiscoveryEnabled} />
-                <Separator className="my-2" />
-                <p className="text-xs text-muted-foreground">Manage flags in the Activation Panel</p>
-              </CardContent>
-            </Card>
-
-            {/* Sending Identities */}
-            <Card data-testid="card-sending-identities">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Send className="w-4 h-4 text-primary" />
-                    Sending Identities
-                  </div>
-                  {data.sendingIdentities.activeCount===null?<Badge variant="outline">Unavailable</Badge>:<StatusBadge status={data.sendingIdentities.activeCount >= 3 ? "ok" : data.sendingIdentities.activeCount > 0 ? "warning" : "error"} />}
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2 text-sm">
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Usable identities</span>
-                  <span className={`font-mono font-semibold ${(data.sendingIdentities.activeCount??0) >= 3 ? "text-green-600" : "text-yellow-600"}`}>
-                    {data.sendingIdentities.activeCount??"Unavailable"}
-                  </span>
-                </div>
-                {data.sendingIdentities.activeCount===null?<p role="status">Sender identities unavailable. Retry readiness before making a decision.</p>:data.sendingIdentities.activeCount < 3 ? (
-                  <p className="text-xs text-yellow-600 dark:text-yellow-400">
-                    Recommend 3+ for inbox rotation and deliverability protection. Add identities in Email Health.
-                  </p>
-                ) : (
-                  <p className="text-xs text-muted-foreground">
-                    Usable identities configured. Sending still depends on pause, capacity and current channel authority.
-                  </p>
-                )}
-                <div className="flex items-center gap-2">
-                  <StatusIcon ok={data.env.adminEmail} />
-                  <span>ADMIN_DIGEST_EMAIL</span>
-                </div>
-              </CardContent>
-            </Card>
-
+          <div className="space-y-3 p-4" data-testid="card-internal-test-emails">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0 flex-1 basis-60"><h3 className="font-medium">Send test emails to your own team</h3><p className="text-muted-foreground">Sends one test copy of every email in your active sequences to the company test inbox. No customer receives anything.{report.data?.lastInternalTestEmailsAt && ` Last done ${formatBusinessDateTime(report.data.lastInternalTestEmailsAt)}.`}</p></div>
+              <Button variant="outline" className="min-h-11" onClick={() => { setProblem(""); setAsking(true); }} data-testid="button-send-test-emails">Send test emails</Button>
+            </div>
+            {testEmails.data && <div className="space-y-2" role="status">
+              <p className="font-medium">{testEmails.data.summary.total === 0 ? "No emails to test. Turn on a sequence that has an email step first." : [`${testEmails.data.summary.sent} sent to ${testEmails.data.testRecipient}`, testEmails.data.summary.failed && `${testEmails.data.summary.failed} not sent`, testEmails.data.summary.skipped && `${testEmails.data.summary.skipped} skipped`].filter(Boolean).join(", ") + "."}</p>
+              {testEmails.data.results.length > 0 && <TechnicalSection title="Each email"><ul className="space-y-2">{testEmails.data.results.map((r, i) => <li key={i} className="break-words"><span className="font-medium">{r.sequenceName}, step {r.stepOrder}</span>: {r.status === "sent" ? "sent" : r.status === "failed" ? "not sent" : "skipped"}{r.status !== "sent" && `. ${r.detail}`}</li>)}</ul></TechnicalSection>}
+            </div>}
           </div>
+        </div>
+      </section>}
 
-          {/* Enrichment APIs */}
-          <Card data-testid="card-enrichment-apis">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm font-medium flex items-center gap-2">
-                <Server className="w-4 h-4 text-primary" />
-                Enrichment & Discovery APIs
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="grid grid-cols-1 sm:grid-cols-2 gap-x-8">
-              <EnvRow label="SERPER_API_KEY" present={data.env.serperApiKey} />
-              <EnvRow label="APOLLO_API_KEY" present={data.env.apolloApiKey} />
-              <EnvRow label="APIFY_API_TOKEN" present={data.env.apifyToken} />
-              <EnvRow label="OUTSCRAPER_API_KEY" present={data.env.outscraperKey} />
-              <EnvRow label="APP_URL" present={data.env.appUrl} />
-              <EnvRow label="NMI_SECURITY_KEY" present={data.env.nmiKey} />
-            </CardContent>
-          </Card>
+      {data && <TechnicalSection testId="readiness-technical"><TechnicalList data={data} /></TechnicalSection>}
 
-          {/* ── Internal Test Email Sends ─────────────────────────────────────── */}
-          <Card data-testid="card-internal-test-emails">
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <FlaskConical className="w-4 h-4 text-primary" />
-                  Internal Test Email Sends
-                </div>
-                <Button
-                  size="sm"
-                  onClick={() => testEmailsMutation.mutate()}
-                  disabled={testEmailsMutation.isPending}
-                  data-testid="button-send-test-emails"
-                >
-                  {testEmailsMutation.isPending
-                    ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Sending…</>
-                    : <><Send className="w-4 h-4 mr-2" />Send Internal Test Emails</>}
-                </Button>
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="rounded-md bg-muted/50 px-4 py-3 text-sm space-y-1">
-                <p className="font-medium">What this does</p>
-                <p className="text-muted-foreground text-xs">
-                  Renders and sends a <code className="text-xs bg-muted px-1 rounded">[TEST]</code>-labeled email for every email step across all active sequences.
-                  All sends go to <strong>scott@libertybancard.com only</strong> — no prospects receive anything.
-                  SMS stays closed. Each test email includes the cadence name, step number, route used, sender policy applied, and the current outboundGlobalPaused status.
-                </p>
-              </div>
-
-              {testEmailsMutation.isError && (
-                <div className="flex items-center gap-2 text-sm text-red-600 bg-red-50 dark:bg-red-950/20 rounded-md px-3 py-2">
-                  <XCircle className="w-4 h-4 shrink-0" />
-                  <span>{humanErrorMessage(testEmailsMutation.error, "The test emails were not sent.")}</span>
-                </div>
-              )}
-
-              {testEmailsResult && (
-                <div className="space-y-3">
-                  {/* Summary bar */}
-                  <div className="flex flex-wrap gap-3 text-sm">
-                    <div className="flex items-center gap-1.5">
-                      <Mail className="w-4 h-4 text-muted-foreground" />
-                      <span className="font-medium">{testEmailsResult.summary.total}</span>
-                      <span className="text-muted-foreground">steps across {testEmailsResult.activeSequences} active sequences</span>
-                    </div>
-                    <Badge className="bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300">
-                      {testEmailsResult.summary.sent} sent
-                    </Badge>
-                    {testEmailsResult.summary.failed > 0 && (
-                      <Badge variant="destructive">{testEmailsResult.summary.failed} failed</Badge>
-                    )}
-                    {testEmailsResult.summary.skipped > 0 && (
-                      <Badge variant="outline" className="text-muted-foreground">{testEmailsResult.summary.skipped} skipped</Badge>
-                    )}
-                    <Badge variant="outline" className="font-mono text-xs">via {testEmailsResult.route}</Badge>
-                    <Badge variant="outline" className={`font-mono text-xs ${testEmailsResult.outboundGlobalPaused ? "text-green-700" : "text-red-700"}`}>
-                      outboundGlobalPaused: {String(testEmailsResult.outboundGlobalPaused)}
-                    </Badge>
-                  </div>
-
-                  <p className="text-xs text-muted-foreground">
-                    <strong>Recipient:</strong> {testEmailsResult.testRecipient}
-                  </p>
-
-                  {testEmailsResult.results.length === 0 ? (
-                    <p className="text-sm text-muted-foreground italic">No active sequences with email steps found. Activate a sequence first.</p>
-                  ) : (
-                    <div className="space-y-1.5">
-                      {displayedResults.map((r, i) => <TestResultRow key={i} r={r} />)}
-                      {testEmailsResult.results.length > 5 && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="w-full text-muted-foreground"
-                          onClick={() => setShowAllResults(v => !v)}
-                        >
-                          {showAllResults
-                            ? <><ChevronUp className="w-4 h-4 mr-1" />Show fewer</>
-                            : <><ChevronDown className="w-4 h-4 mr-1" />Show all {testEmailsResult.results.length} results</>}
-                        </Button>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {!testEmailsResult && !testEmailsMutation.isPending && (
-                <p className="text-sm text-muted-foreground italic">
-                  No test run yet. Click "Send Internal Test Emails" to begin the internal audit send.
-                </p>
-              )}
-            </CardContent>
-          </Card>
-
-          {/* ── End-to-End Flow Audit ──────────────────────────────────────────── */}
-          <Card data-testid="card-flow-audit">
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Activity className="w-4 h-4 text-primary" />
-                  End-to-End Flow Audit
-                </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => flowAuditMutation.mutate()}
-                  disabled={flowAuditMutation.isPending}
-                  data-testid="button-run-flow-audit"
-                >
-                  {flowAuditMutation.isPending
-                    ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Auditing…</>
-                    : <><ClipboardList className="w-4 h-4 mr-2" />Run Flow Audit</>}
-                </Button>
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <p className="text-xs text-muted-foreground">
-                Inspects audit log records at every pipeline stage: inbound form → contact created → GHL sync → sequence eligibility → send gate → email dispatch → reply/bounce handling.
-                Reports gaps as <strong>Blocker</strong>, <strong>Warning</strong>, or <strong>Info</strong>.
-              </p>
-
-              {flowAuditMutation.isError && (
-                <div className="flex items-center gap-2 text-sm text-red-600 bg-red-50 dark:bg-red-950/20 rounded-md px-3 py-2">
-                  <XCircle className="w-4 h-4 shrink-0" />
-                  <span>{humanErrorMessage(flowAuditMutation.error, "The audit did not run.")}</span>
-                </div>
-              )}
-
-              {flowAuditResult && (
-                <div className="space-y-3">
-                  {/* Summary */}
-                  <div className="flex flex-wrap gap-3 items-center text-sm">
-                    <div className="flex items-center gap-1.5">
-                      <Clock className="w-4 h-4 text-muted-foreground" />
-                      <span className="text-muted-foreground text-xs">{new Date(flowAuditResult.ranAt).toLocaleString()}</span>
-                    </div>
-                    {flowAuditResult.blockers > 0
-                      ? <Badge variant="destructive">{flowAuditResult.blockers} blocker{flowAuditResult.blockers > 1 ? "s" : ""}</Badge>
-                      : <Badge className="bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300">No blockers</Badge>}
-                    {flowAuditResult.warnings > 0 && (
-                      <Badge className="bg-yellow-100 text-yellow-800 dark:bg-yellow-900/40 dark:text-yellow-300">
-                        {flowAuditResult.warnings} warning{flowAuditResult.warnings > 1 ? "s" : ""}
-                      </Badge>
-                    )}
-                  </div>
-
-                  {/* Pipeline stages */}
-                  <div className="space-y-1">
-                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-2">Pipeline Stages</p>
-                    {flowAuditResult.pipelineStages.map((s, i) => (
-                      <div key={i} className={`flex items-start gap-3 rounded-md px-3 py-2 text-sm ${
-                        s.found ? "bg-green-50 dark:bg-green-950/20"
-                          : s.severity === "blocker" ? "bg-red-50 dark:bg-red-950/20"
-                          : s.severity === "warning" ? "bg-yellow-50 dark:bg-yellow-950/20"
-                          : "bg-muted/40"
-                      }`}>
-                        {s.found
-                          ? <CheckCircle2 className="w-4 h-4 text-green-500 shrink-0 mt-0.5" />
-                          : s.severity === "blocker"
-                          ? <XCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
-                          : s.severity === "warning"
-                          ? <AlertTriangle className="w-4 h-4 text-yellow-500 shrink-0 mt-0.5" />
-                          : <AlertTriangle className="w-4 h-4 text-muted-foreground shrink-0 mt-0.5" />}
-                        <div className="flex-1 min-w-0">
-                          <p className="font-medium">{s.stage}</p>
-                          <p className="text-xs text-muted-foreground">{s.note}</p>
-                        </div>
-                        {!s.found && <SeverityBadge severity={s.severity} />}
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Additional checks */}
-                  <div className="space-y-1">
-                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-2">System Checks</p>
-                    {flowAuditResult.additionalChecks.map((c, i) => (
-                      <div key={i} className={`flex items-start gap-3 rounded-md px-3 py-2 text-sm ${
-                        c.ok ? "bg-green-50 dark:bg-green-950/20"
-                          : c.severity === "blocker" ? "bg-red-50 dark:bg-red-950/20"
-                          : c.severity === "warning" ? "bg-yellow-50 dark:bg-yellow-950/20"
-                          : "bg-muted/40"
-                      }`}>
-                        {c.ok
-                          ? <CheckCircle2 className="w-4 h-4 text-green-500 shrink-0 mt-0.5" />
-                          : c.severity === "blocker"
-                          ? <XCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
-                          : <AlertTriangle className="w-4 h-4 text-yellow-500 shrink-0 mt-0.5" />}
-                        <div className="flex-1 min-w-0">
-                          <p className="font-medium">{c.check}</p>
-                          <p className="text-xs text-muted-foreground">{c.note}</p>
-                        </div>
-                        {!c.ok && <SeverityBadge severity={c.severity} />}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {!flowAuditResult && !flowAuditMutation.isPending && (
-                <p className="text-sm text-muted-foreground italic">
-                  No audit run yet. Click "Run Flow Audit" to inspect the full pipeline log trail.
-                </p>
-              )}
-            </CardContent>
-          </Card>
-
-          {/* ── Go/No-Go Report ───────────────────────────────────────────────── */}
-          <Card data-testid="card-gonogo-report">
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <ClipboardList className="w-4 h-4 text-primary" />
-                  Launch readiness
-                </div>
-                {goNoGo && (
-                  <Badge className={goNoGo.overallGo
-                    ? "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300 font-mono"
-                    : "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300 font-mono"
-                  }>
-                    {goNoGo.overallGo ? "Checks complete" : "Review needed"}
-                  </Badge>
-                )}
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {goNoGo ? (
-                <>
-                  <div className="flex flex-wrap gap-4 text-xs text-muted-foreground">
-                    {goNoGo.lastInternalTestEmailsAt && (
-                      <div className="flex items-center gap-1">
-                        <Clock className="w-3 h-3" />
-                        <span>Last test send: {new Date(goNoGo.lastInternalTestEmailsAt).toLocaleString()}</span>
-                      </div>
-                    )}
-                    {goNoGo.lastFlowAuditAt && (
-                      <div className="flex items-center gap-1">
-                        <Activity className="w-3 h-3" />
-                        <span>Last flow audit: {new Date(goNoGo.lastFlowAuditAt).toLocaleString()}</span>
-                      </div>
-                    )}
-                    <div className="flex items-center gap-1">
-                      <span className="font-semibold text-foreground">Outbound {goNoGo.outboundState ?? (goNoGo.outboundGlobalPaused ? "paused" : "unpaused")}</span>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    {goNoGo.gates.map((gate, i) => (
-                      <div key={i} className={`flex items-start gap-3 rounded-md border px-4 py-3 ${
-                        gate.status === "go" ? "border-green-200 bg-green-50/50 dark:border-green-800 dark:bg-green-950/20"
-                          : gate.status === "blocked" ? "border-gray-200 bg-gray-50/50 dark:border-gray-700 dark:bg-gray-900/20"
-                          : gate.status === "warning" ? "border-yellow-200 bg-yellow-50/50 dark:border-yellow-800 dark:bg-yellow-950/20"
-                          : "border-red-200 bg-red-50/50 dark:border-red-800 dark:bg-red-950/20"
-                      }`}>
-                        <GoNoGoBadge status={gate.status} />
-                        <div className="flex-1 min-w-0">
-                          <p className="font-medium text-sm">{gate.gate}</p>
-                          <p className="text-xs text-muted-foreground mt-0.5">{gate.notes}</p>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  <p className="text-xs text-muted-foreground pt-1">
-                    Checked {new Date(goNoGo.generatedAt).toLocaleString()} · {goNoGo.activeSequences} active sequence{goNoGo.activeSequences !== 1 ? "s" : ""}
-                  </p>
-                </>
-              ) : (
-                <div className="space-y-2 animate-pulse">
-                  {[1, 2, 3, 4, 5].map(i => (
-                    <div key={i} className="h-14 rounded-md bg-muted" />
-                  ))}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        </>
-      ) : (
-        <Card>
-          <CardContent className="py-12 text-center text-muted-foreground">
-            Failed to load system readiness data.
-          </CardContent>
-        </Card>
-      )}
+      <ConfirmDialog open={asking} title="Send test emails?" description={`One test copy of each email in ${report.data ? plural(report.data.activeSequences, "active sequence") : "every active sequence"} goes to the company test inbox. While sending is paused, none go out.`}
+        confirmLabel="Send test emails" busy={testEmails.isPending} problem={problem} onClose={() => setAsking(false)} onConfirm={() => testEmails.mutate()} testId="dialog-test-emails" />
     </div>
   );
 }

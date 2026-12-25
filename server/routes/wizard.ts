@@ -734,7 +734,7 @@ export function registerWizardRoutes(app: Express): void {
 
     const outboundGlobalPaused = !(await authorize({})).allowed;
     if (outboundGlobalPaused || !await canExecute("sequences")) {
-      return res.status(409).json({ ok: false, detail: "Sequence test emails are held by outbound controls." });
+      return res.status(409).json({ ok: false, message: "Sending is paused, so no test emails were sent.", detail: "Sequence test emails are held by outbound controls." });
     }
 
     // Determine send route upfront
@@ -807,7 +807,7 @@ export function registerWizardRoutes(app: Express): void {
         }
 
         if (!(await authorize({})).allowed || !await canExecute("sequences")) {
-          return res.status(409).json({ ok: false, detail: "Outbound controls changed during the test.", results });
+          return res.status(409).json({ ok: false, message: "Sending was paused during the test, so the rest were not sent.", detail: "Outbound controls changed during the test.", results });
         }
 
         try {
@@ -927,21 +927,21 @@ export function registerWizardRoutes(app: Express): void {
 
     const PIPELINE_STAGES: AuditStage[] = [
       // action emitted by: server/services/contact-writer.ts + server/storage/contacts.ts
-      { stage: "Inbound form submission",       description: "Contact created from a public form or import",                  logAction: "contact_created",                            severity: "blocker" },
+      { stage: "New contact arrives",       description: "Contact created from a public form or import",                  logAction: "contact_created",                            severity: "blocker" },
       // action emitted by: server/services/ghl-sync.ts (line 288 — contact upserted successfully)
-      { stage: "GHL sync",                      description: "Contact pushed to GoHighLevel CRM",                             logAction: "ghl_sync_success",                           severity: "warning" },
+      { stage: "Contact copied to GoHighLevel",                      description: "Contact pushed to GoHighLevel CRM",                             logAction: "ghl_sync_success",                           severity: "warning" },
       // action emitted by: server/services/sequence-worker.ts (contactability gate blocks enrollment)
-      { stage: "Sequence eligibility check",    description: "Contactability evaluated before enrollment",                    logAction: "sequence_enrollment_blocked_contactability", severity: "informational" },
+      { stage: "Checked before joining a sequence",    description: "Contactability evaluated before enrollment",                    logAction: "sequence_enrollment_blocked_contactability", severity: "informational" },
       // action emitted by: server/services/sequence-worker.ts (kill-switch gate fires)
-      { stage: "Global pause gate",             description: "outboundGlobalPaused evaluated before every send",              logAction: "sequence_step_skipped_global_pause",          severity: "informational" },
+      { stage: "Held while sending is paused",             description: "outboundGlobalPaused evaluated before every send",              logAction: "sequence_step_skipped_global_pause",          severity: "informational" },
       // action emitted by: server/services/sequence-worker.ts (auto-enrollment from trigger)
-      { stage: "Sequence enrollment",           description: "Contact auto-enrolled in a follow-up sequence",                 logAction: "sequence_auto_enrolled",                     severity: "warning" },
+      { stage: "Added to a sequence",           description: "Contact auto-enrolled in a follow-up sequence",                 logAction: "sequence_auto_enrolled",                     severity: "warning" },
       // action emitted by: server/services/sequence-worker.ts line 1263 (step executed successfully)
-      { stage: "Email step dispatch",           description: "Sequence email step executed and sent",                         logAction: "sequence_step_executed",                     severity: "blocker" },
+      { stage: "Sequence email goes out",           description: "Sequence email step executed and sent",                         logAction: "sequence_step_executed",                     severity: "blocker" },
       // action emitted by: server/services/ghl.ts (inbound webhook processed)
-      { stage: "Reply / bounce webhook",        description: "Inbound message or bounce received and processed",              logAction: "inbound_message_processed",                  severity: "warning" },
+      { stage: "Reply or bounce comes back",        description: "Inbound message or bounce received and processed",              logAction: "inbound_message_processed",                  severity: "warning" },
       // action emitted by: POST /api/wizard/test-sequence-emails in this file
-      { stage: "Internal test email send",      description: "Test emails sent to scott@ via wizard",                         logAction: "internal_test_emails_sent",                  severity: "informational" },
+      { stage: "Test emails sent",      description: "Test emails sent to scott@ via wizard",                         logAction: "internal_test_emails_sent",                  severity: "informational" },
     ];
 
     interface StageResult {
@@ -974,10 +974,10 @@ export function registerWizardRoutes(app: Express): void {
           note: found
             ? `Last recorded: ${lastSeenAt}`
             : ps.severity === "blocker"
-              ? `No audit record found — this stage has never fired or always silently fails`
+              ? "This has never happened, or it fails without saying so. Ask your developer to check it."
               : ps.severity === "warning"
-                ? `No record found — stage may not have run yet or uses a different action key`
-                : `No record yet — expected once the pipeline is active`,
+                ? "This has not happened yet, or it was not recorded."
+                : "Normal until it is needed.",
         });
       } catch (err: any) {
         stageResults.push({
@@ -986,7 +986,7 @@ export function registerWizardRoutes(app: Express): void {
           severity: ps.severity,
           found: false,
           lastSeenAt: null,
-          note: `Audit query failed: ${err.message}`,
+          note: "This step could not be checked. Try again.",
         });
       }
     }
@@ -996,12 +996,12 @@ export function registerWizardRoutes(app: Express): void {
 
     const pause = await getPauseState();
     additionalChecks.push({
-      check: "Outbound control",
+      check: "Sending control can be read",
       ok: pause.source === "database",
       severity: "blocker",
-      note: pause.source === "safe_default" ? "The control read is unavailable. Sending is held by default."
-        : pause.state === "unpaused" ? "Outbound is allowed. Each campaign still requires release and recipient eligibility."
-          : pause.state === "activating" ? "Outbound activation is in progress." : "Outbound is paused.",
+      note: pause.source === "safe_default" ? "It could not be read, so sending is held to be safe."
+        : pause.state === "unpaused" ? "Sending is allowed. Each campaign still needs its own approval, and each contact must be allowed to receive it."
+          : pause.state === "activating" ? "Sending is being turned on." : "Sending is paused.",
     });
 
     // Check contact count
@@ -1011,20 +1011,20 @@ export function registerWizardRoutes(app: Express): void {
       contactCount = Number(r.rows[0]?.cnt ?? 0);
     } catch { /* ignore */ }
     additionalChecks.push({
-      check: "Contacts exist in CRM",
+      check: "There are contacts in the CRM",
       ok: contactCount > 0,
       severity: "informational",
-      note: `${contactCount} contacts in database`,
+      note: contactCount === 1 ? "1 contact." : `${contactCount.toLocaleString()} contacts.`,
     });
 
     // Check active sequences
     const allSeqs = await storage.getFollowUpSequences();
     const activeCount = allSeqs.filter((s: any) => s.status === "active").length;
     additionalChecks.push({
-      check: "At least one active sequence",
+      check: "At least one sequence is active",
       ok: activeCount > 0,
       severity: "warning",
-      note: `${activeCount} active sequences (${allSeqs.length} total)`,
+      note: `${activeCount} of ${allSeqs.length} sequences active.`,
     });
 
     // Persist audit timestamp
@@ -1096,47 +1096,47 @@ export function registerWizardRoutes(app: Express): void {
 
     const gates: GoNoGoGate[] = [
       {
-        gate: "HighLevel activity and staff email",
+        gate: "Staff alerts for calls, texts and bookings",
         status: alertCounts && ghlOk && ["ghl_inbound_call", "ghl_inbound_sms", "ghl_appointment_booked"].every(event => acceptedAlert(event) > 0)
           ? "go" : "warning",
-        notes: alertCounts ? `${ghlOk ? "HighLevel configured." : "HighLevel configuration is missing."} Recorded staff emails accepted by SMTP: ${acceptedAlert("ghl_inbound_call")} for calls, ${acceptedAlert("ghl_inbound_sms")} for texts and ${acceptedAlert("ghl_appointment_booked")} for bookings.`
-          : "Staff email evidence is unavailable.",
+        notes: alertCounts ? `${ghlOk ? "" : "GoHighLevel is not connected. "}Alert emails sent to staff so far: ${acceptedAlert("ghl_inbound_call")} for calls, ${acceptedAlert("ghl_inbound_sms")} for texts and ${acceptedAlert("ghl_appointment_booked")} for bookings.`
+          : "Past alert emails could not be read.",
       },
       {
-        gate: "Controlled email outbound (internal test only)",
+        gate: "Test emails to your own team",
         status: emailReady && lastTestAt ? "go" : emailReady ? "warning" : "no_go",
         notes: !emailReady
-          ? "No email channel configured — set up SMTP or GHL to enable sends"
+          ? "The CRM has no way to send email yet. Connect an email account or GoHighLevel first."
           : lastTestAt
-            ? `Last internal test run: ${lastTestAt}${lastTestSummary ? ` — ${lastTestSummary.sent ?? 0}/${lastTestSummary.total ?? 0} emails sent` : ""}`
-            : "Email channel available but no internal test has been run yet — click 'Send Internal Test Emails' above",
+            ? lastTestSummary ? `In the last test, ${lastTestSummary.sent ?? 0} of ${lastTestSummary.total ?? 0} emails were sent.` : "A test has been done."
+            : "Email is set up, but no test has been done yet. Choose Send test emails below.",
       },
       {
-        gate: "Sales email and reply tracking",
+        gate: "Sales mailbox",
         status: isSfpColdSmtpConfigured() && mailboxState?.state === "current" ? "go" : "warning",
-        notes: `Sales SMTP ${isSfpColdSmtpConfigured() ? "configured" : "missing"}. Mailbox reader ${mailboxState?.state.replaceAll("_", " ") ?? "unavailable"}.`,
+        notes: `${isSfpColdSmtpConfigured() ? "It can send." : "It is not set up to send."} ${mailboxState?.state === "current" ? "Replies are up to date." : mailboxState ? "Replies are not being read." : "Whether replies are being read is not known."}`,
       },
       {
-        gate: "Campaign release",
+        gate: "Campaigns",
         status: pauseState === "unavailable" || !releaseState ? "warning"
           : outboundGlobalPaused || releaseState.sequenceReleasePending ? "blocked" : "go",
         notes: [
-          pauseState === "unavailable" ? "Outbound control unavailable. Sending is held by default." : `Outbound is ${pauseState}.`,
-          releaseState ? `Recipient admission is ${releaseState.admissionOpen ? "open" : "closed"}. ${releaseState.live ? "A release still authorizes existing journeys." : "There is no current release authority."}` : "Release evidence is unavailable.",
-          releaseState?.sequenceReleasePending ? "Campaign sending also needs approval." : null,
+          pauseState === "unavailable" ? "Sending could not be checked, so it is held to be safe." : pauseState === "unpaused" ? "Sending is not paused." : pauseState === "activating" ? "Sending is being turned on." : "Sending is paused.",
+          releaseState ? `New contacts ${releaseState.admissionOpen ? "can" : "cannot"} join a campaign. ${releaseState.live ? "Contacts already in one can continue." : "No campaign is approved to send."}` : "Campaign approvals could not be read.",
+          releaseState?.sequenceReleasePending ? "Campaign sending also needs an administrator's approval." : null,
         ].filter(Boolean).join(" "),
       },
       {
         gate: "Booking texts and cancellations",
         status: !bookingEnabled ? "blocked" : bookingState?.accepted ? "go" : "warning",
-        notes: `Booking confirmations are ${bookingEnabled ? "enabled for eligible opted-in bookings" : "off"}. ${bookingState
-          ? `${bookingState.accepted} booking texts accepted by HighLevel and ${bookingState.canceled} canceled appointments recorded in the CRM. Carrier registration is managed in HighLevel.`
-          : "Delivery and cancellation evidence is unavailable."}`,
+        notes: `Booking confirmation texts are ${bookingEnabled ? "on for people who agreed to texts" : "off"}. ${bookingState
+          ? `So far: ${bookingState.accepted} sent, and ${bookingState.canceled} canceled appointments recorded.`
+          : "Past texts and cancellations could not be read."}`,
       },
       {
-        gate: "Lead-list import",
+        gate: "Importing lead lists",
         status: "go",
-        notes: "CSV import pipeline is functional. Suppression (DNC, unsubscribe, existing-contact) runs automatically on every import.",
+        notes: "Every import skips people who are already contacts, opted out, or asked not to be contacted.",
       },
     ];
 

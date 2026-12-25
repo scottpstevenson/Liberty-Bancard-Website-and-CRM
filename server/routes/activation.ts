@@ -4,8 +4,9 @@ import path from "path";
 import { isAdmin, isAuthenticated, isDashboardUser, requireRole } from "../replit_integrations/auth";
 import { storage } from "../storage";
 import { db } from "../db";
-import { sql, desc, and, gte, eq } from "drizzle-orm";
-import { emailLogs, callLogs, outboundMessages, auditLogs, followUpSequences, sequenceSteps, consentAuditLogs, outboundSendCounters } from "@shared/schema";
+import { sql, desc, and, gte, eq, inArray } from "drizzle-orm";
+import { formatBusinessDateTime, plural } from "@shared/crm-format";
+import { contacts, emailLogs, callLogs, outboundMessages, auditLogs, followUpSequences, sequenceSteps, consentAuditLogs, outboundSendCounters } from "@shared/schema";
 import { featureFlags } from "../services/feature-flags";
 import { runStageProgressionSweep } from "../services/stage-progression";
 import { getGhlCircuitState } from "../services/ghl-sync";
@@ -302,50 +303,50 @@ export function registerActivationRoutes(app: Express, dependencies: {
       const checks = [
         {
           id: "ghl_configured",
-          label: "GHL credentials configured & auth verified",
+          label: "GoHighLevel is connected",
           ok: ghlConfigured && ghlAuthOk,
           detail: ghlConfigured
-            ? `Token: ${sdrCfg.hasToken ? "set" : "missing"} · Location: ${sdrCfg.hasLocationId ? "set" : "missing"} · ${ghlAuthDetail}`
-            : "Set GHL_PRIVATE_INTEGRATION_TOKEN (or GHL_API_KEY) and GHL_LOCATION_ID",
+            ? ghlAuthOk ? "GoHighLevel accepted the CRM's access." : "GoHighLevel did not accept the CRM's access. Ask your developer to renew it."
+            : "Ask your developer to connect it.",
         },
         {
           id: "active_identity",
-          label: "At least one active sending identity",
+          label: "A sender address is on",
           ok: activeIdentities.length > 0,
-          detail: `${activeIdentities.length} active / ${identities.length} total`,
+          detail: `${activeIdentities.length} of ${identities.length} sender addresses can be used.`,
         },
         {
           id: "outreach_flag",
-          label: "LEGACY_OUTREACH_ENABLED flag on",
+          label: "Automatic outreach is allowed",
           ok: featureFlags.LEGACY_OUTREACH_ENABLED,
-          detail: featureFlags.LEGACY_OUTREACH_ENABLED ? "Enabled" : "Set LEGACY_OUTREACH_ENABLED=true to start sending",
+          detail: featureFlags.LEGACY_OUTREACH_ENABLED ? "The server setting allows it." : "Switched off in the server settings, so no outreach is sent.",
         },
         {
           id: "sla_worker",
-          label: "SLA / scheduler heartbeat fresh (<15min)",
+          label: "Overdue work checks are running",
           ok: lastSlaTickAt > 0 && (now - lastSlaTickAt) < STALE_MS,
-          detail: lastSlaTickAt ? `Last tick ${new Date(lastSlaTickAt).toISOString()}` : "Never",
+          detail: lastSlaTickAt ? `Last ran ${formatBusinessDateTime(new Date(lastSlaTickAt))}.` : "Has not run yet.",
         },
         {
           id: "sequence_runner",
-          label: "Sequence runner heartbeat fresh (<15min)",
+          label: "Message sequences are running",
           ok: lastTickAt > 0 && (now - lastTickAt) < STALE_MS,
           detail: lastTickAt
-            ? `Last tick ${new Date(lastTickAt).toISOString()} — processed ${heartbeat?.processed ?? 0}, sent ${heartbeat?.sent ?? 0}`
-            : "Never (worker disabled or has not run yet)",
+            ? `Last ran ${formatBusinessDateTime(new Date(lastTickAt))}. Checked ${heartbeat?.processed ?? 0}, sent ${heartbeat?.sent ?? 0}.`
+            : "Has not run yet.",
         },
         {
           id: "active_enrollments",
-          label: "Active sequence enrollments exist",
+          label: "Contacts are in a sequence",
           ok: activeEnrollments.length > 0,
-          detail: `${activeEnrollments.length} active enrollments`,
+          detail: activeEnrollments.length ? `${plural(activeEnrollments.length, "contact")} in a sequence.` : "No contacts yet.",
         },
         {
           id: "recent_sends",
-          label: "Outbound activity in last 24h (email + calls + outbound)",
+          label: "Something was sent in the last 24 hours",
           ok: totalRecent > 0,
-          detail: `${totalRecent} total — email ${Number(emailCnt?.count || 0)}, calls ${Number(callCnt?.count || 0)}, outbound ${Number(outboundCnt?.count || 0)}`
-            + (lastSendAt ? ` · last send ${lastSendAt}` : " · no sends recorded yet"),
+          detail: `${plural(Number(emailCnt?.count || 0), "email")}, ${plural(Number(callCnt?.count || 0), "call")} and ${plural(Number(outboundCnt?.count || 0), "outreach message")}. `
+            + (lastSendAt ? `Last one ${formatBusinessDateTime(new Date(lastSendAt))}.` : "Nothing has been sent yet."),
         },
       ];
 
@@ -438,10 +439,14 @@ export function registerActivationRoutes(app: Express, dependencies: {
       const workerStale = lastTickAt === 0 || (Date.now() - lastTickAt) > STALE_MS;
 
       const reason = !featureFlags.LEGACY_OUTREACH_ENABLED
-        ? "LEGACY_OUTREACH_ENABLED is OFF — sequence runner is gated"
+        ? "Automatic outreach is switched off in the server settings, so sequences do not send."
         : workerStale
-          ? "Sequence runner heartbeat stale — worker may have crashed"
-          : "Enrollments not progressing — check next_action_at and sending identities";
+          ? "The job that sends sequences has stopped. Ask your developer to check it."
+          : "The sequences are running but these contacts are not moving. Check the sender addresses in Integrations.";
+
+      const contactIds = [...new Set(silent.map((e) => e.contactId).filter((id): id is number => id != null))], sequenceIds = [...new Set(silent.map((e) => e.sequenceId).filter((id): id is number => id != null))];
+      const names = contactIds.length ? await db.select({ id: contacts.id, first: contacts.firstName, last: contacts.lastName }).from(contacts).where(inArray(contacts.id, contactIds)) : [];
+      const sequences = sequenceIds.length ? await db.select({ id: followUpSequences.id, name: followUpSequences.name }).from(followUpSequences).where(inArray(followUpSequences.id, sequenceIds)) : [];
 
       res.json({
         totalActive: all.length,
@@ -453,6 +458,8 @@ export function registerActivationRoutes(app: Express, dependencies: {
         items: silent.map((e: any) => ({
           id: e.id,
           contactId: e.contactId,
+          contactName: names.filter((n) => n.id === e.contactId).map((n) => [n.first, n.last].filter(Boolean).join(" "))[0] || null,
+          sequenceName: sequences.find((s) => s.id === e.sequenceId)?.name ?? null,
           dealId: e.dealId,
           sequenceId: e.sequenceId,
           currentStep: e.currentStep,
@@ -674,27 +681,27 @@ export function registerActivationRoutes(app: Express, dependencies: {
       const checks = [
         {
           id: "redis_connected",
-          label: "Redis connected",
+          label: "Background work can run",
           ok: redisOk,
-          detail: redisDetail || (redisOk ? "Connected" : "Set REDIS_URL to a valid Redis connection string"),
+          detail: redisOk ? "Connected." : `The job service is not connected, so imports, sequences and reminders do not run by themselves. For your developer: ${redisDetail || "set REDIS_URL"}.`,
         },
         {
           id: "inbox_capacity",
-          label: "At least 1 active inbox with remaining daily capacity",
+          label: "A sender address can still send today",
           ok: inboxesWithCapacity.length > 0,
           detail: activeIdentities.length === 0
-            ? "No active sending identities configured"
-            : `${inboxesWithCapacity.length} of ${activeIdentities.length} active inboxes have remaining capacity (${totalSentToday} sent of ${totalCapacity} total limit)`,
+            ? "No sender address is ready."
+            : `${inboxesWithCapacity.length} of ${activeIdentities.length} addresses can still send. ${totalSentToday} sent today out of ${totalCapacity} allowed.`,
         },
         {
           id: "ghl_configured",
-          label: "GHL credentials configured & token valid",
+          label: "GoHighLevel is connected",
           ok: ghlOk && ghlAuthOk,
           detail: !ghlOk
-            ? "Set GHL_PRIVATE_INTEGRATION_TOKEN and GHL_LOCATION_ID"
+            ? "Not connected. For your developer: set GHL_PRIVATE_INTEGRATION_TOKEN and GHL_LOCATION_ID."
             : ghlAuthOk
-            ? `Token valid (live probe) · Location ID: ${ghlCfg.hasLocationId ? "set" : "missing"}`
-            : `Token set but probe failed — ${ghlAuthDetail}. Regenerate in GHL Settings → Private Integrations`,
+            ? (ghlCfg.hasLocationId ? "Connected." : "Connected, but the GoHighLevel account ID is missing.")
+            : `GoHighLevel did not accept the saved access. Create a new one in GoHighLevel under Settings, Private Integrations. For your developer: ${ghlAuthDetail}.`,
         },
         {
           id: "ghl_workflows_mapped",
@@ -702,45 +709,45 @@ export function registerActivationRoutes(app: Express, dependencies: {
           // cadence. Handoff workflows (enrollInGhlWorkflow callers) still read their saved ID and skip the
           // enrollment when it is missing, so the detail says so. The row keeps its id for DTO consumers
           // and stays informational: it is not a new outbound eligibility policy.
-          label: "GHL workflow IDs recorded (informational)",
+          label: "GoHighLevel workflow IDs (for information)",
           ok: true,
-          detail: `${mappedWorkflowCount} of ${GHL_WORKFLOW_REGISTRY.length} registry workflow IDs recorded. Sequence IDs are reference-only and not a launch prerequisite; IDs used by supported handoff enrollments (form confirmation, scheduling, merchant application, proposal follow-up, affiliate welcome, unsubscribe) skip that enrollment when missing. Replit owns cadence; incoming GHL sync and the global outbound pause are separate controls.`,
+          detail: `${mappedWorkflowCount} of ${GHL_WORKFLOW_REGISTRY.length} saved. Sequences run without them. Bookings, merchant applications, proposal follow-ups, affiliate welcomes and unsubscribes skip that follow-up when its ID is missing. This does not pause or allow sending.`,
         },
         {
           id: "smtp_fallback",
-          label: "SMTP email fallback configured",
+          label: "The CRM can send its own email",
           ok: smtpOk,
-          detail: smtpOk ? "SMTP configured" : "Set SMTP_HOST, SMTP_USER, SMTP_PASS for transactional email fallback",
+          detail: smtpOk ? "Set up." : "Not set up. For your developer: set SMTP_HOST, SMTP_USER and SMTP_PASS.",
         },
         {
           id: "sdr_enabled",
-          label: "Legacy SDR producer (only required for legacy outreach)",
+          label: "Older outreach tool",
           ok: process.env.LEGACY_OUTREACH_ENABLED !== "true" || featureFlags.SDR_ENABLED === true,
-          detail: featureFlags.SDR_ENABLED ? "Enabled" : "Off. This legacy producer is separate from canonical release authority.",
+          detail: featureFlags.SDR_ENABLED ? "On." : "Off. It is only needed for the older outreach tool, not for sequences.",
         },
         {
           id: "orchestrator_enabled",
-          label: "Legacy SDR orchestrator (only required for legacy outreach)",
+          label: "Older outreach planner",
           ok: process.env.LEGACY_OUTREACH_ENABLED !== "true" || featureFlags.ORCHESTRATOR_ENABLED === true,
-          detail: featureFlags.ORCHESTRATOR_ENABLED ? "Enabled" : "Off. Canonical sequence releases do not require the legacy orchestrator; do not enable it for that launch.",
+          detail: featureFlags.ORCHESTRATOR_ENABLED ? "On." : "Off. Sequences do not need it, so leave it off.",
         },
         {
           id: "admin_digest_email",
-          label: "ADMIN_DIGEST_EMAIL configured",
+          label: "Someone receives the daily summary",
           ok: adminDigestEmail,
-          detail: adminDigestEmail ? "Set" : "Set ADMIN_DIGEST_EMAIL for daily digest notifications",
+          detail: adminDigestEmail ? "Set up." : "Nobody does. For your developer: set ADMIN_DIGEST_EMAIL.",
         },
         {
           id: "booking_link",
-          label: "GHL_DEFAULT_BOOKING_LINK configured",
+          label: "A booking link is ready for replies",
           ok: bookingLink,
-          detail: bookingLink ? "Set" : "Set GHL_DEFAULT_BOOKING_LINK for meeting-intent reply automation",
+          detail: bookingLink ? "Set up." : "Not set. For your developer: set GHL_DEFAULT_BOOKING_LINK.",
         },
         {
           id: "no_stuck_leads",
-          label: "No stuck leads older than 24h",
+          label: "No lead has waited more than a day",
           ok: stuckCount === 0,
-          detail: stuckCount === 0 ? "No stuck leads" : `${stuckCount} leads past their nextActionAt — check Stuck Leads tab`,
+          detail: stuckCount === 0 ? "None waiting." : stuckCount === 1 ? "1 lead is more than a day past its next step." : `${stuckCount === 50 ? "50 or more" : stuckCount} leads are more than a day past their next step.`,
         },
       ];
 
@@ -1020,7 +1027,7 @@ export function registerActivationRoutes(app: Express, dependencies: {
           inboxValue = `${active.length} active sender(s) but all at daily limit`;
         } else {
           inboxStatus = "red";
-          inboxValue = "No active sending identities configured";
+          inboxValue = "No sender address is ready.";
         }
       } catch { inboxStatus = "yellow"; inboxValue = "Unable to check sending identities"; }
       items.push({

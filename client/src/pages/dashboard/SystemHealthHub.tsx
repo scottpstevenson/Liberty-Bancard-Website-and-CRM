@@ -32,13 +32,13 @@ export default function SystemHealthHub() {
     <Tabs value={tab} onValueChange={goTab} className="space-y-4">
       {reason && <p role="status">{reason}</p>}
       <TabsList className="flex-wrap h-auto gap-1">
-        {isAdmin && <TabsTrigger value="monitor" data-testid="tab-system-monitor">Monitor</TabsTrigger>}
-        <TabsTrigger value="readiness" data-testid="tab-system-readiness">System Readiness</TabsTrigger>
+        {isAdmin && <TabsTrigger value="monitor" data-testid="tab-system-monitor">Now</TabsTrigger>}
+        <TabsTrigger value="readiness" data-testid="tab-system-readiness">Readiness</TabsTrigger>
         <TabsTrigger value="seo" data-testid="tab-system-seo">SEO</TabsTrigger>
-        {isAdmin && <TabsTrigger value="incidents" data-testid="tab-system-incidents">Incidents</TabsTrigger>}
+        {isAdmin && <TabsTrigger value="incidents" data-testid="tab-system-incidents">Failed work</TabsTrigger>}
       </TabsList>
       {isAdmin && <TabsContent value="monitor"><OperatorDashboard /></TabsContent>}
-      <TabsContent value="readiness" className="space-y-6">{(isAdmin || user?.role === "manager") && <JobHealthPanel />}<SystemReadiness /></TabsContent>
+      <TabsContent value="readiness" className="space-y-6"><SystemReadiness />{(isAdmin || user?.role === "manager") && <JobHealthPanel />}</TabsContent>
       <TabsContent value="seo"><SeoHealth /></TabsContent>
       {isAdmin && <TabsContent value="incidents"><IncidentsDashboard /></TabsContent>}
     </Tabs>

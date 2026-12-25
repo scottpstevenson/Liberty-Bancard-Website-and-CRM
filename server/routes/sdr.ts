@@ -2710,6 +2710,8 @@ export function registerSdrRoutes(app: Express) {
   app.post("/api/sdr/operator/send-daily-digest", isAuthenticated, async (req, res) => {
     if (!['admin', 'manager'].includes((req.user as any)?.role)) return res.status(403).json({ message: "Admin only" });
     try {
+      // The sender skips quietly when nobody is set up to receive it, which used to be reported as sent.
+      if (!process.env.ADMIN_DIGEST_EMAIL) return res.status(409).json({ message: "Nobody is set up to receive the daily summary yet, so nothing was emailed. Ask your developer to add an address." });
       const { buildSdrDailyDigest, sendSdrDailyDigest } = await import("../services/sdr/operator-digest");
       const digest = await buildSdrDailyDigest();
       await sendSdrDailyDigest(digest);
@@ -3235,10 +3237,10 @@ export function registerSdrRoutes(app: Express) {
 
       const emailBounceRate = (emailTotalEvents7d.count || 0) > 0
         ? Number(((emailBounceEvents7d.count / emailTotalEvents7d.count) * 100).toFixed(1))
-        : 0;
+        : null;
       const smsFailureRate = (smsTotalEvents7d.count || 0) > 0
         ? Number(((smsFailEvents7d.count / smsTotalEvents7d.count) * 100).toFixed(1))
-        : 0;
+        : null;
 
       res.json({
         windowDays: days,
@@ -3325,7 +3327,7 @@ export function registerSdrRoutes(app: Express) {
           status: i.status || "unknown",
         }));
       } catch {
-        warnings.push("Sender utilization unavailable — storage.getSendingIdentities() failed");
+        warnings.push("The sender addresses could not be read.");
       }
 
       // bounceRate: bounced / total sent last 30 days
@@ -3339,9 +3341,9 @@ export function registerSdrRoutes(app: Express) {
           .where(gteOp(outboundMessages.sentAt, thirtyDaysAgo));
         const bounced = Number(bouncedResult.cnt);
         const total = Number(totalSentResult.cnt);
-        bounceRate = total > 0 ? Math.round((bounced / total) * 10000) / 100 : 0;
+        bounceRate = total > 0 ? Math.round((bounced / total) * 10000) / 100 : null;
       } catch {
-        warnings.push("Bounce rate unavailable — outboundMessages query failed");
+        warnings.push("The bounce rate could not be read.");
       }
 
       // optOutRate: contacts with doNotContact updated in last 30 days / total
@@ -3354,37 +3356,35 @@ export function registerSdrRoutes(app: Express) {
           .from(contacts);
         const optOuts = Number(optOutResult.cnt);
         const total = Number(totalContactedResult.cnt);
-        optOutRate = total > 0 ? Math.round((optOuts / total) * 10000) / 100 : 0;
+        optOutRate = total > 0 ? Math.round((optOuts / total) * 10000) / 100 : null;
       } catch {
-        warnings.push("Opt-out rate unavailable — contacts query failed");
+        warnings.push("The opt-out rate could not be read.");
       }
 
       // manualCallsDueToday: tasks due (NOT calls placed)
-      let manualCallsDueToday = 0;
+      let manualCallsDueToday: number | null = null;
       try {
         const [dueResult] = await db.select({ cnt: count(sdrLeadState.id) })
           .from(sdrLeadState)
           .where(sql`${sdrLeadState.nextActionAt} IS NOT NULL AND ${sdrLeadState.nextActionAt} <= ${now} AND ${sdrLeadState.nextActionAt} >= ${todayStart}`);
         manualCallsDueToday = Number(dueResult.cnt);
-        warnings.push("manualCallsDueToday represents tasks due — not calls placed or auto-dialed.");
       } catch {
-        warnings.push("Manual calls due today unavailable — sdrLeadState query failed");
+        warnings.push("Calls to make today could not be read.");
       }
 
       // blockedStepsLast24h: analyticsEvents with blockReason IS NOT NULL in last 24h
-      let blockedStepsLast24h = 0;
+      let blockedStepsLast24h: number | null = null;
       try {
         const [blockedResult] = await db.select({ cnt: count(analyticsEvents.id) })
           .from(analyticsEvents)
           .where(sql`${analyticsEvents.blockReason} IS NOT NULL AND ${analyticsEvents.occurredAt} >= ${twentyFourHrsAgo}`);
         blockedStepsLast24h = Number(blockedResult.cnt);
       } catch {
-        warnings.push("Blocked steps count unavailable — analyticsEvents query failed");
+        warnings.push("Messages held back could not be read.");
       }
 
       // intentBreakdown: not available without metadata parsing
       const intentBreakdown: Array<{ intent: string; count: number }> = [];
-      warnings.push("Intent breakdown unavailable — intent classifications are not indexed in analyticsEvents.");
 
       res.json({
         generatedAt: new Date().toISOString(),
