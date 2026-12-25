@@ -131,6 +131,7 @@ const MobileApp = lazy(() => import("@/pages/mobile/MobileApp"));
 // ─── Misc ─────────────────────────────────────────────────────────────────────
 const NotFound = lazy(() => import("@/pages/not-found"));
 const Forbidden = lazy(() => import("@/pages/Forbidden"));
+const StaffNotFound = lazy(() => import("@/pages/Forbidden").then((page) => ({ default: page.StaffNotFound })));
 
 // ─── Dashboard Pages ──────────────────────────────────────────────────────────
 const Overview = lazy(() => import("@/pages/dashboard/Overview"));
@@ -1041,7 +1042,8 @@ function Router() {
           <LegacyAlias from="/dashboard/blaze-integration" />
         </Route>
 
-        <Route path="/dashboard/forbidden" component={Forbidden} />
+        <Route path="/dashboard/forbidden">{() => <ProtectedRoute component={Forbidden} />}</Route>
+        <Route path="/dashboard/*">{() => <ProtectedRoute component={StaffNotFound} />}</Route>
         <Route component={NotFound} />
       </Switch>
     </Suspense>

@@ -10,7 +10,7 @@ const popularLinks: readonly { label: string; href: string }[] = PUBLIC_NOT_FOUN
 
 export default function NotFound() {
   return (
-    <div className="min-h-screen w-full flex items-center justify-center bg-background p-4">
+    <div className="crm-standalone min-h-screen w-full flex items-center justify-center bg-background p-4">
       <SEO
         title={PUBLIC_NOT_FOUND.seoTitle}
         description={PUBLIC_NOT_FOUND.seoDescription}
@@ -27,24 +27,24 @@ export default function NotFound() {
           </p>
 
           <div className="flex flex-col sm:flex-row gap-3 justify-center mb-8">
-            <Button className="gap-2 w-full sm:w-auto" asChild>
+            <Button className="min-h-11 gap-2 w-full sm:w-auto" asChild>
               <Link href="/" data-testid="link-404-home">
                 <Home className="w-4 h-4" /> {PUBLIC_NOT_FOUND.homeLabel}
               </Link>
             </Button>
             <Button
               variant="outline"
-              className="gap-2 w-full sm:w-auto"
+              className="min-h-11 gap-2 w-full sm:w-auto"
               onClick={() => window.history.back()}
               data-testid="button-404-back"
               aria-label="Go back to the previous page"
             >
-              <ArrowLeft className="w-4 h-4" /> Go Back
+              <ArrowLeft className="w-4 h-4" /> Go back
             </Button>
           </div>
 
           <div className="border-t border-border pt-6 text-left">
-            <p className="text-xs uppercase tracking-wide text-muted-foreground mb-3 flex items-center gap-2 justify-center">
+            <p className="text-sm text-muted-foreground mb-3 flex items-center gap-2 justify-center">
               <Search className="w-3.5 h-3.5" /> {PUBLIC_NOT_FOUND.popularHeading}
             </p>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -52,7 +52,7 @@ export default function NotFound() {
                 <Link
                   key={link.href}
                   href={link.href}
-                  className="text-sm text-muted-foreground hover:text-primary transition-colors px-2 py-1.5 rounded hover-elevate text-center"
+                  className="text-sm text-muted-foreground hover:text-primary transition-colors flex min-h-11 items-center justify-center px-2 py-1.5 rounded hover-elevate text-center"
                   data-testid={`link-404-${link.href.replace(/\W+/g, "-")}`}
                 >
                   {link.label}
@@ -62,10 +62,10 @@ export default function NotFound() {
           </div>
 
           <div className="mt-8 flex flex-wrap items-center justify-center gap-4 text-xs text-muted-foreground">
-            <Link href="/help" className="flex items-center gap-1 hover:text-primary transition-colors" data-testid="link-404-help">
+            <Link href="/help" className="flex min-h-11 items-center gap-1 px-2 hover:text-primary transition-colors" data-testid="link-404-help">
               <HelpCircle className="w-3.5 h-3.5" /> Help Center
             </Link>
-            <Link href="/support" className="flex items-center gap-1 hover:text-primary transition-colors" data-testid="link-404-support">
+            <Link href="/support" className="flex min-h-11 items-center gap-1 px-2 hover:text-primary transition-colors" data-testid="link-404-support">
               <MessageSquare className="w-3.5 h-3.5" /> Contact Support
             </Link>
           </div>

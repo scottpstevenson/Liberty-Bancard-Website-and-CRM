@@ -1,6 +1,7 @@
 import { useWorkspaceViewport } from "@/components/crm/MobileWorkspace";
 import {HeaderUtilities} from "@/components/crm/HeaderUtilities";
 import {useTouchLayout} from "@/hooks/use-touch-layout";
+import {useTruncationTitle} from "@/hooks/use-truncation-title";
 import { confirmedCount, attentionTitle } from "@/lib/crm-attention";
 import { MobileDock } from "@/components/crm/LibertyNavigation";
 import { useCompactNavigation } from "@/hooks/use-compact-navigation";
@@ -663,6 +664,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
   },[location]);
   useWorkspaceViewport(isEmployeeCrm);
   useTouchLayout(isEmployeeCrm);
+  useTruncationTitle();
   if (mobileDestination?.kind === "choose") {
     return <MobileDestinationNotice destination={mobileDestination} onOpenDesktop={() => {
       localStorage.setItem("prefer_desktop", "true");
