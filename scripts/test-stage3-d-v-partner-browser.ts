@@ -61,7 +61,7 @@ try {
     assert.ok(m.length >= 3 && !m.includes("Could not be loaded") && m.some(v => v.includes("2,500") || v.includes("2500")), `${name} success metrics are real values including the 2,500 open volume: ${m}`);
     let text = await body();
     assert.ok(/Card volume on open deals/.test(text) && !/Pipeline Value/.test(text), `${name} labels the figure as open pipeline volume`);
-    assert.ok(m.some(v => /so far$/.test(v)) && /1 deal has no usable volume/.test(text), `${name} marks the open volume as partial and names the deal without a usable amount`);
+    assert.ok(m.some(v => /so far$/.test(v)) && /1 deal has no volume recorded/.test(text), `${name} marks the open volume as partial and names the deal without a usable amount`);
     assert.ok(!text.includes(SENTINEL) && !text.includes(TOKEN), `${name} page shows no credential value`);
     const received = JSON.parse(await browser.evaluate(`fetch('/api/partners/referral-pipeline',{credentials:'include'}).then(r=>r.text())`) as string) as any[];
     const keys = Object.keys(received[0]);

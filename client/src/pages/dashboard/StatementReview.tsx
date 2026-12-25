@@ -13,6 +13,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -134,6 +135,11 @@ export default function StatementReview() {
     setWrittenTermsReviewed(false);
   };
 
+  // On a phone the form stays closed until it is asked for; on a wide screen it is always beside the list.
+  const [formOpen, setFormOpen] = useState(false);
+  const [askSend, setAskSend] = useState<{ deal: Deal; what: "proposal" | "link" } | null>(null);
+  const show = (id: string) => requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView?.({ block: "start" }));
+
   const [activeProposal, setActiveProposal] = useState<Proposal | null>(null);
 
   const { data: dealsRes, isLoading: dealsLoading } = useQuery<{ data: Deal[]; total: number }>({
@@ -210,6 +216,7 @@ export default function StatementReview() {
         return;
       }
       setActiveProposal({ ...data, dealId: sent.dealId });
+      show("proposal-report");
       queryClient.invalidateQueries({ queryKey: ["/api/deals"] });
       toast({ title: "Proposal saved for review", description: `Written quote comparison for ${data.merchantName}` });
     },
@@ -232,28 +239,35 @@ export default function StatementReview() {
   const handleViewExisting = (deal: Deal) => {
     if (deal.savingsProposal) {
       setActiveProposal({ ...(deal.savingsProposal as any), dealId: deal.id });
+      show("proposal-report");
     } else {
       setSelectedDealId(String(deal.id));
-      toast({ title: "No proposal yet", description: "Fill in the form to write one for this deal." });
+      setFormOpen(true);
+      show("new-proposal");
     }
   };
 
   const getContactName = (contactId: number | null) => {
-    if (!contactId) return "Unknown";
+    if (!contactId) return "Merchant not recorded";
     const c = contacts.find((ct) => ct.id === contactId);
-    return c ? `${c.firstName} ${c.lastName}`.trim() || c.companyName || "Unknown" : "Unknown";
+    return c ? `${c.firstName} ${c.lastName}`.trim() || c.companyName || "Merchant not recorded" : "Merchant not recorded";
   };
 
   return (
-    <div className="p-6 space-y-6 max-w-7xl mx-auto" data-testid="page-statement-review">
+    <div className="p-0 lg:p-6 space-y-5 max-w-7xl mx-auto" data-testid="page-statement-review">
       <PageTitle className="text-2xl font-bold" data-testid="text-statement-review-title">Statement reviews</PageTitle>
 
       <StatementReviewPanel />
 
-      <h2 className="text-lg font-semibold">Savings proposals</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-semibold">Savings proposals</h2>
+        <Button variant="outline" className="min-h-11 lg:hidden" aria-expanded={formOpen} aria-controls="new-proposal" onClick={() => setFormOpen(open => !open)} data-testid="button-toggle-new-proposal">
+          {formOpen ? "Close the form" : "New proposal"}
+        </Button>
+      </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <Card data-testid="card-generate-proposal">
+        <Card id="new-proposal" className={`scroll-mt-32 ${formOpen ? "" : "max-lg:hidden"}`} data-testid="card-generate-proposal">
           <CardHeader>
             <CardTitle className="text-base flex items-center gap-2">
               <Sparkles className="w-4 h-4" />
@@ -265,11 +279,11 @@ export default function StatementReview() {
               <DealPicker value={selectedDealId ? Number(selectedDealId) : null} testId="select-deal" onChange={id => { setSelectedDealId(id ? String(id) : ""); setQuote(EMPTY_CALC_INPUTS); setWrittenTermsReviewed(false); }} />
             </div>
 
-            <p className="text-sm text-muted-foreground">Use a recent statement and a written quote. Enter 0 only for charges that are explicitly absent.</p>
+            <p className="text-sm text-muted-foreground">Copy these from the statement and the written quote. Enter 0 only when there is no charge.</p>
             <div className="space-y-2">
-              <Label htmlFor="proposal-price-basis">Written quote type</Label>
+              <Label htmlFor="proposal-price-basis">Type of quote</Label>
               <Select value={quote.proposedBasis} onValueChange={value => editQuote("proposedBasis", value)}>
-                <SelectTrigger id="proposal-price-basis"><SelectValue placeholder="Choose the pricing basis" /></SelectTrigger>
+                <SelectTrigger id="proposal-price-basis"><SelectValue placeholder="Choose a type" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all_in">All-in pricing</SelectItem>
                   <SelectItem value="markup">Interchange-plus markup</SelectItem>
@@ -279,13 +293,13 @@ export default function StatementReview() {
             {([
               ["monthlyVolume", "Monthly card volume ($)", "input-proposal-volume"],
               ["currentRate", "Current effective rate (%)", "input-proposal-rate"],
-              ["avgTicket", "Average ticket ($), if per-transaction fees apply", "input-proposal-ticket"],
-              ["proposedRate", "Written quote rate or markup (%)", "input-proposal-quote-rate"],
-              ["proposedPerTransaction", "Per-transaction charge ($)", "input-proposal-quote-per-txn"],
-              ["proposedMonthlyFees", "Recurring service and software charges ($/month)", "input-proposal-quote-monthly"],
-              ["proposedEquipmentMonthly", "Equipment charges ($/month)", "input-proposal-quote-equipment"],
+              ["avgTicket", "Average sale ($), if there is a charge per sale", "input-proposal-ticket"],
+              ["proposedRate", "Quoted rate or markup (%)", "input-proposal-quote-rate"],
+              ["proposedPerTransaction", "Charge per sale ($)", "input-proposal-quote-per-txn"],
+              ["proposedMonthlyFees", "Service and software charges ($ a month)", "input-proposal-quote-monthly"],
+              ["proposedEquipmentMonthly", "Equipment charges ($ a month)", "input-proposal-quote-equipment"],
               ...(quote.proposedBasis === "markup"
-                ? [["proposedPassThrough", "Card-network costs ($/month)", "input-proposal-quote-network"] as const]
+                ? [["proposedPassThrough", "Card network costs ($ a month)", "input-proposal-quote-network"] as const]
                 : []),
             ] as const).map(([field, label, testId]) => (
               <div key={field} className="space-y-2">
@@ -294,9 +308,9 @@ export default function StatementReview() {
                   inputMode="decimal" maxLength={32} data-testid={testId} />
               </div>
             ))}
-            <label className="flex items-start gap-2 text-sm">
-              <input type="checkbox" checked={writtenTermsReviewed} onChange={event => setWrittenTermsReviewed(event.target.checked)} />
-              I verified these inputs against the statement and written quote.
+            <label className="flex min-h-11 items-center gap-3 text-sm">
+              <input type="checkbox" className="h-5 w-5 shrink-0" checked={writtenTermsReviewed} onChange={event => setWrittenTermsReviewed(event.target.checked)} />
+              I checked these numbers against the statement and the quote.
             </label>
 
             <Button
@@ -340,10 +354,10 @@ export default function StatementReview() {
                   {dealsWithStatements.slice(0, 10).map((deal) => (
                     <div
                       key={deal.id}
-                      className="flex items-center justify-between gap-3 p-3 rounded-md border"
+                      className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-md border"
                       data-testid={`deal-row-${deal.id}`}
                     >
-                      <div className="flex-1 min-w-0">
+                      <div className="min-w-0 max-sm:w-full sm:flex-1">
                         <div className="font-medium text-sm truncate">
                           {getContactName(deal.contactId)}
                         </div>
@@ -365,7 +379,7 @@ export default function StatementReview() {
                           {deal.shareToken && (deal.shareViewCount ?? 0) === 0 && (
                             <span className="flex items-center gap-1 text-muted-foreground" data-testid={`text-view-count-zero-${deal.id}`}>
                               <Eye className="w-3 h-3" />
-                              Not yet viewed
+                              Not opened yet
                             </span>
                           )}
                         </div>
@@ -398,7 +412,8 @@ export default function StatementReview() {
                           <Button
                             size="sm"
                             variant="default"
-                            onClick={() => handleSendProposal(deal.id)}
+                            className="min-h-11"
+                            onClick={() => setAskSend({ deal, what: "proposal" })}
                             disabled={sendProposalMutation.isPending}
                             data-testid={`button-send-deal-${deal.id}`}
                           >
@@ -412,6 +427,7 @@ export default function StatementReview() {
                               <Button
                                 size="sm"
                                 variant="outline"
+                                className="min-h-11"
                                 disabled={
                                   (shareLinkMutation.isPending && shareLinkMutation.variables === deal.id) ||
                                   (emailShareLinkMutation.isPending && emailShareLinkMutation.variables === deal.id)
@@ -437,22 +453,24 @@ export default function StatementReview() {
                                 Copy link
                               </DropdownMenuItem>
                               <DropdownMenuItem
-                                onClick={() => emailShareLinkMutation.mutate(deal.id)}
+                                onClick={() => setAskSend({ deal, what: "link" })}
                                 data-testid={`menu-email-merchant-${deal.id}`}
                               >
                                 <Mail className="w-3 h-3 mr-2" />
-                                Email to merchant
+                                Email the link
                               </DropdownMenuItem>
                             </DropdownMenuContent>
                           </DropdownMenu>
                         )}
                         <Button
                           size="sm"
+                          className="min-h-11"
+                          aria-label={`${deal.savingsProposal ? "View" : "Write"} the proposal for ${getContactName(deal.contactId)}`}
                           variant={deal.savingsProposal ? "outline" : "default"}
                           onClick={() => handleViewExisting(deal)}
                           data-testid={`button-view-deal-${deal.id}`}
                         >
-                          {deal.savingsProposal ? "View" : "Write"}
+                          {deal.savingsProposal ? "View" : "Write proposal"}
                         </Button>
                       </div>
                     </div>
@@ -464,6 +482,21 @@ export default function StatementReview() {
           </Card>
         </div>
       </div>
+
+      <AlertDialog open={!!askSend} onOpenChange={(open) => { if (!open) setAskSend(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{askSend?.what === "link" ? "Email the savings link?" : "Email this proposal?"}</AlertDialogTitle>
+            <AlertDialogDescription>It goes to {askSend ? getContactName(askSend.deal.contactId) : "the merchant"}. An email cannot be taken back once it is sent.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction data-testid="button-confirm-send-proposal" onClick={() => { if (!askSend) return; if (askSend.what === "link") emailShareLinkMutation.mutate(askSend.deal.id); else handleSendProposal(askSend.deal.id); }}>
+              {askSend?.what === "link" ? "Email the link" : "Email proposal"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {activeProposal && (
         <ProposalReport
@@ -531,7 +564,7 @@ function ProposalReport({ proposal, dealId, onProposalUpdated }: { proposal: Pro
   };
 
   return (
-    <div className="space-y-6" data-testid="proposal-report">
+    <div id="proposal-report" className="space-y-6 scroll-mt-32" data-testid="proposal-report">
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h2 className="text-xl font-bold" data-testid="text-proposal-merchant">
@@ -541,7 +574,7 @@ function ProposalReport({ proposal, dealId, onProposalUpdated }: { proposal: Pro
             Written {formatBusinessDateTime(proposal.generatedAt)}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Badge variant="secondary" className="gap-1">
             <Star className="w-3 h-3" />
             Recommended: {recommended?.name}
@@ -647,8 +680,8 @@ function ProposalReport({ proposal, dealId, onProposalUpdated }: { proposal: Pro
             </p>
             <div className="mt-3 space-y-3">
               <div>
-                <Label className="text-xs">Recommendation Reason</Label>
-                <Input
+                <Label htmlFor="edit-reason">Why we recommend it</Label>
+                <Input id="edit-reason"
                   value={editRecommendedReason}
                   onChange={(e) => setEditRecommendedReason(e.target.value)}
                   data-testid="input-edit-recommendation-reason"
@@ -657,18 +690,18 @@ function ProposalReport({ proposal, dealId, onProposalUpdated }: { proposal: Pro
               {editPlans.map((plan, idx) => (
                 <div key={plan.shortName} className="border rounded-md p-3 space-y-2 bg-background">
                   <div className="font-medium text-sm">{plan.name}</div>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                     <div>
-                      <Label className="text-xs">Effective Rate</Label>
-                      <Input
+                      <Label htmlFor={`edit-rate-${idx}`}>Effective rate</Label>
+                      <Input id={`edit-rate-${idx}`}
                         value={plan.effectiveRate}
                         onChange={(e) => handleEditPlanField(idx, "effectiveRate", e.target.value)}
                         data-testid={`input-edit-rate-${plan.shortName}`}
                       />
                     </div>
                     <div>
-                      <Label className="text-xs">Monthly Savings ($)</Label>
-                      <Input
+                      <Label htmlFor={`edit-month-${idx}`}>Monthly savings ($)</Label>
+                      <Input id={`edit-month-${idx}`}
                         type="number"
                         value={plan.monthlySavings}
                         onChange={(e) => handleEditPlanField(idx, "monthlySavings", Number(e.target.value))}
@@ -676,8 +709,8 @@ function ProposalReport({ proposal, dealId, onProposalUpdated }: { proposal: Pro
                       />
                     </div>
                     <div>
-                      <Label className="text-xs">Annual Savings ($)</Label>
-                      <Input
+                      <Label htmlFor={`edit-year-${idx}`}>Yearly savings ($)</Label>
+                      <Input id={`edit-year-${idx}`}
                         type="number"
                         value={plan.annualSavings}
                         onChange={(e) => handleEditPlanField(idx, "annualSavings", Number(e.target.value))}
@@ -686,8 +719,8 @@ function ProposalReport({ proposal, dealId, onProposalUpdated }: { proposal: Pro
                     </div>
                   </div>
                   <div>
-                    <Label className="text-xs">Headline</Label>
-                    <Input
+                    <Label htmlFor={`edit-headline-${idx}`}>Headline</Label>
+                    <Input id={`edit-headline-${idx}`}
                       value={plan.headline}
                       onChange={(e) => handleEditPlanField(idx, "headline", e.target.value)}
                       data-testid={`input-edit-headline-${plan.shortName}`}
@@ -801,13 +834,13 @@ function ProposalReport({ proposal, dealId, onProposalUpdated }: { proposal: Pro
 
                 <div className="grid grid-cols-2 gap-3">
                   <div className="text-center p-2 rounded-md border">
-                    <div className="text-xs text-muted-foreground">{plan.monthlySavings < 0 ? "Additional monthly cost" : "Monthly savings"}</div>
+                    <div className="text-xs text-muted-foreground">{plan.monthlySavings < 0 ? "Extra monthly cost" : "Monthly savings"}</div>
                     <div className="text-lg font-bold text-emerald-600 dark:text-emerald-400" data-testid={`text-monthly-savings-${plan.shortName}`}>
                       {formatCurrency(Math.abs(plan.monthlySavings))}
                     </div>
                   </div>
                   <div className="text-center p-2 rounded-md border">
-                    <div className="text-xs text-muted-foreground">{plan.annualSavings < 0 ? "Additional annual cost" : "Annual savings"}</div>
+                    <div className="text-xs text-muted-foreground">{plan.annualSavings < 0 ? "Extra yearly cost" : "Yearly savings"}</div>
                     <div className="text-lg font-bold text-emerald-600 dark:text-emerald-400" data-testid={`text-annual-savings-${plan.shortName}`}>
                       {formatCurrency(Math.abs(plan.annualSavings))}
                     </div>
@@ -841,7 +874,7 @@ function ProposalReport({ proposal, dealId, onProposalUpdated }: { proposal: Pro
 
                 {plan.cons && plan.cons.length > 0 && (
                   <div>
-                    <div className="text-xs font-medium mb-1.5">Considerations</div>
+                    <div className="text-xs font-medium mb-1.5">Keep in mind</div>
                     <ul className="space-y-1">
                       {plan.cons.map((con, i) => (
                         <li key={i} className="text-xs text-muted-foreground flex items-start gap-1.5">

@@ -366,7 +366,7 @@ export function registerOnboardingStagesRoutes(app: Express) {
       // contacts, each deal counted once per partner. This is scoped to admin/manager (all owners), like the page.
       const aggregateRows = await db.execute(sql`
         WITH referral_counts AS (
-          SELECT partner_id, COUNT(*)::int AS referred_count FROM referrals WHERE partner_id IS NOT NULL GROUP BY partner_id
+          SELECT partner_id, COUNT(*)::int AS referred_count, COUNT(*) FILTER (WHERE status IN ('converted','paid'))::int AS converted_count FROM referrals WHERE partner_id IS NOT NULL GROUP BY partner_id
         ), referred_deals AS (
           SELECT DISTINCT r.partner_id, d.id AS deal_id, ${storedAmountNumericSql(sql`d.total_volume`)} AS volume
           FROM referrals r
@@ -380,14 +380,14 @@ export function registerOnboardingStagesRoutes(app: Express) {
             COALESCE(SUM(volume), 0)::float8 AS volume
           FROM referred_deals GROUP BY partner_id
         )
-        SELECT p.id AS partner_id, COALESCE(rc.referred_count, 0) AS referred_count,
+        SELECT p.id AS partner_id, COALESCE(rc.referred_count, 0) AS referred_count, COALESCE(rc.converted_count, 0) AS converted_count,
           COALESCE(dt.deal_count, 0) AS deal_count, COALESCE(dt.known_count, 0) AS known_count, COALESCE(dt.volume, 0) AS volume
         FROM partners p
         LEFT JOIN referral_counts rc ON rc.partner_id = p.id
         LEFT JOIN deal_totals dt ON dt.partner_id = p.id`);
-      const aggregates = new Map<number, { referred: number; deals: number; known: number; volume: number }>();
+      const aggregates = new Map<number, { referred: number; converted: number; deals: number; known: number; volume: number }>();
       for (const row of aggregateRows.rows as Array<Record<string, unknown>>) {
-        aggregates.set(Number(row.partner_id), { referred: Number(row.referred_count), deals: Number(row.deal_count), known: Number(row.known_count), volume: Number(row.volume) });
+        aggregates.set(Number(row.partner_id), { referred: Number(row.referred_count), converted: Number(row.converted_count), deals: Number(row.deal_count), known: Number(row.known_count), volume: Number(row.volume) });
       }
 
       const enriched = await Promise.all(
@@ -407,6 +407,7 @@ export function registerOnboardingStagesRoutes(app: Express) {
           const aggregate = aggregates.get(p.id);
           return toPartnerPipelineRecord(p, {
             referredMerchantCount: aggregate?.referred ?? 0,
+            convertedMerchantCount: aggregate?.converted ?? 0,
             // Unknown amounts are counted, never summed as zero: all known = complete, some = partial, none = unavailable (null).
             openPipelineVolume: (aggregate?.deals ?? 0) > 0 && amountAvailability(aggregate!.deals, aggregate!.deals - aggregate!.known) === "unavailable"
               ? null : (aggregate?.volume ?? 0),

@@ -41,7 +41,6 @@ const userFormSchema = z.object({
   firstName: z.string().min(1, "First name is required"),
   lastName: z.string().optional(),
   email: z.string().email("Enter an email address"),
-  password: z.string().min(6, "Use at least 6 characters"),
   role: z.string().default("member"),
 });
 
@@ -61,10 +60,10 @@ function SignInsDialog({ org, onClose }: { org: PartnerOrganization; onClose: ()
   const { toast } = useToast();
   const path = `/api/partner-orgs/${org.id}/users`;
   const users = useCrmQuery<PartnerOrgUser[]>({ queryKey: [path] });
-  const form = useForm<z.input<typeof userFormSchema>, unknown, UserFormData>({ resolver: zodResolver(userFormSchema), defaultValues: { firstName: "", lastName: "", email: "", password: "", role: "member" } });
+  const form = useForm<z.input<typeof userFormSchema>, unknown, UserFormData>({ resolver: zodResolver(userFormSchema), defaultValues: { firstName: "", lastName: "", email: "", role: "member" } });
   const add = useMutation({
-    mutationFn: async (data: UserFormData) => (await apiRequest("POST", path, data)).json(),
-    onSuccess: () => { void refresh(); toast({ title: "Sign-in added", description: "Share the password with them yourself. Nothing was emailed." }); form.reset(); },
+    mutationFn: async (data: Partial<UserFormData>) => (await apiRequest("POST", path, data)).json(),
+    onSuccess: () => { void refresh(); toast({ title: "Invitation requested", description: "We email them a link to choose a password. If it does not arrive, use Send link again." }); form.reset(); },
     onError: (error) => toast({ title: "Sign-in not added", description: plainError(error), variant: "destructive" }),
   });
   const toggle = useMutation({
@@ -72,8 +71,8 @@ function SignInsDialog({ org, onClose }: { org: PartnerOrganization; onClose: ()
     onSuccess: () => { void refresh(); toast({ title: "Sign-in updated" }); },
     onError: (error) => toast({ title: "Sign-in not updated", description: plainError(error), variant: "destructive" }),
   });
-  const text = (name: "firstName" | "lastName" | "email" | "password", label: string, testId: string, type = "text") => (
-    <FormField control={form.control} name={name} render={({ field }) => <FormItem><FormLabel>{label}</FormLabel><FormControl><Input {...field} type={type} autoComplete={type === "password" ? "new-password" : "off"} className={input} data-testid={testId} /></FormControl><FormMessage /></FormItem>} />
+  const text = (name: "firstName" | "lastName" | "email", label: string, testId: string, type = "text") => (
+    <FormField control={form.control} name={name} render={({ field }) => <FormItem><FormLabel>{label}</FormLabel><FormControl><Input {...field} type={type} autoComplete="off" className={input} data-testid={testId} /></FormControl><FormMessage /></FormItem>} />
   );
   const { isDirty } = form.formState;
   const leave = () => { if (!add.isPending && mayDiscard(isDirty)) onClose(); };
@@ -87,12 +86,14 @@ function SignInsDialog({ org, onClose }: { org: PartnerOrganization; onClose: ()
             : users.data.length === 0 ? <p className="text-sm text-muted-foreground">Nobody can sign in yet.</p>
             : <ul className="divide-y rounded-lg border">{users.data.map((u) => (
               <li key={u.id} className="flex items-center justify-between gap-3 p-3 text-sm" data-testid={`row-user-${u.id}`}>
-                <div className="min-w-0"><p className="font-medium">{u.firstName} {u.lastName}</p><p className="break-all text-muted-foreground">{u.email}</p><p className="text-muted-foreground">{u.role === "admin" ? "Manages the team" : "Team member"}, {u.status === "active" ? "can sign in" : "sign-in turned off"}</p></div>
-                <Button variant="outline" className="min-h-11 shrink-0" disabled={toggle.isPending} onClick={() => toggle.mutate({ id: u.id, status: u.status === "active" ? "inactive" : "active" })} data-testid={`button-${u.status === "active" ? "deactivate" : "activate"}-user-${u.id}`}>{u.status === "active" ? "Turn off" : "Turn on"}</Button>
+                <div className="min-w-0"><p className="font-medium">{u.firstName} {u.lastName}</p><p className="break-all text-muted-foreground">{u.email}</p><p className="text-muted-foreground">{u.role === "admin" ? "Manages the team" : "Team member"}, {u.status === "active" ? "can sign in" : u.status === "pending" ? "invited, no password yet" : "sign-in turned off"}</p></div>
+                {u.status === "pending" ? <Button variant="outline" className="min-h-11 shrink-0" disabled={add.isPending} onClick={() => add.mutate({ firstName: u.firstName, email: u.email })} data-testid={`button-resend-user-${u.id}`}>Send link again</Button>
+                : <Button variant="outline" className="min-h-11 shrink-0" disabled={toggle.isPending} onClick={() => toggle.mutate({ id: u.id, status: u.status === "active" ? "inactive" : "active" })} data-testid={`button-${u.status === "active" ? "deactivate" : "activate"}-user-${u.id}`}>{u.status === "active" ? "Turn off" : "Turn on"}</Button>}
               </li>))}</ul>}
           <Form {...form}><form id="add-sign-in" onSubmit={form.handleSubmit((d) => add.mutate(d))} className="grid gap-3 sm:grid-cols-2">
             <h3 className="font-semibold sm:col-span-2">Add a sign-in</h3>
-            {text("firstName", "First name", "input-user-first-name")}{text("lastName", "Last name (optional)", "input-user-last-name")}{text("email", "Email", "input-user-email", "email")}{text("password", "First password", "input-user-password", "password")}
+            {text("firstName", "First name", "input-user-first-name")}{text("lastName", "Last name (optional)", "input-user-last-name")}{text("email", "Email", "input-user-email", "email")}
+            <p className="text-sm text-muted-foreground sm:col-span-2">They choose their own password from an emailed link, which works for 72 hours.</p>
           </form></Form>
         </div>
         <div className={footer}><Button variant="outline" className="min-h-11" onClick={leave}>Close</Button><Button type="submit" form="add-sign-in" className="min-h-11" disabled={add.isPending} data-testid="button-invite-user">{add.isPending ? "Adding…" : "Add sign-in"}</Button></div>

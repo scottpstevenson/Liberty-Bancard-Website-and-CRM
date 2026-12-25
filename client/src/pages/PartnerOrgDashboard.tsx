@@ -15,6 +15,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { mayDiscard } from "@/lib/discard-changes";
 import { useToast } from "@/hooks/use-toast";
 import { captureAuthActionToken } from "@/lib/auth-action-fragment";
 import {
@@ -105,7 +106,7 @@ export default function PartnerOrgDashboard() {
   const [teamError, setTeamError] = useState(false);
   const [proposalsError, setProposalsError] = useState(false);
   const [showInviteForm, setShowInviteForm] = useState(false);
-  const [inviteForm, setInviteForm] = useState({ firstName: "", lastName: "", email: "", password: "", role: "member" });
+  const [inviteForm, setInviteForm] = useState({ firstName: "", lastName: "", email: "", role: "member" });
   const [inviting, setInviting] = useState(false);
 
   // Proposals state
@@ -123,7 +124,7 @@ export default function PartnerOrgDashboard() {
   const [creatingProposal, setCreatingProposal] = useState(false);
   const [sendingProposalId, setSendingProposalId] = useState<number | null>(null);
 
-  const clearPartnerSession=useCallback(()=>{setSession(null);setTeamMembers([]);setProposals([]);setShowInviteForm(false);setShowNewProposalForm(false);setLoginForm(f=>({...f,password:""}));setInviteForm({firstName:"",lastName:"",email:"",password:"",role:"member"});setProposalForm({merchantName:"",merchantEmail:"",merchantMonthlyVolume:"",merchantEffectiveRate:"",pricingPlan:"interchangePlus",customMessage:""})},[]);
+  const clearPartnerSession=useCallback(()=>{setSession(null);setTeamMembers([]);setProposals([]);setShowInviteForm(false);setShowNewProposalForm(false);setLoginForm(f=>({...f,password:""}));setInviteForm({firstName:"",lastName:"",email:"",role:"member"});setProposalForm({merchantName:"",merchantEmail:"",merchantMonthlyVolume:"",merchantEffectiveRate:"",pricingPlan:"interchangePlus",customMessage:""})},[]);
 
   useEffect(() => {
     const controller=new AbortController();let current=true;
@@ -150,7 +151,7 @@ export default function PartnerOrgDashboard() {
 
   const handleLogin = async () => {
     if (!loginForm.email || !loginForm.password) {
-      toast({ title: "Please enter your email and password", variant: "destructive" });
+      toast({ title: "Enter your email and password", variant: "destructive" });
       return;
     }
     setSubmitting(true);
@@ -194,9 +195,37 @@ export default function PartnerOrgDashboard() {
     finally { setProposalsLoading(false); }
   };
 
+  const closeProposalForm = () => {
+    if (!mayDiscard(Object.entries(proposalForm).some(([key, value]) => key !== "pricingPlan" && value.trim() !== ""))) return;
+    setProposalForm({ merchantName: "", merchantEmail: "", merchantMonthlyVolume: "", merchantEffectiveRate: "", pricingPlan: "interchangePlus", customMessage: "" });
+    setShowNewProposalForm(false);
+  };
+  const closeInviteForm = () => {
+    if (!mayDiscard(Object.entries(inviteForm).some(([key, value]) => key !== "role" && value.trim() !== ""))) return;
+    setInviteForm({ firstName: "", lastName: "", email: "", role: "member" });
+    setShowInviteForm(false);
+  };
+  const copyLink = (link: string) => void navigator.clipboard.writeText(link).then(
+    () => toast({ title: "Link copied" }),
+    () => toast({ title: "Not copied", description: "Select the text and copy it yourself.", variant: "destructive" }),
+  );
+
   const handleCreateProposal = async () => {
     if (!proposalForm.merchantName.trim()) {
-      toast({ title: "Merchant name is required", variant: "destructive" });
+      toast({ title: "Enter the business name", variant: "destructive" });
+      return;
+    }
+    if (proposalForm.merchantEmail.trim() && !/^\S+@\S+\.\S+$/.test(proposalForm.merchantEmail.trim())) {
+      toast({ title: "Check the business email", description: "It should look like name@business.com.", variant: "destructive" });
+      return;
+    }
+    const volume = proposalForm.merchantMonthlyVolume.replace(/[$,\s]/g, ""), rate = proposalForm.merchantEffectiveRate.replace(/[%\s]/g, "");
+    if (volume && !(Number(volume) > 0)) {
+      toast({ title: "Check the monthly card volume", description: "Enter a number such as 50000, or leave it empty.", variant: "destructive" });
+      return;
+    }
+    if (rate && !(Number(rate) > 0 && Number(rate) < 100)) {
+      toast({ title: "Check the current rate", description: "Enter a percentage such as 3.2, or leave it empty.", variant: "destructive" });
       return;
     }
     setCreatingProposal(true);
@@ -208,7 +237,7 @@ export default function PartnerOrgDashboard() {
         method: "POST",
         headers,
         credentials: "include",
-        body: JSON.stringify(proposalForm),
+        body: JSON.stringify({ ...proposalForm, merchantMonthlyVolume: volume, merchantEffectiveRate: rate }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -227,8 +256,9 @@ export default function PartnerOrgDashboard() {
   };
 
   const handleSendProposal = async (proposal: Proposal) => {
+    if (proposal.merchantEmail && !confirm(`Email this proposal to ${proposal.merchantName} at ${proposal.merchantEmail}?`)) return;
     if (!proposal.merchantEmail) {
-      toast({ title: "No email on file for this merchant", description: "Edit the proposal to add an email first.", variant: "destructive" });
+      toast({ title: "No email on file for this merchant", description: "Create a new proposal with their email address, or copy the link and send it yourself.", variant: "destructive" });
       return;
     }
     setSendingProposalId(proposal.id);
@@ -275,8 +305,8 @@ export default function PartnerOrgDashboard() {
   };
 
   const handleInvite = async () => {
-    if (!inviteForm.firstName || !inviteForm.email || !inviteForm.password) {
-      toast({ title: "First name, email, and password are required", variant: "destructive" });
+    if (!inviteForm.firstName.trim() || !/^\S+@\S+\.\S+$/.test(inviteForm.email.trim())) {
+      toast({ title: "Enter a first name and a full email address", variant: "destructive" });
       return;
     }
     setInviting(true);
@@ -292,11 +322,12 @@ export default function PartnerOrgDashboard() {
       });
       const data = await res.json();
       if (!res.ok) {
-        toast({ title: data.message || "The team member was not added", variant: "destructive" });
+        toast({ title: res.status === 503 ? "Invitation not sent" : "Not invited", description: data.message || "Try again in a moment.", variant: "destructive" });
+        if (res.status === 503) loadTeam();
         return;
       }
-      toast({ title: `${inviteForm.firstName} was added to your team` });
-      setInviteForm({ firstName: "", lastName: "", email: "", password: "", role: "member" });
+      toast({ title: "Invitation sent", description: `${inviteForm.firstName} can set a password from the email.` });
+      setInviteForm({ firstName: "", lastName: "", email: "", role: "member" });
       setShowInviteForm(false);
       loadTeam();
     } catch {
@@ -309,13 +340,14 @@ export default function PartnerOrgDashboard() {
   const primaryColor = session?.org.primaryColor || "#2563eb";
 
   if (authAction) {
-    return <div className="min-h-screen bg-muted/30 flex items-center justify-center px-4">
+    return <div className="crm-standalone min-h-screen bg-muted/30 flex items-center justify-center px-4">
       <Card className="w-full max-w-sm"><CardContent className="p-8 space-y-4">
         <h1 className="text-xl font-bold">{actionDone ? "Password updated" : "Set your password"}</h1>
         {actionValid === null ? <Loader2 className="w-5 h-5 animate-spin" /> : actionValid === false ?
-          <p className="text-sm text-muted-foreground">This link is invalid or expired.</p> : actionDone ?
-          <p className="text-sm text-muted-foreground">You can now sign in.</p> :
-          <><Input type="password" autoComplete="new-password" value={actionPassword} onChange={e => setActionPassword(e.target.value)} placeholder="At least 8 characters" />
+          <p className="text-sm text-muted-foreground">This link has expired or was already used. Ask your organization administrator or Liberty Bancard for a new one.</p> : actionDone ?
+          <>{slug && slug !== "login" ? <Button className="min-h-11 w-full" onClick={() => window.location.assign(`/partner-org/${slug}`)}>Go to sign in</Button>
+            : <p className="text-sm text-muted-foreground">Sign in at your organization's own portal address. Ask your administrator if you do not have it.</p>}</> :
+          <><Label htmlFor="org-new-password">New password (at least 8 characters)</Label><Input id="org-new-password" className="min-h-11" type="password" autoComplete="new-password" value={actionPassword} onChange={e => setActionPassword(e.target.value)} />
           <Button className="w-full" onClick={submitAuthAction} disabled={submitting || actionPassword.length < 8}>Set password</Button></>}
       </CardContent></Card>
     </div>;
@@ -334,7 +366,7 @@ export default function PartnerOrgDashboard() {
   // Logged in but wrong org — show 403 instead of silently falling to the login form
   if (wrongOrg) {
     return (
-      <div className="min-h-screen bg-muted/30 flex items-center justify-center px-4">
+      <div className="crm-standalone min-h-screen bg-muted/30 flex items-center justify-center px-4">
         <Card className="w-full max-w-sm shadow-lg border-0">
           <CardContent className="p-8 text-center">
             <div className="w-14 h-14 rounded-xl flex items-center justify-center mx-auto mb-4 bg-red-50">
@@ -365,8 +397,8 @@ export default function PartnerOrgDashboard() {
   // Login screen
   if (!session) {
     return (
-      <div className="min-h-screen bg-muted/30 flex items-center justify-center px-4">
-        <SEO title="Partner Portal Login" description="Log in to your white-label partner dashboard" path={`/partner-org/${slug}`} noindex={true} />
+      <div className="crm-standalone min-h-screen bg-muted/30 flex items-center justify-center px-4">
+        <SEO title="Partner portal sign in" description="Log in to your white-label partner dashboard" path={`/partner-org/${slug}`} noindex={true} />
         <Card className="w-full max-w-sm shadow-lg border-0">
           <CardContent className="p-8">
             <div className="text-center mb-6">
@@ -387,7 +419,8 @@ export default function PartnerOrgDashboard() {
                   type="email"
                   value={loginForm.email}
                   onChange={e => setLoginForm(f => ({ ...f, email: e.target.value }))}
-                  placeholder="you@yourcompany.com"
+                  autoComplete="username"
+                  className="min-h-11"
                   onKeyDown={e => e.key === "Enter" && handleLogin()}
                   data-testid="input-login-email"
                 />
@@ -399,13 +432,14 @@ export default function PartnerOrgDashboard() {
                   type="password"
                   value={loginForm.password}
                   onChange={e => setLoginForm(f => ({ ...f, password: e.target.value }))}
-                  placeholder="••••••••"
+                  autoComplete="current-password"
+                  className="min-h-11"
                   onKeyDown={e => e.key === "Enter" && handleLogin()}
                   data-testid="input-login-password"
                 />
               </div>
               <Button
-                className="w-full gap-2"
+                className="min-h-11 w-full gap-2"
                 style={{ backgroundColor: primaryColor, borderColor: primaryColor }}
                 onClick={handleLogin}
                 disabled={submitting}
@@ -428,11 +462,11 @@ export default function PartnerOrgDashboard() {
   const isAdmin = session.user.role === "admin";
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="crm-standalone min-h-screen bg-background">
       <SEO title={`${orgName} Partner Dashboard`} description="Your organization workspace and reviewed merchant status" path={`/partner-org/${slug}`} noindex={true} />
 
       {/* Header */}
-      <header className="bg-card border-b  sticky top-0 z-40">
+      <header className="bg-card border-b sticky top-0 z-40">
         <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
           <div className="flex items-center gap-3">
             {session.org.logoUrl ? (
@@ -451,14 +485,14 @@ export default function PartnerOrgDashboard() {
             <span className="text-sm text-muted-foreground hidden sm:block">
               {session.user.firstName} {session.user.lastName}
             </span>
-            <Button variant="outline" size="sm" onClick={handleLogout} className="gap-2" data-testid="button-logout">
+            <Button variant="outline" size="sm" onClick={handleLogout} className="min-h-11 gap-2" data-testid="button-logout">
               <LogOut className="w-4 h-4" /> Sign out
             </Button>
           </div>
         </div>
       </header>
 
-      <main className="max-w-6xl mx-auto px-4 py-8">
+      <main className="max-w-6xl mx-auto px-4 py-5 md:py-6">
         <div className="mb-6">
           <h1 className="text-2xl font-bold text-foreground" data-testid="text-dashboard-title">
             Welcome, {session.user.firstName}
@@ -505,8 +539,9 @@ export default function PartnerOrgDashboard() {
                         <div className="flex items-center justify-between mb-4">
                           <h3 className="font-semibold text-foreground text-sm">New proposal</h3>
                           <button
-                            onClick={() => setShowNewProposalForm(false)}
-                            className="text-muted-foreground hover:text-muted-foreground"
+                            onClick={closeProposalForm}
+                            aria-label="Close the new proposal form"
+                            className="inline-flex size-11 items-center justify-center rounded-md text-muted-foreground hover:text-foreground"
                             data-testid="button-cancel-proposal"
                           >
                             <X className="w-4 h-4" />
@@ -519,7 +554,7 @@ export default function PartnerOrgDashboard() {
                               id="prop-merchant"
                               value={proposalForm.merchantName}
                               onChange={e => setProposalForm(f => ({ ...f, merchantName: e.target.value }))}
-                              placeholder="Acme Restaurant LLC"
+                              maxLength={200}
                               data-testid="input-proposal-merchant"
                             />
                           </div>
@@ -530,14 +565,14 @@ export default function PartnerOrgDashboard() {
                               type="email"
                               value={proposalForm.merchantEmail}
                               onChange={e => setProposalForm(f => ({ ...f, merchantEmail: e.target.value }))}
-                              placeholder="owner@restaurant.com"
+                              placeholder="name@business.com"
                               data-testid="input-proposal-email"
                             />
                           </div>
                           <div>
-                            <Label>Pricing plan</Label>
+                            <Label htmlFor="prop-plan">Pricing plan</Label>
                             <Select value={proposalForm.pricingPlan} onValueChange={v => setProposalForm(f => ({ ...f, pricingPlan: v }))}>
-                              <SelectTrigger data-testid="select-proposal-plan">
+                              <SelectTrigger id="prop-plan" data-testid="select-proposal-plan">
                                 <SelectValue />
                               </SelectTrigger>
                               <SelectContent>
@@ -551,7 +586,7 @@ export default function PartnerOrgDashboard() {
                           <div>
                             <Label htmlFor="prop-volume">Monthly card volume ($)</Label>
                             <Input
-                              id="prop-volume"
+                              id="prop-volume" inputMode="decimal"
                               value={proposalForm.merchantMonthlyVolume}
                               onChange={e => setProposalForm(f => ({ ...f, merchantMonthlyVolume: e.target.value }))}
                               placeholder="50000"
@@ -561,7 +596,7 @@ export default function PartnerOrgDashboard() {
                           <div>
                             <Label htmlFor="prop-rate">Current effective rate (%)</Label>
                             <Input
-                              id="prop-rate"
+                              id="prop-rate" inputMode="decimal"
                               value={proposalForm.merchantEffectiveRate}
                               onChange={e => setProposalForm(f => ({ ...f, merchantEffectiveRate: e.target.value }))}
                               placeholder="3.2"
@@ -574,7 +609,7 @@ export default function PartnerOrgDashboard() {
                               id="prop-message"
                               value={proposalForm.customMessage}
                               onChange={e => setProposalForm(f => ({ ...f, customMessage: e.target.value }))}
-                              placeholder="Hi John, based on our conversation I've put together a few options that could save you significantly on processing..."
+                              maxLength={2000}
                               rows={3}
                               data-testid="input-proposal-message"
                             />
@@ -590,7 +625,7 @@ export default function PartnerOrgDashboard() {
                           >
                             {creatingProposal ? <Loader2 className="w-4 h-4 animate-spin" /> : <><Plus className="w-4 h-4" /> Create proposal</>}
                           </Button>
-                          <Button size="sm" variant="outline" onClick={() => setShowNewProposalForm(false)}>
+                          <Button variant="outline" className="min-h-11" onClick={closeProposalForm}>
                             Cancel
                           </Button>
                         </div>
@@ -600,7 +635,7 @@ export default function PartnerOrgDashboard() {
                     {/* Proposals list */}
                     {proposalsLoading ? (
                       <div className="flex items-center gap-2 py-10 justify-center text-muted-foreground">
-                        <Loader2 className="w-5 h-5 animate-spin" /> Loading proposals...
+                        <Loader2 className="w-5 h-5 animate-spin" /> Loading proposals…
                       </div>
                     ) : proposalsError ? (
                       <div role="alert" className="text-sm">Proposals could not be loaded. <Button variant="outline" className="ml-2 min-h-11" onClick={() => void loadProposals()}>Try again</Button></div>
@@ -609,7 +644,7 @@ export default function PartnerOrgDashboard() {
                         <FileText className="w-10 h-10 mx-auto mb-3 opacity-40" />
                         <p className="font-medium mb-1">No proposals yet</p>
                         <p className="text-xs max-w-sm mx-auto">
-                          Create a co-branded proposal for any merchant. It will include your logo, contact details, and a personalized savings analysis.
+                          Create a co-branded proposal for any merchant. It carries your logo and contact details.
                         </p>
                       </div>
                     ) : (
@@ -631,34 +666,31 @@ export default function PartnerOrgDashboard() {
                                 <div className="text-sm text-muted-foreground space-y-0.5">
                                   {proposal.merchantEmail && <div>Email: {proposal.merchantEmail}</div>}
                                   {proposal.merchantMonthlyVolume && <div>Card volume: {formatMoney(proposal.merchantMonthlyVolume)} a month</div>}
-                                  {proposal.merchantEffectiveRate && <div>Current rate: {proposal.merchantEffectiveRate}%</div>}
+                                  {proposal.merchantEffectiveRate && <div>Current rate: {proposal.merchantEffectiveRate.replace(/%/g, "")}%</div>}
                                   <div>Created: {formatBusinessDate(proposal.createdAt)}</div>
                                   {proposal.viewCount > 0 && (
-                                    <div className="text-blue-600 font-medium">
+                                    <div className="font-medium text-foreground">
                                       Viewed {plural(proposal.viewCount, "time")}{proposal.viewedAt ? `, last on ${formatBusinessDate(proposal.viewedAt)}` : ""}
                                     </div>
                                   )}
                                   {proposal.acceptedAt && (
-                                    <div className="text-green-600 font-medium">
+                                    <div className="font-medium text-foreground">
                                       Accepted {formatBusinessDate(proposal.acceptedAt)}
                                     </div>
                                   )}
                                 </div>
                               </div>
-                              <div className="flex items-center gap-1.5 flex-wrap">
+                              <div className="flex items-center gap-2 flex-wrap">
                                 <Button
                                   size="sm"
                                   variant="outline"
-                                  className="min-h-11 gap-1.5"
-                                  onClick={() => {
-                                    navigator.clipboard.writeText(proposal.viewerUrl);
-                                    toast({ title: "Link copied" });
-                                  }}
+                                  className="min-h-11 gap-2"
+                                  onClick={() => copyLink(proposal.viewerUrl)}
                                   data-testid={`button-copy-proposal-${proposal.id}`}
                                 >
                                   <Copy className="w-3 h-3" /> Copy link
                                 </Button>
-                                <Button size="sm" variant="outline" className="min-h-11 gap-1.5" data-testid={`button-view-proposal-${proposal.id}`} asChild>
+                                <Button size="sm" variant="outline" className="min-h-11 gap-2" data-testid={`button-view-proposal-${proposal.id}`} asChild>
                                   <a href={proposal.viewerUrl} target="_blank" rel="noopener noreferrer">
                                     <ExternalLink className="w-3 h-3" /> Preview
                                   </a>
@@ -666,7 +698,7 @@ export default function PartnerOrgDashboard() {
                                 {proposal.merchantEmail && (
                                   <Button
                                     size="sm"
-                                    className="min-h-11 gap-1.5"
+                                    className="min-h-11 gap-2"
                                     style={{ backgroundColor: primaryColor }}
                                     onClick={() => handleSendProposal(proposal)}
                                     disabled={sendingProposalId === proposal.id}
@@ -710,7 +742,7 @@ export default function PartnerOrgDashboard() {
                           onClick={() => setShowInviteForm(true)}
                           data-testid="button-invite-member"
                         >
-                          <UserPlus className="w-4 h-4" /> Add member
+                          <UserPlus className="w-4 h-4" /> Invite member
                         </Button>
                       )}
                     </CardHeader>
@@ -719,10 +751,11 @@ export default function PartnerOrgDashboard() {
                       {showInviteForm && (
                         <div className="border  rounded-lg p-5 mb-6 bg-muted/30">
                           <div className="flex items-center justify-between mb-4">
-                            <h3 className="font-semibold text-foreground text-sm">Add a team member</h3>
+                            <h3 className="font-semibold text-foreground text-sm">Invite a team member</h3>
                             <button
-                              onClick={() => setShowInviteForm(false)}
-                              className="text-muted-foreground hover:text-muted-foreground"
+                              onClick={closeInviteForm}
+                            aria-label="Close the invite form"
+                              className="inline-flex size-11 items-center justify-center rounded-md text-muted-foreground hover:text-foreground"
                               data-testid="button-cancel-invite"
                             >
                               <X className="w-4 h-4" />
@@ -735,7 +768,7 @@ export default function PartnerOrgDashboard() {
                                 id="invite-first"
                                 value={inviteForm.firstName}
                                 onChange={e => setInviteForm(f => ({ ...f, firstName: e.target.value }))}
-                                placeholder="Jane"
+                                maxLength={100}
                                 data-testid="input-invite-first"
                               />
                             </div>
@@ -745,7 +778,7 @@ export default function PartnerOrgDashboard() {
                                 id="invite-last"
                                 value={inviteForm.lastName}
                                 onChange={e => setInviteForm(f => ({ ...f, lastName: e.target.value }))}
-                                placeholder="Smith"
+                                maxLength={100}
                                 data-testid="input-invite-last"
                               />
                             </div>
@@ -756,34 +789,24 @@ export default function PartnerOrgDashboard() {
                                 type="email"
                                 value={inviteForm.email}
                                 onChange={e => setInviteForm(f => ({ ...f, email: e.target.value }))}
-                                placeholder="jane@yourcompany.com"
+                                placeholder="name@yourcompany.com"
                                 data-testid="input-invite-email"
                               />
                             </div>
-                            <div>
-                              <Label htmlFor="invite-password">First password (at least 8 characters)</Label>
-                              <Input
-                                id="invite-password"
-                                type="password"
-                                value={inviteForm.password}
-                                onChange={e => setInviteForm(f => ({ ...f, password: e.target.value }))}
-                                placeholder="••••••••"
-                                data-testid="input-invite-password"
-                              />
-                            </div>
                             <div className="sm:col-span-2">
-                              <Label>Role</Label>
+                              <Label htmlFor="invite-role">Role</Label>
                               <Select value={inviteForm.role} onValueChange={v => setInviteForm(f => ({ ...f, role: v }))}>
-                                <SelectTrigger data-testid="select-invite-role">
+                                <SelectTrigger id="invite-role" data-testid="select-invite-role">
                                   <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
                                   <SelectItem value="member">Member: can view merchants and proposals</SelectItem>
-                                  <SelectItem value="admin">Admin: can also add team members</SelectItem>
+                                  <SelectItem value="admin">Admin: can also invite team members</SelectItem>
                                 </SelectContent>
                               </Select>
                             </div>
                           </div>
+                          <p className="mt-4 text-sm text-muted-foreground">We email them a link to choose their own password. It works for 72 hours.</p>
                           <div className="flex gap-3 mt-4">
                             <Button
                               className="min-h-11 gap-2"
@@ -792,9 +815,9 @@ export default function PartnerOrgDashboard() {
                               disabled={inviting}
                               data-testid="button-submit-invite"
                             >
-                              {inviting ? <Loader2 className="w-4 h-4 animate-spin" /> : <><UserPlus className="w-4 h-4" /> Add member</>}
+                              {inviting ? <Loader2 className="w-4 h-4 animate-spin" /> : <><UserPlus className="w-4 h-4" /> Invite member</>}
                             </Button>
-                            <Button size="sm" variant="outline" onClick={() => setShowInviteForm(false)}>
+                            <Button variant="outline" className="min-h-11" onClick={closeInviteForm}>
                               Cancel
                             </Button>
                           </div>
@@ -804,7 +827,7 @@ export default function PartnerOrgDashboard() {
                       {/* Team list */}
                       {teamLoading ? (
                         <div className="flex items-center gap-2 py-8 justify-center text-muted-foreground">
-                          <Loader2 className="w-5 h-5 animate-spin" /> Loading team...
+                          <Loader2 className="w-5 h-5 animate-spin" /> Loading team…
                         </div>
                       ) : teamError ? (
                         <div role="alert" className="text-sm">The team could not be loaded. <Button variant="outline" className="ml-2 min-h-11" onClick={() => void loadTeam()}>Try again</Button></div>
@@ -812,13 +835,13 @@ export default function PartnerOrgDashboard() {
                         <div className="text-center py-12 text-muted-foreground">
                           <Users className="w-10 h-10 mx-auto mb-3 opacity-40" />
                           <p>No team members yet.</p>
-                          <p className="text-xs mt-1">Add someone to give them access to this portal.</p>
+                          <p className="text-xs mt-1">Invite someone to give them access to this portal.</p>
                         </div>
                       ) : (
                         <ul className="divide-y">{teamMembers.map(member => (
                           <li key={member.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm" data-testid={`row-member-${member.id}`}>
                             <span className="min-w-0"><span className="block font-medium">{member.firstName} {member.lastName}</span><span className="block break-all text-muted-foreground">{member.email}</span></span>
-                            <span className="text-muted-foreground">{member.role === "admin" ? "Admin" : "Member"}, {member.status === "active" ? "active" : member.status === "invited" ? "invited" : "not active"}. Added {formatBusinessDate(member.createdAt)}</span>
+                            <span className="text-muted-foreground">{member.role === "admin" ? "Admin" : "Member"}, {member.status === "active" ? "active" : member.status === "invited" || member.status === "pending" ? "invited" : "not active"}. Added {formatBusinessDate(member.createdAt)}</span>
                           </li>))}</ul>
                       )}
                     </CardContent>
@@ -831,21 +854,18 @@ export default function PartnerOrgDashboard() {
             <Card className="border-0 shadow-sm mt-6">
               <CardContent className="p-5">
                 <p className="text-sm font-medium text-foreground mb-2">Your public page</p>
-                <p className="text-xs text-muted-foreground mb-3">Share this URL with prospects. All leads submitted through it are automatically attributed to your organization.</p>
-                <div className="flex items-center gap-2">
-                  <code className="flex-1 bg-muted/30 border  rounded px-3 py-2 text-sm font-mono text-foreground truncate">
+                <p className="text-xs text-muted-foreground mb-3">Share this link with businesses you know. Requests sent from it are credited to your organization.</p>
+                <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+                  <code className="min-w-0 flex-1 break-all rounded border bg-muted/30 px-3 py-2 text-sm text-foreground">
                     {window.location.origin}/partner/{session.org.slug}
                   </code>
                   <Button
-                    size="sm"
                     variant="outline"
-                    onClick={() => {
-                      navigator.clipboard.writeText(`${window.location.origin}/partner/${session.org.slug}`);
-                      toast({ title: "Link copied" });
-                    }}
+                    className="min-h-11 shrink-0"
+                    onClick={() => copyLink(`${window.location.origin}/partner/${session.org.slug}`)}
                     data-testid="button-copy-link"
                   >
-                    Copy
+                    Copy link
                   </Button>
                 </div>
               </CardContent>

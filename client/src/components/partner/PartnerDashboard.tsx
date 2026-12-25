@@ -90,10 +90,10 @@ export function PartnerDashboard({ data, onLogout, copyLink }: { data: PartnerDa
   ];
   const origin = typeof window === "undefined" ? "https://libertybancard.com" : window.location.origin;
   const embed = `<a href="${origin}/merchant-application?ref=${code}" target="_blank" rel="noopener noreferrer" style="display:inline-block;background:#1e3a5f;color:#fff;font-family:Arial,sans-serif;font-size:14px;font-weight:bold;padding:12px 24px;border-radius:6px;text-decoration:none">Apply for payment processing</a>`;
-  const contact = <a href="mailto:partners@libertybancard.com" className="underline underline-offset-2" data-testid="button-contact-rep">partners@libertybancard.com</a>;
+  const contact = <a href="mailto:partners@libertybancard.com" className="inline-flex min-h-11 items-center underline underline-offset-2" data-testid="button-contact-rep">partners@libertybancard.com</a>;
 
   return (
-    <div className="flex min-h-screen flex-col overflow-x-hidden font-body">
+    <div className="crm-standalone flex min-h-screen flex-col overflow-x-hidden font-body">
       <SEO title="Partner Dashboard | Liberty Bancard" description="Your Liberty Bancard partner dashboard" path="/partner-portal" noindex={true} />
       <SignedInPartnerHeader />
       <main className="mx-auto w-full max-w-5xl flex-grow space-y-4 px-4 py-6">

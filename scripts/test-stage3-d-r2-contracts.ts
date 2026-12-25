@@ -93,7 +93,11 @@ check(/export function ProvenanceNote/.test(prov) && /<details\b/.test(prov) && 
 const lb = read("client/src/pages/dashboard/Leaderboard.tsx");
 check(/<ProvenanceNote testId="leaderboard-provenance"/.test(lb) && /not money received by Liberty/.test(lb.slice(lb.indexOf("<ProvenanceNote"), lb.indexOf("</ProvenanceNote>"))) &&
   /summary=\{<>[^]*?as of[^]*?deals loaded[^]*?not money received/.test(lb), "Leaderboard summary keeps period, as-of, population and the not-revenue limit visible");
-check(/<ProvenanceNote testId="document-vault-provenance"[^>]*summary="[^"]*not complete relationship coverage/.test(read("client/src/pages/dashboard/DocumentVault.tsx").replace(/\n\s*/g, " ")), "Document Vault summary keeps the coverage limit visible");
+{ // Names now come with each file from the server, so every file is named; what the list leaves out stays in plain sight.
+  const vault = read("client/src/pages/dashboard/DocumentVault.tsx"), docsRead = read("server/services/records-identity-scope.ts");
+  check(/Files from test, archived and unreviewed contacts are hidden\./.test(vault) && /data-testid="button-toggle-document-scope"/.test(vault), "Document vault says which files it leaves out, with a control to show them");
+  check(!/\["\/api\/contacts"\]/.test(vault) && /companyName:contacts\.companyName/.test(docsRead), "Document vault names come from the document read, not from the first page of contacts");
+}
 check(/detail="Validation figures describe pending intents/.test(read("client/src/pages/dashboard/CanonicalEnrichment.tsx")), "Canonical Enrichment moves diagnostic provenance into expandable detail");
 // D-V metric parity: the dashboard KPI endpoint is a whole-population read under the shared definitions, never a capped sample.
 const stats = read("server/routes/permissions-audit.ts");

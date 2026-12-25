@@ -1,4 +1,6 @@
-import { humanErrorMessage } from "@/lib/api-error";
+import { CrmDataState, PageHeader } from "@/components/crm/CrmPresentation";
+import { plainError } from "@/lib/report-error";
+import { formatBusinessDate } from "@shared/crm-format";
 import { useState, useEffect, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -7,20 +9,12 @@ import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Shield, ShieldCheck, ShieldAlert, AlertTriangle, AlertCircle } from "lucide-react";
+import { AlertCircle } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { PCI_REQUIREMENTS } from "@shared/pci-requirements";
 
-const CATEGORY_ICONS: Record<string, typeof Shield> = {
-  "Network Security": Shield,
-  "Data Protection": ShieldCheck,
-  "Access Control": ShieldAlert,
-  "Regular Testing": AlertTriangle,
-};
-
 const PCI_CATEGORIES = Array.from(new Set(PCI_REQUIREMENTS.map((r) => r.category))).map((categoryName) => ({
   name: categoryName,
-  icon: CATEGORY_ICONS[categoryName] ?? Shield,
   items: PCI_REQUIREMENTS.filter((r) => r.category === categoryName).map((r) => ({ id: r.id, label: r.label })),
 }));
 
@@ -36,7 +30,7 @@ export default function PciAssessment() {
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  const { data, isLoading, isError, error } = useQuery<PciAssessmentState>({
+  const { data, isLoading, isError, refetch } = useQuery<PciAssessmentState>({
     queryKey: ["/api/admin/pci-assessment"],
   });
 
@@ -82,7 +76,7 @@ export default function PciAssessment() {
         // Only surface the error / resync if no newer toggle has already
         // superseded this request.
         if (requestId === latestRequestIdRef.current) {
-          setSaveError(err?.message || "Failed to save checklist. Your change was not saved.");
+          setSaveError(`Your last change was not saved. ${plainError(err)}`);
           queryClient.invalidateQueries({ queryKey: ["/api/admin/pci-assessment"] });
         }
       });
@@ -92,27 +86,12 @@ export default function PciAssessment() {
   const completed = checked.size;
   const percentage = total > 0 ? Math.round((completed / total) * 100) : 0;
 
-  let statusLabel: string;
-  let statusVariant: "default" | "secondary" | "destructive" | "outline";
-  let statusColor: string;
-
-  if (percentage === 100) {
-    statusLabel = "Compliant";
-    statusVariant = "default";
-    statusColor = "bg-green-600 text-white";
-  } else if (percentage >= 75) {
-    statusLabel = "Needs Improvement";
-    statusVariant = "secondary";
-    statusColor = "bg-yellow-500 text-black";
-  } else {
-    statusLabel = "Action Required";
-    statusVariant = "destructive";
-    statusColor = "bg-red-600 text-white";
-  }
+  const [statusLabel, statusColor] = percentage === 100 ? ["Every item is ticked", "bg-green-700 text-white"]
+    : [`${total - completed} left to do`, "bg-muted text-foreground"];
 
   if (isLoading) {
     return (
-      <div className="space-y-6 p-4 md:p-6" data-testid="page-pci-assessment">
+      <div className="space-y-4" data-testid="page-pci-assessment">
         <Skeleton className="h-8 w-64" />
         <Skeleton className="h-24 w-full" />
         <Skeleton className="h-16 w-full" />
@@ -126,26 +105,17 @@ export default function PciAssessment() {
 
   if (isError) {
     return (
-      <div className="space-y-6 p-4 md:p-6" data-testid="page-pci-assessment">
-        <h2 className="text-2xl font-bold text-foreground" data-testid="text-pci-heading">
-          PCI-DSS Self-Assessment
-        </h2>
-        <Alert variant="destructive" data-testid="alert-pci-load-error">
-          <AlertCircle className="h-4 w-4" />
-          <AlertDescription>
-            Failed to load PCI assessment checklist: {humanErrorMessage(error)}. Please refresh to try again.
-          </AlertDescription>
-        </Alert>
+      <div className="space-y-4" data-testid="page-pci-assessment">
+        <PageHeader title="PCI self-assessment" />
+        <CrmDataState state="unavailable" message="The checklist could not be loaded." onRetry={() => void refetch()} />
       </div>
     );
   }
 
   return (
-    <div className="space-y-6 p-4 md:p-6" data-testid="page-pci-assessment">
+    <div className="space-y-4" data-testid="page-pci-assessment">
       <div className="flex flex-wrap items-center gap-3">
-        <h2 className="text-2xl font-bold text-foreground" data-testid="text-pci-heading">
-          PCI-DSS Self-Assessment
-        </h2>
+        <div data-testid="text-pci-heading"><PageHeader title="PCI self-assessment" /></div>
         <Badge className={statusColor} data-testid="badge-pci-status">
           {statusLabel}
         </Badge>
@@ -158,25 +128,18 @@ export default function PciAssessment() {
         </Alert>
       )}
 
-      <Card data-testid="card-pci-intro">
-        <CardContent className="pt-6 space-y-3">
-          <p className="text-muted-foreground" data-testid="text-pci-intro">
-            The Payment Card Industry Data Security Standard (PCI-DSS) is a set of security requirements designed to ensure that all companies that process, store, or transmit credit card information maintain a secure environment. Compliance is mandatory for all merchants who accept card payments.
-          </p>
-          <p className="text-muted-foreground">
-            Use this self-assessment checklist to evaluate your current compliance posture. Check each item that your business currently meets, and track your progress toward full compliance.
-          </p>
-        </CardContent>
-      </Card>
+      <p className="max-w-2xl text-sm text-muted-foreground" data-testid="text-pci-intro">
+        PCI is the card industry's security standard for any business that takes card payments. Tick each item Liberty meets today. Every tick saves on its own.
+      </p>
 
       <Card data-testid="card-pci-progress">
-        <CardContent className="pt-6 space-y-3">
+        <CardContent className="space-y-3 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-sm font-medium text-foreground" data-testid="text-pci-score">
-              Compliance Score: {percentage}%
+              {percentage}% done
             </span>
             <span className="text-sm text-muted-foreground" data-testid="text-pci-completed">
-              {completed} of {total} requirements met
+              {completed} of {total} items ticked{data?.updatedAt ? `. Last changed ${formatBusinessDate(data.updatedAt)}` : ""}
             </span>
           </div>
           <Progress value={percentage} className="h-3" data-testid="progress-pci-score" />
@@ -185,32 +148,31 @@ export default function PciAssessment() {
 
       <div className="grid gap-4 md:grid-cols-2">
         {PCI_CATEGORIES.map((category) => {
-          const Icon = category.icon;
           const catCompleted = category.items.filter((i) => checked.has(i.id)).length;
           return (
             <Card key={category.name} data-testid={`card-pci-category-${category.name.toLowerCase().replace(/\s+/g, "-")}`}>
               <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-3">
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <Icon className="w-4 h-4 shrink-0" />
-                  {category.name}
+                <CardTitle className="text-base">
+                  {category.name.charAt(0) + category.name.slice(1).toLowerCase()}
                 </CardTitle>
-                <span className="text-xs text-muted-foreground">
-                  {catCompleted}/{category.items.length}
+                <span className="text-sm text-muted-foreground">
+                  {catCompleted} of {category.items.length}
                 </span>
               </CardHeader>
-              <CardContent className="space-y-3">
+              <CardContent className="space-y-1">
                 {category.items.map((item) => (
                   <label
                     key={item.id}
-                    className="flex items-start gap-3 cursor-pointer"
+                    className="flex min-h-11 cursor-pointer items-center gap-3 py-1"
                     data-testid={`checkbox-pci-${item.id}`}
                   >
                     <Checkbox
+                      className="shrink-0"
                       checked={checked.has(item.id)}
                       onCheckedChange={() => toggle(item.id)}
                       data-testid={`input-pci-${item.id}`}
                     />
-                    <span className="text-sm text-muted-foreground leading-tight">
+                    <span className="text-sm">
                       {item.label}
                     </span>
                   </label>
@@ -221,13 +183,9 @@ export default function PciAssessment() {
         })}
       </div>
 
-      <Card data-testid="card-pci-disclaimer">
-        <CardContent className="pt-6">
-          <p className="text-xs text-muted-foreground italic" data-testid="text-pci-disclaimer">
-            This self-assessment is for informational purposes only and does not constitute a formal PCI-DSS audit. Contact a Qualified Security Assessor (QSA) for official certification.
-          </p>
-        </CardContent>
-      </Card>
+      <p className="text-sm text-muted-foreground" data-testid="card-pci-disclaimer">
+        <span data-testid="text-pci-disclaimer">This is an internal checklist, not a formal PCI audit. A Qualified Security Assessor gives the official certification.</span>
+      </p>
     </div>
   );
 }

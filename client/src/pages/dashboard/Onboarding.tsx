@@ -24,6 +24,8 @@ import { formatBusinessDate, formatBusinessDateTime, plural } from "@shared/crm-
 import type { Deal, Contact } from "@shared/schema";
 import { ONBOARDING_STAGES } from "@shared/schema";
 import { useAuth } from "@/hooks/use-auth";
+import { MerchantStatLine } from "@/components/crm/MerchantStatLine";
+import { mayDiscard } from "@/lib/discard-changes";
 
 interface OnboardingStatus {
   dealId: number;
@@ -95,10 +97,10 @@ function ResendInviteButton({ dealId }: { dealId: number }) {
       <p className="text-sm font-medium">Merchant portal access</p>
       <p className="text-sm text-muted-foreground" role="status">
         {status.isPending ? "Checking invitation status…" :
-          status.isError ? "Invitation status is unavailable." :
+          status.isError ? "The invitation could not be checked." :
           status.data?.activated ? "The merchant has set up their Liberty login." :
           status.data?.lastSentAt ? "Waiting for the merchant to activate their account." :
-          "No portal invitation is recorded."}
+          "No invitation has been sent."}
       </p>
       {status.data?.lastSentAt && (
         <p className="text-xs text-muted-foreground">Last sent{" "}
@@ -114,7 +116,7 @@ function ResendInviteButton({ dealId }: { dealId: number }) {
           data-testid="button-resend-portal-invite"
         >
           {mutation.isPending ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Mail className="size-4" aria-hidden="true" />}
-          {status.data?.lastSentAt ? "Resend portal invitation" : "Send portal invitation"}
+          {status.data?.lastSentAt ? "Send the invitation again" : "Send portal invitation"}
         </Button>
       )}
     </div>
@@ -145,50 +147,48 @@ function StaffMerchantPortalTest() {
       }
     },
     onSuccess: () => { void status.refetch(); },
-    onError: (err: Error) => toast({ title: "Portal test not changed", description: plainError(err), variant: "destructive" }),
+    onError: (err: Error) => toast({ title: "The test login was not changed", description: plainError(err), variant: "destructive" }),
   });
   async function copyActivationLink() {
     if (!activationPath) return;
     try {
       await navigator.clipboard.writeText(new URL(activationPath, window.location.origin).href);
-      toast({ title: "Private activation link copied" });
+      toast({ title: "Link copied" });
     } catch {
-      toast({ title: "Could not copy the activation link", variant: "destructive" });
+      toast({ title: "The link was not copied. Try again.", variant: "destructive" });
     }
   }
   const state = status.data?.state;
   const testOpen = state === "pending" || state === "activated" || state === "expired";
   return (
-    <Card data-testid="staff-merchant-portal-test">
-      <CardContent className="space-y-3 p-4">
-        <div className="space-y-1">
-          <h3 className="font-semibold">Staff-only merchant portal test</h3>
-          <p className="text-sm text-muted-foreground">
-            Create a private activation link for an isolated test login. Open it in a private browser window.
-          </p>
-        </div>
+    <details className="rounded-lg border bg-card px-4" data-testid="staff-merchant-portal-test">
+      <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium">Try the merchant portal yourself (admin only)</summary>
+      <div className="space-y-3 pb-4">
+        <p className="text-sm text-muted-foreground">
+          Makes a private link to a test login that no merchant can see. Open it in a private browser window.
+        </p>
         <p className="text-sm" role="status">
-          {status.isPending ? "Checking test status…" : status.isError ? "Test status is unavailable." :
-            state === "activated" ? "Test login activated." :
-            state === "pending" ? "Waiting for activation. The link is valid for 30 minutes." :
-            state === "expired" ? "The test invitation expired." :
-            state === "closed" ? "Test access closed." : "No portal test is open."}
+          {status.isPending ? "Checking…" : status.isError ? "The test login could not be checked." :
+            state === "activated" ? "The test login is in use." :
+            state === "pending" ? "Waiting for you to open the link. It works for 30 minutes." :
+            state === "expired" ? "The link has expired." :
+            state === "closed" ? "The test login is closed." : "There is no test login yet."}
         </p>
         <div className="flex flex-wrap gap-2">
-          {status.isError && <Button variant="outline" size="sm" onClick={() => void status.refetch()}>Retry status</Button>}
-          {state !== "activated" && <Button variant="outline" size="sm" disabled={status.isPending || status.isError || action.isPending}
+          {status.isError && <Button variant="outline" className="min-h-11" onClick={() => void status.refetch()}>Try again</Button>}
+          {state !== "activated" && <Button variant="outline" className="min-h-11" disabled={status.isPending || status.isError || action.isPending}
             onClick={() => action.mutate("issue")}>
-            {state === "pending" ? "Replace test invitation" : "Create test invitation"}
+            {state === "pending" ? "Make a new link" : "Make a test link"}
           </Button>}
-          {activationPath && state === "pending" && <Button size="sm" onClick={() => void copyActivationLink()}>
-            Copy activation link
+          {activationPath && state === "pending" && <Button className="min-h-11" onClick={() => void copyActivationLink()}>
+            Copy the link
           </Button>}
-          {testOpen && <Button variant="outline" size="sm" disabled={action.isPending} onClick={() => action.mutate("close")}>
-            Close test access
+          {testOpen && <Button variant="outline" className="min-h-11" disabled={action.isPending} onClick={() => action.mutate("close")}>
+            Close the test login
           </Button>}
         </div>
-      </CardContent>
-    </Card>
+      </div>
+    </details>
   );
 }
 
@@ -202,26 +202,26 @@ function MerchantMilestones({ dealId }: { dealId: number }) {
     owner: string | null; merchantIdAssigned: boolean; firstObservedTransactionDate: string | null;
   }>({ queryKey: [`/api/deals/${dealId}/merchant-milestones`] });
   const record = milestones.data;
-  const status: Record<string, string> = { complete: "Recorded in CRM", pending: "Pending", in_progress: "In progress", blocked: "Needs attention" };
+  const status: Record<string, string> = { complete: "Done", pending: "Not started", in_progress: "In progress", blocked: "Needs attention" };
   const rows = record ? [
     { label: "Underwriting approval", step: record.approval, evidence: status[record.approval.state] },
-    { label: "Merchant ID", evidence: record.merchantIdAssigned ? "Assigned in CRM" : "Awaiting assignment" },
+    { label: "Merchant ID", evidence: record.merchantIdAssigned ? "Assigned" : "Not assigned yet" },
     { label: "Equipment and setup", step: record.equipment, evidence: status[record.equipment.state] },
-    { label: "First observed transaction", evidence: record.firstObservedTransactionDate
-      ? merchantDate.format(new Date(`${record.firstObservedTransactionDate}T12:00:00Z`)) : "Awaiting processor reporting" },
+    { label: "First sale", evidence: record.firstObservedTransactionDate
+      ? merchantDate.format(new Date(`${record.firstObservedTransactionDate}T12:00:00Z`)) : "Not reported by the processor yet" },
     { label: "First batch", step: record.firstBatch, evidence: status[record.firstBatch.state] },
-    { label: "First funding", evidence: "Requires settlement confirmation" },
+    { label: "First funding", evidence: "Not tracked here. Confirm it with the processor." },
   ] : [];
-  return <section aria-label="Merchant milestones" className="overflow-hidden rounded-xl border bg-card">
-    <h4 className="bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground">Merchant milestones</h4>
+  return <section aria-label="Merchant milestones" className="overflow-hidden rounded-lg border bg-card">
+    <h4 className="border-b px-4 py-3 text-sm font-semibold">Merchant milestones</h4>
     {milestones.isPending && <p className="p-4 text-sm" role="status">Loading milestones…</p>}
     {milestones.isError && <p className="flex flex-wrap items-center gap-2 p-4 text-sm" role="alert">Milestones could not be loaded. <Button size="sm" variant="outline" onClick={() => void milestones.refetch()}>Retry</Button></p>}
     {record && <dl className="divide-y px-4">
       {rows.map(row => <div key={row.label} className="grid gap-1 py-2.5 text-sm sm:grid-cols-2">
         <dt className="font-medium">{row.label}</dt>
         <dd>
-          <p className={row.step?.state === "blocked" ? "font-semibold text-destructive" : ""}>{row.evidence ?? "Status unavailable"}</p>
-          <p className="break-all text-xs text-muted-foreground">{row.step?.owner ?? record.owner ?? "Unassigned"}{row.step?.due && ` · Due ${merchantDate.format(new Date(row.step.due))}`}</p>
+          <p className={row.step?.state === "blocked" ? "font-semibold text-destructive" : ""}>{row.evidence ?? "Not recorded"}</p>
+          <p className="break-all text-xs text-muted-foreground">{row.step?.owner ?? record.owner ?? "No owner"}{row.step?.due && `, due ${merchantDate.format(new Date(row.step.due))}`}</p>
         </dd>
       </div>)}
     </dl>}
@@ -347,6 +347,8 @@ export default function Onboarding() {
     return updates;
   };
 
+  const hasEdits = () => goLiveChanged || Object.keys(buildUpdatePayload() ?? {}).length > 0;
+
   const handleUpdateDeal = async () => {
     if (!selectedDeal) return;
 
@@ -443,18 +445,16 @@ export default function Onboarding() {
   if (dealsError) return <CrmDataState state="unavailable" message="Onboarding could not be loaded." onRetry={()=>void retryDeals()}/>;
 
   return (
-    <div className="space-y-6" data-testid="onboarding-page">
+    <div className="space-y-4" data-testid="onboarding-page">
       <MerchantHandoffReview />
       {statusError && <CrmDataState state="unavailable" message="Progress could not be loaded. The merchants below are still correct." onRetry={()=>void retryStatuses()}/>}
       {contactsError && <CrmDataState state="unavailable" message="Contact names could not be loaded." onRetry={()=>void retryContacts()}/>}
       {contactsLoading && <CrmDataState state="loading" message="Loading contact names…"/>}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-lg font-semibold" data-testid="text-onboarding-title">Merchants in onboarding</h2>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-semibold" data-testid="text-onboarding-title">Merchants in onboarding</h2>
         <DashboardLink
           href="/dashboard/onboarding-kickoff"
-          className="inline-flex items-center gap-2 rounded-md border border-input bg-background px-3 py-2 text-sm font-medium shadow-sm hover:bg-accent hover:text-accent-foreground transition-colors shrink-0"
+          className="inline-flex min-h-11 items-center gap-2 rounded-md border border-input bg-background px-3 py-2 text-sm font-medium shadow-sm hover:bg-accent hover:text-accent-foreground transition-colors shrink-0"
           data-testid="link-onboarding-kickoff"
         >
           <Rocket className="w-4 h-4" />
@@ -462,12 +462,12 @@ export default function Onboarding() {
         </DashboardLink>
       </div>
 
-      <dl className="grid grid-cols-2 gap-4 rounded-lg border bg-card p-4 md:grid-cols-4" data-testid="onboarding-summary-stats">
-        <div><dt className="text-sm text-muted-foreground">In onboarding</dt><dd className="text-2xl font-semibold tabular-nums" data-testid="text-total-onboarding">{totalDeals}</dd></div>
-        <div><dt className="text-sm text-muted-foreground">Average progress</dt><dd className="text-2xl font-semibold tabular-nums" data-testid="text-avg-progress">{avgProgress===null ? "—" : `${avgProgress}%`}</dd></div>
-        <div><dt className="text-sm text-muted-foreground">Over a week and under half done</dt><dd className="text-2xl font-semibold tabular-nums" data-testid="text-at-risk">{atRiskDeals}</dd></div>
-        <div><dt className="text-sm text-muted-foreground">Missing documents</dt><dd className="text-2xl font-semibold tabular-nums" data-testid="text-pending-docs">{pendingDocsCount}</dd></div>
-      </dl>
+      <MerchantStatLine label="Onboarding totals" testId="onboarding-summary-stats" items={[
+        { label: "in onboarding", value: totalDeals, testId: "text-total-onboarding" },
+        { label: "average progress", value: avgProgress === null ? "—" : `${avgProgress}%`, testId: "text-avg-progress" },
+        { label: "over a week and under half done", value: atRiskDeals, testId: "text-at-risk" },
+        { label: "missing documents", value: pendingDocsCount, testId: "text-pending-docs" },
+      ]} />
 
       <div className="md:overflow-x-auto" data-testid="onboarding-board" role="region" aria-label="Onboarding stages" tabIndex={0}>
         <div className="flex flex-col gap-4 md:w-max md:flex-row md:pb-4">
@@ -515,7 +515,7 @@ export default function Onboarding() {
       {user?.role === "admin" && <StaffMerchantPortalTest key={user.id} />}
 
       {/* ── Detail edit dialog ─────────────────────────────────────────────── */}
-      <Dialog open={detailOpen && !preflightOpen} onOpenChange={setDetailOpen}>
+      <Dialog open={detailOpen && !preflightOpen} onOpenChange={(open) => { if (open || mayDiscard(hasEdits())) setDetailOpen(open); }}>
         <DialogContent className="flex max-h-[85dvh] max-w-lg flex-col gap-0 p-0" data-testid="dialog-onboarding-detail">
           <DialogHeader className="border-b p-4 pr-12">
             <DialogTitle>{selectedDeal ? getDealCardIdentity(selectedDeal, contactsMap.get(selectedDeal.contactId ?? 0)).primary : "Onboarding"}</DialogTitle>
@@ -525,7 +525,7 @@ export default function Onboarding() {
               <div className="grid grid-cols-2 gap-3 text-sm">
                 <div>
                   <span className="text-muted-foreground">Contact</span>
-                  <div className="font-medium" data-testid="text-onboarding-detail-contact">{getDealCardIdentity(selectedDeal, contactsMap.get(selectedDeal.contactId ?? 0)).primary}</div>
+                  <div className="font-medium" data-testid="text-onboarding-detail-contact">{[contactsMap.get(selectedDeal.contactId ?? 0)?.firstName, contactsMap.get(selectedDeal.contactId ?? 0)?.lastName].filter(Boolean).join(" ") || getDealCardIdentity(selectedDeal, contactsMap.get(selectedDeal.contactId ?? 0)).primary}</div>
                 </div>
                 <div>
                   <span className="text-muted-foreground">Company</span>
@@ -610,7 +610,7 @@ export default function Onboarding() {
               {selectedDeal.pipeline === "onboarding" && (
                 <div className="border-t pt-3 space-y-3">
                   {detailOpen && <MerchantMilestones dealId={selectedDeal.id} />}
-                  <h4 className="text-sm font-medium">Terminal & Shipping</h4>
+                  <h4 className="text-sm font-medium">Terminal and shipping</h4>
                   <div className="grid grid-cols-2 gap-3 text-sm">
                     <div>
                       <span className="text-muted-foreground">Terminal</span>
@@ -626,10 +626,10 @@ export default function Onboarding() {
                     </div>
                   </div>
                   <div className="space-y-2">
-                    <Label>Recommended terminal</Label>
+                    <Label htmlFor="onboarding-terminal">Recommended terminal</Label>
                     <Select value={editTerminalRec} onValueChange={setEditTerminalRec}>
-                      <SelectTrigger data-testid="select-terminal-recommendation">
-                        <SelectValue placeholder="Select terminal" />
+                      <SelectTrigger id="onboarding-terminal" data-testid="select-terminal-recommendation">
+                        <SelectValue placeholder="Choose a terminal" />
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="Clover Flex">Clover Flex</SelectItem>
@@ -637,25 +637,25 @@ export default function Onboarding() {
                         <SelectItem value="Clover Station">Clover Station</SelectItem>
                         <SelectItem value="Dejavoo Z11">Dejavoo Z11</SelectItem>
                         <SelectItem value="PAX A920">PAX A920</SelectItem>
-                        <SelectItem value="Virtual Terminal">Virtual Terminal</SelectItem>
-                        <SelectItem value="Gateway Only">Gateway Only</SelectItem>
+                        <SelectItem value="Virtual Terminal">Virtual terminal</SelectItem>
+                        <SelectItem value="Gateway Only">Gateway only</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
                   <div className="space-y-2">
-                    <Label>Shipping status</Label>
+                    <Label htmlFor="onboarding-shipping">Shipping status</Label>
                     <Select value={editTerminalStatus} onValueChange={setEditTerminalStatus}>
-                      <SelectTrigger data-testid="select-terminal-status">
-                        <SelectValue placeholder="Select status" />
+                      <SelectTrigger id="onboarding-shipping" data-testid="select-terminal-status">
+                        <SelectValue placeholder="Choose a status" />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="Not Ordered">Not Ordered</SelectItem>
+                        <SelectItem value="Not Ordered">Not ordered</SelectItem>
                         <SelectItem value="Ordered">Ordered</SelectItem>
                         <SelectItem value="Shipped">Shipped</SelectItem>
-                        <SelectItem value="In Transit">In Transit</SelectItem>
+                        <SelectItem value="In Transit">In transit</SelectItem>
                         <SelectItem value="Delivered">Delivered</SelectItem>
                         <SelectItem value="Installed">Installed</SelectItem>
-                        <SelectItem value="N/A - Virtual">N/A - Virtual</SelectItem>
+                        <SelectItem value="N/A - Virtual">Not needed (virtual)</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
@@ -663,9 +663,9 @@ export default function Onboarding() {
               )}
 
               <div className="space-y-2">
-                <Label>Stage</Label>
+                <Label htmlFor="onboarding-stage">Stage</Label>
                 <Select value={editStage} onValueChange={setEditStage}>
-                  <SelectTrigger data-testid="select-onboarding-edit-stage">
+                  <SelectTrigger id="onboarding-stage" data-testid="select-onboarding-edit-stage">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -694,11 +694,11 @@ export default function Onboarding() {
               </div>
 
               <div className="space-y-2">
-                <Label>Notes</Label>
+                <Label htmlFor="onboarding-notes">Notes</Label>
                 <Textarea
+                  id="onboarding-notes"
                   value={editNotes}
                   onChange={(e) => setEditNotes(e.target.value)}
-                  placeholder="Add notes..."
                   data-testid="input-onboarding-edit-notes"
                 />
               </div>
@@ -708,7 +708,7 @@ export default function Onboarding() {
 
             </div>
               <div className="flex justify-end gap-2 border-t p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-                <Button variant="outline" onClick={() => setDetailOpen(false)} data-testid="button-onboarding-cancel-edit">
+                <Button variant="outline" onClick={() => { if (mayDiscard(hasEdits())) setDetailOpen(false); }} data-testid="button-onboarding-cancel-edit">
                   Cancel
                 </Button>
                 <Button
@@ -804,24 +804,23 @@ export default function Onboarding() {
             ) : (
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Loader2 className="w-4 h-4 animate-spin" />
-                Running checks…
+                Checking…
               </div>
             )}
 
             {/* Override section — admin/manager only, only when there are failures */}
             {preflightData && !preflightData.ready && isManagerOrAdmin && (
               <div className="border-t pt-3 space-y-2" data-testid="preflight-override-section">
-                <Label className="text-amber-600 dark:text-amber-400 text-xs font-semibold uppercase tracking-wide">
-                  Save anyway
+                <Label htmlFor="override-reason">
+                  Reason for saving anyway
                 </Label>
                 <p className="text-xs text-muted-foreground">
-                  You can save this stage with items missing. Give a reason; it is kept in the audit log.
+                  You can still save this stage with items missing. The reason is kept with the deal.
                 </p>
                 <Textarea
                   value={overrideReason}
                   onChange={(e) => setOverrideReason(e.target.value)}
-                  placeholder="Reason (required)"
-                  className="text-sm"
+                  id="override-reason"
                   rows={3}
                   data-testid="input-override-reason"
                 />
@@ -852,7 +851,7 @@ export default function Onboarding() {
                   {updateDealMutation.isPending ? (
                     <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Saving…</>
                   ) : preflightData.ready ? (
-                    "Confirm"
+                    "Save stage"
                   ) : (
                     "Save anyway"
                   )}

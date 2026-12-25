@@ -1188,7 +1188,12 @@ export function registerAdminRoutes(app: Express) {
 
   app.patch("/api/health-alerts/:id", isDashboardUser, requireRole("admin", "manager"), async (req, res) => {
     try {
-      const updated = await storage.updateHealthAlert(Number(String(req.params.id)), req.body);
+      const input = z.object({ status: z.enum(["active", "acknowledged", "resolved"]) }).safeParse(req.body);
+      if (!input.success) return res.status(400).json({ message: "Choose acknowledged or resolved." });
+      // The server records when it happened; a date sent as text cannot be stored.
+      const { status } = input.data;
+      const updated = await storage.updateHealthAlert(Number(String(req.params.id)), { status,
+        ...(status === "acknowledged" ? { acknowledgedAt: new Date() } : status === "resolved" ? { resolvedAt: new Date() } : {}) });
       if (!updated) return res.status(404).json({ message: "Not found" });
       res.json(updated);
     } catch (err: any) {

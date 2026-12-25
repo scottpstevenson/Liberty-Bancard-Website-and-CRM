@@ -5,22 +5,23 @@ import { z } from "zod";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { CrmDataState, PageHeader } from "@/components/crm/CrmPresentation";
+import { RecordPicker } from "@/components/communications/RecordPicker";
+import { plainError } from "@/lib/report-error";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
-import { Loader2, FileText } from "lucide-react";
-import type { Contact, Deal } from "@shared/schema";
+import { Loader2 } from "lucide-react";
 
 const formSchema = z.object({
-  contactId: z.string().min(1, "Contact is required"),
-  dealId: z.string().min(1, "Deal is required"),
-  businessVertical: z.string().min(1, "Business vertical is required"),
-  monthlyVolume: z.string().min(1, "Monthly volume is required"),
-  highlights: z.string().min(1, "Highlights are required"),
+  contactId: z.string().min(1, "Choose the merchant"),
+  dealId: z.string().min(1, "Choose the deal"),
+  businessVertical: z.string().min(1, "Enter the industry"),
+  monthlyVolume: z.string().min(1, "Enter the monthly card volume"),
+  highlights: z.string().min(1, "Say what went well"),
   permissionObtained: z.boolean().default(false),
   notes: z.string().optional(),
 });
@@ -44,19 +45,11 @@ export default function CaseStudyIntake() {
     },
   });
 
-  const { data: contactsRes, isLoading: contactsLoading } = useQuery<{ data: Contact[]; total: number }>({
-    queryKey: ["/api/contacts"],
+  const dealsRead = useQuery<Array<{ id: number; stage: string | null; title?: string | null }>>({
+    queryKey: [`/api/contacts/${selectedContactId}/deals`],
+    enabled: !!selectedContactId,
   });
-  const contacts = contactsRes?.data;
-
-  const { data: dealsRes, isLoading: dealsLoading } = useQuery<{ data: Deal[]; total: number }>({
-    queryKey: ["/api/deals"],
-  });
-  const deals = dealsRes?.data;
-
-  const contactDeals = deals?.filter(
-    (d) => d.contactId === Number(selectedContactId)
-  ) || [];
+  const contactDeals = dealsRead.data ?? [];
 
   const submitMutation = useMutation({
     mutationFn: async (values: FormValues) => {
@@ -67,7 +60,7 @@ export default function CaseStudyIntake() {
         dealId,
         contactId,
         title: "Produce case study draft",
-        description: `Vertical: ${values.businessVertical}\nMonthly Volume: ${values.monthlyVolume}\nHighlights: ${values.highlights}\nPermission: ${values.permissionObtained ? "Yes" : "No"}\nNotes: ${values.notes || "N/A"}`,
+        description: `Industry: ${values.businessVertical}\nMonthly card volume: ${values.monthlyVolume}\nWhat went well: ${values.highlights}\nMerchant gave permission: ${values.permissionObtained ? "Yes" : "No"}\nNotes: ${values.notes || "None"}`,
         priority: "normal",
       });
 
@@ -78,12 +71,12 @@ export default function CaseStudyIntake() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/tasks"] });
       queryClient.invalidateQueries({ queryKey: ["/api/notifications"] });
-      toast({ title: "Case study intake submitted", description: "Task created." });
+      toast({ title: "Case study task created", description: "It is in the task list for whoever writes the draft." });
       form.reset();
       setSelectedContactId("");
     },
     onError: (err: Error) => {
-      toast({ title: "Failed to submit intake", description: err.message, variant: "destructive" });
+      toast({ title: "Case study task not created", description: plainError(err), variant: "destructive" });
     },
   });
 
@@ -91,56 +84,24 @@ export default function CaseStudyIntake() {
     submitMutation.mutate(values);
   };
 
-  const getContactLabel = (c: Contact) =>
-    `${c.firstName} ${c.lastName}${c.companyName ? ` - ${c.companyName}` : ""}`;
-
-  if (contactsLoading || dealsLoading) {
-    return (
-      <div className="flex items-center justify-center h-64" data-testid="casestudy-loading">
-        <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
-      </div>
-    );
-  }
-
   return (
-    <div className="max-w-2xl mx-auto" data-testid="casestudy-page">
-      <Card>
-        <CardHeader>
-          <div className="flex items-center gap-3">
-            <FileText className="w-5 h-5 text-muted-foreground" />
-            <CardTitle data-testid="text-casestudy-title">Case Study Intake</CardTitle>
-          </div>
-        </CardHeader>
-        <CardContent>
+    <div className="max-w-2xl space-y-4" data-testid="casestudy-page">
+      <div data-testid="text-casestudy-title"><PageHeader title="Case study intake" subtitle="Tell us about a merchant worth writing about. This creates a task to draft the case study." /></div>
           <Form {...form}>
-            <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+            <form onSubmit={form.handleSubmit(onSubmit)} className="max-w-2xl space-y-5">
               <FormField
                 control={form.control}
                 name="contactId"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Contact</FormLabel>
-                    <Select
-                      value={field.value}
-                      onValueChange={(v) => {
-                        field.onChange(v);
-                        setSelectedContactId(v);
+                    <RecordPicker kind="contact" label="Merchant" placeholder="Choose a merchant" testId="select-casestudy-contact"
+                      value={field.value ? Number(field.value) : undefined}
+                      onSelect={(choice) => {
+                        const id = choice ? String(choice.id) : "";
+                        field.onChange(id);
+                        setSelectedContactId(id);
                         form.setValue("dealId", "");
-                      }}
-                    >
-                      <FormControl>
-                        <SelectTrigger data-testid="select-casestudy-contact">
-                          <SelectValue placeholder="Select a contact" />
-                        </SelectTrigger>
-                      </FormControl>
-                      <SelectContent>
-                        {contacts?.map((c) => (
-                          <SelectItem key={c.id} value={String(c.id)} data-testid={`select-casestudy-contact-${c.id}`}>
-                            {getContactLabel(c)}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                      }} />
                     <FormMessage />
                   </FormItem>
                 )}
@@ -152,20 +113,21 @@ export default function CaseStudyIntake() {
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>Deal</FormLabel>
-                    <Select value={field.value} onValueChange={field.onChange} disabled={!selectedContactId}>
+                    <Select value={field.value} onValueChange={field.onChange} disabled={!contactDeals.length}>
                       <FormControl>
                         <SelectTrigger data-testid="select-casestudy-deal">
-                          <SelectValue placeholder={selectedContactId ? "Select a deal" : "Select a contact first"} />
+                          <SelectValue placeholder={!selectedContactId ? "Choose the merchant first" : dealsRead.isLoading ? "Loading deals…" : contactDeals.length ? "Choose a deal" : "This merchant has no deals"} />
                         </SelectTrigger>
                       </FormControl>
                       <SelectContent>
                         {contactDeals.map((d) => (
                           <SelectItem key={d.id} value={String(d.id)} data-testid={`select-casestudy-deal-${d.id}`}>
-                            Deal #{d.id} - {d.stage} ({d.pipeline})
+                            {d.title?.trim() || "Deal"}, {d.stage || "stage not recorded"}
                           </SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
+                    {dealsRead.isError && <CrmDataState state="unavailable" message="This merchant's deals could not be loaded." onRetry={() => void dealsRead.refetch()} />}
                     <FormMessage />
                   </FormItem>
                 )}
@@ -176,9 +138,9 @@ export default function CaseStudyIntake() {
                 name="businessVertical"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Business Vertical</FormLabel>
+                    <FormLabel>Industry</FormLabel>
                     <FormControl>
-                      <Input {...field} placeholder="e.g., Medical/Dental, Restaurant, Retail" data-testid="input-casestudy-vertical" />
+                      <Input {...field} data-testid="input-casestudy-vertical" />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -190,9 +152,9 @@ export default function CaseStudyIntake() {
                 name="monthlyVolume"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Monthly Volume Processed</FormLabel>
+                    <FormLabel>Monthly card volume</FormLabel>
                     <FormControl>
-                      <Input {...field} placeholder="e.g., $50,000" data-testid="input-casestudy-volume" />
+                      <Input {...field} inputMode="decimal" data-testid="input-casestudy-volume" />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -204,9 +166,9 @@ export default function CaseStudyIntake() {
                 name="highlights"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Highlights / Key Results</FormLabel>
+                    <FormLabel>What went well</FormLabel>
                     <FormControl>
-                      <Textarea {...field} placeholder="Describe the key results and highlights..." data-testid="input-casestudy-highlights" />
+                      <Textarea {...field} rows={5} data-testid="input-casestudy-highlights" />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -217,7 +179,7 @@ export default function CaseStudyIntake() {
                 control={form.control}
                 name="permissionObtained"
                 render={({ field }) => (
-                  <FormItem className="flex flex-row items-center gap-3 space-y-0">
+                  <FormItem className="flex min-h-11 flex-row items-center gap-3 space-y-0">
                     <FormControl>
                       <Checkbox
                         checked={field.value}
@@ -225,7 +187,7 @@ export default function CaseStudyIntake() {
                         data-testid="checkbox-casestudy-permission"
                       />
                     </FormControl>
-                    <FormLabel className="font-normal">Permission obtained from merchant</FormLabel>
+                    <FormLabel className="font-normal">The merchant agreed to be named</FormLabel>
                     <FormMessage />
                   </FormItem>
                 )}
@@ -236,9 +198,9 @@ export default function CaseStudyIntake() {
                 name="notes"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Notes</FormLabel>
+                    <FormLabel>Notes (optional)</FormLabel>
                     <FormControl>
-                      <Textarea {...field} placeholder="Additional notes..." data-testid="input-casestudy-notes" />
+                      <Textarea {...field} data-testid="input-casestudy-notes" />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -248,16 +210,14 @@ export default function CaseStudyIntake() {
               <Button
                 type="submit"
                 disabled={submitMutation.isPending}
-                className="w-full"
+                className="min-h-11 w-full sm:w-auto"
                 data-testid="button-submit-casestudy"
               >
                 {submitMutation.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-                {submitMutation.isPending ? "Submitting..." : "Submit Case Study Intake"}
+                {submitMutation.isPending ? "Creating…" : "Create case study task"}
               </Button>
             </form>
           </Form>
-        </CardContent>
-      </Card>
     </div>
   );
 }

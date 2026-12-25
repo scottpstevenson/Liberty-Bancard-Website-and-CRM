@@ -34,6 +34,15 @@ import { authorizeContactAccess, authorizeDealAccess } from "../services/crm-obj
 import { statusesForFilter } from "@shared/merchant-application-status";
 import { isLocalOutboxWorkerSelected } from "../services/background-profile";
 
+/** What an applicant can do about a value that was refused. Never repeats the value. */
+const PROTECTED_FIELD_HELP: Record<string, string> = {
+  ein: "Check the EIN. It needs 9 digits.",
+  ssn: "Check the owner's Social Security number. It is not a valid number.",
+  dob: "Check the owner's date of birth.",
+  routing: "Check the routing number. It is not a valid bank routing number.",
+  account: "Check the account number. It needs 4 to 17 digits.",
+};
+
 /**
  * Map service/domain errors to HTTP responses. Generic 404 for capability
  * failures (NotFoundError) to avoid existence leaks.
@@ -43,7 +52,7 @@ function respondServiceError(res: any, err: unknown): void {
     return void res.status(400).json({ message: "Invalid request", field: err.issues[0]?.path?.join(".") });
   }
   if (err instanceof ProtectedDataValidationError) {
-    return void res.status(400).json({ message: err.message, field: err.field });
+    return void res.status(400).json({ message: PROTECTED_FIELD_HELP[err.field] ?? "Check the owner and bank details.", field: err.field });
   }
   if (err instanceof ValidationError) {
     return void res.status(400).json({ message: err.message, field: err.field });

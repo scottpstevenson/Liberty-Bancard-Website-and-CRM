@@ -44,8 +44,8 @@ export function registerOperationsService(app:Express){
    const m=rows.rows[0];
    const status=String(m.accountStatus??"pending");
    const nextAction=m.milestone?{title:m.milestone,detail:"Your support team recorded this next milestone.",destination:"onboarding"}:
-    ["active","live","approved"].includes(status)?{title:"Your merchant account is ready for ongoing support",detail:"Review your account checklist, documents or contact your support team.",destination:"support"}:
-    {title:"Review your application checklist",detail:"Check outstanding requirements and securely provide any requested documents.",destination:"onboarding"};
+    ["active","live","approved"].includes(status)?{title:"Your account is active",detail:"Ask for support if something is not working.",destination:"support"}:
+    {title:"Review your application checklist",detail:"See what is still needed and upload any documents we asked for.",destination:"onboarding"};
    return {milestone:m,nextAction,source:"staff-reviewed merchant status",asOf:new Date().toISOString()};
   });res.set("Cache-Control","private, no-store").json(result);
  }catch(e){operationsFailure(res,e)}});

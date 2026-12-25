@@ -634,6 +634,8 @@ try {
       assert.equal(await b.evaluate(
         'Array.from(document.querySelectorAll("[data-testid^=count-category-]")).every(e=>e.innerText==="Unavailable")'),true,
         "A failed document source never becomes zero category counts");
+      assert.ok(await b.evaluate('document.querySelectorAll("[data-testid^=count-category-]").length')>0,"A document type total is on the page");
+      assert.equal(await b.evaluate('/\\d/.test(document.querySelector("[data-testid=document-totals]").textContent)'),false,"No document total shows a number after a failed read");
     }
     if(route==="/dashboard/boarding")assert.equal(await b.evaluate(
       'Array.from(document.querySelectorAll("[data-testid^=kpi-]")).map(e=>/\\d/.test(e.innerText)||!e.innerText.includes("—")).filter(Boolean).length'),0,"A failed read never shows a count");

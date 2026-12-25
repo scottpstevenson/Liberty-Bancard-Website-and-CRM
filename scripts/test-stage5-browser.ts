@@ -124,7 +124,7 @@ try {
     await b.navigate("/dashboard/merchant-applications");
     await until(`document.body.innerText.includes('S5BR ${tag} Bistro')`, "application row");
     assert.ok(!(await b.evaluate("document.body.innerText") as string).includes(`S5BR ${tag} Unreviewed`), "an application without a reviewed contact is not listed as a real merchant");
-    assert.match(await b.evaluate(`document.querySelector('[data-testid="application-record-scope"]')?.textContent||''`) as string, /1 hidden by this filter/, "the hidden application is counted");
+    assert.match(await b.evaluate(`document.querySelector('[data-testid="application-record-scope"]')?.textContent||''`) as string, /1 application hidden: a test, archived or unreviewed contact/, "the hidden application is counted");
     await noOverflow(`applications ${w}/${theme}`);
     await b.screenshot(`applications-${w}-${theme}`);
     checks.push(`Merchant Applications ${w}px ${theme}: list renders from the read model; no horizontal overflow`);
@@ -192,9 +192,9 @@ try {
   await until(`!!document.querySelector('[data-testid="text-reg-mid-${dSched}"]')`, "scheduled row after reload");
   assert.equal(await b.evaluate(`document.querySelector('[data-testid="filter-mid-scheduled"]')?.getAttribute('aria-pressed')`), "true", "reload keeps the status filter");
   const scopeRule = await b.evaluate(`document.querySelector('[data-testid="text-mid-registry-scope-rule"]')?.textContent||''`) as string;
-  assert.ok(/nonarchived, nonlost/.test(scopeRule) && /includes unclassified/.test(scopeRule), "the scope rule is stated");
+  assert.ok(/Lost, archived and test deals are left out/.test(scopeRule) && /nobody has reviewed yet are counted/.test(scopeRule) && /do not confirm that the processor account works/.test(scopeRule), "the scope rule is stated");
   assert.ok(!!(await b.evaluate(`!!document.querySelector('[data-testid="details-mid-registry-classes"]')`)), "the record-class diagnostic is present");
-  assert.ok(/Nonclosed MID records/.test(await b.evaluate(`document.body.innerText`) as string) && !/Live MIDs/.test(await b.evaluate(`document.body.innerText`) as string), "the count column is named Nonclosed MID records");
+  assert.ok(/Open IDs/.test(await b.evaluate(`document.body.innerText`) as string) && !/Live MIDs/.test(await b.evaluate(`document.body.innerText`) as string), "the count column is named Open IDs");
   await b.click(`[data-testid="button-mid-history-${dSched}"]`);
   await until(`!!document.querySelector('[data-testid="rail-mid-history-${dSched}"] [data-testid^="history-mid-"]')`, "history rail");
   const railText = await b.evaluate(`document.querySelector('[data-testid="rail-mid-history-${dSched}"]').textContent`) as string;
@@ -333,7 +333,7 @@ try {
     try {
       await rb.call("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
       await rb.navigate("/dashboard/boarding?view=mid-registry");
-      await rbUntil(rb, `document.body.innerText.includes('MID registry unavailable') || location.pathname !== '/dashboard/boarding'`, "agent denied/redirected");
+      await rbUntil(rb, `document.body.innerText.includes('You do not have access to merchant IDs') || location.pathname !== '/dashboard/boarding'`, "agent denied/redirected");
       const t = await rb.evaluate("document.body.innerText") as string;
       for (const m of allMids) assert.ok(!t.includes(m) && !t.includes(masked(m)), "agent never sees any MID value");
       assert.ok(!(await rb.evaluate(`!!document.querySelector('[data-testid^="button-close-mid-"]')`)), "agent has no Close local MID record action");

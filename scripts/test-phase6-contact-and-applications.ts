@@ -77,12 +77,13 @@ eq(statusesForFilter("draft"), [...DRAFT_STATUSES], "the server's Draft filter c
 ok(DRAFT_STATUSES.includes("in_progress" as never) && DRAFT_STATUSES.includes("draft" as never), "draft and in_progress are both inside it");
 eq(statusesForFilter("approved"), ["approved"], "other filters stay exact");
 const list = read("client/src/pages/dashboard/MerchantApplicationsList.tsx");
-ok(list.includes('{ value: "draft", label: "Draft + in progress" }'), "the tab says it includes in-progress applications");
+ok(list.includes('{ value: "draft", label: "Not submitted" }'), "one tab covers every application that was not submitted");
+ok(list.includes("Includes saved drafts and applications still being filled in."), "the tab says it includes in-progress applications");
 ok(list.includes('statusState.value==="in_progress" ? "draft" : statusState.value'), "a retained in_progress selection resolves to the one Draft tab, not to an unsupported status");
 ok(list.includes('params.set("recordScope", recordScope)') && list.includes("recordScope]"), "the record scope is sent to the server and part of the cache key");
 ok(list.includes('useState<"production" | "all">("production")'), "production is the default scope");
-ok(list.includes("hidden by this filter"), "the number removed by the record-class rule is stated");
-ok(list.includes("text-draft-filter-scope"), "the Draft tab states that the count and list share one filter");
+ok(list.includes('hiddenByClass > 0 ? `${plural(hiddenByClass, "application")} hidden:'), "the number removed by the record-class rule is stated");
+ok(list.includes("text-draft-filter-scope"), "the Not submitted tab states what its count and list cover");
 const route = read("server/routes/merchants.ts");
 ok(route.includes('code: "INVALID_RECORD_SCOPE"'), "an unsupported recordScope is a 400, never a silent broadening");
 ok(route.includes("hiddenByRecordClass: page.hiddenByRecordClass"), "the response carries the hidden count");

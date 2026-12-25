@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,23 +10,26 @@ import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { Loader2, Plus, Trash2, Edit, Zap, Settings } from "lucide-react";
-import { PageHeader } from "@/components/crm/CrmPresentation";
+import { Loader2, Plus, Trash2, Edit } from "lucide-react";
+import { CrmDataState, PageHeader } from "@/components/crm/CrmPresentation";
+import { mayDiscard } from "@/lib/discard-changes";
+import { plainError } from "@/lib/report-error";
+import { plural } from "@shared/crm-format";
 import type { RetentionCampaignConfig } from "@shared/schema";
 
 const ALERT_TYPE_OPTIONS = [
-  { value: "volume_decline", label: "Volume Decline" },
-  { value: "chargeback_spike", label: "Chargeback Spike" },
-  { value: "no_processing", label: "No Processing" },
-  { value: "high_refund_rate", label: "High Refund Rate" },
-  { value: "compliance_issue", label: "Compliance Issue" },
-  { value: "terminal_offline", label: "Terminal Offline" },
-  { value: "funding_hold", label: "Funding Hold" },
+  { value: "volume_decline", label: "Volume decline" },
+  { value: "chargeback_spike", label: "Chargebacks rising" },
+  { value: "no_processing", label: "No processing" },
+  { value: "high_refund_rate", label: "High refunds" },
+  { value: "compliance_issue", label: "Compliance issue" },
+  { value: "terminal_offline", label: "Terminal offline" },
+  { value: "funding_hold", label: "Funding hold" },
 ];
 
 const PRIORITY_OPTIONS = [
@@ -45,7 +48,7 @@ const DEFAULT_MESSAGES: Record<string, string> = {
   funding_hold: "Hi {{merchant_name}}, I wanted to personally reach out regarding a temporary hold on your funding. I can explain everything and help resolve this quickly.",
 };
 
-function ConfigForm({ config, onClose }: { config?: RetentionCampaignConfig; onClose: () => void }) {
+function ConfigForm({ config, onClose, onCancel, onDirtyChange }: { config?: RetentionCampaignConfig; onClose: () => void; onCancel: () => void; onDirtyChange: (dirty: boolean) => void }) {
   const { toast } = useToast();
   const [alertType, setAlertType] = useState(config?.alertType || "");
   const [campaignName, setCampaignName] = useState(config?.campaignName || "");
@@ -64,13 +67,19 @@ function ConfigForm({ config, onClose }: { config?: RetentionCampaignConfig; onC
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/retention-campaign-configs"] });
-      toast({ title: config ? "Config updated" : "Config created", description: `Retention campaign for "${alertType}" saved.` });
+      toast({ title: config ? "Campaign saved" : "Campaign added" });
       onClose();
     },
     onError: (err: Error) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
+      toast({ title: "Campaign not saved", description: plainError(err), variant: "destructive" });
     },
   });
+
+  const dueDays = Number(taskDueDays);
+  const dueDaysBad = !Number.isInteger(dueDays) || dueDays < 1 || dueDays > 30;
+  const dirty = alertType !== (config?.alertType || "") || campaignName !== (config?.campaignName || "") || suggestedMessage !== (config?.suggestedMessage || "")
+    || taskPriority !== (config?.taskPriority || "high") || taskDueDays !== String(config?.taskDueDays ?? 1) || enabled !== (config?.enabled !== false);
+  useEffect(() => { onDirtyChange(dirty); }, [dirty]);
 
   const handleAlertTypeChange = (val: string) => {
     setAlertType(val);
@@ -78,17 +87,17 @@ function ConfigForm({ config, onClose }: { config?: RetentionCampaignConfig; onC
       setSuggestedMessage(DEFAULT_MESSAGES[val]);
     }
     if (!campaignName) {
-      setCampaignName(`${ALERT_TYPE_OPTIONS.find(o => o.value === val)?.label} Retention Outreach`);
+      setCampaignName(`${ALERT_TYPE_OPTIONS.find(o => o.value === val)?.label}: check in with the merchant`);
     }
   };
 
   return (
     <div className="space-y-4">
       <div className="space-y-2">
-        <Label>Alert Type</Label>
+        <Label htmlFor="retention-alert">When this alert is raised</Label>
         <Select value={alertType} onValueChange={handleAlertTypeChange} disabled={!!config}>
-          <SelectTrigger data-testid="select-alert-type">
-            <SelectValue placeholder="Select alert type..." />
+          <SelectTrigger id="retention-alert" data-testid="select-alert-type">
+            <SelectValue placeholder="Choose an alert" />
           </SelectTrigger>
           <SelectContent>
             {ALERT_TYPE_OPTIONS.map(opt => (
@@ -99,20 +108,20 @@ function ConfigForm({ config, onClose }: { config?: RetentionCampaignConfig; onC
       </div>
 
       <div className="space-y-2">
-        <Label>Campaign Name</Label>
+        <Label htmlFor="retention-name">Campaign name</Label>
         <Input
+          id="retention-name"
           value={campaignName}
           onChange={(e) => setCampaignName(e.target.value)}
-          placeholder="e.g. Volume Decline Retention Outreach"
           data-testid="input-campaign-name"
         />
       </div>
 
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-2">
-          <Label>Task Priority</Label>
+          <Label htmlFor="retention-priority">Task priority</Label>
           <Select value={taskPriority} onValueChange={setTaskPriority}>
-            <SelectTrigger data-testid="select-task-priority">
+            <SelectTrigger id="retention-priority" data-testid="select-task-priority">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -123,48 +132,53 @@ function ConfigForm({ config, onClose }: { config?: RetentionCampaignConfig; onC
           </Select>
         </div>
         <div className="space-y-2">
-          <Label>Task Due (days)</Label>
+          <Label htmlFor="retention-due">Days to finish the task</Label>
           <Input
+            id="retention-due"
             type="number"
+            inputMode="numeric"
+            aria-invalid={dueDaysBad}
             value={taskDueDays}
             onChange={(e) => setTaskDueDays(e.target.value)}
             min="1"
             max="30"
             data-testid="input-task-due-days"
           />
+          {dueDaysBad && <p className="text-sm text-destructive" role="alert">Enter a whole number from 1 to 30.</p>}
         </div>
       </div>
 
       <div className="space-y-2">
-        <Label>Suggested Message Template</Label>
+        <Label htmlFor="retention-message">Message for the rep to use</Label>
         <Textarea
+          id="retention-message"
           value={suggestedMessage}
           onChange={(e) => setSuggestedMessage(e.target.value)}
-          placeholder="Message shown to the rep in the task queue... Use {{merchant_name}} for personalization."
           rows={4}
           data-testid="textarea-suggested-message"
         />
-        <p className="text-xs text-muted-foreground">Use {"{"}{"{"} merchant_name {"}"}{"}"}  for personalization</p>
+        <p className="text-sm text-muted-foreground">Write {"{{merchant_name}}"} where the merchant's name should go.</p>
       </div>
 
-      <div className="flex items-center gap-3">
+      <div className="flex min-h-11 items-center gap-3">
         <Switch
+          id="retention-enabled"
           checked={enabled}
           onCheckedChange={setEnabled}
           data-testid="switch-enabled"
         />
-        <Label>Enable this campaign trigger</Label>
+        <Label htmlFor="retention-enabled">Campaign is on</Label>
       </div>
 
-      <div className="flex gap-3 justify-end pt-2">
-        <Button variant="outline" onClick={onClose}>Cancel</Button>
+      <div className="flex justify-end gap-2 pt-2 [&_button]:min-h-11">
+        <Button variant="outline" onClick={onCancel}>Cancel</Button>
         <Button
           onClick={() => saveMutation.mutate()}
-          disabled={!alertType || !campaignName || saveMutation.isPending}
+          disabled={!alertType || !campaignName.trim() || dueDaysBad || saveMutation.isPending}
           data-testid="button-save-config"
         >
           {saveMutation.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-          {config ? "Update" : "Create"} Config
+          {config ? "Save campaign" : "Add campaign"}
         </Button>
       </div>
     </div>
@@ -175,8 +189,11 @@ export default function RetentionCampaigns() {
   const { toast } = useToast();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editConfig, setEditConfig] = useState<RetentionCampaignConfig | undefined>();
+  const [dirty, setDirty] = useState(false);
+  const closeDialog = () => { setDialogOpen(false); setEditConfig(undefined); setDirty(false); };
+  const leaveDialog = () => { if (mayDiscard(dirty)) closeDialog(); };
 
-  const { data: configs = [], isLoading } = useQuery<RetentionCampaignConfig[]>({
+  const { data: configs = [], isLoading, isError, refetch } = useQuery<RetentionCampaignConfig[]>({
     queryKey: ["/api/retention-campaign-configs"],
   });
 
@@ -186,8 +203,9 @@ export default function RetentionCampaigns() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/retention-campaign-configs"] });
-      toast({ title: "Deleted", description: "Campaign config removed." });
+      toast({ title: "Campaign deleted" });
     },
+    onError: (err: Error) => toast({ title: "Campaign not deleted", description: plainError(err), variant: "destructive" }),
   });
 
   const toggleMutation = useMutation({
@@ -197,9 +215,10 @@ export default function RetentionCampaigns() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/retention-campaign-configs"] });
     },
+    onError: (err: Error) => toast({ title: "Campaign not changed", description: plainError(err), variant: "destructive" }),
   });
 
-  const alertTypeLabel = (val: string) => ALERT_TYPE_OPTIONS.find(o => o.value === val)?.label || val;
+  const alertTypeLabel = (val: string) => ALERT_TYPE_OPTIONS.find(o => o.value === val)?.label || "Other alert";
   const priorityVariant = (p: string | null): "destructive" | "outline" | "secondary" => {
     if (p === "urgent") return "destructive";
     if (p === "high") return "outline";
@@ -209,56 +228,33 @@ export default function RetentionCampaigns() {
   return (
     <div className="space-y-6" data-testid="retention-campaigns-page">
       <PageHeader
-        title="Retention Campaigns"
-        subtitle="Configure automatic outreach tasks when merchant health alerts fire"
+        title="Retention campaigns"
+        subtitle="When a merchant health alert is raised, the rep gets a task with the message you write here. Nothing is sent to the merchant automatically."
         actions={
-          <Button data-testid="button-add-config" onClick={() => setDialogOpen(true)}>
+          <Button className="min-h-11" data-testid="button-add-config" onClick={() => setDialogOpen(true)}>
             <Plus className="w-4 h-4 mr-2" />
-            Add Config
+            Add campaign
           </Button>
         }
       />
-      <Dialog open={dialogOpen} onOpenChange={(open) => { setDialogOpen(open); if (!open) setEditConfig(undefined); }}>
-        <DialogContent className="max-w-lg">
+      <Dialog open={dialogOpen} onOpenChange={(open) => { if (open) setDialogOpen(true); else leaveDialog(); }}>
+        <DialogContent className="max-h-[90dvh] max-w-lg overflow-y-auto" aria-describedby={undefined}>
           <DialogHeader>
-            <DialogTitle>{editConfig ? "Edit" : "New"} Retention Campaign Config</DialogTitle>
+            <DialogTitle>{editConfig ? "Edit retention campaign" : "Add retention campaign"}</DialogTitle>
           </DialogHeader>
-          <ConfigForm config={editConfig} onClose={() => { setDialogOpen(false); setEditConfig(undefined); }} />
+          <ConfigForm config={editConfig} onClose={closeDialog} onCancel={leaveDialog} onDirtyChange={setDirty} />
         </DialogContent>
       </Dialog>
 
-      <Card data-testid="card-how-it-works">
-        <CardHeader>
-          <CardTitle className="text-sm flex items-center gap-2">
-            <Zap className="w-4 h-4 text-primary" />
-            How It Works
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p className="text-sm text-muted-foreground">
-            When a merchant health alert fires (volume decline, no processing, chargeback spike, etc.), the system automatically creates a task in the assigned rep's queue with a pre-written outreach message. Configure which alert types should trigger retention outreach tasks below.
-          </p>
-        </CardContent>
-      </Card>
-
-      {isLoading ? (
+      {isError ? <CrmDataState state="unavailable" message="Retention campaigns could not be loaded." onRetry={() => void refetch()} /> : isLoading ? (
         <div className="flex items-center justify-center py-16">
           <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
         </div>
       ) : configs.length === 0 ? (
-        <Card>
-          <CardContent className="flex flex-col items-center justify-center py-16 gap-4">
-            <Settings className="w-12 h-12 text-muted-foreground" />
-            <div className="text-center space-y-2">
-              <p className="font-semibold">No retention campaign configs yet</p>
-              <p className="text-sm text-muted-foreground">Add your first config to automatically trigger outreach when health alerts fire.</p>
-            </div>
-            <Button onClick={() => setDialogOpen(true)}>
-              <Plus className="w-4 h-4 mr-2" />
-              Add First Config
-            </Button>
-          </CardContent>
-        </Card>
+        <div className="rounded-lg border bg-card px-4 py-10 text-center">
+          <p className="font-medium">No retention campaigns yet</p>
+          <p className="mt-1 text-sm text-muted-foreground">Until you add one, a merchant health alert does not create a task for the rep.</p>
+        </div>
       ) : (
         <div className="space-y-3">
           {configs.map((config) => (
@@ -270,20 +266,22 @@ export default function RetentionCampaigns() {
                       <span className="font-medium text-sm" data-testid={`text-config-name-${config.id}`}>{config.campaignName}</span>
                       <Badge variant="secondary">{alertTypeLabel(config.alertType)}</Badge>
                       <Badge variant={priorityVariant(config.taskPriority)}>
-                        {config.taskPriority || "high"} priority
+                        {PRIORITY_OPTIONS.find(o => o.value === (config.taskPriority || "high"))?.label ?? "Normal"} priority
                       </Badge>
-                      <Badge variant="outline">Due in {config.taskDueDays || 1}d</Badge>
-                      {!config.enabled && <Badge variant="outline" className="text-muted-foreground">Disabled</Badge>}
+                      <Badge variant="outline">Due in {plural(config.taskDueDays || 1, "day")}</Badge>
+                      {!config.enabled && <Badge variant="outline" className="text-muted-foreground">Off</Badge>}
                     </div>
                     {config.suggestedMessage && (
-                      <p className="text-xs text-muted-foreground line-clamp-2" data-testid={`text-config-msg-${config.id}`}>
+                      <p className="text-sm text-muted-foreground line-clamp-2" data-testid={`text-config-msg-${config.id}`}>
                         {config.suggestedMessage}
                       </p>
                     )}
                   </div>
                   <div className="flex items-center gap-3 shrink-0">
-                    <div className="flex items-center gap-2">
+                    <div className="flex min-h-11 items-center gap-2">
                       <Switch
+                        aria-label={`${config.campaignName}: on or off`}
+                        disabled={toggleMutation.isPending}
                         checked={config.enabled !== false}
                         onCheckedChange={(val) => toggleMutation.mutate({ id: config.id, enabled: val })}
                         data-testid={`switch-config-${config.id}`}
@@ -291,7 +289,8 @@ export default function RetentionCampaigns() {
                     </div>
                     <Button
                       variant="ghost"
-                      size="sm"
+                      className="h-11 w-11 p-0"
+                      aria-label={`Edit ${config.campaignName}`}
                       onClick={() => { setEditConfig(config); setDialogOpen(true); }}
                       data-testid={`button-edit-${config.id}`}
                     >
@@ -301,8 +300,7 @@ export default function RetentionCampaigns() {
                       <AlertDialogTrigger asChild>
                         <Button
                           variant="ghost"
-                          size="sm"
-                          className="text-destructive hover:text-destructive"
+                          className="h-11 w-11 p-0 text-destructive hover:text-destructive"
                           aria-label={`Delete ${config.campaignName}`}
                           data-testid={`button-delete-${config.id}`}
                         >
@@ -311,9 +309,9 @@ export default function RetentionCampaigns() {
                       </AlertDialogTrigger>
                       <AlertDialogContent>
                         <AlertDialogHeader>
-                          <AlertDialogTitle>Delete Campaign Config</AlertDialogTitle>
+                          <AlertDialogTitle>Delete this campaign?</AlertDialogTitle>
                           <AlertDialogDescription>
-                            Are you sure you want to delete "{config.campaignName}"? This action cannot be undone.
+                            "{config.campaignName}" will stop creating tasks. Tasks it already created stay. This cannot be undone.
                           </AlertDialogDescription>
                         </AlertDialogHeader>
                         <AlertDialogFooter>
@@ -324,7 +322,7 @@ export default function RetentionCampaigns() {
                             className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
                             data-testid={`button-confirm-delete-${config.id}`}
                           >
-                            Delete
+                            Delete campaign
                           </AlertDialogAction>
                         </AlertDialogFooter>
                       </AlertDialogContent>
