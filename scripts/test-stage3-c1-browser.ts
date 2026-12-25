@@ -230,7 +230,8 @@ try {
         // Readiness can request the shared admin/manager heartbeat summary.
         assert.ok(!browser.requests.slice(before).some(r=>/operator/.test(r.url)),"manager fallback does not invoke the Operator monitor");
       }else{
-        await browser.waitFor(/Worker Heartbeats/i);
+        for(let attempt=0;attempt<100&&!await browser.evaluate("!!document.querySelector('[data-testid=panel-worker-heartbeats]')");attempt++)await wait();
+        assert.ok(await browser.evaluate("!!document.querySelector('[data-testid=panel-worker-heartbeats]')"),"admin opens the background jobs view from its link");
         assert.equal(await browser.evaluate("new URLSearchParams(location.search).get('tab')"),"monitor");
       }
       receipt(role,"Operator-parent-child",{managerMonitorDenied:role==="manager",parentPreserved:true});
