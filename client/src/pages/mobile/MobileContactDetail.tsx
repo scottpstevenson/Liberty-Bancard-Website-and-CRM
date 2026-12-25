@@ -245,10 +245,12 @@ function MobileContactRecord() {
     );
   }
 
-  if(contactError)return <div role="alert" className="p-4">
-    {error.message.includes("(404)")?"Contact not found":error.message.includes("(403)")?"You cannot open this contact":"This contact could not be loaded"}
-    <button className="ml-3 min-h-11 underline" onClick={()=>void retryContact()}>Try again</button>
-    <button className="ml-3 min-h-11 underline" onClick={()=>setLocation("/mobile/contacts")}>Back to contacts</button>
+  if(contactError)return <div role="alert" className="p-4 pr-20">
+    <p className="flex min-h-11 items-center">{error.message.includes("(404)")?"Contact not found":error.message.includes("(403)")?"You cannot open this contact":"This contact could not be loaded"}</p>
+    <div className="flex flex-wrap gap-x-5">
+      <button className="min-h-11 underline" onClick={()=>void retryContact()}>Try again</button>
+      <button className="min-h-11 underline" onClick={()=>setLocation("/mobile/contacts")}>Back to contacts</button>
+    </div>
   </div>;
   if (!contact) {
     return (

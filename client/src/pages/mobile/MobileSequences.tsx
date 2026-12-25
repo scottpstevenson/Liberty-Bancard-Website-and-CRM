@@ -84,7 +84,7 @@ export default function MobileSequences() {
         <p className="m-4 rounded-lg border p-4 text-sm" role="alert">Sequences could not be loaded. <button type="button" className="min-h-11 font-medium underline" onClick={() => void refetch()}>Try again</button></p>
       ) : shown.length === 0 ? (
         <p className="px-4 py-12 text-center text-sm text-muted-foreground" role="status">
-          {all.length === 0 ? "No sequences yet. Create one in the desktop view." : query ? `No sequences match "${search.trim()}".` : `No ${filterStatus} sequences.`}
+          {all.length === 0 ? user?.role === "admin" ? "No sequences yet. Create one in the desktop view." : "You have no sequences yet. Only the ones you create show here. Create one in the desktop view." : query ? `No sequences match "${search.trim()}".` : `No ${filterStatus} sequences.`}
         </p>
       ) : (
         <ul className="divide-y bg-card">

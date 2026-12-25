@@ -219,6 +219,11 @@ export default function UniversalSearch() {
 
   async function handleAdvancedSearch() {
     advancedAbortRef.current?.abort();
+    if (dateFrom && dateTo && dateTo < dateFrom) {
+      setAdvancedLoading(false);setAdvancedResults(null);
+      setAdvancedProblem("Created to is earlier than Created from. Change one of the dates.");
+      return;
+    }
     const controller=new AbortController();advancedAbortRef.current=controller;
     setAdvancedLoading(true);setAdvancedProblem(null);setAdvancedShown(null);
     try {
