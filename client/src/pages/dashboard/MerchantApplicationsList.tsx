@@ -1221,7 +1221,7 @@ export function MerchantApplicationsPanel({basePath="/dashboard/merchant-applica
               {!denied && <Button variant="outline" className="min-h-11" onClick={() => refetch()} data-testid="button-retry-applications">Retry</Button>}
             </div>
           ) : applications.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-16 gap-3 text-muted-foreground" data-testid="empty-applications">
+            <div className="flex flex-col items-center justify-center px-4 py-16 gap-3 text-center text-muted-foreground" data-testid="empty-applications">
               <FileText className="w-10 h-10" />
               <p className="text-sm font-medium">No applications found</p>
               <p className="text-xs">
