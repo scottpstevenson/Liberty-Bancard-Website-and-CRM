@@ -83,7 +83,7 @@ try{
   await b.set(`[data-testid="input-edit-subject-${stepRow.id}"]`,"Saved by C3");
   b.failRead(`/api/campaign-steps/${stepRow.id}`,{exact:true});
   await b.click(`[data-testid="button-save-edit-step-${stepRow.id}"]`);
-  await until(async()=>(await b!.evaluate("document.body.innerText") as string).includes("Failed to update step"),"failed-save message");
+  await until(async()=>(await b!.evaluate("document.body.innerText") as string).includes("Step not saved"),"failed-save message");
   b.failRead(null);
   check(await count(`[data-testid="input-edit-subject-${stepRow.id}"]`)===1,"a failed save leaves the editor open with the edit");
   check((await stepState()).subject==="Original subject","a failed save stored nothing");

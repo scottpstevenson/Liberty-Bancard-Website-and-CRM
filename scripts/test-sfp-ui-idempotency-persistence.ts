@@ -4,7 +4,7 @@
  *
  * The correction prompt for Task #1998 (section 6) requires proof that the
  * operator's freeze idempotency key survives a page reload instead of
- * silently minting a new one, and that only an explicit "Start new cohort"
+ * silently minting a new one, and that only an explicit "Start a new group"
  * action rotates it. Prior to this test, that behavior was implemented in
  * SouthFloridaProspectingPanel.tsx (localStorage-backed useState initializer)
  * but had NO automated regression coverage — only code inspection. This
@@ -16,7 +16,7 @@
  * Covers:
  *   - first mount with empty storage mints and persists a fresh UUID
  *   - unmount + fresh mount (simulated reload) reuses the SAME persisted key
- *   - clicking "Start new cohort" immediately persists a NEW key to storage
+ *   - clicking "Start a new group" immediately persists a NEW key to storage
  *   - a subsequent reload after that click reuses the ROTATED key, not the
  *     original one
  *
@@ -102,14 +102,14 @@ try {
   const keyAfterReload = window.localStorage.getItem(STORAGE_KEY);
   check(keyAfterReload === keyAfterFirstMount, "a fresh mount (simulated page reload) reuses the SAME idempotency key from localStorage rather than minting a new one");
 
-  // ── "Start new cohort" rotates the key immediately ────────────────────────
+  // ── "Start a new group" rotates the key immediately ────────────────────────
   const startNewButton = Array.from(second.container.querySelectorAll("button"))
-    .find((b) => (b.textContent || "").includes("Start new cohort")) as HTMLButtonElement | undefined;
-  check(!!startNewButton, "the 'Start new cohort' button is present in the rendered panel");
+    .find((b) => (b.textContent || "").includes("Start a new group")) as HTMLButtonElement | undefined;
+  check(!!startNewButton, "the 'Start a new group' button is present in the rendered panel");
   await act(async () => { startNewButton!.click(); });
   const keyAfterRotate = window.localStorage.getItem(STORAGE_KEY);
   check(!!keyAfterRotate && UUID_RE.test(keyAfterRotate) && keyAfterRotate !== keyAfterFirstMount,
-    "clicking 'Start new cohort' immediately persists a NEW, different key to localStorage");
+    "clicking 'Start a new group' immediately persists a NEW, different key to localStorage");
   second.unmount();
 
   // ── Reload after rotation reuses the ROTATED key, not the original ───────

@@ -94,7 +94,7 @@ const backlog = read("client/src/pages/dashboard/CanonicalBacklog.tsx");
 }
 ok(/Idempotency-Key/.test(backlog), "Release keeps its Idempotency-Key");
 const enrichment = read("client/src/pages/dashboard/CanonicalEnrichment.tsx");
-ok(/Vertical unresolved/.test(enrichment) && /Excluded from vertical scope/.test(enrichment), "vertical classification is not labelled as affiliation");
+ok(/label="No industry yet"/.test(enrichment) && /label="Outside our industries"/.test(enrichment), "vertical classification is not labelled as affiliation");
 const lead = read("client/src/pages/dashboard/LeadOpsCenter.tsx");
 ok(/<CrmAreaNav/.test(lead), "Lead Ops mounts area navigation");
 ok(!/refetchInterval/.test(lead.slice(lead.indexOf("export default function LeadOpsCenter"), lead.indexOf("export default function LeadOpsCenter") + 12000)), "Lead Ops parent queries do not poll");

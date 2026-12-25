@@ -219,7 +219,7 @@ try {
   check(!/none \(default closed\)/.test(await textOf("list-website-lane-facts")), "revision survives a reload");
   await b.navigate(SEQ_ROUTE);
   await until(has("list-website-source-mapping"), "mapping view");
-  await until(`/uses revision ${nurtureRev.id}/.test(document.querySelector('[data-testid="list-website-source-mapping"]')?.textContent||'')`, "Sequences page shows the mapping");
+  await until(`/uses copy ${nurtureRev.id}/.test(document.querySelector('[data-testid="list-website-source-mapping"]')?.textContent||'')`, "Sequences page shows the mapping");
   check(Number((await q(`SELECT count(*)::int n FROM website_email_send_receipts`))[0].n) === 0 && Number((await q(`SELECT count(*)::int n FROM sequence_enrollments`))[0].n) === baselineEnrollments, "saving the configuration created no send attempt or enrollment");
   check((await q(`SELECT count(*)::int n FROM audit_logs WHERE action='website_email_lane_config_appended'`))[0].n === 1, "the save left one audit row");
 

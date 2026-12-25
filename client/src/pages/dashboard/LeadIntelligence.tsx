@@ -1,29 +1,20 @@
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import { humanErrorMessage } from "@/lib/api-error";
+import { plainLabel } from "@/lib/plain-label";
+import { knownCount } from "@/lib/outreach-labels";
+import { formatBusinessDate, formatBusinessDateTime, NOT_RECORDED } from "@shared/crm-format";
 import { useToast } from "@/hooks/use-toast";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useOutboundPauseObservation } from "@/hooks/use-outbound-pause-observation";
+import { AuthorizedContactPicker, type ContactChoice } from "@/components/crm/AuthorizedContactPicker";
+import { ReadProblem } from "@/components/crm/ReadAge";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
-import { Input } from "@/components/ui/input";
-import {
-  Search,
-  Loader2,
-  Brain,
-  FileText,
-  Route,
-  RefreshCw,
-  Sparkles,
-  CheckCircle2,
-  XCircle,
-  AlertTriangle,
-  Shield,
-  ChevronDown,
-  Target,
-  Zap,
-} from "lucide-react";
-import type { Contact } from "@shared/schema";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Loader2, RefreshCw, Sparkles, CheckCircle2, XCircle, AlertTriangle, Shield, Route } from "lucide-react";
 
 interface LeadIntelligenceData {
   contact: {
@@ -108,506 +99,239 @@ function getTierColor(tier: string) {
   }
 }
 
-function ScoreBar({ label, score, max }: { label: string; score: number; max: number }) {
+const TIER_LABELS: Record<string, string> = { hot: "Hot", warm: "Warm", cold: "Cold", unqualified: "Not qualified" };
+const CHANNEL_LABELS: Record<string, string> = { task: "Task", call_reminder: "Call reminder", email: "Email", sms: "Text message", call: "Call" };
+
+function ScoreBar({ label, detail, score, max, testId }: { label: string; detail: string; score: number; max: number; testId: string }) {
   const pct = max > 0 ? Math.round((score / max) * 100) : 0;
   return (
     <div className="space-y-1">
-      <div className="flex items-center justify-between gap-2 flex-wrap">
-        <span className="text-sm text-muted-foreground">{label}</span>
-        <span className="text-sm font-medium">{score}/{max}</span>
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-sm">{label} <span className="text-xs text-muted-foreground">{detail}</span></span>
+        <span className="shrink-0 text-sm font-medium">{score} of {max}</span>
       </div>
-      <Progress value={pct} className="h-2" data-testid={`progress-${label.toLowerCase().replace(/[\s/]+/g, "-")}`} />
+      <Progress value={pct} className="h-2" aria-label={`${label}: ${score} of ${max}`} data-testid={testId} />
     </div>
   );
 }
 
+function Fact({ label, value, testId }: { label: string; value: string | null | undefined; testId: string }) {
+  return <div><dt className="text-xs text-muted-foreground">{label}</dt><dd className="text-sm font-medium" data-testid={testId}>{value || NOT_RECORDED}</dd></div>;
+}
+
 export default function LeadIntelligence() {
   const { toast } = useToast();
-  const [selectedContactId, setSelectedContactId] = useState<number | null>(null);
-  const [searchTerm, setSearchTerm] = useState("");
-  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [selected, setSelected] = useState<ContactChoice | null>(null);
+  const contactId = selected?.id ?? null;
+  const pause = useOutboundPauseObservation();
 
-  const { data: contactsRes, isLoading: contactsLoading } = useQuery<{ data: Contact[]; total: number }>({
-    queryKey: ["/api/contacts"],
+  const intelQuery = useQuery<LeadIntelligenceData>({
+    queryKey: ["/api/lead-intelligence/full", contactId],
+    enabled: !!contactId,
   });
-  const contacts = contactsRes?.data;
-
-  const { data: intel, isLoading: intelLoading } = useQuery<LeadIntelligenceData>({
-    queryKey: ["/api/lead-intelligence/full", selectedContactId],
-    enabled: !!selectedContactId,
-  });
+  const intel = intelQuery.data;
+  const refresh = (id: number | null) => queryClient.invalidateQueries({ queryKey: ["/api/lead-intelligence/full", id] });
 
   const scoreMutation = useMutation({
-    mutationFn: async (contactId: number) => {
-      const res = await apiRequest("POST", `/api/lead-intelligence/score/${contactId}`);
-      return await res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/lead-intelligence/full", selectedContactId] });
-      toast({ title: "Lead re-scored successfully" });
-    },
-    onError: () => {
-      toast({ title: "Failed to re-score lead", variant: "destructive" });
-    },
+    mutationFn: async (id: number) => (await apiRequest("POST", `/api/lead-intelligence/score/${id}`)).json(),
+    onSuccess: (_result, id) => { void refresh(id); toast({ title: "Score updated" }); },
+    onError: (error) => toast({ title: "The score was not updated", description: humanErrorMessage(error), variant: "destructive" }),
   });
 
   const blueprintMutation = useMutation({
-    mutationFn: async (dealId: number) => {
-      const res = await apiRequest("POST", `/api/lead-intelligence/blueprint/${dealId}`);
-      return await res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/lead-intelligence/full", selectedContactId] });
-      toast({ title: "Blueprint generated successfully" });
-    },
-    onError: () => {
-      toast({ title: "Failed to generate blueprint", variant: "destructive" });
-    },
+    mutationFn: async ({ dealId }: { dealId: number; contactId: number | null }) => (await apiRequest("POST", `/api/lead-intelligence/blueprint/${dealId}`)).json(),
+    onSuccess: (_result, input) => { void refresh(input.contactId); toast({ title: "Sales plan written" }); },
+    onError: () => toast({ title: "The sales plan was not written", description: "The AI writing service did not answer. Ask an administrator to check that it is connected, then try again.", variant: "destructive" }),
   });
 
   const routeMutation = useMutation({
-    mutationFn: async (contactId: number) => {
-      const res = await apiRequest("POST", `/api/lead-intelligence/route/${contactId}`);
-      return await res.json();
+    mutationFn: async (id: number): Promise<{ sequenceNames?: string[]; reason?: string; complianceBlocked?: boolean }> => (await apiRequest("POST", `/api/lead-intelligence/route/${id}`)).json(),
+    onSuccess: (result, id) => {
+      void refresh(id);
+      // The server answers 200 when it declines, so say what really happened.
+      const added = result.sequenceNames ?? [];
+      if (added.length > 0) toast({ title: "Added to a sequence", description: added.join(", ") });
+      else toast({ title: "Not added to a sequence", description: result.complianceBlocked ? "This contact cannot be emailed right now. Check their email status and permissions." : "No active sequence fits this contact, or they are already in it.", variant: "destructive" });
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/lead-intelligence/full", selectedContactId] });
-      toast({ title: "Smart routing applied successfully" });
-    },
-    onError: () => {
-      toast({ title: "Failed to route lead", variant: "destructive" });
-    },
+    onError: (error) => toast({ title: "Not added to a sequence", description: humanErrorMessage(error), variant: "destructive" }),
   });
 
-  const filteredContacts = contacts?.filter((c) =>
-    `${c.firstName} ${c.lastName} ${c.companyName || ""}`.toLowerCase().includes(searchTerm.toLowerCase())
-  ) || [];
-
-  const selectedContact = contacts?.find((c) => c.id === selectedContactId);
+  const scored = !!intel?.scoring.lastScoredAt;
+  const plan = intel?.blueprint?.blueprintGeneratedAt ? intel.blueprint : null;
 
   return (
-    <div className="space-y-6">
-      <div className="relative" data-testid="contact-selector">
-        <div
-          className="flex items-center gap-2 border rounded-md p-2 cursor-pointer"
-          onClick={() => setDropdownOpen(!dropdownOpen)}
-          data-testid="button-contact-selector"
-        >
-          <Search className="w-4 h-4 text-muted-foreground shrink-0" />
-          {selectedContact ? (
-            <span className="text-sm flex-1">
-              {selectedContact.firstName} {selectedContact.lastName}
-              {selectedContact.companyName ? ` - ${selectedContact.companyName}` : ""}
-            </span>
-          ) : (
-            <span className="text-sm text-muted-foreground flex-1">Select a contact...</span>
-          )}
-          <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" />
-        </div>
+    <div className="space-y-4">
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base">How strong is this lead?</CardTitle>
+          <CardDescription>Pick a contact to see their score, missing documents, a sales plan and what is allowed.</CardDescription>
+        </CardHeader>
+        <CardContent data-testid="contact-selector">
+          <AuthorizedContactPicker value={selected} onSelect={setSelected} testId="intelligence-contact" />
+        </CardContent>
+      </Card>
 
-        {dropdownOpen && (
-          <div className="absolute top-full left-0 right-0 mt-1 border rounded-md bg-background shadow-lg z-30 max-h-64 flex flex-col">
-            <div className="p-2 border-b">
-              <Input
-                placeholder="Search contacts..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                autoFocus
-                data-testid="input-search-contacts"
-              />
-            </div>
-            <div className="overflow-auto flex-1">
-              {contactsLoading ? (
-                <div className="flex items-center justify-center py-4">
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                </div>
-              ) : filteredContacts.length === 0 ? (
-                <div className="text-sm text-muted-foreground text-center py-4" data-testid="text-no-contacts">
-                  No contacts found
-                </div>
-              ) : (
-                filteredContacts.map((c) => (
-                  <div
-                    key={c.id}
-                    className="flex items-center gap-3 px-3 py-2 cursor-pointer hover-elevate"
-                    onClick={() => {
-                      setSelectedContactId(c.id);
-                      setDropdownOpen(false);
-                      setSearchTerm("");
-                    }}
-                    data-testid={`option-contact-${c.id}`}
-                  >
-                    <div className="w-7 h-7 rounded-full bg-primary/10 flex items-center justify-center text-primary text-xs font-bold shrink-0">
-                      {c.firstName[0]}{c.lastName[0]}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="text-sm font-medium truncate">{c.firstName} {c.lastName}</div>
-                      <div className="text-xs text-muted-foreground truncate">{c.companyName || c.email}</div>
-                    </div>
-                    {c.leadScore != null && (
-                      <Badge variant="secondary" className="shrink-0">{c.leadScore}</Badge>
-                    )}
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-        )}
-      </div>
-
-      {!selectedContactId && (
-        <div className="flex flex-col items-center justify-center py-20 text-center" data-testid="text-empty-state">
-          <Brain className="w-12 h-12 text-muted-foreground mb-4" />
-          <h3 className="text-lg font-medium mb-2">Select a Contact</h3>
-          <p className="text-sm text-muted-foreground max-w-md">
-            Choose a contact from the selector above to view their full lead intelligence data including scoring, deal blueprint, document readiness, and smart routing.
-          </p>
+      {contactId && intelQuery.isLoading && (
+        <div className="space-y-3" role="status" aria-label="Loading this contact" data-testid="loading-intelligence">
+          <Skeleton className="h-40 w-full" /><Skeleton className="h-32 w-full" />
         </div>
       )}
-
-      {selectedContactId && intelLoading && (
-        <div className="flex items-center justify-center py-20" data-testid="loading-intelligence">
-          <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
-        </div>
+      {contactId && intelQuery.isError && !intel && (
+        <ReadProblem error={intelQuery.error} subject="This contact's details" onRetry={() => void intelQuery.refetch()} retrying={intelQuery.isFetching} />
       )}
 
-      {selectedContactId && intel && !intelLoading && (
+      {contactId && intel && (
         <>
           <Card data-testid="card-score-overview">
-            <CardHeader className="flex flex-row items-center justify-between gap-2 flex-wrap">
-              <div className="flex items-center gap-2">
-                <Target className="w-5 h-5 text-primary" />
-                <CardTitle className="text-base">Score Overview</CardTitle>
-              </div>
-              <Badge className={getTierColor(intel.scoring.tier)} data-testid="badge-tier">
-                {intel.scoring.tier}
-              </Badge>
+            <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+              <CardTitle className="text-base">Lead score</CardTitle>
+              <Button variant="outline" size="sm" className="min-h-11 md:min-h-9" onClick={() => scoreMutation.mutate(contactId)} disabled={scoreMutation.isPending} data-testid="button-rescore">
+                {scoreMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-2" aria-hidden /> : <RefreshCw className="w-4 h-4 mr-2" aria-hidden />}
+                {scored ? "Update score" : "Score this contact"}
+              </Button>
             </CardHeader>
-            <CardContent className="space-y-6">
-              <div className="flex items-center gap-4 flex-wrap">
-                <div className="text-5xl font-bold" data-testid="text-lead-score">
-                  {intel.scoring.leadScore}
+            <CardContent className="space-y-4">
+              {scored ? <>
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="text-4xl font-semibold" data-testid="text-lead-score">{knownCount(intel.scoring.leadScore)}</span>
+                  <span className="text-sm text-muted-foreground">out of 100</span>
+                  <Badge className={getTierColor(intel.scoring.tier)} data-testid="badge-tier">{TIER_LABELS[intel.scoring.tier] ?? plainLabel(intel.scoring.tier)}</Badge>
                 </div>
-                <span className="text-muted-foreground text-sm">/ 100</span>
-              </div>
-
-              <div className="space-y-3">
-                <ScoreBar label="Revenue Potential" score={intel.scoring.revPotentialScore} max={30} />
-                <ScoreBar label="Switchability" score={intel.scoring.switchabilityScore} max={25} />
-                <ScoreBar label="Underwriting Confidence" score={intel.scoring.uwConfidenceScore} max={25} />
-                <ScoreBar label="Engagement/Intent" score={intel.scoring.engagementScore} max={20} />
-              </div>
-
-              {intel.scoring.scoreBreakdown && (
-                <p className="text-sm text-muted-foreground" data-testid="text-score-breakdown">
-                  {intel.scoring.scoreBreakdown}
-                </p>
-              )}
-
-              {intel.scoring.lastScoredAt && (
-                <p className="text-xs text-muted-foreground" data-testid="text-last-scored">
-                  Last scored: {new Date(intel.scoring.lastScoredAt).toLocaleString()}
-                </p>
-              )}
+                {intel.scoring.scoreBreakdown && <p className="max-w-prose text-sm" data-testid="text-score-breakdown">{intel.scoring.scoreBreakdown}</p>}
+                <div className="grid gap-3 lg:grid-cols-2 lg:gap-x-8">
+                  <ScoreBar label="Possible revenue" detail="card volume and industry" score={intel.scoring.revPotentialScore} max={30} testId="progress-revenue-potential" />
+                  <ScoreBar label="Likely to switch" detail="current provider and contract" score={intel.scoring.switchabilityScore} max={25} testId="progress-switchability" />
+                  <ScoreBar label="Likely to be approved" detail="risk and time in business" score={intel.scoring.uwConfidenceScore} max={25} testId="progress-underwriting-confidence" />
+                  <ScoreBar label="Interest shown" detail="replies and activity" score={intel.scoring.engagementScore} max={20} testId="progress-engagement-intent" />
+                </div>
+                <p className="text-xs text-muted-foreground" data-testid="text-last-scored">Scored {formatBusinessDateTime(intel.scoring.lastScoredAt)}</p>
+              </> : <p className="text-sm text-muted-foreground" data-testid="text-lead-score">This contact has not been scored yet.</p>}
             </CardContent>
           </Card>
 
           <Card data-testid="card-deal-blueprint">
-            <CardHeader className="flex flex-row items-center justify-between gap-2 flex-wrap">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-5 h-5 text-primary" />
-                <CardTitle className="text-base">Deal Blueprint</CardTitle>
-              </div>
+            <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+              <CardTitle className="text-base">Sales plan</CardTitle>
               {intel.deal && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => blueprintMutation.mutate(intel.deal!.id)}
-                  disabled={blueprintMutation.isPending}
-                  data-testid="button-generate-blueprint"
-                >
-                  {blueprintMutation.isPending ? (
-                    <Loader2 className="w-4 h-4 animate-spin mr-2" />
-                  ) : (
-                    <Sparkles className="w-4 h-4 mr-2" />
-                  )}
-                  Generate Blueprint
+                <Button size="sm" variant="outline" className="min-h-11 md:min-h-9" onClick={() => blueprintMutation.mutate({ dealId: intel.deal!.id, contactId })} disabled={blueprintMutation.isPending} data-testid="button-generate-blueprint">
+                  {blueprintMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-2" aria-hidden /> : <Sparkles className="w-4 h-4 mr-2" aria-hidden />}
+                  {blueprintMutation.isPending ? "Writing the plan…" : plan ? "Write a new plan" : "Write a plan with AI"}
                 </Button>
               )}
             </CardHeader>
             <CardContent>
-              {intel.blueprint ? (
+              {plan ? (
                 <div className="space-y-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <dl className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+                    <Fact label="Program to offer" value={plan.recommendedProgram} testId="text-recommended-program" />
+                    <Fact label="Equipment" value={plan.hardwarePackage} testId="text-hardware-package" />
+                    <Fact label="Estimated monthly revenue" value={plan.estMonthlyRevenue} testId="text-est-revenue" />
+                    <Fact label="Approval route" value={plan.underwritingPath} testId="text-uw-path" />
+                  </dl>
+                  {plan.competitivePositioning && <div className="max-w-prose" data-testid="text-competitive-positioning"><p className="mb-1 text-xs text-muted-foreground">Why switch to Liberty</p><p className="text-sm">{plan.competitivePositioning}</p></div>}
+                  {plan.repBriefing && <div className="max-w-prose" data-testid="text-rep-briefing"><p className="mb-1 text-xs text-muted-foreground">Before you call</p><p className="text-sm">{plan.repBriefing}</p></div>}
+                  {plan.repOpener && <div className="max-w-prose"><p className="mb-1 text-xs text-muted-foreground">Opening line</p><p className="text-sm" data-testid="text-rep-opener">{plan.repOpener}</p></div>}
+                  {plan.likelyObjections && plan.likelyObjections.length > 0 && (
                     <div>
-                      <p className="text-xs text-muted-foreground">Recommended Program</p>
-                      <p className="text-sm font-medium" data-testid="text-recommended-program">{intel.blueprint.recommendedProgram}</p>
-                    </div>
-                    <div>
-                      <p className="text-xs text-muted-foreground">Hardware Package</p>
-                      <p className="text-sm font-medium" data-testid="text-hardware-package">{intel.blueprint.hardwarePackage}</p>
-                    </div>
-                    <div>
-                      <p className="text-xs text-muted-foreground">Est. Monthly Revenue</p>
-                      <p className="text-sm font-medium" data-testid="text-est-revenue">{intel.blueprint.estMonthlyRevenue}</p>
-                    </div>
-                    <div>
-                      <p className="text-xs text-muted-foreground">Underwriting Path</p>
-                      <p className="text-sm font-medium" data-testid="text-uw-path">{intel.blueprint.underwritingPath}</p>
-                    </div>
-                  </div>
-
-                  {intel.blueprint.competitivePositioning && (
-                    <div className="rounded-md bg-primary/5 dark:bg-primary/10 p-3" data-testid="text-competitive-positioning">
-                      <p className="text-xs text-muted-foreground mb-1">Competitive Positioning</p>
-                      <p className="text-sm">{intel.blueprint.competitivePositioning}</p>
-                    </div>
-                  )}
-
-                  {intel.blueprint.repBriefing && (
-                    <div className="rounded-md bg-primary/5 dark:bg-primary/10 p-3" data-testid="text-rep-briefing">
-                      <p className="text-xs text-muted-foreground mb-1">Rep Briefing</p>
-                      <p className="text-sm">{intel.blueprint.repBriefing}</p>
-                    </div>
-                  )}
-
-                  {intel.blueprint.repOpener && (
-                    <p className="text-sm italic text-muted-foreground" data-testid="text-rep-opener">
-                      {intel.blueprint.repOpener}
-                    </p>
-                  )}
-
-                  {intel.blueprint.likelyObjections && intel.blueprint.likelyObjections.length > 0 && (
-                    <div>
-                      <p className="text-xs text-muted-foreground mb-2">Likely Objections</p>
-                      <div className="space-y-2">
-                        {intel.blueprint.likelyObjections.map((obj, i) => (
-                          <div key={i} className="rounded-md border p-3" data-testid={`objection-${i}`}>
+                      <p className="mb-2 text-xs text-muted-foreground">Likely objections, and an answer for each</p>
+                      <ul className="divide-y rounded-md border">
+                        {plan.likelyObjections.map((obj, i) => (
+                          <li key={i} className="p-3" data-testid={`objection-${i}`}>
                             <p className="text-sm font-medium">{obj.objection}</p>
-                            <p className="text-sm text-muted-foreground mt-1">{obj.counter}</p>
-                          </div>
+                            <p className="mt-1 max-w-prose text-sm text-muted-foreground">{obj.counter}</p>
+                          </li>
                         ))}
-                      </div>
+                      </ul>
                     </div>
                   )}
-
-                  {intel.blueprint.blueprintGeneratedAt && (
-                    <p className="text-xs text-muted-foreground" data-testid="text-blueprint-generated">
-                      Generated: {new Date(intel.blueprint.blueprintGeneratedAt).toLocaleString()}
-                    </p>
-                  )}
+                  <p className="text-xs text-muted-foreground" data-testid="text-blueprint-generated">Written by AI {formatBusinessDateTime(plan.blueprintGeneratedAt)}. Check it before you use it.</p>
                 </div>
               ) : (
-                <div className="text-center py-8 text-sm text-muted-foreground" data-testid="text-no-blueprint">
-                  {intel.deal
-                    ? "No blueprint generated yet. Click \"Generate Blueprint\" to create one."
-                    : "No active deal found for this contact."}
-                </div>
+                <p className="text-sm text-muted-foreground" data-testid="text-no-blueprint">
+                  {intel.deal ? "No plan yet. AI can write one from this contact's details and their deal." : "This contact has no open deal. Create a deal first, then a plan can be written for it."}
+                </p>
               )}
             </CardContent>
           </Card>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <Card data-testid="card-doc-readiness">
-              <CardHeader className="flex flex-row items-center justify-between gap-2 flex-wrap">
-                <div className="flex items-center gap-2">
-                  <FileText className="w-5 h-5 text-primary" />
-                  <CardTitle className="text-base">Document Readiness</CardTitle>
-                </div>
-                {intel.docReadiness && (
-                  <Badge variant="secondary" data-testid="badge-doc-score">
-                    {intel.docReadiness.score}/{intel.docReadiness.max}
-                  </Badge>
-                )}
+              <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0">
+                <CardTitle className="text-base">Documents</CardTitle>
+                {intel.docReadiness && <span className="text-sm text-muted-foreground" data-testid="badge-doc-score">{intel.docReadiness.score} of {intel.docReadiness.max} received</span>}
               </CardHeader>
               <CardContent>
                 {intel.docReadiness ? (
-                  <div className="space-y-4">
-                    <div className="space-y-2">
-                      {[
-                        { label: "Processing Statement", received: intel.docReadiness.statementReceived },
-                        { label: "Merchant Application", received: intel.docReadiness.appCompleted },
-                        { label: "Voided Check", received: intel.docReadiness.voidedCheckReceived },
-                        { label: "Owner ID", received: intel.docReadiness.idReceived },
-                      ].map((doc) => (
-                        <div key={doc.label} className="flex items-center gap-2" data-testid={`doc-${doc.label.toLowerCase().replace(/\s+/g, "-")}`}>
-                          {doc.received ? (
-                            <CheckCircle2 className="w-4 h-4 text-green-600 shrink-0" />
-                          ) : (
-                            <XCircle className="w-4 h-4 text-destructive shrink-0" />
-                          )}
-                          <span className="text-sm">{doc.label}</span>
-                        </div>
-                      ))}
-                    </div>
-
-                    <Progress value={intel.docReadiness.percent} className="h-2" data-testid="progress-doc-readiness" />
-
-                    {intel.docReadiness.missing.length > 0 && (
-                      <div>
-                        <p className="text-xs text-muted-foreground mb-1">Missing Documents</p>
-                        <div className="flex flex-wrap gap-1">
-                          {intel.docReadiness.missing.map((doc) => (
-                            <Badge key={doc} variant="outline" className="text-xs" data-testid={`badge-missing-${doc.toLowerCase().replace(/\s+/g, "-")}`}>
-                              {doc}
-                            </Badge>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <div className="text-center py-8 text-sm text-muted-foreground" data-testid="text-no-doc-readiness">
-                    No document readiness data available.
-                  </div>
-                )}
+                  <ul className="space-y-2">
+                    {[
+                      { id: "processing-statement", label: "Processing statement", received: intel.docReadiness.statementReceived },
+                      { id: "merchant-application", label: "Merchant application", received: intel.docReadiness.appCompleted },
+                      { id: "voided-check", label: "Voided check", received: intel.docReadiness.voidedCheckReceived },
+                      { id: "owner-id", label: "Owner ID", received: intel.docReadiness.idReceived },
+                    ].map((doc) => (
+                      <li key={doc.id} className="flex items-center gap-2 text-sm" data-testid={`doc-${doc.id}`}>
+                        {doc.received ? <CheckCircle2 className="h-4 w-4 shrink-0 text-green-700 dark:text-green-400" aria-hidden /> : <XCircle className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />}
+                        <span>{doc.label}</span>
+                        <span className="ml-auto text-xs text-muted-foreground">{doc.received ? "Received" : "Missing"}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : <p className="text-sm text-muted-foreground" data-testid="text-no-doc-readiness">Documents are tracked on a deal, and this contact has no open deal.</p>}
               </CardContent>
             </Card>
 
             <Card data-testid="card-smart-routing">
-              <CardHeader className="flex flex-row items-center justify-between gap-2 flex-wrap">
-                <div className="flex items-center gap-2">
-                  <Route className="w-5 h-5 text-primary" />
-                  <CardTitle className="text-base">Smart Routing</CardTitle>
-                </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => routeMutation.mutate(selectedContactId!)}
-                  disabled={routeMutation.isPending}
-                  data-testid="button-route-sequence"
-                >
-                  {routeMutation.isPending ? (
-                    <Loader2 className="w-4 h-4 animate-spin mr-2" />
-                  ) : (
-                    <Route className="w-4 h-4 mr-2" />
-                  )}
-                  Route to Best Sequence
-                </Button>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base">Outreach</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
+                <div className="space-y-2">
+                  <p className="flex items-center gap-2 text-sm" data-testid="text-compliance-allowed">
+                    {intel.routing.complianceStatus.allowed && !intel.compliance.doNotContact
+                      ? <><Shield className="h-4 w-4 shrink-0 text-green-700 dark:text-green-400" aria-hidden /> You may contact this person</>
+                      : <><AlertTriangle className="h-4 w-4 shrink-0 text-destructive" aria-hidden /> {intel.routing.complianceStatus.reason || "Do not contact this person"}</>}
+                  </p>
+                  {intel.routing.complianceStatus.channelsAllowed.length > 0 && (
+                    <p className="text-sm text-muted-foreground">Allowed: {intel.routing.complianceStatus.channelsAllowed.map((ch, i) => <span key={ch} data-testid={`badge-channel-${ch}`}>{i > 0 && ", "}{(CHANNEL_LABELS[ch] ?? plainLabel(ch)).toLowerCase()}</span>)}</p>
+                  )}
+                  {intel.compliance.doNotContact && (
+                    <p className="flex items-center gap-2 text-sm text-destructive" data-testid="text-dnc"><AlertTriangle className="h-4 w-4 shrink-0" aria-hidden /> Do not contact{intel.compliance.dncReason ? `: ${plainLabel(intel.compliance.dncReason)}` : ""}</p>
+                  )}
+                  {intel.compliance.coolingUntil && <p className="text-xs text-muted-foreground" data-testid="text-cooling">Wait until {formatBusinessDate(intel.compliance.coolingUntil)} before the next contact</p>}
+                </div>
+
                 {intel.routing.currentEnrollments.length > 0 && (
                   <div>
-                    <p className="text-xs text-muted-foreground mb-2">Current Enrollments</p>
-                    <div className="space-y-1">
+                    <p className="mb-1 text-xs text-muted-foreground">Already in</p>
+                    <ul className="space-y-1">
                       {intel.routing.currentEnrollments.map((e, i) => (
-                        <div key={i} className="flex items-center justify-between gap-2 flex-wrap" data-testid={`enrollment-${i}`}>
-                          <span className="text-sm">{e.sequenceName}</span>
-                          <Badge variant="secondary" className="text-xs">{e.status}</Badge>
-                        </div>
+                        <li key={i} className="flex flex-wrap items-center justify-between gap-2 text-sm" data-testid={`enrollment-${i}`}><span>{e.sequenceName}</span><Badge variant="secondary" className="text-xs">{plainLabel(e.status)}</Badge></li>
                       ))}
-                    </div>
-                  </div>
-                )}
-
-                {intel.routing.recommendations.length > 0 && (
-                  <div>
-                    <p className="text-xs text-muted-foreground mb-2">Recommended Sequences</p>
-                    <div className="space-y-2">
-                      {intel.routing.recommendations.map((r, i) => (
-                        <div key={i} className="rounded-md border p-2" data-testid={`recommendation-${i}`}>
-                          <p className="text-sm font-medium">{r.sequenceName}</p>
-                          <p className="text-xs text-muted-foreground">{r.reason}</p>
-                        </div>
-                      ))}
-                    </div>
+                    </ul>
                   </div>
                 )}
 
                 <div>
-                  <p className="text-xs text-muted-foreground mb-2">Compliance Status</p>
-                  <div className="space-y-2">
-                    <div className="flex items-center gap-2" data-testid="text-compliance-allowed">
-                      {intel.routing.complianceStatus.allowed ? (
-                        <Shield className="w-4 h-4 text-green-600 shrink-0" />
-                      ) : (
-                        <AlertTriangle className="w-4 h-4 text-destructive shrink-0" />
-                      )}
-                      <span className="text-sm">
-                        {intel.routing.complianceStatus.allowed ? "Contact allowed" : intel.routing.complianceStatus.reason}
-                      </span>
-                    </div>
-                    {intel.routing.complianceStatus.channelsAllowed.length > 0 && (
-                      <div className="flex flex-wrap gap-1">
-                        {intel.routing.complianceStatus.channelsAllowed.map((ch) => (
-                          <Badge key={ch} variant="outline" className="text-xs" data-testid={`badge-channel-${ch}`}>
-                            {ch}
-                          </Badge>
-                        ))}
-                      </div>
-                    )}
-                    {intel.compliance.doNotContact && (
-                      <div className="flex items-center gap-2 text-destructive" data-testid="text-dnc">
-                        <AlertTriangle className="w-4 h-4 shrink-0" />
-                        <span className="text-sm">DNC: {intel.compliance.dncReason || "Do Not Contact"}</span>
-                      </div>
-                    )}
-                    {intel.compliance.coolingUntil && (
-                      <p className="text-xs text-muted-foreground" data-testid="text-cooling">
-                        Cooling period until: {new Date(intel.compliance.coolingUntil).toLocaleDateString()}
-                      </p>
-                    )}
-                  </div>
+                  <p className="mb-1 text-xs text-muted-foreground">Sequences that fit</p>
+                  {intel.routing.recommendations.length > 0 ? (
+                    <ul className="space-y-2">
+                      {intel.routing.recommendations.map((r, i) => (
+                        <li key={i} data-testid={`recommendation-${i}`}><p className="text-sm font-medium">{r.sequenceName}</p><p className="text-xs text-muted-foreground">{r.reason}</p></li>
+                      ))}
+                    </ul>
+                  ) : <p className="text-sm text-muted-foreground">No active sequence fits this contact yet.</p>}
+                </div>
+
+                <div className="space-y-1">
+                  <Button size="sm" variant="outline" className="min-h-11 md:min-h-9" onClick={() => routeMutation.mutate(contactId)} disabled={pause.blocked || routeMutation.isPending} aria-describedby="route-blocked" data-testid="button-route-sequence">
+                    {routeMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-2" aria-hidden /> : <Route className="w-4 h-4 mr-2" aria-hidden />}
+                    Add to the best sequence
+                  </Button>
+                  {pause.blocked && <p id="route-blocked" className="text-xs text-muted-foreground" role="status" data-testid="text-route-blocked">Not available while outreach is paused. {pause.reason}</p>}
                 </div>
               </CardContent>
             </Card>
           </div>
-
-          <Card data-testid="card-actions">
-            <CardHeader>
-              <div className="flex items-center gap-2">
-                <Zap className="w-5 h-5 text-primary" />
-                <CardTitle className="text-base">Actions</CardTitle>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="flex flex-wrap gap-3">
-                <Button
-                  variant="outline"
-                  onClick={() => scoreMutation.mutate(selectedContactId!)}
-                  disabled={scoreMutation.isPending}
-                  data-testid="button-rescore"
-                >
-                  {scoreMutation.isPending ? (
-                    <Loader2 className="w-4 h-4 animate-spin mr-2" />
-                  ) : (
-                    <RefreshCw className="w-4 h-4 mr-2" />
-                  )}
-                  Re-Score Lead
-                </Button>
-
-                {intel.deal && (
-                  <Button
-                    variant="outline"
-                    onClick={() => blueprintMutation.mutate(intel.deal!.id)}
-                    disabled={blueprintMutation.isPending}
-                    data-testid="button-generate-blueprint-action"
-                  >
-                    {blueprintMutation.isPending ? (
-                      <Loader2 className="w-4 h-4 animate-spin mr-2" />
-                    ) : (
-                      <Sparkles className="w-4 h-4 mr-2" />
-                    )}
-                    Generate Blueprint
-                  </Button>
-                )}
-
-                <Button
-                  variant="outline"
-                  onClick={() => routeMutation.mutate(selectedContactId!)}
-                  disabled={routeMutation.isPending}
-                  data-testid="button-smart-route-action"
-                >
-                  {routeMutation.isPending ? (
-                    <Loader2 className="w-4 h-4 animate-spin mr-2" />
-                  ) : (
-                    <Route className="w-4 h-4 mr-2" />
-                  )}
-                  Smart Route
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
         </>
       )}
     </div>

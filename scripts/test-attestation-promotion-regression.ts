@@ -147,8 +147,8 @@ assert(
   "Panel still checks selectedCount === 0",
 );
 assert(
-  /No admission command sent/.test(panelFile),
-  "Panel still shows 'No admission command sent' informational badge",
+  /Nothing was sent to enrichment/.test(panelFile),
+  "Panel still shows 'Nothing was sent to enrichment' informational badge",
 );
 
 // ── Area 7: promotion-state checks live attestation (not just feature flag) ──

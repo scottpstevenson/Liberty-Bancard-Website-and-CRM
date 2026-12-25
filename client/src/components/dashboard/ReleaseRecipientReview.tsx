@@ -58,14 +58,14 @@ function RecipientMessage({ recipient }: { recipient: ReleaseReviewRecipient }) 
       {copy === "premium_draft" && <p className="text-sm text-muted-foreground">Draft for review. Select Release email to see what the recipient would get.</p>}
       {result?.steps.length ? (
         <label className="flex flex-wrap items-center gap-2 text-sm">
-          Sequence touch
-          <select className="rounded-md border bg-background px-2 py-1.5" value={result.stepOrder} onChange={e => setStepOrder(Number(e.target.value))}>
-            {result.steps.map(step => <option key={step.stepOrder} value={step.stepOrder}>Touch {step.stepOrder} · Day {step.day}</option>)}
+          Which email
+          <select className="h-11 rounded-md border bg-background px-2 text-base md:h-9 md:text-sm" value={result.stepOrder} onChange={e => setStepOrder(Number(e.target.value))}>
+            {result.steps.map(step => <option key={step.stepOrder} value={step.stepOrder}>Email {step.stepOrder}, day {step.day}</option>)}
           </select>
         </label>
       ) : null}
-      {message.isPending && <p role="status" className="text-sm text-muted-foreground">Rendering personalized email…</p>}
-      {message.isError && <p role="alert" className="text-sm text-destructive">This email preview could not be loaded. Run the release preview again to refresh the recipient’s details.</p>}
+      {message.isPending && <p role="status" className="text-sm text-muted-foreground">Loading the email…</p>}
+      {message.isError && <p role="alert" className="text-sm text-destructive">This email could not be loaded. Preview the batch again to bring this person up to date.</p>}
       {result?.error && <p role="alert" className="text-sm text-destructive">{result.error.detail}</p>}
       {result?.final && (
         <>
@@ -86,18 +86,18 @@ export function ReleaseRecipientReview({ recipients, verifiedSubjects }: {
   if (recipients.length === 0) return null;
   return (
     <section className="mt-4 space-y-2" aria-labelledby={headingId} data-testid="release-recipient-roster">
-      <h3 id={headingId} className="text-sm font-semibold">{verifiedSubjects ? "Verified held recipients" : "Selected recipients"}</h3>
-      <p className="text-xs text-muted-foreground">Open a recipient to preview their release email and compare premium drafts.</p>
+      <h3 id={headingId} className="text-sm font-semibold">{verifiedSubjects ? "People on hold with current emails" : "People in this batch"}</h3>
+      <p className="text-xs text-muted-foreground">Open a person to read the email they would get.</p>
       <div className="max-h-[28rem] overflow-auto rounded-lg border">
         <table className="block w-full text-left text-sm sm:table">
           <thead className="sr-only bg-muted text-xs sm:not-sr-only sm:sticky sm:top-0 sm:table-header-group">
-            <tr><th scope="col" className="px-3 py-2">Recipient</th><th scope="col" className="px-3 py-2">Business</th><th scope="col" className="px-3 py-2">Sequence</th><th scope="col" className="px-3 py-2">Email</th></tr>
+            <tr><th scope="col" className="px-3 py-2">Person</th><th scope="col" className="px-3 py-2">Business</th><th scope="col" className="px-3 py-2">Sequence</th><th scope="col" className="px-3 py-2">Email</th></tr>
           </thead>
           <tbody className="block sm:table-row-group">
             {recipients.map(recipient => (
               <tr key={recipient.enrollmentId} className="grid border-b px-1 py-2 last:border-b-0 sm:table-row sm:border-b-0 sm:border-t" data-testid="release-recipient-row">
                 <td className="block px-3 py-1.5 sm:table-cell sm:py-2">
-                  <p className="font-medium">{recipient.name ?? "Name unavailable"}</p>
+                  <p className="font-medium">{recipient.name ?? "Name not recorded"}</p>
                   <p className="break-all text-xs text-muted-foreground">{recipient.email}</p>
                   <details className="mt-1 text-xs text-muted-foreground">
                     <summary className="cursor-pointer">Record details</summary>
@@ -106,11 +106,11 @@ export function ReleaseRecipientReview({ recipients, verifiedSubjects }: {
                 </td>
                 <td className="block px-3 py-1.5 sm:table-cell sm:py-2">
                   <p>{recipient.business}</p>
-                  <p className="text-xs text-muted-foreground">{[recipient.county, recipient.vertical].filter(Boolean).join(" · ")}</p>
+                  <p className="text-xs text-muted-foreground">{[recipient.county, recipient.vertical].filter(Boolean).join(", ")}</p>
                 </td>
                 <td className="block px-3 py-1.5 sm:table-cell sm:py-2">
                   <p>{recipient.sequence}</p>
-                  <p className="text-xs text-muted-foreground">Next step · Email {recipient.currentStep + 1}{recipient.copyPublishedAt && ` · Copy published ${publishedDate.format(new Date(recipient.copyPublishedAt))}`}</p>
+                  <p className="text-xs text-muted-foreground">Next: email {recipient.currentStep + 1}{recipient.copyPublishedAt && `. Written ${publishedDate.format(new Date(recipient.copyPublishedAt))}`}</p>
                 </td>
                 <td className="block px-3 py-1.5 sm:table-cell sm:py-2">
                   {verifiedSubjects?.has(recipient.enrollmentId) && <p className="mb-1 text-xs">{verifiedSubjects.get(recipient.enrollmentId)}</p>}

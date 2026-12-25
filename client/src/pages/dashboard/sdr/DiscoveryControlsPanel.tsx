@@ -1,3 +1,7 @@
+import { SEARCH_OFF_REASON } from "./labels";
+import { humanErrorMessage } from "@/lib/api-error";
+import { Link } from "wouter";
+import { ReadProblem } from "@/components/crm/ReadAge";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -28,6 +32,12 @@ interface DiscoveryStats {
   bySource: Array<{ source: string | null; count: number; newCount: number }>;
 }
 
+const SOURCE_NOTES: Record<string, string> = {
+  osm: "Public map of businesses.",
+  yellowpages: "Business directory listings.",
+  bbb: "Better Business Bureau listings.",
+};
+
 const SOURCE_LABELS: Record<string, string> = {
   serper: "Serper (Google)",
   outscraper: "Outscraper",
@@ -41,7 +51,7 @@ const SOURCE_LABELS: Record<string, string> = {
 export function DiscoveryControlsPanel() {
   const { toast } = useToast();
 
-  const { data, isLoading } = useQuery<{
+  const { data, isLoading, isError, error, refetch } = useQuery<{
     nightlySchedulerRunning: boolean;
     discoveryInProgress: boolean;
     nightlyDiscoveryEnabled: boolean;
@@ -50,22 +60,13 @@ export function DiscoveryControlsPanel() {
     refetchInterval: 10000,
   });
 
-  const startSchedulerMutation = useMutation({
-    mutationFn: () => apiRequest("POST", "/api/sdr/discovery/nightly/start"),
-    onSuccess: () => {
-      toast({ title: "Scheduler started", description: "Nightly discovery scheduler is now running." });
-      queryClient.invalidateQueries({ queryKey: ["/api/sdr/discovery-controls"] });
-    },
-    onError: (err: any) => toast({ title: "Failed to start", description: err.message, variant: "destructive" }),
-  });
-
   const stopSchedulerMutation = useMutation({
     mutationFn: () => apiRequest("POST", "/api/sdr/discovery/nightly/stop"),
     onSuccess: () => {
-      toast({ title: "Scheduler stopped", description: "Nightly discovery scheduler has been stopped." });
+      toast({ title: "Night search stopped", description: "Nothing will be searched for overnight." });
       queryClient.invalidateQueries({ queryKey: ["/api/sdr/discovery-controls"] });
     },
-    onError: (err: any) => toast({ title: "Failed to stop", description: err.message, variant: "destructive" }),
+    onError: (err: any) => toast({ title: "Night search not stopped", description: humanErrorMessage(err), variant: "destructive" }),
   });
 
   const { data: sourceStatus } = useQuery<SourceStatus>({
@@ -78,7 +79,8 @@ export function DiscoveryControlsPanel() {
     refetchInterval: 30000,
   });
 
-  if (isLoading) return <div className="flex justify-center py-8"><Loader2 className="w-6 h-6 animate-spin" /></div>;
+  if (isLoading) return <div className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground" role="status"><Loader2 className="w-6 h-6 animate-spin" aria-hidden />Loading…</div>;
+  if (isError) return <ReadProblem error={error} subject="The search schedule" onRetry={() => void refetch()} testId="sdr-schedule-problem" />;
 
   const sourceCountMap: Record<string, { count: number; newCount: number }> = {};
   if (stats?.bySource) {
@@ -105,36 +107,39 @@ export function DiscoveryControlsPanel() {
 
   return (
     <div className="space-y-4" data-testid="panel-discovery-controls">
+      <p className="text-sm text-muted-foreground" id="night-search-off" data-testid="text-nightly-disabled">
+        {SEARCH_OFF_REASON} <Link href="/dashboard/lead-ops" className="font-medium text-primary underline underline-offset-2">Open Lead Ops</Link>
+      </p>
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <Card data-testid="card-nightly-enabled">
           <CardContent className="p-4">
             <div className="flex items-center gap-2 mb-1">
               <Clock className="w-4 h-4 text-muted-foreground" />
-              <span className="text-xs text-muted-foreground">Nightly Discovery</span>
+              <span className="text-xs text-muted-foreground">Allowed</span>
             </div>
             <Badge className={data?.nightlyDiscoveryEnabled
               ? "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200"
               : "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400"
             }>
-              {data?.nightlyDiscoveryEnabled ? "Enabled" : "Disabled"}
+              {data?.nightlyDiscoveryEnabled ? "Yes" : "No"}
             </Badge>
           </CardContent>
         </Card>
         <Card data-testid="card-scheduler-running">
           <CardContent className="p-4">
-            <div className="text-xs text-muted-foreground mb-1">Scheduler Status</div>
+            <div className="text-xs text-muted-foreground mb-1">Night search</div>
             <div className="flex items-center gap-2 flex-wrap">
               <Badge className={data?.nightlySchedulerRunning
                 ? "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200"
                 : "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400"
               }>
-                {data?.nightlySchedulerRunning ? "Running" : "Stopped"}
+                {data?.nightlySchedulerRunning ? "On" : "Off"}
               </Badge>
               {data?.nightlySchedulerRunning ? (
                 <Button
                   size="sm"
                   variant="outline"
-                  className="h-6 px-2 text-xs gap-1"
+                  className="gap-1"
                   disabled={stopSchedulerMutation.isPending}
                   onClick={() => stopSchedulerMutation.mutate()}
                 >
@@ -145,11 +150,11 @@ export function DiscoveryControlsPanel() {
                 <Button
                   size="sm"
                   variant="outline"
-                  className="h-6 px-2 text-xs gap-1"
-                  disabled={startSchedulerMutation.isPending}
-                  onClick={() => startSchedulerMutation.mutate()}
+                  className="gap-1"
+                  disabled
+                  aria-describedby="night-search-off"
                 >
-                  {startSchedulerMutation.isPending ? <RefreshCw className="h-3 w-3 animate-spin" /> : <Play className="h-3 w-3" />}
+                  <Play className="h-3 w-3" />
                   Start
                 </Button>
               )}
@@ -158,12 +163,12 @@ export function DiscoveryControlsPanel() {
         </Card>
         <Card data-testid="card-discovery-progress">
           <CardContent className="p-4">
-            <div className="text-xs text-muted-foreground mb-1">Discovery Status</div>
+            <div className="text-xs text-muted-foreground mb-1">Searching now</div>
             <Badge className={data?.discoveryInProgress
               ? "bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200"
               : "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400"
             }>
-              {data?.discoveryInProgress ? "In Progress" : "Idle"}
+              {data?.discoveryInProgress ? "Yes" : "No"}
             </Badge>
           </CardContent>
         </Card>
@@ -173,8 +178,8 @@ export function DiscoveryControlsPanel() {
         <CardHeader className="pb-2">
           <CardTitle className="text-sm flex items-center gap-2">
             <Globe className="w-4 h-4" />
-            Free Discovery Sources
-            <Badge className="bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200 text-xs ml-1">No API Key Required</Badge>
+            Free places to look
+            <Badge className="bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200 text-xs ml-1">No account needed</Badge>
           </CardTitle>
         </CardHeader>
         <CardContent className="p-4 pt-0">
@@ -185,19 +190,19 @@ export function DiscoveryControlsPanel() {
                 <div key={key} className="border rounded-lg p-3" data-testid={`source-card-${key}`}>
                   <div className="flex items-center justify-between mb-1">
                     <span className="text-sm font-medium">{SOURCE_LABELS[key] || key}</span>
-                    <Badge className="bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200 text-xs">Active</Badge>
+                    <Badge className="bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200 text-xs">Ready</Badge>
                   </div>
-                  {entry.description && (
-                    <p className="text-xs text-muted-foreground mb-2">{entry.description}</p>
+                  {SOURCE_NOTES[key] && (
+                    <p className="text-xs text-muted-foreground mb-2">{SOURCE_NOTES[key]}</p>
                   )}
                   <div className="grid grid-cols-2 gap-2 mt-2">
                     <div className="text-center">
                       <div className="text-lg font-bold" data-testid={`source-count-${key}`}>{counts.count.toLocaleString()}</div>
-                      <div className="text-xs text-muted-foreground">Found Today</div>
+                      <div className="text-xs text-muted-foreground">Found today</div>
                     </div>
                     <div className="text-center">
-                      <div className="text-lg font-bold text-green-600" data-testid={`source-new-${key}`}>{counts.newCount.toLocaleString()}</div>
-                      <div className="text-xs text-muted-foreground">New Records</div>
+                      <div className="text-lg font-bold" data-testid={`source-new-${key}`}>{counts.newCount.toLocaleString()}</div>
+                      <div className="text-xs text-muted-foreground">New today</div>
                     </div>
                   </div>
                 </div>
@@ -211,7 +216,7 @@ export function DiscoveryControlsPanel() {
         <CardHeader className="pb-2">
           <CardTitle className="text-sm flex items-center gap-2">
             <Database className="w-4 h-4" />
-            Paid Discovery Sources
+            Paid places to look
           </CardTitle>
         </CardHeader>
         <CardContent className="p-4 pt-0">
@@ -226,17 +231,17 @@ export function DiscoveryControlsPanel() {
                       ? "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200 text-xs"
                       : "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400 text-xs"
                     }>
-                      {entry.configured ? "Configured" : "No Key"}
+                      {entry.configured ? "Connected" : "Not connected"}
                     </Badge>
                   </div>
                   <div className="grid grid-cols-2 gap-2 mt-2">
                     <div className="text-center">
                       <div className="text-lg font-bold" data-testid={`source-count-${key}`}>{counts.count.toLocaleString()}</div>
-                      <div className="text-xs text-muted-foreground">Found Today</div>
+                      <div className="text-xs text-muted-foreground">Found today</div>
                     </div>
                     <div className="text-center">
-                      <div className="text-lg font-bold text-green-600" data-testid={`source-new-${key}`}>{counts.newCount.toLocaleString()}</div>
-                      <div className="text-xs text-muted-foreground">New Records</div>
+                      <div className="text-lg font-bold" data-testid={`source-new-${key}`}>{counts.newCount.toLocaleString()}</div>
+                      <div className="text-xs text-muted-foreground">New today</div>
                     </div>
                   </div>
                 </div>
@@ -246,14 +251,6 @@ export function DiscoveryControlsPanel() {
         </CardContent>
       </Card>
 
-      {!data?.nightlyDiscoveryEnabled && (
-        <Card className="border-dashed">
-          <CardContent className="p-4 text-center text-muted-foreground text-sm" data-testid="text-nightly-disabled">
-            Nightly discovery is disabled. Set NIGHTLY_DISCOVERY_ENABLED=true to enable automated lead discovery.
-            Free sources (OSM, Yellow Pages, BBB) will run with no API keys required.
-          </CardContent>
-        </Card>
-      )}
     </div>
   );
 }

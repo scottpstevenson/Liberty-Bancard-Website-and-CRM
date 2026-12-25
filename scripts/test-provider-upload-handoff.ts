@@ -39,7 +39,7 @@ await run("custom",()=>{processorCalls++;return Promise.resolve();},args,async()
   claim,"original-hash",projection,records,logger);
 assert.equal(status,0);assert.equal(processorCalls,0,"Generic imports retain their awaited route");
 const ui=readFileSync("client/src/pages/dashboard/LeadImports.tsx","utf8");
-assert.match(ui,/if \(data.status === "processing"\)[\s\S]*?title: "Import Processing"[\s\S]*?return;/);
+assert.match(ui,/if \(data.status === "processing"\)[\s\S]*?title: "Import started"[\s\S]*?return;/);
 assert.match(ui,/refetchInterval:[^\n]*imp.status === "processing"/);
 const liveStart=route.indexOf("const liveExecutions = new Set(executionStates.filter");
 const liveEnd=route.indexOf("// Auto-mark",liveStart);

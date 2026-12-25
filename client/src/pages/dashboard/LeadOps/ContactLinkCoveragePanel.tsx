@@ -1,5 +1,6 @@
 import { plainLabel } from "@/lib/plain-label";
 import { formatBusinessDateTime } from "@shared/crm-format";
+import { TechnicalDetails } from "@/components/crm/TechnicalDetails";
 import { humanErrorMessage } from "@/lib/api-error";
 import React, { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -202,7 +203,7 @@ function EvidenceReferences({ label, value }: { label: string; value: unknown })
   const entries = safeReferenceEntries(value);
   return (
     <div className="rounded-md border bg-background/70 p-2">
-      <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{label}</div>
+      <div className="mb-1 text-xs font-semibold text-muted-foreground">{label}</div>
       {entries.length ? (
         <dl className="grid grid-cols-1 gap-x-3 gap-y-1 text-xs sm:grid-cols-2">
           {entries.map(([key, text], index) => (
@@ -213,20 +214,27 @@ function EvidenceReferences({ label, value }: { label: string; value: unknown })
           ))}
         </dl>
       ) : (
-        <p className="text-xs text-muted-foreground">No privacy-safe reference fields returned.</p>
+        <p className="text-xs text-muted-foreground">None recorded.</p>
       )}
     </div>
   );
 }
 
+const CATEGORY_LABELS: Record<string, string> = {
+  STRICT_AUTO_ELIGIBLE: "Clear match", ALREADY_VERIFIED: "Already linked", RECOVERABLE_IDENTITY: "Match possible from state records",
+  NEEDS_BUSINESS_DISCOVERY: "No business found yet", REVIEW: "Needs review", OUT_OF_SCOPE: "Not a business we work with",
+  SUPPRESSED: "Do not contact", UNUSABLE: "Not enough details",
+};
+const categoryLabel = (value: unknown) => CATEGORY_LABELS[String(value)] ?? plainLabel(String(value ?? ""));
+
 function getReviewBlockReason(candidate: ContactLinkCandidate): string | null {
   const category = candidate.category ?? candidate.classification;
   if (candidate.isVerified || category === "ALREADY_VERIFIED") return "This contact is already verified.";
   if (category === "STRICT_AUTO_ELIGIBLE") {
-    return `This record is classified as ${category.replace(/_/g, " ").toLowerCase()} and is not in the human-review queue.`;
+    return "This is a clear match, so it does not need a review.";
   }
   if (["OUT_OF_SCOPE", "SUPPRESSED", "UNUSABLE"].includes(String(category))) {
-    return `This record is classified as ${String(category).replace(/_/g, " ").toLowerCase()} and cannot be reviewed through this queue.`;
+    return `This contact cannot be reviewed here: ${categoryLabel(category).toLowerCase()}.`;
   }
   return null;
 }
@@ -306,10 +314,10 @@ function ContactLinkCoveragePanelAdmin() {
       : { enabled: false })).json(),
     onSuccess: async (_result, enabled) => {
       await queryClient.invalidateQueries({ queryKey: automationQueryKey });
-      toast({ title: enabled ? "Automatic link commits authorized" : "Automatic link commits paused" });
+      toast({ title: enabled ? "Automatic linking turned on" : "Automatic linking turned off" });
     },
     onError: (error: Error) => toast({
-      title: "Automatic-link program control failed",
+      title: "Automatic linking not changed",
       description: humanErrorMessage(error),
       variant: "destructive",
     }),
@@ -353,12 +361,12 @@ function ContactLinkCoveragePanelAdmin() {
     },
     onSuccess: (_result, action) => {
       setOperatorMessage(null);
-      toast({ title: action === "start" ? "Full-pool census started" : `Census ${action} requested` });
+      toast({ title: action === "start" ? "Counting started" : action === "pause" ? "Counting stopped" : "Counting continued" });
       invalidateCoverage();
     },
     onError: (error: Error) => {
-      setOperatorMessage(`Census control failed: ${humanErrorMessage(error)}`);
-      toast({ title: "Census control failed", description: humanErrorMessage(error), variant: "destructive" });
+      setOperatorMessage(`The count was not changed. ${humanErrorMessage(error)}`);
+      toast({ title: "Count not changed", description: humanErrorMessage(error), variant: "destructive" });
     },
   });
 
@@ -407,7 +415,7 @@ function ContactLinkCoveragePanelAdmin() {
   const sourceRecoveryPreviewMutation = useMutation({
     mutationFn: async () => {
       if (selectedSourceRecoveryOptions.length < 1 || selectedSourceRecoveryOptions.length > 25) {
-        throw new Error("Select between 1 and 25 raw Sunbiz identities from this page.");
+        throw new Error("Choose between 1 and 25 Sunbiz records from this page.");
       }
       return await (await apiRequest("POST", `${PATH}/source-recovery/preview`, {
         items: selectedSourceRecoveryOptions.map((option) => option.identity),
@@ -424,16 +432,16 @@ function ContactLinkCoveragePanelAdmin() {
         return next;
       });
       toast({
-        title: "Source-recovery preview received",
-        description: `${result.results.filter((item) => item.status === "READY").length} of ${result.denominator} selected identities are ready for exact-snapshot apply.`,
+        title: "Records checked",
+        description: `${result.results.filter((item) => item.status === "READY").length} of ${result.denominator} can be linked.`,
       });
     },
-    onError: (error: Error) => toast({ title: "Source-recovery preview failed", description: humanErrorMessage(error), variant: "destructive" }),
+    onError: (error: Error) => toast({ title: "Records not checked", description: humanErrorMessage(error), variant: "destructive" }),
   });
   const sourceRecoveryApplyMutation = useMutation({
     mutationFn: async () => {
       if (readySourceRecoveryOptions.length < 1 || readySourceRecoveryOptions.length > 25) {
-        throw new Error("Apply only ready source-recovery previews from this page (maximum 25).");
+        throw new Error("Check the records first. You can link up to 25 at a time.");
       }
       return await (await apiRequest("POST", `${PATH}/source-recovery/apply`, {
         items: readySourceRecoveryOptions.map((option) => ({
@@ -450,7 +458,7 @@ function ContactLinkCoveragePanelAdmin() {
       }));
       toast({
         title: "Source links checked",
-        description: `${result.results.filter((item) => item.status === "MATERIALIZED" || item.status === "ALREADY_MATERIALIZED").length} added or already there · ${result.results.filter((item) => item.status === "HOLD" || item.status === "STALE_PREVIEW").length} left for review.${materialized ? " The contact link is checked separately; this did not approve it." : ""}`,
+        description: `${result.results.filter((item) => item.status === "MATERIALIZED" || item.status === "ALREADY_MATERIALIZED").length} added or already there, ${result.results.filter((item) => item.status === "HOLD" || item.status === "STALE_PREVIEW").length} left for review.${materialized ? " The contact link is checked separately; this did not approve it." : ""}`,
       });
       invalidateCoverage();
       queryClient.invalidateQueries({ queryKey: candidatesQueryKey });
@@ -459,17 +467,17 @@ function ContactLinkCoveragePanelAdmin() {
   });
   const reviewBatchMutation = useMutation({
     mutationFn: async () => {
-      if (selectedRows.length === 0) throw new Error("Select at least one reviewable record on this page.");
-      if (selectedRows.length > 25) throw new Error("Review at most 25 records from the current candidate page.");
+      if (selectedRows.length === 0) throw new Error("Choose at least one record on this page.");
+      if (selectedRows.length > 25) throw new Error("You can review up to 25 records at a time.");
       const decisions = selectedRows.map((candidate) => {
         const draft = reviewDrafts[candidate.candidateId];
-        if (!draft?.decision) throw new Error(`Choose verify or reject for contact #${candidate.contactId}.`);
+        if (!draft?.decision) throw new Error(`Choose confirm or reject for contact ${candidate.contactId}.`);
         if (draft.decision === "verified") {
           const permittedEvidenceIds = candidate.evidenceSourceEventIds.map(String);
           const parsedEvidenceId = Number(draft.evidenceEventId);
           if (!draft.evidenceEventId || !permittedEvidenceIds.includes(draft.evidenceEventId)
             || !Number.isInteger(parsedEvidenceId) || parsedEvidenceId < 1) {
-            throw new Error(`Eligible retained source evidence is unavailable for contact #${candidate.contactId}. Recover source evidence before verification.`);
+            throw new Error(`There is no proof on file for contact ${candidate.contactId}. Reconnect its Sunbiz record first.`);
           }
         }
         return {
@@ -497,13 +505,13 @@ function ContactLinkCoveragePanelAdmin() {
       }));
       const applied = outcomes.filter((outcome) => outcome.status === "applied" || outcome.status === "replayed").length;
       toast({
-        title: "Review results received",
-        description: `${applied} applied/replayed · ${outcomes.filter((outcome) => outcome.status === "rejected").length} rejected. Each record's server result is shown below.`,
+        title: "Reviews saved",
+        description: `${applied} saved, ${outcomes.filter((outcome) => outcome.status === "rejected").length} not saved. The result for each one is shown below.`,
       });
       invalidateCoverage();
       queryClient.invalidateQueries({ queryKey: candidatesQueryKey });
     },
-    onError: (error: Error) => toast({ title: "Batch review failed", description: humanErrorMessage(error), variant: "destructive" }),
+    onError: (error: Error) => toast({ title: "Reviews not saved", description: humanErrorMessage(error), variant: "destructive" }),
   });
 
   const canStart = !statusQuery.data?.runId || statusQuery.data.complete;
@@ -531,169 +539,154 @@ function ContactLinkCoveragePanelAdmin() {
     <Card data-testid="contact-link-coverage">
       <CardHeader className="pb-3">
         <CardTitle className="flex flex-wrap items-center gap-2 text-sm">
-          Contact link coverage census &amp; review
-          <Badge variant="outline" className="text-xs">Full-pool · admin</Badge>
+          Contacts linked to a business
+          <Badge variant="outline" className="text-xs">Administrators only</Badge>
         </CardTitle>
         <CardDescription>
-          A resumable census of every contact-link classification, plus explicit operator review through the existing reviewed writer.
-          Census classification is read-only: starting a census does not authorize automatic link verification or outreach.
+          Counts how many contacts are linked to the right business, and lets you review the unclear ones. Counting changes nothing and contacts nobody.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5 pt-0">
         {statusQuery.isLoading ? (
-          <p className="text-sm text-muted-foreground" role="status">Loading census status…</p>
+          <p className="text-sm text-muted-foreground" role="status">Loading the count…</p>
         ) : statusQuery.isError ? (
           <p className="text-sm text-destructive" role="alert">
-            Census status unavailable — counts are not zero: {humanErrorMessage(statusQuery.error)}
+            The count could not be loaded. {humanErrorMessage(statusQuery.error)}
           </p>
         ) : status ? (
-          <section aria-label="Full-pool census progress" className="space-y-3 rounded-lg border bg-muted/20 p-3">
+          <section aria-label="Counting progress" className="space-y-3 rounded-lg border bg-muted/20 p-3">
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant={status.status === "error" ? "destructive" : status.complete ? "default" : "secondary"}>
-                {status.status}
+                {plainLabel(status.status)}
               </Badge>
               <Badge variant={status.serverProcessing ? "default" : "outline"}>
-                {status.serverProcessing ? "Server processing enabled" : "Server processing paused"}
+                {status.serverProcessing ? "Counting is on" : "Counting is off"}
               </Badge>
-              <span className="break-all text-xs text-muted-foreground">
-                {status.runId ? `Run ${status.runId}` : "No census run recorded"}
-                {status.watermark != null ? ` · watermark ${status.watermark}` : ""}
-                {status.cursor != null ? ` · cursor ${status.cursor}` : ""}
+              <span className="text-xs text-muted-foreground">
+                {status.runId ? "" : "Nothing has been counted yet"}
               </span>
             </div>
             <p className="text-xs text-muted-foreground" data-testid="census-frozen-history-note">
-              <strong>Frozen history:</strong> this count covers the contacts that existed when it ran. It does not change as contacts are
+              <strong>A count from one moment:</strong> it covers the contacts that existed when it ran. It does not change as contacts are
               imported or linked afterwards.
             </p>
-            <div className="space-y-1" aria-label={`${progressPercent}% census progress`}>
+            <div className="space-y-1" aria-label={`${progressPercent}% counted`}>
               <div className="h-2 overflow-hidden rounded-full bg-muted" role="progressbar"
                 aria-valuemin={0} aria-valuemax={100} aria-valuenow={progressPercent}
-                aria-label="Full-pool census progress">
+                aria-label="Counting progress">
                 <div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${progressPercent}%` }} />
               </div>
               <p className="text-xs text-muted-foreground">
-                {status.processed.toLocaleString()} of {status.total.toLocaleString()} records processed · {progressPercent}%
-                {status.complete ? " · server marked the full pool complete" : status.serverProcessing
-                  ? " · durable server work continues independently of this page"
-                  : " · paused; resume to continue server-side processing"}
+                {status.processed.toLocaleString()} of {status.total.toLocaleString()} contacts counted, {progressPercent}%
+                {status.complete ? ". Finished." : status.serverProcessing
+                  ? ". It keeps going if you leave this page."
+                  : ". Off. Choose Continue counting to carry on."}
               </p>
             </div>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
               {CENSUS_CATEGORIES.map((category) => (
                 <div key={category} className="min-w-0 rounded-md border bg-background px-2.5 py-2" data-testid={`coverage-bucket-${category}`}>
                   <div className="text-lg font-semibold tabular-nums">{Number(status.counts?.[category] ?? 0).toLocaleString()}</div>
-                  <div className="text-xs leading-tight text-muted-foreground">{category.replace(/_/g, " ")}</div>
+                  <div className="text-xs leading-tight text-muted-foreground">{categoryLabel(category)}</div>
                 </div>
               ))}
             </div>
             <p className="text-xs text-muted-foreground">
-              Bucket denominator: {status.processed.toLocaleString()} processed contacts of {status.total.toLocaleString()} contacts in the census pool.
-              {" "}Exclusive bucket sum: {exclusiveTotal?.toLocaleString() ?? "unavailable"}
-              {exclusiveTotal !== status.processed ? ` · bucket sum differs from processed count ${status.processed.toLocaleString()}` : ""}
+              These groups cover the {status.processed.toLocaleString()} contacts counted so far, of {status.total.toLocaleString()} in total. Each contact is in one group.
+              {exclusiveTotal !== status.processed ? ` The groups add up to ${exclusiveTotal?.toLocaleString() ?? "an unknown number"}, which does not match, so treat them with care.` : ""}
             </p>
-            <div className="rounded-md border border-amber-300/70 bg-amber-50/70 p-2 text-xs text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
-              The eight categories above are exclusive per processed contact; the total pool is a separate denominator.
-              A contact with no canonical business candidate is classified as needing business discovery or unusable based on identity evidence,
-              never as invalid solely for lacking a candidate. Reason counts are separate and may overlap. A Gmail address
-              is not an identity rejection; identity matching, email syntax/deliverability validation, and outbound authorization
-              are independent decisions.
-            </div>
+            <p className="text-xs text-muted-foreground">
+              A contact with no matching business is not treated as a bad contact. Being linked does not mean the email works or that they can be emailed.
+            </p>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               {Object.entries(status.reasonCounts ?? {}).map(([reason, count]) => (
                 <div key={reason} className="rounded border bg-background px-2 py-1.5 text-xs">
                   <span className="font-semibold tabular-nums">{Number(count).toLocaleString()}</span>
-                  <span className="ml-1.5 text-muted-foreground">{reason.replace(/_/g, " ")}</span>
+                  <span className="ml-1.5 text-muted-foreground">{plainLabel(reason)}</span>
                 </div>
               ))}
               {Object.keys(status.reasonCounts ?? {}).length === 0 && (
-                <p className="col-span-full text-xs text-muted-foreground">No reason counts returned.</p>
+                <p className="col-span-full text-xs text-muted-foreground">No reasons recorded.</p>
               )}
             </div>
-            <p className="text-xs text-muted-foreground">Reason totals can exceed the processed count because one contact can have multiple reasons.</p>
+            <p className="text-xs text-muted-foreground">One contact can have more than one reason, so these can add up to more than the total.</p>
             {operatorMessage && <p className="text-xs" role="status">{operatorMessage}</p>}
             {controlMutation.isError && (
-              <p className="text-xs text-destructive" role="alert">Control request failed: {humanErrorMessage(controlMutation.error)}</p>
+              <p className="text-xs text-destructive" role="alert">That did not work. {humanErrorMessage(controlMutation.error)}</p>
             )}
             <div className="flex flex-wrap gap-2">
               {canStart && (
                 <Button size="sm" onClick={() => controlMutation.mutate("start")}
                   disabled={controlMutation.isPending || statusQuery.isError}>
-                  Start full-pool census
+                  Start counting
                 </Button>
               )}
               {canResume && (
                 <Button size="sm" variant="outline" onClick={() => controlMutation.mutate("resume")}
                   disabled={controlMutation.isPending}>
-                  Resume server processing
+                  Continue counting
                 </Button>
               )}
               {canPause && (
-                <Button size="sm" variant="destructive" onClick={() => controlMutation.mutate("pause")}
+                <Button size="sm" variant="outline" onClick={() => controlMutation.mutate("pause")}
                   disabled={controlMutation.isPending}>
-                  Pause server processing
+                  Stop counting
                 </Button>
               )}
               <Button size="sm" variant="ghost" onClick={() => statusQuery.refetch()} disabled={statusQuery.isFetching}>
-                Refresh status
+                Refresh the count
               </Button>
             </div>
             {status.status === "error" && (
               <p className="text-xs text-destructive" role="alert">
-                The census stopped in an error state. This run cannot be resumed. Ask an administrator to check it before starting a new one.
+                The count stopped because of a problem and cannot continue. Find out why before you start a new one.
               </p>
             )}
             <p className="text-xs text-muted-foreground">
-              The count keeps running if you close this page. Pause stops it. Counting does not approve any contact link.
+              The count keeps running if you close this page. Counting never links anyone.
             </p>
           </section>
         ) : null}
 
-        <section aria-label="Automatic contact link program" className="space-y-3 rounded-lg border border-amber-300/70 bg-amber-50/40 p-3 dark:border-amber-900 dark:bg-amber-950/15">
+        <section aria-label="Automatic contact link program" className="space-y-3 rounded-lg border p-3">
           <div>
-            <h3 className="text-sm font-semibold">Automatic-link program · separate authorization</h3>
+            <h3 className="text-sm font-semibold">Link clear matches automatically</h3>
             <p className="text-xs text-muted-foreground">
-              This control is independent from the read-only census. When enabled, only independently corroborated matches are
-              sent through the canonical link writer with exact database guards. Name-only and ambiguous matches remain held.
-              After the initial pass, new and changed records remain watched while enabled. No paid calls or outbound changes are made.
-              Scanned records are not links; review committed and held counts separately.
+              When this is on, contacts are linked to a business only when more than one detail agrees. Matches on name alone wait for a person. It is free and contacts nobody.
             </p>
           </div>
           {automationQuery.isLoading ? (
-            <p className="text-xs text-muted-foreground" role="status">Loading automatic-link program status…</p>
+            <p className="text-xs text-muted-foreground" role="status">Loading automatic linking…</p>
           ) : automationQuery.isError ? (
             <p className="text-xs text-destructive" role="alert">
-              Automatic-link status unavailable — no counts are assumed: {humanErrorMessage(automationQuery.error)}
+              Automatic linking could not be loaded. {humanErrorMessage(automationQuery.error)}
             </p>
           ) : automationQuery.data?.program ? (
             <div className="space-y-3 rounded-md border bg-background/80 p-3">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant={automationQuery.data.program.lastError ? "destructive" : automationQuery.data.program.enabled ? "default" : "secondary"}>
-                  {automationQuery.data.program.lastError ? "error" : automationQuery.data.program.enabled ? "server processing enabled" : "paused"}
+                  {automationQuery.data.program.lastError ? "Problem" : automationQuery.data.program.enabled ? "On" : "Off"}
                 </Badge>
                 <Badge variant={automationQuery.data.program.complete ? "outline" : "secondary"} className="whitespace-normal">
                   {automationQuery.data.program.complete
                     ? automationQuery.data.program.enabled
-                      ? "Pass complete; new/changed records remain watched while enabled"
-                      : "Pass complete; monitoring paused"
-                    : "Pass in progress"}
+                      ? "All contacts checked. New ones are checked as they arrive."
+                      : "All contacts checked. New ones are not being checked."
+                    : "Still checking"}
                 </Badge>
                 <span className="break-all text-xs text-muted-foreground">
-                  {automationQuery.data.program.runId ? `Run ${automationQuery.data.program.runId}` : "No run ID returned"}
-                  {automationQuery.data.program.cursor != null ? ` · cursor ${automationQuery.data.program.cursor}` : ""}
                   {automationQuery.data.program.updatedAt
-                    ? ` · updated ${formatBusinessDateTime(automationQuery.data.program.updatedAt)}`
+                    ? `Updated ${formatBusinessDateTime(automationQuery.data.program.updatedAt)}`
                     : ""}
                 </span>
               </div>
-            <p className="break-words text-xs text-muted-foreground">
-              Rule: <span className="font-medium text-foreground">{automationQuery.data.program.rule}</span>
-            </p>
+            <TechnicalDetails testId="automatic-link-technical" label="Technical details" text={[`Rule: ${automationQuery.data.program.rule}`, `Run ${automationQuery.data.program.runId ?? "not recorded"}`, `Position ${automationQuery.data.program.cursor ?? "not recorded"}`].join("\n")} />
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {[
-                  ["Scanned", automationQuery.data.program.scanned],
-                  ["Links committed", automationQuery.data.program.committed],
-                  ["Replayed", automationQuery.data.program.replayed],
-                  ["Held", automationQuery.data.program.held],
+                  ["Contacts checked", automationQuery.data.program.scanned],
+                  ["Linked", automationQuery.data.program.committed],
+                  ["Already linked", automationQuery.data.program.replayed],
+                  ["Waiting for a person", automationQuery.data.program.held],
                 ].map(([label, count]) => (
                   <div key={String(label)} className="min-w-0 rounded border bg-background px-2.5 py-2">
                     <div className="text-lg font-semibold tabular-nums">{Number(count ?? 0).toLocaleString()}</div>
@@ -701,93 +694,86 @@ function ContactLinkCoveragePanelAdmin() {
                   </div>
                 ))}
               </div>
-              <p className="text-xs text-muted-foreground">
-                Scanned is server progress, not link volume. Committed is the actual count of links written; replayed and held outcomes are reported separately.
-              </p>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {Object.entries(automationQuery.data.program.reasons ?? {}).map(([reason, count]) => (
                   <div key={reason} className="rounded border bg-background px-2 py-1.5 text-xs">
                     <span className="font-semibold tabular-nums">{Number(count).toLocaleString()}</span>
-                    <span className="ml-1.5 text-muted-foreground">{reason.replace(/_/g, " ")}</span>
+                    <span className="ml-1.5 text-muted-foreground">{plainLabel(reason)}</span>
                   </div>
                 ))}
                 {Object.keys(automationQuery.data.program.reasons ?? {}).length === 0 && (
-                  <p className="col-span-full text-xs text-muted-foreground">No hold reasons returned.</p>
+                  <p className="col-span-full text-xs text-muted-foreground">Nobody is waiting.</p>
                 )}
               </div>
               {automationQuery.data.program.lastError && (
-                <p className="text-xs text-destructive" role="alert">Last error: {automationQuery.data.program.lastError}</p>
+                <><p className="text-xs text-destructive" role="alert">The last run had a problem.</p><TechnicalDetails testId="automatic-link-error" text={automationQuery.data.program.lastError} /></>
               )}
               {automationMutation.isError && (
-                <p className="text-xs text-destructive" role="alert">Program control failed: {humanErrorMessage(automationMutation.error)}</p>
+                <p className="text-xs text-destructive" role="alert">That did not work. {humanErrorMessage(automationMutation.error)}</p>
               )}
               <div className="flex flex-wrap gap-2">
                 {automationQuery.data.program.enabled ? (
-                  <Button size="sm" variant="destructive" onClick={() => automationMutation.mutate(false)} disabled={automationMutation.isPending}>
-                    Pause automatic link commits
+                  <Button size="sm" variant="outline" onClick={() => automationMutation.mutate(false)} disabled={automationMutation.isPending}>
+                    Turn off automatic linking
                   </Button>
                 ) : (
                   <AlertDialog>
                     <AlertDialogTrigger asChild>
                       <Button size="sm" disabled={automationMutation.isPending || automationQuery.isError}>
-                        Authorize automatic link commits
+                        Turn on automatic linking
                       </Button>
                     </AlertDialogTrigger>
                     <AlertDialogContent>
                       <AlertDialogHeader>
-                        <AlertDialogTitle>Enable the automatic-link program?</AlertDialogTitle>
+                        <AlertDialogTitle>Turn on automatic linking?</AlertDialogTitle>
                         <AlertDialogDescription>
-                          This is a separate authorization from the contact census. The server will commit only independently corroborated,
-                          unambiguous links through the canonical writer and exact database guards. Name-only and ambiguous matches stay held.
-                          Scanned contacts are not counted as links. No paid calls or outbound actions occur.
+                          Contacts are linked to a business only when more than one detail agrees. Unclear matches wait for a person. It is free and contacts nobody.
                         </AlertDialogDescription>
                       </AlertDialogHeader>
                       <AlertDialogFooter>
                         <AlertDialogCancel>Cancel</AlertDialogCancel>
                         <AlertDialogAction onClick={() => automationMutation.mutate(true)}>
-                          Authorize automatic links
+                          Turn on automatic linking
                         </AlertDialogAction>
                       </AlertDialogFooter>
                     </AlertDialogContent>
                   </AlertDialog>
                 )}
                 <Button size="sm" variant="ghost" onClick={() => automationQuery.refetch()} disabled={automationQuery.isFetching}>
-                  Refresh program
+                  Refresh
                 </Button>
               </div>
             </div>
           ) : (
             <div className="rounded-md border border-dashed bg-background/70 p-3">
-              <p className="text-xs text-muted-foreground" role="status">No automatic-link program has been authorized. Census activity does not create verified links.</p>
+              <p className="text-xs text-muted-foreground" role="status">Automatic linking has never been turned on.</p>
               {automationMutation.isError && (
-                <p className="mt-2 text-xs text-destructive" role="alert">Program control failed: {humanErrorMessage(automationMutation.error)}</p>
+                <p className="mt-2 text-xs text-destructive" role="alert">That did not work. {humanErrorMessage(automationMutation.error)}</p>
               )}
               <div className="mt-3 flex flex-wrap gap-2">
                 <AlertDialog>
                   <AlertDialogTrigger asChild>
                     <Button size="sm" disabled={automationMutation.isPending || automationQuery.isError}>
-                      Authorize automatic link commits
+                      Turn on automatic linking
                     </Button>
                   </AlertDialogTrigger>
                   <AlertDialogContent>
                     <AlertDialogHeader>
-                      <AlertDialogTitle>Enable the automatic-link program?</AlertDialogTitle>
+                      <AlertDialogTitle>Turn on automatic linking?</AlertDialogTitle>
                       <AlertDialogDescription>
-                        This authorization is separate from the read-only census. Only independently corroborated, unambiguous matches
-                        are committed through the canonical writer and exact database guards. Name-only and ambiguous matches stay held.
-                        No paid calls or outbound actions occur.
+                        Contacts are linked to a business only when more than one detail agrees. Unclear matches wait for a person. It is free and contacts nobody.
                       </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
                       <AlertDialogCancel>Cancel</AlertDialogCancel>
                       <AlertDialogAction onClick={() => automationMutation.mutate(true)}>
-                        Authorize automatic links
+                        Turn on automatic linking
                       </AlertDialogAction>
                     </AlertDialogFooter>
                   </AlertDialogContent>
                 </AlertDialog>
                 <Button size="sm" variant="ghost" onClick={() => automationQuery.refetch()} disabled={automationQuery.isFetching}>
-                  Refresh program
+                  Refresh
                 </Button>
               </div>
             </div>
@@ -804,7 +790,7 @@ function ContactLinkCoveragePanelAdmin() {
             </p>
             <p className="mt-1 text-xs font-medium text-amber-900 dark:text-amber-100">
               Contact links are then checked automatically. Counts update the next time the count runs.
-              Only the normal independent Human Review queue can approve or reject the contact↔business relationship.
+              Only a person can approve or reject an unclear match, in the review list below.
             </p>
           </div>
           {sourceRecoveryOptions.length ? (
@@ -820,7 +806,7 @@ function ContactLinkCoveragePanelAdmin() {
                         <Checkbox
                           checked={selected}
                           disabled={sourceRecoveryPreviewMutation.isPending || sourceRecoveryApplyMutation.isPending}
-                          aria-label={`Select raw Sunbiz filing ${source.filingNumber} for source recovery`}
+                          aria-label={`Choose Sunbiz record ${source.filingNumber}`}
                           onCheckedChange={(checked) => {
                             setSourceRecoverySelectedKeys((current) => checked === true
                               ? current.includes(key) ? current : [...current, key]
@@ -840,20 +826,20 @@ function ContactLinkCoveragePanelAdmin() {
                           }}
                         />
                         <div className="min-w-0 flex-1">
-                          <div className="font-medium">{source.entityName || "Unnamed raw Sunbiz entity"}</div>
-                          <div className="break-all font-mono text-xs text-muted-foreground">
-                            Filing {source.filingNumber} · source entity #{source.sourceEntityId} · contact #{identity.contactId} · candidate {identity.candidateId}
+                          <div className="font-medium">{source.entityName || "Name not recorded"}</div>
+                          <div className="text-xs text-muted-foreground">
+                            Sunbiz record {source.filingNumber}, for contact {identity.contactId}
                           </div>
-                          {source.dba && <div>DBA: {source.dba}</div>}
+                          {source.dba && <div>Trades as {source.dba}</div>}
                         </div>
                         {preview && (
-                          <Badge variant={preview.status === "READY" ? "outline" : "secondary"}>{plainLabel(preview.status)}</Badge>
+                          <Badge variant={preview.status === "READY" ? "outline" : "secondary"}>{preview.status === "READY" ? "Can be linked" : "Cannot be linked"}</Badge>
                         )}
                       </div>
                       {preview && (
                         <div className="ml-8 space-y-1 rounded bg-muted/40 p-2 text-xs" data-testid={`source-recovery-preview-${key}`}>
                           <p>
-                            Target: {preview.canonicalBusiness
+                            Business: {preview.canonicalBusiness
                               ? `${preview.canonicalBusiness.canonicalName} `
                               : "no single matching business"}
                           </p>
@@ -862,8 +848,8 @@ function ContactLinkCoveragePanelAdmin() {
                       )}
                       {outcome && (
                         <p className="ml-8 text-xs" role="status">
-                          Result: <strong>{plainLabel(outcome.status)}</strong>
-                          {outcome.reasonCodes.length ? ` · ${outcome.reasonCodes.map((code) => plainLabel(code)).join(", ")}` : ""}
+                          Result: <strong>{outcome.status === "MATERIALIZED" ? "Linked" : outcome.status === "ALREADY_MATERIALIZED" ? "Already linked" : "Left for review"}</strong>
+                          {outcome.reasonCodes.length ? `, ${outcome.reasonCodes.map((code) => plainLabel(code)).join(", ")}` : ""}
                         </p>
                       )}
                     </article>
@@ -875,13 +861,13 @@ function ContactLinkCoveragePanelAdmin() {
                   onClick={() => sourceRecoveryPreviewMutation.mutate()}
                   disabled={selectedSourceRecoveryOptions.length === 0 || selectedSourceRecoveryOptions.length > 25
                     || sourceRecoveryPreviewMutation.isPending || sourceRecoveryApplyMutation.isPending}>
-                  {sourceRecoveryPreviewMutation.isPending ? "Previewing…" : `Preview ${selectedSourceRecoveryOptions.length} selected records`}
+                  {sourceRecoveryPreviewMutation.isPending ? "Checking…" : `Check ${selectedSourceRecoveryOptions.length} chosen`}
                 </Button>
                 <AlertDialog>
                   <AlertDialogTrigger asChild>
                     <Button size="sm" variant="secondary"
                       disabled={readySourceRecoveryOptions.length === 0 || sourceRecoveryApplyMutation.isPending}>
-                      Apply {readySourceRecoveryOptions.length} checked record{readySourceRecoveryOptions.length === 1 ? "" : "s"}
+                      Link {readySourceRecoveryOptions.length} checked record{readySourceRecoveryOptions.length === 1 ? "" : "s"}
                     </Button>
                   </AlertDialogTrigger>
                   <AlertDialogContent>
@@ -895,7 +881,7 @@ function ContactLinkCoveragePanelAdmin() {
                     <AlertDialogFooter>
                       <AlertDialogCancel>Cancel</AlertDialogCancel>
                       <AlertDialogAction onClick={() => sourceRecoveryApplyMutation.mutate()}>
-                        Apply {readySourceRecoveryOptions.length} audited source link{readySourceRecoveryOptions.length === 1 ? "" : "s"}
+                        Link {readySourceRecoveryOptions.length} Sunbiz record{readySourceRecoveryOptions.length === 1 ? "" : "s"}
                       </AlertDialogAction>
                     </AlertDialogFooter>
                   </AlertDialogContent>
@@ -904,7 +890,7 @@ function ContactLinkCoveragePanelAdmin() {
             </>
           ) : (
             <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
-              No retained raw Sunbiz candidates are present on this candidate page. Missing raw candidates are not an invalid identity conclusion.
+              There are no Sunbiz records to reconnect for the contacts on this page.
             </p>
           )}
         </section>
@@ -912,39 +898,37 @@ function ContactLinkCoveragePanelAdmin() {
         <section aria-label="Contact link candidate review" className="space-y-3">
           <div className="flex flex-wrap items-end justify-between gap-2">
             <div>
-              <h3 className="text-sm font-semibold">Human review queue</h3>
+              <h3 className="text-sm font-semibold">Review unclear matches</h3>
               <p className="text-xs text-muted-foreground">
-                Select records and submit explicit decisions through the reviewed writer. Verification requires independently attributable,
-                business-bound retained evidence. No automatic approval, email validation, or message sending occurs here.
+                Choose contacts, then confirm or reject the match. You can confirm only when there is proof on file. Nothing is sent.
               </p>
             </div>
             {runId && (
               <Button size="sm" variant="outline" onClick={() => candidatesQuery.refetch()} disabled={candidatesQuery.isFetching}>
-                Refresh candidates
+                Refresh the list
               </Button>
             )}
           </div>
           {!runId ? (
             <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
-              Start a census to load the associated review queue. No candidate count is inferred from the absence of a run.
+              Start counting first. The matches that need a person then appear here.
             </p>
           ) : candidatesQuery.isLoading ? (
-            <p role="status" className="text-xs text-muted-foreground">Loading bounded candidate page…</p>
+            <p role="status" className="text-xs text-muted-foreground">Loading matches…</p>
           ) : candidatesQuery.isError ? (
             <p role="alert" className="text-xs text-destructive">
-              Candidate page unavailable — no empty-queue conclusion can be made: {humanErrorMessage(candidatesQuery.error)}
+              The matches could not be loaded. {humanErrorMessage(candidatesQuery.error)}
             </p>
           ) : candidatesQuery.data ? (
             <>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs text-muted-foreground">
-                  {visibleCandidates.length} record(s) on this page · {selectedRows.length} selected for review
-                  {candidatesQuery.data.limit ? ` · server page size ${candidatesQuery.data.limit}` : ""}
+                  {visibleCandidates.length} on this page, {selectedRows.length} chosen
                 </span>
                 <Button size="sm" variant="ghost" onClick={() => setSelectedCandidateIds(
                   visibleCandidates.filter((candidate) => !getReviewBlockReason(candidate)).map((candidate) => candidate.candidateId),
                 )} disabled={visibleCandidates.length === 0 || reviewBatchMutation.isPending}>
-                  Select reviewable page
+                  Choose all on this page
                 </Button>
                 <Button size="sm" variant="ghost" onClick={() => setSelectedCandidateIds([])}
                   disabled={selectedCandidateIds.length === 0 || reviewBatchMutation.isPending}>
@@ -957,7 +941,7 @@ function ContactLinkCoveragePanelAdmin() {
                   const selected = selectedCandidateIds.includes(candidate.candidateId);
                   const draft = reviewDrafts[candidate.candidateId];
                   const outcome = reviewOutcomes[candidate.candidateId];
-                  const reasonText = (candidate.reasons ?? []).map((reason) => redactText(reason.replace(/_/g, " ")));
+                  const reasonText = (candidate.reasons ?? []).map((reason) => plainLabel(redactText(reason)));
                   return (
                     <article key={candidate.candidateId} className="space-y-3 rounded-lg border p-3">
                       <div className="flex flex-wrap items-start gap-3">
@@ -975,26 +959,24 @@ function ContactLinkCoveragePanelAdmin() {
                             <span className="font-medium">
                               {candidate.name
                                 || safeReferenceEntries(candidate.evidence).find(([key]) => key === "contactCompanyName")?.[1]
-                                || `Contact #${candidate.contactId}`}
+                                || `Contact ${candidate.contactId}`}
                             </span>
-                            <Badge variant="outline">Contact #{candidate.contactId}</Badge>
-                            <Badge variant="outline">Business #{candidate.businessId}</Badge>
+                            <Badge variant="outline">Contact {candidate.contactId}</Badge>
+                            <Badge variant="outline">Business {candidate.businessId}</Badge>
                             {(candidate.category || candidate.classification) && (
                               <Badge variant={blocked ? "secondary" : "outline"}>
-                                {plainLabel(candidate.category ?? candidate.classification)}
+                                {categoryLabel(candidate.category ?? candidate.classification)}
                               </Badge>
                             )}
                           </div>
-                          <p className="mt-1 break-all font-mono text-xs text-muted-foreground">
-                            Candidate {candidate.candidateId} · revision {candidate.expectedRevision} · snapshot {candidate.snapshotHash}
-                          </p>
-                          {blocked && <p className="mt-1 text-xs text-amber-800" role="note">{blocked}</p>}
+                          <TechnicalDetails testId={`match-technical-${candidate.candidateId}`} label="Technical details" text={[`Match ${candidate.candidateId}`, `Version ${candidate.expectedRevision}`, `Snapshot ${candidate.snapshotHash}`].join("\n")} />
+                          {blocked && <p className="mt-1 text-xs text-amber-800 dark:text-amber-300" role="note">{blocked}</p>}
                         </div>
-                        <div className="flex min-w-[180px] flex-col gap-1.5">
-                          <label className="text-xs font-medium" htmlFor={`decision-${candidate.candidateId}`}>Independent decision</label>
+                        <div className="flex w-full flex-col sm:w-auto sm:min-w-[180px] gap-1.5">
+                          <label className="text-xs font-medium" htmlFor={`decision-${candidate.candidateId}`}>Your decision</label>
                           <select
                             id={`decision-${candidate.candidateId}`}
-                            className="h-9 w-full rounded-md border bg-background px-2 text-xs"
+                            className="h-11 w-full rounded-md border bg-background px-2 text-base md:h-9 md:text-xs"
                             aria-label={`Review decision for contact ${candidate.contactId}`}
                             value={draft?.decision ?? ""}
                             disabled={!selected || Boolean(blocked) || reviewBatchMutation.isPending}
@@ -1004,42 +986,41 @@ function ContactLinkCoveragePanelAdmin() {
                             })}
                           >
                             <option value="">Choose…</option>
-                            <option value="verified" disabled={!getEligibleEvidenceId(candidate)}>Verify link</option>
-                            <option value="rejected">Reject candidate</option>
+                            <option value="verified" disabled={!getEligibleEvidenceId(candidate)}>Confirm match</option>
+                            <option value="rejected">Reject match</option>
                           </select>
                           {getEligibleEvidenceId(candidate) ? (
                             <p className="text-xs text-muted-foreground" role="status">
-                              {draft?.decision === "verified" ? "Eligible retained evidence will be attached automatically." : "Eligible retained evidence is available for verification."}
+                              {draft?.decision === "verified" ? "The proof on file is attached for you." : "There is proof on file."}
                             </p>
                           ) : (
-                            <p className="rounded border border-amber-300 bg-amber-50 p-2 text-xs text-amber-950" role="note">
-                              Verification held: no eligible retained evidence is available. Next: recover the source record using Source recovery above, then refresh this candidate.
+                            <p className="rounded border p-2 text-xs" role="note">
+                              This match cannot be confirmed because there is no proof on file. Reconnect its Sunbiz record above, then refresh the list.
                             </p>
                           )}
                         </div>
                       </div>
                       <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
-                        <EvidenceReferences label="Retained evidence references" value={candidate.evidence} />
-                        <EvidenceReferences label="Conflicts / competing references" value={candidate.conflicts} />
+                        <EvidenceReferences label="Why they may match" value={candidate.evidence} />
+                        <EvidenceReferences label="What does not agree" value={candidate.conflicts} />
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="text-xs font-medium text-muted-foreground">Reasons:</span>
                         {reasonText.length ? reasonText.map((reason, index) => (
                           <Badge key={`${candidate.candidateId}-reason-${index}`} variant="secondary" className="text-xs">{reason}</Badge>
-                        )) : <span className="text-xs text-muted-foreground">None returned</span>}
+                        )) : <span className="text-xs text-muted-foreground">None recorded</span>}
                       </div>
                       {outcome && (
                         <div className={`rounded-md border p-2 text-xs ${outcome.status === "applied" || outcome.status === "replayed"
                           ? "border-emerald-300 bg-emerald-50 text-emerald-950 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-100"
                           : "border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100"}`}
                           role="status">
-                          Result: <strong>{outcome.status}</strong>
-                          {outcome.code ? ` · ${redactText(outcome.code)}` : ""}
+                          Result: <strong>{outcome.status === "applied" ? "Saved" : outcome.status === "replayed" ? "Already saved" : "Not saved"}</strong>
                           {/stale|revision|conflict/i.test(`${outcome.status} ${outcome.code ?? ""}`) && (
-                            <span> · Refresh this candidate before retrying; the server rejected a stale or changed revision.</span>
+                            <span>. It changed while you were working. Refresh the list and try again.</span>
                           )}
                           {outcome.code === "CONTACT_LINK_RETAINED_EVIDENCE_UNAVAILABLE" && (
-                            <span> · Verification held because no attributable, business-bound retained event was available. Next: recover the source record above, then refresh and review again.</span>
+                            <span>. There is no proof on file. Reconnect its Sunbiz record above, then refresh the list.</span>
                           )}
                         </div>
                       )}
@@ -1048,7 +1029,7 @@ function ContactLinkCoveragePanelAdmin() {
                 })}
                 {visibleCandidates.length === 0 && (
                   <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
-                    No records in this candidate page. Use the server cursor to continue; this is not evidence that the census pool is empty.
+                    No matches to review on this page. Try the next page.
                   </p>
                 )}
               </div>
@@ -1091,7 +1072,7 @@ function ContactLinkCoveragePanelAdmin() {
                       }
                       return next;
                     })}>
-                    Set selected to verify
+                    Confirm all chosen
                   </Button>
                   <Button size="sm" variant="outline" disabled={selectedRows.length === 0 || reviewBatchMutation.isPending}
                     onClick={() => setReviewDrafts((current) => {
@@ -1109,28 +1090,25 @@ function ContactLinkCoveragePanelAdmin() {
                       }
                       return next;
                     })}>
-                    Set selected to reject
+                    Reject all chosen
                   </Button>
                   <AlertDialog>
                     <AlertDialogTrigger asChild>
                       <Button size="sm" disabled={selectedRows.length === 0 || anyDraftMissing || selectedNeedsEvidence || reviewBatchMutation.isPending}>
-                        {reviewBatchMutation.isPending ? "Submitting…" : `Submit ${selectedRows.length} review${selectedRows.length === 1 ? "" : "s"}`}
+                        {reviewBatchMutation.isPending ? "Saving…" : `Save ${selectedRows.length} review${selectedRows.length === 1 ? "" : "s"}`}
                       </Button>
                     </AlertDialogTrigger>
                     <AlertDialogContent>
                       <AlertDialogHeader>
-                        <AlertDialogTitle>Submit these explicit contact-link decisions?</AlertDialogTitle>
+                        <AlertDialogTitle>Save these reviews?</AlertDialogTitle>
                         <AlertDialogDescription>
-                          The reviewed writer will recheck the candidate revision and snapshot. Stale, conflicting, or invalid decisions
-                          remain per-record results. Verification automatically attaches eligible retained evidence returned for the candidate.
-                          Evidence unavailable from an independent, business-bound source is held for source recovery. Nothing is automatically approved.
-                          This does not validate email or authorize outbound contact.
+                          Each match is checked again before it is saved. Any that changed are left alone and shown to you. Nobody is contacted.
                         </AlertDialogDescription>
                       </AlertDialogHeader>
                       <AlertDialogFooter>
                         <AlertDialogCancel>Cancel</AlertDialogCancel>
                         <AlertDialogAction onClick={() => reviewBatchMutation.mutate()}>
-                          Submit {selectedRows.length} decisions
+                          Save {selectedRows.length === 1 ? "review" : `${selectedRows.length} reviews`} now
                         </AlertDialogAction>
                       </AlertDialogFooter>
                     </AlertDialogContent>
@@ -1138,15 +1116,15 @@ function ContactLinkCoveragePanelAdmin() {
                 </div>
               </div>
               {(anyDraftMissing || selectedNeedsEvidence) && selectedRows.length > 0 && (
-                <p className="text-xs text-amber-800" role="status">
-                  Choose a decision for each selected record{selectedNeedsEvidence ? " and recover eligible retained evidence before verifying" : ""} before submitting.
+                <p className="text-xs text-amber-800 dark:text-amber-300" role="status">
+                  Choose a decision for each contact{selectedNeedsEvidence ? ", and reconnect the Sunbiz record of any you want to confirm" : ""} before you save.
                 </p>
               )}
               {reviewBatchMutation.isError && (
-                <p className="text-xs text-destructive" role="alert">Review batch failed: {humanErrorMessage(reviewBatchMutation.error)}</p>
+                <p className="text-xs text-destructive" role="alert">The reviews were not saved. {humanErrorMessage(reviewBatchMutation.error)}</p>
               )}
               {reviewBatchMutation.data?.outcomes?.some((outcome) => outcome.status === "stale" || /revision/i.test(outcome.code ?? "")) && (
-                <p className="text-xs text-amber-800" role="status">One or more records were stale or had a revision conflict. Refresh the page before making a new decision.</p>
+                <p className="text-xs text-amber-800 dark:text-amber-300" role="status">Some matches changed while you were working. Refresh the list before you decide again.</p>
               )}
             </>
           ) : null}

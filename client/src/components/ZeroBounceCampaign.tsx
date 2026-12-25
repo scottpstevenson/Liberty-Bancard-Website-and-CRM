@@ -4,6 +4,9 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
+import { humanErrorMessage } from "@/lib/api-error";
+import { formatBusinessDateTime } from "@shared/crm-format";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { apiRequest } from "@/lib/queryClient";
@@ -55,7 +58,7 @@ function relativeTime(iso: string | null): string {
   const diffMs = Date.now() - new Date(iso).getTime();
   if (diffMs < 0) return "just now";
   const sec = Math.floor(diffMs / 1000);
-  if (sec < 60) return `${sec}s ago`;
+  if (sec < 60) return `${sec} seconds ago`;
   const min = Math.floor(sec / 60);
   if (min < 60) return `${min} min ago`;
   const hr = Math.floor(min / 60);
@@ -88,6 +91,7 @@ export function ZeroBounceCampaign({
   const qc = useQueryClient();
   const isAdmin = (user as any)?.role === "admin";
   const [locallyCancelled, setLocallyCancelled] = useState(false);
+  const [ask, setAsk] = useState<"start" | "cancel" | null>(null);
 
   const { data, isLoading, error } = useQuery<CampaignResponse>({
     queryKey: ["/api/contacts/validate-emails-campaign"],
@@ -110,13 +114,13 @@ export function ZeroBounceCampaign({
     onSuccess: (res: any) => {
       setLocallyCancelled(false);
       toast({
-        title: res.alreadyRunning ? "Run already in progress" : "Validation run started",
+        title: res.alreadyRunning ? "Email check already running" : "Email check started",
         description: res.message,
       });
       qc.invalidateQueries({ queryKey: ["/api/contacts/validate-emails-campaign"] });
     },
     onError: (err: any) =>
-      toast({ title: "Could not start run", description: err.message, variant: "destructive" }),
+      toast({ title: "Email check not started", description: humanErrorMessage(err), variant: "destructive" }),
   });
 
   const cancelMutation = useMutation({
@@ -124,18 +128,18 @@ export function ZeroBounceCampaign({
       apiRequest("DELETE", `/api/contacts/validate-emails-batch/${runId}`).then((r) => r.json()),
     onSuccess: (res: any) => {
       setLocallyCancelled(true);
-      toast({ title: "Campaign cancelled", description: res.message });
+      toast({ title: "Email check cancelled", description: res.message });
       qc.invalidateQueries({ queryKey: ["/api/contacts/validate-emails-campaign"] });
     },
     onError: (err: any) =>
-      toast({ title: "Cancel failed", description: err.message, variant: "destructive" }),
+      toast({ title: "Email check not cancelled", description: humanErrorMessage(err), variant: "destructive" }),
   });
 
   if (isLoading) {
     return (
       <Card>
         <CardContent className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" /> Loading validation campaign…
+          <Loader2 className="h-4 w-4 animate-spin" /> Loading the email check…
         </CardContent>
       </Card>
     );
@@ -143,8 +147,8 @@ export function ZeroBounceCampaign({
   if (error || !data) {
     return (
       <Card>
-        <CardContent className="py-6 text-sm text-red-600">
-          Could not load validation campaign status.
+        <CardContent className="py-6 text-sm" role="alert">
+          The email check could not be loaded. Refresh the page to try again.
         </CardContent>
       </Card>
     );
@@ -178,20 +182,20 @@ export function ZeroBounceCampaign({
     initialTotal > 0 ? Math.min(100, ((counts?.providerCompleted ?? 0) / initialTotal) * 100) : 0;
 
   const stateBadge: Record<CardState, { label: string; cls: string }> = {
-    not_started:   { label: "Not started",        cls: "text-gray-600 border-gray-300 bg-gray-50" },
-    running:       { label: "Running",            cls: "text-blue-700 border-blue-300 bg-blue-50" },
-    paused:        { label: "Paused",              cls: "text-amber-700 border-amber-300 bg-amber-50" },
-    interrupted:   { label: "Interrupted",         cls: "text-red-700 border-red-300 bg-red-50" },
-    run_finished:  { label: "Run finished",        cls: "text-amber-700 border-amber-300 bg-amber-50" },
-    completed:     { label: "Completed",           cls: "text-green-700 border-green-300 bg-green-50" },
-    cancelled:     { label: "Cancelled",           cls: "text-gray-600 border-gray-300 bg-gray-50" },
+    not_started:   { label: "Not started",        cls: "text-muted-foreground" },
+    running:       { label: "Running",            cls: "text-foreground" },
+    paused:        { label: "Paused",              cls: "text-amber-800 dark:text-amber-300" },
+    interrupted:   { label: "Stopped early",         cls: "text-destructive" },
+    run_finished:  { label: "Part finished",        cls: "text-amber-800 dark:text-amber-300" },
+    completed:     { label: "Completed",           cls: "text-green-800 dark:text-green-300" },
+    cancelled:     { label: "Cancelled",           cls: "text-muted-foreground" },
   };
 
   const startLabel =
-    cardState === "paused" ? "Resume"
-    : cardState === "interrupted" ? "Resume"
-    : cardState === "run_finished" ? "Resume"
-    : "Start Batch Run";
+    cardState === "paused" ? "Continue checking"
+    : cardState === "interrupted" ? "Continue checking"
+    : cardState === "run_finished" ? "Continue checking"
+    : "Check emails";
 
   return (
     <Card data-testid="zb-campaign-card">
@@ -199,10 +203,10 @@ export function ZeroBounceCampaign({
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <CardTitle className="text-base flex items-center gap-2">
-              <CalendarClock className="h-4 w-4" /> Validation Campaign
+              <CalendarClock className="h-4 w-4" /> Email check
             </CardTitle>
             <CardDescription>
-              Campaign-based ZeroBounce validation of eligible contacts.
+              Checks that contact emails work, up to 500 at a time. This is a paid ZeroBounce check. Nobody is contacted.
             </CardDescription>
           </div>
           <Badge variant="outline" className={`text-xs ${stateBadge[cardState].cls}`} data-testid="zb-campaign-state">
@@ -214,47 +218,45 @@ export function ZeroBounceCampaign({
         {/* State-specific banner */}
         {cardState === "not_started" && (
           <p className="text-sm text-muted-foreground">
-            No campaign yet. {fallbackEligible != null ? (
+            No check has been run yet. {fallbackEligible != null ? (
               <>
                 <span className="font-medium text-foreground">{fallbackEligible.toLocaleString()}</span>{" "}
-                contacts have unvalidated emails.
+                contacts have an email that has not been checked.
               </>
-            ) : "Start a batch run to begin."}
+            ) : ""}
           </p>
         )}
         {cardState === "cancelled" && (
-          <div className="flex items-center gap-2 rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700">
+          <div className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm text-muted-foreground">
             <Ban className="h-4 w-4 shrink-0" />
-            Campaign cancelled. Starting a new run will create a fresh campaign.
+            The check was cancelled. You can start a new one.
           </div>
         )}
         {cardState === "paused" && (
-          <div className="flex items-center gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          <div className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
             <AlertTriangle className="h-4 w-4 shrink-0" />
-            The last validation run paused. You can resume it when ready.
+            The last check is paused. You can continue it when ready.
           </div>
         )}
         {cardState === "run_finished" && (
-          <div className="flex items-center gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          <div className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
             <AlertTriangle className="h-4 w-4 shrink-0" />
-            Last run finished ({run?.stopReason === "contact_limit_reached" ? "run contact limit reached" : run?.stopReason ?? "done"}) — more contacts remain.
+            The last check finished its share. More contacts still need checking.
           </div>
         )}
         {cardState === "interrupted" && (
-          <div className="flex items-center gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800" data-testid="zb-campaign-stalled">
+          <div className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm" data-testid="zb-campaign-stalled">
             <AlertTriangle className="h-4 w-4 shrink-0" />
             <span>
-              Last run appears stalled (heartbeat &gt;5 min ago — last heartbeat{" "}
-              {relativeTime(run?.lastHeartbeatAt ?? null)}
-              {run?.stopReason ? `; reason: ${run.stopReason}` : ""}). Start a new run to resume.
+              The last check stopped before it finished. It last made progress {relativeTime(run?.lastHeartbeatAt ?? null)}. Choose Continue checking to carry on.
             </span>
           </div>
         )}
         {cardState === "completed" && (
-          <div className="flex items-center gap-2 rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">
+          <div className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
             <CheckCircle2 className="h-4 w-4 shrink-0" />
-            All eligible contacts processed
-            {run?.finishedAt ? ` — completed ${new Date(run.finishedAt).toLocaleString()}` : ""}.
+            Every contact that needed it was checked
+            {run?.finishedAt ? ` on ${formatBusinessDateTime(run.finishedAt)}` : ""}.
           </div>
         )}
 
@@ -264,21 +266,21 @@ export function ZeroBounceCampaign({
             <div className="space-y-1">
               <div className="flex justify-between text-xs text-muted-foreground">
                 <span>
-                  {counts.providerCompleted.toLocaleString()} / {initialTotal.toLocaleString()} validated
+                  {counts.providerCompleted.toLocaleString()} of {initialTotal.toLocaleString()} checked
                 </span>
                 <span>{Math.floor(progressPct)}%</span>
               </div>
               <Progress value={progressPct} className="h-2" />
             </div>
             <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground" data-testid="zb-campaign-counters">
-              <span>Completed: <span className="font-medium text-foreground">{counts.providerCompleted.toLocaleString()}</span></span>
-              <span>Retryable errors: <span className="font-medium text-foreground">{counts.retryableFailed.toLocaleString()}</span></span>
-              <span>Skipped (placeholders): <span className="font-medium text-foreground">{counts.skippedPlaceholders.toLocaleString()}</span></span>
-              <span>Remaining: <span className="font-medium text-foreground">{counts.remainingEligible.toLocaleString()}</span></span>
+              <span>Checked: <span className="font-medium text-foreground">{counts.providerCompleted.toLocaleString()}</span></span>
+              <span>To try again: <span className="font-medium text-foreground">{counts.retryableFailed.toLocaleString()}</span></span>
+              <span>Skipped, not real addresses: <span className="font-medium text-foreground">{counts.skippedPlaceholders.toLocaleString()}</span></span>
+              <span>Left to check: <span className="font-medium text-foreground">{counts.remainingEligible.toLocaleString()}</span></span>
               {cardState === "completed" && (
                 <>
-                  <span>Valid: <span className="font-medium text-green-700">{counts.valid.toLocaleString()}</span></span>
-                  <span>Blocked (unsafe): <span className="font-medium text-red-700">{counts.blocked.toLocaleString()}</span></span>
+                  <span>Good: <span className="font-medium text-green-700 dark:text-green-400">{counts.valid.toLocaleString()}</span></span>
+                  <span>Blocked: <span className="font-medium text-destructive">{counts.blocked.toLocaleString()}</span></span>
                   <span>Errors: <span className="font-medium text-foreground">{counts.errors.toLocaleString()}</span></span>
                 </>
               )}
@@ -287,8 +289,8 @@ export function ZeroBounceCampaign({
             {/* Heartbeat while running */}
             {isRunning && (
               <p className="text-xs text-muted-foreground">
-                Last heartbeat: {relativeTime(run?.lastHeartbeatAt ?? null)}
-                {run?.cancelRequested && " — cancellation requested, stopping between contacts…"}
+                Last progress: {relativeTime(run?.lastHeartbeatAt ?? null)}
+                {run?.cancelRequested && ". Stopping after the current contact."}
               </p>
             )}
           </>
@@ -299,7 +301,7 @@ export function ZeroBounceCampaign({
           {cardState !== "completed" && (
             <Button
               size="sm"
-              onClick={() => startMutation.mutate()}
+              onClick={() => setAsk("start")}
               disabled={isRunning || startMutation.isPending}
               data-testid="zb-campaign-start"
             >
@@ -313,22 +315,29 @@ export function ZeroBounceCampaign({
             <Button
               size="sm"
               variant="outline"
-              className="text-red-600 border-red-300 hover:bg-red-50"
-              onClick={() => {
-                if (window.confirm("Cancel this validation campaign? The current run will stop and the next start creates a fresh campaign.")) {
-                  cancelMutation.mutate(run.id);
-                }
-              }}
+              className="text-destructive"
+              onClick={() => setAsk("cancel")}
               disabled={cancelMutation.isPending}
               data-testid="zb-campaign-cancel"
             >
               {cancelMutation.isPending
                 ? <Loader2 className="h-3 w-3 animate-spin mr-1" />
                 : <XCircle className="h-3 w-3 mr-1" />}
-              Cancel Run
+              Cancel check
             </Button>
           )}
         </div>
+        <ConfirmDialog
+          open={ask !== null}
+          title={ask === "cancel" ? "Cancel this email check?" : "Check contact emails?"}
+          description={ask === "cancel" ? "It stops after the current contact. Results so far are kept, and the next check starts over." : "This checks up to 500 contact emails with ZeroBounce, which costs money. The spending limits still apply. Nobody is contacted."}
+          confirmLabel={ask === "cancel" ? "Cancel check" : "Check emails"}
+          cancelLabel={ask === "cancel" ? "Keep checking" : "Not now"}
+          destructive={ask === "cancel"}
+          onConfirm={() => { if (ask === "cancel") { if (run) cancelMutation.mutate(run.id); } else startMutation.mutate(); setAsk(null); }}
+          onClose={() => setAsk(null)}
+          testId="dialog-email-check"
+        />
       </CardContent>
     </Card>
   );

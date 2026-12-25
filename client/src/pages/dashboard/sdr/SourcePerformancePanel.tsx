@@ -26,7 +26,7 @@ const SOURCE_LABELS: Record<string, string> = {
   serper: "Serper",
   outscraper: "Outscraper",
   apify: "Apify",
-  osm: "OSM (free)",
+  osm: "OpenStreetMap (free)",
   yellowpages: "Yellow Pages (free)",
   bbb: "BBB (free)",
 };
@@ -52,7 +52,7 @@ export function SourcePerformancePanel() {
       <Card data-testid="card-source-performance">
         <CardContent className="p-6 flex items-center gap-2 text-destructive">
           <AlertTriangle className="w-4 h-4" />
-          <span className="text-sm">Failed to load source performance</span>
+          <span className="text-sm">Results by search source could not be loaded.</span>
         </CardContent>
       </Card>
     );
@@ -65,13 +65,13 @@ export function SourcePerformancePanel() {
       <CardHeader className="pb-3">
         <CardTitle className="text-sm font-medium flex items-center gap-2">
           <TrendingUp className="w-4 h-4" />
-          Source Performance
+          Results by search source
         </CardTitle>
       </CardHeader>
       <CardContent>
         {!hasPilotData ? (
           <div className="text-sm text-muted-foreground text-center py-6" data-testid="text-source-performance-empty">
-            Run a pilot to see source stats
+            No test searches have been run, so there is nothing to compare.
           </div>
         ) : (
           <div className="space-y-3">
@@ -82,28 +82,28 @@ export function SourcePerformancePanel() {
                   <div className="flex items-center gap-2">
                     {row.abRate !== null && (
                       <Badge variant="secondary" className="text-xs" data-testid={`badge-ab-rate-${row.source}`}>
-                        {row.abRate}% A/B
+                        {row.abRate}% good leads
                       </Badge>
                     )}
                     <Badge variant="outline" className="text-xs" data-testid={`badge-dedup-rate-${row.source}`}>
-                      {row.duplicateRate}% dupe
+                      {row.duplicateRate}% already known
                     </Badge>
                   </div>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs text-muted-foreground">
                   <div data-testid={`stat-perf-found-${row.source}`}>
                     <span className="block font-medium text-foreground">{row.leadsFound}</span>
-                    Leads Found
+                    Found
                   </div>
                   <div data-testid={`stat-perf-new-${row.source}`}>
-                    <span className="block font-medium text-green-600">{row.newInserted}</span>
-                    New Inserted
+                    <span className="block font-medium">{row.newInserted}</span>
+                    New
                   </div>
                   <div data-testid={`stat-perf-processor-${row.source}`}>
                     <span className="block font-medium text-foreground">
                       {row.processorCoverage !== null ? `${row.processorCoverage}%` : "—"}
                     </span>
-                    Processor Coverage
+                    Processor found
                   </div>
                   <div data-testid={`stat-perf-cost-${row.source}`}>
                     <span className="block font-medium text-foreground">
@@ -111,14 +111,14 @@ export function SourcePerformancePanel() {
                         <>
                           ${row.costEstimate.toFixed(2)}
                           {row.costPerAbLead !== null && (
-                            <span className="text-muted-foreground ml-1">/ ${row.costPerAbLead.toFixed(2)} per A/B</span>
+                            <span className="text-muted-foreground ml-1">/ ${row.costPerAbLead.toFixed(2)} per good lead</span>
                           )}
                         </>
                       ) : (
-                        <span className="text-muted-foreground">Cost not tracked</span>
+                        <span className="text-muted-foreground">Not recorded</span>
                       )}
                     </span>
-                    Est. Cost
+                    Estimated cost
                   </div>
                 </div>
               </div>
@@ -127,7 +127,7 @@ export function SourcePerformancePanel() {
         )}
         <div className="flex items-start gap-1.5 mt-3 p-2 bg-muted/40 rounded text-xs text-muted-foreground" data-testid="note-conversion-analytics">
           <Info className="w-3 h-3 mt-0.5 shrink-0" />
-          Full conversion analytics require canonical business linking
+          Sales from each source are not counted here yet.
         </div>
       </CardContent>
     </Card>

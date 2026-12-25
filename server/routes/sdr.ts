@@ -1185,7 +1185,7 @@ export function registerSdrRoutes(app: Express) {
   app.post("/api/sdr/discovery/run", isAuthenticated, async (req, res) => {
     if (!['admin', 'manager'].includes((req.user as any)?.role)) return res.status(403).json({ message: "Admin only" });
     try {
-      return res.status(503).json({ message: "Lead discovery is disabled pending durable command ownership.", execution: "unavailable" });
+      return res.status(503).json({ message: "Searches cannot be started from here. Use Lead Ops.", execution: "unavailable" });
       const { runLeadDiscovery } = await import("../services/sdr/lead-finder");
       const { acquireJobLock } = await import("../services/job-registry");
       const lease = await acquireJobLock("sdr-lead-discovery");
@@ -1215,7 +1215,7 @@ export function registerSdrRoutes(app: Express) {
   app.post("/api/sdr/discovery/pilot", isAuthenticated, async (req, res) => {
     if ((req as any).user?.role !== 'admin') return res.status(403).json({ message: "Admin only" });
     try {
-      return res.status(503).json({ message: "Pilot discovery is disabled pending durable command ownership.", execution: "unavailable" });
+      return res.status(503).json({ message: "Test searches cannot be started from here. Use Lead Ops.", execution: "unavailable" });
       const safeLimit = Math.min(req.body.limit ?? 25, 50);
       const { sources, verticals, metros } = req.body;
       const job = await storage.createLeadDiscoveryJob({
@@ -1349,7 +1349,7 @@ export function registerSdrRoutes(app: Express) {
     // the sole authority for free enrichment scheduling.
     return res.status(410).json({
       code: "DURABLE_DISCOVERY_AUTHORITY_REQUIRED",
-      message: "Legacy nightly discovery is retired. The free enrichment pipeline is now managed by the durable BullMQ enrichment queue with a 4-hour cadence fence.",
+      message: "The night search is no longer started from here. Use Lead Ops.",
     });
   });
 
@@ -1442,7 +1442,7 @@ export function registerSdrRoutes(app: Express) {
     if (!['admin', 'manager'].includes((req.user as any)?.role)) return res.status(403).json({ message: "Admin only" });
     const { source } = req.body;
     try {
-      return res.status(503).json({ success: false, message: "Provider connection tests are disabled pending durable approved operations." });
+      return res.status(503).json({ success: false, message: "Connection tests are turned off here." });
       if (source === "apollo") {
         const { testApolloConnection } = await import("../services/sdr/apollo");
         const result = await testApolloConnection();
@@ -2213,9 +2213,9 @@ export function registerSdrRoutes(app: Express) {
   app.put("/api/sdr/sending-identities/:id", isAdmin, async (req, res) => {
     try {
       const { insertSendingIdentitySchema } = await import("@shared/schema");
-      const { clampDailyLimit } = await import("../services/sdr/inbox-rotation");
+      const { clampDailyLimit, withWarmupDate } = await import("../services/sdr/inbox-rotation");
       const updateSchema = insertSendingIdentitySchema.partial();
-      const parsed = updateSchema.parse(req.body);
+      const parsed = updateSchema.parse(withWarmupDate(req.body));
       if (parsed.dailyLimit !== undefined && parsed.dailyLimit !== null) {
         parsed.dailyLimit = clampDailyLimit(parsed.dailyLimit);
       }
@@ -2759,7 +2759,7 @@ export function registerSdrRoutes(app: Express) {
     // subjects.  Do not dispatch Serper or start a second scheduler here.
     res.status(409).json({
       code: "CRO03_CANONICAL_INTAKE_REQUIRED",
-      message: "Admit the subject to a canonical contact, then submit a CRO-03 batch.",
+      message: "Lookups are not started from here. Use the Enrichment page.",
     });
   });
 
@@ -2767,7 +2767,7 @@ export function registerSdrRoutes(app: Express) {
     if (!['admin', 'manager'].includes((req.user as any)?.role)) return res.status(403).json({ message: "Admin only" });
     res.status(409).json({
       code: "CRO03_CANONICAL_INTAKE_REQUIRED",
-      message: "Direct SDR provider enrichment is denied; use a canonical CRO-03 batch.",
+      message: "Lookups are not started from here. Use the Enrichment page.",
     });
   });
 

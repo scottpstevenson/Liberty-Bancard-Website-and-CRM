@@ -8,6 +8,7 @@
  */
 import { MapPin } from "lucide-react";
 import { NOT_RECORDED, plural } from "@shared/crm-format";
+import { businessNextStep } from "@/lib/outreach-labels";
 import { plainLabel } from "@/lib/plain-label";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -107,7 +108,7 @@ export function MobileBusinessCard({ business: b, onTap }: MobileBusinessCardPro
         <span className="block text-muted-foreground">{place}. {businessIndustry(b) === NOT_RECORDED ? "Industry not recorded" : businessIndustry(b)}</span>
         <span className="block text-muted-foreground">Email: {businessEmailStatus(b).toLowerCase()}{found > 0 ? `, ${plural(found, "address", "addresses")} to check` : ""}</span>
         <span className="block text-muted-foreground">Enrichment: {plainLabel(b.free_enrichment_status, "Not started").toLowerCase()}</span>
-        {b.safeNextAction && <span className="block">Next: {plainLabel(b.safeNextAction).toLowerCase()}</span>}
+        {b.safeNextAction && <span className="block">Next: {businessNextStep(b.safeNextAction).toLowerCase()}</span>}
         {(b.fieldClaim || b.field_claim_status === "claimed") && (
           <span className="block text-amber-700 dark:text-amber-400">Field visit claimed{b.fieldClaim?.claimedByEmail ? ` by ${b.fieldClaim.claimedByEmail}` : ""}</span>
         )}

@@ -43,11 +43,11 @@ async function waitFor(expression:string) {
   throw new Error("CANONICAL_UI_WAIT_TIMEOUT");
 }
 const views=[
-  {label:"Pipeline",expected:"Preparation cursor and validation queue",slug:"pipeline"},
-  {label:"Records",expected:"Follow identity back to the source",slug:"records"},
-  {label:"Imports & Sources",expected:"Imports and source history",slug:"imports"},
-  {label:"Exceptions",expected:"Exceptions stay visible",slug:"exceptions"},
-  {label:"Settings & Health",expected:"Settings & Health",slug:"health"},
+  {label:"Progress",expected:"How far preparation has got",slug:"pipeline"},
+  {label:"Records",expected:"Look into a record",slug:"records"},
+  {label:"Imports and sources",expected:"Imports and source history",slug:"imports"},
+  {label:"Needs attention",expected:"What is held and why",slug:"exceptions"},
+  {label:"Settings and health",expected:"Settings and health",slug:"health"},
 ];
 const receipts:any[]=[];
 try {
@@ -58,7 +58,7 @@ try {
       await command("Emulation.setDeviceMetricsOverride",{width,height:1040,deviceScaleFactor:1,mobile:width<500});
       await command("Page.navigate",{url:"http://127.0.0.1:5443/dashboard/canonical-enrichment"});
       if(width<500) {
-        await waitFor("document.body?.innerText.includes('Read-only status view') || document.querySelector('[data-testid=\"button-switch-to-desktop\"]')!=null");
+        await waitFor("document.body?.innerText.includes('Nothing here changes a record') || document.querySelector('[data-testid=\"button-switch-to-desktop\"]')!=null");
         if(await evaluate("location.pathname.startsWith('/mobile')")) {
           await waitFor("document.querySelector('[data-testid=\"button-switch-to-desktop\"]')!=null");
           assert(await evaluate("(()=>{const button=document.querySelector('[data-testid=\"button-switch-to-desktop\"]');if(!button)return false;button.click();return true;})()"),
@@ -67,7 +67,7 @@ try {
           await command("Page.navigate",{url:"http://127.0.0.1:5443/dashboard/canonical-enrichment"});
         }
       }
-      await waitFor("document.body?.innerText.includes('Read-only status view') && document.body.innerText.includes('Preparation cursor and validation queue')");
+      await waitFor("document.body?.innerText.includes('Nothing here changes a record') && document.body.innerText.includes('How far preparation has got')");
       assert.equal(await evaluate("fetch('/api/auth/user').then(r=>r.json()).then(u=>u.role)"),role);
       const status=await evaluate("fetch('/api/canonical-enrichment/status').then(r=>r.json())");
       assert(status.recentImportOutcomes.some((row:any)=>row.businessId!=null || row.currentBusinessId!=null),"Actual populated import outcome required");
@@ -82,7 +82,7 @@ try {
         assert(!await evaluate("document.body.innerText.includes('Unable to load')"),"View must not mask a failed status endpoint");
         assert(await evaluate("document.documentElement.scrollWidth<=window.innerWidth+1"),`${role}/${width}/${view.label}: no whole-page horizontal overflow`);
         if(view.slug==="pipeline") {
-          assert(await evaluate("document.body.textContent.includes('Bound-recipient priority pass') && document.body.textContent.includes('Separate from population coverage')"),
+          assert(await evaluate("document.body.textContent.includes('People already chosen, checked again') && document.body.textContent.includes('Counted separately from the numbers above')"),
             "Priority transitions render separately from population coverage");
         }
         if(view.slug==="imports" || view.slug==="pipeline") {
@@ -98,7 +98,7 @@ try {
         receipts.push({view:view.label,rendered:true,signedInRole:role,viewportWidth:width,populated:true,
           shell:width<500 ? "responsive_desktop_view" : "desktop"});
       }
-      await evaluate("(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim().startsWith('Imports & Sources'));b.click();})()");
+      await evaluate("(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim().startsWith('Imports and sources'));b.click();})()");
       await waitFor("document.querySelector('a[href^=\"/dashboard/lead-ops/business/\"]')!=null");
       await evaluate("document.querySelector('a[href^=\"/dashboard/lead-ops/business/\"]').click()");
       await waitFor("location.pathname.startsWith('/dashboard/lead-ops/business/') && document.body.innerText.includes('Harbor Auto Services')");

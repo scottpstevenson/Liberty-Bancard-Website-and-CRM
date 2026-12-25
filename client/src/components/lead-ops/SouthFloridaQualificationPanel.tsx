@@ -1,9 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ShieldCheck, Loader2, Play, SearchCheck, XCircle, DatabaseZap, CheckCircle2, Clock, Filter, AlertCircle } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { Badge } from "@/components/ui/badge";
+import { humanErrorMessage } from "@/lib/api-error";
+import { plainLabel } from "@/lib/plain-label";
+import { leadSourceLabel } from "@/lib/outreach-labels";
+import { formatBusinessDate, formatBusinessDateTime, plural } from "@shared/crm-format";
+import { TechnicalDetails } from "@/components/crm/TechnicalDetails";
+import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -85,6 +89,17 @@ type PilotCohortFunnel = {
   } | null;
 };
 
+/** Where the lead came from, in words. The stored codes are table names. */
+const SOURCES: Record<string, string> = {
+  prospects: "Prospect list", prospect: "Prospect list", sunbiz_entities: "Florida business registry", provider_csv_rows: "Uploaded files",
+  sdr_merchants: "SDR leads", lead_discovery_results: "Business searches", master_leads: "Imported leads", public_web: "Public websites",
+};
+const sourceLabel = (code: string) => SOURCES[code] ?? leadSourceLabel(code);
+const OUTCOMES: Record<string, string> = {
+  automatically_eligible: "qualify", review_required: "need review", insufficient_evidence: "do not have enough information", outside_geography: "are outside the area",
+  existing_relationship: "are already customers or contacts", inactive_entity: "are closed", excluded: "are excluded", duplicate: "are duplicates",
+};
+
 export function SouthFloridaQualificationPanel() {
   const { toast } = useToast();
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -102,7 +117,7 @@ export function SouthFloridaQualificationPanel() {
     queryKey: ["/api/cro03a/pilot-cohort/eligible"],
     queryFn: async () => {
       const response = await fetch("/api/cro03a/pilot-cohort/eligible", { credentials: "include" });
-      if (!response.ok) throw new Error("Unable to load pilot cohort funnel");
+      if (!response.ok) throw new Error("The totals could not be loaded.");
       return response.json();
     },
     enabled: showCohortFunnel,
@@ -132,7 +147,7 @@ export function SouthFloridaQualificationPanel() {
     queryKey: ["/api/cro03a/source-census"],
     queryFn: async () => {
       const response = await fetch("/api/cro03a/source-census", { credentials: "include" });
-      if (!response.ok) throw new Error("Unable to load source census");
+      if (!response.ok) throw new Error("The leads could not be loaded.");
       return response.json();
     },
     refetchInterval: 30_000,
@@ -142,7 +157,7 @@ export function SouthFloridaQualificationPanel() {
     enabled: Boolean(run?.runId && (run.state === "queued" || run.state === "running")),
     queryFn: async () => {
       const response = await fetch(`/api/cro03a/runs/${run!.runId}`, { credentials: "include" });
-      if (!response.ok) throw new Error("Unable to refresh qualification run");
+      if (!response.ok) throw new Error("Progress could not be loaded.");
       return response.json();
     },
     refetchInterval: 2_000,
@@ -160,8 +175,8 @@ export function SouthFloridaQualificationPanel() {
       // Show an informational toast and return without calling cro03b/commands.
       if (Number(runStatus.data.selectedCount ?? 0) === 0) {
         toast({
-          title: "Qualification complete — no handoffs selected",
-          description: `${runStatus.data.terminalCount ?? 0}/${runStatus.data.totalCount ?? 0} occurrences reached a terminal decision; 0 qualified. No admission command sent.`,
+          title: "Check finished, no lead qualified",
+          description: `${plural(Number(runStatus.data.terminalCount ?? 0), "lead")} checked. Nothing was sent to enrichment.`,
         });
         return;
       }
@@ -184,7 +199,7 @@ export function SouthFloridaQualificationPanel() {
         `/api/cro03a/source-census/stage/${encodeURIComponent(stagingRun!.runId)}`,
         { credentials: "include" },
       );
-      if (!response.ok) throw new Error("Unable to poll census staging run");
+      if (!response.ok) throw new Error("Progress could not be loaded.");
       return response.json();
     },
     refetchInterval: 3_000,
@@ -200,28 +215,15 @@ export function SouthFloridaQualificationPanel() {
     if (data.status === "completed") {
       stagingCompletedRef.current = data.runId;
       queryClient.invalidateQueries({ queryKey: ["/api/cro03a/source-census"] });
-      // Build a per-source breakdown for the toast.
-      const sourceLines = data.sourceResults
-        ? Object.entries(data.sourceResults)
-            .filter(([, v]) => typeof v === "number")
-            .map(([src, count]) => `${src}: ${count}`)
-            .join(", ")
-        : "";
-      toast({
-        title: "Source census staged",
-        description: [
-          `${data.created ?? 0} new · ${data.replayed ?? 0} replayed · ${data.skippedUnattested ?? 0} skipped`,
-          sourceLines ? `Sources — ${sourceLines}` : "",
-        ].filter(Boolean).join(". "),
-      });
+      toast({ title: `${plural(data.created ?? 0, "lead")} gathered`, description: data.replayed ? `${plural(data.replayed, "lead")} had been gathered before.` : undefined });
     } else if (data.status === "failed") {
       stagingCompletedRef.current = data.runId;
-      toast({ title: "Census staging failed", description: data.error ?? "Unknown error", variant: "destructive" });
+      toast({ title: "The leads were not gathered", description: "Try again. If it keeps failing, ask support.", variant: "destructive" });
     } else if (data.status === "stalled") {
       stagingCompletedRef.current = data.runId;
       toast({
-        title: "Census staging stalled",
-        description: data.stallReason ?? "The background run stopped without completing. Retry with a new staging request.",
+        title: "Gathering leads stopped early",
+        description: "Nothing was lost. Start it again.",
         variant: "destructive",
       });
     }
@@ -232,7 +234,7 @@ export function SouthFloridaQualificationPanel() {
   const previewMutation = useMutation({
     mutationFn: async () => (await apiRequest("POST", "/api/cro03a/preview", { occurrenceIds })).json(),
     onSuccess: (data: Preview) => setPreview(data),
-    onError: (error: Error) => toast({ title: "Preview failed", description: error.message, variant: "destructive" }),
+    onError: (error: Error) => toast({ title: "The preview did not run", description: humanErrorMessage(error), variant: "destructive" }),
   });
   const runMutation = useMutation({
     mutationFn: async () => (await apiRequest("POST", "/api/cro03a/runs", {
@@ -240,9 +242,9 @@ export function SouthFloridaQualificationPanel() {
     })).json(),
     onSuccess: (data: Run) => {
       setRun(data);
-      toast({ title: "Qualification queued", description: "Durable processing has started. Progress will update automatically." });
+      toast({ title: "Check started", description: "Progress shows below." });
     },
-    onError: (error: Error) => toast({ title: "Qualification failed", description: error.message, variant: "destructive" }),
+    onError: (error: Error) => toast({ title: "The check did not start", description: humanErrorMessage(error), variant: "destructive" }),
   });
   const stageMutation = useMutation({
     mutationFn: async () => {
@@ -263,241 +265,136 @@ export function SouthFloridaQualificationPanel() {
         stagingCompletedRef.current = data.runId;
         queryClient.invalidateQueries({ queryKey: ["/api/cro03a/source-census"] });
         toast({
-          title: "Source census staged",
-          description: `${data.created ?? 0} new · ${data.replayed ?? 0} replayed (replayed from cache).`,
+          title: `${plural(data.created ?? 0, "lead")} gathered`,
         });
       } else if (data.status === "failed") {
         stagingCompletedRef.current = data.runId;
-        toast({ title: "Census staging failed", description: data.error ?? "Unknown error", variant: "destructive" });
+        toast({ title: "The leads were not gathered", description: "Try again. If it keeps failing, ask support.", variant: "destructive" });
       }
       // queued/running → polling takes over via stagingPollQuery
     },
-    onError: (error: Error) => toast({ title: "Census staging failed", description: error.message, variant: "destructive" }),
+    onError: (error: Error) => toast({ title: "The leads were not gathered", description: humanErrorMessage(error), variant: "destructive" }),
   });
   const cancelMutation = useMutation({
     mutationFn: async () => (await apiRequest("POST", `/api/cro03a/runs/${run?.runId}/cancel`, {})).json(),
     onSuccess: () => setRun((current) => current ? { ...current, state: "cancelled" } : current),
-    onError: (error: Error) => toast({ title: "Cancellation unavailable", description: error.message, variant: "destructive" }),
+    onError: (error: Error) => toast({ title: "The check was not cancelled", description: humanErrorMessage(error), variant: "destructive" }),
   });
 
+  const candidates = census.data?.candidates ?? [];
+  const running = run && (run.state === "queued" || run.state === "running");
   return (
-    <Card className="border-emerald-200 bg-emerald-50/30 dark:border-emerald-900 dark:bg-emerald-950/10">
+    <Card>
       <CardHeader className="pb-3">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex gap-2">
-            <ShieldCheck className="mt-0.5 h-5 w-5 text-emerald-700 dark:text-emerald-400" />
-            <div>
-              <CardTitle className="text-base">South Florida Candidate Qualification</CardTitle>
-              <CardDescription className="text-xs">
-                Deterministic, evidence-only qualification. No providers, CRM writes, cohorts, campaigns, messages, or pause changes.
-              </CardDescription>
-            </div>
-          </div>
-          <div className="flex flex-wrap justify-end gap-1.5">
-            <Badge variant="outline">Policy v{census.data?.policyVersion ?? 1} · effects denied</Badge>
-            <Badge variant="secondary">Uses CRM data only</Badge>
-          </div>
-        </div>
+        <CardTitle className="text-lg">Qualification check</CardTitle>
+        <CardDescription>
+          Checks gathered leads against the South Florida program using what the CRM already knows. It costs nothing, contacts nobody and changes no records.
+        </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="rounded-md border border-dashed bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
-          Qualified handoffs enter a governed evidence recipe. Ambiguous matches require review; canonical projection is local-only, creates no GHL work, and validation remains pending until the winning email is checked.
-        </div>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
-          {(census.data?.sources ?? []).map((source) => (
-            <div key={source.source} className="rounded-md border bg-background/80 p-2">
-              <div className="truncate text-[10px] text-muted-foreground">{source.source}</div>
-              <div className="text-lg font-semibold">{source.stagedCount.toLocaleString()}</div>
-            </div>
-          ))}
-        </div>
-        <div className="max-h-52 overflow-auto rounded-md border bg-background">
-          {(census.data?.candidates ?? []).length === 0 ? (
-            <p className="p-4 text-sm text-muted-foreground">No staged source occurrences are available yet.</p>
-          ) : (census.data?.candidates ?? []).map((candidate) => (
-            <label key={candidate.occurrenceId} className="flex cursor-pointer items-center gap-3 border-b px-3 py-2 last:border-b-0">
-              <Checkbox
-                checked={selected.has(candidate.occurrenceId)}
-                onCheckedChange={() => setSelected((current) => {
-                  const next = new Set(current);
-                  next.has(candidate.occurrenceId) ? next.delete(candidate.occurrenceId) : next.add(candidate.occurrenceId);
-                  return next;
-                })}
+      <CardContent className="space-y-5">
+        <section className="space-y-3" aria-labelledby="qualification-gather">
+          <h3 id="qualification-gather" className="font-semibold">1. Gather leads to check</h3>
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="text-sm">Leads from each source, 1 to 50
+              <Input
+                type="number" inputMode="numeric" min={1} max={50} value={limitPerSource}
+                disabled={stageMutation.isPending || stagingActive}
+                onChange={(e) => setLimitPerSource(Math.max(1, Math.min(50, Number(e.target.value) || 10)))}
+                className="mt-1 min-h-11 w-28"
               />
-              <span className="min-w-0 flex-1">
-                <span className="block text-xs font-medium">{candidate.sourceType} · {candidate.sourceSystem}</span>
-                <span className="block truncate font-mono text-[10px] text-muted-foreground">{candidate.sourceKeyHash.slice(0, 16)}…</span>
-              </span>
-              <span className="text-[10px] text-muted-foreground">{new Date(candidate.sourceObservedAt).toLocaleDateString()}</span>
             </label>
-          ))}
-        </div>
-        {/* ── Pilot cohort funnel ───────────────────────────────────────── */}
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <Button
-              variant="ghost" size="sm"
-              className="h-7 gap-1.5 text-xs px-2"
-              onClick={() => setShowCohortFunnel((v) => !v)}
-            >
-              <Filter className="h-3.5 w-3.5" />
-              {showCohortFunnel ? "Hide" : "Find eligible pilot cohort"}
+            <Button variant="outline" className="min-h-11" disabled={stageMutation.isPending || stagingActive} onClick={() => stageMutation.mutate()}>
+              {stagingActive || stageMutation.isPending ? "Gathering leads" : "Gather leads"}
             </Button>
-            {pilotCohortQuery.isFetching && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />}
           </div>
-          {showCohortFunnel && (
-            <div className="rounded-md border bg-muted/20 px-3 py-3 space-y-2">
-              {pilotCohortQuery.isLoading ? (
-                <div className="text-xs text-muted-foreground animate-pulse">Loading pilot cohort funnel…</div>
-              ) : pilotCohortQuery.isError ? (
-                <div className="flex items-center gap-1.5 text-xs text-red-700">
-                  <AlertCircle className="h-3.5 w-3.5" />
-                  Failed to load cohort funnel.
-                </div>
-              ) : pilotCohortQuery.data ? (() => {
-                const { pilotDefinition, funnel, eligibleSummary, lastQualificationRun } = pilotCohortQuery.data;
-                const funnelRows = [
-                  { label: "Total source records staged", value: funnel.totalSourceRecordsStaged, color: "text-foreground" },
-                  { label: "Total decided", value: funnel.totalDecided, color: "text-foreground" },
-                  { label: "Undecided (potential)", value: funnel.undecided, color: "text-blue-700" },
-                  { label: "Outside geography", value: funnel.outsideGeography, color: "text-muted-foreground" },
-                  { label: "Existing relationship", value: funnel.existingRelationship, color: "text-muted-foreground" },
-                  { label: "Insufficient evidence", value: funnel.insufficientEvidence, color: "text-amber-700" },
-                  { label: "Inactive entity", value: funnel.inactiveEntity, color: "text-muted-foreground" },
-                  { label: "Excluded / duplicate", value: funnel.excluded + funnel.duplicate, color: "text-muted-foreground" },
-                  { label: "Review required", value: funnel.reviewRequired, color: "text-yellow-700" },
-                  { label: "Automatically eligible", value: funnel.automaticallyEligible, color: "text-green-700" },
-                  { label: "Handoffs created", value: funnel.handoffsCreated, color: funnel.handoffsCreated > 0 ? "text-emerald-700 font-semibold" : "text-muted-foreground" },
-                  { label: "Terminal without handoff", value: funnel.terminalWithoutHandoff, color: "text-muted-foreground" },
-                ];
-                return (
-                  <div className="space-y-2">
-                    {/* Pilot definition */}
-                    <div className="text-[10px] text-muted-foreground space-y-0.5">
-                      <div><span className="font-medium">Level {pilotDefinition.level} pilot</span> · county: {pilotDefinition.countyScope.join(", ")} · vertical: {pilotDefinition.verticalScope.join(", ")} · max cohort: {pilotDefinition.maxCohortSize}</div>
-                    </div>
-                    {/* Eligible summary */}
-                    {eligibleSummary && (
-                      <div className={`inline-flex items-center gap-1 text-xs px-2 py-1 rounded-md border ${funnel.automaticallyEligible === 0 ? "bg-amber-50 border-amber-200 text-amber-800" : "bg-green-50 border-green-200 text-green-800"}`}>
-                        {funnel.automaticallyEligible === 0
-                          ? <AlertCircle className="h-3 w-3 shrink-0" />
-                          : <CheckCircle2 className="h-3 w-3 shrink-0" />}
-                        {eligibleSummary}
-                      </div>
-                    )}
-                    {/* Funnel grid */}
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-1">
-                      {funnelRows.map(({ label, value, color }) => (
-                        <div key={label} className="flex items-center justify-between gap-2 rounded border bg-background/80 px-2 py-1">
-                          <span className="text-[10px] text-muted-foreground truncate">{label}</span>
-                          <span className={`text-xs font-mono shrink-0 ${color}`}>{value.toLocaleString()}</span>
-                        </div>
-                      ))}
-                    </div>
-                    {/* Last qualification run summary */}
-                    {lastQualificationRun && (
-                      <div className="rounded border bg-background/80 px-3 py-2 text-[10px] text-muted-foreground space-y-0.5">
-                        <div className="font-medium text-xs text-foreground">Last qualification run</div>
-                        <div>Run ID: <span className="font-mono">{lastQualificationRun.runId.slice(0, 16)}…</span></div>
-                        <div>Completed: {new Date(lastQualificationRun.completedAt).toLocaleString()}</div>
-                        <div>Policy hash: <span className="font-mono">{lastQualificationRun.policyHash.slice(0, 12)}…</span></div>
-                        <div>Handoffs: <span className={lastQualificationRun.handoffCount > 0 ? "text-green-700 font-semibold" : ""}>{lastQualificationRun.handoffCount}</span></div>
-                        <div>Provider-free: <span className="text-green-700">yes</span></div>
-                      </div>
-                    )}
-                    {!lastQualificationRun && (
-                      <div className="text-[10px] text-muted-foreground">No completed qualification runs yet.</div>
-                    )}
-                  </div>
-                );
-              })() : null}
-            </div>
+          {stagingRun && stagingActive && (
+            <p role="status" className="text-sm text-muted-foreground">
+              Gathering leads{stagingRun.completedItems !== undefined && stagingRun.totalItems !== undefined ? `, ${stagingRun.completedItems} of ${stagingRun.totalItems} done` : ""}.
+            </p>
           )}
-        </div>
+          {census.data && <p className="text-sm text-muted-foreground">
+            {census.data.sources.some((source) => source.stagedCount > 0)
+              ? `Gathered so far: ${census.data.sources.filter((source) => source.stagedCount > 0).map((source) => `${sourceLabel(source.source)} ${source.stagedCount.toLocaleString()}`).join(", ")}.`
+              : "None of the sources has gathered leads yet."}
+          </p>}
+        </section>
 
-        {/* ── Census staging progress row ────────────────────────────────── */}
-        {stagingRun && stagingActive && (
-          <div className="space-y-1 rounded-md border bg-muted/40 px-3 py-2 text-xs">
-            <div className="flex items-center gap-2">
-              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-emerald-600 dark:text-emerald-400" />
-              <span className="text-muted-foreground">
-                {stagingRun.currentStage ?? `Census staging ${stagingRun.status}…`}
-              </span>
-              {stagingRun.completedItems !== undefined && stagingRun.totalItems !== undefined && (
-                <span className="ml-auto font-mono text-[10px] text-muted-foreground">
-                  {stagingRun.completedItems}/{stagingRun.totalItems} items
-                </span>
-              )}
-            </div>
-            {stagingRun.lastHeartbeat && (
-              <div className="font-mono text-[10px] text-muted-foreground pl-5">
-                Last heartbeat: {Math.round((Date.now() - new Date(stagingRun.lastHeartbeat).getTime()) / 1000)}s ago
-              </div>
-            )}
-            {stagingPollQuery.data?.sourceResults && (
-              <div className="font-mono text-[10px] text-muted-foreground pl-5">
-                {Object.entries(stagingPollQuery.data.sourceResults)
-                  .filter(([, v]) => typeof v === "number")
-                  .map(([src, count]) => `${src.replace(/_/g, " ")}: ${count}`)
-                  .join(" · ")}
-              </div>
-            )}
-          </div>
-        )}
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Cohort size control — allows bounded pre-pilot runs */}
-          <div className="flex items-center gap-1.5 rounded-md border bg-background px-2 py-1">
-            <span className="text-xs text-muted-foreground whitespace-nowrap">Per source:</span>
-            <input
-              type="number" min={1} max={50} value={limitPerSource}
-              disabled={stageMutation.isPending || stagingActive}
-              onChange={(e) => setLimitPerSource(Math.max(1, Math.min(50, Number(e.target.value) || 10)))}
-              className="w-12 bg-transparent text-xs text-center focus:outline-none disabled:opacity-50"
-            />
-          </div>
-          <Button
-            variant="outline" size="sm"
-            disabled={stageMutation.isPending || stagingActive}
-            onClick={() => stageMutation.mutate()}
-          >
-            {(stageMutation.isPending || stagingActive) ? (
-              <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <DatabaseZap className="mr-1.5 h-3.5 w-3.5" />
-            )}
-            {stagingActive ? "Staging…" : "Stage source census"}
-          </Button>
-          <Button variant="outline" size="sm" disabled={!selected.size || previewMutation.isPending} onClick={() => previewMutation.mutate()}>
-            {previewMutation.isPending ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <SearchCheck className="mr-1.5 h-3.5 w-3.5" />}
-            Preview {selected.size || ""}
-          </Button>
-          <Button size="sm" disabled={!selected.size || runMutation.isPending} onClick={() => runMutation.mutate()}>
-            {runMutation.isPending ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Play className="mr-1.5 h-3.5 w-3.5" />}
-            Run qualification
-          </Button>
-          {run && (run.state === "queued" || run.state === "running") && (
-            <Button variant="ghost" size="sm" onClick={() => cancelMutation.mutate()} disabled={cancelMutation.isPending}>
-              <XCircle className="mr-1.5 h-3.5 w-3.5" /> Cancel
+        <section className="space-y-3 border-t pt-4" aria-labelledby="qualification-check">
+          <h3 id="qualification-check" className="font-semibold">2. Choose leads and check them</h3>
+          {census.isLoading ? <p role="status" className="text-sm text-muted-foreground">Loading leads</p>
+            : census.isError ? <div role="alert" className="space-y-2 text-sm"><p>The leads could not be loaded.</p><Button variant="outline" className="min-h-11" onClick={() => void census.refetch()}>Try again</Button></div>
+            : candidates.length === 0 ? <p className="text-sm text-muted-foreground">No leads to check yet. Gather some first.</p>
+            : <ul className="max-h-80 overflow-auto rounded-md border">
+              {candidates.map((candidate) => (
+                <li key={candidate.occurrenceId} className="border-b last:border-b-0">
+                  <label className="flex min-h-11 cursor-pointer items-center gap-3 px-3 py-2 text-sm">
+                    <Checkbox
+                      checked={selected.has(candidate.occurrenceId)}
+                      onCheckedChange={() => setSelected((current) => {
+                        const next = new Set(current);
+                        next.has(candidate.occurrenceId) ? next.delete(candidate.occurrenceId) : next.add(candidate.occurrenceId);
+                        return next;
+                      })}
+                    />
+                    <span className="min-w-0 flex-1">{sourceLabel(candidate.sourceType)} lead {candidate.sourceKeyHash.slice(0, 6)}</span>
+                    <span className="text-muted-foreground">{formatBusinessDate(candidate.sourceObservedAt)}</span>
+                  </label>
+                </li>
+              ))}
+            </ul>}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" className="min-h-11" disabled={!selected.size || previewMutation.isPending} onClick={() => previewMutation.mutate()}>
+              {previewMutation.isPending ? "Previewing" : "Preview the result"}
             </Button>
-          )}
-          {preview && (
-            <span className="text-xs text-muted-foreground">
-              Preview: {Object.entries(preview.dispositionCounts).map(([key, count]) => `${key} ${count}`).join(" · ")}
-            </span>
-          )}
+            <Button className="min-h-11" disabled={!selected.size || runMutation.isPending || !!running} onClick={() => runMutation.mutate()}>
+              {selected.size ? `Check ${plural(selected.size, "lead")}` : "Check leads"}
+            </Button>
+            {running && <Button variant="outline" className="min-h-11" onClick={() => cancelMutation.mutate()} disabled={cancelMutation.isPending}>Cancel check</Button>}
+            {!selected.size && candidates.length > 0 && <span className="text-sm text-muted-foreground">Choose at least one lead.</span>}
+          </div>
+          {preview && <p role="status" className="text-sm">Preview: {Object.entries(preview.dispositionCounts).map(([key, count]) => `${count} ${OUTCOMES[key] ?? plainLabel(key).toLowerCase()}`).join(", ")}.</p>}
           {run && run.state === "completed" && Number(run.selectedCount ?? 0) === 0 && (
-            <span className="flex items-center gap-1 text-xs text-muted-foreground">
-              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-              Qualification complete — 0 of {run.totalCount} qualified (
-              {run.terminalCount}/{run.totalCount} terminal). No admission command sent.
-            </span>
+            <p role="status" className="text-sm">Check finished. None of the {plural(Number(run.totalCount), "lead")} qualified. Nothing was sent to enrichment.</p>
           )}
           {run && !(run.state === "completed" && Number(run.selectedCount ?? 0) === 0) && (
-            <span className="text-xs text-muted-foreground">
-              Run {run.state}: {run.selectedCount} selected · {run.reviewCount} review · {run.terminalCount}/{run.totalCount} terminal
-            </span>
+            <p role="status" className="text-sm">
+              {running ? "Check running." : `${plainLabel(run.state)}.`} {run.terminalCount} of {run.totalCount} checked, {run.selectedCount} qualified, {run.reviewCount} need review.
+            </p>
           )}
-        </div>
+        </section>
+
+        <section className="border-t pt-2">
+          <Button variant="ghost" className="min-h-11 px-0 hover:bg-transparent hover:underline" aria-expanded={showCohortFunnel} onClick={() => setShowCohortFunnel((v) => !v)}>
+            {showCohortFunnel ? "Hide totals" : "Show totals for every lead checked"}
+          </Button>
+          {showCohortFunnel && (pilotCohortQuery.isLoading ? <p role="status" className="text-sm text-muted-foreground">Loading totals</p>
+            : pilotCohortQuery.isError ? <div role="alert" className="space-y-2 text-sm"><p>The totals could not be loaded.</p><Button variant="outline" className="min-h-11" onClick={() => void pilotCohortQuery.refetch()}>Try again</Button></div>
+            : pilotCohortQuery.data ? (() => {
+              const { pilotDefinition, funnel, lastQualificationRun } = pilotCohortQuery.data;
+              const rows: Array<[string, number]> = [
+                ["Gathered", funnel.totalSourceRecordsStaged], ["Checked", funnel.totalDecided], ["Not checked yet", funnel.undecided],
+                ["Qualify", funnel.automaticallyEligible], ["Need review", funnel.reviewRequired], ["Not enough information", funnel.insufficientEvidence],
+                ["Outside the area", funnel.outsideGeography], ["Already a customer or contact", funnel.existingRelationship], ["Closed business", funnel.inactiveEntity],
+                ["Excluded or duplicate", funnel.excluded + funnel.duplicate], ["Sent to enrichment", funnel.handoffsCreated], ["Checked, not sent on", funnel.terminalWithoutHandoff],
+              ];
+              return (
+                <div className="space-y-3">
+                  <p className="text-sm text-muted-foreground">
+                    Current program: {pilotDefinition.verticalScope.map((item) => plainLabel(item)).join(", ")} in {pilotDefinition.countyScope.map((item) => plainLabel(item)).join(", ")}, up to {pilotDefinition.maxCohortSize} businesses.
+                  </p>
+                  <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3 lg:grid-cols-4">
+                    {rows.map(([label, value]) => <div key={label}><dt className="text-sm text-muted-foreground">{label}</dt><dd className="font-semibold tabular-nums">{value.toLocaleString()}</dd></div>)}
+                  </dl>
+                  <p className="text-sm">{lastQualificationRun ? `Last check: ${formatBusinessDateTime(lastQualificationRun.completedAt)}, ${plural(lastQualificationRun.handoffCount, "lead")} sent to enrichment.` : "No check has finished yet."}</p>
+                </div>
+              );
+            })() : null)}
+        </section>
+        <TechnicalDetails testId="qualification-technical" label="Technical details" text={[
+          `Policy version ${census.data?.policyVersion ?? "not loaded"}${census.data?.policyHash ? `, ${census.data.policyHash}` : ""}`,
+          run && `Run ${run.runId}`, stagingRun && `Gathering run ${stagingRun.runId}, ${stagingRun.status}${stagingRun.error ? `, ${stagingRun.error}` : ""}${stagingRun.stallReason ? `, ${stagingRun.stallReason}` : ""}`,
+          pilotCohortQuery.data?.lastQualificationRun && `Last finished run ${pilotCohortQuery.data.lastQualificationRun.runId}, policy ${pilotCohortQuery.data.lastQualificationRun.policyHash}`,
+        ].filter(Boolean).join("\n")} />
       </CardContent>
     </Card>
   );

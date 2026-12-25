@@ -154,7 +154,7 @@ export function diffAgainstSaved(baseline: LaneSnapshot, draft: LaneDraft): Lane
   const saved = normalizeDraft(draftFromLane(baseline));
   const next = normalizeDraft(draft);
   const changes: LaneChange[] = [];
-  if (saved.status !== next.status) changes.push({ field: "state", label: "State", from: STATE_WORD[saved.status], to: STATE_WORD[next.status] });
+  if (saved.status !== next.status) changes.push({ field: "state", label: "Status", from: STATE_WORD[saved.status], to: STATE_WORD[next.status] });
   if (saved.senderAccount !== next.senderAccount) {
     changes.push({ field: "sender", label: "Sender account", from: saved.senderAccount || "not selected", to: next.senderAccount || "not selected" });
   }

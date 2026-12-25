@@ -26,6 +26,7 @@ Object.defineProperty(globalThis, "Element", { configurable: true, value: dom.wi
 Object.defineProperty(globalThis, "getComputedStyle", { configurable: true, value: dom.window.getComputedStyle.bind(dom.window) });
 Object.defineProperty(globalThis, "requestAnimationFrame", { configurable: true, value: dom.window.requestAnimationFrame.bind(dom.window) });
 Object.defineProperty(globalThis, "cancelAnimationFrame", { configurable: true, value: dom.window.cancelAnimationFrame.bind(dom.window) });
+(globalThis as any).React = React;
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const { ContactLinkCoveragePanel } = await import("./ContactLinkCoveragePanel");
@@ -281,7 +282,7 @@ try {
     );
   });
   await waitFor(() => visibleText("available to admins only"), "non-admin contact-link census access message");
-  assert.equal([...document.querySelectorAll("button")].some((button) => button.textContent?.includes("Start full-pool census")), false);
+  assert.equal([...document.querySelectorAll("button")].some((button) => button.textContent?.includes("Start counting")), false);
 
   const admin = { id: "admin-test", role: "admin" };
   await transitionProtectedActor(admin as any);
@@ -290,7 +291,7 @@ try {
   });
   await waitFor(() => visibleText("ready") && visibleText("Cypress Garden Supply"), "ready census and candidate render");
   assert.ok(visibleText("154,418"), "full-pool denominator is visible");
-  assert.ok(visibleText("16 processed contacts of 154,418 contacts in the census pool"), "classified buckets identify their processed denominator separately from the full contact pool");
+  assert.ok(visibleText("the 16 contacts counted so far, of 154,418 in total"), "classified buckets identify their processed denominator separately from the full contact pool");
   for (const bucket of [
     "STRICT_AUTO_ELIGIBLE", "ALREADY_VERIFIED", "RECOVERABLE_IDENTITY", "NEEDS_BUSINESS_DISCOVERY",
     "REVIEW", "OUT_OF_SCOPE", "SUPPRESSED", "UNUSABLE",
@@ -298,26 +299,26 @@ try {
     assert.ok(document.querySelector(`[data-testid="coverage-bucket-${bucket}"]`), `${bucket} bucket is rendered`);
   }
   assert.equal(document.querySelector('[data-testid="coverage-bucket-REJECTED"]'), null, "legacy bucket is not rendered");
-  assert.ok(visibleText("never as invalid solely for lacking a candidate"), "missing candidates are not described as invalid");
+  assert.ok(visibleText("A contact with no matching business is not treated as a bad contact"), "missing candidates are not described as invalid");
   assert.ok(visibleText("Sunbiz Dba"), "retained DBA provenance is rendered");
   assert.ok(visibleText("42 Grove Avenue"), "retained filing address is rendered");
   assert.ok(visibleText("Tampa"), "retained filing locality is rendered");
   assert.ok(visibleText("902"), "source event reference is rendered");
   assert.ok(visibleText("•••-•••-0188"), "phone reference is privacy masked");
 
-  assert.ok(visibleText("Frozen history"), "the full-pool census is labelled as frozen history");
+  assert.ok(visibleText("A count from one moment"), "the full-pool census is labelled as frozen history");
   assert.equal([...document.querySelectorAll("button")].some((button) => /auto-process pages|Pause census/.test(button.textContent ?? "")), false,
     "the browser no longer drives census pages");
-  await click(findButton("Resume server processing"));
-  await waitFor(() => visibleText("Server processing enabled"), "server processing enabled after resume");
-  await click(findButton("Pause server processing"));
-  await waitFor(() => visibleText("Server processing paused") && visibleText("paused"), "paused state after server pause");
+  await click(findButton("Continue counting"));
+  await waitFor(() => visibleText("Counting is on"), "server processing enabled after resume");
+  await click(findButton("Stop counting"));
+  await waitFor(() => visibleText("Counting is off") && visibleText("Paused"), "paused state after server pause");
 
-  await click(findButton("Resume server processing"));
-  await waitFor(() => visibleText("Server processing enabled"), "server processing enabled again");
+  await click(findButton("Continue counting"));
+  await waitFor(() => visibleText("Counting is on"), "server processing enabled again");
   completeOnNextStatus = true;
-  await click(findButton("Refresh status"));
-  await waitFor(() => visibleText("completed"), "completed state after the server finishes the census");
+  await click(findButton("Refresh the count"));
+  await waitFor(() => visibleText("Completed"), "completed state after the server finishes the census");
   assert.equal(status.complete, true);
   assert.equal(requests.some((request) => request.url.pathname.endsWith("/step")), false, "the browser never posts a census step");
 
@@ -327,7 +328,7 @@ try {
       && request.url.pathname.endsWith("/candidates")
       && request.url.searchParams.get("afterCreatedAt") === cursor.createdAt
       && request.url.searchParams.get("afterId") === cursor.id), "candidate cursor object request");
-  await waitFor(() => visibleText("Contact #104"), "second keyset candidate page");
+  await waitFor(() => visibleText("Contact 104"), "second keyset candidate page");
 
   const checkbox = document.querySelector(`[aria-label="Select contact 104 for review"]`);
   assert.ok(checkbox);
@@ -336,18 +337,18 @@ try {
   assert.ok(decision);
   assert.ok(visibleText("Reconnect Sunbiz records"));
   assert.ok(visibleText("Contact links are then checked automatically"));
-  assert.ok(visibleText("Only the normal independent Human Review queue"));
+  assert.ok(visibleText("Only a person can approve or reject an unclear match"));
   assert.ok(visibleText("Cypress Outdoor"), "retained source DBA appears in bounded recovery UI");
-  assert.equal(document.querySelectorAll('[aria-label="Select raw Sunbiz filing FL-2025-005 for source recovery"]').length, 1,
+  assert.equal(document.querySelectorAll('[aria-label="Choose Sunbiz record FL-2025-005"]').length, 1,
     "one source entity renders exactly one source-recovery card");
-  await click(document.querySelector('[aria-label="Select raw Sunbiz filing FL-2025-005 for source recovery"]')!);
-  await click(findButton("Preview 1 selected records"));
-  await waitFor(() => visibleText("Ready"), "actual rendered source-recovery preview state");
+  await click(document.querySelector('[aria-label="Choose Sunbiz record FL-2025-005"]')!);
+  await click(findButton("Check 1 chosen"));
+  await waitFor(() => visibleText("Can be linked"), "actual rendered source-recovery preview state");
   assert.ok(requests.some((request) => request.method === "POST" && request.url.pathname.endsWith("/source-recovery/preview")));
-  await click(findButton("Apply 1 checked record"));
+  await click(findButton("Link 1 checked record"));
   await waitFor(() => Boolean(document.querySelector('[role="alertdialog"]')), "source recovery confirmation dialog");
-  await click(findButton("Apply 1 audited source link"));
-  await waitFor(() => visibleText("Result: Materialized"), "source link materialization result");
+  await click(findButton("Link 1 Sunbiz record"));
+  await waitFor(() => visibleText("Result: Linked"), "source link materialization result");
   const recoveryPreviewRequest = requests.find((request) => request.method === "POST" && request.url.pathname.endsWith("/source-recovery/preview"));
   const recoveryApplyRequest = requests.find((request) => request.method === "POST" && request.url.pathname.endsWith("/source-recovery/apply"));
   assert.ok(recoveryPreviewRequest);
@@ -357,10 +358,10 @@ try {
   assert.equal(recoveryApplyRequest.csrf, "test-csrf-token", "rendered source-recovery apply carries the cookie-matched CSRF header");
   assert.equal((recoveryApplyRequest.body as any).items[0].expectedSnapshotHash, "c".repeat(64));
   await changeSelect(decision as HTMLSelectElement, "verified");
-  assert.ok(visibleText("Eligible retained evidence will be attached automatically."), "retained evidence is attached without a manual picker");
-  await click(findButton("Submit 1 review"));
+  assert.ok(visibleText("The proof on file is attached for you."), "retained evidence is attached without a manual picker");
+  await click(findButton("Save 1 review"));
   await waitFor(() => Boolean(document.querySelector('[role="alertdialog"]')), "review confirmation dialog");
-  const confirmation = findButton("Submit 1 decisions");
+  const confirmation = findButton("Save review now");
   await click(confirmation);
   await waitFor(() => Boolean(acceptedReviewPayload), "strict backend review payload acceptance");
   assert.ok(requests.some((request) => request.method === "POST"), "a rendered handler issued the authenticated mutation request");
@@ -369,7 +370,7 @@ try {
   const renderedMutations = requests.filter((request) => request.method === "POST");
   assert.equal(renderedMutations.length, 6);
   assert.ok(renderedMutations.every((request) => request.csrf === "test-csrf-token"), "all rendered mutations use the cookie-matched CSRF token");
-  await waitFor(() => visibleText("Result: applied"), "server per-item review outcome");
+  await waitFor(() => visibleText("Result: Saved"), "server per-item review outcome");
 
   const payload = acceptedReviewPayload as z.infer<typeof reviewBatchSchema>;
   assert.deepEqual(Object.keys(payload), ["items"]);

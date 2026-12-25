@@ -41,7 +41,7 @@ export function TargetedHeldRefresh({ onStart }: { onStart: () => void }) {
           } catch (error) {
             const pause = error instanceof Error && error.message.startsWith("409:");
             return { enrollmentId, refreshed: false, reviewRecipient: null, subject: null, audit: null,
-              reason: pause ? "Outbound must be paused." : "Could not confirm refresh. Retry to verify the current version." };
+              reason: pause ? "Outreach must be paused to do this." : "This could not be confirmed. Try again." };
           }
         }));
         setResults(previous => [...previous, ...receipts]);
@@ -54,22 +54,22 @@ export function TargetedHeldRefresh({ onStart }: { onStart: () => void }) {
   const verified = results.flatMap(r => r.reviewRecipient ? [r.reviewRecipient] : []);
   const subjects = new Map(results.flatMap(r => r.subject === null ? [] : [[r.enrollmentId, r.subject] as const]));
   return <details className="mt-4 rounded-md border p-3" data-testid="targeted-held-refresh">
-    <summary className="cursor-pointer text-sm font-semibold">Refresh specific held recipients</summary>
-    <p className="mt-2 text-sm text-muted-foreground">Enter up to 50 enrollment IDs to refresh and verify their published email previews. Recipients stay held.</p>
+    <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium md:min-h-9 md:py-2">Update the emails for people on hold</summary>
+    <p className="mt-2 text-sm text-muted-foreground">If the emails changed after someone was prepared, bring them up to date here. They stay on hold.</p>
     <label className="mt-2 block text-sm">
-      Enrollment IDs
+      Enrollment numbers, up to 50
       <Textarea className="mt-1" rows={3} maxLength={560} value={value} disabled={busy} onChange={e => { setValue(e.target.value); setResults([]); }} />
     </label>
-    {!ids && <p role="alert" className="mt-1 text-sm text-destructive">Enter up to 50 unique enrollment IDs, separated by commas or spaces.</p>}
-    <Button className="mt-2" variant="outline" size="sm" disabled={busy || !ids?.length} onClick={() => { if (ids?.length) void refresh(ids); }}>
-      {busy ? "Refreshing held recipients…" : "Refresh and verify"}
+    {!ids && <p role="alert" className="mt-1 text-sm text-destructive">Enter up to 50 different enrollment numbers, separated by commas or spaces.</p>}
+    <Button className="mt-2 min-h-11 md:min-h-9" variant="outline" size="sm" disabled={busy || !ids?.length} onClick={() => { if (ids?.length) void refresh(ids); }}>
+      {busy ? "Updating emails…" : "Update emails"}
     </Button>
     {(busy || results.length > 0) && <p className="mt-2 text-sm" role="status">
-      {results.length} of {ids?.length ?? 0} checked. {verified.length} verified on current copy. {results.filter(r => r.refreshed).length} refreshed.
+      {results.length} of {ids?.length ?? 0} checked. {verified.length} have the current emails. {results.filter(r => r.refreshed).length} updated.
     </p>}
     {results.some(r => r.reason || r.audit === "failed") && <ul className="mt-2 space-y-1 text-sm">
       {results.filter(r => r.reason || r.audit === "failed").map(r => <li key={r.enrollmentId}>
-        Enrollment {r.enrollmentId} — {r.reason ?? "Verified"}{r.audit === "failed" ? " · Audit record unavailable" : ""}
+        Enrollment {r.enrollmentId}: {r.reason ?? "Up to date."}{r.audit === "failed" ? " The activity record could not be written." : ""}
       </li>)}
     </ul>}
     <ReleaseRecipientReview recipients={verified} verifiedSubjects={subjects} />

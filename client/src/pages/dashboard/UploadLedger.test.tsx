@@ -62,20 +62,20 @@ await act(async () => {
   root.render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><UploadLedger /></QueryClientProvider>);
 });
 await waitFor(() => text().includes("Row 2"), "first ledger page");
-assert.ok(text().includes("Original rows") && text().includes("Distinct contacts") && text().includes("Verified links") && text().includes("Current receipts"),
+assert.ok(text().includes("Rows in the file") && text().includes("From this file, each counted once") && text().includes("Linked to a business") && text().includes("Rows checked"),
   "rows, contacts, links and receipts are separate measures");
-assert.ok(text().includes("1 stale · 0 inconsistent"), "stale/inconsistent receipts are separate");
-assert.ok(text().includes("2/2 mailboxes verified") && text().includes("Business only"), "multi-mailbox and business-only rows render");
+assert.ok(text().includes("1 out of date, 0 not matching"), "stale/inconsistent receipts are separate");
+assert.ok(text().includes("2 of 2 email addresses linked to a business") && text().includes("Business only"), "multi-mailbox and business-only rows render");
 assert.ok(text().includes("a1@example.test") && text().includes("b1@example.test"), "every mailbox is listed");
 assert.ok(text().includes("end of upload") === false && text().includes("more remain"));
 const more = [...document.querySelectorAll("button")].find(b => b.textContent?.includes("Load next 25 rows"))!;
 await act(async () => { more.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true })); });
 await waitFor(() => text().includes("Row 3"), "second keyset page");
 assert.ok(requests.some(r => r.includes("after=2")), "next page is requested by keyset cursor");
-assert.ok(text().includes("Stale receipt") || text().includes("Stale receipt".toLowerCase()) || text().includes("Stale Receipt"));
+assert.ok(text().includes("Out of date, checked against older rules"));
 assert.ok(text().includes("end of upload"));
 // Selection is URL state: changing the filter pushes a typed parameter and re-reads with that filter.
-const showSelect = [...document.querySelectorAll("select")].find(el => el.textContent?.includes("Rows without a fulfilled item")) as HTMLSelectElement;
+const showSelect = [...document.querySelectorAll("select")].find(el => el.textContent?.includes("Rows not finished")) as HTMLSelectElement;
 await act(async () => {
   showSelect.value = "unfulfilled";
   showSelect.dispatchEvent(new dom.window.Event("change", { bubbles: true }));

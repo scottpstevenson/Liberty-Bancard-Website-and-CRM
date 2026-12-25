@@ -42,27 +42,27 @@ export function countHeadline(reading: CountReading): string {
 }
 
 export function asOfLabel(asOf: string | null | undefined): string {
-  if (!asOf) return "as-of time not reported";
+  if (!asOf) return "at a time that was not recorded";
   const time = Date.parse(asOf);
-  if (!Number.isFinite(time)) return "as-of time not reported";
+  if (!Number.isFinite(time)) return "at a time that was not recorded";
   return `as of ${new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" }).format(new Date(time))}`;
 }
 
 const COMPLETENESS_TEXT: Record<CountCompleteness, string> = {
-  complete: "Whole population read",
-  partial: "Partial: not every record was read",
-  unknown: "Completeness not reported",
+  complete: "Every record was counted",
+  partial: "Partial: not every record was counted",
+  unknown: "Not reported whether every record was counted",
 };
 
 /** One readable sentence per field, in a fixed order, so every count can be compared on the same terms. */
 export function contractLines(contract: CountContract, availability: CountAvailability = "available"): Array<{ label: string; text: string }> {
   return [
-    { label: "Unit", text: contract.unit },
-    { label: "Scope", text: contract.scope },
+    { label: "Counts", text: contract.unit },
+    { label: "Covers", text: contract.scope },
     { label: "Leaves out", text: contract.exclusions },
     { label: "When", text: `${contract.temporal === "historical" ? "Historical total. " : ""}${asOfLabel(contract.asOf)}` },
-    { label: "Completeness", text: availability === "unavailable" ? "Not read; the source failed or did not answer" : COMPLETENESS_TEXT[contract.completeness] },
-    { label: "Authority", text: contract.authority },
+    { label: "Completeness", text: availability === "unavailable" ? "Not read. The count could not be loaded" : COMPLETENESS_TEXT[contract.completeness] },
+    { label: "Source", text: contract.authority },
   ];
 }
 
@@ -85,38 +85,38 @@ export interface PopulationStage {
  * owner so that the card, its drill-down and its definition cannot drift apart; this list never adds them together.
  */
 export const POPULATION_STAGES: readonly PopulationStage[] = [
-  { key: "discovered", term: "Discovered", unit: "free-discovery candidates",
-    meaning: "A possible business found by free discovery and kept as a candidate, counted by what happened to it (staged, admitted, suppressed, stalled).",
-    notThis: "Not a business, not a linked contact and not a recipient. A business can be found more than once.",
-    authority: "Free-discovery candidate dispositions", owner: { label: "Program Health, candidate pipeline", href: "/dashboard/lead-ops?tab=health" } },
+  { key: "discovered", term: "Found", unit: "possible details",
+    meaning: "A possible email or phone number found by a free lookup and kept for checking.",
+    notThis: "Not a business, not a contact and not someone to email. The same business can be found more than once.",
+    authority: "Free lookup results", owner: { label: "Program health", href: "/dashboard/lead-ops?tab=health" } },
   { key: "linked", term: "Linked", unit: "contacts and businesses",
-    meaning: "A contact independently linked to a business by evidence other than the provider import that brought it in.",
-    notThis: "Not classified, not selected and not validated. Directory and government domains need ownership evidence before they count.",
-    authority: "Canonical enrichment backlog, supported business links", owner: { label: "Canonical Enrichment, backlog funnel", href: "/dashboard/canonical-enrichment?view=backlog" } },
-  { key: "classified", term: "Classified", unit: "businesses",
-    meaning: "A business whose vertical is accepted under the current classification policy.",
-    notThis: "Not a recipient. Classification does not select, validate or release anyone.",
-    authority: "Canonical enrichment backlog, current accepted verticals", owner: { label: "Canonical Enrichment, backlog funnel", href: "/dashboard/canonical-enrichment?view=backlog" } },
-  { key: "selected", term: "Selected", unit: "recipients",
-    meaning: "A recipient chosen by recipient preparation from the classified, linked population.",
-    notThis: "Not validated and not released. Selection is a plan, not a send.",
-    authority: "Recipient preparation", owner: { label: "Canonical Enrichment, backlog funnel", href: "/dashboard/canonical-enrichment?view=backlog" } },
-  { key: "validated", term: "Validated", unit: "recipients",
-    meaning: "A selected recipient whose email has a provider answer inside the validity window. Recipients still waiting for an answer are counted as pending validation.",
-    notThis: "A stale or undated answer is not validation. A validated address is still not permission to send.",
-    authority: "Launch inventory (re-checked on every read)", owner: { label: "Canonical Enrichment, launch inventory", href: "/dashboard/canonical-enrichment?view=backlog" } },
-  { key: "prepared_held", term: "Prepared, held", unit: "recipients",
-    meaning: "A validated recipient that is fully prepared and waiting in a paused membership.",
-    notThis: "Held means not sent. Releasing a held recipient is a separate, capped admin action.",
-    authority: "Launch inventory, ready-held population", owner: { label: "Outbound Readiness, release", href: "/dashboard/outbound-readiness" } },
-  { key: "admitted", term: "Admitted", unit: "free-discovery candidates",
-    meaning: "A discovery candidate admitted to email validation (pending the validation provider).",
-    notThis: "Admitted to validation, not admitted to send, and not the same people as the selected recipients above.",
-    authority: "Free-discovery candidate dispositions", owner: { label: "Program Health, candidate pipeline", href: "/dashboard/lead-ops?tab=health" } },
-  { key: "sent", term: "Sent", unit: "recorded messages",
-    meaning: "A message the platform recorded as sent. Counted per campaign or sequence from its own send records.",
-    notThis: "Not a projection. Sending authority is held until an operator releases recipients, so a held population has sent nothing.",
-    authority: "Campaign and sequence send records", owner: { label: "Campaigns, per-campaign totals", href: "/dashboard/campaigns" } },
+    meaning: "A contact matched to a business by something other than the import that brought it in.",
+    notThis: "Not sorted by industry, not picked and not checked. Directory and government websites need ownership evidence before they count.",
+    authority: "Confirmed business matches", owner: { label: "Enrichment progress", href: "/dashboard/canonical-enrichment?view=backlog" } },
+  { key: "classified", term: "Industry set", unit: "businesses",
+    meaning: "A business whose industry has been accepted under the current rules.",
+    notThis: "Not someone to email. Setting an industry does not pick, check or release anyone.",
+    authority: "Accepted industries", owner: { label: "Enrichment progress", href: "/dashboard/canonical-enrichment?view=backlog" } },
+  { key: "selected", term: "Picked", unit: "people",
+    meaning: "A person picked for outreach from the businesses that are linked and have an industry.",
+    notThis: "Not checked and not released. Being picked is a plan, not a send.",
+    authority: "Outreach preparation", owner: { label: "Enrichment progress", href: "/dashboard/canonical-enrichment?view=backlog" } },
+  { key: "validated", term: "Email checked", unit: "people",
+    meaning: "A picked person whose email address was checked recently enough to rely on. People still waiting for an answer are counted as waiting.",
+    notThis: "An old or undated answer does not count. A checked address is still not permission to send.",
+    authority: "Launch list, checked again each time it is opened", owner: { label: "Enrichment progress, launch list", href: "/dashboard/canonical-enrichment?view=backlog" } },
+  { key: "prepared_held", term: "Ready, on hold", unit: "people",
+    meaning: "A person whose email is checked and who is waiting in a paused sequence.",
+    notThis: "Held means not sent. Releasing people is a separate step for administrators, with a daily limit.",
+    authority: "Launch list, ready and on hold", owner: { label: "Outreach readiness", href: "/dashboard/outbound-readiness" } },
+  { key: "admitted", term: "In line for a check", unit: "possible details",
+    meaning: "A found email address waiting for the email checking service to answer.",
+    notThis: "Waiting for a check, not admitted to send, and not the same people as those picked above.",
+    authority: "Free lookup results", owner: { label: "Program health", href: "/dashboard/lead-ops?tab=health" } },
+  { key: "sent", term: "Sent", unit: "messages",
+    meaning: "A message the CRM recorded as sent, counted per campaign or sequence.",
+    notThis: "Not a forecast. Nothing is sent until an administrator releases people, so a held population has sent nothing.",
+    authority: "Campaign and sequence send records", owner: { label: "Campaigns", href: "/dashboard/campaigns" } },
 ];
 
 /**

@@ -51,11 +51,11 @@ eq(readCount(7, true, contract()).availability, "available", "a finite non-negat
 
 // ── as-of and the contract lines ─────────────────────────────────────────────────────────────────────────────
 ok(/^as of /.test(asOfLabel("2026-11-11T15:04:00.000Z")), "a real time is labelled 'as of'");
-eq(asOfLabel(null), "as-of time not reported", "a missing time is reported as missing");
-eq(asOfLabel("not a time"), "as-of time not reported", "an unparsable time is not invented");
-eq(asOfLabel(undefined), "as-of time not reported", "an undefined time is not invented");
+eq(asOfLabel(null), "at a time that was not recorded", "a missing time is reported as missing");
+eq(asOfLabel("not a time"), "at a time that was not recorded", "an unparsable time is not invented");
+eq(asOfLabel(undefined), "at a time that was not recorded", "an undefined time is not invented");
 const lines = contractLines(contract());
-eq(lines.map(l => l.label), ["Unit", "Scope", "Leaves out", "When", "Completeness", "Authority"], "every count says the same six things in the same order");
+eq(lines.map(l => l.label), ["Counts", "Covers", "Leaves out", "When", "Completeness", "Source"], "every count says the same six things in the same order");
 ok(lines.every(l => l.text.length > 0), "no contract line is empty");
 ok(contractLines(contract({ temporal: "historical" })).find(l => l.label === "When")!.text.startsWith("Historical total."), "a historical total says so before its time");
 ok(!contractLines(contract({ temporal: "current" })).find(l => l.label === "When")!.text.includes("Historical"), "a current total is not called historical");
@@ -100,7 +100,7 @@ ok(disclosureHtml.includes("<details") && !disclosureHtml.includes("<details ope
 const panel = read("client/src/pages/dashboard/LeadOps/ProgramHealthPanel.tsx");
 const at = (needle: string) => { const i = panel.indexOf(needle); assert.ok(i >= 0, `ProgramHealthPanel contains ${needle}`); checks++; return i; };
 const summaryAt = at('data-testid="program-health-summary"');
-const promotionAt = at("Routine SFP Candidate Promotion");
+const promotionAt = at("Move found emails forward");
 const heartbeatAt = at("Per-named-worker heartbeats");
 const historicalAt = at('testId="disclosure-historical-counts"');
 const diagnosticsAt = at('testId="disclosure-provider-diagnostics"');
@@ -112,7 +112,7 @@ ok(historicalBody.includes("Older lead list counts") && historicalBody.includes(
 ok(historicalBody.includes("not the current South Florida population"), "the legacy staging card says it is not the current population");
 ok(historicalBody.includes("temporal") === false && panel.includes('temporal: "historical"'), "legacy figures are marked historical through their contract");
 const diagnosticsBody = panel.slice(diagnosticsAt, paidAt);
-ok(diagnosticsBody.includes("Free Enrichment Scheduler") && diagnosticsBody.includes("CRO-03C Readiness"), "scheduler and provider-gate checks sit behind the diagnostics disclosure");
+ok(diagnosticsBody.includes("Free lookup schedule") && diagnosticsBody.includes("CRO-03C Readiness"), "scheduler and provider-gate checks sit behind the diagnostics disclosure");
 const beforePaid = panel.slice(0, paidAt);
 eq((beforePaid.match(/<NamedDisclosure\b/g) ?? []).length, (beforePaid.match(/<\/NamedDisclosure>/g) ?? []).length, "every disclosure is closed before the provider controls");
 ok(!diagnosticsBody.includes("<PaidProviderControlsPanel"), "the provider emergency stop stays visible and is not hidden in a disclosure");

@@ -51,15 +51,15 @@ export const PAGE_RULES: Readonly<Record<string, PageRule>> = {
   "/dashboard/lead-ops": {
     page: "Lead Operations Center", tabParam: "tab",
     tabs: {
-      businesses: "Businesses", prospects: "Source Prospects", imports: "Imports", staging: "Staging & Promotion", sources: "Sources",
-      census: "Census", intelligence: "Intelligence", quality: "Data Quality", pipeline: "Inbound Operations", sfp: "South Florida Prospecting",
-      "provider-results": "Provider Results", pilot: "Pilot history (read-only)", health: "Enrichment Program Health", canonical: "Canonical Enrichment",
+      businesses: "Businesses", prospects: "Source prospects", imports: "Imports", staging: "Imported leads", sources: "Public records",
+      census: "Qualification check", intelligence: "Intelligence", quality: "Data quality", pipeline: "Inbound Operations", sfp: "South Florida Prospecting",
+      "provider-results": "Paid lookup results", pilot: "Pilot history (read-only)", health: "Enrichment Program Health", canonical: "Enrichment progress",
     },
   },
   "/dashboard/outreach-queue": { page: "Ready for Outreach" },
   "/dashboard/outbound-center": {
     page: "Campaigns", tabParam: "tab",
-    tabs: { command: "Command", campaigns: "Campaigns", release: "Review & release", sequences: "Sequences", governance: "Governance", prospects: "Re-engagement", analytics: "Analytics" },
+    tabs: { command: "Counts", campaigns: "Campaigns", release: "Review & release", sequences: "Sequences", governance: "Approvals", prospects: "Re-engagement", analytics: "Analytics" },
   },
   "/dashboard/finance": {page:"Finance",tabParam:"financialTab",tabs:{revenue:"Revenue",forecasting:"Forecast","terminal-roi":"Terminal ROI"}},
   "/dashboard/reporting": {

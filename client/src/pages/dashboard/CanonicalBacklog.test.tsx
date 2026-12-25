@@ -9,7 +9,7 @@ const jsdomModule = await import(["js", "dom"].join("")) as {
 const dom = new jsdomModule.JSDOM("<!doctype html><html><body><div id=\"root\"></div></body></html>", {
   url: "http://localhost/", pretendToBeVisual: true,
 });
-for (const name of ["window", "document", "navigator", "HTMLElement", "Event", "MouseEvent", "MutationObserver", "Node", "Element"]) {
+for (const name of ["window", "document", "navigator", "HTMLElement", "Event", "MouseEvent", "MutationObserver", "Node", "Element", "CustomEvent", "NodeFilter", "DocumentFragment"]) {
   Object.defineProperty(globalThis, name, { configurable: true, value: name === "window" ? dom.window : dom.window[name] });
 }
 Object.defineProperty(globalThis, "getComputedStyle", { configurable: true, value: dom.window.getComputedStyle.bind(dom.window) });
@@ -27,6 +27,7 @@ let releaseMode: "revoked" | "expired" | "open" | "none" | "fail" | "denied" = "
 const requests: Array<{ method: string; path: string; body?: unknown }> = [];
 let sequenceReleasePending = false;
 let nextBatchCapacity = false;
+let sendState: "paused" | "unpaused" | null = null;
 let backlogDelayMs = 0;
 const rec = (id: string, extra: any = {}) => ({ releaseId: id, releasedAt: "2026-10-10T00:00:00Z", admissionClosesAt: "2026-10-11T00:00:00Z",
   journeyExpiresAt: "2026-10-24T00:00:00Z", admissionClosedAt: null, journeyEndedAt: null, revokedAt: null, enrollmentIds: [1], ...extra });
@@ -35,6 +36,9 @@ globalThis.fetch = (async (input: any, init: any = {}) => {
   requests.push({ method: (init.method ?? "GET").toUpperCase(), path: url.pathname,
     body: typeof init.body === "string" ? JSON.parse(init.body) : undefined });
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  if (url.pathname === "/api/auth/user") return json({ id: "u1", role: "admin", email: "a@example.test" });
+  if (url.pathname === "/api/inbox/send-state" && sendState) return json({ state: sendState, reason: "Paused by an administrator.", source: "database",
+    canSend: false, capability: "pause_observation_only", availability: "available", asOf: "2026-10-28T00:00:00Z" });
   if (url.pathname === "/api/canonical-enrichment/backlog") {
     if (backlogDelayMs) await new Promise(resolve => setTimeout(resolve, backlogDelayMs));
     return json({ message: "enrichment backlog is unavailable; nothing was counted" }, 503);
@@ -87,8 +91,8 @@ await waitFor(() => !!byTest("backlog-unavailable") && !!byTest("launch-inventor
 assert.ok(text().includes("nothing was counted"), "server error text is surfaced");
 await waitFor(() => !!byTest("release-error"), "release read failure shown on its own");
 assert.ok(!byTest("release-state-none"), "a failed release read is never shown as 'no release'");
-assert.ok(![...document.querySelectorAll("button")].some(b => /Preview|Revoke/.test(b.textContent ?? "")), "release mutations are absent until authoritative state loads");
-const retries = [...document.querySelectorAll("button")].filter(b => b.textContent?.trim() === "Retry");
+assert.ok(![...document.querySelectorAll("button")].some(b => /Preview batch|Preview the next|Revoke/.test(b.textContent ?? "")), "release mutations are absent until authoritative state loads");
+const retries = [...document.querySelectorAll("button")].filter(b => b.textContent?.trim() === "Try again");
 assert.ok(retries.length >= 1, "release has its own Retry");
 await act(async () => root.unmount());
 
@@ -111,7 +115,7 @@ releaseMode = "denied";
 root = await mount();
 await waitFor(() => !!byTest("release-denied"), "denied state");
 assert.ok(!byTest("release-error"), "denied is not the unavailable state");
-assert.ok(!byTest("release-denied")!.textContent!.includes("Retry"), "denied has no Retry");
+assert.ok(!byTest("release-denied")!.textContent!.includes("Try again"), "denied has no Retry");
 await act(async () => root.unmount());
 
 assert.ok(requests.every(r => r.method === "GET"), "viewing never issues a mutation");
@@ -123,10 +127,13 @@ releaseMode = "none";
 root = await mount();
 await waitFor(() => !!byTest("release-state-none"), "none state before preview");
 const buttonByText = (label: string) => [...document.querySelectorAll("button")].find(b => b.textContent?.trim().startsWith(label)) as HTMLButtonElement | undefined;
-await act(async () => { buttonByText("Preview")!.click(); });
-await waitFor(() => !!buttonByText("Release 2 recipients"), "preview enables release");
+await act(async () => { buttonByText("Preview batch")!.click(); });
+await waitFor(() => !!buttonByText("Release 2 people"), "preview enables release");
 assert.ok(!byTest("release-replayed"), "no replay notice before executing");
-await act(async () => { buttonByText("Release 2 recipients")!.click(); });
+await act(async () => { buttonByText("Release 2 people")!.click(); });
+await waitFor(() => !!byTest("dialog-release"), "releasing asks first");
+assert.ok(!requests.some(r => r.path.endsWith("/release/execute")), "nothing is released before the confirmation");
+await act(async () => { (byTest("dialog-release-confirm") as HTMLButtonElement).click(); });
 await waitFor(() => !!byTest("release-replayed"), "replay state after execute");
 assert.ok(byTest("release-replayed")!.textContent!.includes("No new release was created"), "replay copy");
 assert.ok(requests.some(r => r.method === "POST" && r.path.endsWith("/release/execute")), "execute was requested");
@@ -134,8 +141,21 @@ await act(async () => root.unmount());
 
 releaseMode = "open";
 sequenceReleasePending = true;
+// While outreach is paused, or its state cannot be read, sending cannot be started and the reason is on screen.
 root = await mount();
-await waitFor(() => !!buttonByText("Start sending"), "pending sequence queue approval");
+await waitFor(() => !!buttonByText("Start sending"), "pending sequence queue approval while the pause state is unreadable");
+assert.ok(buttonByText("Start sending")!.disabled, "an unreadable pause state keeps sending off");
+await act(async () => root.unmount());
+sendState = "paused";
+root = await mount();
+await waitFor(() => text().includes("Paused by an administrator."), "the pause reason is shown");
+assert.ok(buttonByText("Start sending")!.disabled, "sending cannot start while outreach is paused");
+await act(async () => { buttonByText("Start sending")!.click(); });
+assert.ok(!requests.some(r => r.path.endsWith("/release-approval")), "a paused click sends no approval");
+await act(async () => root.unmount());
+sendState = "unpaused";
+root = await mount();
+await waitFor(() => !!buttonByText("Start sending") && !buttonByText("Start sending")!.disabled, "pending sequence queue approval");
 await act(async () => { buttonByText("Start sending")!.click(); });
 await waitFor(() => !buttonByText("Start sending"), "queue approval readback");
 assert.deepEqual(requests.filter(r => r.path.endsWith("/release-approval")), [
@@ -157,15 +177,15 @@ await act(async () => root.unmount());
     return out;
   };
   const current = await render({ ...base, staged: { examined: 12, pages: 1, created: 3, linkedExisting: 4, alreadyLinked: 0, held: 2, failed: 0 } });
-  assert.ok(current.includes("12 examined") && current.includes("7 linked") && current.includes("2 held") && current.includes("0 failed") && !current.includes("NaN"), `current run: ${current}`);
+  assert.ok(current.includes("12 examined") && current.includes("7 linked") && current.includes("2 on hold") && current.includes("0 failed") && !current.includes("NaN"), `current run: ${current}`);
   const older = await render({ ...base, schemaVersion: undefined, staged: { examined: 12, created: 3, linkedExisting: 4, failed: 0 }, prepared: null });
-  assert.ok(older.includes("Unavailable for this older run held") && !older.includes("NaN"), `older run: ${older}`);
+  assert.ok(older.includes("not recorded for this older run on hold") && !older.includes("NaN"), `older run: ${older}`);
   assert.ok(older.includes("12 examined") && older.includes("0 failed"), "valid older counters still shown, including a real zero");
   const malformed = await render({ ...base, staged: { examined: "x", created: Infinity, linkedExisting: null, held: -1, failed: NaN }, preparationPasses: null });
-  assert.ok(!malformed.includes("NaN") && !malformed.includes("Infinity") && malformed.includes("Unavailable for this older run"), `malformed run: ${malformed}`);
-  assert.ok(!/ 0 held/.test(malformed), "an unreadable counter is never shown as zero");
+  assert.ok(!malformed.includes("NaN") && !malformed.includes("Infinity") && malformed.includes("not recorded for this older run"), `malformed run: ${malformed}`);
+  assert.ok(!/ 0 on hold/.test(malformed), "an unreadable counter is never shown as zero");
   const notStaged = await render({ ...base, staged: null });
-  assert.ok(notStaged.includes("Staged emails were not processed in that pass."), "null staged means not processed");
+  assert.ok(notStaged.includes("Found emails were not part of that run."), "null staged means not processed");
 }
 // 6. The backlog aggregate changing state never restarts the launch inventory read. The inventory fails while the backlog
 //    is still loading; when the backlog then fails (loading -> error, a different layout), the failed inventory read is
@@ -186,7 +206,7 @@ await act(async () => root.unmount());
     "the same inventory notice element stays mounted across the backlog loading -> error change");
   assert.equal(requests.filter(r => r.path === "/api/canonical-enrichment/release").length, 1, "the release read is not restarted either");
   const retryInventory = [...document.querySelectorAll('[data-testid="launch-inventory-unavailable"] button')]
-    .find(b => /Retry/.test(b.textContent ?? "")) as HTMLButtonElement | undefined;
+    .find(b => /Try again/.test(b.textContent ?? "")) as HTMLButtonElement | undefined;
   assert.ok(retryInventory, "the inventory failure offers its own Retry");
   await act(async () => { retryInventory!.click(); });
   await waitFor(() => inventoryRequests() === 2, "an explicit Retry sends exactly one more inventory request");
@@ -200,11 +220,11 @@ requests.length = 0;
 releaseMode = "open";
 nextBatchCapacity = true;
 root = await mount();
-await waitFor(() => !!buttonByText("Preview next 200 recipients"), "a full batch is available with follow-ups already due");
+await waitFor(() => !!buttonByText("Preview the next 200 people"), "a full batch is available with follow-ups already due");
 assert.match(text(), /Follow-ups due in the next 24 hours196/);
-assert.ok(!buttonByText("Release 200 new recipients"), "sending requires preview");
-await act(async () => { buttonByText("Preview next 200 recipients")!.click(); });
-await waitFor(() => !!buttonByText("Release 200 new recipients"), "preview keeps the new batch available for approval");
+assert.ok(!buttonByText("Release 200 new people"), "sending requires preview");
+await act(async () => { buttonByText("Preview the next 200 people")!.click(); });
+await waitFor(() => !!buttonByText("Release 200 new people"), "preview keeps the new batch available for approval");
 assert.deepEqual(requests.find(r => r.path.endsWith("/release/preview"))?.body,
   { limit: 200, expiresInHours: 24, additionalBatch: true });
 assert.ok(!requests.some(r => r.path.endsWith("/release/execute")), "preview does not release recipients");

@@ -102,8 +102,8 @@ try {
     browser = await privateStage3Browser(h.base, h.sessions.get(role)!.cookie, h.originalFetch, shots);
     await browser.navigate("/dashboard/canonical-enrichment");
     await browser.waitFor(/Backlog/);
-    await browser.evaluate(`(()=>{const b=[...document.querySelectorAll('nav[aria-label="Canonical enrichment views"] button')].find(x=>/Backlog/.test(x.textContent));b.click();return true})()`);
-    await browser.waitFor(/Launch inventory/);
+    await browser.evaluate(`(()=>{const b=[...document.querySelectorAll('nav[aria-label="Enrichment views"] button')].find(x=>/Backlog/.test(x.textContent));b.click();return true})()`);
+    await browser.waitFor(/Who is ready/);
   };
   const clickText = async (re: string) => {
     for (let i = 0; i < 100; i++) {
@@ -127,22 +127,22 @@ try {
   // ── Admin: inventory and an empty release panel ────────────────────────────
   await open("admin");
   const page1 = await browser!.text();
-  check(/ready, held/i.test(page1) && /3 of 3 pass every check now/.test(page1.replace(/\s+/g, " ")), "Inventory shows three recipients passing every check");
-  check(/pending validation/i.test(page1) && /before anything can send/i.test(page1), "Inventory shows pending validation and the pre-send blockers");
+  check(/ready, on hold/i.test(page1) && /3 of 3 pass every check/.test(page1.replace(/\s+/g, " ")), "Inventory shows three recipients passing every check");
+  check(/email check waiting/i.test(page1) && /before anything can send/i.test(page1), "Inventory shows pending validation and the pre-send blockers");
   check(/Miami-Dade/.test(page1) && /Automotive/.test(page1), "County and vertical breakdown is rendered");
   await waitPanel(/no release yet/);
   const p0 = await panelText();
-  check(/Sender capacity today: 2 new contacts can be released/.test(p0), "Panel shows the two available new-contact slots");
-  check(/Journey period: none/.test(p0) && /days for count-based releases/.test(p0), "Journey period is shown separately from the admission window");
+  check(/Room today: 2 new contacts\./.test(p0), "Panel shows the two available new-contact slots");
+  check(/New people can start: no release yet/.test(p0) && /Emails run for: \d+ days$/m.test(p0), "Journey period is shown separately from the admission window");
   check(/Follow-ups due in the next 24 hours/.test(p0) && /Room for new contacts today/.test(p0), "Panel shows queued follow-ups separately from new-contact capacity");
   const { getPauseState } = await import("../../server/services/outbound-pause-authority");
   const pauseBeforeRelease = (await getPauseState()).state;
   await shot("01-admin-no-release");
 
   // ── Preview → execute through the UI ───────────────────────────────────────
-  await clickText("^Preview$");
-  await waitPanel(/2 selected of 3 primary candidates/);
-  check(/room for 2 new contacts today/.test(await panelText()), "Preview shows the remaining new-contact allowance");
+  await clickText("^Preview batch$");
+  await waitPanel(/2 selected of 3 who pass/);
+  check(/Room for 2 new contacts today/.test(await panelText()), "Preview shows the remaining new-contact allowance");
   const preview = (await h.request("admin", "POST", "/api/canonical-enrichment/release/preview", { limit: 50 })).body;
   check(preview.reviewRecipients?.length === 2 && preview.reviewRecipients.every((r: any) => r.name === "Maria Lopez" && r.email && r.sequence === prefix),
     "The roster exposes the selected contact, exact address and sequence to an administrator");
@@ -172,11 +172,12 @@ try {
   check(/Draft for review/.test(await browser!.text()), "The recipient preview labels the premium copy as a draft");
   await browser!.evaluate(`document.querySelector('[role="dialog"] button:has(.sr-only)').click()`);
   await shot("02-admin-preview");
-  await clickText("^Release 2 recipients$");
-  await waitPanel(/open until/);
+  await clickText("^Release 2 people$");
+  await clickText("^Release$");
+  await waitPanel(/New people can start: until/);
   const p1 = await panelText();
-  check(/Journey period: ends/.test(p1) && /Journeys: .*In progress: 2/.test(p1), "After release: window open, journey period running, two journeys in progress");
-  check(/Revoke and re-hold/.test(p1) && !await browser!.evaluate(`[...document.querySelectorAll('[data-testid="release-panel"] button')].some(button => button.textContent.trim() === "Preview")`), "The initial release action closes while the window is open");
+  check(/Emails run for: \d+ days, until/.test(p1) && /People in a release: .*In progress: 2/.test(p1), "After release: window open, journey period running, two journeys in progress");
+  check(/Revoke release/.test(p1) && !await browser!.evaluate(`[...document.querySelectorAll('[data-testid="release-panel"] button')].some(button => button.textContent.trim() === "Preview batch")`), "The initial release action closes while the window is open");
   const rows1 = (await pool.query(`SELECT status FROM sequence_enrollments WHERE id=ANY($1::int[]) ORDER BY id`, [enrollmentIds])).rows.map(r => r.status);
   check(rows1.filter(s => s === "active").length === 2 && rows1.filter(s => s === "paused").length === 1, "Database agrees: two admitted, one still held");
   check((await pool.query(`SELECT status FROM follow_up_sequences WHERE id=$1`, [sequenceId])).rows[0].status === "paused", "The sequence stays paused");
@@ -197,34 +198,36 @@ try {
   await browser!.navigate("/dashboard/canonical-enrichment");
   await browser!.waitFor(/Backlog/);
   await browser!.evaluate(`(()=>{[...document.querySelectorAll('nav button')].find(x=>/Backlog/.test(x.textContent)).click();return true})()`);
-  await waitPanel(/Delivery outcome unknown/);
+  await waitPanel(/Not known if it was delivered/);
   const p2 = await panelText();
-  check(/Repeated send failures/.test(p2) && /Confirmed delivered/.test(p2) && /Confirmed not delivered/.test(p2) && /Resume/.test(p2),
+  check(/Failed to send several times/.test(p2) && /It was delivered/.test(p2) && /It was not delivered/.test(p2) && /Resume/.test(p2),
     "Uncertain delivery needs an explicit decision; repeated failures offer Resume");
   await shot("04-admin-holds");
-  await clickText("^Confirmed not delivered$");
-  await waitPanel(/^(?![\s\S]*Delivery outcome unknown)[\s\S]*Repeated send failures/);
+  await clickText("^It was not delivered$");
+  await waitPanel(/^(?![\s\S]*Not known if it was delivered)[\s\S]*Failed to send several times/);
   check(true, "Resolving the uncertain delivery removes its hold in the UI");
   await clickText("^Resume$");
-  await waitPanel(/^(?![\s\S]*Repeated send failures)/);
+  await waitPanel(/^(?![\s\S]*Failed to send several times)/);
   const metas = (await pool.query(`SELECT metadata->'canonicalRelease'->>'hold' hold, status FROM sequence_enrollments WHERE id=ANY($1::int[])`, [[releasedIds[0], releasedIds[1]]])).rows;
   check(metas.every(m => !m.hold), "Both holds are cleared in the database by the operator decision");
 
   // ── Revoke through the UI ──────────────────────────────────────────────────
-  await clickText("^Revoke and re-hold$");
-  await waitPanel(/closed \(revoked\)/);
+  await clickText("^Revoke release$");
+  await browser!.evaluate(`document.querySelector('[data-testid="dialog-revoke-release-confirm"]').click()`);
+  await waitPanel(/New people can start: no, the release was revoked/);
   const p3 = await panelText();
-  check(/closed \(revoked\)/.test(p3) && /Journey period: revoked/.test(p3), "Revoked state is shown for both periods");
-  check(/Preview/.test(p3), "A new release can be previewed after revoke");
+  check(/New people can start: no, the release was revoked/.test(p3) && /Emails run for: \d+ days, now revoked/.test(p3), "Revoked state is shown for both periods");
+  check(/Preview batch/.test(p3), "A new release can be previewed after revoke");
   const after = (await pool.query(`SELECT status, metadata->'canonicalRelease'->>'endedReason' r FROM sequence_enrollments WHERE id=ANY($1::int[])`, [enrollmentIds])).rows;
   check(after.every(r => r.status === "paused"), "Every membership is paused again after revoke");
   await shot("05-admin-revoked");
 
   // ── Expired: a later release whose admission window and journey have lapsed ─
-  await clickText("^Preview$");
+  await clickText("^Preview batch$");
   await waitPanel(/selected of/);
-  await clickText("^Release \\d+ recipient");
-  await waitPanel(/open until/);
+  await clickText("^Release \\d+ pe(rson|ople)$");
+  await clickText("^Release$");
+  await waitPanel(/New people can start: until/);
   const control = (await pool.query("SELECT value FROM system_settings WHERE key=$1", [release.CANONICAL_RELEASE_CONTROL_KEY])).rows[0].value;
   const latest = control.releases[control.releases.length - 1];
   latest.admissionClosesAt = new Date(Date.now() - 3_600_000).toISOString();
@@ -234,10 +237,10 @@ try {
   await browser!.navigate("/dashboard/canonical-enrichment");
   await browser!.waitFor(/Backlog/);
   await browser!.evaluate(`(()=>{[...document.querySelectorAll('nav button')].find(x=>/Backlog/.test(x.textContent)).click();return true})()`);
-  await waitPanel(/Admission window: closed/);
+  await waitPanel(/New people can start: no, the release is closed/);
   const p4 = await panelText();
-  check(/Journey period: ended/.test(p4) && !/Revoke and re-hold/.test(p4), "Expired state: both periods shown as ended; nothing left to revoke");
-  check(/Preview/.test(p4), "A fresh release is offered once the old one has expired");
+  check(/Emails run for: \d+ days, ended/.test(p4) && !/Revoke release/.test(p4), "Expired state: both periods shown as ended; nothing left to revoke");
+  check(/Preview batch/.test(p4), "A fresh release is offered once the old one has expired");
   await shot("06-admin-expired");
 
   // ── Error and loading states ───────────────────────────────────────────────
@@ -245,9 +248,9 @@ try {
   await browser!.navigate("/dashboard/canonical-enrichment");
   await browser!.waitFor(/Backlog/);
   await browser!.evaluate(`(()=>{[...document.querySelectorAll('nav button')].find(x=>/Backlog/.test(x.textContent)).click();return true})()`);
-  await waitPanel(/could not be read\. Nothing is shown as released/);
-  check(!/open until|Revoke and re-hold/.test(await panelText()) &&
-    !await browser!.evaluate(`[...document.querySelectorAll('[data-testid="release-panel"] button')].some(button => button.textContent.trim() === "Preview")`),
+  await waitPanel(/release status could not be loaded/);
+  check(!/New people can start: until|Revoke release/.test(await panelText()) &&
+    !await browser!.evaluate(`[...document.querySelectorAll('[data-testid="release-panel"] button')].some(button => button.textContent.trim() === "Preview batch")`),
     "A failed release read shows an error and no release controls");
   await shot("07-admin-release-error");
   browser!.failRead(null);
@@ -255,16 +258,16 @@ try {
   await browser!.navigate("/dashboard/canonical-enrichment");
   await browser!.waitFor(/Backlog/);
   await browser!.evaluate(`(()=>{[...document.querySelectorAll('nav button')].find(x=>/Backlog/.test(x.textContent)).click();return true})()`);
-  await waitPanel(/Reading release state/);
+  await waitPanel(/Loading the release status/);
   await shot("08-admin-release-loading");
   check(true, "Loading state is shown while the release state is read");
-  await waitPanel(/Admission window/);
+  await waitPanel(/New people can start/);
   browser!.delayRead(null);
 
   // ── Role enforcement ───────────────────────────────────────────────────────
   await open("manager");
   const mgr = await browser!.text();
-  check(/Launch inventory/.test(mgr), "A manager can read the launch inventory");
+  check(/Who is ready/.test(mgr), "A manager can read the launch inventory");
   check(!(await browser!.evaluate(`!!document.querySelector('[data-testid="release-panel"]')`)), "A manager sees no release controls");
   await shot("09-manager-read-only");
   for (const [method, p] of [["POST", "/api/canonical-enrichment/release/preview"], ["POST", "/api/canonical-enrichment/release/execute"], ["POST", "/api/canonical-enrichment/release/message-preview"],
