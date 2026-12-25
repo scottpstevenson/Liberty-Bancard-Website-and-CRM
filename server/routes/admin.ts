@@ -6823,7 +6823,11 @@ export function registerAdminRoutes(app: Express) {
       const reason = typeof body.reason === "string" ? body.reason.trim().slice(0, 500) : "";
       if (!reason) return res.status(400).json({ message: "reason is required" });
       const { parseContactPageStageGate, SERPER_CONTACT_PAGE_SETTING_KEY } = await import("../services/serper-contact-page-stage");
-      const value = body.enabled === false ? { enabled: false } : { enabled: true, perRunRequests: body.perRunRequests };
+      if (body.nationwide !== undefined && typeof body.nationwide !== "boolean") {
+        return res.status(400).json({ message: "nationwide must be true or false" });
+      }
+      const value = body.enabled === false ? { enabled: false }
+        : { enabled: true, perRunRequests: body.perRunRequests, nationwide: body.nationwide === true };
       if (value.enabled && !parseContactPageStageGate(value).enabled) {
         return res.status(400).json({ message: "perRunRequests must be a positive integer" });
       }
@@ -6835,6 +6839,41 @@ export function registerAdminRoutes(app: Express) {
         userId: (req.user as any)?.id ?? null, details: { before, after: value, reason },
       });
       res.json({ gate: parseContactPageStageGate(value), stored: value });
+    } catch (err: any) {
+      serverError(res, err);
+    }
+  });
+
+  // Free website email check: a read-only count of eligible sites and expected work, and the setting that opens the tick.
+  app.get("/api/admin/free-website-email-check", isDashboardUser, requireRole('admin'), async (_req, res) => {
+    try {
+      const { readWebsiteEmailCheckOverview } = await import("../services/free-discovery/website-email-check");
+      res.json(await readWebsiteEmailCheckOverview());
+    } catch (err: any) {
+      serverError(res, err);
+    }
+  });
+
+  app.put("/api/admin/free-website-email-check", isDashboardUser, requireRole('admin'), async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const reason = typeof body.reason === "string" ? body.reason.trim().slice(0, 500) : "";
+      if (!reason) return res.status(400).json({ message: "reason is required" });
+      if (typeof body.enabled !== "boolean") return res.status(400).json({ message: "enabled must be true or false" });
+      const { MAX_PER_RUN, WEBSITE_EMAIL_CHECK_SETTING_KEY, parseWebsiteEmailCheckGate } =
+        await import("../services/free-discovery/website-email-check");
+      const value = body.enabled ? { enabled: true, perRun: body.perRun } : { enabled: false };
+      if (body.enabled && (!parseWebsiteEmailCheckGate(value).enabled || Number(body.perRun) > MAX_PER_RUN)) {
+        return res.status(400).json({ message: `perRun must be a whole number from 1 to ${MAX_PER_RUN}` });
+      }
+      const before = ((await db.execute(sql`SELECT value FROM system_settings WHERE key=${WEBSITE_EMAIL_CHECK_SETTING_KEY}`)) as any).rows?.[0]?.value ?? null;
+      await db.execute(sql`INSERT INTO system_settings (key,value,updated_at) VALUES (${WEBSITE_EMAIL_CHECK_SETTING_KEY},${JSON.stringify(value)}::jsonb,NOW())
+        ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=NOW()`);
+      await storage.createAuditLog({
+        action: "free_website_email_check_gate_updated", entityType: "system_setting",
+        userId: (req.user as any)?.id ?? null, details: { before, after: value, reason },
+      });
+      res.json({ gate: parseWebsiteEmailCheckGate(value), stored: value });
     } catch (err: any) {
       serverError(res, err);
     }

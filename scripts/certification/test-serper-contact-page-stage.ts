@@ -27,7 +27,7 @@ const lookups = async (businessId: number) => (await pool.query(
 
 interface Script { search?: any; pages?: Record<string, { html?: string; ok?: boolean; unreachable?: boolean }>; delayMs?: number }
 function deps(script: Script, calls: { search: any[]; pages: string[] }, targets: Array<{ businessId: number; domain: string }> = [],
-  gate = { enabled: true, perRunRequests: 10 }) {
+  gate: import("../../server/services/serper-contact-page-stage").ContactPageStageGate = { enabled: true, perRunRequests: 10, nationwide: false }) {
   return {
     search: async (payload: object) => {
       calls.search.push(payload);
@@ -53,11 +53,13 @@ try {
   check(!stage.parseContactPageStageGate(undefined).enabled && !stage.parseContactPageStageGate({ enabled: true }).enabled
     && !stage.parseContactPageStageGate({ enabled: true, perRunRequests: 0 }).enabled
     && stage.parseContactPageStageGate({ enabled: true, perRunRequests: 3 }).perRunRequests === 3, "Gate parser fails closed");
+  check(!stage.parseContactPageStageGate({ enabled: true, perRunRequests: 3 }).nationwide && !stage.parseContactPageStageGate({ nationwide: true }).enabled
+    && stage.parseContactPageStageGate({ enabled: true, perRunRequests: 3, nationwide: true }).nationwide, "Nationwide selection must be asked for");
   const closedCalls = fresh();
-  const closed = await stage.runSerperContactPageStage({}, deps({}, closedCalls, [], { enabled: false, perRunRequests: 0 }));
+  const closed = await stage.runSerperContactPageStage({}, deps({}, closedCalls, [], { enabled: false, perRunRequests: 0, nationwide: false }));
   check(!closed.ran && closed.reason === "stage_closed" && closedCalls.search.length === 0, "Closed stage makes no provider request");
 
-  // Staged role inbox from a first-party result page; third-party and named addresses excluded.
+  // Addresses on a first-party result page are staged with their type and page; other domains are excluded.
   const a = await business("a");
   const contactUrl = `https://${a.domain}/contact-us`;
   const callsA = fresh();
@@ -68,8 +70,8 @@ try {
     ] }),
     pages: { [contactUrl]: { html: `<a href="mailto:info@${a.domain}">x</a> john.smith@${a.domain} help@vendor-agency${nonce}.test` } },
   }, callsA));
-  check(resA.outcome === "candidate_staged" && resA.stagedCandidates === 1 && resA.requestSent && resA.reportedCredits === 1,
-    `Role inbox staged: ${JSON.stringify(resA)}`);
+  check(resA.outcome === "candidate_staged" && resA.stagedCandidates === 2 && resA.requestSent && resA.reportedCredits === 1,
+    `Business inbox and named address staged: ${JSON.stringify(resA)}`);
   check(callsA.search.length === 1 && callsA.pages.length === 1 && callsA.pages[0] === contactUrl, "One request; only the business's own result page is read");
   const [rowA] = await lookups(a.businessId);
   check(rowA.status === "completed" && rowA.requests_used === 1 && rowA.reported_credits === 1 && rowA.query_text.includes(`site:${a.domain}`)
@@ -80,9 +82,11 @@ try {
   check(rowA.returned_fields.includes("organic.link") && rowA.returned_fields.includes("response.credits"), "Returned field names retained");
   check(!JSON.stringify(rowA).includes("bob@") && !JSON.stringify(rowA).includes("info@"), "No addresses or snippets stored on the attempt");
   check(rowA.pages_read.length === 1 && rowA.pages_read[0].url === contactUrl, "Pages read retained");
-  const cand = (await pool.query(`SELECT business_id,domain,source,attribution_scope,subject_type,disposition FROM free_discovery_candidates
-    WHERE id = ANY(SELECT jsonb_array_elements_text($1::jsonb)::uuid)`, [JSON.stringify(rowA.candidate_ids)])).rows;
-  check(cand.length === 1 && Number(cand[0].business_id) === a.businessId && cand[0].domain === a.domain && cand[0].source === "first_party_contact_page"
+  const cand = (await pool.query(`SELECT business_id,domain,source,attribution_scope,subject_type,disposition,email_kind,evidence_kind,source_url FROM free_discovery_candidates
+    WHERE id = ANY(SELECT jsonb_array_elements_text($1::jsonb)::uuid) ORDER BY email_kind`, [JSON.stringify(rowA.candidate_ids)])).rows;
+  check(cand.length === 2 && cand[0].email_kind === "business_inbox" && cand[0].evidence_kind === "mailto" && cand[1].email_kind === "named_person"
+    && cand.every(x => x.source_url === contactUrl), "Each address carries its label and source page");
+  check( Number(cand[0].business_id) === a.businessId && cand[0].domain === a.domain && cand[0].source === "first_party_contact_page"
     && cand[0].attribution_scope === "role" && cand[0].subject_type === "business" && cand[0].disposition === "staged",
     "Staged as ordinary first-party business role evidence");
   check((await pool.query(`SELECT count(*)::int n FROM contacts WHERE business_id=$1`, [a.businessId])).rows[0].n === 0, "Stage creates no contact");
@@ -98,13 +102,25 @@ try {
   check(!(await selectable()), "Restoring the domain restores the memory");
   await pool.query(`UPDATE serper_contact_page_lookups SET rule_version=0 WHERE business_id=$1`, [a.businessId]);
   check(await selectable(), "A different rule version reopens the business");
-  await pool.query(`UPDATE serper_contact_page_lookups SET rule_version=$2, expires_at=now()-interval '1 minute' WHERE business_id=$1`,
+  await pool.query(`UPDATE serper_contact_page_lookups SET rule_version=1 WHERE business_id=$1`, [a.businessId]);
+  check(!(await selectable()), "A lookup already paid for under the first rules is not bought again");
+  await pool.query(`UPDATE serper_contact_page_lookups SET rule_version=$2, expires_at=now()-interval '400 days' WHERE business_id=$1`,
     [a.businessId, stage.SERPER_CONTACT_PAGE_RULE_VERSION]);
-  check(await selectable(), "An expired outcome reopens the business");
+  check(!(await selectable()), "Time alone never reopens a finished lookup");
+  await pool.query(`UPDATE serper_contact_page_lookups SET outcome_class='pages_unreadable', expires_at=now()+interval '1 day' WHERE business_id=$1`, [a.businessId]);
+  check(!(await selectable()), "A temporary failure waits");
+  await pool.query(`UPDATE serper_contact_page_lookups SET expires_at=now()-interval '1 minute' WHERE business_id=$1`, [a.businessId]);
+  check(await selectable(), "…and is then retried");
+  await pool.query(`INSERT INTO serper_contact_page_lookups (business_id,operation_key,domain,input_fingerprint,rule_version,status,claim_token,claim_expires_at,outcome_class,completed_at,expires_at)
+    SELECT business_id, operation_key||':x'||g, domain, input_fingerprint, rule_version, 'provider_failure', gen_random_uuid(), now(), 'provider_failure', now(), now()-interval '1 minute'
+      FROM serper_contact_page_lookups, generate_series(2,${stage.MAX_TEMPORARY_ATTEMPTS}) g WHERE business_id=$1`, [a.businessId]);
+  check(!(await selectable()), "Retries are finite");
+  await pool.query(`DELETE FROM serper_contact_page_lookups WHERE business_id=$1 AND operation_key LIKE '%:x%'`, [a.businessId]);
+  await pool.query(`UPDATE serper_contact_page_lookups SET outcome_class='candidate_staged' WHERE business_id=$1`, [a.businessId]);
   const again = fresh();
   const resA2 = await stage.runContactPageStageForBusiness(a, deps({ search: ok({ organic: [] }) }, again));
   check(resA2.outcome === "no_result" && (await lookups(a.businessId)).length === 2
-    && new Set((await lookups(a.businessId)).map(r => r.operation_key)).size === 2, "Re-attempt after expiry gets a new operation identity");
+    && new Set((await lookups(a.businessId)).map(r => r.operation_key)).size === 2, "Another attempt gets a new operation identity");
 
   // Negative outcomes.
   const b = await business("b");
@@ -127,7 +143,7 @@ try {
   const e = await business("e");
   const eUrl = `https://${e.domain}/team`;
   const resE = await stage.runContactPageStageForBusiness(e, deps({ search: ok({ organic: [{ link: eUrl, position: 1 }] }), pages: { [eUrl]: { html: `<a href="mailto:jane.doe@${e.domain}">Jane</a>` } } }, fresh()));
-  check(resE.outcome === "no_role_email" && resE.stagedCandidates === 0, "A named address is never staged as business evidence");
+  check(resE.outcome === "candidate_staged" && resE.stagedCandidates === 1, "A person's address published on the business's own site is kept");
 
   const f = await business("f");
   const fUrl = `https://${f.domain}/contact`;
@@ -169,7 +185,7 @@ try {
   // Per-run budget and consecutive failure stop.
   const t1 = await business("t1"), t2 = await business("t2"), t3 = await business("t3"), t4 = await business("t4");
   const callsR = fresh();
-  const run = await stage.runSerperContactPageStage({}, deps({ search: ok({ credits: 1, organic: [] }) }, callsR, [t1, t2, t3, t4], { enabled: true, perRunRequests: 2 }));
+  const run = await stage.runSerperContactPageStage({}, deps({ search: ok({ credits: 1, organic: [] }) }, callsR, [t1, t2, t3, t4], { enabled: true, perRunRequests: 2, nationwide: false }));
   check(run.ran && run.requests === 2 && run.examined === 2 && run.stoppedBy === "per_run_requests" && run.reportedCredits === 2 && callsR.search.length === 2,
     `Per-run request limit holds: ${JSON.stringify(run)}`);
   const u1 = await business("u1"), u2 = await business("u2"), u3 = await business("u3"), u4 = await business("u4");
@@ -180,14 +196,29 @@ try {
   const program = (await pool.query(`SELECT 1 FROM sfp_programs WHERE is_active AND taxonomy_version=2 LIMIT 1`)).rows[0];
   if (!program) await pool.query(`INSERT INTO sfp_programs (name,county_fips,vertical_ids,is_active,taxonomy_version,created_by)
     VALUES($1,ARRAY['12086'],ARRAY['dental'],true,2,'cert')`, [`scp-${nonce}`]);
+  const { WEBSITE_EMAIL_CHECK_RULE_VERSION } = await import("../../server/services/sdr/published-email-policy");
   const { selectBusinessesAfterFreeEmailSearch } = await import("../../server/services/canonical-enrichment-backlog");
   const picked = await selectBusinessesAfterFreeEmailSearch({ limit: 5, extraWhere: stage.contactPageMemoryExclusion });
   check(Array.isArray(picked) && !picked.some(x => x.businessId === a.businessId), "Real selector runs; unclassified fixtures are not selected");
 
+  // Nationwide: any state and industry, but only after the free check of the site finished with nothing.
+  const far = await business("far"), unread = await business("unread"), offIn = await business("offin");
+  await pool.query(`UPDATE businesses SET state='WY', city='Casper' WHERE id=ANY($1)`, [[far.businessId, unread.businessId, offIn.businessId]]);
+  for (const [t, outcome] of [[far, "no_email"], [offIn, "emails_found"]] as const) await pool.query(`INSERT INTO website_email_checks
+    (business_id,domain,rule_version,status,outcome,attempts,completed_at) VALUES($1,$2,$3,'completed',$4,1,now())`, [t.businessId, t.domain, WEBSITE_EMAIL_CHECK_RULE_VERSION, outcome]);
+  const nationwide = async () => (await selectBusinessesAfterFreeEmailSearch({ limit: 50, nationwide: true, extraWhere: stage.contactPageMemoryExclusion })).map(x => x.businessId);
+  const wide = await nationwide();
+  check(wide.includes(far.businessId) && !wide.includes(unread.businessId) && !wide.includes(offIn.businessId), "Nationwide selection follows the free check");
+  await stage.runContactPageStageForBusiness(far, deps({ search: ok({ organic: [] }) }, fresh()));
+  check(!(await nationwide()).includes(far.businessId), "Nationwide selection respects lookup memory");
+  const asked: any[] = [];
+  await stage.runSerperContactPageStage({}, { ...deps({}, fresh(), [], { enabled: true, perRunRequests: 1, nationwide: true }), select: async (n, o) => { asked.push([n, o]); return []; } });
+  check(asked[0][0] === 1 && asked[0][1].nationwide === true, "The setting reaches the selector");
+
   // Yield report separates requests from reported credits.
   const y = await stage.readSerperContactPageYield();
-  check(y.requests >= 10 && y.stagedCandidates === 1 && y.businessesWithStagedEmail === 1 && y.requestsWithoutReportedCredits > 0
-    && !y.creditsReportedComplete && y.reportedCredits >= 3 && y.businessesQualified === 0 && y.byOutcome.candidate_staged === 1,
+  check(y.requests >= 10 && y.stagedCandidates === 3 && y.businessesWithStagedEmail === 2 && y.requestsWithoutReportedCredits > 0
+    && !y.creditsReportedComplete && y.reportedCredits >= 3 && y.businessesQualified === 0 && y.byOutcome.candidate_staged === 2,
     `Yield separates requests, credits and outcomes: ${JSON.stringify(y)}`);
   check((await pool.query(`SELECT count(*)::int n FROM sequence_enrollments`)).rows[0].n === enrollments0, "Stage enrolls nobody");
   check(getBlockedCertificationNetworkAttemptCount() === 0, "No provider network attempt");

@@ -2,6 +2,13 @@ import { db } from "../../db";
 import { sdrMerchants, sdrMerchantContacts } from "@shared/schema";
 import { eq, and, sql } from "drizzle-orm";
 import { isSafeFetchTarget } from "./url-safety";
+import {
+  classifyPublishedEmail, extractPublishedEmails, isBusinessInboxLocal, isSameSiteDomain, registrableDomain, selectPublishedEmails,
+  cleanSourceUrl, type PublishedEmail, type RawPublishedEmail,
+} from "./published-email-policy";
+import { extractJsonLdEmails } from "./jsonld-enrichment";
+import { safeFetchDetailed, type SafeFetchFailure, type SafeFetchOutcome } from "./safe-fetch";
+export { registrableDomain };
 
 const EMAIL_REGEX = /[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}/g;
 const NON_OWNER_PREFIXES = ["noreply", "no-reply", "info", "support", "help", "admin", "contact",
@@ -149,83 +156,96 @@ export async function getOwnerEmailCoverage(): Promise<{
   return { totalMerchants, merchantsWithEmail, coveragePct };
 }
 
+/** Home page, up to three pages a past lookup already found on this site, then the usual contact paths. */
+export const MAX_WEBSITE_PAGES = 8;
+export const MAX_EMAILS_PER_WEBSITE = 5;
+const MAX_KNOWN_PAGES = 3;
+
+export interface WebsitePageRead { url: string; status: number | null; failure: SafeFetchFailure | null; addresses: number }
+export interface WebsiteEmailRead {
+  /** temporary_failure: worth another try later. site_unavailable: refused or not a readable site; not worth repeating. */
+  outcome: "emails_found" | "no_email" | "temporary_failure" | "site_unavailable";
+  emails: PublishedEmail[];
+  pages: WebsitePageRead[];
+  /** At least one page of the site was actually read. */
+  siteRead: boolean;
+}
+export interface WebsiteReadDeps {
+  fetchPage: (url: string) => Promise<SafeFetchOutcome>;
+  sleep: (ms: number) => Promise<void>;
+}
+const realReadDeps: WebsiteReadDeps = {
+  fetchPage: url => safeFetchDetailed(url, { timeoutMs: 10_000 }),
+  sleep: ms => new Promise(r => setTimeout(r, ms)),
+};
+const TEMPORARY_FAILURES: ReadonlySet<SafeFetchFailure> = new Set(["timeout", "network_error", "unresolvable"]);
+const isTemporaryStatus = (status: number) => status >= 500 || status === 429 || status === 408;
+
 /**
- * Business-scoped contact-page enrichment — MI-04 free enrichment path.
- *
- * Accepts a businessId + domain. Returns actual discovered email addresses
- * (not just a count) so callers can persist them as encrypted
- * free_discovery_candidates. Never writes sdr_merchant_contacts rows.
- *
- * Correction #1: emails[] is the source of truth; emailCount and enriched are
- * retained for backwards-compat. The caller (runFreeBusinessEnrichmentForBusiness)
- * is responsible for domain-cache integration and candidate persistence.
+ * Reads one business's own website and returns the addresses it publishes, labelled and with their source page.
+ * Bounded: a fixed list of pages, never arbitrary links; it stops once a contact page has answered and something was found,
+ * and stops at the home page when the site refuses or does not answer. Reads only; it writes nothing.
+ */
+export async function readPublishedWebsiteEmails(
+  websiteHost: string, opts: { knownPages?: readonly string[] } = {}, deps: Partial<WebsiteReadDeps> = {},
+): Promise<WebsiteEmailRead> {
+  const { fetchPage, sleep } = { ...realReadDeps, ...deps };
+  let root: URL;
+  try { root = new URL(/^https?:\/\//i.test(websiteHost) ? websiteHost : `https://${websiteHost}`); } catch {
+    return { outcome: "site_unavailable", emails: [], pages: [], siteRead: false };
+  }
+  const known = (opts.knownPages ?? []).filter(page => {
+    try { const u = new URL(page); return /^https?:$/.test(u.protocol) && isSameSiteDomain(u.hostname, root.hostname); } catch { return false; }
+  }).slice(0, MAX_KNOWN_PAGES);
+  const urls = [...new Set([root.origin, ...known, ...CONTACT_PATHS.map(p => root.origin + p)])].slice(0, MAX_WEBSITE_PAGES);
+
+  const raw: RawPublishedEmail[] = [];
+  const pages: WebsitePageRead[] = [];
+  let siteRead = false, temporary = false;
+  for (const [i, url] of urls.entries()) {
+    if (i > 0) await sleep(RATE_LIMIT_MS);
+    const { result, failure } = await fetchPage(url);
+    const found = result?.ok
+      ? [...extractJsonLdEmails(result.body ?? "", result.url), ...extractPublishedEmails(result.body ?? "", result.url)] : [];
+    pages.push({ url: cleanSourceUrl(url), status: result?.status ?? null, failure: failure ?? null, addresses: found.length });
+    raw.push(...found);
+    if (result?.ok) siteRead = true;
+    const failedForNow = result ? isTemporaryStatus(result.status) : TEMPORARY_FAILURES.has(failure!);
+    if (failedForNow) temporary = true;
+    if (i === 0 && (failedForNow || !result || result.status === 401 || result.status === 403)) break;
+    if (i > 0 && result?.ok && selectPublishedEmails(raw, root.hostname, 1).length > 0) break;
+  }
+  const emails = selectPublishedEmails(raw, root.hostname, MAX_EMAILS_PER_WEBSITE);
+  const outcome = emails.length > 0 ? "emails_found" : temporary ? "temporary_failure" : siteRead ? "no_email" : "site_unavailable";
+  return { outcome, emails, pages, siteRead };
+}
+
+/**
+ * Business-scoped contact-page enrichment for callers that only need the addresses (the free enrichment lane).
+ * The durable path with memory, retries and source pages is free-discovery/website-email-check.ts.
+ * Never writes sdr_merchant_contacts rows.
  */
 export interface ContactPageBusinessResult {
   emailCount: number;
   enriched: boolean;
-  /** Actual email addresses found — each entry is a candidate for the business. */
+  /** Accepted addresses, best first: business inboxes, named people, then mailbox-provider addresses. */
   emails: string[];
-  /** true when at least one page fetch completed (even with no emails); false if root domain fetch failed */
+  /** The same addresses with their type label and source page. */
+  published: PublishedEmail[];
+  /** true when the site was read, or refused for good; false when it should be tried again. */
   fetchCompleted: boolean;
 }
 
 export async function runContactPageBusinessEnrichment(
   businessId: number,
-  domain: string
+  domain: string,
+  deps: Partial<WebsiteReadDeps> = {},
 ): Promise<ContactPageBusinessResult> {
-  const { isSafeFetchTarget } = await import("./url-safety");
-  const { safeFetch } = await import("./safe-fetch");
-
-  const baseUrl = domain.startsWith("http") ? domain : `https://${domain}`;
-  const baseUrlObj = (() => {
-    try { return new URL(baseUrl); } catch { return null; }
-  })();
-  if (!baseUrlObj) return { emailCount: 0, enriched: false, emails: [], fetchCompleted: false };
-
-  // SSRF check on the root domain before attempting any page
-  const safe = await isSafeFetchTarget(baseUrl);
-  if (!safe) {
-    console.info(`[ContactPage-Business] SSRF blocked domain for business ${businessId}: ${domain}`);
-    // SSRF block is a valid skip — not a transient transport failure.
-    return { emailCount: 0, enriched: false, emails: [], fetchCompleted: true };
-  }
-
-  const emailSet = new Set<string>();
-  const urlsToTry = [
-    baseUrl,
-    ...CONTACT_PATHS.map(p => baseUrlObj.origin + p),
-  ];
-
-  // Track whether the root-domain fetch completed. Sub-pages are best-effort.
-  let rootFetchCompleted = false;
-
-  for (const url of urlsToTry) {
-    try {
-      // Use safeFetch: enforces redirect validation + size cap + SSRF re-check per redirect
-      const resp = await safeFetch(url, { timeoutMs: 10000 });
-      if (url === baseUrl) {
-        // null = transport failure (timeout/DNS/SSRF block); non-null = fetch completed
-        rootFetchCompleted = resp !== null;
-      }
-      if (resp?.ok) {
-        // body is eagerly read by safeFetch — no separate async read needed
-        const html = resp.body ?? "";
-        const emails = extractEmailsFromHtml(html);
-        for (const e of emails) emailSet.add(e);
-        if (emailSet.size > 0 && url !== baseUrl) break; // found on a contact page
-      }
-      if (url !== baseUrl) {
-        await new Promise(r => setTimeout(r, RATE_LIMIT_MS));
-      }
-    } catch {
-      // non-fatal: proceed to next page
-    }
-  }
-
-  const emails = Array.from(emailSet);
-  const emailCount = emails.length;
-  console.log(`[ContactPage-Business] Business ${businessId}: emailCount=${emailCount}, rootFetchCompleted=${rootFetchCompleted}`);
-  return { emailCount, enriched: emailCount > 0, emails, fetchCompleted: rootFetchCompleted };
+  const read = await readPublishedWebsiteEmails(domain, {}, deps);
+  const emails = read.emails.map(e => e.email);
+  const fetchCompleted = read.siteRead || read.outcome !== "temporary_failure";
+  console.log(`[ContactPage-Business] Business ${businessId}: emailCount=${emails.length}, outcome=${read.outcome}`);
+  return { emailCount: emails.length, enriched: emails.length > 0, emails, published: read.emails, fetchCompleted };
 }
 
 /**
@@ -264,56 +284,18 @@ const CRAWL_OVERALL_DEADLINE_MS = 20_000;
 // so we keep only the highest-yield paths rather than trying all six.
 const PRIORITY_CRAWL_PATHS = ["/contact", "/contact-us", "/about", "/about-us"];
 
-const ASSET_TLDS = new Set([
-  "png", "jpg", "jpeg", "gif", "svg", "webp", "css", "js", "ico", "woff", "woff2", "ttf", "eot", "map",
-]);
-const JUNK_LOCAL_PREFIXES = [
-  "noreply", "no-reply", "donotreply", "do-not-reply", "postmaster", "webmaster", "mailer-daemon", "abuse",
-];
-const SKIP_EMAIL_DOMAINS = new Set([
-  "example.com", "test.com", "sentry.io", "wixpress.com", "w3.org", "schema.org",
-  "googleapis.com", "google.com", "facebook.com", "godaddy.com", "wordpress.com",
-  "placeholder.com", "domain.com", "yourdomain.com", "email.com", "sentry-next.wixpress.com",
-]);
-const EMAIL_STRICT_REGEX = /^[a-z0-9](?:[a-z0-9._%+-]*[a-z0-9])?@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}$/i;
-
 /**
- * Base sanity filter shared by every consumer of the crawler's raw output:
- * rejects malformed addresses, noreply/postmaster-style mailer addresses,
- * synthetic "no-email-*"/".internal" placeholders (see the contacts backlog
- * placeholder convention in enrichment.ts), known non-business/example
- * domains, and CSS/JS asset false positives (e.g. "photo@2x.png" scraped out
- * of a `background-image: url(...)` rule). This is NOT the full acceptance
- * policy for any one consumer — see isOwnerLikeEmail() (legacy, owner-only)
- * and selectContactDiscoveryEmail() (new, role-inbox-friendly) for those.
+ * Addresses a visitor can see or click on one page, minus junk, placeholders and platform addresses. This is NOT the
+ * full acceptance policy: domain ownership is decided by classifyPublishedEmail() (business evidence) or
+ * selectContactDiscoveryEmail() (contact-level discovery).
  */
-function isJunkCandidateEmail(email: string): boolean {
-  if (!EMAIL_STRICT_REGEX.test(email)) return true;
-  const at = email.indexOf("@");
-  const local = email.slice(0, at).toLowerCase();
-  const domain = email.slice(at + 1).toLowerCase();
-  const tld = domain.split(".").pop() || "";
-  if (ASSET_TLDS.has(tld)) return true;
-  if (JUNK_LOCAL_PREFIXES.some(p => local === p || local.startsWith(p + ".") || local.startsWith(p + "+"))) return true;
-  if (/^no-email-/.test(local) || domain.endsWith(".internal")) return true;
-  if (SKIP_EMAIL_DOMAINS.has(domain)) return true;
-  return false;
-}
-
 export function extractCandidatesFromPage(html: string, sourceUrl: string): ContactPageCrawlCandidate[] {
-  const byEmail = new Map<string, "mailto" | "visible_text">();
-  const mailtoMatches = html.matchAll(/href=["']mailto:([^"'?\s]+)/gi);
-  for (const m of mailtoMatches) {
-    const email = m[1].trim().toLowerCase();
-    if (!isJunkCandidateEmail(email)) byEmail.set(email, "mailto");
-  }
-  const regexMatches = html.matchAll(EMAIL_REGEX);
-  for (const m of regexMatches) {
-    const email = m[0].toLowerCase();
-    if (isJunkCandidateEmail(email)) continue;
-    if (!byEmail.has(email)) byEmail.set(email, "visible_text");
-  }
-  return Array.from(byEmail.entries()).map(([email, evidenceType]) => ({ email, evidenceType, sourceUrl }));
+  let host = "";
+  try { host = new URL(sourceUrl).hostname; } catch { /* no host: nothing counts as the site's own domain */ }
+  return extractPublishedEmails(html, sourceUrl).filter(raw => {
+    const verdict = classifyPublishedEmail(raw.email, host, raw.context);
+    return verdict.ok || verdict.reason === "unrelated_domain";
+  }).map(raw => ({ email: raw.email, evidenceType: raw.evidenceKind as "mailto" | "visible_text", sourceUrl: raw.sourceUrl }));
 }
 
 export async function crawlFirstPartyContactEmails(
@@ -356,7 +338,7 @@ export async function crawlFirstPartyContactEmails(
       if (url === baseUrl) rootFetchCompleted = resp !== null;
       if (resp?.ok) {
         const html = resp.body ?? "";
-        for (const candidate of extractCandidatesFromPage(html, url)) {
+        for (const candidate of extractCandidatesFromPage(html, resp.url)) {
           const existing = byEmail.get(candidate.email);
           if (!existing || (candidate.evidenceType === "mailto" && existing.evidenceType !== "mailto")) {
             byEmail.set(candidate.email, candidate);
@@ -403,47 +385,11 @@ export const CONTACT_DISCOVERY_ACCEPTED_PREFIXES = ["info", "contact", "sales", 
  * was found for and never be cached or copied elsewhere (correction #4).
  */
 export function isRoleInboxEmail(email: string): boolean {
-  const local = email.split("@")[0]?.toLowerCase() ?? "";
-  return CONTACT_DISCOVERY_ACCEPTED_PREFIXES.some(p => local === p || local.startsWith(p + "."));
+  return isBusinessInboxLocal(email.split("@")[0] ?? "");
 }
 const FREE_HOSTED_EMAIL_DOMAINS = new Set([
   "gmail.com", "yahoo.com", "hotmail.com", "outlook.com", "aol.com", "icloud.com", "mail.com", "protonmail.com",
 ]);
-
-// Common two-label public suffixes where the registrable domain needs THREE
-// labels, not two (e.g. "example.co.uk", not "co.uk"). Not an exhaustive
-// public-suffix-list implementation, but covers the ccTLD patterns most
-// likely to appear among crawled business sites; anything else falls back to
-// the last-two-labels heuristic.
-const TWO_LABEL_PUBLIC_SUFFIXES = new Set([
-  "co.uk", "org.uk", "gov.uk", "ac.uk", "me.uk", "ltd.uk", "plc.uk", "net.uk", "sch.uk",
-  "co.jp", "ne.jp", "or.jp", "ac.jp", "go.jp",
-  "co.nz", "org.nz", "govt.nz", "ac.nz",
-  "co.za", "org.za", "gov.za",
-  "com.au", "net.au", "org.au", "edu.au", "gov.au",
-  "com.br", "net.br", "org.br",
-  "co.in", "net.in", "org.in", "gov.in", "co.il", "org.il",
-  "com.mx", "com.sg", "com.hk", "co.kr", "com.cn", "com.tw",
-  "com.ar", "com.co", "com.pe", "com.tr", "com.my", "com.ph", "com.vn",
-]);
-
-/**
- * Best-effort registrable-domain extraction. Not a full public-suffix-list
- * implementation, but distinguishes "example.co.uk" from "co.uk" for the
- * ccTLD patterns in TWO_LABEL_PUBLIC_SUFFIXES above, which the naive
- * last-two-labels approach would otherwise treat as an exact match for any
- * two unrelated ".co.uk" (etc.) sites.
- */
-export function registrableDomain(rawDomain: string): string {
-  const clean = rawDomain.replace(/^https?:\/\//i, "").replace(/^www\./i, "").split(/[\/?#]/)[0].toLowerCase();
-  const parts = clean.split(".").filter(Boolean);
-  if (parts.length <= 2) return clean;
-  const lastTwo = parts.slice(-2).join(".");
-  if (TWO_LABEL_PUBLIC_SUFFIXES.has(lastTwo) && parts.length >= 3) {
-    return parts.slice(-3).join(".");
-  }
-  return lastTwo;
-}
 
 /**
  * Hard eligibility gate — separate from ranking. An address is only ever
@@ -455,9 +401,9 @@ export function registrableDomain(rawDomain: string): string {
  * "sales@" prefix does not prove the address belongs to the crawled
  * business itself.
  */
-function isEligibleContactDiscoveryCandidate(candidate: ContactPageCrawlCandidate, siteRegistrable: string): boolean {
+function isEligibleContactDiscoveryCandidate(candidate: ContactPageCrawlCandidate, site: string): boolean {
   const candidateDomain = candidate.email.split("@")[1] || "";
-  if (registrableDomain(candidateDomain) === siteRegistrable) return true;
+  if (isSameSiteDomain(candidateDomain, site)) return true;
   if (FREE_HOSTED_EMAIL_DOMAINS.has(candidateDomain)) return true;
   return false;
 }
@@ -499,7 +445,7 @@ export function selectContactDiscoveryEmail(
   // legal boilerplate) is never selectable, even as the lone candidate on
   // the page and even with mailto evidence.
   const eligible = Array.from(byEmail.values())
-    .filter(c => isEligibleContactDiscoveryCandidate(c, siteRegistrable));
+    .filter(c => isEligibleContactDiscoveryCandidate(c, domain.replace(/^https?:\/\//i, "").split(/[/?#]/)[0]));
 
   if (eligible.length === 0) {
     return { email: null, sourceUrl: null, confidence: 0, ambiguous: false };
