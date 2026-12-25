@@ -1,4 +1,4 @@
-/** ZeroBounce result labels, mailbox kinds and published prices. Pure: no database, network or credits. */
+/** ZeroBounce result labels, mailbox kinds and published prices. No network or credits; the adapter reads the ZeroBounce switch from the database. */
 import assert from "node:assert/strict";
 import {
   EMAIL_CHECK_LABELS, emailCheckAllowsSending, estimateCreditCost, labelZeroBounceResult, mailboxKind,

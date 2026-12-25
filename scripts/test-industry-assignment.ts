@@ -13,6 +13,7 @@ const { pool } = await import("../server/db");
 const { setManualIndustry, reserveIndustrySpend, readIndustrySettings, INDUSTRY_SETTINGS_KEY, INDUSTRY_STATE_KEY } = await import("../server/services/industry/industry-store");
 const { seal } = await import("../server/services/cro03/candidate-evidence-service");
 const { processIndustryAssignmentTick } = await import("../server/services/industry/industry-assignment");
+const { assertProviderActivation } = await import("../server/services/provider-manifest");
 const { estimateIndustryWork } = await import("../server/services/industry/industry-estimate");
 
 const q = async (text: string, values: unknown[] = []) => (await pool.query(text, values)).rows as any[];
@@ -180,7 +181,9 @@ test("AI runs only when every switch is open", async () => {
   await settings({ ...PAID, totalLimitUsd: 0 });
   assert.match((await processIndustryAssignmentTick(deps)).aiBlocked!, /NO_SPENDING_LIMIT/);
   await settings(PAID); await again();
-  assert.match((await processIndustryAssignmentTick({ ...deps, assertActivation: undefined })).aiBlocked!, /NOT_APPROVED/, "the shared provider list must approve this caller first");
+  const activate = (caller: string) => assertProviderActivation({ sourceId: "openai_classification", caller, explicitPaidApproval: true });
+  assert.doesNotThrow(() => activate("server/services/industry/industry-assignment.ts"), "the shared provider list approves the industry run");
+  assert.match((await processIndustryAssignmentTick({ ...deps, assertActivation: () => activate("server/services/industry/someone-else.ts") })).aiBlocked!, /NOT_APPROVED/, "a caller the shared provider list does not name is refused");
   assert.equal(stub.seen.length, 0);
 });
 test("AI order and exclusions: website or category first, then labels, then contact only; name-only, customers and do-not-contact never", async () => {
