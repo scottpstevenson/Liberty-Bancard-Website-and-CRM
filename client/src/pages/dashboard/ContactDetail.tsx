@@ -86,7 +86,7 @@ import { useEmployeeCrm } from "@/components/crm/employee-crm-context";
 function ContactHeading({ label, onBack, children }: { label: string; onBack: () => void; children: ReactNode }) {
   return (
     <div className="flex min-w-0 items-start gap-1 lg:flex-1">
-      <Button variant="ghost" className="-ml-2 min-h-11 shrink-0 px-3 max-md:w-11 max-md:px-0" onClick={onBack} aria-label={label} title={label} data-testid="button-back"><ArrowLeft className="h-4 w-4" aria-hidden="true" /><span className="max-md:sr-only">Back</span></Button>
+      <Button variant="ghost" className="-ml-2 min-h-11 shrink-0 px-3 max-md:w-11 max-md:px-0" onClick={onBack} aria-label={label} title={label} data-testid="button-back"><ArrowLeft className="h-4 w-4" aria-hidden="true" /><span className="max-md:sr-only">{label}</span></Button>
       <div className="min-w-0 pt-1.5">{children}</div>
     </div>
   );

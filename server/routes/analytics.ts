@@ -985,10 +985,12 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
             return owner === agentName || owner === agent.email?.toLowerCase();
           });
 
-          const currentDeals = agentDeals.filter(d => d.stage === "Closed Won" && isCurrent(d.closedAt));
+          // A deal closed before close dates were recorded has none. It still counts in All time, and in no dated period.
+          const closedNow = (d: { closedAt: Date | null }) => period === "all" && !d.closedAt || isCurrent(d.closedAt);
+          const currentDeals = agentDeals.filter(d => d.stage === "Closed Won" && closedNow(d));
           const prevDeals = agentDeals.filter(d => d.stage === "Closed Won" && isPrev(d.closedAt));
           // #530 — Close rate: won / (won + lost) in the period
-          const currentLostDeals = agentDeals.filter(d => d.stage === "Closed Lost" && isCurrent(d.closedAt));
+          const currentLostDeals = agentDeals.filter(d => d.stage === "Closed Lost" && closedNow(d));
           const prevLostDeals = agentDeals.filter(d => d.stage === "Closed Lost" && isPrev(d.closedAt));
 
           const currentProposals = agentDeals.filter(d => isCurrent(d.proposalEmailSentAt));

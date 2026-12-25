@@ -259,7 +259,7 @@ try {
   await until(async () => (await count('[data-testid="drawer-current"]')) === 1, "drawer occurrence");
   check(/Yes/.test(await text('[data-testid="drawer-current"]')) && /^Booked$/.test(await text('[data-testid="drawer-recorded-status"]')),
     "the drawer shows the recorded status and that s1 is the current meeting");
-  check(await count('[data-testid="drawer-command-unknown"]') === 1 && /not retried automatically/.test(await text('[data-testid="drawer-command-unknown"]')),
+  check(await count('[data-testid="drawer-command-unknown"]') === 1 && /not tried again automatically/.test(await text('[data-testid="drawer-command-unknown"]')),
     "the drawer shows the unknown command and that it is not retried");
   check(/Last update from GoHighLevel/.test(await text('[data-testid="drawer-observation"]')) && !/Last update from GoHighLevel\s*Not recorded/.test(await text('[data-testid="drawer-observation"]')) &&
     /Calendar last checked/.test(await text('[data-testid="drawer-observation"]')) && !/Calendar last checked\s*Not recorded/.test(await text('[data-testid="drawer-observation"]')),
