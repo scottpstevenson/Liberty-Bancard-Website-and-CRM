@@ -117,7 +117,7 @@ try{
   assert.equal(await browser.evaluate(`[...document.querySelectorAll('button')].some(b=>b.textContent==='Delete to Trash')`),false,'the list shows no delete button outside the row menu');
   await choose(actions,'Delete to Trash');
   // Trash can be undone, so the drawer checks the record as soon as it opens and never asks for a typed reason.
-  await wait(`document.querySelector('[data-testid="record-change-drawer"]')?.innerText.includes('1 of 1 cannot change, so nothing will be saved.')`);
+  await wait(`document.querySelector('[data-testid="record-change-drawer"]')?.innerText.includes('This company cannot move to Trash yet.')`);
   // This company still has open work, so the check names it and refuses the confirmation.
   assert.equal(await browser.evaluate(`document.querySelector('[data-testid="record-change-drawer"]').innerText.includes('Finish or cancel these first')&&document.querySelector('[data-testid="confirm-record-change"]').disabled`),true,'open linked work blocks company Trash');
   assert.equal(await browser.evaluate(`document.querySelectorAll('[data-testid="record-change-drawer"] input,[data-testid="record-change-drawer"] textarea').length`),0,'company Trash asks for no typed reason');

@@ -4,12 +4,14 @@ import {PageTitle} from "@/components/ui/page-header";
 import {useState} from "react";
 import { RefreshCw, Search } from "lucide-react";
 import {keepPreviousData,useQuery,useMutation} from "@tanstack/react-query";
+import {toast} from "@/hooks/use-toast";
 import {apiRequest} from "@/lib/queryClient";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
 import {Skeleton} from "@/components/ui/skeleton";
 import {CrmPage} from "@/components/crm/CrmPresentation";
 import {ReadAge, ReadProblem} from "@/components/crm/ReadAge";
+import {directoryStatus} from "@/lib/directory-words";
 import {plainLabel} from "@/lib/plain-label";
 
 const base="/api/admin/crm-directory";
@@ -35,7 +37,7 @@ const labels=(rows:Group[],key:"region"|"industry")=>Array.from(new Set(rows.map
 const known=(v:string,missing:string)=>!v||v==="Unknown"?missing:v;
 
 function guidance(x:Merchant){
-  if(x.queue==="held")return "On hold: "+plainLabel(x.reason).toLowerCase();
+  if(x.queue==="held")return "On hold: "+directoryStatus(x).label.toLowerCase();
   if(x.queue==="match review"||x.decision==="review")return "Compare the business name and address";
   if(x.queue==="needs contact")return "Find a decision maker in existing records";
   if(!x.role_points)return "Confirm who handles payments";
@@ -99,7 +101,7 @@ export default function MerchantOpportunities(){
   const query=useQuery<ResponseData>({queryKey:[base+"/merchants",filter],retry:false,refetchOnWindowFocus:false,placeholderData:keepPreviousData,
     queryFn:async()=> (await apiRequest("GET",base+"/merchants?"+new URLSearchParams(filter))).json()});
   const build=useMutation({mutationFn:()=>apiRequest("POST",base+"/refresh",{action:"refresh-directory-v1"}),
-    onSettled:()=>query.refetch()});
+    onSuccess:()=>{toast({title:"Scores updated"})},onSettled:()=>query.refetch()});
   const data=query.data;
   const groups=data?.groups??[];
   const scope=groups.filter(g=>(!filter.region||g.region===filter.region)&&(!filter.industry||g.industry===filter.industry));
@@ -113,7 +115,7 @@ export default function MerchantOpportunities(){
   return <CrmPage className="space-y-4 text-sm">
     <header className="flex flex-wrap items-center justify-between gap-3"><div className="min-w-0"><PageTitle className="text-2xl font-semibold">Merchant opportunities</PageTitle>
       <p className="text-muted-foreground">Existing records worth a call, best first. <span className="max-md:hidden">A place on this list is not permission to email or text.</span></p></div>
-      {data&&<Button className="min-h-11 md:min-h-9" disabled={build.isPending} onClick={()=>build.mutate()}><RefreshCw className={"mr-1.5 h-4 w-4"+(build.isPending?" motion-safe:animate-spin":"")} aria-hidden/>{build.isPending?"Updating scores":data.ready?"Update scores":"Build scores"}</Button>}</header>
+      {data&&<Button className="min-h-11 aria-disabled:opacity-60 md:min-h-9" aria-disabled={build.isPending} onClick={()=>{if(!build.isPending)build.mutate()}}><RefreshCw className={"mr-1.5 h-4 w-4"+(build.isPending?" motion-safe:animate-spin":"")} aria-hidden/>{build.isPending?"Updating scores":data.ready?"Update scores":"Build scores"}</Button>}</header>
     {build.isError&&<p role="alert" className="text-destructive">The update could not be confirmed. Check when the scores were last built before trying again.</p>}
     {query.isError&&!query.isPlaceholderData&&!data&&<ReadProblem error={query.error} subject="The opportunity list" onRetry={()=>void query.refetch()} retrying={query.isFetching}/>}
     {query.isLoading&&<div role="status" aria-label="Loading opportunities" className="space-y-3"><Skeleton className="h-11 w-full"/><Skeleton className="h-20 w-full"/><Skeleton className="h-64 w-full"/></div>}

@@ -21,13 +21,15 @@ const hints:Partial<Record<RecordChangeKind,string>>={
  campaign:'Only an unsent draft can change here, and its approval is cleared.',
  sequence:'Pause a sequence before you change it. Restoring one leaves it paused.',
 };
-const master:Record<MasterAction,{state:string;button:string;title:(noun:string)=>string;explain:string}>={
- archive:{state:'archived',button:'Archive',title:noun=>`Archive ${noun}`,explain:'It leaves the working lists. Contacts, deals, files and history stay, and you can restore it at any time.'},
- trash:{state:'trashed',button:'Delete to Trash',title:noun=>`Delete ${noun} to Trash`,explain:'It moves to Trash and stays there until an administrator removes it. Contacts, deals, files and history stay, and you can restore it.'},
- restore:{state:'restore',button:'Restore from Trash',title:noun=>`Restore ${noun} from Trash`,explain:'It returns to where it was before Trash. No paused work restarts.'},
- activate:{state:'active',button:'Restore',title:noun=>`Restore ${noun}`,explain:'It returns to the working lists. No paused work restarts.'},
+const master:Record<MasterAction,{state:string;verb:string;button:string;title:(noun:string)=>string;explain:string}>={
+ archive:{state:'archived',verb:'be archived',button:'Archive',title:noun=>`Archive ${noun}`,explain:'It leaves the working lists. Contacts, deals, files and history stay, and you can restore it at any time.'},
+ trash:{state:'trashed',verb:'move to Trash',button:'Delete to Trash',title:noun=>`Delete ${noun} to Trash`,explain:'It moves to Trash and stays there until an administrator removes it. Contacts, deals, files and history stay, and you can restore it.'},
+ restore:{state:'restore',verb:'be restored',button:'Restore from Trash',title:noun=>`Restore ${noun} from Trash`,explain:'It returns to where it was before Trash. No paused work restarts.'},
+ activate:{state:'active',verb:'be restored',button:'Restore',title:noun=>`Restore ${noun}`,explain:'It returns to the working lists. No paused work restarts.'},
 };
 const nounFor=(kind:RecordChangeKind,count:number)=>nouns[kind][count===1?0:1];
+/** One record is named, not counted: "Company archived". */
+const noun1=(kind:RecordChangeKind)=>readableCode(nouns[kind][0]);
 const management=(role?:string|null)=>role==='admin'||role==='manager';
 export const canChangeRecords=(kind:RecordChangeKind,role?:string|null)=>management(role)||['contact','deal','task','ticket'].includes(kind);
 
@@ -53,7 +55,7 @@ export function RecordChangeDrawer({kind,ids,open,onOpenChange,masterAction,onCh
    const result=await(await apiRequest('POST',`/api/records/local-changes/${confirm?'confirm':'preview'}`,{kind,ids,patch:step?{retention:step.state}:patch,...(step?{reason:NO_REASON}:{}),expectedActorId:user.id,expectedAccountVersion:user.accountVersion,...(confirm?{fingerprint:preview!.fingerprint,commandId:command.current,confirmed:true}:{})})).json();
    if(version!==generation.current)return;
    if(!confirm){setPreview(result);command.current=crypto.randomUUID();return}
-   toast({title:`${result.changed} ${nounFor(kind,result.changed)} ${masterAction==='trash'?'moved to Trash':masterAction==='archive'?'archived':masterAction?'restored':'saved'}`});
+   toast({title:`${result.changed===1?noun1(kind):`${result.changed} ${nounFor(kind,result.changed)}`} ${masterAction==='trash'?'moved to Trash':masterAction==='archive'?'archived':masterAction?'restored':'saved'}`});
    onOpenChange(false);onChanged?.();
    await queryClient.invalidateQueries({predicate:q=>/^\/api\/(contacts|deals|tasks|tickets|records|companies|merchant-documents|documents|home|search)/.test(String(q.queryKey[0]))});
   }catch(e){if(version===generation.current)setError(readSaveProblem(e,nouns[kind][0]).message)}finally{if(version===generation.current)setBusy(false)}
@@ -66,7 +68,7 @@ export function RecordChangeDrawer({kind,ids,open,onOpenChange,masterAction,onCh
   {error&&<p role="alert" className="rounded-md border border-destructive/50 p-3 text-sm">{error}</p>}
   {!preview&&!step&&<RecordFieldPatch id="local-change-field" fields={fields} patch={patch} disabled={busy} onChange={next=>edit(()=>setPatch(next))}/>}
   {!preview&&!step&&governed&&<Button type="button" variant="outline" className="min-h-11" onClick={()=>setOwners(true)}>{kind==='contact'?'Change owner or remove a company link':'Change owner'}</Button>}
-  {preview&&<><p className="text-sm font-medium">{preview.blocked?`${preview.blocked} of ${preview.matched} cannot change, so nothing will be saved.`:step?`Ready: ${many}.`:`${preview.eligible} ${nounFor(kind,preview.eligible)} will change.`}</p>
+  {preview&&<><p className="text-sm font-medium">{preview.blocked&&preview.matched===1?`This ${noun} cannot ${step?step.verb:'change'} yet.`:preview.blocked?`${preview.blocked} of ${preview.matched} cannot change, so nothing will be saved.`:step?`Checked. Nothing is stopping ${ids.length===1?'this':'these'}.`:`${preview.eligible} ${nounFor(kind,preview.eligible)} will change.`}</p>
    <ul className="divide-y text-sm">{preview.results.map(row=><li key={row.id} className="space-y-1 py-3"><p className="break-words font-medium">{row.label}</p>
     {row.reason?<p role="alert">{row.reason}</p>:!step&&Object.keys(row.after).map(key=><p key={key} className="break-words"><span className="text-muted-foreground">{fields[key]?.label??key}: </span>{row.before[key]||'Empty'} → {row.after[key]||'Empty'}</p>)}
     <LinkedRecords rows={row.dependencyDetails}/></li>)}</ul></>}

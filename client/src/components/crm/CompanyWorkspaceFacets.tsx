@@ -1,5 +1,5 @@
 import {OperationsTaskContext} from "./OperationsTaskContext";
-import {useState,type ReactNode} from 'react';
+import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {Link,useLocation,useSearch} from 'wouter';
 import {useCrmQuery} from '@/hooks/use-crm-query';
 import {apiRequest} from '@/lib/queryClient';
@@ -33,8 +33,11 @@ export function CompanyWorkspaceFacets({companyId,children}:{companyId:number;ch
  const move=(changes:Record<string,string|null>)=>{const p=new URLSearchParams(search);for(const [k,v] of Object.entries(changes))v?p.set(k,v):p.delete(k);navigate(path+'?'+p,{state:window.history.state});setSelected(null)};
  const href=(row:Row)=>row.kind==='contact'?`/dashboard/contacts/${row.id}`:row.kind==='deal'?`/dashboard/pipeline?id=${row.id}`:row.kind==='ticket'?`/dashboard/support-hub?tab=tickets&id=${row.id}`:row.kind==='account'?`/dashboard/boarding?view=mid-registry&midRecord=${row.id}`:null;
  const detail=(row:Row)=>row.occurredAt?formatBusinessDateTime(row.occurredAt):row.subtitle&&linkedRecordFacts(row.subtitle);
+ // On a phone the open section can sit past the edge of the strip; bring it into view without moving the page.
+ const strip=useRef<HTMLDivElement>(null);
+ useEffect(()=>{const box=strip.current,tab=box?.querySelector<HTMLElement>('[data-state=active]');if(box&&tab)box.scrollLeft+=tab.getBoundingClientRect().left-box.getBoundingClientRect().left-(box.clientWidth-tab.offsetWidth)/2},[facet]);
  return <section className="min-w-0 space-y-4" data-testid="company-facets">
- <Tabs value={facet} onValueChange={value=>move({facet:value,facetOffset:null})}><div className="overflow-x-auto"><TabsList style={{maxWidth:"none",minWidth:"max-content"}} className="h-auto w-max min-w-full justify-start" aria-label="Company sections">{Object.entries(labels).map(([value,label])=><TabsTrigger className="min-h-11 shrink-0" key={value} value={value} data-testid={`company-facet-${value}`}>{label}</TabsTrigger>)}</TabsList></div></Tabs>
+ <Tabs value={facet} onValueChange={value=>move({facet:value,facetOffset:null})}><div ref={strip} className="overflow-x-auto"><TabsList style={{maxWidth:"none",minWidth:"max-content"}} className="h-auto w-max min-w-full justify-start" aria-label="Company sections">{Object.entries(labels).map(([value,label])=><TabsTrigger className="min-h-11 shrink-0" key={value} value={value} data-testid={`company-facet-${value}`}>{label}</TabsTrigger>)}</TabsList></div></Tabs>
  {operationsTask&&/^[1-9]\d{0,9}$/.test(operationsTask)&&<OperationsTaskContext key={operationsTask} taskId={Number(operationsTask)} companyId={companyId}/>}
  {!name?children(<Button variant="outline" className="min-h-11 w-full" onClick={()=>setRelationships(true)} data-testid="company-relationship-drawer">Locations and related companies</Button>)
   :<DataState query={shown} source="Company records" scope="This company" isEmpty={()=>false} testId="company-facets">
