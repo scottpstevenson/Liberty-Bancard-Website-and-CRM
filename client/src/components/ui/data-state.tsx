@@ -58,7 +58,7 @@ export function DataState({
   const [timedOut,setTimedOut]=useState(false);
   useEffect(()=>{setTimedOut(false);if(!loading)return;const timer=setTimeout(()=>setTimedOut(true),timeoutMs);return()=>clearTimeout(timer)},[loading,timeoutMs]);
   const meta=<p className="text-xs text-muted-foreground" title={`${source}: ${scope}`}>{query.dataUpdatedAt?`Updated ${new Date(query.dataUpdatedAt).toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZone:"America/New_York"})} ET`:"Not loaded yet"}</p>;
-  if(loading&&timedOut)return <Alert variant="destructive" data-testid={testId?`${testId}-timeout`:"datastate-timeout"}><AlertTitle>Taking longer than expected</AlertTitle><AlertDescription><p>This information has not loaded within {Math.round(timeoutMs/1000)} seconds. No empty or zero result is assumed.</p>{meta}{query.refetch&&<Button variant="outline" onClick={()=>query.refetch?.()}>Retry</Button>}</AlertDescription></Alert>;
+  if(loading&&timedOut)return <Alert variant="destructive" data-testid={testId?`${testId}-timeout`:"datastate-timeout"}><AlertTitle>Taking longer than expected</AlertTitle><AlertDescription><p>Nothing has arrived after {Math.round(timeoutMs/1000)} seconds. That does not mean there is nothing here.</p>{meta}{query.refetch&&<Button variant="outline" onClick={()=>query.refetch?.()}>Try again</Button>}</AlertDescription></Alert>;
 
 
   if (loading) {
@@ -78,7 +78,7 @@ export function DataState({
   if (query.isError) {
     const msg =
       errorMessage ||
-      "This information could not be refreshed or your access changed. Retry when ready.";
+      "Check your connection, then try again. If it keeps failing, your access may have changed.";
     return (
       <Alert variant="destructive" data-testid={testId ? `${testId}-error` : "datastate-error"} className="my-4">
         <AlertTriangle className="h-4 w-4" />
@@ -94,7 +94,7 @@ export function DataState({
               data-testid={testId ? `${testId}-retry` : "datastate-retry"}
             >
               <RefreshCw className="h-4 w-4" />
-              Try Again
+              Try again
             </Button>
           )}
         </AlertDescription>
@@ -113,12 +113,12 @@ export function DataState({
           <p className="text-sm font-medium text-foreground">{emptyTitle}</p>
           <p className="text-sm text-muted-foreground mt-1 max-w-sm">{emptyMessage}</p>
         </div>
-        {meta}{emptyAction}
+        {!!query.dataUpdatedAt&&meta}{emptyAction}
       </div>
     );
   }
 
-  return <>{query.isFetching&&<p role="status" className="text-sm">Refreshing {source}; showing the last successful read.</p>}{query.dataUpdatedAt&&Date.now()-query.dataUpdatedAt>300000?<div role="status" className="text-sm">Previously loaded information{meta}</div>:null}{children}</>;
+  return <>{query.isFetching&&<p role="status" className="text-sm">Refreshing. This is the last version that loaded.</p>}{query.dataUpdatedAt&&Date.now()-query.dataUpdatedAt>300000?<div role="status" className="text-sm">Previously loaded information{meta}</div>:null}{children}</>;
 }
 
 export default DataState;

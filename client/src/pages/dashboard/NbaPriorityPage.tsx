@@ -18,7 +18,7 @@ import { useToast } from "@/hooks/use-toast";
 
 const PAGE_SIZE = 50;
 const VIEWS: Array<{ value: "all" | NbaPriorityFilter; label: string; empty: string }> = [
-  { value: "all", label: "All open actions", empty: "Nothing needs attention right now. New recommendations appear here as contacts move through the sales process." },
+  { value: "all", label: "All open actions", empty: "No recommended actions right now. New ones appear here as contacts move through the sales process. Your tasks and replies are on Home." },
   { value: "highest_value", label: "Highest value", empty: "No open action has a recorded monthly value." },
   { value: "overdue", label: "Overdue", empty: "Nothing is overdue." },
   { value: "human_required", label: "Needs a person", empty: "No open action is waiting for a person." },

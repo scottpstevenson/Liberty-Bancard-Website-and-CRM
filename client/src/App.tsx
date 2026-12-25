@@ -1055,7 +1055,8 @@ function useReferralTracking() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const ref = params.get("ref");
-    if (ref) {
+    // Inside the CRM, `ref` is a submission's reference in a link, never a referral code.
+    if (ref && !/^\/(dashboard|mobile)(\/|$)/.test(window.location.pathname)) {
       localStorage.setItem("lb_ref_code", ref);
       // CSRF_EXEMPT: PUBLIC_FLOW — affiliate click tracking; no session auth required
       fetch("/api/affiliate/track-click", {

@@ -471,8 +471,8 @@ try{
     if(role==="agent"){
       // Email series are for managers and administrators: a rep's phone neither asks for them nor offers them.
       await browser.call("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
-      await browser.navigate(`/mobile/contacts/${contactId}`);await browser.waitFor(/Quick Log/);
-      assert.doesNotMatch(await browser.text(),/could not be loaded|Enroll in Sequence/);
+      await browser.navigate(`/mobile/contacts/${contactId}`);await browser.waitFor(/Quick log/);
+      assert.doesNotMatch(await browser.text(),/could not be loaded|Add to an email series/);
       assert.equal(await browser.evaluate("!!document.querySelector('[data-testid=\"nav-sequences\"]')"),false);
       await browser.call("Emulation.setDeviceMetricsOverride",{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
     }
@@ -693,7 +693,7 @@ try{
            [`${mobilePrefix} ${state}`,legacy,state,contactId,h.email("agent"),new Date(Date.now()-60000)])).rows[0];
          mobileRows.set(state,row.id);
        }
-       await browser.navigate("/mobile/tasks");await browser.waitFor(/Loaded counts, not a paged total/);
+       await browser.navigate("/mobile/tasks");await browser.waitFor(/Due means due today or overdue/);
        assert.equal(await browser.evaluate("location.pathname"),"/mobile/tasks");
        await browser.click('[data-testid="filter-all"]');await wait();
        assert.ok((await browser.text()).includes(`${mobilePrefix} open`));
@@ -724,7 +724,7 @@ try{
          qualification:"Page-level transport failure with service worker bypassed; not worker acceptance"});
        browser.failRead(null);
        await browser.call("Network.setBypassServiceWorker",{bypass:false});
-       await browser.navigate("/mobile/tasks");await browser.waitFor(/Loaded counts, not a paged total/);
+       await browser.navigate("/mobile/tasks");await browser.waitFor(/Due means due today or overdue/);
        const mobileTaskTitle=`${mobilePrefix} created`;
         const phoneHeader=await browser.evaluate(`(()=>{
           const add=document.querySelector('[data-testid="button-add-task"]'),
@@ -781,12 +781,12 @@ try{
        await browser.click('[data-testid="button-create-task"]');await browser.waitFor(/Task created/);
        assert.equal((await h.pool.query("SELECT count(*)::int n FROM tasks WHERE title=$1",[mobileTaskTitle])).rows[0].n,2,
          "Acknowledged replay ends the old intent; a new identical phone task gets a new UUID");
-       await browser.call("Page.reload");await browser.waitFor(/Loaded counts, not a paged total/);
+       await browser.call("Page.reload");await browser.waitFor(/Due means due today or overdue/);
        await browser.click('[data-testid="filter-all"]');await browser.waitFor(new RegExp(mobileTaskTitle));
        const phoneOpenId=mobileRows.get("open");
        await browser.click(`[data-testid="button-complete-${phoneOpenId}"]`);await browser.waitFor(/Task completed/);
        assert.equal((await h.pool.query("SELECT authority_state FROM tasks WHERE id=$1",[phoneOpenId])).rows[0].authority_state,"completed");
-       await browser.call("Page.reload");await browser.waitFor(/Loaded counts, not a paged total/);
+       await browser.call("Page.reload");await browser.waitFor(/Due means due today or overdue/);
        await browser.click('[data-testid="filter-completed"]');await browser.waitFor(new RegExp(`${mobilePrefix} open`));
        receipts.push({role,viewport:"390x844 dedicated mobile",control:"Phone task validation / Escape zero writes / focus return / actual truncated create / queued not durable / real retry / one persisted intent / reload / durable complete",
          outcome:"passed",providerEffects:0,createRowsAfterReplay:1,createRowsAfterNewExplicitIntent:2});
@@ -831,7 +831,7 @@ try{
        await waitForDom("!document.querySelector('[data-testid=\"input-inbox-reply\"]')");
        const forbiddenDraftStart=browser.requests.length;
        await browser.navigate(`/mobile/inbox?channel=email&thread=${encodeURIComponent("missing::"+randomUUID())}`);
-       await browser.waitFor(/selected source may be missing/);
+       await browser.waitFor(/This message may have been removed/);
        assert.equal(await browser.evaluate("!!document.querySelector('[data-testid=\"input-inbox-reply\"]')"),false);
        assert.equal(browser.requests.slice(forbiddenDraftStart).filter(request=>request.url.includes("/api/message-drafts")).length,0,
          "An unavailable exact message must not mount a draft reader");

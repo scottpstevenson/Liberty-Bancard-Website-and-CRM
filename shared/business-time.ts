@@ -27,7 +27,7 @@ export function businessZoneAbbreviation(at: BusinessInstant = new Date()): stri
 
 /** Sentence for footnotes: states the single zone every time on the page uses. */
 export function businessZoneNote(at: BusinessInstant = new Date()): string {
-  return `Times use ${BUSINESS_TIMEZONE.replace("_", " ")} business time (${businessZoneAbbreviation(at)}), not your device zone.`;
+  return `Times are Eastern (${businessZoneAbbreviation(at)}), not your device's time zone.`;
 }
 
 /** Due-date style label in the business zone; invalid input is reported, not blanked. */

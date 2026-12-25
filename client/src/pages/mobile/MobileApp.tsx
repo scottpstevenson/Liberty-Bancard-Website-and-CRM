@@ -82,6 +82,7 @@ function BottomNav() {
 
   return (
     <nav
+      aria-label="Main"
       className="fixed bottom-0 left-0 right-0 bg-white dark:bg-gray-900 border-t border-gray-200 dark:border-gray-700 flex z-50"
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
     >
@@ -89,6 +90,7 @@ function BottomNav() {
         <button
           key={path}
           data-testid={`nav-${label.toLowerCase()}`}
+          aria-current={isActive(path) ? "page" : undefined}
           onClick={() => setLocation(path)}
           className={`flex-1 flex flex-col items-center justify-center py-2 gap-0.5 text-xs font-medium transition-colors ${
             isActive(path)
@@ -96,7 +98,7 @@ function BottomNav() {
               : "text-gray-500 dark:text-gray-400"
           }`}
         >
-          <Icon className={`w-5 h-5 ${isActive(path) ? "text-blue-600 dark:text-blue-400" : "text-gray-400"}`} />
+          <Icon className={`w-5 h-5 ${isActive(path) ? "text-blue-600 dark:text-blue-400" : "text-gray-500 dark:text-gray-400"}`} />
           {label}
         </button>
       ))}
@@ -124,7 +126,7 @@ function AvatarOverlay() {
     <button
       data-testid="button-avatar-overlay"
       onClick={() => setLocation("/mobile/profile")}
-      aria-label="Go to profile"
+      aria-label="Your profile"
       className="fixed z-20 flex items-center justify-center w-11 h-11 rounded-full shadow-md active:scale-90 transition-transform"
       style={{
         top: "calc(env(safe-area-inset-top) + 12px)",
@@ -157,7 +159,7 @@ function MobileShell() {
 
   if (!user) return null;
   if(!["admin","manager","agent"].includes(user.role??""))return <div className="crm-theme crm-page" role="alert">
-    <h1>Employee workspace unavailable</h1><p>This mobile workspace requires an employee account.</p>
+    <h1>This app is for Liberty staff</h1><p>Your account does not open the staff app. <a className="underline" href="/dashboard">Go to your account</a></p>
   </div>;
   return <EmployeeCrmProvider enabled><MobileEmployeeShell key={protectedContextToken()} /></EmployeeCrmProvider>;
 }
@@ -172,20 +174,20 @@ function MobileEmployeeShell(){
     >
       {(queueError || reviewCount>0 || (online && (queueCount ?? 0)>0)) && <div
         className="bg-amber-50 text-amber-950 text-sm px-3 py-2" role="status">
-        <p>{queueError || (reviewCount>0 ? `${reviewCount} local changes require review; they will not replay automatically. Open the current work before retrying.` :
-          `${queueCount} local changes still await server confirmation.`)}</p>
-        <button type="button" data-testid="button-retry-offline-work" className="min-h-11 underline mt-1" onClick={()=>void retryQueue()}>Retry connection</button>
+        <p>{queueError || (reviewCount>0 ? `${reviewCount === 1 ? "1 change" : `${reviewCount} changes`} kept on this phone could not be saved. Check the record before you make the change again.` :
+          `${queueCount === 1 ? "1 change is" : `${queueCount} changes are`} kept on this phone and not saved yet.`)}</p>
+        <button type="button" data-testid="button-retry-offline-work" className="min-h-11 underline mt-1" onClick={()=>void retryQueue()}>Try saving again</button>
       </div>}
       {!online && (
         <div
-          className="bg-amber-50 text-amber-950 text-xs text-center py-1.5 px-3 flex items-center justify-center gap-1.5 sticky top-0 z-40"
+          className="bg-amber-50 text-amber-950 text-xs py-1.5 pl-3 pr-16 flex items-center gap-1.5 sticky top-0 z-40"
           data-testid="offline-banner"
         >
-          <WifiOff className="w-3 h-3" />
-          Offline — reads may be unavailable; local changes await server confirmation
+          <WifiOff className="w-3 h-3 shrink-0" />
+          You are offline. New changes are kept on this phone and saved when you are back online.
           {(queueCount ?? 0) > 0 && (
-            <span className="bg-white/30 rounded-full px-1.5 py-0.5 font-bold ml-1">
-              {queueCount} pending
+            <span className="shrink-0 font-semibold">
+              {queueCount} waiting
             </span>
           )}
         </div>

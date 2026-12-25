@@ -10,6 +10,8 @@ import { Loader2, Shield, Mail, Lock, Smartphone, KeyRound, CreditCard, External
 import { SiGoogle } from "react-icons/si";
 import logoBlue from "@/assets/logo-blue.png";
 import { SEO } from "@/components/SEO";
+import { AuthNotice } from "@/components/auth/AuthFrame";
+import { humanErrorMessage } from "@/lib/api-error";
 import { MERCHANT_PAYMENTS_PATH } from "@shared/merchant-access";
 
 export default function Login() {
@@ -25,15 +27,16 @@ export default function Login() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const urlError = params.get("error");
-    if (urlError) setError(urlError);
+    // Never show words taken from the address: anyone could write them into a link.
+    if (urlError) setError("That way of signing in is not available. Use your email and password.");
 
     // Show session-expired message if redirected due to session expiry
     const logoutReason = sessionStorage.getItem("auth_logout_reason");
     if (logoutReason === "session_expired") {
-      setError("Your session expired. Please sign in again.");
+      setError("Your session ended. Sign in again.");
       sessionStorage.removeItem("auth_logout_reason");
     } else if (logoutReason === "session_invalidated") {
-      setError("Your session was terminated by an administrator. Please sign in again.");
+      setError("An administrator signed you out. Sign in again.");
       sessionStorage.removeItem("auth_logout_reason");
     }
   }, []);
@@ -54,7 +57,7 @@ export default function Login() {
         setLocation("/dashboard");
       }
     } catch (err: any) {
-      setError(err.message || "Login failed");
+      setError(humanErrorMessage(err, "Sign-in did not work. Try again."));
     }
   };
 
@@ -65,7 +68,7 @@ export default function Login() {
       await verifyMfa({ code: mfaCode, rememberDevice });
       setLocation("/dashboard");
     } catch (err: any) {
-      setError(err.message || "Invalid code");
+      setError(humanErrorMessage(err, "That code did not work. Try the newest one."));
     }
   };
 
@@ -79,13 +82,13 @@ export default function Login() {
             </Link>
             <div className="flex items-center gap-2 text-muted-foreground">
               <Smartphone className="w-4 h-4" />
-              <span className="text-sm">Two-Factor Authentication</span>
+              <span className="text-sm">Two-step sign-in</span>
             </div>
           </div>
 
           <Card>
             <CardHeader className="space-y-1">
-              <h1 className="font-semibold leading-none tracking-tight text-2xl text-center" data-testid="text-mfa-title">Verify Your Identity</h1>
+              <h1 className="font-semibold leading-none tracking-tight text-2xl text-center" data-testid="text-mfa-title">Enter your code</h1>
               <CardDescription className="text-center">
                 Enter the 6-digit code from your authenticator app, or use a backup code.
               </CardDescription>
@@ -93,20 +96,18 @@ export default function Login() {
             <CardContent className="space-y-4">
               <form onSubmit={handleMfaSubmit} className="space-y-4">
                 {(error || loginError) && (
-                  <div className="p-3 text-sm text-destructive bg-destructive/10 rounded-md" data-testid="text-mfa-error">
-                    {error || loginError?.message}
-                  </div>
+                  <AuthNotice tone="problem" testId="text-mfa-error">{error || humanErrorMessage(loginError)}</AuthNotice>
                 )}
 
                 <div className="space-y-2">
-                  <Label htmlFor="mfa-code">Authentication Code</Label>
+                  <Label htmlFor="mfa-code">Code</Label>
                   <div className="relative">
                     <KeyRound className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                     <Input
                       id="mfa-code"
                       type="text"
                       inputMode="numeric"
-                      placeholder="000000 or XXXXX-XXXXX (backup)"
+                      placeholder="000000"
                       value={mfaCode}
                       onChange={(e) => setMfaCode(e.target.value)}
                       className="pl-10 font-mono tracking-widest text-center text-lg"
@@ -134,18 +135,15 @@ export default function Login() {
                   {isVerifyingMfa ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin mr-2" />
-                      Verifying...
+                      Checking…
                     </>
                   ) : (
-                    "Verify"
+                    "Sign in"
                   )}
                 </Button>
               </form>
 
-              <p className="text-center text-sm text-muted-foreground">
-                Lost access to your app?{" "}
-                <span className="text-primary">Use a backup code above</span>
-              </p>
+              <p className="text-center text-sm text-muted-foreground">Lost the app? Type a backup code instead.</p>
 
               <Button
                 variant="ghost"
@@ -186,9 +184,7 @@ export default function Login() {
           <CardContent className="space-y-4">
             <form onSubmit={handleSubmit} className="space-y-4">
               {(error || loginError) && (
-                <div className="p-3 text-sm text-destructive bg-destructive/10 rounded-md" data-testid="text-login-error">
-                  {error || loginError?.message}
-                </div>
+                <AuthNotice tone="problem" testId="text-login-error">{error || humanErrorMessage(loginError)}</AuthNotice>
               )}
 
               <div className="space-y-2">
@@ -237,7 +233,7 @@ export default function Login() {
                 {isLoggingIn ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin mr-2" />
-                    Signing in...
+                    Signing in…
                   </>
                 ) : (
                   "Sign In"

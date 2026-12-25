@@ -50,15 +50,15 @@ export function registerToolkitRoutes(app: Express, readerDependencies?: {
     const generationConfigured = !!process.env.AI_INTEGRATIONS_OPENAI_API_KEY;
     res.json({
       ai: { blocked: denied, reason: denied
-        ? "Provider transport is denied in this isolated candidate; AI execution is unavailable."
-        : "AI execution uses the existing assistant authority; configuration is not release approval." },
+        ? "The AI service is switched off on this copy of the CRM."
+        : "Answers come from the AI service. Check them before you use them." },
       followups: { blocked: denied || !generationConfigured, reason: denied
-        ? "Provider transport is denied in this isolated candidate; follow-up generation is unavailable."
-        : generationConfigured ? "Generating drafts uses an AI provider; it does not send or enroll."
-          : "Follow-up generation is unavailable because its AI provider is not configured." },
+        ? "The AI service is switched off on this copy of the CRM, so follow-ups cannot be drafted."
+        : generationConfigured ? "The AI service writes a draft. Nothing is sent and nobody is added to a sequence."
+          : "Follow-ups cannot be drafted because no AI service is connected." },
       bin: { blocked: denied, reason: denied
-        ? "Public provider transport is denied in this isolated candidate; BIN lookup is unavailable."
-        : "BIN lookup queries an external directory; no payment or card processing is performed." },
+        ? "Card lookup is switched off on this copy of the CRM."
+        : "Looks up the card in an outside directory. No payment is taken." },
       asOf: new Date().toISOString(), capability: "transport_observation_only",
     });
   });

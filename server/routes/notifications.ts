@@ -38,11 +38,11 @@ async function computeDigestHealth() {
 
   let reason: string | null = null;
   if (!emailProviderConfigured) {
-    reason = "No email provider is configured (GHL and SMTP are both unset). Digest emails cannot be delivered.";
+    reason = "No email service is connected, so digest emails cannot go out.";
   } else if (schedulerActive === false) {
-    reason = "The digest scheduler is currently paused. Digest emails will not be sent until it resumes.";
+    reason = "Automatic sending is paused, so digest emails are not going out.";
   } else if (schedulerActive === null) {
-    reason = "Digest scheduler status could not be confirmed, so delivery cannot be guaranteed right now.";
+    reason = "Automatic sending could not be checked, so digest emails may not go out.";
   }
 
   return {
@@ -294,12 +294,12 @@ export function registerNotificationsRoutes(app: Express) {
       }
 
       const message = deliveryAvailable
-        ? "Email digest is active."
+        ? "Digest emails are going out."
         : status === "not_configured"
-          ? "Email digest preference saved, but delivery is not currently active."
+          ? "Digest emails are not going out right now. Your choice is saved for when they start."
           : status === "unknown"
-            ? "Email digest delivery status is unavailable."
-            : (health.reason || "Email digest preference saved, but delivery is not currently active.");
+            ? "Digest emails could not be checked. Your choice is saved."
+            : (health.reason || "Digest emails are not going out right now. Your choice is saved for when they start.");
 
       res.json({
         deliveryAvailable,

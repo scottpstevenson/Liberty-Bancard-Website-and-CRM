@@ -3,7 +3,7 @@ import { useLocation } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { formatBusinessDateTime } from "@shared/business-time";
-import { NOT_RECORDED, plural } from "@shared/crm-format";
+import { formatBusinessDate, NOT_RECORDED, plural } from "@shared/crm-format";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -13,6 +13,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CheckCheck, AlertTriangle, Info, AlertCircle, Settings, Trash2, Mail, Bell, Calendar, X } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DataState } from "@/components/ui/data-state";
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
 import { PageHeader } from "@/components/crm/CrmPresentation";
 import { toastError } from "@/lib/toast-helpers";
 import { useToast } from "@/hooks/use-toast";
@@ -85,18 +86,17 @@ function getTypeVariant(type: string | null): "destructive" | "default" | "secon
     case "urgent":  return "destructive";
     case "alert":   return "default";
     case "warning": return "outline";
-    case "success": return "secondary";
     default:        return "secondary";
   }
 }
 
-function getTypeLabel(type: string | null): string {
+/** Only a type that changes what to do first gets a label. "Info" on every row said nothing. */
+function getTypeLabel(type: string | null): string | null {
   switch (type) {
     case "urgent":  return "Urgent";
     case "alert":   return "Alert";
     case "warning": return "Warning";
-    case "success": return "Success";
-    default:        return "Info";
+    default:        return null;
   }
 }
 
@@ -130,6 +130,9 @@ function asNumber(value: unknown): number | null {
 function getNotificationLink(notification: NotificationRecord): string | null {
   return notification.target?.state==="available" ? notification.target.url:null;
 }
+
+/** The server keeps the Eastern day a digest went out, as 12/24/2026. */
+const digestDay = (value: string | null) => value ? formatBusinessDate(new Date(`${value} 12:00`)) : "Never";
 
 function formatEventType(eventType: string): string {
   if (eventType === "sla_breach") return "Service deadline missed";
@@ -168,6 +171,7 @@ export default function Notifications() {
   const [offset, setOffset] = useState(0);
   const [allLoaded, setAllLoaded] = useState<NotificationRecord[]>([]);
   const [prefsOpen, setPrefsOpen] = useState(false);
+  const [confirming, setConfirming] = useState<"clear" | NotificationRecord | null>(null);
 
   const isAdminOrManager = user?.role === "admin" || user?.role === "manager";
   const { data: digestHealth } = useQuery<DigestHealth>({
@@ -285,7 +289,7 @@ export default function Notifications() {
       setAllLoaded([]);
       setOffset(0);
       invalidateAll();
-      toast({ title: deleted > 0 ? `Removed ${deleted} old read notification${deleted !== 1 ? "s" : ""}` : "No old read notifications to clear" });
+      toast({ title: deleted > 0 ? `${plural(deleted, "old read notification")} cleared` : "No old read notifications to clear" });
     },
     onError: (err: Error) => {
       toastError(err, { title: "Old notifications could not be cleared" });
@@ -305,12 +309,12 @@ export default function Notifications() {
         if (!notification.read) markReadMutation.mutate(notification.id);
         navigate(target.url);
       } else {
-        const message="The destination is missing, archived, unsupported or no longer authorized. This notification was left unread.";
+        const message="This record was removed or archived, or your account cannot open it. This notification was left unread.";
         setTargetFailure({ id: notification.id, message, retryable: false });
         toast({title:"Record unavailable",description:message});
       }
     } catch(error) {
-      setTargetFailure({ id: notification.id, message: "The destination could not be checked. This notification was left unread; try again.", retryable: true });
+      setTargetFailure({ id: notification.id, message: "The record could not be opened. This notification was left unread. Try again.", retryable: true });
       toastError(error as Error,{title:"That record could not be opened. Try again"});
     }
   }, [navigate,markReadMutation,toast,toastError]);
@@ -327,13 +331,13 @@ export default function Notifications() {
       const enablingDigest = (params.digestDaily === true || params.digestWeekly === true);
       if (enablingDigest && digestAvailability && !digestAvailability.deliveryAvailable) {
         toast({
-          title: "Preference saved",
-          description: digestAvailability.message || "Note: digest emails are not currently deliverable, so this preference will have no effect until delivery is available.",
+          title: "Setting saved",
+          description: digestAvailability.message || "Digest emails are not being sent right now.",
         });
       }
     },
     onError: (err: Error) => {
-      toastError(err, { title: "The preference could not be saved" });
+      toastError(err, { title: "The setting could not be saved" });
     },
   });
 
@@ -400,31 +404,32 @@ export default function Notifications() {
     return (
       <Card
         key={notification.id}
-        className={`hover-elevate ${!notification.read ? "" : "opacity-60"} ${link ? "cursor-pointer" : ""}`}
+        className={`hover-elevate ${link ? "cursor-pointer" : ""}`}
         data-testid={`card-notification-${notification.id}`}
         data-notification-link={link ?? ""}
         onClick={() => handleNotificationClick(notification)}
       >
-        <CardContent className="p-4">
-          <div className="flex flex-wrap items-start gap-3 sm:flex-nowrap">
+        <CardContent className="p-3 sm:p-4">
+          <div className="flex items-start gap-2 sm:gap-3">
             <div className="mt-0.5 flex-shrink-0">
               {getTypeIcon(notification.type)}
             </div>
-            <div className="min-w-0 flex-1 basis-[calc(100%-5.5rem)] space-y-1 sm:basis-0">
+            <div className="flex min-w-0 flex-1 flex-col gap-x-3 gap-y-2 sm:flex-row sm:items-start">
+            <div className="min-w-0 flex-1 space-y-1">
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="font-medium text-sm" data-testid={`text-notification-title-${notification.id}`}>
+                <span className={`text-sm ${notification.read ? "text-muted-foreground" : "font-medium"}`} data-testid={`text-notification-title-${notification.id}`}>
                   {notification.title}
                 </span>
-                <Badge
+                {getTypeLabel(notification.type) && <Badge
                   variant={getTypeVariant(notification.type)}
                   className="text-xs no-default-hover-elevate no-default-active-elevate"
                   data-testid={`badge-notification-type-${notification.id}`}
                 >
                   {getTypeLabel(notification.type)}
-                </Badge>
+                </Badge>}
                 {!notification.read && (
                   <Badge variant="outline" className="text-xs no-default-hover-elevate no-default-active-elevate" data-testid={`badge-notification-unread-${notification.id}`}>
-                    {notification.needsAction === false ? "Unread" : "Unread, needs action"}
+                    {notification.needsAction === false ? "Unread" : "Needs action"}
                   </Badge>
                 )}
               </div>
@@ -459,7 +464,7 @@ export default function Notifications() {
               <Button
                 variant="outline"
                 size="sm"
-                className="order-last ml-7 flex-shrink-0 sm:order-none sm:ml-0"
+                className="min-h-11 flex-shrink-0 self-start sm:min-h-9"
                 aria-label={`${actionLabel}: ${notification.title}`}
                 onClick={(e) => {
                   e.stopPropagation();
@@ -470,18 +475,21 @@ export default function Notifications() {
                 {actionLabel}
               </Button>
             ) : (
-              <span className="order-last ml-7 flex-shrink-0 text-xs sm:order-none sm:ml-0 sm:max-w-[10rem] text-muted-foreground"
+              <span className="flex-shrink-0 text-xs text-muted-foreground sm:max-w-[10rem]"
                 title={NOTIFICATION_UNRESOLVED_DETAIL}
                 data-testid={`text-notification-no-destination-${notification.id}`}>{NOTIFICATION_UNRESOLVED_LABEL}</span>
             )}
+            </div>
             <Button
               variant="ghost"
               size="icon"
-              className="flex-shrink-0 text-muted-foreground hover:text-foreground"
-              aria-label="Dismiss notification"
+              className="-mr-1 -mt-1 h-11 w-11 flex-shrink-0 text-muted-foreground hover:text-foreground sm:h-9 sm:w-9"
+              aria-label={`Dismiss: ${notification.title}`}
               onClick={(e) => {
                 e.stopPropagation();
-                dismissMutation.mutate(notification.id);
+                // Dismissing deletes the notice, so one still waiting on someone is asked about first.
+                if (!notification.read && notification.needsAction !== false) setConfirming(notification);
+                else dismissMutation.mutate(notification.id);
               }}
               disabled={dismissMutation.isPending}
               data-testid={`button-dismiss-${notification.id}`}
@@ -495,7 +503,7 @@ export default function Notifications() {
   };
 
   return (
-    <div className="space-y-6" data-testid="notifications-page">
+    <div className="space-y-4" data-testid="notifications-page">
       <PageHeader
         title="Notifications"
         subtitle={!countData ? undefined : `${plural(actionCount, "needs", "need")} action${unreadCount > actionCount ? ` · ${unreadCount} unread in all` : ""}`}
@@ -516,7 +524,7 @@ export default function Notifications() {
             )}
             <Button
               variant="outline"
-              onClick={() => clearOldReadMutation.mutate()}
+              onClick={() => setConfirming("clear")}
               disabled={clearOldReadMutation.isPending}
               className="gap-2"
               data-testid="button-clear-old-read"
@@ -535,9 +543,9 @@ export default function Notifications() {
                   <Settings className="w-4 h-4" />
                 </Button>
               </DialogTrigger>
-            <DialogContent className="max-w-lg max-h-[80vh] overflow-y-auto" data-testid="dialog-notification-preferences">
+            <DialogContent className="max-w-lg" data-testid="dialog-notification-preferences">
               <DialogHeader>
-                <DialogTitle data-testid="text-preferences-title">Notification preferences</DialogTitle>
+                <DialogTitle data-testid="text-preferences-title">Notification settings</DialogTitle>
               </DialogHeader>
               <Tabs defaultValue="events" className="w-full">
                 <TabsList className="w-full" data-testid="tabs-preferences">
@@ -562,7 +570,7 @@ export default function Notifications() {
                     </span>
                   </div>
                   {prefsLoading ? (
-                    <div className="text-muted-foreground text-sm py-4">Loading preferences…</div>
+                    <div className="text-muted-foreground text-sm py-4">Loading settings…</div>
                   ) : (
                     eventNotificationTypes.map((eventType) => {
                       const pref = getPref(eventType);
@@ -586,6 +594,7 @@ export default function Notifications() {
                               updatePrefMutation.mutate({ eventType, enabled: checked })
                             }
                             disabled={updatePrefMutation.isPending}
+                            aria-label={`${formatEventType(eventType)}, in app`}
                             data-testid={`switch-pref-${eventType}`}
                           />
                           <Switch
@@ -594,6 +603,7 @@ export default function Notifications() {
                               updatePrefMutation.mutate({ eventType, emailEnabled: checked })
                             }
                             disabled={updatePrefMutation.isPending}
+                            aria-label={`${formatEventType(eventType)}, by email`}
                             data-testid={`switch-email-${eventType}`}
                           />
                         </div>
@@ -604,7 +614,7 @@ export default function Notifications() {
 
                 <TabsContent value="digests" className="space-y-4 mt-4" data-testid="tab-content-digests">
                   <p className="text-sm text-muted-foreground">
-                    Control which automated digest emails you receive.
+                    Choose which summary emails you get.
                   </p>
                   {isAdminOrManager && (
                     <Card data-testid="card-digest-health">
@@ -620,29 +630,29 @@ export default function Notifications() {
                             <Info className="w-4 h-4 text-muted-foreground" />
                           )}
                           <span className="text-sm font-medium" data-testid="text-digest-health-title">
-                            Digest delivery status
+                            Are digest emails going out?
                           </span>
                         </div>
                         {!digestHealth ? (
-                          <p className="text-xs text-muted-foreground">Loading delivery status...</p>
+                          <p className="text-xs text-muted-foreground">Checking…</p>
                         ) : (
                           <div className="space-y-1 text-xs text-muted-foreground" data-testid="text-digest-health-detail">
                             <p>
-                              Email provider:{" "}
+                              Email service:{" "}
                               <span className={digestHealth.emailProviderConfigured ? "text-green-600 dark:text-green-400" : "text-amber-600 dark:text-amber-400"}>
                                 {digestHealth.emailProviderConfigured
-                                  ? `Active (${digestHealth.ghlConfigured ? "GHL" : "SMTP"})`
-                                  : "Not configured"}
+                                  ? "Connected"
+                                  : "Not connected"}
                               </span>
                             </p>
                             <p>
-                              Scheduler:{" "}
+                              Automatic sending:{" "}
                               <span className={digestHealth.schedulerActive === true ? "text-green-600 dark:text-green-400" : "text-amber-600 dark:text-amber-400"}>
-                                {digestHealth.schedulerActive === true ? "Running" : digestHealth.schedulerActive === false ? "Paused" : "Unknown"}
+                                {digestHealth.schedulerActive === true ? "Running" : digestHealth.schedulerActive === false ? "Paused" : "Could not be checked"}
                               </span>
                             </p>
-                            <p>Last daily digest sent: {digestHealth.lastDailyDigestSentAt || "Never"}</p>
-                            <p>Last weekly digest sent: {digestHealth.lastWeeklyDigestSentAt || "Never"}</p>
+                            <p>Last daily digest sent: {digestDay(digestHealth.lastDailyDigestSentAt)}</p>
+                            <p>Last weekly digest sent: {digestDay(digestHealth.lastWeeklyDigestSentAt)}</p>
                             {digestHealth.reason && (
                               <p className="text-amber-600 dark:text-amber-400 pt-1" data-testid="text-digest-health-reason">
                                 {digestHealth.reason}
@@ -655,7 +665,7 @@ export default function Notifications() {
                   )}
                   {digestAvailability && !digestAvailability.deliveryAvailable && (
                     <p className="text-xs text-amber-600 dark:text-amber-400" data-testid="text-digest-toggle-caveat">
-                      {digestAvailability.message || "Note: toggling these preferences saves your choice, but digest emails are not currently deliverable."}
+                      {digestAvailability.message || "Digest emails are not being sent right now. Your choice is saved for when they start."}
                     </p>
                   )}
                   {digestTypes.map((eventType) => {
@@ -674,8 +684,8 @@ export default function Notifications() {
                               </div>
                               <p className="text-xs text-muted-foreground mt-1">
                                 {isDaily
-                                  ? "New leads, deals progressed, tasks overdue, tickets. Sent at 8 AM Eastern."
-                                  : "Pipeline value, win rate, revenue, rep leaderboard. Sent Monday at 9 AM Eastern."}
+                                  ? "New leads, deals that moved, overdue tasks and tickets. Goes out at 8 AM Eastern."
+                                  : "Pipeline value, win rate, revenue and agent rankings. Goes out Mondays at 9 AM Eastern."}
                               </p>
                             </div>
                             <Switch
@@ -688,6 +698,7 @@ export default function Notifications() {
                                 )
                               }
                               disabled={updatePrefMutation.isPending}
+                              aria-label={isDaily ? "Daily activity digest" : "Weekly summary digest"}
                               data-testid={`switch-digest-${eventType}`}
                             />
                           </div>
@@ -703,11 +714,11 @@ export default function Notifications() {
         }
       />
 
-      <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
-        <span data-testid="text-notification-view">{view === "history"
+      <div className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
+        <span className="min-w-0" data-testid="text-notification-view">{view === "history"
           ? "Routine notices older than 14 days, kept for reference. They are not in the count."
           : "Routine notices move to history after 14 days."}</span>
-        <Button variant="ghost" className="underline underline-offset-4" onClick={() => showView(view === "history" ? "current" : "history")} data-testid="button-notification-view">
+        <Button variant="ghost" className="shrink-0 px-2 underline underline-offset-4" onClick={() => showView(view === "history" ? "current" : "history")} data-testid="button-notification-view">
           {view === "history" ? "Back to current" : "Show history"}
         </Button>
       </div>
@@ -741,12 +752,12 @@ export default function Notifications() {
               {grouped.aged.length > 0 && (
                 <details className="rounded-md border" data-testid="notifications-aged-group">
                   <summary className="min-h-11 cursor-pointer px-3 py-2 text-sm font-medium" data-testid="notifications-aged-summary">
-                    Older digests and SLA reminders ({grouped.aged.length}
+                    Older summaries and deadline reminders ({grouped.aged.length}
                     {grouped.agedUnread > 0 ? `, ${grouped.agedUnread} unread` : ""})
                   </summary>
                   <div className="space-y-3 p-3" data-testid="notifications-aged-list">
                     <p className="text-xs text-muted-foreground">
-                      Summaries and reminders more than two days old. Nothing here was removed; each one still opens and keeps its own unread state.
+                      More than two days old. Each one still opens, and stays unread until you open it.
                     </p>
                     {grouped.aged.map(renderNotification)}
                   </div>
@@ -754,7 +765,7 @@ export default function Notifications() {
               )}
               {isLoading && (
                 <div className="text-center text-muted-foreground py-4" data-testid="notifications-loading-more">
-                  Loading...
+                  Loading…
                 </div>
               )}
               {hasMore && !isLoading && (
@@ -772,6 +783,23 @@ export default function Notifications() {
           </TabsContent>
         ))}
       </Tabs>
+
+      <ConfirmDialog
+        open={confirming !== null}
+        title={confirming === "clear" ? "Clear old read notifications?" : "Dismiss this notification?"}
+        description={confirming === "clear"
+          ? "Read notifications more than 7 days old are deleted. Unread ones stay. This cannot be undone."
+          : confirming ? `"${confirming.title}" has not been opened yet. Dismissing deletes the notice, not the record it is about.` : ""}
+        confirmLabel={confirming === "clear" ? "Clear old read" : "Dismiss"}
+        destructive
+        onConfirm={() => {
+          if (confirming === "clear") clearOldReadMutation.mutate();
+          else if (confirming) dismissMutation.mutate(confirming.id);
+          setConfirming(null);
+        }}
+        onClose={() => setConfirming(null)}
+        testId="dialog-notification-confirm"
+      />
     </div>
   );
 }

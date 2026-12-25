@@ -142,8 +142,8 @@ ok(!backlog.slice(0, rawAt).includes("<h3 className=\"font-semibold\">Import row
 // ── People totals: desktop and mobile share the production default and say so ───────────────────────────────
 const mobile = read("client/src/pages/mobile/MobileHome.tsx");
 ok(/useContactsFacets\(\{ recordClass: "production" \}\)/.test(mobile), "mobile Home reads the production record class like desktop People");
-ok(mobile.includes("People · production records") && !mobile.includes("scoped total"), "mobile Home labels its scope");
-ok(mobile.includes("text-total-contacts-scope") && mobile.includes("Test, demo and synthetic records are not counted here"), "mobile Home says what it leaves out");
+ok(mobile.includes('label: "Contacts", value: contactsData?.total') && !mobile.includes("scoped total"), "mobile Home labels its scope");
+ok(mobile.includes("text-total-contacts-scope") && mobile.includes("Test and demo contacts are not counted."), "mobile Home says what it leaves out");
 const contacts = read("client/src/pages/dashboard/Contacts.tsx");
 ok(contacts.includes('const recordClassFilter = peopleParams.get("recordClass") ?? "production";'), "desktop People defaults to production records");
 // Exercise the actual label expression. The previous punctuation substring

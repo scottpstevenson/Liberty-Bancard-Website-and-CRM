@@ -27,7 +27,7 @@ const read = (path: string) => fs.readFileSync(new URL(`../${path}`, import.meta
 eq(BUSINESS_TIMEZONE, "America/New_York", "the single business zone is named once");
 eq(businessZoneAbbreviation("2026-01-15T17:00:00Z"), "EST", "winter instants read EST");
 eq(businessZoneAbbreviation("2026-07-15T16:00:00Z"), "EDT", "summer instants read EDT");
-ok(businessZoneNote("2026-07-15T16:00:00Z").includes("not your device zone"), "the footnote states that the device zone is not used");
+ok(businessZoneNote("2026-07-15T16:00:00Z") === "Times are Eastern (EDT), not your device's time zone.", "the footnote states that the device zone is not used");
 // Spring forward 2026-03-08 02:00 local (07:00Z): the civil day changes at local midnight, not at UTC midnight.
 eq(businessDayKey("2026-03-08T04:59:00Z"), "2026-03-07", "before local midnight on the spring-forward day is still the prior day");
 eq(businessDayKey("2026-03-08T05:00:00Z"), "2026-03-08", "local midnight starts the spring-forward day");

@@ -3,6 +3,7 @@ import { Bot, Send, X, ThumbsUp, ThumbsDown, Loader2, ChevronRight, PhoneCall, E
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
 import { cn } from "@/lib/utils";
 import type { AdvisorReference } from "@shared/sales-advisor-guidance";
 import { getCsrfToken } from "@/lib/queryClient";
@@ -50,6 +51,7 @@ export function InternalSidebarChat({ collapsed, onToggle }: { collapsed: boolea
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const [clearing, setClearing] = useState(false);
   const [status, setStatus] = useState<"idle" | "ready" | "unavailable">("idle");
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -110,7 +112,7 @@ export function InternalSidebarChat({ collapsed, onToggle }: { collapsed: boolea
     } catch {
       setMessages(prev => [...prev, {
         id: Date.now() + 1, role: "assistant",
-        content: "I'm temporarily unavailable. Please try again or contact support directly.",
+        content: "The question did not go through. Try again.",
         lowConfidence: true,
       }]);
     } finally {
@@ -179,17 +181,17 @@ export function InternalSidebarChat({ collapsed, onToggle }: { collapsed: boolea
                 "w-1.5 h-1.5 rounded-full",
                 status === "ready" ? "bg-emerald-500" : status === "unavailable" ? "bg-red-400" : "bg-amber-400"
               )} />
-              <span className="text-[10px] text-muted-foreground capitalize">
-                {status === "idle" ? "connecting…" : status}
+              <span className="text-xs text-muted-foreground">
+                {status === "ready" ? "Ready" : status === "unavailable" ? "Not available" : "Connecting…"}
               </span>
             </div>
           </div>
         </div>
         <div className="flex items-center gap-1">
-          <Button size="icon" variant="ghost" className="h-7 w-7" onClick={clearChat} aria-label="Clear chat" data-testid="button-internal-chat-clear">
+          <Button size="icon" variant="ghost" className="h-11 w-11 lg:h-9 lg:w-9" disabled={messages.length === 0} onClick={() => setClearing(true)} aria-label="Clear conversation" data-testid="button-internal-chat-clear">
             <RefreshCw className="w-3.5 h-3.5" />
           </Button>
-          <Button size="icon" variant="ghost" className="h-7 w-7" onClick={onToggle} aria-label="Close AI assistant" data-testid="button-internal-chat-close">
+          <Button size="icon" variant="ghost" className="h-11 w-11 lg:h-9 lg:w-9" onClick={onToggle} aria-label="Close AI assistant" data-testid="button-internal-chat-close">
             <X className="w-3.5 h-3.5" />
           </Button>
         </div>
@@ -200,15 +202,15 @@ export function InternalSidebarChat({ collapsed, onToggle }: { collapsed: boolea
         <div className="p-3 space-y-3">
           {messages.length === 0 && (
             <div className="space-y-2">
-              <p className="text-xs text-muted-foreground text-center py-2">
-                Ask me anything about Liberty Bancard products, onboarding, compliance, or sales.
+              <p className="py-2 text-center text-sm text-muted-foreground">
+                Ask about products, onboarding, compliance or sales.
               </p>
               <div className="space-y-1.5">
                 {SUGGESTIONS.map((s, i) => (
                   <button
                     key={i}
                     onClick={() => sendMessage(s)}
-                    className="w-full text-left text-xs px-2.5 py-1.5 rounded-md border border-border hover:bg-accent transition-colors flex items-center gap-1.5"
+                    className="min-h-11 w-full text-left text-sm px-2.5 py-1.5 rounded-md border border-border hover:bg-muted transition-colors flex items-center gap-1.5"
                     data-testid={`button-suggestion-${i}`}
                   >
                     <ChevronRight className="w-3 h-3 text-muted-foreground shrink-0" />
@@ -222,7 +224,7 @@ export function InternalSidebarChat({ collapsed, onToggle }: { collapsed: boolea
           {messages.map((msg, i) => (
             <div key={`${msg.id}-${i}`} className={cn("flex flex-col gap-1", msg.role === "user" && "items-end")}>
               <div className={cn(
-                "rounded-xl px-3 py-2 text-xs max-w-[90%] whitespace-pre-wrap break-words leading-relaxed",
+                "rounded-xl px-3 py-2 text-sm max-w-[90%] whitespace-pre-wrap break-words leading-relaxed",
                 msg.role === "user"
                   ? "bg-primary text-primary-foreground rounded-br-sm"
                   : "bg-muted border border-border/50 rounded-bl-sm"
@@ -242,7 +244,7 @@ export function InternalSidebarChat({ collapsed, onToggle }: { collapsed: boolea
               {msg.role === "assistant" && msg.sources && msg.sources.length > 0 && (
                 <div className="flex flex-wrap gap-1 max-w-[90%]">
                   {msg.sources.slice(0, 3).map((s, si) => (
-                    <span key={si} className="text-[9px] px-1.5 py-0.5 bg-primary/8 text-primary rounded border border-primary/20">
+                    <span key={si} className="rounded border px-1.5 py-0.5 text-xs text-muted-foreground">
                       {s.title}
                     </span>
                   ))}
@@ -250,15 +252,15 @@ export function InternalSidebarChat({ collapsed, onToggle }: { collapsed: boolea
               )}
 
               {msg.role === "assistant" && msg.lowConfidence && (
-                <p className="text-[10px] text-amber-600 dark:text-amber-400 max-w-[90%]">
-                  Low confidence — consider escalating to a human.
+                <p className="max-w-[90%] text-xs text-amber-700 dark:text-amber-400">
+                  This answer may be wrong. Check it with a person before you use it.
                 </p>
               )}
 
               {msg.role === "assistant" && msg.handoffSuggested && (
                 <a
                   href="mailto:support@libertybancard.com"
-                  className="text-[10px] text-primary flex items-center gap-0.5 hover:underline"
+                  className="inline-flex min-h-11 items-center gap-1 text-sm text-primary underline underline-offset-2 lg:min-h-0"
                   data-testid={`link-handoff-${i}`}
                 >
                   <PhoneCall className="w-3 h-3" /> Contact support
@@ -269,19 +271,19 @@ export function InternalSidebarChat({ collapsed, onToggle }: { collapsed: boolea
                 <div className="flex items-center gap-1">
                   <button
                     onClick={() => handleFeedback(msg.id, "thumbs_up")}
-                    className={cn("p-0.5 rounded hover:bg-accent transition-colors", msg.rating === "thumbs_up" && "text-emerald-600")}
-                    aria-label="Thumbs up"
+                    className={cn("flex h-11 w-11 items-center justify-center rounded hover:bg-muted transition-colors lg:h-8 lg:w-8", msg.rating === "thumbs_up" && "text-emerald-600")}
+                    aria-label="Good answer" aria-pressed={msg.rating === "thumbs_up"}
                     data-testid={`button-thumbsup-${i}`}
                   >
-                    <ThumbsUp className="w-3 h-3" />
+                    <ThumbsUp className="w-4 h-4" />
                   </button>
                   <button
                     onClick={() => handleFeedback(msg.id, "thumbs_down")}
-                    className={cn("p-0.5 rounded hover:bg-accent transition-colors", msg.rating === "thumbs_down" && "text-red-500")}
-                    aria-label="Thumbs down"
+                    className={cn("flex h-11 w-11 items-center justify-center rounded hover:bg-muted transition-colors lg:h-8 lg:w-8", msg.rating === "thumbs_down" && "text-red-500")}
+                    aria-label="Bad answer" aria-pressed={msg.rating === "thumbs_down"}
                     data-testid={`button-thumbsdown-${i}`}
                   >
-                    <ThumbsDown className="w-3 h-3" />
+                    <ThumbsDown className="w-4 h-4" />
                   </button>
                 </div>
               )}
@@ -310,15 +312,16 @@ export function InternalSidebarChat({ collapsed, onToggle }: { collapsed: boolea
             value={input}
             onChange={e => setInput(e.target.value)}
             onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(input); } }}
-            placeholder="Ask Liberty AI…"
-            className="flex-1 resize-none text-xs min-h-[36px] max-h-[100px]"
+            placeholder={status === "unavailable" ? "Not available right now" : "Ask a question"}
+            aria-label="Question for Liberty AI"
+            className="flex-1 resize-none text-base min-h-11 max-h-[100px] lg:text-sm"
             rows={1}
             disabled={loading || status === "unavailable"}
             data-testid="input-internal-chat"
           />
           <Button
             size="icon"
-            className="h-9 w-9 shrink-0"
+            className="h-11 w-11 shrink-0"
             onClick={() => sendMessage(input)}
             disabled={loading || !input.trim() || status === "unavailable"}
             aria-label="Send message"
@@ -327,10 +330,12 @@ export function InternalSidebarChat({ collapsed, onToggle }: { collapsed: boolea
             {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
           </Button>
         </div>
-        <p className="text-[9px] text-muted-foreground mt-1 text-center">
-          AI may make mistakes · Verify with official Liberty docs · No outbound actions
+        <p className="mt-1 text-center text-xs text-muted-foreground">
+          AI can be wrong, so check its answers. It never sends anything.
         </p>
       </div>
+      <ConfirmDialog open={clearing} title="Clear this conversation?" description="It is removed from the screen and cannot be brought back." confirmLabel="Clear"
+        onConfirm={() => { setClearing(false); clearChat(); }} onClose={() => setClearing(false)} testId="dialog-internal-chat-clear" />
     </aside>
   );
 }

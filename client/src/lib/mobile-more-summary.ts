@@ -45,7 +45,7 @@ export type HealthSummaryState =
   | { tone: "healthy" | "attention" | "unhealthy"; label: string; ok: boolean; badge: "!" | null; passing: number; total: number; notPassing: number };
 
 export function healthSummary(read: { isLoading: boolean; isError: boolean; data: LiveHealth | undefined }): HealthSummaryState {
-  if (read.isLoading) return { tone: "loading", label: "Checking systems…", ok: false, badge: null };
+  if (read.isLoading) return { tone: "loading", label: "Checking…", ok: false, badge: null };
   if (read.isError || !read.data) return { tone: "unavailable", label: "Health status unavailable", ok: false, badge: "!" };
   const checks = read.data.checks;
   const passing = checks.filter((check) => check.status === "ok").length;
@@ -81,7 +81,7 @@ export type InboxSummaryState = {
 /** The count comes from the inbox authority (`/api/inbox/items?filter=unread`), never from notification totals. */
 export function inboxSummary(read: { isLoading: boolean; isError: boolean; data: InboxSourcePage | undefined }): InboxSummaryState {
   if (read.isLoading) return { tone: "loading", label: "Checking messages…", badge: null, complete: false };
-  if (read.isError || !read.data) return { tone: "unavailable", label: "Messages unavailable. Open Inbox to retry.", badge: null, complete: false };
+  if (read.isError || !read.data) return { tone: "unavailable", label: "Messages could not be loaded. Open Inbox to try again.", badge: null, complete: false };
   const page = read.data;
   const sourcesIncomplete = page.sourceStatus.some((source) => source.status === "failed" || source.truncated);
   const exact = page.complete && !page.hasMoreKnown && !sourcesIncomplete;
@@ -89,7 +89,7 @@ export function inboxSummary(read: { isLoading: boolean; isError: boolean; data:
   if (count > 0) {
     return {
       tone: "unread",
-      label: exact ? `${count} unread` : `${count}+ unread · list may be incomplete`,
+      label: exact ? `${count} unread` : `${count}+ unread, list may be incomplete`,
       badge: exact ? String(count) : `${count}+`,
       complete: exact,
     };
@@ -97,7 +97,7 @@ export function inboxSummary(read: { isLoading: boolean; isError: boolean; data:
   if (exact) return { tone: "none", label: "No unread messages", badge: null, complete: true };
   return {
     tone: "none_incomplete",
-    label: sourcesIncomplete ? "No unread found · some message sources did not respond" : "No unread found · list may be incomplete",
+    label: sourcesIncomplete ? "No unread found, but some messages did not respond" : "No unread found, but the list may be incomplete",
     badge: null,
     complete: false,
   };
@@ -108,7 +108,7 @@ export type TaskSummaryState = { tone: "loading" | "unavailable" | "open" | "non
 
 export function taskSummary(read: { isLoading: boolean; isError: boolean; data: Array<Parameters<typeof isPendingTask>[0]> | undefined }): TaskSummaryState {
   if (read.isLoading) return { tone: "loading", label: "Loading tasks…", badge: null, count: 0 };
-  if (read.isError || !read.data) return { tone: "unavailable", label: "Tasks unavailable. Open Tasks to retry.", badge: null, count: 0 };
+  if (read.isError || !read.data) return { tone: "unavailable", label: "Tasks could not be loaded. Open Tasks to try again.", badge: null, count: 0 };
   const count = read.data.filter((task) => isPendingTask(task)).length;
   return count > 0
     ? { tone: "open", label: `${count} open task${count === 1 ? "" : "s"}`, badge: String(count), count }

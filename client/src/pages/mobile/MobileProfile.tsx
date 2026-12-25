@@ -28,12 +28,18 @@ export default function MobileProfile() {
       setNotifStatus("unsupported");
     } else {
       setNotifStatus(Notification.permission as NotifStatus);
+      // Permission stays granted after someone turns alerts off here, so the subscription decides whether they are on.
+      if (Notification.permission === "granted" && "serviceWorker" in navigator) {
+        void navigator.serviceWorker.getRegistration().then(async (registration) => {
+          if (!(await registration?.pushManager?.getSubscription())) setNotifStatus("default");
+        }).catch(() => undefined);
+      }
     }
   }, []);
 
   async function handleEnableNotifications() {
     if (!("Notification" in window) || !("serviceWorker" in navigator) || !("PushManager" in window)) {
-      toast({ title: "Not supported", description: "Push notifications are not supported on this browser.", variant: "destructive" });
+      toast({ title: "Notifications are not available", description: "This browser cannot show them.", variant: "destructive" });
       return;
     }
 
@@ -43,13 +49,13 @@ export default function MobileProfile() {
       setNotifStatus(permission as NotifStatus);
 
       if (permission !== "granted") {
-        toast({ title: "Permission denied", description: "Enable notifications in your browser settings to receive alerts.", variant: "destructive" });
+        toast({ title: "Notifications are blocked", description: "Allow them for this site in your browser settings, then try again.", variant: "destructive" });
         setSubscribing(false);
         return;
       }
 
       const keyRes = await fetch("/api/push/vapid-public-key", { credentials: "include" });
-      if (!keyRes.ok) throw new Error("Could not load push config");
+      if (!keyRes.ok) throw new Error("Notifications are not set up on this server yet.");
       const { publicKey } = await keyRes.json();
 
       const registration = await navigator.serviceWorker.ready;
@@ -68,12 +74,12 @@ export default function MobileProfile() {
         body: JSON.stringify({ subscription }),
       });
 
-      if (!subRes.ok) throw new Error("Failed to register subscription");
+      if (!subRes.ok) throw new Error("This phone could not be registered. Try again.");
 
-      toast({ title: "Notifications enabled", description: "You'll be notified of new leads and deal changes." });
+      toast({ title: "Notifications turned on", description: "You'll be notified of new leads and deal changes." });
     } catch (err: any) {
       console.error("[Push]", err);
-      toast({ title: "Setup failed", description: err.message || "Could not enable push notifications.", variant: "destructive" });
+      toast({ title: "Notifications not turned on", description: err.message || "Try again.", variant: "destructive" });
     } finally {
       setSubscribing(false);
     }
@@ -96,9 +102,9 @@ export default function MobileProfile() {
         await subscription.unsubscribe();
       }
       setNotifStatus("default");
-      toast({ title: "Notifications disabled" });
+      toast({ title: "Notifications turned off" });
     } catch (err: any) {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
+      toast({ title: "Notifications not turned off", description: err.message, variant: "destructive" });
     }
   }
 
@@ -117,7 +123,7 @@ export default function MobileProfile() {
           </div>
           <div>
             <div className="text-white font-bold text-lg" data-testid="text-user-name">{name}</div>
-            <div className="text-blue-200 text-sm" data-testid="text-user-email">{user.email}</div>
+            <div className="text-white text-sm break-all" data-testid="text-user-email">{user.email}</div>
             {user.role && (
               <span className="inline-block bg-white/20 text-white text-xs px-2 py-0.5 rounded-full mt-1 capitalize">
                 {user.role}
@@ -140,8 +146,8 @@ export default function MobileProfile() {
               <ExternalLink className="w-4 h-4 text-blue-600 dark:text-blue-400" />
             </div>
             <div className="flex-1">
-              <div className="text-sm font-medium text-gray-900 dark:text-white">Open Full CRM</div>
-              <div className="text-xs text-gray-400 dark:text-gray-500">Access the full dashboard</div>
+              <div className="text-sm font-medium text-gray-900 dark:text-white">Open the full CRM</div>
+              <div className="text-xs text-gray-600 dark:text-gray-400">Opens the desktop view in a new tab</div>
             </div>
             <ChevronRight className="w-4 h-4 text-gray-300 dark:text-gray-600" />
           </a>
@@ -157,8 +163,8 @@ export default function MobileProfile() {
               <Shield className="w-4 h-4 text-green-600 dark:text-green-400" />
             </div>
             <div className="flex-1">
-              <div className="text-sm font-medium text-gray-900 dark:text-white">Security Settings</div>
-              <div className="text-xs text-gray-400 dark:text-gray-500">Password, 2FA, sessions</div>
+              <div className="text-sm font-medium text-gray-900 dark:text-white">Security</div>
+              <div className="text-xs text-gray-600 dark:text-gray-400">Password, two-step sign-in and devices</div>
             </div>
             <ChevronRight className="w-4 h-4 text-gray-300 dark:text-gray-600" />
           </a>
@@ -175,15 +181,15 @@ export default function MobileProfile() {
                 )}
               </div>
               <div className="flex-1">
-                <div className="text-sm font-medium text-gray-900 dark:text-white">Push Notifications</div>
-                <div className="text-xs text-gray-400 dark:text-gray-500">
+                <div className="text-sm font-medium text-gray-900 dark:text-white">Notifications on this phone</div>
+                <div className="text-xs text-gray-600 dark:text-gray-400">
                   {notifStatus === "granted"
-                    ? "Enabled — alerts for new leads & deal changes"
+                    ? "On, for new leads and deal changes"
                     : notifStatus === "denied"
-                    ? "Blocked — enable in browser settings"
+                    ? "Blocked in your browser settings"
                     : notifStatus === "unsupported"
                     ? "Not supported by this browser"
-                    : "Get alerts for new leads and deal updates"}
+                    : "Off. Turn on to hear about new leads and deal changes."}
                 </div>
               </div>
             </div>
@@ -192,24 +198,24 @@ export default function MobileProfile() {
                 data-testid="button-enable-notifications"
                 onClick={notifStatus === "granted" ? handleDisableNotifications : handleEnableNotifications}
                 disabled={subscribing}
-                className={`mt-3 w-full py-2 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 transition-colors ${
+                className={`mt-3 min-h-11 w-full py-2 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 transition-colors ${
                   notifStatus === "granted"
                     ? "bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300"
                     : "bg-blue-600 text-white active:bg-blue-700"
                 }`}
               >
                 {subscribing ? (
-                  <><Loader2 className="w-4 h-4 animate-spin" /> Setting up...</>
+                  <><Loader2 className="w-4 h-4 animate-spin" /> Turning on…</>
                 ) : notifStatus === "granted" ? (
-                  <><BellOff className="w-4 h-4" /> Disable Notifications</>
+                  <><BellOff className="w-4 h-4" /> Turn off notifications</>
                 ) : (
-                  <><Bell className="w-4 h-4" /> Enable Notifications</>
+                  <><Bell className="w-4 h-4" /> Turn on notifications</>
                 )}
               </button>
             )}
             {notifStatus === "denied" && (
-              <p className="mt-2 text-xs text-red-500">
-                Open your browser/OS notification settings to unblock this site.
+              <p className="mt-2 text-xs text-red-700 dark:text-red-400">
+                Allow notifications for this site in your browser or phone settings.
               </p>
             )}
           </div>
@@ -221,16 +227,16 @@ export default function MobileProfile() {
               <Smartphone className="w-4 h-4 text-gray-500" />
             </div>
             <div className="flex-1">
-              <div className="text-sm font-medium text-gray-900 dark:text-white">Add to Home Screen</div>
-              <div className="text-xs text-gray-400 dark:text-gray-500">Install this app on your device</div>
+              <div className="text-sm font-medium text-gray-900 dark:text-white">Add to your home screen</div>
+              <div className="text-xs text-gray-600 dark:text-gray-400">Opens like any other app</div>
             </div>
           </div>
           <div className="px-4 py-3 bg-blue-50 dark:bg-blue-900/20">
             <p className="text-xs text-blue-700 dark:text-blue-400">
-              <strong>iOS:</strong> Tap the share icon in Safari, then "Add to Home Screen"
+              <strong>iPhone:</strong> tap the share icon in Safari, then "Add to Home Screen"
             </p>
             <p className="text-xs text-blue-700 dark:text-blue-400 mt-1">
-              <strong>Android:</strong> Tap the menu in Chrome, then "Add to Home Screen"
+              <strong>Android:</strong> tap the menu in Chrome, then "Add to Home Screen"
             </p>
           </div>
         </div>
@@ -241,8 +247,8 @@ export default function MobileProfile() {
               <Info className="w-4 h-4 text-gray-500" />
             </div>
             <div className="flex-1">
-              <div className="text-sm font-medium text-gray-900 dark:text-white">App Info</div>
-              <div className="text-xs text-gray-400 dark:text-gray-500">Liberty Bancard Field Sales v1.0</div>
+              <div className="text-sm font-medium text-gray-900 dark:text-white">About</div>
+              <div className="text-xs text-gray-600 dark:text-gray-400">Liberty Bancard Field Sales v1.0</div>
             </div>
           </div>
         </div>
@@ -254,12 +260,9 @@ export default function MobileProfile() {
           className="w-full bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-600 dark:text-red-400 font-semibold py-3 rounded-2xl flex items-center justify-center gap-2 active:scale-95 transition-transform"
         >
           <LogOut className="w-4 h-4" />
-          {isLoggingOut ? "Signing out..." : "Sign Out"}
+          {isLoggingOut ? "Signing out…" : "Sign out"}
         </button>
 
-        <p className="text-center text-xs text-gray-400 dark:text-gray-600 mt-4 pb-2">
-          Liberty Bancard · Field Sales Portal
-        </p>
       </div>
     </div>
   );

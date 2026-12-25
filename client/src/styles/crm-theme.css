@@ -730,6 +730,8 @@
   .liberty-overview td a svg{flex:none}
   .liberty-overview section>header{padding-inline:14px}
   [role=dialog]:not([data-sidebar],.inset-y-0,.max-sm\:inset-0){max-width:calc(100vw - 16px);max-height:92dvh;overflow-y:auto;overscroll-behavior:contain}
+  /* A sheet that comes up from the bottom goes edge to edge. */
+  [role=dialog].inset-x-0{max-width:100vw}
   .crm-theme main [role=tablist]{max-width:100%;overflow:auto;justify-content:flex-start;min-height:48px}
 }
 @media(max-height:500px) and (orientation:landscape){

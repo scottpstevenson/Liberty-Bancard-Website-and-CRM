@@ -73,9 +73,6 @@ export function useAuth() {
       queryClient.setQueryData(["/api/auth/user"], data);
       return data;
     },
-    onError: (err: Error) => {
-      toast({ title: "Login failed", description: err.message, variant: "destructive" });
-    },
   });
 
   const verifyMfaMutation = useMutation({
@@ -96,9 +93,6 @@ export function useAuth() {
       await queryClient.cancelQueries({queryKey:["/api/auth/user"],exact:true});
       await transitionProtectedActor(user);
       queryClient.setQueryData(["/api/auth/user"], user);
-    },
-    onError: (err: Error) => {
-      toast({ title: "Verification failed", description: err.message, variant: "destructive" });
     },
   });
 

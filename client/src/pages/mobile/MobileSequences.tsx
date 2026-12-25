@@ -1,215 +1,127 @@
 import { useState } from "react";
-import { useQuery, useMutation } from "@tanstack/react-query";
-import { queryClient, apiRequest } from "@/lib/queryClient";
+import { useMutation } from "@tanstack/react-query";
+import { Pause, Play, Search } from "lucide-react";
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { useAuth } from "@/hooks/use-auth";
-import {
-  Zap, Play, Pause, ChevronRight, Loader2, Users,
-  CheckCircle2, Clock, Search, Filter,
-} from "lucide-react";
+import { useCrmQuery } from "@/hooks/use-crm-query";
+import { useRetainedLocalIntent } from "@/hooks/use-retained-local-intent";
 import { useToast } from "@/hooks/use-toast";
+import { getApiErrorMessage } from "@/lib/ghlTruth";
+import { plainLabel } from "@/lib/plain-label";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { isGovernedSequence } from "@/lib/sequence-activation";
+import { formatAge, plural } from "@shared/crm-format";
+import { MobileHeader } from "./mobile-parts";
 
-type Sequence = {
-  id: number;
-  name: string;
-  status: "active" | "paused" | "draft";
-  totalSteps: number;
-  enrollmentCount?: number;
-  description?: string;
-};
-
-const STATUS_STYLES: Record<string, { badge: string; label: string }> = {
-  active: { badge: "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400", label: "Active" },
-  paused: { badge: "bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400", label: "Paused" },
-  draft:  { badge: "bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-400", label: "Draft" },
-};
+type Sequence = { id: number; name: string; status: string; totalSteps: number; enrollmentCount?: number; version?: number; sequenceFamily?: string | null; eligibleConsentTiers?: string[] | null };
+type Coverage = { id: number; enrolled?: number; completed?: number; totalSteps?: number; lastEnrolledAt?: string | null };
+const FILTERS = [["all", "All"], ["active", "Active"], ["paused", "Paused"], ["draft", "Draft"]] as const;
 
 export default function MobileSequences() {
   const { user } = useAuth();
   const { toast } = useToast();
   const [search, setSearch] = useState("");
-  const [filterStatus, setFilterStatus] = useState<"all" | "active" | "paused" | "draft">("all");
-  const isAdmin = (user as any)?.role === "admin" || (user as any)?.role === "manager";
+  const [filterStatus, setFilterStatus] = useState<(typeof FILTERS)[number][0]>("all");
+  const [changing, setChanging] = useState<Sequence | null>(null);
+  const [problem, setProblem] = useState("");
+  // The server refuses everyone else, so a rep is told so instead of being shown an empty list.
+  const allowed = user?.role === "admin" || user?.role === "manager";
 
-  const { data: sequences = [], isLoading } = useQuery<Sequence[]>({
-    queryKey: ["/api/sequences"],
-    staleTime: 1000 * 60 * 2,
-  });
+  const { data: sequences, isLoading, isError, refetch } = useCrmQuery<Sequence[]>({ queryKey: ["/api/sequences"], staleTime: 120_000, enabled: allowed });
+  const { data: coverage } = useCrmQuery<Coverage[]>({ queryKey: ["/api/sequences/vertical-coverage"], staleTime: 300_000, enabled: user?.role === "admin" });
+  const coverageOf = new Map((Array.isArray(coverage) ? coverage : []).map((row) => [row.id, row]));
 
-  const { data: coverage = [] } = useQuery<any[]>({
-    queryKey: ["/api/sequences/vertical-coverage"],
-    staleTime: 1000 * 60 * 5,
-  });
-
-  const coverageMap = Object.fromEntries(coverage.map((r: any) => [r.id, r]));
-
-  const toggleMutation = useMutation({
-    mutationFn: ({ id, status }: { id: number; status: string }) =>
-      apiRequest("PUT", `/api/sequences/${id}`, { status }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/sequences"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/sequences/vertical-coverage"] });
-      toast({ title: "Sequence updated" });
+  const intents = useRetainedLocalIntent();
+  const toggle = useMutation({
+    // The same command the desktop page uses: it carries the version on screen, so a change made elsewhere is refused, not overwritten.
+    mutationFn: async (seq: Sequence) => {
+      if (!seq.version) throw new Error("Reload the page, then try again.");
+      await apiRequest("PUT", `/api/sequences/${seq.id}/toggle-status`, intents.payload(`toggle:${seq.id}`, { expectedVersion: seq.version }));
+      intents.accepted(`toggle:${seq.id}`);
     },
-    onError: () => toast({ title: "Failed to update", variant: "destructive" }),
+    onSuccess: (_result, seq) => {
+      void queryClient.invalidateQueries({ queryKey: ["/api/sequences"] });
+      setChanging(null);
+      toast({ title: seq.status === "active" ? "Sequence paused" : "Sequence activated" });
+    },
+    onError: (error: Error) => setProblem(getApiErrorMessage(error, "The sequence was not changed. Check your connection, then try again.")),
   });
 
-  const filtered = sequences.filter((s) => {
-    const matchesSearch = !search.trim() ||
-      s.name.toLowerCase().includes(search.toLowerCase());
-    const matchesStatus = filterStatus === "all" || s.status === filterStatus;
-    return matchesSearch && matchesStatus;
-  });
-
-  const counts = {
-    active: sequences.filter(s => s.status === "active").length,
-    paused: sequences.filter(s => s.status === "paused").length,
-    draft:  sequences.filter(s => s.status === "draft").length,
-  };
+  const all = sequences ?? [];
+  const query = search.trim().toLowerCase();
+  const shown = all.filter((s) => (!query || s.name.toLowerCase().includes(query)) && (filterStatus === "all" || s.status === filterStatus));
+  const turningOff = changing?.status === "active";
+  // These start adding contacts as soon as they are active, so the desktop page asks for a three-point check first. The phone sends people there.
+  const needsReview = !!changing && !turningOff && isGovernedSequence(changing);
 
   return (
-    <div className="flex flex-col h-full">
-      {/* Header */}
-      <div
-        className="bg-white dark:bg-gray-900 px-4 pb-3 sticky top-0 z-10 border-b border-gray-100 dark:border-gray-800"
-        style={{ paddingTop: "calc(env(safe-area-inset-top) + 12px)" }}
-      >
-        <div className="flex items-center justify-between mb-3">
-          <h1 className="text-xl font-bold text-gray-900 dark:text-white">Sequences</h1>
-          <div className="flex items-center gap-1.5">
-            <span className="text-xs bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400 px-2 py-0.5 rounded-full font-medium">
-              {counts.active} active
-            </span>
+    <div>
+      <MobileHeader title="Sequences">
+        {allowed && <>
+          <div className="relative mt-2">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <Input type="search" aria-label="Search sequences" className="pl-9" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search sequences" data-testid="input-search-sequences" />
           </div>
-        </div>
-
-        {/* Search */}
-        <div className="relative mb-2">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search sequences..."
-            className="w-full pl-9 pr-4 py-2.5 rounded-xl bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-white placeholder-gray-400 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 border-0"
-          />
-        </div>
-
-        {/* Filter pills */}
-        <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
-          {(["all", "active", "paused", "draft"] as const).map((f) => (
-            <button
-              key={f}
-              onClick={() => setFilterStatus(f)}
-              className={`flex-shrink-0 text-xs px-3 py-1.5 rounded-full font-medium transition-colors ${
-                filterStatus === f
-                  ? "bg-blue-600 text-white"
-                  : "bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400"
-              }`}
-            >
-              {f === "all" ? `All (${sequences.length})` : `${f[0].toUpperCase() + f.slice(1)} (${counts[f as keyof typeof counts]})`}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* List */}
-      <div className="flex-1 overflow-y-auto">
-        {isLoading ? (
-          <div className="flex justify-center py-12">
-            <Loader2 className="w-6 h-6 animate-spin text-gray-400" />
+          <div className="mt-2 grid grid-cols-4 gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Show sequences">
+            {FILTERS.map(([key, label]) => (
+              <button key={key} type="button" aria-pressed={filterStatus === key} onClick={() => setFilterStatus(key)} data-testid={`filter-sequence-${key}`}
+                className={`min-h-11 rounded-md px-1 text-xs font-medium ${filterStatus === key ? "bg-background text-foreground shadow-sm" : "text-muted-foreground"}`}>
+                <span className="block text-sm font-semibold tabular-nums">{!sequences ? "–" : key === "all" ? all.length : all.filter((s) => s.status === key).length}</span>{label}
+              </button>
+            ))}
           </div>
-        ) : filtered.length === 0 ? (
-          <div className="text-center py-12 px-4">
-            <Zap className="w-12 h-12 mx-auto mb-3 text-gray-300 dark:text-gray-600" />
-            <p className="text-gray-500 dark:text-gray-400 text-sm">
-              {search ? "No sequences match your search" : "No sequences yet"}
-            </p>
-          </div>
-        ) : (
-          <div className="p-4 space-y-3">
-            {filtered.map((seq) => {
-              const cov = coverageMap[seq.id];
-              const enrolled = cov?.enrolled ?? seq.enrollmentCount ?? 0;
-              const completed = cov?.completed ?? 0;
-              const steps = seq.totalSteps || cov?.totalSteps || 0;
-              const style = STATUS_STYLES[seq.status] || STATUS_STYLES.draft;
-              const toggling = toggleMutation.isPending &&
-                (toggleMutation.variables as any)?.id === seq.id;
+        </>}
+      </MobileHeader>
 
-              return (
-                <div
-                  key={seq.id}
-                  className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-4"
-                >
-                  <div className="flex items-start justify-between gap-2 mb-2">
-                    <div className="flex-1 min-w-0">
-                      <div className="font-semibold text-sm text-gray-900 dark:text-white line-clamp-2 leading-snug">
-                        {seq.name}
-                      </div>
-                    </div>
-                    <span className={`text-xs px-2 py-0.5 rounded-full font-medium flex-shrink-0 ${style.badge}`}>
-                      {style.label}
-                    </span>
-                  </div>
-
-                  {/* Stats row */}
-                  <div className="flex items-center gap-3 text-xs text-gray-500 dark:text-gray-400 mb-3">
-                    {steps > 0 && (
-                      <span className="flex items-center gap-1">
-                        <ChevronRight className="w-3 h-3" />{steps} steps
-                      </span>
-                    )}
-                    {enrolled > 0 && (
-                      <span className="flex items-center gap-1">
-                        <Users className="w-3 h-3" />{enrolled} enrolled
-                      </span>
-                    )}
-                    {completed > 0 && (
-                      <span className="flex items-center gap-1">
-                        <CheckCircle2 className="w-3 h-3 text-green-500" />{completed} done
-                      </span>
-                    )}
-                    {cov?.lastEnrolledAt && (
-                      <span className="flex items-center gap-1 ml-auto">
-                        <Clock className="w-3 h-3" />
-                        {cov.daysSinceEnrollment != null
-                          ? cov.daysSinceEnrollment === 0 ? "today" : `${cov.daysSinceEnrollment}d ago`
-                          : "—"}
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Toggle button (admin/manager only) */}
-                  {isAdmin && seq.status !== "draft" && (
-                    <button
-                      disabled={toggling}
-                      onClick={() =>
-                        toggleMutation.mutate({
-                          id: seq.id,
-                          status: seq.status === "active" ? "paused" : "active",
-                        })
-                      }
-                      className={`w-full flex items-center justify-center gap-2 py-2 rounded-lg text-sm font-medium transition-colors ${
-                        seq.status === "active"
-                          ? "bg-yellow-50 text-yellow-700 dark:bg-yellow-900/20 dark:text-yellow-400 border border-yellow-200 dark:border-yellow-800"
-                          : "bg-green-50 text-green-700 dark:bg-green-900/20 dark:text-green-400 border border-green-200 dark:border-green-800"
-                      }`}
-                    >
-                      {toggling ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : seq.status === "active" ? (
-                        <><Pause className="w-4 h-4" /> Pause sequence</>
-                      ) : (
-                        <><Play className="w-4 h-4" /> Activate sequence</>
-                      )}
-                    </button>
-                  )}
+      {!allowed ? (
+        <p className="p-4 text-sm" role="status">Only managers and administrators can open sequences. Ask your manager if a contact needs to be added to one.</p>
+      ) : isLoading ? (
+        <div className="space-y-3 p-4" role="status" aria-label="Loading sequences">{[1, 2, 3].map((n) => <div key={n} className="h-24 animate-pulse rounded-lg bg-muted" />)}</div>
+      ) : isError ? (
+        <p className="m-4 rounded-lg border p-4 text-sm" role="alert">Sequences could not be loaded. <button type="button" className="min-h-11 font-medium underline" onClick={() => void refetch()}>Try again</button></p>
+      ) : shown.length === 0 ? (
+        <p className="px-4 py-12 text-center text-sm text-muted-foreground" role="status">
+          {all.length === 0 ? "No sequences yet. Create one in the desktop view." : query ? `No sequences match "${search.trim()}".` : `No ${filterStatus} sequences.`}
+        </p>
+      ) : (
+        <ul className="divide-y bg-card">
+          {shown.map((seq) => {
+            const cov = coverageOf.get(seq.id);
+            const steps = seq.totalSteps || cov?.totalSteps || 0, enrolled = cov?.enrolled ?? seq.enrollmentCount;
+            const facts = [steps ? plural(steps, "step") : "No steps yet", enrolled ? `${plural(enrolled, "contact")} added` : enrolled === 0 ? "no contacts yet" : null,
+              cov?.completed ? `${cov.completed.toLocaleString("en-US")} finished` : null, cov?.lastEnrolledAt ? `last added ${formatAge(cov.lastEnrolledAt).toLowerCase()} ago` : null].filter(Boolean);
+            return (
+              <li key={seq.id} className="flex items-center gap-3 px-4 py-3" data-testid={`row-sequence-${seq.id}`}>
+                <div className="min-w-0 flex-1">
+                  <p className="line-clamp-2 text-sm font-medium">{seq.name}</p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">{facts.join(", ")}</p>
+                  <Badge variant={seq.status === "active" ? "default" : "outline"} className="mt-1.5">{plainLabel(seq.status)}</Badge>
                 </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+                {seq.status !== "draft" && (
+                  <Button type="button" variant="outline" className="min-h-11 shrink-0" aria-label={`${seq.status === "active" ? "Pause" : "Activate"} ${seq.name}`} data-testid={`button-toggle-sequence-${seq.id}`}
+                    onClick={() => { setProblem(""); setChanging(seq); }}>
+                    {seq.status === "active" ? <Pause className="h-4 w-4" aria-hidden="true" /> : <Play className="h-4 w-4" aria-hidden="true" />}{seq.status === "active" ? "Pause" : "Activate"}
+                  </Button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      <ConfirmDialog open={!!changing} testId="mobile-dialog-sequence" title={`${turningOff ? "Pause" : "Activate"} "${changing?.name ?? ""}"?`}
+        description={turningOff ? "Contacts in this sequence get no more messages from it until you activate it again."
+          : needsReview ? "This sequence starts adding contacts as soon as it is active. Activate it in the desktop view, where you can check its steps and who it may contact first."
+          : "Contacts in this sequence can get its messages again. Nothing is sent while outreach is paused."}
+        confirmLabel={turningOff ? "Pause sequence" : needsReview ? "Open desktop view" : "Activate sequence"} busy={toggle.isPending} problem={problem}
+        onConfirm={() => {
+          if (!changing) return;
+          if (needsReview) { localStorage.setItem("prefer_desktop", "true"); window.location.href = "/dashboard/sequences"; return; }
+          setProblem(""); toggle.mutate(changing);
+        }} onClose={() => setChanging(null)} />
     </div>
   );
 }
