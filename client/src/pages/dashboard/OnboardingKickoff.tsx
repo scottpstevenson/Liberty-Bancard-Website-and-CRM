@@ -284,7 +284,7 @@ export default function OnboardingKickoff() {
                       <SelectContent>
                         {contactDeals.map((d) => (
                           <SelectItem key={d.id} value={String(d.id)} data-testid={`select-deal-${d.id}`}>
-                            {d.name || "Unnamed deal"} ({d.stage ?? "no stage"})
+                            {d.name || (d.createdAt ? `Deal added ${formatBusinessDate(d.createdAt)}` : "Deal with no name")} ({d.stage ?? "no stage"})
                           </SelectItem>
                         ))}
                       </SelectContent>

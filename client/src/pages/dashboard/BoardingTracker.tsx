@@ -436,7 +436,7 @@ function BoardingSubmissionsView({ switcher, viewIssues }: { switcher: ReactNode
                     <div className="flex items-center gap-2 min-w-0">
                       <Building2 className="w-4 h-4 text-muted-foreground shrink-0" />
                       <div className="min-w-0">
-                        <p className="font-medium text-foreground truncate" data-testid={`text-merchant-${s.dealId}`}>
+                        <p className="font-medium text-foreground break-words" data-testid={`text-merchant-${s.dealId}`}>
                           {s.merchantName}
                         </p>
                         <p className="text-xs text-muted-foreground">

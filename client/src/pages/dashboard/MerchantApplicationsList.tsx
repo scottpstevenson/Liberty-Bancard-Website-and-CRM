@@ -501,6 +501,11 @@ function ApplicationDetailView({
   };
 
   const handleSaveEditFields = async () => {
+    const badEmail = [["owner email", editFields.ownerEmail], ["business email", editFields.businessEmail]].find(([, v]) => v.trim() && !/^\S+@\S+\.\S+$/.test(v.trim()));
+    if (badEmail) {
+      toast({ title: `Check the ${badEmail[0]}`, description: "It should look like name@business.com.", variant: "destructive" });
+      return;
+    }
     try {
       // Send null for cleared optional fields so storage persists the clear.
       const payload: Record<string, unknown> = {

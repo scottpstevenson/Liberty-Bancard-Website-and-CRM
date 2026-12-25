@@ -525,7 +525,7 @@ export default function Onboarding() {
               <div className="grid grid-cols-2 gap-3 text-sm">
                 <div>
                   <span className="text-muted-foreground">Contact</span>
-                  <div className="font-medium" data-testid="text-onboarding-detail-contact">{getDealCardIdentity(selectedDeal, contactsMap.get(selectedDeal.contactId ?? 0)).primary}</div>
+                  <div className="font-medium" data-testid="text-onboarding-detail-contact">{[contactsMap.get(selectedDeal.contactId ?? 0)?.firstName, contactsMap.get(selectedDeal.contactId ?? 0)?.lastName].filter(Boolean).join(" ") || getDealCardIdentity(selectedDeal, contactsMap.get(selectedDeal.contactId ?? 0)).primary}</div>
                 </div>
                 <div>
                   <span className="text-muted-foreground">Company</span>

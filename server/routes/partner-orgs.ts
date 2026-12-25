@@ -646,10 +646,13 @@ export function registerPartnerOrgsRoutes(app: Express) {
         return res.status(400).json({ message: "Email and first name are required." });
       }
       const existing = await storage.getPartnerOrgUserByEmail(email.toLowerCase());
-      if (existing && existing.partnerOrgId === partnerOrgId) {
-        return res.status(409).json({ message: "A user with this email already exists in your org." });
+      // A pending member never opened the first link, so inviting them again sends a new one.
+      const pending = existing && existing.partnerOrgId === partnerOrgId && existing.status === "pending" ? existing : null;
+      if (existing && existing.partnerOrgId === partnerOrgId && !pending) {
+        return res.status(409).json({ message: "Someone with this email is already on your team." });
       }
-      const user = await storage.createPartnerOrgUser({
+      const slug = (await storage.getPartnerOrg(partnerOrgId))?.slug || "login";
+      const user = pending ?? await storage.createPartnerOrgUser({
         partnerOrgId,
         email: email.toLowerCase(),
         firstName,
@@ -663,20 +666,20 @@ export function registerPartnerOrgsRoutes(app: Express) {
       const { sendSmtpEmail, isSmtpConfigured } = await import("../services/smtp-email");
       if (!isSmtpConfigured()) {
         await setAuthActionDelivery(action.id, "definite_failure");
-        return res.status(503).json({ message: "Unable to send invitation." });
+        return res.status(503).json({ message: "The invitation email could not be sent. They are listed as invited; add them again to send a new one." });
       }
       const baseUrl = process.env.APP_URL || "https://libertybancard.com";
       try {
         const result = await sendSmtpEmail({
           to: email.toLowerCase(), subject: "Activate your Liberty Bancard Partner Portal account",
-          html: `<p>Hi ${escapeHtml(firstName)},</p><p><a href="${baseUrl}/partner-org/login#action=activate&token=${encodeURIComponent(action.token)}">Activate your account</a></p>`,
+          html: `<p>Hi ${escapeHtml(firstName)},</p><p><a href="${baseUrl}/partner-org/${encodeURIComponent(slug)}#action=activate&token=${encodeURIComponent(action.token)}">Activate your account</a></p>`,
           category: "partners",
         });
         await setAuthActionDelivery(action.id, result.success ? "sent" : "definite_failure");
-        if (!result.success) return res.status(503).json({ message: "Unable to send invitation." });
+        if (!result.success) return res.status(503).json({ message: "The invitation email could not be sent. They are listed as invited; add them again to send a new one." });
       } catch {
         await setAuthActionDelivery(action.id, "ambiguous");
-        return res.status(503).json({ message: "Unable to send invitation." });
+        return res.status(503).json({ message: "The invitation email could not be sent. They are listed as invited; add them again to send a new one." });
       }
       const { passwordHash: _ph, ...safeUser } = user;
       res.status(201).json(safeUser);
@@ -889,7 +892,8 @@ export function registerPartnerOrgsRoutes(app: Express) {
           const replitDomain = process.env.REPLIT_DOMAINS?.split(",")[0]?.trim();
           const baseUrl = process.env.APP_URL ||
             (replitDomain ? `https://${replitDomain}` : "https://libertybancard.com");
-           const loginUrl = `${baseUrl}/partner-org/login#action=activate&token=${encodeURIComponent(action.token)}`;
+           const slug = (await storage.getPartnerOrg(orgId))?.slug || "login";
+           const loginUrl = `${baseUrl}/partner-org/${encodeURIComponent(slug)}#action=activate&token=${encodeURIComponent(action.token)}`;
           const welcomeHtml = `
 <div style="font-family:Arial,sans-serif;font-size:14px;color:#333;max-width:600px;">
    <p>Hi ${escapeHtml(firstName)},</p>
@@ -960,7 +964,8 @@ ${getEmailSignatureHtml("partners")}
           const { getEmailSignatureHtml } = await import("../services/email-signatures");
           const replitDomain = process.env.REPLIT_DOMAINS?.split(",")[0]?.trim();
           const baseUrl = process.env.APP_URL || (replitDomain ? `https://${replitDomain}` : "https://libertybancard.com");
-           const loginUrl = `${baseUrl}/partner-org/login#action=reset&token=${encodeURIComponent(action.token)}`;
+           const slug = (await storage.getPartnerOrg(user.partnerOrgId))?.slug || "login";
+           const loginUrl = `${baseUrl}/partner-org/${encodeURIComponent(slug)}#action=reset&token=${encodeURIComponent(action.token)}`;
            const result = await sendSmtpEmail({
             to: user.email,
             subject: "Your Liberty Bancard Partner Portal password has been reset",
@@ -1105,6 +1110,11 @@ ${getEmailSignatureHtml("partners")}
       if (!proposal || proposal.partnerOrgId !== partnerOrgId) {
         return res.status(404).json({ message: "Proposal not found." });
       }
+      // Same stop as the staff send below: a contact who may not be emailed is never emailed from here either.
+      const linked = proposal.contactId ? await storage.getContact(proposal.contactId) : null;
+      if (linked && contactReach(linked).email) {
+        return res.status(409).json({ code: "CONTACT_EMAIL_STOPPED", message: "This business cannot be emailed, so nothing was sent." });
+      }
       const baseUrl = getBaseUrl(req);
 
       const { merchantEmail } = req.body;
@@ -1116,7 +1126,7 @@ ${getEmailSignatureHtml("partners")}
 
       const sent = await sendCoBrandedProposalEmail(proposal.id, baseUrl);
       if (!sent) {
-        return res.status(500).json({ message: "Failed to deliver email. Please configure GHL or SMTP." });
+        return res.status(500).json({ message: "The email could not be sent because email is not working right now. Copy the link and send it yourself." });
       }
       res.json({ message: "Proposal sent successfully." });
     } catch (err: any) {
@@ -1358,7 +1368,7 @@ ${getEmailSignatureHtml("partners")}
       const baseUrl = getBaseUrl(req);
       const sent = await sendCoBrandedProposalEmail(proposal.id, baseUrl);
       if (!sent) {
-        return res.status(500).json({ message: "Failed to deliver email. Please configure GHL or SMTP." });
+        return res.status(500).json({ message: "The email could not be sent because email is not working right now. Copy the link and send it yourself." });
       }
       res.json({ message: "Proposal sent successfully." });
     } catch (err: any) {

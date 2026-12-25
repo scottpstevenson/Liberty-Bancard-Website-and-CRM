@@ -253,7 +253,6 @@ export default function MerchantHealth() {
     mutationFn: async (id: number) => {
       await apiRequest("PATCH", `/api/health-alerts/${id}`, {
         status: "acknowledged",
-        acknowledgedAt: new Date().toISOString(),
       });
     },
     onSuccess: () => { toast({ title: "Alert acknowledged" }); return queryClient.invalidateQueries({ queryKey: ["/api/health-alerts"] }); },
@@ -264,7 +263,6 @@ export default function MerchantHealth() {
     mutationFn: async (id: number) => {
       await apiRequest("PATCH", `/api/health-alerts/${id}`, {
         status: "resolved",
-        resolvedAt: new Date().toISOString(),
       });
     },
     onSuccess: () => { toast({ title: "Alert resolved" }); return queryClient.invalidateQueries({ queryKey: ["/api/health-alerts"] }); },

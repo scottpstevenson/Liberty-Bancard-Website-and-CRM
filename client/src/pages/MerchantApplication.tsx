@@ -579,13 +579,22 @@ export default function MerchantApplication() {
     return digits.slice(0, 3) + "-" + digits.slice(3, 5) + "-" + digits.slice(5);
   };
 
+  // The same rules the server applies, checked on the step itself so a wrong number is not first refused at the end.
+  const digits = (v: string) => v.replace(/\D/g, "");
+  const einOk = digits(ein).length === 9;
+  const ssnOk = /^(?!000|666|9)\d{3}(?!00)\d{2}(?!0000)\d{4}$/.test(digits(ownerSsn));
+  const dobOk = ownerDob.trim() !== "" && new Date(ownerDob).getTime() < Date.now();
+  const routingOk = digits(bankRoutingNumber).length === 9
+    && digits(bankRoutingNumber).split("").reduce((sum, d, i) => sum + Number(d) * [3, 7, 1][i % 3], 0) % 10 === 0;
+  const accountOk = digits(bankAccountNumber).length >= 4 && digits(bankAccountNumber).length <= 17;
+
   const canProceed = () => {
     switch (currentStep) {
       case 1:
         return (
           legalBusinessName.trim() !== "" &&
           businessType !== "" &&
-          ein.trim() !== "" &&
+          einOk &&
           businessAddress.trim() !== "" &&
           businessCity.trim() !== "" &&
           businessState.trim() !== "" &&
@@ -600,8 +609,8 @@ export default function MerchantApplication() {
           ownerLastName.trim() !== "" &&
           ownerEmail.trim() !== "" &&
           ownerPhone.trim() !== "" &&
-          ownerDob.trim() !== "" &&
-          ownerSsn.replace(/\D/g, "").length === 9 &&
+          dobOk &&
+          ssnOk &&
           ownerAddress.trim() !== "" &&
           ownerCity.trim() !== "" &&
           ownerState.trim() !== "" &&
@@ -611,8 +620,8 @@ export default function MerchantApplication() {
       case 3:
         return (
           bankName.trim() !== "" &&
-          bankRoutingNumber.trim() !== "" &&
-          bankAccountNumber.trim() !== "" &&
+          routingOk &&
+          accountOk &&
           bankAccountType !== ""
         );
       case 4:
@@ -645,7 +654,7 @@ export default function MerchantApplication() {
       case 1:
         need(filled(legalBusinessName), "app-input-legal-business-name", "Legal business name");
         need(businessType !== "", "app-select-business-type", "Business type");
-        need(filled(ein), "app-input-ein", "EIN");
+        need(einOk, "app-input-ein", "EIN (9 digits)");
         need(filled(businessAddress), "app-input-business-address", "Business address");
         need(filled(businessCity), "app-input-business-city", "City");
         need(filled(businessState), "app-input-business-state", "State");
@@ -659,8 +668,8 @@ export default function MerchantApplication() {
         need(filled(ownerLastName), "app-input-owner-last-name", "Owner last name");
         need(filled(ownerEmail), "app-input-owner-email", "Owner email");
         need(filled(ownerPhone), "app-input-owner-phone", "Owner phone");
-        need(filled(ownerDob), "app-input-owner-dob", "Date of birth");
-        need(ownerSsn.replace(/\D/g, "").length === 9, "app-input-owner-ssn", "SSN (9 digits)");
+        need(dobOk, "app-input-owner-dob", filled(ownerDob) ? "Date of birth (check the date)" : "Date of birth");
+        need(ssnOk, "app-input-owner-ssn", digits(ownerSsn).length === 9 ? "SSN (check the number)" : "SSN (9 digits)");
         need(filled(ownerAddress), "app-input-owner-address", "Owner address");
         need(filled(ownerCity), "app-input-owner-city", "Owner city");
         need(filled(ownerState), "app-input-owner-state", "Owner state");
@@ -669,8 +678,8 @@ export default function MerchantApplication() {
         break;
       case 3:
         need(filled(bankName), "app-input-bank-name", "Bank name");
-        need(filled(bankRoutingNumber), "app-input-routing-number", "Routing number");
-        need(filled(bankAccountNumber), "app-input-account-number", "Account number");
+        need(routingOk, "app-input-routing-number", digits(bankRoutingNumber).length === 9 ? "Routing number (check the number)" : "Routing number (9 digits)");
+        need(accountOk, "app-input-account-number", "Account number (4 to 17 digits)");
         need(bankAccountType !== "", "app-select-account-type", "Account type");
         break;
       case 4:

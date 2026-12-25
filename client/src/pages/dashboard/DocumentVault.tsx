@@ -278,7 +278,7 @@ export default function DocumentVault() {
       </div>
 
       {/* Documents Table */}
-      {docsError ? <CrmDataState state={/^403:/.test(docsReadError?.message||"")?"denied":"unavailable"} message="Documents could not be loaded. This does not mean there are none." onRetry={()=>void retryDocuments()}/>
+      {docsError ? <CrmDataState state={/^403:/.test(docsReadError?.message||"")?"denied":"unavailable"} message={/^403:/.test(docsReadError?.message||"")?"You do not have access to the document vault. Ask a manager if you need a merchant's file.":"Documents could not be loaded. This does not mean there are none."} onRetry={()=>void retryDocuments()}/>
       : docsLoading ? (
         <div className="space-y-3">
           {[1,2,3,4,5].map(i => <Skeleton key={i} className="h-16" />)}

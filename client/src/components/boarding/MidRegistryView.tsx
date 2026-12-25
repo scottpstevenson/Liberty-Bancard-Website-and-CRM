@@ -126,6 +126,8 @@ export default function MidRegistryView({
     },
   });
 
+  const denied = /^40[13]:/.test((query.error as Error | null)?.message ?? "");
+
   const closeMutation = useMutation({
     mutationFn: async (row: RegistryRow) => {
       if (!row.primary_mid_id) throw new Error("This deal has no merchant ID record to close.");
@@ -213,7 +215,8 @@ export default function MidRegistryView({
         query={{ isLoading: query.isLoading, isError: query.isError, error: query.error, refetch: query.refetch, data: rows }}
         emptyTitle="No deals match"
         emptyMessage={status === "all" ? "A deal appears here once it reaches boarding." : "Choose another status to see more."}
-        errorTitle="Merchant IDs could not be loaded"
+        errorTitle={denied ? "You do not have access to merchant IDs" : "Merchant IDs could not be loaded"}
+        errorMessage={denied ? "Ask a manager if you need a merchant's ID." : undefined}
         testId="mid-registry"
       >
         <Card>

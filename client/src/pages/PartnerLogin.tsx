@@ -514,16 +514,16 @@ export default function PartnerLogin() {
 
             <p className="text-center text-sm text-muted-foreground">
               Not a partner yet?{" "}
-              <Link href="/partners" className="text-primary underline-offset-4 hover:underline" data-testid="link-become-partner">
+              <Link href="/partners" className="inline-flex min-h-11 items-center text-primary underline-offset-4 hover:underline" data-testid="link-become-partner">
                 Apply to join
               </Link>
             </p>
           </CardContent>
         </Card>
 
-        <p className="text-center text-xs text-muted-foreground">
+        <p className="text-center text-sm text-muted-foreground">
           Looking for the affiliate program?{" "}
-          <Link href="/affiliate" className="underline" data-testid="link-affiliate-program">
+          <Link href="/affiliate" className="inline-flex min-h-11 items-center underline" data-testid="link-affiliate-program">
             Affiliate login
           </Link>
         </p>
