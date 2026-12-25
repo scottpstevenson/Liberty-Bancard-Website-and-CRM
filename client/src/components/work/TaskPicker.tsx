@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useCrmQuery } from "@/hooks/use-crm-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { X } from "lucide-react";
 
 type Choice = {id:string|number; title:string; detail:string};
 export function TaskPicker({label,kind,value,choose,placeholder}:{label:string;placeholder?:string;kind:"owner"|"deal"|"contact"|"ticket";value:string;choose:(id:string)=>void}) {
@@ -40,8 +41,8 @@ export function TaskPicker({label,kind,value,choose,placeholder}:{label:string;p
     if(e.relatedTarget&&!box.contains(e.relatedTarget))setTimeout(()=>{if(box.isConnected&&!box.contains(document.activeElement)){setOpen(false);setLeft(true)}},200);
   }}>
     <label className="text-sm font-medium" htmlFor={inputId}>{label}</label>
-    {value ? <Button data-testid={`task-${kind}-selection`} id={inputId} type="button" variant="outline" className="w-full" onClick={()=>{choose("");setText("");setOpen(true)}}>
-      <span className="truncate">{selected?.value===value?selected.label:query.data?.find(row=>String(row.id)===value)?.title||"Name not available"}</span> ×</Button> :
+    {value ? <Button data-testid={`task-${kind}-selection`} id={inputId} type="button" variant="outline" className="w-full justify-between font-normal" onClick={()=>{choose("");setText("");setOpen(true)}}>
+      <span className="truncate">{selected?.value===value?selected.label:query.data?.find(row=>String(row.id)===value)?.title||"Name not available"}</span><X className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true"/><span className="sr-only">Clear</span></Button> :
     <Input data-testid={`task-${kind}-search`} id={inputId} autoComplete="off" value={text} data-unpicked={unpicked||undefined} aria-invalid={warn||undefined} aria-describedby={warn?inputId+"-hint":undefined} placeholder={placeholder??"Find "+kind}
       onFocus={()=>setOpen(true)} onChange={e=>{setText(e.target.value);setOpen(true);setLeft(false)}}
       onKeyDown={e=>{

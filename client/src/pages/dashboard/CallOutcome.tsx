@@ -319,7 +319,7 @@ export default function CallOutcome() {
 
   if (step === "sent") {
     return (
-      <CrmPage className="max-w-2xl" data-testid="calloutcome-sent">
+      <CrmPage className="[--crm-page-width:42rem]" data-testid="calloutcome-sent">
         <CrmPageHeader title="Log a call" />
         <Card>
           <CardContent className="pt-8 pb-8">
@@ -410,7 +410,7 @@ export default function CallOutcome() {
 
   if (step === "review" && drafts) {
     return (
-      <CrmPage className="max-w-3xl space-y-4" data-testid="calloutcome-review">
+      <CrmPage className="[--crm-page-width:48rem] space-y-4" data-testid="calloutcome-review">
         <CrmPageHeader title="Log a call" description="Check each draft before it is used." />
         <p role="status" className="text-sm text-muted-foreground">{pause.reason}</p>
         <Card>
@@ -524,7 +524,7 @@ export default function CallOutcome() {
   }
 
   return (
-    <CrmPage className="max-w-2xl space-y-4" data-testid="calloutcome-page">
+    <CrmPage className="[--crm-page-width:42rem] space-y-4" data-testid="calloutcome-page">
       <CrmPageHeader title="Log a call" description="Save what happened. This does not move the deal, create a task or send anything." />
       {recordQuery.isError && <CrmDataState state="unavailable" message="This contact could not be loaded." onRetry={() => void recordQuery.refetch()} />}
       <Card>
@@ -536,7 +536,7 @@ export default function CallOutcome() {
                   control={form.control}
                   name="contactId"
                   render={({ field }) => (
-                    <FormItem data-testid="select-contact">
+                    <FormItem data-testid="select-contact" ref={(box: HTMLDivElement | null) => field.ref(box && { focus: () => box.querySelector<HTMLElement>("input,button")?.focus() })}>
                       <TaskPicker kind="contact" label="Contact" placeholder="Type a name or business" value={field.value} choose={(v) => {
                         field.onChange(v);
                         setSelectedContactId(v);

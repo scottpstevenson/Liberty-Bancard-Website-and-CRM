@@ -129,6 +129,9 @@ export default function ReviewComplete() {
         };
       }
       const command=taskCommand.current;
+      // The follow-up belongs to whoever owns both the contact and the deal. Without one clear owner it stays unassigned, and the message says so.
+      const owner = selectedContactQuery.data?.contact?.assignedTo?.trim(), dealOwner = displayedDeal.owner?.trim();
+      if (command.payload.assignedTo === undefined && owner && dealOwner && owner.toLowerCase() === dealOwner.toLowerCase()) command.payload.assignedTo = owner;
       // The options are added to the notes already on the deal. A second try does not add them twice.
       const options = [values.optionASummary ? `Option A: ${values.optionASummary}` : "", values.optionBSummary ? `Option B: ${values.optionBSummary}` : ""].filter(Boolean).join("\n");
       const savedNotes = displayedDeal.notes ?? "";
@@ -146,21 +149,28 @@ export default function ReviewComplete() {
       });
 
       try {
-        const taskResponse = await apiRequest("POST", "/api/tasks", { ...command.payload, commandId: command.commandId });
+        const createTask = () => apiRequest("POST", "/api/tasks", { ...command.payload, commandId: command.commandId });
+        const taskResponse = await createTask().catch((error: unknown) => {
+          // Refused, so nothing was saved: the owner may have left. The task is still needed, so save it without an owner.
+          if (!command.payload.assignedTo || !(error instanceof Error) || !error.message.startsWith("409")) throw error;
+          command.payload.assignedTo = null; command.commandId = crypto.randomUUID();
+          return createTask();
+        });
         if (!taskResponse.ok) throw new Error("The task service did not confirm creation.");
         const saved=await taskResponse.json();
         if(!Number.isSafeInteger(saved?.id) || saved.dealId!==dealId || saved.contactId!==Number(values.contactId))
           throw new Error("Follow-up task confirmation did not match the submitted record.");
+        return { assigned: Boolean(saved.assignedTo) };
       } catch (error) {
         throw new Error("PARTIAL: The deal was updated, but the follow-up task may not have been saved. Try again; it will not be added twice.");
       }
     },
-    onSuccess: (_data,_values,submitted) => {
+    onSuccess: (saved,_values,submitted) => {
       if(currentContext.current!==submitted?.context)return;
       taskCommand.current = null;
       setPartialOutcome(null);
       invalidateWorkFacts();
-      toast({ title: "Review saved", description: "The deal is now in Proposal Sent, with a follow-up task due tomorrow." });
+      toast({ title: "Review saved", description: `The deal is now in Proposal Sent, with a follow-up task due tomorrow.${saved.assigned ? "" : " Nobody owns this deal yet, so assign the task in Tasks."}` });
       form.reset({ ...form.formState.defaultValues, contactId: "", dealId: "" });
       setSelectedContactId("");
     },
@@ -192,8 +202,8 @@ export default function ReviewComplete() {
   };
 
   return (
-    <CrmPage className="max-w-3xl space-y-5">
-      <CrmPageHeader title="Statement review" titleTestId="text-reviewcomplete-title" description="Save what the statement showed and what you recommend. The deal moves to Proposal Sent and you get a follow-up task due tomorrow." />
+    <CrmPage className="[--crm-page-width:48rem] space-y-5">
+      <CrmPageHeader title="Statement review" titleTestId="text-reviewcomplete-title" description="Save what the statement showed and what you recommend. The deal moves to Proposal Sent, and its owner gets a follow-up task due tomorrow." />
       <Card>
         <CardContent className="pt-6">
           {selectedContactQuery.isError && <div className="mb-4 rounded-md border border-destructive/40 p-3 text-sm" role="alert">
@@ -206,7 +216,7 @@ export default function ReviewComplete() {
                 control={form.control}
                 name="contactId"
                 render={({ field }) => (
-                  <FormItem data-testid="select-contact">
+                  <FormItem data-testid="select-contact" ref={(box: HTMLDivElement | null) => field.ref(box && { focus: () => box.querySelector<HTMLElement>("input,button")?.focus() })}>
                     <TaskPicker kind="contact" label="Contact" placeholder="Type a name or business" value={field.value} choose={(v) => {
                       field.onChange(v);
                       setSelectedContactId(v);
