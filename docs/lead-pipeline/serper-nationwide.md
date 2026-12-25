@@ -129,7 +129,7 @@ Run on disposable Postgres 16 databases with every provider stubbed.
 | `scripts/certification/test-serper-spend-guards.ts` (new) | 35 checks pass |
 | `scripts/certification/test-serper-nationwide-routes.ts` (new) | 25 checks pass |
 | Existing `scripts/certification/test-serper-*.ts` (lookup memory, contact-page stage) | pass |
-| 12 other related Serper, registry and enrichment tests and scans | pass |
+| 21 other related Serper, registry and enrichment tests and scans | pass |
 | `npx tsc --noEmit` | no errors, also with the wiring above applied in a scratch copy |
 
 Six existing tests fail. All six also failed on the untouched starting code, in the same places wherever they report
