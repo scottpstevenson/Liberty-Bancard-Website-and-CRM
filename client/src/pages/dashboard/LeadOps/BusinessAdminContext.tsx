@@ -10,14 +10,14 @@ export function BusinessAdminContext({ renderReconciliation }: { renderReconcili
   return (
     <details className="rounded border p-3" data-testid="business-admin-context"
       onToggle={(event) => { if ((event.currentTarget as HTMLDetailsElement).open) setOpened(true); }}>
-      <summary className="cursor-pointer text-sm font-medium" data-testid="business-admin-context-summary">
-        Matching, coverage and review (admin)
+      <summary className="cursor-pointer text-sm font-medium max-md:min-h-11 max-md:content-center" data-testid="business-admin-context-summary">
+        Match contacts to businesses (administrators)
       </summary>
       {opened && (
         <div className="mt-3 space-y-4">
           <SystemContactBusinessLinksPanel renderReview={(contactId) => renderReconciliation(contactId)} />
-          <section aria-label="Advanced review of conflicting or existing associations" className="rounded border p-3">
-            <h3 className="text-sm font-medium">Advanced review of conflicting or existing associations</h3>
+          <section aria-label="Matches that do not agree" className="rounded border p-3">
+            <h3 className="text-sm font-medium">Matches that do not agree</h3>
             <div className="mt-3">{renderReconciliation()}</div>
           </section>
           <ContactLinkCoveragePanel />

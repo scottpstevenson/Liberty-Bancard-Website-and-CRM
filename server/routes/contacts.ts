@@ -2585,7 +2585,7 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       // Preflight: missing provider key must never burn credits or write status.
       if (!isZeroBounceConfigured()) {
         return res.status(503).json({
-          message: "ZeroBounce is not configured (missing ZEROBOUNCE_API_KEY). No credits were consumed and no contact statuses were changed.",
+          message: "Email checking is not set up, so nothing was checked or spent. An administrator can connect ZeroBounce.",
         });
       }
 

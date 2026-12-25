@@ -15,7 +15,7 @@ assert.match(leadOpsUi, /paid-provider-approval/);
 assert.match(leadOpsUi, /button-paid-provider-emergency-stop/);
 assert.doesNotMatch(programHealth, /Provider Spend|Provider Budget|budgetCapUnits|dailyCap|apolloDailySpend/);
 assert.doesNotMatch(sfpUi, /cost-preview|Estimated cost|Worst-case cost|Max \(hard cap\)|\$\{serperBatchSize/);
-assert.match(sfpUi, /Approve Serper provider for this cohort/);
+assert.match(sfpUi, /Allow web search for this group/);
 assert.match(sfpUi, /does not change its configured limit/);
 assert.match(routes, /app\.post\("\/api\/lead-ops\/pilot\/paid-provider-approval"/);
 assert.match(routes, /app\.post\("\/api\/lead-ops\/pilot\/emergency-stop-paid"/);

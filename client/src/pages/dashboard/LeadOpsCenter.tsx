@@ -5,6 +5,8 @@ import { ReadAge, ReadProblem } from "@/components/crm/ReadAge";
 import { countText, plainLabel } from "@/lib/plain-label";
 import { knownCount } from "@/lib/outreach-labels";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
+import { Label } from "@/components/ui/label";
 import { Link as DashboardLink } from "wouter";
 import { readDeadline } from "@/lib/read-deadline";
 import {isPreparingLeadHealth,type PreparingLeadHealth} from '@shared/lead-health-read';
@@ -998,6 +1000,7 @@ function CanonicalBusinessPanel({ healthQueueDepth }: { healthQueueDepth: number
   const { toast } = useToast();
   const [lookupId, setLookupId] = useState("");
   const [businessId, setBusinessId] = useState<number | null>(null);
+  const [ask, setAsk] = useState<"catch-all" | "check" | null>(null);
   const businessQuery = useQuery<BusinessQueryResponse>({
     queryKey: [`/api/lead-ops/businesses/${businessId}`],
     queryFn: async () => {
@@ -1015,7 +1018,7 @@ function CanonicalBusinessPanel({ healthQueueDepth }: { healthQueueDepth: number
       return res.json();
     },
     onSuccess: () => {
-      toast({ title: "Enrichment queued", description: "Free enrichment job enqueued for this business." });
+      toast({ title: "Free lookup requested", description: "It is waiting its turn. No paid service is used." });
       businessQuery.refetch();
     },
     onError: (e: Error) => toast({ title: "Failed", description: humanErrorMessage(e), variant: "destructive" }),
@@ -1027,10 +1030,10 @@ function CanonicalBusinessPanel({ healthQueueDepth }: { healthQueueDepth: number
       return res.json();
     },
     onSuccess: () => {
-      toast({ title: "Catch-all approved", description: "Business approved for outreach. email_discovery_status unchanged." });
+      toast({ title: "Email approved", description: "Nothing was sent. The pause on outreach still applies." });
       businessQuery.refetch();
     },
-    onError: (e: Error) => toast({ title: "Approval failed", description: humanErrorMessage(e), variant: "destructive" }),
+    onError: (e: Error) => toast({ title: "Email not approved", description: humanErrorMessage(e), variant: "destructive" }),
   });
 
   const approveMediumConfidenceMutation = useMutation({
@@ -1039,10 +1042,10 @@ function CanonicalBusinessPanel({ healthQueueDepth }: { healthQueueDepth: number
       return res.json();
     },
     onSuccess: () => {
-      toast({ title: "Medium-confidence approved", description: "Intent enabled for ZeroBounce validation." });
+      toast({ title: "Email check approved", description: "The address will be checked before anyone can use it." });
       businessQuery.refetch();
     },
-    onError: (e: Error) => toast({ title: "Approval failed", description: humanErrorMessage(e), variant: "destructive" }),
+    onError: (e: Error) => toast({ title: "Email not approved", description: humanErrorMessage(e), variant: "destructive" }),
   });
 
   const biz = businessQuery.data?.business;
@@ -1052,25 +1055,25 @@ function CanonicalBusinessPanel({ healthQueueDepth }: { healthQueueDepth: number
   const isStale = businessQuery.data?.isStale ?? false;
 
   const signalTypeLabel = (t: string) => {
-    if (t === "processor") return "💳";
-    if (t === "pos") return "🖥️";
-    if (t === "booking_platform") return "📅";
-    if (t === "ecommerce_platform") return "🛒";
-    return "📦";
+    if (t === "processor") return "Card processor";
+    if (t === "pos") return "Point of sale";
+    if (t === "booking_platform") return "Booking";
+    if (t === "ecommerce_platform") return "Online store";
+    return plainLabel(t);
   };
 
   return (
     <Card className="shadow-sm">
       <CardHeader className="pb-3">
         <div className="flex items-center gap-2">
-          <Activity className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+          <Activity className="h-4 w-4 text-muted-foreground" />
           <div>
             <CardTitle className="text-base">Check one business</CardTitle>
             <CardDescription className="text-xs mt-0.5">
               Free lookups read a business’s own website and its public domain record.
               {healthQueueDepth !== null && (
                 <span className="ml-2 font-medium text-foreground">
-                  {healthQueueDepth.toLocaleString()} pending in queue.
+                  {plural(healthQueueDepth, "lookup")} waiting.
                 </span>
               )}
             </CardDescription>
@@ -1078,18 +1081,22 @@ function CanonicalBusinessPanel({ healthQueueDepth }: { healthQueueDepth: number
         </div>
       </CardHeader>
       <CardContent className="pt-0 space-y-4">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-end gap-2">
+          <div className="space-y-1">
+          <Label htmlFor="check-business-number" className="text-xs">Business number</Label>
           <Input
-            placeholder="Enter business ID…"
+            id="check-business-number"
+            inputMode="numeric"
             value={lookupId}
             onChange={(e) => setLookupId(e.target.value)}
-            className="h-8 text-sm w-40"
+            className="w-40"
             onKeyDown={(e) => { if (e.key === "Enter") setBusinessId(Number(lookupId) || null); }}
           />
+          </div>
           <Button
             size="sm"
             variant="outline"
-            className="h-8 gap-1.5"
+            className="gap-1.5 max-md:min-h-11"
             onClick={() => setBusinessId(Number(lookupId) || null)}
             disabled={!lookupId || isNaN(Number(lookupId))}
           >
@@ -1106,7 +1113,7 @@ function CanonicalBusinessPanel({ healthQueueDepth }: { healthQueueDepth: number
 
         {businessQuery.isError && (
           <p className="text-sm text-destructive">
-            {humanErrorMessage(businessQuery.error, "Failed to load business")}
+            {humanErrorMessage(businessQuery.error, "This business could not be loaded. Check the number and try again.")}
           </p>
         )}
 
@@ -1115,20 +1122,20 @@ function CanonicalBusinessPanel({ healthQueueDepth }: { healthQueueDepth: number
             <div className="rounded-lg border bg-muted/10 p-3 space-y-2">
               <div className="flex items-start justify-between gap-2 flex-wrap">
                 <div>
-                  <div className="font-medium text-sm">{biz.canonical_name ?? `Business #${biz.id}`}</div>
+                  <div className="font-medium text-sm"><DashboardLink href={`/dashboard/lead-ops/business/${biz.id}`} className="underline underline-offset-2">{biz.canonical_name ?? `Business ${biz.id}`}</DashboardLink></div>
                   {biz.website_domain && (
                     <a
                       href={`https://${biz.website_domain}`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-xs text-blue-500 hover:underline"
+                      className="text-xs text-primary underline"
                     >
                       {biz.website_domain}
                     </a>
                   )}
                   <div className="text-xs text-muted-foreground mt-0.5">
                     {[biz.city, biz.state].filter(Boolean).join(", ")}
-                    {biz.vertical && <> · {biz.vertical}</>}
+                    {biz.vertical && <>, {plainLabel(biz.vertical).toLowerCase()}</>}
                   </div>
                 </div>
                 <div className="flex flex-col items-end gap-1.5 shrink-0">
@@ -1136,11 +1143,11 @@ function CanonicalBusinessPanel({ healthQueueDepth }: { healthQueueDepth: number
                     variant="outline"
                     className={`text-xs px-1.5 py-0 h-5 ${freeEnrichStatusBadge(biz.free_enrichment_status)}`}
                   >
-                    {biz.free_enrichment_status ?? "unprocessed"}
+                    {plainLabel(biz.free_enrichment_status, "Not looked up yet")}
                   </Badge>
                   {biz.free_enrichment_completed_at && (
                     <div className="text-xs text-muted-foreground">
-                      Enriched {formatBusinessDate(biz.free_enrichment_completed_at)}
+                      Looked up {formatBusinessDate(biz.free_enrichment_completed_at)}
                     </div>
                   )}
                 </div>
@@ -1149,16 +1156,16 @@ function CanonicalBusinessPanel({ healthQueueDepth }: { healthQueueDepth: number
               {/* Processor/POS/booking/ecommerce signals as tags */}
               {signals.length > 0 && (
                 <div>
-                  <div className="text-xs text-muted-foreground mb-1">Detected signals</div>
+                  <div className="text-xs text-muted-foreground mb-1">Tools seen on their website</div>
                   <div className="flex flex-wrap gap-1">
                     {signals.map((s) => (
                       <Badge
                         key={s.id}
                         variant="outline"
                         className="text-xs px-1.5 py-0 h-5"
-                        title={`${s.detection_method} · confidence ${Math.round(s.confidence_score * 100)}%`}
+                        title={`${Math.round(s.confidence_score * 100)}% sure`}
                       >
-                        {signalTypeLabel(s.signal_type)} {s.vendor_name}
+                        {signalTypeLabel(s.signal_type)}: {s.vendor_name}
                       </Badge>
                     ))}
                   </div>
@@ -1169,10 +1176,10 @@ function CanonicalBusinessPanel({ healthQueueDepth }: { healthQueueDepth: number
               {biz.free_enrichment_evidence && (
                 <div className="text-xs text-muted-foreground">
                   {typeof (biz.free_enrichment_evidence as any).jsonldEmailCount === "number" && (
-                    <span className="mr-3">JSON-LD emails: {(biz.free_enrichment_evidence as any).jsonldEmailCount}</span>
+                    <span className="mr-3">Emails in page data: {(biz.free_enrichment_evidence as any).jsonldEmailCount}</span>
                   )}
                   {typeof (biz.free_enrichment_evidence as any).contactPageEmailCount === "number" && (
-                    <span>Contact-page emails: {(biz.free_enrichment_evidence as any).contactPageEmailCount}</span>
+                    <span>Emails on the contact page: {(biz.free_enrichment_evidence as any).contactPageEmailCount}</span>
                   )}
                 </div>
               )}
@@ -1180,34 +1187,34 @@ function CanonicalBusinessPanel({ healthQueueDepth }: { healthQueueDepth: number
               <Button
                 size="sm"
                 variant="outline"
-                className="h-7 text-xs gap-1.5 mt-1"
+                className="mt-1 gap-1.5 text-xs max-md:min-h-11"
                 onClick={() => enrichMutation.mutate(biz.id)}
                 disabled={enrichMutation.isPending}
               >
                 <RefreshCw className={`h-3 w-3 ${enrichMutation.isPending ? "animate-spin" : ""}`} />
-                Enrich now
+                Start free lookup
               </Button>
             </div>
 
             {/* ── MI-06: Email Discovery Status ──────────────────────────── */}
             <div className="rounded-lg border bg-muted/10 p-3 space-y-2">
-              <div className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Email address</div>
+              <div className="text-xs font-medium text-muted-foreground">Email address</div>
 
               <div className="flex items-center gap-2 flex-wrap">
                 <Badge
                   variant="outline"
                   className={`text-xs px-1.5 py-0 h-5 ${emailDiscoveryBadge(biz.email_discovery_status)}`}
                 >
-                  {biz.email_discovery_status ?? "not started"}
+                  {businessEmailStatus(biz as any)}
                 </Badge>
                 {isStale && (
                   <Badge variant="outline" className="text-xs px-1.5 py-0 h-5 bg-amber-100 text-amber-800 border-amber-200">
-                    stale (90d+)
+                    Checked over 90 days ago
                   </Badge>
                 )}
                 {biz.email_validation_updated_at && (
                   <span className="text-xs text-muted-foreground">
-                    Validated {formatBusinessDate(biz.email_validation_updated_at)}
+                    Checked {formatBusinessDate(biz.email_validation_updated_at)}
                   </span>
                 )}
               </div>
@@ -1215,32 +1222,28 @@ function CanonicalBusinessPanel({ healthQueueDepth }: { healthQueueDepth: number
               {/* Winner candidate (masked — no raw email displayed) */}
               {winnerSelection && (
                 <div className="text-xs text-muted-foreground space-y-0.5">
-                  <div>Winner: <span className="font-mono">{winnerSelection.masked_value ?? "***"}</span></div>
-                  <div>Source: {winnerSelection.source} · Type: {winnerSelection.subject_type}</div>
+                  <div>Best address: {winnerSelection.masked_value ?? "hidden"}</div>
+                  <div>Found by: {plainLabel(winnerSelection.source)}</div>
                 </div>
               )}
 
               {/* Catch-all approval banner */}
               {biz.email_discovery_status === "provider_catch_all" && !biz.email_outreach_catch_all_approved_at && (
-                <div className="rounded border border-amber-200 bg-amber-50 dark:bg-amber-900/20 p-2 space-y-1.5">
-                  <div className="text-xs font-medium text-amber-800 dark:text-amber-300">
-                    ⚠ Catch-all mail server — individual delivery unverifiable. Approve for outreach?
+                <div className="rounded border p-2 space-y-1.5">
+                  <div className="text-xs font-medium">
+                    This mail server accepts every address, so nobody can confirm this one reaches a person.
                   </div>
-                  <div className="text-xs text-amber-700 dark:text-amber-400">
-                    This will not change the validation result. Outreach eligibility only.
+                  <div className="text-xs text-muted-foreground">
+                    Approving records your decision. It sends nothing.
                   </div>
                   <Button
                     size="sm"
                     variant="outline"
-                    className="h-6 text-xs gap-1"
-                    onClick={() => {
-                      if (confirm("Approve this catch-all address for outreach? This will not change the validation result.")) {
-                        approveCatchAllMutation.mutate(biz.id);
-                      }
-                    }}
+                    className="gap-1 text-xs max-md:min-h-11"
+                    onClick={() => setAsk("catch-all")}
                     disabled={approveCatchAllMutation.isPending}
                   >
-                    Approve for outreach
+                    Approve this email
                   </Button>
                 </div>
               )}
@@ -1248,7 +1251,7 @@ function CanonicalBusinessPanel({ healthQueueDepth }: { healthQueueDepth: number
               {/* Catch-all already approved */}
               {biz.email_discovery_status === "provider_catch_all" && biz.email_outreach_catch_all_approved_at && (
                 <div className="text-xs text-green-700 dark:text-green-400">
-                  ✓ Catch-all approved for outreach by {biz.email_outreach_approved_by ?? "admin"} on{" "}
+                  Approved by {biz.email_outreach_approved_by ?? "an administrator"} on{" "}
                   {formatBusinessDate(biz.email_outreach_catch_all_approved_at)}
                 </div>
               )}
@@ -1256,29 +1259,38 @@ function CanonicalBusinessPanel({ healthQueueDepth }: { healthQueueDepth: number
               {/* Medium-confidence approval banner — explicit operator approval
                   is required before attempting ZeroBounce validation. */}
               {pendingIntent && pendingIntent.approval_required && (
-                <div className="rounded border border-blue-200 bg-blue-50 dark:bg-blue-900/20 p-2 space-y-1.5">
-                  <div className="text-xs font-medium text-blue-800 dark:text-blue-300">
-                    🔵 Apollo returned medium-confidence match. Approve to attempt ZeroBounce validation?
+                <div className="rounded border p-2 space-y-1.5">
+                  <div className="text-xs font-medium">
+                    Apollo found an email that may be right. Check whether it works?
                   </div>
-                  <div className="text-xs text-blue-700 dark:text-blue-400">
-                    This does NOT approve for outreach — ZeroBounce must confirm validity first.
+                  <div className="text-xs text-muted-foreground">
+                    This is a paid ZeroBounce check. It does not approve the address for outreach.
                   </div>
                   <Button
                     size="sm"
                     variant="outline"
-                    className="h-6 text-xs gap-1 border-amber-300 text-amber-700 hover:bg-amber-50"
-                    onClick={() => {
-                      if (confirm("Approve this medium-confidence match for ZeroBounce validation? This does not approve the result for outreach.")) {
-                        approveMediumConfidenceMutation.mutate({ id: biz.id, intentId: pendingIntent.id });
-                      }
-                    }}
+                    className="gap-1 text-xs max-md:min-h-11"
+                    onClick={() => setAsk("check")}
                     disabled={approveMediumConfidenceMutation.isPending}
                   >
-                    Approve for validation
+                    Allow the email check
                   </Button>
                 </div>
               )}
             </div>
+            <ConfirmDialog
+              open={ask !== null}
+              title={ask === "check" ? "Check this email?" : "Approve this email?"}
+              description={ask === "check" ? "ZeroBounce checks the address, which costs money. The spending limits still apply. It does not approve the address for outreach." : "Nobody can confirm this address reaches a person. Approving records your decision and sends nothing."}
+              confirmLabel={ask === "check" ? "Allow the email check" : "Approve this email"}
+              onConfirm={() => {
+                if (ask === "catch-all") approveCatchAllMutation.mutate(biz.id);
+                else if (pendingIntent) approveMediumConfidenceMutation.mutate({ id: biz.id, intentId: pendingIntent.id });
+                setAsk(null);
+              }}
+              onClose={() => setAsk(null)}
+              testId="dialog-check-business"
+            />
           </div>
         )}
       </CardContent>
@@ -1341,8 +1353,8 @@ function EnrichmentQueuePanel() {
     },
     onSuccess: (_data, vars) => {
       toast({
-        title: vars.status === "cancelled" ? "Job cancelled" : "Job reset to pending",
-        description: vars.status === "cancelled" ? "The job has been cancelled." : "The job will be retried on the next worker tick.",
+        title: vars.status === "cancelled" ? "Lookup cancelled" : "Lookup will be tried again",
+        description: vars.status === "cancelled" ? "It will not run." : "It runs again shortly.",
       });
       queryClient.invalidateQueries({ queryKey: ["/api/enrichment-jobs"] });
     },
@@ -1609,7 +1621,7 @@ export function BusinessesTab({ userRole }: { userRole: string }) {
     mutationFn: async () => {
       const previewToken = recordClassRepairPreviewQuery.data?.previewToken;
       if (!previewToken) {
-        const err: Error & { code?: string } = new Error("No active preview token — re-checking preview before you can run.");
+        const err: Error & { code?: string } = new Error("The check has expired. It is being run again; try once it finishes.");
         err.code = "no_active_preview_token";
         throw err;
       }
@@ -1648,7 +1660,7 @@ export function BusinessesTab({ userRole }: { userRole: string }) {
       // attempt already consumed it), re-fetch preview instead of running.
       const previewToken = bootstrapPreviewQuery.data?.previewToken;
       if (!previewToken) {
-        const err: Error & { code?: string } = new Error("No active preview token — re-checking preview before you can run.");
+        const err: Error & { code?: string } = new Error("The check has expired. It is being run again; try once it finishes.");
         err.code = "no_active_preview_token";
         throw err;
       }

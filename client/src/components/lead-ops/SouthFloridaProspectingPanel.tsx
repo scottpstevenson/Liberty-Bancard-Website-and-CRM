@@ -7,13 +7,18 @@
  * No outreach is sent automatically.
  */
 
-import { humanErrorMessage } from "@/lib/api-error";
+import { ApiRequestError, humanErrorMessage, toReadableText } from "@/lib/api-error";
 import { Link as DashboardLink } from "wouter";
 import React, { useEffect, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
+import { TechnicalDetails } from "@/components/crm/TechnicalDetails";
+import { consentTierLabel, countyName } from "@/lib/outreach-labels";
+import { countText, plainLabel } from "@/lib/plain-label";
+import { formatBusinessDate, formatBusinessDateTime, plural } from "@shared/crm-format";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -234,6 +239,16 @@ type SfpPhaseAPreview = {
 
 // ── Helper ─────────────────────────────────────────────────────────────────────
 
+const PROVIDER_NAME: Record<string, string> = { serper: "Serper", outscraper: "Outscraper", openai: "OpenAI", apollo: "Apollo", zerobounce: "ZeroBounce" };
+const PROVIDER_ROLE: Record<string, string> = {
+  serper: "Finds the business website", outscraper: "Finds business details", openai: "Sorts businesses by industry",
+  apollo: "Finds decision makers", zerobounce: "Checks that emails work",
+};
+const SFP_STATUS: Record<string, string> = {
+  frozen: "Saved", freezing: "Saving", enriching: "Finding details", validating: "Checking emails", staged: "Prepared",
+  validated_outreach_eligible: "Email checked, can be used", validated_review_required: "Needs review", validated_suppressed: "Do not contact",
+  catch_all_review: "Email uncertain, needs review", discovery_required: "No email found yet", validation_pending: "Email not checked yet",
+};
 function statusBadge(status: string) {
   const map: Record<string, string> = {
     draft: "secondary",
@@ -252,14 +267,14 @@ function statusBadge(status: string) {
     validation_pending: "secondary",
   };
   const variant = (map[status] ?? "secondary") as any;
-  return <Badge variant={variant}>{status.replace(/_/g, " ")}</Badge>;
+  return <Badge variant={variant}>{SFP_STATUS[status] ?? plainLabel(status)}</Badge>;
 }
 
 function QueryFailure({ label, error }: { label: string; error: unknown }) {
-  const message = error instanceof Error ? error.message : String(error ?? "Unknown error");
   return (
-    <div className="rounded border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700" role="alert">
-      {label} unavailable: {message}
+    <div className="rounded border border-destructive/40 px-3 py-2 text-xs" role="alert">
+      <p>{label} could not be loaded. {humanErrorMessage(error)}</p>
+      <TechnicalDetails testId={`sfp-problem-${label.toLowerCase().replace(/[^a-z]+/g, "-")}`} text={error instanceof Error ? error.message : null} />
     </div>
   );
 }
@@ -276,6 +291,7 @@ export function SouthFloridaProspectingPanel() {
   const [lastPaidResult, setLastPaidResult] = useState<{ gapVectors: SfpPaidGapVector[] } | null>(null);
   const [selectedEligibilityIds, setSelectedEligibilityIds] = useState<string[]>([]);
   const [showFunnel, setShowFunnel] = useState(false);
+  const [ask, setAsk] = useState<{ title: string; description: string; label: string; run: () => void } | null>(null);
   const [maxCohort, setMaxCohort] = useState(25);
   const [freeBatchSize, setFreeBatchSize] = useState(100);
   // Generated once per logical freeze attempt and retained across
@@ -341,9 +357,11 @@ export function SouthFloridaProspectingPanel() {
     retry: false,
   });
 
+  // A group that failed to save has no businesses, so its lookup and check steps are not offered.
+  const activeRunSaved = !!activeRunId && !["failed", "freezing"].includes((runsQuery.data?.runs ?? []).find((r) => r.id === activeRunId)?.cohortState ?? "");
   const evidenceQuery = useQuery<SfpEvidenceReport>({
     queryKey: [`/api/lead-ops/sfp/runs/${activeRunId}/free-evidence`],
-    enabled: !!activeRunId,
+    enabled: activeRunSaved,
     retry: false,
   });
 
@@ -356,25 +374,25 @@ export function SouthFloridaProspectingPanel() {
     reconciles: boolean;
   }>({
     queryKey: [`/api/lead-ops/sfp/runs/${activeRunId}/reconciliation`],
-    enabled: !!activeRunId,
+    enabled: activeRunSaved,
     retry: false,
   });
 
   const validationPreviewQuery = useQuery<SfpValidationPreview>({
     queryKey: [`/api/lead-ops/sfp/runs/${activeRunId}/validation-preview`],
-    enabled: !!activeRunId,
+    enabled: activeRunSaved,
     retry: false,
   });
 
   const prospectsQuery = useQuery<SfpProspects>({
     queryKey: [`/api/lead-ops/sfp/runs/${activeRunId}/prospects`],
-    enabled: !!activeRunId && showProspects,
+    enabled: activeRunSaved && showProspects,
     retry: false,
   });
 
   const stagingPreviewQuery = useQuery<CampaignStagingPreview>({
     queryKey: [`/api/lead-ops/sfp/runs/${activeRunId}/campaign-staging-preview`],
-    enabled: !!activeRunId,
+    enabled: activeRunSaved,
     retry: false,
   });
 
@@ -421,7 +439,7 @@ export function SouthFloridaProspectingPanel() {
     },
     onError: (error: Error) => {
       runtimeReleaseSelectionQuery.refetch();
-      toast({ title: "Runtime release selection failed", description: error.message, variant: "destructive" });
+      toast({ title: "Runtime release selection failed", description: humanErrorMessage(error), variant: "destructive" });
     },
   });
 
@@ -436,7 +454,7 @@ export function SouthFloridaProspectingPanel() {
         description: "Only bounded campaign preparation and paused bridge work are scheduled. Outbound remains paused.",
       });
     },
-    onError: (error: Error) => toast({ title: "Schedule update failed", description: error.message, variant: "destructive" }),
+    onError: (error: Error) => toast({ title: "Schedule update failed", description: humanErrorMessage(error), variant: "destructive" }),
   });
 
   const readyHeldConsumerMutation = useMutation({
@@ -451,7 +469,7 @@ export function SouthFloridaProspectingPanel() {
           : `Attempted ${result.attempted}; paused bridge receipts ${result.completed}; held ${result.held}; retrying ${result.retrying}. No activation or sends.`,
       });
     },
-    onError: (error: Error) => toast({ title: "Paused enrollment batch failed", description: error.message, variant: "destructive" }),
+    onError: (error: Error) => toast({ title: "Paused enrollment batch failed", description: humanErrorMessage(error), variant: "destructive" }),
   });
   const retryReadyHeldConsumerItem = useMutation({
     mutationFn: async (id: string) =>
@@ -460,12 +478,12 @@ export function SouthFloridaProspectingPanel() {
       stagingTelemetryQuery.refetch();
       toast({ title: "Held item requeued", description: "It will be rechecked by the canonical paused bridge before any new local side effect." });
     },
-    onError: (error: Error) => toast({ title: "Consumer item retry failed", description: error.message, variant: "destructive" }),
+    onError: (error: Error) => toast({ title: "Consumer item retry failed", description: humanErrorMessage(error), variant: "destructive" }),
   });
 
   const paidPreviewQuery = useQuery<PaidWaterfallPreview>({
     queryKey: [`/api/lead-ops/sfp/runs/${activeRunId}/paid-waterfall-preview`],
-    enabled: !!activeRunId,
+    enabled: activeRunSaved,
     retry: false,
   });
   const phaseAPreviewQuery = useQuery<SfpPhaseAPreview>({
@@ -491,7 +509,7 @@ export function SouthFloridaProspectingPanel() {
       queryClient.invalidateQueries({ queryKey: [continuationPath] });
       queryClient.invalidateQueries({ queryKey: ["/api/lead-ops/sfp/funnel"] });
     },
-    onError: (e: any) => toast({ title: "Free classification control failed", description: e?.message, variant: "destructive" }),
+    onError: (e: any) => toast({ title: "Free sorting not changed", description: humanErrorMessage(e), variant: "destructive" }),
   });
 
   type SfpHighConfidenceCandidate = {
@@ -553,23 +571,23 @@ export function SouthFloridaProspectingPanel() {
       setFreeOnlyRunResult(null);
       const frozenCount = Array.isArray(data?.businessIds) ? data.businessIds.length : 0;
       const rejectedCount = Array.isArray(data?.rejectedAtFreeze) ? data.rejectedAtFreeze.length : 0;
-      toast({ title: "Free-only batch frozen", description: `${frozenCount} businesses pinned${rejectedCount ? `, ${rejectedCount} rejected at freeze` : ""} — provider calls disabled` });
+      toast({ title: "Free group saved", description: `${plural(frozenCount, "business", "businesses")} saved${rejectedCount ? `, ${rejectedCount} left out` : ""}. Paid lookups are off for this group.` });
     },
-    onError: (e: any) => toast({ title: "Freeze failed", description: e?.message, variant: "destructive" }),
+    onError: (e: any) => toast({ title: "Group not saved", description: humanErrorMessage(e), variant: "destructive" }),
   });
 
   const runFreeOnlySnapshot = useMutation({
     mutationFn: async () => {
-      if (!freeOnlySnapshotId) throw new Error("No frozen free-only snapshot");
+      if (!freeOnlySnapshotId) throw new Error("Save a free group first.");
       const res = await apiRequest("POST", `/api/lead-ops/sfp/classification/snapshot/${freeOnlySnapshotId}/run`, {});
       return res.json();
     },
     onSuccess: (data: any) => {
       setFreeOnlyRunResult(data);
-      toast({ title: "Free-only batch complete", description: `${data.processed} processed, $0 spent` });
+      toast({ title: "Free check finished", description: `${plural(data.processed, "business", "businesses")} checked. Nothing was spent.` });
       queryClient.invalidateQueries({ queryKey: ["/api/lead-ops/sfp/funnel"] });
     },
-    onError: (e: any) => toast({ title: "Free-only run failed", description: e?.message, variant: "destructive" }),
+    onError: (e: any) => toast({ title: "Free check not finished", description: humanErrorMessage(e), variant: "destructive" }),
   });
 
   // ── Mutations ──────────────────────────────────────────────────────────────
@@ -577,10 +595,10 @@ export function SouthFloridaProspectingPanel() {
   const ensureProgram = useMutation({
     mutationFn: async () => (await apiRequest("POST", "/api/lead-ops/sfp/program/ensure")).json(),
     onSuccess: () => {
-      toast({ title: "South Florida Prospecting program initialized" });
+      toast({ title: "South Florida program set up" });
       queryClient.invalidateQueries({ queryKey: ["/api/lead-ops/sfp/program"] });
     },
-    onError: (e: any) => toast({ title: "Error", description: e?.message, variant: "destructive" }),
+    onError: (e: any) => toast({ title: "Program not set up", description: humanErrorMessage(e), variant: "destructive" }),
   });
 
   const setActivation = useMutation({
@@ -588,11 +606,11 @@ export function SouthFloridaProspectingPanel() {
       active: input.active, recurringEnabled: input.recurringEnabled,
     })).json(),
     onSuccess: () => {
-      toast({ title: "South Florida enrichment program updated" });
+      toast({ title: "South Florida program updated" });
       queryClient.invalidateQueries({ queryKey: ["/api/lead-ops/sfp/program"] });
       queryClient.invalidateQueries({ queryKey: ["/api/lead-ops/sfp/campaign-staging/telemetry"] });
     },
-    onError: (e: any) => toast({ title: "Activation failed", description: e?.message, variant: "destructive" }),
+    onError: (e: any) => toast({ title: "Program not changed", description: humanErrorMessage(e), variant: "destructive" }),
   });
 
   const freezeCohort = useMutation({
@@ -601,13 +619,15 @@ export function SouthFloridaProspectingPanel() {
       maxCohortSize: maxCohort,
     })).json(),
     onSuccess: (data: any) => {
-      toast({ title: "Cohort frozen", description: `${data?.run?.cohortSize ?? 0} businesses selected — hash ${String(data?.run?.cohortHash ?? "").slice(0, 12)}` });
+      toast({ title: "Group saved", description: `${plural(data?.run?.cohortSize ?? 0, "business", "businesses")} chosen.` });
       queryClient.invalidateQueries({ queryKey: ["/api/lead-ops/sfp/runs"] });
       if (data?.run?.id) setActiveRunId(data.run.id);
     },
     onError: (e: any) => {
-      const msg = e?.message ?? "Unknown error";
-      toast({ title: "Cohort freeze failed", description: msg, variant: "destructive" });
+      const msg = String(e?.message ?? "").includes("COHORT_CENSUS_INSUFFICIENT")
+        ? "No businesses in our industries were found yet. Sort businesses by industry first, then save the group."
+        : humanErrorMessage(e);
+      toast({ title: "Group not saved", description: msg, variant: "destructive" });
     },
   });
 
@@ -628,21 +648,21 @@ export function SouthFloridaProspectingPanel() {
 
   const voidRun = useMutation({
     mutationFn: async () => {
-      if (!activeRunId) throw new Error("No active run");
+      if (!activeRunId) throw new Error("Choose a group first.");
       return (await apiRequest("POST", `/api/lead-ops/sfp/runs/${activeRunId}/void`, { reason: voidReason })).json();
     },
     onSuccess: () => {
-      toast({ title: "Cohort run voided" });
+      toast({ title: "Group closed" });
       setConfirmingVoid(false);
       setVoidReason("");
       queryClient.invalidateQueries({ queryKey: ["/api/lead-ops/sfp/runs"] });
     },
-    onError: (e: any) => toast({ title: "Void failed", description: e?.message, variant: "destructive" }),
+    onError: (e: any) => toast({ title: "Group not closed", description: humanErrorMessage(e), variant: "destructive" }),
   });
 
   const validateCohort = useMutation<SfpValidationResult>({
     mutationFn: async () => {
-      if (!activeRunId) throw new Error("No active run");
+      if (!activeRunId) throw new Error("Choose a group first.");
       const res = await apiRequest("POST", `/api/lead-ops/sfp/runs/${activeRunId}/validate`, {
         // A new operator click is a new bounded attempt. Provider operations
         // inside that attempt remain idempotent per candidate.
@@ -653,18 +673,18 @@ export function SouthFloridaProspectingPanel() {
     },
     onSuccess: (data: SfpValidationResult) => {
       toast({
-        title: "Validation complete",
-        description: `${data.validCount} valid · ${data.catchAllCount} catch-all · ${data.invalidCount} invalid`,
+        title: "Email check finished",
+        description: `${data.validCount} good, ${data.catchAllCount} uncertain, ${data.invalidCount} bad.`,
       });
       queryClient.invalidateQueries({ queryKey: [`/api/lead-ops/sfp/runs/${activeRunId}/prospects`] });
       queryClient.invalidateQueries({ queryKey: [`/api/lead-ops/sfp/runs/${activeRunId}/campaign-staging-preview`] });
     },
-    onError: (e: any) => toast({ title: "Validation failed", description: e?.message, variant: "destructive" }),
+    onError: (e: any) => toast({ title: "Emails not checked", description: humanErrorMessage(e), variant: "destructive" }),
   });
 
   const runFreeDiscovery = useMutation({
     mutationFn: async () => {
-      if (!activeRunId) throw new Error("No active run");
+      if (!activeRunId) throw new Error("Choose a group first.");
       const res = await apiRequest("POST", `/api/lead-ops/sfp/runs/${activeRunId}/free-discovery`, {
         idempotencyKey: `sfp-free-${activeRunId}-${Date.now()}`,
         maxBusinesses: freeBatchSize,
@@ -673,20 +693,20 @@ export function SouthFloridaProspectingPanel() {
     },
     onSuccess: (data: any) => {
       toast({
-        title: "Free discovery completed",
+        title: "Free search finished",
         description: data.selected === 0
-          ? "0 selected: free crawling requires a known website domain. Use the bounded domain-discovery pilot."
-          : `${data.selected} selected · ${data.enriched} enriched · ${data.failed} failed · ${data.skipped} skipped`,
+          ? "None of these businesses has a known website, so there was nothing to search."
+          : `${data.selected} searched, ${data.enriched} improved, ${data.failed} failed, ${data.skipped} skipped.`,
       });
       queryClient.invalidateQueries({ queryKey: [`/api/lead-ops/sfp/runs/${activeRunId}/free-evidence`] });
       queryClient.invalidateQueries({ queryKey: [`/api/lead-ops/sfp/runs/${activeRunId}/validation-preview`] });
     },
-    onError: (e: any) => toast({ title: "Free discovery failed", description: e?.message, variant: "destructive" }),
+    onError: (e: any) => toast({ title: "Free search not finished", description: humanErrorMessage(e), variant: "destructive" }),
   });
 
   const armSerperPilot = useMutation({
     mutationFn: async () => {
-      if (!activeRunId) throw new Error("No frozen cohort selected");
+      if (!activeRunId) throw new Error("Choose a group first.");
       const res = await apiRequest("POST", `/api/lead-ops/sfp/runs/${activeRunId}/serper/arm-pilot`, {
         maxBusinesses: serperBatchSize,
         reason: "Bounded SFP domain-discovery pilot for frozen cohort",
@@ -694,33 +714,33 @@ export function SouthFloridaProspectingPanel() {
       return res.json();
     },
     onSuccess: (data: any) => {
-      toast({ title: "Serper provider approved", description: "Provider control enabled. No provider call was made." });
+      toast({ title: "Web search allowed", description: "Nothing was looked up or spent." });
       queryClient.invalidateQueries({ queryKey: [`/api/lead-ops/sfp/runs/${activeRunId}/paid-waterfall-preview`] });
     },
-    onError: (e: any) => toast({ title: "Serper pilot blocked", description: e?.message, variant: "destructive" }),
+    onError: (e: any) => toast({ title: "Web search not allowed", description: humanErrorMessage(e), variant: "destructive" }),
   });
 
   const runSerperDiscovery = useMutation({
     mutationFn: async () => {
-      if(!activeRunId) throw new Error("No active run");
+      if(!activeRunId) throw new Error("Choose a group first.");
       const res=await apiRequest("POST",`/api/lead-ops/sfp/runs/${activeRunId}/paid-waterfall/serper`,{
         idempotencyKey:`sfp-serper-${discoveryIdempotencyKey}`,maxBusinesses:serperBatchSize,
       });
       return res.json();
     },
     onSuccess:(data:any)=>{
-      toast({title:"Serper discovery completed",description:`${data.succeeded} matched · ${data.noResult} no result · ${data.failed} failed`});
+      toast({title:"Web search finished",description:`${data.succeeded} found, ${data.noResult} not found, ${data.failed} failed.`});
       const nextKey = crypto.randomUUID();
       try { window.localStorage.setItem(SFP_DISCOVERY_IDEMPOTENCY_STORAGE_KEY, nextKey); } catch { /* best-effort */ }
       setDiscoveryIdempotencyKey(nextKey);
       queryClient.invalidateQueries({queryKey:[`/api/lead-ops/sfp/runs/${activeRunId}/free-evidence`]});
       queryClient.invalidateQueries({queryKey:[`/api/lead-ops/sfp/runs/${activeRunId}/paid-waterfall-preview`]});
     },
-    onError:(e:any)=>toast({title:"Paid discovery blocked",description:e?.message,variant:"destructive"}),
+    onError:(e:any)=>toast({title:"Web search blocked",description:humanErrorMessage(e),variant:"destructive"}),
   });
   const runPaidWaterfall = useMutation({
     mutationFn: async () => {
-      if (!activeRunId) throw new Error("No active run");
+      if (!activeRunId) throw new Error("Choose a group first.");
       const res = await apiRequest("POST", `/api/lead-ops/sfp/runs/${activeRunId}/paid-waterfall/person-identity`, {
         idempotencyKey: `sfp-paid-${discoveryIdempotencyKey}`, maxBusinesses: 10,
       });
@@ -728,18 +748,18 @@ export function SouthFloridaProspectingPanel() {
     },
     onSuccess: (data: any) => {
       setLastPaidResult(data);
-      toast({ title: "Paid waterfall completed", description: `${data.succeeded} succeeded · ${data.failed} failed · ${data.skipped} skipped` });
+      toast({ title: "Paid lookup finished", description: `${data.succeeded} found, ${data.failed} failed, ${data.skipped} skipped.` });
       const nextKey = crypto.randomUUID();
       try { window.localStorage.setItem(SFP_DISCOVERY_IDEMPOTENCY_STORAGE_KEY, nextKey); } catch { /* best-effort */ }
       setDiscoveryIdempotencyKey(nextKey);
       queryClient.invalidateQueries({ queryKey: [`/api/lead-ops/sfp/runs/${activeRunId}/candidates`] });
     },
-    onError: (e: any) => toast({ title: "Paid waterfall blocked", description: e?.message, variant: "destructive" }),
+    onError: (e: any) => toast({ title: "Paid lookup blocked", description: humanErrorMessage(e), variant: "destructive" }),
   });
   const runPhaseAClassification = useMutation({
     mutationFn: async () => {
       const currentProgram = programQuery.data;
-      if (!currentProgram?.id || !phaseAPreviewQuery.data?.snapshotHash) throw new Error("Load the Phase A preview first");
+      if (!currentProgram?.id || !phaseAPreviewQuery.data?.snapshotHash) throw new Error("The counts have not loaded yet. Try again in a moment.");
       const response = await apiRequest("POST", "/api/lead-ops/sfp/classification/run", {
         programId: currentProgram.id,
         idempotencyKey: `sfp-classification-${discoveryIdempotencyKey}`,
@@ -752,17 +772,17 @@ export function SouthFloridaProspectingPanel() {
       return response.json();
     },
     onSuccess: (data: any) => {
-      toast({ title: "Phase A classification complete", description: `${data.targetCount} target · ${data.nonTargetCount} non-target · ${data.reviewRequiredCount} review` });
+      toast({ title: "Sorting finished", description: `${data.targetCount} in our industries, ${data.nonTargetCount} not, ${data.reviewRequiredCount} to review.` });
       queryClient.invalidateQueries({ queryKey: [`/api/lead-ops/sfp/programs/${programQuery.data?.id}/classification-preview`] });
       queryClient.invalidateQueries({ queryKey: ["/api/lead-ops/sfp/funnel"] });
     },
-    onError: (e: any) => toast({ title: "Phase A run blocked", description: e?.message, variant: "destructive" }),
+    onError: (e: any) => toast({ title: "Sorting blocked", description: humanErrorMessage(e), variant: "destructive" }),
   });
 
   const stageForCampaign = useMutation({
     mutationFn: async () => {
-      if (!activeRunId) throw new Error("No active run");
-      if (selectedEligibilityIds.length === 0) throw new Error("Select at least one eligible prospect");
+      if (!activeRunId) throw new Error("Choose a group first.");
+      if (selectedEligibilityIds.length === 0) throw new Error("Choose at least one prospect.");
       const previewResponse = await apiRequest("POST", "/api/lead-ops/sfp/campaign-staging-v2/preview", {
         cohortRunId: activeRunId,
         eligibilityIds: selectedEligibilityIds,
@@ -775,7 +795,7 @@ export function SouthFloridaProspectingPanel() {
           counts[key] = (counts[key] ?? 0) + 1;
           return counts;
         }, {});
-      const distribution = Object.entries(packageCounts).map(([key, count]) => `${key}: ${count}`).join("\n") || "No eligible package assignments";
+      const distribution = Object.entries(packageCounts).map(([key, count]) => `${key}: ${count}`).join("\n") || "None";
       // Corrective-patch: previewStagingV2() already returns row-level
       // packageVersionId/packageContentHash/policyId/policyVersion/
       // policyDocumentHash/validationExpiresAt/validationAgeSeconds per
@@ -786,21 +806,20 @@ export function SouthFloridaProspectingPanel() {
       // many rows fall into each package bucket.
       const rowDetailLines = preview.rows.map((row: any) => {
         const label = row.disposition === "eligible"
-          ? `pkg=${row.packageKey ?? "?"} policy=v${row.policyVersion ?? "?"} validExp=${row.validationExpiresAt ? new Date(row.validationExpiresAt).toLocaleString() : "?"} (${row.validationAgeSeconds != null ? `${Math.round(row.validationAgeSeconds / 60)}m old` : "age unknown"})`
-          : `BLOCKED: ${row.blockedReason ?? "unknown"}`;
-        return `  • biz#${row.businessId} [${row.sourceKind}] ${row.maskedEmail ?? "no email on file"} — ${label}`;
+          ? `${plainLabel(row.packageKey, "no package")}; email check good until ${row.validationExpiresAt ? formatBusinessDate(row.validationExpiresAt) : "a date that was not recorded"}${row.validationAgeSeconds != null ? `, checked ${plural(Math.round(row.validationAgeSeconds / 86400), "day")} ago` : ""}`
+          : `cannot be prepared: ${plainLabel(row.blockedReason, "reason not recorded").toLowerCase()}`;
+        return `  • ${row.businessName ?? `Business ${row.businessId}`}, ${row.maskedEmail ?? "no email on file"}: ${label}`;
       }).join("\n");
       // PM-12: surface the exact policy version/hash and package-content
       // hash this confirmation is pinning to, plus the READY_HELD boundary
       // label the server returned — an operator confirming this dialog is
       // confirming these specific pins, not just a row count.
       const confirmed = window.confirm(
-        `Stage exactly ${selectedEligibilityIds.length} selected prospect${selectedEligibilityIds.length === 1 ? "" : "s"}?\n\n` +
-        `Package distribution:\n${distribution}\n\n` +
-        `Row-level detail:\n${rowDetailLines}\n\n` +
-        `Policy v${preview.policyVersion} (${String(preview.policyDocumentHash).slice(0, 12)}…)\n` +
-        `${preview.blockedCount} selection(s) are blocked and will not be staged.\n\n` +
-        `Outcome: ${preview.outcomeLabel} — rows are held in a package-pinned, review-only state. No message will be sent.`
+        `Prepare ${plural(selectedEligibilityIds.length, "prospect")} for a campaign?\n\n` +
+        `Message packages:\n${distribution}\n\n` +
+        `Who:\n${rowDetailLines}\n\n` +
+        `${preview.blockedCount > 0 ? `${plural(preview.blockedCount, "prospect")} cannot be prepared and will be left out.\n\n` : ""}` +
+        `They are put on hold for review. No message will be sent.`
       );
       if (!confirmed) return { cancelled: true };
       const executeResponse = await apiRequest("POST", "/api/lead-ops/sfp/campaign-staging-v2/execute", {
@@ -819,8 +838,8 @@ export function SouthFloridaProspectingPanel() {
       if (data?.cancelled) return;
       setStagingResult(data);
       toast({
-        title: "Campaign staging complete",
-        description: `${data.readyHeld} ready_held · ${data.rejected} rejected. No outreach sent.`,
+        title: "Prospects prepared",
+        description: `${data.readyHeld} on hold for review, ${data.rejected} left out. Nothing was sent.`,
       });
       setSelectedEligibilityIds([]);
       queryClient.invalidateQueries({ queryKey: [`/api/lead-ops/sfp/runs/${activeRunId}/prospects`] });
@@ -837,7 +856,7 @@ export function SouthFloridaProspectingPanel() {
           if (body?.message) detail = String(body.message);
         } catch { /* preserve the API error text */ }
       }
-      toast({ title: "Staging failed", description: detail, variant: "destructive" });
+      toast({ title: "Prospects not prepared", description: toReadableText(detail, { fallback: "Please try again." }), variant: "destructive" });
     },
   });
 
@@ -850,10 +869,10 @@ export function SouthFloridaProspectingPanel() {
       return res.json();
     },
     onSuccess: () => {
-      toast({ title: "Item requeued for retry" });
+      toast({ title: "Item will be tried again" });
       queryClient.invalidateQueries({ queryKey: ["/api/lead-ops/sfp/campaign-staging/telemetry"] });
     },
-    onError: (e: any) => toast({ title: "Retry failed", description: e?.message, variant: "destructive" }),
+    onError: (e: any) => toast({ title: "Item not retried", description: humanErrorMessage(e), variant: "destructive" }),
   });
   const cancelStageRun = useMutation({
     mutationFn: async (runId: string) => {
@@ -864,12 +883,15 @@ export function SouthFloridaProspectingPanel() {
       toast({ title: "Run cancelled" });
       queryClient.invalidateQueries({ queryKey: ["/api/lead-ops/sfp/campaign-staging/telemetry"] });
     },
-    onError: (e: any) => toast({ title: "Cancel failed", description: e?.message, variant: "destructive" }),
+    onError: (e: any) => toast({ title: "Run not cancelled", description: humanErrorMessage(e), variant: "destructive" }),
   });
 
   const program = programQuery.data;
+  // 404 is the server saying the program does not exist yet, so offer to set it up instead of showing a failure.
+  const programMissing = programQuery.error instanceof ApiRequestError && programQuery.error.status === 404;
   const runs = runsQuery.data?.runs ?? [];
   const activeRun = runs.find((r) => r.id === activeRunId);
+  const paidLookupOn = (paidPreviewQuery.data?.providers ?? []).some((p) => p.provider !== "serper" && p.executableForSfp && p.enabled && p.credentialPresent && p.circuitState === "closed");
   const funnel = funnelQuery.data?.funnel;
 
   // ── Render ─────────────────────────────────────────────────────────────────
@@ -879,27 +901,27 @@ export function SouthFloridaProspectingPanel() {
       {/* Header */}
       <Card>
         <CardHeader className="pb-3">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <CardTitle className="flex items-center gap-2 text-base">
-                <MapPin className="h-4 w-4 text-blue-500" />
-                South Florida Prospecting
+                <MapPin className="h-4 w-4 text-muted-foreground" />
+                South Florida program
               </CardTitle>
               <CardDescription className="text-xs mt-1">
-                Independent program · Works when master_leads = 0 · No pilot handoff required
+                Finds and checks restaurants and other businesses in three counties. Nothing here sends a message.
               </CardDescription>
             </div>
             {!program && programQuery.isLoading ? (
               <span className="text-xs text-muted-foreground" role="status">Loading program status…</span>
-            ) : !program && programQuery.isError ? (
-              <span className="text-xs text-amber-700">Program status unavailable</span>
+            ) : !program && programQuery.isError && !programMissing ? (
+              <span className="text-xs text-amber-700 dark:text-amber-300">Program status unavailable</span>
             ) : !program ? (
               <Button size="sm" onClick={() => ensureProgram.mutate()} disabled={ensureProgram.isPending}>
                 {ensureProgram.isPending ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : null}
-                Initialize Program
+                Set up program
               </Button>
             ) : (
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Badge variant={program.isActive ? "default" : "secondary"} className="text-xs">
                   {program.isActive ? "Active" : "Inactive"}
                 </Badge>
@@ -909,9 +931,9 @@ export function SouthFloridaProspectingPanel() {
                 </Button>
                 {program.isActive && (
                   <Button size="sm" variant={program.recurringEnabled ? "outline" : "default"}
-                    onClick={() => setActivation.mutate({ active: true, recurringEnabled: !program.recurringEnabled })}
+                    onClick={() => program.recurringEnabled ? setActivation.mutate({ active: true, recurringEnabled: false }) : setAsk({ title: "Run the program automatically?", description: "It prepares prospects in small groups in the background and puts them on hold for review. Nothing is sent and outreach stays paused.", label: "Run automatically", run: () => setActivation.mutate({ active: true, recurringEnabled: true }) })}
                     disabled={setActivation.isPending}>
-                    {program.recurringEnabled ? "Pause recurring enrichment" : "Enable recurring enrichment"}
+                    {program.recurringEnabled ? "Stop automatic runs" : "Run automatically"}
                   </Button>
                 )}
               </div>
@@ -919,47 +941,47 @@ export function SouthFloridaProspectingPanel() {
           </div>
         </CardHeader>
 
-        {programQuery.isError && (
+        {programQuery.isError && !programMissing && (
           <CardContent className="pt-0">
-            <QueryFailure label="SFP program" error={programQuery.error} />
+            <QueryFailure label="The South Florida program" error={programQuery.error} />
           </CardContent>
         )}
 
         {program && (
           <CardContent className="pt-0">
             <div className="flex flex-wrap gap-1 text-xs text-muted-foreground">
-              <span className="font-medium">Verticals:</span>
-              {program.verticalIds.map((v) => <Badge key={v} variant="secondary" className="text-xs">{v}</Badge>)}
+              <span className="font-medium">Industries:</span>
+              {program.verticalIds.map((v) => <Badge key={v} variant="secondary" className="text-xs">{plainLabel(v)}</Badge>)}
             </div>
             <div className="flex flex-wrap gap-1 text-xs text-muted-foreground mt-1">
-              <span className="font-medium">Counties (FIPS):</span>
+              <span className="font-medium">Counties:</span>
               {program.countyFips.map((f) => (
                 <Badge key={f} variant="outline" className="text-xs">
-                  {f === "12011" ? "Broward" : f === "12086" ? "Miami-Dade" : f === "12099" ? "Palm Beach" : f}
+                  {countyName(f)}
                 </Badge>
               ))}
             </div>
             <div className="text-xs mt-2">
-              Recurring enrichment: <span className={program.recurringEnabled ? "text-green-700 font-medium" : "text-muted-foreground"}>{program.recurringEnabled ? "on" : "off"}</span>
-              {program.recurringEnabled && ` · campaign staging drain enabled (per-call chunk ${program.campaignStagingBatchSize || 25}; the worker drains backlog)`}
+              Automatic runs: <span className={program.recurringEnabled ? "text-green-700 font-medium" : "text-muted-foreground"}>{program.recurringEnabled ? "on" : "off"}</span>
+              {program.recurringEnabled && `. Prepares up to ${program.campaignStagingBatchSize || 25} prospects at a time.`}
             </div>
-            <p className="text-xs text-amber-600 mt-2 flex items-center gap-1">
+            <p className="mt-2 flex items-center gap-1 text-xs text-muted-foreground">
               <Lock className="h-3 w-3" />
-              Provider status below is live. Credentials alone never authorize a paid call.
+              Provider status below is live. A paid lookup always needs its own approval.
             </p>
           </CardContent>
         )}
       </Card>
 
-      {runsQuery.isError && <QueryFailure label="Cohort run list" error={runsQuery.error} />}
+      {runsQuery.isError && <QueryFailure label="The list of groups" error={runsQuery.error} />}
 
       {/* Step 1-2: Funnel preview */}
       <Card>
         <CardHeader className="pb-2">
           <div className="flex items-center justify-between">
             <CardTitle className="text-sm flex items-center gap-2">
-              <span className="text-xs bg-blue-100 text-blue-700 rounded-full px-2 py-0.5 font-mono">1–2</span>
-              Funnel Preview
+              <span className="rounded-full bg-muted px-2 py-0.5 text-xs tabular-nums text-muted-foreground">1–2</span>
+              Who fits
             </CardTitle>
             <Button
               size="sm" variant="outline"
@@ -967,7 +989,7 @@ export function SouthFloridaProspectingPanel() {
               disabled={!program}
             >
               {funnelQuery.isFetching ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : <Eye className="h-3 w-3 mr-1" />}
-              {showFunnel ? "Hide" : "View"} Funnel
+              {showFunnel ? "Hide counts" : "Show counts"}
             </Button>
           </div>
         </CardHeader>
@@ -975,26 +997,26 @@ export function SouthFloridaProspectingPanel() {
           <CardContent className="pt-0">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
               {[
-                ["Total scanned", funnel.totalScanned, ""],
-                ["South Florida", funnel.southFlorida, "text-blue-600"],
-                ["Outside geo", funnel.outsideGeography, "text-orange-500"],
-                ["Geo unresolved", funnel.geographyUnresolved, "text-yellow-600"],
-                ["In target vertical", funnel.inTargetVertical, "text-green-600"],
-                ["No vertical evidence", funnel.noVerticalEvidence, "text-yellow-600"],
-                ["Explicit non-target", funnel.explicitNonTarget, "text-gray-500"],
-                ["Review required", funnel.reviewRequired, "text-yellow-600"],
-                ["Vertical conflict", funnel.verticalConflict, "text-orange-500"],
-                ["Stale evidence", funnel.staleEvidence, "text-yellow-600"],
-                ["DBPR excluded", funnel.dbprExcluded, "text-red-500"],
-                ["Existing customer", funnel.existingCustomer, "text-red-500"],
-                ["Suppressed", funnel.suppressed, "text-red-500"],
-                ["Bounced/invalid only", funnel.bouncedInvalidOnly, "text-red-500"],
-                ["Inactive entity", funnel.inactiveEntity, "text-red-500"],
-                ["Test/demo", funnel.testDemoInternal, "text-gray-500"],
-                ["Eligible", funnel.eligibleAfterExclusions, "text-green-700 font-bold"],
+                ["Businesses checked", funnel.totalScanned, ""],
+                ["In South Florida", funnel.southFlorida, "text-blue-600"],
+                ["Outside the area", funnel.outsideGeography, "text-orange-500"],
+                ["Location not known", funnel.geographyUnresolved, ""],
+                ["In our industries", funnel.inTargetVertical, "text-green-600"],
+                ["Industry not known", funnel.noVerticalEvidence, ""],
+                ["Not our industry", funnel.explicitNonTarget, "text-gray-500"],
+                ["Needs review", funnel.reviewRequired, ""],
+                ["Industry unclear", funnel.verticalConflict, "text-orange-500"],
+                ["Details out of date", funnel.staleEvidence, ""],
+                ["License record only", funnel.dbprExcluded, ""],
+                ["Already a customer", funnel.existingCustomer, ""],
+                ["Do not contact", funnel.suppressed, ""],
+                ["Only bad emails", funnel.bouncedInvalidOnly, ""],
+                ["No longer in business", funnel.inactiveEntity, ""],
+                ["Test records", funnel.testDemoInternal, "text-gray-500"],
+                ["Can be used", funnel.eligibleAfterExclusions, "text-green-700 font-bold"],
               ].map(([label, count, cls]) => (
                 <div key={String(label)} className="bg-muted/50 rounded p-2">
-                  <div className={`text-base font-mono font-bold ${cls}`}>{count}</div>
+                  <div className={`text-base font-bold tabular-nums ${cls}`}>{countText(count as number)}</div>
                   <div className="text-muted-foreground">{label}</div>
                 </div>
               ))}
@@ -1003,7 +1025,7 @@ export function SouthFloridaProspectingPanel() {
         )}
         {showFunnel && funnelQuery.isError && (
           <CardContent className="pt-0">
-            <QueryFailure label="Funnel preview" error={funnelQuery.error} />
+            <QueryFailure label="These counts" error={funnelQuery.error} />
           </CardContent>
         )}
       </Card>
@@ -1011,49 +1033,47 @@ export function SouthFloridaProspectingPanel() {
       {program && (
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm">Phase A Classification (Read-only Preview)</CardTitle>
-            <CardDescription className="text-xs">Preview is read-only; classification runs are bounded, manual, and do not activate providers.</CardDescription>
+            <CardTitle className="text-sm">Sort businesses by industry</CardTitle>
+            <CardDescription className="text-xs">Works out which businesses are in our industries, from what we already know. It is free.</CardDescription>
           </CardHeader>
           <CardContent className="pt-0 space-y-2">
             <div className="flex flex-wrap items-center gap-3 text-xs">
-              <span>{phaseAPreviewQuery.data?.candidateCount ?? (phaseAPreviewQuery.isError ? "unavailable" : "—")} businesses</span>
-              <span>{phaseAPreviewQuery.data?.currentPolicyEvidenceCounts.target ?? (phaseAPreviewQuery.isError ? "unavailable" : 0)} target</span>
-              <span>{phaseAPreviewQuery.data?.currentPolicyEvidenceCounts.nonTarget ?? (phaseAPreviewQuery.isError ? "unavailable" : 0)} non-target</span>
-              <span>{phaseAPreviewQuery.data?.currentPolicyEvidenceCounts.reviewRequired ?? (phaseAPreviewQuery.isError ? "unavailable" : 0)} without evidence at current policy</span>
+              <span>{phaseAPreviewQuery.data?.candidateCount ?? "—"} ready to sort now</span>
+              <span>{phaseAPreviewQuery.data?.currentPolicyEvidenceCounts.target ?? "—"} in our industries</span>
+              <span>{phaseAPreviewQuery.data?.currentPolicyEvidenceCounts.nonTarget ?? "—"} not in our industries</span>
+              <span>{phaseAPreviewQuery.data?.currentPolicyEvidenceCounts.reviewRequired ?? "—"} still to sort</span>
               <Button size="sm" onClick={() => runPhaseAClassification.mutate()}
                 disabled={!phaseAPreviewQuery.data?.snapshotHash || runPhaseAClassification.isPending}>
                 {runPhaseAClassification.isPending ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : <Play className="h-3 w-3 mr-1" />}
-                Run Phase A (max 25)
+                Sort up to 25
               </Button>
             </div>
-            {phaseAPreviewQuery.isError && <QueryFailure label="Phase A preview" error={phaseAPreviewQuery.error} />}
+            {phaseAPreviewQuery.isError && <QueryFailure label="These counts" error={phaseAPreviewQuery.error} />}
             <div className="border rounded p-3 space-y-2 text-xs">
               <div className="font-semibold">
-                Free-only backlog continuation: {continuationQuery.isError ? "unavailable" : continuationQuery.isLoading ? "loading" : continuationQuery.data?.continuation?.state ?? "idle"}
+                Sort the rest automatically: {continuationQuery.isError ? "status not available" : continuationQuery.isLoading ? "loading" : plainLabel(continuationQuery.data?.continuation?.state, "not started").toLowerCase()}
               </div>
-              {continuationQuery.isError && <QueryFailure label="Continuation status" error={continuationQuery.error} />}
+              {continuationQuery.isError && <QueryFailure label="Automatic sorting" error={continuationQuery.error} />}
               <div className="text-muted-foreground">
-                {continuationQuery.isError || continuationQuery.isLoading ? "Progress counters are unavailable; they are not zero." : <>
-                  Cursor {continuationQuery.data?.continuation?.high_water_business_id ?? 0} / {continuationQuery.data?.continuation?.stop_business_id ?? 0}
-                  {" · "}{continuationQuery.data?.continuation?.processed_count ?? 0} classified
-                  {" · "}{continuationQuery.data?.continuation?.target_count ?? 0} target.
+                {continuationQuery.isError || continuationQuery.isLoading ? "Progress could not be loaded. " : <>
+                  {continuationQuery.data?.continuation ? `${countText(Number(continuationQuery.data.continuation.processed_count))} sorted, ${countText(Number(continuationQuery.data.continuation.target_count))} in our industries. ` : ""}
                 </>}
-                Scans at most 250 records and classifies at most 25 per tick; paid providers and outbound remain off.
+                It is free, sorts up to 25 at a time, and sends nothing.
               </div>
               {continuationQuery.data?.continuation?.state === "running" &&
-                <div className="text-amber-700">
-                  Last worker tick: {continuationQuery.data.continuation.last_tick_at
-                    ? new Date(continuationQuery.data.continuation.last_tick_at).toLocaleString()
-                    : "none yet — verify the sfp-free-classification worker is selected in the deployed profile"}
+                <div className="text-amber-700 dark:text-amber-300">
+                  Last run: {continuationQuery.data.continuation.last_tick_at
+                    ? formatBusinessDateTime(continuationQuery.data.continuation.last_tick_at)
+                    : "none yet. If this does not change in an hour, tell an administrator."}
                 </div>}
               {continuationQuery.data?.continuation?.last_error &&
-                <div className="text-red-600">Last error: {continuationQuery.data.continuation.last_error}</div>}
+                <><div className="text-destructive">The last run had a problem.</div><TechnicalDetails testId="sfp-sorting-error" text={continuationQuery.data.continuation.last_error} /></>}
               {continuationQuery.data?.continuation?.state === "running" ?
                 <Button size="sm" variant="outline" onClick={() => continuationControl.mutate("pause")}
-                  disabled={continuationControl.isPending || continuationQuery.isError}>Pause free classification</Button> :
+                  disabled={continuationControl.isPending || continuationQuery.isError}>Pause sorting</Button> :
                 <Button size="sm" variant="outline" onClick={() => continuationControl.mutate("start")}
                   disabled={!program.isActive || program.taxonomyVersion !== 2 || continuationControl.isPending || continuationQuery.isError}>
-                  {continuationQuery.data?.continuation?.state === "paused" ? "Resume" : "Start"} free-only backlog
+                  {continuationQuery.data?.continuation?.state === "paused" ? "Resume" : "Start"} automatic sorting
                 </Button>}
             </div>
           </CardContent>
@@ -1063,40 +1083,39 @@ export function SouthFloridaProspectingPanel() {
       {program && (
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm">High-Confidence Candidates &amp; Free-Only Batch</CardTitle>
+            <CardTitle className="text-sm">Best matches, free check</CardTitle>
             <CardDescription className="text-xs">
-              Deterministic-signal businesses only (no OpenAI/Serper/Outscraper/Apollo/ZeroBounce calls). Freezing in
-              free-only mode is a server-enforced setting on the frozen snapshot — it cannot be overridden at run time.
+              Pick up to 25 businesses that clearly match, then check them for free. Paid lookups cannot run on this group.
             </CardDescription>
           </CardHeader>
           <CardContent className="pt-0 space-y-3">
             <div className="flex items-center gap-2">
               <Button size="sm" variant="outline" onClick={() => highConfidenceCandidatesQuery.refetch()} disabled={highConfidenceCandidatesQuery.isFetching}>
                 {highConfidenceCandidatesQuery.isFetching ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : <RefreshCw className="h-3 w-3 mr-1" />}
-                Load candidates
+                Find matches
               </Button>
               <input
                 type="text"
-                placeholder="Override: explicit business ID(s), comma-separated"
+                placeholder="Business numbers, separated by commas"
                 value={candidateIdOverride}
                 onChange={(e) => setCandidateIdOverride(e.target.value)}
-                className="flex-1 min-w-[220px] h-8 rounded border px-2 text-xs bg-background"
-                aria-label="Explicit business ID override"
+                className="h-11 w-full min-w-0 flex-1 rounded border bg-background px-2 text-base md:h-8 md:text-xs"
+                aria-label="Only these business numbers"
               />
             </div>
             {highConfidenceCandidatesQuery.data && (
-              <div className="max-h-64 overflow-y-auto rounded border">
+              <div className="max-h-64 overflow-auto rounded border">
                 <table className="w-full text-xs">
                   <thead className="bg-muted/50 sticky top-0">
                     <tr>
                       <th className="p-1 text-left w-8"></th>
-                      <th className="p-1 text-left">ID</th>
+                      <th className="p-1 text-left">Number</th>
                       <th className="p-1 text-left">Business</th>
-                      <th className="p-1 text-left">Proposed group</th>
-                      <th className="p-1 text-left">Evidence source</th>
-                      <th className="p-1 text-left">Geography</th>
-                      <th className="p-1 text-left">Confidence</th>
-                      <th className="p-1 text-left">Exclusion</th>
+                      <th className="p-1 text-left">Industry</th>
+                      <th className="p-1 text-left">How we know</th>
+                      <th className="p-1 text-left">County</th>
+                      <th className="p-1 text-left">How sure</th>
+                      <th className="p-1 text-left">Left out because</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1111,7 +1130,7 @@ export function SouthFloridaProspectingPanel() {
                               disabled={excluded}
                               onChange={(e) => setSelectedCandidateIds((prev) =>
                                 e.target.checked ? [...prev, c.businessId] : prev.filter((id) => id !== c.businessId))}
-                              aria-label={`Select business ${c.businessId}`}
+                              aria-label={`Select ${c.canonicalName}`}
                             />
                           </td>
                           <td className="p-1 font-mono">{c.businessId}</td>
@@ -1120,28 +1139,28 @@ export function SouthFloridaProspectingPanel() {
                               {c.canonicalName}
                             </DashboardLink>
                           </td>
-                          <td className="p-1">{c.proposedVerticalId}</td>
-                          <td className="p-1">{c.source === "structured_vertical_field" ? "Structured field" : "Name-derived"}</td>
-                          <td className="p-1">{c.countyFips ?? "—"} ({c.geographySource})</td>
-                          <td className="p-1">{Number(c.confidence).toFixed(2)}</td>
+                          <td className="p-1">{plainLabel(c.proposedVerticalId)}</td>
+                          <td className="p-1">{c.source === "structured_vertical_field" ? "Industry on record" : "Business name"}</td>
+                          <td className="p-1">{countyName(c.countyFips)}</td>
+                          <td className="p-1">{Math.round(Number(c.confidence) * 100)}%</td>
                           <td className="p-1">
-                            {excluded ? <Badge variant="destructive" className="text-xs">{c.exclusionStatus}</Badge> : <span className="text-muted-foreground">none</span>}
+                            {excluded ? <Badge variant="destructive" className="text-xs">{plainLabel(c.exclusionStatus)}</Badge> : <span className="text-muted-foreground">Not left out</span>}
                           </td>
                         </tr>
                       );
                     })}
                     {highConfidenceCandidatesQuery.data.candidates.length === 0 && (
-                      <tr><td colSpan={8} className="p-2 text-center text-muted-foreground">No candidates found</td></tr>
+                      <tr><td colSpan={8} className="p-2 text-center text-muted-foreground">No matches found</td></tr>
                     )}
                   </tbody>
                 </table>
               </div>
             )}
             {highConfidenceCandidatesQuery.isError && (
-              <QueryFailure label="Candidate preview" error={highConfidenceCandidatesQuery.error} />
+              <QueryFailure label="The matches" error={highConfidenceCandidatesQuery.error} />
             )}
             {highConfidenceCandidatesQuery.isFetching && !highConfidenceCandidatesQuery.data && (
-              <div className="text-xs text-muted-foreground" role="status">Loading candidate preview…</div>
+              <div className="text-xs text-muted-foreground" role="status">Finding matches…</div>
             )}
             <div className="flex items-center gap-3 text-xs">
               <span>{selectedCandidateIds.length} selected (max 25)</span>
@@ -1155,30 +1174,29 @@ export function SouthFloridaProspectingPanel() {
                 }
               >
                 {freezeFreeOnlySnapshot.isPending ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : <Lock className="h-3 w-3 mr-1" />}
-                Freeze free-only batch
+                Save as a free group
               </Button>
               {freeOnlySnapshotId && (
                 <Button size="sm" variant="outline" onClick={() => runFreeOnlySnapshot.mutate()} disabled={runFreeOnlySnapshot.isPending}>
                   {runFreeOnlySnapshot.isPending ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : <Play className="h-3 w-3 mr-1" />}
-                  Run frozen free-only batch
+                  Check this group for free
                 </Button>
               )}
             </div>
             {freeOnlyFreezeResult && (
               <div className="text-xs text-muted-foreground">
-                Frozen IDs: {freeOnlyFreezeResult.businessIds.join(", ") || "none"}
+                Saved: {plural(freeOnlyFreezeResult.businessIds.length, "business", "businesses")}
                 {freeOnlyFreezeResult.rejectedAtFreeze.length > 0 && (
-                  <div className="text-amber-600 mt-1">
-                    Rejected at freeze: {freeOnlyFreezeResult.rejectedAtFreeze.map((r) => `${r.businessId} (${r.reason})`).join(", ")}
+                  <div className="mt-1 text-amber-700 dark:text-amber-300">
+                    Left out: {freeOnlyFreezeResult.rejectedAtFreeze.map((r) => `business ${r.businessId} (${plainLabel(r.reason).toLowerCase()})`).join(", ")}
                   </div>
                 )}
               </div>
             )}
             {freeOnlyRunResult && (
               <div className="text-xs text-muted-foreground">
-                Processed {freeOnlyRunResult.processed} · {freeOnlyRunResult.targetCount} target ·{" "}
-                {freeOnlyRunResult.nonTargetCount} non-target · {freeOnlyRunResult.reviewRequiredCount} review-required ·
-                cost ${(freeOnlyRunResult.costMicros / 1_000_000).toFixed(4)}
+                {freeOnlyRunResult.processed} checked: {freeOnlyRunResult.targetCount} in our industries, {freeOnlyRunResult.nonTargetCount} not, {freeOnlyRunResult.reviewRequiredCount} to review.
+                Cost ${(freeOnlyRunResult.costMicros / 1_000_000).toFixed(2)}.
               </div>
             )}
           </CardContent>
@@ -1189,37 +1207,36 @@ export function SouthFloridaProspectingPanel() {
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="text-sm flex items-center gap-2">
-            <span className="text-xs bg-blue-100 text-blue-700 rounded-full px-2 py-0.5 font-mono">3–4</span>
-            Configure &amp; Freeze Cohort
+            <span className="rounded-full bg-muted px-2 py-0.5 text-xs tabular-nums text-muted-foreground">3–4</span>
+            Make a group
           </CardTitle>
         </CardHeader>
         <CardContent className="pt-0 space-y-3">
           <div className="flex items-center gap-2">
-            <label className="text-xs whitespace-nowrap">Max cohort size:</label>
+            <label htmlFor="sfp-group-size" className="text-xs whitespace-nowrap">Businesses in the group</label>
             <input
+              id="sfp-group-size"
               type="number" min={1} max={100} value={maxCohort}
               onChange={(e) => setMaxCohort(Math.max(1, Math.min(100, Number(e.target.value))))}
               className="border rounded px-2 py-1 text-xs w-20"
             />
-            <span className="text-xs text-muted-foreground">(program cap: 100)</span>
+            <span className="text-xs text-muted-foreground">(100 at most)</span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               size="sm"
               onClick={() => freezeCohort.mutate()}
               disabled={!program?.isActive || freezeCohort.isPending}
             >
               {freezeCohort.isPending ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : <Target className="h-3 w-3 mr-1" />}
-              Freeze Deterministic Cohort (top {maxCohort} by ROI score)
+              Save a group of the best {maxCohort}
             </Button>
-            <Button size="sm" variant="ghost" onClick={startNewCohortAttempt} title="Rotate the idempotency key to start a genuinely new freeze attempt">
-              <RefreshCw className="h-3 w-3 mr-1" /> Start new cohort
+            <Button size="sm" variant="ghost" onClick={startNewCohortAttempt} title="Start over with a new group">
+              <RefreshCw className="h-3 w-3 mr-1" /> Start a new group
             </Button>
           </div>
           <p className="text-xs text-muted-foreground">
-            Idempotent — re-running with the same key ({freezeIdempotencyKey.slice(0, 8)}…) replays the existing
-            frozen cohort; a payload change under the same key is rejected. Use "Start new cohort" for a genuinely
-            new attempt. ROI scores all eligible businesses globally before selecting the top {maxCohort}.
+            Pressing Save again returns the same group. To make a different one, choose "Start a new group" first. The best scoring businesses are picked.
           </p>
         </CardContent>
       </Card>
@@ -1228,7 +1245,7 @@ export function SouthFloridaProspectingPanel() {
       {runs.length > 0 && (
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm">Cohort Runs</CardTitle>
+            <CardTitle className="text-sm">Saved groups</CardTitle>
           </CardHeader>
           <CardContent className="pt-0">
             <div className="space-y-1">
@@ -1236,20 +1253,19 @@ export function SouthFloridaProspectingPanel() {
                 <button
                   type="button"
                   key={run.id}
-                  aria-label={`Select cohort run ${run.id}`}
-                  className={`flex w-full items-center justify-between p-2 rounded cursor-pointer text-xs border text-left ${run.id === activeRunId ? "bg-blue-50 border-blue-200" : "bg-muted/30 border-transparent hover:border-muted"}`}
+                  data-testid={`sfp-run-${run.id}`}
+                  aria-label={`Open the group of ${run.cohortSize} businesses${run.frozenAt ? ` saved ${formatBusinessDate(run.frozenAt)}` : ""}`}
+                  className={`flex w-full items-center justify-between p-2 min-h-11 rounded cursor-pointer text-xs border text-left ${run.id === activeRunId ? "border-primary bg-muted" : "bg-muted/30 border-transparent hover:border-muted"}`}
                   onClick={() => setActiveRunId(run.id)}
                 >
                   <div className="flex items-center gap-2">
                     {statusBadge((run as any).cohortState ?? run.status)}
-                    <span className="font-mono text-muted-foreground">{run.id.slice(0, 8)}…</span>
                     <span>{run.cohortSize} businesses</span>
-                    {run.cohortHash && <span className="font-mono text-muted-foreground" title="Full-manifest cohort hash">#{run.cohortHash.slice(0, 10)}</span>}
-                    {run.frozenAt && <span className="text-muted-foreground">{new Date(run.frozenAt).toLocaleDateString()}</span>}
-                    {(run as any).voidedAt && <Badge variant="destructive">Voided</Badge>}
-                    {(run as any).supersededAt && <Badge variant="secondary">Superseded</Badge>}
+                    {run.frozenAt && <span className="text-muted-foreground">{formatBusinessDate(run.frozenAt)}</span>}
+                    {(run as any).voidedAt && <Badge variant="destructive">Closed</Badge>}
+                    {(run as any).supersededAt && <Badge variant="secondary">Replaced</Badge>}
                   </div>
-                  {run.id === activeRunId && <Badge variant="outline">Active</Badge>}
+                  {run.id === activeRunId && <Badge variant="outline">Open now</Badge>}
                 </button>
               ))}
             </div>
@@ -1257,45 +1273,41 @@ export function SouthFloridaProspectingPanel() {
         </Card>
       )}
 
+      {activeRun && !activeRunSaved && (
+        <p className="rounded border p-3 text-sm" role="status">This group was not saved, so it has no businesses. Open another group or make a new one.</p>
+      )}
       {/* Active run: request/config fingerprint + terminal reconciliation.
           Deliberately a separate card from any stage-progress metrics
           (validation/staging counts below) so the two are never conflated. */}
-      {activeRun && (
+      {activeRun && activeRunSaved && (
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm">Run Fingerprint &amp; Terminal Reconciliation</CardTitle>
+            <CardTitle className="text-sm">What was decided for each business</CardTitle>
             <CardDescription className="text-xs">
-              Terminal decisions come from the freeze-time decision ledger and are independent of any
-              later validation/staging stage progress shown below.
+              Recorded when the group was saved. The steps below do not change it.
             </CardDescription>
           </CardHeader>
           <CardContent className="pt-0 space-y-2 text-xs">
-            <div className="grid grid-cols-2 gap-1 font-mono">
-              <span className="text-muted-foreground">Cohort hash</span>
-              <span className="truncate" title={activeRun.cohortHash ?? ""}>{activeRun.cohortHash ?? "—"}</span>
-              <span className="text-muted-foreground">Request hash</span>
-              <span className="truncate" title={activeRun.requestHash ?? ""}>{activeRun.requestHash ?? "—"}</span>
-              <span className="text-muted-foreground">Config hash</span>
-              <span className="truncate" title={activeRun.configHash ?? ""}>{activeRun.configHash ?? "—"}</span>
-            </div>
+            <TechnicalDetails testId="sfp-run-technical" label="Technical details" text={[`Group ${activeRun.id}`, `Members ${activeRun.cohortHash ?? "not recorded"}`, `Request ${activeRun.requestHash ?? "not recorded"}`, `Settings ${activeRun.configHash ?? "not recorded"}`].join("\n")} />
+            {reconciliationQuery.isError && <QueryFailure label="The decisions for this group" error={reconciliationQuery.error} />}
             {reconciliationQuery.data && (
               <div className="border-t pt-2 mt-2">
                 <div className="flex items-center gap-2 mb-1">
-                  <span className="font-medium">Terminal decision reconciliation</span>
+                  <span className="font-medium">Every business accounted for</span>
                   {reconciliationQuery.data.reconciles ? (
-                    <Badge variant="outline" className="text-green-700 border-green-300">Reconciles</Badge>
+                    <Badge variant="outline" className="text-green-700 border-green-300">Yes</Badge>
                   ) : (
-                    <Badge variant="destructive">Mismatch</Badge>
+                    <Badge variant="destructive">No, tell an administrator</Badge>
                   )}
                 </div>
                 <p className="text-muted-foreground mb-1">
-                  {reconciliationQuery.data.totalDecisions} terminal decisions vs. {reconciliationQuery.data.totalScannedCanonical} total scanned canonical businesses
+                  {reconciliationQuery.data.totalDecisions} decisions for {plural(reconciliationQuery.data.totalScannedCanonical, "business", "businesses")} checked
                 </p>
                 <div className="grid grid-cols-2 gap-x-4 gap-y-0.5">
                   {reconciliationQuery.data.byDisposition.map((d) => (
                     <span key={d.disposition} className="flex justify-between">
-                      <span className="text-muted-foreground">{d.disposition}</span>
-                      <span className="font-mono">{d.count}</span>
+                      <span className="text-muted-foreground">{plainLabel(d.disposition)}</span>
+                      <span className="tabular-nums">{d.count}</span>
                     </span>
                   ))}
                 </div>
@@ -1309,29 +1321,29 @@ export function SouthFloridaProspectingPanel() {
       {activeRun && (activeRun as any).cohortState === "frozen" && !(activeRun as any).voidedAt && !(activeRun as any).supersededAt && (
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm">Cohort Lifecycle</CardTitle>
+            <CardTitle className="text-sm">Close this group</CardTitle>
             <CardDescription className="text-xs">
-              A frozen cohort's membership and hash are immutable. Voiding blocks it from future
-              use while preserving its full history — it never rewrites or deletes the manifest.
+              A closed group cannot be used again. Its history is kept.
             </CardDescription>
           </CardHeader>
           <CardContent className="pt-0 space-y-2">
             {!confirmingVoid ? (
               <Button size="sm" variant="destructive" onClick={() => setConfirmingVoid(true)}>
-                Void this cohort run
+                Close this group
               </Button>
             ) : (
-              <div className="space-y-2 border rounded p-2 bg-red-50">
-                <p className="text-xs font-medium">Confirm void — this cannot be undone. Enter a reason:</p>
+              <div className="space-y-2 border rounded p-2">
+                <label htmlFor="sfp-close-reason" className="block text-xs font-medium">Why are you closing it? This cannot be undone.</label>
                 <input
+                  id="sfp-close-reason"
                   type="text" value={voidReason} onChange={(e) => setVoidReason(e.target.value)}
-                  placeholder="Reason for voiding this cohort run"
+                  placeholder="Reason"
                   className="border rounded px-2 py-1 text-xs w-full"
                 />
                 <div className="flex gap-2">
                   <Button size="sm" variant="destructive" disabled={!voidReason.trim() || voidRun.isPending} onClick={() => voidRun.mutate()}>
                     {voidRun.isPending ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : null}
-                    Confirm void
+                    Close group
                   </Button>
                   <Button size="sm" variant="outline" onClick={() => { setConfirmingVoid(false); setVoidReason(""); }}>Cancel</Button>
                 </div>
@@ -1342,12 +1354,12 @@ export function SouthFloridaProspectingPanel() {
       )}
 
       {/* Steps 5-6: Free discovery */}
-      {activeRun && (
+      {activeRun && activeRunSaved && (
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-sm flex items-center gap-2">
-              <span className="text-xs bg-blue-100 text-blue-700 rounded-full px-2 py-0.5 font-mono">5–6</span>
-              Free Evidence Report
+              <span className="rounded-full bg-muted px-2 py-0.5 text-xs tabular-nums text-muted-foreground">5–6</span>
+              Emails found for free
             </CardTitle>
           </CardHeader>
           <CardContent className="pt-0">
@@ -1358,149 +1370,143 @@ export function SouthFloridaProspectingPanel() {
                 <div className="grid grid-cols-3 gap-2 text-xs">
                   <div className="bg-muted/50 rounded p-2">
                     <div className="text-base font-bold">{evidenceQuery.data.cohortSize}</div>
-                    <div className="text-muted-foreground">Cohort size</div>
+                    <div className="text-muted-foreground">In the group</div>
                   </div>
-                  <div className="bg-green-50 rounded p-2">
-                    <div className="text-base font-bold text-green-700">{evidenceQuery.data.businessesWithCandidates}</div>
-                    <div className="text-muted-foreground">With candidates</div>
+                  <div className="rounded bg-muted/50 p-2">
+                    <div className="text-base font-bold text-green-700 dark:text-green-400">{evidenceQuery.data.businessesWithCandidates}</div>
+                    <div className="text-muted-foreground">Email found</div>
                   </div>
-                  <div className="bg-yellow-50 rounded p-2">
-                    <div className="text-base font-bold text-yellow-700">{evidenceQuery.data.businessesWithoutCandidates}</div>
-                    <div className="text-muted-foreground">Need discovery</div>
+                  <div className="rounded bg-muted/50 p-2">
+                    <div className="text-base font-bold text-amber-700 dark:text-amber-300">{evidenceQuery.data.businessesWithoutCandidates}</div>
+                    <div className="text-muted-foreground">No email yet</div>
                   </div>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  {evidenceQuery.data.totalCandidates} total staged candidates.
-                  Use the bounded action below to run the real free-only crawler for this cohort.
+                  {plural(evidenceQuery.data.totalCandidates, "possible email")} found.
+                  Search the websites of these businesses for more, free.
                 </p>
                 <div className="rounded border">
                   <div className="border-b bg-muted/40 px-2 py-1.5 text-xs font-medium">
-                    Candidate evidence (masked)
+                    Possible emails, partly hidden
                   </div>
                   {evidenceQuery.data.perBusiness.length > 0 ? (
                     <div className="max-h-48 overflow-y-auto divide-y">
                       {evidenceQuery.data.perBusiness.map((candidate) => (
                         <div key={candidate.businessId} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-2 py-1.5 text-xs">
-                          <span className="font-mono">Business #{candidate.businessId}</span>
-                          <span>{candidate.bestCandidateMasked ?? "No candidate address"}</span>
+                          <DashboardLink className="underline" href={`/dashboard/lead-ops/business/${candidate.businessId}`}>Business {candidate.businessId}</DashboardLink>
+                          <span>{candidate.bestCandidateMasked ?? "No email found"}</span>
                           <span className="text-muted-foreground">
                             {candidate.bestCandidateConfidence == null
-                              ? "Confidence unavailable"
-                              : `Confidence ${Number(candidate.bestCandidateConfidence).toFixed(2)}`}
-                            {" · "}{candidate.disposition}
+                              ? "Not rated"
+                              : `${Math.round(Number(candidate.bestCandidateConfidence) * 100)}% sure`}
+                            {", "}{plainLabel(candidate.disposition).toLowerCase()}
                           </span>
                         </div>
                       ))}
                     </div>
                   ) : (
-                    <p className="px-2 py-2 text-xs text-muted-foreground">No candidate evidence rows were returned.</p>
+                    <p className="px-2 py-2 text-xs text-muted-foreground">No emails found yet.</p>
                   )}
-                  <p className="border-t px-2 py-1.5 text-[11px] text-muted-foreground">
-                    This API does not include per-candidate source, observation time, or validation receipt details.
-                    Masked candidates are evidence only, not verified or send-authorized email.
+                  <p className="border-t px-2 py-1.5 text-xs text-muted-foreground">
+                                        These emails have not been checked, so they cannot be used yet.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 pt-1">
-                  <label className="text-xs">Batch:</label>
-                  <input type="number" min={1} max={500} value={freeBatchSize}
+                  <label htmlFor="sfp-free-batch" className="text-xs">Businesses to search</label>
+                  <input id="sfp-free-batch" type="number" min={1} max={500} value={freeBatchSize}
                     onChange={(e) => setFreeBatchSize(Math.max(1, Math.min(500, Number(e.target.value))))}
                     className="border rounded px-2 py-1 text-xs w-20" />
                   <Button size="sm" onClick={() => runFreeDiscovery.mutate()}
                     disabled={!program?.isActive || runFreeDiscovery.isPending}>
                     {runFreeDiscovery.isPending ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : <Play className="h-3 w-3 mr-1" />}
-                    Run free discovery
+                    Search websites for free
                   </Button>
                 </div>
               </div>
             ) : evidenceQuery.isError ? (
-              <QueryFailure label="Free evidence report" error={evidenceQuery.error} />
+              <QueryFailure label="The emails found" error={evidenceQuery.error} />
             ) : null}
           </CardContent>
         </Card>
       )}
 
       {/* Steps 7-8: governed paid escalation */}
-      {activeRun && (
+      {activeRun && activeRunSaved && (
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-sm flex items-center gap-2">
-              <span className="text-xs bg-blue-100 text-blue-700 rounded-full px-2 py-0.5 font-mono">7–8</span>
-              Paid Provider Escalation
-              <Badge variant="secondary" className="text-xs">Explicit authorization required</Badge>
+              <span className="rounded-full bg-muted px-2 py-0.5 text-xs tabular-nums text-muted-foreground">7–8</span>
+              Paid lookups
+              <Badge variant="secondary" className="text-xs">Needs approval</Badge>
             </CardTitle>
             <CardDescription className="text-xs">
-              Ordered waterfall: Serper, canonical free recrawl, Outscraper business identity, then Apollo decision-maker discovery.
+              These cost money. Order: web search (Serper), business details (Outscraper), then decision makers (Apollo).
             </CardDescription>
           </CardHeader>
           <CardContent className="pt-0">
-            {paidPreviewQuery.isError && <QueryFailure label="Paid-provider readiness" error={paidPreviewQuery.error} />}
+            {paidPreviewQuery.isError && <QueryFailure label="Paid lookup status" error={paidPreviewQuery.error} />}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
               {(paidPreviewQuery.data?.providers ?? []).map((p) => (
                 <div key={p.provider} className={`border rounded p-2 ${p.executableForSfp ? "" : "opacity-60"}`}>
-                  <div className="font-medium capitalize">{p.provider}</div>
-                  <div className="text-muted-foreground">{p.role}</div>
+                  <div className="font-medium">{PROVIDER_NAME[p.provider] ?? plainLabel(p.provider)}</div>
+                  <div className="text-muted-foreground">{PROVIDER_ROLE[p.provider] ?? ""}</div>
                   <Badge variant={p.enabled && p.credentialPresent && p.circuitState === "closed" ? "default" : "outline"} className="text-xs mt-1">
-                    {!p.credentialPresent ? "credential missing" : !p.enabled ? "disabled" : p.circuitState}
+                    {!p.credentialPresent ? "Not set up" : !p.enabled ? "Off" : p.circuitState === "closed" ? "On" : "Stopped after errors"}
                   </Badge>
                 </div>
               ))}
             </div>
             <div className="flex flex-wrap items-center gap-2 mt-3">
               <span className="text-xs font-medium">
-                {paidPreviewQuery.isError ? "unavailable" : paidPreviewQuery.data?.businessesNeedingPaidDiscovery ?? 0} businesses still need discovery · {paidPreviewQuery.isError ? "unavailable" : paidPreviewQuery.data?.serperEligibleNow ?? 0} eligible for Serper now
+                {countText(paidPreviewQuery.data?.businessesNeedingPaidDiscovery)} without an email. {countText(paidPreviewQuery.data?.serperEligibleNow)} can be searched now.
               </span>
-              <label className="text-xs" htmlFor="sfp-serper-batch-size">Pilot businesses</label>
+              <label className="text-xs" htmlFor="sfp-serper-batch-size">Businesses to search</label>
               <input id="sfp-serper-batch-size" type="number" min={1} max={10} value={serperBatchSize}
                 onChange={(e) => setSerperBatchSize(Math.max(1, Math.min(10, Number(e.target.value) || 1)))}
                 className="border rounded px-2 py-1 text-xs w-16" />
-              <Button size="sm" variant="outline" onClick={() => {
-                if (confirm("Approve Serper for this frozen cohort? This enables the existing provider control, does not change its configured limit, and makes no provider call.")) {
-                  armSerperPilot.mutate();
-                }
-              }}
+              <Button size="sm" variant="outline" onClick={() => setAsk({ title: "Allow paid web search for this group?", description: "This turns on Serper web search. It does not change its configured limit, and nothing is looked up or spent yet.", label: "Allow web search", run: () => armSerperPilot.mutate() })}
                 disabled={armSerperPilot.isPending || paidPreviewQuery.isError || !activeRunId || !paidPreviewQuery.data?.serperEligibleNow}>
-                Approve Serper provider for this cohort
+                Allow web search for this group
               </Button>
-              <Button size="sm" onClick={()=>runSerperDiscovery.mutate()}
+              <Button size="sm" onClick={() => setAsk({ title: "Run a paid web search?", description: `This searches the web for up to ${plural(serperBatchSize, "business", "businesses")} and uses the paid Serper account. The spending limits still apply.`, label: "Run paid search", run: () => runSerperDiscovery.mutate() })}
                 disabled={runSerperDiscovery.isPending || paidPreviewQuery.isError || !paidPreviewQuery.data?.serperEligibleNow || !(paidPreviewQuery.data?.providers.find(p=>p.provider==='serper')?.enabled)}>
                 {runSerperDiscovery.isPending ? <Loader2 className="h-3 w-3 animate-spin mr-1"/> : <Play className="h-3 w-3 mr-1"/>}
-                Run Serper discovery ({serperBatchSize} business{serperBatchSize === 1 ? "" : "es"})
+                Run paid web search
               </Button>
               {paidPreviewQuery.data?.serperEligibleNow === 0 && (paidPreviewQuery.data?.businessesNeedingPaidDiscovery ?? 0) > 0 && (
-                <span className="text-muted-foreground">No paid retry is due in this frozen cohort. Recent no-results become retryable after the configured cooldown.</span>
+                <span className="text-muted-foreground">Nothing can be searched right now. Businesses with no result can be tried again after a waiting time.</span>
               )}
-              <Button size="sm" variant="outline" onClick={() => runPaidWaterfall.mutate()}
-                disabled={runPaidWaterfall.isPending || paidPreviewQuery.isError}>
+              <Button size="sm" variant="outline" onClick={() => setAsk({ title: "Run a paid lookup?", description: "This looks up business details and decision makers for up to 10 businesses with Outscraper and Apollo, which cost money. The spending limits still apply.", label: "Run paid lookup", run: () => runPaidWaterfall.mutate() })}
+                disabled={runPaidWaterfall.isPending || paidPreviewQuery.isError || !paidLookupOn}>
                 {runPaidWaterfall.isPending ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : <Play className="h-3 w-3 mr-1" />}
-                Outscraper + Apollo (max 10)
+                Look up details and people (10 at most)
               </Button>
             </div>
             {lastPaidResult !== null && lastPaidResult.gapVectors.length > 0 && (
               <div className="mt-2 text-xs">
-                <div className="font-medium">Per-business gap vectors (before → after)</div>
+                <div className="font-medium">What was missing before and after</div>
                 {lastPaidResult.gapVectors.map((vector: any) => (
-                  <div key={vector.businessId}>Business {vector.businessId}: {vector.before.filter((g: any) => g.open).map((g: any) => g.dimension).join(", ") || "none"} → {vector.after.filter((g: any) => g.open).map((g: any) => g.dimension).join(", ") || "none"}</div>
+                  <div key={vector.businessId}>Business {vector.businessId}: missing {vector.before.filter((g: any) => g.open).map((g: any) => plainLabel(g.dimension).toLowerCase()).join(", ") || "nothing"} before, {vector.after.filter((g: any) => g.open).map((g: any) => plainLabel(g.dimension).toLowerCase()).join(", ") || "nothing"} after</div>
                 ))}
               </div>
             )}
             <p className="text-xs text-muted-foreground mt-2">
-              {paidPreviewQuery.data?.note ?? (paidPreviewQuery.isError ? "Provider readiness is unavailable; no provider request is authorized." : "Loading provider controls…")}
+              {paidPreviewQuery.isError ? "Paid lookups are blocked because their status could not be loaded." : !paidPreviewQuery.data ? "Loading paid lookup status…" : !paidLookupOn ? "Paid lookups are blocked: no paid service is set up and turned on." : "Paid lookups are on. Each run asks you first."}
             </p>
             <p className="text-xs text-muted-foreground mt-1">
-              Provider approval enables the existing control without changing its usage counters or circuit state.
-              A completed or no-result business is skipped on later batches of this cohort.
+              Businesses that were already looked up are skipped next time.
             </p>
           </CardContent>
         </Card>
       )}
 
       {/* Steps 9-11: ZeroBounce validation */}
-      {activeRun && (
+      {activeRun && activeRunSaved && (
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-sm flex items-center gap-2">
-              <span className="text-xs bg-blue-100 text-blue-700 rounded-full px-2 py-0.5 font-mono">9–11</span>
-              ZeroBounce Validation
+              <span className="rounded-full bg-muted px-2 py-0.5 text-xs tabular-nums text-muted-foreground">9–11</span>
+              Check emails (paid)
             </CardTitle>
           </CardHeader>
           <CardContent className="pt-0 space-y-3">
@@ -1508,52 +1514,50 @@ export function SouthFloridaProspectingPanel() {
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
                 <div className="bg-muted/50 rounded p-2">
                   <div className="text-base font-bold">{validationPreviewQuery.data.addressesForValidation}</div>
-                  <div className="text-muted-foreground">Addresses to validate</div>
+                  <div className="text-muted-foreground">Emails to check</div>
                 </div>
                 <div className="bg-muted/50 rounded p-2">
                   <div className="text-base font-bold">{validationPreviewQuery.data.maxValidations}</div>
-                  <div className="text-muted-foreground">Maximum validations</div>
+                  <div className="text-muted-foreground">Most per run</div>
                 </div>
               </div>
             )}
-            {validationPreviewQuery.isError && <QueryFailure label="Validation preview" error={validationPreviewQuery.error} />}
+            {validationPreviewQuery.isError && <QueryFailure label="The email check" error={validationPreviewQuery.error} />}
             <div className="flex gap-2">
               <Button
                 size="sm" variant="outline"
                 onClick={() => queryClient.invalidateQueries({ queryKey: [`/api/lead-ops/sfp/runs/${activeRunId}/validation-preview`] })}
               >
-                <Eye className="h-3 w-3 mr-1" /> Preview
+                <RefreshCw className="h-3 w-3 mr-1" /> Refresh counts
               </Button>
               <Button
                 size="sm"
-                onClick={() => validateCohort.mutate()}
-                disabled={validateCohort.isPending || validationPreviewQuery.isError}
+                onClick={() => setAsk({ title: "Check emails now?", description: "This checks up to 25 email addresses with ZeroBounce, which costs money. The spending limits still apply. Nobody is contacted.", label: "Check emails", run: () => validateCohort.mutate() })}
+                disabled={validateCohort.isPending || validationPreviewQuery.isError || !validationPreviewQuery.data?.addressesForValidation}
               >
                 {validateCohort.isPending ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : <Play className="h-3 w-3 mr-1" />}
-                Authorize Bounded Validation (max 25)
+                Check up to 25 emails
               </Button>
             </div>
             <p className="text-xs text-muted-foreground">
-              Real email addresses are decrypted at the secure boundary immediately before validation.
-              Masked values are never sent to ZeroBounce.
-              Idempotent by run ID.
+              {validationPreviewQuery.data?.addressesForValidation === 0 ? "There are no emails to check in this group yet." : "Each email is checked once. ZeroBounce sees the address only; nobody is contacted."}
             </p>
           </CardContent>
         </Card>
       )}
 
       {/* Steps 12-13: Validated prospects */}
-      {activeRun && (
+      {activeRun && activeRunSaved && (
         <Card>
           <CardHeader className="pb-2">
             <div className="flex items-center justify-between">
               <CardTitle className="text-sm flex items-center gap-2">
-                <span className="text-xs bg-blue-100 text-blue-700 rounded-full px-2 py-0.5 font-mono">12–13</span>
-                Validated Outreach Prospects
+                <span className="rounded-full bg-muted px-2 py-0.5 text-xs tabular-nums text-muted-foreground">12–13</span>
+                Prospects with a checked email
               </CardTitle>
               <Button size="sm" variant="outline" onClick={() => setShowProspects(!showProspects)}>
                 <Users className="h-3 w-3 mr-1" />
-                {showProspects ? "Hide" : "Show"} Prospects
+                {showProspects ? "Hide list" : "Show list"}
               </Button>
             </div>
           </CardHeader>
@@ -1565,7 +1569,7 @@ export function SouthFloridaProspectingPanel() {
                 <>
                   <div className="flex flex-wrap gap-1 text-xs">
                     {Object.entries(prospectsQuery.data.byCohort).map(([status, cnt]) => (
-                      <Badge key={status} variant="outline">{status.replace(/_/g, " ")}: {cnt}</Badge>
+                      <Badge key={status} variant="outline">{SFP_STATUS[status] ?? plainLabel(status)}: {cnt}</Badge>
                     ))}
                   </div>
                   <div className="space-y-1 max-h-64 overflow-y-auto">
@@ -1573,7 +1577,7 @@ export function SouthFloridaProspectingPanel() {
                       <div key={p.businessId} className="flex flex-col gap-1 p-2 bg-muted/30 rounded text-xs">
                         <div className="flex items-center justify-between gap-2">
                           <input
-                            aria-label={`Select ${p.businessName ?? `business ${p.businessId}`} for campaign staging`}
+                            aria-label={`Choose ${p.businessName ?? `business ${p.businessId}`} for a campaign`}
                             type="checkbox"
                             className="h-4 w-4 accent-primary"
                             checked={Boolean(p.eligibilityId && selectedEligibilityIds.includes(p.eligibilityId))}
@@ -1590,29 +1594,28 @@ export function SouthFloridaProspectingPanel() {
                               className="font-medium truncate text-blue-700 hover:underline"
                               href={`/dashboard/lead-ops/business/${p.businessId}`}
                             >
-                              {p.businessName ?? `Biz #${p.businessId}`}
+                              {p.businessName ?? `Business ${p.businessId}`}
                             </DashboardLink>
-                            {p.normalizedVertical && <span className="text-muted-foreground ml-1">· {p.normalizedVertical}</span>}
+                            {p.normalizedVertical && <span className="text-muted-foreground ml-1">{plainLabel(p.normalizedVertical)}</span>}
                           </div>
                           <div className="flex items-center gap-1 shrink-0">
-                            {p.maskedEmail && <span className="font-mono text-muted-foreground">{p.maskedEmail}</span>}
+                            {p.maskedEmail && <span className="text-muted-foreground">{p.maskedEmail}</span>}
                             {statusBadge(p.validationStatus)}
-                            {p.campaignStagedAt && <Badge variant="default" className="text-xs">Staged</Badge>}
+                            {p.campaignStagedAt && <Badge variant="default" className="text-xs">Prepared</Badge>}
                           </div>
                         </div>
-                        <div className="flex flex-wrap items-center gap-1 text-[10px] text-muted-foreground">
-                          <Badge variant="outline" className="text-[10px]">policy v{p.policyVersion}</Badge>
-                          {p.sourceKind && <Badge variant="outline" className="text-[10px]">source: {p.sourceKind}</Badge>}
-                          {p.consentTier && <Badge variant="outline" className="text-[10px]">consent: {p.consentTier}</Badge>}
+                        <div className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+                          {p.sourceKind && <Badge variant="outline" className="text-xs">Found by: {p.sourceKind === "paid" ? "paid lookup" : plainLabel(p.sourceKind).toLowerCase()}</Badge>}
+                          {p.consentTier && <Badge variant="outline" className="text-xs">{consentTierLabel(p.consentTier)}</Badge>}
                           {p.validationAgeDays != null && (
-                            <Badge variant="outline" className="text-[10px]">{Math.round(p.validationAgeDays)}d old</Badge>
+                            <Badge variant="outline" className="text-xs">Checked {plural(Math.round(p.validationAgeDays), "day")} ago</Badge>
                           )}
                           {p.sourceKind === "paid" && !p.campaignStagedAt && (
-                            <Badge variant="secondary" className="text-[10px]">Task 2001 staging blocked (paid source)</Badge>
+                            <Badge variant="secondary" className="text-xs">Cannot be prepared: found by a paid lookup</Badge>
                           )}
                           {p.reasonCodes?.length > 0 && (
-                            <span className="truncate max-w-[240px]" title={p.reasonCodes.join(", ")}>
-                              {p.reasonCodes.join(", ")}
+                            <span className="min-w-0 break-words">
+                              {p.reasonCodes.map((code) => plainLabel(code)).join(", ")}
                             </span>
                           )}
                         </div>
@@ -1620,46 +1623,45 @@ export function SouthFloridaProspectingPanel() {
                     ))}
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    {prospectsQuery.data.total} total prospects.
-                    Only <code>validated_outreach_eligible</code> rows can advance to campaign staging.
+                    {plural(prospectsQuery.data.total, "prospect")}. Only those with a checked email that can be used can be prepared for a campaign.
                   </p>
                 </>
               ) : prospectsQuery.isError ? (
-                <QueryFailure label="Prospect list" error={prospectsQuery.error} />
-              ) : <p className="text-xs text-muted-foreground">Prospect list has not loaded.</p>}
+                <QueryFailure label="The prospect list" error={prospectsQuery.error} />
+              ) : <p className="text-xs text-muted-foreground">The list has not loaded yet.</p>}
             </CardContent>
           )}
         </Card>
       )}
 
       {/* Steps 14-15: Campaign staging */}
-      {activeRun && (
+      {activeRun && activeRunSaved && (
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-sm flex items-center gap-2">
-              <span className="text-xs bg-blue-100 text-blue-700 rounded-full px-2 py-0.5 font-mono">14–15</span>
-              Campaign Staging
+              <span className="rounded-full bg-muted px-2 py-0.5 text-xs tabular-nums text-muted-foreground">14–15</span>
+              Prepare for a campaign
             </CardTitle>
           </CardHeader>
           <CardContent className="pt-0 space-y-3">
-            {stagingPreviewQuery.isError && <QueryFailure label="Campaign staging preview" error={stagingPreviewQuery.error} />}
+            {stagingPreviewQuery.isError && <QueryFailure label="These counts" error={stagingPreviewQuery.error} />}
             {stagingPreviewQuery.data && (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                <div className="bg-green-50 rounded p-2">
-                  <div className="text-base font-bold text-green-700">{stagingPreviewQuery.data.eligibleCount}</div>
-                  <div className="text-muted-foreground">Eligible</div>
+                <div className="rounded bg-muted/50 p-2">
+                  <div className="text-base font-bold text-green-700 dark:text-green-400">{stagingPreviewQuery.data.eligibleCount}</div>
+                  <div className="text-muted-foreground">Can be prepared</div>
                 </div>
                 <div className="bg-muted/50 rounded p-2">
                   <div className="text-base font-bold">{stagingPreviewQuery.data.alreadyStagedCount}</div>
-                  <div className="text-muted-foreground">Already staged</div>
+                  <div className="text-muted-foreground">Already prepared</div>
                 </div>
-                <div className="bg-blue-50 rounded p-2">
-                  <div className="text-base font-bold text-blue-700">{stagingPreviewQuery.data.willStageCount}</div>
-                  <div className="text-muted-foreground">Will stage</div>
+                <div className="rounded bg-muted/50 p-2">
+                  <div className="text-base font-bold">{stagingPreviewQuery.data.willStageCount}</div>
+                  <div className="text-muted-foreground">Will be prepared</div>
                 </div>
                 <div className="bg-muted/50 rounded p-2">
                   <div className="text-base font-bold">{stagingPreviewQuery.data.ineligibleCount}</div>
-                  <div className="text-muted-foreground">Ineligible</div>
+                  <div className="text-muted-foreground">Cannot be used</div>
                 </div>
               </div>
             )}
@@ -1668,7 +1670,7 @@ export function SouthFloridaProspectingPanel() {
                 size="sm" variant="outline"
                 onClick={() => queryClient.invalidateQueries({ queryKey: [`/api/lead-ops/sfp/runs/${activeRunId}/campaign-staging-preview`] })}
               >
-                <Eye className="h-3 w-3 mr-1" /> Preview
+                <RefreshCw className="h-3 w-3 mr-1" /> Refresh counts
               </Button>
               <Button
                 size="sm"
@@ -1676,30 +1678,31 @@ export function SouthFloridaProspectingPanel() {
                 disabled={stageForCampaign.isPending || selectedEligibilityIds.length === 0 || selectedEligibilityIds.length > 25}
               >
                 {stageForCampaign.isPending ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : <ShieldCheck className="h-3 w-3 mr-1" />}
-                Stage Selected Eligible Prospects ({selectedEligibilityIds.length})
+                Prepare chosen prospects ({selectedEligibilityIds.length})
               </Button>
             </div>
             <p className="text-xs text-muted-foreground">
               {selectedEligibilityIds.length === 0
-                ? "Select eligible prospects in the validated-prospects list to enable staging."
+                ? "Choose prospects in the list above first."
                 : selectedEligibilityIds.length > 25
-                  ? "A maximum of 25 eligibility rows can be staged per command."
-                : `${selectedEligibilityIds.length} eligibility row${selectedEligibilityIds.length === 1 ? "" : "s"} selected (maximum 25 per command).`}
+                  ? "You can prepare 25 at a time."
+                : `${selectedEligibilityIds.length} chosen, 25 at most.`}
             </p>
             <div className="grid gap-2 sm:grid-cols-2">
               <div className="rounded border p-2 text-xs">
-                <div className="font-medium">Current package mapping</div>
+                <div className="font-medium">Message packages</div>
                 {packageVerificationQuery.isLoading ? (
-                  <span className="text-muted-foreground">Checking package mappings…</span>
+                  <span className="text-muted-foreground">Checking the message packages…</span>
                 ) : packageVerificationQuery.data?.ok ? (
-                  <span className="text-green-700">Verified — all current campaigns are draft and sequences paused.</span>
+                  <span className="text-green-700">Ready. All current campaigns are drafts and all sequences are paused.</span>
                 ) : packageVerificationQuery.data ? (
-                  <div className="text-destructive">{packageVerificationQuery.data.issues.join("; ")}</div>
+                  <><div className="text-destructive">The message packages are not ready. An administrator needs to fix them.</div><TechnicalDetails testId="sfp-package-issues" text={packageVerificationQuery.data.issues.join("\n")} /></>
                 ) : (
-                  <span className="text-muted-foreground">Verification unavailable.</span>
+                  <span className="text-muted-foreground">The message packages could not be checked.</span>
                 )}
               </div>
-              <div className="rounded border p-2 text-xs space-y-1">
+              <details className="rounded border p-2 text-xs [&>*+*]:mt-1">
+                <summary className="min-h-11 cursor-pointer content-center font-medium md:min-h-8">Technical details</summary>
                 <div className="font-medium">SFP staging worker telemetry</div>
                 {user?.role === "admin" && (
                   <div className="rounded border border-amber-500/50 bg-amber-50/50 p-2 dark:bg-amber-950/20">
@@ -1847,7 +1850,7 @@ export function SouthFloridaProspectingPanel() {
                 ) : stagingTelemetryQuery.data ? (
                   <>
                     <div className="flex items-center gap-1">
-                      <span className={stagingTelemetryQuery.data.effectiveEnablement ? "text-amber-700" : "text-muted-foreground"}>
+                      <span className={stagingTelemetryQuery.data.effectiveEnablement ? "text-amber-700 dark:text-amber-300" : "text-muted-foreground"}>
                         {stagingTelemetryQuery.data.effectiveEnablement ? "Recurring worker enabled" : "Recurring worker disabled"}
                       </span>
                       <span className="text-muted-foreground">
@@ -1963,7 +1966,7 @@ export function SouthFloridaProspectingPanel() {
                           Process up to 25 ready-held intents (paused only)
                         </Button>
                       )}
-                      <p className="mt-1 text-[11px] text-muted-foreground">
+                      <p className="mt-1 text-xs text-muted-foreground">
                         Durable per-intent claims/leases/retries; blocked items stay held. No activation or sends.
                       </p>
                       {stagingTelemetryQuery.data.readyHeldConsumer.heldSample.length > 0 && (
@@ -2027,7 +2030,7 @@ export function SouthFloridaProspectingPanel() {
                           <div key={item.id} className="flex items-center justify-between gap-2">
                             <span className="truncate">biz#{item.businessId} — {item.outcomeCode ?? "unknown"} ({item.attemptCount} attempts)</span>
                             <Button
-                              size="sm" variant="outline" className="h-6 px-2 text-[10px]"
+                              size="sm" variant="outline" className="max-md:min-h-11"
                               disabled={retryStageItem.isPending}
                               onClick={() => retryStageItem.mutate(item.id)}
                             >
@@ -2040,7 +2043,7 @@ export function SouthFloridaProspectingPanel() {
                     {stagingTelemetryQuery.data.cancellableRun && (
                       <div className="pt-1">
                         <Button
-                          size="sm" variant="outline" className="h-6 px-2 text-[10px]"
+                          size="sm" variant="outline" className="max-md:min-h-11"
                           disabled={cancelStageRun.isPending}
                           onClick={() => cancelStageRun.mutate(stagingTelemetryQuery.data!.cancellableRun!.id)}
                         >
@@ -2052,12 +2055,11 @@ export function SouthFloridaProspectingPanel() {
                 ) : (
                   <span className="text-muted-foreground">Worker telemetry unavailable.</span>
                 )}
-              </div>
+              </details>
             </div>
             <p className="text-xs text-muted-foreground flex items-center gap-1">
               <Lock className="h-3 w-3" />
-              Staging is idempotent. All re-verification gates run at execution time.
-              No email is sent or GHL write occurs. The ready-held bridge may create only a paused local enrollment; campaigns remain draft and outbound stays paused.
+              Preparing puts prospects on hold for review. No email is sent, campaigns stay drafts and outreach stays paused.
             </p>
             {stagingResult && Object.keys(stagingResult.reasons ?? {}).length > 0 && (
               <div className="flex flex-wrap gap-1 text-xs">
@@ -2065,11 +2067,11 @@ export function SouthFloridaProspectingPanel() {
                   <Badge
                     key={reason}
                     variant={reason === "paid_source_task2001_blocked" ? "secondary" : "outline"}
-                    className="text-[10px]"
+                    className="text-xs"
                   >
                     {reason === "paid_source_task2001_blocked"
-                      ? `Task 2001 staging blocked (paid source): ${cnt}`
-                      : `${reason.replace(/_/g, " ")}: ${cnt}`}
+                      ? `Found by a paid lookup, cannot be prepared: ${cnt}`
+                      : `${plainLabel(reason)}: ${cnt}`}
                   </Badge>
                 ))}
               </div>
@@ -2077,6 +2079,8 @@ export function SouthFloridaProspectingPanel() {
           </CardContent>
         </Card>
       )}
+      <ConfirmDialog open={ask !== null} title={ask?.title ?? ""} description={ask?.description ?? ""} confirmLabel={ask?.label ?? "Continue"}
+        onConfirm={() => { ask?.run(); setAsk(null); }} onClose={() => setAsk(null)} testId="dialog-sfp-paid" />
     </div>
   );
 }

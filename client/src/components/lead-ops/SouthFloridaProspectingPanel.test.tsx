@@ -26,6 +26,7 @@ Object.defineProperty(globalThis, "Element", { configurable: true, value: dom.wi
 Object.defineProperty(globalThis, "getComputedStyle", { configurable: true, value: dom.window.getComputedStyle.bind(dom.window) });
 Object.defineProperty(globalThis, "requestAnimationFrame", { configurable: true, value: dom.window.requestAnimationFrame.bind(dom.window) });
 Object.defineProperty(globalThis, "cancelAnimationFrame", { configurable: true, value: dom.window.cancelAnimationFrame.bind(dom.window) });
+(globalThis as any).React = React;
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const { SouthFloridaProspectingPanel } = await import("./SouthFloridaProspectingPanel");
@@ -213,8 +214,8 @@ try {
     queryClient.setQueryData(["/api/auth/user"], { id: "manager-1", role: "manager" });
     root.render(<QueryClientProvider client={queryClient}><SouthFloridaProspectingPanel /></QueryClientProvider>);
   });
-  await waitFor(() => document.querySelector(`[aria-label="Select cohort run ${existingRun.id}"]`) !== null, "existing cohort renders");
-  await click(document.querySelector(`[aria-label="Select cohort run ${existingRun.id}"]`)!);
+  await waitFor(() => document.querySelector(`[data-testid="sfp-run-${existingRun.id}"]`) !== null, "existing cohort renders");
+  await click(document.querySelector(`[data-testid="sfp-run-${existingRun.id}"]`)!);
   await waitFor(() => document.body.textContent?.includes("SFP staging worker telemetry") === true, "SFP staging telemetry renders");
   assert.equal([...document.querySelectorAll("button")].some((item) => item.textContent?.includes("Enable recurrence")), false, "non-admin role does not see schedule activation controls");
   assert.equal([...document.querySelectorAll("button")].some((item) => item.textContent?.includes("Process up to 25 ready-held intents")), false, "non-admin role does not see the consumer action");

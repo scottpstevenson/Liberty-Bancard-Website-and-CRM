@@ -173,7 +173,7 @@ function StatementRecoveryAction({ requestReceipt }: { requestReceipt: string })
         tone: result.queued ? "ok" : "blocked",
         text: result.queued
           ? "Statement handed to processing. The confirmation email was not touched and no new submission was created."
-          : "The file is still safely retained, but processing is not available yet. Nothing was sent.",
+          : "The file is safe, but it cannot be processed yet. Nothing was sent.",
       });
       queryClient.invalidateQueries({ queryKey: ["/api/lead-ops/inbound-requests"] });
     },
@@ -413,10 +413,10 @@ function RequestDetails({ row }: { row: InboundRequestRow }) {
             <div data-testid={`statement-analysis-${row.shortRef}`}>{statement.analysis ? ANALYSIS_TEXT[statement.analysis] : "Analysis state unavailable"}</div>
             {statement.documentHref ? (
               <a className="text-blue-600 hover:underline inline-flex items-center min-h-11 lg:min-h-0" href={statement.documentHref} data-testid={`link-statement-file-${row.shortRef}`}>
-                Open retained statement file
+                Open statement file
               </a>
             ) : (
-              <div className="text-muted-foreground">No retained file linked to this request</div>
+              <div className="text-muted-foreground">No file linked to this request</div>
             )}
           </>
         ) : (
