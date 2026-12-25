@@ -30,7 +30,7 @@ export default function SystemHealthHub() {
   return (
     <PageHeadingLevel level={2}>
     <Tabs value={tab} onValueChange={goTab} className="space-y-4">
-      {reason && <p role="status">{reason}</p>}
+      {reason && <p role="status" className="text-sm text-muted-foreground">{state.issues[0]?.kind === "forbidden" ? "Only an admin can open that page, so you see another one." : "That link did not match a page here, so you see another one."}</p>}
       <TabsList className="flex-wrap h-auto gap-1">
         {isAdmin && <TabsTrigger value="monitor" data-testid="tab-system-monitor">Now</TabsTrigger>}
         <TabsTrigger value="readiness" data-testid="tab-system-readiness">Readiness</TabsTrigger>

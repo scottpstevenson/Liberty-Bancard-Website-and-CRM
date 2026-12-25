@@ -373,11 +373,11 @@ export function registerWizardRoutes(app: Express): void {
       const [contact] = await db.select().from(contacts).where(eq(contacts.id, contactId)).limit(1);
       if (!contact) return res.json({ ok: false, detail: "Test contact not found" });
       if (!isWizardTestContact(contact)) return res.status(403).json({ ok: false, detail: "Tests can only go to the test contact made here." });
+      if (!contact.ghlContactId) {
+        return res.json({ ok: false, detail: "The call test cannot run with this contact. It is kept in the CRM only and never copied to GoHighLevel, which makes the calls." });
+      }
       if (!contact.phone) {
         return res.json({ ok: false, detail: "The test contact has no phone number. Archive it and create one with a phone." });
-      }
-      if (!contact.ghlContactId) {
-        return res.json({ ok: false, detail: "The test contact is not in GoHighLevel yet. Wait a minute and try again." });
       }
 
       const { enrollInGhlWorkflow } = await import("../services/ghl-workflows");
@@ -411,11 +411,11 @@ export function registerWizardRoutes(app: Express): void {
       const [contact] = await db.select().from(contacts).where(eq(contacts.id, contactId)).limit(1);
       if (!contact) return res.json({ ok: false, detail: "Test contact not found" });
       if (!isWizardTestContact(contact)) return res.status(403).json({ ok: false, detail: "Tests can only go to the test contact made here." });
+      if (!contact.ghlContactId) {
+        return res.json({ ok: false, detail: "The voicemail test cannot run with this contact. It is kept in the CRM only and never copied to GoHighLevel, which leaves the voicemails." });
+      }
       if (!contact.phone) {
         return res.json({ ok: false, detail: "The test contact has no phone number. Archive it and create one with a phone." });
-      }
-      if (!contact.ghlContactId) {
-        return res.json({ ok: false, detail: "The test contact is not in GoHighLevel yet. Wait a minute and try again." });
       }
 
       const { enrollInGhlWorkflow } = await import("../services/ghl-workflows");

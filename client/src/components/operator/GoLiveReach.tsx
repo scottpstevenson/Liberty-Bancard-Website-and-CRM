@@ -144,46 +144,21 @@ function AddLeads() {
   </section>;
 }
 
-interface DealPreview { totalOrphanContacts: number; wouldCreateDeals: number; skippedCold: number; skippedExistingDeal: number; skippedMissingIdentity: number; skippedDuplicateBusiness: number; skippedPlaceholderEmailOnly: number; skippedSuppressedOrDnc: number; skippedAnonymous: number; sampleCandidates: Array<{ id: number; firstName: string; lastName: string; companyName: string | null; leadScore: number | null }> }
-interface DealProgress { status: "idle" | "running" | "completed" | "failed" | "cancelled"; processed: number; total: number; dealsCreated: number; skipped: number; startedAt: string | null; completedAt: string | null; cancelRequested: boolean }
-const NO_DEAL: ReadonlyArray<readonly [keyof DealPreview, string]> = [["skippedCold", "Score too low"], ["skippedExistingDeal", "Already has a deal"], ["skippedDuplicateBusiness", "Same business as another contact"], ["skippedSuppressedOrDnc", "Must not be contacted"], ["skippedMissingIdentity", "No name or business"], ["skippedPlaceholderEmailOnly", "Only a made-up email address"], ["skippedAnonymous", "Unknown visitor"]];
-const DEAL_STATE: Record<DealProgress["status"], string> = { idle: "", running: "Creating deals", completed: "Finished", failed: "It stopped before the end", cancelled: "Stopped" };
+/** New deals for warm contacts are one setting. The one-time catch-up was retired with score-based bulk actions. */
 function DealsForContacts() {
   const { toast } = useToast();
   const qc = useQueryClient();
-  const [form, setForm] = useState({ minScore: "45", source: "", vertical: "" });
-  const [asking, setAsking] = useState<"create" | "auto" | "stop" | null>(null);
-  const [typed, setTyped] = useState("");
-  const statusKey = ["/api/admin/contacts/backfill-deals/status"], autoKey = ["/api/admin/settings/auto-create-deals-for-warm-contacts"];
-  const status = useCrmQuery<DealProgress>({ queryKey: statusKey, refetchInterval: (q: { state: { data?: DealProgress } }) => q.state.data?.status === "running" ? 3000 : 30_000 });
+  const [asking, setAsking] = useState(false);
+  const autoKey = ["/api/admin/settings/auto-create-deals-for-warm-contacts"];
   const auto = useCrmQuery<{ autoCreateDealsForWarmContacts: boolean }>({ queryKey: autoKey });
-  const score = Number(form.minScore), problem = Number.isInteger(score) && score >= 45 && score <= 100 ? "" : "Enter a whole number from 45 to 100.";
-  const filters = { minScore: score, source: form.source.trim() || undefined, vertical: form.vertical.trim() || undefined };
-  const preview = useMutation({ mutationFn: (): Promise<DealPreview> => post("/api/admin/contacts/backfill-deals/preview", { ...filters, limit: 5000 }) });
-  const on = auto.data?.autoCreateDealsForWarmContacts === true, many = (preview.data?.wouldCreateDeals ?? 0) >= 100;
-  const close = () => { setAsking(null); setTyped(""); };
+  const on = auto.data?.autoCreateDealsForWarmContacts === true;
   const act = useMutation({
-    mutationFn: (kind: "create" | "auto" | "stop") => kind === "create" ? apiRequest("POST", "/api/admin/contacts/backfill-deals", { confirmed: true, confirmationText: typed, ...filters, batchSize: 200 }) : kind === "stop" ? apiRequest("POST", "/api/admin/contacts/backfill-deals/cancel", {}) : apiRequest("PUT", autoKey[0], { enabled: !on }),
-    onSuccess: (_r, kind) => { close(); if (kind === "create") preview.reset(); void qc.invalidateQueries({ queryKey: kind === "auto" ? autoKey : statusKey }); toast({ title: kind === "create" ? "Creating deals" : kind === "stop" ? "Stopping after this group" : on ? "Deals are no longer created by themselves" : "Deals are now created by themselves" }); },
+    mutationFn: () => apiRequest("PUT", "/api/admin/settings/auto-create-deals-for-warm-contacts", { enabled: !on }),
+    onSuccess: () => { setAsking(false); void qc.invalidateQueries({ queryKey: autoKey }); toast({ title: on ? "Deals are no longer created by themselves" : "Deals are now created by themselves" }); },
   });
-  const ask = (kind: "create" | "auto" | "stop") => { act.reset(); setAsking(kind); };
-  const set = (key: keyof typeof form) => (value: string) => { setForm({ ...form, [key]: value }); preview.reset(); };
-  const words = { create: { title: `Create ${plural(preview.data?.wouldCreateDeals ?? 0, "deal")}?`, text: "Each contact in the count gets a new deal. Nobody is contacted.", button: "Create deals", failed: "This cannot be started from here yet. No deal was created." }, stop: { title: "Stop creating deals?", text: "Deals already created stay.", button: "Stop", failed: "It did not stop. Try again." }, auto: { title: on ? "Stop creating deals by themselves?" : "Create deals by themselves?", text: on ? "New warm contacts wait for a person to add the deal." : "A contact without a deal gets one as soon as the score reaches 45. Nobody is contacted.", button: on ? "Turn off" : "Turn on", failed: "Not saved. Try again." } }[asking ?? "create"];
-  return <section className="space-y-4" data-testid="panel-deal-backfill"><Heading title="Deals for warm contacts">Finds contacts with a good score and no deal, and creates one for each. Nobody is contacted.</Heading>
-    <Loaded query={auto} what="the automatic deals setting">{() => <StatusSummary label="Automatic deals" headline={on ? "New warm contacts get a deal by themselves" : "New warm contacts wait for a person"} items={[{ id: "auto", label: "Create deals by themselves", tone: on ? "ok" : "off", status: on ? "on" : "off", action: <Button variant="outline" className={BUTTON} onClick={() => ask("auto")} data-testid="switch-auto-create-deals">{on ? "Turn off" : "Turn on"}</Button> }]} />}</Loaded>
-    <form className="space-y-4" noValidate onSubmit={e => { e.preventDefault(); if (!problem) preview.mutate(); }}>
-      <div className="grid gap-4 sm:grid-cols-3"><Field id="backfill-score" label="Lowest score" type="number" inputMode="numeric" min={45} max={100} problem={problem} value={form.minScore} onChange={e => set("minScore")(e.target.value)} data-testid="input-backfill-min-score" /><Field id="backfill-source" label="Came from (optional)" placeholder="Website" value={form.source} onChange={e => set("source")(e.target.value)} data-testid="input-backfill-source" /><Field id="backfill-vertical" label="Industry (optional)" placeholder="Restaurant" value={form.vertical} onChange={e => set("vertical")(e.target.value)} data-testid="input-backfill-vertical" /></div>
-      <Button type="submit" variant="outline" className={BUTTON} disabled={!!problem || preview.isPending} data-testid="button-backfill-preview">{preview.isPending ? "Counting…" : "Count contacts without a deal"}</Button>
-    </form>
-    {preview.isError && <p role="alert" className="text-sm text-destructive">{requestProblem(preview.error, "The contacts could not be counted. Try again.")}</p>}
-    {preview.data && <div className="space-y-3 text-sm" role="status" data-testid="backfill-preview"><p className="font-medium">{plural(preview.data.wouldCreateDeals, "deal")} would be created, out of {plural(preview.data.totalOrphanContacts, "contact")} without one.</p>
-      {NO_DEAL.some(([k]) => Number(preview.data[k]) > 0) && <div><p className="text-muted-foreground">Left out</p><ul>{NO_DEAL.filter(([k]) => Number(preview.data[k]) > 0).map(([k, label]) => <li key={k}>{label}: {count(Number(preview.data[k]))}</li>)}</ul></div>}
-      {preview.data.sampleCandidates.length > 0 && <div><p className="text-muted-foreground">For example</p><ul>{preview.data.sampleCandidates.map(c => <li key={c.id} className="break-words">{c.companyName || [c.firstName, c.lastName].filter(Boolean).join(" ") || "Name not recorded"}, score {c.leadScore ?? "not recorded"}</li>)}</ul></div>}
-      {preview.data.wouldCreateDeals > 0 && <Button className={BUTTON} disabled={status.data?.status === "running"} onClick={() => ask("create")} data-testid="button-backfill-start">Create {plural(preview.data.wouldCreateDeals, "deal")}</Button>}</div>}
-    {status.data && status.data.status !== "idle" && <div className="space-y-2 text-sm" data-testid={`badge-backfill-${status.data.status}`}><p className="font-medium" role="status">{DEAL_STATE[status.data.status]}: <span data-testid="text-deals-created">{plural(status.data.dealsCreated, "deal")}</span> created, {count(status.data.processed)} of {plural(status.data.total, "contact")} checked.</p>{status.data.startedAt && <p className="text-muted-foreground">Started {formatBusinessDateTime(status.data.startedAt)}{status.data.completedAt && `, ended ${formatBusinessDateTime(status.data.completedAt)}`}.</p>}{status.data.status === "running" && <Button variant="outline" className={BUTTON} disabled={status.data.cancelRequested} onClick={() => ask("stop")} data-testid="button-backfill-cancel">{status.data.cancelRequested ? "Stopping…" : "Stop"}</Button>}</div>}
-    <ConfirmDialog open={asking !== null} title={words.title} description={words.text} confirmLabel={words.button} cancelLabel={asking === "stop" ? "Keep going" : undefined} testId="dialog-deals" busy={act.isPending} disabled={asking === "create" && many && typed !== "CREATE DEALS"} problem={act.isError ? requestProblem(act.error, words.failed) : ""} onClose={close} onConfirm={() => asking && act.mutate(asking)}>
-      {asking === "create" && many && <Field id="backfill-confirm" label="Type CREATE DEALS to go on" autoComplete="off" value={typed} onChange={e => setTyped(e.target.value)} data-testid="input-backfill-confirm" />}
-    </ConfirmDialog>
+  return <section className="space-y-4" data-testid="panel-auto-deals"><Heading title="Deals for warm contacts">Choose who creates the deal when a contact is ready. Nobody is contacted.</Heading>
+    <Loaded query={auto} what="the automatic deals setting">{() => <StatusSummary label="Automatic deals" headline={on ? "New warm contacts get a deal by themselves" : "New warm contacts wait for a person"} items={[{ id: "auto", label: "Create deals by themselves", tone: on ? "ok" : "off", status: on ? "on" : "off", action: <Button variant="outline" className={BUTTON} onClick={() => { act.reset(); setAsking(true); }} data-testid="switch-auto-create-deals">{on ? "Turn off" : "Turn on"}</Button> }]} />}</Loaded>
+    <ConfirmDialog open={asking} title={on ? "Stop creating deals by themselves?" : "Create deals by themselves?"} description={on ? "New warm contacts wait for a person to add the deal." : "A contact without a deal gets one as soon as the score reaches 45. Nobody is contacted."} confirmLabel={on ? "Turn off" : "Turn on"} testId="dialog-deals" busy={act.isPending} problem={act.isError ? requestProblem(act.error, "Not saved. Try again.") : ""} onClose={() => setAsking(false)} onConfirm={() => act.mutate()} />
   </section>;
 }
 

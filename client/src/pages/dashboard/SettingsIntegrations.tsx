@@ -445,7 +445,7 @@ export default function SettingsIntegrations() {
     <div className="space-y-4" data-testid="page-settings-integrations">
       <CrmPageHeader title="Integrations" description="The outside services this CRM works with, and whether each one is connected." />
       <ServicesSummary />
-      {view.issues.length > 0 && <p role="status" className="text-sm text-muted-foreground" data-testid="text-integrations-selection-issue">{view.issues[0].reason}</p>}
+      {view.issues.length > 0 && <p role="status" className="text-sm text-muted-foreground" data-testid="text-integrations-selection-issue">That link did not match a service here, so you see the first one.</p>}
       <Tabs value={view.value} onValueChange={choose} data-testid="tabs-integrations">
         <ViewSelect label="Choose a service" value={view.value} onChange={choose} options={integrationsViews.map((value) => ({ value, label: VIEW_LABELS[value].label }))} testId="select-integrations-view" />
         <div className="hidden md:block"><TabsList aria-label="Services">

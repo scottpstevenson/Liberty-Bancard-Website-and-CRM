@@ -21,7 +21,7 @@ export default function GhlIntegrationHub() {
   return (
     <>
     {selector.issues.length > 0 && (
-      <p role="status" className="rounded-md border bg-muted/40 px-3 py-2 text-sm" data-testid="hub-selection-issue">{selector.issues[0].reason}</p>
+      <p role="status" className="rounded-md border bg-muted/40 px-3 py-2 text-sm" data-testid="hub-selection-issue">That link did not match a page here, so you see another one.</p>
     )}
     <PageHeadingLevel level={2}>
     <Tabs value={tab} onValueChange={goTab} className="space-y-4">

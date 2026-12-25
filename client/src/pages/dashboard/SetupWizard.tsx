@@ -129,7 +129,7 @@ function Messages({ contact, setContact }: { contact: TestContact | null; setCon
       </div> : <form className="space-y-4" noValidate onSubmit={event => { event.preventDefault(); submit(); }}>
         <div className="grid gap-4 md:grid-cols-2">
           <Field id="wizard-email" label="Email" type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} problem={problem} data-testid="input-wizard-email" />
-          <Field id="wizard-phone" label="Phone (optional)" type="tel" autoComplete="tel" value={phone} onChange={e => setPhone(e.target.value)} hint="Needed for a text, call or voicemail test." data-testid="input-wizard-phone" />
+          <Field id="wizard-phone" label="Phone (optional)" type="tel" autoComplete="tel" value={phone} onChange={e => setPhone(e.target.value)} hint="Needed for a text test. Calls and voicemails cannot be tested with this contact." data-testid="input-wizard-phone" />
         </div>
         <Button type="submit" className={BUTTON} disabled={create.isPending} data-testid="button-create-test-contact">{create.isPending ? "Creating…" : "Create test contact"}</Button>
       </form>}
