@@ -1,495 +1,72 @@
-import { useQuery, useMutation } from "@tanstack/react-query";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { formatBusinessDateTime, plural } from "@shared/crm-format";
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
+import { StaffTable } from "@/components/crm/StaffTable";
+import { Figures, Heading, Loaded, Rows } from "@/components/operator/MonitorPanels";
+import { StatusSummary, TechnicalSection, type StatusTone } from "@/components/operator/StatusSummary";
 import { Button } from "@/components/ui/button";
-import { Separator } from "@/components/ui/separator";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import {
-  CheckCircle2, XCircle, Clock, Loader2, RefreshCw, Play,
-  Zap, Database, FlaskConical, ShieldCheck, Globe, Mail,
-  Settings, BarChart3, AlertTriangle,
-} from "lucide-react";
-import { apiRequest, queryClient } from "@/lib/queryClient";
+import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { useCrmQuery } from "@/hooks/use-crm-query";
 import { useToast } from "@/hooks/use-toast";
+import { countText, plainLabel } from "@/lib/plain-label";
+import { apiRequest } from "@/lib/queryClient";
+import { requestProblem } from "@/lib/request-problem";
 
-// ─── Types ────────────────────────────────────────────────────────────────────
+interface Part { key: string; label: string; status: "active" | "inactive" | "pending"; detail: string }
+interface Setup { subsystems: Part[]; canary: { completed: boolean; lastCompletedAt: string | null } }
+interface Progress { status: "idle" | "running" | "complete" | "blocked" | "failed"; total?: number; processed?: number; emailsFound?: number; phonesFound?: number; websitesFound?: number; errors?: number; backlogRemaining: number; lastUpdate?: string; error?: string }
+interface Trial { candidateCount: number; promoted: number; results: Array<{ entityId: number; entityName: string; outcome: "promoted" | "skipped_duplicate" | "error"; recordClass?: string; vertical?: string }>; recommendation: string }
 
-interface SubsystemStatus {
-  key: string;
-  label: string;
-  status: "active" | "inactive" | "pending";
-  detail: string;
-}
-
-interface ActivationStatus {
-  subsystems: SubsystemStatus[];
-  canary: {
-    completed: boolean;
-    lastCompletedAt: string | null;
-  };
-}
-
-interface CanaryResult {
-  entityId: number;
-  entityName: string;
-  outcome: "promoted" | "skipped_duplicate" | "error";
-  contactId?: number;
-  recordClass?: string;
-  vertical?: string;
-  error?: string;
-}
-
-interface CanaryResponse {
-  candidateCount: number;
-  promoted: number;
-  productionClassified: number;
-  withVertical: number;
-  summary: Record<string, number>;
-  results: CanaryResult[];
-  recommendation: string;
-}
-
-interface ContactEnrichProgress {
-  status: "idle" | "running" | "complete" | "blocked" | "failed";
-  total?: number;
-  processed?: number;
-  emailsFound?: number;
-  phonesFound?: number;
-  websitesFound?: number;
-  errors?: number;
-  backlogRemaining: number;
-  gatewayBlocked?: boolean;
-  startedAt?: string;
-  completedAt?: string;
-  lastUpdate?: string;
-  error?: string;
-}
-
-// ─── Sub-components ───────────────────────────────────────────────────────────
-
-const SUBSYSTEM_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
-  sunbiz_enrichment_enabled: Zap,
-  orchestrator_enabled: Settings,
-  legacy_outreach_enabled: Mail,
-  cro03_transport: ShieldCheck,
-  serper_gateway: Globe,
-  zerobounce: Mail,
-  vertical_resolver: BarChart3,
-  auto_convert: RefreshCw,
-  classification: Database,
+const SETUP_KEY = ["/api/admin/enrichment/activation-status"], PROGRESS_KEY = ["/api/contacts/enrich-progress"];
+/** What each part does for the business, in the order a person would ask. The server's own words stay in the closed section. */
+const PARTS: Record<string, { label: string; active: string; inactive: string; pending: string }> = {
+  serper_gateway: { label: "Business search", active: "on", inactive: "not connected", pending: "not seen working yet" },
+  zerobounce: { label: "Email address checks", active: "on", inactive: "not connected", pending: "not seen working yet" },
+  cro03_transport: { label: "Paid data providers", active: "on", inactive: "off", pending: "waiting" },
+  contact_backlog_enrichment: { label: "Filling in contacts by itself", active: "on", inactive: "off", pending: "waiting" },
+  sunbiz_enrichment_enabled: { label: "Florida registry details", active: "on", inactive: "off", pending: "waiting" },
+  auto_convert: { label: "Registry businesses added as contacts", active: "working", inactive: "off", pending: "none in the last 7 days" },
+  vertical_resolver: { label: "Industry for new contacts", active: "working", inactive: "off", pending: "nothing to sort yet" },
+  classification: { label: "Real or test sorting", active: "working", inactive: "off", pending: "nothing to sort yet" },
+  orchestrator_enabled: { label: "Older planner", active: "on", inactive: "off", pending: "waiting" },
+  legacy_outreach_enabled: { label: "Older outreach tool", active: "on", inactive: "off", pending: "waiting" },
 };
+const TONES: Record<Part["status"], StatusTone> = { active: "ok", inactive: "off", pending: "off" };
+const OUTCOMES = { promoted: "Added", skipped_duplicate: "Already a contact", error: "Failed" };
 
-function StatusBadge({ status }: { status: SubsystemStatus["status"] }) {
-  if (status === "active") {
-    return (
-      <Badge className="bg-emerald-100 text-emerald-800 border-emerald-200 gap-1">
-        <CheckCircle2 className="h-3 w-3" />
-        Active
-      </Badge>
-    );
-  }
-  if (status === "pending") {
-    return (
-      <Badge className="bg-amber-100 text-amber-800 border-amber-200 gap-1">
-        <Clock className="h-3 w-3" />
-        Pending
-      </Badge>
-    );
-  }
-  return (
-    <Badge className="bg-red-100 text-red-800 border-red-200 gap-1">
-      <XCircle className="h-3 w-3" />
-      Inactive
-    </Badge>
-  );
-}
-
-function SubsystemRow({ subsystem }: { subsystem: SubsystemStatus }) {
-  const Icon = SUBSYSTEM_ICONS[subsystem.key] ?? Settings;
-  return (
-    <div className="flex items-start gap-3 py-3">
-      <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-muted">
-        <Icon className="h-4 w-4 text-muted-foreground" />
-      </div>
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-sm font-medium font-mono">{subsystem.label}</span>
-          <StatusBadge status={subsystem.status} />
-        </div>
-        <p className="mt-0.5 text-xs text-muted-foreground">{subsystem.detail}</p>
-      </div>
-    </div>
-  );
-}
-
-// Existing-contact backlog enrichment card (task #1943) — surfaces the same
-// progress data enrichContactBatch() already writes to system_settings, plus
-// a manual "run now" trigger for admins who don't want to wait for the
-// recurring queue-manager tick.
-function ContactBacklogEnrichmentCard() {
+export function EnrichmentActivationPanel({ canEdit = true }: { canEdit?: boolean }) {
   const { toast } = useToast();
-
-  const { data: progress, refetch } = useQuery<ContactEnrichProgress>({
-    queryKey: ["/api/contacts/enrich-progress"],
-    refetchInterval: (query) => (query.state.data?.status === "running" ? 5_000 : 30_000),
+  const qc = useQueryClient();
+  const [asking, setAsking] = useState<"fill" | "trial" | null>(null);
+  const setup = useCrmQuery<Setup>({ queryKey: SETUP_KEY, refetchInterval: 60_000, enabled: canEdit });
+  const progress = useCrmQuery<Progress>({ queryKey: PROGRESS_KEY, refetchInterval: (q: { state: { data?: Progress } }) => q.state.data?.status === "running" ? 5_000 : 30_000 });
+  const fill = useMutation({
+    mutationFn: async (): Promise<{ total?: number }> => (await apiRequest("POST", "/api/contacts/enrich-batch", { limit: 100 })).json(),
+    onSuccess: data => { setAsking(null); void qc.invalidateQueries({ queryKey: PROGRESS_KEY }); toast({ title: data.total ? `Looking up ${plural(data.total, "contact")}` : "No contact is missing details" }); },
   });
-
-  const runMutation = useMutation({
-    mutationFn: async () => {
-      const res = await apiRequest("POST", "/api/contacts/enrich-batch", { limit: 100 });
-      return res.json();
-    },
-    onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ["/api/contacts/enrich-progress"] });
-      toast({
-        title: data.total ? "Enrichment batch started" : "Nothing to enrich",
-        description: data.total
-          ? `Processing ${data.total} contacts in the background.`
-          : "No contacts are currently missing email, phone, or website.",
-      });
-    },
-    onError: (err: any) => {
-      toast({
-        title: "Could not start enrichment batch",
-        description: err?.message ?? "Unknown error",
-        variant: "destructive",
-      });
-    },
+  const trial = useMutation({
+    mutationFn: async (): Promise<Trial> => (await apiRequest("POST", "/api/admin/enrichment/canary")).json(),
+    onSuccess: data => { setAsking(null); void qc.invalidateQueries({ queryKey: SETUP_KEY }); toast({ title: `${plural(data.promoted, "business", "businesses")} added as contacts` }); },
   });
-
-  const status = progress?.status ?? "idle";
-  const isRunning = status === "running";
-
-  return (
-    <Card>
-      <CardHeader className="pb-2">
-        <div className="flex items-center justify-between">
-          <CardTitle className="text-base flex items-center gap-2">
-            <Globe className="h-4 w-4" />
-            Existing-Contact Backlog Enrichment
-          </CardTitle>
-          <Button variant="outline" size="sm" onClick={() => refetch()}>
-            <RefreshCw className="h-4 w-4 mr-1" />
-            Refresh
-          </Button>
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <p className="text-sm text-muted-foreground">
-          Reconnected Serper-backed lookup for existing CRM contacts missing email, phone, or
-          website. A recurring background tick claims a small batch every 10 minutes; you can
-          also trigger a batch manually below. This path is independent of the outside
-          candidate-factory pipeline and its certification gate.
-        </p>
-
-        {status === "running" && (
-          <Alert className="border-amber-200 bg-amber-50">
-            <Loader2 className="h-4 w-4 text-amber-600 animate-spin" />
-            <AlertDescription className="text-amber-800 text-sm">
-              Batch in progress — {progress?.processed ?? 0} of {progress?.total ?? 0} processed.
-            </AlertDescription>
-          </Alert>
-        )}
-        {status === "failed" && (
-          <Alert className="border-red-200 bg-red-50">
-            <XCircle className="h-4 w-4 text-red-600" />
-            <AlertDescription className="text-red-800 text-sm">
-              Last run failed: {progress?.error ?? "unknown error"}
-            </AlertDescription>
-          </Alert>
-        )}
-        {status === "blocked" && (
-          <Alert className="border-amber-200 bg-amber-50">
-            <XCircle className="h-4 w-4 text-amber-600" />
-            <AlertDescription className="text-amber-800 text-sm">
-              Last run stopped early — the Serper gateway was disabled or its circuit was open.
-              Untouched contacts were not attempted and remain in the backlog.
-            </AlertDescription>
-          </Alert>
-        )}
-
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-          {[
-            { label: "Backlog remaining", value: progress?.backlogRemaining ?? 0 },
-            { label: "Processed (last run)", value: progress?.processed ?? 0 },
-            { label: "Emails found", value: progress?.emailsFound ?? 0 },
-            { label: "Phones found", value: progress?.phonesFound ?? 0 },
-            { label: "Websites found", value: progress?.websitesFound ?? 0 },
-          ].map(({ label, value }) => (
-            <div key={label} className="text-center">
-              <div className="text-2xl font-bold">{value}</div>
-              <div className="text-xs text-muted-foreground">{label}</div>
-            </div>
-          ))}
-        </div>
-        {typeof progress?.errors === "number" && progress.errors > 0 && (
-          <p className="text-xs text-red-600">{progress.errors} contacts errored on the last run.</p>
-        )}
-        {progress?.lastUpdate && (
-          <p className="text-xs text-muted-foreground">
-            Last update: {new Date(progress.lastUpdate).toLocaleString()}
-          </p>
-        )}
-
-        <Button onClick={() => runMutation.mutate()} disabled={isRunning || runMutation.isPending}>
-          {isRunning || runMutation.isPending ? (
-            <>
-              <Loader2 className="h-4 w-4 animate-spin mr-2" />
-              {isRunning ? "Batch running…" : "Starting…"}
-            </>
-          ) : (
-            <>
-              <Play className="h-4 w-4 mr-2" />
-              Run batch now (up to 100)
-            </>
-          )}
-        </Button>
-      </CardContent>
-    </Card>
-  );
-}
-
-// ─── Main Panel ───────────────────────────────────────────────────────────────
-
-export function EnrichmentActivationPanel() {
-  const { toast } = useToast();
-
-  const { data: status, isLoading, refetch } = useQuery<ActivationStatus>({
-    queryKey: ["/api/admin/enrichment/activation-status"],
-    refetchInterval: 60_000,
-  });
-
-  const canaryMutation = useMutation({
-    mutationFn: async () => {
-      const res = await apiRequest("POST", "/api/admin/enrichment/canary");
-      return res.json() as Promise<CanaryResponse>;
-    },
-    onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ["/api/admin/enrichment/activation-status"] });
-      toast({
-        title: "Canary completed",
-        description: `${data.promoted} promoted, ${data.productionClassified} classified as production.`,
-      });
-    },
-    onError: (err: any) => {
-      toast({
-        title: "Canary failed",
-        description: err?.message ?? "Unknown error",
-        variant: "destructive",
-      });
-    },
-  });
-
-  const canaryData = canaryMutation.data;
-
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-      </div>
-    );
-  }
-
-  const activeCount = status?.subsystems.filter(s => s.status === "active").length ?? 0;
-  const totalCount = status?.subsystems.length ?? 0;
-  const allActive = activeCount === totalCount;
-
-  return (
-    <div className="space-y-6">
-      {/* Header summary */}
-      <Card>
-        <CardHeader className="pb-2">
-          <div className="flex items-center justify-between">
-            <CardTitle className="text-base">Enrichment Subsystem Status</CardTitle>
-            <div className="flex items-center gap-2">
-              <span className="text-sm text-muted-foreground">
-                {activeCount}/{totalCount} active
-              </span>
-              <Button variant="outline" size="sm" onClick={() => refetch()}>
-                <RefreshCw className="h-4 w-4 mr-1" />
-                Refresh
-              </Button>
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent>
-          {allActive ? (
-            <Alert className="border-emerald-200 bg-emerald-50">
-              <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-              <AlertDescription className="text-emerald-800 text-sm">
-                All {totalCount} enrichment subsystems are active.
-              </AlertDescription>
-            </Alert>
-          ) : (
-            <Alert className="border-amber-200 bg-amber-50">
-              <AlertTriangle className="h-4 w-4 text-amber-600" />
-              <AlertDescription className="text-amber-800 text-sm">
-                {totalCount - activeCount} subsystem{totalCount - activeCount !== 1 ? "s" : ""} not yet active.
-                Review the details below and enable flags as needed.
-              </AlertDescription>
-            </Alert>
-          )}
-
-          <div className="mt-4 divide-y">
-            {status?.subsystems.map(s => (
-              <SubsystemRow key={s.key} subsystem={s} />
-            ))}
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Existing-contact backlog enrichment */}
-      <ContactBacklogEnrichmentCard />
-
-      {/* Phase 2 Canary */}
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-base flex items-center gap-2">
-            <FlaskConical className="h-4 w-4" />
-            Phase 2 — Enrichment Canary (20 records)
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <p className="text-sm text-muted-foreground">
-            Runs exactly 20 enriched Sunbiz entities through the full auto-convert pipeline and
-            verifies that promoted contacts receive a canonical vertical and are classified as{" "}
-            <code className="text-xs bg-muted px-1 rounded">production</code>. Complete this before
-            turning on outside data providers (Phase 3).
-          </p>
-
-          {status?.canary.completed && (
-            <Alert className="border-emerald-200 bg-emerald-50">
-              <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-              <AlertDescription className="text-emerald-800 text-sm">
-                Canary previously completed at{" "}
-                {status.canary.lastCompletedAt
-                  ? new Date(status.canary.lastCompletedAt).toLocaleString()
-                  : "unknown time"}
-                . You may re-run to verify the current state.
-              </AlertDescription>
-            </Alert>
-          )}
-
-          <div className="flex items-center gap-3">
-            <Button
-              onClick={() => canaryMutation.mutate()}
-              disabled={canaryMutation.isPending}
-              variant={status?.canary.completed ? "outline" : "default"}
-            >
-              {canaryMutation.isPending ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                  Running canary…
-                </>
-              ) : (
-                <>
-                  <Play className="h-4 w-4 mr-2" />
-                  Run 20-record canary
-                </>
-              )}
-            </Button>
-            {status?.canary.completed && (
-              <span className="text-xs text-muted-foreground">
-                Last run:{" "}
-                {status.canary.lastCompletedAt
-                  ? new Date(status.canary.lastCompletedAt).toLocaleString()
-                  : "unknown"}
-              </span>
-            )}
-          </div>
-
-          {canaryData && (
-            <div className="rounded-md border p-4 space-y-3">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                {[
-                  { label: "Candidates", value: canaryData.candidateCount },
-                  { label: "Promoted", value: canaryData.promoted },
-                  { label: "Classified production", value: canaryData.productionClassified },
-                  { label: "With vertical", value: canaryData.withVertical },
-                ].map(({ label, value }) => (
-                  <div key={label} className="text-center">
-                    <div className="text-2xl font-bold">{value}</div>
-                    <div className="text-xs text-muted-foreground">{label}</div>
-                  </div>
-                ))}
-              </div>
-              <Separator />
-              <p className="text-sm font-medium">{canaryData.recommendation}</p>
-              <div className="max-h-48 overflow-y-auto">
-                <table className="w-full text-xs">
-                  <thead>
-                    <tr className="text-left text-muted-foreground border-b">
-                      <th className="py-1 pr-2">Entity</th>
-                      <th className="py-1 pr-2">Outcome</th>
-                      <th className="py-1 pr-2">Class</th>
-                      <th className="py-1">Vertical</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {canaryData.results.map(r => (
-                      <tr key={r.entityId} className="border-b border-muted/50">
-                        <td className="py-1 pr-2 max-w-[140px] truncate" title={r.entityName}>
-                          {r.entityName}
-                        </td>
-                        <td className="py-1 pr-2">
-                          <span
-                            className={
-                              r.outcome === "promoted"
-                                ? "text-emerald-700"
-                                : r.outcome === "error"
-                                  ? "text-red-600"
-                                  : "text-amber-700"
-                            }
-                          >
-                            {r.outcome}
-                          </span>
-                        </td>
-                        <td className="py-1 pr-2">
-                          {r.recordClass ? (
-                            <span
-                              className={
-                                r.recordClass === "production"
-                                  ? "text-emerald-700 font-medium"
-                                  : "text-muted-foreground"
-                              }
-                            >
-                              {r.recordClass}
-                            </span>
-                          ) : (
-                            <span className="text-muted-foreground">—</span>
-                          )}
-                        </td>
-                        <td className="py-1 text-muted-foreground">{r.vertical ?? "—"}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Phase 3 gate notice */}
-      <Card className="border-dashed">
-        <CardContent className="pt-4 pb-4">
-          <div className="flex items-start gap-3">
-            <ShieldCheck className="h-5 w-5 text-muted-foreground mt-0.5 shrink-0" />
-            <div>
-              <p className="text-sm font-medium">Phase 3: outside data providers</p>
-              <p className="text-xs text-muted-foreground mt-1">
-                Live transport for Serper, Apollo, and Outscraper is controlled by the{" "}
-                <code className="bg-muted px-1 rounded">CRO03_PROVIDER_TRANSPORT_ENABLED</code>{" "}
-                environment secret. Set it to{" "}
-                <code className="bg-muted px-1 rounded">true</code> after completing a signed
-                approval ceremony (run{" "}
-                <code className="bg-muted px-1 rounded">scripts/cro03d-run-ceremony.ts</code>). Enabling
-                it will immediately trigger real provider API spend.
-              </p>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
-  );
+  const isOn = (key: string) => setup.data?.subsystems.find(p => p.key === key)?.status === "active";
+  return <div className="space-y-8">
+    <section className="space-y-4"><Heading title="Missing contact details">Looks up an email address, phone or website for contacts that have none.</Heading>
+      <Loaded query={progress} what="missing details">{p => { const running = p.status === "running"; return <>
+        <Figures items={[{ label: "Contacts missing details", value: countText(p.backlogRemaining) }, ...(p.processed === undefined ? [] : [{ label: "Looked up last time", value: countText(p.processed) }, { label: "Email addresses found", value: countText(p.emailsFound) }, { label: "Phones found", value: countText(p.phonesFound) }, { label: "Websites found", value: countText(p.websitesFound) }])]} />
+        <p className="text-sm text-muted-foreground" role="status">{running ? `Looking up ${countText(p.processed)} of ${countText(p.total)}.` : p.status === "failed" ? "The last search stopped before the end. Start it again." : p.status === "blocked" ? "The last search stopped early, because business search was off or not answering. The rest are still waiting." : p.status === "idle" && p.processed === undefined ? "It has not run yet." : p.errors ? `${plural(p.errors, "contact")} could not be looked up last time.` : ""}{p.lastUpdate && ` Last run ${formatBusinessDateTime(p.lastUpdate)}.`}</p>
+        {p.error && <TechnicalSection><p className="break-words text-sm">{p.error}</p></TechnicalSection>}
+        {canEdit && setup.data && !isOn("serper_gateway") ? <p className="text-sm">Business search has to be connected first. Your developer adds it, then an admin turns it on under Operations.</p>
+          : <Button variant="outline" className="min-h-11" disabled={running || p.backlogRemaining === 0} onClick={() => { fill.reset(); setAsking("fill"); }} data-testid="button-enrich-batch">{running ? "Looking up…" : "Look up missing details"}</Button>}
+      </>; }}</Loaded></section>
+    {canEdit && <><section className="space-y-4"><Heading title="What fills in details" />
+      <Loaded query={setup} what="the search tools">{data => <><StatusSummary label="What fills in details" headline={`${data.subsystems.filter(p => p.status === "active").length} of ${data.subsystems.length} parts are on`} note="Anything not connected stays off and does no harm." items={data.subsystems.map(p => ({ id: p.key, label: PARTS[p.key]?.label ?? plainLabel(p.key), tone: TONES[p.status] ?? "unknown", status: PARTS[p.key]?.[p.status] ?? plainLabel(p.status).toLowerCase() }))} />
+        <TechnicalSection hint="for your developer"><Rows>{data.subsystems.map(p => <li key={p.key} className="break-words px-4 py-2"><span className="font-medium">{p.label}</span>: {p.detail}</li>)}</Rows><p className="text-sm">Paid providers use CRO03_PROVIDER_TRANSPORT_ENABLED, after the approval steps in scripts/cro03d-run-ceremony.ts. Turning it on starts real costs.</p></TechnicalSection></>}</Loaded></section>
+    <section className="space-y-4"><Heading title="Try the Florida registry">Adds up to 20 registry businesses that have an email address and a phone, so you can look at the result before doing more. Nobody is contacted.</Heading>
+      <Loaded query={setup} what="the last trial">{data => <>{data.canary.completed && <p className="text-sm text-muted-foreground">Last tried {formatBusinessDateTime(data.canary.lastCompletedAt)}.</p>}
+        {isOn("sunbiz_enrichment_enabled") ? <Button variant="outline" className="min-h-11" onClick={() => { trial.reset(); setAsking("trial"); }} data-testid="button-registry-trial">Add 20 businesses</Button> : <p className="text-sm">Registry details are off in the server settings, so this cannot be tried yet.</p>}</>}</Loaded>
+      {trial.data && <div className="space-y-2" role="status"><p className="text-sm font-medium">{countText(trial.data.promoted)} added, out of {plural(trial.data.candidateCount, "business", "businesses")} looked at.</p>{trial.data.results.length > 0 && <StaffTable aria-label="Businesses tried"><TableHeader><TableRow><TableHead>Business</TableHead><TableHead>Result</TableHead><TableHead>Industry</TableHead></TableRow></TableHeader><TableBody>{trial.data.results.map(r => <TableRow key={r.entityId}><TableCell className="font-medium">{r.entityName}</TableCell><TableCell>{OUTCOMES[r.outcome] ?? plainLabel(r.outcome)}</TableCell><TableCell>{plainLabel(r.vertical)}</TableCell></TableRow>)}</TableBody></StaffTable>}<TechnicalSection><p className="break-words text-sm">{trial.data.recommendation}</p></TechnicalSection></div>}</section></>}
+    <ConfirmDialog open={asking === "fill"} title="Look up missing details?" description="Business search looks up to 100 contacts. The search service charges for each one. Nobody is contacted." confirmLabel="Look up details" testId="dialog-enrich" busy={fill.isPending} problem={fill.isError ? /ALREADY_RUNNING/.test(fill.error.message) ? "A search is already running. Wait until it ends." : requestProblem(fill.error, "The search did not start. Try again.") : ""} onClose={() => setAsking(null)} onConfirm={() => fill.mutate()} />
+    <ConfirmDialog open={asking === "trial"} title="Add 20 registry businesses?" description="They become contacts in the CRM. Nobody is contacted." confirmLabel="Add businesses" testId="dialog-registry-trial" busy={trial.isPending} problem={trial.isError ? requestProblem(trial.error, "The businesses were not added. Try again.") : ""} onClose={() => setAsking(null)} onConfirm={() => trial.mutate()} />
+  </div>;
 }

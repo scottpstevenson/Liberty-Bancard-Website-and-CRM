@@ -453,24 +453,23 @@ export function WebsiteEmailLaneSummary() {
       <CardHeader>
         <div className="flex flex-wrap items-center gap-2">
           <MailCheck className="h-4 w-4 text-muted-foreground" />
-          <CardTitle className="text-base">Website email follow-up lane</CardTitle>
-          {data && <Badge variant={STATE_VARIANT[state] ?? "outline"} className="text-xs" data-testid="badge-website-lane-summary-state">{state === "open" ? "Open" : state === "closed" ? "Closed" : state === "revoked" ? "Revoked" : "Configuration invalid"}</Badge>}
+          <CardTitle className="text-base">Replies to website requests</CardTitle>
+          {data && <Badge variant={STATE_VARIANT[state] ?? "outline"} className="text-xs" data-testid="badge-website-lane-summary-state">{state === "open" ? "Open" : state === "closed" ? "Closed" : state === "revoked" ? "Closed for good" : "Needs a look"}</Badge>}
         </div>
       </CardHeader>
       <CardContent className="space-y-2 text-sm">
         {isLoading ? (
           <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
         ) : isError || !data ? (
-          <p className="text-destructive" data-testid="text-website-lane-summary-error">Lane status could not be loaded; its state is unknown, not closed.</p>
+          <p className="text-destructive" data-testid="text-website-lane-summary-error">We could not read whether this is on. Refresh to try again.</p>
         ) : (
           <p className="text-muted-foreground" data-testid="text-website-lane-summary">
-            {STATE_TEXT[state] ?? data.meaning.closed} Sent or reserved today: {data.capacity.used}{data.capacity.limit === null ? "" : ` of ${data.capacity.limit}`}.
-            Reply reader: {data.reader.state}.
+            {state === "open" ? "People who send a request from the website get follow-up emails." : state === "closed" ? "Follow-up emails to people who send a request from the website are off. Nothing is sent." : "The settings for this need a person to look at them. Nothing is sent."} Sent today: {data.capacity.used}{data.capacity.limit === null ? "" : ` of ${data.capacity.limit}`}.
           </p>
         )}
         <p className="text-muted-foreground">
-          This lane has its own configuration and does not use the controls on this tab. Configure or review it on the{" "}
-          <Link href="/dashboard/outbound-readiness" className="underline" data-testid="link-website-lane-outbound-readiness">Outbound readiness page</Link>.
+          It has its own switch, on{" "}
+          <Link href="/dashboard/outbound-readiness" className="underline" data-testid="link-website-lane-outbound-readiness">Outreach readiness</Link>.
         </p>
       </CardContent>
     </Card>

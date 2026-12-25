@@ -96,12 +96,12 @@ test.describe("Outbound hardening — go-live readiness", () => {
     expect(typeof redisCheck.ok).toBe("boolean");
   });
 
-  // ─── Test 3: Activation Panel — Readiness tab ────────────────────
-  test("Activation Panel shows Readiness tab with 11 checks", async ({ page, request }) => {
+  // ─── Test 3: Go-live controls — Checks tab ────────────────────
+  test("Go-live controls shows the Checks tab with 10 checks", async ({ page, request }) => {
     await loginViaApi(request);
     await loginViaBrowser(page);
     await page.goto(`${BASE_URL}/dashboard/activation`);
-    await page.getByRole("tab", { name: /readiness/i }).click();
+    await page.getByRole("tab", { name: "Checks" }).click();
     await expect(page.getByText(/of 10 checks passing/i)).toBeVisible({ timeout: 10_000 });
     await expect(page.getByText(/Background work can run/i)).toBeVisible();
     await expect(page.getByText(/workflow IDs/i)).toBeVisible();

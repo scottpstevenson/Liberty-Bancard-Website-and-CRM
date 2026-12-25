@@ -34,7 +34,7 @@ export function StatusSummary({ items, headline, note, testId, label = "Status" 
       return <li key={item.id} className="flex flex-wrap items-start gap-x-4 gap-y-1 px-4 py-2.5 text-sm" data-testid={item.testId} data-tone={item.tone}>
         <Icon className={cn("mt-0.5 h-4 w-4 shrink-0", className)} aria-hidden="true" />
         <div className="min-w-0 flex-1 basis-48"><p><span className="font-medium">{item.label}</span>: <span className={item.tone === "attention" ? className : undefined}>{item.status}</span></p>{item.text && <div className="text-muted-foreground">{item.text}</div>}</div>
-        {item.action ?? (item.href && <Link href={item.href} className="inline-flex min-h-6 items-center font-medium text-primary underline underline-offset-4 max-md:min-h-11 max-md:pl-8">{item.linkLabel ?? `Open ${item.label}`}</Link>)}
+        {item.action ? <div className="max-md:pl-8">{item.action}</div> : (item.href && <Link href={item.href} className="inline-flex min-h-6 items-center font-medium text-primary underline underline-offset-4 max-md:min-h-11 max-md:pl-8">{item.linkLabel ?? `Open ${item.label}`}</Link>)}
       </li>;
     })}</ul>
   </section>;

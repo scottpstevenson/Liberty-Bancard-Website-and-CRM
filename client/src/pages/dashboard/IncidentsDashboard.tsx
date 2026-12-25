@@ -35,7 +35,9 @@ export default function IncidentsDashboard() {
   const answer = useMutation({
     mutationFn: async (q: Question) => {
       if (q.kind === "purge") return (await apiRequest("DELETE", `/api/admin/system-health/jobs/dlq/purge?olderThanDays=${q.days}`)).json() as Promise<{ removed?: number }>;
-      await apiRequest(q.kind === "retry" ? "POST" : "DELETE", `/api/admin/system-health/jobs/${encodeURIComponent(q.item.id)}${q.kind === "retry" ? "/retry" : ""}`);
+      const id = encodeURIComponent(q.item.id);
+      if (q.kind === "retry") await apiRequest("POST", `/api/admin/system-health/jobs/${id}/retry`);
+      else await apiRequest("DELETE", `/api/admin/system-health/jobs/${id}`);
       return {};
     },
     onSuccess: (result, q) => { setQuestion(null); refresh(); toast({ title: q.kind === "retry" ? "Job started again" : q.kind === "discard" ? "Failed job deleted" : `${plural(result.removed ?? 0, "failed job")} deleted` }); },

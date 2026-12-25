@@ -95,7 +95,7 @@ export async function persistAlert(alert: AlertEntry): Promise<{
 }
 
 /** The column has no time zone and is stored in UTC. Say so, or a browser reads it as local time and shows it hours out. */
-const utcTime = (value: unknown) => value == null ? value : value instanceof Date ? value.toISOString() : new Date(`${String(value).replace(" ", "T").replace(/Z$/, "")}Z`).toISOString();
+const utcTime = (value: unknown) => value == null ? undefined : value instanceof Date ? value.toISOString() : new Date(`${String(value).replace(" ", "T").replace(/Z$/, "")}Z`).toISOString();
 
 export async function getRecentAlerts(limit = 50): Promise<AlertFeedReadResult> {
   const bounded = Math.min(Math.max(Math.floor(limit), 1), 200);

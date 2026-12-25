@@ -1330,7 +1330,7 @@ export function registerActivationRoutes(app: Express, dependencies: {
         });
         return res.status(400).json({
           approvedToEnable: false,
-          message: "Checklist requirements not met. Approval cannot be granted.",
+          message: "It cannot be approved yet, because a requirement is not met.",
           checklist,
         });
       }
@@ -1846,7 +1846,7 @@ export function registerActivationRoutes(app: Express, dependencies: {
       const existingUser = existingUserRows.rows[0] as any;
       if (existingUser?.id) {
         return res.status(409).json({
-          error: `A user with email ${safeEmail} already exists (id=${existingUser.id}, role=${existingUser.role})`,
+          error: "Someone with this email address already has an account.", message: "Someone with this email address already has an account.",
         });
       }
 
@@ -1995,10 +1995,10 @@ export function registerActivationRoutes(app: Express, dependencies: {
         return res.status(404).json({ error: "User not found" });
       }
       if (targetUser.role !== "agent") {
-        return res.status(400).json({ error: "Resend invite is only available for agent-role users" });
+        return res.status(400).json({ error: "Only people with the agent role get this invitation.", message: "Only people with the agent role get this invitation." });
       }
       if (targetUser.password_hash) {
-        return res.status(409).json({ error: "This rep has already activated their account (password is set). Use the login flow." });
+        return res.status(409).json({ error: "This rep already set a password, so they can sign in. No invitation is needed.", message: "This rep already set a password, so they can sign in. No invitation is needed." });
       }
 
       const { isSmtpConfigured, sendSmtpEmail } = dependencies.invitationMail ?? await import("../services/smtp-email");
@@ -2107,7 +2107,7 @@ export function registerActivationRoutes(app: Express, dependencies: {
         return res.status(400).json({ error: "Rep user does not have role=agent or manager" });
       }
       if (!(repUser as any).agent_id) {
-        return res.status(400).json({ error: "Rep user has no active agent record — provision the rep first" });
+        return res.status(400).json({ error: "This rep has no active agent record. Add a rep account first.", message: "This rep has no active agent record. Add a rep account first." });
       }
       const agentEmail = String((repUser as any).agent_email ?? "");
       if (!agentEmail) {
@@ -2121,14 +2121,14 @@ export function registerActivationRoutes(app: Express, dependencies: {
                  b.record_class
           FROM contacts c
           LEFT JOIN businesses b ON b.id = c.business_id
-          WHERE c.id = ANY(${safeContactIds}::integer[])
+          WHERE c.id = ANY(${sql.param(safeContactIds)}::integer[])
         `),
         db.execute(sql`
           SELECT ic.candidate_id AS contact_id, COUNT(*) AS cnt
           FROM contact_identity_candidates ic
           JOIN contact_identity_decisions d ON d.candidate_id = ic.id
           WHERE ic.candidate_type = 'contact'
-            AND ic.candidate_id = ANY(${safeContactIds}::integer[])
+            AND ic.candidate_id = ANY(${sql.param(safeContactIds)}::integer[])
             AND d.decision IN ('defer','supersede')
           GROUP BY ic.candidate_id
         `),
@@ -2138,7 +2138,7 @@ export function registerActivationRoutes(app: Express, dependencies: {
         queries.push(db.execute(sql`
           SELECT id, record_class, latitude, longitude, street_address, do_not_visit, canonical_name
           FROM businesses
-          WHERE id = ANY(${safeLocationIds}::integer[])
+          WHERE id = ANY(${sql.param(safeLocationIds)}::integer[])
         `));
       }
       const [contactRows, identityRows, remediationRows, locRows] = await Promise.all(queries);
@@ -2185,7 +2185,7 @@ export function registerActivationRoutes(app: Express, dependencies: {
 
       if (blocked.length > 0 && accepted.length === 0) {
         return res.status(400).json({
-          error: "All contacts failed eligibility gates — no assignment made",
+          error: "None of these contacts can be given to the rep. They may be test records, or not confirmed businesses yet.", message: "None of these contacts can be given to the rep. They may be test records, or not confirmed businesses yet.",
           blocked,
           accepted: [],
         });
@@ -2198,7 +2198,7 @@ export function registerActivationRoutes(app: Express, dependencies: {
         if (accepted.length > 0) {
           await tx.execute(sql`
             UPDATE contacts SET assigned_to = ${agentEmail}, updated_at = NOW()
-            WHERE id = ANY(${accepted}::integer[])
+            WHERE id = ANY(${sql.param(accepted)}::integer[])
           `);
         }
         await tx.insert(auditLogs).values({
