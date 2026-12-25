@@ -170,7 +170,7 @@ const OPERATOR_NAV_GROUPS: OperatorNavGroup[] = [
     items: [
       { value: "ai-health", label: "AI health", icon: ShieldCheck },
       { value: "ai-activity", label: "AI activity", icon: Activity },
-      { value: "ai-learning-center", label: "AI suggestions to approve", icon: Sparkles },
+      { value: "ai-learning-center", label: "How the AI is doing", icon: Sparkles },
       { value: "low-confidence", label: "Replies AI was unsure about", icon: Eye },
       { value: "subject-audit", label: "Email subject lines", icon: Mail },
       { value: "content-organic", label: "Website content", icon: BarChart3 },

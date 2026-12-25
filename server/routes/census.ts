@@ -108,7 +108,7 @@ export function registerCensusRoutes(app: Express): void {
       // unique_violation (23505) from the partial index = another run is active
       if (err.code === "23505" || err.message?.includes("already in progress")) {
         return res.status(409).json({
-          error: "A census run is already in progress. Pause or wait for it to complete.",
+          error: "A census run is already in progress. Pause or wait for it to complete.", message: "A check is already running. Wait for it to finish, or stop it.",
         });
       }
       serverError(res, err, "census start run");
@@ -177,7 +177,7 @@ export function registerCensusRoutes(app: Express): void {
         [runId],
       );
       if (r.rows.length === 0) {
-        return res.status(409).json({ error: "Run is not currently running" });
+        return res.status(409).json({ error: "Run is not currently running", message: "This one is not running any more." });
       }
       res.json({ runId, status: "paused" });
     } catch (err) {
@@ -195,7 +195,7 @@ export function registerCensusRoutes(app: Express): void {
       const ok = await resumeRun(runId);
       if (!ok) {
         return res.status(409).json({
-          error: "Run is not currently paused, or another census run is already active.",
+          error: "Run is not currently paused, or another census run is already active.", message: "This check is not paused, or another one is running.",
         });
       }
       res.json({ runId, status: "running" });
@@ -203,7 +203,7 @@ export function registerCensusRoutes(app: Express): void {
       // unique_violation = another active run blocked the status upgrade
       if (err.code === "23505") {
         return res.status(409).json({
-          error: "Another census run is already in progress.",
+          error: "Another census run is already in progress.", message: "Another check is already running.",
         });
       }
       serverError(res, err, "census resume run");
@@ -225,7 +225,7 @@ export function registerCensusRoutes(app: Express): void {
         [runId],
       );
       if (r.rows.length === 0) {
-        return res.status(409).json({ error: "Run is not in a cancellable state" });
+        return res.status(409).json({ error: "Run is not in a cancellable state", message: "This one has already finished or was stopped." });
       }
       res.json({ runId, status: "cancelled" });
     } catch (err) {
@@ -262,7 +262,7 @@ export function registerCensusRoutes(app: Express): void {
           return res.status(409).json({ error: `Run is not in 'running' status (current: '${row.status}')` });
         }
         return res.status(409).json({
-          error: "Run was updated within the last 5 minutes — the worker may still be active. Wait for it to go silent before force-cancelling.",
+          error: "Run was updated within the last 5 minutes — the worker may still be active. Wait for it to go silent before force-cancelling.", message: "It moved in the last 5 minutes, so it is still working. Wait a little and try again.",
         });
       }
 

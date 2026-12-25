@@ -53,11 +53,11 @@ export function RecordClassReviewPanel() {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5 text-sm">
-        {query.isLoading && <p className="text-muted-foreground">Loading review cohorts</p>}
+        {query.isLoading && <p className="text-muted-foreground">Reading the list…</p>}
         {query.isError && (
           <div role="alert" className="space-y-2">
-            <p>Review cohorts could not be loaded, so no counts are shown.</p>
-            <Button variant="outline" size="sm" onClick={() => void query.refetch()}>Retry</Button>
+            <p>We could not read this list, so no counts are shown. Try again.</p>
+            <Button variant="outline" className="min-h-11" onClick={() => void query.refetch()}>Try again</Button>
           </div>
         )}
         {data && (

@@ -318,7 +318,7 @@ try {
   await browser.navigate(
     "/dashboard/reporting?tab=outreach-analytics&outreachView=ab-testing",
   );
-  await browser.waitFor(/No experiments yet/);
+  await browser.waitFor(/No test yet/);
   const count = browser.requests.length;
   await browser.click('[data-testid="button-refresh-ab"]');
   await new Promise((r) => setTimeout(r, 500));
@@ -332,9 +332,9 @@ try {
 
   browser.failRead("/api/admin/cro07/experiments", { exact: true });
   await browser.click('[data-testid="button-refresh-ab"]');
-  await browser.waitFor(/Experiments could not be loaded/);
+  await browser.waitFor(/We could not read the tests/);
   ok(
-    !(await browser.text()).includes("No experiments yet"),
+    !(await browser.text()).includes("No test yet"),
     "failed A/B read is not rendered as no experiments",
   );
   browser.failRead(null);
