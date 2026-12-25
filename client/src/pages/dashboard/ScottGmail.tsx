@@ -3,7 +3,7 @@ import {InboxPanes,inboxPage,inboxTools,RecordSheet} from '@/components/communic
 import {MailList,MessageHeading,messageText,MessageToolbar,NothingOpen,useReplyFocus} from '@/components/communications/MailParts';
 import {mailPreview,mailSender,mailSubject,splitQuoted} from '@/lib/mail-format';
 import {ConversationFilterBar,NativeMessageRecordContext,useNativeMailboxWorkFilters} from '@/components/communications/NativeMailboxWorkFilters';
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { ArrowUpRight, Paperclip, RefreshCw, Reply, Send } from "lucide-react";
 import { Link } from "wouter";
@@ -36,9 +36,13 @@ function MessageText({body}: {body:string}) {
   })}</>;
 }
 
+// Replies typed but not sent, by message. Opening another message and coming back keeps them.
+const keptReplies = new Map<string, string>();
+
 function GmailMessage({ id, close }: { id: string; close: () => void }) {
-  const [draft, setDraft] = useState("");
-  const [composing, setComposing] = useState(false);
+  const [draft, setDraft] = useState(() => keptReplies.get(id) ?? "");
+  const [composing, setComposing] = useState(() => keptReplies.has(id));
+  useEffect(() => { if (draft.trim()) keptReplies.set(id, draft); else keptReplies.delete(id); }, [id, draft]);
   const [sent, setSent] = useState(false);
   const [requestId, setRequestId] = useState<string>();
   const endpoint = SCOTT_GMAIL_PATH + "/" + encodeURIComponent(id);

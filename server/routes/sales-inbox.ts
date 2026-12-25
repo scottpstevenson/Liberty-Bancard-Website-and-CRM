@@ -54,7 +54,7 @@ function htmlText(body: string) {
 }
 
 function fail(res: Response, error: unknown, fallback: string) {
-  if (error instanceof SalesInboxError) return res.status(error.status).json({ message: error.message });
+  if (error instanceof SalesInboxError) return res.status(error.status).json({ message: error.message, ...(error.code ? { code: error.code } : {}) });
   console.warn("[Sales inbox] Request unavailable", error instanceof Error ? error.name : "UnknownError");
   return res.status(503).json({ message: fallback });
 }

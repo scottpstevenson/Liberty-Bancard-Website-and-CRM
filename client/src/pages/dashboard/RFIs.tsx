@@ -14,6 +14,7 @@ import { useToast } from "@/hooks/use-toast";
 import { invalidateWorkFacts } from "@/hooks/use-work-commands";
 import { c4WorkspaceSelection, rfiUrl, rfiViews } from "@/lib/crm-destination-state";
 import { requestProblem } from "@/lib/request-problem";
+import { workDueDateChange, workDueDay } from "@/lib/work-due-date";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -39,10 +40,12 @@ const statusColors: Record<string, string> = {
   Responded: "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200",
   Closed: "bg-muted text-muted-foreground",
 };
-const emptyRfi = { subject: "", description: "", category: "General", priority: "Normal", assignedTo: "", requestedBy: "", contactId: "" };
+/** Stored statuses keep their names; people read them in sentence case. */
+const statusLabel = (status: string | null) => status ? status[0] + status.slice(1).toLowerCase() : "Open";
+const emptyRfi = { subject: "", description: "", category: "General", priority: "Normal", assignedTo: "", requestedBy: "", contactId: "", dueDate: "" };
 const priorities = ["Low", "Normal", "High", "Urgent"];
-type Draft = { status: string; assignedTo: string; response: string };
-const draftOf = (rfi: Rfi): Draft => ({ status: rfi.status ?? "Open", assignedTo: rfi.assignedTo ?? "", response: rfi.response ?? "" });
+type Draft = { status: string; dueDate: string; assignedTo: string; response: string };
+const draftOf = (rfi: Rfi): Draft => ({ status: rfi.status ?? "Open", dueDate: workDueDay(rfi.dueDate ? String(rfi.dueDate) : null), assignedTo: rfi.assignedTo ?? "", response: rfi.response ?? "" });
 
 export default function RFIs() {
   const { toast } = useToast();
@@ -84,7 +87,7 @@ export default function RFIs() {
   });
   const submit = () => create.mutate({
     subject: form.subject.trim(), description: form.description.trim() || undefined, category: form.category, priority: form.priority,
-    assignedTo: form.assignedTo || undefined, requestedBy: form.requestedBy.trim() || undefined, contactId: form.contactId ? Number(form.contactId) : undefined,
+    assignedTo: form.assignedTo || undefined, requestedBy: form.requestedBy.trim() || undefined, contactId: form.contactId ? Number(form.contactId) : undefined, ...workDueDateChange(form.dueDate),
   });
   const update = useMutation({
     mutationFn: ({ row, body }: { row: Rfi; body: Record<string, unknown> }) => commands.execute(body, row),
@@ -100,6 +103,7 @@ export default function RFIs() {
     const before = draftOf(rfi), answered = draft.response.trim() !== before.response.trim();
     if (draft.status !== before.status) changes.status = draft.status;
     if (draft.assignedTo.trim().toLowerCase() !== before.assignedTo.trim().toLowerCase()) changes.assignedTo = draft.assignedTo || null;
+    Object.assign(changes, workDueDateChange(draft.dueDate, rfi.dueDate ? String(rfi.dueDate) : null));
     // Recording an answer marks the RFI as responded, unless another status was chosen.
     if (answered) { changes.response = draft.response.trim() || null; if (draft.response.trim() && !changes.status && !["Responded", "Closed"].includes(before.status)) changes.status = "Responded"; }
   }
@@ -112,9 +116,10 @@ export default function RFIs() {
     { label: "Open RFI", allowed: true, onSelect: () => open(row) },
     ...(row.status === "Open" ? [{ label: "Start work", allowed: true, pending: update.isPending, onSelect: () => update.mutate({ row, body: { status: "In Progress" } }) }] : []),
     ...(row.status === "Responded" ? [{ label: "Close RFI", allowed: true, pending: update.isPending, onSelect: () => update.mutate({ row, body: { status: "Closed" } }) }] : []),
+    ...(row.status === "Closed" ? [{ label: "Reopen RFI", allowed: true, pending: update.isPending, onSelect: () => update.mutate({ row, body: { status: "Open" } }) }] : []),
     { label: "Delete to Trash", allowed: true, destructive: true, onSelect: () => { if (selected.id !== null) close(); setTrash({ rfi: row, nonce: Date.now() }); } },
   ];
-  const statusBadge = (row: Rfi) => <Badge className={`whitespace-nowrap ${statusColors[row.status || "Open"] ?? ""}`}>{row.status || "Open"}</Badge>;
+  const statusBadge = (row: Rfi) => <Badge className={`whitespace-nowrap ${statusColors[row.status || "Open"] ?? ""}`}>{statusLabel(row.status)}</Badge>;
   const subject = (row: Rfi) => <button type="button" className="block max-w-full text-left font-medium hover:underline max-md:min-h-11 max-md:break-words md:!min-h-0 md:truncate" title={row.subject} data-testid={`text-rfi-subject-${row.id}`} onClick={e => { e.stopPropagation(); open(row); }}>{row.subject}</button>;
 
   return (
@@ -132,8 +137,8 @@ export default function RFIs() {
       <div className="flex flex-wrap items-center gap-2" role="group" aria-label="RFI filters">
         <Input type="search" aria-label="Search RFIs" placeholder="Search RFIs" className="min-h-11 w-full text-base sm:w-52 sm:text-sm" value={term} maxLength={180} onChange={e => setTerm(e.target.value)} />
         {mobile ? <select aria-label="RFI status" className={directorySelectClass + " min-w-0 flex-1"} value={filterStatus} onChange={e => setFilterStatus(e.target.value as typeof rfiViews[number])}>
-          <option value="all">All{count("all")}</option>{RFI_STATUSES.map(status => <option key={status} value={status}>{status}{count(status)}</option>)}
-        </select> : (["all", ...RFI_STATUSES] as const).map(status => <Button key={status} variant={filterStatus === status ? "default" : "outline"} aria-pressed={filterStatus === status} className="min-h-11" onClick={() => setFilterStatus(status)} data-testid={`button-filter-${status.toLowerCase().replace(/\s+/g, "-")}`}>{status === "all" ? "All" : status}{count(status)}</Button>)}
+          <option value="all">All{count("all")}</option>{RFI_STATUSES.map(status => <option key={status} value={status}>{statusLabel(status)}{count(status)}</option>)}
+        </select> : (["all", ...RFI_STATUSES] as const).map(status => <Button key={status} variant={filterStatus === status ? "default" : "outline"} aria-pressed={filterStatus === status} className="min-h-11" onClick={() => setFilterStatus(status)} data-testid={`button-filter-${status.toLowerCase().replace(/\s+/g, "-")}`}>{status === "all" ? "All" : statusLabel(status)}{count(status)}</Button>)}
         <Button className="min-h-11 gap-2 sm:ml-auto" disabled={!available} onClick={() => setCreateOpen(true)} data-testid="button-create-rfi"><Plus className="h-4 w-4" aria-hidden="true" />New RFI</Button>
       </div>
 
@@ -178,12 +183,13 @@ export default function RFIs() {
             <CrmActionMenu label="RFI actions" actions={actionsFor(rfi).slice(1).map(action => dirty ? { ...action, allowed: false, reason: "Save or cancel your changes first." } : action)} />
           </div>
           <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
-            {([["Priority", rfi.priority || "Normal"], ["Category", rfi.category || "Not recorded"], ["Due", formatBusinessDate(rfi.dueDate, "No due date")], ["Requested by", rfi.requestedBy || "Not recorded"], ["Created", formatBusinessDate(rfi.createdAt)],
+            {([["Priority", rfi.priority || "Normal"], ["Category", rfi.category || "Not recorded"], ["Requested by", rfi.requestedBy || "Not recorded"], ["Created", formatBusinessDate(rfi.createdAt)],
               ["Linked contact", rfi.contactId ? <Link className="underline underline-offset-4" href={`/dashboard/contacts/${rfi.contactId}`}>View contact</Link> : "None"]] as const).map(([label, value]) => <div key={label} className="min-w-0"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="break-words">{value}</dd></div>)}
           </dl>
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="min-w-0 space-y-1.5"><Label htmlFor="rfi-status">Status</Label><select id="rfi-status" className={directorySelectClass + " block w-full"} disabled={update.isPending} value={draft.status} onChange={e => setDraft({ ...draft, status: e.target.value })}>{!(RFI_STATUSES as readonly string[]).includes(draft.status) && <option>{draft.status}</option>}{RFI_STATUSES.map(status => <option key={status}>{status}</option>)}</select></div>
+            <div className="min-w-0 space-y-1.5"><Label htmlFor="rfi-status">Status</Label><select id="rfi-status" className={directorySelectClass + " block w-full"} disabled={update.isPending} value={draft.status} onChange={e => setDraft({ ...draft, status: e.target.value })}>{!(RFI_STATUSES as readonly string[]).includes(draft.status) && <option>{draft.status}</option>}{RFI_STATUSES.map(status => <option key={status} value={status}>{statusLabel(status)}</option>)}</select></div>
             <StaffPicker value={draft.assignedTo} onChange={assignedTo => setDraft({ ...draft, assignedTo })} contactId={rfi.contactId} dealId={rfi.dealId} disabled={update.isPending} testId="select-rfi-assignee" />
+            <div className="min-w-0 space-y-1.5"><Label htmlFor="rfi-due">Due date</Label><Input id="rfi-due" type="date" className="min-h-11 text-base sm:text-sm" disabled={update.isPending} value={draft.dueDate} onChange={e => setDraft({ ...draft, dueDate: e.target.value })} data-testid="input-rfi-due" /></div>
           </div>
           <div className="space-y-1.5"><Label htmlFor="rfi-response">Answer</Label><Textarea id="rfi-response" rows={5} disabled={update.isPending} value={draft.response} onChange={e => setDraft({ ...draft, response: e.target.value })} data-testid="input-rfi-response" />
             <p className="text-xs text-muted-foreground">Saving an answer marks this RFI as responded. Nothing is emailed.</p></div>
@@ -202,6 +208,7 @@ export default function RFIs() {
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5"><Label htmlFor="new-rfi-category">Category</Label><select id="new-rfi-category" className={directorySelectClass + " block w-full"} value={form.category} onChange={e => setForm(prev => ({ ...prev, category: e.target.value }))} data-testid="select-rfi-category">{RFI_CATEGORIES.map(value => <option key={value}>{value}</option>)}</select></div>
               <div className="space-y-1.5"><Label htmlFor="new-rfi-priority">Priority</Label><select id="new-rfi-priority" className={directorySelectClass + " block w-full"} value={form.priority} onChange={e => setForm(prev => ({ ...prev, priority: e.target.value }))} data-testid="select-rfi-priority">{priorities.map(value => <option key={value}>{value}</option>)}</select></div>
+              <div className="space-y-1.5"><Label htmlFor="new-rfi-due">Due date (optional)</Label><Input id="new-rfi-due" type="date" className="min-h-11 text-base sm:text-sm" value={form.dueDate} onChange={e => setForm(prev => ({ ...prev, dueDate: e.target.value }))} data-testid="input-new-rfi-due" /></div>
             </div>
             <div className="space-y-1.5"><Label htmlFor="new-rfi-requester">Who is asking? (optional)</Label><Input id="new-rfi-requester" maxLength={180} className="min-h-11 text-base sm:text-sm" value={form.requestedBy} onChange={e => setForm(prev => ({ ...prev, requestedBy: e.target.value }))} data-testid="input-rfi-requested-by" /></div>
             {createProblem && <p role="alert" className="text-sm text-destructive">{createProblem}</p>}

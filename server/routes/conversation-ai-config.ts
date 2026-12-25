@@ -254,6 +254,8 @@ export function registerConversationAiConfigRoutes(app: Express) {
   });
 
   // ─── Handoff Rules ─────────────────────────────────────────────────────────
+  // The phrase is matched as an expression, so one that cannot be read is refused before it is saved.
+  const rulePattern = z.string().min(1).max(500).refine(value => { try { new RegExp(value, "i"); return true; } catch { return false; } }, { message: "That phrase cannot be read. Check for an unclosed bracket or a stray symbol." });
   app.get("/api/handoff-rules", isDashboardUser, async (_req, res) => {
     try {
       const rows = await db.select().from(handoffRules).orderBy(handoffRules.type, handoffRules.id);
@@ -266,7 +268,7 @@ export function registerConversationAiConfigRoutes(app: Express) {
   app.post("/api/handoff-rules", requireRole("admin", "manager"), async (req, res) => {
     try {
       const schema = z.object({
-        pattern: z.string().min(1),
+        pattern: rulePattern,
         type: z.enum(["explicit", "angry", "complex_pricing", "low_confidence"]),
         description: z.string().optional(),
         active: z.boolean().optional(),
@@ -275,7 +277,7 @@ export function registerConversationAiConfigRoutes(app: Express) {
       const [row] = await db.insert(handoffRules).values(data).returning();
       res.status(201).json(row);
     } catch (err: any) {
-      if (err.name === "ZodError") return res.status(400).json({ message: "Validation error", errors: err.errors });
+      if (err.name === "ZodError") return res.status(400).json({ message: err.issues?.[0]?.message ?? "Check the rule and try again.", errors: err.issues });
       serverError(res, err);
     }
   });
@@ -283,7 +285,7 @@ export function registerConversationAiConfigRoutes(app: Express) {
   app.patch("/api/handoff-rules/:id", requireRole("admin", "manager"), async (req, res) => {
     try {
       const schema = z.object({
-        pattern: z.string().min(1).optional(),
+        pattern: rulePattern.optional(),
         type: z.enum(["explicit", "angry", "complex_pricing", "low_confidence"]).optional(),
         description: z.string().optional(),
         active: z.boolean().optional(),
@@ -293,7 +295,7 @@ export function registerConversationAiConfigRoutes(app: Express) {
       if (!row) return res.status(404).json({ message: "Not found" });
       res.json(row);
     } catch (err: any) {
-      if (err.name === "ZodError") return res.status(400).json({ message: "Validation error", errors: err.errors });
+      if (err.name === "ZodError") return res.status(400).json({ message: err.issues?.[0]?.message ?? "Check the rule and try again.", errors: err.issues });
       serverError(res, err);
     }
   });
@@ -372,7 +374,8 @@ export function registerConversationAiConfigRoutes(app: Express) {
       const contact = await storage.getContact(contactId);
       if (!contact) return res.status(404).json({ message: "Contact not found" });
 
-      if (contact.ghlContactId && isSdrGhlConfigured()) {
+      const botStopped = !!contact.ghlContactId && isSdrGhlConfigured();
+      if (contact.ghlContactId && botStopped) {
         if (!(await requireGhlRouteMutationAllowed(res))) return;
         await addTag({ contactId: contact.ghlContactId, tags: ["LB-HUMAN-HANDOFF", "LB-CHAT-HANDOFF"] });
         await updateCustomFields(contact.ghlContactId, { lb_owner_type: "human", lb_last_ai_outcome: "human_takeover_dashboard" });
@@ -388,7 +391,7 @@ export function registerConversationAiConfigRoutes(app: Express) {
         details: { contactId, takenOverAt: new Date().toISOString() },
       });
 
-      res.json({ ok: true });
+      res.json({ ok: true, botStopped });
     } catch (err: any) {
       serverError(res, err);
     }

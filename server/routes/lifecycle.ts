@@ -156,7 +156,9 @@ export function registerLifecycleRoutes(app: Express) {
     try {
       const dealId = req.query.dealId ? (parseId(req.query.dealId as string) ?? undefined) : undefined;
       const requests = await storage.getReviewRequests(dealId);
-      res.json(requests);
+      const contactIds = [...new Set(requests.flatMap(r => (r.contactId ? [r.contactId] : [])))];
+      const people = new Map((contactIds.length ? await storage.getContactsByIds(contactIds) : []).map(c => [c.id, [c.firstName, c.lastName].filter(Boolean).join(" ") || c.email || null]));
+      res.json(requests.map(r => ({ ...r, contactName: r.contactId ? people.get(r.contactId) ?? null : null })));
     } catch (err: any) {
       serverError(res, err);
     }
@@ -189,14 +191,22 @@ export function registerLifecycleRoutes(app: Express) {
     }
   });
 
+  // JSON carries dates as text; the columns need real dates.
+  const reviewRequestChange = z.object({
+    status: z.enum(["pending", "sent", "responded"]).optional(),
+    sentAt: z.coerce.date().nullable().optional(), respondedAt: z.coerce.date().nullable().optional(),
+    rating: z.number().int().min(1).max(5).nullable().optional(), reviewText: z.string().trim().max(5000).nullable().optional(),
+    platform: z.string().max(60).nullable().optional(), reviewUrl: z.string().max(2000).nullable().optional(),
+  }).refine(change => Object.keys(change).length > 0, { message: "Choose what to change." });
   app.patch("/api/review-requests/:id", isDashboardUser, requireRole("admin", "manager"), async (req, res) => {
     try {
       const rrId = parseId(req.params.id);
       if (rrId === null) return res.status(404).json({ message: "Not found" });
-      const updated = await storage.updateReviewRequest(rrId, req.body);
+      const updated = await storage.updateReviewRequest(rrId, reviewRequestChange.parse(req.body));
       if (!updated) return res.status(404).json({ message: "Not found" });
       res.json(updated);
     } catch (err: any) {
+      if (err instanceof z.ZodError) return res.status(400).json({ message: err.issues[0].message });
       serverError(res, err);
     }
   });

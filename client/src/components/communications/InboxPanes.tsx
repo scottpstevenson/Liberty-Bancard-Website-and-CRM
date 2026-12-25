@@ -22,16 +22,34 @@ function useCoverRest(container:React.RefObject<HTMLElement>,covering:boolean){
   return()=>held.forEach(other=>other.removeAttribute('inert'));
  },[container,covering]);
 }
+/** Where one pane shows at a time, opening a message moves the keyboard and screen reader to it, and going back returns them to its row. */
+function usePaneFocus(container:React.RefObject<HTMLElement>,open:boolean){
+ const single=useRef(false),row=useRef<HTMLElement|null>(null);
+ useEffect(()=>{
+  const list=container.current?.querySelector<HTMLElement>('.crm-inbox-list'),reader=container.current?.querySelector<HTMLElement>('.crm-inbox-thread');
+  if(!list||!reader)return;
+  if(open){
+   row.current=list.querySelector<HTMLElement>('[aria-current="true"]');
+   single.current=getComputedStyle(list).display==='none';
+   if(single.current)reader.focus({preventScroll:true});
+   return;
+  }
+  if(!single.current)return;
+  single.current=false;
+  if(document.activeElement&&document.activeElement!==document.body&&!reader.contains(document.activeElement))return;
+  if(row.current?.isConnected)row.current.focus();else list.focus({preventScroll:true});
+ },[container,open]);
+}
 /** Full-height list, open message and linked record. Below 960 px of room one pane shows at a time; below 1080 px the record
  * opens from RecordSheet in the message toolbar instead. */
 export function InboxPanes({open,list,reader,record}:{open:boolean;list:ReactNode;reader:ReactNode;record?:ReactNode}){
  const container=useRef<HTMLDivElement>(null),phone=useIsMobile();
- useCoverRest(container,open&&phone);
+ useCoverRest(container,open&&phone);usePaneFocus(container,open);
  const pane='flex min-h-0 min-w-0 flex-col overflow-hidden max-md:!rounded-none max-md:!border-0 max-md:!shadow-none';
  return <div ref={container} className={cn('crm-inbox-container min-h-0 min-w-0 flex-1',!open&&'max-md:-mx-3 max-md:!w-[calc(100%+1.5rem)] max-md:!max-w-none max-md:border-t')}>
   <div className={cn('crm-inbox-layout !gap-3 [grid-template-rows:minmax(0,1fr)]',open&&record?'[@container_(min-width:1080px)]:!grid-cols-[22rem_minmax(0,1fr)_17rem]':'[@container_(min-width:961px)]:!grid-cols-[22rem_minmax(0,1fr)]')}>
-   <Card className={cn('crm-inbox-list !w-full !flex-auto',pane,open&&'crm-inbox-list-selected')} data-testid="card-item-list">{list}</Card>
-   <Card className={cn('crm-inbox-thread',pane,!open&&'crm-inbox-thread-unselected')} data-testid="card-thread-panel">{reader}</Card>
+   <Card className={cn('crm-inbox-list !w-full !flex-auto focus:outline-none',pane,open&&'crm-inbox-list-selected')} data-testid="card-item-list" tabIndex={-1}>{list}</Card>
+   <Card className={cn('crm-inbox-thread focus:outline-none',pane,!open&&'crm-inbox-thread-unselected')} data-testid="card-thread-panel" tabIndex={-1} role="region" aria-label="Open message">{reader}</Card>
    {open&&!!record&&<Card className="relative hidden min-h-0 overflow-y-auto p-4 [@container_(min-width:1080px)]:block" data-testid="card-record-panel">{record}</Card>}
   </div></div>;
 }
