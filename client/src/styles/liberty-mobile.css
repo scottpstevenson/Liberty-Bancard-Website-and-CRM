@@ -222,9 +222,6 @@
   #liberty-main > .crm-page:is(.p-4,.p-5,.p-6,.p-8) { padding:8px var(--crm-gutter) 0 }
 
   /* Home priorities: title first, urgency under it, so neither is squeezed. */
-  .liberty-overview .home-priorities td:first-child a { display:grid; grid-template-columns:16px minmax(0,1fr); gap:0 10px; align-items:start }
-  .liberty-overview .home-priorities td:first-child a > svg { margin-top:2px }
-  .liberty-overview .home-priorities td:first-child a > small { grid-column:2; margin:0; padding:0; font-weight:400; color:hsl(var(--muted-foreground)) }
 
   /* The label sits beside the box, with the full 44px still tappable. */
   .crm-theme main [role=checkbox] { flex:none; width:44px; margin:-8px -12px -8px -14px }
@@ -261,11 +258,17 @@
 /* ---- Shared fixes, December 2026 ---- */
 /* The accent is a strong blue. A row that only changes its background on hover keeps dark text, so it gets the quiet tint. */
 :is(.crm-theme,.crm-portal) [class~="hover:bg-accent"]:not([class*="hover:text-accent-foreground"],[class~="bg-accent"]):hover { background-color:hsl(var(--muted)) }
+/* A task on Home: its name, then its priority underneath, at every width. */
+.liberty-overview .home-priorities td:first-child a { display:grid; grid-template-columns:16px minmax(0,1fr); gap:0 10px; align-items:start; align-content:center }
+.liberty-overview .home-priorities td:first-child a > svg { margin-top:2px }
+.liberty-overview .home-priorities td:first-child a > small { grid-column:2; margin:0; padding:0; font-size:12px; font-weight:400; color:hsl(var(--muted-foreground)) }
 /* The New button: the plus and the word are two things. */
 .liberty-top .liberty-create summary { gap:6px }
 @media(max-width:1023px) {
   /* "Show more" lines are controls: a full-height row, with the words in the middle. */
   .crm-theme main summary { min-height:44px; align-content:center }
+  .liberty-overview header a { min-height:44px; margin-block:-10px }
+  .liberty-unmeasured a { display:inline-flex; align-items:center; min-height:44px }
 }
 /* Pages outside the CRM frame (sign-in, field app, not found) use the same quiet card and button edges as the CRM.
    Without these the shared card and button classes fall back to the text colour and draw a black outline. */

@@ -14,6 +14,7 @@ import { useOutboundPauseObservation } from "@/hooks/use-outbound-pause-observat
 import { WebsiteRequestsSummary } from "@/components/dashboard/WebsiteRequestsSummary";
 import { ListChecks, AlarmClock, ChartNoAxesCombined, UserRoundPlus, Headphones, UsersRound, Wallet } from "lucide-react";
 import { PriorityWorkspace, DepartmentHome } from "@/components/crm/DepartmentHome";
+import { writtenPauseReason } from "@/lib/pause-reason";
 import { TodayWorkQueue } from "@/components/dashboard/TodayWorkQueue";
 import { Link,useSearch } from "wouter";
 import { OPEN_SALES_LEAD_STAGES } from "@shared/schema";
@@ -25,7 +26,7 @@ import {
   Users, Ticket, TrendingUp, CheckCircle, AlertTriangle, Clock,
   Target, ArrowUpRight, ArrowDownRight, Loader2, Brain, Sparkles,
   RefreshCw, DollarSign, Banknote, CalendarDays, BarChart3, Globe,
-  Mail, Flame, Thermometer, Snowflake, Ban, PauseCircle, Activity,
+  Mail, Flame, Thermometer, Snowflake, Ban, Activity,
   MessageSquare, Upload, Wifi, WifiOff, Sunrise, Inbox, Star, Trophy, X,
 } from "lucide-react";
 import type { Contact, Deal } from "@shared/schema";
@@ -89,7 +90,7 @@ function DailyBriefing({ userId }: { userId: string }) {
     return (
       <Alert variant="destructive" data-testid="card-daily-briefing-error">
         <AlertTriangle className="h-4 w-4" />
-        <AlertDescription>Daily briefing is unavailable. Refresh to try again.</AlertDescription>
+        <AlertDescription>The daily briefing could not be loaded. Refresh to try again.</AlertDescription>
       </Alert>
     );
   }
@@ -102,7 +103,7 @@ function DailyBriefing({ userId }: { userId: string }) {
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-2 mb-3">
           <Sunrise className="w-4 h-4 text-sky-500 shrink-0" />
-          <span className="text-sm font-semibold text-sky-800 dark:text-sky-200">Today's Briefing</span>
+          <span className="text-sm font-semibold text-sky-800 dark:text-sky-200">Today's briefing</span>
         </div>
         <div className="flex items-center gap-1.5">
           <Button
@@ -129,7 +130,7 @@ function DailyBriefing({ userId }: { userId: string }) {
       </div>
       {Object.values(data.sectionStatus).some((status) => status === "degraded") && (
         <p className="mb-3 text-xs text-amber-700 dark:text-amber-300" data-testid="daily-briefing-degraded">
-          Some briefing sections are temporarily unavailable. No zero or all-clear conclusion is implied.
+          Part of this briefing could not be loaded, so it may be missing something.
         </p>
       )}
       <p className="mb-3 text-xs text-muted-foreground">Updated {new Date(data.generatedAt).toLocaleString()}. Refresh for the latest.</p>
@@ -410,9 +411,9 @@ export default function Overview() {
       <CrmPage className="space-y-6">
         <DepartmentHome role={user?.role??""} />
         <TodayWorkQueue role={user?.role} />
-        <div className="crm-state-panel" role="alert"><span className="crm-state-kicker">Today unavailable</span>
-          <p>The summary could not be refreshed.</p>
-          <Button className="mt-3" variant="outline" onClick={() => void queryClient.invalidateQueries({ queryKey: ["/api/kpi/summary"] })}>Retry summary</Button>
+        <div className="crm-state-panel" role="alert"><span className="crm-state-kicker">Home could not be loaded</span>
+          <p>The counts did not load. Your tasks and other pages still work.</p>
+          <Button className="mt-3" variant="outline" onClick={() => void queryClient.invalidateQueries({ queryKey: ["/api/kpi/summary"] })}>Try again</Button>
         </div>
       </CrmPage>
     );
@@ -478,34 +479,24 @@ export default function Overview() {
           </div>;
         })}
       </ScopedMetricStrip>
-      <PriorityWorkspace role={user?.role??""} />
-      <TodayWorkQueue role={user?.role} />
+      <PriorityWorkspace role={user?.role??""} attention={({ department: open, clear }) =>
+        <TodayWorkQueue role={user?.role} embedded={{ clear, appointments: open !== "Sales" }} />} />
       {/* ── OUTBOUND PAUSED BANNER ── */}
       {outboundSettings?.outboundGlobalPaused && (
-        <Alert
-          variant="destructive"
-          className="border-orange-400 bg-orange-50 dark:bg-orange-950 text-orange-900 dark:text-orange-100"
-          data-testid="banner-outbound-paused"
-        >
-          <PauseCircle className="h-4 w-4 text-orange-600 dark:text-orange-400" />
-          <AlertDescription className="flex items-center justify-between gap-4 flex-wrap">
-            <span data-testid="text-outbound-paused-copy">
-              <strong>Promotional and follow-up delivery is paused.</strong>
-              {outboundSettings.outboundGlobalPausedReason && (
-                <span className="ml-1 opacity-80">{outboundSettings.outboundGlobalPausedReason}</span>
-              )}{" "}
-              No marketing email, SMS, sequences or campaigns will go out until it is re-enabled. Request receipts that an
-              administrator has authorized may still be sent to the person who submitted a request; they are separate from this pause.
-            </span>
-            <Link
-              href="/dashboard/activation"
-              className="underline underline-offset-2 font-semibold text-orange-800 dark:text-orange-200 hover:opacity-80 whitespace-nowrap shrink-0"
-              data-testid="link-outbound-paused-go-live"
-            >
-              Go-Live Controls →
-            </Link>
-          </AlertDescription>
-        </Alert>
+        <div role="status" data-testid="banner-outbound-paused"
+          className="flex flex-wrap items-center gap-x-4 rounded-lg border border-orange-400 bg-orange-50 px-4 py-2 text-sm text-orange-900 dark:bg-orange-950 dark:text-orange-100">
+          <p className="min-w-0 flex-1 basis-64 py-1" data-testid="text-outbound-paused-copy">
+            <strong>Marketing and follow-up messages are paused.</strong> Nothing goes out until an admin turns them back on.
+            {writtenPauseReason(outboundSettings.outboundGlobalPausedReason) && <> Reason given: {writtenPauseReason(outboundSettings.outboundGlobalPausedReason)}</>}
+          </p>
+          <Link
+            href="/dashboard/activation"
+            className="inline-flex min-h-11 items-center font-semibold text-orange-800 underline underline-offset-2 hover:opacity-80 dark:text-orange-200"
+            data-testid="link-outbound-paused-go-live"
+          >
+            Open sending controls
+          </Link>
+        </div>
       )}
 
       <details className="liberty-home-secondary rounded-lg border bg-card" data-testid="home-performance-details">
@@ -518,7 +509,7 @@ export default function Overview() {
       {user?.id && (
         <details className="rounded-lg border bg-card" data-testid="section-daily-briefing-disclosure">
           <summary className="flex min-h-11 cursor-pointer items-center px-4 text-sm font-semibold">
-            Daily briefing: a dated summary, not live counts
+            Daily briefing
           </summary>
           <div className="p-3 pt-0"><DailyBriefing userId={String(user.id)} /></div>
         </details>
@@ -531,12 +522,12 @@ export default function Overview() {
         <p role="status" data-testid="today-digest-pause-reason">{pause.reason}</p>
       </div>
       <details data-testid="section-ai-copilot-details">
-        <summary className="min-h-11 cursor-pointer text-sm font-medium">AI copilot and digest settings</summary>
+        <summary className="min-h-11 cursor-pointer text-sm font-medium">AI summary and weekly email</summary>
       <Card className="bg-primary/5 dark:bg-primary/10" data-testid="card-ai-copilot">
         <CardHeader className="flex flex-row items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-2">
             <Brain className="w-5 h-5 text-primary" />
-            <CardTitle className="text-base">AI Operations Copilot</CardTitle>
+            <CardTitle className="text-base">AI summary</CardTitle>
           </div>
           <div className="flex items-center gap-2">
             <Button
@@ -547,7 +538,7 @@ export default function Overview() {
               data-testid="button-send-digest"
             >
               {digestSending ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Mail className="w-4 h-4 mr-2" />}
-              Weekly Digest
+              Send weekly summary
             </Button>
             {insights ? (
               <Button
@@ -568,7 +559,7 @@ export default function Overview() {
                 data-testid="button-get-insights"
               >
                 {insightsMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Sparkles className="w-4 h-4 mr-2" />}
-                Get AI Insights
+                Get AI summary
               </Button>
             )}
           </div>
@@ -577,7 +568,7 @@ export default function Overview() {
           {insightsMutation.isPending && !insights && (
             <div className="flex items-center gap-2 text-muted-foreground py-4">
               <Loader2 className="w-4 h-4 animate-spin" />
-              <span>Analyzing your operations data...</span>
+              <span>Writing the summary…</span>
             </div>
           )}
           {insights && (
@@ -594,17 +585,17 @@ export default function Overview() {
           )}
           {digestResult && !insights && (
             <div className="text-sm text-muted-foreground">
-              Digest generated: {digestResult.newLeads} leads, {digestResult.closedWon} won this week
+              Weekly summary: {digestResult.newLeads} leads, {digestResult.closedWon} won this week
             </div>
           )}
           {!insights && !insightsMutation.isPending && !digestResult && (
             <p className="text-sm text-muted-foreground">
-              Click "Get AI Insights" to analyze your pipeline, support tickets, and onboarding data.
+              A short written summary of your deals, support tickets and onboarding.
             </p>
           )}
           {insightsMutation.isError && (
             <p className="text-sm text-destructive mt-2">
-              Failed to load insights. Please try again.
+              The summary could not be written. Try again.
             </p>
           )}
         </CardContent>
@@ -615,7 +606,7 @@ export default function Overview() {
       <details data-testid="section-actual-performance">
         <summary className="min-h-11 cursor-pointer text-sm font-medium">Additional performance details</summary>
         <div className="flex items-center gap-3 mb-4">
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Actual Performance</h2>
+          <h2 className="text-sm font-semibold text-muted-foreground">Results so far</h2>
           <div className="flex-1 h-px bg-border" />
         </div>
 
@@ -623,7 +614,7 @@ export default function Overview() {
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
             <Card data-testid="card-kpi-today-leads">
               <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-                <CardTitle className="text-sm font-medium text-muted-foreground">Today's Leads</CardTitle>
+                <CardTitle className="text-sm font-medium text-muted-foreground">New leads today</CardTitle>
                 <CalendarDays className="w-4 h-4 text-primary" />
               </CardHeader>
               <CardContent>
@@ -634,7 +625,7 @@ export default function Overview() {
 
             <Card data-testid="card-kpi-pipeline">
               <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-                <CardTitle className="text-sm font-medium text-muted-foreground">Active Pipeline</CardTitle>
+                <CardTitle className="text-sm font-medium text-muted-foreground">Open sales deals</CardTitle>
                 <TrendingUp className="w-4 h-4 text-primary" />
               </CardHeader>
               <CardContent>
@@ -645,7 +636,7 @@ export default function Overview() {
 
             <Card data-testid="card-kpi-conversion">
               <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-                <CardTitle className="text-sm font-medium text-muted-foreground">Win Rate (30d)</CardTitle>
+                <CardTitle className="text-sm font-medium text-muted-foreground">Win rate, 30 days</CardTitle>
                 <Target className="w-4 h-4 text-green-600" />
               </CardHeader>
               <CardContent>
@@ -656,7 +647,7 @@ export default function Overview() {
 
             <Card data-testid="card-kpi-support">
               <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-                <CardTitle className="text-sm font-medium text-muted-foreground">Open Tickets</CardTitle>
+                <CardTitle className="text-sm font-medium text-muted-foreground">Open tickets</CardTitle>
                 <Ticket className="w-4 h-4 text-orange-500" />
               </CardHeader>
               <CardContent>
@@ -664,10 +655,10 @@ export default function Overview() {
                 {(kpi?.support.breachedSla || 0) > 0 ? (
                   <p className="text-xs text-destructive mt-1 flex items-center gap-1" data-testid="text-sla-breach">
                     <AlertTriangle className="w-3 h-3" />
-                    {kpi?.support.breachedSla} SLA breaches
+                    {kpi?.support.breachedSla} past their due time
                   </p>
                 ) : (
-                  <p className="text-xs text-muted-foreground mt-1" data-testid="text-sla-ok">{kpi?.support.breachedSla==null?"SLA status unavailable":"All within SLA"}</p>
+                  <p className="text-xs text-muted-foreground mt-1" data-testid="text-sla-ok">{kpi?.support.breachedSla==null?"Due times unavailable":"None past their due time"}</p>
                 )}
                 <p className="text-xs text-muted-foreground mt-1" data-testid="text-avg-resolution">
                   Avg resolution: <span className="font-medium">{formatResolutionTime(kpi?.support.avgResolutionHours)}</span>
@@ -677,7 +668,7 @@ export default function Overview() {
 
             <Card data-testid="card-kpi-tasks">
               <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-                <CardTitle className="text-sm font-medium text-muted-foreground">Pending Tasks</CardTitle>
+                <CardTitle className="text-sm font-medium text-muted-foreground">Pending tasks</CardTitle>
                 <Clock className="w-4 h-4 text-muted-foreground" />
               </CardHeader>
               <CardContent>
@@ -703,7 +694,7 @@ export default function Overview() {
               return (
                 <Card data-testid="card-kpi-stale-deals">
                   <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-                    <CardTitle className="text-sm font-medium text-muted-foreground">Stale Deals (30d)</CardTitle>
+                    <CardTitle className="text-sm font-medium text-muted-foreground">No update in 30 days</CardTitle>
                     <AlertTriangle className="w-4 h-4 text-amber-500" />
                   </CardHeader>
                   <CardContent>
@@ -725,7 +716,7 @@ export default function Overview() {
               return (
                 <Card data-testid="card-kpi-follow-ups-today">
                   <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-                    <CardTitle className="text-sm font-medium text-muted-foreground">Follow-ups Today</CardTitle>
+                    <CardTitle className="text-sm font-medium text-muted-foreground">Follow-ups today</CardTitle>
                     <CalendarDays className="w-4 h-4 text-amber-500" />
                   </CardHeader>
                   <CardContent>
@@ -776,7 +767,7 @@ export default function Overview() {
               <CardHeader>
                 <CardTitle className="text-base flex items-center gap-2">
                   <Globe className="w-4 h-4 text-primary" />
-                  Top Lead Sources (30d)
+                  Top lead sources, 30 days
                 </CardTitle>
               </CardHeader>
               <CardContent>
@@ -789,7 +780,7 @@ export default function Overview() {
                         <div key={src.source} className="space-y-1" data-testid={`source-row-${src.source}`}>
                           <div className="flex items-center justify-between text-xs">
                             <Badge variant="secondary" className="text-xs shrink-0">{src.source}</Badge>
-                            <span className="text-muted-foreground">{src.leads} leads · {src.deals} deals · <span className="font-medium text-foreground">{src.conversionRate}% conv.</span></span>
+                            <span className="text-muted-foreground">{src.leads} leads · {src.deals} deals · <span className="font-medium text-foreground">{src.conversionRate}% won</span></span>
                           </div>
                           <div className="h-1.5 w-full bg-muted rounded-full overflow-hidden">
                             <div
@@ -811,23 +802,23 @@ export default function Overview() {
               <CardHeader>
                 <CardTitle className="text-base flex items-center gap-2">
                   <Users className="w-4 h-4 text-primary" />
-                  Contacts & Onboarding
+                  Contacts and onboarding
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="flex items-center justify-between">
-                  <span className="text-sm text-muted-foreground">Total Contacts</span>
+                  <span className="text-sm text-muted-foreground">All contacts</span>
                   <span className="text-lg font-bold" data-testid="text-total-contacts">{kpi?.contacts.total ?? "—"}</span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-sm text-muted-foreground">New (30d)</span>
+                  <span className="text-sm text-muted-foreground">New in 30 days</span>
                   <span className="text-lg font-medium">{kpi?.contacts.new30d ?? "—"}</span>
                 </div>
                 {/* #1063 — New leads in last 24h with no outreach (server-side full-table aggregate) */}
                 {kpi?.contacts && kpi.contacts.noOutreach24h > 0 && (
                   <div className="flex items-center justify-between" data-testid="stat-no-outreach-24h">
                     <Link href="/dashboard/contacts?noOutreach=24h" className="text-sm text-amber-600 dark:text-amber-400 flex items-center gap-1 hover:underline">
-                      <Clock className="w-3 h-3" /> No outreach (24h)
+                      <Clock className="w-3 h-3" /> No contact made in 24 hours
                     </Link>
                     <Link href="/dashboard/contacts?noOutreach=24h" className="text-lg font-medium text-amber-600 dark:text-amber-400 hover:underline" data-testid="text-no-outreach-24h">
                       {kpi.contacts.noOutreach24h}
@@ -837,7 +828,7 @@ export default function Overview() {
                 {/* #673 — Contacts added this week */}
                 {kpi?.contacts && (kpi.contacts as any).new7d != null && (
                   <div className="flex items-center justify-between" data-testid="stat-contacts-this-week">
-                    <span className="text-sm text-muted-foreground">New (7d)</span>
+                    <span className="text-sm text-muted-foreground">New in 7 days</span>
                     <span className="text-lg font-medium">{(kpi.contacts as any).new7d}</span>
                   </div>
                 )}
@@ -851,16 +842,16 @@ export default function Overview() {
                 {/* #1263 — Churn-risk contacts count (server-side aggregate: churn_risk_tier High/Critical) */}
                 {kpi?.contacts && (kpi.contacts as any).churnRisk > 0 && (
                   <div className="flex items-center justify-between" data-testid="stat-churn-risk-contacts">
-                    <Link href="/dashboard/contacts?churnRisk=high" className="text-sm text-amber-600 hover:underline cursor-pointer">Churn Risk</Link>
+                    <Link href="/dashboard/contacts?churnRisk=high" className="text-sm text-amber-600 hover:underline cursor-pointer">At risk of leaving</Link>
                     <Link href="/dashboard/contacts?churnRisk=high" className="text-lg font-medium text-amber-600 hover:underline" data-testid="text-churn-risk-count">{(kpi.contacts as any).churnRisk}</Link>
                   </div>
                 )}
                 <div className="flex items-center justify-between">
-                  <span className="text-sm text-muted-foreground">Onboarding Active</span>
+                  <span className="text-sm text-muted-foreground">In onboarding</span>
                   <span className="text-lg font-medium" data-testid="text-onboarding-active">{kpi?.onboarding.active ?? "—"}</span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-sm text-muted-foreground">Live Merchants</span>
+                  <span className="text-sm text-muted-foreground">Live merchants</span>
                   <span className="text-lg font-medium text-green-600">{kpi?.onboarding.live ?? "—"}</span>
                 </div>
               </CardContent>
@@ -870,7 +861,7 @@ export default function Overview() {
               <CardHeader>
                 <CardTitle className="text-base flex items-center gap-2">
                   <CheckCircle className="w-4 h-4 text-primary" />
-                  Pipeline Stages
+                  Deals by stage
                 </CardTitle>
               </CardHeader>
               <CardContent>
@@ -893,7 +884,7 @@ export default function Overview() {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
             <Card data-testid="card-recent-contacts">
               <CardHeader>
-                <CardTitle className="text-base">Recent Contacts</CardTitle>
+                <CardTitle className="text-base">Recent contacts</CardTitle>
               </CardHeader>
               <CardContent>
                 <div className="space-y-3">
@@ -936,7 +927,7 @@ export default function Overview() {
 
             <Card data-testid="card-active-deals">
               <CardHeader>
-                <CardTitle className="text-base">Active Deals</CardTitle>
+                <CardTitle className="text-base">Open deals</CardTitle>
               </CardHeader>
               <CardContent>
                 <div className="space-y-3">
@@ -954,9 +945,9 @@ export default function Overview() {
                     activeDeals.map((deal: Deal) => (
                       <div key={deal.id} className="flex items-center justify-between gap-3 p-3 rounded-md hover-elevate transition-colors" data-testid={`row-deal-${deal.id}`}>
                         <div className="min-w-0">
-                          <div className="font-medium text-sm" data-testid={`text-deal-id-${deal.id}`}>Deal #{deal.id}</div>
+                          <div className="font-medium text-sm" data-testid={`text-deal-id-${deal.id}`}>{(deal as { name?: string | null }).name || `Deal ${deal.id}`}</div>
                           <div className="text-xs text-muted-foreground">
-                            {deal.offerPath || "No offer path"}
+                            {deal.offerPath || "No offer chosen"}
                             {deal.leadSource && <span className="ml-1 text-primary/70">({deal.leadSource})</span>}
                           </div>
                         </div>
@@ -981,7 +972,7 @@ export default function Overview() {
           <CardHeader className="pb-2">
             <CardTitle className="text-base flex items-center gap-2">
               <Activity className="w-4 h-4 text-primary" />
-              This Week's Outreach
+              This week's outreach
             </CardTitle>
           </CardHeader>
           <CardContent>
@@ -996,11 +987,11 @@ export default function Overview() {
               </div>
               <div data-testid="stat-weekly-sms">
                 <div className="text-2xl font-bold">{(weeklyOutreach.counts.sms_sent || 0).toLocaleString()}</div>
-                <div className="text-xs text-muted-foreground">SMS</div>
+                <div className="text-xs text-muted-foreground">Texts</div>
               </div>
               <div data-testid="stat-weekly-total">
                 <div className="text-2xl font-bold text-primary">{weeklyOutreach.total.toLocaleString()}</div>
-                <div className="text-xs text-muted-foreground">Total Actions</div>
+                <div className="text-xs text-muted-foreground">Total</div>
               </div>
             </div>
           </CardContent>
@@ -1010,8 +1001,8 @@ export default function Overview() {
       {/* ── SECTION 2: PIPELINE PROJECTIONS ── */}
       <div data-testid="section-pipeline-projections">
         <div className="flex items-center gap-3 mb-4">
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Pipeline Projections</h2>
-          <Badge variant="secondary" className="text-xs font-normal">AI Estimates · Not earned revenue</Badge>
+          <h2 className="text-sm font-semibold text-muted-foreground">Pipeline estimates</h2>
+          <Badge variant="secondary" className="text-xs font-normal">AI estimates, not earned revenue</Badge>
           <div className="flex-1 h-px bg-border" />
         </div>
 
@@ -1020,45 +1011,45 @@ export default function Overview() {
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
             <Card data-testid="card-kpi-volume">
               <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-                <CardTitle className="text-sm font-medium text-muted-foreground">Proj. Monthly Volume</CardTitle>
+                <CardTitle className="text-sm font-medium text-muted-foreground">Monthly volume, estimated</CardTitle>
                 <DollarSign className="w-4 h-4 text-green-600" />
               </CardHeader>
               <CardContent>
                 <div className="text-2xl font-bold" data-testid="text-est-volume">{kpi?.revenue.totalEstVolume == null ? "Unavailable" : "$" + kpi.revenue.totalEstVolume.toLocaleString()}</div>
-                <p className="text-xs text-muted-foreground mt-1">Est. if pipeline converts</p>
+                <p className="text-xs text-muted-foreground mt-1">If every open deal is won</p>
               </CardContent>
             </Card>
 
             <Card data-testid="card-kpi-residual">
               <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-                <CardTitle className="text-sm font-medium text-muted-foreground">Proj. Monthly Residual</CardTitle>
+                <CardTitle className="text-sm font-medium text-muted-foreground">Monthly residual, estimated</CardTitle>
                 <Banknote className="w-4 h-4 text-green-600" />
               </CardHeader>
               <CardContent>
                 <div className="text-2xl font-bold" data-testid="text-est-residual">{kpi?.revenue.totalEstResidual == null ? "Unavailable" : "$"+kpi.revenue.totalEstResidual.toLocaleString()}</div>
-                <p className="text-xs text-muted-foreground mt-1">Est. if pipeline converts</p>
+                <p className="text-xs text-muted-foreground mt-1">If every open deal is won</p>
               </CardContent>
             </Card>
 
             <Card data-testid="card-kpi-profit">
               <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-                <CardTitle className="text-sm font-medium text-muted-foreground">Proj. Gross Profit</CardTitle>
+                <CardTitle className="text-sm font-medium text-muted-foreground">Gross profit, estimated</CardTitle>
                 <TrendingUp className="w-4 h-4 text-green-600" />
               </CardHeader>
               <CardContent>
                 <div className="text-2xl font-bold" data-testid="text-est-profit">{kpi?.revenue.totalEstProfit == null ? "Unavailable" : "$" + kpi.revenue.totalEstProfit.toLocaleString()}</div>
-                <p className="text-xs text-muted-foreground mt-1">Est. across all pipeline deals</p>
+                <p className="text-xs text-muted-foreground mt-1">Across all open deals</p>
               </CardContent>
             </Card>
 
             <Card data-testid="card-kpi-avg-deal">
               <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-                <CardTitle className="text-sm font-medium text-muted-foreground">Avg Projected Profit</CardTitle>
+                <CardTitle className="text-sm font-medium text-muted-foreground">Average profit, estimated</CardTitle>
                 <Target className="w-4 h-4 text-green-600" />
               </CardHeader>
               <CardContent>
                 <div className="text-2xl font-bold" data-testid="text-avg-deal-profit">{kpi?.revenue.avgDealProfit == null ? "Unavailable" : "$" + kpi.revenue.avgDealProfit.toLocaleString()}</div>
-                <p className="text-xs text-muted-foreground mt-1">Per deal average</p>
+                <p className="text-xs text-muted-foreground mt-1">For each deal</p>
               </CardContent>
             </Card>
           </div>
@@ -1068,45 +1059,45 @@ export default function Overview() {
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6" data-testid="section-pipeline-stats">
               <Card data-testid="card-tier-hot">
                 <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-                  <CardTitle className="text-sm font-medium text-muted-foreground">Hot Leads (70+)</CardTitle>
+                  <CardTitle className="text-sm font-medium text-muted-foreground">Hot leads, score 70 or more</CardTitle>
                   <Flame className="w-4 h-4 text-red-500" />
                 </CardHeader>
                 <CardContent>
                   <div className="text-2xl font-bold text-red-600" data-testid="text-hot-count">{pipelineStats.contactsByTier.hot || 0}</div>
-                  <p className="text-xs text-muted-foreground mt-1">Ready for immediate outreach</p>
+                  <p className="text-xs text-muted-foreground mt-1">Contact these first</p>
                 </CardContent>
               </Card>
 
               <Card data-testid="card-tier-warm">
                 <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-                  <CardTitle className="text-sm font-medium text-muted-foreground">Warm Leads (45-69)</CardTitle>
+                  <CardTitle className="text-sm font-medium text-muted-foreground">Warm leads, score 45 to 69</CardTitle>
                   <Thermometer className="w-4 h-4 text-orange-500" />
                 </CardHeader>
                 <CardContent>
                   <div className="text-2xl font-bold text-orange-600" data-testid="text-warm-count">{pipelineStats.contactsByTier.warm || 0}</div>
-                  <p className="text-xs text-muted-foreground mt-1">Nurture pipeline</p>
+                  <p className="text-xs text-muted-foreground mt-1">Keep in touch</p>
                 </CardContent>
               </Card>
 
               <Card data-testid="card-tier-cold">
                 <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-                  <CardTitle className="text-sm font-medium text-muted-foreground">Cold Leads (20-44)</CardTitle>
+                  <CardTitle className="text-sm font-medium text-muted-foreground">Cold leads, score 20 to 44</CardTitle>
                   <Snowflake className="w-4 h-4 text-blue-500" />
                 </CardHeader>
                 <CardContent>
                   <div className="text-2xl font-bold text-blue-600" data-testid="text-cold-count">{pipelineStats.contactsByTier.cold || 0}</div>
-                  <p className="text-xs text-muted-foreground mt-1">Long-term nurture</p>
+                  <p className="text-xs text-muted-foreground mt-1">Check in now and then</p>
                 </CardContent>
               </Card>
 
               <Card data-testid="card-awaiting-outreach">
                 <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-                  <CardTitle className="text-sm font-medium text-muted-foreground">Awaiting Outreach</CardTitle>
+                  <CardTitle className="text-sm font-medium text-muted-foreground">Not contacted yet</CardTitle>
                   <Mail className="w-4 h-4 text-purple-500" />
                 </CardHeader>
                 <CardContent>
                   <div className="text-2xl font-bold text-purple-600" data-testid="text-awaiting-outreach">{pipelineStats.awaitingOutreach || 0}</div>
-                  <p className="text-xs text-muted-foreground mt-1">Scored but not yet contacted</p>
+                  <p className="text-xs text-muted-foreground mt-1">Scored, no contact made</p>
                 </CardContent>
               </Card>
             </div>
@@ -1117,12 +1108,12 @@ export default function Overview() {
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6" data-testid="section-scoring-summary">
               <Card data-testid="card-scoring-progress">
                 <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-                  <CardTitle className="text-sm font-medium text-muted-foreground">Scoring Progress</CardTitle>
+                  <CardTitle className="text-sm font-medium text-muted-foreground">Leads scored</CardTitle>
                   <Target className="w-4 h-4 text-primary" />
                 </CardHeader>
                 <CardContent>
                   <div className="text-2xl font-bold" data-testid="text-scored-count">{pipelineStats.scored.toLocaleString()}</div>
-                  <p className="text-xs text-muted-foreground mt-1">{pipelineStats.unscored.toLocaleString()} unscored remaining</p>
+                  <p className="text-xs text-muted-foreground mt-1">{pipelineStats.unscored.toLocaleString()} still to score</p>
                   <div className="mt-2 w-full bg-muted rounded-full h-2">
                     <div
                       className="bg-primary h-2 rounded-full transition-all"
@@ -1135,7 +1126,7 @@ export default function Overview() {
 
               <Card data-testid="card-total-deals">
                 <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-                  <CardTitle className="text-sm font-medium text-muted-foreground">Total Deals</CardTitle>
+                  <CardTitle className="text-sm font-medium text-muted-foreground">All deals</CardTitle>
                   <TrendingUp className="w-4 h-4 text-green-600" />
                 </CardHeader>
                 <CardContent>
@@ -1146,12 +1137,12 @@ export default function Overview() {
 
               <Card data-testid="card-pipeline-value">
                 <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-                  <CardTitle className="text-sm font-medium text-muted-foreground">Active Deal Value</CardTitle>
+                  <CardTitle className="text-sm font-medium text-muted-foreground">Value of open deals</CardTitle>
                   <DollarSign className="w-4 h-4 text-green-600" />
                 </CardHeader>
                 <CardContent>
                   <div className="text-2xl font-bold" data-testid="text-pipeline-value">${Math.round(pipelineStats.pipelineValue).toLocaleString()}</div>
-                  <p className="text-xs text-muted-foreground mt-1">Est. gross profit (open deals only)</p>
+                  <p className="text-xs text-muted-foreground mt-1">Estimated gross profit, open deals only</p>
                 </CardContent>
               </Card>
             </div>
@@ -1160,7 +1151,7 @@ export default function Overview() {
           {pipelineStats && Object.keys(pipelineStats.dealsByStage).length > 0 && (
             <Card data-testid="card-deals-by-stage">
               <CardHeader>
-                <CardTitle className="text-base">Deals by Stage</CardTitle>
+                <CardTitle className="text-base">Deals by stage, all pipelines</CardTitle>
               </CardHeader>
               <CardContent>
                 <div className="space-y-2">
@@ -1189,7 +1180,7 @@ export default function Overview() {
               <CardHeader>
                 <CardTitle className="text-base flex items-center gap-2">
                   <BarChart3 className="w-4 h-4 text-primary" />
-                  Weekly Lead Trend
+                  New leads this week
                 </CardTitle>
               </CardHeader>
               <CardContent>
@@ -1224,7 +1215,7 @@ export default function Overview() {
               <CardHeader>
                 <CardTitle className="text-base flex items-center gap-2">
                   <Target className="w-4 h-4 text-green-600" />
-                  Website & CRM event activity (30d)
+                  Website and CRM activity, 30 days
                 </CardTitle>
               </CardHeader>
               <CardContent>
@@ -1252,13 +1243,13 @@ export default function Overview() {
             </Card>
           </div>
 
-          {/* #380 — Rep Activity Today (admin/manager only) */}
+          {/* #380 — Rep activity today (admin/manager only) */}
           {repActivity && repActivity.reps.length > 0 && (
             <Card data-testid="card-rep-activity-today">
               <CardHeader>
                 <CardTitle className="text-base flex items-center gap-2">
                   <Users className="w-4 h-4 text-primary" />
-                  Rep Activity Today
+                  Rep activity today
                 </CardTitle>
               </CardHeader>
               <CardContent>
@@ -1269,7 +1260,7 @@ export default function Overview() {
                         <th className="text-left pb-2">Rep</th>
                         <th className="text-right pb-2">Calls</th>
                         <th className="text-right pb-2">Emails</th>
-                        <th className="text-right pb-2">SMS</th>
+                        <th className="text-right pb-2">Texts</th>
                         <th className="text-right pb-2">Contacts</th>
                         <th className="text-right pb-2">Deals</th>
                         <th className="text-right pb-2">Total</th>
@@ -1299,12 +1290,12 @@ export default function Overview() {
               <CardHeader>
                 <CardTitle className="text-base flex items-center gap-2">
                   <Activity className="w-4 h-4 text-primary" />
-                  Contacts by Lifecycle State
+                  Contacts by stage of the relationship
                 </CardTitle>
               </CardHeader>
               <CardContent>
                 <p className="text-xs text-muted-foreground" role="status" data-testid="text-lifecycle-unavailable">
-                  Lifecycle counts are unavailable right now. This is not zero contacts; reload to try again.
+                  These counts could not be loaded. Reload to try again.
                 </p>
               </CardContent>
             </Card>
@@ -1314,11 +1305,11 @@ export default function Overview() {
               <CardHeader>
                 <CardTitle className="text-base flex items-center gap-2">
                   <Activity className="w-4 h-4 text-primary" />
-                  Contacts by Lifecycle State
+                  Contacts by stage of the relationship
                 </CardTitle>
                 <p className="text-xs text-muted-foreground" data-testid="text-lifecycle-population">
-                  {typeof lifecycleDistData.total === "number" ? `${lifecycleDistData.total.toLocaleString()} production contacts` : "Production contacts"}
-                  {" · non-archived, same population as People"}
+                  {typeof lifecycleDistData.total === "number" ? `${lifecycleDistData.total.toLocaleString()} contacts` : "Contacts"}
+                  {", not counting archived ones"}
                   {lifecycleDistData.sampledAt ? ` · as of ${new Date(lifecycleDistData.sampledAt).toLocaleString()}` : ""}
                 </p>
               </CardHeader>
@@ -1341,7 +1332,7 @@ export default function Overview() {
               <CardHeader>
                 <CardTitle className="text-base flex items-center gap-2">
                   <Trophy className="h-4 w-4 text-green-600" aria-hidden="true" />
-                  Recent Wins
+                  Recent wins
                 </CardTitle>
               </CardHeader>
               <CardContent>
@@ -1367,7 +1358,7 @@ export default function Overview() {
               <CardHeader>
                 <CardTitle className="text-base flex items-center gap-2">
                   <Users className="w-4 h-4 text-primary" />
-                  Top Reps by Open Deals
+                  Reps with the most open deals
                 </CardTitle>
               </CardHeader>
               <CardContent>
@@ -1383,13 +1374,13 @@ export default function Overview() {
             </Card>
           )}
 
-          {/* #418 — Inactive Reps (7 days) */}
+          {/* #418 — No activity in 7 days */}
           {inactiveRepsData && inactiveRepsData.inactiveReps.length > 0 && (
             <Card data-testid="card-inactive-reps">
               <CardHeader>
                 <CardTitle className="text-base flex items-center gap-2">
                   <Users className="w-4 h-4 text-amber-500" />
-                  Inactive Reps (7 days)
+                  No activity in 7 days
                 </CardTitle>
               </CardHeader>
               <CardContent>

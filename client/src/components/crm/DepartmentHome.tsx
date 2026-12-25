@@ -2,11 +2,10 @@ import {formatPhone} from '@shared/crm-format';
 import {dealVolume} from '@shared/deal-summary';
 import {formatBusinessDateTime,BUSINESS_TIMEZONE} from '@shared/business-time';
 import type {MetricContract} from '@shared/metric-contract';
-import {MetricDefinition} from './MetricDefinition';
 import {FinanceExceptions} from "./FinanceExceptions";
 import {ExecutiveMovement} from "./ExecutiveMovement";
-import {HomeAttention} from "./HomeAttention";
-import {useEffect,useState} from "react";
+import {HomeAttention,type AttentionQueue} from "./HomeAttention";
+import {useEffect,useState,type ReactNode} from "react";
 import {appointmentsInWindow} from "@/lib/today-cockpit";
 import {buildAppointmentWindowHref,reportDrilldowns} from "@/lib/crm-destination-state";
 import { Link, useLocation, useSearch } from "wouter";
@@ -48,7 +47,7 @@ export function DepartmentHome({role}:{role:string}){
           onChange={event=>{const params=new URLSearchParams(search);params.set("department",event.target.value);navigate(path+"?"+params)}}>
           {Object.keys(journeys).map(name=><option key={name}>{name}</option>)}
         </select>}
-        <button className="hidden sm:inline-flex items-center gap-2 rounded-md h-11 px-3 border bg-card text-sm font-medium" onClick={openTour}><Play size={15}/>Start tour</button>
+        <button className="hidden sm:inline-flex items-center gap-2 rounded-md h-11 px-3 border bg-card text-sm font-medium" onClick={openTour}><Play size={15} aria-hidden="true"/>Start tour</button>
       </div>
     </div>
     <WorkspaceTabs role={role}/>
@@ -75,10 +74,12 @@ function Upcoming({role}:{role:string}){
   const href=buildAppointmentWindowHref(new Date(now).toISOString(),7);
   if(upcoming.isError)return <button className="min-h-12 px-4 text-sm" onClick={()=>upcoming.refetch()}>The calendar could not be loaded. Try again</button>;
   if(upcoming.isLoading)return <p>Checking the sales calendar…</p>;
-  if(!upcoming.data?.configured)return <div className="liberty-unmeasured" data-testid="home-calendar-disconnected"><span>The sales calendar is not connected, so appointments cannot be shown.</span>{["admin","manager"].includes(role)?<Link className="underline" href="/dashboard/ghl-integration?tab=settings">Connect calendar</Link>:<span>Ask an administrator to connect it.</span>}</div>;
+  if(!upcoming.data?.configured)return <div className="liberty-unmeasured" data-testid="home-calendar-disconnected"><span>The sales calendar is not connected, so appointments cannot be shown.</span>{["admin","manager"].includes(role)?<Link className="underline" href="/dashboard/ghl-integration?tab=settings">Connect calendar</Link>:<span>Ask an admin to connect it.</span>}</div>;
   return events.length?events.map(item=><Link key={item.id} className="liberty-step" href={href}><CalendarDays size={16}/><span className="min-w-0 break-words">{item.contactName||item.title}<small>{new Date(item.startTime).toLocaleString("en-US",{weekday:"short",hour:"numeric",minute:"2-digit",timeZoneName:"short",timeZone:BUSINESS_TIMEZONE})}</small></span><ArrowUpRight size={16}/></Link>):<p>No sales appointments in the next seven days.</p>;
 }
-export function PriorityWorkspace({role}:{role:string;stages?:Record<string,number>}){
+export function PriorityWorkspace({role,attention}:{role:string;stages?:Record<string,number>;
+  /** More lines for "Needs attention". Up next already lists sales appointments, so the caller is told which department is open. */
+  attention?:(context:{department:string;clear:AttentionQueue[]})=>ReactNode}){
   const search=useSearch();
   const current=["admin","manager"].includes(role)?department(search):"Sales";
   const links=libertyNavigation(role).flatMap(a=>a.items.map(item=>({...item,area:a.name})));
@@ -87,18 +88,17 @@ export function PriorityWorkspace({role}:{role:string;stages?:Record<string,numb
     <div className="grid content-start gap-4 min-w-0">
       {current==="Executive"&&<ExecutiveMovement/>}
       {current==="Finance"&&<FinanceExceptions/>}
-      <HomeAttention key={current} department={current}/>
+      <HomeAttention key={current} department={current} more={attention&&(clear=>attention({department:current,clear}))}/>
       <section><header><h2>My priorities</h2><Link href="/dashboard/tasks-appointments?tab=tasks&taskState=open&taskOwner=mine">View work <ArrowUpRight size={15}/></Link></header>
         {work.isError?<button className="p-5 text-sm" onClick={()=>work.refetch()}>Your tasks could not be loaded. Try again</button>:
           work.isLoading?<p>Loading priorities…</p>:!work.data?.items.length?<p>No open tasks assigned to you.</p>:
-          <div><p className="px-4 py-2 text-sm"><Link className="underline" href="/dashboard/tasks-appointments?tab=tasks&taskState=open&taskOwner=mine&due=overdue">{work.data.overdueCount} overdue assigned to me</Link> · <Link className="underline" href={work.data.metrics?.open.drilldown??"/dashboard/tasks-appointments?tab=tasks&taskState=open&taskOwner=mine"}>{work.data.totalOpen} open assigned to me</Link>. The first five are below.</p><div className="overflow-x-auto"><table className="home-priorities w-full text-left"><thead><tr><th>Next action</th><th>Contact’s company</th><th>Deal</th><th>Due</th></tr></thead>
+          <div><p className="px-4 py-2 text-sm"><Link className="underline" href="/dashboard/tasks-appointments?tab=tasks&taskState=open&taskOwner=mine&due=overdue">{work.data.overdueCount} overdue assigned to me</Link> · <Link className="underline" href={work.data.metrics?.open.drilldown??"/dashboard/tasks-appointments?tab=tasks&taskState=open&taskOwner=mine"}>{work.data.totalOpen} open assigned to me</Link>. {work.data.totalOpen>work.data.items.length&&`The first ${work.data.items.length} are below.`}</p><div className="overflow-x-auto"><table className="home-priorities w-full text-left"><thead><tr><th>Next action</th><th>Contact’s company</th><th>Deal</th><th>Due</th></tr></thead>
             <tbody>{work.data.items.map(row=><tr key={row.id}>
               <td><Link data-testid={"home-priority-task-"+row.id} href={"/dashboard/tasks-appointments?tab=tasks&taskId="+row.id}><CircleCheck size={16}/>{row.title}{row.priority&&<small>{row.priority.charAt(0).toUpperCase()+row.priority.slice(1).toLowerCase()} priority</small>}</Link></td>
               <td>{row.company&&row.contactId?<Link href={"/dashboard/contacts/"+row.contactId}>{row.company}</Link>:"—"}{row.phone&&<small className="block whitespace-nowrap text-muted-foreground">{formatPhone(row.phone)}</small>}</td>
               <td>{row.dealStage?<span className="text-sm">{row.dealStage}<small className="block text-muted-foreground">{row.monthlyVolume?dealVolume({totalVolume:row.monthlyVolume,statedVolumeBand:null}).text+" a month":"No volume"}</small></span>:"—"}</td>
               <td><span className={row.overdue?"late":"date"}>{row.overdue?"Overdue":row.dueDate?formatBusinessDateTime(row.dueDate):"Not recorded"}</span></td>
-            </tr>)}</tbody></table></div></div>}
-      {work.data?.metrics&&<details className="px-4 py-2 text-sm text-muted-foreground"><summary className="cursor-pointer py-3">How counts are calculated</summary><div className="space-y-2 pb-2"><p>The Work number in the menu is every overdue task you can see. The counts here are only yours.</p><MetricDefinition contract={work.data.metrics.open}/><MetricDefinition contract={work.data.metrics.overdue}/></div></details>}</section>
+            </tr>)}</tbody></table></div></div>}</section>
     </div>
     <div className="grid content-start gap-4 min-w-0">
       {current==="Sales"&&<section><header><h2>Up next</h2><Link href="/dashboard/tasks-appointments?tab=calendar">Calendar <CalendarDays size={15}/></Link></header>

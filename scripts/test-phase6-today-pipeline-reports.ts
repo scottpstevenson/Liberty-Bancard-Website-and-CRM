@@ -71,7 +71,7 @@ const queue = read("client/src/components/dashboard/TodayWorkQueue.tsx");
 ok(queue.includes("enabled: permitted.intake") && queue.includes("enabled: permitted.unassigned"), "management reads are not even requested for agents");
 ok(queue.includes("response.status === 409") && queue.includes("not_configured"), "the calendar's not-configured answer is handled");
 ok(!/\?\? 0\b|\|\| 0\b/.test(queue), "the queue component never defaults a count to zero");
-ok(read("client/src/pages/dashboard/Overview.tsx").includes("<TodayWorkQueue role={user?.role} />") && read("client/src/pages/dashboard/Overview.tsx").includes("section-daily-briefing-disclosure"), "Today shows the queue and keeps the briefing behind a disclosure");
+ok(/<PriorityWorkspace [^\n]*attention=\{[^\n]*\n\s*<TodayWorkQueue role=\{user\?\.role\} embedded=/.test(read("client/src/pages/dashboard/Overview.tsx")) && read("client/src/pages/dashboard/Overview.tsx").includes("section-daily-briefing-disclosure"), "Today shows the queue and keeps the briefing behind a disclosure");
 ok(read("client/src/pages/dashboard/SalesRepHome.tsx").includes("<TodayWorkQueue role={user?.role} />"), "the rep home shows the same queue");
 
 // ── CRM-21 Intake entrance ──────────────────────────────────────────────────────────────────────────────────────────
