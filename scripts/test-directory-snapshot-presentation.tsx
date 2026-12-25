@@ -10,6 +10,7 @@ let state="current";
 (globalThis as any).__directoryView=()=>({data:{...inventory,ready:true,groups:[],freshness:{state,savedAt:saved,lastFailureAt:saved}},isError:false,isLoading:false,refetch:async()=>{}});
 const mocks:Record<string,string>={
   '@/hooks/use-auth':`export const useAuth=()=>({user:{id:'fixture',role:'admin'},isLoading:false});`,
+  '@/hooks/use-owner-names':`export const useOwnerNames=()=>(owner)=>owner;`,
   '@tanstack/react-query':`export const keepPreviousData=(d)=>d;export const useQuery=()=>globalThis.__directoryView();export const useMutation=()=>({mutate(){},isPending:false,isError:false});`,
   '@/lib/queryClient':`export const apiRequest=()=>{throw new Error('No requests in presentation checks')};`,
   'wouter':`import React from 'react';export const useLocation=()=>['/',()=>{}];export const Link=({children,href,...props})=>React.createElement('a',{href,...props},children);`,
