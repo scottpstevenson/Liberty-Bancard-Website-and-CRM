@@ -5,7 +5,7 @@ import { inboxSourceLabel } from '@/lib/inbox-source-labels';
 import { useState } from 'react';
 import { useCrmInfiniteQuery } from '@/hooks/use-crm-infinite-query';
 import { useAuth } from '@/hooks/use-auth';
-import { apiRequest } from '@/lib/queryClient';
+import { apiRequest,parseApiRequestError } from '@/lib/queryClient';
 import { queueMailboxParams,decodeQueuePage,mergeQueuePages,queueReadState,type QueueMailbox,type QueuePage,type QueueRow } from '@/lib/communication-queue';
 import { SCOTT_GMAIL_ADDRESS } from '@shared/scott-gmail';
 import { plural } from '@shared/crm-format';
@@ -52,18 +52,21 @@ export function UnifiedConversationQueue(){
   // A denied read clears cached snippets immediately. Other failed reads may
   // retain the last successful page, explicitly marked stale below.
   const denied=(error:unknown)=>error instanceof Error && /^(401|403|404)\b/.test(error.message);
+  // A mailbox nobody has connected is a setting, not a failure: trying again changes nothing.
+  const off=(error:unknown)=>error instanceof Error && parseApiRequestError(error).code==='sales_mailbox_not_connected';
   const pages=feeds.filter(f=>!denied(f.query.error)).flatMap(f=>f.query.data?.pages??[]);
   const rows=mergeQueuePages(pages).filter(row=>filters.filter!=='unread'||row.unread===true);
   const hasMore=feeds.some(f=>f.query.hasNextPage);
   const statuses:MailboxStatus[]=feeds.flatMap(({id,label,query}):MailboxStatus[]=>{
-    const page=query.data?.pages.at(-1),state=denied(query.error)?'You do not have access':query.isError?'Not available':query.isLoading?'Loading':'OK';
-    if(id!=='crm'||query.isError||!page)return [{id,label,state,failed:query.isError,partial:false,lastSyncAt:page?.lastSyncAt??null}];
+    const page=query.data?.pages.at(-1),state=off(query.error)?'Not connected':denied(query.error)?'You do not have access':query.isError?'Not available':query.isLoading?'Loading':'OK';
+    if(id!=='crm'||query.isError||!page)return [{id,label,state,failed:query.isError&&!off(query.error),partial:false,lastSyncAt:page?.lastSyncAt??null}];
     return page.sources.map(source=>({id:source.source,label:inboxSourceLabel(source.source),failed:source.state==='unavailable'||source.state==='not_connected',partial:false,
       state:source.state==='unavailable'?'Not available':source.state==='not_connected'?'Not connected':'OK',loading:source.state==='loading'?{percent:source.percent}:null,
       lastSyncAt:source.lastSyncAt,newestMessageAt:source.newestMessageAt,local:source.source==='email_audit'||source.source==='live_chat'}));
   });
+  const notConnected=feeds.length>0&&feeds.every(f=>off(f.query.error));
   const sourceFailed=statuses.some(s=>s.failed),historyLoading=statuses.some(s=>s.loading);
-  const state=queueReadState({loading:feeds.some(f=>f.query.isLoading),failed:feeds.some(f=>f.query.isError),
+  const state=queueReadState({loading:feeds.some(f=>f.query.isLoading),failed:feeds.some(f=>f.query.isError&&!off(f.query.error)),
     denied:feeds.length>0&&feeds.every(f=>denied(f.query.error)),count:rows.length,filtered:!!search||work.active,
     complete:!sourceFailed&&!historyLoading,hasMore});
   const showWarmup=salesAllowed&&wants('sales');
@@ -76,8 +79,9 @@ export function UnifiedConversationQueue(){
     </ConversationFilterBar>
     <MailboxReadStatus sources={statuses} onRetry={()=>{for(const feed of feeds)void feed.query.refetch();}}/>
     {!feeds.length?<CrmDataState state="no-match" message="You do not have access to this mailbox. Choose another source."/>
+    :notConnected?<CrmDataState state="empty" message="The Sales mailbox is not connected yet, so there is nothing to show from it. Choose another source to see the rest of your messages."/>
     :state!=='success'&&!(rows.length>0&&['stale','degraded'].includes(state))&&<CrmDataState state={state} onRetry={state==='unavailable'?()=>{for(const feed of feeds)void feed.query.refetch();}:undefined}
-      message={state==='unavailable'?'Messages could not be loaded. Try again.':state==='empty'?'No messages yet.':state==='no-match'?'No messages match these filters.':state==='pending'?'No matches in the loaded messages. Load more to look further back.':state==='degraded'?(historyLoading?'No matches so far. Older messages are still loading.':'Some sources are not available, so this list may be missing messages.'):state==='loading'?'Loading messages…':undefined}/>}
+      message={state==='unavailable'?'Messages could not be loaded. Try again.':state==='empty'?'No messages yet.':state==='no-match'?'No messages match these filters.':state==='pending'?'No matches in the loaded messages. Load more to look further back.':state==='degraded'?(historyLoading?'No matches. Some older messages are not in the CRM yet, so this may not be everything.':'Some sources are not available, so this list may be missing messages.'):state==='loading'?'Loading messages…':undefined}/>}
     {state!=='denied'&&rows.length>0&&<div className="overflow-hidden border-y bg-card max-md:-mx-3 md:rounded-lg md:border-x"><MailList wide label="Messages" rows={rows.map(queueRow)}/></div>}
     <div className="flex flex-wrap items-center gap-2">{rows.length>0&&<p className="mr-auto text-xs text-muted-foreground" data-testid="queue-loaded-count">{plural(rows.length,'message')} loaded{hasMore?', newest first':''}</p>}
       {work.active&&rows.length===0&&state==='no-match'&&<Button variant="outline" className="min-h-11" onClick={()=>work.apply(emptyConversationFilter)}>Clear all filters</Button>}

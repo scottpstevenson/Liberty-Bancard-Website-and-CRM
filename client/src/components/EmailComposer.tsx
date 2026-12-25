@@ -7,6 +7,9 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useToast } from "@/hooks/use-toast"
 import { apiRequest } from "@/lib/queryClient"
+import { requestProblem } from "@/lib/request-problem"
+import { formatBusinessDateTime } from "@shared/crm-format"
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog"
 import { useMutation } from "@tanstack/react-query"
 import { Sparkles, Copy, Send, Loader2, Tag } from "lucide-react"
 import { useMessageDraft } from "@/hooks/use-message-draft"
@@ -62,6 +65,8 @@ export function EmailComposer({ contactId: givenContactId, prospectId, initialVe
   const { toast } = useToast()
   const [recipient, setRecipient] = useState<RecordChoice | null>(null)
   const [keptText, setKeptText] = useState(false)
+  const [replacing, setReplacing] = useState(false)
+  const reopenSaved = () => { setReplacing(false); typed.current = false; void draft.reopen() }
   // Text already typed is never replaced because a recipient was chosen.
   const typed = useRef(false)
   const choosesRecipient = !givenContactId && !prospectId
@@ -110,7 +115,7 @@ export function EmailComposer({ contactId: givenContactId, prospectId, initialVe
       toast({ title: "Draft written", description: "Check and edit it before you save." })
     },
     onError: (error: Error) => {
-      toast({ title: "The draft was not written", description: error.message, variant: "destructive" })
+      toast({ title: "The draft was not written", description: requestProblem(error, "Write the email yourself, or try again."), variant: "destructive" })
     },
   })
 
@@ -127,10 +132,11 @@ export function EmailComposer({ contactId: givenContactId, prospectId, initialVe
     },
     onSuccess: () => {
       toast({ title: "Email sent", description: "HighLevel accepted the email. Delivery shows under Sent emails." })
+      typed.current = false; setSubject(""); setBody("")
       onClose()
     },
     onError: (error: Error) => {
-      toast({ title: "The email was not sent", description: error.message, variant: "destructive" })
+      toast({ title: "The email was not sent", description: requestProblem(error, "Your text is still here. Try again."), variant: "destructive" })
     },
   })
 
@@ -219,20 +225,21 @@ export function EmailComposer({ contactId: givenContactId, prospectId, initialVe
         <div className="shrink-0 space-y-2 border-t px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           {sendBlocked && <p id="email-send-blocked" className="text-sm" role="status" data-testid="text-email-send-blocked" data-crm-paused={!sendingOpen ? "true" : undefined}>{sendBlocked}</p>}
           <p role={draft.error ? "alert" : "status"} className={draft.error ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
-            {draft.error || (draft.loading ? "Loading saved draft…" : draft.savedAt ? `Draft saved (v${draft.version}). Not sent.` : "No saved draft. Saving never sends.")}
+            {draft.error || (draft.loading ? "Loading saved draft…" : draft.savedAt ? `Draft saved ${formatBusinessDateTime(draft.savedAt)}. Not sent.` : "No saved draft. Saving never sends.")}
           </p>
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" className="min-h-11" data-testid="button-save-email-draft" disabled={draft.loading || draft.save.isPending || (!subject.trim() && !body.trim())} onClick={() => draft.retrySave({ subject, body })}>
+            <Button variant="outline" className="min-h-11" data-testid="button-save-email-draft" disabled={draft.loading || draft.save.isPending || (!subject.trim() && !body.trim())} onClick={() => { setKeptText(false); draft.retrySave({ subject, body }) }}>
               {draft.save.isPending ? "Saving…" : "Save draft"}
             </Button>
             {(draft.savedAt || draft.error) && <Button variant="ghost" className="min-h-11" disabled={draft.loading}
-              onClick={() => { if (!body || window.confirm("Replace your text with the saved draft? Copy unsaved text first.")) { typed.current = false; void draft.reopen() } }}>Reopen saved draft</Button>}
+              onClick={() => { if (typed.current && (body || subject)) setReplacing(true); else reopenSaved() }}>Reopen saved draft</Button>}
             <Button data-testid="button-copy-email" variant="ghost" className="min-h-11" disabled={!subject && !body} onClick={handleCopy}><Copy className="mr-2 size-4" aria-hidden="true" />Copy</Button>
             <Button data-testid="button-send-email" className="ml-auto min-h-11" onClick={() => sendMutation.mutate()} disabled={sendMutation.isPending || !!sendBlocked} aria-describedby={sendBlocked ? "email-send-blocked" : undefined}>
               {sendMutation.isPending ? <><Loader2 className="mr-2 size-4 motion-safe:animate-spin" />Sending…</> : <><Send className="mr-2 size-4" aria-hidden="true" />{sendingOpen ? "Send" : "Send paused"}</>}
             </Button>
           </div>
         </div>
+        <ConfirmDialog open={replacing} title="Replace your text with the saved draft?" description="Anything you typed after the last save will be lost." confirmLabel="Use saved draft" cancelLabel="Keep my text" onConfirm={reopenSaved} onClose={() => setReplacing(false)} testId="dialog-reopen-draft" />
       </DialogContent>
     </Dialog>
   )

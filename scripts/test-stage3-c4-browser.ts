@@ -855,7 +855,7 @@ try {
   await b.navigate(`/dashboard/contacts/${dueContact.id}?area=lifecycle&section=rfis`);
   await b.waitFor(new RegExp(dueSubject));
   await b.click(`[data-testid="button-edit-rfi-${dueRow.id}"]`);
-  await b.waitFor(/Edit Request/);
+  await b.waitFor(/Edit request/);
   assert.equal(await b.evaluate('document.querySelector("[data-testid=input-rfi-due-date]").value'),"2026-10-08");
   const changedDueSubject=`${h.prefix} precise due subject changed`;
   const dueRequestsStart=b.requests.length;
@@ -928,7 +928,7 @@ try {
   await b.navigate("/dashboard/support-hub?tab=review-queue&reviewView=pending");
   await b.waitFor(new RegExp(`${h.prefix} pending review read`));
   const reviewTrigger=`[data-testid="button-open-review-${reviewFixtures[0].id}"]`;
-  await b.click(reviewTrigger);await b.waitFor(new RegExp(`Quiz Lead — ${h.prefix} pending review read`));
+  await b.click(reviewTrigger);await b.waitFor(new RegExp(`Quiz lead: ${h.prefix} pending review read`));
   async function reviewKey(key:"Escape"|"Enter"){
     const code=key==="Escape"?27:13;
     for(const type of ["keyDown","keyUp"])await b.call("Input.dispatchKeyEvent",{type,key,code:key,windowsVirtualKeyCode:code,nativeVirtualKeyCode:code,
@@ -942,12 +942,12 @@ try {
     await new Promise(resolve=>setTimeout(resolve,50));
   }
   assert.equal(await b.evaluate(`document.activeElement?.getAttribute("data-testid")`),`button-open-review-${reviewFixtures[0].id}`);
-  await reviewKey("Enter");await b.waitFor(new RegExp(`Quiz Lead — ${h.prefix} pending review read`));
-  await b.click('[data-testid="button-approve"]');await b.waitFor(/Confirm Approval/);
+  await reviewKey("Enter");await b.waitFor(new RegExp(`Quiz lead: ${h.prefix} pending review read`));
+  await b.click('[data-testid="button-approve"]');await b.waitFor(/Approve this submission\?/);
   assert.equal(await b.evaluate(`(async()=>{
     for(let i=0;i<100;i++){
       const modal=Array.from(document.querySelectorAll('[role="dialog"]')).find(e=>
-        e.getAttribute("data-state")==="open"&&e.textContent.includes("Confirm Approval"));
+        e.getAttribute("data-state")==="open"&&e.textContent.includes("Approve this submission?"));
       if(modal?.contains(document.activeElement)){
         await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
         return true;
@@ -957,7 +957,7 @@ try {
     return false;
   })()`),true,"Nested modal opening focus must settle before its single Escape");
   await reviewKey("Escape");
-  for(let attempt=0;attempt<30&&await b.evaluate('Array.from(document.querySelectorAll("[role=dialog]")).some(el=>el.textContent.includes("Confirm Approval"))');attempt++)
+  for(let attempt=0;attempt<30&&await b.evaluate('Array.from(document.querySelectorAll("[role=dialog]")).some(el=>el.textContent.includes("Approve this submission?"))');attempt++)
     await new Promise(resolve=>setTimeout(resolve,50));
   assert.equal(await b.evaluate('!!document.querySelector("[data-testid=sheet-review-record]")'),true,"First Escape closes only nested confirmation");
   assert.equal(await b.evaluate('document.activeElement?.getAttribute("data-testid")'),"button-approve");

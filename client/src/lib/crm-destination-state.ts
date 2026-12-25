@@ -719,11 +719,11 @@ export function inboxWorkspaceState(search: string) {
   const legacy = [...new Set(params.getAll("tab"))];
   const issues: SelectionIssue[] = [];
   if (legacy.length > 1 || (legacy.length && !aliases[legacy[0]])) {
-    issues.push({key:"tab",kind:legacy.length > 1 ? "conflict" : "invalid",reason:legacy.length > 1 ? LINK_NOTE.conflict : LINK_NOTE.invalid});
+    issues.push({key:"tab",kind:legacy.length > 1 ? "conflict" : "invalid",reason:"This link is out of date, so all messages are shown."});
   } else if (legacy.length) {
     const mapped = aliases[legacy[0]];
     if (params.has("channel") && params.getAll("channel").some(c => c !== mapped))
-      issues.push({key:"channel",kind:"conflict",reason:LINK_NOTE.conflict});
+      issues.push({key:"channel",kind:"conflict",reason:"This link asks for two kinds of message at once, so all messages are shown."});
     else params.set("channel", mapped);
   }
   const channel = selectValue(params, "channel", inboxChannels, "all");
@@ -732,7 +732,7 @@ export function inboxWorkspaceState(search: string) {
   const single = (key:string) => {
     const values = [...new Set(params.getAll(key))];
     if (values.length > 1 || (values[0]?.length ?? 0) > 512 || /[\u0000-\u001f]/.test(values[0] ?? "")) {
-      issues.push({key,kind:"invalid",reason:"This link has a search or conversation that could not be read, so it was left out."}); return "";
+      issues.push({key,kind:"invalid",reason:key==="search"?"The search in this link could not be used, so it was left out.":"The message in this link could not be found. Choose one from the list."}); return "";
     }
     return values[0] ?? "";
   };

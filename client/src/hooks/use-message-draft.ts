@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
+import { requestProblem } from "@/lib/request-problem";
 import { useAuth } from "./use-auth";
 
 export type DraftContext = {
@@ -35,7 +36,7 @@ export function useMessageDraft(context: DraftContext, enabled: boolean, onLoad:
       command.current = null;
       if (draft) onLoadRef.current(draft);
     } catch (err) {
-      if (keyRef.current === selectedKey) setError((err as Error).message);
+      if (keyRef.current === selectedKey) setError(requestProblem(err, "Your saved draft could not be loaded. Try again."));
     } finally {
       if (keyRef.current === selectedKey) setLoading(false);
     }
@@ -49,7 +50,7 @@ export function useMessageDraft(context: DraftContext, enabled: boolean, onLoad:
   const save = useMutation({
     onMutate: () => ({ key: keyRef.current }),
     mutationFn: async (text: { subject: string; body: string }) => {
-      if (loading || !ready || !enabled || !user?.id) throw new Error("Reopen the authorized draft before saving");
+      if (loading || !ready || !enabled || !user?.id) throw new Error("Reopen the saved draft before saving");
       const payload = JSON.stringify({ context, ...text, expectedVersion: version });
       if (command.current?.payload !== payload) command.current = { payload, id: crypto.randomUUID() };
       const selectedKey = key;
@@ -63,7 +64,7 @@ export function useMessageDraft(context: DraftContext, enabled: boolean, onLoad:
       setVersion(draft.version); setSavedAt(draft.savedAt); setError(null); command.current = null;
     },
     onError: (err, _text, context) => {
-      if (context?.key === keyRef.current) setError((err as Error).message);
+      if (context?.key === keyRef.current) setError(requestProblem(err, "The draft could not be saved. Your text is still here. Try again."));
     },
   });
   // A transport failure retains the exact command for a safe response-loss retry.
