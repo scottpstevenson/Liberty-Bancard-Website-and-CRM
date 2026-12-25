@@ -831,6 +831,13 @@ const RAW_SUITE_MANIFEST: SuiteManifestDefinition[] = [
     providerDenial: "pure label rules plus the ZeroBounce adapter with an injected fake response; no provider network call",
   },
   {
+    name: "Lead pipeline end to end",
+    script: "scripts/certification/test-lead-pipeline-end-to-end.ts",
+    isolateInfrastructure: true,
+    capability: "deterministic-integration",
+    providerDenial: "made-up records on a disposable migrated database with Serper, website and ZeroBounce stubs; provider network egress is denied and counted, and no send or enrollment path is reachable",
+  },
+  {
     name: "Governed Data Health reconcile",
     script: "scripts/certification/test-data-health-reconcile.ts",
     isolateInfrastructure: true,
