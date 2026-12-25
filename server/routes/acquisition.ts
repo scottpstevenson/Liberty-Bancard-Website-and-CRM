@@ -1018,15 +1018,15 @@ export function registerAcquisitionRoutes(app: Express): void {
           source: string; leads: string; booked: string; signed: string;
         }>(
           `SELECT
-             COALESCE(c.utm_source, 'organic/direct') AS source,
+             COALESCE(NULLIF(btrim(c.utm_source),''), NULLIF(btrim(c.lead_source),''), 'organic/direct') AS source,
              COUNT(DISTINCT c.id)::text AS leads,
              COUNT(DISTINCT CASE WHEN d.stage = 'Call Booked' AND d.record_class = 'production' THEN d.id END)::text AS booked,
              COUNT(DISTINCT CASE WHEN d.stage = 'Closed Won' AND d.record_class = 'production' THEN d.id END)::text AS signed
            FROM contacts c
            LEFT JOIN deals d ON d.contact_id = c.id AND d.archived_at IS NULL
            WHERE c.created_at >= $1 AND c.created_at < $2 AND c.archived_at IS NULL AND c.record_class = 'production'
-           GROUP BY COALESCE(c.utm_source, 'organic/direct')
-           ORDER BY COUNT(DISTINCT c.id) DESC, COALESCE(c.utm_source, 'organic/direct') ASC`,
+           GROUP BY COALESCE(NULLIF(btrim(c.utm_source),''), NULLIF(btrim(c.lead_source),''), 'organic/direct')
+           ORDER BY COUNT(DISTINCT c.id) DESC, COALESCE(NULLIF(btrim(c.utm_source),''), NULLIF(btrim(c.lead_source),''), 'organic/direct') ASC`,
           [since, now],
         ),
         // Close rate by vertical: leads → booked → signed
@@ -1034,15 +1034,15 @@ export function registerAcquisitionRoutes(app: Express): void {
           vertical: string; leads: string; booked: string; signed: string;
         }>(
           `SELECT
-             COALESCE(c.industry, 'Unknown') AS vertical,
+             COALESCE(NULLIF(btrim(c.industry),''), NULLIF(btrim(c.vertical),''), 'Unknown') AS vertical,
              COUNT(DISTINCT c.id)::text AS leads,
              COUNT(DISTINCT CASE WHEN d.stage = 'Call Booked' AND d.record_class = 'production' THEN d.id END)::text AS booked,
              COUNT(DISTINCT CASE WHEN d.stage = 'Closed Won' AND d.record_class = 'production' THEN d.id END)::text AS signed
            FROM contacts c
            LEFT JOIN deals d ON d.contact_id = c.id AND d.archived_at IS NULL
            WHERE c.created_at >= $1 AND c.created_at < $2 AND c.archived_at IS NULL AND c.record_class = 'production'
-           GROUP BY COALESCE(c.industry, 'Unknown')
-           ORDER BY COUNT(DISTINCT c.id) DESC, COALESCE(c.industry, 'Unknown') ASC`,
+           GROUP BY COALESCE(NULLIF(btrim(c.industry),''), NULLIF(btrim(c.vertical),''), 'Unknown')
+           ORDER BY COUNT(DISTINCT c.id) DESC, COALESCE(NULLIF(btrim(c.industry),''), NULLIF(btrim(c.vertical),''), 'Unknown') ASC`,
           [since, now],
         ),
         // There is no authoritative sequence-to-reply relation. Do not proxy

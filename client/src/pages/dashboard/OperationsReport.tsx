@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "wouter";
 import { useCrmQuery } from "@/hooks/use-crm-query";
+import { useStaffNames } from "@/hooks/use-staff-names";
 import { readDeadline } from "@/lib/read-deadline";
 import { plainError } from "@/lib/report-error";
 import { operationsReportCsv } from "@/lib/operations-report-export";
@@ -15,7 +16,8 @@ import { Download } from "lucide-react";
 
 const num = (n: number) => n.toLocaleString("en-US");
 const estimate = (n: number | null) => n == null ? "—" : formatMoney(n, { currency: "USD", cents: true });
-const source = (s: string) => s === "organic/direct" ? "No source recorded" : s;
+const SOURCE: Record<string, string> = { "organic/direct": "No source recorded", website: "Website", import: "Import", manual: "Added by hand", referral: "Referral" };
+const source = (s: string) => SOURCE[s] ?? s;
 const industry = (s: string) => s === "Unknown" ? "Not recorded" : s;
 const STATUS: Record<string, string> = { active: "Active", paused: "Paused", draft: "Draft", archived: "Archived" };
 
@@ -57,6 +59,8 @@ export default function OperationsReport() {
       return parsed.data;
     },
   }, 20_000);
+  const person = useStaffNames();
+  const [allTasks, setAllTasks] = useState(false);
   const apply = () => {
     try { const value = parseOperationsSpend(adSpend || "0"); setSpendError(null); if (value === applied) void refetch(); else setApplied(value); }
     catch (error) { setSpendError(plainError(error, "Enter an amount such as 4500 or 4500.50.")); }
@@ -91,19 +95,20 @@ export default function OperationsReport() {
         note={data.adSpend > 0 ? `Spend estimate assumption: ${data.meta.spendAllocation.assumption}` : "Enter your ad spend above to estimate the cost per lead. The CRM has no connected spend source."}
         onExport={() => download("leads-by-source.csv", ["Source", "Leads", "Deals at Call Booked now", "Deals won", "Estimated cost per lead", "Estimated cost per booked deal", "Estimated cost per won deal"], data.cplBySource.map(r => [source(r.source), r.leads, r.bookedCalls, r.signedMerchants, r.cpl, r.cpb, r.cps]), data)}>
         <ReportTable rows={data.cplBySource} keyOf={r => r.source} empty="No leads were created in this period." columns={[
-          { label: "Source", cell: r => source(r.source) }, { label: "Leads", number: true, cell: r => num(r.leads) }, { label: "At Call Booked now", number: true, cell: r => num(r.bookedCalls) }, { label: "Won", number: true, cell: r => num(r.signedMerchants) },
+          { label: "Source", cell: r => source(r.source) }, { label: "Leads", number: true, cell: r => num(r.leads) }, { label: "At Call Booked now", number: true, cell: r => num(r.bookedCalls) }, { label: "Won so far", number: true, cell: r => num(r.signedMerchants) },
           ...(data.adSpend > 0 ? [{ label: "Cost per lead", number: true, cell: (r: OperationsReportData["cplBySource"][number]) => estimate(r.cpl) }, { label: "Cost per won deal", number: true, cell: (r: OperationsReportData["cplBySource"][number]) => estimate(r.cps) }] : [])]} />
       </Section>
 
       <Section title="Leads and wins by industry" onExport={() => download("leads-by-industry.csv", ["Industry", "Leads", "Deals at Call Booked now", "Deals won", "Won deals per lead"], data.closeRateByVertical.map(r => [industry(r.vertical), r.leads, r.booked, r.signed, r.leadToSigned]), data)}>
         <ReportTable rows={data.closeRateByVertical} keyOf={r => r.vertical} empty="No leads were created in this period." columns={[
-          { label: "Industry", cell: r => industry(r.vertical) }, { label: "Leads", number: true, cell: r => num(r.leads) }, { label: "At Call Booked now", number: true, cell: r => num(r.booked) }, { label: "Won", number: true, cell: r => num(r.signed) },
+          { label: "Industry", cell: r => industry(r.vertical) }, { label: "Leads", number: true, cell: r => num(r.leads) }, { label: "At Call Booked now", number: true, cell: r => num(r.booked) }, { label: "Won so far", number: true, cell: r => num(r.signed) },
           { label: "Won of leads", number: true, cell: r => r.leads < 5 || r.leadToSigned == null ? <span title="Shown once there are 5 leads">—</span> : `${Math.round(r.leadToSigned * 100)}%` }]} />
       </Section>
 
-      <Section title={`Overdue tasks${data.overdueTasks.length === 50 ? " (oldest 50)" : data.overdueTasks.length ? ` (${data.overdueTasks.length})` : ""}`} onExport={data.overdueTasks.length ? () => download("overdue-tasks.csv", ["Task", "Assigned to", "Due (Eastern)", "Days overdue"], data.overdueTasks.map(t => [t.title, t.assignedTo ?? "Unassigned", formatBusinessDateTime(t.dueDate), t.daysOverdue]), data) : undefined}>
-        <ReportTable rows={data.overdueTasks} keyOf={t => t.id} empty="No overdue tasks." columns={[
-          { label: "Task", cell: t => <span title={t.title}>{t.title}</span> }, { label: "Assigned to", cell: t => t.assignedTo ?? "Unassigned" }, { label: "Due", cell: t => formatBusinessDateTime(t.dueDate) }, { label: "Overdue", number: true, cell: t => t.daysOverdue < 1 ? "Less than a day" : plural(t.daysOverdue, "day") }]} />
+      <Section title={`Overdue tasks${data.overdueTasks.length === 50 ? " (oldest 50)" : data.overdueTasks.length ? ` (${data.overdueTasks.length})` : ""}`} onExport={data.overdueTasks.length ? () => download("overdue-tasks.csv", ["Task", "Assigned to", "Due (Eastern)", "Days overdue"], data.overdueTasks.map(t => [t.title, person(t.assignedTo), formatBusinessDateTime(t.dueDate), t.daysOverdue]), data) : undefined}>
+        <ReportTable rows={allTasks ? data.overdueTasks : data.overdueTasks.slice(0, 10)} keyOf={t => t.id} empty="No overdue tasks." columns={[
+          { label: "Task", cell: t => <span title={t.title}>{t.title}</span> }, { label: "Assigned to", cell: t => person(t.assignedTo) }, { label: "Due", cell: t => formatBusinessDateTime(t.dueDate) }, { label: "Overdue", number: true, cell: t => t.daysOverdue < 1 ? "Less than a day" : plural(t.daysOverdue, "day") }]} />
+        {data.overdueTasks.length > 10 && <Button variant="outline" className="mr-4 mt-3 min-h-11" onClick={() => setAllTasks(v => !v)} aria-expanded={allTasks} data-testid="button-all-overdue">{allTasks ? "Show fewer" : `Show all ${data.overdueTasks.length}`}</Button>}
         {data.overdueTasks.length > 0 && <Link href="/dashboard/tasks-appointments?tab=tasks" className="mt-2 inline-flex min-h-11 items-center text-sm underline underline-offset-2">Open Work</Link>}
       </Section>
 
