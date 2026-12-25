@@ -12,3 +12,13 @@ export const workflowDescription = (description: string) => /voicemail_drop/.tes
   .replace(/^(Handoff slot|Reference only)\.\s*/i, "")
   .replace(/\s*(Replit does not enroll contacts in this workflow; a saved ID is a record and starts no message\.|With no ID saved, that handoff is held or skipped and reported as not sent\.|The messages are built inside GHL and are not verified here; a saved ID does not send anything by itself\.)/g, "")
   .replace("no 1-hour reminder has a CRM-side owner", "there is no 1-hour reminder")));
+
+/** Sequence names as they are saved carry a "V-" or "SDR" code. The saved name stays the key; this is what people read. */
+export const sequenceTitle = (name: string) => name.replace(/^V-/, "").replace(/^SDR: /, "").replace(/SDR Outbound \+ Drip/, "Outreach and follow-up")
+  .replace(/SDR Outbound Prospecting/, "Outreach to new businesses").replace(/\bSDR\b/g, "Sales").replace(/ [—–] /g, ": ");
+export const SEQUENCE_KINDS: Record<string, string> = {
+  sales: "Sales", education: "Education", onboarding: "Onboarding", risk: "Risk", hardware: "Terminals", nurture: "Nurture", reactivation: "Win back", inbound: "New enquiries", operations: "Account care",
+  sdr: "Outreach", sdr_outbound: "Outreach", sdr_cold_outbound: "Outreach", sdr_reply_engaged: "Replied", sdr_statement_chase: "Statement reminder", sdr_proposal_followup: "Proposal follow-up", sdr_noshow_recovery: "Missed appointment",
+};
+export const triggerText = (text: string) => text.replace(/\bSDR(s?)\b/g, "sales rep$1").replace(/'([a-z]+(?:_[a-z]+)+)'/g, (_m, code: string) => `"${code.replace(/_/g, " ")}"`)
+  .replace(/\b[a-z]+(?:_[a-z]+)+\b/g, code => code.replace(/_/g, " ")).replace(/ >= ?(\d+)/g, " of $1 or more").replace(/ >?≥ ?(\d+)/g, " of $1 or more").replace(/\s*\(LB-[A-Z-]+ tag added\)/g, "");

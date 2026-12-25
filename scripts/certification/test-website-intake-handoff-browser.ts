@@ -249,9 +249,9 @@ try {
       await until(async () => await present('[data-testid="card-inbound-acknowledgements"]'), `receipt settings at ${width}/${theme}`);
       const label = `Receipt settings ${width}px ${theme}`;
       const card = await text('[data-testid="card-inbound-acknowledgements"]');
-      check(/not a marketing subscription/i.test(await text('[data-testid="text-ack-not-marketing"]')), `${label}: the card states that a receipt is not a marketing subscription`);
+      check(/Receipts are not marketing/i.test(await text('[data-testid="text-ack-not-marketing"]')), `${label}: the card states that a receipt is not a marketing subscription`);
       await until(async () => (await b!.evaluate(`document.querySelectorAll('[data-testid^="text-ack-class-window-"]').length`) as number) >= 5, "five per-class windows");
-      check(await present('[data-testid="text-ack-save-semantics"]') && !/Receipt status could not be loaded/.test(card), `${label}: all five request types show their own window and the save semantics`);
+      check(await present('[data-testid="text-ack-save-semantics"]') && !/Receipt settings could not be loaded/.test(card), `${label}: all five request types show their own window and the save semantics`);
       await b!.evaluate(`document.querySelector('[data-testid="button-toggle-receipt-preview"]').scrollIntoView({block:'center'})`);
       await b!.click('[data-testid="button-toggle-receipt-preview"]');
       await until(async () => (await b!.evaluate(`document.querySelectorAll('[data-testid^="button-expand-receipt-"]').length`) as number) >= 5, "five receipt previews");

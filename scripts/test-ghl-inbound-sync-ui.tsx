@@ -37,31 +37,31 @@ check("Non-admin has no preview, import or control actions", () => {
 });
 check("Unknown status is not healthy or active", () => {
   const html = render();
-  assert.match(html, /Database state unknown/);
+  assert.match(html, /Loading import status/);
   assert.match(button(html, "button-ghl-inbound-preview"), disabledAttribute);
-  assert.doesNotMatch(html, /Import completed|Applying to this database/);
+  assert.doesNotMatch(html, /Import completed|Importing contacts</);
 });
 check("Failed status is explicitly unavailable", () => {
   assert.match(render(undefined, true, true), /Incoming sync status is unavailable/);
 });
 check("Production preview is not an import receipt", () => {
   const html = render(status);
-  assert.match(html, /Preview ready — not imported/);
-  assert.match(html, /Apply to production database/);
+  assert.match(html, /Preview ready\. Nothing has been imported yet/);
+  assert.match(html, /Import into the live CRM/);
   assert.match(html, /Actually added<\/dt><dd[^>]*>0/);
   assert.match(html, /Would add contacts<\/dt><dd[^>]*>80/);
   assert.doesNotMatch(button(html, "button-ghl-inbound-execute"), disabledAttribute);
 });
 check("Development cannot be mistaken for production", () => {
   const html = render({ ...status, environment: "development" });
-  assert.match(html, /Applying here does not update production/);
-  assert.match(html, /Apply to development database/);
+  assert.match(html, /Importing here does not change the live CRM/);
+  assert.match(html, /Import into this test copy/);
 });
 check("Unpaused or unknown outbound blocks execution", () => {
   for (const outboundPaused of [false, null]) {
     const html = render({ ...status, outboundPaused });
     assert.match(button(html, "button-ghl-inbound-execute"), disabledAttribute);
-    assert.match(html, /import blocked/);
+    assert.match(html, /import is blocked/);
   }
 });
 check("Missing preview hash cannot enable execution", () => {
@@ -80,7 +80,7 @@ check("Complete receipts use actual counts separately from preview", () => {
 });
 check("Ongoing-update enablement is not proof of receipt", () => {
   const html = render({ ...status, inboundEnabled: true, run: null });
-  assert.match(html, /receipt depends on GHL delivering signed events/);
-  assert.match(html, /It does not|Nothing is sent back to GHL/);
+  assert.match(html, /New changes arrive when GoHighLevel sends them/);
+  assert.match(html, /Nothing is sent back to GoHighLevel/);
 });
 console.log(`${checks} GHL inbound UI state checks passed (static render; no browser actions or API mutations).`);
