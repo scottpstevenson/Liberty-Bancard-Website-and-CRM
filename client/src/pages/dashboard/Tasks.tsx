@@ -358,6 +358,12 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
   const bulkDeleteMutation = useMutation({
     ...mutationBoundary,
     mutationFn: async (taskIds: number[]): Promise<{ deleted: number; requested: number; replayed:boolean }> => {
+      // A rep may move a task of their own, one at a time. Moving many at once is a manager's command.
+      const one = taskIds.length === 1 ? tasks?.find(t => t.id === taskIds[0]) : undefined;
+      if (one) {
+        const receipt = await (await apiRequest("DELETE", `/api/tasks/${one.id}`, workCommands.edit(one, {}))).json();
+        return { deleted: receipt.changed ?? 1, requested: 1, replayed: receipt.replayed === true };
+      }
       const res = await apiRequest("POST", "/api/tasks/bulk-delete", workCommands.bulk(taskIds));
       const data = await res.json();
       return { deleted: data.deleted, requested: taskIds.length,replayed:data.replayed };
@@ -469,7 +475,12 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
     if (!next) return;
     setStatus(task, next);
   };
-  const setStatus = (task: Task, status: "pending" | "in_progress" | "completed") => updateTaskMutation.mutate({ id: task.id, ...workCommands.edit(task, { status }) });
+  // Finishing a task moves its row, which drops the keyboard focus. It goes on to the task that takes the row's place.
+  const actedAt = useRef<number | null>(null);
+  const setStatus = (task: Task, status: "pending" | "in_progress" | "completed") => {
+    actedAt.current = shownTasks.findIndex(t => t.id === task.id);
+    updateTaskMutation.mutate({ id: task.id, ...workCommands.edit(task, { status }) });
+  };
 
   const savedTaskLayout=useSavedViewLayout("task");
   // A clicked column heading wins, then a saved view's own order, then whatever is due first.
@@ -502,6 +513,15 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
   const canClaim = canClaimUnassignedWork(user?.role);
 
   const empty = taskEmptyState(tasks?.length ?? 0, filteredTasks.length);
+  const shownOrder = shownTasks.map(t => `${t.id}:${t.status}`).join();
+  useLayoutEffect(() => {
+    const index = actedAt.current;
+    if (index === null) return;
+    actedAt.current = null;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const next = shownTasks[Math.min(index, shownTasks.length - 1)];
+    (next && document.querySelector<HTMLElement>(`[data-testid="button-task-actions-${next.id}"]`) || pageRef.current)?.focus({ preventScroll: true });
+  }, [shownOrder]);
   const clearAllFilters = () => {
     navigateCohort(buildTaskCohortHref(window.location.href, { status: "all", due: "all", owner: "all" }));
     handleSourceFilterChange("all");
@@ -751,13 +771,13 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start">
-              <DropdownMenuItem
+              {requestCohortAllowed && <DropdownMenuItem
                 data-testid="button-bulk-assign"
                 onClick={() => setBulkAssignOpen(true)}
               >
                 <UserPlus className="w-4 h-4 mr-2" />
                 Assign to
-              </DropdownMenuItem>
+              </DropdownMenuItem>}
               <DropdownMenuItem
                 data-testid="button-bulk-complete"
                 onClick={() => bulkCompleteMutation.mutate(Array.from(selectedTaskIds))}
@@ -765,14 +785,14 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
                 <CheckCircle className="w-4 h-4 mr-2" />
                 Mark complete
               </DropdownMenuItem>
-              <DropdownMenuItem
+              {(requestCohortAllowed || selectedTaskIds.size === 1) && <DropdownMenuItem
                 data-testid="button-bulk-delete"
                 className="text-destructive"
                 onClick={() => setBulkDeleteConfirmOpen(true)}
               >
                 <Trash2 className="w-4 h-4 mr-2" />
                 Move to Trash ({selectedTaskIds.size})
-              </DropdownMenuItem>
+              </DropdownMenuItem>}
             </DropdownMenuContent>
           </DropdownMenu>
           <Button
@@ -787,7 +807,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
       )}
 
       <Dialog open={bulkDeleteConfirmOpen} onOpenChange={setBulkDeleteConfirmOpen}>
-        <DialogContent data-testid="dialog-bulk-delete-confirm" onCloseAutoFocus={returnToRow}>
+        <DialogContent data-testid="dialog-bulk-delete-confirm" onCloseAutoFocus={event => { if (menuTask.current !== null) setSelectedTaskIds(new Set()); returnToRow(event); }}>
           <DialogHeader>
             <DialogTitle>Move {plural(selectedTaskIds.size, "task")} to Trash?</DialogTitle>
           </DialogHeader>
@@ -875,7 +895,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
-                <TaskPicker kind="owner" label="Assigned to" placeholder="Nobody yet. Type a name" value={editTaskFields.assignedTo} choose={assignedTo=>setEditTaskFields(p=>({...p,assignedTo}))}/>
+                <TaskPicker kind="owner" label="Assigned to" placeholder="Nobody yet. Type a name" value={editTaskFields.assignedTo} currentName={editTaskFields.assignedTo ? staffName(editTaskFields.assignedTo) : undefined} choose={assignedTo=>setEditTaskFields(p=>({...p,assignedTo}))}/>
               </div>
               <div className="space-y-2">
                 <Label htmlFor="edit-task-due">Due (Eastern time)</Label>
