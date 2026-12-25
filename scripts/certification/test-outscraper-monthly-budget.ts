@@ -76,7 +76,17 @@ try{
  await budget.updateOutscraperMonthlyBudget('fixture',{monthlyBudgetUsd:0});
  await assert.rejects(revised.markDispatched(),/POLICY_CHANGED/);checks++;
  await reset();await budget.updateOutscraperMonthlyBudget('fixture',{monthlyBudgetUsd:50});await sql("UPDATE outscraper_budget_policy SET maps_quote_expires_at=now()-interval '1 second'");
- await assert.rejects(maps(),/PRICING_UNVERIFIED/);checks++;
+ status=await budget.readOutscraperMonthlyBudget();
+ check(status.pricingReady&&status.canPurchaseMaps&&status.pricingReason===null,'A confirmed Maps price does not expire');
+ const beforeOldPrice=calls;await maps();
+ check(calls===beforeOldPrice+1&&(await budget.readOutscraperMonthlyBudget()).reservedMicros===6000,'A Maps search still runs, and is counted, after the old price date');
+ await budget.updateOutscraperMonthlyBudget('fixture',{monthlyBudgetUsd:0.01});
+ await assert.rejects(maps(),/BUDGET_REACHED/);check(calls===beforeOldPrice+1,'The monthly limit still stops Maps searches after the old price date');
+ await sql("UPDATE outscraper_budget_policy SET maps_quote_evidence=''");
+ await assert.rejects(maps(),/PRICING_UNVERIFIED/);check(calls===beforeOldPrice+1,'A Maps price that was never confirmed still blocks searches');
+ await reset();await budget.updateOutscraperMonthlyBudget('fixture',{leadsQuote:leadsQuote()});
+ await sql("UPDATE outscraper_budget_policy SET leads_quote_expires_at=now()-interval '1 second'");
+ await assert.rejects(contacts(),/PRICING_UNVERIFIED/);check(calls===beforeOldPrice+1,'A Leads & Contacts price still expires');
  await assert.rejects(budget.updateOutscraperMonthlyBudget('fixture',{monthlyBudgetUsd:50.01}),/LIMIT_INVALID/);checks++;
  await reset();await budget.updateOutscraperMonthlyBudget('fixture',{leadsQuote:leadsQuote('contact')});await contacts(2);
  check((await budget.readOutscraperMonthlyBudget()).reservedMicros===18000,'Contact-priced enrichment reserves all three requested contacts per company');

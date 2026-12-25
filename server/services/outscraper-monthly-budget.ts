@@ -23,12 +23,14 @@ async function lockPolicy(tx:Tx){
  await tx.execute(sql`INSERT INTO outscraper_budget_policy(id) VALUES(true) ON CONFLICT DO NOTHING`);
  return one(tx,sql`SELECT *,clock_timestamp() AS observed_at,to_char(clock_timestamp() AT TIME ZONE 'America/New_York','YYYY-MM') AS period FROM outscraper_budget_policy WHERE id FOR UPDATE`);
 }
+/** A confirmed Maps price stays valid until it is changed; the monthly limit is what caps
+ * spending. A Leads & Contacts price still expires. */
 function quote(p:any,service:'maps'|'leads'){
  const amount=safe(p[`${service}_price_micros`]);
  const unit=service==='maps'?'result':p.leads_price_unit;
  if(!p[`${service}_price_micros`]||amount<3000||!['result','domain','contact'].includes(unit)
-   ||!p[`${service}_quote_evidence`]||!p[`${service}_quote_expires_at`]
-   ||+new Date(p[`${service}_quote_expires_at`])<=+new Date(p.observed_at))throw Error('OUTSCRAPER_MONTHLY_BUDGET_PRICING_UNVERIFIED');
+   ||!p[`${service}_quote_evidence`]||service==='leads'&&(!p.leads_quote_expires_at
+   ||+new Date(p.leads_quote_expires_at)<=+new Date(p.observed_at)))throw Error('OUTSCRAPER_MONTHLY_BUDGET_PRICING_UNVERIFIED');
  return {amount,unit};
 }
 /** Legacy ledgers remain authoritative. Exclude operations already attributed
