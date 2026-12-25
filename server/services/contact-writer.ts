@@ -171,6 +171,9 @@ export async function writeContact(args: {
   /** Dashboard-only scope. A matched contact must be authorized before any
    * source event, projection or audit is written, including concurrent retries. */
   authorizeManualTarget?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0], existing?: Contact) => Promise<void>;
+  /** Set only by the signed-in Add contact form: a contact this call creates is approved as it is saved. A matched
+   * contact keeps the type it already has. */
+  staffEntry?: { actorId: string };
   /** Caller-owned transaction for compound local-only mutations. All hooks
    * must be deferred, because they cannot run before the caller commits. */
   transaction?: any;
@@ -430,11 +433,16 @@ export async function writeContact(args: {
     }).returning();
 
     // C: Update contact with sourceEvent FK
-    const [updatedContact] = await tx
+    const [linkedContact] = await tx
       .update(contacts)
       .set({ primarySourceEventId: sourceEvent.id })
       .where(eq(contacts.id, newContact.id))
       .returning();
+    if (args.staffEntry) {
+      const { classifyStaffEnteredContact } = await import("./commercial-classification-authority");
+      await classifyStaffEnteredContact({ contactId: linkedContact.id, sourceEventId: sourceEvent.id, actorId: args.staffEntry.actorId, transaction: tx });
+    }
+    const updatedContact: Contact = args.staffEntry ? { ...linkedContact, recordClass: "production" } : linkedContact;
 
     // Audit log
     await auditChange({

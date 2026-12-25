@@ -1006,7 +1006,7 @@ export const MANDATORY_SUITES: Suite[] = [
   },
   {
     name: "CRM report pages: statement columns, staff ids, SEO wording and scorecard weeks",
-    script: "scripts/test-report-pages-rules.tsx",
+    script: "scripts/test-report-pages-rules.ts",
     timeoutSecs: 60,
   },
   {

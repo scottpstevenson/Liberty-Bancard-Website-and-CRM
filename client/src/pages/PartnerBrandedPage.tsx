@@ -204,7 +204,7 @@ export default function PartnerBrandedPage() {
                 {org.name}
               </div>
               <h1 className="text-3xl sm:text-5xl font-bold text-gray-900 mb-5 leading-tight">
-                See what you really pay for card processing
+                Stop Overpaying on<br />Credit Card Processing
               </h1>
               <p className="text-base sm:text-xl text-gray-600 max-w-2xl mx-auto mb-8">
                 Get a free, no-obligation review of your processing statement. What you could save depends on your current pricing and card mix, which only your statement shows.

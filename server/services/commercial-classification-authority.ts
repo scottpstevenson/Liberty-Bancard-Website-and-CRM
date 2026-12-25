@@ -400,8 +400,9 @@ export async function authorizeUse(params: {
  */
 async function applyClassificationWithPolicy(
   command: ClassificationCommand,
-  authorizationPolicy: "independent_reviewer" | "admin_direct_deal" | "reviewed_inbound_request" | "verified_sunbiz_bootstrap" | "verified_import_link" | "verified_first_party_link" = "independent_reviewer",
+  authorizationPolicy: "independent_reviewer" | "admin_direct_deal" | "reviewed_inbound_request" | "verified_sunbiz_bootstrap" | "verified_import_link" | "verified_first_party_link" | "staff_entered_contact" = "independent_reviewer",
   reviewedRequestId?: string,
+  staffSourceEventId?: number,
 ): Promise<{ eventId: number; applied: boolean; duplicate: boolean }> {
   assertSubjectType(command.subjectType);
   assertCommercialClass(command.targetClass);
@@ -419,6 +420,13 @@ async function applyClassificationWithPolicy(
       (command.targetClass !== "production" || !command.actorId || !command.transaction || !reviewedRequestId ||
         !["contact", "deal", "company"].includes(command.subjectType))) {
     throw new Error("Request review is limited to approving the records of one submitted request with a recorded reviewer.");
+  }
+  // Owner decision: a contact that a signed-in staff member types in is real from the start and needs no approval. The
+  // policy reaches only the new contact of that exact entry (proved below, inside the transaction that creates it).
+  if (authorizationPolicy === "staff_entered_contact" &&
+      (command.subjectType !== "contact" || command.targetClass !== "production" || !command.actorId ||
+        !command.transaction || !staffSourceEventId)) {
+    throw new Error("Staff entry approval is limited to one contact being created by a signed-in staff member.");
   }
   if (
     authorizationPolicy === "independent_reviewer" &&
@@ -505,6 +513,17 @@ async function applyClassificationWithPolicy(
           ELSE d.company_id=${command.subjectId} OR EXISTS (SELECT 1 FROM contact_companies cc
             WHERE cc.contact_id=c.id AND cc.company_id=${command.subjectId}) END LIMIT 1`));
       if (!member) throw new Error("REVIEWED_REQUEST_RECORD_NOT_LINKED");
+    }
+    if (authorizationPolicy === "staff_entered_contact") {
+      if (priorClass !== "unknown") throw new Error("STAFF_ENTRY_CLASS_ALREADY_DECIDED");
+      // Public forms and tools also write the manual_crm category, so the entry itself must name this signed-in person.
+      const [entry] = rows(await tx.execute(sql`SELECT 1 AS ok FROM contact_source_events e
+        JOIN contacts c ON c.id=e.contact_id AND c.primary_source_event_id=e.id AND c.archived_at IS NULL
+        JOIN users u ON u.id=e.actor_id AND u.role IN ('admin','manager','agent')
+        WHERE e.id=${staffSourceEventId} AND e.contact_id=${command.subjectId} AND e.source_category='manual_crm'
+          AND e.source_type='dashboard' AND e.actor_type='user' AND e.actor_id=${command.actorId}
+          AND e.event_key LIKE 'manual:%'`));
+      if (!entry) throw new Error("STAFF_ENTRY_NOT_PROVED");
     }
     if (command.targetClass === "production") {
       const linkedClasses = await getLinkedClassesInTransaction(tx, command.subjectType, command.subjectId);
@@ -622,6 +641,29 @@ export async function classifyReviewedRequestRecord(params: {
     actorId: params.actorId,
     transaction: params.transaction,
   }, "reviewed_inbound_request", params.requestId);
+}
+
+/** Approve a contact as a signed-in staff member types it in. Runs only inside the transaction that creates the contact. */
+export async function classifyStaffEnteredContact(params: {
+  contactId: number;
+  sourceEventId: number;
+  actorId: string;
+  transaction: any;
+}): Promise<{ eventId: number; applied: boolean; duplicate: boolean }> {
+  return applyClassificationWithPolicy({
+    subjectType: "contact",
+    subjectId: params.contactId,
+    targetClass: "production",
+    eventNamespace: "staff-entered-contact",
+    eventKey: `source-event:${params.sourceEventId}`,
+    evidenceFields: {
+      review_source: "staff_entry",
+      approval_basis: "owner_decision",
+      evidence_reference: `contact-source-event:${params.sourceEventId}`,
+    },
+    actorId: params.actorId,
+    transaction: params.transaction,
+  }, "staff_entered_contact", undefined, params.sourceEventId);
 }
 
 /**

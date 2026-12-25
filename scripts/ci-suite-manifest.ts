@@ -1034,7 +1034,7 @@ const RAW_SUITE_MANIFEST: SuiteManifestDefinition[] = [
   },
   {
     name: "CRM report pages: statement columns, staff ids, SEO wording and scorecard weeks",
-    script: "scripts/test-report-pages-rules.tsx",
+    script: "scripts/test-report-pages-rules.ts",
     capability: "deterministic-static",
     providerDenial: "pure functions only; no database, network, queues, or providers",
   },

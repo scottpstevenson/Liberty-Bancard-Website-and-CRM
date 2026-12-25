@@ -533,6 +533,7 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
           actorId: userId ? String(userId) : undefined,
         },
         actor: { actorType: "user", actorId: userId ? String(userId) : null, userId },
+        ...(userId ? { staffEntry: { actorId: String(userId) } } : {}),
       });
       committedContact = contact;
       // The request authority owns the only task/assignment handoff.  All

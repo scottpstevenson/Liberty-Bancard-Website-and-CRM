@@ -23,7 +23,25 @@ try{
  assert.equal((await detail('agent')).status,200);
  assert.equal((await detail('other')).status,404);
  assert.equal(rows[0].assigned_to,h.email('agent'));
- assert.equal(rows[0].record_class,'unknown');
+ assert.equal(rows[0].record_class,'production','a contact an agent types in needs no approval');
+ const approved=(await h.pool.query("SELECT actor_id,approver_id,event_namespace FROM commercial_classification_events WHERE subject_type='contact' AND subject_id=$1",[id])).rows;
+ assert.equal(approved.length,1);assert.equal(approved[0].event_namespace,'staff-entered-contact');assert.equal(approved[0].approver_id,null);
+ // The approval belongs to that one entry: another person, another contact or another kind of source cannot use it.
+ const {classifyStaffEnteredContact}=await import('../../server/services/commercial-classification-authority');
+ const {db}=await import('../../server/db');
+ const {writeContact}=await import('../../server/services/contact-writer');
+ const form=await writeContact({mode:'local_only',mutation:{firstName:'Form',lastName:'Lead',email:h.prefix+'-form@example.test',phone:''} as any,
+  provenance:{sourceCategory:'manual_crm',sourceType:'dashboard',eventKey:'internal-contact:'+randomUUID(),actorType:'system'},actor:{actorType:'system',actorId:null}});
+ assert.equal(form.recordClass,'unknown','a public form stored under the same source still waits for review');
+ const actorId=approved[0].actor_id;
+ const claim=(sourceEventId:number,contactId:number,actor=actorId)=>db.transaction(tx=>classifyStaffEnteredContact({contactId,sourceEventId,actorId:actor,transaction:tx}));
+ await assert.rejects(claim(form._sourceEventId,form.id),/STAFF_ENTRY_NOT_PROVED/);
+ const ownEvent=Number((await h.pool.query('SELECT primary_source_event_id e FROM contacts WHERE id=$1',[id])).rows[0].e);
+ await assert.rejects(claim(ownEvent,form.id),/collision|STAFF_ENTRY/);
+ assert.equal((await h.pool.query('SELECT record_class FROM contacts WHERE id=$1',[form.id])).rows[0].record_class,'unknown');
+ // Typing in somebody who is already saved never changes the type that record already has.
+ const again=await create('admin',randomUUID(),{firstName:'Form',lastName:'Lead',email:h.prefix+'-form@example.test',phone:'+12025550137',companyName:'Form business'});
+ assert.equal(again.body.id,form.id,JSON.stringify(again.body));assert.equal(again.body.recordClass,'unknown');
  const retry=await create();
  assert.equal(retry.body.id,id);assert.equal(retry.body._handoff.replay,true);
  assert.equal((await create('other')).status,403);
@@ -48,6 +66,7 @@ try{
    const created=await create(role,randomUUID(),{...input,email:h.prefix+'-'+role+'-new@example.test'});
    assert.ok([201,202].includes(created.status),JSON.stringify(created.body));
    assert.equal(created.body.assignedTo,null);
+   assert.equal(created.body.recordClass,'production');
    assert.equal((await h.request(role,'GET',path+'/'+created.body.id+'/detail')).status,200);
  }
  assert.equal(h.externalCalls(),0);assert.equal(getBlockedCertificationNetworkAttemptCount(),0);

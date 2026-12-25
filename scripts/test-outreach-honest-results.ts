@@ -10,7 +10,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { insertSendingIdentitySchema } from "../shared/schema";
 import { readImportResult } from "../client/src/pages/dashboard/ProspectImport";
-import { withWarmupDate } from "../server/services/sdr/inbox-rotation";
+
+process.env.DATABASE_URL ??= "postgres://unused:unused@127.0.0.1:1/unused"; // never connected: only pure functions are called
+const { withWarmupDate } = await import("../server/services/sdr/inbox-rotation");
 
 let passed = 0;
 const check = (name: string, run: () => void) => { run(); passed++; console.log(`PASS ${name}`); };

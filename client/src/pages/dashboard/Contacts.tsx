@@ -356,7 +356,7 @@ function EmptyContacts({ filtered, past, manager, mine, onClear, onFirstPage, on
   const hidden = manager ? away?.total ?? 0 : 0;
   const [title, detail] = past ? ["Nothing on this page", "The list is shorter than it was."]
     : mine ? ["No contacts are assigned to you", manager ? "Set an owner on a contact to see it here." : "Ask a manager to assign one, or add a new contact."]
-    : filtered ? ["No contacts match", onUnapproved ? "Change or clear the search and filters. A contact added in the CRM stays off this list until it is approved." : "Change or clear the search and filters."]
+    : filtered ? ["No contacts match", onUnapproved ? "Change or clear the search and filters. A lead from a form or an import stays off this list until it is approved." : "Change or clear the search and filters."]
     : !manager ? ["No contacts are assigned to you", "You see a contact here once you own it. Ask a manager to assign one, or add a new contact."]
     : isLoading ? ["No active contacts", "Checking archived contacts and Trash…"]
     : isError ? ["No active contacts", "Archived contacts and Trash could not be checked."]
