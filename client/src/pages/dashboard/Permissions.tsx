@@ -11,7 +11,10 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { plural } from "@shared/crm-format";
 import { CrmDataState } from "@/components/crm/CrmPresentation";
+import { TechnicalSection } from "@/components/operator/StatusSummary";
+import { accessByArea, STAFF_ROLES } from "@/lib/permission-summary";
 
+const ROLE_NAMES = { admin: "Admin", manager: "Manager", agent: "Agent" } as const;
 /** Rows on one page. The whole list is about 2,000 routes, which is far more than one screen should draw. */
 const ROUTES_PER_PAGE = 50;
 
@@ -83,6 +86,23 @@ export default function Permissions() {
   return <PermissionsInventory />;
 }
 
+/** One row per part of the CRM. Read from the running server's own rules, so it cannot drift from what people can really do. */
+function RoleSummary({ routes }: { routes: RoutePermission[] }) {
+  const areas = useMemo(() => accessByArea(routes), [routes]);
+  return (
+    <div className="overflow-hidden rounded-lg border bg-card">
+      <table className="w-full table-fixed text-sm" data-testid="table-role-summary">
+        <caption className="sr-only">What each role can use in each part of the CRM</caption>
+        <thead className="border-b text-left text-muted-foreground"><tr><th scope="col" className="w-[34%] px-3 py-2 font-medium md:w-2/5 md:px-4">Part of the CRM</th>{STAFF_ROLES.map(role => <th key={role} scope="col" className="px-2 py-2 font-medium md:px-4">{ROLE_NAMES[role]}</th>)}</tr></thead>
+        <tbody className="divide-y">{areas.map(area => (
+          <tr key={area.id} data-testid={`row-area-${area.id}`}><th scope="row" className="break-words px-3 py-2.5 text-left font-medium md:px-4">{area.name}</th>
+            {STAFF_ROLES.map(role => <td key={role} className={`px-2 py-2.5 md:px-4 ${area.access[role] === "No access" ? "text-muted-foreground" : ""}`}>{area.access[role]}</td>)}</tr>
+        ))}</tbody>
+      </table>
+    </div>
+  );
+}
+
 function PermissionsInventory() {
   const [filter, setFilter] = useState("");
   const [access, setAccess] = useState<RouteAccess | "all">("all");
@@ -114,30 +134,9 @@ function PermissionsInventory() {
       <PageHeader
         headingLevel={2}
         title="Permissions"
-        subtitle="Who can use each part of the system. This list is read from the running server and cannot be edited here."
+        subtitle="What each role can use. Agents also only see records they own or that are shared with them. To change someone's role, open Users."
         data-testid="text-permissions-title"
       />
-
-      <div className="flex flex-wrap items-center gap-2">
-      <Input
-        placeholder="Search by address, method or role"
-        aria-label="Filter routes by path, method, access or role"
-        value={filter}
-        onChange={(e) => { setFilter(e.target.value); setPage(0); }}
-        className="min-w-0 flex-1 sm:max-w-md"
-        data-testid="input-filter-permissions"
-      />
-      <Select value={access} onValueChange={(v) => { setAccess(v as RouteAccess | "all"); setPage(0); }}>
-        <SelectTrigger className="w-full sm:w-52" aria-label="Filter by who has access" data-testid="select-permission-access"><SelectValue /></SelectTrigger>
-        <SelectContent>
-          <SelectItem value="all">All access</SelectItem>
-          <SelectItem value="role">Limited to certain roles</SelectItem>
-          <SelectItem value="authenticated">Anyone signed in</SelectItem>
-          <SelectItem value="public">Public</SelectItem>
-          <SelectItem value="unknown">Not confirmed</SelectItem>
-        </SelectContent>
-      </Select>
-      </div>
 
       {isLoading ? (
         <CrmDataState state="loading" message="Loading permissions…" />
@@ -151,6 +150,28 @@ function PermissionsInventory() {
         </div>
       ) : (
         <>
+          <RoleSummary routes={data.routes} />
+          <TechnicalSection title="Every address on the server" hint={`(${data.routes.length.toLocaleString("en-US")}, for a developer)`} testId="permissions-technical">
+      <div className="flex flex-wrap items-center gap-2">
+      <Input
+        placeholder="Search by address, method or role"
+        aria-label="Filter routes by path, method, access or role"
+        value={filter}
+        onChange={(e) => { setFilter(e.target.value); setPage(0); }}
+        className="min-w-0 max-sm:basis-full sm:max-w-md sm:flex-1"
+        data-testid="input-filter-permissions"
+      />
+      <Select value={access} onValueChange={(v) => { setAccess(v as RouteAccess | "all"); setPage(0); }}>
+        <SelectTrigger className="w-full sm:w-52" aria-label="Filter by who has access" data-testid="select-permission-access"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          <SelectItem value="all">All access</SelectItem>
+          <SelectItem value="role">Limited to certain roles</SelectItem>
+          <SelectItem value="authenticated">Anyone signed in</SelectItem>
+          <SelectItem value="public">Public</SelectItem>
+          <SelectItem value="unknown">Not confirmed</SelectItem>
+        </SelectContent>
+      </Select>
+      </div>
           {data.summary && (
             <p className="text-xs text-muted-foreground" data-testid="text-permissions-summary">
               {data.summary.role.toLocaleString("en-US")} limited to certain roles · {data.summary.authenticated.toLocaleString("en-US")} for anyone signed in · {data.summary.public.toLocaleString("en-US")} public ·{" "}
@@ -223,6 +244,7 @@ function PermissionsInventory() {
               <Button variant="outline" size="sm" disabled={current >= pages - 1} onClick={() => setPage(current + 1)} data-testid="button-permissions-next">Next</Button>
             </nav>}
           </div>
+          </TechnicalSection>
         </>
       )}
     </div>

@@ -56,7 +56,7 @@ requireText("server/routes/queue-metrics.ts", 'resultScope: "sampled_per_queue"'
 requireText("client/src/pages/dashboard/SystemHealthHub.tsx", "const isAdmin");
 requireText("client/src/pages/dashboard/CommsHub.tsx", "data-testid=\"live-chat-link-contact\"");
 requireText("client/src/pages/dashboard/CommsHub.tsx", "const chatId = item.id.startsWith(\"chat-\")");
-requireText("client/src/pages/dashboard/OperatorDashboard.tsx", "dlqTruthUnknown ? \"Unknown\"");
+requireText("client/src/pages/dashboard/OperatorDashboard.tsx", "else if (dlqTruthUnknown) add(\"queue\", \"Background work\", \"unknown\"");
 requireText("client/src/pages/dashboard/OperatorDashboard.tsx", "isError: dlqError");
 requireText("client/src/pages/dashboard/OperatorDashboard.tsx", "const dlqUnavailable = dlqError");
 requireText("client/src/App.tsx", "LegacyOperatorRedirect");

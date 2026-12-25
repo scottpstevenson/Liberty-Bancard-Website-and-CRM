@@ -93,7 +93,7 @@ export async function computePopulationStateHash(
         ? db.execute(sql`
             SELECT u.id, u.role, a.status AS agent_status
             FROM users u LEFT JOIN agents a ON a.user_id = u.id AND a.status = 'active'
-            WHERE u.id = ANY(${pilotRepIds}::varchar[])
+            WHERE u.id = ANY(${sql.param(pilotRepIds)}::varchar[])
             ORDER BY u.id
           `)
         : Promise.resolve({ rows: [] }),
@@ -103,14 +103,14 @@ export async function computePopulationStateHash(
                    b.record_class AS business_record_class
             FROM contacts c
             LEFT JOIN businesses b ON b.id = c.business_id
-            WHERE c.id = ANY(${pilotContactIds}::integer[])
+            WHERE c.id = ANY(${sql.param(pilotContactIds)}::integer[])
             ORDER BY c.id
           `)
         : Promise.resolve({ rows: [] }),
       pilotLocationIds.length > 0
         ? db.execute(sql`
             SELECT id, record_class, do_not_visit, latitude, longitude
-            FROM businesses WHERE id = ANY(${pilotLocationIds}::integer[])
+            FROM businesses WHERE id = ANY(${sql.param(pilotLocationIds)}::integer[])
             ORDER BY id
           `)
         : Promise.resolve({ rows: [] }),
@@ -121,7 +121,7 @@ export async function computePopulationStateHash(
             FROM sales_territories st
             JOIN sales_territory_assignments sta ON sta.territory_id = st.id
             JOIN agents a ON a.id = sta.agent_id
-            WHERE a.user_id = ANY(${pilotRepIds}::varchar[])
+            WHERE a.user_id = ANY(${sql.param(pilotRepIds)}::varchar[])
               AND a.status = 'active'
               AND (sta.ends_at IS NULL OR sta.ends_at > NOW())
             ORDER BY st.id, sta.agent_id
@@ -132,7 +132,7 @@ export async function computePopulationStateHash(
         ? db.execute(sql`
             SELECT id, rep_user_id, status
             FROM field_routes
-            WHERE rep_user_id = ANY(${pilotRepIds}::varchar[])
+            WHERE rep_user_id = ANY(${sql.param(pilotRepIds)}::varchar[])
               AND route_date = CURRENT_DATE AND status = 'open'
             ORDER BY id
           `)
@@ -154,7 +154,7 @@ export async function computePopulationStateHash(
             FROM contact_identity_candidates ic
             JOIN contact_identity_decisions d ON d.candidate_id = ic.id
             WHERE ic.candidate_type = 'contact'
-              AND ic.candidate_id = ANY(${pilotContactIds}::integer[])
+              AND ic.candidate_id = ANY(${sql.param(pilotContactIds)}::integer[])
               AND d.decision IN ('defer','supersede')
           `)
         : Promise.resolve({ rows: [{ cnt: 0 }] }),
@@ -325,7 +325,7 @@ async function gateRepRoleCorrect(pilotRepIds: string[]): Promise<GateResult> {
   try {
     // Cardinality check: all pilot rep IDs must exist as users
     const existRows = await db.execute(sql`
-      SELECT id, role FROM users WHERE id = ANY(${pilotRepIds}::varchar[])
+      SELECT id, role FROM users WHERE id = ANY(${sql.param(pilotRepIds)}::varchar[])
     `);
     const foundIds = new Set((existRows.rows as any[]).map(r => String(r.id)));
     const missing = pilotRepIds.filter(id => !foundIds.has(id));
@@ -339,7 +339,7 @@ async function gateRepRoleCorrect(pilotRepIds: string[]): Promise<GateResult> {
     }
     // Active-agent binding check: all pilot reps must have exactly one active agent record
     const agentRows = await db.execute(sql`
-      SELECT user_id, COUNT(*) AS cnt FROM agents WHERE user_id = ANY(${pilotRepIds}::varchar[]) AND status = 'active'
+      SELECT user_id, COUNT(*) AS cnt FROM agents WHERE user_id = ANY(${sql.param(pilotRepIds)}::varchar[]) AND status = 'active'
       GROUP BY user_id
     `);
     const agentMap = new Map((agentRows.rows as any[]).map(r => [String(r.user_id), Number(r.cnt)]));
@@ -365,7 +365,7 @@ async function gateExactAssignmentIsolation(pilotRepIds: string[], pilotContactI
     // Collect pilot agent emails (the assigned_to field stores email, not user_id)
     const pilotAgentRows = await db.execute(sql`
       SELECT a.email FROM agents a
-      WHERE a.user_id = ANY(${pilotRepIds}::varchar[]) AND a.status = 'active'
+      WHERE a.user_id = ANY(${sql.param(pilotRepIds)}::varchar[]) AND a.status = 'active'
     `);
     const pilotEmails = (pilotAgentRows.rows as any[]).map(r => String(r.email)).filter(Boolean);
 
@@ -374,7 +374,7 @@ async function gateExactAssignmentIsolation(pilotRepIds: string[], pilotContactI
     // an explicit 1:1 mapping to exactly one pilot rep.
     const unassignedRows = await db.execute(sql`
       SELECT COUNT(*) AS cnt FROM contacts
-      WHERE id = ANY(${pilotContactIds}::integer[])
+      WHERE id = ANY(${sql.param(pilotContactIds)}::integer[])
       AND (assigned_to IS NULL OR assigned_to = '')
     `);
     const unassigned = Number((unassignedRows.rows[0] as any)?.cnt ?? 0);
@@ -389,7 +389,7 @@ async function gateExactAssignmentIsolation(pilotRepIds: string[], pilotContactI
     // Cross-assignment: pilot contact assigned to a non-pilot rep
     const crossRows = await db.execute(sql`
       SELECT COUNT(*) AS cnt FROM contacts
-      WHERE id = ANY(${pilotContactIds}::integer[])
+      WHERE id = ANY(${sql.param(pilotContactIds)}::integer[])
       AND assigned_to NOT IN (${sql.raw(pilotEmails.map(e => `'${e.replace(/'/g, "''")}'`).join(","))})
     `);
     const crossCnt = Number((crossRows.rows[0] as any)?.cnt ?? 0);
@@ -409,7 +409,7 @@ async function gateContactRecordClass(pilotContactIds: number[]): Promise<GateRe
   }
   try {
     // Cardinality check: all IDs must exist
-    const existRows = await db.execute(sql`SELECT COUNT(*) AS cnt FROM contacts WHERE id = ANY(${pilotContactIds}::integer[])`);
+    const existRows = await db.execute(sql`SELECT COUNT(*) AS cnt FROM contacts WHERE id = ANY(${sql.param(pilotContactIds)}::integer[])`);
     const existCnt = Number((existRows.rows[0] as any)?.cnt ?? 0);
     if (existCnt !== pilotContactIds.length) {
       return { gate: "contact_record_class", status: "FAIL", reason_code: "UNKNOWN_CONTACT_IDS", detail: `Requested ${pilotContactIds.length} contact IDs but only ${existCnt} found` };
@@ -418,7 +418,7 @@ async function gateContactRecordClass(pilotContactIds: number[]): Promise<GateRe
     // A contact without a business cannot be canonical regardless of any business record_class.
     const unlinkedRows = await db.execute(sql`
       SELECT COUNT(*) AS cnt FROM contacts
-      WHERE id = ANY(${pilotContactIds}::integer[]) AND business_id IS NULL
+      WHERE id = ANY(${sql.param(pilotContactIds)}::integer[]) AND business_id IS NULL
     `);
     const unlinked = Number((unlinkedRows.rows[0] as any)?.cnt ?? 0);
     if (unlinked > 0) {
@@ -430,7 +430,7 @@ async function gateContactRecordClass(pilotContactIds: number[]): Promise<GateRe
       SELECT COUNT(*) AS cnt
       FROM contacts c
       JOIN businesses b ON b.id = c.business_id
-      WHERE c.id = ANY(${pilotContactIds}::integer[])
+      WHERE c.id = ANY(${sql.param(pilotContactIds)}::integer[])
         AND (b.record_class IS NULL OR b.record_class != 'canonical')
     `);
     const nonCanonical = Number((nonCanonicalRows.rows[0] as any)?.cnt ?? 0);
@@ -449,7 +449,7 @@ async function gateContactIdentityClear(pilotContactIds: number[]): Promise<Gate
   }
   try {
     // Verify ALL requested IDs actually exist as contacts (cardinality check)
-    const existRows = await db.execute(sql`SELECT COUNT(*) AS cnt FROM contacts WHERE id = ANY(${pilotContactIds}::integer[])`);
+    const existRows = await db.execute(sql`SELECT COUNT(*) AS cnt FROM contacts WHERE id = ANY(${sql.param(pilotContactIds)}::integer[])`);
     const existCnt = Number((existRows.rows[0] as any)?.cnt ?? 0);
     if (existCnt !== pilotContactIds.length) {
       return { gate: "contact_identity_clear", status: "FAIL", reason_code: "UNKNOWN_CONTACT_IDS", detail: `Requested ${pilotContactIds.length} contact IDs but only ${existCnt} found` };
@@ -463,7 +463,7 @@ async function gateContactIdentityClear(pilotContactIds: number[]): Promise<Gate
       FROM contact_identity_candidates ic
       JOIN contact_identity_decisions d ON d.candidate_id = ic.id
       WHERE ic.candidate_type = 'contact'
-        AND ic.candidate_id = ANY(${pilotContactIds}::integer[])
+        AND ic.candidate_id = ANY(${sql.param(pilotContactIds)}::integer[])
         AND d.decision IN ('defer','supersede')
     `);
     const cnt = Number((rows.rows[0] as any)?.cnt ?? 0);
@@ -537,7 +537,7 @@ async function gateDncSuppressionClear(pilotContactIds: number[]): Promise<GateR
     const rows = await db.execute(sql`
       SELECT COUNT(*) AS cnt
       FROM contacts
-      WHERE id = ANY(${pilotContactIds}::integer[])
+      WHERE id = ANY(${sql.param(pilotContactIds)}::integer[])
       AND (do_not_contact = true OR do_not_auto_contact = true)
     `);
     const cnt = Number((rows.rows[0] as any)?.cnt ?? 0);
@@ -556,7 +556,7 @@ async function gateFieldLocationClass(pilotLocationIds: number[]): Promise<GateR
   }
   try {
     // Cardinality check: all IDs must exist
-    const existRows = await db.execute(sql`SELECT COUNT(*) AS cnt FROM businesses WHERE id = ANY(${pilotLocationIds}::integer[])`);
+    const existRows = await db.execute(sql`SELECT COUNT(*) AS cnt FROM businesses WHERE id = ANY(${sql.param(pilotLocationIds)}::integer[])`);
     const existCnt = Number((existRows.rows[0] as any)?.cnt ?? 0);
     if (existCnt !== pilotLocationIds.length) {
       return { gate: "field_location_class", status: "FAIL", reason_code: "UNKNOWN_LOCATION_IDS", detail: `Requested ${pilotLocationIds.length} location IDs but only ${existCnt} found` };
@@ -564,7 +564,7 @@ async function gateFieldLocationClass(pilotLocationIds: number[]): Promise<GateR
     const rows = await db.execute(sql`
       SELECT COUNT(*) AS cnt
       FROM businesses
-      WHERE id = ANY(${pilotLocationIds}::integer[])
+      WHERE id = ANY(${sql.param(pilotLocationIds)}::integer[])
       AND (
         record_class IS DISTINCT FROM 'canonical'
         OR (latitude IS NULL AND longitude IS NULL AND (street_address IS NULL OR TRIM(street_address) = ''))
@@ -592,7 +592,7 @@ async function gateTerritoryOverlapClear(pilotRepIds: string[]): Promise<GateRes
       FROM sales_territories st
       JOIN sales_territory_assignments sta ON sta.territory_id = st.id
       JOIN agents a ON a.id = sta.agent_id
-      WHERE a.user_id = ANY(${pilotRepIds}::varchar[])
+      WHERE a.user_id = ANY(${sql.param(pilotRepIds)}::varchar[])
         AND a.status = 'active'
         AND (sta.ends_at IS NULL OR sta.ends_at > NOW())
       GROUP BY st.id
@@ -609,7 +609,7 @@ async function gateTerritoryOverlapClear(pilotRepIds: string[]): Promise<GateRes
       FROM sales_territories st
       JOIN sales_territory_assignments sta ON sta.territory_id = st.id
       JOIN agents a ON a.id = sta.agent_id
-      WHERE a.user_id = ANY(${pilotRepIds}::varchar[])
+      WHERE a.user_id = ANY(${sql.param(pilotRepIds)}::varchar[])
         AND a.status = 'active'
         AND (sta.ends_at IS NULL OR sta.ends_at > NOW())
     `);
@@ -656,7 +656,7 @@ async function gateRouteCollisionClear(pilotRepIds: string[]): Promise<GateResul
     const rows = await db.execute(sql`
       SELECT COUNT(*) AS cnt
       FROM field_routes fr
-      WHERE fr.rep_user_id = ANY(${pilotRepIds}::varchar[])
+      WHERE fr.rep_user_id = ANY(${sql.param(pilotRepIds)}::varchar[])
       AND fr.route_date = ${today}::date
       AND fr.status = 'open'
     `);
@@ -680,7 +680,7 @@ async function gateTestDemoLeakage(pilotContactIds: number[], pilotLocationIds: 
       pilotContactIds.length > 0
         ? db.execute(sql`
             SELECT COUNT(*) AS cnt FROM contacts
-            WHERE id = ANY(${pilotContactIds}::integer[])
+            WHERE id = ANY(${sql.param(pilotContactIds)}::integer[])
             AND (
               first_name ILIKE '%test%' OR last_name ILIKE '%test%' OR email ILIKE '%test%'
               OR first_name ILIKE '%demo%' OR email ILIKE '%demo%'
@@ -691,7 +691,7 @@ async function gateTestDemoLeakage(pilotContactIds: number[], pilotLocationIds: 
       pilotLocationIds.length > 0
         ? db.execute(sql`
             SELECT COUNT(*) AS cnt FROM businesses
-            WHERE id = ANY(${pilotLocationIds}::integer[])
+            WHERE id = ANY(${sql.param(pilotLocationIds)}::integer[])
             AND (
               canonical_name ILIKE '%test%' OR canonical_name ILIKE '%demo%'
               OR canonical_name ILIKE '%example%' OR canonical_name ILIKE '%liberty-test%'

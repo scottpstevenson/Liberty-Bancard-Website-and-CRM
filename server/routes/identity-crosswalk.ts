@@ -93,6 +93,9 @@ function deriveEnvironment(): string {
 // ──────────────────────────────────────────────────────────────────────────────
 // Route registration
 // ──────────────────────────────────────────────────────────────────────────────
+/** What a person calls a contact, so a review screen never has to show only a record number. */
+const contactNameSql = (id: string) => `(SELECT COALESCE(NULLIF(TRIM(ct.company_name),''), NULLIF(TRIM(CONCAT_WS(' ',ct.first_name,ct.last_name)),'')) FROM contacts ct WHERE ct.id = ${id})`;
+
 export function registerIdentityCrosswalkRoutes(app: Express): void {
 
   // Run cleanup once at startup — non-blocking
@@ -183,7 +186,8 @@ export function registerIdentityCrosswalkRoutes(app: Express): void {
       await client.query("ROLLBACK").catch(() => {});
       if (err.code === "23505" && err.constraint === "identity_runs_one_active") {
         return res.status(409).json({
-          error: "A run is already pending, running, or paused. Cancel or wait for it to complete.",
+          message: "A scan is already running or paused. Stop it, or wait for it to finish.",
+          error: "A scan is already running or paused. Stop it, or wait for it to finish.",
         });
       }
       serverError(res, err, "identity crosswalk create run");
@@ -248,7 +252,7 @@ export function registerIdentityCrosswalkRoutes(app: Express): void {
         [runId],
       );
       if ((r.rowCount ?? 0) === 0) {
-        return res.status(409).json({ error: "Run is not in running state" });
+        return res.status(409).json({ message: "This scan is not running, so it cannot be paused.", error: "This scan is not running, so it cannot be paused." });
       }
       res.json({ runId, status: "paused" });
     } catch (err) {
@@ -273,7 +277,7 @@ export function registerIdentityCrosswalkRoutes(app: Express): void {
         [runId, owner],
       );
       if ((r.rowCount ?? 0) === 0) {
-        return res.status(409).json({ error: "Run is not in paused state" });
+        return res.status(409).json({ message: "This scan is not paused, so it cannot be resumed.", error: "This scan is not paused, so it cannot be resumed." });
       }
       setImmediate(() => {
         executeIdentityRun(runId, owner).catch((err) => {
@@ -299,7 +303,7 @@ export function registerIdentityCrosswalkRoutes(app: Express): void {
         [runId],
       );
       if ((r.rowCount ?? 0) === 0) {
-        return res.status(409).json({ error: "Run cannot be cancelled in its current state" });
+        return res.status(409).json({ message: "This scan has already ended, so it cannot be stopped.", error: "This scan has already ended, so it cannot be stopped." });
       }
       res.json({ runId, status: "cancelled" });
     } catch (err) {
@@ -434,6 +438,7 @@ export function registerIdentityCrosswalkRoutes(app: Express): void {
       const r = await pool.query(`
         SELECT
           cic.candidate_id                  AS contact_id,
+          ${contactNameSql("cic.candidate_id")} AS contact_name,
           COUNT(DISTINCT cis.id)::int        AS source_count,
           (array_agg(DISTINCT cis.source_table || ':' || cis.source_id
                      ORDER BY cis.source_table || ':' || cis.source_id))[1:10]
@@ -498,7 +503,13 @@ export function registerIdentityCrosswalkRoutes(app: Express): void {
       params.push(limit);
 
       const r = await pool.query(
-        `SELECT s.* FROM contact_identity_subjects s
+        `SELECT s.*, ${contactNameSql("s.existing_fk_contact_id")} AS contact_name,
+           CASE s.source_table
+             WHEN 'sunbiz_entities' THEN (SELECT e.entity_name FROM sunbiz_entities e WHERE e.id::text = s.source_id)
+             WHEN 'prospects' THEN (SELECT p.company_name FROM prospects p WHERE p.id::text = s.source_id)
+             WHEN 'master_leads' THEN (SELECT m.company FROM master_leads m WHERE m.id::text = s.source_id)
+           END AS source_name
+         FROM contact_identity_subjects s
          ${where}
          ORDER BY s.id ASC
          LIMIT $${pi}`,
@@ -520,7 +531,9 @@ export function registerIdentityCrosswalkRoutes(app: Express): void {
     if (!subjectId) return;
     try {
       const r = await pool.query(
-        `SELECT c.*, array_agg(row_to_json(e.*)) FILTER (WHERE e.id IS NOT NULL) AS evidence
+        `SELECT c.*, array_agg(row_to_json(e.*)) FILTER (WHERE e.id IS NOT NULL) AS evidence,
+           CASE WHEN c.candidate_type = 'contact' THEN ${contactNameSql("c.candidate_id")} END AS candidate_name,
+           (SELECT d.decision FROM contact_identity_decisions d WHERE d.candidate_id = c.id ORDER BY d.created_at DESC LIMIT 1) AS last_decision
          FROM contact_identity_candidates c
          LEFT JOIN contact_identity_evidence e ON e.candidate_id = c.id
          WHERE c.subject_id = $1
@@ -718,7 +731,7 @@ export function registerIdentityCrosswalkRoutes(app: Express): void {
       params.push(limit);
 
       const r = await pool.query(
-        `SELECT * FROM contact_vertical_candidates ${where} ORDER BY id ASC LIMIT $${pi}`,
+        `SELECT *, ${contactNameSql("contact_id")} AS contact_name FROM contact_vertical_candidates ${where} ORDER BY id ASC LIMIT $${pi}`,
         params,
       );
 

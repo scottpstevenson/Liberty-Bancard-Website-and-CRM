@@ -33,8 +33,8 @@ export interface OperatorSdrStatsResponse {
   senderUtilization: SenderUtilizationEntry[];
   bounceRate: number | null;
   optOutRate: number | null;
-  manualCallsDueToday: number;
-  blockedStepsLast24h: number;
+  manualCallsDueToday: number | null;
+  blockedStepsLast24h: number | null;
   intentBreakdown: Array<{ intent: string; count: number }>;
   warnings: string[];
 }

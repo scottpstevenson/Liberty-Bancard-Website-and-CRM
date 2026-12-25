@@ -744,12 +744,10 @@ export function registerIntegrationsRoutes(app: Express) {
   app.post("/api/integrations/blaze", isAuthenticated, requireRole("admin", "manager"), async (req, res) => {
     const { webhookUrl, workspaceId } = req.body;
     const current = (await storage.getSystemSetting(BLAZE_SETTINGS_KEY)) || { ...defaultBlazeSettings };
-    const updated = {
-      ...current,
-      webhookUrl: webhookUrl || current.webhookUrl,
-      workspaceId: workspaceId || current.workspaceId,
-      enabled: !!(webhookUrl || workspaceId || current.webhookUrl || current.workspaceId),
-    };
+    // A field that is sent replaces the saved one, so clearing it here clears it; a field left out keeps its value.
+    const nextUrl = typeof webhookUrl === "string" ? webhookUrl.trim() : current.webhookUrl;
+    const nextWorkspace = typeof workspaceId === "string" ? workspaceId.trim() : current.workspaceId;
+    const updated = { ...current, webhookUrl: nextUrl, workspaceId: nextWorkspace, enabled: !!(nextUrl || nextWorkspace) };
     await storage.setSystemSetting(BLAZE_SETTINGS_KEY, updated);
     await storage.createAuditLog({
       action: "blaze_settings_updated",

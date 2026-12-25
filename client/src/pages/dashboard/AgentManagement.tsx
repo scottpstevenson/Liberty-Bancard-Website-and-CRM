@@ -25,9 +25,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import {
-  UserPlus, Users, Target, Download, Calculator, BookOpen, AlertTriangle, BarChart3, Phone, Info
-} from "lucide-react";
+import { UserPlus, Users, Target, Download, Calculator, BookOpen, BarChart3, Phone } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -437,7 +435,7 @@ export default function AgentManagement() {
           <TabsTrigger value="team" data-testid="tab-team"><Users className="w-4 h-4 mr-1" />Team</TabsTrigger>
           <TabsTrigger value="metrics" data-testid="tab-metrics"><BarChart3 className="w-4 h-4 mr-1" />Activity</TabsTrigger>
           <TabsTrigger value="calculator" data-testid="tab-calculator"><Calculator className="w-4 h-4 mr-1" />Residual calculator</TabsTrigger>
-          {isOwner && <TabsTrigger value="comp-model" data-testid="tab-comp-model"><BookOpen className="w-4 h-4 mr-1" />Compensation model</TabsTrigger>}
+          {isOwner && <TabsTrigger value="comp-model" data-testid="tab-comp-model"><BookOpen className="w-4 h-4 mr-1" />Agent pay</TabsTrigger>}
         </TabsList>
 
         {/* ─── TEAM MEMBERS TAB ─── */}
@@ -498,7 +496,7 @@ export default function AgentManagement() {
                       <FormField control={quotaForm.control} name="period" render={({ field }) => (
                         <FormItem><FormLabel>Period</FormLabel><FormControl><Input {...field} placeholder="e.g. Q1 2026" data-testid="input-quota-period" /></FormControl><FormMessage /></FormItem>
                       )} />
-                      <div className="grid grid-cols-2 gap-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <FormField control={quotaForm.control} name="periodStart" render={({ field }) => (
                           <FormItem><FormLabel>Starts</FormLabel><FormControl><Input {...field} type="date" data-testid="input-quota-start" /></FormControl><FormMessage /></FormItem>
                         )} />
@@ -601,7 +599,7 @@ export default function AgentManagement() {
         <TabsContent value="calculator" className="space-y-6">
           <Card data-testid="card-residual-calculator">
             <CardHeader>
-              <CardTitle>Monthly residual calculator</CardTitle>
+              <CardTitle className="text-lg">Monthly residual calculator</CardTitle>
               <CardDescription>
                 Enter the residual the processor paid for one agent’s merchants. It is split by that agent’s percentage.
               </CardDescription>
@@ -718,109 +716,37 @@ export default function AgentManagement() {
 
         {/* ─── COMP MODEL TAB ─── */}
         {isOwner && <TabsContent value="comp-model" className="space-y-4">
-          <Card data-testid="card-comp-model">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2"><BookOpen className="w-5 h-5" />Compensation model</CardTitle>
-              <CardDescription>Owner-only view — full compensation structure, vesting, and override schedule</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-6">
-              <div className="rounded-lg border bg-muted/30 p-4 space-y-4" data-testid="comp-model-structure">
-                <h3 className="font-semibold text-base">How the Split Works</h3>
-                <div className="space-y-3 text-sm">
-                  <div className="flex items-start gap-3">
-                    <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-primary font-bold text-xs flex-shrink-0">1</div>
-                    <div>
-                      <div className="font-medium">Processor Pays Owner</div>
-                      <div className="text-muted-foreground">Payarc pays the owner 50% of the spread (net revenue after processor costs) on every merchant account in the portfolio.</div>
-                    </div>
-                  </div>
-                  <div className="flex items-start gap-3">
-                    <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-primary font-bold text-xs flex-shrink-0">2</div>
-                    <div>
-                      <div className="font-medium">Owner Pays Rep (Configured Split)</div>
-                      <div className="text-muted-foreground">The rep receives their configured split percentage of the owner's residual. Typical range: 60–70%. Set per agent in the Team Members tab.</div>
-                    </div>
-                  </div>
-                  <div className="flex items-start gap-3">
-                    <div className="mt-0.5 h-5 w-5 rounded-full bg-green-600/10 flex items-center justify-center text-green-700 font-bold text-xs flex-shrink-0">3</div>
-                    <div>
-                      <div className="font-medium">Owner Override (Remainder)</div>
-                      <div className="text-muted-foreground">Owner keeps the remainder as the override. Example: at a 65% rep split, the owner retains 35% as override income — typically $0.15–$0.20 per dollar of spread, or roughly 5–10 bps on volume.</div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <Separator />
-
-              <div className="space-y-3">
-                <h3 className="font-semibold text-base">Example Calculation</h3>
-                <div className="rounded-lg border overflow-hidden text-sm">
-                  <Table>
-                    <TableHeader>
-                      <TableRow className="bg-muted/50">
-                        <TableHead>Line Item</TableHead>
-                        <TableHead className="text-right">Amount</TableHead>
-                        <TableHead className="text-right">Basis</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      <TableRow><TableCell>Gross Spread (processor pays owner)</TableCell><TableCell className="text-right">$1,000</TableCell><TableCell className="text-right">50% of spread</TableCell></TableRow>
-                      <TableRow><TableCell className="text-primary">Rep Payout (65% split)</TableCell><TableCell className="text-right text-primary">$650</TableCell><TableCell className="text-right">65% of owner residual</TableCell></TableRow>
-                      <TableRow className="font-semibold"><TableCell className="text-green-700 dark:text-green-400">Owner Override (35%)</TableCell><TableCell className="text-right text-green-700 dark:text-green-400">$350</TableCell><TableCell className="text-right">35% retained</TableCell></TableRow>
-                    </TableBody>
-                  </Table>
-                </div>
-              </div>
-
-              <Separator />
-
-              <div className="space-y-3">
-                <h3 className="font-semibold text-base flex items-center gap-2"><Info className="w-4 h-4" />Vesting & Clawback Guidelines</h3>
-                <div className="space-y-2 text-sm text-muted-foreground">
-                  <div className="flex gap-2">
-                    <span className="font-medium text-foreground min-w-32">Vesting Period:</span>
-                    <span>Residuals typically vest after the merchant processes for 90 days (3 months). Merchants lost before vesting may not trigger a payout for that month.</span>
-                  </div>
-                  <div className="flex gap-2">
-                    <span className="font-medium text-foreground min-w-32">Clawback Window:</span>
-                    <span>If a merchant attrits within 6 months of activation, the rep may be subject to a full or partial clawback of commissions paid during that period.</span>
-                  </div>
-                  <div className="flex gap-2">
-                    <span className="font-medium text-foreground min-w-32">Termination:</span>
-                    <span>Upon rep termination, the owner retains the residual book. No further payouts are made unless otherwise contractually agreed.</span>
-                  </div>
-                  <div className="flex gap-2">
-                    <span className="font-medium text-foreground min-w-32">Per-Agent Notes:</span>
-                    <span>Agent-specific vesting and clawback terms are stored in the Notes field on each agent record. Edit an agent to update these terms.</span>
-                  </div>
-                </div>
-              </div>
-
-              <Separator />
-
-              <div className="space-y-3">
-                <h3 className="font-semibold text-base">Typical Split Ranges</h3>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
-                  <div className="rounded-lg border p-3 space-y-1">
-                    <div className="font-medium">New Rep</div>
-                    <div className="text-2xl font-bold text-primary">50–60%</div>
-                    <div className="text-muted-foreground">First 12 months / under 10 merchants</div>
-                  </div>
-                  <div className="rounded-lg border p-3 space-y-1">
-                    <div className="font-medium">Experienced Rep</div>
-                    <div className="text-2xl font-bold text-primary">60–70%</div>
-                    <div className="text-muted-foreground">12+ months / 10–25 active merchants</div>
-                  </div>
-                  <div className="rounded-lg border p-3 space-y-1">
-                    <div className="font-medium">Top Producer / ISO</div>
-                    <div className="text-2xl font-bold text-primary">70–80%</div>
-                    <div className="text-muted-foreground">25+ merchants or ISO agreement</div>
-                  </div>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
+          <div className="max-w-3xl space-y-6 text-sm" data-testid="card-comp-model">
+            <section className="space-y-2" data-testid="comp-model-structure">
+              <h3 className="text-lg font-semibold">How agents are paid</h3>
+              <ol className="list-decimal space-y-2 pl-5">
+                <li><strong className="font-medium">The processor pays the owner.</strong> Payarc pays 50% of the spread on every merchant account. The spread is what is left after the processor's costs.</li>
+                <li><strong className="font-medium">The owner pays the agent.</strong> The agent gets their split of that payment, usually 60% to 70%. Set each agent's split on the Team tab.</li>
+                <li><strong className="font-medium">The owner keeps the rest.</strong> With a 65% split, that is 35%: about 15 to 20 cents of every dollar of spread, or 0.05% to 0.10% of card volume.</li>
+              </ol>
+            </section>
+            <section className="space-y-2">
+              <h3 className="text-lg font-semibold">Example</h3>
+              <dl className="divide-y rounded-lg border bg-card">
+                {[["The processor pays the owner", "$1,000"], ["The agent gets 65%", "$650"], ["The owner keeps 35%", "$350"]].map(([label, amount]) => <div key={label} className="flex justify-between gap-4 px-4 py-2"><dt>{label}</dt><dd className="font-medium tabular-nums">{amount}</dd></div>)}
+              </dl>
+            </section>
+            <section className="space-y-2">
+              <h3 className="text-lg font-semibold">Usual splits</h3>
+              <dl className="divide-y rounded-lg border bg-card">
+                {[["New agent", "First 12 months, or fewer than 10 merchants", "50% to 60%"], ["Experienced agent", "12 months or more, with 10 to 25 active merchants", "60% to 70%"], ["Top agent or ISO", "25 merchants or more, or an ISO agreement", "70% to 80%"]].map(([label, note, split]) => <div key={label} className="flex justify-between gap-4 px-4 py-2"><dt><span className="font-medium">{label}</span><span className="block text-muted-foreground">{note}</span></dt><dd className="shrink-0 font-medium tabular-nums">{split}</dd></div>)}
+              </dl>
+            </section>
+            <section className="space-y-2">
+              <h3 className="text-lg font-semibold">When a merchant or an agent leaves</h3>
+              <ul className="list-disc space-y-2 pl-5">
+                <li>An agent usually earns on a merchant after 90 days of processing. A merchant lost before then may not lead to a payment for that month.</li>
+                <li>If a merchant leaves within 6 months of starting, the agent may have to pay back some or all of what they earned on it.</li>
+                <li>When an agent leaves, the owner keeps the merchants and pays the agent nothing more, unless their contract says otherwise.</li>
+              </ul>
+              <p className="text-muted-foreground">Terms for one agent are in the Notes on their profile. Choose Edit profile to change them.</p>
+            </section>
+          </div>
         </TabsContent>}
 
         {/* ─── REP METRICS TAB ─── */}
@@ -830,12 +756,12 @@ export default function AgentManagement() {
             <CardHeader>
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div>
-                  <CardTitle className="flex items-center gap-2"><Phone className="w-5 h-5" />Calls and appointments</CardTitle>
-                  <CardDescription>Calls attempted, conversations, appointments, and task completions by rep.</CardDescription>
+                  <CardTitle className="text-lg">Calls and appointments</CardTitle>
+                  <CardDescription>Calls, appointments and finished tasks for each agent.</CardDescription>
                 </div>
                 <div className="flex items-center gap-2 flex-wrap">
                   <Select value={metricsRange} onValueChange={(v) => setMetricsRange(v as "week" | "month" | "custom")}>
-                    <SelectTrigger className="w-36">
+                    <SelectTrigger className="min-h-11 w-36" aria-label="Period">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -846,8 +772,8 @@ export default function AgentManagement() {
                   </Select>
                   {metricsRange === "custom" && (
                     <>
-                      <Input type="date" className="w-36" value={metricsFrom} onChange={e => setMetricsFrom(e.target.value)} aria-label="From date" />
-                      <Input type="date" className="w-36" value={metricsTo} onChange={e => setMetricsTo(e.target.value)} aria-label="To date" />
+                      <Input type="date" className="min-h-11 w-40" value={metricsFrom} onChange={e => setMetricsFrom(e.target.value)} aria-label="From date" />
+                      <Input type="date" className="min-h-11 w-40" value={metricsTo} onChange={e => setMetricsTo(e.target.value)} aria-label="To date" />
                     </>
                   )}
                 </div>
@@ -948,7 +874,7 @@ export default function AgentManagement() {
           {/* ── Section 2: Readiness & Assignment (existing) ── */}
           <Card>
             <CardHeader>
-              <CardTitle className="flex items-center gap-2"><BarChart3 className="w-5 h-5" />Setup and workload</CardTitle>
+              <CardTitle className="text-lg">Setup and workload</CardTitle>
               <CardDescription>What each agent still needs before they can take leads, and what they hold now.</CardDescription>
             </CardHeader>
             <CardContent>

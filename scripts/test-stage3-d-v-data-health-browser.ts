@@ -60,21 +60,21 @@ try {
     await admin.navigate("/dashboard/data-health");
     await until(async () => (await admin.evaluate(`document.querySelectorAll('h1').length`)) === 1, "Data Health heading");
     check(await admin.evaluate(`/Data Health/i.test(document.querySelector('h1').textContent)`), "Data Health has exactly one H1 naming the page");
-    await until(() => tag(admin, "plan", "Build read-only plan"), "plan button");
+    await until(() => tag(admin, "plan", "Look for safe repairs"), "plan button");
     await admin.click('[data-dv="plan"]');
     await until(async () => (await admin.evaluate(`!!document.querySelector('[data-testid="reconcile-plan"]')`)) as boolean, "plan rendered");
     const labels = await admin.evaluate(`[...document.querySelectorAll('input[type=checkbox][aria-label^="Select action"]')].map(i=>i.getAttribute('aria-label'))`) as string[];
     check(labels.length >= 1, `Plan lists safe actions (${labels.length})`);
     check(await q(`SELECT 1 FROM deals WHERE id=$1 AND contact_id IS NULL`, [dealId]).then(r => r.length === 1), "Building the plan wrote nothing (deal still unlinked)");
-    check(await admin.evaluate(`document.body.innerText.includes('Nothing is sent, enrolled, rescheduled or unpaused')`), "Plan page states the safety boundary in the visible text");
+    check(await admin.evaluate(`document.body.innerText.includes('Nothing is sent, deleted or restarted')`), "Plan page states the safety boundary in the visible text");
     // select all offered actions that belong to this fixture
-    const picked = await admin.evaluate(`(()=>{const boxes=[...document.querySelectorAll('input[type=checkbox][aria-label^="Select action"]')];let n=0;for(const b of boxes){const t=b.getAttribute('aria-label');if(t.includes(${JSON.stringify(email)})||t.includes(${JSON.stringify(String(dealId))})||t.includes(${JSON.stringify(String(enrollId))})){b.setAttribute('data-dv-pick',String(n++))}}return n})()`) as number;
+    const picked = await admin.evaluate(`(()=>{const boxes=[...document.querySelectorAll('input[type=checkbox][aria-label^="Select action"]')];let n=0;for(const b of boxes){const t=b.getAttribute('aria-label');if(t.includes(${JSON.stringify(email)})||t.includes(${JSON.stringify(String(dealId))})||t.includes(${JSON.stringify(`Dv Co ${nonce}`)})){b.setAttribute('data-dv-pick',String(n++))}}return n})()`) as number;
     check(picked >= 1, `Fixture actions found in the plan (${picked})`);
     for (let i = 0; i < picked; i++) await admin.click(`[data-dv-pick="${i}"]`);
-    await until(() => tag(admin, "review", "Review \\d+ selected"), "review button");
+    await until(() => tag(admin, "review", "Review \\d+ repairs?"), "review button");
     await admin.click('[data-dv="review"]');
-    await until(() => tag(admin, "confirm", "Confirm and apply"), "confirm button");
-    check(await admin.evaluate(`[...document.querySelectorAll('[role=alert]')].some(a=>a.innerText.includes('Apply exactly these'))`), "Confirmation names the exact number of actions before anything is applied");
+    await until(() => tag(admin, "confirm", "Make \\d+ repairs?"), "confirm button");
+    check(await admin.evaluate(`[...document.querySelectorAll('[role=alert]')].some(a=>/Make (this repair|these ${picked} repairs) now/.test(a.innerText))`), "Confirmation names the exact number of actions before anything is applied");
     check(await q(`SELECT 1 FROM deals WHERE id=$1 AND contact_id IS NULL`, [dealId]).then(r => r.length === 1), "Review/confirm prompt wrote nothing");
     h.loseNextSuccessfulResponse("POST", "/api/admin/data-health/reconcile/apply", "truncate");
     await admin.click('[data-dv="confirm"]');
@@ -88,11 +88,11 @@ try {
     const auditAfterLoss = Number((await q(`SELECT count(*)::int n FROM audit_logs WHERE action='DATA_HEALTH_DEAL_LINKED' AND entity_id=$1`, [dealId]))[0].n);
     check(auditAfterLoss === 1, "Exactly one audit row exists after the lost response");
     // Re-submit with the SAME operation: recovered, not applied twice.
-    await until(() => tag(admin, "confirm2", "Confirm and apply"), "confirm still offered after the failure");
+    await until(() => tag(admin, "confirm2", "Make \\d+ repairs?"), "confirm still offered after the failure");
     await admin.click('[data-dv="confirm2"]');
     await until(async () => (await admin.evaluate(`!!document.querySelector('[data-testid="reconcile-receipt"]')`)) as boolean, "receipt after recovery");
     const receiptText = await admin.evaluate(`document.querySelector('[data-testid="reconcile-receipt"]').innerText`) as string;
-    check(/Result \(saved\)/.test(receiptText) && /applied/.test(receiptText), "Recovered receipt is the saved result");
+    check(/Result \(saved\)/.test(receiptText) && /repaired/.test(receiptText), "Recovered receipt is the saved result");
     check(Number((await q(`SELECT count(*)::int n FROM audit_logs WHERE action='DATA_HEALTH_DEAL_LINKED' AND entity_id=$1`, [dealId]))[0].n) === 1, "Recovery did not apply or audit the action a second time");
     const cancelled = (await q(`SELECT status FROM sequence_enrollments WHERE id=$1`, [enrollId]))[0].status;
     check(!orphaned || cancelled === "cancelled", `Orphan enrollment ${orphaned ? "cancelled" : "not orphaned by FK (not offered)"}`);
@@ -104,14 +104,14 @@ try {
     const contact2 = Number((await q(`INSERT INTO contacts (first_name,last_name,phone,email,company_name,record_class) VALUES('Dv','Second','',$1,$2,'production') RETURNING id`, [email2, `Dv Co2 ${nonce}`]))[0].id);
     const deal2 = Number((await q(`INSERT INTO deals (notes,pipeline,stage,record_class) VALUES($1,'sales','New Lead','production') RETURNING id`, [`Inbound lead ${email2}`]))[0].id);
     await admin.navigate("/dashboard/data-health");
-    await until(() => tag(admin, "plan2", "Build read-only plan"), "plan button (scenario 2)");
+    await until(() => tag(admin, "plan2", "Look for safe repairs"), "plan button (scenario 2)");
     await admin.click('[data-dv="plan2"]');
     await until(async () => (await admin.evaluate(`!!document.querySelector('[data-testid="reconcile-plan"]')`)) as boolean, "plan rendered (scenario 2)");
     await admin.evaluate(`(()=>{const b=[...document.querySelectorAll('input[type=checkbox][aria-label^="Select action"]')].find(i=>i.getAttribute('aria-label').includes(${JSON.stringify(String(deal2))}));if(b)b.setAttribute('data-dv-pick2','1')})()`);
     await admin.click('[data-dv-pick2="1"]');
-    await until(() => tag(admin, "review2", "Review \\d+ selected"), "review button (scenario 2)");
+    await until(() => tag(admin, "review2", "Review \\d+ repairs?"), "review button (scenario 2)");
     await admin.click('[data-dv="review2"]');
-    await until(() => tag(admin, "confirm3", "Confirm and apply"), "confirm button (scenario 2)");
+    await until(() => tag(admin, "confirm3", "Make \\d+ repairs?"), "confirm button (scenario 2)");
     h.loseNextSuccessfulResponse("POST", "/api/admin/data-health/reconcile/apply", "truncate");
     await admin.click('[data-dv="confirm3"]');
     await until(async () => h.responseLossCount() === 2, "second response loss executed");
@@ -124,7 +124,7 @@ try {
     await until(async () => (await admin.evaluate(`document.querySelectorAll('h1').length`)) === 1, "Data Health heading after reload");
     await until(async () => (await admin.evaluate(`!!document.querySelector('[data-testid="reconcile-receipt"]')`)) as boolean, "receipt recovered after reload");
     const recovered = await admin.evaluate(`document.querySelector('[data-testid="reconcile-receipt"]').innerText`) as string;
-    check(/Result \(saved\)/.test(recovered) && /applied/.test(recovered), "After a reload the saved final result is read back from the server");
+    check(/Result \(saved\)/.test(recovered) && /repaired/.test(recovered), "After a reload the saved final result is read back from the server");
     check(await admin.evaluate(`document.querySelectorAll('[data-testid="reconcile-pending"]').length`) === 0 && await admin.evaluate(`Object.keys(localStorage).filter(k=>k.startsWith('data-health-reconcile-op:')).length`) === 0, "The notice and remembered identity clear after the final receipt");
     check(Number((await q(`SELECT count(*)::int n FROM audit_logs WHERE action='DATA_HEALTH_DEAL_LINKED' AND entity_id=$1`, [deal2]))[0].n) === 1, "Reload recovery applied and audited nothing a second time");
 
@@ -151,7 +151,7 @@ try {
   try {
     await manager.navigate("/dashboard/data-health");
     await until(async () => (await manager.evaluate(`document.querySelectorAll('h1').length`)) === 1, "manager Data Health heading");
-    check(await manager.evaluate(`!document.body.innerText.includes('Build read-only plan')`), "Manager sees no reconcile plan controls");
+    check(await manager.evaluate(`!document.body.innerText.includes('Look for safe repairs')`), "Manager sees no reconcile plan controls");
     const statuses = await manager.evaluate(`Promise.all([fetch('/api/admin/data-health/reconcile/plan',{credentials:'include'}).then(r=>r.status)])`) as number[];
     check(statuses[0] === 403, `Manager plan request is denied by the server (${statuses[0]})`);
     const mApply = await h.request("manager", "POST", "/api/admin/data-health/reconcile/apply", { operationId: randomUUID(), actionKeys: ["enrollment_cancel:1"] });
@@ -163,7 +163,7 @@ try {
     await agent.navigate("/dashboard/data-health");
     await settle(2500);
     const here = await agent.evaluate(`location.pathname`) as string;
-    check(here !== "/dashboard/data-health" || (await agent.evaluate(`!document.body.innerText.includes('Reconcile plan')`)), `Agent cannot use Data Health (now at ${here})`);
+    check(here !== "/dashboard/data-health" || (await agent.evaluate(`!document.body.innerText.includes('Safe repairs')`)), `Agent cannot use Data Health (now at ${here})`);
     const st = await agent.evaluate(`fetch('/api/admin/data-health/reconcile/plan',{credentials:'include'}).then(r=>r.status)`) as number;
     check(st === 403, `Agent plan request is denied by the server (${st})`);
     const aApply = await h.request("agent", "POST", "/api/admin/data-health/reconcile/apply", { operationId: randomUUID(), actionKeys: ["enrollment_cancel:1"] });

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CatalogTruthView, describeCr06Programs, describeCr06ObjectClasses } from "../client/src/components/dashboard/CatalogTruthPanel";
-import { readCr06Programs } from "../client/src/pages/dashboard/Cr06Governance";
+import { CampaignList } from "../client/src/pages/dashboard/Cr06Governance";
 import type { CatalogTruth, CatalogPackage, ReadinessFact } from "../shared/catalog-truth-contract";
 import { RETIRED_PILOT_ENTRANCES } from "../server/services/pilot-entrance-retirement";
 
@@ -104,13 +104,18 @@ check("retired-entrance replacement guidance names the selected program owner, n
     assert.doesNotMatch(e.authority, /^CR-06/);
   }
 });
-check("loaded pilot programs are read by the column names the server sends", () => {
+check("ready-made campaigns are read by the column names the server sends", () => {
   // getCr06Catalog returns the rows of cr06_artifacts as they are, so the names are snake_case.
-  const { governed } = readCr06Programs({ legacy: { campaigns: [], sequences: [] }, governed: [
-    { id: "p1", identity_key: "premium-auto-repair-fl-v2", artifact_kind: "program", governance_state: "review_ready", preparation_state: "not_prepared", content_hash: "abc", document: { name: "Auto repair" } },
-    { id: "c1", identity_key: "premium-auto-repair-fl-email-1-v2", artifact_kind: "content_version", governance_state: "review_ready", preparation_state: "not_prepared", content_hash: "def", document: null },
-  ] });
-  assert.deepEqual(governed.filter((row) => row.artifactKind === "program").map((row) => [row.id, row.governanceState, row.contentHash, row.document.name]), [["p1", "review_ready", "abc", "Auto repair"]]);
-  assert.deepEqual(governed[1].document, {});
+  const governed = [
+    { id: "p1", identity_key: "auto-v2", artifact_kind: "program", governance_state: "review_ready", preparation_state: "not_prepared", content_hash: "abc", document: { name: "Auto repair" } },
+    { id: "c1", identity_key: "auto-email-1-v2", artifact_kind: "content_version", governance_state: "review_ready", preparation_state: "not_prepared", content_hash: "def", document: { programIdentityKey: "auto-v2", day: 0, subject: "Example subject line" } },
+  ];
+  const mount = (role: string) => renderToStaticMarkup(<CampaignList governed={governed} admin={role === "admin"} busy={false} onApprove={() => {}} />);
+  const admin = mount("admin");
+  assert.match(admin, /Auto repair/);
+  assert.match(admin, /Needs your approval/);
+  assert.match(admin, /Example subject line/, "the email can be read before it is approved");
+  assert.match(admin, /aria-label="Approve Auto repair"/);
+  assert.doesNotMatch(mount("manager"), /aria-label="Approve Auto repair"/, "only an admin is offered approval, as on the server");
 });
 console.log(`${checks} mount checks passed`);

@@ -376,7 +376,7 @@ export function ReceiptWordingPreview({ canView }: { canView: boolean }) {
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div>
           <p className="text-sm font-medium">Request receipt wording</p>
-          <p className="text-xs text-muted-foreground">Fixed factual wording with a reference number and no timing promise. Turn on delivery with "Enable transactional purpose" in Request receipts below.</p>
+          <p className="text-xs text-muted-foreground">The wording is fixed: a reference number and no promise about timing. Turn receipts on or off under Request receipts below.</p>
         </div>
         <Button variant="outline" className="min-h-11" onClick={() => setOpen((v) => !v)} data-testid="button-toggle-receipt-preview">
           {open ? "Hide receipt preview" : "Preview receipts"}

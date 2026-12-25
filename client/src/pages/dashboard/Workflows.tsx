@@ -2,48 +2,56 @@ import {WorkflowOwner,WorkflowReplay} from "@/components/crm/WorkflowEvidence";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
+import { CrmPageHeader } from "@/components/crm/CrmPresentation";
+import { AuthorizedContactPicker, type ContactChoice } from "@/components/crm/AuthorizedContactPicker";
+import { DealPicker } from "@/components/crm/DealPicker";
+import { RecordEditDrawer } from "@/components/crm/RecordEditDrawer";
+import { TechnicalSection } from "@/components/operator/StatusSummary";
+import { plainLabel } from "@/lib/plain-label";
+import { requestProblem } from "@/lib/request-problem";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useUrlParam } from "@/hooks/use-url-param";
-import { Plus, Play, Trash2, Zap, Clock, CheckCircle2, XCircle, AlertTriangle, Settings, MessageSquare, Search } from "lucide-react";
+import { Plus, Trash2, Clock, CheckCircle2, XCircle, AlertTriangle, Search } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { Switch } from "@/components/ui/switch";
 import type { Workflow, WorkflowRun } from "@shared/schema";
 import { WORKFLOW_TRIGGERS, INBOUND_CLASSIFICATIONS, INBOUND_CLASSIFICATION_LABELS } from "@shared/schema";
 import DashboardErrorState from "@/components/DashboardErrorState";
-import { formatBusinessDateTime } from "@shared/crm-format";
+import { formatBusinessDateTime, plural } from "@shared/crm-format";
 
 const triggerLabels: Record<string, string> = {
-  deal_stage_changed: "Deal Stage Changed",
-  ticket_created: "Ticket Created",
-  contact_created: "Contact Created",
-  deal_created: "Deal Created",
-  ticket_sla_breach: "Ticket SLA Breach",
-  deal_sla_breach: "Deal SLA Breach",
-  form_submitted: "Form Submitted",
-  go_live_milestone: "Go-Live Milestone",
-  scheduled: "Scheduled",
-  manual: "Manual Trigger",
-  application_reminder: "Application Reminder",
-  inbound_message: "Inbound Message (Classification)",
+  deal_stage_changed: "A deal changes stage",
+  ticket_created: "A support ticket is opened",
+  contact_created: "A contact is added",
+  deal_created: "A deal is added",
+  ticket_sla_breach: "A ticket misses its response time",
+  deal_sla_breach: "A deal misses its response time",
+  form_submitted: "A website form is sent in",
+  go_live_milestone: "A merchant reaches a go-live step",
+  scheduled: "On a schedule",
+  manual: "Only when someone presses Run",
+  application_reminder: "An application reminder is due",
+  inbound_message: "A message arrives",
 };
 
 const actionTypeLabels: Record<string, string> = {
-  create_task: "Create Task",
-  send_notification: "Send Notification",
-  update_deal: "Update Deal",
-  create_audit_log: "Log to Audit Trail",
+  create_task: "Create a task",
+  send_notification: "Notify staff",
+  update_deal: "Update the deal",
+  create_audit_log: "Write to the audit log",
   wait: "Wait",
 };
+const RUN_STATUS_LABELS: Record<string, string> = { running: "Running", waiting: "Waiting for its next step", completed: "Finished", failed: "Did not finish", blocked: "Blocked" };
+/** What the server saw of the program that runs these steps, in plain words. */
+const RUNTIME_LABELS: Record<string, string> = { "Never recorded": "Has not run yet", Healthy: "Running normally", Failed: "Its last run had a problem", Stale: "Steps have not run lately", Unknown: "Not known", "Watched, steps not running": "Checked, but its steps are not running here" };
 
 interface ActionDef {
   type: string;
@@ -85,6 +93,12 @@ export default function Workflows() {
   const [createOpen, setCreateOpen] = useState(false);
   const [detailWorkflow, setDetailWorkflow] = useState<Workflow | null>(null);
   const [editOpen, setEditOpen] = useState(false);
+  const [retiring, setRetiring] = useState<Workflow | null>(null);
+  const [formProblem, setFormProblem] = useState("");
+  const [running, setRunning] = useState<Workflow | null>(null);
+  const [runFor, setRunFor] = useState<"contact" | "deal">("contact");
+  const [runContact, setRunContact] = useState<ContactChoice | null>(null);
+  const [runDeal, setRunDeal] = useState<number | null>(null);
 
   const [newName, setNewName] = useState("");
   const [newTrigger, setNewTrigger] = useState("");
@@ -122,7 +136,7 @@ export default function Workflows() {
   });
   const runs = runsPage?.data;
   const openRun = openRunParam > 0 ? (runs?.find((r) => r.id === openRunParam) ?? null) : null;
-  const runsFetchedAt = runsPage ? new Date().toLocaleString() : undefined;
+  const runsFetchedAt = runsPage ? formatBusinessDateTime(new Date()) : undefined;
 
   const createMutation = useMutation({
     mutationFn: async (body: any) => {
@@ -136,7 +150,7 @@ export default function Workflows() {
       resetCreateForm();
     },
     onError: (err: Error) => {
-      toast({ title: "Failed to create workflow", description: err.message, variant: "destructive" });
+      setFormProblem(requestProblem(err, "The workflow was not created. Try again."));
     },
   });
 
@@ -147,57 +161,70 @@ export default function Workflows() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/workflows"] });
-      toast({ title: "Workflow updated" });
+      toast({ title: "Workflow saved" });
       setEditOpen(false);
       setDetailWorkflow(null);
     },
     onError: (err: Error) => {
-      toast({ title: "Failed to update workflow", description: err.message, variant: "destructive" });
+      setFormProblem(requestProblem(err, "The changes were not saved. Try again."));
     },
   });
 
   const toggleMutation = useMutation({
     mutationFn: async ({ id, enabled }: { id: number; enabled: boolean }) => {
       const expectedVersion = workflows?.find(w => w.id === id)?.version;
-      if (!expectedVersion) throw new Error("Reload the workflow before changing it");
+      if (!expectedVersion) throw new Error("Refresh the page, then change it");
       const res = await apiRequest("PUT", `/api/workflows/${id}`, { enabled, expectedVersion });
       return res.json();
     },
-    onSuccess: () => {
+    onSuccess: (_result, { enabled }) => {
       queryClient.invalidateQueries({ queryKey: ["/api/workflows"] });
+      toast({ title: enabled ? "Workflow turned on" : "Workflow paused" });
     },
     onError: (err: Error) => {
-      toast({ title: "Failed to toggle workflow", description: err.message, variant: "destructive" });
+      toast({ title: "The workflow was not changed", description: requestProblem(err, "Refresh the page, then try again."), variant: "destructive" });
     },
   });
 
   const deleteMutation = useMutation({
     mutationFn: async (id: number) => {
       const expectedVersion = workflows?.find(w => w.id === id)?.version;
-      if (!expectedVersion) throw new Error("Reload the workflow before retiring it");
+      if (!expectedVersion) throw new Error("Refresh the page, then retire it");
       await apiRequest("DELETE", `/api/workflows/${id}`, { expectedVersion });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/workflows"] });
       queryClient.invalidateQueries({ queryKey: ["/api/workflow-runs"] });
-      toast({ title: "Workflow retired", description: "History is retained. Restore returns it disabled." });
+      setRetiring(null);
+      toast({ title: "Workflow retired", description: "Its history is kept. You can restore it, paused, at any time." });
     },
     onError: (err: Error) => {
-      toast({ title: "Failed to retire workflow", description: err.message, variant: "destructive" });
+      toast({ title: "The workflow was not retired", description: requestProblem(err, "Refresh the page, then try again."), variant: "destructive" });
     },
   });
 
+  const restoreMutation = useMutation({
+    mutationFn: async (wf: Workflow) => { await apiRequest("POST", `/api/workflows/${wf.id}/restore`, { expectedVersion: wf.version }); },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/workflows"] });
+      toast({ title: "Workflow restored", description: "It is paused. Turn it on when you are ready." });
+    },
+    onError: (err: Error) => toast({ title: "The workflow was not restored", description: requestProblem(err, "Refresh the page, then try again."), variant: "destructive" }),
+  });
+
   const runMutation = useMutation({
-    mutationFn: async (id: number) => {
-      const res = await apiRequest("POST", `/api/workflows/${id}/run`, {});
+    // The server runs a workflow for one contact or deal; without it every run is refused.
+    mutationFn: async ({ id, entityType, entityId }: { id: number; entityType: "contact" | "deal"; entityId: number }) => {
+      const res = await apiRequest("POST", `/api/workflows/${id}/run`, { entityType, entityId });
       return res.json();
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/workflow-runs"] });
-      toast({ title: "Workflow executed successfully" });
+      setRunning(null);
+      toast({ title: "Workflow ran", description: "See the result under Run history." });
     },
-    onError: () => {
-      toast({ title: "Workflow execution failed", variant: "destructive" });
+    onError: (err: Error) => {
+      setFormProblem(requestProblem(err, "The workflow did not run. Try again."));
     },
   });
 
@@ -208,39 +235,15 @@ export default function Workflows() {
     setNewActions([]);
   }
 
-  function addAction() {
-    setNewActions([...newActions, { type: "create_task", title: "", assignedTo: "", priority: "medium", dueHours: 2 }]);
-  }
-
-  function updateAction(index: number, updates: Partial<ActionDef>) {
-    const updated = [...newActions];
-    updated[index] = { ...updated[index], ...updates };
-    setNewActions(updated);
-  }
-
-  function removeAction(index: number) {
-    setNewActions(newActions.filter((_, i) => i !== index));
-  }
-
-  function addEditAction() {
-    setEditActions([...editActions, { type: "create_task", title: "", assignedTo: "", priority: "medium", dueHours: 2 }]);
-  }
-
-  function updateEditAction(index: number, updates: Partial<ActionDef>) {
-    const updated = [...editActions];
-    updated[index] = { ...updated[index], ...updates };
-    setEditActions(updated);
-  }
-
-  function removeEditAction(index: number) {
-    setEditActions(editActions.filter((_, i) => i !== index));
-  }
+  const createDirty = !!(newName || newTrigger || newActions.length);
+  const editDirty = !!detailWorkflow && (editName !== detailWorkflow.name || editClassification !== (getClassification(detailWorkflow) ?? "") || JSON.stringify(editActions) !== JSON.stringify(detailWorkflow.actions ?? []));
 
   function handleCreate() {
-    if (!newName || !newTrigger) return;
-    if (newTrigger === "inbound_message" && !newClassification) return;
+    const problem = !newName.trim() ? "Enter a name." : !newTrigger ? "Choose what starts it." : newTrigger === "inbound_message" && !newClassification ? "Choose the kind of message." : !newActions.length ? "Add at least one step." : actionProblem(newActions);
+    setFormProblem(problem);
+    if (problem) return;
     const body: any = {
-      name: newName,
+      name: newName.trim(),
       triggerType: newTrigger,
       actions: newActions,
       enabled: true,
@@ -252,6 +255,7 @@ export default function Workflows() {
   }
 
   function openEdit(wf: Workflow) {
+    setFormProblem("");
     setDetailWorkflow(wf);
     setEditName(wf.name);
     setEditClassification(getClassification(wf) ?? "");
@@ -261,8 +265,11 @@ export default function Workflows() {
 
   function handleUpdate() {
     if (!detailWorkflow) return;
+    const problem = !editName.trim() ? "Enter a name." : detailWorkflow.triggerType === "inbound_message" && !editClassification ? "Choose the kind of message." : actionProblem(editActions);
+    setFormProblem(problem);
+    if (problem) return;
     const body: any = {
-      name: editName,
+      name: editName.trim(),
       actions: editActions,
       expectedVersion: detailWorkflow.version,
     };
@@ -285,16 +292,16 @@ export default function Workflows() {
   const runStatusLabel = (run: { status: string | null; log?: unknown }) => {
     const problems = runStepProblems(run);
     return run.status === "completed" && problems > 0
-      ? `completed · ${problems} step${problems === 1 ? "" : "s"} with unresolved or failed outcome`
-      : (run.status ?? "unknown");
+      ? `Finished, but ${problems === 1 ? "1 step needs" : `${problems} steps need`} a check`
+      : RUN_STATUS_LABELS[run.status ?? ""] ?? "Not known";
   };
   const statusIcon = (status: string | null, problems = 0) => {
-    if (status === "completed" && problems > 0) return <AlertTriangle className="w-4 h-4 text-amber-500" />;
-    if (status === "blocked") return <AlertTriangle className="w-4 h-4 text-amber-500" />;
-    if (status === "completed") return <CheckCircle2 className="w-4 h-4 text-green-500" />;
-    if (status === "failed") return <XCircle className="w-4 h-4 text-red-500" />;
-    if (status === "running") return <Clock className="w-4 h-4 text-yellow-500 animate-spin" />;
-    return <AlertTriangle className="w-4 h-4 text-muted-foreground" />;
+    if (status === "completed" && problems > 0) return <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" aria-hidden="true" />;
+    if (status === "blocked") return <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" aria-hidden="true" />;
+    if (status === "completed") return <CheckCircle2 className="w-4 h-4 text-green-500 shrink-0" aria-hidden="true" />;
+    if (status === "failed") return <XCircle className="w-4 h-4 text-red-500 shrink-0" aria-hidden="true" />;
+    if (status === "running") return <Clock className="w-4 h-4 text-amber-500 shrink-0" aria-hidden="true" />;
+    return <AlertTriangle className="w-4 h-4 text-muted-foreground shrink-0" aria-hidden="true" />;
   };
 
   const detailRunsParams = { workflowId: detailWorkflow?.id, limit: 5, offset: 0 };
@@ -306,219 +313,107 @@ export default function Workflows() {
   const detailRuns = detailWorkflow && !editOpen ? (detailRunsPage?.data ?? []) : [];
 
   if (isError) {
-    return <DashboardErrorState title="Failed to load workflows" onRetry={() => refetch()} />;
+    return <DashboardErrorState title="Workflows could not be loaded" onRetry={() => refetch()} />;
   }
 
   return (
     <div className="space-y-6" data-testid="page-workflows">
-      <div className="flex items-center justify-between gap-4 flex-wrap">
-        <div>
-          <h2 className="text-xl font-semibold" data-testid="text-workflows-title">Workflow Automation</h2>
-          <p className="text-sm text-muted-foreground">Create automated workflows with triggers and actions</p>
+      <CrmPageHeader title="Workflow automation" titleTestId="text-workflows-title" description="Work the CRM does by itself when something happens, such as creating a task for a new ticket."
+        primaryAction={<Button className="min-h-11 gap-2" onClick={() => { setFormProblem(""); setCreateOpen(true); }} data-testid="button-create-workflow"><Plus className="w-4 h-4" aria-hidden="true" />New workflow</Button>} />
+
+      <RecordEditDrawer open={createOpen} onOpenChange={(open) => { setCreateOpen(open); if (!open) resetCreateForm(); }} title="New workflow"
+        description="It starts working as soon as you create it. You can pause it at any time." dirty={createDirty} saving={createMutation.isPending}
+        onSubmit={handleCreate} submitLabel="Create workflow" submitTestId="button-submit-workflow">
+        <div className="space-y-2">
+          <Label htmlFor="workflow-name">Name</Label>
+          <Input id="workflow-name" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="New ticket follow-up" className="min-h-11" data-testid="input-workflow-name" />
         </div>
-        <Dialog open={createOpen} onOpenChange={(open) => { setCreateOpen(open); if (!open) resetCreateForm(); }}>
-          <DialogTrigger asChild>
-            <Button className="gap-2" data-testid="button-create-workflow">
-              <Plus className="w-4 h-4" />
-              New Workflow
-            </Button>
-          </DialogTrigger>
-          <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
-            <DialogHeader>
-              <DialogTitle>Create Workflow</DialogTitle>
-            </DialogHeader>
-            <div className="space-y-4 pt-2">
-              <div className="space-y-2">
-                <Label>Workflow Name</Label>
-                <Input
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
-                  placeholder="e.g., New Lead Follow-up"
-                  data-testid="input-workflow-name"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label>Trigger</Label>
-                <Select value={newTrigger} onValueChange={(v) => { setNewTrigger(v); setNewClassification(""); }}>
-                  <SelectTrigger data-testid="select-workflow-trigger">
-                    <SelectValue placeholder="Select trigger..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {WORKFLOW_TRIGGERS.map((t) => (
-                      <SelectItem key={t} value={t}>{triggerLabels[t] || t}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {newTrigger === "inbound_message" && (
-                <div className="space-y-2">
-                  <Label>Classification Filter</Label>
-                  <p className="text-xs text-muted-foreground">
-                    This workflow triggers only when an inbound message is classified as the selected intent.
-                  </p>
-                  <Select value={newClassification} onValueChange={setNewClassification}>
-                    <SelectTrigger data-testid="select-workflow-classification">
-                      <SelectValue placeholder="Select classification..." />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {INBOUND_CLASSIFICATIONS.map((c) => (
-                        <SelectItem key={c} value={c}>{INBOUND_CLASSIFICATION_LABELS[c] || c}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              )}
-
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <Label>Actions</Label>
-                  <Button variant="outline" size="sm" onClick={addAction} data-testid="button-add-action">
-                    <Plus className="w-3 h-3 mr-1" />
-                    Add Action
-                  </Button>
-                </div>
-
-                {newActions.map((action, idx) => (
-                  <ActionCard
-                    key={idx}
-                    action={action}
-                    idx={idx}
-                    onUpdate={updateAction}
-                    onRemove={removeAction}
-                  />
-                ))}
-              </div>
-
-              <Button
-                onClick={handleCreate}
-                disabled={
-                  !newName ||
-                  !newTrigger ||
-                  (newTrigger === "inbound_message" && !newClassification) ||
-                  createMutation.isPending
-                }
-                className="w-full"
-                data-testid="button-submit-workflow"
-              >
-                {createMutation.isPending ? "Creating..." : "Create Workflow"}
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
-      </div>
+        <div className="space-y-2">
+          <Label htmlFor="workflow-trigger">Starts when</Label>
+          <Select value={newTrigger} onValueChange={(v) => { setNewTrigger(v); setNewClassification(""); }}>
+            <SelectTrigger id="workflow-trigger" className="min-h-11" data-testid="select-workflow-trigger"><SelectValue placeholder="Choose what starts it" /></SelectTrigger>
+            <SelectContent>{WORKFLOW_TRIGGERS.map((t) => <SelectItem key={t} value={t}>{triggerLabels[t] || plainLabel(t)}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
+        {newTrigger === "inbound_message" && <MessageKind id="workflow-kind" value={newClassification} onChange={setNewClassification} testId="select-workflow-classification" />}
+        <ActionList actions={newActions} onChange={setNewActions} addTestId="button-add-action" />
+        {formProblem && <p role="alert" className="text-sm text-destructive" data-testid="workflow-form-problem">{formProblem}</p>}
+      </RecordEditDrawer>
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList data-testid="tabs-workflows">
-          <TabsTrigger value="workflows" data-testid="tab-workflows">Workflows ({workflows?.length || 0})</TabsTrigger>
-          <TabsTrigger value="runs" data-testid="tab-runs">Run History ({runsPage ? runsPage.total : "…"})</TabsTrigger>
+          <TabsTrigger value="workflows" className="min-h-11" data-testid="tab-workflows">Workflows ({workflows?.length ?? "…"})</TabsTrigger>
+          <TabsTrigger value="runs" className="min-h-11" data-testid="tab-runs">Run history ({runsPage ? runsPage.total : "…"})</TabsTrigger>
         </TabsList>
 
         <TabsContent value="workflows" className="mt-4">
           {isLoading ? (
-            <Card><CardContent className="p-8 text-center text-muted-foreground">Loading...</CardContent></Card>
+            <p role="status" className="p-8 text-center text-muted-foreground">Loading workflows…</p>
           ) : !workflows?.length ? (
-            <Card>
-              <CardContent className="p-12 text-center">
-                <Zap className="w-12 h-12 mx-auto text-muted-foreground/50 mb-4" />
-                <h3 className="font-semibold mb-2">No Workflows Yet</h3>
-                <p className="text-sm text-muted-foreground mb-4">Create your first automated workflow to streamline operations.</p>
-                <Button onClick={() => setCreateOpen(true)} data-testid="button-create-first-workflow">
-                  <Plus className="w-4 h-4 mr-2" />
-                  Create Workflow
-                </Button>
-              </CardContent>
-            </Card>
+            <div className="rounded-lg border bg-card p-6 text-sm" data-testid="workflows-empty">
+              <h3 className="font-semibold">No workflows yet</h3>
+              <p className="mt-1 text-muted-foreground">Choose New workflow to have the CRM create a task or notify staff when something happens.</p>
+            </div>
           ) : (
-            <div className="space-y-3">
+            <ul className="divide-y rounded-lg border bg-card">
               {workflows.map((wf) => {
                 const wfActions = (wf.actions as ActionDef[]) || [];
                 const classification = getClassification(wf);
+                const seen = wf.observation;
                 return (
-                  <Card key={wf.id} data-testid={`card-workflow-${wf.id}`}>
-                    <CardContent className="p-4">
-                      <div className="flex items-center justify-between gap-4 flex-wrap">
-                        <div className="flex items-center gap-3 min-w-0 flex-1">
-                          {wf.triggerType === "inbound_message" ? (
-                            <MessageSquare className={`w-5 h-5 shrink-0 ${wf.enabled ? "text-primary" : "text-muted-foreground"}`} />
-                          ) : (
-                            <Zap className={`w-5 h-5 shrink-0 ${wf.enabled ? "text-primary" : "text-muted-foreground"}`} />
-                          )}
-                          <div className="min-w-0">
-                            <div className="font-medium truncate" data-testid={`text-workflow-name-${wf.id}`}>{wf.name}</div>
-                            <div className="flex items-center gap-2 flex-wrap mt-1">
-                              <Badge variant="outline">{triggerLabels[wf.triggerType] || wf.triggerType}</Badge>
-                              {classification && (
-                                <Badge variant="secondary" className="gap-1" data-testid={`badge-classification-${wf.id}`}>
-                                  <MessageSquare className="w-3 h-3" />
-                                  {INBOUND_CLASSIFICATION_LABELS[classification] || classification}
-                                </Badge>
-                              )}
-                              <span className="text-xs text-muted-foreground">{wfActions.length} action{wfActions.length !== 1 ? "s" : ""}</span>
-                              <Badge variant="outline">{wf.observation?.configured ?? "Unknown"} · Runtime: {wf.observation?.runtime ?? "Never recorded"}</Badge>
-                              <span className="text-xs text-muted-foreground">Last success: {wf.observation?.lastSuccessAt ? formatBusinessDateTime(wf.observation.lastSuccessAt) : "Never recorded"}</span>
-                            </div>
-                            <p className="text-xs text-muted-foreground mt-2">Owner: {wf.observation?.owner??"Not recorded"} · Steps last ran: {wf.observation?.heartbeatAt?formatBusinessDateTime(wf.observation.heartbeatAt):"Never recorded"}{wf.observation?.watchedAt&&<> · Last checked: {formatBusinessDateTime(wf.observation.watchedAt)}</>}</p>
-                            <p className="text-xs text-muted-foreground">{wf.observation?.credentials==="not_required"?"Runs inside the CRM only. No outside account is needed.":"The outside accounts this workflow uses have not been checked here."}</p>
-                            {!!wf.observation?.blockedSteps?.length&&<ul className="mt-2 space-y-2 text-sm" aria-label="Blocked workflow step fixes">{wf.observation.blockedSteps.map((step,index)=><li key={index}><strong>{step.step?`Step ${step.step}`:step.action}</strong>: {step.fix}</li>)}</ul>}
-                            <WorkflowOwner id={wf.id} version={wf.version}/>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs text-muted-foreground">{wf.retiredAt ? "Retired · history retained" : wf.enabled ? "Published" : "Paused"}</span>
-                            <Switch
-                              checked={!!wf.enabled}
-                              disabled={!!wf.retiredAt || toggleMutation.isPending}
-                              onCheckedChange={(checked) => toggleMutation.mutate({ id: wf.id, enabled: checked })}
-                              data-testid={`switch-workflow-${wf.id}`}
-                            />
-                          </div>
-                          <Button
-                            variant="outline"
-                            size="icon"
-                            aria-label="Edit workflow"
-                            onClick={() => openEdit(wf)}
-                            data-testid={`button-detail-workflow-${wf.id}`}
-                          >
-                            <Settings className="w-4 h-4" />
-                          </Button>
-                          {wf.triggerType === "manual" && (
-                            <Button
-                              variant="outline"
-                              size="icon"
-                              aria-label="Run workflow"
-                              onClick={() => runMutation.mutate(wf.id)}
-                              disabled={runMutation.isPending}
-                              data-testid={`button-run-workflow-${wf.id}`}
-                            >
-                              <Play className="w-4 h-4" />
-                            </Button>
-                          )}
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            aria-label={wf.retiredAt ? "Restore workflow disabled" : "Retire workflow"}
-                            disabled={deleteMutation.isPending}
-                            onClick={() => {
-                              if (wf.retiredAt) {
-                                apiRequest("POST", `/api/workflows/${wf.id}/restore`, { expectedVersion: wf.version })
-                                  .then(() => { queryClient.invalidateQueries({ queryKey: ["/api/workflows"] }); toast({ title: "Restored disabled; no run started" }); })
-                                  .catch((err: Error) => toast({ title: "Restore failed", description: err.message, variant: "destructive" }));
-                              } else if (window.confirm("Retire this workflow? History will be kept and it can be restored disabled.")) deleteMutation.mutate(wf.id);
-                            }}
-                            data-testid={`button-delete-workflow-${wf.id}`}
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </Button>
-                        </div>
+                  <li key={wf.id} className="space-y-3 p-4" data-testid={`card-workflow-${wf.id}`}>
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1 basis-60">
+                        <h3 className="break-words font-medium" data-testid={`text-workflow-name-${wf.id}`}>{wf.name}</h3>
+                        <p className="mt-1 text-sm text-muted-foreground">
+                          {triggerLabels[wf.triggerType] || plainLabel(wf.triggerType)}
+                          {classification && <span data-testid={`badge-classification-${wf.id}`}> ({(INBOUND_CLASSIFICATION_LABELS[classification] || plainLabel(classification)).toLowerCase()})</span>}
+                          , then {wfActions.length ? wfActions.map((a) => (actionTypeLabels[a.type] ?? plainLabel(a.type)).toLowerCase()).join(", then ") : "nothing yet"}.
+                        </p>
+                        <p className="mt-1 text-sm text-muted-foreground">Last finished: {seen?.lastSuccessAt ? formatBusinessDateTime(seen.lastSuccessAt) : "never"}</p>
                       </div>
-                    </CardContent>
-                  </Card>
+                      <label className="flex min-h-11 items-center gap-2 text-sm">
+                        <Switch checked={!!wf.enabled} disabled={!!wf.retiredAt || toggleMutation.isPending} aria-label={`${wf.name} is on`} onCheckedChange={(checked) => toggleMutation.mutate({ id: wf.id, enabled: checked })} data-testid={`switch-workflow-${wf.id}`} />
+                        {wf.retiredAt ? "Retired" : wf.enabled ? "On" : "Paused"}
+                      </label>
+                    </div>
+                    {!!seen?.blockedSteps?.length && <ul className="space-y-1 rounded-md border border-amber-500 p-3 text-sm" aria-label="Steps that need a fix">{seen.blockedSteps.map((step, index) => <li key={index}><strong>{step.step ? `Step ${step.step}` : plainLabel(step.action)}</strong>: {step.fix}</li>)}</ul>}
+                    <div className="flex flex-wrap gap-2">
+                      {!wf.retiredAt && <Button variant="outline" className="min-h-11" onClick={() => openEdit(wf)} aria-label={`Edit ${wf.name}`} data-testid={`button-detail-workflow-${wf.id}`}>Edit</Button>}
+                      {wf.triggerType === "manual" && !wf.retiredAt && wfActions.every((a) => a.type in actionTypeLabels) && <Button variant="outline" className="min-h-11" disabled={!wf.enabled} onClick={() => { setFormProblem(""); setRunContact(null); setRunDeal(null); setRunning(wf); }} aria-label={`Run ${wf.name}`} data-testid={`button-run-workflow-${wf.id}`}>Run</Button>}
+                      <Button variant="ghost" className="min-h-11" disabled={deleteMutation.isPending || restoreMutation.isPending} aria-label={`${wf.retiredAt ? "Restore" : "Retire"} ${wf.name}`}
+                        onClick={() => wf.retiredAt ? restoreMutation.mutate(wf) : setRetiring(wf)} data-testid={`button-delete-workflow-${wf.id}`}>{wf.retiredAt ? "Restore" : "Retire"}</Button>
+                    </div>
+                    <TechnicalSection title="Owner and last checks" className="border-0 bg-transparent [&>summary]:px-0">
+                      <p className="text-sm text-muted-foreground">Owner: {seen?.owner ?? "Not recorded"}</p>
+                      <p className="text-sm text-muted-foreground">State: {RUNTIME_LABELS[seen?.runtime ?? ""] ?? seen?.runtime ?? "Not recorded"}. Steps last ran: {seen?.heartbeatAt ? formatBusinessDateTime(seen.heartbeatAt) : "not recorded"}.{seen?.watchedAt && <> Last checked: {formatBusinessDateTime(seen.watchedAt)}.</>}</p>
+                      <p className="text-sm text-muted-foreground">{seen?.credentials === "not_required" ? "Runs inside the CRM only. No outside account is needed." : "The outside accounts this workflow uses have not been checked here."}</p>
+                      <WorkflowOwner id={wf.id} version={wf.version} />
+                    </TechnicalSection>
+                  </li>
                 );
               })}
-            </div>
+            </ul>
           )}
+          <RecordEditDrawer open={running !== null} onOpenChange={(open) => { if (!open) setRunning(null); }} title={`Run ${running?.name ?? "workflow"}`} description="Choose who or what to run it for." saving={runMutation.isPending}
+            submitLabel="Run workflow" submitTestId="button-confirm-run-workflow" onSubmit={() => {
+              const entityId = runFor === "contact" ? runContact?.id : runDeal;
+              if (!running || !entityId) { setFormProblem(`Choose a ${runFor} first.`); return; }
+              setFormProblem("");
+              runMutation.mutate({ id: running.id, entityType: runFor, entityId });
+            }}>
+            <div className="space-y-2">
+              <Label htmlFor="run-workflow-for">Run it for</Label>
+              <Select value={runFor} onValueChange={(value) => { setRunFor(value as "contact" | "deal"); setFormProblem(""); }}>
+                <SelectTrigger id="run-workflow-for" className="min-h-11" data-testid="select-run-for"><SelectValue /></SelectTrigger>
+                <SelectContent><SelectItem value="contact">A contact</SelectItem><SelectItem value="deal">A deal</SelectItem></SelectContent>
+              </Select>
+            </div>
+            {runFor === "contact" ? <AuthorizedContactPicker value={runContact} onSelect={setRunContact} /> : <DealPicker value={runDeal} onChange={setRunDeal} />}
+            {formProblem && <p role="alert" className="text-sm text-destructive">{formProblem}</p>}
+          </RecordEditDrawer>
+          <ConfirmDialog open={retiring !== null} title={`Retire ${retiring?.name ?? "this workflow"}?`} description="It stops running. Its history is kept, and you can restore it later. A restored workflow starts paused."
+            confirmLabel="Retire workflow" busy={deleteMutation.isPending} onClose={() => setRetiring(null)} onConfirm={() => retiring && deleteMutation.mutate(retiring.id)} testId="dialog-retire-workflow" />
         </TabsContent>
 
         <TabsContent value="runs" className="mt-4 space-y-3">
@@ -527,20 +422,20 @@ export default function Workflows() {
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 aria-label="Search run history"
-                placeholder="Search run id, workflow, contact or deal #"
-                className="pl-8"
+                placeholder="Workflow, or contact or deal number"
+                className="min-h-11 pl-8"
                 value={runSearchInput}
                 onChange={(e) => setRunSearchInput(e.target.value)}
                 data-testid="input-run-search"
               />
             </div>
             <Select value={runStatus} onValueChange={(value) => { setRunStatus(value); setRunPage(1); }}>
-              <SelectTrigger className="w-full sm:w-44" aria-label="Filter runs by status" data-testid="select-run-status">
+              <SelectTrigger className="min-h-11 w-full sm:w-56" aria-label="Filter runs by status" data-testid="select-run-status">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All statuses</SelectItem>
-                {RUN_STATUS_FILTERS.map((status) => <SelectItem key={status} value={status} className="capitalize">{status}</SelectItem>)}
+                {RUN_STATUS_FILTERS.map((status) => <SelectItem key={status} value={status} >{RUN_STATUS_LABELS[status]}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>
@@ -548,59 +443,48 @@ export default function Workflows() {
             <Card>
               <CardContent className="space-y-2 p-8 text-center" role="alert" data-testid="run-history-unavailable">
                 <p className="text-sm">Run history could not be loaded.</p>
-                <Button variant="outline" size="sm" onClick={() => void refetchRuns()} data-testid="button-retry-runs">Retry</Button>
+                <Button variant="outline" className="min-h-11" onClick={() => void refetchRuns()} data-testid="button-retry-runs">Retry</Button>
               </CardContent>
             </Card>
           ) : !runsPage ? (
-            <Card><CardContent className="p-8 text-center text-muted-foreground" role="status" data-testid="run-history-loading">Loading run history...</CardContent></Card>
+            <Card><CardContent className="p-8 text-center text-muted-foreground" role="status" data-testid="run-history-loading">Loading run history…</CardContent></Card>
           ) : !runs?.length ? (
             <Card>
               <CardContent className="p-8 text-center text-muted-foreground" data-testid="run-history-empty">
                 {runSearch || runStatus !== "all"
-                  ? "No workflow runs match this search."
+                  ? "No workflow runs match this search. Clear it or choose All statuses."
                   : runOffset > 0
                     ? "No runs on this page."
-                    : "No workflow runs yet. Create and execute a workflow to see run history."}
+                    : "No workflow has run yet. Each run appears here with its result."}
               </CardContent>
             </Card>
           ) : (
             <Card>
-              <ScrollArea className="max-h-[500px]">
-                <div className="overflow-x-auto" role="region" aria-label="Workflow run history" tabIndex={0}>
-                <Table className="min-w-[700px]">
+              <div role="region" aria-label="Workflow run history" tabIndex={0} className="overflow-x-auto">
+                <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Run ID</TableHead>
-                      <TableHead>Workflow</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead>Entity</TableHead>
-                      <TableHead>Started</TableHead>
-                      <TableHead>Completed</TableHead>
+                      <TableHead>Workflow</TableHead><TableHead>Result</TableHead><TableHead>For</TableHead><TableHead>Started</TableHead><TableHead>Finished</TableHead>
                       <TableHead><span className="sr-only">Details</span></TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {runs.map((run) => {
                       const wf = workflows?.find((w) => w.id === run.workflowId);
+                      const record = run.entityType && run.entityId ? `${plainLabel(run.entityType)} #${run.entityId}` : null;
+                      const href = run.entityType === "contact" ? `/dashboard/contacts/${run.entityId}` : run.entityType === "deal" ? `/dashboard/deals/${run.entityId}` : null;
                       return (
                         <TableRow key={run.id} data-testid={`row-run-${run.id}`}>
-                          <TableCell className="font-mono text-sm">#{run.id}</TableCell>
-                          <TableCell>{wf?.name || `Workflow #${run.workflowId}`}</TableCell>
+                          <TableCell className="font-medium">{wf?.name || "A workflow that was removed"}</TableCell>
                           <TableCell>
-                            <div className="flex items-center gap-1.5">
+                            <span className="flex items-center gap-1.5">
                               {statusIcon(run.status, runStepProblems(run))}
-                              <span className="text-sm capitalize" data-testid={`text-run-status-${run.id}`}>{runStatusLabel(run)}</span>
-                            </div>
+                              <span className="text-sm" data-testid={`text-run-status-${run.id}`}>{runStatusLabel(run)}</span>
+                            </span>
                           </TableCell>
-                          <TableCell className="text-sm text-muted-foreground">
-                            {run.entityType ? `${run.entityType} #${run.entityId}` : "-"}
-                          </TableCell>
-                          <TableCell className="text-sm">
-                            {run.createdAt ? new Date(run.createdAt).toLocaleString() : "-"}
-                          </TableCell>
-                          <TableCell className="text-sm">
-                            {run.completedAt ? new Date(run.completedAt).toLocaleString() : "-"}
-                          </TableCell>
+                          <TableCell className="text-sm">{record ? href ? <a className="underline underline-offset-2" href={href}>{record}</a> : record : "—"}</TableCell>
+                          <TableCell className="text-sm">{formatBusinessDateTime(run.createdAt, { empty: "—" })}</TableCell>
+                          <TableCell className="text-sm">{formatBusinessDateTime(run.completedAt, { empty: "—" })}</TableCell>
                           <TableCell>
                             <Button variant="outline" size="sm" className="min-h-11" onClick={event => { runTrigger.current = event.currentTarget; setOpenRunParam(run.id); }}
                               aria-label={`View details for run ${run.id}`} data-testid={`button-run-details-${run.id}`}>Details</Button>
@@ -610,19 +494,18 @@ export default function Workflows() {
                     })}
                   </TableBody>
                 </Table>
-                </div>
-              </ScrollArea>
+              </div>
             </Card>
           )}
           {runsPage && (
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-16" data-testid="run-history-pager">
+            <div className="flex flex-wrap items-center justify-between gap-2" data-testid="run-history-pager">
               <span className="text-xs text-muted-foreground" role="status" data-testid="text-run-range">
                 {runsPage.total === 0 ? "0 runs" : `Showing ${runOffset + 1}–${runOffset + (runs?.length ?? 0)} of ${runsPage.total}`}
               </span>
               <div className="flex gap-2">
-                <Button variant="outline" size="sm" disabled={runOffset === 0 || runsFetching}
+                <Button variant="outline" className="min-h-11" disabled={runOffset === 0 || runsFetching}
                   onClick={() => setRunOffset(Math.max(0, runOffset - RUN_PAGE_SIZE))} data-testid="button-runs-prev">Previous</Button>
-                <Button variant="outline" size="sm" disabled={runsFetching || runOffset + RUN_PAGE_SIZE >= runsPage.total}
+                <Button variant="outline" className="min-h-11" disabled={runsFetching || runOffset + RUN_PAGE_SIZE >= runsPage.total}
                   onClick={() => setRunOffset(runOffset + RUN_PAGE_SIZE)} data-testid="button-runs-next">Next</Button>
               </div>
             </div>
@@ -655,127 +538,67 @@ export default function Workflows() {
             : (
               <>
                 <SheetHeader>
-                  <SheetTitle>Run #{openRunParam}</SheetTitle>
-                  <SheetDescription>This run is not on the displayed page.</SheetDescription>
+                  <SheetTitle>Workflow run</SheetTitle>
+                  <SheetDescription>This run is not on the page you are looking at.</SheetDescription>
                 </SheetHeader>
                 <p className="mt-4 text-sm text-muted-foreground" role="status" data-testid="run-detail-not-on-page">
-                  The run is not in the current search, status filter or page. Clear the filters or change the page to find it; its absence here does not mean it does not exist.
+                  Clear the search and choose All statuses, or change the page, to find it.
                 </p>
               </>
             )}
         </SheetContent>
       </Sheet>
 
-      <Dialog open={editOpen} onOpenChange={(open) => { setEditOpen(open); if (!open) setDetailWorkflow(null); }}>
-        <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Edit Workflow</DialogTitle>
-          </DialogHeader>
-          {detailWorkflow && (
-            <div className="space-y-4 pt-2">
-              <div className="space-y-2">
-                <Label>Workflow Name</Label>
-                <Input
-                  value={editName}
-                  onChange={(e) => setEditName(e.target.value)}
-                  data-testid="input-edit-workflow-name"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <Label className="text-muted-foreground text-xs">Trigger (cannot be changed)</Label>
-                <Badge variant="outline">{triggerLabels[detailWorkflow.triggerType] || detailWorkflow.triggerType}</Badge>
-              </div>
-
-              {detailWorkflow.triggerType === "inbound_message" && (
-                <div className="space-y-2">
-                  <Label>Classification Filter</Label>
-                  <p className="text-xs text-muted-foreground">
-                    This workflow triggers only when an inbound message is classified as the selected intent.
-                  </p>
-                  <Select value={editClassification} onValueChange={setEditClassification}>
-                    <SelectTrigger data-testid="select-edit-classification">
-                      <SelectValue placeholder="Select classification..." />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {INBOUND_CLASSIFICATIONS.map((c) => (
-                        <SelectItem key={c} value={c}>{INBOUND_CLASSIFICATION_LABELS[c] || c}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              )}
-
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <Label>Actions</Label>
-                  <Button variant="outline" size="sm" onClick={addEditAction} data-testid="button-add-edit-action">
-                    <Plus className="w-3 h-3 mr-1" />
-                    Add Action
-                  </Button>
-                </div>
-
-                {editActions.map((action, idx) => (
-                  <ActionCard
-                    key={idx}
-                    action={action}
-                    idx={idx}
-                    idPrefix="edit-"
-                    onUpdate={updateEditAction}
-                    onRemove={removeEditAction}
-                  />
-                ))}
-
-                {editActions.length === 0 && (
-                  <p className="text-xs text-muted-foreground text-center py-3 border rounded-md">
-                    No actions defined. Add an action to automate a response.
-                  </p>
-                )}
-              </div>
-
-              <div className="flex gap-2">
-                <Button
-                  variant="outline"
-                  className="flex-1"
-                  onClick={() => { setEditOpen(false); setDetailWorkflow(null); }}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  className="flex-1"
-                  onClick={handleUpdate}
-                  disabled={
-                    !editName ||
-                    (detailWorkflow.triggerType === "inbound_message" && !editClassification) ||
-                    updateMutation.isPending
-                  }
-                  data-testid="button-submit-edit-workflow"
-                >
-                  {updateMutation.isPending ? "Saving..." : "Save Changes"}
-                </Button>
-              </div>
-
-              {detailRuns.length > 0 && (
-                <div>
-                  <Label className="text-muted-foreground text-xs">Recent Runs</Label>
-                  <div className="space-y-1 mt-1">
-                    {detailRuns.slice(0, 5).map((run) => (
-                      <div key={run.id} className="flex items-center gap-2 text-xs text-muted-foreground">
-                        {statusIcon(run.status, runStepProblems(run))}
-                        <span className="capitalize">{runStatusLabel(run)}</span>
-                        <span>•</span>
-                        <span>{run.createdAt ? new Date(run.createdAt).toLocaleString() : "-"}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
+      <RecordEditDrawer open={editOpen} onOpenChange={(open) => { setEditOpen(open); if (!open) setDetailWorkflow(null); }} title="Edit workflow" dirty={editDirty} saving={updateMutation.isPending}
+        onSubmit={handleUpdate} submitLabel="Save changes" submitTestId="button-submit-edit-workflow">
+        {detailWorkflow && <>
+          <div className="space-y-2">
+            <Label htmlFor="edit-workflow-name">Name</Label>
+            <Input id="edit-workflow-name" value={editName} onChange={(e) => setEditName(e.target.value)} className="min-h-11" data-testid="input-edit-workflow-name" />
+          </div>
+          <div className="text-sm">
+            <p className="font-medium">Starts when</p>
+            <p>{triggerLabels[detailWorkflow.triggerType] || plainLabel(detailWorkflow.triggerType)}</p>
+            <p className="text-muted-foreground">To start it another way, create a new workflow.</p>
+          </div>
+          {detailWorkflow.triggerType === "inbound_message" && <MessageKind id="edit-workflow-kind" value={editClassification} onChange={setEditClassification} testId="select-edit-classification" />}
+          <ActionList actions={editActions} onChange={setEditActions} idPrefix="edit-" addTestId="button-add-edit-action" />
+          {formProblem && <p role="alert" className="text-sm text-destructive" data-testid="workflow-form-problem">{formProblem}</p>}
+          {detailRuns.length > 0 && <section aria-label="Recent runs">
+            <h3 className="text-sm font-medium">Recent runs</h3>
+            <ul className="mt-1 space-y-1 text-sm text-muted-foreground">{detailRuns.slice(0, 5).map((run) => <li key={run.id} className="flex items-center gap-2">{statusIcon(run.status, runStepProblems(run))}<span>{runStatusLabel(run)}, {formatBusinessDateTime(run.createdAt)}</span></li>)}</ul>
+          </section>}
+        </>}
+      </RecordEditDrawer>
     </div>
   );
+}
+
+const actionProblem = (actions: ActionDef[]) => {
+  const index = actions.findIndex((a) => (a.type === "create_task" || a.type === "send_notification") && !a.title?.trim());
+  return index < 0 ? "" : `Enter a title for step ${index + 1}.`;
+};
+
+function MessageKind({ id, value, onChange, testId }: { id: string; value: string; onChange: (value: string) => void; testId: string }) {
+  return <div className="space-y-2">
+    <Label htmlFor={id}>Kind of message</Label>
+    <Select value={value} onValueChange={onChange}>
+      <SelectTrigger id={id} className="min-h-11" data-testid={testId}><SelectValue placeholder="Choose a kind of message" /></SelectTrigger>
+      <SelectContent>{INBOUND_CLASSIFICATIONS.map((c) => <SelectItem key={c} value={c}>{INBOUND_CLASSIFICATION_LABELS[c] || plainLabel(c)}</SelectItem>)}</SelectContent>
+    </Select>
+    <p className="text-sm text-muted-foreground">Only messages the CRM reads this way start the workflow.</p>
+  </div>;
+}
+
+function ActionList({ actions, onChange, idPrefix = "", addTestId }: { actions: ActionDef[]; onChange: (actions: ActionDef[]) => void; idPrefix?: string; addTestId: string }) {
+  return <section aria-label="Steps" className="space-y-3">
+    <h3 className="text-sm font-medium">What it does</h3>
+    {actions.length === 0 && <p className="text-sm text-muted-foreground">No steps yet.</p>}
+    {actions.map((action, idx) => <ActionCard key={idx} action={action} idx={idx} idPrefix={idPrefix}
+      onUpdate={(index, updates) => onChange(actions.map((a, i) => i === index ? { ...a, ...updates } : a))}
+      onRemove={(index) => onChange(actions.filter((_, i) => i !== index))} />)}
+    <Button type="button" variant="outline" className="min-h-11" onClick={() => onChange([...actions, { type: "create_task", title: "", assignedTo: "", priority: "medium", dueHours: 2 }])} data-testid={addTestId}><Plus className="mr-1 h-4 w-4" aria-hidden="true" />Add a step</Button>
+  </section>;
 }
 
 function ActionCard({
@@ -791,112 +614,83 @@ function ActionCard({
   onUpdate: (index: number, updates: Partial<ActionDef>) => void;
   onRemove: (index: number) => void;
 }) {
+  const id = (name: string) => `${idPrefix}step-${idx}-${name}`;
+  const editable = ["create_task", "send_notification", "create_audit_log"].includes(action.type);
   return (
-    <Card>
-      <CardContent className="p-3 space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <Badge variant="secondary">Step {idx + 1}</Badge>
-          <Button variant="ghost" size="icon" aria-label="Remove action" onClick={() => onRemove(idx)} data-testid={`button-remove-action-${idPrefix}${idx}`}>
-            <Trash2 className="w-3.5 h-3.5" />
-          </Button>
+    <fieldset className="space-y-3 rounded-lg border p-3">
+      <legend className="px-1 text-sm font-medium">Step {idx + 1}</legend>
+      <div className="flex items-end gap-2">
+        {editable ? <div className="min-w-0 flex-1 space-y-1">
+          <Label htmlFor={id("type")}>Do this</Label>
+          <Select value={action.type} onValueChange={(v) => onUpdate(idx, { type: v })}>
+            <SelectTrigger id={id("type")} className="min-h-11" data-testid={`select-action-type-${idPrefix}${idx}`}><SelectValue /></SelectTrigger>
+            <SelectContent>{["create_task", "send_notification", "create_audit_log"].map((type) => <SelectItem key={type} value={type}>{actionTypeLabels[type]}</SelectItem>)}</SelectContent>
+          </Select>
+        </div> : <p className="min-w-0 flex-1 text-sm">{actionTypeLabels[action.type] ?? plainLabel(action.type)}. This step cannot be changed here and is kept as it is.</p>}
+        <Button type="button" variant="ghost" size="icon" className="h-11 w-11 shrink-0" aria-label={`Remove step ${idx + 1}`} onClick={() => onRemove(idx)} data-testid={`button-remove-action-${idPrefix}${idx}`}>
+          <Trash2 className="h-4 w-4" aria-hidden="true" />
+        </Button>
+      </div>
+
+      {action.type === "create_task" && <>
+        <div className="space-y-1">
+          <Label htmlFor={id("title")}>Task title</Label>
+          <Input id={id("title")} value={action.title || ""} onChange={(e) => onUpdate(idx, { title: e.target.value })} className="min-h-11" data-testid={`input-action-title-${idPrefix}${idx}`} />
         </div>
-        <Select value={action.type} onValueChange={(v) => onUpdate(idx, { type: v })}>
-          <SelectTrigger data-testid={`select-action-type-${idPrefix}${idx}`}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="create_task">Create Task</SelectItem>
-            <SelectItem value="send_notification">Send Notification</SelectItem>
-            <SelectItem value="create_audit_log">Log to Audit Trail</SelectItem>
-          </SelectContent>
-        </Select>
-
-        {action.type === "create_task" && (
-          <div className="space-y-2">
-            <Input
-              value={action.title || ""}
-              onChange={(e) => onUpdate(idx, { title: e.target.value })}
-              placeholder="Task title"
-              data-testid={`input-action-title-${idPrefix}${idx}`}
-            />
-            <div className="flex gap-2">
-              <Input
-                value={action.assignedTo || ""}
-                onChange={(e) => onUpdate(idx, { assignedTo: e.target.value })}
-                placeholder="Assigned to"
-                data-testid={`input-action-assigned-${idPrefix}${idx}`}
-              />
-              <Select value={action.priority || "medium"} onValueChange={(v) => onUpdate(idx, { priority: v })}>
-                <SelectTrigger data-testid={`select-action-priority-${idPrefix}${idx}`}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="low">Low</SelectItem>
-                  <SelectItem value="medium">Medium</SelectItem>
-                  <SelectItem value="high">High</SelectItem>
-                  <SelectItem value="urgent">Urgent</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <Input
-              type="number"
-              value={action.dueHours || ""}
-              onChange={(e) => onUpdate(idx, { dueHours: Number(e.target.value) })}
-              placeholder="Due in hours"
-              data-testid={`input-action-due-hours-${idPrefix}${idx}`}
-            />
-          </div>
-        )}
-
-        {action.type === "send_notification" && (
-          <div className="space-y-2">
-            <Input
-              value={action.title || ""}
-              onChange={(e) => onUpdate(idx, { title: e.target.value })}
-              placeholder="Notification title"
-              data-testid={`input-action-notif-title-${idPrefix}${idx}`}
-            />
-            <Input
-              value={action.message || ""}
-              onChange={(e) => onUpdate(idx, { message: e.target.value })}
-              placeholder="Notification message"
-              data-testid={`input-action-notif-message-${idPrefix}${idx}`}
-            />
-            <Select value={action.channel || "internal"} onValueChange={(v) => onUpdate(idx, { channel: v })}>
-              <SelectTrigger data-testid={`select-action-channel-${idPrefix}${idx}`}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="internal">Internal</SelectItem>
-                <SelectItem value="#sales">#sales</SelectItem>
-                <SelectItem value="#support">#support</SelectItem>
-                <SelectItem value="#onboarding">#onboarding</SelectItem>
-              </SelectContent>
+        <div className="space-y-1">
+          <Label htmlFor={id("assigned")}>Assign to (optional)</Label>
+          <Input id={id("assigned")} value={action.assignedTo || ""} onChange={(e) => onUpdate(idx, { assignedTo: e.target.value })} placeholder="Staff name" className="min-h-11" data-testid={`input-action-assigned-${idPrefix}${idx}`} />
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-1">
+            <Label htmlFor={id("priority")}>Priority</Label>
+            <Select value={action.priority || "medium"} onValueChange={(v) => onUpdate(idx, { priority: v })}>
+              <SelectTrigger id={id("priority")} className="min-h-11" data-testid={`select-action-priority-${idPrefix}${idx}`}><SelectValue /></SelectTrigger>
+              <SelectContent><SelectItem value="low">Low</SelectItem><SelectItem value="medium">Medium</SelectItem><SelectItem value="high">High</SelectItem><SelectItem value="urgent">Urgent</SelectItem></SelectContent>
             </Select>
           </div>
-        )}
+          <div className="space-y-1">
+            <Label htmlFor={id("due")}>Due in (hours)</Label>
+            <Input id={id("due")} type="number" min={0} inputMode="numeric" value={action.dueHours || ""} onChange={(e) => onUpdate(idx, { dueHours: Math.max(0, Number(e.target.value)) })} className="min-h-11" data-testid={`input-action-due-hours-${idPrefix}${idx}`} />
+          </div>
+        </div>
+      </>}
 
-        {action.type === "create_audit_log" && (
-          <Input
-            value={action.logAction || ""}
-            onChange={(e) => onUpdate(idx, { logAction: e.target.value })}
-            placeholder="Log action name"
-            data-testid={`input-action-log-${idPrefix}${idx}`}
-          />
-        )}
-      </CardContent>
-    </Card>
+      {action.type === "send_notification" && <>
+        <div className="space-y-1">
+          <Label htmlFor={id("notif-title")}>Title</Label>
+          <Input id={id("notif-title")} value={action.title || ""} onChange={(e) => onUpdate(idx, { title: e.target.value })} className="min-h-11" data-testid={`input-action-notif-title-${idPrefix}${idx}`} />
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor={id("notif-message")}>Message</Label>
+          <Input id={id("notif-message")} value={action.message || ""} onChange={(e) => onUpdate(idx, { message: e.target.value })} className="min-h-11" data-testid={`input-action-notif-message-${idPrefix}${idx}`} />
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor={id("channel")}>Where staff see it</Label>
+          <Select value={action.channel || "internal"} onValueChange={(v) => onUpdate(idx, { channel: v })}>
+            <SelectTrigger id={id("channel")} className="min-h-11" data-testid={`select-action-channel-${idPrefix}${idx}`}><SelectValue /></SelectTrigger>
+            <SelectContent><SelectItem value="internal">In the CRM</SelectItem><SelectItem value="#sales">Slack, #sales</SelectItem><SelectItem value="#support">Slack, #support</SelectItem><SelectItem value="#onboarding">Slack, #onboarding</SelectItem></SelectContent>
+          </Select>
+        </div>
+      </>}
+
+      {action.type === "create_audit_log" && <div className="space-y-1">
+        <Label htmlFor={id("log")}>What to write</Label>
+        <Input id={id("log")} value={action.logAction || ""} onChange={(e) => onUpdate(idx, { logAction: e.target.value })} className="min-h-11" data-testid={`input-action-log-${idPrefix}${idx}`} />
+      </div>}
+    </fieldset>
   );
 }
 
 
+const stepName = (action: string | undefined) => actionTypeLabels[action ?? ""] ?? plainLabel(action);
 type RunLogEntry = { step?: number; action?: string; status?: string; reason?: string; error?: string; replay?: boolean; timestamp?: string };
 const STEP_STATE_COPY: Record<string, string> = {
-  completed: "Completed",
-  failed: "Failed (the provider or action refused it)",
-  blocked: "Blocked (held for review; not delivered)",
-  queued_no_ghl: "Held locally; nothing was delivered",
-  unknown_outcome: "Unknown: the provider may have accepted it; it is never re-sent automatically",
+  completed: "Finished",
+  failed: "Did not finish. The service or the step refused it",
+  blocked: "Held for review. Nothing was delivered",
+  queued_no_ghl: "Held in the CRM. Nothing was delivered",
+  unknown_outcome: "Not known. It may have gone out, so it is never sent again by itself",
   skipped: "Skipped",
 };
 
@@ -926,7 +720,7 @@ function RunDetailBody({ run, workflowName, asOf }: { run: WorkflowRun; workflow
   const owedText = (e: RunLogEntry) => {
     const detail = e.reason ?? e.error ?? "";
     const raw = detail && looksLikeRawProviderPayload(detail);
-    return { summary: `Step ${e.step} (${e.action}): ${STEP_STATE_COPY[e.status ?? ""] ?? e.status}${detail && !raw ? ` — ${detail}` : raw ? " — provider response recorded (see diagnostics)" : ""}`, diagnostics: raw ? sanitizeDiagnostic(detail) : null };
+    return { summary: `Step ${e.step}, ${stepName(e.action)}: ${STEP_STATE_COPY[e.status ?? ""] ?? plainLabel(e.status)}${detail && !raw ? `. ${detail}` : ""}`, diagnostics: raw ? sanitizeDiagnostic(detail) : null };
   };
   const owedView = owed ? owedText(owed) : null;
   const row = (label: string, value: string, mono = false) => (
@@ -935,49 +729,53 @@ function RunDetailBody({ run, workflowName, asOf }: { run: WorkflowRun; workflow
   return (
     <>
       <SheetHeader>
-        <SheetTitle data-testid="run-detail-title">Run #{run.id}</SheetTitle>
-        <SheetDescription>{workflowName ?? `Workflow #${run.workflowId}`}</SheetDescription>
+        <SheetTitle data-testid="run-detail-title">{workflowName ?? "A workflow that was removed"}</SheetTitle>
+        <SheetDescription>Started {formatBusinessDateTime(run.createdAt)}</SheetDescription>
       </SheetHeader>
       <dl className="mt-4 space-y-2" data-testid="run-detail-facts">
-        {row("Status", run.status ?? "unknown")}
-        {row("Entity", run.entityType ? `${run.entityType} #${run.entityId}` : "None")}
-        {row("Occurrence", occurrence ?? "No occurrence identity (older run)", true)}
-        {row("Captured trigger",triggerEvidence?.event??"Not recorded for this run")}
-        {row("Definition version",triggerEvidence?.definitionVersion==null?"Not recorded":String(triggerEvidence.definitionVersion))}
-        {row("Pinned action revision",run.inputPin??"Not recorded",true)}
-        {row("Current step", String(run.currentStep ?? 0))}
-        {row("Next run", run.nextRunAt ? new Date(run.nextRunAt).toLocaleString() : "None scheduled")}
-        {row("Started", run.createdAt ? new Date(run.createdAt).toLocaleString() : "-")}
-        {row("Page read", asOf ?? "-")}
+        {row("Result", RUN_STATUS_LABELS[run.status ?? ""] ?? "Not known")}
+        {row("For", run.entityType ? `${plainLabel(run.entityType)} #${run.entityId}` : "No record")}
+        {row("Next step", run.nextRunAt ? formatBusinessDateTime(run.nextRunAt) : "None planned")}
       </dl>
       <section className="mt-5 space-y-2" aria-labelledby="run-owed-h" data-testid="run-detail-owed">
-        <h3 id="run-owed-h" className="text-sm font-semibold">{historical ? "Historical unresolved step — review required" : "Next owed step"}</h3>
+        <h3 id="run-owed-h" className="text-sm font-semibold">{historical ? "Old step that did not finish" : "Next step to finish"}</h3>
         <p className="text-sm text-muted-foreground">
           {owedView
-            ? `${owedView.summary}${historical ? ". This is an old record with no current obligation; it is not retried." : ""}`
-            : run.status === "waiting" ? "The run is waiting for its next scheduled step." : "No unresolved step is recorded."}
+            ? `${owedView.summary}${historical ? ". This is an old record, so nothing more happens with it." : ""}`
+            : run.status === "waiting" ? "It is waiting for its next step." : "Nothing is left to do."}
         </p>
         {owedView?.diagnostics && (
           <details className="text-xs" data-testid="run-detail-diagnostics">
-            <summary className="min-h-11 flex items-center cursor-pointer">Diagnostics (sanitized)</summary>
+            <summary className="min-h-11 flex items-center cursor-pointer">Message from the service, with private details removed</summary>
             <pre className="whitespace-pre-wrap break-words rounded-md border p-2">{owedView.diagnostics}</pre>
           </details>
         )}
       </section>
       <section className="mt-5 space-y-2" aria-labelledby="run-steps-h" data-testid="run-detail-steps">
-        <h3 id="run-steps-h" className="text-sm font-semibold">Recorded step outcomes</h3>
-        {steps.length === 0 ? <p className="text-sm text-muted-foreground">No step outcome is recorded.</p> : (
+        <h3 id="run-steps-h" className="text-sm font-semibold">What each step did</h3>
+        {steps.length === 0 ? <p className="text-sm text-muted-foreground">No step has been recorded.</p> : (
           <ul className="space-y-2">
             {steps.map((e) => (
               <li key={`${e.step}-${e.action}`} className="rounded-md border p-2 text-sm">
-                <span className="font-medium">Step {e.step} · {e.action}</span>
-                <span className="block text-xs">{STEP_STATE_COPY[e.status ?? ""] ?? e.status ?? "Not recorded"}{e.replay ? " (replayed receipt)" : ""}</span>
+                <span className="font-medium">Step {e.step}. {stepName(e.action)}</span>
+                <span className="block">{STEP_STATE_COPY[e.status ?? ""] ?? plainLabel(e.status)}{e.replay ? " (from an earlier run)" : ""}</span>
               </li>
             ))}
           </ul>
         )}
-        <p className="text-xs text-muted-foreground">These are recorded outcomes. “Completed” on a send means the provider accepted it, not that the person received it. No retry is offered here.</p>
+        <p className="text-xs text-muted-foreground">For a message, "Finished" means the service accepted it, not that the person received it.</p>
       </section>
+      <TechnicalSection className="mt-5">
+        <dl className="space-y-2">
+          {row("Run number", String(run.id))}
+          {row("Started by", triggerEvidence?.event ?? "Not recorded for this run")}
+          {row("Workflow version", triggerEvidence?.definitionVersion == null ? "Not recorded" : String(triggerEvidence.definitionVersion))}
+          {row("Run key", occurrence ?? "Not recorded, an older run", true)}
+          {row("Steps saved as", run.inputPin ?? "Not recorded", true)}
+          {row("Current step", String(run.currentStep ?? 0))}
+          {row("Page read", asOf ?? "Not recorded")}
+        </dl>
+      </TechnicalSection>
     </>
   );
 }

@@ -18,7 +18,7 @@ import { auditChange } from "../services/audit-change";
 import { z } from "zod";
 import { agents, consentAuditLogs, insertAgentMerchantSchema, insertAgentQuotaSchema, insertAgentSchema, insertConsentAuditLogSchema, insertDataDeleteRequestSchema, insertHealthAlertSchema, insertResidualReportSchema, insertReviewRequestSchema, insertSendingIdentitySchema, ALLOWED_SENDING_DOMAINS, users, contacts, deals, auditLogs, automationRegistry, merchantMids, insertMerchantMidSchema } from "@shared/schema";
 import { createMerchantMid, MerchantMidTransitionError, updateMerchantMid, writeMidAccessReceipt } from "../services/merchant-mid-service";
-import { desc, eq, isNull, and, gte, or, like, count, not, sql } from "drizzle-orm";
+import { desc, eq, getTableColumns, inArray, isNull, and, gte, or, like, count, not, sql } from "drizzle-orm";
 import { parse } from "csv-parse/sync";
 import path from "path";
 import { publicLeadRateLimit } from "../middleware/public-rate-limit";
@@ -1207,14 +1207,16 @@ export function registerAdminRoutes(app: Express) {
     try {
       const query = z.object({page:z.coerce.number().int().min(0).max(1000000).default(0),
         channel:z.enum(["all","sms","email"]).default("all"), action:z.enum(["all","opt_in","opt_out"]).default("all"),
-        contact:z.coerce.number().int().positive().max(2147483647).optional()}).strict().safeParse(req.query);
-      if (!query.success) return res.status(400).json({message:"Invalid consent filters"});
+        contact:z.string().trim().min(1).max(100).optional()}).strict().safeParse(req.query);
+      if (!query.success) return res.status(400).json({message:"Those filters could not be used. Clear them and try again."});
       const {page,channel,action,contact}=query.data;
       const c=consentAuditLogs;
       const where=and(channel==="all"?undefined:eq(c.channel,channel),action==="all"?undefined:eq(c.action,action),
-        contact===undefined?undefined:eq(c.contactId,contact));
+        contact===undefined?undefined:/^\d{1,9}$/.test(contact)?eq(c.contactId,Number(contact)):inArray(c.contactId,
+          db.select({id:contacts.id}).from(contacts).where(sql`position(lower(${contact}) in lower(concat_ws(' ',${contacts.firstName},${contacts.lastName},${contacts.companyName},${contacts.email})))>0`)));
       const [items,[totals]]=await Promise.all([
-        db.select().from(c).where(where).orderBy(desc(c.createdAt),desc(c.id)).limit(51).offset(page*50),
+        db.select({...getTableColumns(c),contactName:sql<string|null>`nullif(trim(coalesce(nullif(trim(concat_ws(' ',${contacts.firstName},${contacts.lastName})),''),${contacts.companyName},'')),'')`})
+          .from(c).leftJoin(contacts,eq(contacts.id,c.contactId)).where(where).orderBy(desc(c.createdAt),desc(c.id)).limit(51).offset(page*50),
         db.select({optIns:sql<number>`count(*) filter(where ${c.action}='opt_in')::int`,
           optOuts:sql<number>`count(*) filter(where ${c.action}='opt_out')::int`,
           sms:sql<number>`count(*) filter(where ${c.action}='opt_in' and ${c.channel}='sms')::int`,

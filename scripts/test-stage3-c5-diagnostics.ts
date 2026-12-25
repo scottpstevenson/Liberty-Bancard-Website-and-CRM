@@ -82,7 +82,7 @@ const circuit = integrations.slice(integrations.indexOf('"/api/ghl/circuit-statu
 const deleted = integrations.slice(integrations.indexOf('"/api/ghl/deleted-records"'));
 assert.ok(circuit.includes("getAuditLogsByActions") && !circuit.includes("storage.getAuditLogs()"), "circuit trip/reset read filters before paging");
 assert.ok(deleted.includes("getAuditLogsByActions") && !deleted.includes("storage.getAuditLogs()") && deleted.includes('coverage: "exact"'), "deleted-records reads the matching family in SQL with exact coverage");
-const operator = read("client/src/pages/dashboard/OperatorDashboard.tsx");
+const operator = read("client/src/pages/dashboard/OperatorDashboard.tsx") + read("client/src/components/operator/MonitorPanels.tsx");
 assert.ok(!operator.includes("All GHL operations are succeeding"), "no universal-success claim");
 assert.ok(!/value=\{circuit\.isError \? "Error" : circuitOpen \? "Circuit OPEN" : "Connected"\}/.test(operator), "the circuit tile does not claim Connected");
 assert.ok(operator.includes("jobFreshness"), "job health derives freshness from update time");
@@ -98,7 +98,7 @@ assert.ok(read("client/src/pages/dashboard/GhlSequenceGuide.tsx").includes("GhlO
 assert.ok(read("client/src/pages/dashboard/MarketingPlaybook.tsx").includes("GhlOwnershipNotice"));
 const activation = read("server/routes/activation.ts");
 assert.ok(!activation.includes("At least 5 GHL workflow IDs mapped"), "generic workflow-ID quota removed");
-assert.ok(activation.includes('id: "ghl_workflows_mapped"') && /informational/.test(activation) && /skip that enrollment when missing/.test(activation), "row kept for DTO consumers, reclassified, handoff IDs not declared inert");
+assert.ok(activation.includes('id: "ghl_workflows_mapped"') && /\(for information\)/.test(activation) && /skip that follow-up when its ID is missing/.test(activation), "row kept for DTO consumers, reclassified, handoff IDs not declared inert");
 assert.match(GHL_OWNERSHIP_SUMMARY, /This CRM owns/);
 assert.match(GHL_OWNERSHIP_STATEMENT.workflowIds, /reference-only/);
 assert.match(GHL_OWNERSHIP_STATEMENT.workflowIds, /enrollment is skipped/, "handoff workflow IDs are distinguished from sequence IDs");

@@ -1,18 +1,11 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Helmet } from "react-helmet-async";
-import {
-  Card, CardContent, CardHeader, CardTitle, CardDescription,
-} from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import {
-  CheckCircle2, AlertTriangle, XCircle, RefreshCw, ArrowRight,
-  Activity, Database, Globe, Mail, MessageSquare, Shield,
-  GitMerge, Webhook, BarChart3, Wifi,
-} from "lucide-react";
-
-// ─── Types ────────────────────────────────────────────────────────────────────
+import { CrmDataState, CrmPageHeader } from "@/components/crm/CrmPresentation";
+import { StatusSummary, TechnicalSection, type StatusItem } from "@/components/operator/StatusSummary";
+import { formatRelativeTime } from "@/lib/format-relative-time";
+import { formatBusinessDateTime, plural } from "@shared/crm-format";
 
 interface StageMetric {
   id: string;
@@ -45,471 +38,76 @@ interface FlowData {
   leadSourceFields: Record<string, unknown>;
 }
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
+/** The server sends some times without a zone. They are stored in UTC, so read them that way instead of as the device's time. */
+const zoned = (value: string | null | undefined) => !value ? null : /([zZ]|[+-]\d\d(:?\d\d)?)$/.test(value) ? value : `${value.replace(" ", "T")}Z`;
+const num = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? value : null;
+const show = (value: unknown) => num(value)?.toLocaleString("en-US") ?? "—";
 
-function HealthIcon({ health }: { health: "ok" | "warn" | "error" }) {
-  if (health === "ok") return <CheckCircle2 className="w-4 h-4 text-green-500 shrink-0" />;
-  if (health === "warn") return <AlertTriangle className="w-4 h-4 text-yellow-500 shrink-0" />;
-  return <XCircle className="w-4 h-4 text-red-500 shrink-0" />;
-}
-
-function HealthBadge({ health }: { health: "ok" | "warn" | "error" }) {
-  if (health === "ok") return <Badge className="bg-green-100 text-green-800 border border-green-200 text-xs">OK</Badge>;
-  if (health === "warn") return <Badge className="bg-yellow-100 text-yellow-800 border border-yellow-200 text-xs">Check</Badge>;
-  return <Badge className="bg-red-100 text-red-800 border border-red-200 text-xs">Problem</Badge>;
-}
-
-function fmtTime(iso: string | null): string {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return "—";
-  const mins = Math.round((Date.now() - d.getTime()) / 60000);
-  if (mins < 2) return "just now";
-  if (mins < 60) return `${mins}m ago`;
-  const hrs = Math.round(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
-  return `${Math.round(hrs / 24)}d ago`;
-}
-
-const STAGE_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
-  lead_source: Globe,
-  crm_contact: Database,
-  ghl_sync: GitMerge,
-  sequence_enrollment: Activity,
-  send_gate: Shield,
-  ghl_transport: Mail,
-  ghl_reply: Webhook,
-  crm_audit: BarChart3,
+/** Each step in the order a lead goes through it. `detail` uses only numbers the server measured. */
+const STEPS: Record<string, { title: string; what: string; unit: string; detail: (m: Record<string, unknown>) => string }> = {
+  lead_source: { title: "Leads arrive", what: "From website forms, ads, imports and referrals.", unit: "contacts in total", detail: (m) => `${show(m.withUtm)} came with ad tracking. ${show(m.recentImports)} imports in the last 7 days.` },
+  crm_contact: { title: "Saved as contacts", what: "Each lead becomes a contact in this CRM.", unit: "new in 30 days", detail: (m) => `${show(m.newLast7d)} in the last 7 days.` },
+  ghl_sync: { title: "Copied to GoHighLevel", what: "So email and texts can go out from there.", unit: "copied", detail: (m) => `${show(m.unsyncedToGhl)} not copied yet.` },
+  sequence_enrollment: { title: "Added to a follow-up sequence", what: "Only people we are allowed to contact.", unit: "added in 30 days", detail: (m) => `${show(m.active)} active, ${show(m.paused)} paused, ${show(m.completed)} finished.` },
+  send_gate: { title: "Checked before sending", what: "Do-not-contact, bad addresses and daily limits stop a message here.", unit: "stopped in 30 days", detail: (m) => { const by = (m.byReason ?? {}) as Record<string, number>; return `${show(by.sequence_step_blocked_contactability ?? 0)} not allowed to contact, ${show(by.sequence_enrollment_skipped_bad_email ?? 0)} bad email, ${show(by.sequence_step_deferred_daily_cap ?? 0)} over the daily limit, ${show(by.sequence_step_skipped_global_pause ?? 0)} while paused.`; } },
+  ghl_transport: { title: "Sent", what: "Emails and texts handed to GoHighLevel.", unit: "sent in 30 days", detail: (m) => `${show(m.emailsSent)} emails, ${show(m.smsSent)} texts.` },
+  ghl_reply: { title: "Answers come back", what: "Replies, bounces and unsubscribes.", unit: "received in 30 days", detail: (m) => `${show(m.replies)} replies, ${show(m.bounces)} bounces, ${show(m.unsubscribes)} unsubscribes.` },
+  crm_audit: { title: "Written to the audit log", what: "What changed, when and by whom.", unit: "entries in 30 days", detail: () => "" },
 };
 
-// ─── Stage Card ───────────────────────────────────────────────────────────────
-
-function StageCard({ stage, isLast }: { stage: StageMetric; isLast: boolean }) {
-  const Icon = STAGE_ICONS[stage.id] ?? Activity;
-  const m = stage.metrics as Record<string, number | string | Record<string, number>>;
-
-  return (
-    <div className="flex min-w-0 flex-col items-stretch gap-0 md:flex-row">
-      <Card
-        className={`min-w-0 flex-1 border-2 transition-colors ${
-          stage.health === "ok"
-            ? "border-green-200 dark:border-green-900"
-            : stage.health === "warn"
-            ? "border-yellow-200 dark:border-yellow-900"
-            : "border-red-200 dark:border-red-900"
-        }`}
-      >
-        <CardHeader className="pb-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-2">
-              <Icon className="w-4 h-4 text-muted-foreground shrink-0" />
-              <CardTitle className="min-w-0 break-words text-sm">{stage.label}</CardTitle>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <HealthIcon health={stage.health} />
-              <HealthBadge health={stage.health} />
-            </div>
-          </div>
-          <CardDescription className="text-xs">{stage.description}</CardDescription>
-        </CardHeader>
-
-        <CardContent className="space-y-3 pt-0">
-          {/* Count + last event */}
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-2xl font-bold">{stage.count.toLocaleString()}</p>
-              <p className="text-xs text-muted-foreground">{stage.countLabel}</p>
-            </div>
-            <div className="text-right">
-              <p className="text-xs text-muted-foreground">Last event</p>
-              <p className="text-sm font-medium">{fmtTime(stage.lastEventAt)}</p>
-            </div>
-          </div>
-
-          {/* Stage-specific metrics */}
-          {stage.id === "lead_source" && (
-            <div className="space-y-1">
-              <div className="flex justify-between text-xs">
-                <span className="text-muted-foreground">UTM captured</span>
-                <span className="font-medium">{(m.withUtm as number)?.toLocaleString()} ({String(m.utmCaptureRate)}%)</span>
-              </div>
-              <div className="flex justify-between text-xs">
-                <span className="text-muted-foreground">Google Ads (gclid)</span>
-                <span className="font-medium">{(m.withGclid as number)?.toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between text-xs">
-                <span className="text-muted-foreground">Landing page captured</span>
-                <span className="font-medium">{(m.withLandingPage as number)?.toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between text-xs">
-                <span className="text-muted-foreground">Recent imports (7d)</span>
-                <span className="font-medium">{m.recentImports as number}</span>
-              </div>
-              {stage.bySource && stage.bySource.length > 0 && (
-                <div className="mt-2 pt-2 border-t space-y-1">
-                  {stage.bySource.slice(0, 5).map(s => (
-                    <div key={s.source} className="flex justify-between text-xs">
-                      <span className="text-muted-foreground truncate max-w-[120px]">{s.source}</span>
-                      <span className="font-medium">{s.count.toLocaleString()}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {stage.id === "crm_contact" && (
-            <div className="space-y-1">
-              <div className="flex justify-between text-xs">
-                <span className="text-muted-foreground">Total contacts</span>
-                <span className="font-medium">{(m.totalContacts as number)?.toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between text-xs">
-                <span className="text-muted-foreground">New this week</span>
-                <span className="font-medium">{(m.newLast7d as number)?.toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between text-xs">
-                <span className="text-muted-foreground">New this month</span>
-                <span className="font-medium">{(m.newLast30d as number)?.toLocaleString()}</span>
-              </div>
-            </div>
-          )}
-
-          {stage.id === "ghl_sync" && (
-            <div className="space-y-1">
-              <div className="flex justify-between text-xs">
-                <span className="text-muted-foreground">Synced to GHL</span>
-                <span className="font-medium">{(m.syncedToGhl as number)?.toLocaleString()} ({String(m.syncRate)}%)</span>
-              </div>
-              <div className="flex justify-between text-xs">
-                <span className="text-muted-foreground">Pending sync</span>
-                <span className={`font-medium ${(m.unsyncedToGhl as number) > 50 ? "text-yellow-600" : ""}`}>
-                  {(m.unsyncedToGhl as number)?.toLocaleString()}
-                </span>
-              </div>
-            </div>
-          )}
-
-          {stage.id === "sequence_enrollment" && (
-            <div className="space-y-1">
-              <div className="flex justify-between text-xs">
-                <span className="text-muted-foreground">Active enrollments</span>
-                <span className="font-medium text-green-600">{(m.active as number)?.toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between text-xs">
-                <span className="text-muted-foreground">Paused</span>
-                <span className="font-medium text-yellow-600">{(m.paused as number)?.toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between text-xs">
-                <span className="text-muted-foreground">Completed (30d)</span>
-                <span className="font-medium">{(m.completed as number)?.toLocaleString()}</span>
-              </div>
-            </div>
-          )}
-
-          {stage.id === "send_gate" && (
-            <div className="space-y-1">
-              <div className="flex justify-between text-xs">
-                <span className="text-muted-foreground">Contactability blocks</span>
-                <span className="font-medium">{((m.byReason as Record<string, number>)?.["sequence_step_blocked_contactability"] || 0).toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between text-xs">
-                <span className="text-muted-foreground">Bad email blocks</span>
-                <span className="font-medium">{((m.byReason as Record<string, number>)?.["sequence_enrollment_skipped_bad_email"] || 0).toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between text-xs">
-                <span className="text-muted-foreground">Daily cap deferrals</span>
-                <span className="font-medium">{((m.byReason as Record<string, number>)?.["sequence_step_deferred_daily_cap"] || 0).toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between text-xs">
-                <span className="text-muted-foreground">Global pause blocks</span>
-                <span className="font-medium">{((m.byReason as Record<string, number>)?.["sequence_step_skipped_global_pause"] || 0).toLocaleString()}</span>
-              </div>
-            </div>
-          )}
-
-          {stage.id === "ghl_transport" && (
-            <div className="space-y-1">
-              <div className="flex justify-between text-xs">
-                <span className="text-muted-foreground">Emails sent (30d)</span>
-                <span className="font-medium">{(m.emailsSent as number)?.toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between text-xs">
-                <span className="text-muted-foreground">SMS sent (30d)</span>
-                <span className="font-medium">{(m.smsSent as number)?.toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between text-xs">
-                <span className="text-muted-foreground">Last email</span>
-                <span className="font-medium">{fmtTime(m.lastEmailAt as string | null)}</span>
-              </div>
-            </div>
-          )}
-
-          {stage.id === "ghl_reply" && (
-            <div className="space-y-1">
-              <div className="flex justify-between text-xs">
-                <span className="text-muted-foreground">Inbound replies (30d)</span>
-                <span className="font-medium text-green-600">{(m.replies as number)?.toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between text-xs">
-                <span className="text-muted-foreground">Bounces (30d)</span>
-                <span className={`font-medium ${(m.bounces as number) > 5 ? "text-red-600" : ""}`}>
-                  {(m.bounces as number)?.toLocaleString()}
-                </span>
-              </div>
-              <div className="flex justify-between text-xs">
-                <span className="text-muted-foreground">Unsubscribes (30d)</span>
-                <span className="font-medium">{(m.unsubscribes as number)?.toLocaleString()}</span>
-              </div>
-            </div>
-          )}
-
-          {stage.id === "crm_audit" && (
-            <div className="space-y-1">
-              <div className="flex justify-between text-xs">
-                <span className="text-muted-foreground">Audit events (30d)</span>
-                <span className="font-medium">{(m.auditEvents30d as number)?.toLocaleString()}</span>
-              </div>
-            </div>
-          )}
-
-          {/* Warnings */}
-          {stage.warnings.length > 0 && (
-            <div className="space-y-1">
-              {stage.warnings.map((w, i) => (
-                <p key={i} className="text-xs text-yellow-700 dark:text-yellow-400 flex items-start gap-1">
-                  <AlertTriangle className="w-3 h-3 mt-0.5 shrink-0" />
-                  {w}
-                </p>
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Connector arrow */}
-      {!isLast && (
-        <div className="hidden md:flex items-center px-1 text-muted-foreground/40">
-          <ArrowRight className="w-5 h-5" />
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ─── System State Bar ─────────────────────────────────────────────────────────
-
-function SystemStateBar({ state }: { state: SystemState }) {
-  const items = [
-    {
-      label: "Global Outbound",
-      value: state.outboundGlobalPaused ? "Paused" : "Running",
-      health: state.outboundGlobalPaused ? "warn" : "ok",
-      icon: Activity,
-    },
-    {
-      label: "SMS Channel",
-      value: state.smsA2pStatus === "registered" ? "Approved by carriers" : state.smsA2pStatus && state.smsA2pStatus !== "not_configured" ? state.smsA2pStatus.replace(/_/g, " ") : "Not set up",
-      health: state.smsA2pStatus === "registered" ? "ok" : "warn",
-      icon: MessageSquare,
-    },
-    {
-      label: "Email Mode",
-      value: state.emailOnlyMode ? "Email Only" : "Multi-channel",
-      health: state.emailOnlyMode ? "warn" : "ok",
-      icon: Mail,
-    },
-    {
-      label: "GHL Integration",
-      value: state.ghlConfigured ? "Connected" : "Not configured",
-      health: state.ghlConfigured ? (state.ghlSyncHealth === "ok" ? "ok" : "warn") : "error",
-      icon: Wifi,
-    },
-    {
-      label: "GHL error stop",
-      value: state.circuitBreakerState === "open" ? "Stopped, GHL is failing" : state.circuitBreakerState === "half_open" ? "Testing again" : "Not triggered",
-      health: state.circuitBreakerState === "open" ? "error" : state.circuitBreakerState === "half_open" ? "warn" : "ok",
-      icon: Shield,
-    },
-  ] as const;
-
-  return (
-    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-      {items.map(item => {
-        const Icon = item.icon;
-        return (
-          <Card key={item.label} className={`border ${
-            item.health === "ok" ? "border-green-200 dark:border-green-900" :
-            item.health === "warn" ? "border-yellow-200 dark:border-yellow-900" :
-            "border-red-200 dark:border-red-900"
-          }`}>
-            <CardContent className="p-3">
-              <div className="flex items-center gap-1.5 mb-1">
-                <Icon className="w-3 h-3 text-muted-foreground" />
-                <p className="text-xs text-muted-foreground">{item.label}</p>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <HealthIcon health={item.health as "ok" | "warn" | "error"} />
-                <p className="text-xs font-semibold">{item.value}</p>
-              </div>
-            </CardContent>
-          </Card>
-        );
-      })}
-    </div>
-  );
-}
-
-// ─── Lead Source Fields ───────────────────────────────────────────────────────
-
-function LeadSourceFieldsCard({ fields }: { fields: Record<string, unknown> }) {
-  const fieldList = [
-    { key: "hasLeadSource", label: "lead_source" },
-    { key: "hasUtmSource", label: "utm_source" },
-    { key: "hasUtmMedium", label: "utm_medium" },
-    { key: "hasUtmCampaign", label: "utm_campaign" },
-    { key: "hasUtmContent", label: "utm_content" },
-    { key: "hasUtmTerm", label: "utm_term" },
-    { key: "hasGclid", label: "gclid" },
-    { key: "hasLandingPage", label: "landing_page" },
-    { key: "hasImportBatchId", label: "import_batch_id" },
-    { key: "hasSourceCategory", label: "source_category" },
+function statusItems({ systemState: state, stages }: FlowData): StatusItem[] {
+  const metrics = (id: string) => stages.find((stage) => stage.id === id)?.metrics ?? {};
+  const items: StatusItem[] = [
+    { id: "outreach", label: "Outreach messages", ...(state.outboundGlobalPaused
+      ? { tone: "off", status: "Paused", text: state.outboundGlobalPausedReason || "Sequences wait their turn. Nothing goes out until an administrator turns outreach back on." } as const
+      : { tone: "ok", status: "On" } as const) },
+    { id: "ghl", label: "GoHighLevel", href: "/dashboard/ghl-integration?tab=settings", linkLabel: "Open GoHighLevel settings", ...(!state.ghlConfigured
+      ? { tone: "off", status: "Not connected", text: "Contacts stay in this CRM and are not copied across." } as const
+      : state.circuitBreakerState === "open" ? { tone: "attention", status: "Stopped after repeated errors", text: "It tries again by itself. If this lasts more than an hour, test the connection." } as const
+      : state.ghlSyncHealth !== "ok" ? { tone: "attention", status: `Connected, ${plural(num(metrics("ghl_sync").unsyncedToGhl) ?? 0, "contact")} not copied yet` } as const
+      : { tone: "ok", status: "Connected" } as const) },
+    { id: "sms", label: "Text messages", ...(state.smsA2pStatus === "registered" ? { tone: "ok", status: "Approved by phone carriers" } as const
+      : { tone: "off", status: state.smsA2pStatus === "not_configured" ? "Not set up" : "Waiting for carrier approval", text: "Texts cannot go out until the phone carriers approve the business number." } as const) },
   ];
-
-  const sources = (fields.supportedSources as string[]) ?? [];
-
-  return (
-    <Card>
-      <CardHeader className="pb-3">
-        <CardTitle className="text-sm">Lead Source Tracking Fields</CardTitle>
-        <CardDescription className="text-xs">
-          All fields confirmed present on the contacts schema and preserved through the import pipeline.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="flex flex-wrap gap-2">
-          {fieldList.map(f => (
-            <div
-              key={f.key}
-              className={`flex items-center gap-1 px-2 py-1 rounded text-xs font-mono border ${
-                fields[f.key]
-                  ? "bg-green-50 border-green-200 text-green-800 dark:bg-green-950 dark:border-green-800 dark:text-green-300"
-                  : "bg-red-50 border-red-200 text-red-800 dark:bg-red-950 dark:border-red-800 dark:text-red-300"
-              }`}
-            >
-              {fields[f.key] ? <CheckCircle2 className="w-3 h-3" /> : <XCircle className="w-3 h-3" />}
-              {f.label}
-            </div>
-          ))}
-        </div>
-        <div>
-          <p className="text-xs text-muted-foreground mb-2">Supported source values</p>
-          <div className="flex flex-wrap gap-1.5">
-            {sources.map(s => (
-              <Badge key={s} variant="outline" className="text-xs font-mono">{s}</Badge>
-            ))}
-          </div>
-        </div>
-      </CardContent>
-    </Card>
-  );
+  if (state.emailOnlyMode) items.push({ id: "email-only", label: "Email-only mode", tone: "off", status: "On", text: "Texts are switched off on purpose." });
+  const bounces = num(metrics("ghl_reply").bounces) ?? 0, emails = num(metrics("ghl_transport").emailsSent) ?? 0;
+  if (emails && bounces > emails * 0.05) items.push({ id: "bounces", label: "Bounced email", tone: "attention", status: `${bounces} of ${emails} in 30 days`, text: "More than 5% bounced. Clean the contact list before sending more." });
+  return items;
 }
 
-// ─── Page ─────────────────────────────────────────────────────────────────────
+const FIELD_NAMES: Record<string, string> = { hasLeadSource: "Lead source", hasUtmSource: "Ad source", hasUtmMedium: "Ad medium", hasUtmCampaign: "Ad campaign", hasUtmContent: "Ad content", hasUtmTerm: "Ad search term", hasGclid: "Google Ads click", hasLandingPage: "Landing page", hasImportBatchId: "Import batch", hasSourceCategory: "Source group" };
 
 export default function InformationFlowPage() {
-  const queryClient = useQueryClient();
-  const { data, isLoading, isError, dataUpdatedAt } = useQuery<FlowData>({
-    queryKey: ["/api/information-flow"],
-    refetchInterval: 60_000, // auto-refresh every 60s
-  });
-
-  const refresh = () => {
-    queryClient.invalidateQueries({ queryKey: ["/api/information-flow"] });
-  };
-
+  const { data, isLoading, isFetching, isError, dataUpdatedAt, refetch } = useQuery<FlowData>({ queryKey: ["/api/information-flow"], refetchInterval: 60_000 });
+  const sources = data?.stages.find((stage) => stage.id === "lead_source")?.bySource ?? [];
   return (
-    <>
-      <Helmet>
-        <title>Information Flow — Liberty Bancard Admin</title>
-        <meta name="robots" content="noindex" />
-      </Helmet>
-
-      <div className="p-6 max-w-7xl mx-auto space-y-6">
-        {/* Header */}
-        <div className="flex items-center justify-between gap-4 flex-wrap">
-          <div>
-            <h2 className="text-2xl font-bold flex items-center gap-2">
-              <Activity className="h-6 w-6 text-primary" />
-              Information Flow
-            </h2>
-            <p className="text-muted-foreground text-sm mt-1">
-              Live view of how data moves through the system — from lead capture to CRM to GHL to audit.
-              {dataUpdatedAt ? ` Updated ${fmtTime(new Date(dataUpdatedAt).toISOString())}` : ""}
-            </p>
-          </div>
-          <Button variant="outline" size="sm" onClick={refresh} disabled={isLoading}>
-            <RefreshCw className={`h-4 w-4 mr-2 ${isLoading ? "animate-spin" : ""}`} />
-            Refresh
-          </Button>
-        </div>
-
-        {isError && (
-          <Alert variant="destructive">
-            <AlertDescription>Failed to load information flow data. Try refreshing.</AlertDescription>
-          </Alert>
-        )}
-
-        {isLoading && (
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-              {[...Array(5)].map((_, i) => <div key={i} className="h-16 bg-muted rounded-lg animate-pulse" />)}
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
-              {[...Array(8)].map((_, i) => <div key={i} className="h-52 bg-muted rounded-lg animate-pulse" />)}
-            </div>
-          </div>
-        )}
-
-        {data && (
-          <>
-            {/* System State Bar */}
-            <div>
-              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">Current System State</p>
-              <SystemStateBar state={data.systemState} />
-            </div>
-
-            {/* Global pause banner */}
-            {data.systemState.outboundGlobalPaused && (
-              <Alert className="border-yellow-300 bg-yellow-50 dark:bg-yellow-950">
-                <AlertTriangle className="h-4 w-4 text-yellow-600" />
-                <AlertDescription className="text-yellow-800 dark:text-yellow-200">
-                  <strong>Global outbound is paused.</strong>{" "}
-                  {data.systemState.outboundGlobalPausedReason || "No reason recorded."}
-                  {" "}Sequences are queued but not sending.
-                </AlertDescription>
-              </Alert>
-            )}
-
-            {/* Pipeline stages */}
-            <div>
-              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">Pipeline Stages</p>
-              <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-4 gap-3">
-                {data.stages.map((stage, idx) => (
-                  <StageCard
-                    key={stage.id}
-                    stage={stage}
-                    isLast={idx === data.stages.length - 1}
-                  />
-                ))}
-              </div>
-            </div>
-
-            {/* Lead Source Fields */}
-            <LeadSourceFieldsCard fields={data.leadSourceFields} />
-          </>
-        )}
-      </div>
-    </>
+    <div className="space-y-4" data-testid="page-information-flow">
+      <Helmet><title>Information flow | Liberty Bancard</title><meta name="robots" content="noindex" /></Helmet>
+      <CrmPageHeader title="Information flow" description="Follow a lead from the first form to the reply, and see where it stops."
+        secondaryActions={<Button variant="outline" onClick={() => void refetch()} disabled={isFetching} data-testid="button-refresh-flow"><RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`} aria-hidden="true" />Refresh</Button>} />
+      {isLoading ? <CrmDataState state="loading" message="Loading the information flow…" />
+        : !data ? <CrmDataState state="unavailable" message="The information flow did not load. Nothing was changed." onRetry={() => void refetch()} />
+        : <>
+          {isError && <p className="text-sm text-destructive" role="alert">The last refresh failed, so these figures may be out of date. Use Refresh to try again.</p>}
+          <StatusSummary items={statusItems(data)} testId="summary-information-flow" label="Connections and sending" />
+          <section className="rounded-lg border bg-card" aria-labelledby="flow-steps">
+            <h3 id="flow-steps" className="px-4 py-3 text-base font-semibold">The path a lead takes</h3>
+            <ol className="divide-y border-t">{data.stages.map((stage, index) => {
+              const step = STEPS[stage.id], last = zoned(stage.lastEventAt), detail = step?.detail(stage.metrics);
+              return <li key={stage.id} className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-3 gap-y-1 px-4 py-3 text-sm md:grid-cols-[1.25rem_minmax(0,1fr)_10rem_11rem]" data-testid={`flow-step-${stage.id}`}>
+                <span className="tabular-nums text-muted-foreground" aria-hidden="true">{index + 1}</span>
+                <div><p className="font-medium">{step?.title ?? stage.label}</p><p className="text-muted-foreground">{step?.what ?? stage.description} {detail}</p></div>
+                <p className="max-md:col-start-2"><span className="text-base font-semibold tabular-nums">{stage.count.toLocaleString("en-US")}</span> <span className="text-muted-foreground md:block">{step?.unit ?? stage.countLabel}</span></p>
+                <p className="text-muted-foreground max-md:col-start-2" title={last ? formatBusinessDateTime(last) : undefined}>{last ? `Last one ${formatRelativeTime(last)}` : stage.id === "send_gate" ? "" : "None recorded"}</p>
+              </li>;
+            })}</ol>
+          </section>
+          <TechnicalSection title="Where leads come from and what is tracked" testId="technical-information-flow">
+            {sources.length > 0 && <div><p className="text-sm font-medium">Contacts by recorded source</p><ul className="mt-1 text-sm text-muted-foreground">{sources.map((row) => <li key={row.source}>{row.source === "unknown" ? "Not recorded" : row.source.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())}: {row.count.toLocaleString("en-US")}</li>)}</ul></div>}
+            <div><p className="text-sm font-medium">Saved with each lead when the form or import provides it</p><p className="mt-1 text-sm text-muted-foreground">{Object.entries(FIELD_NAMES).filter(([key]) => data.leadSourceFields[key]).map(([, label]) => label).join(", ")}.</p></div>
+          </TechnicalSection>
+          <p className="text-sm text-muted-foreground">Updated {formatBusinessDateTime(new Date(dataUpdatedAt))}. Refreshes every minute.</p>
+        </>}
+    </div>
   );
 }

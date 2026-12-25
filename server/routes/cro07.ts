@@ -91,7 +91,7 @@ function cro07Error(res: any, error: unknown) {
   if (error instanceof z.ZodError) {
     return res.status(400).json({
       code: "CRO07_INVALID_COMMAND",
-      message: "Invalid governed command",
+      message: "Some details are missing or not right. Check them and try again.",
     });
   }
   const message =

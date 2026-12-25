@@ -8,6 +8,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Loader2, MailCheck } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import { humanErrorMessage } from "@/lib/api-error";
+import { formatBusinessDateTime } from "@shared/crm-format";
 import { useToast } from "@/hooks/use-toast";
 
 interface AckStatus {
@@ -18,22 +20,22 @@ interface AckStatus {
 }
 
 const REQUEST_TYPES: Array<{ value: string; label: string }> = [
-  { value: "sales_request", label: "Sales requests (estimate, get started, callback, analysis, statement upload)" },
+  { value: "sales_request", label: "Sales requests (estimates, callbacks, statement uploads)" },
   { value: "support_request", label: "Support requests" },
   { value: "fulfillment_request", label: "Equipment orders" },
   { value: "partner_application_request", label: "Partner applications" },
-  { value: "intake_submission_request", label: "Merchant application and referrer receipts; staff intake correspondence" },
+  { value: "intake_submission_request", label: "Merchant applications and referrals" },
   { value: "privacy_request", label: "Privacy requests (receipt goes only to the submitted email)" },
 ];
 
 const STATE_LABELS: Record<string, string> = {
-  prepared: "Prepared",
-  blocked: "Waiting (no email attempt authorized)",
-  attempting: "Attempt in progress",
-  accepted: "Accepted by mail transport (not inbox delivery)",
-  uncertain: "Outcome unknown (never resent automatically)",
-  failed: "Failed after bounded retries",
-  suppressed: "Not sent (contact preference or suppression)",
+  accepted: "Sent",
+  attempting: "Being sent",
+  prepared: "Ready to send",
+  blocked: "Waiting, not allowed to send yet",
+  failed: "Failed after several tries",
+  uncertain: "Not known if it was sent. It is not sent again",
+  suppressed: "Not sent because the person opted out",
 };
 
 const QUERY_KEY = ["/api/admin/inbound-acknowledgements/status"];
@@ -54,11 +56,12 @@ export function InboundAcknowledgementCard({ canControl }: { canControl: boolean
       const res = await apiRequest("POST", "/api/admin/inbound-acknowledgements/capability", body);
       return res.json();
     },
-    onSuccess: async () => {
+    onSuccess: async (_result, body) => {
+      toast({ title: !body.enabled ? "Receipts turned off" : data?.capability.enabled ? "Receipt types saved" : "Receipts turned on" });
       await queryClient.invalidateQueries({ queryKey: QUERY_KEY });
       setEdited(null);
     },
-    onError: (e: Error) => toast({ title: "Could not change receipt delivery", description: e.message, variant: "destructive" }),
+    onError: (e: Error) => toast({ title: "Receipts were not changed", description: humanErrorMessage(e, "Try again."), variant: "destructive" }),
   });
 
   const open = data?.capability.enabled === true;
@@ -66,51 +69,50 @@ export function InboundAcknowledgementCard({ canControl }: { canControl: boolean
     <Card data-testid="card-inbound-acknowledgements">
       <CardHeader>
         <div className="flex items-center gap-2">
-          <MailCheck className="w-4 h-4 text-muted-foreground" />
-          <CardTitle className="text-base">Request receipts (transactional email)</CardTitle>
+          <MailCheck className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+          <CardTitle className="text-base">Request receipts</CardTitle>
           {data && (
             <Badge variant={open ? "default" : "secondary"} className="text-xs" data-testid="badge-ack-capability">
-              {open ? "Delivery enabled" : "Delivery closed"}
+              {open ? "On" : "Off"}
             </Badge>
           )}
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
         <p className="text-sm text-muted-foreground">
-          Each new request records its local work first. A receipt email is sent only for requests received after delivery is enabled, only to the address submitted on that request, and never replays older requests. Enabling receipts does not unpause outbound email, publish message content or activate any campaign.
+          A short email that confirms you received someone's request. It goes only to the address on that request, and only for requests that arrive after you turn it on. Turning it on does not start outreach or any campaign.
         </p>
         <p className="text-sm text-muted-foreground" data-testid="text-ack-not-marketing">
-          A request receipt is not a marketing subscription. Follow-up and nurture email to website leads is a separate lane, configured on the{" "}
-          <Link href="/dashboard/outbound-readiness" className="underline">Outbound readiness page</Link>.
+          Receipts are not marketing. Follow-up email to website leads is set up on{" "}
+          <Link href="/dashboard/outbound-readiness" className="underline">Outbound readiness</Link>.
         </p>
         {isLoading ? (
           <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
         ) : isError || !data ? (
-          <p className="text-sm text-destructive" data-testid="text-ack-error">Receipt status could not be loaded.</p>
+          <p className="text-sm text-destructive" data-testid="text-ack-error">Receipt settings could not be loaded. Refresh the page to try again.</p>
         ) : (
           <>
             {data.worker && (
               <p className="text-sm" data-testid="text-ack-worker-status">
-                <span className="text-muted-foreground">Receipt worker: </span>
                 {data.worker.state === "reporting"
-                  ? `reporting (last sweep ${data.worker.ageSeconds}s ago${data.worker.lastOutcome === "error" ? `, failed: ${data.worker.lastErrorName ?? "error"}` : ""})`
+                  ? data.worker.lastOutcome === "error" ? "The last attempt to send receipts failed. It tries again by itself." : "The program that sends receipts is running."
                   : data.worker.state === "stale"
-                    ? `not reporting (last sweep ${data.worker.lastTickAt})`
-                    : "has not reported (not running in this environment)"}
+                    ? `The program that sends receipts stopped. It last ran ${formatBusinessDateTime(data.worker.lastTickAt)}.`
+                    : "The program that sends receipts has not run here."}
               </p>
             )}
             <dl className="grid gap-1 text-sm" data-testid="list-ack-counts">
               {Object.keys(STATE_LABELS).map((k) => (
                 <div key={k} className="flex justify-between gap-4 border-b py-1">
                   <dt className="text-muted-foreground">{STATE_LABELS[k]}</dt>
-                  <dd className="font-mono tabular-nums" data-testid={`text-ack-count-${k}`}>{data.counts[k] ?? 0}</dd>
+                  <dd className="font-mono tabular-nums" data-testid={`text-ack-count-${k}`}>{data.counts[k] ?? "—"}</dd>
                 </div>
               ))}
             </dl>
             {open && (
               <div className="text-sm space-y-1" data-testid="text-ack-window">
                 <p>
-                  Enabled{data.capability.activatedBy ? ` by ${data.capability.activatedBy}` : ""}. Each type applies to requests received from its own start time:
+                  On for requests that arrive from these times:
                 </p>
                 <ul className="list-disc pl-5">
                   {data.capability.sourceClasses.map((cls) => {
@@ -118,7 +120,7 @@ export function InboundAcknowledgementCard({ canControl }: { canControl: boolean
                     return (
                       <li key={cls} data-testid={`text-ack-class-window-${cls}`}>
                         {REQUEST_TYPES.find((t) => t.value === cls)?.label.split(" (")[0] ?? cls}
-                        {" — from "}{from ? new Date(from).toLocaleString() : "an unknown time"}
+                        {", from "}{from ? formatBusinessDateTime(from) : "a time that was not recorded"}
                       </li>
                     );
                   })}
@@ -128,11 +130,11 @@ export function InboundAcknowledgementCard({ canControl }: { canControl: boolean
             {canControl ? (
               <div className="space-y-3">
                 <fieldset className="space-y-2">
-                  <legend className="text-sm font-medium">Request types to enable</legend>
+                  <legend className="text-sm font-medium">Send a receipt for</legend>
                   <p className="text-xs text-muted-foreground" data-testid="text-ack-save-semantics">
                     {open
-                      ? "Checked boxes show what is saved. Types that stay checked keep their original start time; a newly checked type starts when you save, and older requests are never sent a receipt."
-                      : "Delivery is closed. Choose the request types to enable; receipts apply only to requests received after you save."}
+                      ? "A kind you add starts when you save. Older requests are never sent a receipt."
+                      : "Receipts are off. Choose at least one kind of request, then turn them on."}
                   </p>
                   {REQUEST_TYPES.map((t) => (
                     <div key={t.value} className="flex items-center gap-2 min-h-11">
@@ -152,7 +154,7 @@ export function InboundAcknowledgementCard({ canControl }: { canControl: boolean
                     onClick={() => change.mutate({ enabled: true, sourceClasses: selected })}
                     data-testid="button-ack-enable"
                   >
-                    {open ? "Update enabled request types" : "Enable transactional purpose"}
+                    {open ? "Save receipt types" : "Turn on receipts"}
                   </Button>
                   {open && (
                     <Button
@@ -162,13 +164,13 @@ export function InboundAcknowledgementCard({ canControl }: { canControl: boolean
                       onClick={() => change.mutate({ enabled: false })}
                       data-testid="button-ack-close"
                     >
-                      Close delivery
+                      Turn off receipts
                     </Button>
                   )}
                 </div>
               </div>
             ) : (
-              <p className="text-sm text-muted-foreground">Only an administrator can change receipt delivery.</p>
+              <p className="text-sm text-muted-foreground">Only an administrator can change receipts.</p>
             )}
           </>
         )}

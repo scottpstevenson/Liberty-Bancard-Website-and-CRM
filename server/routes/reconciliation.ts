@@ -276,7 +276,7 @@ export function registerReconciliationRoutes(app: Express): void {
         );
         if (tokenR.rows.length === 0) {
           return res.status(409).json({
-            error: "Preview acceptance token not found. Run the quality preview first.",
+            error: "Preview acceptance token not found. Run the quality preview first.", message: "Look at the sample first.",
           });
         }
         // node-postgres returns JSONB columns as already-parsed objects; handle both.
@@ -285,7 +285,7 @@ export function registerReconciliationRoutes(app: Express): void {
           typeof rawValue === "string" ? JSON.parse(rawValue) : (rawValue as any);
         if (!tokenData.expiresAt || new Date(tokenData.expiresAt) < new Date()) {
           return res.status(409).json({
-            error: "Preview acceptance token has expired (24 h limit). Re-run the quality preview.",
+            error: "Preview acceptance token has expired (24 h limit). Re-run the quality preview.", message: "The sample is more than a day old. Look at the sample again first.",
           });
         }
       }
@@ -301,7 +301,7 @@ export function registerReconciliationRoutes(app: Express): void {
     } catch (err: any) {
       if (err.code === "23505") {
         return res.status(409).json({
-          error: "A reconciliation run is already in progress. Pause or wait for it to complete.",
+          error: "A reconciliation run is already in progress. Pause or wait for it to complete.", message: "A look is already running. Wait for it to finish, or stop it.",
         });
       }
       serverError(res, err, "reconciliation start run");
@@ -367,7 +367,7 @@ export function registerReconciliationRoutes(app: Express): void {
          RETURNING id, status`,
         [runId],
       );
-      if (r.rows.length === 0) return res.status(409).json({ error: "Run is not currently running" });
+      if (r.rows.length === 0) return res.status(409).json({ error: "Run is not currently running", message: "This one is not running any more." });
       res.json({ runId, status: "paused" });
     } catch (err) {
       serverError(res, err, "reconciliation pause run");
@@ -380,10 +380,10 @@ export function registerReconciliationRoutes(app: Express): void {
     if (!runId) return;
     try {
       const ok = await resumeReconRun(runId);
-      if (!ok) return res.status(409).json({ error: "Run is not paused, or another run is already active." });
+      if (!ok) return res.status(409).json({ error: "Run is not paused, or another run is already active.", message: "This one is not paused, or another one is running." });
       res.json({ runId, status: "running" });
     } catch (err: any) {
-      if (err.code === "23505") return res.status(409).json({ error: "Another reconciliation run is already in progress." });
+      if (err.code === "23505") return res.status(409).json({ error: "Another reconciliation run is already in progress.", message: "Another look is already running." });
       serverError(res, err, "reconciliation resume run");
     }
   });
@@ -400,7 +400,7 @@ export function registerReconciliationRoutes(app: Express): void {
          RETURNING id`,
         [runId],
       );
-      if (r.rows.length === 0) return res.status(409).json({ error: "Run is not in a cancellable state" });
+      if (r.rows.length === 0) return res.status(409).json({ error: "Run is not in a cancellable state", message: "This one has already finished or was stopped." });
       res.json({ runId, status: "cancelled" });
     } catch (err) {
       serverError(res, err, "reconciliation cancel run");
@@ -437,7 +437,7 @@ export function registerReconciliationRoutes(app: Express): void {
           return res.status(409).json({ error: `Run is not in 'running' status (current: '${row.status}')` });
         }
         return res.status(409).json({
-          error: "Run was updated within the last 5 minutes — the worker may still be active. Wait for it to go silent before force-cancelling.",
+          error: "Run was updated within the last 5 minutes — the worker may still be active. Wait for it to go silent before force-cancelling.", message: "It moved in the last 5 minutes, so it is still working. Wait a little and try again.",
         });
       }
 
@@ -659,11 +659,14 @@ export function registerReconciliationRoutes(app: Express): void {
 
       const [r, countR] = await Promise.all([
         pool.query(
-          `SELECT id, contact_id, proposal_type, field_name, current_value, proposed_value,
-                  confidence, status, reviewed_by, reviewed_at, created_at
-           FROM contact_normalization_proposals
-           WHERE ${whereClause}
-           ORDER BY id ASC LIMIT $${pi}`,
+          `SELECT p.*, COALESCE(NULLIF(TRIM(CONCAT_WS(' ', c.first_name, c.last_name)), ''), c.company_name) AS contact_name
+           FROM (SELECT id, contact_id, proposal_type, field_name, current_value, proposed_value,
+                        confidence, status, reviewed_by, reviewed_at, created_at
+                 FROM contact_normalization_proposals
+                 WHERE ${whereClause}
+                 ORDER BY id ASC LIMIT $${pi}) p
+           LEFT JOIN contacts c ON c.id = p.contact_id
+           ORDER BY p.id ASC`,
           [...params, limit],
         ),
         pool.query(
@@ -1804,7 +1807,7 @@ export function registerReconciliationRoutes(app: Express): void {
       );
       if (censusCheckR.rows.length === 0) return res.status(404).json({ error: "Census run not found" });
       if (censusCheckR.rows[0].status !== "completed") {
-        return res.status(409).json({ error: "Census run must be in 'completed' status" });
+        return res.status(409).json({ error: "Census run must be in 'completed' status", message: "The contact check has not finished yet." });
       }
 
       const sourceCensusRunId = censusRunId;

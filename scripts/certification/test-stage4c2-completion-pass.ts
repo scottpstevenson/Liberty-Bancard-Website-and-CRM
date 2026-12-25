@@ -303,7 +303,7 @@ check(/disabled=\{busy !== null \|\| pending !== null\}/.test(panel), "RC4B: a n
 const pendingShape = panel.split("interface PendingCommand")[1]?.split("\n")[0] ?? "";
 check(!/contact|phone|email|token|authorization/i.test(pendingShape) || /payloadHash/.test(pendingShape) && !/contactId|phone|email|authorization/i.test(pendingShape), "RC4B: the saved record holds only command identity and reviewed numbers");
 const wfPage = src("client/src/pages/dashboard/Workflows.tsx");
-check(/Historical unresolved step — review required/.test(wfPage) && /run-detail-diagnostics/.test(wfPage) && /sanitizeDiagnostic/.test(wfPage) && !/Retry run|button-retry-run"|retryFailedRun/.test(wfPage), "RC4D: historical runs are labelled as such, raw provider text is in sanitized diagnostics, and there is no retry control");
+check(/Old step that did not finish/.test(wfPage) && /run-detail-diagnostics/.test(wfPage) && /sanitizeDiagnostic/.test(wfPage) && !/Retry run|button-retry-run"|retryFailedRun/.test(wfPage), "RC4D: historical runs are labelled as such, raw provider text is in sanitized diagnostics, and there is no retry control");
 const manifest = src("scripts/ci-suite-manifest.ts");
 check(/test-ghl-sync-exact-lookups\.ts/.test(manifest), "RC5: the exact-lookup suite is in the CI suite manifest");
 const preDeploy = src("scripts/pre-deploy.ts"), certRunner = src("scripts/run-sfp2060-certification-disposable.ts");

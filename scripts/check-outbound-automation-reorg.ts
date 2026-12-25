@@ -111,7 +111,7 @@ console.log("\n4. LeadCommandCenter direct sequence-enrollment + workflow-run lo
 console.log("\n5. Automation.tsx sections relabeled in place");
 {
   const src = read("client/src/pages/dashboard/Automation.tsx");
-  for (const label of ["Proposal Settings", "AI Command Center", "Run History", "Workflow Definitions", "Message Templates", "Sales Collateral"]) {
+  for (const label of ["Proposals from statements", "AI is on", "Latest workflow runs", "Workflow steps", "Saved messages", "Sales packets"]) {
     assert(`section labeled "${label}" present`, src.includes(label));
   }
   const appSrc = read("client/src/App.tsx");

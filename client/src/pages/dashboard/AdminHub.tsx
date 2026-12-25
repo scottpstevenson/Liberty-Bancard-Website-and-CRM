@@ -4,6 +4,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { Link } from "wouter";
 import { ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { PageHeadingLevel } from "@/components/ui/page-header";
 import { CrmPage, CrmPageHeader } from "@/components/crm/CrmPresentation";
 import { GhlInboundSyncSummary } from "@/components/dashboard/GhlInboundSyncSummary";
 import { adminSelectorState, type adminTabs } from "@/lib/crm-destination-state";
@@ -28,7 +29,7 @@ const TAB_LABEL: Record<AdminTab, string> = {
 };
 
 function Child({ children }: { children: ReactNode }) {
-  return <Suspense fallback={<div className="py-12 text-center text-muted-foreground animate-pulse" role="status">Loading…</div>}>{children}</Suspense>;
+  return <PageHeadingLevel level={2}><Suspense fallback={<div className="py-12 text-center text-muted-foreground animate-pulse" role="status">Loading…</div>}>{children}</Suspense></PageHeadingLevel>;
 }
 
 export default function AdminHub() {
@@ -62,11 +63,11 @@ export default function AdminHub() {
         )}
         {can("ghl") && tab === "ghl" && (
             <div className="flex flex-col items-start gap-3 py-4 text-sm text-muted-foreground">
-              <p>GHL Integration settings now live on their own page.</p>
+              <p>GoHighLevel settings have their own page.</p>
               {isAdmin && <GhlInboundSyncSummary enabled />}
               <Link href="/dashboard/ghl-integration">
-                <Button variant="outline" className="gap-2" data-testid="link-admin-ghl-integration">
-                  Open GHL Integration <ExternalLink className="h-4 w-4" />
+                <Button variant="outline" className="min-h-11 gap-2" data-testid="link-admin-ghl-integration">
+                  Open GoHighLevel settings <ExternalLink className="h-4 w-4" />
                 </Button>
               </Link>
             </div>

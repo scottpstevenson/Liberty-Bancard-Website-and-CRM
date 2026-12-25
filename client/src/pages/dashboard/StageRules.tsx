@@ -1,19 +1,20 @@
 import { useState } from "react";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
+import { Plus, Trash2 } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Card, CardContent } from "@/components/ui/card";
+import { plainLabel } from "@/lib/plain-label";
+import { requestProblem } from "@/lib/request-problem";
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
+import { CrmPage, CrmPageHeader, CrmDataState } from "@/components/crm/CrmPresentation";
+import { RecordEditDrawer } from "@/components/crm/RecordEditDrawer";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
-import { Plus, Trash2, ArrowRight, Pencil, Loader2, Zap } from "lucide-react";
 import { useCrmQuery } from "@/hooks/use-crm-query";
 import { useToolCapability } from "@/hooks/use-tool-capabilities";
-import { CrmPage, CrmPageHeader, CrmDataState } from "@/components/crm/CrmPresentation";
 
 const SALES_STAGES = ["New Lead", "Statement Received", "Review In Progress", "Call Booked", "Proposal Sent", "Negotiation / Follow-Up", "Verbal Commit", "Nurture / Not Now", "Closed Won", "Closed Lost"];
 const ONBOARDING_STAGES = ["Application Submitted", "Application Started", "Underwriting Submitted", "Approved", "Terminal Ordered", "Go-Live Scheduled", "Live (First Batch)", "Active (7 Days)", "Active (30 Days)"];
@@ -32,13 +33,17 @@ const PIPELINE_LABELS: Record<string, string> = {
 };
 
 const ACTION_TYPE_LABELS: Record<string, string> = {
-  create_task: "Create Task",
-  send_email: "Send Email",
-  send_notification: "Send Notification",
-  create_follow_up: "Create Follow-Up",
-  enroll_sequence: "Enroll in Sequence",
-  assign_owner: "Assign Owner",
+  create_task: "Create a task",
+  create_follow_up: "Create a follow-up task",
+  send_notification: "Notify staff in the CRM",
+  enroll_sequence: "Start a message sequence",
+  send_email: "Send an email",
+  assign_owner: "Change the owner",
 };
+/** The server skips these steps when a deal moves, so a rule must never look as if it does them. */
+const NOT_CARRIED_OUT = new Set(["send_email", "assign_owner"]);
+const doesNothing = (action: ActionConfig) => NOT_CARRIED_OUT.has(action.type) || !(action.type in ACTION_TYPE_LABELS) || (action.type === "enroll_sequence" && !action.sequenceId);
+const actionLabel = (type: string) => ACTION_TYPE_LABELS[type] ?? plainLabel(type);
 
 interface ActionConfig {
   type: string;
@@ -51,6 +56,7 @@ interface ActionConfig {
   delayHours?: number;
   description?: string;
   sequenceId?: string;
+  sequenceName?: string;
   owner?: string;
 }
 
@@ -100,6 +106,9 @@ export default function StageRules() {
   const [fromStage, setFromStage] = useState("any");
   const [toStage, setToStage] = useState("");
   const [actions, setActions] = useState<ActionConfig[]>([]);
+  const [dirty, setDirty] = useState(false);
+  const [problem, setProblem] = useState("");
+  const [deleting, setDeleting] = useState<StageRule | null>(null);
 
   const { data: rules, isLoading, isError, refetch } = useCrmQuery<StageRule[]>({
     queryKey: ["/api/stage-rules"],
@@ -127,7 +136,7 @@ export default function StageRules() {
       closeDialog();
     },
     onError: (error: Error) => {
-      toast({ title: "Failed to create rule", description: error.message, variant: "destructive" });
+      setProblem(requestProblem(error, "The rule was not created. Try again."));
     },
   });
 
@@ -138,22 +147,26 @@ export default function StageRules() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/stage-rules"] });
-      toast({ title: "Rule updated" });
+      toast({ title: "Rule saved" });
       closeDialog();
     },
     onError: (error: Error) => {
-      toast({ title: "Failed to update rule", description: error.message, variant: "destructive" });
+      setProblem(requestProblem(error, "The rule was not saved. Try again."));
     },
   });
 
   const toggleMutation = useMutation({
     mutationFn: async ({ id, enabled }: { id: number; enabled: boolean }) => {
-      if(capability.blocked) throw new Error("Automation activation is unavailable in this isolated candidate.");
+      if(capability.blocked) throw new Error("Automation is paused, so rules cannot be turned on or off.");
       const res = await apiRequest("PUT", `/api/stage-rules/${id}`, { enabled });
       return res.json();
     },
-    onSuccess: () => {
+    onSuccess: (_rule, { enabled }) => {
       queryClient.invalidateQueries({ queryKey: ["/api/stage-rules"] });
+      toast({ title: enabled ? "Rule turned on" : "Rule turned off" });
+    },
+    onError: (error: Error) => {
+      toast({ title: "The rule was not changed", description: requestProblem(error, "Try again."), variant: "destructive" });
     },
   });
 
@@ -163,10 +176,8 @@ export default function StageRules() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/stage-rules"] });
+      setDeleting(null);
       toast({ title: "Rule deleted" });
-    },
-    onError: (error: Error) => {
-      toast({ title: "Failed to delete rule", description: error.message, variant: "destructive" });
     },
   });
 
@@ -177,6 +188,8 @@ export default function StageRules() {
     setToStage("");
     setActions([]);
     setEditingRule(null);
+    setDirty(false);
+    setProblem("");
   }
 
   function closeDialog() {
@@ -185,6 +198,8 @@ export default function StageRules() {
   }
 
   function openEdit(rule: StageRule) {
+    setDirty(false);
+    setProblem("");
     setEditingRule(rule);
     setName(rule.name);
     setPipeline(rule.pipeline);
@@ -195,10 +210,12 @@ export default function StageRules() {
   }
 
   function addAction() {
+    setDirty(true);
     setActions([...actions, getEmptyAction("create_task")]);
   }
 
   function updateAction(index: number, updates: Partial<ActionConfig>) {
+    setDirty(true);
     const updated = [...actions];
     if (updates.type && updates.type !== updated[index].type) {
       updated[index] = getEmptyAction(updates.type);
@@ -209,16 +226,24 @@ export default function StageRules() {
   }
 
   function removeAction(index: number) {
+    setDirty(true);
     setActions(actions.filter((_, i) => i !== index));
   }
 
   function handleSave() {
     // Transport readiness controls execution, not manual inactive draft editing.
     // Updating an enabled rule remains an activation-affecting operation.
-    if(capability.blocked && editingRule?.enabled) return;
-    if (!name || !toStage) return;
+    if (capability.blocked && editingRule?.enabled) return setProblem("Automation is paused, so a rule that is on cannot be changed right now.");
+    if (!name.trim()) return setProblem("Enter a name.");
+    if (!toStage) return setProblem("Choose the stage the deal moves to.");
+    const untitled = actions.findIndex((action) => ["create_task", "create_follow_up", "send_notification"].includes(action.type) && !action.title?.trim());
+    if (untitled >= 0) return setProblem(`Enter a title for step ${untitled + 1}.`);
+    const unchosen = actions.findIndex((action) => action.type === "enroll_sequence" && !action.sequenceId && !action.sequenceName);
+    if (unchosen >= 0) return setProblem(`Choose a sequence for step ${unchosen + 1}.`);
+    if (actions.some((action) => (action.dueHours ?? 1) < 1 || (action.delayHours ?? 1) < 1)) return setProblem("Hours must be 1 or more.");
+    setProblem("");
     const body = {
-      name,
+      name: name.trim(),
       pipeline,
       fromStage: fromStage === "any" ? null : fromStage,
       toStage,
@@ -232,335 +257,136 @@ export default function StageRules() {
     }
   }
 
-  const stages = PIPELINE_STAGES[pipeline] || [];
+  // A saved stage that is no longer in the list stays selectable, so opening a rule never blanks it.
+  const stageChoices = (current: string) => { const stages = PIPELINE_STAGES[pipeline] || []; return current && current !== "any" && !stages.includes(current) ? [current, ...stages] : stages; };
   const isSaving = createMutation.isPending || updateMutation.isPending;
 
+  const change = (apply: () => void) => { setDirty(true); setProblem(""); apply(); };
+
   return (
-    <CrmPage className="space-y-6" data-testid="page-stage-rules">
-      <div className="flex items-center justify-between gap-4 flex-wrap">
-        <CrmPageHeader title="Stage Automation Rules" description="What happens on its own when a deal changes stage. A rule does nothing until it is turned on." />
-        <Dialog open={createOpen} onOpenChange={(open) => { if (!open) closeDialog(); else setCreateOpen(true); }}>
-          <DialogTrigger asChild>
-            <Button className="gap-2" data-testid="button-create-rule">
-              <Plus className="w-4 h-4" />
-              Create Rule
-            </Button>
-          </DialogTrigger>
-          <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
-            <DialogHeader>
-              <DialogTitle data-testid="text-dialog-title">
-                {editingRule ? "Edit Rule" : "Create Rule"}
-              </DialogTitle>
-            </DialogHeader>
-            <div className="space-y-4 pt-2">
-              {sequenceError && <CrmDataState state="unavailable" message="Sequence choices are unavailable, not empty." />}
-              <div className="space-y-2">
-                <Label htmlFor="rule-name">Name</Label>
-                <Input
-                  id="rule-name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g., Welcome email on closed won"
-                  data-testid="input-rule-name"
-                />
-              </div>
+    <CrmPage className="space-y-4" data-testid="page-stage-rules">
+      <CrmPageHeader title="Stage rules" description="What the CRM does when a deal changes stage. A rule does nothing until you turn it on."
+        primaryAction={<Button className="min-h-11 gap-2" onClick={() => { resetForm(); setCreateOpen(true); }} data-testid="button-create-rule"><Plus className="h-4 w-4" aria-hidden="true" />New rule</Button>} />
+      {capability.blocked && <p role="status" className="text-sm text-muted-foreground" data-testid="stage-activation-reason">Automation is paused, so rules cannot be turned on or off here. You can still write new ones; they stay off.</p>}
 
-              <div className="space-y-2">
-                <Label htmlFor="rule-pipeline">Pipeline</Label>
-                <Select value={pipeline} onValueChange={(v) => { setPipeline(v); setFromStage("any"); setToStage(""); }}>
-                  <SelectTrigger id="rule-pipeline" data-testid="select-pipeline">
-                    <SelectValue placeholder="Select pipeline..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="sales">Sales</SelectItem>
-                    <SelectItem value="onboarding">Onboarding</SelectItem>
-                    <SelectItem value="support">Support</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="rule-from-stage">From Stage</Label>
-                <Select value={fromStage} onValueChange={setFromStage}>
-                  <SelectTrigger id="rule-from-stage" data-testid="select-from-stage">
-                    <SelectValue placeholder="Select stage..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="any">Any Stage</SelectItem>
-                    {stages.map((s) => (
-                      <SelectItem key={s} value={s}>{s}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="rule-to-stage">To Stage</Label>
-                <Select value={toStage} onValueChange={setToStage}>
-                  <SelectTrigger id="rule-to-stage" data-testid="select-to-stage">
-                    <SelectValue placeholder="Select stage..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {stages.map((s) => (
-                      <SelectItem key={s} value={s}>{s}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <Label>Actions</Label>
-                  <Button variant="outline" size="sm" onClick={addAction} data-testid="button-add-action">
-                    <Plus className="w-3 h-3 mr-1" />
-                    Add Action
-                  </Button>
-                </div>
-
-                {actions.map((action, idx) => (
-                  <Card key={idx}>
-                    <CardContent className="p-3 space-y-2">
-                      <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <Badge variant="secondary">Action {idx + 1}</Badge>
-                        <Button variant="ghost" size="icon" aria-label="Remove action" onClick={() => removeAction(idx)} data-testid={`button-remove-action-${idx}`}>
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </Button>
-                      </div>
-
-                      <Select value={action.type} onValueChange={(v) => updateAction(idx, { type: v })}>
-                        <SelectTrigger aria-label={`Action ${idx+1} type`} data-testid={`select-action-type-${idx}`}>
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="create_task">Create Task</SelectItem>
-                          <SelectItem value="send_email">Send Email</SelectItem>
-                          <SelectItem value="send_notification">Send Notification</SelectItem>
-                          <SelectItem value="create_follow_up">Create Follow-Up</SelectItem>
-                          <SelectItem value="enroll_sequence">Enroll in Sequence</SelectItem>
-                          <SelectItem value="assign_owner">Assign Owner</SelectItem>
-                        </SelectContent>
-                      </Select>
-
-                      {action.type === "create_task" && (
-                        <div className="space-y-2">
-                          <Input
-                            value={action.title || ""}
-                            onChange={(e) => updateAction(idx, { title: e.target.value })}
-                            placeholder="Task title"
-                            data-testid={`input-action-title-${idx}`}
-                          />
-                          <div className="flex gap-2 flex-wrap">
-                            <Input
-                              value={action.assignedTo || ""}
-                              onChange={(e) => updateAction(idx, { assignedTo: e.target.value })}
-                              placeholder="Assigned to"
-                              className="flex-1"
-                              data-testid={`input-action-assigned-${idx}`}
-                            />
-                            <Select value={action.priority || "medium"} onValueChange={(v) => updateAction(idx, { priority: v })}>
-                              <SelectTrigger className="w-28" data-testid={`select-action-priority-${idx}`}>
-                                <SelectValue />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="low">Low</SelectItem>
-                                <SelectItem value="medium">Medium</SelectItem>
-                                <SelectItem value="high">High</SelectItem>
-                                <SelectItem value="urgent">Urgent</SelectItem>
-                              </SelectContent>
-                            </Select>
-                          </div>
-                          <Input
-                            type="number"
-                            value={action.dueHours ?? ""}
-                            onChange={(e) => updateAction(idx, { dueHours: Number(e.target.value) })}
-                            placeholder="Due in hours"
-                            data-testid={`input-action-due-hours-${idx}`}
-                          />
-                        </div>
-                      )}
-
-                      {action.type === "send_email" && (
-                        <div className="space-y-2">
-                          <Input
-                            value={action.title || ""}
-                            onChange={(e) => updateAction(idx, { title: e.target.value })}
-                            placeholder="Email subject"
-                            data-testid={`input-action-title-${idx}`}
-                          />
-                          <Input
-                            value={action.message || ""}
-                            onChange={(e) => updateAction(idx, { message: e.target.value })}
-                            placeholder="Email body"
-                            data-testid={`input-action-message-${idx}`}
-                          />
-                        </div>
-                      )}
-
-                      {action.type === "send_notification" && (
-                        <div className="space-y-2">
-                          <Input
-                            value={action.title || ""}
-                            onChange={(e) => updateAction(idx, { title: e.target.value })}
-                            placeholder="Notification title"
-                            data-testid={`input-action-title-${idx}`}
-                          />
-                          <Input
-                            value={action.message || ""}
-                            onChange={(e) => updateAction(idx, { message: e.target.value })}
-                            placeholder="Notification message"
-                            data-testid={`input-action-message-${idx}`}
-                          />
-                          <Select value={action.channel || "in_app"} onValueChange={(v) => updateAction(idx, { channel: v })}>
-                            <SelectTrigger data-testid={`select-action-channel-${idx}`}>
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="in_app">In-App</SelectItem>
-                              <SelectItem value="email">Email</SelectItem>
-                              <SelectItem value="sms">SMS</SelectItem>
-                            </SelectContent>
-                          </Select>
-                        </div>
-                      )}
-
-                      {action.type === "create_follow_up" && (
-                        <div className="space-y-2">
-                          <Input
-                            value={action.title || ""}
-                            onChange={(e) => updateAction(idx, { title: e.target.value })}
-                            placeholder="Follow-up title"
-                            data-testid={`input-action-title-${idx}`}
-                          />
-                          <Input
-                            type="number"
-                            value={action.delayHours ?? ""}
-                            onChange={(e) => updateAction(idx, { delayHours: Number(e.target.value) })}
-                            placeholder="Delay in hours"
-                            data-testid={`input-action-delay-hours-${idx}`}
-                          />
-                          <Input
-                            value={action.description || ""}
-                            onChange={(e) => updateAction(idx, { description: e.target.value })}
-                            placeholder="Description"
-                            data-testid={`input-action-description-${idx}`}
-                          />
-                        </div>
-                      )}
-
-                      {action.type === "enroll_sequence" && (
-                        <div className="space-y-2">
-                          <Select value={action.sequenceId || ""} onValueChange={(v) => updateAction(idx, { sequenceId: v })}>
-                            <SelectTrigger data-testid={`select-action-sequence-${idx}`}>
-                              <SelectValue placeholder="Select sequence..." />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {(sequences || []).map((seq) => (
-                                <SelectItem key={seq.id} value={String(seq.id)}>{seq.name}</SelectItem>
-                              ))}
-                              {(!sequences || sequences.length === 0) && (
-                                <SelectItem value="_none" disabled>No sequences available</SelectItem>
-                              )}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                      )}
-
-                      {action.type === "assign_owner" && (
-                        <div className="space-y-2">
-                          <Input
-                            value={action.owner || ""}
-                            onChange={(e) => updateAction(idx, { owner: e.target.value })}
-                            placeholder="Owner name"
-                            data-testid={`input-action-owner-${idx}`}
-                          />
-                        </div>
-                      )}
-                    </CardContent>
-                  </Card>
-                ))}
-              </div>
-
-              <Button
-                className="w-full"
-                onClick={handleSave}
-                disabled={(capability.blocked && !!editingRule?.enabled) || !name || !toStage || isSaving}
-                data-testid="button-save-rule"
-              >
-                {isSaving && <Loader2 className="w-4 h-4 animate-spin mr-2" />}
-                {editingRule ? "Update Rule" : "Save Inactive Draft"}
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
-      </div>
-
-      {capability.blocked && <p role="status" data-testid="stage-activation-reason">Automation activation is unavailable in this isolated candidate. Preview and Cancel remain safe; no rules are activated for UI proof.</p>}
-      {isLoading ? (
-        <div className="flex items-center justify-center h-48">
-          <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" data-testid="loading-spinner" />
+      <RecordEditDrawer open={createOpen} onOpenChange={(open) => { if (!open) closeDialog(); }} title={editingRule ? "Edit rule" : "New rule"} testId="text-dialog-title"
+        description={editingRule?.enabled ? "This rule is on. Your changes apply the next time a deal moves." : "The rule stays off until you turn it on."}
+        dirty={dirty} saving={isSaving} onSubmit={handleSave} submitLabel={editingRule ? "Save changes" : "Create rule"} submitTestId="button-save-rule">
+        <div className="space-y-1"><Label htmlFor="rule-name">Name</Label><Input id="rule-name" className="min-h-11" maxLength={120} value={name} onChange={(e) => change(() => setName(e.target.value))} data-testid="input-rule-name" /></div>
+        <div className="space-y-1">
+          <Label htmlFor="rule-pipeline">Pipeline</Label>
+          <Select value={pipeline} onValueChange={(v) => change(() => { setPipeline(v); setFromStage("any"); setToStage(""); })}>
+            <SelectTrigger id="rule-pipeline" className="min-h-11" data-testid="select-pipeline"><SelectValue /></SelectTrigger>
+            <SelectContent>{Object.entries(PIPELINE_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
+          </Select>
         </div>
-      ) : isError ? <CrmDataState state="unavailable" message="Stage rules unavailable." onRetry={()=>refetch()} /> : !rules || rules.length === 0 ? (
-        <Card data-testid="card-empty-state">
-          <CardContent className="flex flex-col items-center justify-center py-12 text-center">
-            <Zap className="w-10 h-10 text-muted-foreground mb-3" />
-            <p className="text-lg font-medium" data-testid="text-empty-title">No automation rules yet</p>
-            <p className="text-sm text-muted-foreground mt-1">Create your first rule to automate actions when deals move between stages.</p>
-          </CardContent>
-        </Card>
-      ) : (
-        <div className="grid gap-4" data-testid="rules-list">
-          {rules.map((rule) => (
-            <Card key={rule.id} data-testid={`card-rule-${rule.id}`}>
-              <CardContent className="p-4">
-                <div className="flex items-start justify-between gap-4 flex-wrap">
-                  <div className="space-y-2 min-w-0 flex-1">
-                    <div className="flex items-center gap-3 flex-wrap">
-                      <h3 className="text-sm font-semibold" data-testid={`text-rule-name-${rule.id}`}>{rule.name}</h3>
-                      <Badge variant="outline" data-testid={`badge-pipeline-${rule.id}`}>
-                        {PIPELINE_LABELS[rule.pipeline] || rule.pipeline}
-                      </Badge>
-                    </div>
-                    <div className="flex items-center gap-2 text-sm text-muted-foreground" data-testid={`text-rule-stages-${rule.id}`}>
-                      <span>{rule.fromStage || "Any Stage"}</span>
-                      <ArrowRight className="w-4 h-4 shrink-0" />
-                      <span>{rule.toStage}</span>
-                    </div>
-                    {rule.actions && rule.actions.length > 0 && (
-                      <div className="flex items-center gap-1.5 flex-wrap" data-testid={`actions-list-${rule.id}`}>
-                        {rule.actions.map((action: ActionConfig, idx: number) => (
-                          <Badge key={idx} variant="secondary" data-testid={`badge-action-${rule.id}-${idx}`}>
-                            {ACTION_TYPE_LABELS[action.type] || action.type}
-                          </Badge>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <Switch
-                      checked={rule.enabled}
-                      disabled={capability.blocked}
-                      onCheckedChange={(checked) => toggleMutation.mutate({ id: rule.id, enabled: checked })}
-                      data-testid={`switch-rule-enabled-${rule.id}`}
-                    />
-                    <Button variant="ghost" size="icon" aria-label="Edit rule" onClick={() => openEdit(rule)} data-testid={`button-edit-rule-${rule.id}`}>
-                      <Pencil className="w-4 h-4" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label="Delete rule"
-                      onClick={() => deleteMutation.mutate(rule.id)}
-                      data-testid={`button-delete-rule-${rule.id}`}
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </Button>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-1">
+            <Label htmlFor="rule-from-stage">When a deal moves from</Label>
+            <Select value={fromStage} onValueChange={(v) => change(() => setFromStage(v))}>
+              <SelectTrigger id="rule-from-stage" className="min-h-11" data-testid="select-from-stage"><SelectValue /></SelectTrigger>
+              <SelectContent><SelectItem value="any">Any stage</SelectItem>{stageChoices(fromStage).map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="rule-to-stage">To</Label>
+            <Select value={toStage} onValueChange={(v) => change(() => setToStage(v))}>
+              <SelectTrigger id="rule-to-stage" className="min-h-11" data-testid="select-to-stage"><SelectValue placeholder="Choose a stage" /></SelectTrigger>
+              <SelectContent>{stageChoices(toStage).map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
         </div>
-      )}
+        <div className="space-y-3">
+          <p className="text-sm font-medium">What the CRM does</p>
+          {actions.length === 0 && <p className="text-sm text-muted-foreground">No steps yet.</p>}
+          {actions.map((action, idx) => {
+            const id = `rule-step-${idx}`;
+            return <fieldset key={idx} className="space-y-3 rounded-md border p-3">
+              <legend className="px-1 text-sm font-medium">Step {idx + 1}</legend>
+              <div className="flex items-end gap-2">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <Label htmlFor={`${id}-type`}>Do this</Label>
+                  <Select value={action.type} onValueChange={(v) => updateAction(idx, { type: v })}>
+                    <SelectTrigger id={`${id}-type`} className="min-h-11" data-testid={`select-action-type-${idx}`}><SelectValue /></SelectTrigger>
+                    <SelectContent>{Object.entries(ACTION_TYPE_LABELS).map(([value, label]) => <SelectItem key={value} value={value} disabled={NOT_CARRIED_OUT.has(value)}>{label}{NOT_CARRIED_OUT.has(value) && " (not available)"}</SelectItem>)}</SelectContent>
+                  </Select>
+                </div>
+                <Button type="button" variant="ghost" size="icon" className="h-11 w-11 shrink-0" aria-label={`Remove step ${idx + 1}`} onClick={() => removeAction(idx)} data-testid={`button-remove-action-${idx}`}><Trash2 className="h-4 w-4" aria-hidden="true" /></Button>
+              </div>
+              {doesNothing(action) && (action.type !== "enroll_sequence" || action.sequenceName) && <p className="text-sm text-amber-700 dark:text-amber-400">{action.type === "enroll_sequence" ? `Saved as "${action.sequenceName}", but not linked to a sequence, so this step does nothing. Choose one below.` : "The CRM does not carry out this step. Remove it, or use a task instead."}</p>}
+              {["create_task", "send_email", "send_notification", "create_follow_up"].includes(action.type) && <div className="space-y-1">
+                <Label htmlFor={`${id}-title`}>{action.type === "send_email" ? "Subject" : action.type === "send_notification" ? "Heading" : "Task title"}</Label>
+                <Input id={`${id}-title`} className="min-h-11" maxLength={200} value={action.title || ""} onChange={(e) => updateAction(idx, { title: e.target.value })} data-testid={`input-action-title-${idx}`} />
+              </div>}
+              {["send_email", "send_notification"].includes(action.type) && <div className="space-y-1">
+                <Label htmlFor={`${id}-message`}>Message</Label>
+                <Input id={`${id}-message`} className="min-h-11" maxLength={1000} value={action.message || ""} onChange={(e) => updateAction(idx, { message: e.target.value })} data-testid={`input-action-message-${idx}`} />
+              </div>}
+              {action.type === "create_task" && <>
+                <div className="space-y-1">
+                  <Label htmlFor={`${id}-assign`}>Assign to (optional)</Label>
+                  <Input id={`${id}-assign`} className="min-h-11" maxLength={120} placeholder="Staff name" value={action.assignedTo || ""} onChange={(e) => updateAction(idx, { assignedTo: e.target.value })} data-testid={`input-action-assigned-${idx}`} />
+                  <p className="text-xs text-muted-foreground">Leave blank to give it to the deal's owner.</p>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <Label htmlFor={`${id}-priority`}>Priority</Label>
+                    <Select value={action.priority || "medium"} onValueChange={(v) => updateAction(idx, { priority: v })}>
+                      <SelectTrigger id={`${id}-priority`} className="min-h-11" data-testid={`select-action-priority-${idx}`}><SelectValue /></SelectTrigger>
+                      <SelectContent><SelectItem value="low">Low</SelectItem><SelectItem value="medium">Medium</SelectItem><SelectItem value="high">High</SelectItem><SelectItem value="urgent">Urgent</SelectItem></SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1"><Label htmlFor={`${id}-due`}>Due in (hours)</Label><Input id={`${id}-due`} className="min-h-11" type="number" min={1} value={action.dueHours ?? ""} onChange={(e) => updateAction(idx, { dueHours: e.target.value === "" ? undefined : Number(e.target.value) })} data-testid={`input-action-due-hours-${idx}`} /></div>
+                </div>
+              </>}
+              {action.type === "create_follow_up" && <>
+                <div className="space-y-1"><Label htmlFor={`${id}-delay`}>Due in (hours)</Label><Input id={`${id}-delay`} className="min-h-11" type="number" min={1} value={action.delayHours ?? ""} onChange={(e) => updateAction(idx, { delayHours: e.target.value === "" ? undefined : Number(e.target.value) })} data-testid={`input-action-delay-hours-${idx}`} /></div>
+                <div className="space-y-1"><Label htmlFor={`${id}-notes`}>Notes (optional)</Label><Input id={`${id}-notes`} className="min-h-11" maxLength={1000} value={action.description || ""} onChange={(e) => updateAction(idx, { description: e.target.value })} data-testid={`input-action-description-${idx}`} /></div>
+              </>}
+              {action.type === "enroll_sequence" && <div className="space-y-1">
+                <Label htmlFor={`${id}-sequence`}>Sequence</Label>
+                <Select value={action.sequenceId ? String(action.sequenceId) : ""} onValueChange={(v) => updateAction(idx, { sequenceId: v, sequenceName: undefined })}>
+                  <SelectTrigger id={`${id}-sequence`} className="min-h-11" data-testid={`select-action-sequence-${idx}`}><SelectValue placeholder="Choose a sequence" /></SelectTrigger>
+                  <SelectContent>
+                    {(sequences || []).map((seq) => <SelectItem key={seq.id} value={String(seq.id)}>{seq.name}</SelectItem>)}
+                    {!sequences?.length && <SelectItem value="_none" disabled>{sequenceError ? "Sequences could not be read" : "No sequences yet"}</SelectItem>}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">Messages still wait for consent, sending limits and the outreach pause.</p>
+              </div>}
+              {action.type === "assign_owner" && <div className="space-y-1"><Label htmlFor={`${id}-owner`}>New owner</Label><Input id={`${id}-owner`} className="min-h-11" value={action.owner || ""} onChange={(e) => updateAction(idx, { owner: e.target.value })} data-testid={`input-action-owner-${idx}`} /></div>}
+            </fieldset>;
+          })}
+          <Button type="button" variant="outline" className="min-h-11 gap-2" onClick={addAction} data-testid="button-add-action"><Plus className="h-4 w-4" aria-hidden="true" />Add a step</Button>
+        </div>
+        {problem && <p role="alert" className="text-sm text-destructive" data-testid="rule-form-problem">{problem}</p>}
+      </RecordEditDrawer>
+
+      <ConfirmDialog open={deleting !== null} title={`Delete ${deleting?.name ?? "this rule"}?`} description="Deals that change stage will no longer trigger it. This cannot be undone." confirmLabel="Delete rule" destructive
+        busy={deleteMutation.isPending} problem={deleteMutation.isError ? requestProblem(deleteMutation.error, "The rule was not deleted. Try again.") : undefined}
+        onClose={() => { deleteMutation.reset(); setDeleting(null); }} onConfirm={() => deleting && deleteMutation.mutate(deleting.id)} testId="dialog-delete-rule" />
+
+      {isLoading ? <div data-testid="loading-spinner"><CrmDataState state="loading" message="Loading stage rules…" /></div>
+        : isError || !rules ? <CrmDataState state="unavailable" message="Stage rules could not be read. Try again." onRetry={() => refetch()} />
+        : rules.length === 0 ? <div data-testid="card-empty-state"><CrmDataState state="empty" message="No stage rules yet. Choose New rule to have the CRM create a task or notify staff when a deal changes stage." /></div>
+        : <ul className="divide-y rounded-lg border bg-card" data-testid="rules-list">
+          {rules.map((rule) => {
+            const idle = (rule.actions ?? []).filter(doesNothing);
+            return <li key={rule.id} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3" data-testid={`card-rule-${rule.id}`}>
+              <div className="min-w-0 flex-1 basis-72 space-y-0.5 text-sm">
+                <h3 className="break-words font-semibold" data-testid={`text-rule-name-${rule.id}`}>{rule.name}</h3>
+                <p className="text-muted-foreground"><span data-testid={`badge-pipeline-${rule.id}`}>{PIPELINE_LABELS[rule.pipeline] || plainLabel(rule.pipeline)}</span>: <span data-testid={`text-rule-stages-${rule.id}`}>{rule.fromStage || "any stage"} to {rule.toStage}</span></p>
+                <p data-testid={`actions-list-${rule.id}`}>{rule.actions?.length ? rule.actions.map((action) => actionLabel(action.type)).join(", then ") : "No steps, so this rule does nothing."}</p>
+                {idle.length > 0 && <p className="text-amber-700 dark:text-amber-400">Not carried out: {[...new Set(idle.map((action) => actionLabel(action.type).toLowerCase()))].join(", ")}. Edit the rule to fix it.</p>}
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="flex min-h-11 items-center gap-2 text-sm"><Switch checked={rule.enabled} disabled={capability.blocked || toggleMutation.isPending} aria-label={`${rule.name} is ${rule.enabled ? "on" : "off"}`} onCheckedChange={(checked) => toggleMutation.mutate({ id: rule.id, enabled: checked })} data-testid={`switch-rule-enabled-${rule.id}`} />{rule.enabled ? "On" : "Off"}</label>
+                <Button variant="outline" className="min-h-11" aria-label={`Edit ${rule.name}`} onClick={() => openEdit(rule)} data-testid={`button-edit-rule-${rule.id}`}>Edit</Button>
+                <Button variant="ghost" className="min-h-11" aria-label={`Delete ${rule.name}`} onClick={() => setDeleting(rule)} data-testid={`button-delete-rule-${rule.id}`}>Delete</Button>
+              </div>
+            </li>;
+          })}
+        </ul>}
     </CrmPage>
   );
 }

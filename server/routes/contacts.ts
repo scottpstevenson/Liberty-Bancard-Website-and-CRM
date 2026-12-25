@@ -2597,7 +2597,7 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       const budget = await checkZeroBounceBudget();
       if (!budget.allowed) {
         return res.status(429).json({
-          message: "ZeroBounce validation is temporarily unavailable. Try again later.",
+          message: "Email checking is not available right now. Try again later.",
         });
       }
 
@@ -2810,7 +2810,7 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       if (!contact) return res.status(404).json({ message: "Contact not found" });
       if (!contact.email) return res.status(400).json({ message: "Contact has no email address" });
       if (isPlaceholderEmail(contact.email)) {
-        return res.status(400).json({ message: "Contact has a synthetic placeholder email address; nothing to validate" });
+        return res.status(400).json({ message: "This email address was made up by the CRM, so there is nothing to check." });
       }
 
       const { db } = await import("../db");
@@ -2832,7 +2832,7 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
         deferred: !enqueued,
         message: enqueued
           ? "Validation accepted for durable processing."
-          : "Validation intent was saved but queue processing is unavailable; it will recover automatically.",
+          : "The request is saved. The email will be checked when background work is running again.",
       });
     } catch (err: any) {
       serverError(res, err);
