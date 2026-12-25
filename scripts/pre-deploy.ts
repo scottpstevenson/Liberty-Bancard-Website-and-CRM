@@ -472,6 +472,7 @@ export const MANDATORY_SUITES: Suite[] = [
   { name:"Stage 3 B Notification Authority",script:"scripts/test-stage3-b-notifications.ts",timeoutSecs:180 },
   { name:"Notification Expiry and Badge",script:"scripts/test-notification-expiry.ts",timeoutSecs:180 },
   { name:"Task Text in Plain Words",script:"scripts/test-task-text.ts",timeoutSecs:60 },
+  { name:"Pull request suite selection",script:"scripts/test-pr-suite-selection.ts",timeoutSecs:60 },
   { name:"Stage 3 B Contact and Privacy Lifecycle",script:"scripts/test-stage3-b-lifecycle.ts",timeoutSecs:180 },
   {name:"Stage 3 B Contextual Notes and Companies",script:"scripts/test-stage3-b-context.ts",timeoutSecs:180},
   {name:"Stage 3 B Recoverable Sequences",script:"scripts/test-stage3-b-sequences.ts",timeoutSecs:180},

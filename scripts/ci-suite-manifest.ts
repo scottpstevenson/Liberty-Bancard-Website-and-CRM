@@ -396,6 +396,7 @@ const RAW_SUITE_MANIFEST: SuiteManifestDefinition[] = [
     capability:"deterministic-static",
     providerDenial:"Pure text mapping; no database, network or provider",
   },
+  {name:"Pull request suite selection",script:"scripts/test-pr-suite-selection.ts",capability:"deterministic-static",providerDenial:"none (reads repository files and import links only)"},
   {
     name:"Stage 3 B Registered Inbox Work",
     script:"scripts/test-stage3-b-inbox-work.ts",
