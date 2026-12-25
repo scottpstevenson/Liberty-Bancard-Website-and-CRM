@@ -76,6 +76,15 @@ export async function gatherIndustryEvidence(ids: readonly number[], client: Exe
     out.set(id, { businessId: id, name: String(b.canonical_name), rawDomain: b.website_domain ?? null, domain: usableDomain(b.website_domain), evidence, linkedContact: false });
   }
   const add = (id: unknown, e: IndustryEvidence) => out.get(Number(id))?.evidence.push(e);
+  // Labels the contact import grouped by company website. Its verticalLabels are the import tool's keyword guesses, so they stay weak.
+  for (const r of rows(await client.execute(sql`SELECT id,business_id,raw_evidence->'industryLabels' AS industries,raw_evidence->'verticalLabels' AS guesses
+    FROM canonical_source_links WHERE business_id=ANY(${list}) AND source_system='crm' AND source_type='imported_company_website' ORDER BY business_id,stable_key`))) {
+    for (const [labels, source] of [[r.industries, "imported_company_label"], [r.guesses, "derived_vertical"]] as const) {
+      for (const item of Array.isArray(labels) ? labels.slice(0, 10) : []) {
+        if (typeof item?.label === "string" && item.label.trim()) add(r.business_id, { source, text: item.label.trim(), ref: `canonical_source_links:${r.id}` });
+      }
+    }
+  }
   // The newest finished outreach classification, and only when it was accepted and still matches the business.
   for (const r of rows(await client.execute(sql`SELECT * FROM (SELECT DISTINCT ON (ev.business_id) ev.business_id,ev.id,ev.resolved_vertical_id,
       (ev.outcome='target' AND ev.admission_tier IN ('resolved_high','policy_accepted') AND ${sql.raw(sfpEvidenceCurrentSql("ev", "b"))}) AS accepted
@@ -111,7 +120,7 @@ export async function gatherIndustryEvidence(ids: readonly number[], client: Exe
 export function aiViewOf(b: BusinessEvidence): AiBusiness {
   const labels = new Map<string, string>();
   for (const e of b.evidence) {
-    if (!["google_category", "imported_label", "business_record"].includes(e.source)) continue;
+    if (!["google_category", "imported_label", "imported_company_label", "business_record"].includes(e.source)) continue;
     if (classifyIndustryLabel(e.text).kind !== "placeholder") labels.set(normalizeIndustryText(e.text), e.text);
   }
   return { businessId: b.businessId, name: b.name, domain: b.domain, labels: [...labels.keys()].sort().slice(0, 6).map((k) => labels.get(k)!), website: null };

@@ -7,7 +7,7 @@ Everything is off until `system_settings` opens it. No live database, paid provi
 
 | Step | Source | Cost | Notes |
 |---|---|---|---|
-| 1 | Free rules: person's choice, Google category, accepted outreach classification, imported label on a verified contact, raw industry text on the business, business name | none | sweeps all `record_class='canonical'` businesses, then rests 6 hours and looks for new evidence |
+| 1 | Free rules: person's choice, Google category, accepted outreach classification, imported label (from the company's source link or a verified contact), raw industry text on the business, business name | none | sweeps all `record_class='canonical'` businesses, then rests 6 hours and looks for new evidence |
 | 2 | OpenAI on information already held (name, web domain, labels), 20 businesses per request | ~$0.03 per 1,000 | only businesses step 1 left open |
 | 3 | The business's own website: its declared business type first (free), then OpenAI on the page text, 8 per request | ~$0.08 per 1,000 | only after step 2 has answered |
 
@@ -78,7 +78,12 @@ add `"server/services/industry/industry-ai.ts"` to `approvedAdapters` and `"serv
   quarantined and discredited rows left out). This is the form the nationwide Serper lookup says it writes, so no extra wiring there.
   If one cannot be decrypted, that business is skipped and its label left as it was.
 - **Imported label:** `contacts.industry` of contacts with a current `verified` decision in `contact_business_link_decisions`. Without a verified link it is only a hint,
-  never decides, and is not sent to AI. **Linking contacts to businesses is what unlocks the ~152,000 imported labels.**
+  never decides, and is not sent to AI. **The ~152,000 imported labels become usable once the contact import links them to businesses.**
+- **Imported label on the business's source link:** `canonical_source_links` with `source_system='crm'`, `source_type='imported_company_website'`,
+  `raw_evidence.industryLabels` (format in the imported-contacts handoff). Stored as source `imported_company_label`, confidence 0.88, just below a verified contact's
+  0.90, because it is import-derived and not independently verified. `verticalLabels` are keyword guesses and stay weak.
+  It is the same import as `contacts.industry` and `businesses.industry_primary`, so these agreeing with each other does not raise confidence.
+  Two labels naming different industries hold the business even when one is far more common; the counts are not used to outvote.
 - **Manual on a contact:** `manual_vertical_override` with a verified link.
 - **Weak only:** `contacts.vertical` and `businesses.vertical`. The import tool (`classifyVerticalForImport` in `server/routes/helpers.ts`) guesses them from keywords across
   the whole row and falls back to "Other", so "auto insurance" becomes Auto. They never decide and never block.
@@ -122,7 +127,7 @@ It runs in a read-only transaction and prints counts only. "Name only" is busine
 
 ## Tests (2026-12-25, own Postgres 16, OpenAI and websites stubbed, network blocked)
 
-- `test-industry-rules.ts` 20/20, `test-industry-ai.ts` 10/10, `test-industry-assignment.ts` 16/16.
+- `test-industry-rules.ts` 22/22, `test-industry-ai.ts` 10/10, `test-industry-assignment.ts` 17/17.
 - Full sweep of 100,000 made-up businesses with 150,000 contacts: 5.5 s first pass, 3.4 s when nothing changed.
 - `npx tsc --noEmit`: 0 errors before and after (needs `NODE_OPTIONS=--max-old-space-size=12000`).
 - Migration ran on a fresh database; `check-migration-integrity.ts` passes; columns match `shared/schema.ts`.

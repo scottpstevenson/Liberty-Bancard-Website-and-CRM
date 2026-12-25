@@ -99,6 +99,15 @@ test("agreement raises confidence but never to certainty", () => {
   const d = decideIndustry([ev("google_category", "Dentist"), ev("imported_label", "Medical Practice"), ev("name", "Harbor Oak Dental Group")]);
   assert.equal(d.status, "assigned"); assert.ok(d.confidence! > 0.95 && d.confidence! <= 0.98);
 });
+test("a label imported with the company website decides, slightly below a verified contact's label", () => {
+  const d = decideIndustry([ev("imported_company_label", "Law Practice")]);
+  assert.deepEqual([d.status, d.industry, d.source, d.confidence], ["assigned", "Legal", "imported_company_label", 0.88]);
+});
+test("copies of the same import do not count as agreement", () => {
+  const same = decideIndustry([ev("imported_company_label", "Law Practice"), ev("imported_label", "Law Practice"), ev("business_record", "Law Practice")]);
+  assert.deepEqual([same.confidence, same.reasonCodes], [0.9, ["INDUSTRY_FROM_IMPORTED_LABEL"]]);
+  assert.equal(decideIndustry([ev("imported_label", "Law Practice"), ev("google_category", "Personal injury attorney")]).confidence, 0.97);
+});
 test("weak evidence alone never assigns, and says so", () => {
   const d = decideIndustry([ev("derived_vertical", "Restaurant")]);
   assert.deepEqual([d.status, d.reasonCodes[0]], ["unresolved", "INDUSTRY_ONLY_WEAK_EVIDENCE"]);

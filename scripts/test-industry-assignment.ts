@@ -20,6 +20,7 @@ const reset = async () => {
   await q(`TRUNCATE business_industries, business_industry_history, industry_ai_requests RESTART IDENTITY`);
   await q(`DELETE FROM system_settings WHERE key = ANY($1)`, [[INDUSTRY_SETTINGS_KEY, INDUSTRY_STATE_KEY]]);
   await asReplica((c) => c.query(`DELETE FROM sfp_paid_candidate_evidence WHERE business_id IN (SELECT id FROM businesses WHERE last_source_type='industry-test')`));
+  await q(`DELETE FROM canonical_source_links WHERE business_id IN (SELECT id FROM businesses WHERE last_source_type='industry-test')`);
   await q(`DELETE FROM sdr_merchants WHERE business_id IN (SELECT id FROM businesses WHERE last_source_type='industry-test')`);
   await q(`UPDATE contacts SET archived_at=now(), business_id=NULL WHERE last_name='IndustryTest' AND archived_at IS NULL`);
   await q(`UPDATE businesses SET record_class='test' WHERE last_source_type='industry-test'`);
@@ -131,6 +132,19 @@ test("reads a sealed Google category and an accepted outreach classification wit
   const key = process.env.MERCHANT_DATA_ENCRYPTION_KEY; delete process.env.MERCHANT_DATA_ENCRYPTION_KEY;
   try { await again(); await processIndustryAssignmentTick(); assert.equal((await label(sealed)).industry, "Auto", "an unreadable category must not wipe the label"); }
   finally { process.env.MERCHANT_DATA_ENCRYPTION_KEY = key; }
+});
+const importedCompany = (businessId: number, host: string, raw: unknown) => q(`INSERT INTO canonical_source_links(business_id,source_system,source_type,stable_key,raw_evidence) VALUES($1,'crm','imported_company_website',$2,$3)`, [businessId, host, JSON.stringify(raw)]);
+test("reads the labels an import left on the business's source link; mixed ones are held, guesses and junk do not decide", async () => {
+  const verification = "import_derived_not_independently_verified";
+  const law = await business("Quiet Harbor"); await importedCompany(law, "quietharbor.test", { industryLabels: [{ label: "Law Practice", contacts: 12 }], verticalLabels: [{ label: "Restaurant", contacts: 12 }], verification });
+  const mixed = await business("Silver Fern"); await importedCompany(mixed, "silverfern.test", { industryLabels: [{ label: "Retail", contacts: 9 }, { label: "Farming", contacts: 1 }], verification });
+  const guess = await business("Red Kite"); await importedCompany(guess, "redkite.test", { industryLabels: [], verticalLabels: [{ label: "Restaurant", contacts: 3 }], verification });
+  const junk = await business("Long Acre"); await importedCompany(junk, "longacre.test", { industryLabels: "Retail", verticalLabels: [null, 4, { label: 7 }] });
+  await settings(FREE); await processIndustryAssignmentTick();
+  const row = await label(law);
+  assert.deepEqual([row.industry, row.source, Number(row.confidence)], ["Legal", "imported_company_label", 0.88]);
+  assert.match(row.evidence.find((e: any) => e.source === "imported_company_label").ref, /^canonical_source_links:/);
+  assert.equal((await label(mixed)).status, "held"); assert.equal((await label(guess)).status, "unresolved"); assert.equal((await label(junk)).status, "no_evidence");
 });
 test("an unverified contact link is a hint only", async () => {
   const id = await business("Quiet Harbor"); await contact(id, "Law Practice", { verified: false });

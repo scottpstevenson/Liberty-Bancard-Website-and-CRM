@@ -11,13 +11,14 @@ import { classifyBusinessName, classifyIndustryLabel, classifyJsonLdTypes, type 
  * accepted_classification   an accepted outreach classification with retained proof
  * website_type              the schema.org type the business's own site declares
  * imported_label            industry label on a contact with a verified link
+ * imported_company_label    industry labels the import grouped by company website (import-derived, not independently verified)
  * business_record           raw industry text on the business (businesses.industry_primary/secondary)
  * name                      name rule
  * unverified_contact_label  label on a contact whose link nobody has verified (weak)
  * derived_vertical          contacts.vertical / businesses.vertical: guessed by the import tool from keywords (weak)
  */
 export type EvidenceSource = "manual" | "manual_contact" | "google_category" | "accepted_classification" | "website_type"
-  | "imported_label" | "business_record" | "name" | "unverified_contact_label" | "derived_vertical";
+  | "imported_label" | "imported_company_label" | "business_record" | "name" | "unverified_contact_label" | "derived_vertical";
 export interface IndustryEvidence { source: EvidenceSource; text: string; ref: string; specialty?: string | null }
 export type IndustryStatus = "assigned" | "held" | "unresolved" | "no_evidence";
 export interface ReadEvidence extends IndustryEvidence { reading: RuleResult["kind"]; industry: string | null; oneOf: string[]; rule: string | null }
@@ -28,8 +29,10 @@ export interface IndustryDecision {
 
 const CONFIDENCE: Partial<Record<EvidenceSource, number>> = {
   manual: 1, manual_contact: 0.99, google_category: 0.95, accepted_classification: 0.95, website_type: 0.92,
-  imported_label: 0.9, business_record: 0.85, name: 0.8,
+  imported_label: 0.9, imported_company_label: 0.88, business_record: 0.85, name: 0.8,
 };
+/** These are copies of the same imported lead files, so they count once when sources agree. */
+const originOf = (source: EvidenceSource) => source === "imported_company_label" || source === "business_record" ? "imported_label" : source;
 /** The specific industry stands for the pair: a restaurant is also in food, and restaurants are often filed under hospitality. */
 const REFINES: ReadonlyArray<readonly [broad: string, specific: string]> = [["Food/Beverage", "Restaurant"], ["Hospitality", "Restaurant"]];
 
@@ -80,7 +83,7 @@ export function decideIndustry(input: readonly IndustryEvidence[]): IndustryDeci
     if (against) return { ...none, status: "held", reasonCodes: [`INDUSTRY_CONFLICT:${strong[0].source}=${industry}|${against.source}=${against.oneOf.join("/")}`] };
     const supporting = strong.filter((e) => e.industry === industry);
     const lead = supporting[0];
-    const agreeing = new Set(supporting.map((e) => e.source)).size - 1;
+    const agreeing = new Set(supporting.map((e) => originOf(e.source))).size - 1;
     return { ...none, status: "assigned", industry, specialty: supporting.find((e) => e.specialty)?.specialty ?? null, source: lead.source,
       confidence: Math.min(0.98, Math.round((CONFIDENCE[lead.source]! + agreeing * 0.02) * 1000) / 1000),
       reasonCodes: [`INDUSTRY_FROM_${lead.source.toUpperCase()}`, ...(agreeing ? ["INDUSTRY_SOURCES_AGREE"] : [])] };
