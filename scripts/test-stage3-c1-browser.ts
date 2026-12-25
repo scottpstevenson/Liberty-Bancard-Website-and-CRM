@@ -223,7 +223,7 @@ try {
       const before=browser.requests.length;
       await browser.navigate("/dashboard/system-health?tab=monitor&view=worker-heartbeats");
       if(role==="manager"){
-        await browser.waitFor(/Your account cannot open the view in this link/);
+        await browser.waitFor(/Only an admin can open that page/);
         assert.equal(await browser.evaluate("document.querySelector('[data-testid=tab-system-monitor]')"),null);
         assert.equal(await browser.evaluate("document.querySelector('[data-testid=tab-system-readiness]').getAttribute('data-state')"),"active");
         assert.equal(await browser.evaluate("document.querySelector('[data-testid=panel-worker-heartbeats]')"),null);
