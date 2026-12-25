@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,7 +14,7 @@ import { CrmPageHeader } from "@/components/crm/CrmPresentation";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import {
-  Monitor, TrendingUp, AlertTriangle, CheckCircle2, Clock, DollarSign,
+  Monitor, 
   RefreshCw, Download, Settings, Plus, Pencil, Trash2, Loader2,
   ShieldCheck, ShieldAlert, ShieldX, MoreHorizontal,
 } from "lucide-react";
@@ -78,7 +78,7 @@ const tierBadge = (tier: string) => {
 
 const approvalBadge = (status: string) => {
   if (status === "approved") return <span className="inline-flex items-center gap-1 text-xs text-green-700"><ShieldCheck className="w-3.5 h-3.5" /> Approved</span>;
-  if (status === "pending_approval") return <span className="inline-flex items-center gap-1 text-xs text-amber-700"><ShieldAlert className="w-3.5 h-3.5" /> Pending</span>;
+  if (status === "pending_approval") return <span className="inline-flex items-center gap-1 text-xs text-amber-700"><ShieldAlert className="w-3.5 h-3.5" /> Waiting for approval</span>;
   if (status === "rejected") return <span className="inline-flex items-center gap-1 text-xs text-red-700"><ShieldX className="w-3.5 h-3.5" /> Rejected</span>;
   return <span className="text-xs text-muted-foreground">Not requested</span>;
 };
@@ -111,11 +111,13 @@ export default function TerminalROI() {
   const { data: config, refetch: refetchConfig } = useQuery<{ greenThresholdMonths: number; yellowThresholdMonths: number }>({
     queryKey: ["/api/admin/terminal-economics-config"],
     enabled: isManagerOrAdmin,
-    onSuccess: (d: { greenThresholdMonths: number; yellowThresholdMonths: number }) => {
-      setGreenThreshold(String(d.greenThresholdMonths));
-      setYellowThreshold(String(d.yellowThresholdMonths));
-    },
-  } as any);
+  });
+  // Opening the form shows the limits in use.
+  useEffect(() => {
+    if (!configOpen || !config) return;
+    setGreenThreshold(String(config.greenThresholdMonths));
+    setYellowThreshold(String(config.yellowThresholdMonths));
+  }, [configOpen, config]);
 
   const { data: models, refetch: refetchModels } = useQuery<EquipmentModel[]>({
     queryKey: ["/api/equipment-models"],
@@ -125,7 +127,7 @@ export default function TerminalROI() {
     mutationFn: (data: { greenThresholdMonths: number; yellowThresholdMonths: number }) =>
       apiRequest("POST", "/api/admin/terminal-economics-config", data),
     onSuccess: () => {
-      toast({ title: "Thresholds saved" });
+      toast({ title: "Payback limits saved" });
       queryClient.invalidateQueries({ queryKey: ["/api/admin/terminal-economics-config"] });
       queryClient.invalidateQueries({ queryKey: ["/api/admin/terminal-roi-report"] });
       setConfigOpen(false);
@@ -144,8 +146,9 @@ export default function TerminalROI() {
         isActive: data.isActive,
       }),
     onSuccess: () => {
-      toast({ title: "Model created" });
+      toast({ title: "Model added" });
       queryClient.invalidateQueries({ queryKey: ["/api/equipment-models"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/terminal-roi-report"] });
       setNewModelForm({ name: "", category: "Terminal", description: "", msrp: "", libertyCost: "", isActive: true });
     },
     onError: (e: any) => toast({ title: "The model was not added", description: plainError(e), variant: "destructive" }),
@@ -155,8 +158,9 @@ export default function TerminalROI() {
     mutationFn: ({ id, ...data }: Partial<EquipmentModel> & { id: number }) =>
       apiRequest("PUT", `/api/equipment-models/${id}`, data),
     onSuccess: () => {
-      toast({ title: "Model updated" });
+      toast({ title: "Model saved" });
       queryClient.invalidateQueries({ queryKey: ["/api/equipment-models"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/terminal-roi-report"] });
       setEditModel(null);
     },
     onError: (e: any) => toast({ title: "The model was not saved", description: plainError(e), variant: "destructive" }),
@@ -165,8 +169,9 @@ export default function TerminalROI() {
   const deleteModelMutation = useMutation({
     mutationFn: (id: number) => apiRequest("DELETE", `/api/equipment-models/${id}`),
     onSuccess: () => {
-      toast({ title: "Model removed" });
+      toast({ title: "Model deleted" });
       queryClient.invalidateQueries({ queryKey: ["/api/equipment-models"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/terminal-roi-report"] });
     },
     onError: (e: any) => toast({ title: "The model was not deleted", description: plainError(e), variant: "destructive" }),
   });
@@ -174,6 +179,7 @@ export default function TerminalROI() {
   const rows = report?.rows ?? [];
   const filteredRows = filterTier === "all" ? rows : rows.filter((r) => r.tier === filterTier);
   const summary = report?.summary;
+  const measured = summary ? summary.greenCount + summary.yellowCount + summary.redCount : 0;
 
   const handleExport = () => {
     if (!report || isFetching || isError) return;
@@ -221,7 +227,7 @@ export default function TerminalROI() {
         title="Terminal payback"
         description="How long a recommended terminal takes to pay for itself, from the estimates on each deal"
         primaryAction={
-          <Button onClick={handleExport} disabled={!report || isFetching || isError} className="gap-2" data-testid="button-export-report">
+          <Button variant="outline" onClick={handleExport} disabled={!report || isFetching || isError} className="gap-2" data-testid="button-export-report">
             <Download className="w-4 h-4" /> Export CSV
           </Button>
         }
@@ -258,48 +264,18 @@ export default function TerminalROI() {
           {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-28 rounded-xl" />)}
         </div>
       ) : !isError && summary && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-          <Card data-testid="stat-total-terminals">
-            <CardContent className="pt-5 pb-4">
-              <div className="flex items-center gap-2 text-muted-foreground mb-1.5">
-                <Monitor className="w-4 h-4" />
-                <span className="text-xs font-medium uppercase tracking-wide">Terminals recommended</span>
-              </div>
-              <div className="text-2xl font-bold">{summary.totalRecommendations}</div>
-              <div className="text-xs text-muted-foreground mt-0.5">{summary.forecastCost === null ? "Cost not recorded" : `${formatMoney(Math.round(summary.forecastCost))} estimated cost`}</div>
-            </CardContent>
-          </Card>
-          <Card data-testid="stat-this-month">
-            <CardContent className="pt-5 pb-4">
-              <div className="flex items-center gap-2 text-muted-foreground mb-1.5">
-                <TrendingUp className="w-4 h-4" />
-                <span className="text-xs font-medium uppercase tracking-wide">Closing this month</span>
-              </div>
-              <div className="text-2xl font-bold">{summary.thisMonthCount}</div>
-              <div className="text-xs text-muted-foreground mt-0.5">{summary.thisMonthCount===0 ? "None" : summary.thisMonthCost === null ? "Cost not recorded" : `${formatMoney(Math.round(summary.thisMonthCost))} estimated cost`}</div>
-            </CardContent>
-          </Card>
-          <Card data-testid="stat-paid-off">
-            <CardContent className="pt-5 pb-4">
-              <div className="flex items-center gap-2 text-muted-foreground mb-1.5">
-                <CheckCircle2 className="w-4 h-4 text-green-600" />
-                <span className="text-xs font-medium uppercase tracking-wide">Quick or slow payback</span>
-              </div>
-              <div className="text-2xl font-bold">{summary.greenCount + summary.yellowCount}</div>
-              <div className="text-xs text-muted-foreground mt-0.5">{summary.greenCount} quick, {summary.yellowCount} slow</div>
-            </CardContent>
-          </Card>
-          <Card data-testid="stat-at-risk">
-            <CardContent className="pt-5 pb-4">
-              <div className="flex items-center gap-2 text-muted-foreground mb-1.5">
-                <AlertTriangle className="w-4 h-4 text-red-600" />
-                <span className="text-xs font-medium uppercase tracking-wide">Very slow payback</span>
-              </div>
-              <div className="text-2xl font-bold text-red-600">{summary.atRiskCount}</div>
-              <div className="text-xs text-muted-foreground mt-0.5">{report?.config ? `Over ${report.config.yellowThresholdMonths} months` : ""}</div>
-            </CardContent>
-          </Card>
-        </div>
+        <dl className="grid grid-cols-2 gap-4 rounded-xl border bg-card p-4 sm:grid-cols-4">
+          {([
+            ["stat-total-terminals", "Terminals recommended", summary.totalRecommendations, !summary.totalRecommendations ? "" : summary.forecastCost === null ? "Cost not recorded on every deal" : `${formatMoney(Math.round(summary.forecastCost))} estimated cost`],
+            ["stat-this-month", "Won this month", summary.thisMonthCount, !summary.thisMonthCount ? "" : summary.thisMonthCost === null ? "Cost not recorded on every deal" : `${formatMoney(Math.round(summary.thisMonthCost))} estimated cost`],
+            ["stat-paid-off", "Quick or slow payback", measured ? summary.greenCount + summary.yellowCount : "—", measured ? `${summary.greenCount} quick, ${summary.yellowCount} slow` : "Needs a cost and a profit estimate"],
+            ["stat-at-risk", "Very slow payback", measured ? summary.atRiskCount : "—", [report?.config && `Over ${report.config.yellowThresholdMonths} months`, measured < summary.totalRecommendations && measured > 0 && `${summary.totalRecommendations - measured} without enough data`].filter(Boolean).join(" · ")],
+          ] as const).map(([id, label, value, note]) => <div key={id} data-testid={id}>
+            <dt className="text-sm text-muted-foreground">{label}</dt>
+            <dd className={`text-2xl font-semibold tabular-nums ${id === "stat-at-risk" && Number(value) > 0 ? "text-destructive" : ""}`}>{value}</dd>
+            <dd className="text-xs text-muted-foreground">{note}</dd>
+          </div>)}
+        </dl>
       )}
 
       <Card data-testid="card-roi-table">
@@ -360,18 +336,17 @@ export default function TerminalROI() {
                     <tr key={row.dealId} className="border-b last:border-0 hover:bg-muted/30 transition-colors" data-testid={`row-terminal-${row.dealId}`}>
                       <td className="py-3 px-4 font-medium">{row.merchantName}</td>
                       <td className="py-3 px-4 text-muted-foreground">{row.terminalModel || "Not recorded"}</td>
-                      <td className="py-3 px-4 text-right font-mono">{formatMoney(row.terminalCost)}</td>
-                      <td className="py-3 px-4 text-right font-mono">{formatMoney(row.monthlyGP)}</td>
+                      <td className="py-3 px-4 text-right">{formatMoney(row.terminalCost)}</td>
+                      <td className="py-3 px-4 text-right">{formatMoney(row.monthlyGP)}</td>
                       <td className="py-3 px-4 text-center">
                         {row.paybackMonths != null ? (
                           <span className="inline-flex items-center gap-1 text-xs">
-                            <Clock className="w-3.5 h-3.5 opacity-60" />
-                            {row.paybackMonths} {row.paybackMonths === 1 ? "month" : "months"}
+                                                        {row.paybackMonths} {row.paybackMonths === 1 ? "month" : "months"}
                           </span>
                         ) : "—"}
                       </td>
                       <td className="py-3 px-4 text-center">{tierBadge(row.tier)}</td>
-                      <td className="py-3 px-4 text-center">{approvalBadge(row.terminalApprovalStatus)}</td>
+                      <td className="whitespace-nowrap py-3 px-4 text-center">{approvalBadge(row.terminalApprovalStatus)}</td>
                       <td className="py-3 px-4 text-xs text-muted-foreground">{row.stage}</td>
                     </tr>
                   ))}
@@ -404,8 +379,9 @@ export default function TerminalROI() {
               A terminal that takes longer than the second limit to pay for itself needs manager approval.
             </p>
             <div className="space-y-2">
-              <Label>Quick payback, up to (months)</Label>
+              <Label htmlFor="quick-limit">Quick payback, up to (months)</Label>
               <Input
+                id="quick-limit"
                 type="number"
                 min={1}
                 value={greenThreshold}
@@ -416,8 +392,9 @@ export default function TerminalROI() {
               <p className="text-xs text-muted-foreground">Terminals that pay for themselves within this time.</p>
             </div>
             <div className="space-y-2">
-              <Label>Slow payback, up to (months)</Label>
+              <Label htmlFor="slow-limit">Slow payback, up to (months)</Label>
               <Input
+                id="slow-limit"
                 type="number"
                 min={1}
                 value={yellowThreshold}
@@ -468,42 +445,43 @@ export default function TerminalROI() {
                   <tr className="bg-muted/40 border-b">
                     <th className="text-left py-2.5 px-3 text-xs font-medium text-muted-foreground">Name</th>
                     <th className="text-left py-2.5 px-3 text-xs font-medium text-muted-foreground">Category</th>
-                    <th className="text-right py-2.5 px-3 text-xs font-medium text-muted-foreground">MSRP</th>
+                    <th className="text-right py-2.5 px-3 text-xs font-medium text-muted-foreground">List price</th>
                     <th className="text-right py-2.5 px-3 text-xs font-medium text-muted-foreground">Our cost</th>
                     <th className="text-center py-2.5 px-3 text-xs font-medium text-muted-foreground">Active</th>
-                    <th className="py-2.5 px-3" />
+                    <th className="py-2.5 px-3"><span className="sr-only">Actions</span></th>
                   </tr>
                 </thead>
                 <tbody>
+                  {models?.length === 0 && <tr><td colSpan={6} className="px-3 py-6 text-center text-muted-foreground">No models yet. Add one below so payback can be worked out.</td></tr>}
                   {(models || []).map((m) => (
                     <tr key={m.id} className="border-b last:border-0" data-testid={`row-model-${m.id}`}>
                       {editModel?.id === m.id ? (
                         <td colSpan={6} className="py-3 px-3">
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            <div className="col-span-2 sm:col-span-2">
-                              <Label className="text-xs">Name</Label>
-                              <Input value={editModel.name} onChange={(e) => setEditModel({ ...editModel, name: e.target.value })} data-testid="input-edit-model-name" />
+                            <div className="sm:col-span-2">
+                              <Label htmlFor="input-edit-model-name">Name</Label>
+                              <Input id="input-edit-model-name" value={editModel.name} onChange={(e) => setEditModel({ ...editModel, name: e.target.value })} data-testid="input-edit-model-name" />
                             </div>
                             <div>
-                              <Label className="text-xs">Category</Label>
-                              <Input value={editModel.category || ""} onChange={(e) => setEditModel({ ...editModel, category: e.target.value })} data-testid="input-edit-model-category" />
+                              <Label htmlFor="input-edit-model-category">Category</Label>
+                              <Input id="input-edit-model-category" value={editModel.category || ""} onChange={(e) => setEditModel({ ...editModel, category: e.target.value })} data-testid="input-edit-model-category" />
                             </div>
                             <div>
                               <Label className="text-xs">Active</Label>
                               <div className="flex items-center gap-2 mt-1.5">
-                                <Switch checked={editModel.isActive} onCheckedChange={(v) => setEditModel({ ...editModel, isActive: v })} data-testid="switch-edit-model-active" />
+                                <Switch aria-label="Active" checked={editModel.isActive} onCheckedChange={(v) => setEditModel({ ...editModel, isActive: v })} data-testid="switch-edit-model-active" />
                                 <span className="text-sm">{editModel.isActive ? "Yes" : "No"}</span>
                               </div>
                             </div>
                             <div>
-                              <Label className="text-xs">MSRP ($)</Label>
-                              <Input type="number" value={editModel.msrp} onChange={(e) => setEditModel({ ...editModel, msrp: Number(e.target.value) })} data-testid="input-edit-model-msrp" />
+                              <Label htmlFor="input-edit-model-msrp">List price ($)</Label>
+                              <Input id="input-edit-model-msrp" type="number" value={editModel.msrp} onChange={(e) => setEditModel({ ...editModel, msrp: Number(e.target.value) })} data-testid="input-edit-model-msrp" />
                             </div>
                             <div>
-                              <Label className="text-xs">Our Cost ($)</Label>
-                              <Input type="number" value={editModel.libertyCost} onChange={(e) => setEditModel({ ...editModel, libertyCost: Number(e.target.value) })} data-testid="input-edit-model-cost" />
+                              <Label htmlFor="input-edit-model-cost">Our cost ($)</Label>
+                              <Input id="input-edit-model-cost" type="number" value={editModel.libertyCost} onChange={(e) => setEditModel({ ...editModel, libertyCost: Number(e.target.value) })} data-testid="input-edit-model-cost" />
                             </div>
-                            <div className="col-span-2 sm:col-span-2 flex gap-2 justify-end pt-1">
+                            <div className="sm:col-span-2 flex gap-2 justify-end pt-1">
                               <Button size="sm" variant="outline" onClick={() => setEditModel(null)}>Cancel</Button>
                               <Button
                                 size="sm"
@@ -527,17 +505,17 @@ export default function TerminalROI() {
                         <>
                           <td className="py-2.5 px-3 font-medium">{m.name}</td>
                           <td className="py-2.5 px-3 text-muted-foreground">{m.category}</td>
-                          <td className="py-2.5 px-3 text-right font-mono">{formatMoney(m.msrp)}</td>
-                          <td className="py-2.5 px-3 text-right font-mono text-primary">{formatMoney(m.libertyCost)}</td>
+                          <td className="py-2.5 px-3 text-right">{formatMoney(m.msrp)}</td>
+                          <td className="py-2.5 px-3 text-right text-primary">{formatMoney(m.libertyCost)}</td>
                           <td className="py-2.5 px-3 text-center">
-                            {m.isActive ? <CheckCircle2 className="w-4 h-4 text-green-600 mx-auto" /> : <span className="text-muted-foreground text-xs">Off</span>}
+                            {m.isActive ? "On" : <span className="text-muted-foreground">Off</span>}
                           </td>
                           <td className="py-2.5 px-3">
                             <div className="flex items-center gap-1 justify-end">
-                              <Button size="icon" variant="ghost" aria-label="Edit model" onClick={() => setEditModel(m)} data-testid={`button-edit-model-${m.id}`}>
+                              <Button size="icon" variant="ghost" aria-label={`Edit ${m.name}`} onClick={() => setEditModel(m)} data-testid={`button-edit-model-${m.id}`}>
                                 <Pencil className="w-3.5 h-3.5" />
                               </Button>
-                              <Button size="icon" variant="ghost" aria-label="Delete model" onClick={() => { if (confirm(`Delete "${m.name}"?`)) deleteModelMutation.mutate(m.id); }} data-testid={`button-delete-model-${m.id}`}>
+                              <Button size="icon" variant="ghost" aria-label={`Delete ${m.name}`} onClick={() => { if (confirm(`Delete ${m.name}? Deals that recommend it will lose its price.`)) deleteModelMutation.mutate(m.id); }} data-testid={`button-delete-model-${m.id}`}>
                                 <Trash2 className="w-3.5 h-3.5 text-red-500" />
                               </Button>
                             </div>
@@ -551,33 +529,33 @@ export default function TerminalROI() {
             </div>
 
             <div className="border rounded-lg p-4 space-y-3 bg-muted/20">
-              <h4 className="text-sm font-semibold flex items-center gap-1.5"><Plus className="w-4 h-4" /> Add a model</h4>
+              <h3 className="text-sm font-semibold flex items-center gap-1.5"><Plus className="w-4 h-4" /> Add a model</h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="col-span-2 sm:col-span-2">
-                  <Label className="text-xs">Name</Label>
-                  <Input value={newModelForm.name} onChange={(e) => setNewModelForm({ ...newModelForm, name: e.target.value })} placeholder="e.g. Clover Flex 3" data-testid="input-new-model-name" />
+                <div className="sm:col-span-2">
+                  <Label htmlFor="input-new-model-name">Name</Label>
+                  <Input id="input-new-model-name" value={newModelForm.name} onChange={(e) => setNewModelForm({ ...newModelForm, name: e.target.value })} placeholder="e.g. Clover Flex 3" data-testid="input-new-model-name" />
                 </div>
                 <div>
-                  <Label className="text-xs">Category</Label>
-                  <Input value={newModelForm.category} onChange={(e) => setNewModelForm({ ...newModelForm, category: e.target.value })} data-testid="input-new-model-category" />
+                  <Label htmlFor="input-new-model-category">Category</Label>
+                  <Input id="input-new-model-category" value={newModelForm.category} onChange={(e) => setNewModelForm({ ...newModelForm, category: e.target.value })} data-testid="input-new-model-category" />
                 </div>
                 <div>
-                  <Label className="text-xs">Description</Label>
-                  <Input value={newModelForm.description} onChange={(e) => setNewModelForm({ ...newModelForm, description: e.target.value })} data-testid="input-new-model-description" />
+                  <Label htmlFor="input-new-model-description">Description</Label>
+                  <Input id="input-new-model-description" value={newModelForm.description} onChange={(e) => setNewModelForm({ ...newModelForm, description: e.target.value })} data-testid="input-new-model-description" />
                 </div>
                 <div>
-                  <Label className="text-xs">MSRP ($)</Label>
-                  <Input type="number" value={newModelForm.msrp} onChange={(e) => setNewModelForm({ ...newModelForm, msrp: e.target.value })} data-testid="input-new-model-msrp" />
+                  <Label htmlFor="input-new-model-msrp">List price ($)</Label>
+                  <Input id="input-new-model-msrp" type="number" value={newModelForm.msrp} onChange={(e) => setNewModelForm({ ...newModelForm, msrp: e.target.value })} data-testid="input-new-model-msrp" />
                 </div>
                 <div>
-                  <Label className="text-xs">Our Cost ($)</Label>
-                  <Input type="number" value={newModelForm.libertyCost} onChange={(e) => setNewModelForm({ ...newModelForm, libertyCost: e.target.value })} data-testid="input-new-model-cost" />
+                  <Label htmlFor="input-new-model-cost">Our cost ($)</Label>
+                  <Input id="input-new-model-cost" type="number" value={newModelForm.libertyCost} onChange={(e) => setNewModelForm({ ...newModelForm, libertyCost: e.target.value })} data-testid="input-new-model-cost" />
                 </div>
               </div>
               <div className="flex justify-end">
                 <Button
                   size="sm"
-                  disabled={!newModelForm.name || createModelMutation.isPending}
+                  disabled={!newModelForm.name.trim() || !(Number(newModelForm.msrp) >= 0 && newModelForm.msrp) || !(Number(newModelForm.libertyCost) >= 0 && newModelForm.libertyCost) || createModelMutation.isPending}
                   onClick={() => createModelMutation.mutate(newModelForm)}
                   className="gap-1.5"
                   data-testid="button-add-model"

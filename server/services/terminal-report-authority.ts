@@ -9,7 +9,7 @@ export async function readTerminalRecommendationReport(page: number, thresholds:
   const result = await pool.query(`
     WITH recommendations AS (
       SELECT d.id,d.stage,d.closed_at,d.terminal_recommendation,d.terminal_approval_status,
-        COALESCE(NULLIF(c.company_name,''),NULLIF(concat_ws(' ',c.first_name,c.last_name),''),'Deal #'||d.id) AS merchant_name,
+        COALESCE(NULLIF(c.company_name,''),NULLIF(concat_ws(' ',c.first_name,c.last_name),''),'Deal '||d.id) AS merchant_name,
         COALESCE(d.terminal_cost_at_order,m.liberty_cost) AS forecast_cost,
         CASE WHEN regexp_replace(COALESCE(d.estimated_gross_profit_monthly,''),'[^0-9.-]','','g') ~ '^[0-9]+(\\.[0-9]+)?$'
           THEN regexp_replace(d.estimated_gross_profit_monthly,'[^0-9.-]','','g')::numeric ELSE NULL END AS forecast_gp
@@ -28,11 +28,11 @@ export async function readTerminalRecommendationReport(page: number, thresholds:
         COUNT(*) FILTER(WHERE months<=$2)::int AS green,
         COUNT(*) FILTER(WHERE months>$2 AND months<=$3)::int AS yellow,
         COUNT(*) FILTER(WHERE months>$3)::int AS red,
-         COUNT(*) FILTER(WHERE closed_at>=date_trunc('month',$1::timestamptz AT TIME ZONE 'UTC')
+         COUNT(*) FILTER(WHERE stage='Closed Won' AND closed_at>=date_trunc('month',$1::timestamptz AT TIME ZONE 'America/New_York') AT TIME ZONE 'America/New_York' AT TIME ZONE 'UTC'
            AND closed_at<=($1::timestamptz AT TIME ZONE 'UTC'))::int AS month_count,
-         COUNT(*) FILTER(WHERE closed_at>=date_trunc('month',$1::timestamptz AT TIME ZONE 'UTC')
+         COUNT(*) FILTER(WHERE stage='Closed Won' AND closed_at>=date_trunc('month',$1::timestamptz AT TIME ZONE 'America/New_York') AT TIME ZONE 'America/New_York' AT TIME ZONE 'UTC'
            AND closed_at<=($1::timestamptz AT TIME ZONE 'UTC') AND forecast_cost IS NULL)::int AS month_missing_cost,
-         SUM(forecast_cost) FILTER(WHERE closed_at>=date_trunc('month',$1::timestamptz AT TIME ZONE 'UTC')
+         SUM(forecast_cost) FILTER(WHERE stage='Closed Won' AND closed_at>=date_trunc('month',$1::timestamptz AT TIME ZONE 'America/New_York') AT TIME ZONE 'America/New_York' AT TIME ZONE 'UTC'
            AND closed_at<=($1::timestamptz AT TIME ZONE 'UTC'))::float8 AS month_cost
       FROM forecasts
     ), details AS (SELECT * FROM forecasts ORDER BY id LIMIT 100 OFFSET $4)
@@ -59,7 +59,7 @@ export async function readTerminalRecommendationReport(page: number, thresholds:
       verifiedDeployment: null, actualCashRecovery: null,
     },
     meta: { version: 1, population: "non_archived_production_terminal_recommendations", actorScope: "management",
-      asOf: asOf.toISOString(), timezone: "UTC", currency: "USD", unit: "recommendations",
+      asOf: asOf.toISOString(), timezone: "America/New_York", currency: "USD", unit: "recommendations",
       forecast: "cost snapshot or exact model price divided by estimated monthly gross profit; no actual cash ledger",
       actualEvidence: "unavailable", page, pageSize: 100, total: summary.total, snapshot: "single_statement" },
     generatedAt: asOf.toISOString(),

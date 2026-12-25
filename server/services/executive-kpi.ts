@@ -14,6 +14,8 @@ import { syntheticQaIdentitySql } from "@shared/synthetic-qa-identity";
 import { businessWeekStartDay, shiftDay } from "@shared/business-periods";
 import { easternDayStart } from "@shared/conversion-funnel";
 import { OPEN_SALES_LEAD_STAGES } from "@shared/schema";
+import { parseStoredAmount } from "@shared/amount-contract";
+import { storedAmountNumericRawSql } from "../utils/amount-sql";
 
 
 export interface RepBreakdown {
@@ -80,12 +82,12 @@ function toEstDateString(date: Date): string {
   return date.toLocaleDateString("en-CA", { timeZone: "America/New_York" });
 }
 
-const missing = (rows: any[], amount: (row: any) => string | null | undefined): number => rows.filter(row => !/\d/.test(amount(row) ?? "")).length;
+const missing = (rows: any[], amount: (row: any) => string | null | undefined): number => rows.filter(row => parseStoredAmount(amount(row)).state !== "valid").length;
 
 function parseMoney(v: string | null | undefined): number {
-  if (!v) return 0;
-  const n = parseFloat(v.replace(/[^0-9.-]/g, ""));
-  return isNaN(n) ? 0 : n;
+  // Same reading of an amount as every other report; "basis" says how many could not be read.
+  const amount = parseStoredAmount(v);
+  return amount.state === "valid" ? amount.value : 0;
 }
 
 /** Load stored goals keyed by goal key */
@@ -132,17 +134,14 @@ export async function buildExecutiveSnapshot(
   // ── Deals for current + previous week ────────────────────────────────────────
   const [currDealsResult, prevDealsResult, pipelineResult, funnelResult] = await Promise.all([
     pool.query<any>(`
-      SELECT d.*, a.first_name, a.last_name, a.email as agent_email
+      SELECT d.*
        FROM deals d
        LEFT JOIN contacts linked_contact ON linked_contact.id = d.contact_id
-      LEFT JOIN agents a ON lower(d.owner) = lower(a.first_name || ' ' || a.last_name)
-         OR lower(d.owner) = lower(a.email)
       WHERE d.stage = 'Closed Won'
         AND d.archived_at IS NULL
         AND d.record_class = 'production'
          AND (d.contact_id IS NULL OR (linked_contact.record_class = 'production' AND NOT ${syntheticQaIdentitySql("linked_contact")}))
-        AND (d.closed_at >= $1 OR (d.closed_at IS NULL AND d.updated_at >= $1))
-        AND (d.closed_at <= $2 OR (d.closed_at IS NULL AND d.updated_at <= $2))
+        AND d.closed_at BETWEEN $1 AND $2
     `, [weekStart, weekEnd]),
 
     pool.query<any>(`
@@ -153,16 +152,14 @@ export async function buildExecutiveSnapshot(
         AND d.archived_at IS NULL
         AND d.record_class = 'production'
          AND (d.contact_id IS NULL OR (linked_contact.record_class = 'production' AND NOT ${syntheticQaIdentitySql("linked_contact")}))
-        AND (d.closed_at >= $1 OR (d.closed_at IS NULL AND d.updated_at >= $1))
-        AND (d.closed_at <= $2 OR (d.closed_at IS NULL AND d.updated_at <= $2))
+        AND d.closed_at BETWEEN $1 AND $2
     `, [prevWeekStart, prevWeekEnd]),
 
     pool.query<any>(`
       SELECT stage,
              COUNT(*) AS deal_count,
-             COUNT(*) FILTER (WHERE est_monthly_revenue ~ '^[0-9.]+$') AS valued,
-             SUM(CASE WHEN est_monthly_revenue ~ '^[0-9.]+$'
-                 THEN est_monthly_revenue::numeric ELSE 0 END) AS pipeline_value
+             COUNT(${storedAmountNumericRawSql("est_monthly_revenue")}) AS valued,
+             SUM(${storedAmountNumericRawSql("est_monthly_revenue")}) AS pipeline_value
        FROM deals d
        LEFT JOIN contacts linked_contact ON linked_contact.id = d.contact_id
        WHERE d.pipeline = 'sales' AND d.stage = ANY($1::text[])
@@ -200,8 +197,8 @@ export async function buildExecutiveSnapshot(
   const prevFunnel = prevFunnelResult.rows[0] || {};
 
   // Revenue / margin aggregation
-  const closedWonRevenue = currDeals.reduce((s: number, d: any) => s + parseMoney(d.total_volume || d.est_monthly_revenue), 0);
-  const prevClosedWonRevenue = prevDeals.reduce((s: number, d: any) => s + parseMoney(d.total_volume || d.est_monthly_revenue), 0);
+  const closedWonRevenue = currDeals.reduce((s: number, d: any) => s + parseMoney(d.total_volume), 0);
+  const prevClosedWonRevenue = prevDeals.reduce((s: number, d: any) => s + parseMoney(d.total_volume), 0);
   const grossProfit = currDeals.reduce((s: number, d: any) => s + parseMoney(d.estimated_gross_profit_monthly), 0);
   const netProfit = currDeals.reduce((s: number, d: any) => s + parseMoney(d.estimated_net_profit_monthly), 0);
   const grossMarginPct = closedWonRevenue > 0 ? (grossProfit / closedWonRevenue) * 100 : 0;
@@ -233,9 +230,9 @@ export async function buildExecutiveSnapshot(
 
     const agentCurrDeals = currDeals.filter(matchDeal);
     const agentPrevDeals = prevDeals.filter(matchDeal);
-    const revenue = agentCurrDeals.reduce((s: number, d: any) => s + parseMoney(d.total_volume || d.est_monthly_revenue), 0);
+    const revenue = agentCurrDeals.reduce((s: number, d: any) => s + parseMoney(d.total_volume), 0);
     const gross = agentCurrDeals.reduce((s: number, d: any) => s + parseMoney(d.estimated_gross_profit_monthly), 0);
-    const prevRevenue = agentPrevDeals.reduce((s: number, d: any) => s + parseMoney(d.total_volume || d.est_monthly_revenue), 0);
+    const prevRevenue = agentPrevDeals.reduce((s: number, d: any) => s + parseMoney(d.total_volume), 0);
 
     return {
       agentId: agent.id,
@@ -339,11 +336,11 @@ export async function buildExecutiveSnapshot(
     goals: goalsMap,
     basis: {
       wonDeals: currDeals.length,
-      wonVolumeMissing: missing(currDeals, d => d.total_volume || d.est_monthly_revenue),
+      wonVolumeMissing: missing(currDeals, d => d.total_volume),
       wonGrossMissing: missing(currDeals, d => d.estimated_gross_profit_monthly),
       wonNetMissing: missing(currDeals, d => d.estimated_net_profit_monthly),
       prevWonDeals: prevDeals.length,
-      prevWonVolumeMissing: missing(prevDeals, d => d.total_volume || d.est_monthly_revenue),
+      prevWonVolumeMissing: missing(prevDeals, d => d.total_volume),
       prevWonGrossMissing: missing(prevDeals, d => d.estimated_gross_profit_monthly),
       openDeals: pipelineByStageSummary.reduce((s: number, r: any) => s + r.count, 0),
       openValueMissing: pipelineResult.rows.reduce((s: number, r: any) => s + parseInt(r.deal_count) - parseInt(r.valued), 0),

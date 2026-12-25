@@ -80,7 +80,7 @@ export default function OutreachAnalytics() {
               <div className="hidden grid-cols-[1fr_7rem_repeat(4,6rem)] gap-3 border-b py-3 text-sm font-medium text-muted-foreground md:grid"><span>Campaign</span><span>Status</span>{["Sent", "Opened", "Replied", "Bounced"].map(h => <span key={h} className="text-right">{h}</span>)}</div>
               <ul className="divide-y">{sortedCampaigns.map(c => (
                 <li key={c.id} className="grid grid-cols-2 gap-x-3 gap-y-1 py-3 text-sm md:grid-cols-[1fr_7rem_repeat(4,6rem)] md:items-center" data-testid={`row-campaign-${c.id}`}>
-                  <span className="min-w-0 truncate font-medium" title={c.name} data-testid={`text-campaign-name-${c.id}`}>{c.name}</span>
+                  <span className="min-w-0 break-words font-medium md:truncate" title={c.name} data-testid={`text-campaign-name-${c.id}`}>{c.name}</span>
                   <span className="text-right md:text-left"><Badge variant={badge(c.status || "draft")} data-testid={`badge-campaign-status-${c.id}`}>{STATUS[c.status || "draft"] ?? words(c.status!)}</Badge></span>
                   {([["sent", c.totalSent], ["opened", c.totalOpened], ["replied", c.totalReplied], ["bounced", c.totalBounced]] as const).map(([key, n]) => <span key={key} className="tabular-nums md:text-right" data-testid={`text-campaign-${key}-${c.id}`}><span className="text-muted-foreground md:hidden">{words(key)}: </span>{n ?? "—"}{key !== "sent" && n != null && c.totalSent ? <span className="text-xs text-muted-foreground"> ({formatRate(n, c.totalSent, 1)})</span> : null}</span>)}
                 </li>))}</ul>

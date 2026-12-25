@@ -118,7 +118,7 @@ export function DepartmentMovementReport() {
               : <ul className="divide-y">{[...data.movements].reverse().map(m => { const label = data.dealLabels?.[m.dealId], company = data.companyLinks?.[m.dealId]; return (
                 <li key={m.eventId} className="grid gap-x-4 gap-y-1 py-2 text-sm md:grid-cols-[1.4fr_1fr_5rem_1.6fr_12rem] md:items-center">
                   <Link href={"/dashboard/pipeline?id=" + m.dealId} className="inline-flex min-h-11 min-w-0 items-center font-medium underline underline-offset-2"><span className="truncate" title={label?.name}>{label?.name ?? "Unnamed deal"}</span></Link>
-                  {company ? <Link data-testid={"movement-company-" + m.dealId} className="inline-flex min-h-11 min-w-0 items-center underline underline-offset-2" state={companyOrigin()} href={"/dashboard/companies/" + company.id}><span className="truncate" title={company.name}>{company.name}</span></Link> : <span className="hidden text-muted-foreground md:inline">No company linked</span>}
+                  {company ? <Link data-testid={"movement-company-" + m.dealId} className={`min-h-11 min-w-0 items-center underline underline-offset-2 ${company.name === label?.name ? "hidden md:inline-flex" : "inline-flex"}`} state={companyOrigin()} href={"/dashboard/companies/" + company.id}><span className="truncate" title={company.name}>{company.name}</span></Link> : <span className="hidden text-muted-foreground md:inline">No company linked</span>}
                   <span><Badge variant={m.direction === "in" ? "default" : "secondary"}>{m.direction === "in" ? "In" : "Out"}</Badge></span>
                   <span>{whatHappened(m)}</span><span className="text-muted-foreground">{formatBusinessDateTime(m.at)}</span>
                 </li>); })}</ul>}

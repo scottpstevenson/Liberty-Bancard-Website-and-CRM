@@ -833,7 +833,7 @@ try{
           await b.click('[aria-label="Resources tools"]');
           await b.waitFor(/Playbooks/);
           await b.click('.liberty-tools a[href="/dashboard/playbooks"]');
-          await b.waitFor(/Marketing Playbook|Growth Playbook|Marketing & Growth|Marketing Operations/);
+          await b.waitFor(/Marketing playbook|Growth playbook|Marketing & Growth|Marketing Operations/);
         }else if(role==="agent") assert.ok(!b.requests.some(r=>r.url.includes("sms-inbox/unread-count")));
       }
       await b.screenshot(role);

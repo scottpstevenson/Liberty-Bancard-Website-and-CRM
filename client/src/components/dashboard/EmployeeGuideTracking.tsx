@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
+import { plainError } from "@/lib/report-error";
 import type { EmployeeGuideProgress } from "@shared/employee-training";
 
 const progressPath = "/api/training/progress";
@@ -14,7 +15,7 @@ type Guide = { key: string; name: string };
 type Employee = { id: string; firstName: string | null; lastName: string | null; email: string | null };
 type Change = { action: "assign"; dueOn: string | null } | { action: "sign_off" };
 
-function formatDueDate(date: string) {
+export function formatDueDate(date: string) {
   return new Date(date + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 
@@ -43,7 +44,7 @@ function EmployeeGuideRow({ guide, value, pending, update }: {
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const due = draft ?? value?.dueOn ?? "";
-  const status = value?.signedOffAt ? "Signed off" : value?.completedAt ? "Completed" : value?.assignedAt ? "Assigned" : "Available";
+  const status = value?.signedOffAt ? "Signed off" : value?.completedAt ? "Completed" : value?.assignedAt ? "Assigned" : "Not assigned";
   return (
     <li className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
       <div className="min-w-40 flex-1">
@@ -52,13 +53,13 @@ function EmployeeGuideRow({ guide, value, pending, update }: {
       </div>
       <Badge variant={value?.signedOffAt ? "default" : "outline"}>{status}</Badge>
       {value?.completedAt ? (
-        <Button size="sm" variant="outline" disabled={pending || !!value.signedOffAt} onClick={() => update({ action: "sign_off" })}>
+        <Button variant="outline" className="min-h-11" disabled={pending || !!value.signedOffAt} onClick={() => update({ action: "sign_off" })}>
           {value.signedOffAt ? "Reviewed" : "Sign off"}
         </Button>
       ) : (
         <div className="flex flex-wrap items-center gap-2">
-          <Input type="date" className="w-36" value={due} aria-label={"Due date for " + guide.name} onChange={event => setDraft(event.target.value)} />
-          <Button size="sm" variant="outline" disabled={pending} onClick={() => update({ action: "assign", dueOn: due || null })}>
+          <Input type="date" className="min-h-11 w-44" value={due} aria-label={"Due date for " + guide.name} onChange={event => setDraft(event.target.value)} />
+          <Button variant="outline" className="min-h-11" disabled={pending} onClick={() => update({ action: "assign", dueOn: due || null })}>
             {value?.assignedAt ? "Save due date" : "Assign"}
           </Button>
         </div>
@@ -84,7 +85,7 @@ export function TeamGuideTracking({ guides }: { guides: Guide[] }) {
       }));
       void queryClient.invalidateQueries({ queryKey: [progressPath] });
     },
-    onError: (error: Error) => toast({ title: "Couldn’t update training", description: error.message, variant: "destructive" }),
+    onError: (error: Error) => toast({ title: "The training was not updated", description: plainError(error), variant: "destructive" }),
   });
   const selected = team.data?.employees.find(employee => employee.id === selectedId) ?? team.data?.employees[0];
   const records = team.data?.guides.filter(record => record.userId === selected?.id) ?? [];
@@ -97,7 +98,7 @@ export function TeamGuideTracking({ guides }: { guides: Guide[] }) {
           {selected && <p className="mt-1 text-sm text-muted-foreground">{completed} of {guides.length} completed · {signedOff} signed off</p>}
         </div>
         {selected && <label className="grid gap-1 text-xs font-medium">Employee
-          <select value={selected.id} onChange={event => setSelectedId(event.target.value)} className="h-9 max-w-64 rounded-md border bg-background px-3 text-sm">
+          <select value={selected.id} onChange={event => setSelectedId(event.target.value)} className="min-h-11 max-w-64 rounded-md border bg-background px-3 text-base md:text-sm">
             {team.data?.employees.map(employee => <option key={employee.id} value={employee.id}>
               {[employee.firstName, employee.lastName].filter(Boolean).join(" ") || employee.email || employee.id}
             </option>)}

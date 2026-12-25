@@ -6,6 +6,7 @@
  * unanswered question review, feedback review, stats.
  */
 
+import { integerStaffId } from "../services/integer-staff-id";
 import type { Express, Request, Response } from "express";
 import { requireRole } from "../replit_integrations/auth";
 import {
@@ -75,6 +76,10 @@ export function registerKnowledgeAdminRoutes(app: Express) {
       }
       if (!["public", "merchant", "staff", "all"].includes(audience)) {
         return res.status(400).json({ error: "audience must be public, merchant, staff, or all." });
+      }
+
+      if (String(content).length > 50000) {
+        return res.status(400).json({ error: "content is too long.", message: "Use up to 50,000 characters, or split the text into two sources." });
       }
 
       const source = await createKnowledgeSource({
@@ -182,7 +187,7 @@ export function registerKnowledgeAdminRoutes(app: Express) {
 
   app.post("/api/knowledge/unanswered/:id/resolve", adminOrManager, async (req: Request, res: Response) => {
     try {
-      const userId = (req.user as any)?.id;
+      const userId = integerStaffId(req.user);
       const { note } = req.body;
       await db.execute(sql`
         UPDATE assistant_unanswered
