@@ -1,3 +1,7 @@
+import { formatBusinessDate, formatBusinessDateTime, formatPhone, plural } from "@shared/crm-format";
+import { ReadProblem } from "@/components/crm/ReadAge";
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
+import { TechnicalDetails } from "@/components/crm/TechnicalDetails";
 import { humanErrorMessage } from "@/lib/api-error";
 import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -8,15 +12,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
-import { Separator } from "@/components/ui/separator";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { useAuth } from "@/hooks/use-auth";
 import { WebsiteEmailLaneCard } from "@/components/dashboard/WebsiteEmailLaneCard";
 import {
-  CheckCircle2, XCircle, AlertCircle, RefreshCw, ExternalLink,
-  Mail, MessageSquare, Globe, Shield, Zap, Activity,
-  Loader2, ChevronRight, Lock, Unlock, Key, Phone,
+  CheckCircle2, XCircle, RefreshCw, ExternalLink, Shield, Loader2, Lock, Unlock, Phone,
 } from "lucide-react";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
@@ -81,74 +82,74 @@ interface SmsProbe {
 
 // ── Status indicators ──────────────────────────────────────────────────────────
 
-function StatusIcon({ ok, loading }: { ok: boolean | null; loading?: boolean }) {
-  if (loading) return <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />;
-  if (ok === null) return <AlertCircle className="h-4 w-4 text-yellow-500" />;
+type Check = boolean | null;
+
+function GateBadge({ ok, loading }: { ok: Check; loading?: boolean }) {
+  if (loading) return <Badge variant="outline" className="shrink-0 text-xs">Checking…</Badge>;
+  if (ok === null) return <Badge variant="outline" className="shrink-0 text-xs text-muted-foreground">Not checked here</Badge>;
   return ok
-    ? <CheckCircle2 className="h-4 w-4 text-green-500" />
-    : <XCircle className="h-4 w-4 text-red-500" />;
+    ? <Badge variant="outline" className="shrink-0 gap-1 text-xs text-green-700 dark:text-green-400"><CheckCircle2 className="h-3 w-3" aria-hidden />Passed</Badge>
+    : <Badge variant="outline" className="shrink-0 gap-1 text-xs text-destructive"><XCircle className="h-3 w-3" aria-hidden />Not passed</Badge>;
 }
 
-function GateBadge({ ok, loading }: { ok: boolean | null; loading?: boolean }) {
-  if (loading) return <Badge variant="outline" className="text-xs">Checking…</Badge>;
-  if (ok === null) return <Badge variant="outline" className="text-xs text-yellow-600 border-yellow-300 bg-yellow-50">Warning</Badge>;
-  return ok
-    ? <Badge variant="outline" className="text-xs text-green-700 border-green-300 bg-green-50">Pass</Badge>
-    : <Badge variant="outline" className="text-xs text-red-700 border-red-300 bg-red-50">Fail</Badge>;
-}
-
-function GateRow({ label, ok, loading, note }: { label: string; ok: boolean | null; loading?: boolean; note?: string }) {
+function GateRow({ label, ok, loading, note }: { label: string; ok: Check; loading?: boolean; note?: string }) {
   return (
     <div className="flex items-start justify-between gap-3 py-2 text-sm">
-      <div className="flex min-w-0 items-start gap-2">
-        <span className="mt-0.5 shrink-0"><StatusIcon ok={ok} loading={loading} /></span>
-        <span className="min-w-0">{label}{note && <span className="block break-words text-xs text-muted-foreground sm:ml-2 sm:inline">{note}</span>}</span>
-      </div>
+      <span className="min-w-0">{label}{note && <span className="block break-words text-xs text-muted-foreground">{note}</span>}</span>
       <GateBadge ok={ok} loading={loading} />
     </div>
   );
 }
 
 function ChannelToggle({
-  label, description, checked, onChange, disabled,
-}: { label: string; description: string; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
+  label, description, checked, onChange, disabled, testId,
+}: { label: string; description: string; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; testId: string }) {
   return (
-    <div className="flex items-center justify-between py-3">
-      <div className="space-y-0.5">
+    <div className="flex items-center justify-between gap-3 py-3">
+      <div className="min-w-0 space-y-0.5">
         <Label className="text-sm font-medium">{label}</Label>
         <p className="text-xs text-muted-foreground">{description}</p>
       </div>
-      <div className="flex items-center gap-2">
-        {checked ? <Lock className="h-3 w-3 text-red-500" /> : <Unlock className="h-3 w-3 text-green-500" />}
-        <Switch checked={checked} onCheckedChange={onChange} disabled={disabled} aria-label={label} data-testid={`toggle-${label.toLowerCase().replace(/\s+/g, "-")}`} />
+      <div className="flex shrink-0 items-center gap-2">
+        <span className="text-xs text-muted-foreground">{checked ? "Paused" : "Not paused"}</span>
+        <Switch checked={checked} onCheckedChange={onChange} disabled={disabled} aria-label={label} data-testid={testId} />
       </div>
     </div>
   );
 }
 
+function LoadingLine() {
+  return <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading…</p>;
+}
+
+const checkedAt = (iso: string) => `Checked ${formatBusinessDateTime(iso)}`;
+
 // ── Main component ──────────────────────────────────────────────────────────────
 
 export default function OutboundReadiness() {
   const [confirmResume, setConfirmResume] = useState(false);
+  const [confirmRevoke, setConfirmRevoke] = useState(false);
+  const [confirmChannel, setConfirmChannel] = useState<{ name: string; patch: Partial<OutboundSettings> } | null>(null);
+  const [confirmCheck, setConfirmCheck] = useState<{ gateKey: string; note: string; statement: string } | null>(null);
   const { toast } = useToast();
   const { user } = useAuth();
   const qc = useQueryClient();
 
   // ── Queries ─────────────────────────────────────────────────────────────────
-  const { data: settings, isLoading: settingsLoading } = useQuery<OutboundSettings>({
+  const { data: settings, isLoading: settingsLoading, isError: settingsError, error: settingsProblem, refetch: refetchSettings } = useQuery<OutboundSettings>({
     queryKey: ["/api/system/outbound-settings"],
     refetchInterval: 30_000,
   });
-  const { data: gmail, isLoading: gmailLoading, refetch: refetchGmail } = useQuery<GmailOAuthStatus>({
+  const { data: gmail, isLoading: gmailLoading, error: gmailProblem, refetch: refetchGmail } = useQuery<GmailOAuthStatus>({
     queryKey: ["/api/admin/gmail-oauth/status"],
     refetchInterval: 60_000,
   });
-  const { data: coldProbe, isLoading: coldProbeLoading, refetch: refetchColdProbe } = useQuery<ColdEmailProbe>({
+  const { data: coldProbe, isLoading: coldProbeLoading, error: coldProblem, refetch: refetchColdProbe } = useQuery<ColdEmailProbe>({
     queryKey: ["/api/admin/ghl-probes/cold-email"],
     refetchInterval: 120_000,
     retry: 1,
   });
-  const { data: smsProbe, isLoading: smsProbeLoading, refetch: refetchSmsProbe } = useQuery<SmsProbe>({
+  const { data: smsProbe, isLoading: smsProbeLoading, error: smsProblem, refetch: refetchSmsProbe } = useQuery<SmsProbe>({
     queryKey: ["/api/admin/ghl-probes/sms"],
     refetchInterval: 120_000,
     retry: 1,
@@ -161,13 +162,13 @@ export default function OutboundReadiness() {
   // ── Mutations ────────────────────────────────────────────────────────────────
   const channelMutation = useMutation({
     mutationFn: (patch: Partial<OutboundSettings>) => apiRequest("PATCH", "/api/system/outbound-settings", patch),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/system/outbound-settings"] }),
-    onError: (err: any) => toast({ title: "Update failed", description: err.message, variant: "destructive" }),
+    onSuccess: () => { toast({ title: "Saved" }); qc.invalidateQueries({ queryKey: ["/api/system/outbound-settings"] }); },
+    onError: (err: any) => toast({ title: "Not changed", description: humanErrorMessage(err), variant: "destructive" }),
   });
   const revokeMutation = useMutation({
     mutationFn: () => apiRequest("DELETE", "/api/admin/gmail-oauth/revoke"),
-    onSuccess: () => { toast({ title: "Gmail access revoked" }); qc.invalidateQueries({ queryKey: ["/api/admin/gmail-oauth/status"] }); },
-    onError: (err: any) => toast({ title: "Revoke failed", description: err.message, variant: "destructive" }),
+    onSuccess: () => { toast({ title: "Gmail disconnected" }); qc.invalidateQueries({ queryKey: ["/api/admin/gmail-oauth/status"] }); },
+    onError: (err: any) => toast({ title: "Gmail not disconnected", description: humanErrorMessage(err), variant: "destructive" }),
   });
 
   // ── Gmail verify ─────────────────────────────────────────────────────────────
@@ -191,11 +192,11 @@ export default function OutboundReadiness() {
       const data: GmailAuthorizeResult = await res.json();
       if (data.authUrl) {
         window.open(data.authUrl, "_blank", "width=600,height=700");
-        toast({ title: "OAuth window opened", description: "Complete sign-in in the new window. Refresh status when done." });
+        toast({ title: "Google sign-in opened", description: "Finish in the new window, then choose Check again." });
       } else {
-        toast({ title: "OAuth error", description: (data as any).message, variant: "destructive" });
+        toast({ title: "Google sign-in did not open", description: humanErrorMessage(new Error((data as any).message)), variant: "destructive" });
       }
-    } catch (err: any) { toast({ title: "OAuth error", description: err.message, variant: "destructive" }); }
+    } catch (err: any) { toast({ title: "Google sign-in did not open", description: humanErrorMessage(err), variant: "destructive" }); }
     finally { setAuthorizing(false); }
   }
 
@@ -207,12 +208,12 @@ export default function OutboundReadiness() {
       const res = await apiRequest("POST", "/api/admin/ghl-probes/attest", { gateKey, attestationNote: note, expiresAt });
       const data = await res.json();
       if (data.ok) {
-        toast({ title: "Attestation recorded", description: `Gate: ${gateKey}` });
+        toast({ title: "Recorded", description: "Your name and the date are saved with this check." });
         refetchColdProbe(); refetchSmsProbe();
       } else {
-        toast({ title: "Attestation failed", description: data.message, variant: "destructive" });
+        toast({ title: "Not recorded", description: humanErrorMessage(new Error(data.message)), variant: "destructive" });
       }
-    } catch (err: any) { toast({ title: "Attestation error", description: err.message, variant: "destructive" }); }
+    } catch (err: any) { toast({ title: "Not recorded", description: humanErrorMessage(err), variant: "destructive" }); }
     finally { setAttesting(null); }
   }
 
@@ -222,17 +223,23 @@ export default function OutboundReadiness() {
     const connectedEmail = params.get("gmail_connected");
     const gmailError     = params.get("gmail_error");
     if (connectedEmail) {
-      toast({ title: "Gmail connected!", description: `Connected as ${decodeURIComponent(connectedEmail)}` });
+      toast({ title: "Gmail connected", description: `Connected as ${connectedEmail}` });
       refetchGmail();
       window.history.replaceState({}, "", window.location.pathname);
     } else if (gmailError) {
-      toast({ title: "Gmail OAuth failed", description: decodeURIComponent(gmailError), variant: "destructive" });
+      toast({ title: "Gmail not connected", description: "Google sign-in did not finish. Try again.", variant: "destructive" });
       window.history.replaceState({}, "", window.location.pathname);
     }
   }, []);
 
   const isChanging  = channelMutation.isPending;
   const globalPaused = settings?.outboundGlobalPaused ?? true;
+  const isAdmin = user?.role === "admin";
+  // Pausing is always safe. Turning a channel back on while outreach is live can start messages at once, so ask first.
+  const setChannel = (name: string, patch: Partial<OutboundSettings>, pause: boolean) => {
+    if (!pause && !globalPaused) setConfirmChannel({ name, patch });
+    else channelMutation.mutate(patch);
+  };
 
   // ── Gate summary values (all pulled from live API data, not front-end guesses) ─
   const encryptionOk  = gmail?.encryptionAvailable ?? null;
@@ -240,32 +247,51 @@ export default function OutboundReadiness() {
   const coldEmailOk   = coldProbe?.ok ?? null;
   const smsOk         = smsProbe?.ok ?? null;
 
+  const checks: { label: string; ok: Check; loading?: boolean; note?: string }[] = [
+    { label: "Saved passwords are encrypted", ok: encryptionOk, loading: gmailLoading, note: encryptionOk === false ? "An administrator needs to add the encryption key on the server." : undefined },
+    { label: "Gmail is connected", ok: gmailOk, loading: gmailLoading, note: gmail?.email ?? (gmail ? (gmail.secretsPresent ? "Sign-in is not finished." : "Not set up on the server.") : undefined) },
+    { label: "First-contact email address is verified", ok: coldEmailOk, loading: coldProbeLoading, note: coldProbe?.requiredSender },
+    { label: "Text number is approved by the phone carriers", ok: smsOk, loading: smsProbeLoading, note: smsProbe ? (smsProbe.smsSendingNumber ? formatPhone(smsProbe.smsSendingNumber) : smsProbe.numberAttestation ? "Confirmed by an administrator." : "No text number found.") : undefined },
+    { label: "Daily email limit is set", ok: settings ? settings.outboundDailyEmailCap > 0 : null, loading: settingsLoading, note: settings ? `${settings.outboundDailyEmailCap} a day` : undefined },
+    { label: "GoHighLevel updates are signed", ok: null },
+    { label: "Mailing address is in email footers", ok: null },
+    { label: "Unsubscribe links are signed", ok: null },
+  ];
+  const failing = checks.filter((check) => check.ok === false);
+  const pauseReason = settings?.outboundGlobalPausedReason;
+
   return (
-    <div className="flex-1 overflow-y-auto p-6 space-y-6">
+    <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-6">
       <PageHeader
         title="Outbound Launch Readiness"
-        subtitle="Outreach stays paused until every check below passes."
+        subtitle="What must be true before outreach is switched back on."
       />
 
-      {/* ── Global status banner ── */}
-      <div className={`flex flex-wrap items-center gap-3 rounded-lg border px-4 py-3 ${globalPaused ? "bg-yellow-50 border-yellow-300 text-yellow-800" : "bg-red-50 border-red-300 text-red-800"}`}>
-        <Shield className="h-5 w-5 shrink-0" />
+      {settingsError && (
+        <ReadProblem error={settingsProblem} subject="The outreach settings" onRetry={() => void refetchSettings()} testId="outbound-settings-problem">
+          <p className="mt-1">Until it loads, treat outreach as paused.</p>
+        </ReadProblem>
+      )}
+
+      <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-card px-4 py-3">
+        <Shield className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
         <div className="min-w-0 flex-1 basis-[calc(100%-3rem)] sm:basis-0">
-          <p className="font-semibold text-sm">
-            {globalPaused ? "Outreach is paused. No sequence will send." : "Outreach is live. Active sequences can send."}
+          <p className="text-sm font-semibold">
+            {!settings ? "Outreach status is not known" : globalPaused ? "Outreach is paused. No sequence will send." : "Outreach is live. Active sequences can send."}
           </p>
-          {settings?.outboundGlobalPausedReason && (
-            <p className="text-xs mt-0.5">{settings.outboundGlobalPausedReason}</p>
-          )}
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {settings && failing.length > 0 ? `${plural(failing.length, "check")} below ${failing.length === 1 ? "has" : "have"} not passed. ` : ""}
+            {isAdmin ? "" : "Only an administrator can change this."}
+          </p>
         </div>
         <Button
           size="sm"
-          variant={globalPaused ? "default" : "destructive"}
-          disabled={isChanging || settingsLoading}
+          variant={globalPaused ? "outline" : "destructive"}
+          disabled={!isAdmin || isChanging || !settings}
           data-testid="btn-toggle-global-pause"
           onClick={() => globalPaused ? setConfirmResume(true) : channelMutation.mutate({ outboundGlobalPaused: true })}
         >
-          {isChanging ? <Loader2 className="h-3 w-3 animate-spin" /> : globalPaused ? <Unlock className="h-3 w-3 mr-1" /> : <Lock className="h-3 w-3 mr-1" />}
+          {isChanging ? <Loader2 className="h-3 w-3 animate-spin" /> : globalPaused ? <Unlock className="mr-1 h-3 w-3" /> : <Lock className="mr-1 h-3 w-3" />}
           {globalPaused ? "Resume outreach" : "Pause all outreach"}
         </Button>
       </div>
@@ -275,419 +301,262 @@ export default function OutboundReadiness() {
             <AlertDialogTitle>Resume outreach?</AlertDialogTitle>
             <AlertDialogDescription>Active sequences can start emailing and texting real contacts as soon as you resume. Channels paused below stay paused.</AlertDialogDescription>
           </AlertDialogHeader>
+          {failing.length > 0 && (
+            <div className="rounded-md border border-destructive/40 p-3 text-sm" data-testid="list-resume-failing-checks">
+              <p className="font-medium">These checks have not passed:</p>
+              <ul className="mt-1 list-disc pl-5">{failing.map((check) => <li key={check.label}>{check.label}</li>)}</ul>
+            </div>
+          )}
           <AlertDialogFooter>
             <AlertDialogCancel className="min-h-11">Keep paused</AlertDialogCancel>
             <AlertDialogAction className="min-h-11" data-testid="btn-confirm-resume" onClick={() => channelMutation.mutate({ outboundGlobalPaused: false })}>Resume outreach</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      <ConfirmDialog
+        open={!!confirmChannel}
+        title={`Turn ${confirmChannel?.name ?? "this"} back on?`}
+        description="Outreach is live, so messages can start going to real people straight away."
+        confirmLabel="Turn on"
+        busy={isChanging}
+        onConfirm={() => { if (confirmChannel) channelMutation.mutate(confirmChannel.patch); setConfirmChannel(null); }}
+        onClose={() => setConfirmChannel(null)}
+        testId="dialog-channel-on"
+      />
+      <ConfirmDialog
+        open={!!confirmCheck}
+        title="Record that you checked this?"
+        description={confirmCheck?.statement ?? ""}
+        confirmLabel="Record it"
+        busy={attesting !== null}
+        onConfirm={() => { if (confirmCheck) void recordAttestation(confirmCheck.gateKey, confirmCheck.note); setConfirmCheck(null); }}
+        onClose={() => setConfirmCheck(null)}
+        testId="dialog-record-check"
+      />
+      <ConfirmDialog
+        open={confirmRevoke}
+        title="Disconnect Gmail?"
+        description="Department email such as onboarding and accounts stops until someone connects Gmail again."
+        confirmLabel="Disconnect Gmail"
+        destructive
+        busy={revokeMutation.isPending}
+        onConfirm={() => revokeMutation.mutate(undefined, { onSettled: () => setConfirmRevoke(false) })}
+        onClose={() => setConfirmRevoke(false)}
+        testId="dialog-disconnect-gmail"
+      />
 
-      {/* ── Launch Gate Checklist ── */}
       <Card>
-        <CardHeader>
-          <CardTitle className="text-base flex items-center gap-2"><Shield className="h-4 w-4" /> Checks before launch</CardTitle>
-          <CardDescription>
-            Every check must pass before you resume outreach. Checks marked as not read here are confirmed on the server.
-          </CardDescription>
+        <CardHeader className="pb-2">
+          <CardTitle className="text-base">Checks before launch</CardTitle>
+          <CardDescription>The last three cannot be checked on this page. Ask an administrator to confirm them on the server.</CardDescription>
         </CardHeader>
         <CardContent className="divide-y">
-          <GateRow label="Outreach is paused" ok={globalPaused} />
-          <GateRow label="Saved passwords are encrypted" ok={encryptionOk} loading={gmailLoading}
-            note={gmail?.encryptionDetail ?? "CREDENTIAL_ENCRYPTION_KEY"} />
-          <GateRow label="Gmail is connected" ok={gmailOk} loading={gmailLoading}
-            note={gmail?.email ?? (gmail?.secretsPresent ? "Sign-in not finished" : "Not set up on the server")} />
-          <GateRow label="Cold email domain and sender verified" ok={coldEmailOk} loading={coldProbeLoading}
-            note={coldProbe ? `${coldProbe.detectedDomain ?? "(via attestation)"} — ${coldProbe.method}` : undefined} />
-          <GateRow label="Text number approved by carriers" ok={smsOk} loading={smsProbeLoading}
-            note={smsProbe ? (smsProbe.smsSendingNumber ?? (smsProbe.numberAttestation ? "via attestation" : "not verified")) : undefined} />
-          <GateRow label="GoHighLevel messages are signed" ok={null} note="Not read here" />
-          <GateRow label="Mailing address for email footers" ok={null} note="Not read here" />
-          <GateRow label="Unsubscribe links are signed" ok={null} note="Not read here" />
-          <GateRow label="Daily email cap configured" ok={(settings?.outboundDailyEmailCap ?? 0) > 0}
-            note={`${settings?.outboundDailyEmailCap ?? "?"}/day`} />
+          {checks.map((check) => <GateRow key={check.label} {...check} />)}
         </CardContent>
       </Card>
 
-      {/* ── Website email follow-up lane (narrow, default closed) ── */}
-      <WebsiteEmailLaneCard canControl={user?.role === "admin"} />
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-
-        {/* ── Per-channel pause controls ── */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card>
-          <CardHeader>
-            <CardTitle className="text-base flex items-center gap-2"><Activity className="h-4 w-4" /> Channels</CardTitle>
-            <CardDescription>Pause one channel without pausing the rest.</CardDescription>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base">Pause one kind of message</CardTitle>
+            <CardDescription>{globalPaused ? "Everything is paused above, so these change nothing until outreach is resumed." : "The rest keep sending."}</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-1">
+          <CardContent>
             {settingsLoading ? (
-              <div className="flex items-center gap-2 py-4 text-muted-foreground text-sm"><Loader2 className="h-4 w-4 animate-spin" /> Loading…</div>
+              <LoadingLine />
+            ) : !settings ? (
+              <p className="text-sm text-muted-foreground">Not loaded, so nothing can be changed here.</p>
             ) : (
-              <>
-                <ChannelToggle label="All Email" description="Pauses every outgoing email, including department mail."
-                  checked={settings?.emailChannelPaused ?? true}
-                  onChange={(v) => channelMutation.mutate({ emailChannelPaused: v })} disabled={isChanging} />
-                <Separator />
-                <ChannelToggle label="Cold Email Only" description="Pauses first-contact email from Scott@mail.libertybancard.com."
-                  checked={settings?.coldEmailChannelPaused ?? true}
-                  onChange={(v) => channelMutation.mutate({ coldEmailChannelPaused: v })} disabled={isChanging} />
-                <Separator />
-                <ChannelToggle label="SMS" description="Pauses every text sent by a sequence."
-                  checked={settings?.smsChannelPaused ?? true}
-                  onChange={(v) => channelMutation.mutate({ smsChannelPaused: v })} disabled={isChanging} />
-                <Separator />
-                <div className="pt-2 flex items-center justify-between text-xs text-muted-foreground">
-                  <span>Cold email today</span>
-                  <span className="font-mono font-medium">{settings?.coldEmailSendsToday ?? 0} / {settings?.outboundDailyEmailCap ?? "?"} cap</span>
-                </div>
-              </>
+              <div className="divide-y">
+                <ChannelToggle label="Pause all email" description="Every outgoing email, including department email."
+                  checked={settings.emailChannelPaused} testId="toggle-all-email"
+                  onChange={(v) => setChannel("all email", { emailChannelPaused: v }, v)} disabled={!isAdmin || isChanging} />
+                <ChannelToggle label="Pause first-contact email" description="Email to people who have not heard from us before."
+                  checked={settings.coldEmailChannelPaused} testId="toggle-cold-email-only"
+                  onChange={(v) => setChannel("first-contact email", { coldEmailChannelPaused: v }, v)} disabled={!isAdmin || isChanging} />
+                <ChannelToggle label="Pause texts" description="Every text sent by a sequence."
+                  checked={settings.smsChannelPaused} testId="toggle-sms"
+                  onChange={(v) => setChannel("texts", { smsChannelPaused: v }, v)} disabled={!isAdmin || isChanging} />
+                <p className="flex items-center justify-between pt-3 text-sm">
+                  <span className="text-muted-foreground">First-contact emails sent today</span>
+                  <span className="font-medium">{settings.coldEmailSendsToday} of {settings.outboundDailyEmailCap}</span>
+                </p>
+              </div>
             )}
           </CardContent>
         </Card>
 
-        {/* ── Gmail OAuth ── */}
         <Card>
-          <CardHeader>
-            <CardTitle className="text-base flex items-center gap-2"><Mail className="h-4 w-4" /> Gmail OAuth — Department Email</CardTitle>
-            <CardDescription>
-              Required for non-cold sequences (onboarding@, accounts@, security@, etc.).
-              <strong className="text-red-600"> If Gmail is unavailable, non-cold sequences are BLOCKED — not rerouted to GHL.</strong>
-            </CardDescription>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base">Gmail</CardTitle>
+            <CardDescription>Used for department email, such as onboarding and accounts. Without it, that email does not go out.</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
-            {gmailLoading ? (
-              <div className="flex items-center gap-2 text-muted-foreground text-sm"><Loader2 className="h-4 w-4 animate-spin" /> Loading…</div>
+          <CardContent className="space-y-3">
+            {gmailLoading ? <LoadingLine /> : !gmail ? (
+              <ReadProblem error={gmailProblem} subject="The Gmail connection" onRetry={() => void refetchGmail()} testId="gmail-status-problem" />
             ) : (
               <>
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between text-sm">
-                    <span className="text-muted-foreground flex items-center gap-1"><Key className="h-3 w-3" /> Encryption key (CREDENTIAL_ENCRYPTION_KEY)</span>
-                    <GateBadge ok={gmail?.encryptionAvailable ?? false} />
-                  </div>
-                  {gmail?.encryptionDetail && (
-                    <p className="text-xs text-muted-foreground pl-4">{gmail.encryptionDetail}</p>
-                  )}
-                  <div className="flex items-center justify-between text-sm">
-                    <span className="text-muted-foreground">OAuth secrets (CLIENT_ID + SECRET)</span>
-                    <GateBadge ok={gmail?.secretsPresent ?? false} />
-                  </div>
-                  <div className="flex items-center justify-between text-sm">
-                    <span className="text-muted-foreground">OAuth token stored (encrypted at rest)</span>
-                    <GateBadge ok={gmail?.connected ?? false} />
-                  </div>
-                  {gmail?.email && (
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="text-muted-foreground">Connected account</span>
-                      <span className="font-mono text-xs">{gmail.email}</span>
-                    </div>
-                  )}
-                  {gmail?.acceptedAliases && gmail.acceptedAliases.length > 0 && (
-                    <div className="flex items-start justify-between text-sm gap-2">
-                      <span className="text-muted-foreground shrink-0">Accepted Send-As aliases</span>
-                      <span className="text-xs text-right">{gmail.acceptedAliases.join(", ")}</span>
-                    </div>
-                  )}
-                  {gmail?.connectedAt && (
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="text-muted-foreground">Connected at</span>
-                      <span className="text-xs">{new Date(gmail.connectedAt).toLocaleString()}</span>
-                    </div>
-                  )}
+                <div className="divide-y">
+                  <GateRow label="Saved passwords are encrypted" ok={gmail.encryptionAvailable} />
+                  <GateRow label="Google sign-in is set up on the server" ok={gmail.secretsPresent} />
+                  <GateRow label="Account is connected" ok={gmail.connected} note={gmail.email ? `${gmail.email}${gmail.connectedAt ? `, since ${formatBusinessDate(gmail.connectedAt)}` : ""}` : undefined} />
                 </div>
-
-                {!gmail?.encryptionAvailable && (
-                  <div className="rounded-md bg-red-50 border border-red-200 p-3 text-xs text-red-800 space-y-1">
-                    <p className="font-medium">Encryption key required</p>
-                    <p>Generate: <code className="bg-white px-1 rounded">openssl rand -hex 32</code></p>
-                    <p>Add as <code className="bg-white px-1 rounded">CREDENTIAL_ENCRYPTION_KEY</code> in Replit Secrets, then restart the workflow.</p>
-                  </div>
+                {gmail.acceptedAliases?.length > 0 && (
+                  <p className="text-sm"><span className="text-muted-foreground">Can also send as: </span>{gmail.acceptedAliases.join(", ")}</p>
                 )}
-
-                {gmail?.encryptionAvailable && !gmail?.secretsPresent && (
-                  <div className="rounded-md bg-muted p-3 text-xs text-muted-foreground space-y-1">
-                    <p className="font-medium">Setup required:</p>
-                    <p>1. Create OAuth 2.0 credentials in Google Cloud Console</p>
-                    <p>2. Add <code className="bg-background px-1 rounded">GOOGLE_CLIENT_ID</code> and <code className="bg-background px-1 rounded">GOOGLE_CLIENT_SECRET</code> to Replit Secrets</p>
-                    <p>3. Restart the workflow, then click Connect Gmail</p>
-                  </div>
+                {(!gmail.encryptionAvailable || !gmail.secretsPresent) && (
+                  <p className="text-sm text-muted-foreground" data-testid="text-gmail-next-step">
+                    Gmail cannot be connected yet. An administrator first {gmail.encryptionAvailable ? "sets up Google sign-in" : "adds the encryption key"} on the server.
+                  </p>
                 )}
-
                 {gmailVerifyResult && (
-                  <div className={`rounded-md px-3 py-2 text-xs ${gmailVerifyResult.success ? "bg-green-50 text-green-800 border border-green-200" : "bg-red-50 text-red-800 border border-red-200"}`}>
-                    {gmailVerifyResult.success ? `✓ Live — ${gmailVerifyResult.email}` : `✗ ${gmailVerifyResult.error}`}
-                  </div>
+                  <p role="status" className={`rounded-md border px-3 py-2 text-sm ${gmailVerifyResult.success ? "" : "border-destructive/40"}`}>
+                    {gmailVerifyResult.success ? `Working. Connected as ${gmailVerifyResult.email}.` : "Gmail did not answer. Reconnect it and test again."}
+                  </p>
                 )}
-
                 <div className="flex flex-wrap gap-2">
-                  {gmail?.encryptionAvailable && gmail?.secretsPresent && !gmail?.connected && (
+                  {gmail.encryptionAvailable && gmail.secretsPresent && !gmail.connected && (
                     <Button size="sm" onClick={startGmailOAuth} disabled={authorizing} data-testid="btn-connect-gmail">
-                      {authorizing ? <Loader2 className="h-3 w-3 mr-1 animate-spin" /> : <ExternalLink className="h-3 w-3 mr-1" />}
+                      {authorizing ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <ExternalLink className="mr-1 h-3 w-3" />}
                       Connect Gmail
                     </Button>
                   )}
-                  {gmail?.connected && (
+                  {gmail.connected && (
                     <>
                       <Button size="sm" variant="outline" onClick={verifyGmail} disabled={verifying} data-testid="btn-verify-gmail">
-                        {verifying ? <Loader2 className="h-3 w-3 mr-1 animate-spin" /> : <CheckCircle2 className="h-3 w-3 mr-1" />}
-                        Verify Connection
+                        {verifying ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <CheckCircle2 className="mr-1 h-3 w-3" />}
+                        Test the connection
                       </Button>
-                      <Button size="sm" variant="ghost" onClick={startGmailOAuth} disabled={authorizing} data-testid="btn-reconnect-gmail">
-                        <RefreshCw className="h-3 w-3 mr-1" /> Reconnect
-                      </Button>
-                      <Button size="sm" variant="ghost" className="text-red-600 hover:text-red-700"
-                        onClick={() => { if (confirm("Revoke Gmail access?")) revokeMutation.mutate(); }}
-                        disabled={revokeMutation.isPending} data-testid="btn-revoke-gmail">
-                        {revokeMutation.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : "Revoke"}
-                      </Button>
+                      <Button size="sm" variant="ghost" onClick={startGmailOAuth} disabled={authorizing} data-testid="btn-reconnect-gmail">Reconnect</Button>
+                      <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setConfirmRevoke(true)}
+                        disabled={revokeMutation.isPending} data-testid="btn-revoke-gmail">Disconnect</Button>
                     </>
                   )}
-                  <Button size="sm" variant="ghost" onClick={() => refetchGmail()} aria-label="Refresh Gmail status" data-testid="btn-refresh-gmail-status">
-                    <RefreshCw className="h-3 w-3" />
+                  <Button size="sm" variant="ghost" onClick={() => refetchGmail()} data-testid="btn-refresh-gmail-status">
+                    <RefreshCw className="mr-1 h-3 w-3" /> Check again
                   </Button>
                 </div>
+                <TechnicalDetails testId="details-gmail" label="Technical details" text={[
+                  gmail.encryptionDetail,
+                  !gmail.encryptionAvailable ? "Generate a key with: openssl rand -hex 32. Save it as CREDENTIAL_ENCRYPTION_KEY and restart the server." : "",
+                  !gmail.secretsPresent ? "Create OAuth 2.0 credentials in Google Cloud Console, save GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, and restart the server." : "",
+                  gmailVerifyResult?.error ?? "",
+                ].filter(Boolean).join("\n")} />
               </>
             )}
           </CardContent>
         </Card>
 
-        {/* ── GHL Cold Email Probe ── */}
         <Card>
-          <CardHeader>
-            <CardTitle className="text-base flex items-center gap-2">
-              <MessageSquare className="h-4 w-4 text-blue-600" /> GHL Cold Email Channel
-              <Badge variant="outline" className="text-xs ml-auto">
-                {coldProbeLoading ? "Probing…" : coldProbe?.method ?? "not probed"}
-              </Badge>
-            </CardTitle>
-            <CardDescription>
-              Live probe of GHL email settings for the cold-outreach domain and sender address.
-              If the API cannot confirm, record an admin attestation after verifying manually in GHL Settings.
-            </CardDescription>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base">First-contact email address</CardTitle>
+            <CardDescription>The website and address that email to new leads comes from, checked with GoHighLevel.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
-            {coldProbeLoading ? (
-              <div className="flex items-center gap-2 text-muted-foreground text-sm"><Loader2 className="h-4 w-4 animate-spin" /> Probing GHL…</div>
-            ) : coldProbe ? (
-              <>
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between text-sm">
-                    <span className="text-muted-foreground">GHL API reachable</span>
-                    <GateBadge ok={coldProbe.apiReachable} />
-                  </div>
-                  <div className="flex items-center justify-between text-sm">
-                    <span className="text-muted-foreground">Sending domain ({coldProbe.requiredDomain})</span>
-                    <GateBadge ok={coldProbe.domainVerified} />
-                  </div>
-                  {coldProbe.detectedDomain && (
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="text-muted-foreground pl-4">Detected domain</span>
-                      <code className="text-xs font-mono">{coldProbe.detectedDomain}</code>
-                    </div>
-                  )}
-                  <div className="flex items-center justify-between text-sm">
-                    <span className="text-muted-foreground">Sending address ({coldProbe.requiredSender})</span>
-                    <GateBadge ok={coldProbe.senderVerified} />
-                  </div>
-                  {coldProbe.attestation && (
-                    <div className="rounded-md bg-blue-50 border border-blue-200 px-3 py-2 text-xs text-blue-800">
-                      ✓ Attested by {coldProbe.attestation.attestedBy} on{" "}
-                      {new Date(coldProbe.attestation.attestedAt).toLocaleDateString()}
-                      {coldProbe.attestation.attestationNote && ` — "${coldProbe.attestation.attestationNote}"`}
-                    </div>
-                  )}
-                  <p className="text-xs text-muted-foreground">
-                    Last probed: {new Date(coldProbe.probeTimestamp).toLocaleTimeString()}
-                  </p>
-                </div>
-                {!coldProbe.ok && (
-                  <Button size="sm" variant="outline" className="w-full" disabled={attesting === "cold_email_verified"}
-                    onClick={() => recordAttestation(
-                      "cold_email_verified",
-                      `Domain ${coldProbe.requiredDomain} and sender ${coldProbe.requiredSender} manually verified in GHL Settings → Email`
-                    )}
-                    data-testid="btn-attest-cold-email">
-                    {attesting === "cold_email_verified" ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : null}
-                    Record Admin Attestation (I verified in GHL Settings)
-                  </Button>
-                )}
-                <Button size="sm" variant="ghost" onClick={() => refetchColdProbe()} data-testid="btn-refresh-cold-probe">
-                  <RefreshCw className="h-3 w-3 mr-1" /> Re-probe
-                </Button>
-              </>
+            {coldProbeLoading ? <LoadingLine /> : !coldProbe ? (
+              <ReadProblem error={coldProblem} subject="The email address check" onRetry={() => void refetchColdProbe()} testId="cold-probe-problem" />
             ) : (
-              <p className="text-sm text-muted-foreground">Probe not available</p>
+              <>
+                <div className="divide-y">
+                  <GateRow label="GoHighLevel answered" ok={coldProbe.apiReachable} note={checkedAt(coldProbe.probeTimestamp)} />
+                  <GateRow label="Website is verified" ok={coldProbe.domainVerified} note={coldProbe.requiredDomain} />
+                  <GateRow label="Address is verified" ok={coldProbe.senderVerified} note={coldProbe.requiredSender} />
+                </div>
+                {coldProbe.attestation && (
+                  <p className="text-sm text-muted-foreground">Confirmed by {coldProbe.attestation.attestedBy} on {formatBusinessDate(coldProbe.attestation.attestedAt)}.</p>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  {!coldProbe.ok && isAdmin && (
+                    <Button size="sm" variant="outline" disabled={attesting !== null}
+                      onClick={() => setConfirmCheck({
+                        gateKey: "cold_email_verified",
+                        note: `Domain ${coldProbe.requiredDomain} and sender ${coldProbe.requiredSender} manually verified in GHL Settings → Email`,
+                        statement: `Only do this if you opened the email settings in GoHighLevel and saw that ${coldProbe.requiredSender} is verified. Your name and today's date are saved, and this check will pass.`,
+                      })}
+                      data-testid="btn-attest-cold-email">
+                      I checked this in GoHighLevel
+                    </Button>
+                  )}
+                  <Button size="sm" variant="ghost" onClick={() => refetchColdProbe()} data-testid="btn-refresh-cold-probe">
+                    <RefreshCw className="mr-1 h-3 w-3" /> Check again
+                  </Button>
+                </div>
+              </>
             )}
           </CardContent>
         </Card>
 
-        {/* ── GHL SMS / A2P Probe ── */}
         <Card>
-          <CardHeader>
-            <CardTitle className="text-base flex items-center gap-2">
-              <Phone className="h-4 w-4 text-green-600" /> GHL SMS & A2P 10DLC
-              <Badge variant="outline" className="text-xs ml-auto">
-                {smsProbeLoading ? "Probing…" : smsProbe?.method ?? "not probed"}
-              </Badge>
-            </CardTitle>
-            <CardDescription>
-              Live probe of GHL phone numbers. A2P 10DLC approval status cannot be read via API —
-              admin must attest after confirming campaign approval in GHL Settings → Phone Numbers.
-            </CardDescription>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base">Text messages</CardTitle>
+            <CardDescription>Phone carriers must approve business texting before any text is sent. GoHighLevel cannot tell us that, so an administrator confirms it.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
-            {smsProbeLoading ? (
-              <div className="flex items-center gap-2 text-muted-foreground text-sm"><Loader2 className="h-4 w-4 animate-spin" /> Probing GHL…</div>
-            ) : smsProbe ? (
+            {smsProbeLoading ? <LoadingLine /> : !smsProbe ? (
+              <ReadProblem error={smsProblem} subject="The text message check" onRetry={() => void refetchSmsProbe()} testId="sms-probe-problem" />
+            ) : (
               <>
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between text-sm">
-                    <span className="text-muted-foreground">GHL API reachable</span>
-                    <GateBadge ok={smsProbe.apiReachable} />
-                  </div>
-                  <div className="flex items-center justify-between text-sm">
-                    <span className="text-muted-foreground">SMS-capable number</span>
-                    <GateBadge ok={smsProbe.smsCapable || !!smsProbe.numberAttestation} />
-                  </div>
-                  {smsProbe.smsSendingNumber && (
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="text-muted-foreground pl-4">Sending number</span>
-                      <code className="text-xs font-mono">{smsProbe.smsSendingNumber}</code>
-                    </div>
-                  )}
-                  <div className="flex items-center justify-between text-sm">
-                    <span className="text-muted-foreground">A2P 10DLC campaign approved</span>
-                    <GateBadge ok={smsProbe.a2pApprovalAttested} />
-                  </div>
-                  {smsProbe.a2pAttestation && (
-                    <div className="rounded-md bg-blue-50 border border-blue-200 px-3 py-2 text-xs text-blue-800">
-                      ✓ A2P attested by {smsProbe.a2pAttestation.attestedBy} on{" "}
-                      {new Date(smsProbe.a2pAttestation.attestedAt).toLocaleDateString()}
-                    </div>
-                  )}
-                  {!smsProbe.a2pApprovalAttested && (
-                    <div className="rounded-md bg-yellow-50 border border-yellow-200 px-3 py-2 text-xs text-yellow-800">
-                      A2P approval cannot be read via GHL API. After confirming approval in GHL Settings → Phone Numbers → 10DLC Brands & Campaigns, click the button below.
-                    </div>
-                  )}
-                  {!smsProbe.smsCapable && smsProbe.probeError && (
-                    <p className="text-xs text-muted-foreground">{smsProbe.probeError}</p>
-                  )}
-                  <p className="text-xs text-muted-foreground">{smsProbe.consentNote}</p>
+                <div className="divide-y">
+                  <GateRow label="GoHighLevel answered" ok={smsProbe.apiReachable} />
+                  <GateRow label="There is a number that can text" ok={smsProbe.smsCapable || !!smsProbe.numberAttestation} note={smsProbe.smsSendingNumber ? formatPhone(smsProbe.smsSendingNumber) : undefined} />
+                  <GateRow label="Carriers approved our texting" ok={smsProbe.a2pApprovalAttested} />
                 </div>
-                {!smsProbe.a2pApprovalAttested && (
-                  <Button size="sm" variant="outline" className="w-full" disabled={attesting === "ghl_sms_a2p_approved"}
-                    onClick={() => recordAttestation(
-                      "ghl_sms_a2p_approved",
-                      "A2P 10DLC campaign approval manually verified in GHL Settings → Phone Numbers → Campaigns"
-                    )}
-                    data-testid="btn-attest-a2p">
-                    {attesting === "ghl_sms_a2p_approved" ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : null}
-                    I verified A2P 10DLC approval in GHL
-                  </Button>
+                {smsProbe.a2pAttestation && (
+                  <p className="text-sm text-muted-foreground">Confirmed by {smsProbe.a2pAttestation.attestedBy} on {formatBusinessDate(smsProbe.a2pAttestation.attestedAt)}.</p>
                 )}
-                <Button size="sm" variant="ghost" onClick={() => refetchSmsProbe()} data-testid="btn-refresh-sms-probe">
-                  <RefreshCw className="h-3 w-3 mr-1" /> Re-probe
-                </Button>
+                <p className="text-sm text-muted-foreground">Even then, a text only goes to someone who agreed in writing to get them.</p>
+                <div className="flex flex-wrap gap-2">
+                  {!smsProbe.a2pApprovalAttested && isAdmin && (
+                    <Button size="sm" variant="outline" disabled={attesting !== null}
+                      onClick={() => setConfirmCheck({
+                        gateKey: "ghl_sms_a2p_approved",
+                        note: "A2P 10DLC campaign approval manually verified in GHL Settings → Phone Numbers → Campaigns",
+                        statement: "Only do this if you opened the phone number settings in GoHighLevel and saw that the texting registration is approved. Your name and today's date are saved, and this check will pass.",
+                      })}
+                      data-testid="btn-attest-a2p">
+                      I checked this in GoHighLevel
+                    </Button>
+                  )}
+                  <Button size="sm" variant="ghost" onClick={() => refetchSmsProbe()} data-testid="btn-refresh-sms-probe">
+                    <RefreshCw className="mr-1 h-3 w-3" /> Check again
+                  </Button>
+                </div>
+                <TechnicalDetails testId="details-sms-probe" label="Technical details" text={smsProbe.probeError} />
               </>
-            ) : (
-              <p className="text-sm text-muted-foreground">Probe not available</p>
             )}
           </CardContent>
         </Card>
-
-        {/* ── ZeroBounce Usage ── */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base flex items-center gap-2">
-              <Activity className="h-4 w-4 text-violet-600" /> ZeroBounce Usage
-            </CardTitle>
-            <CardDescription>Daily email validation usage reported by the application.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {zbUsageLoading ? (
-              <div className="flex items-center gap-2 text-muted-foreground text-sm"><Loader2 className="h-4 w-4 animate-spin" /> Loading…</div>
-            ) : zbUsage ? (
-              (
-                <div className="space-y-3">
-                  <div className="rounded-md border px-4 py-3">
-                    <span className="text-2xl font-bold font-mono">{zbUsage.usedToday.toLocaleString()}</span>
-                    <p className="text-xs text-muted-foreground mt-1">validation attempts today (UTC)</p>
-                  </div>
-                  <p className="text-xs text-muted-foreground">Reported usage only; no application-local daily ceiling is applied.</p>
-                </div>
-              )
-            ) : (
-              <p className="text-sm text-muted-foreground">Usage data unavailable.</p>
-            )}
-          </CardContent>
-        </Card>
-
-        {/* ── Send Architecture Reference ── */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base flex items-center gap-2"><Zap className="h-4 w-4" /> Send Architecture</CardTitle>
-            <CardDescription>Channel selection rules for each sequence type.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-3 text-sm">
-              <div className="rounded-md border p-3 space-y-1">
-                <div className="flex items-center gap-2 font-medium"><MessageSquare className="h-3.5 w-3.5 text-blue-600" /> Cold Email</div>
-                <p className="text-xs text-muted-foreground">From: Scott@mail.libertybancard.com</p>
-                <div className="flex items-center gap-1 text-xs text-muted-foreground"><ChevronRight className="h-3 w-3" /><span>SFP and contact campaigns: SMTP with compliance headers</span></div>
-                <div className="flex items-center gap-1 text-xs text-muted-foreground"><ChevronRight className="h-3 w-3" /><span>Website requested follow-up: separate Gmail OAuth lane; GHL handoffs are feature-specific</span></div>
-              </div>
-              <div className="rounded-md border border-red-100 bg-red-50/30 p-3 space-y-1">
-                <div className="flex items-center gap-2 font-medium"><Mail className="h-3.5 w-3.5 text-purple-600" /> Department / Transactional Email</div>
-                <p className="text-xs text-muted-foreground">From: accounts@, onboarding@, security@, etc.</p>
-                <div className="flex items-center gap-1 text-xs text-muted-foreground"><ChevronRight className="h-3 w-3" /><span>Gmail OAuth only (required)</span></div>
-                <div className="flex items-center gap-1 text-xs font-medium text-red-700"><XCircle className="h-3 w-3" /><span>NOT rerouted to GHL if Gmail unavailable — send is BLOCKED</span></div>
-              </div>
-              <div className="rounded-md border p-3 space-y-1">
-                <div className="flex items-center gap-2 font-medium"><MessageSquare className="h-3.5 w-3.5 text-green-600" /> SMS</div>
-                <p className="text-xs text-muted-foreground">Via GHL Conversations API</p>
-                <div className="flex items-center gap-1 text-xs text-muted-foreground"><ChevronRight className="h-3 w-3" /><span>Requires GHL token + SMS-capable number + A2P approval</span></div>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* ── Idempotency & Webhook Security ── */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base flex items-center gap-2"><Globe className="h-4 w-4" /> Idempotency & Webhook Security</CardTitle>
-            <CardDescription>Send dedup, webhook verification, and replay protection.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-3 text-sm">
-              <div className="grid grid-cols-2 gap-3">
-                <div className="rounded-md border p-3 text-center">
-                  <p className="text-xs text-muted-foreground mb-1">Duplicate-send key format</p>
-                  <code className="text-xs font-mono text-purple-700 bg-purple-50 px-2 py-1 rounded">seq-{"{enrollId}"}-s{"{stepOrder}"}</code>
-                </div>
-                <div className="rounded-md border p-3 text-center">
-                  <p className="text-xs text-muted-foreground mb-1">Webhook signing</p>
-                  <code className="text-xs font-mono text-blue-700 bg-blue-50 px-2 py-1 rounded">Ed25519 (primary) / HMAC-SHA256 (legacy)</code>
-                </div>
-              </div>
-              <div className="text-xs text-muted-foreground space-y-1">
-                <p className="flex items-start gap-1"><CheckCircle2 className="h-3 w-3 text-green-500 mt-0.5 shrink-0" /> Step already sent → skip re-send, advance enrollment</p>
-                <p className="flex items-start gap-1"><CheckCircle2 className="h-3 w-3 text-green-500 mt-0.5 shrink-0" /> GHL retries same payload → 200 immediately (dedup by SHA-256 hash)</p>
-                <p className="flex items-start gap-1"><CheckCircle2 className="h-3 w-3 text-green-500 mt-0.5 shrink-0" /> Webhook verified before dedup: Ed25519 public-key (current) or HMAC-SHA256 (legacy fallback)</p>
-                <p className="flex items-start gap-1"><CheckCircle2 className="h-3 w-3 text-green-500 mt-0.5 shrink-0" /> Replay protection: events &gt; 5 min old rejected (dateAdded / x-ghl-timestamp)</p>
-                <p className="flex items-start gap-1"><CheckCircle2 className="h-3 w-3 text-green-500 mt-0.5 shrink-0" /> Set <code className="font-mono">GHL_WEBHOOK_SIGNATURE_PUBLIC_KEY</code> (Ed25519 PEM from GHL Marketplace portal) for current standard</p>
-              </div>
-              <Separator />
-              <div className="text-xs text-muted-foreground">
-                <p className="font-medium mb-1">Required DB tables</p>
-                <p><code className="font-mono">outbound_send_log</code> — migration 0076</p>
-                <p><code className="font-mono">webhook_event_log</code> — migration 0076</p>
-                <p><code className="font-mono">outbound_admin_attestations</code> — migration 0077</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
       </div>
+
+      <WebsiteEmailLaneCard canControl={isAdmin} />
+
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="text-base">How each message is sent</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <dl className="space-y-3 text-sm">
+            <div><dt className="font-medium">First-contact email</dt><dd className="text-muted-foreground">Comes from Scott&apos;s address through our mail server, with an unsubscribe link.</dd></div>
+            <div><dt className="font-medium">Department email</dt><dd className="text-muted-foreground">Comes from accounts, onboarding or security through Gmail only. If Gmail is down, it does not go out another way.</dd></div>
+            <div><dt className="font-medium">Texts</dt><dd className="text-muted-foreground">Go through GoHighLevel once the number is approved.</dd></div>
+          </dl>
+          <p className="mt-3 text-sm text-muted-foreground">
+            Email address checks used today: {zbUsage ? zbUsage.usedToday.toLocaleString("en-US") : zbUsageLoading ? "loading" : "not known"}.
+          </p>
+          <div className="mt-3">
+            <TechnicalDetails testId="details-send-safety" label="Technical details" text={[
+              pauseReason ? `Pause reason: ${pauseReason}` : "",
+              coldProbe ? `Email check method: ${coldProbe.method}` : "",
+              smsProbe ? `Text check method: ${smsProbe.method}` : "",
+              "Each sequence step has one key (seq-{enrollId}-s{stepOrder}), so a step already sent is skipped, never sent twice.",
+              "GoHighLevel webhooks are verified (Ed25519, or HMAC-SHA256 for older ones) before duplicates are dropped by SHA-256 hash. Events older than 5 minutes are rejected.",
+              "GHL_WEBHOOK_SIGNATURE_PUBLIC_KEY holds the Ed25519 key from the GoHighLevel Marketplace portal.",
+              "Tables: outbound_send_log and webhook_event_log (migration 0076), outbound_admin_attestations (migration 0077).",
+              "Email address checks are counted per UTC day; the app sets no daily ceiling on them.",
+            ].filter(Boolean).join("\n")} />
+          </div>
+        </CardContent>
+      </Card>
     </div>
   );
 }

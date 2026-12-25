@@ -1,3 +1,7 @@
+import { useAuth } from "@/hooks/use-auth";
+import { ApiRequestError, humanErrorMessage } from "@/lib/api-error";
+import { plainLabel } from "@/lib/plain-label";
+import { formatBusinessDate, plural } from "@shared/crm-format";
 import { PageTitle } from "@/components/ui/page-header";
 import { useState, useCallback, useMemo, Fragment } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -170,7 +174,7 @@ function DetailRow({ row }: { row: UnifiedRow }) {
     <div className="grid grid-cols-1 md:grid-cols-3 gap-4 p-4 text-sm" data-testid={`detail-${row.id}`}>
       <div className="space-y-3">
         <h4 className="font-semibold flex items-center gap-1.5">
-          <Building2 className="h-4 w-4" /> Company Details
+          <Building2 className="h-4 w-4" /> Company
         </h4>
         <div className="space-y-1.5 text-muted-foreground">
           <div className="flex items-start gap-2">
@@ -179,32 +183,32 @@ function DetailRow({ row }: { row: UnifiedRow }) {
           </div>
           {row.dba && (
             <div className="flex items-start gap-2">
-              <span className="font-medium text-foreground min-w-[80px]">DBA:</span>
+              <span className="font-medium text-foreground min-w-[80px]">Trades as:</span>
               <span>{row.dba}</span>
             </div>
           )}
           {row.filingNumber && (
             <div className="flex items-start gap-2">
-              <span className="font-medium text-foreground min-w-[80px]">Filing #:</span>
+              <span className="font-medium text-foreground min-w-[80px]">Filing:</span>
               <span>{row.filingNumber}</span>
             </div>
           )}
           {row.entityType && (
             <div className="flex items-start gap-2">
               <span className="font-medium text-foreground min-w-[80px]">Type:</span>
-              <span>{row.entityType}</span>
+              <span>{plainLabel(row.entityType)}</span>
             </div>
           )}
           {row.vertical && (
             <div className="flex items-start gap-2">
               <span className="font-medium text-foreground min-w-[80px]">Industry:</span>
-              <Badge variant="outline" className="text-xs">{row.vertical}</Badge>
+              <Badge variant="outline" className="text-xs">{plainLabel(row.vertical)}</Badge>
             </div>
           )}
           {row.website && (
             <div className="flex items-start gap-2">
               <span className="font-medium text-foreground min-w-[80px]">Website:</span>
-              <a href={row.website.startsWith("http") ? row.website : `https://${row.website}`} target="_blank" rel="noopener noreferrer" className="text-blue-600 dark:text-blue-400 underline truncate max-w-[200px]">{row.website}</a>
+              <a href={row.website.startsWith("http") ? row.website : `https://${row.website}`} target="_blank" rel="noopener noreferrer" className="underline truncate max-w-[200px]">{row.website}</a>
             </div>
           )}
         </div>
@@ -212,7 +216,7 @@ function DetailRow({ row }: { row: UnifiedRow }) {
 
       <div className="space-y-3">
         <h4 className="font-semibold flex items-center gap-1.5">
-          <Users className="h-4 w-4" /> Contact & Location
+          <Users className="h-4 w-4" /> Contact and location
         </h4>
         <div className="space-y-1.5 text-muted-foreground">
           {row.owner && (
@@ -256,12 +260,12 @@ function DetailRow({ row }: { row: UnifiedRow }) {
 
       <div className="space-y-3">
         <h4 className="font-semibold flex items-center gap-1.5">
-          <Brain className="h-4 w-4" /> Intelligence & Scoring
+          <Brain className="h-4 w-4" /> Score
         </h4>
         <div className="space-y-1.5 text-muted-foreground">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="font-medium text-foreground min-w-[80px]">Score:</span>
-            <Badge variant={getScoreVariant(row.score)}>{row.score}</Badge>
+            <Badge variant={getScoreVariant(row.score)}>{row.score === "raw" ? "Not scored" : plainLabel(row.score)}</Badge>
             {row.qualificationScore !== "--" && (
               <Badge variant="outline">Grade {row.qualificationScore}</Badge>
             )}
@@ -275,26 +279,26 @@ function DetailRow({ row }: { row: UnifiedRow }) {
           {row.estimatedResidual !== "--" && (
             <div className="flex items-start gap-2">
               <DollarSign className="h-3.5 w-3.5 mt-0.5 shrink-0" />
-              <span>Est. Residual: {row.estimatedResidual}</span>
+              <span>Monthly residual (estimate): {row.estimatedResidual}</span>
             </div>
           )}
           {row.estimatedAvgTicket && (
             <div className="flex items-start gap-2">
-              <span className="font-medium text-foreground min-w-[80px]">Avg Ticket:</span>
+              <span className="font-medium text-foreground min-w-[80px]">Average sale:</span>
               <span>${row.estimatedAvgTicket}</span>
             </div>
           )}
           {row.enrichedAt && (
             <div className="flex items-start gap-2">
-              <span className="font-medium text-foreground min-w-[80px]">Enriched:</span>
-              <span>{new Date(row.enrichedAt).toLocaleDateString()}</span>
+              <span className="font-medium text-foreground min-w-[80px]">Details found:</span>
+              <span>{formatBusinessDate(row.enrichedAt)}</span>
             </div>
           )}
           {(row.tags?.length ?? 0) > 0 && (
             <div className="flex items-start gap-2 flex-wrap">
               <Tag className="h-3.5 w-3.5 mt-0.5 shrink-0" />
               {row.tags.map((t, i) => (
-                <Badge key={i} variant="outline" className="text-xs">{t}</Badge>
+                <Badge key={i} variant="outline" className="text-xs">{plainLabel(t)}</Badge>
               ))}
             </div>
           )}
@@ -302,7 +306,7 @@ function DetailRow({ row }: { row: UnifiedRow }) {
         {row.aiSummary && (
           <div className="mt-2">
             <h4 className="font-semibold flex items-center gap-1.5 mb-1">
-              <FileText className="h-4 w-4" /> AI Summary
+              <FileText className="h-4 w-4" /> AI summary
             </h4>
             <p className="text-xs leading-relaxed bg-muted/50 rounded-md p-2">{row.aiSummary}</p>
           </div>
@@ -320,6 +324,8 @@ function DetailRow({ row }: { row: UnifiedRow }) {
   );
 }
 
+const leadStatus = (status: string) => (status === "pending" ? "Waiting" : status === "enriched" ? "Details found" : plainLabel(status));
+
 /** A total is only known when every part is; a missing part must not read as zero. */
 function sumKnown(...parts: Array<number | null | undefined>): number | null {
   return parts.some((part) => part == null) ? null : parts.reduce<number>((sum, part) => sum + part!, 0);
@@ -327,6 +333,9 @@ function sumKnown(...parts: Array<number | null | undefined>): number | null {
 
 export default function LeadCommandCenter() {
   const { toast } = useToast();
+  // Prospects are for administrators and managers. Everyone else still sees the state filings, so do not ask for a list the server will refuse.
+  const role = useAuth().user?.role;
+  const canUseProspects = role === "admin" || role === "manager";
   const [searchTerm, setSearchTerm] = useState("");
   const [filterScore, setFilterScore] = useState("all");
   const [filterStatus, setFilterStatus] = useState("all");
@@ -353,7 +362,7 @@ export default function LeadCommandCenter() {
     queryFn: async () => {
       const offset = (entityPage - 1) * ENTITY_PAGE_SIZE;
       const res = await fetch(`/api/sunbiz/entities?limit=${ENTITY_PAGE_SIZE}&offset=${offset}`, { credentials: "include" });
-      if (!res.ok) throw new Error(await res.text());
+      if (!res.ok) throw new ApiRequestError(res.status, await res.text());
       return res.json();
     },
   });
@@ -364,9 +373,10 @@ export default function LeadCommandCenter() {
     isError: prospectsError,
     error: prospectsErrorObj,
     refetch: refetchProspects,
-  } = useQuery<Prospect[]>({ queryKey: ["/api/prospects"] });
-  const { data: sequencesRaw = [] } = useQuery<any[]>({ queryKey: ["/api/sequences"] });
-  const { data: workflowsRaw = [] } = useQuery<any[]>({ queryKey: ["/api/workflows"] });
+  } = useQuery<Prospect[]>({ queryKey: ["/api/prospects"], enabled: canUseProspects });
+  // The menus that used these lists are retired and always disabled, so nothing is read for them.
+  const sequencesRaw: any[] = [];
+  const workflowsRaw: any[] = [];
   const { data: outreachStatus, isLoading: outreachStatusLoading } = useQuery<OutreachStatus>({ queryKey: ["/api/outreach/status"], staleTime: 60_000 });
 
   const entities = entitiesPage?.data ?? [];
@@ -434,11 +444,11 @@ export default function LeadCommandCenter() {
       const csrf = getCsrfToken();
       if (csrf) headers["X-CSRF-Token"] = csrf;
       const res = await fetch("/api/sunbiz/upload", { method: "POST", body: formData, headers, credentials: "include" });
-      if (!res.ok) throw new Error(await res.text());
+      if (!res.ok) throw new ApiRequestError(res.status, await res.text());
       return res.json();
     },
-    onSuccess: (data) => { toast({ title: "Upload Complete", description: `Imported ${data.imported} entities.` }); invalidateAll(); },
-    onError: (err: any) => { toast({ title: "Upload Failed", description: err.message, variant: "destructive" }); },
+    onSuccess: (data) => { toast({ title: "File imported", description: `${plural(Number(data.imported ?? 0), "business", "businesses")} added.` }); invalidateAll(); },
+    onError: (err: any) => { toast({ title: "File not imported", description: humanErrorMessage(err), variant: "destructive" }); },
   });
 
   const corevtUploadMutation = useMutation({
@@ -447,11 +457,11 @@ export default function LeadCommandCenter() {
       const csrf = getCsrfToken();
       if (csrf) headers["X-CSRF-Token"] = csrf;
       const res = await fetch("/api/sunbiz/upload-corevt", { method: "POST", body: formData, headers, credentials: "include" });
-      if (!res.ok) throw new Error(await res.text());
+      if (!res.ok) throw new ApiRequestError(res.status, await res.text());
       return res.json();
     },
-    onSuccess: (data) => { toast({ title: "Import Complete", description: `Imported ${data.imported} entities from state filing data.` }); invalidateAll(); },
-    onError: (err: any) => { toast({ title: "Import Failed", description: err.message, variant: "destructive" }); },
+    onSuccess: (data) => { toast({ title: "State file imported", description: `${plural(Number(data.imported ?? 0), "business", "businesses")} added.` }); invalidateAll(); },
+    onError: (err: any) => { toast({ title: "State file not imported", description: humanErrorMessage(err), variant: "destructive" }); },
   });
 
   const convertToProspectsMutation = useMutation({
@@ -459,23 +469,23 @@ export default function LeadCommandCenter() {
       const res = await apiRequest("POST", "/api/sunbiz/convert-batch", { entityIds: selectedEntities });
       return res.json();
     },
-    onSuccess: (data) => { toast({ title: "Converted", description: `${data.converted} entities pushed to prospects.` }); invalidateAll(); setSelectedIds(new Set()); },
-    onError: (err: any) => { toast({ title: "Error", description: err.message, variant: "destructive" }); },
+    onSuccess: (data) => { toast({ title: "Added to prospects", description: `${plural(Number(data.converted ?? 0), "business", "businesses")} added.` }); invalidateAll(); setSelectedIds(new Set()); },
+    onError: (err: any) => { toast({ title: "Not added", description: humanErrorMessage(err), variant: "destructive" }); },
   });
 
   const convertToContactsMutation = useMutation({
-    mutationFn: async () => {
-      const res = await apiRequest("POST", "/api/prospects/convert-batch", { prospectIds: selectedProspects });
+    mutationFn: async (prospectIds: number[]) => {
+      const res = await apiRequest("POST", "/api/prospects/convert-batch", { prospectIds });
       return res.json();
     },
     onSuccess: (data) => {
-      toast({ title: "Converted", description: `${data.converted} prospects converted to contacts.` });
+      toast({ title: "Added to contacts", description: `${plural(Number(data.converted ?? 0), "prospect")} added.` });
       invalidateAll();
       queryClient.invalidateQueries({ queryKey: ["/api/contacts"] });
       queryClient.invalidateQueries({ queryKey: ["/api/deals"] });
       setSelectedIds(new Set());
     },
-    onError: (err: any) => { toast({ title: "Error", description: err.message, variant: "destructive" }); },
+    onError: (err: any) => { toast({ title: "Not added", description: humanErrorMessage(err), variant: "destructive" }); },
   });
 
   const aiRouteMutation = useMutation({
@@ -483,8 +493,8 @@ export default function LeadCommandCenter() {
       const res = await apiRequest("POST", "/api/ai/route-prospects-bulk", { prospectIds: ids });
       return res.json();
     },
-    onSuccess: (data) => { toast({ title: "AI Routing Complete", description: `Routed ${data.routed} prospects to campaigns.` }); invalidateAll(); setSelectedIds(new Set()); },
-    onError: (err: any) => { toast({ title: "Routing Error", description: err.message, variant: "destructive" }); },
+    onSuccess: (data) => { toast({ title: "Campaigns suggested", description: `${plural(Number(data.routed ?? 0), "prospect")} matched to a campaign. Nothing was sent.` }); invalidateAll(); setSelectedIds(new Set()); },
+    onError: (err: any) => { toast({ title: "Campaigns not suggested", description: humanErrorMessage(err), variant: "destructive" }); },
   });
 
   // Direct sequence-enrollment and arbitrary workflow-run loops were retired
@@ -577,12 +587,13 @@ export default function LeadCommandCenter() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className="w-8"></TableHead>
+                <TableHead className="w-8"><span className="sr-only">Details</span></TableHead>
                 <TableHead className="w-10">
                   {showSelectAll && (
                     <Checkbox
                       checked={rows.length > 0 && rows.every((r) => selectedIds.has(r.id))}
                       onCheckedChange={() => toggleSelectAll(rows)}
+                      aria-label="Select every lead on this page"
                       data-testid="checkbox-select-all"
                     />
                   )}
@@ -594,14 +605,14 @@ export default function LeadCommandCenter() {
                 <TableHead>Score</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>Grade</TableHead>
-                <TableHead>Est. Residual</TableHead>
+                <TableHead>Monthly residual (estimate)</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {rows.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={10} className="text-center py-8 text-muted-foreground" data-testid="text-no-results">
-                    No leads found matching your criteria
+                    No lead matches. Clear a filter to see more.
                   </TableCell>
                 </TableRow>
               ) : (
@@ -616,8 +627,8 @@ export default function LeadCommandCenter() {
                         <Button
                           size="icon"
                           variant="ghost"
-                          className="h-6 w-6"
-                          aria-label="Expand row"
+                          className="h-11 w-11 lg:h-8 lg:w-8"
+                          aria-label={`${expandedRows.has(row.id) ? "Hide" : "Show"} details for ${row.name}`}
                           onClick={(e) => { e.stopPropagation(); toggleExpanded(row.id); }}
                           data-testid={`button-expand-${row.id}`}
                         >
@@ -628,12 +639,13 @@ export default function LeadCommandCenter() {
                         <Checkbox
                           checked={selectedIds.has(row.id)}
                           onCheckedChange={() => toggleSelect(row.id)}
+                          aria-label={`Select ${row.name}`}
                           data-testid={`checkbox-${row.id}`}
                         />
                       </TableCell>
                       <TableCell>
                         <Badge variant={row.source === "sunbiz" ? "outline" : "secondary"} data-testid={`badge-source-${row.id}`}>
-                          {row.source === "sunbiz" ? "Sunbiz" : "Prospect"}
+                          {row.source === "sunbiz" ? "State filing" : "Prospect"}
                         </Badge>
                       </TableCell>
                       <TableCell>
@@ -665,13 +677,13 @@ export default function LeadCommandCenter() {
                       </TableCell>
                       <TableCell>
                         <Badge variant={getScoreVariant(row.score)} data-testid={`badge-score-${row.id}`}>
-                          {row.score}
+                          {row.score === "raw" ? "Not scored" : plainLabel(row.score)}
                         </Badge>
                       </TableCell>
                       <TableCell>
                         <div className="flex items-center gap-1.5">
                           {getStatusIcon(row.enrichmentStatus)}
-                          <span className="text-xs capitalize">{row.enrichmentStatus}</span>
+                          <span className="text-xs">{leadStatus(row.enrichmentStatus)}</span>
                         </div>
                       </TableCell>
                       <TableCell>
@@ -710,11 +722,11 @@ export default function LeadCommandCenter() {
           size="sm"
           variant="outline"
           disabled
-          title="Bulk enrichment is retired. Outside data providers are off."
+          title="Looking up details from this page is retired. Outside lookup services are off."
           data-testid="button-enrich-selected"
         >
           <Sparkles className="h-4 w-4 mr-1.5" />
-          Enrich Selected (retired)
+          Look up details (retired)
         </Button>
         {selectedEntities.length > 0 && (
           <Button
@@ -725,19 +737,19 @@ export default function LeadCommandCenter() {
             data-testid="button-convert-to-prospects"
           >
             {convertToProspectsMutation.isPending ? <Loader2 className="h-4 w-4 mr-1.5 animate-spin" /> : <ArrowRightLeft className="h-4 w-4 mr-1.5" />}
-            Convert to Prospects
+            Add to prospects
           </Button>
         )}
         {selectedProspects.length > 0 && (
           <Button
             size="sm"
             variant="outline"
-            onClick={() => convertToContactsMutation.mutate()}
+            onClick={() => convertToContactsMutation.mutate(selectedProspects)}
             disabled={convertToContactsMutation.isPending}
             data-testid="button-convert-to-contacts"
           >
             {convertToContactsMutation.isPending ? <Loader2 className="h-4 w-4 mr-1.5 animate-spin" /> : <UserPlus className="h-4 w-4 mr-1.5" />}
-            Convert to Contacts
+            Add to contacts
           </Button>
         )}
         {selectedProspects.length > 0 && (
@@ -749,7 +761,7 @@ export default function LeadCommandCenter() {
             data-testid="button-ai-route"
           >
             {aiRouteMutation.isPending ? <Loader2 className="h-4 w-4 mr-1.5 animate-spin" /> : <Zap className="h-4 w-4 mr-1.5" />}
-            AI Route to Campaigns
+            Suggest campaigns
           </Button>
         )}
         {selectedProspectsWithContact.length > 0 && (
@@ -786,7 +798,7 @@ export default function LeadCommandCenter() {
               size="sm"
               variant="outline"
               disabled
-              title="Arbitrary workflow execution is retired on this legacy page — workflows now run only from their own triggers."
+              title="Workflows can no longer be started from this page. They start by themselves."
               data-testid="button-add-workflow"
             >
               <LayoutList className="h-4 w-4 mr-1.5" />
@@ -816,7 +828,7 @@ export default function LeadCommandCenter() {
     <div className="space-y-4 p-4 md:p-6">
       <div>
         <PageTitle className="text-2xl font-bold" data-testid="text-page-title">Lead Command Center</PageTitle>
-        <p className="text-sm text-muted-foreground">Unified view of all leads, enrichment, and conversion pipeline</p>
+        <p className="text-sm text-muted-foreground">{canUseProspects ? "Businesses from state filings, prospects and contacts." : "Businesses from state filings. Prospects are for managers and administrators."}</p>
       </div>
 
       {(() => {
@@ -832,103 +844,97 @@ export default function LeadCommandCenter() {
               label: "Total lead records",
               total: kpis.totalLeads,
               rows: [
-                { label: "Sunbiz entities", value: outreachStatus?.entities?.total ?? null },
+                { label: "State filings", value: outreachStatus?.entities?.total ?? null },
                 { label: "Prospects", value: outreachStatus?.prospects?.total ?? null },
                 { label: "CRM contacts", value: outreachStatus?.contacts?.total ?? null },
               ],
-              overlapWarning: "Combined record count; sources may overlap.",
+              overlapWarning: "The same business can be counted more than once.",
               loading: outreachStatusLoading,
               triggerTestId: "trigger-total-lead-breakdown",
             },
           },
           {
             testId: "text-kpi-pending",
-            colorClass: "text-amber-600 dark:text-amber-400",
             config: {
-              label: "Pending Enrichment",
+              label: "Waiting for details",
               total: kpis.pendingEnrichment,
               rows: [
-                { label: "Sunbiz entities", value: stats?.pending ?? null },
+                { label: "State filings", value: stats?.pending ?? null },
               ],
-              explanation: "Sunbiz entities queued and awaiting enrichment.",
+              explanation: "State filings with no contact details looked up yet.",
               loading: stats === undefined,
               triggerTestId: "trigger-pending-breakdown",
             },
           },
           {
             testId: "text-kpi-enriched",
-            colorClass: "text-green-600 dark:text-green-400",
             config: {
-              label: "Enrichment Attempted",
+              label: "Details looked up",
               total: kpis.enriched,
               rows: [
-                { label: "Sunbiz entities enriched", value: stats?.enriched ?? null },
-                { label: "Loaded prospects enriched/qualified", value: enrichedProspectCount },
+                { label: "State filings", value: stats?.enriched ?? null },
+                { label: "Prospects on this page", value: enrichedProspectCount },
               ],
-              explanation: "Prospect count reflects records currently loaded in this view.",
-              overlapWarning: "Entities promoted to prospects may appear in both buckets.",
+              explanation: "Only prospects loaded on this page are counted.",
+              overlapWarning: "The same business can be counted more than once.",
               loading: stats === undefined || prospectsLoading,
               triggerTestId: "trigger-enriched-breakdown",
             },
           },
           {
             testId: "text-kpi-contactable",
-            colorClass: "text-teal-600 dark:text-teal-400",
             config: {
-              label: "CRM records with contact info",
+              label: "Contacts with an email or phone",
               total: kpis.crmWithContactInfo,
               rows: [
-                { label: "CRM contacts with info", value: outreachStatus?.contacts?.withContactInfo ?? null },
+                { label: "Contacts", value: outreachStatus?.contacts?.withContactInfo ?? null },
               ],
-              explanation: "Counts active, non-DNC CRM records with a nonblank email or phone. This is not a canonical outreach-eligibility check.",
+              explanation: "Leaves out anyone marked do not contact. It does not mean they may be contacted.",
               loading: outreachStatusLoading,
               triggerTestId: "trigger-contactable-breakdown",
             },
           },
           {
             testId: "text-kpi-hot",
-            colorClass: "text-red-600 dark:text-red-400",
             config: {
-              label: "Hot Leads",
+              label: "Hot leads",
               total: kpis.hotLeads,
               rows: [
-                { label: "Sunbiz entities", value: outreachStatus?.entities?.hot ?? null },
+                { label: "State filings", value: outreachStatus?.entities?.hot ?? null },
                 { label: "Prospects", value: outreachStatus?.prospects?.hot ?? null },
                 { label: "CRM contacts", value: outreachStatus?.contacts?.hot ?? null },
               ],
-              explanation: "Score tier: hot (≥70) across all pipeline stages.",
-              overlapWarning: "A record promoted across stages may appear in more than one bucket.",
+              explanation: "A score of 70 or more.",
+              overlapWarning: "The same business can be counted more than once.",
               loading: outreachStatusLoading,
               triggerTestId: "trigger-hot-breakdown",
             },
           },
           {
             testId: "text-kpi-warm",
-            colorClass: "text-orange-600 dark:text-orange-400",
             config: {
-              label: "Warm Leads",
+              label: "Warm leads",
               total: kpis.warmLeads,
               rows: [
-                { label: "Sunbiz entities", value: outreachStatus?.entities?.warm ?? null },
+                { label: "State filings", value: outreachStatus?.entities?.warm ?? null },
                 { label: "Prospects", value: outreachStatus?.prospects?.warm ?? null },
                 { label: "CRM contacts", value: outreachStatus?.contacts?.warm ?? null },
               ],
-              explanation: "Score tier: warm (45–69) across all pipeline stages.",
-              overlapWarning: "A record promoted across stages may appear in more than one bucket.",
+              explanation: "A score from 45 to 69.",
+              overlapWarning: "The same business can be counted more than once.",
               loading: outreachStatusLoading,
               triggerTestId: "trigger-warm-breakdown",
             },
           },
           {
             testId: "text-kpi-converted",
-            colorClass: "text-blue-600 dark:text-blue-400",
             config: {
-              label: "Converted",
+              label: "Became contacts",
               total: kpis.converted,
               rows: [
-                { label: "Prospects converted", value: kpis.converted },
+                { label: "Prospects", value: kpis.converted },
               ],
-              explanation: "Prospects converted to CRM contacts. Uses server total when available; falls back to loaded-row count.",
+              explanation: "Prospects that were added to contacts.",
               loading: outreachStatusLoading && prospectsLoading,
               triggerTestId: "trigger-converted-breakdown",
             },
@@ -961,17 +967,17 @@ export default function LeadCommandCenter() {
         {uploading ? (
           <div className="flex items-center gap-2">
             <Loader2 className="h-5 w-5 animate-spin text-primary" />
-            <span className="text-sm font-medium">Processing file...</span>
+            <span className="text-sm font-medium">Importing file…</span>
           </div>
         ) : (
           <>
             <Upload className="h-5 w-5 text-muted-foreground shrink-0" />
-            <span className="text-sm text-muted-foreground">Drag & drop CSV or corevt.zip files here, or</span>
+            <span className="text-sm text-muted-foreground">Drop a CSV file or the Florida state file here, or</span>
             <label htmlFor="lcc-file-upload" className="ml-auto">
               <Button variant="outline" size="sm" asChild>
                 <span data-testid="button-upload-file">
                   <Upload className="h-4 w-4 mr-1.5" />
-                  Select File
+                  Choose file
                 </span>
               </Button>
               <input id="lcc-file-upload" type="file" accept=".csv,.zip,.txt" className="hidden" onChange={(e) => handleFileUpload(e.target.files)} />
@@ -982,24 +988,24 @@ export default function LeadCommandCenter() {
 
       <div className="text-xs text-muted-foreground flex items-center gap-1.5 px-1">
         <Sparkles className="h-3.5 w-3.5" />
-        <span>Automated enrichment is retired. Use the enrichment review instead.</span>
+        <span>Details are no longer looked up automatically.</span>
       </div>
 
       <Tabs value={activeTab} onValueChange={(v) => { setActiveTab(v); setExpandedRows(new Set()); }} className="space-y-3">
         <TabsList data-testid="tabs-list">
           <TabsTrigger value="queue" data-testid="tab-queue">
             <Target className="h-4 w-4 mr-1.5" />
-            Enrichment Queue
+            All leads
             <Badge variant="secondary" className="ml-1.5 text-xs">{filteredQueue.length}</Badge>
           </TabsTrigger>
           <TabsTrigger value="pipeline" data-testid="tab-pipeline">
             <TrendingUp className="h-4 w-4 mr-1.5" />
-            Qualified Pipeline
+            Ready to add
             <Badge variant="secondary" className="ml-1.5 text-xs">{qualifiedRows.length}</Badge>
           </TabsTrigger>
           <TabsTrigger value="intelligence" data-testid="tab-intelligence">
             <Brain className="h-4 w-4 mr-1.5" />
-            Lead Intelligence
+            Lead scores
           </TabsTrigger>
         </TabsList>
 
@@ -1008,7 +1014,8 @@ export default function LeadCommandCenter() {
             <div className="relative flex-1 min-w-[200px] max-w-sm">
               <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
-                placeholder="Search leads..."
+                aria-label="Search leads"
+                placeholder="Search name, owner, email or city"
                 value={searchTerm}
                 onChange={(e) => { setSearchTerm(e.target.value); setCurrentPage(1); }}
                 className="pl-9"
@@ -1016,38 +1023,38 @@ export default function LeadCommandCenter() {
               />
             </div>
             <Select value={filterScore} onValueChange={(v) => { setFilterScore(v); setCurrentPage(1); }}>
-              <SelectTrigger className="w-[130px]" data-testid="select-filter-score">
+              <SelectTrigger className="w-[130px]" aria-label="Score" data-testid="select-filter-score">
                 <SelectValue placeholder="Score" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All Scores</SelectItem>
+                <SelectItem value="all">All scores</SelectItem>
                 <SelectItem value="hot">Hot</SelectItem>
                 <SelectItem value="warm">Warm</SelectItem>
                 <SelectItem value="cold">Cold</SelectItem>
-                <SelectItem value="raw">Raw</SelectItem>
+                <SelectItem value="raw">Not scored</SelectItem>
               </SelectContent>
             </Select>
             <Select value={filterStatus} onValueChange={(v) => { setFilterStatus(v); setCurrentPage(1); }}>
-              <SelectTrigger className="w-[140px]" data-testid="select-filter-status">
+              <SelectTrigger className="w-[140px]" aria-label="Status" data-testid="select-filter-status">
                 <SelectValue placeholder="Status" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All Statuses</SelectItem>
-                <SelectItem value="pending">Pending</SelectItem>
+                <SelectItem value="all">All statuses</SelectItem>
+                <SelectItem value="pending">Waiting</SelectItem>
                 <SelectItem value="processing">Processing</SelectItem>
-                <SelectItem value="enriched">Enriched</SelectItem>
+                <SelectItem value="enriched">Details found</SelectItem>
                 <SelectItem value="failed">Failed</SelectItem>
               </SelectContent>
             </Select>
             <Select value={filterSource} onValueChange={(v) => { setFilterSource(v); setCurrentPage(1); }}>
-              <SelectTrigger className="w-[130px]" data-testid="select-filter-source">
+              <SelectTrigger className="w-[130px]" aria-label="Source" data-testid="select-filter-source">
                 <SelectValue placeholder="Source" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All Sources</SelectItem>
-                <SelectItem value="sunbiz">Sunbiz</SelectItem>
+                <SelectItem value="all">All sources</SelectItem>
+                <SelectItem value="sunbiz">State filing</SelectItem>
                 <SelectItem value="prospect">Prospect</SelectItem>
-                <SelectItem value="quiz_lead">Quiz Lead</SelectItem>
+                <SelectItem value="quiz_lead">Quiz lead</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -1063,7 +1070,7 @@ export default function LeadCommandCenter() {
               <CardContent className="p-0">
                 <DataState
                   query={{ isLoading: false, isError: true, error: combinedError, refetch: refetchAll }}
-                  errorTitle="Failed to load leads"
+                  errorTitle="The leads could not be loaded"
                   testId="lead-queue"
                 >
                   <></>
@@ -1082,8 +1089,8 @@ export default function LeadCommandCenter() {
         <TabsContent value="pipeline" className="space-y-3">
           <div className="flex items-center justify-between gap-4 flex-wrap">
             <div>
-              <h3 className="text-lg font-semibold" data-testid="text-pipeline-title">Qualified Pipeline</h3>
-              <p className="text-sm text-muted-foreground">{qualifiedRows.length} conversion-ready leads (hot/warm + A/B grade)</p>
+              <h3 className="text-lg font-semibold" data-testid="text-pipeline-title">Ready to add to contacts</h3>
+              <p className="text-sm text-muted-foreground">{canUseProspects ? `${plural(qualifiedRows.length, "prospect")} graded A or B.` : "Only managers and administrators can see prospects."}</p>
             </div>
             <div className="flex items-center gap-2">
               <Button
@@ -1091,12 +1098,12 @@ export default function LeadCommandCenter() {
                 variant="outline"
                 onClick={() => {
                   const hotIds = qualifiedRows.filter((r) => r.score === "hot").map((r) => r.rawId);
-                  if (hotIds.length > 0) convertToContactsMutation.mutate();
+                  if (hotIds.length > 0) convertToContactsMutation.mutate(hotIds);
                 }}
                 disabled={convertToContactsMutation.isPending || qualifiedRows.filter(r => r.score === "hot").length === 0}
                 data-testid="button-convert-all-hot"
               >
-                <Zap className="h-4 w-4 mr-1.5" /> Convert All Hot
+                <Zap className="h-4 w-4 mr-1.5" /> Add all hot leads to contacts
               </Button>
               <Button
                 size="sm"
@@ -1105,7 +1112,7 @@ export default function LeadCommandCenter() {
                 disabled={aiRouteMutation.isPending || qualifiedRows.length === 0}
                 data-testid="button-route-pipeline"
               >
-                <Target className="h-4 w-4 mr-1.5" /> AI Route Pipeline
+                <Target className="h-4 w-4 mr-1.5" /> Suggest campaigns
               </Button>
             </div>
           </div>

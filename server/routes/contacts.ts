@@ -811,7 +811,7 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       if (emailStatus) conditions.push(`email_status = '${emailStatus.replace(/'/g, "''")}'`);
       if (doNotContact === "true")  conditions.push(`do_not_contact = true`);
       if (doNotContact === "false") conditions.push(`do_not_contact = false`);
-      if (reason) conditions.push(`(dnc_reason ILIKE '%${reason.replace(/'/g, "''")}%' OR suppression_reason ILIKE '%${reason.replace(/'/g, "''")}%')`);
+      if (reason) conditions.push(`(replace(dnc_reason, '_', ' ') ILIKE '%${reason.replace(/_/g, " ").replace(/'/g, "''")}%' OR replace(suppression_reason, '_', ' ') ILIKE '%${reason.replace(/_/g, " ").replace(/'/g, "''")}%')`);
 
       const whereClause = conditions.join(" AND ");
 

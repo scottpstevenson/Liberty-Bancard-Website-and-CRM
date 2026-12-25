@@ -1,5 +1,7 @@
+import { PageTitle } from "@/components/ui/page-header";
+import { plainLabel } from "@/lib/plain-label";
 import { ReadAge, ReadProblem } from "@/components/crm/ReadAge";
-import { formatBusinessDate } from "@shared/crm-format";
+import { formatBusinessDate, plural } from "@shared/crm-format";
 import { ApiRequestError, humanErrorMessage } from "@/lib/api-error";
 import { useState, useRef, useCallback } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -40,12 +42,12 @@ function getStatusBadgeClass(status: string | null | undefined) {
 }
 
 function formatDate(date: string | Date | null | undefined) {
-  if (!date) return "--";
+  if (!date) return "Not recorded";
   return formatBusinessDate(date);
 }
 
 function EnrichmentJobStatus({ listId }: { listId: number }) {
-  const { data: jobs, isLoading } = useQuery<EnrichmentJob[]>({
+  const { data: jobs, isLoading, isError } = useQuery<EnrichmentJob[]>({
     queryKey: ["/api/enrichment-jobs", `listId=${listId}`],
     queryFn: async () => {
       const res = await fetch(`/api/enrichment-jobs?listId=${listId}`, { credentials: "include" });
@@ -56,16 +58,17 @@ function EnrichmentJobStatus({ listId }: { listId: number }) {
   });
 
   if (isLoading) return <Skeleton className="h-4 w-20" />;
+  if (isError) return <span className="text-sm text-muted-foreground">Could not load</span>;
 
   const latestJob = jobs?.[0];
-  if (!latestJob) return <span className="text-sm text-muted-foreground" data-testid={`text-no-jobs-${listId}`}>No jobs</span>;
+  if (!latestJob) return <span className="text-sm text-muted-foreground" data-testid={`text-no-jobs-${listId}`}>None asked for</span>;
 
   return (
     <div className="flex items-center gap-2" data-testid={`status-enrichment-job-${listId}`}>
       {latestJob.status === "running" || latestJob.status === "pending" ? (
         <Loader2 className="h-3 w-3 animate-spin text-blue-600 dark:text-blue-400" />
       ) : latestJob.status === "completed" ? (
-        <CheckCircle className="h-3 w-3 text-green-600 dark:text-green-400" />
+        <CheckCircle className="h-3 w-3 text-green-700 dark:text-green-400" />
       ) : latestJob.status === "failed" ? (
         <AlertCircle className="h-3 w-3 text-red-600 dark:text-red-400" />
       ) : null}
@@ -74,22 +77,24 @@ function EnrichmentJobStatus({ listId }: { listId: number }) {
         className={`no-default-hover-elevate no-default-active-elevate ${getStatusBadgeClass(latestJob.status)}`}
         data-testid={`badge-job-status-${listId}`}
       >
-        {latestJob.status}
+        {plainLabel(latestJob.status)}
       </Badge>
       {(latestJob.totalCount ?? 0) > 0 && (
         <span className="text-xs text-muted-foreground" data-testid={`text-job-progress-${listId}`}>
-          {latestJob.processedCount}/{latestJob.totalCount}
+          {latestJob.processedCount ?? 0} of {latestJob.totalCount}
         </span>
       )}
     </div>
   );
 }
 
+interface ImportResult { listName: string; replay: boolean; imported: number; repeated: number; toReview: number; unusable: number }
+
 export default function ProspectImport() {
   const [listName, setListName] = useState("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isDragging, setIsDragging] = useState(false);
-  const [uploadResult, setUploadResult] = useState<{ imported: number; skipped: number } | null>(null);
+  const [uploadResult, setUploadResult] = useState<ImportResult | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { toast } = useToast();
 
@@ -117,19 +122,26 @@ export default function ProspectImport() {
         headers,
         credentials: "include",
       });
-      if (!response.ok) throw new Error("Upload failed");
+      if (!response.ok) throw new ApiRequestError(response.status, await response.text());
       return response.json();
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["/api/prospect-lists"] });
       queryClient.invalidateQueries({ queryKey: ["/api/prospects"] });
-      setUploadResult({ imported: data.imported ?? 0, skipped: data.skipped ?? 0 });
+      setUploadResult({
+        listName: data.list?.name ?? "this list",
+        replay: data.replay === true,
+        imported: Number(data.imported ?? 0),
+        repeated: Number(data.skippedWithinFile ?? 0) + Number(data.skippedExisting ?? 0),
+        toReview: Number(data.possibleMatchReview ?? 0),
+        unusable: Number(data.invalid ?? 0),
+      });
       setSelectedFile(null);
       setListName("");
-      toast({ title: "Import complete", description: `${data.imported ?? 0} prospects imported.` });
+      toast(data.replay ? { title: "File already imported", description: "Nothing was added again." } : { title: "File imported", description: `${plural(Number(data.imported ?? 0), "prospect")} added.` });
     },
     onError: (error: Error) => {
-      toast({ title: "Import failed", description: humanErrorMessage(error), variant: "destructive" });
+      toast({ title: "File not imported", description: humanErrorMessage(error), variant: "destructive" });
     },
   });
 
@@ -142,10 +154,10 @@ export default function ProspectImport() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/enrichment-jobs"] });
-      toast({ title: "Enrichment started", description: "All prospects in this list are being enriched." });
+      toast({ title: "Details requested", description: "The list was added for review. Nothing is looked up or charged until it is approved." });
     },
     onError: (error: Error) => {
-      toast({ title: "Enrichment failed", description: humanErrorMessage(error), variant: "destructive" });
+      toast({ title: "Details not requested", description: humanErrorMessage(error), variant: "destructive" });
     },
   });
 
@@ -163,7 +175,7 @@ export default function ProspectImport() {
       setSelectedFile(file);
       setUploadResult(null);
     } else if (file) {
-      toast({ title: "Invalid file type", description: "Please upload a CSV file.", variant: "destructive" });
+      toast({ title: "That file cannot be used", description: "Choose a file that ends in .csv.", variant: "destructive" });
     }
   };
 
@@ -188,22 +200,17 @@ export default function ProspectImport() {
   }, []);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 p-4 sm:p-6">
+      <PageTitle className="text-xl font-semibold">Import prospects from a file</PageTitle>
       <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 flex-wrap">
-            <Upload className="h-5 w-5" />
-            Import Prospects from CSV
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent className="space-y-4 pt-6">
           <div>
             <label className="text-sm font-medium mb-1.5 block" htmlFor="list-name-input">
-              List Name
+              List name
             </label>
             <Input
               id="list-name-input"
-              placeholder="e.g. Q1 Restaurant Leads"
+              placeholder="For example, Q1 restaurant leads"
               value={listName}
               onChange={(e) => setListName(e.target.value)}
               data-testid="input-list-name"
@@ -213,13 +220,17 @@ export default function ProspectImport() {
           <div
             className={`border-2 border-dashed rounded-md p-8 text-center cursor-pointer transition-colors ${
               isDragging
-                ? "border-blue-500 bg-blue-50 dark:bg-blue-950/20"
+                ? "border-primary bg-muted"
                 : "border-border hover:border-muted-foreground/50"
             }`}
             onDragOver={handleDragOver}
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
             onClick={() => fileInputRef.current?.click()}
+            role="button"
+            tabIndex={0}
+            aria-label={selectedFile ? `Chosen file ${selectedFile.name}. Choose another file` : "Choose a CSV file"}
+            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileInputRef.current?.click(); } }}
             data-testid="dropzone-file-upload"
           >
             <input
@@ -233,7 +244,7 @@ export default function ProspectImport() {
             <div className="flex flex-col items-center gap-2">
               {selectedFile ? (
                 <>
-                  <FileSpreadsheet className="h-10 w-10 text-green-600 dark:text-green-400" />
+                  <FileSpreadsheet className="h-10 w-10 text-green-700 dark:text-green-400" />
                   <p className="text-sm font-medium" data-testid="text-selected-file">{selectedFile.name}</p>
                   <p className="text-xs text-muted-foreground">
                     {(selectedFile.size / 1024).toFixed(1)} KB
@@ -242,8 +253,8 @@ export default function ProspectImport() {
               ) : (
                 <>
                   <Upload className="h-10 w-10 text-muted-foreground" />
-                  <p className="text-sm font-medium">Drag and drop a CSV file here, or click to browse</p>
-                  <p className="text-xs text-muted-foreground">Supports .csv files</p>
+                  <p className="text-sm font-medium">Choose a CSV file, or drop one here</p>
+                  <p className="text-xs text-muted-foreground">The first row must name the columns, such as business name, email and phone. Nobody is contacted.</p>
                 </>
               )}
             </div>
@@ -258,12 +269,12 @@ export default function ProspectImport() {
               {uploadMutation.isPending ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                  Uploading...
+                  Importing…
                 </>
               ) : (
                 <>
                   <Upload className="h-4 w-4 mr-2" />
-                  Upload CSV
+                  Import file
                 </>
               )}
             </Button>
@@ -277,20 +288,22 @@ export default function ProspectImport() {
                 }}
                 data-testid="button-clear-file"
               >
-                Clear
+                Remove file
               </Button>
             )}
           </div>
 
           {uploadResult && (
-            <div className="rounded-md border p-4 bg-green-50 dark:bg-green-950/20 border-green-200 dark:border-green-800" data-testid="status-upload-result">
+            <div className="rounded-md border p-4" data-testid="status-upload-result">
               <div className="flex items-center gap-2 mb-2">
-                <CheckCircle className="h-4 w-4 text-green-600 dark:text-green-400" />
-                <span className="font-medium text-green-800 dark:text-green-300">Import Complete</span>
+                <CheckCircle className="h-4 w-4 text-green-700 dark:text-green-400" />
+                <span className="font-medium">{uploadResult.replay ? `This file was already imported as ${uploadResult.listName}. Nothing was added again.` : "File imported"}</span>
               </div>
-              <div className="text-sm text-green-700 dark:text-green-400 space-y-1">
-                <p data-testid="text-imported-count">{uploadResult.imported} prospects imported</p>
-                <p data-testid="text-skipped-count">{uploadResult.skipped} prospects skipped</p>
+              <div className="space-y-1 text-sm text-muted-foreground">
+                <p data-testid="text-imported-count">{plural(uploadResult.imported, "prospect")} {uploadResult.replay ? "added the first time" : "added"}</p>
+                <p data-testid="text-skipped-count">{plural(uploadResult.repeated, "repeat")} left out</p>
+                {uploadResult.toReview > 0 && <p>{plural(uploadResult.toReview, "possible match", "possible matches")} to review</p>}
+                {uploadResult.unusable > 0 && <p>{plural(uploadResult.unusable, "row")} with no usable email or phone</p>}
               </div>
             </div>
           )}
@@ -300,9 +313,8 @@ export default function ProspectImport() {
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between flex-wrap gap-2">
-            <CardTitle className="flex items-center gap-2 flex-wrap">
-              <FileSpreadsheet className="h-5 w-5" />
-              Prospect Lists
+            <CardTitle className="text-base">
+              Prospect lists
             </CardTitle>
             {prospectLists && <ReadAge asOf={listsRead.dataUpdatedAt} refreshing={listsRead.isFetching} failed={listsRead.isError} className="ml-auto" testId="prospect-lists-age" />}
             <Button
@@ -311,7 +323,7 @@ export default function ProspectImport() {
               onClick={() => setShowArchived(!showArchived)}
               data-testid="button-toggle-archived"
             >
-              {showArchived ? "Hide Archived" : "Show Archived"}
+              {showArchived ? "Hide archived" : "Show archived"}
             </Button>
           </div>
         </CardHeader>
@@ -320,11 +332,11 @@ export default function ProspectImport() {
             <TableHeader>
               <TableRow>
                 <TableHead>Name</TableHead>
-                <TableHead>Total Records</TableHead>
-                <TableHead>Enriched</TableHead>
+                <TableHead>Rows</TableHead>
+                <TableHead>Details found</TableHead>
                 <TableHead>Qualified</TableHead>
                 <TableHead>Status</TableHead>
-                <TableHead>Enrichment Jobs</TableHead>
+                <TableHead>Details requested</TableHead>
                 <TableHead>Created</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
               </TableRow>
@@ -346,7 +358,7 @@ export default function ProspectImport() {
               ) : !prospectLists?.length ? (
                 <TableRow>
                   <TableCell colSpan={8} className="text-center h-24 text-muted-foreground" data-testid="text-no-lists">
-                    {listsRead.isError && !prospectLists ? <ReadProblem error={listsRead.error} subject="The prospect lists" onRetry={() => void listsRead.refetch()} retrying={listsRead.isFetching} testId="prospect-lists-problem" /> : "No prospect lists yet. Upload a CSV to get started."}
+                    {listsRead.isError && !prospectLists ? <ReadProblem error={listsRead.error} subject="The prospect lists" onRetry={() => void listsRead.refetch()} retrying={listsRead.isFetching} testId="prospect-lists-problem" /> : "No lists yet. Import a file above to start."}
                   </TableCell>
                 </TableRow>
               ) : (
@@ -370,7 +382,7 @@ export default function ProspectImport() {
                         className={`no-default-hover-elevate no-default-active-elevate ${getStatusBadgeClass(list.status)}`}
                         data-testid={`badge-list-status-${list.id}`}
                       >
-                        {list.status || "unknown"}
+                        {plainLabel(list.status)}
                       </Badge>
                     </TableCell>
                     <TableCell>
@@ -388,7 +400,7 @@ export default function ProspectImport() {
                         data-testid={`button-enrich-all-${list.id}`}
                       >
                         <Sparkles className="h-4 w-4 mr-1" />
-                        Enrich All
+                        Request details
                       </Button>
                     </TableCell>
                   </TableRow>

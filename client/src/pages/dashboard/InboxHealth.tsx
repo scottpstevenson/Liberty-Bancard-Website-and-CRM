@@ -1,3 +1,8 @@
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
+import { ReadProblem } from "@/components/crm/ReadAge";
+import { plural } from "@shared/crm-format";
+import { plainLabel } from "@/lib/plain-label";
+import { humanErrorMessage } from "@/lib/api-error";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { summarizeDomains } from "@/lib/domain-health-summary";
 import { formatRate } from "@shared/rate-evidence";
@@ -67,8 +72,8 @@ function CapacityOverview({ data }: { data: InboxHealthData }) {
       <Card>
         <CardContent className="p-4">
           <div className="flex items-center gap-2 mb-2">
-            <Server className="w-4 h-4 text-blue-600" />
-            <span className="text-xs text-muted-foreground">Total Inboxes</span>
+            <Server className="w-4 h-4 text-muted-foreground" />
+            <span className="text-xs text-muted-foreground">All inboxes</span>
           </div>
           <div className="text-2xl font-bold" data-testid="value-total-inboxes">{data.identities.length}</div>
         </CardContent>
@@ -76,8 +81,8 @@ function CapacityOverview({ data }: { data: InboxHealthData }) {
       <Card>
         <CardContent className="p-4">
           <div className="flex items-center gap-2 mb-2">
-            <Activity className="w-4 h-4 text-green-600" />
-            <span className="text-xs text-muted-foreground">Active</span>
+            <Activity className="w-4 h-4 text-muted-foreground" />
+            <span className="text-xs text-muted-foreground">In use</span>
           </div>
           <div className="text-2xl font-bold" data-testid="value-active-inboxes">{data.activeCount}</div>
         </CardContent>
@@ -85,8 +90,8 @@ function CapacityOverview({ data }: { data: InboxHealthData }) {
       <Card>
         <CardContent className="p-4">
           <div className="flex items-center gap-2 mb-2">
-            <RefreshCw className="w-4 h-4 text-yellow-600" />
-            <span className="text-xs text-muted-foreground">Warming</span>
+            <RefreshCw className="w-4 h-4 text-amber-700 dark:text-amber-300" />
+            <span className="text-xs text-muted-foreground">Warming up</span>
           </div>
           <div className="text-2xl font-bold" data-testid="value-warming-inboxes">{data.warmingCount}</div>
         </CardContent>
@@ -103,13 +108,13 @@ function CapacityOverview({ data }: { data: InboxHealthData }) {
       <Card>
         <CardContent className="p-4">
           <div className="flex items-center gap-2 mb-2">
-            <Gauge className="w-4 h-4 text-purple-600" />
-            <span className="text-xs text-muted-foreground">Capacity Used</span>
+            <Gauge className="w-4 h-4 text-muted-foreground" />
+            <span className="text-xs text-muted-foreground">Sent today</span>
           </div>
           <div className="text-2xl font-bold" data-testid="value-capacity-used">
-            {data.usedCapacity}/{data.totalCapacity}
+            {data.usedCapacity} of {data.totalCapacity}
           </div>
-          <div className="text-xs text-muted-foreground">{utilizationPct}%</div>
+          <div className="text-xs text-muted-foreground">{data.totalCapacity > 0 ? `${utilizationPct}% of the most allowed` : "No inbox can send"}</div>
         </CardContent>
       </Card>
     </div>
@@ -118,7 +123,7 @@ function CapacityOverview({ data }: { data: InboxHealthData }) {
 
 function getHealthBadge(score: number | null) {
   // An unknown score is not a healthy 100.
-  if (score == null) return <Badge variant="outline" data-testid="badge-health-unknown">unknown</Badge>;
+  if (score == null) return <Badge variant="outline" data-testid="badge-health-unknown">Not known</Badge>;
   const s = score;
   if (s >= 80) return <Badge className="bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200">{s.toFixed(0)}</Badge>;
   if (s >= 60) return <Badge className="bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200">{s.toFixed(0)}</Badge>;
@@ -127,13 +132,16 @@ function getHealthBadge(score: number | null) {
 
 function getWarmupBadge(status: string | null) {
   switch (status) {
-    case "warm": return <Badge className="bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200">Warm</Badge>;
-    case "warming": return <Badge className="bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200">Warming</Badge>;
-    case "paused": return <Badge variant="destructive">Paused</Badge>;
-    case "disabled": return <Badge variant="secondary">Disabled</Badge>;
-    default: return <Badge variant="outline">{status || "Unknown"}</Badge>;
+    case "warm": return <Badge className="bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200">Ready</Badge>;
+    case "warming": return <Badge className="bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200">Warming up</Badge>;
+    case "paused": return <Badge variant="secondary">Paused</Badge>;
+    case "disabled": return <Badge variant="secondary">Off</Badge>;
+    default: return <Badge variant="outline">{plainLabel(status)}</Badge>;
   }
 }
+
+/** The server keeps an inbox between 20 and 35 a day; say so here instead of changing what was typed. */
+const limitInRange = (value: string) => /^\d+$/.test(value.trim()) && Number(value) >= 20 && Number(value) <= 35;
 
 function EditInboxDialog({ identity, onClose }: { identity: SendingIdentity; onClose: () => void }) {
   const { toast } = useToast();
@@ -149,60 +157,60 @@ function EditInboxDialog({ identity, onClose }: { identity: SendingIdentity; onC
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/sdr/inbox-health"] });
       queryClient.invalidateQueries({ queryKey: ["/api/sdr/sending-identities"] });
-      toast({ title: "Inbox settings updated" });
+      toast({ title: "Inbox saved" });
       onClose();
     },
     onError: (err: any) => {
-      toast({ title: "Failed to update inbox", description: err.message, variant: "destructive" });
+      toast({ title: "Inbox not saved", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
   return (
     <DialogContent data-testid="edit-inbox-dialog">
       <DialogHeader>
-        <DialogTitle>Edit Inbox: {identity.emailAddress}</DialogTitle>
+        <DialogTitle>Edit {identity.emailAddress}</DialogTitle>
       </DialogHeader>
       <div className="space-y-4 pt-4">
         <div>
-          <label className="text-sm font-medium">Label</label>
-          <Input value={label} onChange={(e) => setLabel(e.target.value)} data-testid="input-edit-label" />
+          <Label htmlFor="edit-inbox-name">Name</Label>
+          <Input id="edit-inbox-name" value={label} onChange={(e) => setLabel(e.target.value)} data-testid="input-edit-label" />
         </div>
         <div>
-          <label className="text-sm font-medium">Daily Send Limit</label>
-          <Input type="number" value={dailyLimit} onChange={(e) => setDailyLimit(e.target.value)} min="20" max="35" data-testid="input-edit-daily-limit" />
-          <p className="text-xs text-muted-foreground mt-1">Max emails per day for this inbox (20-35 for safe deliverability)</p>
+          <Label htmlFor="edit-inbox-limit">Most emails a day</Label>
+          <Input id="edit-inbox-limit" type="number" value={dailyLimit} onChange={(e) => setDailyLimit(e.target.value)} min="20" max="35" data-testid="input-edit-daily-limit" />
+          <p className="text-xs text-muted-foreground mt-1">Between 20 and 35. Sending more risks landing in spam.</p>
         </div>
         <div>
-          <label className="text-sm font-medium">Warmup Status</label>
+          <Label htmlFor="edit-inbox-status">Status</Label>
           <Select value={warmupStatus} onValueChange={setWarmupStatus}>
-            <SelectTrigger data-testid="select-edit-warmup-status">
+            <SelectTrigger id="edit-inbox-status" data-testid="select-edit-warmup-status">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="warming">Warming</SelectItem>
-              <SelectItem value="warm">Warm</SelectItem>
+              <SelectItem value="warming">Warming up</SelectItem>
+              <SelectItem value="warm">Ready</SelectItem>
               <SelectItem value="paused">Paused</SelectItem>
-              <SelectItem value="disabled">Disabled</SelectItem>
+              <SelectItem value="disabled">Off</SelectItem>
             </SelectContent>
           </Select>
-          <p className="text-xs text-muted-foreground mt-1">Warming: ramps up gradually. Warm: full capacity.</p>
+          <p className="text-xs text-muted-foreground mt-1">An inbox that is warming up sends fewer emails at first. A ready inbox sends up to its limit.</p>
         </div>
         <div>
-          <label className="text-sm font-medium">Vertical Assignment (optional)</label>
-          <Input value={vertical} onChange={(e) => setVertical(e.target.value)} placeholder="e.g. restaurant, retail" data-testid="input-edit-vertical" />
+          <Label htmlFor="edit-inbox-industry">Industry (optional)</Label>
+          <Input id="edit-inbox-industry" value={vertical} onChange={(e) => setVertical(e.target.value)} placeholder="e.g. restaurant, retail" data-testid="input-edit-vertical" />
         </div>
         <Button
           className="w-full"
-          disabled={updateMutation.isPending}
+          disabled={updateMutation.isPending || !label.trim() || !limitInRange(dailyLimit)}
           onClick={() => updateMutation.mutate({
             label,
-            dailyLimit: parseInt(dailyLimit) || 30,
+            dailyLimit: Number(dailyLimit),
             warmupStatus,
             verticalAssignment: vertical || null,
           })}
           data-testid="button-save-inbox-settings"
         >
-          {updateMutation.isPending ? "Saving..." : "Save Changes"}
+          {updateMutation.isPending ? "Saving…" : "Save changes"}
         </Button>
       </div>
     </DialogContent>
@@ -211,6 +219,7 @@ function EditInboxDialog({ identity, onClose }: { identity: SendingIdentity; onC
 
 function IdentityHealthTable({ data }: { data: InboxHealthData }) {
   const { toast } = useToast();
+  const [deleting, setDeleting] = useState<SendingIdentity | null>(null);
   const [editingIdentity, setEditingIdentity] = useState<SendingIdentity | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
 
@@ -221,11 +230,11 @@ function IdentityHealthTable({ data }: { data: InboxHealthData }) {
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ["/api/sdr/inbox-health"] });
       queryClient.invalidateQueries({ queryKey: ["/api/sdr/sending-identities"] });
-      toast({ title: `${variables.action === "pause" ? "Paused" : "Resumed"} ${variables.identityIds.length} inbox(es)` });
+      toast({ title: `${plural(variables.identityIds.length, "inbox", "inboxes")} ${variables.action === "pause" ? "paused" : "resumed"}` });
       setSelectedIds(new Set());
     },
     onError: (err: any) => {
-      toast({ title: "Bulk action failed", description: err.message, variant: "destructive" });
+      toast({ title: "Inboxes not changed", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -254,7 +263,7 @@ function IdentityHealthTable({ data }: { data: InboxHealthData }) {
       queryClient.invalidateQueries({ queryKey: ["/api/sdr/sending-identities"] });
     },
     onError: (err: any) => {
-      toast({ title: "Toggle failed", description: err.message, variant: "destructive" });
+      toast({ title: "Inbox not changed", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -265,10 +274,10 @@ function IdentityHealthTable({ data }: { data: InboxHealthData }) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/sdr/inbox-health"] });
       queryClient.invalidateQueries({ queryKey: ["/api/sdr/sending-identities"] });
-      toast({ title: "Inbox removed" });
+      toast({ title: "Inbox deleted" });
     },
     onError: (err: any) => {
-      toast({ title: "Delete failed", description: err.message, variant: "destructive" });
+      toast({ title: "Inbox not deleted", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -279,28 +288,39 @@ function IdentityHealthTable({ data }: { data: InboxHealthData }) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/sdr/inbox-health"] });
       queryClient.invalidateQueries({ queryKey: ["/api/sdr/sending-identities"] });
-      toast({ title: "Inbox resumed in warmup mode" });
+      toast({ title: "Inbox resumed. It is warming up." });
     },
     onError: (err: any) => {
-      toast({ title: "Resume failed", description: err.message, variant: "destructive" });
+      toast({ title: "Inbox not resumed", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
   if (data.identities.length === 0) {
     return (
       <div className="text-center py-12 text-muted-foreground" data-testid="empty-identities">
-        No sending identities configured yet. Add inboxes to start rotating.
+        No inboxes yet. Add the address you want to send outreach from.
       </div>
     );
   }
 
   return (
     <>
+      <ConfirmDialog
+        open={!!deleting}
+        title="Delete this inbox?"
+        description={`${deleting?.emailAddress ?? "The inbox"} will be removed from the CRM. The mailbox itself is not touched. This cannot be undone.`}
+        confirmLabel="Delete inbox"
+        destructive
+        busy={deleteMutation.isPending}
+        onConfirm={() => deleting && deleteMutation.mutate(deleting.id, { onSettled: () => setDeleting(null) })}
+        onClose={() => setDeleting(null)}
+        testId="dialog-delete-inbox"
+      />
       <Dialog open={!!editingIdentity} onOpenChange={(open) => { if (!open) setEditingIdentity(null); }}>
         {editingIdentity && <EditInboxDialog identity={editingIdentity} onClose={() => setEditingIdentity(null)} />}
       </Dialog>
       {selectedIds.size > 0 && (
-        <div className="flex items-center gap-3 p-3 mb-3 bg-muted rounded-lg" data-testid="bulk-action-bar">
+        <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg bg-muted p-3" data-testid="bulk-action-bar">
           <span className="text-sm font-medium">{selectedIds.size} selected</span>
           <Button
             variant="outline"
@@ -310,7 +330,7 @@ function IdentityHealthTable({ data }: { data: InboxHealthData }) {
             data-testid="button-bulk-pause"
           >
             <Pause className="w-3 h-3 mr-1" />
-            Pause Selected
+            Pause
           </Button>
           <Button
             variant="outline"
@@ -320,7 +340,7 @@ function IdentityHealthTable({ data }: { data: InboxHealthData }) {
             data-testid="button-bulk-resume"
           >
             <Play className="w-3 h-3 mr-1" />
-            Resume Selected
+            Resume
           </Button>
           <Button variant="ghost" size="sm" onClick={() => setSelectedIds(new Set())} data-testid="button-clear-selection">Clear</Button>
         </div>
@@ -329,76 +349,83 @@ function IdentityHealthTable({ data }: { data: InboxHealthData }) {
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b">
-              <th className="p-3 w-8">
+              <th className="px-2 py-3 w-8">
                 <input
                   type="checkbox"
                   checked={selectedIds.size === data.identities.length && data.identities.length > 0}
                   onChange={toggleAll}
                   className="rounded"
+                  aria-label="Select every inbox"
                   data-testid="checkbox-select-all"
                 />
               </th>
-              <th className="text-left p-3 font-medium">Inbox</th>
-              <th className="text-left p-3 font-medium">Domain</th>
-              <th className="text-center p-3 font-medium">Status</th>
-              <th className="text-center p-3 font-medium">Health</th>
-              <th className="text-center p-3 font-medium">Sent Today</th>
-              <th className="text-center p-3 font-medium">Limit</th>
-              <th className="text-center p-3 font-medium">7d Bounce%</th>
-              <th className="text-center p-3 font-medium">7d Open%</th>
-              <th className="text-center p-3 font-medium">7d Reply%</th>
-              <th className="text-center p-3 font-medium">7d Complaint%</th>
-              <th className="text-center p-3 font-medium">Active</th>
-              <th className="text-center p-3 font-medium">Actions</th>
+              <th className="text-left px-2 py-3 font-medium">Inbox</th>
+              <th className="text-left px-2 py-3 font-medium">Website</th>
+              <th className="text-center px-2 py-3 font-medium">Status</th>
+              <th className="text-center px-2 py-3 font-medium">Health</th>
+              <th className="text-center px-2 py-3 font-medium">Sent today</th>
+              <th className="text-center px-2 py-3 font-medium">Daily limit</th>
+              <th className="text-center px-2 py-3 font-medium">Bounced, 7 days</th>
+              <th className="text-center px-2 py-3 font-medium">Opened, 7 days</th>
+              <th className="text-center px-2 py-3 font-medium">Replied, 7 days</th>
+              <th className="text-center px-2 py-3 font-medium">Complained, 7 days</th>
+              <th className="text-center px-2 py-3 font-medium">In use</th>
+              <th className="text-center px-2 py-3 font-medium">Actions</th>
             </tr>
           </thead>
           <tbody>
-            {data.identities.map((identity) => (
+            {data.identities.map((identity) => {
+              // Nothing sent in the week means there is no rate, not 0%.
+              const weekRate = (rate: number, digits: number) => (Number(identity.last7Days.sent) > 0 ? `${(rate * 100).toFixed(digits)}%` : "—");
+              return (
               <tr key={identity.id} className="border-b hover:bg-muted/50" data-testid={`identity-row-${identity.id}`}>
-                <td className="p-3">
+                <td className="px-2 py-3">
                   <input
                     type="checkbox"
                     checked={selectedIds.has(identity.id)}
                     onChange={() => toggleSelected(identity.id)}
                     className="rounded"
+                    aria-label={`Select ${identity.emailAddress}`}
                     data-testid={`checkbox-select-${identity.id}`}
                   />
                 </td>
-                <td className="p-3">
+                <td className="px-2 py-3">
                   <div className="font-medium">{identity.label}</div>
                   <div className="text-xs text-muted-foreground">{identity.emailAddress}</div>
                 </td>
-                <td className="p-3 text-muted-foreground">{identity.domain}</td>
-                <td className="p-3 text-center">{getWarmupBadge(identity.warmupStatus)}</td>
-                <td className="p-3 text-center">{getHealthBadge(identity.healthScore)}</td>
-                <td className="p-3 text-center font-medium">{identity.sentToday || 0}</td>
-                <td className="p-3 text-center text-muted-foreground">{identity.effectiveDailyLimit}</td>
-                <td className="p-3 text-center">
-                  <span className={identity.last7Days.bounceRate > 0.05 ? "text-red-600 font-medium" : ""}>
-                    {(identity.last7Days.bounceRate * 100).toFixed(1)}%
+                <td className="px-2 py-3 text-muted-foreground">{identity.domain}</td>
+                <td className="px-2 py-3 text-center">{getWarmupBadge(identity.warmupStatus)}</td>
+                <td className="px-2 py-3 text-center">{getHealthBadge(identity.healthScore)}</td>
+                <td className="px-2 py-3 text-center font-medium">{identity.sentToday || 0}</td>
+                <td className="px-2 py-3 text-center text-muted-foreground">{identity.effectiveDailyLimit}</td>
+                <td className="px-2 py-3 text-center">
+                  <span className={identity.last7Days.bounceRate > 0.05 ? "text-destructive font-medium" : ""}>
+                    {weekRate(identity.last7Days.bounceRate, 1)}
                   </span>
                 </td>
-                <td className="p-3 text-center">{(identity.last7Days.openRate * 100).toFixed(1)}%</td>
-                <td className="p-3 text-center">{(identity.last7Days.replyRate * 100).toFixed(1)}%</td>
-                <td className="p-3 text-center">
-                  <span className={identity.last7Days.complaintRate > 0.001 ? "text-red-600 font-medium" : ""}>
-                    {(identity.last7Days.complaintRate * 100).toFixed(2)}%
+                <td className="px-2 py-3 text-center">{weekRate(identity.last7Days.openRate, 1)}</td>
+                <td className="px-2 py-3 text-center">{weekRate(identity.last7Days.replyRate, 1)}</td>
+                <td className="px-2 py-3 text-center">
+                  <span className={identity.last7Days.complaintRate > 0.001 ? "text-destructive font-medium" : ""}>
+                    {weekRate(identity.last7Days.complaintRate, 2)}
                   </span>
                 </td>
-                <td className="p-3 text-center">
+                <td className="px-2 py-3 text-center">
                   <Switch
                     checked={identity.isActive ?? false}
                     onCheckedChange={(checked) => toggleMutation.mutate({ id: identity.id, isActive: checked })}
-                    data-testid={`toggle-active-${identity.id}`}
+                    aria-label={`Use ${identity.emailAddress} for sending`}
+                      data-testid={`toggle-active-${identity.id}`}
                   />
                 </td>
-                <td className="p-3 text-center">
+                <td className="px-2 py-3 text-center">
                   <div className="flex items-center justify-center gap-1">
                     <Button
                       variant="ghost"
                       size="sm"
                       onClick={() => setEditingIdentity(identity)}
-                      data-testid={`button-edit-${identity.id}`}
+                      aria-label={`Edit ${identity.emailAddress}`}
+                        data-testid={`button-edit-${identity.id}`}
                     >
                       <Settings className="w-3 h-3" />
                     </Button>
@@ -407,7 +434,8 @@ function IdentityHealthTable({ data }: { data: InboxHealthData }) {
                         variant="ghost"
                         size="sm"
                         onClick={() => resumeMutation.mutate(identity.id)}
-                        data-testid={`button-resume-${identity.id}`}
+                        aria-label={`Resume ${identity.emailAddress}`}
+                          data-testid={`button-resume-${identity.id}`}
                       >
                         <Play className="w-3 h-3" />
                       </Button>
@@ -416,16 +444,18 @@ function IdentityHealthTable({ data }: { data: InboxHealthData }) {
                       variant="ghost"
                       size="sm"
                       onClick={() => {
-                        if (confirm("Remove this inbox?")) deleteMutation.mutate(identity.id);
+                        setDeleting(identity);
                       }}
-                      data-testid={`button-delete-${identity.id}`}
+                      aria-label={`Delete ${identity.emailAddress}`}
+                        data-testid={`button-delete-${identity.id}`}
                     >
                       <Trash2 className="w-3 h-3 text-red-500" />
                     </Button>
                   </div>
                 </td>
               </tr>
-            ))}
+            );
+            })}
           </tbody>
         </table>
       </div>
@@ -442,7 +472,7 @@ function AddIdentityDialog() {
     emailAddress: "",
     mailboxType: "google_workspace",
     provider: "",
-    dailyLimit: 30,
+    dailyLimit: "30",
     warmupStatus: "warming",
     verticalAssignment: "",
   });
@@ -451,6 +481,7 @@ function AddIdentityDialog() {
     mutationFn: async () => {
       await apiRequest("POST", "/api/sdr/sending-identities", {
         ...form,
+        dailyLimit: Number(form.dailyLimit),
         verticalAssignment: form.verticalAssignment || null,
         provider: form.provider || null,
       });
@@ -460,10 +491,10 @@ function AddIdentityDialog() {
       queryClient.invalidateQueries({ queryKey: ["/api/sdr/sending-identities"] });
       toast({ title: "Inbox added" });
       setOpen(false);
-      setForm({ label: "", domain: "", emailAddress: "", mailboxType: "google_workspace", provider: "", dailyLimit: 30, warmupStatus: "warming", verticalAssignment: "" });
+      setForm({ label: "", domain: "", emailAddress: "", mailboxType: "google_workspace", provider: "", dailyLimit: "30", warmupStatus: "warming", verticalAssignment: "" });
     },
     onError: (err: any) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
+      toast({ title: "Inbox not added", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -472,17 +503,17 @@ function AddIdentityDialog() {
       <DialogTrigger asChild>
         <Button data-testid="button-add-inbox">
           <Plus className="w-4 h-4 mr-2" />
-          Add Inbox
+          Add inbox
         </Button>
       </DialogTrigger>
       <DialogContent className="max-w-md" data-testid="dialog-add-inbox">
         <DialogHeader>
-          <DialogTitle>Add Sending Identity</DialogTitle>
+          <DialogTitle>Add inbox</DialogTitle>
         </DialogHeader>
         <div className="space-y-4">
           <div>
-            <Label>Label</Label>
-            <Input
+            <Label htmlFor="add-inbox-name">Name</Label>
+            <Input id="add-inbox-name"
               placeholder="e.g. Liberty Sales 1"
               value={form.label}
               onChange={(e) => setForm({ ...form, label: e.target.value })}
@@ -490,8 +521,8 @@ function AddIdentityDialog() {
             />
           </div>
           <div>
-            <Label>Domain</Label>
-            <Input
+            <Label htmlFor="add-inbox-domain">Website part of the address</Label>
+            <Input id="add-inbox-domain"
               placeholder="e.g. libertypayments.co"
               value={form.domain}
               onChange={(e) => setForm({ ...form, domain: e.target.value })}
@@ -499,8 +530,9 @@ function AddIdentityDialog() {
             />
           </div>
           <div>
-            <Label>Email Address</Label>
-            <Input
+            <Label htmlFor="add-inbox-email">Email address</Label>
+            <Input id="add-inbox-email"
+              type="email"
               placeholder="e.g. sales1@libertypayments.co"
               value={form.emailAddress}
               onChange={(e) => setForm({ ...form, emailAddress: e.target.value })}
@@ -508,64 +540,64 @@ function AddIdentityDialog() {
             />
           </div>
           <div>
-            <Label>Mailbox Type</Label>
+            <Label htmlFor="add-inbox-type">Email provider</Label>
             <Select value={form.mailboxType} onValueChange={(v) => setForm({ ...form, mailboxType: v })}>
-              <SelectTrigger data-testid="select-mailbox-type">
+              <SelectTrigger id="add-inbox-type" data-testid="select-mailbox-type">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="google_workspace">Google Workspace</SelectItem>
                 <SelectItem value="microsoft_365">Microsoft 365</SelectItem>
-                <SelectItem value="smtp">SMTP</SelectItem>
+                <SelectItem value="smtp">Other mail server</SelectItem>
                 <SelectItem value="other">Other</SelectItem>
               </SelectContent>
             </Select>
           </div>
           <div>
-            <Label>Daily Limit (20-35)</Label>
-            <Input
+            <Label htmlFor="add-inbox-limit">Most emails a day (20 to 35)</Label>
+            <Input id="add-inbox-limit"
               type="number"
               min="20"
               max="35"
               value={form.dailyLimit}
-              onChange={(e) => setForm({ ...form, dailyLimit: Math.max(20, Math.min(35, parseInt(e.target.value) || 30)) })}
+              onChange={(e) => setForm({ ...form, dailyLimit: e.target.value })}
               data-testid="input-daily-limit"
             />
           </div>
           <div>
-            <Label>Initial Status</Label>
+            <Label htmlFor="add-inbox-status">Status</Label>
             <Select value={form.warmupStatus} onValueChange={(v) => setForm({ ...form, warmupStatus: v })}>
-              <SelectTrigger data-testid="select-warmup-status">
+              <SelectTrigger id="add-inbox-status" data-testid="select-warmup-status">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="warming">Warming (start at 5/day)</SelectItem>
-                <SelectItem value="warm">Warm (full capacity)</SelectItem>
+                <SelectItem value="warming">Warming up (starts at 5 a day)</SelectItem>
+                <SelectItem value="warm">Ready (up to its limit)</SelectItem>
               </SelectContent>
             </Select>
           </div>
           <div>
-            <Label>Vertical Assignment (optional)</Label>
+            <Label htmlFor="add-inbox-industry">Industry (optional)</Label>
             <Select value={form.verticalAssignment || "none"} onValueChange={(v) => setForm({ ...form, verticalAssignment: v === "none" ? "" : v })}>
-              <SelectTrigger data-testid="select-vertical">
+              <SelectTrigger id="add-inbox-industry" data-testid="select-vertical">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="none">Any Vertical</SelectItem>
+                <SelectItem value="none">Any industry</SelectItem>
                 {VERTICALS.map((v) => (
-                  <SelectItem key={v} value={v}>{v}</SelectItem>
+                  <SelectItem key={v} value={v}>{plainLabel(v)}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </div>
           <Button
             onClick={() => createMutation.mutate()}
-            disabled={!form.label || !form.domain || !form.emailAddress || createMutation.isPending}
+            disabled={!form.label || !form.domain || !form.emailAddress || !limitInRange(form.dailyLimit) || createMutation.isPending}
             className="w-full"
             data-testid="button-submit-inbox"
           >
             {createMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
-            Add Inbox
+            Add inbox
           </Button>
         </div>
       </DialogContent>
@@ -579,7 +611,7 @@ function DomainSummary({ data }: { data: InboxHealthData }) {
   if (domains.length === 0) {
     return (
       <div className="text-center py-12 text-muted-foreground" data-testid="empty-domains">
-        No domains configured. Add sending identities to see domain health.
+        Nothing to show yet. Add an inbox first.
       </div>
     );
   }
@@ -595,21 +627,21 @@ function DomainSummary({ data }: { data: InboxHealthData }) {
             </div>
             <div className="grid grid-cols-2 gap-2 text-xs">
               <div>
-                <span className="text-muted-foreground">Inboxes: </span>
-                <span className="font-medium">{d.active}/{d.count}</span>
+                <span className="text-muted-foreground">Inboxes in use: </span>
+                <span className="font-medium">{d.active} of {d.count}</span>
               </div>
               <div>
-                <span className="text-muted-foreground">Capacity: </span>
-                <span className="font-medium">{d.capacity}/day</span>
+                <span className="text-muted-foreground">Most a day: </span>
+                <span className="font-medium">{d.capacity}</span>
               </div>
               <div>
-                <span className="text-muted-foreground">Sent Today: </span>
+                <span className="text-muted-foreground">Sent today: </span>
                 <span className="font-medium">{d.sent}</span>
               </div>
               <div>
-                <span className="text-muted-foreground">Avg Health: </span>
+                <span className="text-muted-foreground">Average health: </span>
                 <span className="font-medium" data-testid={`domain-avg-health-${d.domain}`}>
-                  {d.avgHealth == null ? "unknown" : d.avgHealth.toFixed(0)} <span className="text-muted-foreground">({d.knownHealth}/{d.count} scored)</span>
+                  {d.avgHealth == null ? "Not known" : d.avgHealth.toFixed(0)} <span className="text-muted-foreground">({d.knownHealth} of {d.count} scored)</span>
                 </span>
               </div>
             </div>
@@ -654,7 +686,7 @@ interface SendMonitoringIdentity {
 
 function WarmupAndCapPanel() {
   const { toast } = useToast();
-  const { data, isLoading } = useQuery<{ identities: SendMonitoringIdentity[]; aggregated: any }>({
+  const { data, isLoading, isError, error, refetch } = useQuery<{ identities: SendMonitoringIdentity[]; aggregated: any }>({
     queryKey: ["/api/sdr/operator/send-monitoring"],
     refetchInterval: 30000,
   });
@@ -669,16 +701,17 @@ function WarmupAndCapPanel() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/sdr/operator/send-monitoring"] });
       queryClient.invalidateQueries({ queryKey: ["/api/sdr/inbox-health"] });
-      toast({ title: "Identity status updated" });
+      toast({ title: "Inbox status saved" });
     },
     onError: (err: any) => {
-      toast({ title: "Status update failed", description: err.message, variant: "destructive" });
+      toast({ title: "Inbox not changed", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
+  if (isError) return <ReadProblem error={error} subject="Today's sending" onRetry={() => void refetch()} testId="send-monitoring-problem" />;
   if (isLoading || !data) {
     return (
-      <div className="flex items-center justify-center py-8">
+      <div className="flex items-center justify-center py-8" role="status" aria-label="Loading">
         <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
       </div>
     );
@@ -690,18 +723,18 @@ function WarmupAndCapPanel() {
         <Card>
           <CardContent className="p-4">
             <div className="flex items-center gap-2 mb-2">
-              <Activity className="w-4 h-4 text-green-600" />
-              <span className="text-xs text-muted-foreground">Total Sent Today</span>
+              <Activity className="w-4 h-4 text-muted-foreground" />
+              <span className="text-xs text-muted-foreground">Sent today</span>
             </div>
             <div className="text-2xl font-bold">{data.aggregated.totalSentToday}</div>
-            <div className="text-xs text-muted-foreground">of {data.aggregated.totalDailyLimit} limit</div>
+            <div className="text-xs text-muted-foreground">of {data.aggregated.totalDailyLimit} allowed</div>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-4">
             <div className="flex items-center gap-2 mb-2">
-              <BarChart3 className="w-4 h-4 text-purple-600" />
-              <span className="text-xs text-muted-foreground">Overall Capacity</span>
+              <BarChart3 className="w-4 h-4 text-muted-foreground" />
+              <span className="text-xs text-muted-foreground">Share of the daily limit</span>
             </div>
             <div className="text-2xl font-bold" data-testid="text-overall-capacity">{data.aggregated.overallCapUtilization == null ? "n/a" : `${data.aggregated.overallCapUtilization}%`}</div>
             <Progress value={data.aggregated.overallCapUtilization ?? 0} className="h-2 mt-2" />
@@ -710,18 +743,18 @@ function WarmupAndCapPanel() {
         <Card>
           <CardContent className="p-4">
             <div className="flex items-center gap-2 mb-2">
-              <TrendingUp className="w-4 h-4 text-blue-600" />
-              <span className="text-xs text-muted-foreground">Active</span>
+              <TrendingUp className="w-4 h-4 text-muted-foreground" />
+              <span className="text-xs text-muted-foreground">In use</span>
             </div>
             <div className="text-2xl font-bold">{data.aggregated.activeIdentities}</div>
-            <div className="text-xs text-muted-foreground">of {data.aggregated.totalIdentities} total</div>
+            <div className="text-xs text-muted-foreground">of {data.aggregated.totalIdentities}</div>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-4">
             <div className="flex items-center gap-2 mb-2">
-              <RefreshCw className="w-4 h-4 text-yellow-600" />
-              <span className="text-xs text-muted-foreground">Warming</span>
+              <RefreshCw className="w-4 h-4 text-amber-700 dark:text-amber-300" />
+              <span className="text-xs text-muted-foreground">Warming up</span>
             </div>
             <div className="text-2xl font-bold">{data.identities.filter(i => i.warmupStatus === "warming").length}</div>
           </CardContent>
@@ -767,7 +800,7 @@ function WarmupAndCapPanel() {
             <div className="space-y-3">
               <div>
                 <div className="flex items-center justify-between text-xs mb-1">
-                  <span>Daily Cap: {identity.sentToday} / {identity.dailyLimit}</span>
+                  <span>{identity.sentToday} of {identity.dailyLimit} sent today</span>
                   <span>{identity.capUtilization}%</span>
                 </div>
                 <Progress value={identity.capUtilization} className="h-2" />
@@ -776,41 +809,41 @@ function WarmupAndCapPanel() {
               {identity.warmupStatus === "warming" && (
                 <div>
                   <div className="flex items-center justify-between text-xs mb-1">
-                    <span>Warmup: Day {identity.warmupDays} of 14</span>
+                    <span>Warming up: day {identity.warmupDays} of 14</span>
                     <span>{identity.warmupProgress}%</span>
                   </div>
                   <Progress value={identity.warmupProgress} className="h-2" />
                 </div>
               )}
 
-              <div className="grid grid-cols-4 gap-3 text-xs mt-2">
+              <div className="mt-2 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
                 <div className="text-center">
-                  <div className="text-muted-foreground">7d Bounce</div>
-                  <div className={`font-medium ${(identity.week.bounceRate ?? 0) > 5 ? "text-red-600" : ""}`}>
+                  <div className="text-muted-foreground">Bounced</div>
+                  <div className={`font-medium ${(identity.week.bounceRate ?? 0) > 5 ? "text-destructive" : ""}`}>
                     {formatRate(identity.week.bounceRate)}
                   </div>
                   <div className="w-full bg-muted rounded-full h-1.5 mt-1">
                     <div
-                      className={`h-1.5 rounded-full ${(identity.week.bounceRate ?? 0) > 5 ? "bg-red-500" : "bg-green-500"}`}
+                      className={`h-1.5 rounded-full ${(identity.week.bounceRate ?? 0) > 5 ? "bg-destructive" : "bg-primary"}`}
                       style={{ width: `${Math.min((identity.week.bounceRate ?? 0) * 10, 100)}%` }}
                     />
                   </div>
                 </div>
                 <div className="text-center">
-                  <div className="text-muted-foreground">7d Reply</div>
-                  <div className="font-medium text-green-600">{formatRate(identity.week.replyRate)}</div>
+                  <div className="text-muted-foreground">Replied</div>
+                  <div className="font-medium">{formatRate(identity.week.replyRate)}</div>
                   <div className="w-full bg-muted rounded-full h-1.5 mt-1">
-                    <div className="h-1.5 rounded-full bg-green-500" style={{ width: `${Math.min((identity.week.replyRate ?? 0) * 5, 100)}%` }} />
+                    <div className="h-1.5 rounded-full bg-primary" style={{ width: `${Math.min((identity.week.replyRate ?? 0) * 5, 100)}%` }} />
                   </div>
                 </div>
                 <div className="text-center">
-                  <div className="text-muted-foreground">7d Complaint</div>
-                  <div className={`font-medium ${(identity.week.complaintRate ?? 0) > 0.1 ? "text-red-600" : ""}`}>
+                  <div className="text-muted-foreground">Complained</div>
+                  <div className={`font-medium ${(identity.week.complaintRate ?? 0) > 0.1 ? "text-destructive" : ""}`}>
                     {formatRate(identity.week.complaintRate)}
                   </div>
                   <div className="w-full bg-muted rounded-full h-1.5 mt-1">
                     <div
-                      className={`h-1.5 rounded-full ${(identity.week.complaintRate ?? 0) > 0.1 ? "bg-red-500" : "bg-green-500"}`}
+                      className={`h-1.5 rounded-full ${(identity.week.complaintRate ?? 0) > 0.1 ? "bg-destructive" : "bg-primary"}`}
                       style={{ width: `${Math.min((identity.week.complaintRate ?? 0) * 100, 100)}%` }}
                     />
                   </div>
@@ -820,7 +853,7 @@ function WarmupAndCapPanel() {
                   <div className="font-medium">{identity.healthScore != null ? Math.round(identity.healthScore) : "—"}</div>
                   <div className="w-full bg-muted rounded-full h-1.5 mt-1">
                     <div
-                      className={`h-1.5 rounded-full ${identity.healthScore == null ? "bg-muted-foreground/30" : identity.healthScore >= 80 ? "bg-green-500" : identity.healthScore >= 60 ? "bg-yellow-500" : "bg-red-500"}`}
+                      className={`h-1.5 rounded-full ${identity.healthScore == null ? "bg-muted-foreground/30" : identity.healthScore >= 80 ? "bg-primary" : identity.healthScore >= 60 ? "bg-primary" : "bg-destructive"}`}
                       style={{ width: `${identity.healthScore ?? 0}%` }}
                     />
                   </div>
@@ -843,14 +876,15 @@ export default function InboxHealth() {
 
   const maintenanceMutation = useMutation({
     mutationFn: async () => {
-      await apiRequest("POST", "/api/sdr/inbox-maintenance");
+      const res = await apiRequest("POST", "/api/sdr/inbox-maintenance");
+      return (await res.json()) as { execution?: string };
     },
-    onSuccess: () => {
+    onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: ["/api/sdr/inbox-health"] });
-      toast({ title: "Daily maintenance completed" });
+      toast({ title: result.execution === "completed" ? "Daily reset done" : result.execution === "held" ? "The daily reset is already running" : "The daily reset was already done today" });
     },
     onError: (err: any) => {
-      toast({ title: "Maintenance failed", description: err.message, variant: "destructive" });
+      toast({ title: "Daily reset not done", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -860,10 +894,10 @@ export default function InboxHealth() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/sdr/inbox-health"] });
-      toast({ title: "Health scores recalculated" });
+      toast({ title: "Health scores updated" });
     },
     onError: (err: any) => {
-      toast({ title: "Health score recalculation failed", description: err.message, variant: "destructive" });
+      toast({ title: "Health scores not updated", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
 
@@ -880,9 +914,9 @@ export default function InboxHealth() {
       <div className="flex items-center justify-center py-24" data-testid="page-inbox-health-error">
         <div className="text-center">
           <AlertTriangle className="w-8 h-8 text-destructive mx-auto mb-2" />
-          <p className="text-sm text-muted-foreground mb-3">Failed to load inbox health data</p>
+          <p className="text-sm text-muted-foreground mb-3">The inboxes could not be loaded.</p>
           <Button variant="outline" size="sm" onClick={() => refetch()} data-testid="btn-retry-inbox-health">
-            <RefreshCw className="w-4 h-4 mr-1" /> Retry
+            <RefreshCw className="w-4 h-4 mr-1" /> Try again
           </Button>
         </div>
       </div>
@@ -904,16 +938,16 @@ export default function InboxHealth() {
 
   return (
     <div className="space-y-6" data-testid="page-inbox-health">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div>
-          <h2 className="text-2xl font-bold tracking-tight" data-testid="text-inbox-title">
-            Inbox Rotation & Deliverability
-          </h2>
-          <p className="text-muted-foreground">
-            Manage sending identities, warmup schedules, and monitor deliverability health
+          <h1 className="text-xl font-bold tracking-tight" data-testid="text-inbox-title">
+            Inboxes we send from
+          </h1>
+          <p className="text-sm text-muted-foreground">
+            How each inbox is doing, and how much it may send in a day.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
             size="sm"
@@ -922,7 +956,7 @@ export default function InboxHealth() {
             data-testid="button-recalc-health"
           >
             {healthScoreMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <Shield className="w-4 h-4 mr-1" />}
-            Recalculate Health
+            Update health scores
           </Button>
           <Button
             variant="outline"
@@ -932,21 +966,21 @@ export default function InboxHealth() {
             data-testid="button-run-maintenance"
           >
             {maintenanceMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <RefreshCw className="w-4 h-4 mr-1" />}
-            Run Maintenance
+            Run daily reset
           </Button>
           <AddIdentityDialog />
         </div>
       </div>
 
       {degradedInboxes.length > 0 && (
-        <Card className="border-yellow-200 dark:border-yellow-800 bg-yellow-50 dark:bg-yellow-950" data-testid="alert-degraded-inboxes">
+        <Card  data-testid="alert-degraded-inboxes">
           <CardContent className="p-4">
             <div className="flex items-center gap-2 mb-2">
-              <AlertTriangle className="w-5 h-5 text-yellow-600" />
-              <span className="font-medium text-yellow-800 dark:text-yellow-200">Degraded Inboxes</span>
+              <AlertTriangle className="w-5 h-5 text-amber-700 dark:text-amber-300" />
+              <span className="font-medium">Inboxes that need attention</span>
             </div>
-            <div className="text-sm text-yellow-700 dark:text-yellow-300">
-              {degradedInboxes.length} inbox(es) have health scores below 70: {degradedInboxes.map(i => i.label).join(", ")}
+            <div className="text-sm text-muted-foreground">
+              Health is below 70 for {degradedInboxes.map(i => i.label).join(", ")}. Consider pausing until bounces and complaints drop.
             </div>
           </CardContent>
         </Card>
@@ -962,20 +996,20 @@ export default function InboxHealth() {
           </TabsTrigger>
           <TabsTrigger value="warmup" data-testid="tab-warmup">
             <TrendingUp className="w-4 h-4 mr-1" />
-            Warmup & Cap
+            Warming up
           </TabsTrigger>
           <TabsTrigger value="domains" data-testid="tab-domains">
             <Server className="w-4 h-4 mr-1" />
-            Domains
+            Websites
           </TabsTrigger>
         </TabsList>
 
         <TabsContent value="inboxes" className="mt-4">
           <Card>
             <CardHeader>
-              <CardTitle className="flex items-center gap-2">
+              <CardTitle className="flex items-center gap-2 text-base">
                 <Mail className="w-5 h-5" />
-                Identity Health Dashboard
+                Every inbox
               </CardTitle>
             </CardHeader>
             <CardContent>
@@ -987,9 +1021,9 @@ export default function InboxHealth() {
         <TabsContent value="warmup" className="mt-4">
           <Card>
             <CardHeader>
-              <CardTitle className="flex items-center gap-2">
+              <CardTitle className="flex items-center gap-2 text-base">
                 <TrendingUp className="w-5 h-5" />
-                Warmup Progress & Capacity Utilization
+                Warming up and daily limits
               </CardTitle>
             </CardHeader>
             <CardContent>
@@ -1001,9 +1035,9 @@ export default function InboxHealth() {
         <TabsContent value="domains" className="mt-4">
           <Card>
             <CardHeader>
-              <CardTitle className="flex items-center gap-2">
+              <CardTitle className="flex items-center gap-2 text-base">
                 <Server className="w-5 h-5" />
-                Domain Overview
+                By website
               </CardTitle>
             </CardHeader>
             <CardContent>
