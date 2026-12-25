@@ -59,7 +59,7 @@ export const PAGE_RULES: Readonly<Record<string, PageRule>> = {
   "/dashboard/outreach-queue": { page: "Ready for Outreach" },
   "/dashboard/outbound-center": {
     page: "Campaigns", tabParam: "tab",
-    tabs: { command: "Command", campaigns: "Campaigns", release: "Review & release", sequences: "Sequences", governance: "Governance", prospects: "Re-engagement", analytics: "Analytics" },
+    tabs: { command: "Counts", campaigns: "Campaigns", release: "Review & release", sequences: "Sequences", governance: "Approvals", prospects: "Re-engagement", analytics: "Analytics" },
   },
   "/dashboard/finance": {page:"Finance",tabParam:"financialTab",tabs:{revenue:"Revenue",forecasting:"Forecast","terminal-roi":"Terminal ROI"}},
   "/dashboard/reporting": {

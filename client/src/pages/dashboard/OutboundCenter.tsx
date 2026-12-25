@@ -75,7 +75,7 @@ export default function OutboundCenter() {
         <TabsList className="h-auto flex-wrap gap-1" aria-label="Campaign tools">
           <TabsTrigger value="command" className={inArea("command") ? "gap-2" : "hidden"} data-testid="tab-outbound-command">
             <Zap className="w-4 h-4" />
-            Command
+            Counts
           </TabsTrigger>
           <TabsTrigger value="campaigns" className={inArea("campaigns") ? "gap-2" : "hidden"} data-testid="tab-outbound-campaigns">
             <Megaphone className="w-4 h-4" />
@@ -92,7 +92,7 @@ export default function OutboundCenter() {
           </TabsTrigger>
           <TabsTrigger value="governance" className={inArea("governance") ? "gap-2" : "hidden"} data-testid="tab-outbound-governance">
             <ShieldCheck className="w-4 h-4" />
-            Governance
+            Approvals
           </TabsTrigger>
           <TabsTrigger value="prospects" className={inArea("prospects") ? "gap-2" : "hidden"} data-testid="tab-outbound-reengagement">
             <Users className="w-4 h-4" />

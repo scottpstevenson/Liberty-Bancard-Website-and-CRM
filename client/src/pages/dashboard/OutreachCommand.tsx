@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Link } from "wouter";
-import { ArrowRight, CheckCircle, Mail, Pen, Settings } from "lucide-react";
+import { ArrowRight, Mail, Pen, Settings } from "lucide-react";
 import { formatRate } from "@shared/crm-format";
 import { ReadAge } from "@/components/crm/ReadAge";
 import { ScopedMetricStrip } from "@/components/crm/CrmPresentation";
@@ -21,6 +21,8 @@ import { countText, plainLabel } from "@/lib/plain-label";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import type { OutreachSection, OutreachStatus } from "@/types/outreach-status";
 export type { OutreachStatus } from "@/types/outreach-status";
+
+const SIGNATURE_FIELDS: Record<string, string> = { name: "Name", title: "Job title", phone: "Phone", email: "Email", calendlyLink: "Booking link" };
 
 interface SignatureData {
   signature: { name: string; title: string; phone: string; email: string; calendlyLink?: string };
@@ -99,7 +101,7 @@ export default function OutreachCommand() {
       <nav className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border px-3 py-1 text-sm" aria-label="Where to manage the pipeline" data-testid="card-pipeline-owners">
         <span className="text-muted-foreground">Where to manage the pipeline</span>
         {([["/dashboard/lead-ops?tab=imports", "Imports", "link-owner-imports"],
-          ["/dashboard/lead-ops?tab=businesses", "Enrichment and promotion", "link-owner-enrichment"],
+          ["/dashboard/lead-ops?tab=businesses", "Enrichment and new contacts", "link-owner-enrichment"],
           ["/dashboard/ghl-integration", "GoHighLevel sync", "link-owner-ghl"]] as const).map(([href, label, testId]) => (
           <Link key={href} href={href} data-testid={testId} className="inline-flex min-h-11 items-center gap-1 font-medium text-primary hover:underline md:min-h-9">
             {label}<ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -114,12 +116,12 @@ export default function OutreachCommand() {
         <StatCard value={prospects?.total} label="Prospects" testId="card-prospects" section={sections.prospects} />
         <StatCard value={status.activeCampaigns} label="Active campaigns" testId="card-active-campaigns" section={sections.campaigns} />
       </ScopedMetricStrip>
-      <ScopedMetricStrip scopeId="sunbiz-source-entities" sourceLabel="Florida registry businesses are imported leads. They become contacts only after promotion.">
+      <ScopedMetricStrip scopeId="sunbiz-source-entities" sourceLabel="Florida registry businesses are imported leads. They become contacts only after someone reviews and adds them.">
         <StatCard value={entities?.total} label="Florida registry businesses" testId="card-total-entities" section={sections.registry} />
         <StatCard value={entities?.classified} label="With an industry" testId="card-classified" section={sections.registry} />
         <StatCard value={entities?.withEmail} label="With email" testId="card-with-email" section={sections.registry} />
         <StatCard value={entities?.withPhone} label="With phone" testId="card-with-phone" section={sections.registry} />
-        <StatCard value={entities?.pendingPromotion} label="Ready to promote" testId="card-ready-to-promote" section={sections.registry} />
+        <StatCard value={entities?.pendingPromotion} label="Ready to add to contacts" testId="card-ready-to-promote" section={sections.registry} />
       </ScopedMetricStrip>
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
@@ -143,9 +145,9 @@ export default function OutreachCommand() {
           </div>
 
           <Card>
-            <CardHeader className="pb-2"><CardTitle className="text-sm">Registry businesses by industry</CardTitle></CardHeader>
+            <CardHeader className="pb-2"><CardTitle className="text-sm">Florida registry businesses by industry</CardTitle></CardHeader>
             <CardContent>
-              {status.verticalBreakdown ? (
+              {status.verticalBreakdown && Object.keys(status.verticalBreakdown).length === 0 ? <p className="text-sm text-muted-foreground">No registry business has an industry yet.</p> : status.verticalBreakdown ? (
                 <ul className="flex flex-wrap gap-2">
                   {Object.entries(status.verticalBreakdown).sort((a, b) => b[1] - a[1]).map(([name, count]) => (
                     <li key={name} className="rounded-md border px-2 py-1 text-xs" data-testid={`badge-vertical-${name.toLowerCase().replace(/\s+/g, "-")}`}>{plainLabel(name)}: {count.toLocaleString()}</li>
@@ -186,7 +188,7 @@ export default function OutreachCommand() {
           <Alert data-testid="alert-signatures-live">
             <Mail className="h-4 w-4" />
             <AlertDescription>
-              These signatures are appended to live campaign emails sent via the "sales" sender profile. Edits take effect on the next send.
+              This signature is added to the end of campaign emails. A change applies to emails sent after you save it. Outreach is paused, so nothing goes out now.
             </AlertDescription>
           </Alert>
           {signaturesLoading && <p className="text-sm text-muted-foreground" data-testid="signatures-loading">Loading signatures…</p>}
@@ -201,8 +203,8 @@ export default function OutreachCommand() {
             <Card key={type}>
               <CardHeader className="pb-2">
                 <div className="flex items-center justify-between">
-                  <CardTitle className="text-lg flex items-center gap-2 capitalize"><Pen className="w-5 h-5" /> {type} Signature</CardTitle>
-                  <Button variant="outline" size="sm" className="gap-1" onClick={() => { setEditingSig(type); setSigForm({ name: data.signature.name, title: data.signature.title, phone: data.signature.phone, email: data.signature.email, calendlyLink: data.signature.calendlyLink || "" }); }} data-testid={`button-edit-sig-${type}`}>
+                  <CardTitle className="text-lg flex items-center gap-2 capitalize"><Pen className="w-5 h-5" /> {type} signature</CardTitle>
+                  <Button variant="outline" size="sm" className="min-h-11 gap-1 md:min-h-9" aria-label={`Edit ${type} signature`} onClick={() => { saveSignatureMutation.reset(); setEditingSig(type); setSigForm({ name: data.signature.name, title: data.signature.title, phone: data.signature.phone, email: data.signature.email, calendlyLink: data.signature.calendlyLink || "" }); }} data-testid={`button-edit-sig-${type}`}>
                     <Settings className="w-3 h-3" /> Edit
                   </Button>
                 </div>
@@ -218,17 +220,16 @@ export default function OutreachCommand() {
           {editingSig && (
             <Dialog open={!!editingSig} onOpenChange={() => setEditingSig(null)}>
               <DialogContent data-testid="dialog-edit-signature">
-                <DialogHeader><DialogTitle className="capitalize">Edit {editingSig} Signature</DialogTitle></DialogHeader>
+                <DialogHeader><DialogTitle>Edit {editingSig} signature</DialogTitle></DialogHeader>
                 <div className="space-y-3">
                   {["name", "title", "phone", "email", "calendlyLink"].map(field => (
                     <div key={field} className="space-y-1">
-                      <Label className="capitalize">{field === "calendlyLink" ? "Calendar Link" : field}</Label>
-                      <Input value={(sigForm as any)[field]} onChange={e => setSigForm(p => ({ ...p, [field]: e.target.value }))} data-testid={`input-sig-${field}`} />
+                      <Label htmlFor={`sig-${field}`}>{SIGNATURE_FIELDS[field]}</Label>
+                      <Input id={`sig-${field}`} type={field === "email" ? "email" : field === "phone" ? "tel" : field === "calendlyLink" ? "url" : "text"} value={(sigForm as any)[field]} onChange={e => setSigForm(p => ({ ...p, [field]: e.target.value }))} data-testid={`input-sig-${field}`} />
                     </div>
                   ))}
-                  <Button onClick={() => saveSignatureMutation.mutate({ type: editingSig, data: sigForm })} disabled={saveSignatureMutation.isPending} className="w-full gap-2" data-testid="button-save-signature">
-                    {saveSignatureMutation.isPending ? <CheckCircle className="w-4 h-4 animate-pulse" /> : <CheckCircle className="w-4 h-4" />}
-                    Save
+                  <Button onClick={() => saveSignatureMutation.mutate({ type: editingSig, data: sigForm })} disabled={saveSignatureMutation.isPending} className="min-h-11 w-full" data-testid="button-save-signature">
+                    {saveSignatureMutation.isPending ? "Saving…" : "Save signature"}
                   </Button>
                 </div>
               </DialogContent>

@@ -34,7 +34,7 @@ check("current SFP package with an empty CR-06 shows real key/version/pins and n
   assert.match(html, /sfp\.automotive\.v2/);
   assert.match(html, /version ver-sfp\.automotive\.v2 · campaign #11 · sequence #22/);
   assert.match(html, /qualified: yes/);
-  assert.match(html, /does not affect current SFP packages/);
+  assert.match(html, /does not affect packages already in use/);
   assert.doesNotMatch(html, /[Ii]nstall the|Apply the rollout|legacy/);
   assert.match(html, /runtime selected: unavailable/);
   assert.match(html, /native effect: unavailable/);
@@ -57,8 +57,8 @@ check("historical, template and unresolved packages are grouped separately", () 
   assert.match(html, /catalog-group-template/);
   assert.match(html, /catalog-group-unresolved/);
   assert.match(html, /the pinned sequence is retired/);
-  assert.match(html, /Unresolved: 1/);
-  assert.match(html, /No current SFP package version is installed/);
+  assert.match(html, /Needs review: 1/);
+  assert.match(html, /No campaign package is in use yet/);
   assert.match(html, /Planned, not installed: sfp\.z\.v2, sfp\.y\.v2/);
 });
 check("an unavailable read is not zero and has a safe Retry", () => {
@@ -67,32 +67,32 @@ check("an unavailable read is not zero and has a safe Retry", () => {
     assert.match(html, /catalog-truth-unavailable/);
     assert.match(html, /unknown, not zero/);
     assert.match(html, /button-catalog-retry/);
-    assert.doesNotMatch(html, /Current: 0|catalog-current-packages|No current SFP package/);
+    assert.doesNotMatch(html, /In use: 0|catalog-current-packages|No campaign package is in use/);
   }
 });
 check("a denied role shows denied, no retry and no empty-state wording", () => {
   const html = render({ error: new Error('403: {"error":"Forbidden"}'), onRetry: () => {} });
   assert.match(html, /catalog-truth-denied/);
-  assert.match(html, /cannot read the package catalog/);
-  assert.doesNotMatch(html, /button-catalog-retry|No current SFP/);
+  assert.match(html, /cannot see campaign packages/);
+  assert.doesNotMatch(html, /button-catalog-retry|No campaign package is in use/);
 });
 check("a successful empty catalog is distinct from a failed read", () => {
   const html = render({ data: base({ packages: [], counts: { current: 0, template: 0, historical: 0, uninstalled: 0, unresolved: 0 } }) });
   assert.match(html, /catalog-truth-ok/);
-  assert.match(html, /No current SFP package version is installed/);
-  assert.match(html, /Current: 0/);
+  assert.match(html, /No campaign package is in use yet/);
+  assert.match(html, /In use: 0/);
 });
 check("CR-06 states never recommend installing and failed reads are not zero", () => {
-  assert.match(describeCr06Programs({ programs: 0 })!, /does not affect current SFP packages/);
+  assert.match(describeCr06Programs({ programs: 0 })!, /does not affect campaign packages already in use/);
   assert.doesNotMatch(describeCr06Programs({ programs: 0 })!, /install the three/);
   assert.match(describeCr06Programs({ programs: 0, error: new Error("500: x") })!, /unknown, not zero/);
-  assert.match(describeCr06Programs({ programs: 0, error: new Error("403: x") })!, /cannot read/);
+  assert.match(describeCr06Programs({ programs: 0, error: new Error("403: x") })!, /cannot see/);
   assert.equal(describeCr06Programs({ programs: 2 }), null);
-  assert.match(describeCr06ObjectClasses(undefined), /unknown \(not read\)/);
+  assert.match(describeCr06ObjectClasses(undefined), /could not be counted/);
   const t = describeCr06ObjectClasses({ campaigns: [{ catalogClass: "current" }, { catalogClass: "unresolved" }], sequences: [{ catalogClass: "historical" }] });
-  assert.match(t, /1 campaigns \/ 0 sequences current SFP/);
-  assert.match(t, /1 campaigns \/ 0 sequences unresolved \(review required\)/);
-  assert.match(t, /0 campaigns \/ 1 sequences historical/);
+  assert.match(t, /In use: 1 campaign, 0 sequences/);
+  assert.match(t, /Needs review: 1 campaign, 0 sequences/);
+  assert.match(t, /Past: 0 campaigns, 1 sequence/);
 });
 check("retired-entrance replacement guidance names the selected program owner, not CR-06 universally", () => {
   const generic = RETIRED_PILOT_ENTRANCES.filter((e) => !/Provider controls/.test(e.authority));
