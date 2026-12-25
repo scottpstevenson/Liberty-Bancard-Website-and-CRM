@@ -93,12 +93,12 @@ try {
   await browser.set('[data-testid="input-email-subject"]',"Retained browser draft");
   await browser.set('[data-testid="textarea-email-body"]',"Saved through the existing contextual composer. Not sent.");
   await browser.click('[data-testid="button-save-email-draft"]');
-  await browser.waitFor(/Draft saved \(v1\)/);
+  await browser.waitFor(/Draft saved .*Not sent/);
   await browser.navigate(`/dashboard/contacts/${contact.id}`);
   await browser.waitFor(/Browser Retained/);
   await browser.click('[data-testid="contact-more-actions"]');
   await browser.click('[data-testid="menu-action-email"]');
-  await browser.waitFor(/Draft saved \(v1\)/);
+  await browser.waitFor(/Draft saved .*Not sent/);
   assert.equal(await browser.evaluate("document.querySelector('[data-testid=\"input-email-subject\"]').value"),"Retained browser draft");
   assert.match(await browser.evaluate("document.querySelector('[data-testid=\"textarea-email-body\"]').value"),/Saved through the existing/);
   await browser.screenshot("contact-draft-desktop");
@@ -115,7 +115,7 @@ try {
   await browser.waitFor(/Browser Retained/);
   await browser.click('[data-testid="contact-more-actions"]');
   await browser.click('[data-testid="menu-action-email"]');
-  await browser.waitFor(/Draft saved \(v1\)/);
+  await browser.waitFor(/Draft saved .*Not sent/);
   assert.equal(await browser.evaluate("document.querySelector('[data-testid=\"input-email-subject\"]').value"),"Retained browser draft");
   assert.equal(await browser.evaluate("document.documentElement.scrollWidth<=innerWidth+1"),true,"phone desktop-view draft has no horizontal overflow");
   await new Promise(resolve=>setTimeout(resolve,300));

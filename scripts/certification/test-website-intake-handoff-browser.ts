@@ -217,7 +217,7 @@ try {
     const rowsBefore = { requests: await count(`SELECT count(*) n FROM inbound_requests`), tasks: await count(`SELECT count(*) n FROM tasks`), notifications: await count(`SELECT count(*) n FROM notifications`), contacts: await count(`SELECT count(*) n FROM contacts`) };
     await b!.click('[data-testid="button-statement-recovery"]');
     await until(async () => await present('[data-testid="text-statement-recovery-result"]'), "retry result");
-    check(/processing is not available yet\. Nothing was sent\./.test(await text('[data-testid="text-statement-recovery-result"]')), "Retry says plainly that processing is still unavailable and nothing was sent");
+    check(/cannot be processed yet\. Nothing was sent\./.test(await text('[data-testid="text-statement-recovery-result"]')), "Retry says plainly that processing is still unavailable and nothing was sent");
     const rowsAfter = { requests: await count(`SELECT count(*) n FROM inbound_requests`), tasks: await count(`SELECT count(*) n FROM tasks`), notifications: await count(`SELECT count(*) n FROM notifications`), contacts: await count(`SELECT count(*) n FROM contacts`) };
     check(JSON.stringify(rowsBefore) === JSON.stringify(rowsAfter), "Retry created no replacement submission, contact, task or notification");
     check(JSON.stringify((await h.pool.query(`SELECT request_id, effect_key, state, updated_at FROM inbound_request_effects WHERE effect_key='transactional_ack' ORDER BY request_id`)).rows) === JSON.stringify(effectsBefore), "Retry left every receipt effect untouched");
