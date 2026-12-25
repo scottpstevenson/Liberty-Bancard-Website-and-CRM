@@ -28,7 +28,7 @@ const factors={volume_points:"Monthly volume",role_points:"Decision role",indust
 type Merchant=Record<keyof typeof factors,number>&{
   source_id:number;kind:string;company_id:number|null;best_contact:number|null;company:string;host:string;
   region:string;industry:string;industry_source:string;person:string;title:string;phone:string;main_phone:string;decision:string;reason:string;
-  score:number;action:string;action_owner:string|null;due_at:string|null;action_reason:string;identity_score:number;queue:string;volume:string;basis:string;email_status:string;
+  score:number;action:string;action_owner:string|null;due_at:string|null;action_reason:string;identity_score:number;queue:string;volume:string;basis:string;email_status:string;email_coverage?:string;domain_status?:string;domain_checked_at?:string;
   evidence_at:string;email_validation_updated_at:string;last_contacted_at:string;last_contact_channel:string;call_attempts:number;suggested_id:number|null;
 };
 type ResponseData={ready:boolean;groups:Group[];items:Merchant[];freshness?:DirectoryFreshness};
@@ -52,6 +52,39 @@ function payments(s:string){
     default:return "Confirm payment channels and statement fees";
   }
 }
+const coverageLabels:Record<string,string>={missing:"No email",unvalidated:"Unvalidated",stale:"Validation expired",current:"Recently validated",unusable:"Unusable format or address",other:"Other validation result"};
+const domainLabels:Record<string,string>={ok:"Mail server listed",a_only:"Address record only",dead_domain:"No mail route",dns_indeterminate:"DNS inconclusive"};
+type Coverage=Record<"missing"|"unvalidated"|"stale"|"current"|"unusable"|"other"|"total",number>&{
+  screening?:{total:number;domains:number;checkedAt:string;ok:number;a_only:number;dead_domain:number;dns_indeterminate:number}
+};
+function EmailCoverage({generation,reload}:{generation?:string;reload:()=>void}){
+  const url=base+"/email-coverage";
+  const query=useQuery<Coverage>({queryKey:[url,generation],staleTime:60000,retry:false,refetchOnWindowFocus:false,
+    queryFn:async()=> (await apiRequest("GET",url)).json()});
+  const save=useMutation({mutationFn:async(file:File)=>{
+    if(file.size>70000) throw Error("Unexpected file");
+    const bytes=new Uint8Array(await file.arrayBuffer());
+    let binary="";
+    for(const byte of bytes) binary+=String.fromCharCode(byte);
+    await apiRequest("POST",url,{archive:btoa(binary)});
+  },onSuccess:()=>{reload();return query.refetch();}});
+  const d=query.data;
+  if(!d) return query.isError?<ReadProblem error={query.error} subject="Email coverage" onRetry={()=>void query.refetch()} retrying={query.isFetching}/>:<Skeleton className="h-20 w-full"/>;
+  const audit=d.screening;
+  return <section aria-label="Email coverage" className="space-y-3 rounded-xl border bg-card p-4">
+    <h2 className="font-semibold">Email coverage · {fmt(d.total)} ready by phone alone</h2>
+    <p className="text-muted-foreground">All regions and industries, independent of list filters. Phone qualification does not establish email consent.</p>
+    <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">{(["unvalidated","missing","stale","unusable","other","current"] as const).map(k=>
+      <div key={k}><dt className="text-muted-foreground">{coverageLabels[k]}</dt><dd className="text-lg font-semibold tabular-nums">{fmt(d[k])}</dd></div>)}</dl>
+    {audit?<div className="space-y-2 border-t pt-3">
+      <h3 className="font-medium">Domain screening · {date(audit.checkedAt)} · {fmt(audit.total)} contacts across {fmt(audit.domains)} domains</h3>
+      <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">{(["ok","a_only","dead_domain","dns_indeterminate"] as const).map(k=>
+        <div key={k}><dt className="text-muted-foreground">{domainLabels[k]}</dt><dd className="font-semibold tabular-nums">{fmt(audit[k])}</dd></div>)}</dl>
+      <p className="text-muted-foreground">These counts reflect the screened group on that date. A mail server does not confirm individual mailboxes.</p>
+    </div>:<div><label>Import approved domain screening <input type="file" accept=".gz" disabled={save.isPending} onChange={e=>{const file=e.target.files?.[0];if(file)save.mutate(file);e.target.value="";}}/></label>
+      {save.isError&&<p role="alert">Could not confirm the import. Check the file and contact selection.</p>}</div>}
+  </section>;
+}
 function Entry({x}:{x:Merchant}){
   const ownerName=useOwnerNames();
   const id=x.kind==="contact"?x.source_id:x.best_contact;
@@ -62,7 +95,9 @@ function Entry({x}:{x:Merchant}){
     ["Monthly volume",x.volume?x.volume+(x.basis&&x.basis!=="Recorded"?` (${x.basis.replace(" · ",", ").toLowerCase()} confidence)`:""):NOT_RECORDED],
     ["Payment needs to ask about",payments(x.industry)],
     ["Industry comes from",(x.industry_source||NOT_RECORDED).replace(" · ",", ")],
-    ["Email check",x.email_status?`${plainLabel(x.email_status)}, ${x.email_validation_updated_at?date(x.email_validation_updated_at):"date not recorded"}`:"Not checked"],
+    ["Email coverage",coverageLabels[x.email_coverage??""]??NOT_RECORDED],
+    ["Domain screening",x.domain_status&&x.domain_checked_at?(domainLabels[x.domain_status]??"Unknown")+" · "+date(x.domain_checked_at):NOT_RECORDED],
+    ["Email check",x.email_coverage==="missing"?NOT_RECORDED:x.email_status?`${plainLabel(x.email_status)}, ${x.email_validation_updated_at?date(x.email_validation_updated_at):"date not recorded"}`:"Not checked"],
     ["Last contact",x.last_contacted_at?date(x.last_contacted_at)+(x.last_contact_channel?`, ${plainLabel(x.last_contact_channel).toLowerCase()}`:""):"None recorded"],
     ["Calls",x.call_attempts==null?NOT_RECORDED:fmt(x.call_attempts)],
     ["Record updated",date(x.evidence_at)],
@@ -120,6 +155,7 @@ export default function MerchantOpportunities(){
     {query.isLoading&&<div role="status" aria-label="Loading opportunities" className="space-y-3"><Skeleton className="h-11 w-full"/><Skeleton className="h-20 w-full"/><Skeleton className="h-64 w-full"/></div>}
     {data&&!data.ready&&<p className="rounded-lg border p-4">No priorities have been built yet. Choose Build priorities to rank the records you already have.</p>}
     {data?.ready&&<>
+      <EmailCoverage generation={groups[0]?.saved} reload={()=>void query.refetch()}/>
       <div className="flex flex-wrap items-center gap-2">
         <form className="flex min-w-0 basis-full gap-2 sm:flex-1 sm:basis-0" onSubmit={e=>{e.preventDefault();change({search:text.trim()})}}>
           <div className="relative min-w-0 flex-1 sm:max-w-sm"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden/>

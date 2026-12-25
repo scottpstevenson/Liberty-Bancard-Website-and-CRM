@@ -1,3 +1,4 @@
+import {coverageQuery,screenSelection,saveChecks,summarizeScreen,unpackScreen} from "../../server/services/merchant-coverage";
 import {directoryFixture} from "./crm-directory-fixture";
 import {merchantPage,merchantQueues,merchantSummary} from "../../server/services/merchant-opportunities";
 import assert from "node:assert/strict";
@@ -17,6 +18,35 @@ try {
   create table inbound_request_work_links(request_id uuid,work_type text,task_id int);
   create table inbound_requests(id uuid,contact_id int,assigned_to text,source_type text,lifecycle_state text default 'completed',sla_due_at timestamptz);`);
   assert(await saveDirectory(pool));
+  assert.throws(()=>unpackScreen("invalid"));
+  const data={"mail.test":{status:"ok" as const,mxHosts:2,detail:null,checkedAt:new Date().toISOString()}};
+  assert.throws(()=>summarizeScreen(data,["changed.test"]));
+  assert.equal(summarizeScreen(data,["mail.test","mail.test"]).ok,2);
+  const db=await pool.connect();
+  try {
+    await db.query("begin");
+    await db.query(`alter table contacts add email_token_hash text;
+      create table contact_email_prefilter(contact_id int,status text,domain text);
+      create table validation_intents(contact_id int,attempt_count int);
+      create table provider_observations(subject_type text,subject_id int,provider text,email_token_hash text);
+      create temp table merchant_opportunities_v2 as select id source_id,true included,'contact' kind,'ready' action,0 email_points,10 phone_points from contacts order by id limit 4;
+      update contacts set email=null,email_validation_updated_at=null,email_status=null;
+      update contacts set email='owner@mail.test' where id=1;
+      update contacts set email='old@mail.test',email_status='valid',email_validation_updated_at=now()-interval '100 days' where id=2;
+      update contacts set email='bad' where id=3;`);
+    const [counts]=(await db.query(coverageQuery)).rows;
+    assert.deepEqual([counts.total,counts.unvalidated,counts.stale,counts.unusable,counts.missing],[4,1,1,1,1]);
+    assert.deepEqual((await db.query(screenSelection)).rows[0].domains,["mail.test"]);
+    await db.query("insert into validation_intents values (1,1)");
+    assert.equal((await db.query(screenSelection)).rows[0].n,0);
+    assert.equal((await db.query(saveChecks,[data])).rowCount,1);
+    assert.equal((await db.query(saveChecks,[{"mail.test":{...data["mail.test"],checkedAt:"2020-01-01"}}])).rowCount,0);
+    await db.query("drop table pg_temp.merchant_opportunities_v2");
+    const page=async()=> (await db.query(merchantPage("contacts"),["","","",0])).rows.find(x=>x.source_id===1);
+    assert.equal((await page()).domain_status,"ok");
+    await db.query("update contacts set email='one@changed.test' where id=1");
+    assert.equal((await page()).domain_status,null);
+  } finally {await db.query("rollback");db.release();}
   const read=async()=> (await pool.query(directorySummary)).rows[0];
   const first=await read();
   const scores=async()=> (await pool.query("select * from merchant_opportunities_v2 order by kind,source_id")).rows;

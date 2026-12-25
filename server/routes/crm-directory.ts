@@ -1,3 +1,4 @@
+import {coverageQuery, importScreen} from "../services/merchant-coverage";
 import { merchantSavedAt, merchantSummary, merchantPage, merchantQueues } from "../services/merchant-opportunities";
 import type { Express } from "express";
 import { pool } from "../db";
@@ -34,6 +35,15 @@ async function merchantGroups(client:PoolClient): Promise<any[]> {
 
 export function registerDirectory(app: Express) {
   const path = "/api/admin/crm-directory";
+  app.get(path+"/email-coverage",isDashboardUser,requireRole("admin"),async (_req,res)=>{
+    res.set("Cache-Control","private, no-store");
+    try {res.json((await pool.query(coverageQuery)).rows[0]);}
+    catch {res.status(500).json({message:"Could not load email coverage"});}
+  });
+  app.post(path+"/email-coverage",isDashboardUser,requireRole("admin"),async (req,res)=>{
+    try {res.json(await importScreen(pool,req.body?.archive));}
+    catch {res.status(409).json({message:"Screening was not confirmed. Check the file and current cohort."});}
+  });
   app.get(path+"/merchants", isDashboardUser, requireRole("admin"), async (req,res)=>{
     res.set("Cache-Control","private, no-store");
     const {queue="ranked",industry="",region="",search="",page="0"}=req.query;

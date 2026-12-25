@@ -1,3 +1,4 @@
+import {coverageCase} from "./merchant-coverage";
 import {noWork,priorityCase} from "./sales-priority";
 import { syntheticQaIdentitySql } from "../../shared/synthetic-qa-identity";
 
@@ -176,10 +177,12 @@ export function merchantPage(queue:keyof typeof merchantQueues) {
   order by m.action_order,m.due_at nulls last,m.score desc,m.named_leader desc nulls last,m.kind,m.source_id limit 51 offset $4
   )
   select m.*,concat_ws(' ',c.first_name,c.last_name) person,c.title,c.phone,c.email_status,
+  case when c.id is not null then ${coverageCase} end email_coverage, dns.status domain_status,dns.checked_at domain_checked_at,
   c.last_contacted_at,c.last_contact_channel,c.email_validation_updated_at,c.call_attempts,
   d.suggested_id,b.main_phone
   from page m
   left join public.contacts c on c.id=case when m.kind='contact' then m.source_id else m.best_contact end
+  left join public.email_domain_checks dns on ${usableEmail('c.email')} and dns.domain=split_part(lower(trim(c.email)),'@',2)
   left join public.businesses b on b.id=m.company_id
   left join public.crm_directory_v2 d on d.kind=m.kind and d.source_id=m.source_id
   order by m.action_order,m.due_at nulls last,m.score desc,m.named_leader desc nulls last,m.kind,m.source_id`;
