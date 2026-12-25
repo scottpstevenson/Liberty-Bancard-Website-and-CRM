@@ -1,7 +1,9 @@
 import { formatBusinessDate, formatBusinessDateTime, formatDurationMinutes, formatPhone, NOT_RECORDED, plural } from "@shared/crm-format";
 import { ApiRequestError, humanErrorMessage, toReadableText } from "@/lib/api-error";
+import { TechnicalDetails } from "@/components/crm/TechnicalDetails";
 import { ReadAge, ReadProblem } from "@/components/crm/ReadAge";
 import { countText, plainLabel } from "@/lib/plain-label";
+import { knownCount } from "@/lib/outreach-labels";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { Link as DashboardLink } from "wouter";
 import { readDeadline } from "@/lib/read-deadline";
@@ -187,7 +189,7 @@ function ContactBusinessReconciliationPanel({ contactId }: { contactId?: number 
       return (await apiRequest("POST", `${CONTACT_RECONCILIATION_PATH}/${action}`, body)).json();
     },
     onSuccess: (_result, action) => {
-      toast({ title: `Contact reconciliation ${action === "start" ? "batch started" : action === "pause" ? "paused" : "resumed"}` });
+      toast({ title: `Matching ${action === "start" ? "started" : action === "pause" ? "paused" : "resumed"}` });
       invalidateWorkflowReads();
     },
     onError: (error: Error) => toast({ title: "Matching could not be changed", description: humanErrorMessage(error), variant: "destructive" }),
@@ -208,23 +210,23 @@ function ContactBusinessReconciliationPanel({ contactId }: { contactId?: number 
 
   const reviewBatchMutation = useMutation({
     mutationFn: async () => {
-      if (selectedRows.length === 0) throw new Error("Select at least one candidate to review.");
+      if (selectedRows.length === 0) throw new Error("Choose at least one suggestion.");
       if (reviewReadinessIssue) {
         const candidate = reviewReadinessIssue;
         const review = reviewInputs[candidate.candidateId];
-        if (!review?.decision) throw new Error(`Choose a decision for contact #${candidate.contactId}.`);
-        if (review.decision === "verified" && candidate.ambiguous) throw new Error(`Contact #${candidate.contactId} is ambiguous; it cannot be verified from this candidate row.`);
-        if (review.decision === "verified" && candidate.reviewBlocked) throw new Error(`Contact #${candidate.contactId} has safety flags and cannot be verified.`);
+        if (!review?.decision) throw new Error(`Choose a decision for ${candidate.contactCompanyName ?? "each contact"}.`);
+        if (review.decision === "verified" && candidate.ambiguous) throw new Error(`${candidate.contactCompanyName ?? "This contact"} matches more than one business, so it cannot be confirmed here.`);
+        if (review.decision === "verified" && candidate.reviewBlocked) throw new Error(`${candidate.contactCompanyName ?? "This contact"} has a safety warning, so it cannot be confirmed here.`);
         if (review.decision === "verified" && candidate.projectedBusinessId != null && candidate.projectedBusinessId !== candidate.businessId) {
-          throw new Error(`Contact #${candidate.contactId} projects to a different business; resolve the conflicting link decision first.`);
+          throw new Error(`${candidate.contactCompanyName ?? "This contact"} is already linked to a different business. Sort that out first.`);
         }
         if (review.decision === "verified" && (!Number.isInteger(Number(review.evidenceEventId)) || Number(review.evidenceEventId) < 1)) {
-          throw new Error(`Enter a pre-existing source evidence event ID to verify contact #${candidate.contactId}.`);
+          throw new Error(`Enter the evidence number to confirm ${candidate.contactCompanyName ?? "this contact"}.`);
         }
       }
       const decisions = selectedRows.map((candidate) => {
         const review = reviewInputs[candidate.candidateId];
-        if (!review) throw new Error(`Choose a decision for contact #${candidate.contactId}.`);
+        if (!review) throw new Error(`Choose a decision for ${candidate.contactCompanyName ?? "each contact"}.`);
         const evidenceId = review.evidenceEventId.trim() ? Number(review.evidenceEventId) : null;
         return {
           candidateId: candidate.candidateId,
@@ -244,13 +246,13 @@ function ContactBusinessReconciliationPanel({ contactId }: { contactId?: number 
     },
     onSuccess: (result) => {
       toast({
-        title: "Batch review recorded",
-        description: `${result.applied} applied · ${result.rejected} rejected. Verified links require the existing independent decision authority.`,
+        title: "Decisions saved",
+        description: `${result.applied} saved, ${result.rejected} not saved.`,
       });
       setSelectedCandidateIds([]);
       invalidateWorkflowReads();
     },
-    onError: (error: Error) => toast({ title: "Batch review failed", description: humanErrorMessage(error), variant: "destructive" }),
+    onError: (error: Error) => toast({ title: "The decisions were not saved", description: humanErrorMessage(error), variant: "destructive" }),
   });
 
   const setCandidateReview = (candidateId: string, patch: Partial<ContactBusinessReviewInput>) => {
@@ -284,12 +286,8 @@ function ContactBusinessReconciliationPanel({ contactId }: { contactId?: number 
   return (
     <Card data-testid="contact-business-reconciliation">
       <CardHeader className="pb-3">
-        <CardTitle className="text-sm flex items-center gap-2">
-          <GitBranch className="h-4 w-4" />
-          Match contacts to businesses
-          <Badge variant="outline" className="text-xs">Admin review</Badge>
-        </CardTitle>
-        <CardDescription className="text-xs">
+        <CardTitle className="text-base">Match contacts to businesses</CardTitle>
+        <CardDescription>
           Suggests which business each contact belongs to. A person decides; a suggestion never links records by itself, and nothing here contacts anyone.
         </CardDescription>
       </CardHeader>
@@ -314,8 +312,8 @@ function ContactBusinessReconciliationPanel({ contactId }: { contactId?: number 
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
               {[
-                ["Contacts scanned", progress.scannedContacts],
-                ["Suggestions recorded", progress.suggestionsRecorded],
+                ["Contacts checked", progress.scannedContacts],
+                ["Suggestions made", progress.suggestionsRecorded],
                 ["More than one match", progress.ambiguousContacts],
                 ["No match", progress.unmatchedContacts],
               ].map(([label, count]) => (
@@ -365,8 +363,8 @@ function ContactBusinessReconciliationPanel({ contactId }: { contactId?: number 
 
         {contactId === undefined && <div className="rounded border p-3 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-xs font-semibold">Read-only preview</h3>
-            <label className="text-xs" htmlFor="contact-reconciliation-preview-limit">Sample contacts</label>
+            <h3 className="text-xs font-semibold">Try it on a few contacts</h3>
+            <label className="text-xs" htmlFor="contact-reconciliation-preview-limit">How many</label>
             <Input
               id="contact-reconciliation-preview-limit"
               type="number"
@@ -391,11 +389,11 @@ function ContactBusinessReconciliationPanel({ contactId }: { contactId?: number 
             <>
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
                 {[
-                  ["Sampled contacts", previewQuery.data.sampledContacts],
-                  ["Candidate matches", previewQuery.data.sampleSuggestions],
-                  ["Ambiguous contacts", previewQuery.data.sampleAmbiguousContacts],
-                  ["No match in sample", previewQuery.data.sampleUnmatchedContacts],
-                  ["Unlinked total", previewQuery.data.eligibleUnlinkedContacts ?? "Not counted"],
+                  ["Contacts looked at", previewQuery.data.sampledContacts],
+                  ["Possible matches", previewQuery.data.sampleSuggestions],
+                  ["More than one match", previewQuery.data.sampleAmbiguousContacts],
+                  ["No match", previewQuery.data.sampleUnmatchedContacts],
+                  ["Contacts without a business", previewQuery.data.eligibleUnlinkedContacts ?? "Not counted"],
                 ].map(([label, value]) => (
                   <div key={String(label)} className="rounded bg-muted/40 px-2 py-1.5">
                     <div className="font-semibold">{value}</div>
@@ -411,7 +409,7 @@ function ContactBusinessReconciliationPanel({ contactId }: { contactId?: number 
         <div className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-xs font-semibold">Candidate suggestions</h3>
+              <h3 className="text-xs font-semibold">Suggestions to review</h3>
               <p className="text-xs text-muted-foreground">Emails are partly hidden. A suggestion is not a confirmed match.</p>
             </div>
             <Button size="sm" variant="outline" onClick={() => suggestionsQuery.refetch()} disabled={suggestionsQuery.isFetching}>
@@ -429,12 +427,12 @@ function ContactBusinessReconciliationPanel({ contactId }: { contactId?: number 
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead className="w-10">Review</TableHead>
-                      <TableHead>Contact / candidate</TableHead>
-                      <TableHead>Evidence / ambiguity</TableHead>
-                      <TableHead>Safety</TableHead>
-                      <TableHead>Current identity state</TableHead>
-                      <TableHead>Independent decision</TableHead>
+                      <TableHead className="w-10"><span className="sr-only">Choose</span></TableHead>
+                      <TableHead>Contact and business</TableHead>
+                      <TableHead>Why it was suggested</TableHead>
+                      <TableHead>Warnings</TableHead>
+                      <TableHead>Now</TableHead>
+                      <TableHead>Your decision</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -451,7 +449,7 @@ function ContactBusinessReconciliationPanel({ contactId }: { contactId?: number 
                             <Checkbox
                               checked={selected}
                               disabled={candidate.isVerified}
-                              aria-label={`Select candidate for contact ${candidate.contactId}`}
+                              aria-label={`Choose the suggestion for ${candidate.contactCompanyName ?? "this contact"}`}
                               onCheckedChange={(checked) => setSelectedCandidateIds((current) =>
                                 checked
                                   ? current.includes(candidate.candidateId) ? current : [...current, candidate.candidateId]
@@ -460,73 +458,66 @@ function ContactBusinessReconciliationPanel({ contactId }: { contactId?: number 
                           </TableCell>
                           <TableCell className="min-w-[220px]">
                             <DashboardLink href={`/dashboard/contacts/${candidate.contactId}`} className="font-medium text-blue-700 hover:underline">
-                              Contact #{candidate.contactId}
+                              {candidate.contactCompanyName ?? "Contact with no company name"}
                             </DashboardLink>
-                            <div className="text-xs text-muted-foreground">{candidate.contactCompanyName ?? "Company name unavailable"}</div>
-                            <div className="font-mono text-xs">{maskContactEmail(candidate.contactEmail)}</div>
-                            <div className="mt-1 text-xs">Candidate: <DashboardLink href={`/dashboard/lead-ops/business/${candidate.businessId}`} className="text-blue-700 hover:underline">
-                              {candidate.businessName ?? `Business #${candidate.businessId}`}
+                            <div className="text-xs">{maskContactEmail(candidate.contactEmail)}</div>
+                            <div className="mt-1 text-xs">Suggested: <DashboardLink href={`/dashboard/lead-ops/business/${candidate.businessId}`} className="text-blue-700 hover:underline">
+                              {candidate.businessName ?? "Business with no name"}
                             </DashboardLink></div>
-                            <div className="text-xs text-muted-foreground">{candidate.businessDomain ?? "Domain unavailable"}</div>
+                            <div className="text-xs text-muted-foreground">{candidate.businessDomain ?? "Website not recorded"}</div>
                           </TableCell>
                           <TableCell className="min-w-[180px] text-xs">
-                            <div>{candidate.source} · {candidate.sourceVersion}</div>
-                            <div>Confidence {candidate.confidence}</div>
-                            <div>Observed {candidate.createdAt ? formatBusinessDateTime(candidate.createdAt) : "time unavailable"}</div>
-                            <div>{candidate.contactCandidateCount} contact candidate(s) · {candidate.domainBusinessCount} businesses on domain</div>
-                            {candidate.ambiguous && <Badge variant="destructive" className="mt-1">Ambiguous — do not verify</Badge>}
+                            <div>{plainLabel(candidate.source)}, {confidenceText(candidate.confidence)} sure</div>
+                            <div>Suggested {formatBusinessDateTime(candidate.createdAt)}</div>
+                            <div>{plural(candidate.contactCandidateCount, "suggestion")} for this contact, {plural(candidate.domainBusinessCount, "business", "businesses")} using this website</div>
+                            {candidate.ambiguous && <Badge variant="destructive" className="mt-1">More than one match</Badge>}
                           </TableCell>
                           <TableCell className="min-w-[150px]">
                             {candidate.safetyFlags.length ? (
                               <div className="space-y-1">
-                                {candidate.safetyFlags.map((flag) => <Badge key={flag} variant="destructive" className="mr-1">{flag.replace(/_/g, " ")}</Badge>)}
-                                <div className="text-xs text-red-700">Verification blocked by safety evidence.</div>
+                                {candidate.safetyFlags.map((flag) => <Badge key={flag} variant="destructive" className="mr-1">{plainLabel(flag)}</Badge>)}
+                                <div className="text-xs text-red-700">It cannot be confirmed until these are cleared.</div>
                               </div>
-                            ) : <span className="text-xs text-muted-foreground">No safety flags returned</span>}
+                            ) : <span className="text-xs text-muted-foreground">None</span>}
                           </TableCell>
                           <TableCell className="min-w-[170px]">
                             {candidate.isVerified ? (
-                              <Badge variant="default">Verified link (decision + projection)</Badge>
+                              <Badge variant="default">Linked</Badge>
                             ) : (
-                              <Badge variant="outline">Suggestion only · not verified</Badge>
+                              <Badge variant="outline">Not linked</Badge>
                             )}
-                            <div className="text-xs text-muted-foreground mt-1">
-                              Decision: {candidate.currentDecision ?? "none"} · revision {candidate.currentRevision}
-                            </div>
-                            <div className="text-xs text-muted-foreground">
-                              Projected business: {candidate.projectedBusinessId ?? "none"}
-                            </div>
-                            {projectionConflict && <Badge variant="destructive" className="mt-1">Existing projection conflicts</Badge>}
+                            {candidate.currentDecision && <div className="mt-1 text-xs text-muted-foreground">Earlier decision: {plainLabel(candidate.currentDecision).toLowerCase()}</div>}
+                            {projectionConflict && <Badge variant="destructive" className="mt-1">Linked to a different business</Badge>}
                           </TableCell>
                           <TableCell className="min-w-[220px]">
                             <div className="space-y-1.5">
                               <select
-                                className="h-8 w-full rounded border bg-background px-2 text-xs"
-                                aria-label={`Decision for contact ${candidate.contactId}`}
+                                className="min-h-11 w-full rounded border bg-background px-2 text-sm lg:min-h-9"
+                                aria-label={`Decision for ${candidate.contactCompanyName ?? "this contact"}`}
                                 value={review?.decision ?? ""}
                                 disabled={!selected || candidate.isVerified}
                                 onChange={(event) => setCandidateReview(candidate.candidateId, { decision: event.target.value })}
                               >
-                                <option value="">Choose independent decision…</option>
-                                <option value="verified" disabled={!canVerifyCandidate}>Verify link (requires evidence)</option>
-                                <option value="conflicted">Mark conflicted</option>
-                                <option value="rejected">Reject candidate</option>
-                                <option value="missing">Mark missing</option>
-                                <option value="legacy_unknown">Legacy unknown</option>
+                                <option value="">Choose a decision</option>
+                                <option value="verified" disabled={!canVerifyCandidate}>Same business</option>
+                                <option value="conflicted">Conflicting information</option>
+                                <option value="rejected">Different business</option>
+                                <option value="missing">Business is missing from the CRM</option>
+                                <option value="legacy_unknown">Cannot tell</option>
                               </select>
                               <Input
                                 type="number"
                                 min={1}
-                                className="h-8"
-                                placeholder="Pre-existing source event ID"
-                                aria-label={`Evidence event ID for contact ${candidate.contactId}`}
+                                className="min-h-11 lg:min-h-9"
+                                placeholder="Evidence number"
+                                aria-label={`Evidence number for ${candidate.contactCompanyName ?? "this contact"}`}
                                 value={review?.evidenceEventId ?? ""}
                                 disabled={!selected || review?.decision !== "verified"}
                                 onChange={(event) => setCandidateReview(candidate.candidateId, { evidenceEventId: event.target.value })}
                               />
                               {review?.decision === "verified" && (
                                 <div className="text-xs text-amber-800">
-                                  Verification requires an existing source event, safe unambiguous evidence, and expected revision {candidate.currentRevision}.
+                                  Enter the number of the saved record that shows they are the same business.
                                 </div>
                               )}
                             </div>
@@ -537,8 +528,8 @@ function ContactBusinessReconciliationPanel({ contactId }: { contactId?: number 
                     {suggestionsQuery.data.candidates.length === 0 && (
                       <TableRow><TableCell colSpan={6} className="text-center text-xs text-muted-foreground">
                         {contactId !== undefined
-                          ? "No stored candidate for this contact. Inspect its record and generate candidate evidence with Match contacts to businesses first. A missing candidate cannot be verified here."
-                          : "No suggestions on this page. This is not a count of all contacts or a verified-link result."}
+                          ? "No suggestion for this contact yet. Run Match contacts to businesses first."
+                          : "No suggestions to review."}
                       </TableCell></TableRow>
                     )}
                   </TableBody>
@@ -546,8 +537,7 @@ function ContactBusinessReconciliationPanel({ contactId }: { contactId?: number 
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs text-muted-foreground">
-                  {suggestionsQuery.data.candidates.length} suggestion(s) on this page
-                  {selectedCandidateIds.length ? ` · ${selectedCandidateIds.length} selected` : ""}
+                  {plural(suggestionsQuery.data.candidates.length, "suggestion")} on this page{selectedCandidateIds.length ? `, ${selectedCandidateIds.length} chosen` : ""}
                 </div>
                 <div className="flex gap-2">
                   <Button size="sm" variant="outline"
@@ -576,28 +566,28 @@ function ContactBusinessReconciliationPanel({ contactId }: { contactId?: number 
                 <Button size="sm" onClick={() => reviewBatchMutation.mutate()}
                   disabled={!selectedCandidateIds.length || Boolean(reviewReadinessIssue) || reviewBatchMutation.isPending}>
                   {reviewBatchMutation.isPending ? <Loader2 className="h-3 w-3 mr-1 animate-spin" /> : null}
-                  Submit independent review batch (max 50)
+                  Save decisions
                 </Button>
                 {reviewReadinessIssue && selectedCandidateIds.length > 0 && (
                   <span className="text-xs text-amber-800">
-                    Choose a decision for each selected suggestion. Verification additionally requires a pre-existing evidence event and non-ambiguous, safe evidence.
+                    Choose a decision for each one. Same business also needs an evidence number and no warnings.
                   </span>
                 )}
               </div>
             </>
           ) : (
-            <div className="text-xs text-muted-foreground">Suggestion page has not loaded.</div>
+            <div className="text-xs text-muted-foreground">Suggestions have not loaded yet.</div>
           )}
           {reviewBatchMutation.isError && (
-            <div className="text-xs text-red-700" role="alert">Review batch failed; selections are retained for correction/retry: {humanErrorMessage(reviewBatchMutation.error)}</div>
+            <div className="text-xs text-red-700" role="alert">The decisions were not saved. Your choices are still here. {humanErrorMessage(reviewBatchMutation.error)}</div>
           )}
           {reviewBatchMutation.data && (
             <div className="rounded border p-2 text-xs" role="status">
-              Last batch: {reviewBatchMutation.data.applied} applied · {reviewBatchMutation.data.rejected} rejected
+              Last time: {reviewBatchMutation.data.applied} saved, {reviewBatchMutation.data.rejected} not saved
               {reviewBatchMutation.data.outcomes.filter((outcome) => outcome.status === "rejected").length > 0 && (
                 <ul className="mt-1 list-disc pl-4">
                   {reviewBatchMutation.data.outcomes.filter((outcome) => outcome.status === "rejected").map((outcome) => (
-                    <li key={outcome.candidateId}>{outcome.candidateId}: {outcome.code ?? "review rejected"}</li>
+                    <li key={outcome.candidateId}>{plainLabel(outcome.code, "Not saved")}</li>
                   ))}
                 </ul>
               )}
@@ -830,7 +820,7 @@ function NamedEmailEligibilityReviewPanel() {
   const reviewMutation = useMutation({
     mutationFn: async ({ row, decision }: { row: NamedEmailEligibilityReview; decision: "approved" | "rejected" }) => {
       const reason = (reasons[row.eligibility_id] ?? "").trim();
-      if (reason.length < 8) throw new Error("Enter a review reason of at least 8 characters.");
+      if (reason.length < 8) throw new Error("Choose a reason first.");
       return (await apiRequest("POST", `/api/lead-ops/sfp/named-email-eligibility-reviews/${row.eligibility_id}`, {
         decision,
         reason,
@@ -839,11 +829,11 @@ function NamedEmailEligibilityReviewPanel() {
       })).json();
     },
     onSuccess: (_data, variables) => {
-      toast({ title: "Eligibility decision recorded", description: "This decision affects policy eligibility only; it does not authorize enrollment or sending." });
+      toast({ title: variables.decision === "approved" ? "Address approved" : "Address rejected", description: "Nothing was sent." });
       setReasons((current) => ({ ...current, [variables.row.eligibility_id]: "" }));
       queryClient.invalidateQueries({ queryKey: ["/api/lead-ops/sfp/named-email-eligibility-reviews"] });
     },
-    onError: (error: Error) => toast({ title: "Eligibility review failed", description: humanErrorMessage(error), variant: "destructive" }),
+    onError: (error: Error) => toast({ title: "The decision was not saved", description: humanErrorMessage(error), variant: "destructive" }),
   });
   const bulkReviewMutation = useMutation({
     mutationFn: async (decision: "approved" | "rejected") => {
@@ -877,13 +867,13 @@ function NamedEmailEligibilityReviewPanel() {
       setBulkReviewResult(results);
       setSelectedReviewIds([]);
       toast({
-        title: "Bounded named-email review finished",
-        description: `${results.filter((result) => result.ok).length} decisions recorded; ${results.filter((result) => !result.ok).length} held for review.`,
+        title: "Decisions saved",
+        description: `${results.filter((result) => result.ok).length} saved, ${results.filter((result) => !result.ok).length} still waiting.`,
         variant: results.some((result) => !result.ok) ? "destructive" : undefined,
       });
       queryClient.invalidateQueries({ queryKey: ["/api/lead-ops/sfp/named-email-eligibility-reviews"] });
     },
-    onError: (error: Error) => toast({ title: "Bulk review failed", description: humanErrorMessage(error), variant: "destructive" }),
+    onError: (error: Error) => toast({ title: "The decisions were not saved", description: humanErrorMessage(error), variant: "destructive" }),
   });
   const toggleReviewSelection = (eligibilityId: string, checked: boolean) => {
     setSelectedReviewIds((current) => checked
@@ -894,9 +884,9 @@ function NamedEmailEligibilityReviewPanel() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">Named-email eligibility review</CardTitle>
+        <CardTitle className="text-base">Personal addresses to approve</CardTitle>
         <CardDescription>
-          Independently review fresh ZeroBounce-valid named addresses held by the active policy. Approval is not held-intent review, enrollment, or send authority.
+          These addresses work, but each belongs to a named person. Decide whether that person speaks for the business.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -907,22 +897,22 @@ function NamedEmailEligibilityReviewPanel() {
           </Button>
         </div>
         {query.isError && <p className="text-sm text-red-700" role="alert">The review list could not be loaded. {humanErrorMessage(query.error)}</p>}
-        {query.isLoading && <p className="text-sm text-muted-foreground">Loading eligibility reviews…</p>}
-        {query.data?.reviews.length === 0 && <p className="text-sm text-muted-foreground">No current named-email eligibility reviews are awaiting decision.</p>}
+        {query.isLoading && <p className="text-sm text-muted-foreground">Loading addresses</p>}
+        {query.data?.reviews.length === 0 && <p className="text-sm text-muted-foreground">No addresses are waiting for a decision.</p>}
         {query.data?.reviews.length ? (
           <div className="space-y-2 rounded-md border border-dashed p-3">
             <div className="text-xs text-muted-foreground">
-              Select up to 50 current rows for sequential bulk review. Every decision is submitted to the existing independently-attributed per-item route; a self-review or stale item remains held without stopping other items.
+              Choose up to 50 addresses below and decide on them together. If one cannot be saved, the others still are.
             </div>
-            <select className="w-full rounded-md border bg-background p-2 text-sm"
-              aria-label="Bulk named-email review reason"
+            <select className="min-h-11 w-full rounded-md border bg-background p-2 text-sm"
+              aria-label="Reason for the chosen addresses"
               value={bulkReason}
               onChange={(event) => setBulkReason(event.target.value)}
             >
-              <option value="">Choose a reason for the selected records</option>
-              <option value="Reviewed business recipient and company association">Business recipient — company association reviewed</option>
-              <option value="Recipient is not associated with this company">Wrong company or recipient</option>
-              <option value="Insufficient information to establish business recipient affiliation">Insufficient information to approve</option>
+              <option value="">Choose a reason</option>
+              <option value="Reviewed business recipient and company association">This person works for the business</option>
+              <option value="Recipient is not associated with this company">Wrong business or person</option>
+              <option value="Insufficient information to establish business recipient affiliation">Not enough information</option>
             </select>
             <div className="flex flex-wrap items-center gap-2">
               <Button
@@ -947,10 +937,10 @@ function NamedEmailEligibilityReviewPanel() {
             </div>
             {bulkReviewResult && (
               <div className="space-y-1 text-xs" role="status">
-                <div>Last batch: {bulkReviewResult.filter((result) => result.ok).length} recorded, {bulkReviewResult.filter((result) => !result.ok).length} not recorded.</div>
+                <div>Last time: {bulkReviewResult.filter((result) => result.ok).length} saved, {bulkReviewResult.filter((result) => !result.ok).length} not saved.</div>
                 {bulkReviewResult.filter((result) => !result.ok).map((result) => (
                   <div key={result.eligibilityId} className="text-destructive">
-                    {result.eligibilityId}: {result.message ?? "review did not commit; row remains held"}
+                    {query.data?.reviews.find((row) => row.eligibility_id === result.eligibilityId)?.business_name ?? "One address"}: {result.message ?? "Not saved, so it is still waiting."}
                   </div>
                 ))}
               </div>
@@ -961,48 +951,41 @@ function NamedEmailEligibilityReviewPanel() {
           <div key={row.eligibility_id} className="rounded-md border p-3 space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               <Checkbox
-                aria-label={`Select named-email eligibility ${row.eligibility_id} for bulk review`}
+                aria-label={`Choose ${row.contact_email || row.masked_email || row.business_name || "this address"}`}
                 checked={selectedReviewIds.includes(row.eligibility_id)}
                 onCheckedChange={(checked) => toggleReviewSelection(row.eligibility_id, checked === true)}
                 disabled={bulkReviewMutation.isPending || (!selectedReviewIds.includes(row.eligibility_id) && selectedReviewIds.length >= 50)}
               />
               <Link href={`/dashboard/lead-ops/business/${row.business_id}`} className="text-sm font-semibold underline">
-                {row.business_name || `Business #${row.business_id}`}
+                {row.business_name || "Business with no name"}
               </Link>
-              <Badge variant="outline">{row.contact_email || row.masked_email || "Email masked"}</Badge>
-              <Badge variant="secondary">ZeroBounce valid · {row.source_kind}</Badge>
+              <Badge variant="outline">{row.contact_email || row.masked_email || "Address hidden"}</Badge>
+              <Badge variant="secondary">Address works</Badge>
             </div>
             <div className="flex flex-wrap items-center gap-3 text-xs">
               {row.contact_id && <Link className="underline" href={`/dashboard/contacts/${row.contact_id}`}>
-                Open contact{row.contact_first_name ? ` · ${[row.contact_first_name, row.contact_last_name].filter(Boolean).join(" ")}` : ""}
+                Open contact{row.contact_first_name ? ` ${[row.contact_first_name, row.contact_last_name].filter(Boolean).join(" ")}` : ""}
               </Link>}
               <Link className="underline" href={`/dashboard/lead-ops/business/${row.business_id}`}>Open company record</Link>
               {row.business_website && <span>{row.business_website}</span>}
-              <span>Validated {row.validation_at ? formatBusinessDateTime(row.validation_at) : "timestamp unavailable"}</span>
+              <span>Checked {formatBusinessDateTime(row.validation_at)}{row.validation_expires_at ? `, good until ${formatBusinessDate(row.validation_expires_at)}` : ""}</span>
             </div>
-            <p className="text-xs">
-              ZeroBounce passed. The active outreach policy separately holds named addresses until a business-recipient decision is recorded.
-              Choose a reason below; no typed explanation is required.
-            </p>
-            <p className="text-xs text-muted-foreground">
-              Eligibility {row.eligibility_id} · validation expires {row.validation_expires_at ? formatBusinessDateTime(row.validation_expires_at) : "unknown"} · {row.decision_reason}
-            </p>
-            {row.latest_review_decision && <p className="text-xs">Latest separate decision: {row.latest_review_decision} by {row.latest_reviewer_id} — {row.latest_reason}</p>}
-            <select className="w-full rounded-md border bg-background p-2 text-sm"
-              aria-label={`Eligibility review reason for ${row.eligibility_id}`}
+            {row.latest_review_decision && <p className="text-xs">Earlier decision: {plainLabel(row.latest_review_decision).toLowerCase()}. {row.latest_reason}</p>}
+            <select className="min-h-11 w-full rounded-md border bg-background p-2 text-sm"
+              aria-label={`Reason for ${row.contact_email || row.masked_email || row.business_name || "this address"}`}
               value={reasons[row.eligibility_id] ?? ""}
               onChange={(event) => setReasons((current) => ({ ...current, [row.eligibility_id]: event.target.value }))}
             >
-              <option value="">Choose the reason for your decision</option>
-              <option value="Reviewed business recipient and company association">Business recipient — company association reviewed</option>
-              <option value="Recipient is not associated with this company">Wrong company or recipient</option>
-              <option value="Insufficient information to establish business recipient affiliation">Insufficient information to approve</option>
+              <option value="">Choose a reason</option>
+              <option value="Reviewed business recipient and company association">This person works for the business</option>
+              <option value="Recipient is not associated with this company">Wrong business or person</option>
+              <option value="Insufficient information to establish business recipient affiliation">Not enough information</option>
             </select>
             <div className="flex gap-2">
               <Button size="sm" disabled={reviewMutation.isPending || (reasons[row.eligibility_id] ?? "").trim().length < 8}
-                onClick={() => reviewMutation.mutate({ row, decision: "approved" })}>Approve eligibility</Button>
+                onClick={() => reviewMutation.mutate({ row, decision: "approved" })}>Approve address</Button>
               <Button size="sm" variant="outline" disabled={reviewMutation.isPending || (reasons[row.eligibility_id] ?? "").trim().length < 8}
-                onClick={() => reviewMutation.mutate({ row, decision: "rejected" })}>Reject eligibility</Button>
+                onClick={() => reviewMutation.mutate({ row, decision: "rejected" })}>Reject address</Button>
             </div>
           </div>
         ))}
@@ -1318,6 +1301,11 @@ interface EnrichmentJob {
   createdAt: string | null;
 }
 
+const ENRICHMENT_JOB_STATUS: Record<string, string> = { pending: "Waiting", processing: "Working", completed: "Done", failed: "Failed", cancelled: "Cancelled" };
+const ENRICHMENT_JOB_TYPE: Record<string, string> = {
+  website_lookup: "Website lookup", email_lookup: "Email lookup",
+};
+
 function jobStatusBadge(status: string | null) {
   if (status === "completed") return "bg-green-100 text-green-800 border-green-200 dark:bg-green-900/30 dark:text-green-300";
   if (status === "processing") return "bg-blue-100 text-blue-800 border-blue-200 dark:bg-blue-900/30 dark:text-blue-300";
@@ -1335,7 +1323,7 @@ function EnrichmentQueuePanel() {
   const { toast } = useToast();
   const [statusFilter, setStatusFilter] = useState("all");
 
-  const { data: jobs = [], isLoading, refetch } = useQuery<EnrichmentJob[]>({
+  const { data: jobs = [], isLoading, isFetching, isError, error, refetch } = useQuery<EnrichmentJob[]>({
     queryKey: ["/api/enrichment-jobs"],
     queryFn: async () => {
       const r = await fetch("/api/enrichment-jobs", { credentials: "include" });
@@ -1378,110 +1366,104 @@ function EnrichmentQueuePanel() {
           <div className="flex items-center gap-2">
             <ListTodo className="h-4 w-4 text-muted-foreground" />
             <div>
-              <CardTitle className="text-base">Enrichment Queue</CardTitle>
+              <CardTitle className="text-base">Lookup queue</CardTitle>
               <CardDescription className="text-xs mt-0.5">
                 {ENRICHMENT_CONTROLS_GOVERNED
-                  ? "A list of enrichment work. Jobs cannot be changed here."
-                  : "View, retry, or cancel individual enrichment jobs. Auto-refreshes every 30s."}
+                  ? "Requests to find missing emails and phone numbers for prospects. You can view them here, but not retry or cancel them."
+                  : "View, retry or cancel requests to find missing emails and phone numbers."}
               </CardDescription>
             </div>
           </div>
-          <Button variant="outline" size="sm" className="gap-1.5 shrink-0" onClick={() => refetch()} disabled={isLoading}>
-            <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? "animate-spin" : ""}`} />
+          <Button variant="outline" size="sm" className="gap-1.5 shrink-0 min-h-11 md:min-h-9" onClick={() => refetch()} disabled={isFetching}>
+            <RefreshCw className={`h-3.5 w-3.5 ${isFetching ? "animate-spin" : ""}`} />
             Refresh
           </Button>
         </div>
 
-        {/* Summary chips */}
-        <div className="flex flex-wrap gap-2 pt-1">
+        {/* Summary chips. With nothing in the queue there is nothing to filter. */}
+        {jobs.length > 0 && <div className="flex flex-wrap gap-2 pt-1" role="group" aria-label="Filter by status">
           {[
             { label: "All", value: "all", count: counts.total },
-            { label: "Pending", value: "pending", count: counts.pending },
-            { label: "Processing", value: "processing", count: counts.processing },
-            { label: "Completed", value: "completed", count: counts.completed },
-            { label: "Failed", value: "failed", count: counts.failed },
-            { label: "Cancelled", value: "cancelled", count: counts.cancelled },
+            { label: ENRICHMENT_JOB_STATUS.pending, value: "pending", count: counts.pending },
+            { label: ENRICHMENT_JOB_STATUS.processing, value: "processing", count: counts.processing },
+            { label: ENRICHMENT_JOB_STATUS.completed, value: "completed", count: counts.completed },
+            { label: ENRICHMENT_JOB_STATUS.failed, value: "failed", count: counts.failed },
+            { label: ENRICHMENT_JOB_STATUS.cancelled, value: "cancelled", count: counts.cancelled },
           ].map(({ label, value, count }) => (
             <button
               key={value}
+              type="button"
+              aria-pressed={statusFilter === value}
               onClick={() => setStatusFilter(value)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border transition-colors ${
+              className={`inline-flex min-h-11 md:min-h-8 items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border transition-colors ${
                 statusFilter === value
                   ? "bg-primary text-primary-foreground border-primary"
                   : "bg-background border-border hover:bg-muted"
               }`}
             >
               {label}
-              <span className={`inline-flex items-center justify-center w-4 h-4 rounded-full text-xs font-bold ${
+              <span className={`inline-flex items-center justify-center min-w-4 h-4 px-1 rounded-full text-xs font-bold ${
                 statusFilter === value ? "bg-primary-foreground/20 text-primary-foreground" : "bg-muted text-muted-foreground"
               }`}>{count}</span>
             </button>
           ))}
-        </div>
+        </div>}
       </CardHeader>
 
       <CardContent className="p-0">
         {isLoading ? (
-          <div className="px-6 py-8 text-sm text-muted-foreground">Loading enrichment jobs…</div>
+          <div className="px-6 py-8 text-sm text-muted-foreground">Loading the lookup queue…</div>
+        ) : isError && jobs.length === 0 ? (
+          <div className="px-6 py-4"><ReadProblem error={error} subject="The lookup queue" onRetry={() => void refetch()} retrying={isFetching} /></div>
         ) : filtered.length === 0 ? (
           <div className="px-6 py-8 text-sm text-muted-foreground text-center">
-            {statusFilter === "all" ? "No enrichment work found." : `No ${statusFilter} jobs.`}
+            {statusFilter === "all" ? "Nothing in the queue. A lookup appears here after someone asks for missing details on Source prospects." : `No lookups are marked ${ENRICHMENT_JOB_STATUS[statusFilter]?.toLowerCase() ?? statusFilter}.`}
           </div>
         ) : (
           <div className="overflow-x-auto">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-16">ID</TableHead>
-                  <TableHead>Type</TableHead>
-                  <TableHead>Prospect / List</TableHead>
+                  <TableHead>Lookup for</TableHead>
+                  <TableHead>Requested as</TableHead>
                   <TableHead>Status</TableHead>
-                  <TableHead>Progress</TableHead>
-                  <TableHead>Created</TableHead>
-                  <TableHead>Completed</TableHead>
-                  <TableHead className="w-24">Actions</TableHead>
+                  <TableHead>Records done</TableHead>
+                  <TableHead>Requested</TableHead>
+                  <TableHead>Finished</TableHead>
+                  {!ENRICHMENT_CONTROLS_GOVERNED && <TableHead className="w-24">Actions</TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {filtered.slice(0, 200).map((job) => (
                   <TableRow key={job.id}>
-                    <TableCell className="font-mono text-xs text-muted-foreground">#{job.id}</TableCell>
-                    <TableCell className="text-xs">{job.jobType}</TableCell>
-                    <TableCell className="text-xs text-muted-foreground">
-                      {job.prospectId ? `Prospect #${job.prospectId}` : job.listId ? `List #${job.listId}` : "—"}
+                    <TableCell className="text-sm font-medium">
+                      {job.prospectId ? `Prospect ${job.prospectId}` : job.listId ? `Prospect list ${job.listId}` : "Not recorded"}
                     </TableCell>
+                    <TableCell className="text-xs">{ENRICHMENT_JOB_TYPE[job.jobType] ?? plainLabel(job.jobType)}</TableCell>
                     <TableCell>
                       <Badge variant="outline" className={`text-xs ${jobStatusBadge(job.status)}`}>
-                        {job.status ?? "unknown"}
+                        {ENRICHMENT_JOB_STATUS[job.status ?? ""] ?? (job.status ? plainLabel(job.status) : "Not recorded")}
                       </Badge>
+                      {job.error && <p className="mt-1 max-w-xs text-xs text-destructive">{toReadableText(job.error, { fallback: "The lookup did not finish." })}</p>}
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground">
-                      {(job.totalCount ?? 0) > 0
-                        ? `${job.processedCount ?? 0} / ${job.totalCount}`
-                        : "—"}
-                      {job.error && (
-                        <span className="ml-1 text-red-500" title={job.error}>⚠</span>
-                      )}
+                      {(job.totalCount ?? 0) > 0 ? `${job.processedCount ?? 0} of ${job.totalCount}` : "Not recorded"}
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground">
-                      {job.createdAt ? formatBusinessDateTime(job.createdAt) : "—"}
+                      {job.createdAt ? formatBusinessDateTime(job.createdAt) : "Not recorded"}
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground">
-                      {job.completedAt ? formatBusinessDateTime(job.completedAt) : "—"}
+                      {job.completedAt ? formatBusinessDateTime(job.completedAt) : "Not finished"}
                     </TableCell>
-                    <TableCell>
-                      {ENRICHMENT_CONTROLS_GOVERNED ? (
-                        <span className="text-xs text-muted-foreground" title="Job controls require activation authorization — available in a future release">
-                          Governed
-                        </span>
-                      ) : (
+                    {!ENRICHMENT_CONTROLS_GOVERNED && (
+                      <TableCell>
                         <div className="flex items-center gap-1">
                           {(job.status === "failed" || job.status === "cancelled") && (
                             <Button
                               size="icon"
                               variant="ghost"
                               className="h-7 w-7"
-                              title="Retry (reset to pending)"
+                              title="Retry this lookup" aria-label="Retry this lookup"
                               disabled={patchJobMutation.isPending}
                               onClick={() => patchJobMutation.mutate({ id: job.id, status: "pending" })}
                             >
@@ -1493,7 +1475,7 @@ function EnrichmentQueuePanel() {
                               size="icon"
                               variant="ghost"
                               className="h-7 w-7"
-                              title="Cancel job"
+                              title="Cancel this lookup" aria-label="Cancel this lookup"
                               disabled={patchJobMutation.isPending}
                               onClick={() => patchJobMutation.mutate({ id: job.id, status: "cancelled" })}
                             >
@@ -1501,8 +1483,8 @@ function EnrichmentQueuePanel() {
                             </Button>
                           )}
                         </div>
-                      )}
-                    </TableCell>
+                      </TableCell>
+                    )}
                   </TableRow>
                 ))}
               </TableBody>
@@ -3301,12 +3283,12 @@ function SfpEnrichmentControlCenter() {
     mutationFn: async (value: boolean | null) => {
       return apiRequest("PUT", "/api/lead-ops/sfp/settings/validation-promotion-override", { override: value });
     },
-    onSuccess: () => {
+    onSuccess: (_result, value) => {
       queryClient.invalidateQueries({ queryKey: ["/api/lead-ops/sfp/settings/validation-promotion-override"] });
       queryClient.invalidateQueries({ queryKey: ["/api/lead-ops/candidates/promotion-state"] });
-      toast({ title: "Validation promotion setting updated" });
+      toast({ title: "Setting saved", description: value === null ? "Checked emails follow the server default." : value ? "Checked emails move forward. Nothing is sent." : "Checked emails stay where they are." });
     },
-    onError: (err: any) => toast({ title: "Failed to update setting", description: humanErrorMessage(err), variant: "destructive" }),
+    onError: (err: any) => toast({ title: "The setting was not saved", description: humanErrorMessage(err), variant: "destructive" }),
   });
 
   const overview = overviewQuery.data;
@@ -3338,74 +3320,80 @@ function SfpEnrichmentControlCenter() {
               <div className="rounded-md border p-3" data-testid="stat-serper-status">
                 <div className="text-xs text-muted-foreground">Email search (Serper)</div>
                 <div className="text-lg font-semibold">{serper ? (serper.enabled ? "On" : "Off") : "—"}</div>
-                <div className="text-xs text-muted-foreground">{serper?.circuitState === "closed" ? "Failure protection: healthy" : serper?.circuitState === "open" ? "Failure protection: blocking calls" : serper?.circuitState === "half-open" || serper?.circuitState === "half_open" ? "Failure protection: testing recovery" : "Failure protection: unavailable"}</div>
+                <div className="text-xs text-muted-foreground">{lookupServiceState(serper)}</div>
               </div>
               <div className="rounded-md border p-3" data-testid="stat-zerobounce-status">
                 <div className="text-xs text-muted-foreground">Email checking (ZeroBounce)</div>
                 <div className="text-lg font-semibold">{zerobounce ? (zerobounce.enabled ? "On" : "Off") : "—"}</div>
-                <div className="text-xs text-muted-foreground">{zerobounce?.circuitState === "closed" ? "Failure protection: healthy" : zerobounce?.circuitState === "open" ? "Failure protection: blocking calls" : zerobounce?.circuitState === "half-open" || zerobounce?.circuitState === "half_open" ? "Failure protection: testing recovery" : "Failure protection: unavailable"}</div>
+                <div className="text-xs text-muted-foreground">{lookupServiceState(zerobounce)}</div>
               </div>
               <div className="rounded-md border p-3" data-testid="stat-ready-held">
                 <div className="text-xs text-muted-foreground">Businesses ready to use</div>
                 <div className="text-lg font-semibold">{overview?.funnel?.current?.readyHeldBusinesses ?? "—"}</div>
-                <div className="text-xs text-muted-foreground">{overview?.funnel?.current?.readyHeldContacts ?? "—"} contacts · {overview?.funnel?.current?.readyHeldUniqueAddresses ?? "—"} unique addresses · {overview?.funnel?.current?.readyHeldPausedContacts ?? "—"} paused contacts ({overview?.funnel?.current?.readyHeldPausedEnrollments ?? "—"} paused enrollments). Historical frozen counters: {overview?.funnel?.ready_held_enrollments ?? "—"} ready-held, {overview?.funnel?.policy_eligible ?? "—"} eligible decisions.</div>
+                <div className="text-xs text-muted-foreground">{knownCount(overview?.funnel?.current?.readyHeldContacts)} contacts, {knownCount(overview?.funnel?.current?.readyHeldUniqueAddresses)} different email addresses. All of them wait while outreach is paused.</div>
               </div>
             </div>
 
-            <div className="rounded-md border p-3 space-y-2" data-testid="sfp-actual-throughput">
+            <div className="rounded-md border p-3 space-y-3" data-testid="sfp-actual-throughput">
+              <div className="text-sm font-medium">What we have now</div>
+              <dl className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
+                {([
+                  ["CRM contacts with an email", overview?.sourcePool?.active_contacts_with_email],
+                  ["Of those, linked to a business", overview?.sourcePool?.verified_canonical_linked_contacts_with_email],
+                  ["Of those, in South Florida groups", overview?.sourcePool?.v2_sfp_cohort_linked_contacts_with_email],
+                  ["Businesses", overview?.eligibleCounts?.canonical_businesses],
+                ] as const).map(([label, value]) => (
+                  <div key={label} className="flex flex-col justify-between rounded bg-muted/40 p-2"><dt className="text-muted-foreground">{label}</dt><dd className="text-base font-semibold">{knownCount(value)}</dd></div>
+                ))}
+              </dl>
               <div className="text-sm font-medium">Last 24 hours</div>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
-                <div className="rounded bg-muted/40 p-2"><div className="text-muted-foreground">CRM contacts with email</div><div className="text-base font-semibold">{overview?.sourcePool?.active_contacts_with_email ?? "Unavailable"}</div></div>
-                <div className="rounded bg-muted/40 p-2"><div className="text-muted-foreground">Linked to a business</div><div className="text-base font-semibold">{overview?.sourcePool?.verified_canonical_linked_contacts_with_email ?? "Unavailable"}</div></div>
-                <div className="rounded bg-muted/40 p-2"><div className="text-muted-foreground">In South Florida groups</div><div className="text-base font-semibold">{overview?.sourcePool?.v2_sfp_cohort_linked_contacts_with_email ?? "Unavailable"}</div></div>
-                <div className="rounded bg-muted/40 p-2"><div className="text-muted-foreground">Businesses</div><div className="text-base font-semibold">{overview?.eligibleCounts?.canonical_businesses ?? "Unavailable"}</div></div>
-              </div>
-              <div className="grid grid-cols-2 md:grid-cols-5 gap-2 text-xs">
-                <div className="rounded border p-2"><div className="text-muted-foreground">Lookups run</div><div className="font-semibold">{overview?.throughput24h?.provider_attempts ?? "Unavailable"}</div></div>
-                <div className="rounded border p-2"><div className="text-muted-foreground">Businesses looked up</div><div className="font-semibold">{overview?.throughput24h?.distinct_provider_targets ?? "Unavailable"}</div></div>
-                <div className="rounded border p-2"><div className="text-muted-foreground">Paid results saved</div><div className="font-semibold">{overview?.throughput24h?.paid_evidence_rows ?? "Unavailable"} · {overview?.throughput24h?.businesses_with_paid_evidence ?? "Unavailable"} businesses</div></div>
-                <div className="rounded border p-2"><div className="text-muted-foreground">Addresses checked</div><div className="font-semibold">{overview?.throughput24h?.validation_decisions ?? "Unavailable"} · {overview?.throughput24h?.validation_eligible ?? "Unavailable"} eligible</div></div>
-                <div className="rounded border p-2"><div className="text-muted-foreground">Newly ready</div><div className="font-semibold">{overview?.throughput24h?.ready_held_created ?? "Unavailable"} · {overview?.throughput24h?.contact_source_ready_held ?? "Unavailable"} from contacts</div></div>
-              </div>
-              <div className="text-xs text-muted-foreground">
-                  Contact totals cover the whole CRM. The table below covers only the South Florida groups.
-              </div>
+              <dl className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
+                {([
+                  ["Lookups run", overview?.throughput24h?.provider_attempts, `for ${knownCount(overview?.throughput24h?.distinct_provider_targets)} businesses`],
+                  ["Paid results saved", overview?.throughput24h?.paid_evidence_rows, `for ${knownCount(overview?.throughput24h?.businesses_with_paid_evidence)} businesses`],
+                  ["Email addresses checked", overview?.throughput24h?.validation_decisions, `${knownCount(overview?.throughput24h?.validation_eligible)} passed`],
+                  ["Newly ready", overview?.throughput24h?.ready_held_created, `${knownCount(overview?.throughput24h?.contact_source_ready_held)} came from CRM contacts`],
+                ] as const).map(([label, value, detail]) => (
+                  <div key={label} className="rounded border p-2"><dt className="text-muted-foreground">{label}</dt><dd className="text-base font-semibold">{knownCount(value)}</dd><dd className="text-muted-foreground">{detail}</dd></div>
+                ))}
+              </dl>
               {overview?.enrichmentTelemetry?.unavailableReason && (
-                <div className="text-xs text-amber-700">
-                  Some SFP throughput blocks are unavailable ({overview.enrichmentTelemetry.unavailableReason}). A block marked Unavailable is not zero; the other blocks above are unaffected.
+                <div className="space-y-1">
+                  <p className="text-xs text-amber-800 dark:text-amber-300" role="status">Some of these numbers could not be loaded. A dash means not known, not zero. Refresh to try again.</p>
+                  <TechnicalDetails testId="technical-sfp-enrichment-control-center-1" text={String(overview.enrichmentTelemetry.unavailableReason)} label="Technical details" />
                 </div>
               )}
               {overview?.v2VerticalFunnel24h?.length > 0 && (
-                <div className="overflow-x-auto rounded border" data-testid="sfp-v2-vertical-funnel">
-                  <table className="w-full text-xs min-w-[900px]">
-                    <thead className="bg-muted/50 text-left">
-                      <tr>
-                        <th className="p-2">Industry</th><th className="p-2">Businesses</th>
-                        <th className="p-2">Emails from contacts</th><th className="p-2">Emails found free</th>
-                        <th className="p-2">Emails found by paid search</th><th className="p-2">Passed / checked, 24 hr</th>
-                        <th className="p-2">Held or rejected, 24 hr</th><th className="p-2">Ready, 24 hr</th>
-                      </tr>
-                    </thead>
-                    <tbody>
+                <div data-testid="sfp-v2-vertical-funnel" className="space-y-1">
+                  <div className="text-sm font-medium">South Florida groups by industry</div>
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Industry</TableHead><TableHead>Businesses</TableHead>
+                        <TableHead>Emails from contacts</TableHead><TableHead>Emails found free</TableHead>
+                        <TableHead>Emails found by paid search</TableHead><TableHead>Checked in 24 hours</TableHead>
+                        <TableHead>Ready in 24 hours</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
                       {overview.v2VerticalFunnel24h.map((row: any) => (
-                        <tr key={row.vertical} className="border-t">
-                          <td className="p-2 font-medium">{row.vertical === "__unclassified__" ? "Not classified" : plainLabel(row.vertical)}</td>
-                          <td className="p-2">{row.frozen_businesses}</td>
-                          <td className="p-2">{row.verified_contact_candidates}</td>
-                          <td className="p-2">{row.free_email_candidates} · {row.businesses_with_free_email_candidate} businesses</td>
-                          <td className="p-2">{row.paid_email_candidates} · {row.businesses_with_paid_email_candidate} businesses</td>
-                          <td className="p-2">{row.validation_eligible_24h} / {row.validation_decisions_24h}</td>
-                          <td className="p-2">{row.validation_held_or_rejected_24h}</td>
-                          <td className="p-2">{row.ready_held_created_24h}</td>
-                        </tr>
+                        <TableRow key={row.vertical}>
+                          <TableCell className="font-medium">{row.vertical === "__unclassified__" ? "Not classified" : plainLabel(row.vertical)}</TableCell>
+                          <TableCell>{knownCount(row.frozen_businesses)}</TableCell>
+                          <TableCell>{knownCount(row.verified_contact_candidates)}</TableCell>
+                          <TableCell>{knownCount(row.free_email_candidates)} for {plural(Number(row.businesses_with_free_email_candidate), "business", "businesses")}</TableCell>
+                          <TableCell>{knownCount(row.paid_email_candidates)} for {plural(Number(row.businesses_with_paid_email_candidate), "business", "businesses")}</TableCell>
+                          <TableCell>{knownCount(row.validation_decisions_24h)}: {knownCount(row.validation_eligible_24h)} passed, {knownCount(row.validation_held_or_rejected_24h)} held or rejected</TableCell>
+                          <TableCell>{knownCount(row.ready_held_created_24h)}</TableCell>
+                        </TableRow>
                       ))}
-                    </tbody>
-                  </table>
+                    </TableBody>
+                  </Table>
                 </div>
               )}
               {overview?.paidEvidenceByProvider24h?.length > 0 && (
                 <div className="flex flex-wrap gap-1">
-                  {overview.paidEvidenceByProvider24h.map((row: any) => <span key={`${row.provider}:${row.field}`} className="rounded bg-muted px-2 py-1 text-xs">{plainLabel(row.provider)}, {plainLabel(row.field).toLowerCase()}: {row.evidence_rows} results for {plural(Number(row.businesses), "business", "businesses")}</span>)}
+                  {overview.paidEvidenceByProvider24h.map((row: any) => <span key={`${row.provider}:${row.field}`} className="rounded bg-muted px-2 py-1 text-xs">{providerName(row.provider)}, {plainLabel(row.field).toLowerCase()}: {row.evidence_rows} results for {plural(Number(row.businesses), "business", "businesses")}</span>)}
                 </div>
               )}
               {overview?.validationBySourceStatus24h?.length > 0 && (
@@ -3428,22 +3416,20 @@ function SfpEnrichmentControlCenter() {
                   No one is held back right now.
                 </div>
               ) : (
-                <div className="overflow-x-auto rounded border">
-                  <table className="w-full text-xs">
-                    <thead className="bg-muted/50 text-left">
-                      <tr><th className="p-2">Reason</th><th className="p-2">People</th><th className="p-2">Businesses</th></tr>
-                    </thead>
-                    <tbody>
-                      {stagingHoldsQuery.data.reasons.map((row) => (
-                        <tr key={row.code} className="border-t" data-testid={`sfp-staging-hold-${row.code}`}>
-                          <td className="p-2">{plainLabel(row.code)}</td>
-                          <td className="p-2">{row.eligibilities}</td>
-                          <td className="p-2">{row.businesses}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <Table>
+                  <TableHeader>
+                    <TableRow><TableHead>Reason</TableHead><TableHead>People</TableHead><TableHead>Businesses</TableHead></TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {stagingHoldsQuery.data.reasons.map((row) => (
+                      <TableRow key={row.code} data-testid={`sfp-staging-hold-${row.code}`}>
+                        <TableCell>{plainLabel(row.code)}</TableCell>
+                        <TableCell>{row.eligibilities}</TableCell>
+                        <TableCell>{row.businesses}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
               )}
               <div className="text-xs text-muted-foreground">
                 Someone held back is checked again when their email check, business, industry, rules or campaign package changes. Opt-outs and other blocks are checked again after 12 hours.
@@ -3458,30 +3444,27 @@ function SfpEnrichmentControlCenter() {
                 </div>
                 <div className="text-xs mt-1" role="status" data-testid="sfp-effective-promotion-gate">
                   Right now: <strong>{!promotionStateQuery.data ? "could not be checked" : promotionStateQuery.data.gateOpen ? "on" : "off"}</strong>
-                  {promotionStateQuery.data?.note && <p className="text-muted-foreground">{promotionStateQuery.data.note}</p>}
-                  {promotionStateQuery.data?.runtimeOwnerReady === false && <p className="text-destructive">Blocked: {toReadableText(promotionStateQuery.data.runtimeOwnerReason ?? "", { fallback: "another copy of the server is in charge of this work." })}</p>}
+                  {promotionStateQuery.data && <p className="text-muted-foreground">{promotionStateQuery.data.gateOpen ? "Each address still has to pass its identity, email and rules checks." : promotionStateQuery.data.promotionEnabled ? "It is switched on, but the background worker is not ready, so nothing moves." : "It is switched off, so nothing moves."}</p>}
+                  {promotionStateQuery.data?.gateOpen === false && <TechnicalDetails testId="technical-sfp-enrichment-control-center-2" label="Technical details" text={[promotionStateQuery.data.note, promotionStateQuery.data.runtimeOwnerReason].filter(Boolean).join("\n")} />}
                   <p className="text-muted-foreground">This only moves checked emails to the next step. It does not send anything.</p>
                 </div>
               </div>
-              <div className="flex gap-2">
-                <Button size="sm" variant={override === true ? "default" : "outline"} disabled={setOverrideMutation.isPending}
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Move checked emails forward">
+                <Button size="sm" className="min-h-11 md:min-h-9" aria-pressed={override === true} variant={override === true ? "default" : "outline"} disabled={setOverrideMutation.isPending}
                   onClick={() => setOverrideMutation.mutate(true)} data-testid="button-promotion-override-on">
                   Always on
                 </Button>
-                <Button size="sm" variant={override === false ? "default" : "outline"} disabled={setOverrideMutation.isPending}
+                <Button size="sm" className="min-h-11 md:min-h-9" aria-pressed={override === false} variant={override === false ? "default" : "outline"} disabled={setOverrideMutation.isPending}
                   onClick={() => setOverrideMutation.mutate(false)} data-testid="button-promotion-override-off">
                   Always off
                 </Button>
-                <Button size="sm" variant={override === null ? "default" : "outline"} disabled={setOverrideMutation.isPending}
+                <Button size="sm" className="min-h-11 md:min-h-9" aria-pressed={override === null} variant={override === null ? "default" : "outline"} disabled={setOverrideMutation.isPending}
                   onClick={() => setOverrideMutation.mutate(null)} data-testid="button-promotion-override-clear">
                   Server default
                 </Button>
               </div>
             </div>
 
-            <div className="text-xs text-muted-foreground flex items-center gap-1">
-              <Clock className="h-3 w-3" /> Updates every 30 seconds.
-            </div>
           </>
         )}
       </CardContent>
@@ -3497,6 +3480,17 @@ function SfpEnrichmentControlCenter() {
 // verdict. Never fetches or renders decrypted contact values — the server
 // route excludes envelope ciphertext entirely; maskedValue is already
 // redacted at write time.
+const lookupServiceState = (control: { enabled: boolean; circuitState: string } | undefined) =>
+  !control ? "Could not be checked"
+  : control.circuitState === "open" ? "Stopped after repeated failures"
+  : control.circuitState === "half-open" || control.circuitState === "half_open" ? "Trying again after failures"
+  : control.circuitState === "closed" ? "No recent failures"
+  : "Recent failures not known";
+const PROVIDER_NAMES: Record<string, string> = { serper: "Serper", outscraper: "Outscraper", apollo: "Apollo", openai: "OpenAI", zerobounce: "ZeroBounce" };
+const providerName = (code: string) => PROVIDER_NAMES[code] ?? plainLabel(code);
+/** Confidence is stored as 0 to 1 by some services and 0 to 100 by others. */
+const confidenceText = (value: unknown) => value === null || value === undefined || value === "" || !Number.isFinite(Number(value)) ? "Not recorded" : `${Math.round(Number(value) <= 1 ? Number(value) * 100 : Number(value))}%`;
+
 function SfpProviderResultsPanel() {
   const [providerFilter, setProviderFilter] = useState<string>("all");
   const [validationOutcome, setValidationOutcome] = useState("all");
@@ -3522,41 +3516,39 @@ function SfpProviderResultsPanel() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap gap-2" aria-label="Provider result filters">
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by service">
         {["all", "serper", "outscraper", "apollo", "openai", "zerobounce"].map((p) => (
-          <Button key={p} size="sm" variant={providerFilter === p ? "default" : "outline"} onClick={() => setProviderFilter(p)} data-testid={`button-filter-${p}`}>
-            {p === "all" ? "All" : p}
+          <Button key={p} className="min-h-11 lg:min-h-9" aria-pressed={providerFilter === p} variant={providerFilter === p ? "default" : "outline"} onClick={() => setProviderFilter(p)} data-testid={`button-filter-${p}`}>
+            {p === "all" ? "All services" : providerName(p)}
           </Button>
         ))}
       </div>
       {(providerFilter === "all" || ["serper", "outscraper", "apollo"].includes(providerFilter)) && <Card data-testid="card-sfp-candidate-results">
         <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Activity className="h-5 w-5" /> Discovery &amp; Candidate Results
-          </CardTitle>
+          <CardTitle>What the paid lookups found</CardTitle>
           <CardDescription>
-            What each paid discovery call (Serper, Outscraper, Apollo) actually returned, one row per candidate value. Values are masked — this is a results log, not a data export. Cost fields are application-ledger metadata, not provider invoices.
+            One row per detail that Serper, Outscraper or Apollo returned. Details are partly hidden. Costs are the CRM’s own record, not an invoice.
           </CardDescription>
         </CardHeader>
         <CardContent>
           {resultsQuery.isLoading ? (
             <Skeleton className="h-32 w-full" />
           ) : resultsQuery.isError ? (
-            <div className="text-sm text-destructive">Failed to load provider results.</div>
+            <div role="alert" className="space-y-2 text-sm"><p>The lookup results could not be loaded.</p><Button variant="outline" className="min-h-11" onClick={() => void resultsQuery.refetch()}>Try again</Button></div>
           ) : candidateResults.length === 0 ? (
-            <div className="text-sm text-muted-foreground">No candidate results yet for this filter.</div>
+            <div className="text-sm text-muted-foreground">No results yet. They appear here after a paid lookup runs.</div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-xs">
+              <table className="w-full text-sm">
                 <thead>
                   <tr className="text-left text-muted-foreground border-b">
                     <th className="py-1.5 pr-3">Time</th>
-                    <th className="py-1.5 pr-3">Provider</th>
+                    <th className="py-1.5 pr-3">Service</th>
                     <th className="py-1.5 pr-3">Business</th>
-                    <th className="py-1.5 pr-3">Field</th>
+                    <th className="py-1.5 pr-3">Detail</th>
                     <th className="py-1.5 pr-3">Value</th>
                     <th className="py-1.5 pr-3">Confidence</th>
-                    <th className="py-1.5 pr-3">Disposition</th>
+                    <th className="py-1.5 pr-3">Result</th>
                     <th className="py-1.5 pr-3">Unit price</th>
                     <th className="py-1.5 pr-3">Recorded cost</th>
                   </tr>
@@ -3565,16 +3557,16 @@ function SfpProviderResultsPanel() {
                   {candidateResults.map((r: any) => (
                     <tr key={r.id} className="border-b last:border-0">
                       <td className="py-1.5 pr-3 whitespace-nowrap text-muted-foreground">{formatBusinessDateTime(r.created_at)}</td>
-                      <td className="py-1.5 pr-3 font-mono">{r.provider}</td>
-                      <td className="py-1.5 pr-3">{r.business_name ?? `#${r.business_id}`}</td>
-                      <td className="py-1.5 pr-3">{r.field}</td>
-                      <td className="py-1.5 pr-3 font-mono">{r.masked_value}</td>
-                      <td className="py-1.5 pr-3">{r.confidence}</td>
+                      <td className="py-1.5 pr-3">{providerName(r.provider)}</td>
+                      <td className="py-1.5 pr-3">{r.business_name ?? "Name not recorded"}</td>
+                      <td className="py-1.5 pr-3">{plainLabel(r.field)}</td>
+                      <td className="py-1.5 pr-3 break-words">{r.masked_value}</td>
+                      <td className="py-1.5 pr-3">{confidenceText(r.confidence)}</td>
                       <td className="py-1.5 pr-3">
-                        <span className="px-1.5 py-0.5 rounded bg-muted">{r.disposition}</span>
+                        {plainLabel(r.disposition)}
                       </td>
                       <td className="py-1.5 pr-3">{r.unit_price_micros == null ? "Unpriced" : usdFromMicros(r.unit_price_micros)}</td>
-                      <td className="py-1.5 pr-3">{r.settled_cost_micros == null ? (r.billing_state === "ambiguous" ? "Reserved / unresolved" : "Unpriced") : usdFromMicros(r.settled_cost_micros)}</td>
+                      <td className="py-1.5 pr-3">{r.settled_cost_micros == null ? (r.billing_state === "ambiguous" ? "Set aside, not confirmed" : "Unpriced") : usdFromMicros(r.settled_cost_micros)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -3586,36 +3578,33 @@ function SfpProviderResultsPanel() {
 
       {(providerFilter === "all" || providerFilter === "openai") && <Card data-testid="card-sfp-classification-results">
         <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Activity className="h-5 w-5" /> Classification Results
-          </CardTitle>
+          <CardTitle>Industry decisions</CardTitle>
           <CardDescription>
-            Classification ledger, including deterministic and free-only decisions, AI results and blocked attempts.
-            A provisional review row is not a successful OpenAI call. SFP classifications do not overwrite the legacy business vertical.
+            How each business was matched to an industry, by rule or by AI. These decisions do not change the industry on the business record.
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="flex flex-wrap gap-2 mb-3" aria-label="Classification outcome filters">
-            {["all", "target", "non_target", "review_required"].map((outcome) => <Button key={outcome} size="sm"
+          <div className="flex flex-wrap gap-2 mb-3" role="group" aria-label="Filter industry decisions">
+            {["all", "target", "non_target", "review_required"].map((outcome) => <Button key={outcome} className="min-h-11 lg:min-h-9" aria-pressed={classificationOutcome === outcome}
               variant={classificationOutcome === outcome ? "default" : "outline"} onClick={() => setClassificationOutcome(outcome)}
-              data-testid={`filter-classification-${outcome}`}>{outcome === "all" ? "All decisions" : outcome === "target" ? "Target classifications" : outcome === "non_target" ? "Non-target" : "Needs review"}</Button>)}
+              data-testid={`filter-classification-${outcome}`}>{outcome === "all" ? "All decisions" : outcome === "target" ? "In the program" : outcome === "non_target" ? "Outside the program" : "Needs review"}</Button>)}
           </div>
           {resultsQuery.isLoading ? (
             <Skeleton className="h-32 w-full" />
-          ) : resultsQuery.isError ? <p role="alert" className="text-destructive">Classification results unavailable — not an empty result.</p> : classificationResults.length === 0 ? (
-            <div className="text-sm text-muted-foreground">No classification results yet.</div>
+          ) : resultsQuery.isError ? <p role="alert" className="text-destructive">The industry decisions could not be loaded.</p> : classificationResults.length === 0 ? (
+            <div className="text-sm text-muted-foreground">No industry decisions yet.</div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-xs">
+              <table className="w-full text-sm">
                 <thead>
                   <tr className="text-left text-muted-foreground border-b">
                     <th className="py-1.5 pr-3">Time</th>
                     <th className="py-1.5 pr-3">Business</th>
-                    <th className="py-1.5 pr-3">Outcome</th>
-                    <th className="py-1.5 pr-3">Vertical</th>
-                    <th className="py-1.5 pr-3">Admission tier</th>
+                    <th className="py-1.5 pr-3">Decision</th>
+                    <th className="py-1.5 pr-3">Industry</th>
+                    <th className="py-1.5 pr-3">Priority</th>
                     <th className="py-1.5 pr-3">Confidence</th>
-                    <th className="py-1.5 pr-3">Source / state</th>
+                    <th className="py-1.5 pr-3">Decided by</th>
                     <th className="py-1.5 pr-3">Reason</th>
                     <th className="py-1.5 pr-3">Cost</th>
                   </tr>
@@ -3624,22 +3613,18 @@ function SfpProviderResultsPanel() {
                   {classificationResults.map((r: any) => (
                     <tr key={r.id} className="border-b last:border-0">
                       <td className="py-1.5 pr-3 whitespace-nowrap text-muted-foreground">{formatBusinessDateTime(r.created_at)}</td>
-                      <td className="py-1.5 pr-3">{r.business_name ?? `#${r.business_id}`}</td>
+                      <td className="py-1.5 pr-3">{r.business_name ?? "Name not recorded"}</td>
                       <td className="py-1.5 pr-3">
-                        <span className={`px-1.5 py-0.5 rounded ${r.outcome === "target" ? "bg-green-100 text-green-800" : r.outcome === "review_required" ? "bg-amber-100 text-amber-800" : "bg-muted"}`}>
-                          {r.outcome}
-                        </span>
+                        {r.outcome === "target" ? "In the program" : r.outcome === "non_target" ? "Outside the program" : r.outcome === "review_required" ? "Needs review" : plainLabel(r.outcome)}
                       </td>
-                      <td className="py-1.5 pr-3">{r.resolved_vertical_id ?? "—"}</td>
-                      <td className="py-1.5 pr-3">{r.admission_tier ?? "—"}</td>
-                      <td className="py-1.5 pr-3">{r.confidence ?? "—"}</td>
+                      <td className="py-1.5 pr-3">{plainLabel(r.resolved_vertical_id)}</td>
+                      <td className="py-1.5 pr-3">{plainLabel(r.admission_tier)}</td>
+                      <td className="py-1.5 pr-3">{confidenceText(r.confidence)}</td>
                       <td className="py-1.5 pr-3">
-                        {r.model_version ? `AI: ${r.model_version}` : r.reason_codes?.includes("OPENAI_ESCALATION_NOT_CONFIGURED") ? "AI escalation blocked"
-                          : r.reason_codes?.includes("OPENAI_UNAVAILABLE") ? "AI unavailable / failed"
-                          : r.reason_codes?.includes("FREE_ONLY_NO_ESCALATION") ? "Free-only; AI not attempted" : "Deterministic"}
-                        {" · "}{r.terminal_state} · taxonomy {r.taxonomy_version}
+                        {r.model_version ? "AI" : r.reason_codes?.includes("OPENAI_ESCALATION_NOT_CONFIGURED") ? "Rule. AI is not set up"
+                          : r.reason_codes?.includes("OPENAI_UNAVAILABLE") ? "Rule. AI did not answer" : "Rule"}
                       </td>
-                      <td className="py-1.5 pr-3 max-w-sm break-words">{Array.isArray(r.reason_codes) ? r.reason_codes.join(", ") : "Reason unavailable"}</td>
+                      <td className="py-1.5 pr-3 max-w-sm break-words">{Array.isArray(r.reason_codes) && r.reason_codes.length ? r.reason_codes.map((code: string) => plainLabel(code)).join(", ") : "Not recorded"}</td>
                       <td className="py-1.5 pr-3">{usdFromMicros(r.cost_micros)}</td>
                     </tr>
                   ))}
@@ -3652,46 +3637,40 @@ function SfpProviderResultsPanel() {
 
       {(providerFilter === "all" || providerFilter === "zerobounce") && <Card data-testid="card-sfp-validation-results">
         <CardHeader>
-          <CardTitle className="flex items-center gap-2"><Activity className="h-5 w-5" /> ZeroBounce Validation Results</CardTitle>
+          <CardTitle>Email checks</CardTitle>
           <CardDescription>
-            Actual recorded ZeroBounce outcomes, including reused results. Discovery-required rows are backlog, not validations.
-            A valid email is not necessarily policy eligible or approved to send. Addresses remain masked; costs are not provider invoices.
+            What ZeroBounce said about each address, including results that were reused. A valid address is not approval to send. Costs are the CRM’s own record, not an invoice.
           </CardDescription>
         </CardHeader>
         <CardContent>
-          {resultsQuery.data?.validationSummary && <div className="rounded border p-3 text-xs mb-3" data-testid="sfp-validation-summary">
-            {resultsQuery.data.validationSummary.distinct_valid_emails} distinct emails with a stored valid result ·{" "}
-            {resultsQuery.data.validationSummary.distinct_policy_eligible_emails} distinct policy-eligible emails ·{" "}
-            {resultsQuery.data.validationSummary.result_rows} result records.
-            <p className="text-muted-foreground">
-              Discovery backlog: {resultsQuery.data.validationSummary.discovery_backlog_rows} records / {resultsQuery.data.validationSummary.discovery_backlog_businesses} businesses.
-              Totals cover historical SFP eligibility records, not current freshness or the 5,000-recipient certification target.
-            </p>
-          </div>}
-          <div className="flex flex-wrap gap-2 mb-3" aria-label="Validation outcome filters">
-            {["all", "valid", "invalid", "review"].map((outcome) => <Button key={outcome} size="sm"
+          {resultsQuery.data?.validationSummary && <p className="mb-3 text-sm" data-testid="sfp-validation-summary">
+            {plural(Number(resultsQuery.data.validationSummary.distinct_valid_emails), "valid address", "valid addresses")}, {resultsQuery.data.validationSummary.distinct_policy_eligible_emails} of them meeting the program rules.
+            {" "}{plural(Number(resultsQuery.data.validationSummary.discovery_backlog_businesses), "business", "businesses")} still waiting for an address to be found.
+          </p>}
+          <div className="flex flex-wrap gap-2 mb-3" role="group" aria-label="Filter email checks">
+            {["all", "valid", "invalid", "review"].map((outcome) => <Button key={outcome} className="min-h-11 lg:min-h-9" aria-pressed={validationOutcome === outcome}
               variant={validationOutcome === outcome ? "default" : "outline"} onClick={() => setValidationOutcome(outcome)}
-              data-testid={`filter-validation-${outcome}`}>{outcome === "all" ? "All outcomes" : outcome === "valid" ? "Valid emails" : outcome === "invalid" ? "Invalid / do not mail" : "Held for review"}</Button>)}
+              data-testid={`filter-validation-${outcome}`}>{outcome === "all" ? "All results" : outcome === "valid" ? "Valid emails" : outcome === "invalid" ? "Invalid or do not email" : "Needs review"}</Button>)}
           </div>
           {resultsQuery.isLoading ? <Skeleton className="h-32 w-full" /> : resultsQuery.isError ? (
-            <p role="alert" className="text-destructive">Validation results unavailable — not zero validations.</p>
+            <p role="alert" className="text-destructive">The email checks could not be loaded.</p>
           ) : validationResults.length === 0 ? (
-            <div className="text-sm text-muted-foreground">No recorded ZeroBounce outcomes for this filter.</div>
+            <div className="text-sm text-muted-foreground">No email checks here yet.</div>
           ) : <div className="overflow-x-auto">
-            <table className="w-full text-xs">
+            <table className="w-full text-sm">
               <thead><tr className="text-left text-muted-foreground border-b">
-                <th className="py-1.5 pr-3">Validated</th><th className="py-1.5 pr-3">Business</th>
-                <th className="py-1.5 pr-3">Source</th><th className="py-1.5 pr-3">Email (masked)</th>
-                <th className="py-1.5 pr-3">Status</th><th className="py-1.5 pr-3">Outcome</th>
+                <th className="py-1.5 pr-3">Checked</th><th className="py-1.5 pr-3">Business</th>
+                <th className="py-1.5 pr-3">Found through</th><th className="py-1.5 pr-3">Email</th>
+                <th className="py-1.5 pr-3">Status</th><th className="py-1.5 pr-3">Result</th>
                 <th className="py-1.5 pr-3">Recorded cost</th>
               </tr></thead>
               <tbody>{validationResults.map((r: any) => <tr key={r.id} className="border-b last:border-0">
-                <td className="py-1.5 pr-3 whitespace-nowrap text-muted-foreground">{r.validation_at ? formatBusinessDateTime(r.validation_at) : "—"}</td>
-                <td className="py-1.5 pr-3">{r.business_name ?? `#${r.business_id}`}</td>
-                <td className="py-1.5 pr-3">{r.source_kind ?? r.discovery_source ?? "—"}</td>
-                <td className="py-1.5 pr-3 font-mono">{r.masked_email ?? "—"}</td>
-                <td className="py-1.5 pr-3">{r.status}</td><td className="py-1.5 pr-3">{r.zb_outcome ?? "—"}</td>
-                <td className="py-1.5 pr-3">{r.settled_cost_micros == null ? (r.reused_from_operation_id ? "Reused; no new charge" : r.billing_state === "ambiguous" ? "Reserved / unresolved" : "Unpriced") : usdFromMicros(r.settled_cost_micros)}</td>
+                <td className="py-1.5 pr-3 whitespace-nowrap text-muted-foreground">{formatBusinessDateTime(r.validation_at)}</td>
+                <td className="py-1.5 pr-3">{r.business_name ?? "Name not recorded"}</td>
+                <td className="py-1.5 pr-3">{plainLabel(r.source_kind ?? r.discovery_source)}</td>
+                <td className="py-1.5 pr-3 break-all">{r.masked_email ?? "Not recorded"}</td>
+                <td className="py-1.5 pr-3">{plainLabel(r.status)}</td><td className="py-1.5 pr-3">{plainLabel(r.zb_outcome)}</td>
+                <td className="py-1.5 pr-3">{r.settled_cost_micros == null ? (r.reused_from_operation_id ? "Reused, no new charge" : r.billing_state === "ambiguous" ? "Set aside, not confirmed" : "Unpriced") : usdFromMicros(r.settled_cost_micros)}</td>
               </tr>)}</tbody>
             </table>
           </div>}

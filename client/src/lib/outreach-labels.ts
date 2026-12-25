@@ -18,3 +18,10 @@ const PROMOTION_BLOCKERS: Record<string, string> = {
   DBPR_LINEAGE_EXCLUDED: "License records are not used for outreach", EXISTING_CUSTOMER_EXCLUDED: "Already a customer",
 };
 export const promotionBlockerLabel = (code: string | null | undefined) => PROMOTION_BLOCKERS[code ?? ""] ?? plainLabel(code);
+
+/** A count from the server, which may arrive as text. A missing count is a dash, never 0. */
+export function knownCount(value: unknown): string {
+  if (value === null || value === undefined || value === "") return "—";
+  const count = Number(value);
+  return Number.isFinite(count) ? count.toLocaleString("en-US") : "—";
+}

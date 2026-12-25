@@ -8,14 +8,14 @@ import {
 export function CountTile({ label, reading, testId, tone, suffix }: { label: string; reading: CountReading; testId: string; tone?: string; suffix?: string }) {
   const unavailable = reading.availability === "unavailable";
   return (
-    <div className={`rounded-md border px-3 py-2 ${unavailable ? "border-red-200 bg-red-50/30" : "bg-muted/10"}`} data-testid={testId} data-availability={reading.availability} data-temporal={reading.contract.temporal}>
+    <div className={`rounded-md border px-3 py-2 ${unavailable ? "border-destructive/40" : "bg-muted/10"}`} data-testid={testId} data-availability={reading.availability} data-temporal={reading.contract.temporal}>
       <div className="mb-0.5 flex items-center gap-1 text-xs text-muted-foreground">
         {label}
         {reading.contract.temporal === "historical" && (
           <Badge variant="outline" className="h-4 px-1 py-0 text-xs">Historical</Badge>
         )}
       </div>
-      <div className={`text-lg font-bold ${unavailable ? "text-sm font-medium text-red-600" : tone ?? ""}`} data-testid={`${testId}-value`}>
+      <div className={`text-lg font-bold ${unavailable ? "text-sm font-medium text-destructive" : tone ?? ""}`} data-testid={`${testId}-value`}>
         {countHeadline(reading)}{reading.availability === "available" && suffix ? suffix : ""}
       </div>
       <details className="mt-1 text-xs text-muted-foreground">
@@ -58,9 +58,9 @@ export function PopulationStagesGuide({ testId = "population-stages" }: { testId
           </div>
           <p className="mt-1 text-xs">{stage.meaning}</p>
           <p className="mt-1 text-xs text-muted-foreground">{stage.notThis}</p>
-          <p className="mt-1 text-xs text-muted-foreground">Authority: {stage.authority}.</p>
-          <Link href={stage.owner.href} className="mt-1 inline-block text-xs underline" data-testid={`${testId}-${stage.key}-link`}>
-            Open the population: {stage.owner.label}
+          <p className="mt-1 text-xs text-muted-foreground">Counted from: {stage.authority}.</p>
+          <Link href={stage.owner.href} className="mt-1 inline-flex min-h-11 items-center text-xs underline md:min-h-8" data-testid={`${testId}-${stage.key}-link`}>
+            Open {stage.owner.label}
           </Link>
         </li>
       ))}
