@@ -100,8 +100,12 @@ try {
   assert.equal((await refreshSavedDirectory(pool)).refreshed, false, "A copy under 6 hours old is left alone");
   const holder = await pool.connect();
   try { await holder.query("BEGIN"); await holder.query("SELECT pg_advisory_xact_lock(261222,912)"); assert.equal(await saveDirectory(pool), false, "Only one refresh runs at a time"); } finally { await holder.query("ROLLBACK"); holder.release(); }
-  assert.deepEqual(await changed(() => saveDirectory(pool)), [], "A refresh rebuilds saved views and changes no record");
-  console.log("PASS merchant scores refresh once at a time, skip a fresh copy and change no record");
+  const otherSettings = () => q("SELECT * FROM system_settings WHERE key <> 'crm_directory_refresh_v3' ORDER BY key");
+  const beforeSettings = await otherSettings();
+  assert.deepEqual(await changed(() => saveDirectory(pool)), ["system_settings"], "Only the refresh receipt changes");
+  assert.deepEqual(await otherSettings(), beforeSettings, "All other settings are unchanged");
+  assert.equal((await directoryFreshness(pool)).state, "current");
+  console.log("PASS merchant scores refresh once at a time, skip a fresh copy and update only their receipt");
 
   assert.equal(fetches, 0, "No HTTP request was attempted"); assert.deepEqual(connections, [], "Nothing connected anywhere except this database");
   assert.equal(getBlockedCertificationNetworkAttemptCount(), 0);

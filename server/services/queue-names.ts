@@ -1,10 +1,10 @@
 /** Pure physical queue identity contract. Keep runtime initialization out. */
 export const QUEUE_NAMES = {
+  CRM_DIRECTORY_REFRESH: "crm-directory-refresh",
   CRM_LOCAL_UPKEEP: "crm-local-upkeep",
   // Local reads plus two status rows. Never the sending `sla-checks` worker.
   CRM_DEADLINE_CHECKS: "crm-deadline-checks",
   // Refreshes the saved merchant directory and scores. Local materialized views only.
-  CRM_DIRECTORY_REFRESH: "crm-directory-refresh",
   GHL_SYNC: "ghl-sync",
   SLA_CHECKS: "sla-checks",
   SEQUENCES: "sequences",

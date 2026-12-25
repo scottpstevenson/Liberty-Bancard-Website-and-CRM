@@ -1,3 +1,5 @@
+import { DirectoryFreshnessNotice } from "./DirectoryFreshness";
+import type { DirectoryFreshness } from "@shared/directory-snapshot";
 import { useState } from "react";
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { useLocation, Link } from "wouter";
@@ -17,7 +19,7 @@ import { directoryHref, directoryMatch, directoryName, directoryReasons, directo
 const endpoint = "/api/admin/crm-directory";
 const PAGE = 25;
 type Count = "contacts" | "active" | "in_scope" | "linked" | "matched" | "suggested" | "uncertain" | "websites" | "priority";
-type Inventory = Record<Count, string> & { saved: string | null; items: DirectoryRow[] };
+type Inventory = Record<Count, string> & { saved: string | null; items: DirectoryRow[]; freshness?: DirectoryFreshness; historical_direct?: string; affiliated?: string; confirmed_location?: string; parent_only?: string; affiliation_uncertain?: string; unmatched?: string };
 type List = { key: string; name: string; about: string; count?: (d: Inventory) => number };
 
 const main: List[] = [
@@ -79,7 +81,13 @@ export function DirectoryPanel() {
     {query.isError && <ReadProblem error={query.error} subject="The directory" onRetry={() => void query.refetch()} retrying={query.isFetching} />}
     {!d && !query.isError && <div role="status" aria-label="Loading the directory" className="space-y-2">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-14 w-full" />)}</div>}
     {d && !d.saved && <p className="rounded-lg border p-6 text-muted-foreground">The list has not been built yet. Build it to see the best contact at each business. This reads existing records and sends nothing.</p>}
+    <DirectoryFreshnessNotice freshness={d?.freshness} />
     {d?.saved && <>
+      {d.affiliated != null && <section aria-label="Business affiliations" className="flex flex-wrap gap-4 text-sm">
+        {Object.entries({"Verified affiliations":d.affiliated,"Confirmed location":d.confirmed_location,"Parent company only":d.parent_only,"Uncertain affiliation":d.affiliation_uncertain,"Unmatched":d.unmatched}).map(([label,count]) =>
+          <span key={label}>{label} <strong>{count == null ? "—" : Number(count).toLocaleString("en-US")}</strong></span>)}
+        <p className="basis-full text-muted-foreground">Stored direct business links: {d.historical_direct ?? "—"}. A location takes precedence over a parent company. Direct links can also count as verified affiliations, so these totals overlap.</p>
+      </section>}
       <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Directory lists">
         {main.map(item => <Button key={item.key} variant={view === item.key ? "secondary" : "ghost"} aria-pressed={view === item.key} className={cn("min-h-11 gap-2 border md:min-h-9", view === item.key ? "border-primary/40" : "border-transparent")} onClick={() => show(item.key)} data-testid={`directory-list-${item.key}`}>
           {item.name}<span className="tabular-nums text-muted-foreground">{item.count!(d).toLocaleString("en-US")}</span>

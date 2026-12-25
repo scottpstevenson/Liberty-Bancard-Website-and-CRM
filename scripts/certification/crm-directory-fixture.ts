@@ -1,4 +1,5 @@
 export const directoryFixture = String.raw`-- Disposable PostgreSQL fixture only. Never load into an existing database.
+create table system_settings(key text primary key,value jsonb,updated_at timestamp);
 create table contacts(id int primary key, business_id int, website text, company_name text, email text, title text, state text, vertical text, first_name text, last_name text, existing_merchant_customer bool, status text, do_not_contact bool, do_not_auto_contact bool, opted_out_email bool, suppression_reason text, bounced_at timestamp, bounce_date timestamp, contact_bounced_at timestamp, bounce_status text,email_status text,opt_out_status text,unsubscribe_status text,complaint_status text, archived_at timestamp,record_class text default 'production',address text,city text);
 create table businesses(id int primary key, record_class text default 'canonical',website_domain text,canonical_name text,state text,street_address text,city text,google_place_id text,main_phone text);
 create table deals(contact_id int,stage text);

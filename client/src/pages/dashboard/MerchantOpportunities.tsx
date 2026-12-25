@@ -9,6 +9,8 @@ import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
 import {Skeleton} from "@/components/ui/skeleton";
 import {CrmPage} from "@/components/crm/CrmPresentation";
+import {DirectoryFreshnessNotice} from "@/components/crm/DirectoryFreshness";
+import type {DirectoryFreshness} from "@shared/directory-snapshot";
 import {ReadAge, ReadProblem} from "@/components/crm/ReadAge";
 import {plainLabel} from "@/lib/plain-label";
 
@@ -26,7 +28,7 @@ type Merchant=Record<keyof typeof factors,number>&{
   score:number;identity_score:number;queue:string;volume:string;basis:string;email_status:string;
   evidence_at:string;email_validation_updated_at:string;last_contacted_at:string;last_contact_channel:string;call_attempts:number;suggested_id:number|null;
 };
-type ResponseData={ready:boolean;groups:Group[];items:Merchant[]};
+type ResponseData={ready:boolean;groups:Group[];items:Merchant[];freshness?:DirectoryFreshness};
 const PAGE=50;
 const fmt=(n:number)=>n.toLocaleString("en-US");
 const date=(s:string)=>s?formatBusinessDate(s):NOT_RECORDED;
@@ -113,6 +115,7 @@ export default function MerchantOpportunities(){
       {data&&<Button className="min-h-11 md:min-h-9" disabled={build.isPending} onClick={()=>build.mutate()}><RefreshCw className={"mr-1.5 h-4 w-4"+(build.isPending?" motion-safe:animate-spin":"")} aria-hidden/>{build.isPending?"Updating scores":data.ready?"Update scores":"Build scores"}</Button>}</header>
     {build.isError&&<p role="alert" className="text-destructive">The update could not be confirmed. Check when the scores were last built before trying again.</p>}
     {query.isError&&!query.isPlaceholderData&&!data&&<ReadProblem error={query.error} subject="The opportunity list" onRetry={()=>void query.refetch()} retrying={query.isFetching}/>}
+    <DirectoryFreshnessNotice freshness={query.data?.freshness}/>
     {query.isLoading&&<div role="status" aria-label="Loading opportunities" className="space-y-3"><Skeleton className="h-11 w-full"/><Skeleton className="h-20 w-full"/><Skeleton className="h-64 w-full"/></div>}
     {data&&!data.ready&&<p className="rounded-lg border p-4">No scores have been built yet. Choose Build scores to rank the records you already have.</p>}
     {data?.ready&&<>

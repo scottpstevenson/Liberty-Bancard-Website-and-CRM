@@ -99,7 +99,8 @@ try {
   assert.equal(row('business',21).industry,'Auto repair');
   assert.equal(row('business',23).industry,'Unknown');
   assert.equal(row('contact',21).company_id,20);
-  assert.equal(row('contact',22).company_id,21);
+  assert.equal(row('contact',22).company_id,null);
+  assert.equal(row('contact',22).decision,'review','Name and corporate domain without location evidence stay suggestions');
   for(const id of [23,24,25])assert.equal(row('contact',id).company_id,null);
   assert.equal(row('contact',24).decision,'review');
   assert.equal(row('contact',25).pick,false);
