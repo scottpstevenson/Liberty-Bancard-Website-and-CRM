@@ -36,7 +36,7 @@ const nameOf = (c: Person) => [c.first_name, c.last_name].filter(Boolean).join("
 const unsure = (status: Status | null) => !!status && ["unconfirmed", "executing", "committed"].includes(status);
 
 /** Finds one contact's possible duplicates and takes a manager through the reviewed merge. The server decides what may merge. */
-export function ContactDuplicateFinder({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+export function ContactDuplicateFinder({ open, onOpenChange, onCloseAutoFocus }: { open: boolean; onOpenChange: (open: boolean) => void; onCloseAutoFocus?: (event: Event) => void }) {
   const { toast } = useToast();
   const { user } = useAuth();
   const admin = user?.role === "admin";
@@ -114,7 +114,7 @@ export function ContactDuplicateFinder({ open, onOpenChange }: { open: boolean; 
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next && busy) return; onOpenChange(next); if (!next) startOver(); }}>
-      <DialogContent className="flex max-h-[calc(100dvh-24px)] max-w-xl flex-col overflow-hidden">
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus} className="flex max-h-[calc(100dvh-24px)] max-w-xl flex-col overflow-hidden">
         <DialogHeader>
           <DialogTitle data-testid="text-duplicates-title">Find duplicates</DialogTitle>
           <DialogDescription>Choose a contact to see other records that look like the same person. Nothing changes until a merge is approved.</DialogDescription>

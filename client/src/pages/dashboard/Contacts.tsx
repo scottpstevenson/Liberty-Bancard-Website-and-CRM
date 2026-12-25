@@ -42,6 +42,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { contactStatuses, readableCode, recordedEmail } from "@/lib/record-text";
 import { formatAge, formatBusinessDate, plural } from "@shared/crm-format";
 import { contactSortFields, readColumnSort, type ColumnSort } from "@shared/crm-list-filters";
+import { rememberOpener } from "@/lib/return-focus";
 import { savedContactKeys } from "@shared/liberty-saved-view";
 
 type ContactRow = {
@@ -235,6 +236,7 @@ export default function Contacts() {
     // A missing receipt can follow a successful write. Read again; do not repeat the change.
     onError: () => toast({ title: "We couldn’t confirm the archive", description: "Refresh the list before you try again.", variant: "destructive", action: <ToastAction altText="Refresh the contact list" onClick={refreshContactWork}>Refresh list</ToastAction> }),
   });
+  const duplicatesOpener = useRef<(event: Event) => void>();
   const scoreIntents = useRef(new Map<string, string>()), scoring = useRef(false);
   const scoreSelected = async () => {
     if (!isManagerOrAdmin || !user?.id || !Number.isSafeInteger(user.accountVersion) || scoring.current) return;
@@ -312,7 +314,7 @@ export default function Contacts() {
       secondaryActions={<><span className="max-md:hidden"><WorkflowHelp role={user?.role ?? ""} openTour={openTour} /></span>
         <RowMenu label="More contact actions" testId="contact-list-actions" text="More">
           {listFilter && <DropdownMenuItem disabled={!totalContacts} onSelect={() => setBulkEdit({ ids: [] })} data-testid="edit-whole-list">Edit everything in this list</DropdownMenuItem>}
-          {isManagerOrAdmin && <DropdownMenuItem onSelect={() => setDuplicatesOpen(true)} data-testid="button-find-duplicates">Find duplicates</DropdownMenuItem>}
+          {isManagerOrAdmin && <DropdownMenuItem onSelect={() => { duplicatesOpener.current = rememberOpener(); setDuplicatesOpen(true); }} data-testid="button-find-duplicates">Find duplicates</DropdownMenuItem>}
           <DropdownMenuItem onSelect={() => setViewsOpen((open) => !open)} data-testid="toggle-saved-views">{showViews ? "Hide saved views" : "Saved views"}</DropdownMenuItem>
           <DropdownMenuItem onSelect={exportList} data-testid="button-export-contacts">{isManagerOrAdmin ? "Export this list" : "Export this page"}</DropdownMenuItem>
           {isManagerOrAdmin && flag("blocked") && <DropdownMenuItem onSelect={() => download("/api/contacts/blocked/export-csv", "blocked-contacts")} data-testid="button-export-blocked-contacts">Export blocked contacts</DropdownMenuItem>}
@@ -365,7 +367,7 @@ export default function Contacts() {
     {changing && <ContactChangeDrawer {...changing} onClose={() => setChanging(null)} onSaved={(notSaved) => { if (changing.contacts.length > 1) setSelectedIds(new Set(notSaved)); refreshContactWork(); }} />}
     {isManagerOrAdmin && <BulkRecordImpactReview kind="contact" ids={bulkEdit?.ids ?? []} open={!!bulkEdit} onOpenChange={(open) => { if (!open) setBulkEdit(null); }} onChanged={() => { setSelectedIds(new Set()); refreshContactWork(); }} listFilter={listFilter} initialPatch={bulkEdit?.patch} startWithList={!!bulkEdit && !bulkEdit.ids.length} />}
     {message && <ContactMessageDrawer contactIds={ticked.map((c) => c.id)} channel={message} onClose={() => setMessage(null)} onUnclear={() => setSelectedIds(new Set())} />}
-    {isManagerOrAdmin && <ContactDuplicateFinder key={JSON.stringify([user?.id, user?.accountVersion])} open={duplicatesOpen} onOpenChange={setDuplicatesOpen} />}
+    {isManagerOrAdmin && <ContactDuplicateFinder key={JSON.stringify([user?.id, user?.accountVersion])} open={duplicatesOpen} onOpenChange={setDuplicatesOpen} onCloseAutoFocus={(event) => duplicatesOpener.current?.(event)} />}
     {archiveReview.dialog}{trashReview.dialog}
   </CrmPage>;
 }
