@@ -321,7 +321,7 @@ try{
     }
     await browser.navigate("/dashboard/pipeline");await browser.waitFor(/Sales Pipeline/);await wait();
     const beforePickerCancel=(await h.pool.query("SELECT count(*)::int n FROM deals")).rows[0].n;
-    await browser.click('[data-testid="button-new-deal"]');await browser.waitFor(/Create New Deal/);
+    await browser.click('[data-testid="button-new-deal"]');await browser.waitFor(/Create a deal/);
     await wait();
     await browser.set('[data-testid="new-deal-contact-search"]',"C2 Person 1 Synthetic");
     await waitForDom(`Boolean(document.querySelector('[data-testid="new-deal-contact-option-${contacts[0].id}"]'))`);
@@ -346,7 +346,7 @@ try{
     };
     const keyboardDealId=keyboardDeals.get(role)!;
     await browser.click(`[data-testid="button-deal-actions-${keyboardDealId}"]`);await wait();
-    await browser.click(`[data-testid="menu-quick-edit-deal-${keyboardDealId}"]`);await browser.waitFor(/Edit opportunity details/);
+    await browser.click(`[data-testid="menu-quick-edit-deal-${keyboardDealId}"]`);await browser.waitFor(/Edit deal details/);
     await waitForDom(`!!document.querySelector('[data-testid="edit-linked-profile"]')`);
     await browser.click('[data-testid="edit-linked-profile"]');
     const quickCancelBefore=(await h.pool.query("SELECT first_name,company_name FROM contacts WHERE id=$1",[contactId])).rows[0];
@@ -385,7 +385,7 @@ try{
     const keyboardStage=async(stage:string,expectedStage=stage)=>{
       if(role==="agent"){
         await browser.evaluate(`document.querySelector('[data-testid="button-open-deal-${keyboardDealId}"]').focus()`);
-        await keyboardKey("Enter","Enter",13);await browser.waitFor(/Deal Details/);await wait();
+        await keyboardKey("Enter","Enter",13);await browser.waitFor(/Deal details/);await wait();
         await browser.evaluate("document.querySelector('[data-testid=\"select-edit-stage\"]').focus()");
         await keyboardKey("Enter","Enter",13);await wait();
         await waitForDom("document.activeElement?.closest('[role=\"listbox\"]')!==null");

@@ -37,17 +37,14 @@ export function CoordinationReview(){
   });
   const rows=read.data?.filter(row=>view==="all" || (view==="reviewed"?row.reviewed:!row.reviewed && row.matches.length));
   return <details onToggle={e=>setOpen(e.currentTarget.open)} className="rounded-lg border bg-card px-4">
-    <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium">Coordinated application review</summary>
-    <p className="my-3 text-sm text-muted-foreground">Last 90 days · Shared hosting and networks can be unrelated. Review only records a decision here. It never rejects a lead or sends a message.</p>
-    <Button type="button" variant="outline" className="mr-2" disabled={probe.isPending} onClick={()=>probe.mutate()}>Check this browser</Button>
-    {probe.isError && <p role="alert">Browser check failed.</p>}
-    {probe.data && <p role="status" className="my-2 text-sm">This request only · IP {probe.data.via}{!probe.data.proxyConfigured && " (proxy path unset)"} · {probe.data.device} · Sample campaign {probe.data.sourceReceived?"received":"missing"} · No submission created</p>}
-    <select aria-label="Review queue" className="min-h-11 rounded-md border bg-background px-3 text-base sm:min-h-9 sm:text-sm" value={view} onChange={e=>{setView(e.target.value);setLimit(20)}}>
-      <option value="pending">Matches needing review</option><option value="reviewed">Reviewed</option><option value="all">All submission diagnostics</option>
+    <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium">Submissions that may be linked</summary>
+    <p className="my-3 text-sm text-muted-foreground">Submissions from the last 90 days that share a website, network or web host. Sharing one does not prove they are connected. Marking one as reviewed only records it here. It never rejects a lead or sends a message.</p>
+        <select aria-label="Review queue" className="min-h-11 rounded-md border bg-background px-3 text-base sm:min-h-9 sm:text-sm" value={view} onChange={e=>{setView(e.target.value);setLimit(20)}}>
+      <option value="pending">Matches needing review</option><option value="reviewed">Reviewed</option><option value="all">All submissions</option>
     </select>
-    {read.isError ? <p role="alert">Could not load diagnostics. <button className="underline" onClick={()=>read.refetch()}>Retry</button></p> :
+    {read.isError ? <p role="alert">These submissions could not be loaded. <button className="underline" onClick={()=>read.refetch()}>Try again</button></p> :
       !rows ? <p>Loading…</p> : <p className="py-2 text-sm">{plural(rows.length, "record")}</p>}
-    {update.isError && <p role="alert">Review could not be saved.</p>}
+    {update.isError && <p role="alert">The review was not saved. Try again.</p>}
     {rows?.slice(0,limit).map(row=>{
       const f=row.facts;
       const source=[f.source,f.medium,f.campaign].filter(Boolean).join(" · ");
@@ -55,20 +52,26 @@ export function CoordinationReview(){
       const signals=[f.googleClick&&"Google",f.metaClick&&"Meta",f.microsoftClick&&"Microsoft"].filter(Boolean).join(", ");
       return <article key={row.receipt} className="space-y-2 break-words border-t py-4 text-sm">
         <h3 className="font-semibold"><RecordLink row={row}/> · {formatBusinessDateTime(row.received)}</h3>
-        <p title={row.receipt}>Ref {row.receipt.slice(0, 8).toUpperCase()} · {row.domain || "Domain unknown"} · {row.hosts.join(", ") || (row.dnsChecked?"No public address found":"Hosting unknown")}</p>
+        <p title={row.receipt}>Ref {row.receipt.slice(0, 8).toUpperCase()} · Website: {row.domain || "Not recorded"} · Web host: {row.hosts.join(", ") || (row.dnsChecked?"None found":"Not recorded")}</p>
         {row.matches.map(m=><p key={m.label}><strong>{m.label} ({m.count})</strong> {m.examples.map(x=><span key={x.receipt}> · <RecordLink row={x}/></span>)}</p>)}
-        <p>Attribution · {f.collection || "Collection status unavailable"}</p>
-        <p>Visitor IP · {f.via} | Device · {[f.category,f.os,f.browser].filter(Boolean).join(" / ") || "Unknown"}</p>
-        <p>First tagged campaign · {source||"Unknown"}</p>
-        {latest && <p>Latest tagged campaign · {latest}</p>}
-        {signals && <p>Click signals · {signals} (paid source unverified)</p>}
-        {f.reportedSource && <p>Visitor reported · {f.reportedSource} (self-reported)</p>}
-        <p>Referrer · {f.referrer||"Unknown"} | Landing · {f.landing||"Unknown"}</p>
+        <p>Visit tracking: {f.collection || "Not recorded"}</p>
+        <p>Network address: {f.via}. Device: {[f.category,f.os,f.browser].filter(Boolean).join(", ") || "Not recorded"}</p>
+        <p>First campaign: {source||"Not recorded"}</p>
+        {latest && <p>Latest campaign: {latest}</p>}
+        {signals && <p>Ad click: {signals} (not confirmed as a paid ad)</p>}
+        {f.reportedSource && <p>How they said they found us: {f.reportedSource}</p>}
+        <p>Came from: {f.referrer||"Not recorded"}. First page: {f.landing||"Not recorded"}</p>
         {row.reviewedAt && <p>Last reviewed {formatBusinessDateTime(row.reviewedAt)}</p>}
         {(row.matches.length>0 || row.reviewed) && <Button size="sm" variant="outline" disabled={update.isPending} onClick={()=>update.mutate({receipt:row.receipt,reviewed:!row.reviewed})}>{row.reviewed?"Reopen":"Mark reviewed"}</Button>}
       </article>;
     })}
     {rows && rows.length>limit && <Button variant="outline" onClick={()=>setLimit(limit+20)}>Show more</Button>}
-    <div className="pb-4" />
+    <details className="mt-3 border-t py-2 text-sm"><summary className="flex min-h-11 cursor-pointer items-center">Test visitor tracking</summary>
+      <p className="mb-3 text-muted-foreground">Checks that this browser's network, device and campaign details reach the CRM. No submission is created.</p>
+      <Button type="button" variant="outline" disabled={probe.isPending} onClick={()=>probe.mutate()}>Check this browser</Button>
+      {probe.isError && <p role="alert" className="mt-2">The browser check failed. Try again.</p>}
+      {probe.data && <p role="status" className="my-2">Network address: {probe.data.via}{!probe.data.proxyConfigured && " (address forwarding is not set up)"}. Device: {probe.data.device}. Test campaign: {probe.data.sourceReceived?"received":"not received"}.</p>}
+    </details>
+    <div className="pb-2" />
   </details>;
 }

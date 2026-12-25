@@ -22,6 +22,6 @@ export async function intakeIdentityMatches(actor:WorkActor,source:{contact_id?:
    AND EXISTS(SELECT 1 FROM contact_companies cc WHERE cc.company_id=companies.id AND cc.contact_id IN (${sql.join(ids.map(id=>sql`${id}`),sql`, `)}))
    ORDER BY companies.id LIMIT 11`)):[];
   return {contacts:contacts.slice(0,10),companies:companies.slice(0,10),hasMore:contacts.length>10||companies.length>10,
-   policy:'Recorded links are shown separately from email candidates. A shared email does not verify a person or company. Review the source before changing relationships; nothing is linked automatically.'};
+   policy:'People and companies that may be the same as this submission. A shared email does not prove it. Nothing is linked for you.'};
  });
 }

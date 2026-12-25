@@ -622,7 +622,7 @@ try{
           await b.screenshot("won");
           assert.ok(await b.evaluate(`document.querySelector('${wonSelector}')?.getBoundingClientRect().height>0`),"Recent win must appear on the board");
           await b.navigate("/dashboard/pipeline?id="+won.id);
-          await b.waitFor(/Deal Details/);
+          await b.waitFor(/Deal details/);
           await b.waitFor(/Harbor View Studio/);
           assert.equal(await b.evaluate('document.querySelector("[data-testid=text-detail-company]")?.textContent'),"Harbor View Studio");
           assert.equal(await b.evaluate('document.querySelector("[data-testid=text-detail-contact]")?.textContent?.trim()'),"Lee Morgan");
