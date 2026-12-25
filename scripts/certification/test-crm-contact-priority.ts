@@ -44,7 +44,10 @@ try {
     13:'suppressed',14:'industry conflict',15:'prior contact',16:'enrolled',17:'refresh needed',
     18:'suppressed',19:'relationship or restricted',20:'missing snapshot'}))
     assert.equal(bucket(Number(id)),expected,'contact '+id);
-  assert(rows.find(r=>r.id===13).score>rows.find(r=>r.id===10).score);
+  // A suppressed six-figure volume must never outrank another contact.
+  assert.equal(rows.find(r=>r.id===13).score,0);
+  assert.equal(rows.find(r=>r.id===10).score,0);
+  assert.deepEqual((await pool.query("select action,pick from merchant_opportunities_v2 where kind='contact' and source_id=13")).rows,[{action:'hold',pick:false}]);
   assert(![2,3].some(id=>bucket(id)==='preferred'));
   const summary=(await pool.query(report)).rows.flatMap(({dimension,counts}) =>
     counts.split('; ').map((entry:string)=>{
