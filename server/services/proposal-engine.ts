@@ -239,7 +239,9 @@ ${getEmailSignatureHtml("accounts")}
       proposalEmailSentAt: new Date(),
       proposalStatus: "sent",
     });
-    await markProposalSent(deal.id, "proposal_engine_email_sent");
+    // The email has left, so a stage problem is reported in the log and never as a failed send.
+    await markProposalSent(deal.id, "proposal_engine_email_sent").catch((err: Error) =>
+      console.error(`[ProposalEngine] Deal ${deal.id} was not moved to Proposal Sent:`, err.message));
 
     // #1397 — record to canonical communication_events table
     if (contact.id) {

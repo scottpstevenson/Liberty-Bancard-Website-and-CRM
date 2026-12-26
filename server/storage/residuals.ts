@@ -373,26 +373,31 @@ const payoutCurrency = (month: unknown) => sql<string | null>`(SELECT CASE WHEN 
       // and is released automatically at transaction end.
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('payouts_generate_' || ${month}))`);
 
-      // Resolve the canonical confirmed import for this month: the most recently confirmed one.
-      // Generation aggregates ONLY residuals stamped with this import_id (rows from earlier imports
-      // for the same month are excluded). This prevents double-counting when a month is re-imported.
+      // A month can have several confirmed statements, for example one per processor. Every one counts. When the same
+      // merchant account is in more than one, only its newest line does, so a corrected statement never pays twice.
       const { residualImports: riTable } = await import("@shared/schema");
-      const [canonicalImport] = await tx.select({ id: riTable.id })
+      const confirmedImports = await tx.select({ id: riTable.id })
         .from(riTable)
         .where(and(eq(riTable.month, month), eq(riTable.status, "confirmed")))
-        .orderBy(desc(riTable.id))
-        .limit(1);
+        .orderBy(desc(riTable.id));
 
       // Read the finalized residual snapshot inside the transaction.
-      // • When a confirmed import exists: use only its rows (import_id = canonicalImport.id).
+      // • When confirmed imports exist: use only their rows.
       // • When no confirmed import exists: use only legacy rows (import_id IS NULL).
       //   This explicitly excludes rows tied to a pending import — those are not yet finalized.
-      const residualFilter = canonicalImport
-        ? and(eq(merchantResiduals.month, month), eq(merchantResiduals.importId, canonicalImport.id))
+      const residualFilter = confirmedImports.length
+        ? and(eq(merchantResiduals.month, month), inArray(merchantResiduals.importId, confirmedImports.map((row) => row.id)))
         : and(eq(merchantResiduals.month, month), sql`${merchantResiduals.importId} IS NULL`);
 
-      const residualRows = await tx.select().from(merchantResiduals)
-        .where(residualFilter);
+      const storedRows = await tx.select().from(merchantResiduals)
+        .where(residualFilter).orderBy(desc(merchantResiduals.importId), desc(merchantResiduals.id));
+      const newestImport = new Map<string, number>();
+      const residualRows = storedRows.filter((row) => {
+        const account = row.merchantMid?.trim().toLowerCase();
+        if (!account || row.importId == null) return true;
+        if (!newestImport.has(account)) newestImport.set(account, row.importId);
+        return newestImport.get(account) === row.importId;
+      });
 
       // Batch-resolve partnerOrgId for every unique dealId in one query.
       const allDealIds = [...new Set(residualRows.map(r => r.dealId).filter((id): id is number => id != null))];
@@ -529,7 +534,8 @@ const payoutCurrency = (month: unknown) => sql<string | null>`(SELECT CASE WHEN 
               : eq(agentPayouts.partnerOrgId, partnerOrgId),
           ];
           const [existingRow] = await tx.select().from(agentPayouts).where(and(...conditions as any));
-          if (existingRow) results.push(existingRow);
+          // A decided payout is never changed here. Say so when the statements now add up to something else.
+          if (existingRow) results.push(existingRow.agentShare === agentShare ? existingRow : { ...existingRow, statementShare: agentShare });
         }
       }
 

@@ -11,7 +11,7 @@ import { sendGhlInternalNotification } from "../services/ghl";
 import { sql, eq, inArray, isNotNull } from "drizzle-orm";
 import { serverError } from "../utils/server-error";
 import { applyPercentToMinor, minorToCurrency, parseCurrencyToMinor } from "../services/money";
-import { readResidualGroupScope } from "../services/revenue-read-authority";
+import { readResidualGroupScope, readUncountedLines } from "../services/revenue-read-authority";
 import { registerStatementMid, readStatementMidOwner } from "../services/merchant-mid-service";
 import {projectPayoutLedger} from "../services/payout-ledger-projection";
 
@@ -526,11 +526,10 @@ export function registerResidualsRoutes(app: Express) {
         // Insert residuals idempotently within the transaction.
         // ON CONFLICT DO NOTHING on the (import_id, merchant_mid) partial unique index
         // is the last line of defence against duplicate rows.
-        const uncounted: string[] = rows.filter(r => r.isMatched && !r.matchedDealId).map(r => r.mid);
+        const unlinked: string[] = rows.filter(r => r.isMatched && !r.matchedDealId).map(r => r.mid);
         for (const { row, agentCommission, partnerCommission } of residualsToInsert) {
           // Revenue counts a line only through its registered merchant account, so register it with the confirmation.
           const registeredMid = await registerStatementMid(tx, { dealId: row.matchedDealId!, mid: row.mid, actorId: user.id ?? null, actorEmail: user.email ?? null });
-          if (!registeredMid) uncounted.push(row.mid);
           // Use parsed transactions/cost from the import row; keep NULL when the
           // processor file omitted the column rather than forcing a zero.
           const txnCount: number | null = (row as any).transactions ?? null;
@@ -562,7 +561,8 @@ export function registerResidualsRoutes(app: Express) {
         const { rows: updatedRows } = await tx.execute(sql`
           SELECT * FROM residual_imports WHERE id = ${importRecord.id}
         `);
-        return updatedRows[0] ? { ...updatedRows[0], uncountedMids: uncounted } : null;
+        const uncounted = await readUncountedLines(tx, importRecord.id);
+        return updatedRows[0] ? { ...updatedRows[0], uncountedMids: [...unlinked, ...uncounted.map((line) => line.mid || line.merchantName || "A line with no account number")] } : null;
       }).catch((err: any) => {
         if (err?.alreadyConfirmed) {
           return { __alreadyConfirmed: true } as const;
@@ -645,16 +645,11 @@ export function registerResidualsRoutes(app: Express) {
     }
   });
 
-  /** Confirmed statement lines that Revenue leaves out because their account number is not registered to a merchant. */
+  /** Confirmed statement lines that Revenue leaves out, each with the reason. */
   app.get("/api/residuals/uncounted", requireRole("admin", "manager"), async (_req, res) => {
     try {
-      const { rows } = await db.execute(sql`
-        SELECT r.id, r.month, '••••' || right(r.merchant_mid, 4) AS mid, r.merchant_name AS "merchantName", r.revenue::text AS revenue,
-          (d.contact_id IS NOT NULL) AS "canRegister"
-        FROM merchant_residuals r LEFT JOIN deals d ON d.id = r.deal_id
-        WHERE NOT EXISTS (SELECT 1 FROM merchant_mids m WHERE m.mid = r.merchant_mid)
-        ORDER BY r.month DESC, r.id LIMIT 200`);
-      res.json(rows);
+      const lines = await readUncountedLines(db);
+      res.json(lines.map((line) => ({ ...line, mid: line.mid?.trim() ? `••••${line.mid.slice(-4)}` : null, canRegister: line.reason === "not_registered" })));
     } catch (err: any) {
       serverError(res, err);
     }
@@ -668,7 +663,7 @@ export function registerResidualsRoutes(app: Express) {
         const { rows } = await tx.execute(sql`
           SELECT DISTINCT ON (r.merchant_mid) r.merchant_mid AS mid, r.deal_id AS "dealId"
           FROM merchant_residuals r JOIN deals d ON d.id = r.deal_id AND d.contact_id IS NOT NULL
-          WHERE NOT EXISTS (SELECT 1 FROM merchant_mids m WHERE m.mid = r.merchant_mid)
+          WHERE nullif(trim(r.merchant_mid), '') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM merchant_mids m WHERE m.mid = r.merchant_mid)
           ORDER BY r.merchant_mid, r.id DESC LIMIT 200`);
         let registered = 0;
         for (const line of rows as Array<{ mid: string; dealId: number }>) {

@@ -290,7 +290,7 @@ export function StatementChecks() {
             Each statement is checked against your rules before a proposal. Approving a merchant happens later, in Underwriting.
           </p>
         </div>
-        <Button variant="outline" size="sm" className="min-h-11" onClick={() => { void Promise.all([refetchQueue(), retryStats(), retryApproved(), retryRules()]); }} data-testid="button-refresh-queue">
+        <Button variant="outline" size="sm" className="min-h-11 shrink-0" onClick={() => { void Promise.all([refetchQueue(), retryStats(), retryApproved(), retryRules()]); }} data-testid="button-refresh-queue">
           <RefreshCw className="w-4 h-4 mr-2" />
           Refresh
         </Button>
