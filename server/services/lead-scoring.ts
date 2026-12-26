@@ -53,6 +53,9 @@ const VOLUME_SCORES: Record<string, number> = {
 const VERTICAL_REVENUE_MULTIPLIER: Record<string, number> = {
   "Restaurant": 1.2,
   "Medical/Dental/Medspa": 1.15,
+  // The same industries under their current names.
+  "Healthcare": 1.15,
+  "Auto": 1.05,
   "Retail": 1.1,
   "Automotive": 1.05,
   "Home Services": 0.95,
@@ -127,6 +130,8 @@ const VERTICAL_RISK: Record<string, number> = {
   "Restaurant": 22,
   "Retail": 20,
   "Medical/Dental/Medspa": 23,
+  "Healthcare": 23,
+  "Auto": 18,
   "Automotive": 18,
   "Home Services": 16,
   "Salon/Spa": 19,

@@ -1,3 +1,4 @@
+import { SystemVerdictLine } from "@/components/operator/SystemStatus";
 import { useState } from "react";
 import { Link } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -6,6 +7,7 @@ import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
 import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
+import { BACKGROUND_JOBS } from "@/lib/automation-labels";
 import { requestProblem } from "@/lib/request-problem";
 import { apiRequest } from "@/lib/queryClient";
 import { useAuth } from "@/hooks/use-auth";
@@ -29,32 +31,10 @@ interface AutomationRow {
   updatedAt: string | null;
 }
 
-/** What each automation does, for someone who runs the business. A key that is not listed here shows the server's own text. */
-const PLAIN: Record<string, readonly [title: string, what: string]> = {
-  "abandoned-statement": ["Statement reminders", "Every day, follows up when someone asked for a review but has not uploaded a statement for 3 days."],
-  "db-backup": ["Nightly backup", "Every night, saves a copy of all CRM data."],
-  digests: ["Team summaries", "Every hour, sends staff their summary notifications."],
-  discovery: ["Finding new leads", "Every day, looks for new businesses to add as leads."],
-  enrichment: ["Filling in contact details", "Every 10 minutes, looks up missing details and scores leads."],
-  "enrollment-recovery": ["Restarting held sequences", "Every morning, picks up people who were held back by the daily send limit."],
-  "executive-snapshot": ["Leadership summary", "Every Monday, prepares the weekly numbers for leadership."],
-  "ghl-enrollment-recovery": ["GoHighLevel workflow retries", "Every 30 minutes, retries handoffs to GoHighLevel that failed."],
-  "ghl-sync": ["GoHighLevel sync (older switch)", "Copies contacts to GoHighLevel. Use the control at the bottom of this page instead."],
-  "health-monitor": ["Health checks", "Every 5 minutes, checks that each part of the CRM is working."],
-  "mid-ingestion": ["Merchant residual import", "Every day, brings in residual figures for each merchant account."],
-  "onboarding-reminder": ["Onboarding reminders", "Every 4 hours, reminds merchants about missing documents and unfinished applications."],
-  "partner-monthly-digest": ["Partner earnings email", "On the 1st of each month, emails active partners what they earned."],
-  "pipeline-silence-check": ["Quiet pipeline alerts", "Every morning, flags deal stages where nothing has moved."],
-  "proposal-followup": ["Proposal reminders", "Every morning, sends a proposal again if it was not opened within 3 days. At most twice."],
-  "sdr-orchestrator": ["AI prospecting", "Finds prospects and plans outreach, on a schedule or when someone starts it."],
-  sequences: ["Follow-up sequences", "Every 10 minutes, runs the next step for people in a sequence."],
-  "sla-checks": ["Late work alerts", "Every 5 minutes, alerts the team when a reply or task is overdue."],
-  "system-audit": ["Weekly system check", "Every Monday, runs the full check shown on the Weekly check page."],
-};
 /** A status the page does not know is shown as written rather than guessed. */
 const STATUS_WORDS: Record<string, string> = { active: "On", control_disabled: "Off", disabled: "Off", not_selected: "Not used here", paused: "Paused", error: "Failing" };
 const statusWord = (row: AutomationRow) => row.killSwitchEnabled ? "Stopped" : STATUS_WORDS[row.status] ?? row.status.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
-const titleOf = (row: AutomationRow) => PLAIN[row.key]?.[0] ?? row.title ?? row.key;
+const titleOf = (row: AutomationRow) => BACKGROUND_JOBS[row.key]?.[0] ?? row.title ?? row.key;
 
 export default function AutomationRegistry() {
   const { user } = useAuth();
@@ -85,15 +65,16 @@ function AutomationList() {
   const failing = automations?.filter((row) => !row.killSwitchEnabled && ((row.lastRunErrors ?? 0) > 0 || row.status === "error")).length ?? 0;
   return (
     <div className="space-y-4" data-testid="page-automation-registry">
-      <CrmPageHeader title="Automation registry" description="Everything the CRM does on its own. Turn one off here and it stops within 30 seconds." />
+      <CrmPageHeader title="Background jobs" description="Jobs the CRM runs on a schedule. Turn one off here and it stops within 30 seconds." />
+      <SystemVerdictLine />
       {isError && !automations ? <CrmDataState state="unavailable" message="The list of automations did not load. Nothing was changed." onRetry={() => void refetch()} />
         : isLoading || !automations ? <div className="space-y-2" role="status" aria-label="Loading automations">{Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="h-14 w-full" />)}</div>
         : <section className="rounded-lg border bg-card" aria-label="Automations">
           <p className="px-4 py-3 text-sm" data-testid="text-automation-counts"><strong>{plural(automations.length - stopped, "automation")} on</strong>, {stopped} stopped{failing > 0 && <span className="text-destructive">, {failing} with errors in the last run</span>}. On means it is allowed to run; the outreach pause still blocks messages.</p>
           <ul className="divide-y border-t">{automations.map((row) => {
             const title = titleOf(row), errors = row.lastRunErrors ?? 0;
-            return <li key={row.key} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-4 py-3 text-sm md:grid-cols-[minmax(0,1fr)_14rem_auto]" data-testid={`row-automation-${row.key}`}>
-              <div className="min-w-0"><p className="font-medium">{title}</p><p className="text-muted-foreground">{PLAIN[row.key]?.[1] ?? row.triggerDescription ?? "No description recorded."}</p></div>
+            return <li key={row.key} id={`job-${row.key}`} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-4 py-3 text-sm md:grid-cols-[minmax(0,1fr)_14rem_auto]" data-testid={`row-automation-${row.key}`}>
+              <div className="min-w-0"><p className="font-medium">{title}</p><p className="text-muted-foreground">{BACKGROUND_JOBS[row.key]?.[1] ?? row.triggerDescription ?? "No description recorded."}</p></div>
               <div className="text-muted-foreground max-md:col-span-2 max-md:row-start-2" title={row.lastRunAt ? formatBusinessDateTime(row.lastRunAt) : undefined}>
                 {row.lastRunAt ? `Last ran ${formatRelativeTime(row.lastRunAt)}` : "No run recorded"}
                 {row.lastRunAt && row.lastRunRecordsAffected != null && <span className="block">{plural(row.lastRunRecordsAffected, "record")} handled</span>}

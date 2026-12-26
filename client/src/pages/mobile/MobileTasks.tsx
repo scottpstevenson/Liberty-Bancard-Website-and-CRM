@@ -21,7 +21,7 @@ import { plainTaskText, taskTextLinks } from "@shared/task-text";
 import { isDueBusinessToday, formatBusinessDateTime, businessZoneNote, businessZoneAbbreviation, businessInputToInstant } from "@shared/business-time";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 
-const linkStyle = "inline-flex min-h-11 items-center text-xs font-medium text-blue-700 underline dark:text-blue-400";
+const linkStyle = "inline-flex min-h-11 items-center text-xs font-medium text-primary underline";
 
 function isOverdue(task: Task): boolean {
   if (!task.dueDate || !isPendingTask(task)) return false;
@@ -180,7 +180,7 @@ export default function MobileTasks() {
       <div className="py-2">
         {isLoading ? (
           <div className="px-4 space-y-3 py-4" role="status" aria-label="Loading tasks">
-            {[1, 2, 3].map(index => <div key={index} className="h-20 animate-pulse rounded-2xl bg-muted" />)}
+            {[1, 2, 3].map(index => <div key={index} className="h-20 animate-pulse rounded-lg bg-muted" />)}
           </div>
         ) : isError ? (
           <div className="mx-4 my-8 rounded-xl border p-4 text-center" role="alert">
@@ -191,16 +191,16 @@ export default function MobileTasks() {
         ) : displayTasks.length === 0 ? (
           allTasks.length === 0 ? (
             <div className="text-center py-12 px-4" data-testid="empty-tasks" data-empty-kind="none_exist">
-              <CheckSquare className="w-12 h-12 mx-auto mb-3 text-gray-300 dark:text-gray-600" />
-              <p className="text-gray-900 dark:text-white text-sm font-medium">No tasks yet</p>
-              <p className="mt-1 text-xs text-gray-600 dark:text-gray-400">Tasks assigned to you show up here.</p>
+              <CheckSquare className="w-12 h-12 mx-auto mb-3 text-muted-foreground" />
+              <p className="text-foreground text-sm font-medium">No tasks yet</p>
+              <p className="mt-1 text-xs text-muted-foreground">Tasks assigned to you show up here.</p>
               <button type="button" data-testid="button-empty-create-task" onClick={() => setAddOpen(true)}
-                className="min-h-11 mt-3 rounded-xl bg-blue-600 px-4 text-sm font-semibold text-white">Create a task</button>
+                className="min-h-11 mt-3 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground">Create a task</button>
             </div>
           ) : (
             <div className="text-center py-12 px-4" data-testid="empty-tasks" data-empty-kind="no_match">
-              <CheckSquare className="w-12 h-12 mx-auto mb-3 text-gray-300 dark:text-gray-600" />
-              <p className="text-gray-900 dark:text-white text-sm font-medium">
+              <CheckSquare className="w-12 h-12 mx-auto mb-3 text-muted-foreground" />
+              <p className="text-foreground text-sm font-medium">
                 {filter === "today" ? "Nothing due today" : filter === "completed" ? "No completed tasks" :
                   filter === "cancelled" ? "No cancelled tasks" : "No open tasks"}
               </p>
@@ -218,8 +218,8 @@ export default function MobileTasks() {
               <div
                 key={task.id}
                 data-testid={`card-task-${task.id}`}
-                className={`bg-white dark:bg-gray-800 rounded-2xl border p-4 flex items-start gap-3 ${
-                  isOverdue(task) ? "border-red-200 dark:border-red-800" : "border-gray-200 dark:border-gray-700"
+                className={`bg-card rounded-lg border p-4 flex items-start gap-3 ${
+                  isOverdue(task) ? "border-red-200 dark:border-red-800" : "border-border"
                 }`}
               >
                 <CompleteButton testId={`button-complete-${task.id}`} onClick={() => completeTask(task.id)} disabled={!isPendingTask(task) || completingIds.has(task.id)}
@@ -227,15 +227,15 @@ export default function MobileTasks() {
                   label={isPendingTask(task) ? `Mark complete: ${task.title}` : `${task.title} is ${TASK_STATE_LABEL[taskPresentationState(task)].toLowerCase()}`} />
 
                 <div className="flex-1 min-w-0">
-                  <div className={`font-medium text-sm break-words ${!isPendingTask(task) ? "line-through text-gray-500 dark:text-gray-400" : "text-gray-900 dark:text-white"}`}>
+                  <div className={`font-medium text-sm break-words ${!isPendingTask(task) ? "line-through text-muted-foreground" : "text-foreground"}`}>
                     {task.title}
                   </div>
                   {description && (
-                    <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 line-clamp-2" data-testid={`text-task-description-${task.id}`}>{description}</div>
+                    <div className="text-xs text-muted-foreground mt-0.5 line-clamp-2" data-testid={`text-task-description-${task.id}`}>{description}</div>
                   )}
                   <div className="flex items-center gap-2 mt-1.5 flex-wrap">
                     {task.dueDate && (
-                      <span className={`text-xs flex items-center gap-1 ${isOverdue(task) ? "text-red-700 dark:text-red-400" : "text-gray-500 dark:text-gray-400"}`}>
+                      <span className={`text-xs flex items-center gap-1 ${isOverdue(task) ? "text-red-700 dark:text-red-400" : "text-muted-foreground"}`}>
                         {isOverdue(task) ? <AlertTriangle className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
                         {formatDue(task.dueDate as any,isPendingTask(task))}
                       </span>
@@ -249,10 +249,10 @@ export default function MobileTasks() {
                         {PRIORITY_LABEL[task.priority ?? ""] ?? task.priority}
                       </span>
                     )}
-                    <span className="text-xs text-gray-700 dark:text-gray-300" data-testid={`text-task-state-${task.id}`}>
+                    <span className="text-xs text-foreground" data-testid={`text-task-state-${task.id}`}>
                       {TASK_STATE_LABEL[taskPresentationState(task)]}
                     </span>
-                    <span className="text-xs text-gray-600 dark:text-gray-400" data-testid={`text-task-owner-${task.id}`}>
+                    <span className="text-xs text-muted-foreground" data-testid={`text-task-owner-${task.id}`}>
                       {staffName(task.assignedTo)}
                     </span>
                   </div>

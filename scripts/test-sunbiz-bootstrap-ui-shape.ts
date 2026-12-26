@@ -1,7 +1,7 @@
 #!/usr/bin/env npx tsx
 /**
  * Request-shape guard for the Sunbiz bootstrap admin control in
- * LeadOpsCenter.tsx. A prior review round caught the run mutation body
+ * LeadRepairTools.tsx. A prior review round caught the run mutation body
  * missing `previewToken` even though the server route required it — every
  * click on "Run bounded batch" would 400. This is a static source check
  * (no component-render test framework in this project) asserting the wiring
@@ -18,10 +18,10 @@ function check(cond: unknown, label: string) {
 }
 
 function main() {
-  const src = readFileSync("client/src/pages/dashboard/LeadOpsCenter.tsx", "utf8");
+  const src = readFileSync("client/src/pages/dashboard/LeadOps/LeadRepairTools.tsx", "utf8");
 
   const mutationBlockMatch = src.match(/const bootstrapRunMutation = useMutation\(\{[\s\S]*?\n  \}\);/);
-  check(mutationBlockMatch, "bootstrapRunMutation block found in LeadOpsCenter.tsx");
+  check(mutationBlockMatch, "bootstrapRunMutation block found in LeadRepairTools.tsx");
   const mutationBlock = mutationBlockMatch![0];
 
   check(/previewToken\s*=\s*bootstrapPreviewQuery\.data\?\.previewToken/.test(mutationBlock),
@@ -32,7 +32,7 @@ function main() {
   check(/if \(!previewToken\)/.test(mutationBlock),
     "mutationFn refuses to submit without a previewToken (throws instead of sending a doomed request)");
 
-  const buttonMatch = src.match(/<Button size="sm" variant="outline"\s*\n\s*disabled=\{[^}]*\}\s*\n\s*onClick=\{\(\) => bootstrapRunMutation\.mutate\(\)\}>/);
+  const buttonMatch = src.match(/<Button variant="outline"[^>\n]*\n\s*disabled=\{[^}]*\}\s*\n\s*onClick=\{\(\) => bootstrapRunMutation\.mutate\(\)\}>/);
   check(buttonMatch, "Run bounded batch button found");
   check(/bootstrapPreviewQuery\.data\?\.previewToken/.test(buttonMatch![0]),
     "Run bounded batch button's disabled condition requires bootstrapPreviewQuery.data.previewToken");

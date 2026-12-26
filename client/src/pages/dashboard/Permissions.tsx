@@ -6,13 +6,14 @@ import { TechnicalDetails } from "@/components/crm/TechnicalDetails";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/hooks/use-auth";
-import { useState, useMemo } from "react";
+import { Fragment, useState, useMemo } from "react";
+import { ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { plural } from "@shared/crm-format";
 import { CrmDataState } from "@/components/crm/CrmPresentation";
 import { TechnicalSection } from "@/components/operator/StatusSummary";
-import { accessByArea, STAFF_ROLES } from "@/lib/permission-summary";
+import { accessByArea, accessDetail, STAFF_ROLES, type StaffRole } from "@/lib/permission-summary";
 
 const ROLE_NAMES = { admin: "Admin", manager: "Manager", agent: "Agent" } as const;
 /** Rows on one page. The whole list is about 2,000 routes, which is far more than one screen should draw. */
@@ -89,18 +90,32 @@ export default function Permissions() {
 /** One row per part of the CRM. Read from the running server's own rules, so it cannot drift from what people can really do. */
 function RoleSummary({ routes }: { routes: RoutePermission[] }) {
   const areas = useMemo(() => accessByArea(routes), [routes]);
+  const [open, setOpen] = useState<{ area: string; role: StaffRole } | null>(null);
+  const isOpen = (area: string, role: StaffRole) => open?.area === area && open.role === role;
   return (
     <div className="overflow-hidden rounded-lg border bg-card">
       <table className="w-full table-fixed text-sm" data-testid="table-role-summary">
         <caption className="sr-only">What each role can use in each part of the CRM</caption>
         <thead className="border-b text-left text-muted-foreground"><tr><th scope="col" className="w-[34%] px-3 py-2 font-medium md:w-2/5 md:px-4">Part of the CRM</th>{STAFF_ROLES.map(role => <th key={role} scope="col" className="px-2 py-2 font-medium md:px-4">{ROLE_NAMES[role]}</th>)}</tr></thead>
         <tbody className="divide-y">{areas.map(area => (
-          <tr key={area.id} data-testid={`row-area-${area.id}`}><th scope="row" className="break-words px-3 py-2.5 text-left font-medium md:px-4">{area.name}</th>
-            {STAFF_ROLES.map(role => <td key={role} className={`px-2 py-2.5 md:px-4 ${area.access[role] === "No access" ? "text-muted-foreground" : ""}`}>{area.access[role]}</td>)}</tr>
+          <Fragment key={area.id}>
+          <tr data-testid={`row-area-${area.id}`}><th scope="row" className="break-words px-3 py-1 text-left font-medium md:px-4">{area.name}</th>
+            {STAFF_ROLES.map(role => <td key={role} className="px-1 py-1 md:px-2">{["Everything", "No access"].includes(area.access[role])
+              ? <span className={`inline-flex min-h-11 items-center px-1 md:px-2 ${area.access[role] === "No access" ? "text-muted-foreground" : ""}`}>{area.access[role]}</span>
+              : <button type="button" className="inline-flex min-h-11 items-center gap-1 rounded-md px-1 text-left underline decoration-dotted underline-offset-4 hover:bg-muted md:px-2" aria-expanded={isOpen(area.id, role)} aria-controls={isOpen(area.id, role) ? "role-access-detail" : undefined}
+                  aria-label={`${area.access[role]}: ${ROLE_NAMES[role]}, ${area.name}. Show the exact list`} onClick={() => setOpen(isOpen(area.id, role) ? null : { area: area.id, role })} data-testid={`button-access-${area.id}-${role}`}>{area.access[role]}<ChevronDown className={`h-3.5 w-3.5 shrink-0 ${isOpen(area.id, role) ? "rotate-180" : ""}`} aria-hidden="true" /></button>}</td>)}</tr>
+          {open?.area === area.id && <tr><td colSpan={STAFF_ROLES.length + 1} className="bg-muted/30 px-3 py-3 md:px-4"><AccessDetail id="role-access-detail" area={area.name} role={open.role} {...accessDetail(area.rules, open.role)} /></td></tr>}
+          </Fragment>
         ))}</tbody>
       </table>
     </div>
   );
+}
+
+/** What one role can and cannot do in one part, taken from the same rules as the word above it. */
+function AccessDetail({ id, area, role, can, cannot }: { id: string; area: string; role: StaffRole; can: string[]; cannot: string[] }) {
+  const list = (title: string, items: string[]) => !!items.length && <div className="min-w-0"><p className="font-medium">{title} ({items.length})</p><ul className="mt-1 list-disc space-y-0.5 break-words pl-5">{items.map(item => <li key={item}>{item}</li>)}</ul></div>;
+  return <div id={id} role="region" aria-label={`${ROLE_NAMES[role]}: ${area}`} className="grid gap-4 md:grid-cols-2" data-testid="role-access-detail">{list(`${ROLE_NAMES[role]} can`, can)}{list(`${ROLE_NAMES[role]} cannot`, cannot)}</div>;
 }
 
 function PermissionsInventory() {
@@ -134,7 +149,7 @@ function PermissionsInventory() {
       <PageHeader
         headingLevel={2}
         title="Permissions"
-        subtitle="What each role can use. Agents also only see records they own or that are shared with them. To change someone's role, open Users."
+        subtitle="What each role can use. Agents also only see records they own or that are shared with them. Choose a word such as Most to see the exact list. To change someone's role, open People."
         data-testid="text-permissions-title"
       />
 

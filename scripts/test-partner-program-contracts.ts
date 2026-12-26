@@ -148,11 +148,14 @@ ok(/GA_ID && analyticsConsent/.test(read("client/src/lib/tracking.ts").slice(rea
 
 // ── 4. Route authority ──────────────────────────────────────────────────────────────────────────────────────────────
 const { registerPartnerProgramRoutes } = await import("../server/routes/partner-program");
+const { portalAccess } = await import("../server/services/partner-portal-session");
 const app = express();
 registerPartnerProgramRoutes(app);
 const layers = ((app as any).router.stack as any[]).filter((l) => l.route);
 const find = (method: string, route: string) => layers.find((l) => l.route.path === route && l.route.methods[method]);
 const rolesOf = (layer: any): string[] | null => {
+  // The one partner portal checks the sign-in itself: a partner, or a member of a partner organization.
+  for (const s of layer.route.stack) if (s.handle === portalAccess) return ["partner portal"];
   for (const s of layer.route.stack) if (Array.isArray(s.handle?._requiredRoles)) return [...s.handle._requiredRoles].sort();
   return null;
 };
@@ -167,8 +170,8 @@ const matrix: Array<[string, string, string[] | null]> = [
   ["get", "/api/partner-applications/:id", ["admin", "manager"]],
   ["post", "/api/partner-applications/:id/decision", ["admin"]],
   ["post", "/api/partner-applications/:id/reopen", ["admin"]],
-  ["get", "/api/partners/me/introductions", ["partner"]],
-  ["post", "/api/partners/me/introductions", ["partner"]],
+  ["get", "/api/partners/me/introductions", ["partner portal"]],
+  ["post", "/api/partners/me/introductions", ["partner portal"]],
   ["get", "/api/partner-introductions", ["admin", "manager"]],
   ["get", "/api/partner-introductions/:id", ["admin", "manager"]],
   ["post", "/api/partner-introductions/:id/decision", ["admin"]],
@@ -192,8 +195,8 @@ for (const route of ["/api/partner-applications", "/api/partner-policy", "/api/p
 }
 
 const programSrc = read("server/routes/partner-program.ts");
-const introSegment = programSrc.slice(programSrc.indexOf('"/api/partners/me/introductions", isPartnerAuthenticated, async (req, res) => {\n'), programSrc.indexOf('"/api/partner-introductions"'));
-ok(/getPartnerByEmail\(String\(\(req as any\)\.user\?\.email/.test(introSegment) && /getPartnerByEmail\(String\(user\?\.email/.test(introSegment) && !/req\.body\.(partnerId|actorId|userId|commissionPercent|status)/.test(introSegment), "Introduction routes derive the partner from the session user, never from the body");
+const introSegment = programSrc.slice(programSrc.indexOf('"/api/partners/me/introductions", portalAccess, async (req, res) => {\n'), programSrc.indexOf('"/api/partner-introductions"'));
+ok((introSegment.match(/const partner = await portalPartner\(req\);/g) ?? []).length === 2 && /getPartnerByEmail\(own\.email\)/.test(read("server/services/partner-portal-session.ts")) && !/req\.body\.(partnerId|actorId|userId|commissionPercent|status)/.test(introSegment), "Introduction routes derive the partner from the signed-in session, never from the body");
 const introModule = await import("../server/services/partner-introductions");
 const introBase = { businessName: "Biz", contactName: "Owner", contactEmail: "owner@example.com", permissionConfirmed: true, permissionVersion: PARTNER_INTRODUCTION_PERMISSION.version };
 ok(introModule.parseIntroductionBody(introBase).ok, "A well-formed introduction body parses");
@@ -243,7 +246,7 @@ ok(!/Add Partner' button above|Standard referral bonus|Tiered bonuses/.test(refe
 // Census of the other partner-facing surfaces.
 const surfaces: Array<[string, string]> = [
   ["client/src/pages/PartnerBrandedPage.tsx", "co-branded partner landing page"],
-  ["client/src/pages/PartnerPortal.tsx", "partner portal hints"],
+  ...["PartnerDashboard", "OrganizationTeam", "OrganizationProposals", "PartnerAuth"].map((name): [string, string] => [`client/src/components/partner/${name}.tsx`, "partner portal"]),
   ["client/src/pages/PartnerEmbedWidget.tsx", "embed widget page"],
   ["server/services/partner-welcome.ts", "partner welcome email"],
   ["server/services/partner-notifications.ts", "partner notification emails"],

@@ -102,6 +102,9 @@ import {
 import { getTableColumns, eq, desc, and, lt, isNull, ne, sql, asc, gte, lte, inArray, or, ilike, count } from "drizzle-orm";
   import { type PaginationParams, type PaginatedResult, normalizePagination } from "./_shared";
 
+/** Payouts carry no currency of their own: it is US dollars only when every confirmed statement of that month is. */
+const payoutCurrency = (month: unknown) => sql<string | null>`(SELECT CASE WHEN bool_and(coalesce(ri.currency, '') = 'USD') THEN 'USD' END FROM residual_imports ri WHERE ri.month = ${month} AND ri.status = 'confirmed')`;
+
   export class ResidualsStorage {
     async getResidualReports() {
     return await db.select().from(residualReports).orderBy(desc(residualReports.createdAt));
@@ -298,14 +301,14 @@ import { getTableColumns, eq, desc, and, lt, isNull, ne, sql, asc, gte, lte, inA
     if (filters?.status) conditions.push(eq(agentPayouts.status, filters.status));
     if (filters?.periodMonth) conditions.push(eq(agentPayouts.periodMonth, filters.periodMonth));
     const query = conditions.length
-      ? db.select({...getTableColumns(agentPayouts),agentName:sql<string|null>`(SELECT nullif(trim(concat_ws(' ',first_name,last_name)),'') FROM users WHERE users.id=${agentPayouts.agentUserId})`}).from(agentPayouts).where(and(...conditions as any))
-      : db.select({...getTableColumns(agentPayouts),agentName:sql<string|null>`(SELECT nullif(trim(concat_ws(' ',first_name,last_name)),'') FROM users WHERE users.id=${agentPayouts.agentUserId})`}).from(agentPayouts);
+      ? db.select({...getTableColumns(agentPayouts),agentName:sql<string|null>`(SELECT nullif(trim(concat_ws(' ',first_name,last_name)),'') FROM users WHERE users.id=${agentPayouts.agentUserId})`,currency:payoutCurrency(agentPayouts.periodMonth)}).from(agentPayouts).where(and(...conditions as any))
+      : db.select({...getTableColumns(agentPayouts),agentName:sql<string|null>`(SELECT nullif(trim(concat_ws(' ',first_name,last_name)),'') FROM users WHERE users.id=${agentPayouts.agentUserId})`,currency:payoutCurrency(agentPayouts.periodMonth)}).from(agentPayouts);
     return await query.orderBy(desc(agentPayouts.periodMonth));
   }
 
   async getAgentPayoutsForUser(agentUserId: string) {
     const { agentPayouts } = await import("@shared/schema");
-    return await db.select({...getTableColumns(agentPayouts),agentName:sql<string|null>`(SELECT nullif(trim(concat_ws(' ',first_name,last_name)),'') FROM users WHERE users.id=${agentPayouts.agentUserId})`}).from(agentPayouts)
+    return await db.select({...getTableColumns(agentPayouts),agentName:sql<string|null>`(SELECT nullif(trim(concat_ws(' ',first_name,last_name)),'') FROM users WHERE users.id=${agentPayouts.agentUserId})`,currency:payoutCurrency(agentPayouts.periodMonth)}).from(agentPayouts)
       .where(eq(agentPayouts.agentUserId, agentUserId))
       .orderBy(desc(agentPayouts.periodMonth));
   }

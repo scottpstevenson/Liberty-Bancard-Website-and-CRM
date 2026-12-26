@@ -61,7 +61,7 @@ async function openSession(role: string) {
   browser = await privateStage3Browser(h.base, "", h.originalFetch, directory, { realInput: true });
   await browser.navigate("/login"); await browser.waitFor(/Sign In/);
   await browser.set('[data-testid="input-email"]', h.email(role)); await browser.set('[data-testid="input-password"]', h.password);
-  await browser.click('[data-testid="button-login"]'); await browser.waitFor(/Dashboard|Today|My day/);
+  await browser.click('[data-testid="button-login"]'); await browser.waitFor(/Good (morning|afternoon|evening)|Dashboard|My day/);
   await ev("localStorage.setItem('liberty_setup_notice_hidden','true');localStorage.setItem('libertycrm_tour_completed','true');localStorage.setItem('prefer_desktop','true')");
 }
 /** Holds /detail?section= reads. The real request is sent immediately under the CURRENT cookie (so the server answers as the
@@ -94,8 +94,8 @@ const capabilityTabVisible = () => ev(`!!document.querySelector('[data-testid="t
 
 /** Open a contact as the current signed-in actor, prove header, capability and section content, then hold a section read. */
 async function loadAndHold(id: number, first: string) {
-  await browser!.navigate(`/dashboard/contacts/${id}?area=lifecycle&section=documents`);
-  await until(`!!document.querySelector('[data-testid="tab-documents"]')`, "lifecycle area loaded");
+  await browser!.navigate(`/dashboard/contacts/${id}?area=sales-work&section=deals`);
+  await until(`!!document.querySelector('[data-testid="tab-deals"]')`, "deals views loaded");
   check("old actor sees the onboarding capability tab", await capabilityTabVisible());
   await go(`/dashboard/contacts/${id}?area=sales-work&section=deals`);
   await until(`document.body.innerText.includes('OLD-OFFER-${first}')`, "deals section content visible");
@@ -159,8 +159,8 @@ try {
     await until(`document.body.innerText.includes('OLD-NOTE-Yankee')`, "permitted fresh read renders");
     check("a permitted fresh read recovers: the new user's own header and section content render", (await text()).includes("Yankee") && await ev(`!!document.querySelector('[data-testid="text-contact-name"]')`));
     check("the previous user's content is still absent after recovery", await tokensAbsent("Oldone"));
-    await go(`/dashboard/contacts/${y1}?area=lifecycle&section=documents`);
-    await until(`!!document.querySelector('[data-testid="tab-documents"]')`, "lifecycle area for the new user's record");
+    await go(`/dashboard/contacts/${y1}?area=sales-work&section=deals`);
+    await until(`!!document.querySelector('[data-testid="tab-deals"]')`, "deals views for the new user's record");
     check("capabilities follow the new user's own read (no onboarding tab on this record)", !(await capabilityTabVisible()));
     await shot("case-1-new-user-recovered");
     check("no uncaught page exceptions", browser!.exceptions.length === 0);
@@ -197,8 +197,8 @@ try {
       check("a permitted fresh read recovers with the current header and section content", (await text()).includes(newName) && await ev(`!!document.querySelector('[data-testid="text-contact-name"]')`));
       check("nothing from the previous authority returns after recovery", await tokensAbsent(oldName));
       await ev("window.__mode='pass'");
-      await go(`/dashboard/contacts/${x}?area=lifecycle&section=documents`);
-      await until(`!!document.querySelector('[data-testid="tab-documents"]')`, "lifecycle area after recovery");
+      await go(`/dashboard/contacts/${x}?area=sales-work&section=deals`);
+      await until(`!!document.querySelector('[data-testid="tab-deals"]')`, "deals views after recovery");
       check("capabilities come from the fresh read (onboarding tab is gone)", !(await capabilityTabVisible()));
       await shot(`case-${tag}-recovered`);
       check("no uncaught page exceptions", browser!.exceptions.length === 0);

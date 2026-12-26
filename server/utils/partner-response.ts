@@ -15,7 +15,7 @@ export function toPartnerOperatorRecord(row: object): PartnerOperatorRecord {
 export function toPartnerPipelineRecord(row: object, aggregates: {
   referredMerchantCount: number; convertedMerchantCount: number; openPipelineVolume: number | null; openPipelineDealCount: number;
   openPipelineVolumeUnknownDeals: number; openPipelineVolumeStatus: "complete" | "partial" | "unavailable"; nextFollowupDue: Date | string | null;
-}): PartnerPipelineRecord {
+}, organization: PartnerPipelineRecord["organization"] = null): PartnerPipelineRecord {
   return {
     ...toPartnerOperatorRecord(row),
     referredMerchantCount: aggregates.referredMerchantCount,
@@ -25,6 +25,7 @@ export function toPartnerPipelineRecord(row: object, aggregates: {
     openPipelineVolumeUnknownDeals: aggregates.openPipelineVolumeUnknownDeals,
     openPipelineVolumeStatus: aggregates.openPipelineVolumeStatus,
     nextFollowupDue: aggregates.nextFollowupDue instanceof Date ? aggregates.nextFollowupDue.toISOString() : aggregates.nextFollowupDue,
+    organization,
   };
 }
 

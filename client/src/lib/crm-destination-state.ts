@@ -6,6 +6,8 @@ export const financialViews = ["revenue", "forecasting", "terminal-roi"] as cons
 // C4-owned nested extensions. They are separate from outer Reporting.tab and
 // Financial.financialTab; existing six legacy report values do not change.
 export const revenueViews = ["dashboard","by-partner","reconcile","history","payouts"] as const;
+/** The Finance tab that holds a revenue view: partners sit inside Revenue, and every statement is on one tab. */
+export const revenueTab = (view: typeof revenueViews[number]) => view === "by-partner" ? "dashboard" : view === "history" ? "reconcile" : view;
 export const financeContextKeys=["reviewPeriod","reviewLine","financeStep","payoutMonth","payoutStatus","reviewImport"] as const;
 export const revenueFilterKeys=["revenueQuery","revenueParentContactId","revenuePeriod"] as const;
 export function preserveRevenueFilters(search:string,params:URLSearchParams){
@@ -78,7 +80,7 @@ export const resourcesDestinations = [
   { label: "Knowledge base", href: "/dashboard/knowledge-base", managerOnly: false },
   { label: "Training", href: "/dashboard/training", managerOnly: false },
   { label: "Playbooks", href: "/dashboard/playbooks", managerOnly: false },
-  { label: "Collateral", href: "/assets", managerOnly: false },
+  { label: "Collateral", href: "/dashboard/collateral", managerOnly: false },
   { label: "Content", href: "/dashboard/content-hub", managerOnly: true },
   { label: "Knowledge Admin", href: "/dashboard/knowledge-admin", managerOnly: true },
 ] as const;
@@ -237,8 +239,8 @@ export const hubTabs = {
   ghlIntegration: ["settings", "workflow-ids", "sequence-guide"],
   content: ["content", "blog", "linkedin", "blaze"],
   playbooks: ["marketing", "growth"],
-  sdr: ["sdr", "chatbot"],
-  deliverability: ["email-health", "inbox-health"],
+  aiChatBot: ["ai", "chatbot"],
+  deliverability: ["status", "inbox-health", "email-health", "limits"],
 } as const;
 export function hubTabState<T extends string>(search: string, allowed: readonly T[], permitted: readonly T[]): Selection<T> {
   return selectValue(new URLSearchParams(search), "tab", allowed, permitted[0], permitted);
@@ -369,9 +371,9 @@ export function financialUrl(search: string, hash = "", child?: typeof financial
 }
 export function systemState(search: string, isAdmin: boolean) {
   const params = new URLSearchParams(search);
-  const allowed = ["monitor", "readiness", "seo", "incidents"] as const;
-  const tab = selectValue(params, "tab", allowed, "readiness",
-    isAdmin ? allowed : ["readiness", "seo"]);
+  const allowed = ["status", "monitor", "readiness", "seo", "incidents"] as const;
+  const tab = selectValue(params, "tab", allowed, "status",
+    isAdmin ? allowed : ["status", "readiness", "seo"]);
   const view = selectValue(params, "view", operatorViews, "command-center");
   return { tab: tab.value, view: view.value, issues: [...tab.issues, ...view.issues] };
 }

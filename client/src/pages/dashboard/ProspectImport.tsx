@@ -1,3 +1,4 @@
+import { Link } from "wouter";
 import { PageTitle } from "@/components/ui/page-header";
 import { plainLabel } from "@/lib/plain-label";
 import { ReadAge, ReadProblem } from "@/components/crm/ReadAge";
@@ -206,6 +207,7 @@ export default function ProspectImport() {
 
   return (
     <div className="space-y-4 p-4 sm:p-6">
+      <Link href="/dashboard/lead-ops?tab=imports" className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline underline-offset-4" data-testid="link-back-imports">Back to Imports</Link>
       <PageTitle className="text-xl font-semibold">Import prospects from a file</PageTitle>
       <Card>
         <CardContent className="space-y-4 pt-6">

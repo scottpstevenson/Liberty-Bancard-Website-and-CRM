@@ -132,7 +132,7 @@ These routes correctly use `isAuthenticated` because merchants need access, with
 | `POST /api/merchant-applications/:id/send-esign` | merchants.ts | `canAccessApplication` |
 | `GET /api/merchant-applications/:id/esign-status` | merchants.ts | `canAccessApplication` |
 | `GET /api/merchant-profile` | merchants.ts | user-scoped |
-| `POST /api/merchant-profiles` | merchants.ts | user creates own |
+| `POST /api/merchant-profiles` | merchants.ts | `requireRole('admin','manager')` |
 | `PATCH /api/merchant-profiles/:id` | merchants.ts | inline admin/manager check |
 
 ## 5. Partner Self-Service Routes — `isPartnerAuthenticated`

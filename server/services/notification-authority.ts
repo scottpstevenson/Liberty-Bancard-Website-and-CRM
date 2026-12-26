@@ -173,7 +173,7 @@ function typedTarget(metadata:any):{kind:string;id:number}|null {
   return null; // Never infer an entity from a title, name or arbitrary URL.
 }
 /** Operator-facing button text, named for what opens. Computed here so the page never guesses from a title or event name. */
-const ACTION_LABELS:Record<string,string>={contact:"Open contact",deal:"Open deal",task:"Open task",ticket:"Open ticket",rfi:"Open RFI"};
+const ACTION_LABELS:Record<string,string>={contact:"Open contact",deal:"Open deal",task:"Open task",ticket:"Open ticket",rfi:"Open request"};
 const REQUEST_ACTION_LABEL="Open request";
 /** Same reference and link the producers write (`inboundShortRef`/`inboundReviewLink`); a test pins the parity. This module
  *  cannot import them (storage imports this file), so the two one-line rules are repeated, never varied. */

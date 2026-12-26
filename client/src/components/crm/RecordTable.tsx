@@ -66,7 +66,7 @@ function SortHeading({ label, active, onClick, testId }: { label: ReactNode; act
 }
 
 /** Contacts, Leads and Companies: two-line rows of 56 px on a desk, cards on a phone. A click on a row opens its record; links, boxes and menus keep their own click. */
-export function RecordTable<T extends { id: number | string }>({ caption, columns: allColumns, rows, onOpen, actions, selection, rowTestId, testId, rowClassName, sort, onSort }: {
+export function RecordTable<T extends { id: number | string }>({ caption, columns: allColumns, rows, onOpen, actions, selection, rowTestId, testId, rowClassName, sort, onSort, compact }: {
   caption: string;
   /** The first column names the record and becomes the card title. */
   columns: RecordColumn<T>[];
@@ -79,6 +79,8 @@ export function RecordTable<T extends { id: number | string }>({ caption, column
   rowClassName?: (row: T) => string | undefined;
   sort?: ColumnSort | null;
   onSort?: (sort: ColumnSort) => void;
+  /** One short line for each record on a phone, in place of a card with every column. */
+  compact?: (row: T) => ReactNode;
 }) {
   const mobile = useIsMobile(), wide = useWide(), columns = mobile || wide ? allColumns : allColumns.filter((column) => !column.wideOnly);
   const open = (row: T) => (event: MouseEvent<HTMLElement>) => {
@@ -91,6 +93,9 @@ export function RecordTable<T extends { id: number | string }>({ caption, column
   const box = (row: T) => selection && <label className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center">
     <Checkbox checked={selection.selected(row)} onClick={(event) => selection.onToggle(row, event)} aria-label={`Select ${selection.label(row)}`} data-testid={selection.testId?.(row)} />
   </label>;
+  if (mobile && compact) return <ul className="divide-y rounded-lg border bg-card" aria-label={caption} data-testid={testId}>{rows.map((row) => <li key={row.id} onClick={open(row)} data-testid={rowTestId?.(row)} className={cn("flex items-center gap-1 py-1.5 pl-3 pr-1", rowClassName?.(row))}>
+    {box(row)}<div className="min-w-0 flex-1">{compact(row)}</div>{actions?.(row)}
+  </li>)}</ul>;
   if (mobile) {
     const [title, ...facts] = columns;
     return <ul className="space-y-2" aria-label={caption} data-testid={testId}>{rows.map((row) => <li key={row.id} onClick={open(row)} data-testid={rowTestId?.(row)} className={cn("rounded-lg border bg-card p-3", rowClassName?.(row))}>

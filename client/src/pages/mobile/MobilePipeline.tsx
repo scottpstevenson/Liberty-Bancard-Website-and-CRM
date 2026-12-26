@@ -507,6 +507,9 @@ export default function MobilePipeline() {
   // Every deal is shown somewhere: a stage outside the usual list still gets its own section.
   const stages = [...SALES_STAGES, ...new Set(filteredDeals.map((d) => d.stage).filter((stage) => !(SALES_STAGES as readonly string[]).includes(stage)))];
   const sections = stages.map((stage) => ({ stage, deals: filteredDeals.filter((d) => d.stage === stage) })).filter((section) => section.deals.length);
+  // The same count as Home: open sales deals. Won and lost deals stay listed below, and are counted apart.
+  const openDeals = salesDeals.filter((deal) => !["Closed Won", "Closed Lost"].includes(deal.stage)), closedDeals = salesDeals.length - openDeals.length;
+  const openLabel = `${plural(openDeals.length, "open deal")}${closedDeals ? `, ${closedDeals} closed` : ""}`;
   const narrowed = myDealsOnly || !!searchQuery.trim();
 
   // Only admin/manager/agent can create deals
@@ -518,7 +521,7 @@ export default function MobilePipeline() {
         <div className="flex min-h-11 items-center gap-2 pr-14">
           <h1 className="text-xl font-bold">Pipeline</h1>
           <span className="flex-1 text-sm text-muted-foreground" data-testid="text-deal-count">
-            {deals === null ? "" : narrowed ? `${filteredDeals.length} of ${plural(salesDeals.length, "deal")}` : dealVolumeTotals(salesDeals).label}
+            {deals === null ? "" : narrowed ? `${filteredDeals.length} of ${plural(salesDeals.length, "deal")}` : openLabel}
           </span>
         </div>
         <div className="mt-2 flex gap-2">
@@ -566,17 +569,17 @@ export default function MobilePipeline() {
       {/* List */}
       <div className="py-4">
         {isLoading && deals === null ? (
-          <div className="flex justify-center py-12"><Loader2 className="w-6 h-6 animate-spin text-gray-400" /></div>
+          <div className="flex justify-center py-12"><Loader2 className="w-6 h-6 animate-spin text-muted-foreground" /></div>
         ) : dealsError && deals === null ? (
           <div className="flex flex-col items-center justify-center py-16 px-8 text-center gap-4">
-            <WifiOff className="w-10 h-10 text-gray-300 dark:text-gray-600" />
-            <p className="text-sm font-medium text-gray-600 dark:text-gray-400">Deals could not be loaded</p>
-            <p className="text-xs text-gray-400 dark:text-gray-500">Check your connection and try again.</p>
+            <WifiOff className="w-10 h-10 text-muted-foreground" />
+            <p className="text-sm font-medium text-muted-foreground">Deals could not be loaded</p>
+            <p className="text-xs text-muted-foreground">Check your connection and try again.</p>
             <button
               data-testid="button-retry-pipeline"
               onClick={() => refetchDeals()}
               disabled={dealsFetching}
-              className="flex min-h-11 items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-xl text-sm font-semibold active:scale-95 transition-transform disabled:opacity-50"
+              className="flex min-h-11 items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg text-sm font-semibold active:scale-95 transition-transform disabled:opacity-50"
             >
               <RefreshCw className={`w-4 h-4 ${dealsFetching ? "animate-spin" : ""}`} />
               Try again

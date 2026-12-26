@@ -1,6 +1,6 @@
 import { contactReach } from "@shared/contact-reach";
 import { businessInputToInstant, businessZoneAbbreviation } from "@shared/business-time";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { queryClient, getCsrfToken, apiRequest } from "@/lib/queryClient";
 import { useCrmQuery } from "@/hooks/use-crm-query";
 import { useOfflineQueue } from "@/hooks/use-offline-queue";
@@ -10,20 +10,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
+import { LogCallFields, callIsDirty, callPayload, emptyCall, saveCallLabel, type CallDraft } from "@/components/crm/LogCallForm";
 import { ChoiceList, MobileContactPicker, MobileSheet, contactName } from "./mobile-parts";
-
-export const CALL_OUTCOMES = [
-  { value: "Connected - Interested", label: "Spoke, interested" },
-  { value: "Connected - Send Review Summary", label: "Spoke, send the statement review" },
-  { value: "Connected - Needs Proposal", label: "Spoke, needs a proposal" },
-  { value: "Connected - Not a Fit", label: "Spoke, not a fit" },
-  { value: "No Answer", label: "No answer" },
-  { value: "Left Voicemail", label: "Left a voicemail" },
-  { value: "No Show", label: "Did not show up" },
-  { value: "Not Now (Nurture)", label: "Not now, check in later" },
-] as const;
-type CallOutcome = (typeof CALL_OUTCOMES)[number]["value"];
-export const callOutcomeTestId = (outcome: string) => `button-outcome-${outcome.replace(/\s+/g, "-").toLowerCase()}`;
 
 const SMS_TEMPLATES = [
   {
@@ -65,8 +53,9 @@ export default function MobileQuickLog({
   const [tab, setTab] = useState<Tab>("call");
   const [picked, setPicked] = useState<any | null>(null);
   const [cleared, setCleared] = useState(false);
-  const [outcome, setOutcome] = useState<CallOutcome | "">("");
-  const [callNotes, setCallNotes] = useState("");
+  const [call, setCall] = useState<CallDraft>(emptyCall);
+  // The same call sent again, after a lost answer or from the queue, is saved once.
+  const callKey = useRef({ body: "", id: "" });
   const [selectedTemplate, setSelectedTemplate] = useState<number | null>(null);
   const [smsBody, setSmsBody] = useState("");
   const [taskTitle, setTaskTitle] = useState("");
@@ -88,12 +77,12 @@ export default function MobileQuickLog({
 
   useEffect(() => {
     if (!open) return;
-    setTab("call"); setPicked(null); setCleared(false); setOutcome(""); setCallNotes(""); setSelectedTemplate(null); setSmsBody("");
+    setTab("call"); setPicked(null); setCleared(false); setCall(emptyCall); setSelectedTemplate(null); setSmsBody("");
     setTaskTitle(""); setTaskPriority("normal"); setTaskDue(""); setPhotoCaption(""); setError(""); setBusy(false);
   }, [open]);
 
   const textStop = contact ? contactReach(contact).text : null;
-  const dirty = !!(outcome || callNotes.trim() || smsBody || taskTitle.trim() || taskDue || photoCaption.trim());
+  const dirty = callIsDirty(call) || !!(smsBody || taskTitle.trim() || taskDue || photoCaption.trim());
 
   async function send(url: string, body: Record<string, unknown>, done: (queued: boolean, reason?: string) => void, failed: string) {
     setError(""); setBusy(true);
@@ -104,12 +93,16 @@ export default function MobileQuickLog({
     else setError(reason === "Work item unavailable" ? "This contact cannot have tasks yet, because a new contact is checked first. Remove the contact to save the task on its own." : reason || failed);
   }
 
-  const logCall = () => send("/api/call-logs", { contactId: contact?.id, direction: "outbound", outcome, summary: callNotes.trim() || undefined }, (queued, reason) => {
-    void queryClient.invalidateQueries({ queryKey: ["/api/call-logs"] });
-    void queryClient.invalidateQueries({ queryKey: ["/api/contacts", contact?.id, "activity"] });
-    toast({ title: queued ? "Call kept on this phone, not logged yet" : "Call logged", description: queued ? reason : contactName(contact) });
-    onClose();
-  }, "The call was not logged. Try again.");
+  const logCall = () => {
+    if (call.followUp && !businessInputToInstant(call.followUp)) { setError("Enter the follow-up day and time in full, or clear it."); return; }
+    const fields = { contactId: contact?.id, ...callPayload(call) }, body = JSON.stringify(fields);
+    if (callKey.current.body !== body) callKey.current = { body, id: crypto.randomUUID() };
+    return send("/api/call-logs", { ...fields, idempotencyKey: callKey.current.id }, (queued, reason) => {
+      for (const queryKey of [["/api/call-logs"], ["/api/contacts", contact?.id], ["/api/tasks"]]) void queryClient.invalidateQueries({ queryKey });
+      toast({ title: queued ? "Call kept on this phone, not saved yet" : call.followUp ? "Call saved, follow-up added" : "Call saved", description: queued ? reason : contactName(contact) });
+      onClose();
+    }, "The call was not saved. Try again.");
+  };
 
   const logSms = () => {
     if (textStop) return;
@@ -166,7 +159,7 @@ export default function MobileQuickLog({
     ...(canUploadPhoto ? [{ id: "photo" as Tab, label: "Photo", icon: Camera }] : []),
   ];
   const save = {
-    call: { saveLabel: "Log call", saveDisabled: !outcome || !contact, onSave: logCall, saveTestId: "button-log-call-submit" },
+    call: { saveLabel: saveCallLabel(call), saveDisabled: !call.outcome || !contact, onSave: logCall, saveTestId: "button-log-call-submit" },
     sms: { saveLabel: "Open messages app", saveDisabled: !smsBody.trim() || !contact?.phone || !!textStop, onSave: logSms, saveTestId: "button-send-sms" },
     task: { saveLabel: "Create task", saveDisabled: !taskTitle.trim(), onSave: createTask, saveTestId: "button-create-quick-task" },
     photo: {},
@@ -176,25 +169,18 @@ export default function MobileQuickLog({
     <MobileSheet open={open} onClose={onClose} title="Quick log" dirty={dirty} busy={busy} error={error} testId="mobile-dialog-quick-log" {...save}>
       <div className="flex gap-1 rounded-lg bg-muted p-1" role="tablist" aria-label="What to log">
         {TABS.map(({ id, label, icon: Icon }) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} data-testid={`tab-${id}`} onClick={() => { setTab(id); setError(""); }}
+          <button key={id} type="button" role="tab" id={`quick-log-tab-${id}`} aria-controls="quick-log-panel" aria-selected={tab === id} data-testid={`tab-${id}`} onClick={() => { setTab(id); setError(""); }}
             className={`flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-md text-sm font-medium ${tab === id ? "bg-background text-foreground shadow-sm" : "text-muted-foreground"}`}>
             <Icon className="h-4 w-4" aria-hidden="true" />{label}
           </button>
         ))}
       </div>
 
+      <div id="quick-log-panel" role="tabpanel" aria-labelledby={`quick-log-tab-${tab}`} className="space-y-4">
       <MobileContactPicker label={tab === "call" || tab === "sms" ? "Contact" : "Contact (optional)"} value={contact} onChange={choose}
         testId={tab === "task" ? "select-task-contact" : tab === "photo" ? "select-photo-contact" : "select-contact"} />
 
-      {tab === "call" && (
-        <>
-          <ChoiceList label="How did it go?" value={outcome} onChange={setOutcome} options={CALL_OUTCOMES} testId={callOutcomeTestId} />
-          <div className="space-y-1.5">
-            <Label htmlFor="quick-call-notes">Notes (optional)</Label>
-            <Textarea id="quick-call-notes" data-testid="input-call-notes" value={callNotes} onChange={(e) => setCallNotes(e.target.value)} rows={3} />
-          </div>
-        </>
-      )}
+      {tab === "call" && <LogCallFields draft={call} onChange={setCall} canFollowUp={!contact?.recordClass || contact.recordClass === "production"} />}
 
       {tab === "sms" && (
         <>
@@ -248,6 +234,7 @@ export default function MobileQuickLog({
           <p className="text-xs text-muted-foreground">The photo is saved as soon as you choose it. Find it later in Documents.</p>
         </>
       )}
+      </div>
     </MobileSheet>
   );
 }

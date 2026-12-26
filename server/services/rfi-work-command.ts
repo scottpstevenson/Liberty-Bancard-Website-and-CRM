@@ -73,12 +73,12 @@ export async function commandRfi(actor:WorkActor,operation:"create"|"edit",input
         await tx.insert(reviewQueue).values({sourceType:"rfi",sourceId:rfi.id,status:"pending",checklistState:{},
           metadata:{subject:rfi.subject,category:rfi.category,priority:rfi.priority,description:rfi.description,
             requestedBy:rfi.requestedBy,assignedTo:rfi.assignedTo,source:"rfi",contactId:rfi.contactId,dealId:rfi.dealId}});
-        await tx.insert(notifications).values({channel:"internal",title:`New RFI: ${rfi.subject}`,
-          message:`Local RFI recorded; native delivery not attempted.`,type:rfi.priority==="Urgent"?"urgent":"info",
+        await tx.insert(notifications).values({channel:"internal",title:`New information request: ${rfi.subject}`,
+          message:`Saved in the CRM. Nothing was emailed.`,type:rfi.priority==="Urgent"?"urgent":"info",
           metadata:{rfiId:rfi.id,contactId:rfi.contactId,dealId:rfi.dealId,entityType:"rfi",entityId:rfi.id}});
       }else if(fields.response&&!before?.response){
-        await tx.insert(notifications).values({channel:"internal",title:`RFI response recorded: ${rfi.subject}`,
-          message:"Local response recorded; no provider delivery is established.",type:"info",
+        await tx.insert(notifications).values({channel:"internal",title:`Answer saved: ${rfi.subject}`,
+          message:"Saved in the CRM. Nothing was emailed.",type:"info",
           metadata:{rfiId:rfi.id,contactId:rfi.contactId,dealId:rfi.dealId,entityType:"rfi",entityId:rfi.id}});
       }
     }

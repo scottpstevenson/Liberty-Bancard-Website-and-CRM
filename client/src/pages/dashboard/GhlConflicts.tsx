@@ -59,7 +59,7 @@ export default function GhlConflicts() {
   return (
     <div className="mx-auto max-w-5xl space-y-4 p-4 md:p-6">
       <div>
-        <PageTitle className="text-2xl font-semibold">GoHighLevel contact conflicts</PageTitle>
+        <PageTitle className="text-2xl font-semibold">Contact conflicts</PageTitle>
         <p className="mt-1 text-sm text-muted-foreground">Two CRM contacts claim the same GoHighLevel contact. Compare them and record who it belongs to.</p>
       </div>
       <div className="flex flex-wrap items-center gap-3">

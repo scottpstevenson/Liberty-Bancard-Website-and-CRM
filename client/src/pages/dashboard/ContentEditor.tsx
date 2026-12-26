@@ -6,7 +6,8 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { PageTabsRow } from "@/components/crm/PageTabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -173,10 +174,10 @@ export default function ContentEditor() {
       ]} />
 
       <Tabs value={tab} onValueChange={setTab}>
-        <TabsList>
-          <TabsTrigger value="queue" data-testid="tab-queue">Posts</TabsTrigger>
-          <TabsTrigger value="ai" data-testid="tab-ai-draft">Write with AI</TabsTrigger>
-        </TabsList>
+        <PageTabsRow label="Content view" value={tab} onChange={setTab} tabs={[
+          { value: "queue", label: "Posts", testId: "tab-queue" },
+          { value: "ai", label: "Write with AI", testId: "tab-ai-draft" },
+        ]} />
 
         <TabsContent value="queue" className="mt-4">
           <Card>

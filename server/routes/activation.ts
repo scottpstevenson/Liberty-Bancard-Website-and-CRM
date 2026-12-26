@@ -1486,7 +1486,7 @@ export function registerActivationRoutes(app: Express, dependencies: {
       // The pause control decides whether anything sends; the older setting can only add a pause, never report one lifted.
       const outboundGlobalPaused = pause.state !== "unpaused" || pausedRaw === true || pausedRaw === "true";
       const outboundGlobalPausedReason = typeof pausedReasonRaw === "string" ? pausedReasonRaw
-        : pause.source === "safe_default" ? "Sending is paused until an administrator confirms the sending settings." : pause.reason;
+        : pause.source === "safe_default" ? "Outreach is paused until an administrator confirms the sending settings." : pause.reason;
       const outboundDailyEmailCap = typeof capRaw === "number" ? capRaw : parseInt(String(capRaw ?? "200"), 10) || 200;
       const emailChannelPaused    = emailChannelPausedRaw === true    || emailChannelPausedRaw === "true";
       const smsChannelPaused      = smsChannelPausedRaw === true      || smsChannelPausedRaw === "true";
@@ -1816,12 +1816,12 @@ export function registerActivationRoutes(app: Express, dependencies: {
 
   // ── Rep Provisioning ────────────────────────────────────────────────────────
   // POST /api/activation/provision-rep
-  // Admin-only. Creates a user with role=agent, creates an active agent record,
+  // Admin-only. Creates a user with role=agent (or manager, when asked), creates an active agent record,
   // and sends an invitation email. Writes two audit_logs entries (user created,
   // agent record created). Never triggers automated outbound.
   app.post("/api/activation/provision-rep", requireRole("admin"), async (req, res) => {
     try {
-      const { email, firstName, lastName } = req.body ?? {};
+      const { email, firstName, lastName, role = "agent" } = req.body ?? {};
       const actorUserId = String((req.user as any)?.id ?? "");
 
       // ── Input validation ──────────────────────────────────────────────────
@@ -1834,6 +1834,11 @@ export function registerActivationRoutes(app: Express, dependencies: {
       if (!lastName || typeof lastName !== "string" || !lastName.trim()) {
         return res.status(400).json({ error: "lastName is required" });
       }
+      // An administrator is never made by email: activation refuses that role too.
+      if (role !== "agent" && role !== "manager") {
+        return res.status(400).json({ error: "Invite a sales rep or a manager.", message: "Invite a sales rep or a manager." });
+      }
+      const roleName = role === "manager" ? "manager" : "sales rep";
 
       const safeEmail = email.trim().toLowerCase();
       const safeFirst = firstName.trim();
@@ -1863,7 +1868,7 @@ export function registerActivationRoutes(app: Express, dependencies: {
             email: safeEmail,
             firstName: safeFirst,
             lastName: safeLast,
-            role: "agent",
+            role,
             authProvider: "local",
           })
           .returning({ id: usersTable.id, email: usersTable.email });
@@ -1876,7 +1881,7 @@ export function registerActivationRoutes(app: Express, dependencies: {
             lastName: safeLast,
             email: safeEmail,
             status: "active",
-            role: "sales_rep",
+            role: role === "manager" ? "manager" : "sales_rep",
           })
           .returning({ id: agentsTable.id });
 
@@ -1885,7 +1890,7 @@ export function registerActivationRoutes(app: Express, dependencies: {
           action: "pilot_rep_provisioned",
           entityType: "user",
           entityKey: u.id,
-          details: sanitizeAuditPayload({ newUserId: u.id, email: safeEmail, agentId: a.id, role: "agent" }) as any,
+          details: sanitizeAuditPayload({ newUserId: u.id, email: safeEmail, agentId: a.id, role }) as any,
           actorType: "user",
           actorId: actorUserId,
         });
@@ -1923,7 +1928,7 @@ export function registerActivationRoutes(app: Express, dependencies: {
           const html = `
 <div style="font-family:Arial,sans-serif;font-size:14px;color:#333;max-width:600px;">
   <p>Hi ${safeFirst},</p>
-  <p>You've been invited to join Liberty Bancard as a sales rep. Click the button below to set your password and activate your account. This link expires in <strong>72 hours</strong>.</p>
+  <p>You've been invited to join Liberty Bancard as a ${roleName}. Click the button below to set your password and activate your account. This link expires in <strong>72 hours</strong>.</p>
   <p style="text-align:center;margin:28px 0;">
     <a href="${activateUrl}"
        style="display:inline-block;background-color:#1e3a5f;color:#ffffff;padding:12px 28px;border-radius:4px;text-decoration:none;font-size:14px;font-weight:bold;">
@@ -1936,7 +1941,7 @@ export function registerActivationRoutes(app: Express, dependencies: {
 
           const result = await sendSmtpEmail({
             to: safeEmail,
-            subject: "You're invited to Liberty Bancard — Activate your rep account",
+            subject: "You're invited to Liberty Bancard — Activate your account",
             html,
             category: "onboarding" as const,
           });
@@ -1984,7 +1989,7 @@ export function registerActivationRoutes(app: Express, dependencies: {
         return res.status(400).json({ error: "userId is required" });
       }
 
-      // Verify user exists with role=agent (never re-issue for admin/manager/merchant)
+      // Verify the user is a rep or a manager (never re-issue for admin/merchant)
       const { users: usersTable } = await import("@shared/models/auth");
       const [targetUser] = (await db.execute(sql`
         SELECT id, email, first_name, role, password_hash,account_state
@@ -1994,11 +1999,11 @@ export function registerActivationRoutes(app: Express, dependencies: {
       if (!targetUser || targetUser.account_state!=="active") {
         return res.status(404).json({ error: "User not found" });
       }
-      if (targetUser.role !== "agent") {
-        return res.status(400).json({ error: "Only people with the agent role get this invitation.", message: "Only people with the agent role get this invitation." });
+      if (!["agent", "manager"].includes(targetUser.role)) {
+        return res.status(400).json({ error: "Only sales reps and managers get this invitation.", message: "Only sales reps and managers get this invitation." });
       }
       if (targetUser.password_hash) {
-        return res.status(409).json({ error: "This rep already set a password, so they can sign in. No invitation is needed.", message: "This rep already set a password, so they can sign in. No invitation is needed." });
+        return res.status(409).json({ error: "They already set a password, so they can sign in. No invitation is needed.", message: "They already set a password, so they can sign in. No invitation is needed." });
       }
 
       const { isSmtpConfigured, sendSmtpEmail } = dependencies.invitationMail ?? await import("../services/smtp-email");
@@ -2021,7 +2026,7 @@ export function registerActivationRoutes(app: Express, dependencies: {
       const html = `
 <div style="font-family:Arial,sans-serif;font-size:14px;color:#333;max-width:600px;">
   <p>Hi ${safeFirst},</p>
-  <p>Your previous invitation link has expired. Here is a new link to activate your Liberty Bancard rep account. It expires in <strong>72 hours</strong>.</p>
+  <p>Your previous invitation link has expired. Here is a new link to activate your Liberty Bancard account. It expires in <strong>72 hours</strong>.</p>
   <p style="text-align:center;margin:28px 0;">
     <a href="${activateUrl}"
        style="display:inline-block;background-color:#1e3a5f;color:#ffffff;padding:12px 28px;border-radius:4px;text-decoration:none;font-size:14px;font-weight:bold;">
@@ -2033,7 +2038,7 @@ export function registerActivationRoutes(app: Express, dependencies: {
 
       const result = await sendSmtpEmail({
         to: String(targetUser.email),
-        subject: "New invitation link — Activate your Liberty Bancard rep account",
+        subject: "New invitation link — Activate your Liberty Bancard account",
         html,
         category: "onboarding" as const,
       });

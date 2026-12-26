@@ -1,1063 +1,208 @@
-import { RoleGate } from "@/components/crm/RoleGate";
-import { PageTitle } from "@/components/ui/page-header";
-import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
-import { ReadProblem } from "@/components/crm/ReadAge";
+import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Loader2, Pause, Play, Plus } from "lucide-react";
 import { plural } from "@shared/crm-format";
-import { plainLabel } from "@/lib/plain-label";
-import { humanErrorMessage } from "@/lib/api-error";
-import { useQuery, useMutation } from "@tanstack/react-query";
-import { summarizeDomains } from "@/lib/domain-health-summary";
-import { formatRate } from "@shared/rate-evidence";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { ALLOWED_SENDING_DOMAINS, VERTICALS } from "@shared/schema";
+import { effectiveSenderDailyLimit, inboxDailyLimitProblem, inboxDomainProblem, INBOX_DAILY_MAX, INBOX_DAILY_MIN, isUsableSenderIdentity } from "@shared/sender-identity-state";
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
+import { IntegrationCardEvidence } from "@/components/crm/IntegrationCardEvidence";
+import { ReadProblem } from "@/components/crm/ReadAge";
+import { RecordEditDrawer } from "@/components/crm/RecordEditDrawer";
+import { RowMenu } from "@/components/crm/RowMenu";
+import { Empty, Figures, Heading } from "@/components/operator/MonitorPanels";
+import { TechnicalSection } from "@/components/operator/StatusSummary";
 import { Button } from "@/components/ui/button";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Switch } from "@/components/ui/switch";
-import { Progress } from "@/components/ui/progress";
+import { useAuth } from "@/hooks/use-auth";
+import { useCrmQuery } from "@/hooks/use-crm-query";
 import { useToast } from "@/hooks/use-toast";
-import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Loader2, Mail, Shield, AlertTriangle, Plus, Trash2, RefreshCw, Activity, Server, Gauge, Pause, Play, Settings, TrendingUp, BarChart3 } from "lucide-react";
-import { useEffect, useState } from "react";
-import { VERTICALS } from "@shared/schema";
+import { humanErrorMessage } from "@/lib/api-error";
+import { decodeJsonResponse, isRecord } from "@/lib/decode-json-response";
+import { summarizeDomains } from "@/lib/domain-health-summary";
+import { plainLabel } from "@/lib/plain-label";
+import { apiRequest } from "@/lib/queryClient";
 
-interface SendingIdentity {
-  id: number;
-  label: string;
-  domain: string;
-  emailAddress: string;
-  mailboxType: string | null;
-  provider: string | null;
-  ghlLocationId: string | null;
-  isActive: boolean | null;
-  warmupStatus: string | null;
-  warmupStartedAt: string | null;
-  dailyLimit: number | null;
-  sentToday: number | null;
-  bouncesToday: number | null;
-  complaintsToday: number | null;
-  healthScore: number | null;
-  verticalAssignment: string | null;
-  lastUsedAt: string | null;
+/** The one inbox list. Every screen that needs an inbox reads or links to this one. */
+const INBOXES = "/api/admin/sending-identities";
+const INBOX_KEYS = [[INBOXES], ["/api/sdr/inbox-health"], ["/api/sdr/sending-identities"], ["/api/sdr/operator/send-monitoring"], ["/api/operator/activation-status"]];
+const MAIN_INBOX = "Scott@mail.libertybancard.com";
+const isMain = (inbox: { emailAddress: string }) => inbox.emailAddress.toLowerCase() === MAIN_INBOX.toLowerCase();
+const isSeedReceipt = (v: unknown): v is { created: boolean; message?: string } =>
+  isRecord(v) && typeof v.created === "boolean" && (v.message === undefined || typeof v.message === "string");
+
+interface Inbox {
+  id: number; label: string; domain: string; emailAddress: string; mailboxType: string | null; isActive: boolean | null;
+  warmupStatus: string | null; warmupStartedAt: string | null; dailyLimit: number | null; sentToday: number | null; healthScore: number | null; verticalAssignment: string | null;
+  effectiveDailyLimit?: number;
+  last7Days?: { sent: number; bounceRate: number; openRate: number; replyRate: number; complaintRate: number };
 }
 
-interface InboxHealthData {
-  identities: (SendingIdentity & {
-    effectiveDailyLimit: number;
-    last7Days: {
-      sent: number;
-      bounced: number;
-      opened: number;
-      replied: number;
-      complaints: number;
-      bounceRate: number;
-      openRate: number;
-      replyRate: number;
-      complaintRate: number;
-    };
-  })[];
-  totalCapacity: number;
-  usedCapacity: number;
-  activeCount: number;
-  warmingCount: number;
-  pausedCount: number;
+const STATES = [["warming", "Warming up (fewer a day at first)"], ["warm", "Ready"], ["paused", "Paused"], ["disabled", "Off"]] as const;
+const MAILBOXES = [["google_workspace", "Google Workspace"], ["microsoft_365", "Microsoft 365"], ["smtp", "Other mail server"], ["other", "Other"]] as const;
+const DAY = 86_400_000;
+function stateWords(inbox: Inbox): string {
+  if (inbox.warmupStatus === "paused") return "Paused";
+  if (inbox.warmupStatus === "disabled" || inbox.isActive !== true) return "Off";
+  if (inbox.warmupStatus === "warm") return "Ready";
+  if (inbox.warmupStatus !== "warming") return plainLabel(inbox.warmupStatus);
+  const started = inbox.warmupStartedAt ? new Date(inbox.warmupStartedAt).getTime() : NaN;
+  return Number.isFinite(started) ? `Warming up, day ${Math.max(1, Math.floor((Date.now() - started) / DAY) + 1)}` : "Warming up";
 }
 
-function CapacityOverview({ data }: { data: InboxHealthData }) {
-  const utilizationPct = data.totalCapacity > 0 ? Math.round((data.usedCapacity / data.totalCapacity) * 100) : 0;
-
-  return (
-    <div className="grid grid-cols-2 sm:grid-cols-5 gap-3" data-testid="inbox-capacity-overview">
-      <Card>
-        <CardContent className="p-4">
-          <div className="flex items-center gap-2 mb-2">
-            <Server className="w-4 h-4 text-muted-foreground" />
-            <span className="text-xs text-muted-foreground">All inboxes</span>
-          </div>
-          <div className="text-2xl font-bold" data-testid="value-total-inboxes">{data.identities.length}</div>
-        </CardContent>
-      </Card>
-      <Card>
-        <CardContent className="p-4">
-          <div className="flex items-center gap-2 mb-2">
-            <Activity className="w-4 h-4 text-muted-foreground" />
-            <span className="text-xs text-muted-foreground">In use</span>
-          </div>
-          <div className="text-2xl font-bold" data-testid="value-active-inboxes">{data.activeCount}</div>
-        </CardContent>
-      </Card>
-      <Card>
-        <CardContent className="p-4">
-          <div className="flex items-center gap-2 mb-2">
-            <RefreshCw className="w-4 h-4 text-amber-700 dark:text-amber-300" />
-            <span className="text-xs text-muted-foreground">Warming up</span>
-          </div>
-          <div className="text-2xl font-bold" data-testid="value-warming-inboxes">{data.warmingCount}</div>
-        </CardContent>
-      </Card>
-      <Card>
-        <CardContent className="p-4">
-          <div className="flex items-center gap-2 mb-2">
-            <Pause className="w-4 h-4 text-red-600" />
-            <span className="text-xs text-muted-foreground">Paused</span>
-          </div>
-          <div className="text-2xl font-bold" data-testid="value-paused-inboxes">{data.pausedCount}</div>
-        </CardContent>
-      </Card>
-      <Card>
-        <CardContent className="p-4">
-          <div className="flex items-center gap-2 mb-2">
-            <Gauge className="w-4 h-4 text-muted-foreground" />
-            <span className="text-xs text-muted-foreground">Sent today</span>
-          </div>
-          <div className="text-2xl font-bold" data-testid="value-capacity-used">
-            {data.usedCapacity} of {data.totalCapacity}
-          </div>
-          <div className="text-xs text-muted-foreground">{data.totalCapacity > 0 ? `${utilizationPct}% of the most allowed` : "No inbox can send"}</div>
-        </CardContent>
-      </Card>
-    </div>
-  );
+const NEW_INBOX = { emailAddress: "", label: "", mailboxType: "google_workspace", dailyLimit: "30", warmupStatus: "warming", vertical: "" };
+type InboxForm = typeof NEW_INBOX;
+const formOf = (inbox: Inbox): InboxForm => ({ emailAddress: inbox.emailAddress, label: inbox.label, mailboxType: inbox.mailboxType ?? "google_workspace", dailyLimit: String(inbox.dailyLimit ?? 30), warmupStatus: inbox.warmupStatus ?? "warming", vertical: inbox.verticalAssignment ?? "" });
+/** What is missing or wrong, one line per field, so the reason sits beside the box that needs fixing. A value that was not changed is not questioned. */
+function inboxProblems(form: InboxForm, before: InboxForm | null): Partial<Record<keyof InboxForm, string>> {
+  const email = form.emailAddress.trim();
+  const emailProblem = email === before?.emailAddress ? null : /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? inboxDomainProblem(email, ALLOWED_SENDING_DOMAINS) : "Enter a full email address, such as sales@libertybancard.com.";
+  const limitProblem = form.dailyLimit === before?.dailyLimit ? null : inboxDailyLimitProblem(form.dailyLimit);
+  return { ...(emailProblem && { emailAddress: emailProblem }), ...(!form.label.trim() && { label: "Give it a name your team will know." }), ...(limitProblem && { dailyLimit: limitProblem }) };
 }
 
-function getHealthBadge(score: number | null) {
-  // An unknown score is not a healthy 100.
-  if (score == null) return <Badge variant="outline" data-testid="badge-health-unknown">Not known</Badge>;
-  const s = score;
-  if (s >= 80) return <Badge className="bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200">{s.toFixed(0)}</Badge>;
-  if (s >= 60) return <Badge className="bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200">{s.toFixed(0)}</Badge>;
-  return <Badge variant="destructive">{s.toFixed(0)}</Badge>;
-}
-
-function getWarmupBadge(status: string | null) {
-  switch (status) {
-    case "warm": return <Badge className="bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200">Ready</Badge>;
-    case "warming": return <Badge className="bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200">Warming up</Badge>;
-    case "paused": return <Badge variant="secondary">Paused</Badge>;
-    case "disabled": return <Badge variant="secondary">Off</Badge>;
-    default: return <Badge variant="outline">{plainLabel(status)}</Badge>;
-  }
-}
-
-/** The server keeps an inbox between 20 and 35 a day; say so here instead of changing what was typed. */
-const limitInRange = (value: string) => /^\d+$/.test(value.trim()) && Number(value) >= 20 && Number(value) <= 35;
-
-function EditInboxDialog({ identity, onClose, onDirtyChange }: { identity: SendingIdentity; onClose: () => void; onDirtyChange: (dirty: boolean) => void }) {
+function InboxDrawer({ inbox, onClose, onSaved }: { inbox: Inbox | null; onClose: () => void; onSaved: () => void }) {
   const { toast } = useToast();
-  const [dailyLimit, setDailyLimit] = useState(String(identity.dailyLimit || 30));
-  const [warmupStatus, setWarmupStatus] = useState(identity.warmupStatus || "warming");
-  const [label, setLabel] = useState(identity.label);
-  const [vertical, setVertical] = useState(identity.verticalAssignment || "");
-  const dirty = label !== identity.label || dailyLimit !== String(identity.dailyLimit || 30) || warmupStatus !== (identity.warmupStatus || "warming") || vertical !== (identity.verticalAssignment || "");
-  useEffect(() => { onDirtyChange(dirty); return () => onDirtyChange(false); }, [dirty, onDirtyChange]);
-
-  const updateMutation = useMutation({
-    mutationFn: async (updates: Record<string, unknown>) => {
-      await apiRequest("PUT", `/api/sdr/sending-identities/${identity.id}`, updates);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/sdr/inbox-health"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/sdr/sending-identities"] });
-      toast({ title: "Inbox saved" });
-      onClose();
-    },
-    onError: (err: any) => {
-      toast({ title: "Inbox not saved", description: humanErrorMessage(err), variant: "destructive" });
-    },
-  });
-
-  return (
-    <DialogContent data-testid="edit-inbox-dialog">
-      <DialogHeader>
-        <DialogTitle>Edit {identity.emailAddress}</DialogTitle>
-      </DialogHeader>
-      <div className="space-y-4 pt-4">
-        <div>
-          <Label htmlFor="edit-inbox-name">Name</Label>
-          <Input id="edit-inbox-name" value={label} onChange={(e) => setLabel(e.target.value)} data-testid="input-edit-label" />
-        </div>
-        <div>
-          <Label htmlFor="edit-inbox-limit">Most emails a day</Label>
-          <Input id="edit-inbox-limit" type="number" value={dailyLimit} onChange={(e) => setDailyLimit(e.target.value)} min="20" max="35" data-testid="input-edit-daily-limit" />
-          <p className="text-xs text-muted-foreground mt-1">Between 20 and 35. Sending more risks landing in spam.</p>
-        </div>
-        <div>
-          <Label htmlFor="edit-inbox-status">Status</Label>
-          <Select value={warmupStatus} onValueChange={setWarmupStatus}>
-            <SelectTrigger id="edit-inbox-status" data-testid="select-edit-warmup-status">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="warming">Warming up</SelectItem>
-              <SelectItem value="warm">Ready</SelectItem>
-              <SelectItem value="paused">Paused</SelectItem>
-              <SelectItem value="disabled">Off</SelectItem>
-            </SelectContent>
-          </Select>
-          <p className="text-xs text-muted-foreground mt-1">An inbox that is warming up sends fewer emails at first. A ready inbox sends up to its limit.</p>
-        </div>
-        <div>
-          <Label htmlFor="edit-inbox-industry">Industry (optional)</Label>
-          <Input id="edit-inbox-industry" value={vertical} onChange={(e) => setVertical(e.target.value)} placeholder="e.g. restaurant, retail" data-testid="input-edit-vertical" />
-        </div>
-        <Button
-          className="w-full"
-          disabled={updateMutation.isPending || !label.trim() || !limitInRange(dailyLimit)}
-          onClick={() => updateMutation.mutate({
-            label,
-            dailyLimit: Number(dailyLimit),
-            warmupStatus,
-            verticalAssignment: vertical || null,
-          })}
-          data-testid="button-save-inbox-settings"
-        >
-          {updateMutation.isPending ? "Saving…" : "Save changes"}
-        </Button>
-      </div>
-    </DialogContent>
-  );
-}
-
-function IdentityHealthTable({ data }: { data: InboxHealthData }) {
-  const { toast } = useToast();
-  const [deleting, setDeleting] = useState<SendingIdentity | null>(null);
-  const [editingIdentity, setEditingIdentity] = useState<SendingIdentity | null>(null);
-  const [editDirty, setEditDirty] = useState(false);
-  const [discarding, setDiscarding] = useState(false);
-  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
-
-  const bulkActionMutation = useMutation({
-    mutationFn: async ({ action, identityIds }: { action: "pause" | "resume"; identityIds: number[] }) => {
-      await apiRequest("POST", "/api/sdr/sending-identities/bulk-action", { action, identityIds });
-    },
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: ["/api/sdr/inbox-health"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/sdr/sending-identities"] });
-      toast({ title: `${plural(variables.identityIds.length, "inbox", "inboxes")} ${variables.action === "pause" ? "paused" : "resumed"}` });
-      setSelectedIds(new Set());
-    },
-    onError: (err: any) => {
-      toast({ title: "Inboxes not changed", description: humanErrorMessage(err), variant: "destructive" });
-    },
-  });
-
-  const toggleSelected = (id: number) => {
-    setSelectedIds(prev => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id); else next.add(id);
-      return next;
-    });
-  };
-
-  const toggleAll = () => {
-    if (selectedIds.size === data.identities.length) {
-      setSelectedIds(new Set());
-    } else {
-      setSelectedIds(new Set(data.identities.map(i => i.id)));
-    }
-  };
-
-  const toggleMutation = useMutation({
-    mutationFn: async ({ id, isActive }: { id: number; isActive: boolean }) => {
-      await apiRequest("PUT", `/api/sdr/sending-identities/${id}`, { isActive });
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/sdr/inbox-health"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/sdr/sending-identities"] });
-    },
-    onError: (err: any) => {
-      toast({ title: "Inbox not changed", description: humanErrorMessage(err), variant: "destructive" });
-    },
-  });
-
-  const deleteMutation = useMutation({
-    mutationFn: async (id: number) => {
-      await apiRequest("DELETE", `/api/sdr/sending-identities/${id}`);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/sdr/inbox-health"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/sdr/sending-identities"] });
-      toast({ title: "Inbox deleted" });
-    },
-    onError: (err: any) => {
-      toast({ title: "Inbox not deleted", description: humanErrorMessage(err), variant: "destructive" });
-    },
-  });
-
-  const resumeMutation = useMutation({
-    mutationFn: async (id: number) => {
-      await apiRequest("PUT", `/api/sdr/sending-identities/${id}`, { warmupStatus: "warming", isActive: true, warmupStartedAt: new Date().toISOString() });
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/sdr/inbox-health"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/sdr/sending-identities"] });
-      toast({ title: "Inbox resumed. It is warming up." });
-    },
-    onError: (err: any) => {
-      toast({ title: "Inbox not resumed", description: humanErrorMessage(err), variant: "destructive" });
-    },
-  });
-
-  if (data.identities.length === 0) {
-    return (
-      <div className="text-center py-12 text-muted-foreground" data-testid="empty-identities">
-        No inboxes yet. Add the address you want to send outreach from.
-      </div>
-    );
-  }
-
-  return (
-    <>
-      <ConfirmDialog
-        open={!!deleting}
-        title="Delete this inbox?"
-        description={`${deleting?.emailAddress ?? "The inbox"} will be removed from the CRM. The mailbox itself is not touched. This cannot be undone.`}
-        confirmLabel="Delete inbox"
-        destructive
-        busy={deleteMutation.isPending}
-        onConfirm={() => deleting && deleteMutation.mutate(deleting.id, { onSettled: () => setDeleting(null) })}
-        onClose={() => setDeleting(null)}
-        testId="dialog-delete-inbox"
-      />
-      <Dialog open={!!editingIdentity} onOpenChange={(open) => { if (open) return; if (editDirty) setDiscarding(true); else setEditingIdentity(null); }}>
-        {editingIdentity && <EditInboxDialog identity={editingIdentity} onClose={() => setEditingIdentity(null)} onDirtyChange={setEditDirty} />}
-      </Dialog>
-      <ConfirmDialog open={discarding} title="Discard your changes?" description="What you typed has not been saved." confirmLabel="Discard" cancelLabel="Keep editing" destructive
-        onConfirm={() => { setDiscarding(false); setEditingIdentity(null); }} onClose={() => setDiscarding(false)} testId="dialog-discard-inbox" />
-      {selectedIds.size > 0 && (
-        <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg bg-muted p-3" data-testid="bulk-action-bar">
-          <span className="text-sm font-medium">{selectedIds.size} selected</span>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => bulkActionMutation.mutate({ action: "pause", identityIds: Array.from(selectedIds) })}
-            disabled={bulkActionMutation.isPending}
-            data-testid="button-bulk-pause"
-          >
-            <Pause className="w-3 h-3 mr-1" />
-            Pause
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => bulkActionMutation.mutate({ action: "resume", identityIds: Array.from(selectedIds) })}
-            disabled={bulkActionMutation.isPending}
-            data-testid="button-bulk-resume"
-          >
-            <Play className="w-3 h-3 mr-1" />
-            Resume
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => setSelectedIds(new Set())} data-testid="button-clear-selection">Clear</Button>
-        </div>
-      )}
-      <div className="overflow-x-auto" data-testid="identity-health-table">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b">
-              <th className="px-2 py-3 w-8">
-                <input
-                  type="checkbox"
-                  checked={selectedIds.size === data.identities.length && data.identities.length > 0}
-                  onChange={toggleAll}
-                  className="rounded"
-                  aria-label="Select every inbox"
-                  data-testid="checkbox-select-all"
-                />
-              </th>
-              <th className="text-left px-2 py-3 font-medium">Inbox</th>
-              <th className="text-left px-2 py-3 font-medium">Website</th>
-              <th className="text-center px-2 py-3 font-medium">Status</th>
-              <th className="text-center px-2 py-3 font-medium">Health</th>
-              <th className="text-center px-2 py-3 font-medium">Sent today</th>
-              <th className="text-center px-2 py-3 font-medium">Daily limit</th>
-              <th className="text-center px-2 py-3 font-medium">Bounced, 7 days</th>
-              <th className="text-center px-2 py-3 font-medium">Opened, 7 days</th>
-              <th className="text-center px-2 py-3 font-medium">Replied, 7 days</th>
-              <th className="text-center px-2 py-3 font-medium">Complained, 7 days</th>
-              <th className="text-center px-2 py-3 font-medium">In use</th>
-              <th className="text-center px-2 py-3 font-medium">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.identities.map((identity) => {
-              // Nothing sent in the week means there is no rate, not 0%.
-              const weekRate = (rate: number, digits: number) => (Number(identity.last7Days.sent) > 0 ? `${(rate * 100).toFixed(digits)}%` : "—");
-              return (
-              <tr key={identity.id} className="border-b hover:bg-muted/50" data-testid={`identity-row-${identity.id}`}>
-                <td className="px-2 py-3">
-                  <input
-                    type="checkbox"
-                    checked={selectedIds.has(identity.id)}
-                    onChange={() => toggleSelected(identity.id)}
-                    className="rounded"
-                    aria-label={`Select ${identity.emailAddress}`}
-                    data-testid={`checkbox-select-${identity.id}`}
-                  />
-                </td>
-                <td className="px-2 py-3">
-                  <div className="font-medium">{identity.label}</div>
-                  <div className="text-xs text-muted-foreground">{identity.emailAddress}</div>
-                </td>
-                <td className="px-2 py-3 text-muted-foreground">{identity.domain}</td>
-                <td className="px-2 py-3 text-center">{getWarmupBadge(identity.warmupStatus)}</td>
-                <td className="px-2 py-3 text-center">{getHealthBadge(identity.healthScore)}</td>
-                <td className="px-2 py-3 text-center font-medium">{identity.sentToday || 0}</td>
-                <td className="px-2 py-3 text-center text-muted-foreground">{identity.effectiveDailyLimit}</td>
-                <td className="px-2 py-3 text-center">
-                  <span className={identity.last7Days.bounceRate > 0.05 ? "text-destructive font-medium" : ""}>
-                    {weekRate(identity.last7Days.bounceRate, 1)}
-                  </span>
-                </td>
-                <td className="px-2 py-3 text-center">{weekRate(identity.last7Days.openRate, 1)}</td>
-                <td className="px-2 py-3 text-center">{weekRate(identity.last7Days.replyRate, 1)}</td>
-                <td className="px-2 py-3 text-center">
-                  <span className={identity.last7Days.complaintRate > 0.001 ? "text-destructive font-medium" : ""}>
-                    {weekRate(identity.last7Days.complaintRate, 2)}
-                  </span>
-                </td>
-                <td className="px-2 py-3 text-center">
-                  <Switch
-                    checked={identity.isActive ?? false}
-                    onCheckedChange={(checked) => toggleMutation.mutate({ id: identity.id, isActive: checked })}
-                    aria-label={`Use ${identity.emailAddress} for sending`}
-                      data-testid={`toggle-active-${identity.id}`}
-                  />
-                </td>
-                <td className="px-2 py-3 text-center">
-                  <div className="flex items-center justify-center gap-1">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setEditingIdentity(identity)}
-                      aria-label={`Edit ${identity.emailAddress}`}
-                        data-testid={`button-edit-${identity.id}`}
-                    >
-                      <Settings className="w-3 h-3" />
-                    </Button>
-                    {identity.warmupStatus === "paused" && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => resumeMutation.mutate(identity.id)}
-                        aria-label={`Resume ${identity.emailAddress}`}
-                          data-testid={`button-resume-${identity.id}`}
-                      >
-                        <Play className="w-3 h-3" />
-                      </Button>
-                    )}
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        setDeleting(identity);
-                      }}
-                      aria-label={`Delete ${identity.emailAddress}`}
-                        data-testid={`button-delete-${identity.id}`}
-                    >
-                      <Trash2 className="w-3 h-3 text-red-500" />
-                    </Button>
-                  </div>
-                </td>
-              </tr>
-            );
-            })}
-          </tbody>
-        </table>
-      </div>
-    </>
-  );
-}
-
-function AddIdentityDialog() {
-  const [open, setOpen] = useState(false);
-  const { toast } = useToast();
-  const [form, setForm] = useState({
-    label: "",
-    domain: "",
-    emailAddress: "",
-    mailboxType: "google_workspace",
-    provider: "",
-    dailyLimit: "30",
-    warmupStatus: "warming",
-    verticalAssignment: "",
-  });
-
-  const createMutation = useMutation({
+  const before = inbox ? formOf(inbox) : null;
+  const [form, setForm] = useState<InboxForm>(before ?? NEW_INBOX);
+  const [checked, setChecked] = useState(false);
+  const problems = inboxProblems(form, before);
+  const save = useMutation({
     mutationFn: async () => {
-      await apiRequest("POST", "/api/sdr/sending-identities", {
-        ...form,
-        dailyLimit: Number(form.dailyLimit),
-        verticalAssignment: form.verticalAssignment || null,
-        provider: form.provider || null,
-      });
+      const email = form.emailAddress.trim();
+      const body = {
+        label: form.label.trim(), mailboxType: form.mailboxType, warmupStatus: form.warmupStatus, verticalAssignment: form.vertical.trim() || null,
+        ...(email !== before?.emailAddress && { emailAddress: email, domain: email.split("@")[1].toLowerCase() }),
+        ...(form.dailyLimit !== before?.dailyLimit && { dailyLimit: Number(form.dailyLimit) }),
+      };
+      if (inbox) await apiRequest("PATCH", `${INBOXES}/${inbox.id}`, body); else await apiRequest("POST", INBOXES, { ...body, isActive: true });
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/sdr/inbox-health"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/sdr/sending-identities"] });
-      toast({ title: "Inbox added" });
-      setOpen(false);
-      setForm({ label: "", domain: "", emailAddress: "", mailboxType: "google_workspace", provider: "", dailyLimit: "30", warmupStatus: "warming", verticalAssignment: "" });
-    },
-    onError: (err: any) => {
-      toast({ title: "Inbox not added", description: humanErrorMessage(err), variant: "destructive" });
-    },
+    onSuccess: () => { onSaved(); toast({ title: inbox ? "Inbox saved" : "Inbox added", description: "Nothing was sent." }); onClose(); },
   });
-
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button data-testid="button-add-inbox">
-          <Plus className="w-4 h-4 mr-2" />
-          Add inbox
-        </Button>
-      </DialogTrigger>
-      <DialogContent className="max-w-md" data-testid="dialog-add-inbox">
-        <DialogHeader>
-          <DialogTitle>Add inbox</DialogTitle>
-        </DialogHeader>
-        <div className="space-y-4">
-          <div>
-            <Label htmlFor="add-inbox-name">Name</Label>
-            <Input id="add-inbox-name"
-              placeholder="e.g. Liberty Sales 1"
-              value={form.label}
-              onChange={(e) => setForm({ ...form, label: e.target.value })}
-              data-testid="input-label"
-            />
-          </div>
-          <div>
-            <Label htmlFor="add-inbox-domain">Website part of the address</Label>
-            <Input id="add-inbox-domain"
-              placeholder="e.g. libertypayments.co"
-              value={form.domain}
-              onChange={(e) => setForm({ ...form, domain: e.target.value })}
-              data-testid="input-domain"
-            />
-          </div>
-          <div>
-            <Label htmlFor="add-inbox-email">Email address</Label>
-            <Input id="add-inbox-email"
-              type="email"
-              placeholder="e.g. sales1@libertypayments.co"
-              value={form.emailAddress}
-              onChange={(e) => setForm({ ...form, emailAddress: e.target.value })}
-              data-testid="input-email"
-            />
-          </div>
-          <div>
-            <Label htmlFor="add-inbox-type">Email provider</Label>
-            <Select value={form.mailboxType} onValueChange={(v) => setForm({ ...form, mailboxType: v })}>
-              <SelectTrigger id="add-inbox-type" data-testid="select-mailbox-type">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="google_workspace">Google Workspace</SelectItem>
-                <SelectItem value="microsoft_365">Microsoft 365</SelectItem>
-                <SelectItem value="smtp">Other mail server</SelectItem>
-                <SelectItem value="other">Other</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div>
-            <Label htmlFor="add-inbox-limit">Most emails a day (20 to 35)</Label>
-            <Input id="add-inbox-limit"
-              type="number"
-              min="20"
-              max="35"
-              value={form.dailyLimit}
-              onChange={(e) => setForm({ ...form, dailyLimit: e.target.value })}
-              data-testid="input-daily-limit"
-            />
-          </div>
-          <div>
-            <Label htmlFor="add-inbox-status">Status</Label>
-            <Select value={form.warmupStatus} onValueChange={(v) => setForm({ ...form, warmupStatus: v })}>
-              <SelectTrigger id="add-inbox-status" data-testid="select-warmup-status">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="warming">Warming up (starts at 5 a day)</SelectItem>
-                <SelectItem value="warm">Ready (up to its limit)</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div>
-            <Label htmlFor="add-inbox-industry">Industry (optional)</Label>
-            <Select value={form.verticalAssignment || "none"} onValueChange={(v) => setForm({ ...form, verticalAssignment: v === "none" ? "" : v })}>
-              <SelectTrigger id="add-inbox-industry" data-testid="select-vertical">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="none">Any industry</SelectItem>
-                {VERTICALS.map((v) => (
-                  <SelectItem key={v} value={v}>{plainLabel(v)}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <Button
-            onClick={() => createMutation.mutate()}
-            disabled={!form.label || !form.domain || !form.emailAddress || !limitInRange(form.dailyLimit) || createMutation.isPending}
-            className="w-full"
-            data-testid="button-submit-inbox"
-          >
-            {createMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
-            Add inbox
-          </Button>
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function DomainSummary({ data }: { data: InboxHealthData }) {
-  const domains = summarizeDomains(data.identities);
-
-  if (domains.length === 0) {
-    return (
-      <div className="text-center py-12 text-muted-foreground" data-testid="empty-domains">
-        Nothing to show yet. Add an inbox first.
-      </div>
-    );
-  }
-
-  return (
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4" data-testid="domain-summary">
-      {domains.map((d) => (
-        <Card key={d.domain} data-testid={`domain-card-${d.domain}`}>
-          <CardContent className="p-4">
-            <div className="flex items-center justify-between mb-3">
-              <div className="font-medium text-sm">{d.domain}</div>
-              {getHealthBadge(d.avgHealth)}
-            </div>
-            <div className="grid grid-cols-2 gap-2 text-xs">
-              <div>
-                <span className="text-muted-foreground">Inboxes in use: </span>
-                <span className="font-medium">{d.active} of {d.count}</span>
-              </div>
-              <div>
-                <span className="text-muted-foreground">Most a day: </span>
-                <span className="font-medium">{d.capacity}</span>
-              </div>
-              <div>
-                <span className="text-muted-foreground">Sent today: </span>
-                <span className="font-medium">{d.sent}</span>
-              </div>
-              <div>
-                <span className="text-muted-foreground">Average health: </span>
-                <span className="font-medium" data-testid={`domain-avg-health-${d.domain}`}>
-                  {d.avgHealth == null ? "Not known" : d.avgHealth.toFixed(0)} <span className="text-muted-foreground">({d.knownHealth} of {d.count} scored)</span>
-                </span>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      ))}
-    </div>
-  );
-}
-
-interface SendMonitoringIdentity {
-  id: number;
-  label: string;
-  domain: string;
-  emailAddress: string;
-  isActive: boolean | null;
-  warmupStatus: string | null;
-  warmupProgress: number;
-  warmupDays: number;
-  dailyLimit: number;
-  sentToday: number;
-  bouncesToday: number;
-  complaintsToday: number;
-  healthScore: number | null;
-  capUtilization: number;
-  week: {
-    sent: number;
-    delivered: number;
-    bounced: number;
-    replied: number;
-    complaints: number;
-    opened: number;
-    positiveReplies: number;
-    // null = zero sends in the window (insufficient evidence), not 0%.
-    bounceRate: number | null;
-    replyRate: number | null;
-    complaintRate: number | null;
-    openRate: number | null;
-    evidence?: { basis: string; denominator: number; sufficient: boolean };
+  const set = (key: keyof InboxForm, value: string) => setForm(now => ({ ...now, [key]: value }));
+  const field = (key: keyof InboxForm, label: string, testId: string, help?: string, props: React.ComponentProps<typeof Input> = {}) => {
+    const id = `inbox-${key}`, problem = checked ? problems[key] : undefined;
+    return <div className="space-y-1.5"><Label htmlFor={id}>{label}</Label>
+      <Input id={id} value={form[key]} onChange={event => set(key, event.target.value)} aria-invalid={!!problem || undefined} aria-describedby={problem || help ? `${id}-note` : undefined} data-testid={testId} {...props} />
+      {(problem || help) && <p id={`${id}-note`} className={`text-sm ${problem ? "text-destructive" : "text-muted-foreground"}`} role={problem ? "alert" : undefined}>{problem ?? help}</p>}</div>;
   };
-}
-
-function WarmupAndCapPanel() {
-  const { toast } = useToast();
-  const { data, isLoading, isError, error, refetch } = useQuery<{ identities: SendMonitoringIdentity[]; aggregated: any }>({
-    queryKey: ["/api/sdr/operator/send-monitoring"],
-    refetchInterval: 30000,
-  });
-
-  const pauseMutation = useMutation({
-    mutationFn: async ({ id, action }: { id: number; action: "pause" | "resume" }) => {
-      const updates = action === "pause"
-        ? { warmupStatus: "paused", isActive: false }
-        : { warmupStatus: "warming", isActive: true, warmupStartedAt: new Date().toISOString() };
-      await apiRequest("PUT", `/api/sdr/sending-identities/${id}`, updates);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/sdr/operator/send-monitoring"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/sdr/inbox-health"] });
-      toast({ title: "Inbox status saved" });
-    },
-    onError: (err: any) => {
-      toast({ title: "Inbox not changed", description: humanErrorMessage(err), variant: "destructive" });
-    },
-  });
-
-  if (isError) return <ReadProblem error={error} subject="Today's sending" onRetry={() => void refetch()} testId="send-monitoring-problem" />;
-  if (isLoading || !data) {
-    return (
-      <div className="flex items-center justify-center py-8" role="status" aria-label="Loading">
-        <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
-      </div>
-    );
-  }
-
-  return (
-    <div className="space-y-4" data-testid="warmup-cap-panel">
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
-        <Card>
-          <CardContent className="p-4">
-            <div className="flex items-center gap-2 mb-2">
-              <Activity className="w-4 h-4 text-muted-foreground" />
-              <span className="text-xs text-muted-foreground">Sent today</span>
-            </div>
-            <div className="text-2xl font-bold">{data.aggregated.totalSentToday}</div>
-            <div className="text-xs text-muted-foreground">of {data.aggregated.totalDailyLimit} allowed</div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4">
-            <div className="flex items-center gap-2 mb-2">
-              <BarChart3 className="w-4 h-4 text-muted-foreground" />
-              <span className="text-xs text-muted-foreground">Share of the daily limit</span>
-            </div>
-            <div className="text-2xl font-bold" data-testid="text-overall-capacity">{data.aggregated.overallCapUtilization == null ? "n/a" : `${data.aggregated.overallCapUtilization}%`}</div>
-            <Progress value={data.aggregated.overallCapUtilization ?? 0} className="h-2 mt-2" />
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4">
-            <div className="flex items-center gap-2 mb-2">
-              <TrendingUp className="w-4 h-4 text-muted-foreground" />
-              <span className="text-xs text-muted-foreground">In use</span>
-            </div>
-            <div className="text-2xl font-bold">{data.aggregated.activeIdentities}</div>
-            <div className="text-xs text-muted-foreground">of {data.aggregated.totalIdentities}</div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4">
-            <div className="flex items-center gap-2 mb-2">
-              <RefreshCw className="w-4 h-4 text-amber-700 dark:text-amber-300" />
-              <span className="text-xs text-muted-foreground">Warming up</span>
-            </div>
-            <div className="text-2xl font-bold">{data.identities.filter(i => i.warmupStatus === "warming").length}</div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {data.identities.map((identity) => (
-        <Card key={identity.id} data-testid={`warmup-identity-${identity.id}`}>
-          <CardContent className="p-4">
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center gap-3">
-                <div>
-                  <div className="font-medium text-sm">{identity.label}</div>
-                  <div className="text-xs text-muted-foreground">{identity.emailAddress}</div>
-                </div>
-                {getWarmupBadge(identity.warmupStatus)}
-              </div>
-              <div className="flex items-center gap-2">
-                {identity.warmupStatus === "paused" || !identity.isActive ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => pauseMutation.mutate({ id: identity.id, action: "resume" })}
-                    disabled={pauseMutation.isPending}
-                    data-testid={`button-resume-identity-${identity.id}`}
-                  >
-                    <Play className="w-3 h-3 mr-1" /> Resume
-                  </Button>
-                ) : (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => pauseMutation.mutate({ id: identity.id, action: "pause" })}
-                    disabled={pauseMutation.isPending}
-                    data-testid={`button-pause-identity-${identity.id}`}
-                  >
-                    <Pause className="w-3 h-3 mr-1" /> Pause
-                  </Button>
-                )}
-              </div>
-            </div>
-
-            <div className="space-y-3">
-              <div>
-                <div className="flex items-center justify-between text-xs mb-1">
-                  <span>{identity.sentToday} of {identity.dailyLimit} sent today</span>
-                  <span>{identity.capUtilization}%</span>
-                </div>
-                <Progress value={identity.capUtilization} className="h-2" />
-              </div>
-
-              {identity.warmupStatus === "warming" && (
-                <div>
-                  <div className="flex items-center justify-between text-xs mb-1">
-                    <span>Warming up: day {identity.warmupDays} of 14</span>
-                    <span>{identity.warmupProgress}%</span>
-                  </div>
-                  <Progress value={identity.warmupProgress} className="h-2" />
-                </div>
-              )}
-
-              <div className="mt-2 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
-                <div className="text-center">
-                  <div className="text-muted-foreground">Bounced</div>
-                  <div className={`font-medium ${(identity.week.bounceRate ?? 0) > 5 ? "text-destructive" : ""}`}>
-                    {formatRate(identity.week.bounceRate)}
-                  </div>
-                  <div className="w-full bg-muted rounded-full h-1.5 mt-1">
-                    <div
-                      className={`h-1.5 rounded-full ${(identity.week.bounceRate ?? 0) > 5 ? "bg-destructive" : "bg-primary"}`}
-                      style={{ width: `${Math.min((identity.week.bounceRate ?? 0) * 10, 100)}%` }}
-                    />
-                  </div>
-                </div>
-                <div className="text-center">
-                  <div className="text-muted-foreground">Replied</div>
-                  <div className="font-medium">{formatRate(identity.week.replyRate)}</div>
-                  <div className="w-full bg-muted rounded-full h-1.5 mt-1">
-                    <div className="h-1.5 rounded-full bg-primary" style={{ width: `${Math.min((identity.week.replyRate ?? 0) * 5, 100)}%` }} />
-                  </div>
-                </div>
-                <div className="text-center">
-                  <div className="text-muted-foreground">Complained</div>
-                  <div className={`font-medium ${(identity.week.complaintRate ?? 0) > 0.1 ? "text-destructive" : ""}`}>
-                    {formatRate(identity.week.complaintRate)}
-                  </div>
-                  <div className="w-full bg-muted rounded-full h-1.5 mt-1">
-                    <div
-                      className={`h-1.5 rounded-full ${(identity.week.complaintRate ?? 0) > 0.1 ? "bg-destructive" : "bg-primary"}`}
-                      style={{ width: `${Math.min((identity.week.complaintRate ?? 0) * 100, 100)}%` }}
-                    />
-                  </div>
-                </div>
-                <div className="text-center">
-                  <div className="text-muted-foreground">Health</div>
-                  <div className="font-medium">{identity.healthScore != null ? Math.round(identity.healthScore) : "—"}</div>
-                  <div className="w-full bg-muted rounded-full h-1.5 mt-1">
-                    <div
-                      className={`h-1.5 rounded-full ${identity.healthScore == null ? "bg-muted-foreground/30" : identity.healthScore >= 80 ? "bg-primary" : identity.healthScore >= 60 ? "bg-primary" : "bg-destructive"}`}
-                      style={{ width: `${identity.healthScore ?? 0}%` }}
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      ))}
-    </div>
-  );
+  const select = (key: keyof InboxForm, label: string, testId: string, options: readonly (readonly [string, string])[]) => <div className="space-y-1.5"><Label htmlFor={`inbox-${key}`}>{label}</Label>
+    <select id={`inbox-${key}`} value={form[key]} onChange={event => set(key, event.target.value)} data-testid={testId} className="block min-h-11 w-full rounded-md border bg-background px-3 text-base text-foreground md:text-sm">{options.map(([value, text]) => <option key={value} value={value}>{text}</option>)}</select></div>;
+  const industries: (readonly [string, string])[] = [["", "Any industry"], ...VERTICALS.map(v => [v, plainLabel(v)] as const)];
+  if (form.vertical && !industries.some(([value]) => value === form.vertical)) industries.push([form.vertical, plainLabel(form.vertical)]);
+  return <RecordEditDrawer open onOpenChange={open => { if (!open) onClose(); }} title={inbox ? `Edit ${inbox.label}` : "Add an inbox"} description={inbox ? "Changes apply to the next email." : "Adding an inbox does not start any sending."} testId={inbox ? "dialog-edit-inbox" : "dialog-add-inbox"}
+    dirty={JSON.stringify(form) !== JSON.stringify(before ?? NEW_INBOX)} saving={save.isPending} submitLabel={inbox ? "Save inbox" : "Add inbox"} submitTestId="button-submit-inbox"
+    onSubmit={() => { setChecked(true); const first = Object.keys(problems)[0]; if (first) { document.getElementById(`inbox-${first}`)?.focus(); return; } save.mutate(); }}>
+    {field("emailAddress", "Email address", "input-email", `On one of these domains: ${ALLOWED_SENDING_DOMAINS.join(", ")}.`, { type: "email", autoComplete: "off" })}
+    {field("label", "Name", "input-label", "Only staff see this.")}
+    {field("dailyLimit", "Most emails a day", "input-daily-limit", `${INBOX_DAILY_MIN} to ${INBOX_DAILY_MAX}. Sending more risks landing in spam.`, { type: "number", inputMode: "numeric", min: INBOX_DAILY_MIN, max: INBOX_DAILY_MAX })}
+    {select("warmupStatus", "Is it ready to send?", "select-warmup-status", inbox ? STATES : STATES.slice(0, 2))}
+    {select("mailboxType", "Email provider", "select-mailbox-type", MAILBOXES)}
+    {select("vertical", "Industry", "select-vertical", industries)}
+    {save.error && <p role="alert" className="text-sm text-destructive">{humanErrorMessage(save.error, "The inbox was not saved. Try again.")}</p>}
+  </RecordEditDrawer>;
 }
 
 export default function InboxHealth() {
-  return <RoleGate roles={["admin"]} page="the inboxes page"><InboxHealthPage /></RoleGate>;
-}
-
-function InboxHealthPage() {
   const { toast } = useToast();
-  const { data, isLoading, isError, refetch } = useQuery<InboxHealthData>({
-    queryKey: ["/api/sdr/inbox-health"],
-    refetchInterval: 30000,
+  const isAdmin = useAuth().user?.role === "admin";
+  const qc = useQueryClient();
+  const refresh = () => { for (const queryKey of INBOX_KEYS) void qc.invalidateQueries({ queryKey }); };
+  // Only an admin may read the week's results, so a manager gets the same list without them.
+  const list = useCrmQuery<Inbox[] | { identities: Inbox[] }>({ queryKey: [isAdmin ? "/api/sdr/inbox-health" : INBOXES], refetchInterval: 30_000 });
+  const inboxes = Array.isArray(list.data) ? list.data : list.data?.identities;
+  const [editing, setEditing] = useState<Inbox | "new" | null>(null);
+  const [deleting, setDeleting] = useState<Inbox | null>(null);
+  const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
+
+  const failed = (title: string) => (error: unknown) => toast({ title, description: humanErrorMessage(error), variant: "destructive" });
+  const change = useMutation({
+    mutationFn: ({ inbox, body }: { inbox: Inbox; body: Record<string, unknown>; done: string }) => apiRequest("PATCH", `${INBOXES}/${inbox.id}`, body),
+    onSuccess: (_result, { done }) => { refresh(); toast({ title: done }); }, onError: failed("Inbox not changed"),
   });
-
-  const maintenanceMutation = useMutation({
-    mutationFn: async () => {
-      const res = await apiRequest("POST", "/api/sdr/inbox-maintenance");
-      return (await res.json()) as { execution?: string };
-    },
-    onSuccess: (result) => {
-      queryClient.invalidateQueries({ queryKey: ["/api/sdr/inbox-health"] });
-      toast({ title: result.execution === "completed" ? "Daily reset done" : result.execution === "held" ? "The daily reset is already running" : "The daily reset was already done today" });
-    },
-    onError: (err: any) => {
-      toast({ title: "Daily reset not done", description: humanErrorMessage(err), variant: "destructive" });
-    },
+  const bulk = useMutation({
+    mutationFn: ({ action, identityIds }: { action: "pause" | "resume"; identityIds: number[] }) => apiRequest("POST", "/api/sdr/sending-identities/bulk-action", { action, identityIds }),
+    onSuccess: (_result, { action, identityIds }) => { refresh(); setSelected(new Set()); toast({ title: `${plural(identityIds.length, "inbox", "inboxes")} ${action === "pause" ? "paused" : "warming up again"}` }); }, onError: failed("Inboxes not changed"),
   });
-
-  const healthScoreMutation = useMutation({
-    mutationFn: async () => {
-      await apiRequest("POST", "/api/sdr/inbox-health-scores");
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/sdr/inbox-health"] });
-      toast({ title: "Health scores updated" });
-    },
-    onError: (err: any) => {
-      toast({ title: "Health scores not updated", description: humanErrorMessage(err), variant: "destructive" });
-    },
+  const remove = useMutation({ mutationFn: (id: number) => apiRequest("DELETE", `${INBOXES}/${id}`), onSuccess: () => { refresh(); setDeleting(null); toast({ title: "Inbox deleted" }); } });
+  const addMain = useMutation({
+    mutationFn: async () => decodeJsonResponse(await apiRequest("POST", "/api/admin/seed-scott-identity", {}), isSeedReceipt, "Seed"),
+    onSuccess: data => { refresh(); toast({ title: data.created ? "Main inbox added" : "The main inbox is already here", description: "Nothing was sent." }); }, onError: failed("The main inbox was not added"),
   });
+  const reset = useMutation({
+    mutationFn: async () => (await apiRequest("POST", "/api/sdr/inbox-maintenance")).json() as Promise<{ execution?: string }>,
+    onSuccess: result => { refresh(); toast({ title: result.execution === "completed" ? "Daily reset done" : result.execution === "held" ? "The daily reset is already running" : "The daily reset was already done today" }); }, onError: failed("Daily reset not done"),
+  });
+  const score = useMutation({ mutationFn: () => apiRequest("POST", "/api/sdr/inbox-health-scores"), onSuccess: () => { refresh(); toast({ title: "Health scores updated" }); }, onError: failed("Health scores not updated") });
 
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center py-24">
-        <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
+  const header = <Heading title="Inboxes we send from" action={<Button onClick={() => setEditing("new")} data-testid="button-add-inbox"><Plus className="h-4 w-4" aria-hidden="true" />Add inbox</Button>}>
+    The CRM picks the healthiest ready inbox for each message. Each one sends {INBOX_DAILY_MIN} to {INBOX_DAILY_MAX} emails a day at most, and fewer while it warms up.
+  </Heading>;
+  const drawer = editing && <InboxDrawer key={editing === "new" ? "new" : editing.id} inbox={editing === "new" ? null : editing} onClose={() => setEditing(null)} onSaved={refresh} />;
+  if (!inboxes) return <div className="space-y-4" data-testid="page-inbox-health">{header}
+    {list.isError ? <ReadProblem error={list.error} subject="The inboxes" onRetry={() => void list.refetch()} retrying={list.isFetching} testId="page-inbox-health-error" /> : <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />Loading inboxes…</p>}
+    {drawer}</div>;
+
+  const allowed = (inbox: Inbox) => inbox.effectiveDailyLimit ?? effectiveSenderDailyLimit(inbox);
+  const usable = inboxes.filter(isUsableSenderIdentity), poor = usable.filter(inbox => inbox.healthScore != null && inbox.healthScore < 70);
+  const domains = summarizeDomains(inboxes.map(inbox => ({ ...inbox, effectiveDailyLimit: allowed(inbox) })));
+  const chosen = inboxes.filter(inbox => selected.has(inbox.id)).map(inbox => inbox.id);
+  const choose = (id: number) => setSelected(now => { const next = new Set(now); if (!next.delete(id)) next.add(id); return next; });
+
+  return <div className="space-y-4" data-testid="page-inbox-health">
+    {header}
+    <Figures testId="inbox-capacity-overview" items={[
+      { label: "Can send now", value: `${usable.length} of ${inboxes.length}`, testId: "value-active-inboxes" },
+      { label: "Sent today", value: inboxes.reduce((sum, inbox) => sum + (inbox.sentToday ?? 0), 0), note: `of ${inboxes.reduce((sum, inbox) => sum + allowed(inbox), 0)} allowed`, testId: "value-capacity-used" },
+      { label: "Need attention", value: poor.length, note: poor.length ? poor.map(inbox => inbox.label).join(", ") : "Health below 70", testId: "value-degraded-inboxes" },
+    ]} />
+
+    {chosen.length > 0 && <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted p-3" data-testid="bulk-action-bar">
+      <span className="text-sm font-medium">{chosen.length} selected</span>
+      <Button variant="outline" disabled={bulk.isPending} onClick={() => bulk.mutate({ action: "pause", identityIds: chosen })} data-testid="button-bulk-pause"><Pause className="h-4 w-4" aria-hidden="true" />Pause</Button>
+      <Button variant="outline" disabled={bulk.isPending} onClick={() => bulk.mutate({ action: "resume", identityIds: chosen })} data-testid="button-bulk-resume"><Play className="h-4 w-4" aria-hidden="true" />Warm up again</Button>
+      <Button variant="ghost" onClick={() => setSelected(new Set())} data-testid="button-clear-selection">Clear</Button>
+    </div>}
+
+    {!inboxes.length ? <Empty testId="empty-identities">No inboxes yet. Outreach cannot send until there is one.</Empty>
+      : <ul className="divide-y rounded-lg border bg-card text-sm" data-testid="identity-health-table">{inboxes.map(inbox => {
+        const state = stateWords(inbox), stopped = inbox.warmupStatus === "paused" || inbox.warmupStatus === "disabled", week = inbox.last7Days;
+        // Nothing sent in the week means there is no rate, not 0%.
+        const share = (value: number, digits = 1) => `${(value * 100).toFixed(digits)}%`;
+        return <li key={inbox.id} className="flex items-start gap-1 py-1 pr-2 md:items-center" data-testid={`identity-row-${inbox.id}`}>
+          <label className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center"><input type="checkbox" className="h-4 w-4" checked={selected.has(inbox.id)} onChange={() => choose(inbox.id)} aria-label={`Select ${inbox.emailAddress}`} data-testid={`checkbox-select-${inbox.id}`} /></label>
+          <div className="grid min-w-0 flex-1 gap-x-4 gap-y-1 py-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_9.5rem] md:items-center">
+            <div className="min-w-0"><p className="font-medium">{inbox.label}{isMain(inbox) && <span className="font-normal text-muted-foreground"> (main inbox)</span>}</p><p className="break-all text-muted-foreground">{inbox.emailAddress}</p></div>
+            <div className="min-w-0"><p><span className="font-medium">{state}</span>, {inbox.sentToday ?? 0} of {allowed(inbox)} sent today{inbox.dailyLimit != null && allowed(inbox) !== inbox.dailyLimit ? `. Its full limit is ${inbox.dailyLimit}` : ""}.</p>
+              <p className="text-muted-foreground">Health {inbox.healthScore == null ? "not known" : <span className={inbox.healthScore < 70 ? "font-medium text-destructive" : undefined}>{inbox.healthScore.toFixed(0)} of 100</span>}.
+                {week && (Number(week.sent) > 0 ? <> Last 7 days: <span className={week.bounceRate > 0.05 ? "font-medium text-destructive" : undefined}>{share(week.bounceRate)} bounced</span>, {share(week.replyRate)} replied, <span className={week.complaintRate > 0.001 ? "font-medium text-destructive" : undefined}>{share(week.complaintRate, 2)} complained</span>.</> : " Nothing sent in the last 7 days.")}</p></div>
+            {stopped ? <Button variant="outline" className="min-h-11 justify-self-start md:justify-self-end" disabled={change.isPending} aria-label={`Warm up ${inbox.emailAddress} again`} onClick={() => change.mutate({ inbox, body: { warmupStatus: "warming", isActive: true, warmupStartedAt: new Date().toISOString() }, done: "Inbox resumed. It is warming up." })} data-testid={`button-resume-${inbox.id}`}>Warm up again</Button>
+              : <Button variant="outline" className="min-h-11 justify-self-start md:justify-self-end" disabled={change.isPending} aria-label={`${inbox.isActive === true ? "Turn off" : "Turn on"} ${inbox.emailAddress}`} onClick={() => change.mutate({ inbox, body: { isActive: inbox.isActive !== true }, done: inbox.isActive === true ? "Inbox turned off" : "Inbox turned on" })} data-testid={`toggle-active-${inbox.id}`}>{inbox.isActive === true ? "Turn off" : "Turn on"}</Button>}
+          </div>
+          <RowMenu label={`Actions for ${inbox.emailAddress}`} testId={`menu-inbox-${inbox.id}`}>
+            <DropdownMenuItem onSelect={() => setEditing(inbox)} data-testid={`button-edit-${inbox.id}`}>Edit</DropdownMenuItem>
+            <DropdownMenuItem className="text-destructive" onSelect={() => { remove.reset(); setDeleting(inbox); }} data-testid={`button-delete-${inbox.id}`}>Delete</DropdownMenuItem>
+          </RowMenu>
+        </li>;
+      })}</ul>}
+
+    {isAdmin && !inboxes.some(isMain) && <p className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">The usual main inbox, {MAIN_INBOX}, is not in the list. <Button variant="outline" disabled={addMain.isPending} onClick={() => addMain.mutate()} data-testid="button-seed-scott">{addMain.isPending ? "Adding…" : "Add the main inbox"}</Button></p>}
+
+    {domains.length > 1 && <section className="space-y-2"><h3 className="text-base font-semibold">By domain</h3>
+      <ul className="divide-y rounded-lg border bg-card text-sm" data-testid="domain-summary">{domains.map(domain => <li key={domain.domain} className="flex flex-wrap justify-between gap-x-4 px-4 py-2.5" data-testid={`domain-card-${domain.domain}`}>
+        <span className="font-medium">{domain.domain}</span><span className="text-muted-foreground">{domain.active} of {domain.count} in use, {domain.sent} of {domain.capacity} sent today, average health {domain.avgHealth == null ? "not known" : domain.avgHealth.toFixed(0)} ({domain.knownHealth} of {domain.count} scored)</span></li>)}</ul></section>}
+
+    {isAdmin && <TechnicalSection title="Upkeep and technical details" hint="These run by themselves every day." testId="technical-senders">
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" disabled={score.isPending} onClick={() => score.mutate()} data-testid="button-recalc-health">{score.isPending ? "Updating…" : "Update health scores"}</Button>
+        <Button variant="outline" disabled={reset.isPending} onClick={() => reset.mutate()} data-testid="button-run-maintenance">{reset.isPending ? "Running…" : "Run daily reset"}</Button>
       </div>
-    );
-  }
+      <IntegrationCardEvidence kind="sending" />
+    </TechnicalSection>}
 
-  if (isError) {
-    return (
-      <div className="flex items-center justify-center py-24" data-testid="page-inbox-health-error">
-        <div className="text-center">
-          <AlertTriangle className="w-8 h-8 text-destructive mx-auto mb-2" />
-          <p className="text-sm text-muted-foreground mb-3">The inboxes could not be loaded.</p>
-          <Button variant="outline" size="sm" onClick={() => refetch()} data-testid="btn-retry-inbox-health">
-            <RefreshCw className="w-4 h-4 mr-1" /> Try again
-          </Button>
-        </div>
-      </div>
-    );
-  }
-
-  const dashboardData = data || {
-    identities: [],
-    totalCapacity: 0,
-    usedCapacity: 0,
-    activeCount: 0,
-    warmingCount: 0,
-    pausedCount: 0,
-  };
-
-  const degradedInboxes = dashboardData.identities.filter(
-    (i) => (i.healthScore ?? 100) < 70 && i.isActive
-  );
-
-  return (
-    <div className="space-y-6" data-testid="page-inbox-health">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div>
-          <PageTitle className="text-xl font-bold tracking-tight" data-testid="text-inbox-title">
-            Inboxes we send from
-          </PageTitle>
-          <p className="text-sm text-muted-foreground">
-            How each inbox is doing, and how much it may send in a day.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => healthScoreMutation.mutate()}
-            disabled={healthScoreMutation.isPending}
-            data-testid="button-recalc-health"
-          >
-            {healthScoreMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <Shield className="w-4 h-4 mr-1" />}
-            Update health scores
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => maintenanceMutation.mutate()}
-            disabled={maintenanceMutation.isPending}
-            data-testid="button-run-maintenance"
-          >
-            {maintenanceMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <RefreshCw className="w-4 h-4 mr-1" />}
-            Run daily reset
-          </Button>
-          <AddIdentityDialog />
-        </div>
-      </div>
-
-      {degradedInboxes.length > 0 && (
-        <Card  data-testid="alert-degraded-inboxes">
-          <CardContent className="p-4">
-            <div className="flex items-center gap-2 mb-2">
-              <AlertTriangle className="w-5 h-5 text-amber-700 dark:text-amber-300" />
-              <span className="font-medium">Inboxes that need attention</span>
-            </div>
-            <div className="text-sm text-muted-foreground">
-              Health is below 70 for {degradedInboxes.map(i => i.label).join(", ")}. Consider pausing until bounces and complaints drop.
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      <CapacityOverview data={dashboardData} />
-
-      <Tabs defaultValue="inboxes" data-testid="tabs-inbox-health">
-        <TabsList>
-          <TabsTrigger value="inboxes" data-testid="tab-inboxes">
-            <Mail className="w-4 h-4 mr-1" />
-            Inboxes
-          </TabsTrigger>
-          <TabsTrigger value="warmup" data-testid="tab-warmup">
-            <TrendingUp className="w-4 h-4 mr-1" />
-            Warming up
-          </TabsTrigger>
-          <TabsTrigger value="domains" data-testid="tab-domains">
-            <Server className="w-4 h-4 mr-1" />
-            Websites
-          </TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="inboxes" className="mt-4">
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base">
-                <Mail className="w-5 h-5" />
-                Every inbox
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <IdentityHealthTable data={dashboardData} />
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="warmup" className="mt-4">
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base">
-                <TrendingUp className="w-5 h-5" />
-                Warming up and daily limits
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <WarmupAndCapPanel />
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="domains" className="mt-4">
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base">
-                <Server className="w-5 h-5" />
-                By website
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <DomainSummary data={dashboardData} />
-            </CardContent>
-          </Card>
-        </TabsContent>
-      </Tabs>
-    </div>
-  );
+    {drawer}
+    <ConfirmDialog open={!!deleting} title="Delete this inbox?" description={`${deleting?.emailAddress ?? "The inbox"} will be removed from the CRM. The mailbox itself is not touched. This cannot be undone.`} confirmLabel="Delete inbox" destructive busy={remove.isPending}
+      problem={remove.error ? humanErrorMessage(remove.error, "The inbox was not deleted. Try again.") : undefined} onConfirm={() => deleting && remove.mutate(deleting.id)} onClose={() => setDeleting(null)} testId="dialog-delete-inbox" />
+  </div>;
 }

@@ -1,10 +1,12 @@
 import { detectColumnMap } from "../services/statement-columns";
+import { createHash } from "node:crypto";
 import type { Express } from "express";
 import { isAuthenticated, isDashboardUser, requireRole } from "../replit_integrations/auth";
 import { storage } from "../storage";
 import { db } from "../db";
 import { uploadCsv } from "./helpers";
 import { parse } from "csv-parse/sync";
+import { auditLogs } from "@shared/schema";
 import { sendGhlInternalNotification } from "../services/ghl";
 import { sql, eq, inArray, isNotNull } from "drizzle-orm";
 import { serverError } from "../utils/server-error";
@@ -82,6 +84,10 @@ export function registerResidualsRoutes(app: Express) {
       }
 
       const { month, varianceThresholdPct, varianceThresholdAmt } = req.body;
+      const currency = String(req.body.currency ?? "").trim() || null;
+      if (currency !== null && currency !== "USD") {
+        return res.status(400).json({ message: "Choose US dollars, or say that you are not sure." });
+      }
       if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(month ?? ""))) {
         return res.status(400).json({ message: "Choose the statement month." });
       }
@@ -111,6 +117,22 @@ export function registerResidualsRoutes(app: Express) {
       const repeated = [...new Set(midsInFile.filter((m, i) => midsInFile.findIndex(x => x.toLowerCase() === m.toLowerCase()) !== i))];
       if (repeated.length) {
         return res.status(400).json({ message: `MID ${repeated.slice(0, 3).join(", ")}${repeated.length > 3 ? ` and ${repeated.length - 3} more` : ""} appears on more than one line. Combine those lines into one per MID, then import again.` });
+      }
+
+      // Statements imported before fingerprints were stored are compared by month, file name, lines and net total.
+      const fileSha256 = createHash("sha256").update(req.file.buffer).digest("hex");
+      if (String(req.body.uploadAgain ?? "") !== "true") {
+        const netTotal = sumOrNull(records.filter(r => (r[colMap.mid] || "").trim()).map(r => statementMoney(r[colMap.netResidual || colMap.grossResidual])));
+        const { rows: [same] } = await db.execute(sql`
+          SELECT id, month, file_name AS "fileName", status, created_at AS "createdAt" FROM residual_imports
+          WHERE file_sha256 = ${fileSha256}
+            OR (file_sha256 IS NULL AND month = ${month} AND file_name = ${req.file.originalname}
+              AND total_rows = ${midsInFile.length} AND total_net_residual IS NOT DISTINCT FROM ${netTotal}::text)
+          ORDER BY (month = ${month}) DESC, id DESC LIMIT 1`);
+        if (same) {
+          return res.status(409).json({ code: "SAME_FILE", statement: same,
+            message: `This file was already uploaded as "${same.fileName}" for ${same.month}. Uploading it again can count the same amounts twice.` });
+        }
       }
 
       const { merchantProfiles, merchantResiduals, deals, agentMerchants, companies, merchantMids } = await import("@shared/schema");
@@ -183,6 +205,8 @@ export function registerResidualsRoutes(app: Express) {
         totalVariance: null,
         varianceThresholdPct: thresholdPct,
         varianceThresholdAmtDecimal: thresholdAmtDecimal,
+        currency,
+        fileSha256,
       });
 
       const rowsToInsert: import("@shared/schema").InsertResidualImportRow[] = [];
@@ -357,6 +381,28 @@ export function registerResidualsRoutes(app: Express) {
     }
   });
 
+  /** Records the chosen statements as US dollars, or takes that mark off again (currency: null). Every change is in the audit log. */
+  app.post("/api/residuals/imports/currency", requireRole("admin", "manager"), async (req, res) => {
+    try {
+      const ids = req.body?.ids;
+      if ((req.body?.currency !== "USD" && req.body?.currency !== null) || !Array.isArray(ids) || !ids.length || ids.length > 1000 || !ids.every(id => Number.isSafeInteger(id) && id > 0)) {
+        return res.status(400).json({ message: "Choose the statements that are in US dollars." });
+      }
+      const user = req.user as any, currency: "USD" | null = req.body.currency;
+      const recorded = await db.transaction(async tx => {
+        const { rows } = await tx.execute(sql`UPDATE residual_imports SET currency = ${currency}
+          WHERE currency IS DISTINCT FROM ${currency}::text AND id IN (${sql.join(ids.map(id => sql`${id}`), sql`, `)}) RETURNING id`);
+        const changed = rows.map(r => Number(r.id));
+        if (changed.length) await tx.insert(auditLogs).values({ userId: user.id, actorId: user.id, action: currency ? "statement_currency_recorded" : "statement_currency_removed",
+          entityType: "residual_import", details: { currency, ids: changed } });
+        return changed;
+      });
+      res.json({ recorded: recorded.length });
+    } catch (err: any) {
+      serverError(res, err);
+    }
+  });
+
   app.get("/api/residuals/imports/:id", requireRole("admin", "manager"), async (req, res) => {
     try {
       const user = req.user as any;
@@ -409,7 +455,7 @@ export function registerResidualsRoutes(app: Express) {
       // Cache agent and deal/partnerOrg lookups to avoid redundant DB hits per row
       const agentCache = new Map<number, { commissionSplitPercent: number } | null>();
       const dealCache = new Map<number, { partnerOrgId: number | null } | null>();
-      const partnerOrgCache = new Map<number, { commissionRate: number } | null>();
+      const partnerOrgCache = new Map<number, { commissionRate: number | null } | null>();
 
       type ResidualPayload = { row: typeof rows[0]; agentCommission: string; partnerCommission: string | null };
       const residualsToInsert: ResidualPayload[] = [];
@@ -442,12 +488,13 @@ export function registerResidualsRoutes(app: Express) {
             const orgId = dealData.partnerOrgId;
             if (!partnerOrgCache.has(orgId)) {
               const org = await storage.getPartnerOrg(orgId);
-              partnerOrgCache.set(orgId, org ? { commissionRate: org.commissionRate ?? 10 } : null);
+              partnerOrgCache.set(orgId, // A connected partner record without agreed terms has an unknown share, never an assumed one.
+                org ? { commissionRate: org.commissionRate ?? (org.partnerId ? null : 10) } : null);
             }
             const orgData = partnerOrgCache.get(orgId);
-            if (orgData && gross === null) partnerCommission = null;
+            if (orgData && (gross === null || orgData.commissionRate === null)) partnerCommission = null;
             else if (orgData) {
-              const computed = applyPercentToMinor(gross!, orgData.commissionRate);
+              const computed = applyPercentToMinor(gross!, orgData.commissionRate!);
               partnerCommission = minorToCurrency(computed > 0n ? computed : 0n);
             }
           }

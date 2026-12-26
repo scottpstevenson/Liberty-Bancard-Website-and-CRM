@@ -112,12 +112,12 @@ function EvidenceList({ row }: { row: MerchantChargeback }) {
   );
 }
 
-export function MerchantChargebacks({ onMessageSupport }: { onMessageSupport: (subject: string) => void }) {
+export function MerchantChargebacks({ onMessageSupport, titled = true }: { onMessageSupport: (subject: string) => void; titled?: boolean }) {
   const { data, isLoading, isError, refetch } = useMerchantChargebacks();
   return (
     <div className="space-y-4" data-testid="chargebacks-tab">
       <div>
-        <h2 className="text-lg font-semibold" data-testid="text-chargebacks-title">Chargebacks</h2>
+        <h2 className={titled ? "text-lg font-semibold" : "sr-only"} data-testid="text-chargebacks-title">Chargebacks</h2>
         <p className="text-sm text-muted-foreground">A chargeback is a payment your customer disputed with their bank.</p>
       </div>
       {isLoading ? <Skeleton className="h-40 w-full" />

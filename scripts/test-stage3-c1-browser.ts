@@ -151,6 +151,8 @@ try {
     await browser.waitFor(/C1 Synthetic/);
     assert.equal(await browser.evaluate("document.querySelectorAll('h1').length"),1);
     if(role==="admin"){
+      await browser.click('[data-testid="contact-more-actions"]');
+      await browser.waitFor(/Edit contact/);
       await browser.click('[data-testid="contact-edit-profile"]');
       await browser.waitFor(/Edit contact/i);
       for (let n = 0; n < 100 && !await browser.evaluate('!!document.querySelector("[data-testid=input-edit-firstname]")'); n++) await wait();
@@ -168,7 +170,7 @@ try {
     await browser.evaluate("localStorage.setItem('prefer_desktop','true')");
     if(role==="admin"){
       await browser.click('[data-testid="button-add-contact"]');
-      await browser.waitFor(/Fields marked \* are required/);
+      await browser.waitFor(/Enter a name, and a phone number or an email/);
       // Measure stable targets, not the transient entry zoom animation.
       await browser.evaluate("Promise.all(document.getAnimations().filter(a=>a.effect?.getComputedTiming().iterations!==Infinity).map(a=>a.finished.catch(()=>{})))");
       assert.ok(await browser.evaluate("!!document.querySelector('[role=dialog].crm-theme.crm-portal')"),"employee dialog portal theme");
@@ -209,14 +211,14 @@ try {
       assert.ok(!browser.requests.some(r=>r.url.startsWith("/api/forecasting/summary")),"agent has no Financial child fetch");
     }else{
       await browser.waitFor(/Forecast/);
-      assert.equal(await browser.evaluate("document.querySelector('[data-testid=tab-financial-forecasting]').getAttribute('data-state')"),"active");
+      assert.equal(await browser.evaluate("document.querySelector('[data-testid=tab-financial-forecasting]')?.getAttribute('data-state')"),"active");
       assert.ok(browser.requests.some(r=>r.url==="/api/forecasting/summary"));
       await browser.click('[data-testid="tab-financial-terminal-roi"]');
-      await browser.waitFor(/Terminal ROI/);
+      await browser.waitFor(/Terminal payback/);await wait();
       assert.equal(await browser.evaluate("new URLSearchParams(location.search).get('financialTab')"),"terminal-roi");
       await browser.call("Runtime.evaluate",{expression:"history.back()"});
       await wait();
-      assert.equal(await browser.evaluate("document.querySelector('[data-testid=tab-financial-forecasting]').getAttribute('data-state')"),"active");
+      assert.equal(await browser.evaluate("document.querySelector('[data-testid=tab-financial-forecasting]')?.getAttribute('data-state')"),"active");
       receipt(role,"Financial-mounted-alias-click-back",{realSelectedChild:true,request:true});
     }
     if(role!=="agent"){
@@ -225,9 +227,9 @@ try {
       if(role==="manager"){
         await browser.waitFor(/Only an admin can open that page/);
         assert.equal(await browser.evaluate("document.querySelector('[data-testid=tab-system-monitor]')"),null);
-        assert.equal(await browser.evaluate("document.querySelector('[data-testid=tab-system-readiness]').getAttribute('data-state')"),"active");
+        assert.equal(await browser.evaluate("document.querySelector('[data-testid=tab-system-status]').getAttribute('data-state')"),"active");
         assert.equal(await browser.evaluate("document.querySelector('[data-testid=panel-worker-heartbeats]')"),null);
-        // Readiness can request the shared admin/manager heartbeat summary.
+        // System status can request the shared admin/manager heartbeat summary.
         assert.ok(!browser.requests.slice(before).some(r=>/operator/.test(r.url)),"manager fallback does not invoke the Operator monitor");
       }else{
         for(let attempt=0;attempt<100&&!await browser.evaluate("!!document.querySelector('[data-testid=panel-worker-heartbeats]')");attempt++)await wait();

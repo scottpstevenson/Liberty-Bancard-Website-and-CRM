@@ -11,26 +11,41 @@ import {zonedRow} from "../services/zoned-row";
 import {operationsFailure} from "./department-report";
 const common=z.object({q:z.string().trim().max(180).default(''),page:z.coerce.number().int().min(1).max(100000).default(1)});
 export function registerOperationsDirectories(app:Express){
- app.get('/api/operations/users-directory',requireRole('admin'),async(req,res)=>{try{
-  const q=common.extend({view:z.enum(['active','test','retired','all']).default('active'),sort:z.enum(['name','email','joined','last_active']).default('name'),twoFactor:z.enum(['any','off']).default('any')}).strict().parse(req.query);
-  const order={name:sql`lower(coalesce("lastName",'')),lower(coalesce("firstName",'')),id`,email:sql`lower(coalesce(email,'')),id`,joined:sql`"createdAt" DESC NULLS LAST,id`,last_active:sql`"lastActiveAt" DESC NULLS LAST,id`}[q.sort];
-  const result=await db.transaction(async tx=>{
-   await operationsPrincipal(tx,bindWorkActor(req.user),['admin']);
-   return (await tx.execute(sql`WITH directory AS MATERIALIZED(
-    SELECT u.id,u.email,u.first_name AS "firstName",u.last_name AS "lastName",u.role,u.auth_provider AS "authProvider",u.email_verified AS "emailVerified",u.totp_enabled AS "totpEnabled",u.permissions,u.account_state AS "accountState",u.account_version AS "accountVersion",u.created_at AS "createdAt",d.team,
-     (coalesce(d.is_test,false) OR coalesce(u.email,'')~*'@(example[.](test|invalid)|.*libertybancard[.]internal)$') AS "isTest",
-     (SELECT max(s.last_active_at) FROM user_sessions s WHERE s.user_id=u.id) AS "lastActiveAt"
-    FROM users u LEFT JOIN crm_staff_directory d ON d.user_id=u.id
-   ),matched AS MATERIALIZED(SELECT * FROM directory WHERE
-    (${q.view}='all' OR (${q.view}='test' AND "isTest") OR (${q.view}='retired' AND "accountState"='deactivated') OR (${q.view}='active' AND "accountState"='active' AND NOT "isTest"))
-    AND (${q.twoFactor}='any' OR ("accountState"='active' AND role IN ('admin','manager','agent') AND "totpEnabled" IS NOT TRUE))
-    AND strpos(lower(concat_ws(' ',id,email,"firstName","lastName",team,role)),lower(${q.q}))>0)
+ /** Everyone, once: a login, a commission profile, or both joined on the linked login. Managers get people with a commission
+  * profile and never anything about the login beyond whether there is one. */
+ app.get('/api/operations/people-directory',requireRole('admin','manager'),async(req,res)=>{try{
+  const q=common.extend({view:z.enum(['active','off','portal','test','all']).default('active'),sort:z.enum(['name','email','territory','joined','last_active']).default('name'),twoFactor:z.enum(['any','off']).default('any'),person:z.string().regex(/^[ua][\w:.@-]{1,120}$/).optional()}).strict().parse(req.query);
+  const order={name:sql`lower(coalesce(last_name,'')),lower(coalesce(first_name,'')),key`,email:sql`lower(coalesce(email,'')),key`,territory:sql`lower(coalesce(agent->>'territory','')),key`,joined:sql`joined DESC NULLS LAST,key`,last_active:sql`last_active DESC NULLS LAST,key`}[q.sort];
+  const {admin,...result}=await db.transaction(async tx=>{
+   const actor=await operationsPrincipal(tx,bindWorkActor(req.user),['admin','manager']),admin=actor.role==='admin';
+   if(!admin&&(q.view==='portal'||q.twoFactor!=='any'||q.sort==='last_active'))throw new WorkCommandError('Only an administrator can see logins.',400);
+   const row=(await tx.execute(sql`WITH joined_people AS MATERIALIZED(
+    SELECT coalesce('a'||a.id,'u'||u.id) AS key,u.id AS user_id,a.id AS agent_id,
+     coalesce(u.first_name,a.first_name) AS first_name,coalesce(u.last_name,a.last_name) AS last_name,coalesce(u.email,a.email) AS email,coalesce(u.created_at,a.created_at) AS joined,
+     u.role,u.account_state,u.totp_enabled,d.team,(SELECT max(s.last_active_at) FROM user_sessions s WHERE s.user_id=u.id) AS last_active,
+     (coalesce(d.is_test,false) OR coalesce(u.email,a.email,'')~*'@(example[.](test|invalid)|.*libertybancard[.]internal)$') AS is_test,
+     CASE WHEN u.account_state='deactivated' THEN 'off' WHEN u.id IS NOT NULL OR coalesce(a.status,'active')='active' THEN 'active' WHEN a.status='pending' THEN 'pending' ELSE 'archived' END AS state,
+     (u.role IS NULL OR u.role NOT IN ('admin','manager','agent')) AND a.id IS NULL AS portal,
+     CASE WHEN u.id IS NOT NULL THEN jsonb_build_object('id',u.id,'email',u.email,'firstName',u.first_name,'lastName',u.last_name,'role',u.role,'authProvider',u.auth_provider,'emailVerified',u.email_verified,'totpEnabled',u.totp_enabled,'accountState',u.account_state,'accountVersion',u.account_version,'createdAt',u.created_at,'team',d.team,'isTest',coalesce(d.is_test,false)) END AS account,
+     CASE WHEN a.id IS NOT NULL THEN jsonb_build_object('id',a.id,'firstName',a.first_name,'lastName',a.last_name,'email',a.email,'phone',a.phone,'role',a.role,'status',a.status,'territory',a.territory,'commissionSplitPercent',a.commission_split_percent,'managerId',a.manager_id,'userId',a.user_id,'hireDate',a.hire_date,'vestingMonths',a.vesting_months,'notes',a.notes,'totalDeals',a.total_deals,'totalRevenue',a.total_revenue,'createdAt',a.created_at,'updatedAt',a.updated_at) END AS agent
+    FROM users u FULL JOIN agents a ON a.user_id=u.id LEFT JOIN crm_staff_directory d ON d.user_id=u.id
+    WHERE ${admin} OR a.id IS NOT NULL
+   ),matched AS MATERIALIZED(SELECT * FROM joined_people WHERE
+    (${q.person??null}::text IS NULL OR key=${q.person??null} OR (${admin} AND 'u'||user_id=${q.person??null}))
+    AND (${q.view}='all' OR (${q.view}='test' AND is_test) OR (${q.view}='portal' AND portal AND state='active' AND NOT is_test) OR (${q.view}='off' AND state IN ('off','archived'))
+     OR (${q.view}='active' AND state IN ('active','pending') AND NOT is_test AND NOT portal))
+    AND (${q.twoFactor}='any' OR (account_state='active' AND role IN ('admin','manager','agent') AND totp_enabled IS NOT TRUE))
+    AND strpos(lower(concat_ws(' ',CASE WHEN ${admin} THEN concat_ws(' ',user_id,team,role) END,first_name,last_name,email,agent->>'territory')),lower(${q.q}))>0)
    SELECT statement_timestamp() AS "asOf",(SELECT count(*)::int FROM matched) AS total,
-    (SELECT jsonb_build_object('staff',count(*)::int,'without',count(*) FILTER(WHERE "totpEnabled" IS NOT TRUE)::int,
-      'people',coalesce(jsonb_agg(coalesce(nullif(btrim(concat_ws(' ',"firstName","lastName")),''),email) ORDER BY lower(coalesce("lastName",'')),lower(coalesce("firstName",'')),id) FILTER(WHERE "totpEnabled" IS NOT TRUE),'[]'::jsonb))
-     FROM directory WHERE "accountState"='active' AND role IN ('admin','manager','agent') AND (${q.view}='all' OR "isTest"=(${q.view}='test'))) AS "twoFactor",
-    (SELECT coalesce(jsonb_agg(p),'[]'::jsonb) FROM(SELECT * FROM matched ORDER BY ${order} LIMIT 50 OFFSET ${(q.page-1)*50})p) AS items`)).rows[0];
-  });res.set('Cache-Control','private, no-store').json({...result,items:(result.items as Record<string,unknown>[]).map(zonedRow),page:q.page,pageSize:50,filters:q,selectionPolicy:'This directory has individual account controls. No all-matching bulk mutation is supported.'});
+    CASE WHEN ${admin} THEN (SELECT jsonb_build_object('staff',count(DISTINCT user_id)::int,'without',count(DISTINCT user_id) FILTER(WHERE totp_enabled IS NOT TRUE)::int,
+      'people',coalesce(jsonb_agg(DISTINCT coalesce(nullif(btrim(concat_ws(' ',first_name,last_name)),''),email)) FILTER(WHERE totp_enabled IS NOT TRUE),'[]'::jsonb))
+     FROM joined_people WHERE account_state='active' AND role IN ('admin','manager','agent') AND (${q.view}='all' OR is_test=(${q.view}='test'))) END AS "twoFactor",
+    (SELECT coalesce(jsonb_agg(p),'[]'::jsonb) FROM(SELECT key,coalesce(nullif(btrim(concat_ws(' ',first_name,last_name)),''),email,'Name not recorded') AS name,email,state,is_test AS "isTest",user_id IS NOT NULL AS "hasLogin",account,agent,last_active FROM matched ORDER BY ${order} LIMIT 50 OFFSET ${(q.page-1)*50})p) AS items`)).rows[0];
+   return {...row,admin} as Record<string,unknown>&{admin:boolean};
+  });
+  const items=(result.items as Array<Record<string,any>>).map(({last_active,account,agent,...person})=>({...person,
+   account:admin&&account?zonedRow({...account,lastActiveAt:last_active}):null,agent:agent?{...zonedRow(agent),userId:admin?agent.userId:null}:null}));
+  res.set('Cache-Control','private, no-store').json({...result,items,page:q.page,pageSize:50,filters:q});
  }catch(e){operationsFailure(res,e)}});
  /** Names for every "assigned to" picker. Current active staff only, never typed text. A record linked to a contact or
   * opportunity can only be assigned to that record's owner (the command enforces it), so the picker says who that is
@@ -57,15 +72,5 @@ export function registerOperationsDirectories(app:Express){
     reason:!owners.length?null:blocking?`The linked ${blocking.kind} ${normalizeOwnerEmail(blocking.owner)?'belongs to someone without an active staff login':'has no owner'}. Give it a current owner first, or leave this unassigned.`:
      items.some(p=>p.eligible)?null:'The linked contact and opportunity have different owners. Give them the same owner first, or leave this unassigned.'};
   });res.set('Cache-Control','private, no-store').json(result);
- }catch(e){operationsFailure(res,e)}});
- app.get('/api/operations/agents-directory',requireRole('admin','manager'),async(req,res)=>{try{
-  const q=common.extend({view:z.enum(['active','test','archived','all']).default('active'),sort:z.enum(['name','email','territory','joined']).default('name')}).strict().parse(req.query);
-  const order={name:sql`lower(last_name),lower(first_name),id`,email:sql`lower(email),id`,territory:sql`lower(coalesce(territory,'')),id`,joined:sql`created_at DESC NULLS LAST,id`}[q.sort];
-  const result=await db.transaction(async tx=>{
-   await operationsPrincipal(tx,bindWorkActor(req.user),['admin','manager']);
-   return (await tx.execute(sql`WITH matched AS MATERIALIZED(SELECT a.* FROM agents a WHERE strpos(lower(concat_ws(' ',a.id,a.first_name,a.last_name,a.email,a.territory)),lower(${q.q}))>0 AND (${q.view}='all' OR (${q.view}='active' AND a.status='active' AND NOT a.email~*'@(example[.](test|invalid)|.*libertybancard[.]internal)$') OR (${q.view}='test' AND a.email~*'@(example[.](test|invalid)|.*libertybancard[.]internal)$') OR (${q.view}='archived' AND a.status IS DISTINCT FROM 'active')))
-   SELECT statement_timestamp() AS "asOf",(SELECT count(*)::int FROM matched) AS total,
-    (SELECT coalesce(jsonb_agg(p),'[]'::jsonb) FROM(SELECT id,first_name AS "firstName",last_name AS "lastName",email,phone,role,status,territory,commission_split_percent AS "commissionSplitPercent",manager_id AS "managerId",user_id AS "userId",hire_date AS "hireDate",vesting_months AS "vestingMonths",notes,total_deals AS "totalDeals",total_revenue AS "totalRevenue",created_at AS "createdAt",updated_at AS "updatedAt" FROM matched ORDER BY ${order} LIMIT 50 OFFSET ${(q.page-1)*50})p) AS items`)).rows[0];
-  });res.set('Cache-Control','private, no-store').json({...result,items:(result.items as Record<string,unknown>[]).map(zonedRow),page:q.page,pageSize:50,filters:q,selectionPolicy:'Individual agent controls only. Financial history is retained; no bulk removal or provider action.'});
  }catch(e){operationsFailure(res,e)}});
 }

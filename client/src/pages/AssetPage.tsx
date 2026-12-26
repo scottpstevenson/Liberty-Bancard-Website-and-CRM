@@ -58,7 +58,8 @@ interface ContentPage {
   }[];
 }
 
-const contentMap: Record<string, ContentPage> = {
+/** Also read by the CRM's own Collateral page. */
+export const contentMap: Record<string, ContentPage> = {
   "/assets": {
     title: "Asset Library",
     subtitle: "Sales Enablement Resources for Liberty Bancard",
@@ -824,7 +825,7 @@ export default function AssetPage() {
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
           {isEmployee && (
             <p className="mb-4 text-sm text-muted-foreground" data-testid="link-assets-return-to-crm">
-              This is the public sales library. <Link href="/dashboard/knowledge-base" className="underline underline-offset-2">Back to Resources</Link>
+              This is the public sales library. <Link href="/dashboard/collateral" className="underline underline-offset-2">Back to Collateral</Link>
             </p>
           )}
           {!content && <NotFoundAsset />}

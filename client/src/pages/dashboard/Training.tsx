@@ -14,42 +14,17 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { PageTabsRow } from "@/components/crm/PageTabs";
 import { useToast } from "@/hooks/use-toast";
 import { useC4RetainedSelection } from "@/hooks/use-c4-retained-selection";
 import { trainingViews } from "@/lib/crm-destination-state";
 import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
+import { AiStatusNotice, useAiStatus } from "@/components/crm/AiStatus";
 import { plainError } from "@/lib/report-error";
 import { formatBusinessDate, formatBusinessDateTime, plural } from "@shared/crm-format";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import {
-  BookOpen,
-  Loader2,
-  Target,
-  FileText,
-  Users,
-  TrendingUp,
-  CheckCircle,
-  Rocket,
-  Brain,
-  Send,
-  Star,
-  Trophy,
-  ChevronRight,
-  Play,
-  RotateCcw,
-  MessageSquare,
-  User,
-  Bot,
-  ClipboardList,
-  ArrowLeft,
-  Copy,
-  Check,
-  Quote,
-  AlertCircle,
-  Lightbulb,
-  BookMarked,
-} from "lucide-react";
+import { Loader2, Target, FileText, Users, TrendingUp, CheckCircle, Rocket, Brain, Send, Star, Trophy, ChevronRight, Play, RotateCcw, MessageSquare, User, Bot, ClipboardList, ArrowLeft, Copy, Check, Quote, AlertCircle, Lightbulb, BookMarked } from "lucide-react";
 
 // ── Training content ─────────────────────────────────────────────────────────
 
@@ -1174,6 +1149,7 @@ const difficultyBadgeClass = (d: string | null | undefined) => {
 };
 
 function RoleplayPractice() {
+  const ai = useAiStatus();
   const { toast } = useToast();
   const [selectedScenario, setSelectedScenario] = useState("");
   const [selectedPersona, setSelectedPersona] = useState("");
@@ -1213,7 +1189,8 @@ function RoleplayPractice() {
       setCoachingSummary(null);
       setRepMessage("");
     },
-    onError: (err: any) => toast({ title: "The practice call did not start", description: plainError(err), variant: "destructive" }),
+    // The reason stays next to the button instead of passing by in a message.
+    onError: (err: any) => { if (currentSession) toast({ title: "The practice call did not start", description: plainError(err), variant: "destructive" }); },
   });
 
   const nextDifficulty = (d: string | null | undefined): Difficulty =>
@@ -1432,6 +1409,7 @@ function RoleplayPractice() {
         </Button>
       </div>
 
+      {!currentSession && <AiStatusNotice status={ai} offText="Practice calls need AI, which is off" testId="practice-ai-status" />}
       {!currentSession ? (
         <Card data-testid="card-start-session">
           <CardHeader>
@@ -1487,7 +1465,7 @@ function RoleplayPractice() {
 
             <Button
               className="min-h-11 w-full sm:w-auto"
-              disabled={!canStart || startMutation.isPending}
+              disabled={!canStart || startMutation.isPending || ai.state === "off" || ai.state === "checking"}
               onClick={() => startMutation.mutate(undefined)}
               data-testid="button-start-session"
             >
@@ -1498,6 +1476,7 @@ function RoleplayPractice() {
               )}
               {startMutation.isPending ? "Starting…" : "Start practice call"}
             </Button>
+            {startMutation.isError && <p role="alert" className="text-sm text-destructive" data-testid="practice-start-problem">The practice call did not start. {plainError(startMutation.error)}</p>}
           </CardContent>
         </Card>
       ) : (
@@ -2110,7 +2089,7 @@ export default function Training() {
     <div className="sm:p-6 max-w-7xl mx-auto space-y-4">
       <ResourcesNav current="/dashboard/training" />
       <div>
-        <PageTitle className="text-2xl font-bold" data-testid="text-training-title">Sales training</PageTitle>
+        <PageTitle className="text-2xl font-bold" data-testid="text-training-title">Training</PageTitle>
         <p className="mt-1 text-sm text-muted-foreground">Guides, scripts and practice calls with an AI merchant.</p>
       </div>
 
@@ -2120,22 +2099,12 @@ export default function Training() {
         </p>
       )}
       <Tabs value={trainingTab} onValueChange={(v) => trainingSelection.setValue(v as typeof trainingViews[number])} className="w-full">
-        <TabsList className="mb-4" data-testid="tabs-training">
-          <TabsTrigger value="docs" data-testid="tab-docs">
-            Guides
-          </TabsTrigger>
-          <TabsTrigger value="scripts" data-testid="tab-scripts">
-            Scripts
-          </TabsTrigger>
-          <TabsTrigger value="practice" data-testid="tab-practice">
-            Practice
-          </TabsTrigger>
-          {canManageHub && (
-            <TabsTrigger value="coaching" data-testid="tab-coaching">
-            Team
-            </TabsTrigger>
-          )}
-        </TabsList>
+        <PageTabsRow label="Training section" testId="tabs-training" value={trainingTab} onChange={(v) => trainingSelection.setValue(v as typeof trainingViews[number])} tabs={[
+          { value: "docs", label: "Guides", testId: "tab-docs" },
+          { value: "scripts", label: "Scripts", testId: "tab-scripts" },
+          { value: "practice", label: "Practice", testId: "tab-practice" },
+          ...(canManageHub ? [{ value: "coaching", label: "Team", testId: "tab-coaching" }] : []),
+        ]} />
 
         <TabsContent value="docs">
           <TrainingDocViewer />

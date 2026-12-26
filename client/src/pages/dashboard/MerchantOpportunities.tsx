@@ -1,21 +1,23 @@
+import { volumeText } from "@/lib/record-text";
 import { formatBusinessDate, formatBusinessDateTime, formatPhone, NOT_RECORDED, plural } from "@shared/crm-format";
 import { Link as DashboardLink } from "wouter";
-import {PageTitle} from "@/components/ui/page-header";
-import {useState} from "react";
+import { PageTitle } from "@/components/ui/page-header";
+import { useState } from "react";
 import { RefreshCw, Search } from "lucide-react";
-import {keepPreviousData,useQuery,useMutation} from "@tanstack/react-query";
-import {toast} from "@/hooks/use-toast";
-import {apiRequest} from "@/lib/queryClient";
-import {Button} from "@/components/ui/button";
-import {Input} from "@/components/ui/input";
-import {Skeleton} from "@/components/ui/skeleton";
-import {CrmPage} from "@/components/crm/CrmPresentation";
-import {DirectoryFreshnessNotice} from "@/components/crm/DirectoryFreshness";
-import type {DirectoryFreshness} from "@shared/directory-snapshot";
-import {ReadAge, ReadProblem} from "@/components/crm/ReadAge";
-import {nextActionLabel,nextActionReason} from "@/lib/directory-words";
-import {useOwnerNames} from "@/hooks/use-owner-names";
-import {plainLabel} from "@/lib/plain-label";
+import { keepPreviousData, useQuery, useMutation } from "@tanstack/react-query";
+import { toast } from "@/hooks/use-toast";
+import { apiRequest } from "@/lib/queryClient";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { CrmPage } from "@/components/crm/CrmPresentation";
+import { DirectoryFreshnessNotice } from "@/components/crm/DirectoryFreshness";
+import type { DirectoryFreshness } from "@shared/directory-snapshot";
+import { ReadAge, ReadProblem } from "@/components/crm/ReadAge";
+import { nextActionLabel, nextActionReason } from "@/lib/directory-words";
+import { useOwnerNames } from "@/hooks/use-owner-names";
+import { plainLabel } from "@/lib/plain-label";
+import { coverageLabels, domainLabels } from "@/pages/dashboard/LeadOps/EmailCoveragePanel";
 
 const base="/api/admin/crm-directory";
 /** Priorities rebuild every night, so more than 30 hours means one was missed. */
@@ -52,39 +54,6 @@ function payments(s:string){
     default:return "Confirm payment channels and statement fees";
   }
 }
-const coverageLabels:Record<string,string>={missing:"No email",unvalidated:"Unvalidated",stale:"Validation expired",current:"Recently validated",unusable:"Unusable format or address",other:"Other validation result"};
-const domainLabels:Record<string,string>={ok:"Mail server listed",a_only:"Address record only",dead_domain:"No mail route",dns_indeterminate:"DNS inconclusive"};
-type Coverage=Record<"missing"|"unvalidated"|"stale"|"current"|"unusable"|"other"|"total",number>&{
-  screening?:{total:number;domains:number;checkedAt:string;ok:number;a_only:number;dead_domain:number;dns_indeterminate:number}
-};
-function EmailCoverage({generation,reload}:{generation?:string;reload:()=>void}){
-  const url=base+"/email-coverage";
-  const query=useQuery<Coverage>({queryKey:[url,generation],staleTime:60000,retry:false,refetchOnWindowFocus:false,
-    queryFn:async()=> (await apiRequest("GET",url)).json()});
-  const save=useMutation({mutationFn:async(file:File)=>{
-    if(file.size>70000) throw Error("Unexpected file");
-    const bytes=new Uint8Array(await file.arrayBuffer());
-    let binary="";
-    for(const byte of bytes) binary+=String.fromCharCode(byte);
-    await apiRequest("POST",url,{archive:btoa(binary)});
-  },onSuccess:()=>{reload();return query.refetch();}});
-  const d=query.data;
-  if(!d) return query.isError?<ReadProblem error={query.error} subject="Email coverage" onRetry={()=>void query.refetch()} retrying={query.isFetching}/>:<Skeleton className="h-20 w-full"/>;
-  const audit=d.screening;
-  return <section aria-label="Email coverage" className="space-y-3 rounded-xl border bg-card p-4">
-    <h2 className="font-semibold">Email coverage · {fmt(d.total)} ready by phone alone</h2>
-    <p className="text-muted-foreground">All regions and industries, independent of list filters. Phone qualification does not establish email consent.</p>
-    <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">{(["unvalidated","missing","stale","unusable","other","current"] as const).map(k=>
-      <div key={k}><dt className="text-muted-foreground">{coverageLabels[k]}</dt><dd className="text-lg font-semibold tabular-nums">{fmt(d[k])}</dd></div>)}</dl>
-    {audit?<div className="space-y-2 border-t pt-3">
-      <h3 className="font-medium">Domain screening · {date(audit.checkedAt)} · {fmt(audit.total)} contacts across {fmt(audit.domains)} domains</h3>
-      <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">{(["ok","a_only","dead_domain","dns_indeterminate"] as const).map(k=>
-        <div key={k}><dt className="text-muted-foreground">{domainLabels[k]}</dt><dd className="font-semibold tabular-nums">{fmt(audit[k])}</dd></div>)}</dl>
-      <p className="text-muted-foreground">These counts reflect the screened group on that date. A mail server does not confirm individual mailboxes.</p>
-    </div>:<div><label>Import approved domain screening <input type="file" accept=".gz" disabled={save.isPending} onChange={e=>{const file=e.target.files?.[0];if(file)save.mutate(file);e.target.value="";}}/></label>
-      {save.isError&&<p role="alert">Could not confirm the import. Check the file and contact selection.</p>}</div>}
-  </section>;
-}
 function Entry({x}:{x:Merchant}){
   const ownerName=useOwnerNames();
   const id=x.kind==="contact"?x.source_id:x.best_contact;
@@ -92,7 +61,9 @@ function Entry({x}:{x:Merchant}){
     ["Evidence score",String(x.score)+" / 100"],
     ["Website",x.host||NOT_RECORDED],
     ["Phone",x.phone_points===5?formatPhone(x.main_phone):x.phone?formatPhone(x.phone):NOT_RECORDED],
-    ["Monthly volume",x.volume?x.volume+(x.basis&&x.basis!=="Recorded"?` (${x.basis.replace(" · ",", ").toLowerCase()} confidence)`:""):NOT_RECORDED],
+    ["Monthly volume",x.volume?volumeText(x.volume)+(x.basis&&x.basis!=="Recorded"?` (${x.basis.replace(" · ",", ").toLowerCase()} confidence)`:""):NOT_RECORDED],
+    ["Industry",known(x.industry,NOT_RECORDED)],
+    ["State",known(x.region,NOT_RECORDED)],
     ["Payment needs to ask about",payments(x.industry)],
     ["Industry comes from",(x.industry_source||NOT_RECORDED).replace(" · ",", ")],
     ["Email coverage",coverageLabels[x.email_coverage??""]??NOT_RECORDED],
@@ -103,11 +74,11 @@ function Entry({x}:{x:Merchant}){
     ["Record updated",date(x.evidence_at)],
   ];
   return <details className="group border-t">
-    <summary className="grid min-h-14 cursor-pointer grid-cols-[6rem_1fr] items-center gap-x-3 px-3 py-2 hover:bg-muted/50 md:grid-cols-[6rem_2fr_1.3fr_1.6fr]">
-      <strong className="rounded-lg bg-accent p-2 text-center text-xs text-accent-foreground">{nextActionLabel(x.action)}{x.score>0&&<span className="block text-xs">{x.score}/100</span>}</strong>
-      <div className="min-w-0"><strong className="block break-words md:truncate">{x.company||x.host||"Unnamed record"}</strong><p className="text-muted-foreground md:truncate">{x.person||"No contact chosen"}{x.title?`, ${x.title}`:""}</p></div>
-      <div className="col-start-2 text-muted-foreground md:col-auto">{known(x.industry,"Industry not recorded")}, {known(x.region,"state not recorded")}</div>
-      <div className="col-start-2 md:col-auto">{guidance(x)}</div>
+    <summary className="grid min-h-14 cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-3 py-2 hover:bg-muted/50 md:grid-cols-[minmax(0,2fr)_minmax(0,1.3fr)_minmax(0,1.6fr)_8rem]">
+      <div className="min-w-0"><strong className="block truncate">{x.company||x.host||"Unnamed record"}</strong><p className="truncate text-muted-foreground">{x.person||"No contact chosen"}{x.title?`, ${x.title}`:""}</p></div>
+      <div className="min-w-0 text-muted-foreground max-md:hidden">{known(x.industry,"Industry not recorded")}, {known(x.region,"state not recorded")}</div>
+      <div className="min-w-0 max-md:hidden">{guidance(x)}</div>
+      <div className="text-right text-xs"><span className="block font-medium">{nextActionLabel(x.action)}</span>{x.score>0&&<span className="block text-muted-foreground">{x.score} of 100</span>}</div>
     </summary>
     <div className="grid gap-5 bg-muted/40 p-4 md:grid-cols-2">
       <div className="space-y-3">
@@ -126,7 +97,7 @@ function Entry({x}:{x:Merchant}){
 }
 
 export default function MerchantOpportunities(){
-  const [filter,set]=useState({industry:"",region:"",queue:"contacts",page:"0",search:""});
+  const [filter,set]=useState({industry:"",region:"",queue:"work",page:"0",search:""});
   const [text,type]=useState("");
   const [dimension,groupBy]=useState<"industry"|"region">("industry");
   const change=(next:Partial<typeof filter>)=>set({...filter,page:"0",...next});
@@ -155,7 +126,6 @@ export default function MerchantOpportunities(){
     {query.isLoading&&<div role="status" aria-label="Loading opportunities" className="space-y-3"><Skeleton className="h-11 w-full"/><Skeleton className="h-20 w-full"/><Skeleton className="h-64 w-full"/></div>}
     {data&&!data.ready&&<p className="rounded-lg border p-4">No priorities have been built yet. Choose Build priorities to rank the records you already have.</p>}
     {data?.ready&&<>
-      <EmailCoverage generation={groups[0]?.saved} reload={()=>void query.refetch()}/>
       <div className="flex flex-wrap items-center gap-2">
         <form className="flex min-w-0 basis-full gap-2 sm:flex-1 sm:basis-0" onSubmit={e=>{e.preventDefault();change({search:text.trim()})}}>
           <div className="relative min-w-0 flex-1 sm:max-w-sm"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden/>
@@ -170,7 +140,8 @@ export default function MerchantOpportunities(){
       <div className="flex flex-wrap items-center gap-x-3"><span className="text-xs text-muted-foreground">Priorities</span><ReadAge asOf={groups[0]?.saved} refreshing={query.isFetching||build.isPending} failed={query.isError}/>{isOverADayOld(groups[0]?.saved)&&<span role="status" className="text-xs text-amber-800 dark:text-amber-300">These priorities missed their nightly update.</span>}</div>
       <section aria-label="Opportunities" className="rounded-xl border" aria-busy={query.isPlaceholderData}>
         {data.items.slice(0,PAGE).map(x=><Entry key={x.kind+x.source_id} x={x}/>)}
-        {!data.items.length&&<p className="p-6 text-center text-muted-foreground">{filtered?"Nothing matches these filters.":"Nothing is in this list right now."}</p>}
+        {!data.items.length&&<div className="space-y-3 p-6 text-center text-muted-foreground"><p>{filtered?"Nothing matches these filters.":filter.queue==="work"?"Nobody is waiting for an answer and no task is due.":"Nothing is in this list right now."}</p>
+          {!filtered&&filter.queue==="work"&&<Button variant="outline" className="min-h-11 md:min-h-9" onClick={()=>change({queue:"ready"})}>Show merchants ready for review</Button>}</div>}
         {(filter.page!=="0"||data.items.length>PAGE)&&<div className="flex items-center justify-between border-t p-3"><Button variant="outline" className="min-h-11 md:min-h-9" disabled={filter.page==="0"||query.isPlaceholderData} onClick={()=>change({page:String(Number(filter.page)-1)})}>Previous</Button>Page {Number(filter.page)+1}<Button variant="outline" className="min-h-11 md:min-h-9" disabled={data.items.length<=PAGE||query.isPlaceholderData} onClick={()=>change({page:String(Number(filter.page)+1)})}>Next</Button></div>}
       </section>
       {totals("md:hidden")}

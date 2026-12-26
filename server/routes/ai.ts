@@ -1,3 +1,5 @@
+import { stageEnteredDays } from "../services/my-merchants";
+import { merchantProgressByDeal } from "../services/merchant-progress";
 import type { Express } from "express";
 import { isAuthenticated, isDashboardUser, requireRole } from "../replit_integrations/auth";
 import { isInternalViewer } from "../utils/internal-viewer";
@@ -921,6 +923,7 @@ Return JSON with:
         urgencyCtas: proposal.urgencyCtas,
         complianceDisclaimer: proposal.complianceDisclaimer,
         accepted: deal.proposalStatus === "accepted",
+        acceptedPlan: (deal.savingsProposal as { acceptedPlan?: string }).acceptedPlan ?? null,
         feeBreakdown: proposal.feeBreakdown ? {
           currentInterchange: proposal.feeBreakdown.currentInterchange,
           currentMarkup: proposal.feeBreakdown.currentMarkup,
@@ -940,6 +943,9 @@ Return JSON with:
       const token = String(req.params.token || "");
       if (!token || token.length < 10) return res.status(400).json({ message: "Invalid token" });
       const tokenFingerprint = fingerprintProposalToken(token);
+      // The plan the customer was looking at. A page opened before this was added sends none, and still counts.
+      const choice = z.object({ plan: z.string().min(1).max(100).optional() }).safeParse(req.body ?? {});
+      if (!choice.success) return res.status(400).json({ message: "Choose one of the plans on the proposal." });
 
       const { db } = await import("../db");
       const { deals } = await import("@shared/schema");
@@ -955,10 +961,14 @@ Return JSON with:
           return { found: false as const };
         }
         if (deal.proposalStatus === "accepted") return { found: true as const, repeated: true as const };
+        const saved = deal.savingsProposal as ProposalData;
+        const plan = choice.data.plan === undefined ? null : saved.plans?.find((offered) => offered.shortName === choice.data.plan);
+        if (plan === undefined) return { found: true as const, unknownPlan: true as const };
 
         // Advance deal stage from "Proposal Sent" → "Negotiation / Follow-Up" on acceptance
         const nextStage = deal.stage === "Proposal Sent" ? "Negotiation / Follow-Up" : deal.stage;
-        await tx.update(deals).set({ proposalStatus: "accepted", updatedAt: new Date() }).where(eq(deals.id, deal.id));
+        await tx.update(deals).set({ proposalStatus: "accepted", updatedAt: new Date(),
+          ...(plan ? { savingsProposal: { ...saved, acceptedPlan: plan.shortName } } : {}) }).where(eq(deals.id, deal.id));
         const transition = nextStage === deal.stage ? null
           : await advanceDealStageInTx(tx, deal.id, nextStage, "public_proposal_accepted", {
               reason: "Public proposal acceptance",
@@ -970,13 +980,13 @@ Return JSON with:
           entityType: "deal",
           entityId: deal.id,
           actorType: "system",
-          details: { tokenFingerprint, contactId: deal.contactId, acceptedAt: new Date().toISOString(), previousStage: deal.stage, nextStage },
+          details: { tokenFingerprint, contactId: deal.contactId, acceptedAt: new Date().toISOString(), previousStage: deal.stage, nextStage, plan: plan?.shortName ?? null },
         }, tx);
         const merchantName = (deal.savingsProposal as ProposalData).merchantName || "A customer";
         await storage.createNotification({
           channel: "app",
           title: "Proposal accepted",
-          message: `${merchantName} accepted their proposal and expects a call about the next step.`,
+          message: `${merchantName} accepted their proposal${plan ? ` with the ${plan.name} plan` : ""} and expects a call about the next step.`,
           type: "success",
           metadata: { dealId: deal.id, eventType: "proposal_accepted" },
         }, tx);
@@ -984,6 +994,7 @@ Return JSON with:
       });
 
       if (!outcome.found) return res.status(404).json({ message: "Proposal not found" });
+      if ("unknownPlan" in outcome) return res.status(400).json({ message: "Choose one of the plans on the proposal." });
       if (outcome.repeated) {
         return res.json({ message: "Proposal already accepted. A representative will be in touch shortly." });
       }
@@ -1109,38 +1120,17 @@ Return JSON with:
         .filter((id): id is number => id != null);
       const contactRows = await storage.getContactsByIds(dealContactIds);
       const contactMap = new Map(contactRows.map(c => [c.id, c]));
+      const progressByDeal = await merchantProgressByDeal(onboardingDeals.map(d => d.id));
 
-      const stageOrder = [
-        "Contract Sent", "Application Started", "Underwriting Submitted",
-        "Approved", "Terminal Ordered", "Go-Live Scheduled",
-        "Live (First Batch)", "Active (7 Days)", "Active (30 Days)"
-      ];
+      const stageEntered = await stageEnteredDays(onboardingDeals.map(d => d.id));
 
       const statuses = onboardingDeals.map(deal => {
-        const currentStageIndex = stageOrder.indexOf(deal.stage);
-        const milestones = [
-          { name: "Contract Sent", done: currentStageIndex >= 0 },
-          { name: "Application Submitted", done: currentStageIndex >= 1 || deal.appCompleted === true },
-          { name: "Documents Collected", done: deal.statementReceived === true && deal.voidedCheckReceived === true && deal.idReceived === true },
-          { name: "Underwriting Submitted", done: currentStageIndex >= 2 },
-          { name: "Approved", done: currentStageIndex >= 3 },
-          { name: "Terminal Ordered", done: currentStageIndex >= 4 },
-          { name: "Go-Live Scheduled", done: currentStageIndex >= 5 },
-          { name: "Live & Processing", done: currentStageIndex >= 6 },
-        ];
-        const completedMilestones = milestones.filter(m => m.done).length;
-        const progress = Math.round((completedMilestones / milestones.length) * 100);
-
         const dealTasks = allTasks.filter((t: any) => t.dealId === deal.id);
         const pendingTasks = dealTasks.filter((t: any) => t.status !== "completed");
 
         const daysSinceSignup = deal.createdAt
           ? Math.floor((Date.now() - new Date(deal.createdAt).getTime()) / (1000 * 60 * 60 * 24))
           : 0;
-
-        let nextStep = "All milestones complete";
-        const nextMilestone = milestones.find(m => !m.done);
-        if (nextMilestone) nextStep = nextMilestone.name;
 
         const docReadiness = {
           statement: deal.statementReceived === true,
@@ -1160,11 +1150,10 @@ Return JSON with:
             ? (contact.companyName || `${contact.firstName} ${contact.lastName}`.trim() || null)
             : null,
           stage: deal.stage,
-          progress,
-          milestones,
+          merchantProgress: progressByDeal.get(deal.id) ?? null,
           pendingTasks: pendingTasks.length,
-          nextStep,
           daysSinceSignup,
+          stageEnteredAt: stageEntered.get(deal.id)?.toISOString() ?? null,
           docReadiness,
           goLiveDate: deal.goLiveDate,
           updatedAt: deal.updatedAt,

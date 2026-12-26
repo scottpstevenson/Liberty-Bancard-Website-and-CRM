@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { users } from "./models/auth";
+import { INDUSTRIES } from "./industries";
 import {coverageBusinessKeys,coverageSourceKeys} from "./contact-coverage-keys";
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({
@@ -2831,23 +2832,8 @@ export const SUPPORT_STAGES = [
   "Closed",
 ] as const;
 
-export const VERTICALS = [
-  "Medical/Dental/Medspa",
-  "Automotive",
-  "Restaurant",
-  "Home Services",
-  "Retail",
-  "Med Spa",
-  "Dental",
-  "Auto Repair",
-  "Salon",
-  "Gym",
-  "Hotel",
-  "Landscaping",
-  "Construction",
-  "Legal",
-  "Other",
-] as const;
+/** The one industry list, under the name older code uses. */
+export const VERTICALS = INDUSTRIES;
 
 export const OFFER_PATHS = [
   "Wholesale",
@@ -4547,6 +4533,15 @@ export const insertMerchantResidualSchema = createInsertSchema(merchantResiduals
 export type MerchantResidual = typeof merchantResiduals.$inferSelect;
 export type InsertMerchantResidual = z.infer<typeof insertMerchantResidualSchema>;
 
+/** Growth playbook checks, weekly numbers and reviews. One row per item; shared/growth-playbook.ts holds the allowed keys. */
+export const growthPlaybookEntries = pgTable("growth_playbook_entries", {
+  key: text("key").primaryKey(),
+  value: jsonb("value").notNull(),
+  version: integer("version").notNull().default(1),
+  updatedBy: text("updated_by"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 // ── Residual Import Reconciliation ────────────────────────────────────────────
 export const residualImports = pgTable("residual_imports", {
   id: serial("id").primaryKey(),
@@ -4564,6 +4559,9 @@ export const residualImports = pgTable("residual_imports", {
   varianceThresholdPct: real("variance_threshold_pct").default(5),
   varianceThresholdAmt: real("variance_threshold_amt").default(50),
   varianceThresholdAmtDecimal: numeric("variance_threshold_amt_decimal", { precision: 14, scale: 2 }),
+  /** "USD" once someone has said so. Null means nobody has recorded it, never a guess. */
+  currency: text("currency"),
+  fileSha256: text("file_sha256"),
   confirmedAt: timestamp("confirmed_at"),
   confirmedBy: text("confirmed_by"),
   createdAt: timestamp("created_at").defaultNow(),
@@ -4764,7 +4762,10 @@ export const partners = pgTable("partners", {
   referralOwner: text("referral_owner"),
   commissionStatus: text("commission_status").default("pending"),
   lastContactAt: timestamp("last_contact_at"),
+  /** Not used any more: partnerType is the one type (0479). */
   partnerCategory: text("partner_category").default("referral"),
+  /** The type to go back to if 0479 is undone. Empty until the one-time copy at server start, or staff, settle the type. */
+  partnerTypeBeforeMerge: text("partner_type_before_merge"),
   referredCount: integer("referred_count").default(0),
   pipelineValue: text("pipeline_value").default("0"),
   nextFollowupTaskId: integer("next_followup_task_id"),
@@ -4790,6 +4791,7 @@ export type CommissionTier = typeof commissionTiers.$inferSelect;
 export type InsertCommissionTier = z.infer<typeof insertCommissionTierSchema>;
 
 export const insertPartnerSchema = createInsertSchema(partners).omit({
+  partnerTypeBeforeMerge: true,
   id: true,
   createdAt: true,
   updatedAt: true,
@@ -4959,15 +4961,7 @@ export const partnerPublicPolicyVersions = pgTable("partner_public_policy_versio
 ]);
 export type PartnerPublicPolicyVersion = typeof partnerPublicPolicyVersions.$inferSelect;
 
-export const PARTNER_TYPES = [
-  "referral",
-  "affiliate",
-  "iso_agent",
-  "bank_partner",
-  "technology",
-  "association",
-  "strategic",
-] as const;
+export { PARTNER_TYPES } from "./partner-types";
 
 export const REFERRAL_STATUSES = [
   "pending",
@@ -6974,6 +6968,8 @@ export const partnerOrganizations = pgTable("partner_organizations", {
   logoUrl: text("logo_url"),
   primaryColor: text("primary_color").default("#2563eb"),
   tagline: text("tagline"),
+  /** The partner record this portal belongs to. While it is set, that record's commission is the one that counts. */
+  partnerId: integer("partner_id").references(() => partners.id),
   commissionRate: real("commission_rate").default(10),
   status: text("status").default("active"),
   contactName: text("contact_name"),
@@ -6984,10 +6980,12 @@ export const partnerOrganizations = pgTable("partner_organizations", {
   updatedAt: timestamp("updated_at").defaultNow(),
 }, (table) => [
   index("partner_orgs_slug_idx").on(table.slug),
+  uniqueIndex("partner_organizations_partner_id_uidx").on(table.partnerId).where(sql`partner_id IS NOT NULL`),
 ]);
 
 export const insertPartnerOrgSchema = createInsertSchema(partnerOrganizations).omit({
   archivedAt:true,archivePriorStatus:true,archiveVersion:true,
+  partnerId: true,
   id: true,
   createdAt: true,
   updatedAt: true,
@@ -7221,7 +7219,7 @@ export const REVIEW_CHECKLIST_ITEMS = [
   { key: "confirm_business", label: "Confirm business type and volume" },
   { key: "review_data", label: "Review submitted data for completeness" },
   { key: "check_duplicate", label: "Check for duplicate contact" },
-  { key: "confirm_lead_source", label: "Confirm lead source / UTM" },
+  { key: "confirm_lead_source", label: "Confirm where the lead came from" },
   { key: "internal_notes", label: "Internal notes added" },
 ] as const;
 

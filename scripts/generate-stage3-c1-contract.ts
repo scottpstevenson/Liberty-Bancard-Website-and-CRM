@@ -136,6 +136,7 @@ const specialQueries: Record<string,string[]> = {
   "/dashboard/ghl-integration":["tab"],
   "/dashboard/content-hub":["tab"],
   "/dashboard/playbooks":["tab"],
+  "/dashboard/automation":["tab"],"/dashboard/automations":["type","state","q"],"/dashboard/stage-rules":["rule"],
   "/dashboard/sdr-hub":["tab"],
   "/dashboard/deliverability-hub":["tab"],
 };

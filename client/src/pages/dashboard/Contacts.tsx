@@ -1,3 +1,4 @@
+import { contactIndustry } from "@shared/industries";
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Columns3, Plus, Search, UserCheck } from "lucide-react";
@@ -16,8 +17,6 @@ import { CrmDataState, CrmPage, CrmPageHeader } from "@/components/crm/CrmPresen
 import { FilterButton, FilterChips, NextStep, ownerLabel, sortValue, useOwnerOptions, type NextStepFacts, type SortChoice } from "@/components/crm/ListControls";
 import { Line, RecordTable, type RecordColumn } from "@/components/crm/RecordTable";
 import { RowMenu } from "@/components/crm/RowMenu";
-import { WorkflowHelp } from "@/components/crm/WorkflowHelp";
-import { useTour } from "@/components/tour/TourContext";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
@@ -33,7 +32,8 @@ import { useRecoveryReview } from "@/hooks/use-recovery-review";
 import { retentionLabel, useRecoveryStates } from "@/hooks/use-recovery-states";
 import { publishSavedViewLayout, useSavedViewLayout } from "@/hooks/use-saved-view-layout";
 import { useToast } from "@/hooks/use-toast";
-import { PhoneLink } from "@/components/crm/ReachLinks";
+import { dueText } from "@/lib/due-text";
+import { CallButton, PhoneLink } from "@/components/crm/ReachLinks";
 import { rememberReturnUrl } from "@/lib/crm-return-context";
 import { destinationUrl, peopleState } from "@/lib/crm-destination-state";
 import { exportToCSV } from "@/lib/export-csv";
@@ -68,7 +68,7 @@ const optionalColumns: Record<ColumnKey, { name: string; weight: number; sort?: 
   status: { name: "Status", sort: "status", weight: 12, cell: (c) => (c.status ? <Badge variant="outline" className="max-w-full"><span className="truncate">{c.status}</span></Badge> : none("Not set")) },
   next: { name: "Next step", sort: "nextStep", weight: 20, cell: (c) => <NextStep step={c.nextStep} /> },
   lifecycle: { name: "Lifecycle", sort: "lifecycle", weight: 13, empty: (c) => !c.lifecycleState, cell: (c) => (c.lifecycleState ? <Line>{readableCode(c.lifecycleState)}</Line> : none("Not set")) },
-  industry: { name: "Industry", sort: "vertical", weight: 13, empty: (c) => !c.vertical, cell: (c) => (c.vertical ? <Line>{c.vertical}</Line> : none("Not recorded")) },
+  industry: { name: "Industry", sort: "vertical", weight: 13, empty: (c) => !contactIndustry(c.vertical, c.rawVertical), cell: (c) => (contactIndustry(c.vertical, c.rawVertical) ? <Line>{contactIndustry(c.vertical, c.rawVertical)}</Line> : none("Not recorded")) },
   tags: { name: "Tags", weight: 13, empty: (c) => !c.tags?.length, cell: (c) => (c.tags?.length ? <Line>{c.tags.join(", ")}</Line> : none("None")) },
   score: { name: "Reply due", weight: 9, empty: (c) => !c.nextSlaDueAt, cell: (c) => c.nextSlaDueAt ? <Line>{formatBusinessDateTime(c.nextSlaDueAt)}</Line> : none("No deadline") },
   source: { name: "Source", sort: "source", weight: 12, empty: (c) => !c.leadSource, cell: (c) => (c.leadSource ? <Line>{readableCode(c.leadSource)}</Line> : none("Not recorded")) },
@@ -124,7 +124,7 @@ function download(url: string, name: string) {
 
 /** Contacts tab. Search, filters, order and page live in the address bar, so a link or Back returns to the same list. */
 export default function Contacts() {
-  const [location, setLocation] = useLocation(), search = useSearch(), { user } = useAuth(), { openTour } = useTour(), { toast } = useToast();
+  const [location, setLocation] = useLocation(), search = useSearch(), { user } = useAuth(), { toast } = useToast();
   const isManagerOrAdmin = user?.role === "admin" || user?.role === "manager", assignmentFilterSupported = !!user?.email?.trim();
   const parsedPeople = peopleState(search, isManagerOrAdmin, assignmentFilterSupported), peopleParams = parsedPeople.params;
   const creatingContact = new URLSearchParams(search).get("create") === "contact";
@@ -183,7 +183,7 @@ export default function Contacts() {
   const retentionStates = useRecoveryStates("contact", contacts.filter((c) => !!c.archivedAt).map((c) => c.id), isManagerOrAdmin);
   const { failedMap: confirmationFailedMap } = useConfirmationFailedBatch(useMemo(() => contacts.map((c) => c.id), [contactsResult]));
 
-  const mobile = useIsMobile(), [searchReset, setSearchReset] = useState(0), [filtersOpen, setFiltersOpen] = useState(false), [viewsOpen, setViewsOpen] = useState(false);
+  const [selecting, setSelecting] = useState(false), mobile = useIsMobile(), [searchReset, setSearchReset] = useState(0), [filtersOpen, setFiltersOpen] = useState(false), [viewsOpen, setViewsOpen] = useState(false);
   const [isDialogOpen, setIsDialogOpen] = useState(false), [duplicatesOpen, setDuplicatesOpen] = useState(false), [editingProfile, setEditingProfile] = useState<ContactRow | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set()), lastSelectedId = useRef<number | null>(null);
   const [changing, setChanging] = useState<{ contacts: ChangeableContact[]; changes: ContactChange[] } | null>(null);
@@ -274,6 +274,19 @@ export default function Contacts() {
       {isManagerOrAdmin && <><DropdownMenuSeparator /><DropdownMenuItem onSelect={() => archiveContactMutation.mutate(c)} data-testid={`menu-archive-contact-${c.id}`}>Archive</DropdownMenuItem>
         <DropdownMenuItem className="text-destructive" onSelect={() => trashReview.review("trash", [c.id])} data-testid={`menu-trash-contact-${c.id}`}>Delete to Trash</DropdownMenuItem></>}</>}
   </RowMenu>;
+  /** Name, company, what is next, and the call button. Everything else is on the contact page. */
+  const phoneLine = (c: ContactRow) => {
+    const label = contactLinkLabel(c), company = c.companyName?.trim() && c.companyName.trim() !== label ? c.companyName.trim() : null;
+    const due = dueText(c.nextStep?.followUpAt ?? c.nextStep?.task?.dueAt ?? null), next = c.nextStep?.followUpAt ? "Follow up" : c.nextStep?.task?.title;
+    const stop = c.doNotContact ? "Do not contact" : c.archivedAt && isManagerOrAdmin ? retentionLabel(retentionStates[c.id]) : null;
+    return <div className="flex items-center gap-2">
+      <div className="min-w-0 flex-1">
+        <Link href={`/dashboard/contacts/${c.id}`} data-testid={`link-contact-${c.id}`} className="block truncate text-base font-medium leading-6">{label}{company && <span className="font-normal text-muted-foreground">, {company}</span>}</Link>
+        <p className="truncate text-sm text-muted-foreground">{stop ? <span className="text-destructive">{stop}</span> : next ? <>{next}{due && <>, <span className={due.late ? "text-destructive" : undefined}>{due.text.charAt(0).toLowerCase() + due.text.slice(1)}</span></>}</> : [c.status, "no next step"].filter(Boolean).join(", ")}</p>
+      </div>
+      {c.phone && <CallButton phone={c.phone} person={c} name={label} testId={`button-call-${c.id}`} />}
+    </div>;
+  };
   const exportList = () => {
     // Managers export every matching contact from the server; a rep exports the page on screen.
     if (!isManagerOrAdmin) return exportToCSV(contacts, "contacts", exportColumns);
@@ -289,8 +302,8 @@ export default function Contacts() {
 
   return <CrmPage className="space-y-3">
     <CrmPageHeader title={totalContacts === undefined ? "Contacts" : `Contacts (${totalContacts.toLocaleString("en-US")})`} titleTestId="stat-count-all"
-      secondaryActions={<><span className="max-md:hidden"><WorkflowHelp role={user?.role ?? ""} openTour={openTour} /></span>
-        <RowMenu label="More contact actions" testId="contact-list-actions" text="More">
+      secondaryActions={<><RowMenu label="More contact actions" testId="contact-list-actions" text="More">
+          {mobile && <DropdownMenuItem onSelect={() => { if (selecting) setSelectedIds(new Set()); setSelecting(!selecting); }} data-testid="menu-select-contacts">{selecting ? "Stop selecting" : "Select contacts"}</DropdownMenuItem>}
           {listFilter && <DropdownMenuItem disabled={!totalContacts} onSelect={() => setBulkEdit({ ids: [] })} data-testid="edit-whole-list">Edit everything in this list</DropdownMenuItem>}
           {isManagerOrAdmin && <DropdownMenuItem onSelect={() => { duplicatesOpener.current = rememberOpener(); setDuplicatesOpen(true); }} data-testid="button-find-duplicates">Find duplicates</DropdownMenuItem>}
           <DropdownMenuItem onSelect={() => setViewsOpen((open) => !open)} data-testid="toggle-saved-views">{showViews ? "Hide saved views" : "Saved views"}</DropdownMenuItem>
@@ -311,7 +324,7 @@ export default function Contacts() {
         <DropdownMenuSeparator /><DropdownMenuItem onSelect={() => trashReview.review("archive", ticked.map((c) => c.id))} data-testid="button-bulk-archive">Archive</DropdownMenuItem>
         <DropdownMenuItem className="text-destructive" onSelect={() => trashReview.review("trash", ticked.map((c) => c.id))} data-testid="button-bulk-trash">Delete to Trash</DropdownMenuItem>
       </RowMenu>}
-      <Button variant="ghost" className="min-h-11" onClick={() => setSelectedIds(new Set())} data-testid="button-clear-selection">Clear</Button>
+      <Button variant="ghost" className="min-h-11" onClick={() => { setSelectedIds(new Set()); setSelecting(false); }} data-testid="button-clear-selection">Clear</Button>
     </div> : <div className="flex flex-wrap items-center gap-2">
       <div className="relative min-w-0 flex-1 max-md:!basis-0 md:max-w-sm md:basis-56"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" /><ContactSearchInput key={searchReset} searchTerm={searchTerm} peoplePath={peoplePath} search={search} /></div>
       <select aria-label="Status" className="h-11 min-w-0 rounded-md border bg-background px-3 text-sm max-md:hidden" value={statusFilter} onChange={(event) => updatePeopleParam("status", event.target.value)} data-testid="select-status-filter-advanced"><option value="">All statuses</option>{contactStatuses.map((status) => <option key={status}>{status}</option>)}</select>
@@ -328,8 +341,8 @@ export default function Contacts() {
       : isError || !contactsResult ? <CrmDataState state="unavailable" message="Contacts could not be loaded." onRetry={() => void refetch()} />
       : !contacts.length ? <EmptyContacts filtered={!!searchTerm || activeFilters.length > 0} past={offset > 0} manager={isManagerOrAdmin} mine={activeFilters.length === 1 && assignedToMe && !searchTerm} onClear={clearFilters} onFirstPage={() => setPage(0)} onArchived={() => updatePeopleParam("archived", "true")} onAdd={() => setIsDialogOpen(true)}
           onUnapproved={searchTerm && recordClassFilter === "production" ? () => updatePeopleParam("recordClass", "unknown") : undefined} />
-      : <RecordTable caption="Contacts" columns={columns} rows={contacts} testId="contacts-table" sort={columnSort} onSort={(next) => changeSort(sortValue(next))} rowTestId={(c) => `contacts-table-row-${c.id}`} onOpen={openContact} actions={rowMenu}
-        selection={{ selected: (c) => selectedIds.has(c.id), onToggle: toggleSelect, allSelected: selectedIds.size === contacts.length, onToggleAll: () => setSelectedIds(selectedIds.size === contacts.length ? new Set() : new Set(contacts.map((c) => c.id))), label: contactLinkLabel, testId: (c) => `checkbox-contact-${c.id}`, allTestId: "checkbox-select-all" }} />}
+      : <RecordTable caption="Contacts" columns={columns} rows={contacts} testId="contacts-table" sort={columnSort} onSort={(next) => changeSort(sortValue(next))} rowTestId={(c) => `contacts-table-row-${c.id}`} onOpen={openContact} actions={rowMenu} compact={phoneLine}
+        selection={mobile && !selecting ? undefined : { selected: (c) => selectedIds.has(c.id), onToggle: toggleSelect, allSelected: selectedIds.size === contacts.length, onToggleAll: () => setSelectedIds(selectedIds.size === contacts.length ? new Set() : new Set(contacts.map((c) => c.id))), label: contactLinkLabel, testId: (c) => `checkbox-contact-${c.id}`, allTestId: "checkbox-select-all" }} />}
     <nav aria-label="Contact pages" className="flex flex-wrap items-center justify-between gap-2 text-sm" data-testid="contacts-pagination">
       <p className="text-muted-foreground" role="status"><span data-testid="text-contacts-total">{contacts.length ? `${offset + 1} to ${offset + contacts.length}, ` : ""}</span><span data-testid="text-filtered-count">{facetsLoading ? "counting…" : totalContacts === undefined ? "total not available" : `${totalContacts.toLocaleString()} ${totalContacts === 1 ? "contact" : "contacts"}, ${scopeText[recordClassFilter] ?? `${recordClassFilter} records`}`}</span></p>
       <div className="flex flex-wrap items-center gap-2"><label className="flex items-center gap-2">Per page<select value={pageSize} onChange={(event) => updatePeopleParam("limit", event.target.value)} data-testid="select-people-page-size" aria-label="Contacts per page" className="h-11 rounded-md border bg-background px-2">{[25, 50, 100].map((size) => <option value={size} key={size}>{size}</option>)}</select></label>
@@ -339,7 +352,7 @@ export default function Contacts() {
 
     <ContactListFilters open={filtersOpen} onOpenChange={setFiltersOpen} params={peopleParams} onChange={updatePeopleParam} onClear={clearFilters} facets={facets} classCounts={classCounts} manager={isManagerOrAdmin} admin={user?.role === "admin"}
       owners={owners} mine={assignmentFilterSupported} sort={savedOrder || sort} sorts={sorts} onSort={changeSort}>{mobile && cardFacts}</ContactListFilters>
-    <ContactCreateDrawer open={isDialogOpen || creatingContact} onOpenChange={changeCreateDialog} onCreated={(contact) => setLocation(`/dashboard/contacts/${contact.id}`)} />
+    <ContactCreateDrawer open={isDialogOpen || creatingContact} onOpenChange={changeCreateDialog} typed={creatingContact ? window.history.state?.newContact : undefined} onCreated={(contact) => setLocation(`/dashboard/contacts/${contact.id}`)} />
     {editingProfile && <ContactProfileEditor contact={editingProfile} open onOpenChange={(open) => { if (!open) setEditingProfile(null); }} />}
     {changing && <ContactChangeDrawer {...changing} onClose={() => setChanging(null)} onSaved={(notSaved) => { if (changing.contacts.length > 1) setSelectedIds(new Set(notSaved)); refreshContactWork(); }} />}
     {isManagerOrAdmin && <BulkRecordImpactReview kind="contact" ids={bulkEdit?.ids ?? []} open={!!bulkEdit} onOpenChange={(open) => { if (!open) setBulkEdit(null); }} onChanged={() => { setSelectedIds(new Set()); refreshContactWork(); }} listFilter={listFilter} initialPatch={bulkEdit?.patch} startWithList={!!bulkEdit && !bulkEdit.ids.length} />}

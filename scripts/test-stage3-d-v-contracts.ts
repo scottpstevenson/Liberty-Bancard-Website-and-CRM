@@ -41,13 +41,23 @@ const read = (p: string) => readFileSync(p, "utf8");
 {
   check(readFailureKind(new Error("403: Forbidden")) === "denied" && readFailureKind(new Error("500: boom")) === "unavailable" && readFailureKind(new TypeError("network")) === "unavailable", "403/401 are denied; other failures are unavailable");
   check(metricAvailability({ isError: false, data: [] }) === "available" && metricAvailability({ isError: true, data: undefined }) === "unknown" && metricAvailability({ isError: true, data: [1] }) === "stale", "metric availability derives from the read");
-  for (const f of ["PartnerPortalAdmin", "PartnerReferralPipeline"]) {
-    const src = read(`client/src/pages/dashboard/${f}.tsx`);
-    check(/metricAvailability\(partnersRead\)/.test(src) && /readFailureKind\(partnersRead\.error\)/.test(src) && /onRetry/.test(src), `${f} derives metric availability and renders denied/unavailable with Retry`);
-    check(!/data: partners = \[\]/.test(src), `${f} no longer defaults failed query data to an empty array`);
-  }
-  const admin = read("client/src/pages/dashboard/PartnerPortalAdmin.tsx");
-  check(!/if \(!res\.ok\) return \[\]/.test(admin) && /throw new Error\(`\$\{res\.status\}/.test(admin) && /referralsRead\.isError/.test(admin), "expanded partner referrals throw on non-OK and render the failure");
+  const directory = read("client/src/components/partner/PartnerDirectory.tsx");
+  check(/if \(query\.isError && !query\.data\) return errorStatus\(query\.error\) === 403 \? <CrmDataState state="denied"[^>]*\/>\s*: <CrmDataState state="unavailable"[^>]*onRetry=\{\(\) => void query\.refetch\(\)\} \/>;/.test(directory) && !/data: \w+ = \[\]/.test(directory), "the partner list says when it is not allowed or could not be read, offers Retry for a failed read and never defaults a failed read to an empty list");
+  check(/!manages && !referrals\.data \? "Not known"/.test(directory) && /referrals\.isError/.test(directory), "referral counts that could not be read are not shown as none");
+}
+
+// Every Sales assistant list with real data stays reachable, and turning a job on does not promise a fresh start.
+{
+  const assistant = read("client/src/pages/dashboard/SdrDashboard.tsx"), panels = ["WeeklyKpiReport", "DiscoveryDashboard", "LeadContactsPanel", "SourceQualityDashboard", "MarketExpansionDashboard", "SentToday", "VoiceAiStatusPanel", "ChatAnalytics", "IdentityHealthDashboard"];
+  check(panels.every((panel) => assistant.includes(`Panel: ${panel} }`)) && /"PUT", "\/api\/sdr\/discovery\/config"/.test(read("client/src/pages/dashboard/sdr/DiscoveryDashboard.tsx")), "the Sales assistant shows every list and the choice of places to look");
+  const automations = read("client/src/pages/dashboard/Automations.tsx");
+  check(/row\.kind === "job"\s*\? `[^`]*handles what has been waiting/.test(automations) && /asking\.on \? turnOnText\(asking\.row\)/.test(automations), "turning a background job on says it also handles waiting work");
+}
+
+// Matt, 2026-12-25: a partner's agreed percent is paid on the gross residual. The words must match what the import pays.
+{
+  const portal = read("client/src/components/partner/PartnerDashboard.tsx"), connect = read("client/src/components/partner/OrganizationRecord.tsx");
+  check(/of the gross residual on your merchants/.test(portal) && !/net processing revenue/.test(portal) && /percent of the gross residual/.test(connect) && /applyPercentToMinor\(gross!, orgData\.commissionRate!\)/.test(read("server/routes/residuals.ts")), "the portal, the connect form and the residual import all use the gross residual");
 }
 
 // M1/M2: named populations.

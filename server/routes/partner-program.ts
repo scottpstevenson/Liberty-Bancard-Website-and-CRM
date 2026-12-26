@@ -10,7 +10,8 @@
  *  - Partner introduction routes derive the partner from the authenticated session; the body never names a partner.
  */
 import type { Express, Request, Response } from "express";
-import { isPartnerAuthenticated, requireRole } from "../replit_integrations/auth";
+import { requireRole } from "../replit_integrations/auth";
+import { portalAccess, portalPartner, portalPartnerUser } from "../services/partner-portal-session";
 import { publicLeadRateLimit } from "../middleware/public-rate-limit";
 import { storage } from "../storage";
 import { claimPublicInbound } from "../services/public-inbound-intake";
@@ -226,23 +227,24 @@ export function registerPartnerProgramRoutes(app: Express) {
   });
 
   // === PARTNER INTRODUCTIONS ===
-  app.get("/api/partners/me/introductions", isPartnerAuthenticated, async (req, res) => {
+  app.get("/api/partners/me/introductions", portalAccess, async (req, res) => {
     try {
-      const partner = await storage.getPartnerByEmail(String((req as any).user?.email ?? ""));
+      const partner = await portalPartner(req);
       if (!partner) return res.status(404).json({ message: "Partner account not found." });
       privatePartnerResponse(res);
       res.json({ introductions: await listPartnerIntroductionsFor(partner.id) });
     } catch (err) { serverError(res, err, "partner_introduction_list"); }
   });
 
-  app.post("/api/partners/me/introductions", isPartnerAuthenticated, async (req, res) => {
+  app.post("/api/partners/me/introductions", portalAccess, async (req, res) => {
     try {
       const key = req.header("Idempotency-Key") ?? "";
       if (!INTRODUCTION_KEY_PATTERN.test(key)) return res.status(400).json({ code: "MISSING_IDEMPOTENCY_KEY" });
       const parsed = parseIntroductionBody(req.body);
       if (!parsed.ok) return res.status(400).json({ code: "VALIDATION_FAILED", message: "Please check the highlighted fields.", issues: parsed.issues });
-      const user = (req as any).user;
-      const partner = await storage.getPartnerByEmail(String(user?.email ?? ""));
+      // An organization member signs in without a user account, so the introduction carries the partner alone.
+      const user = portalPartnerUser(req);
+      const partner = await portalPartner(req);
       if (!partner) return res.status(404).json({ message: "Partner account not found." });
 
       const recorded = await recordPartnerIntroduction(partner, { userId: user?.id ? String(user.id) : null }, key, parsed.data);

@@ -63,6 +63,19 @@ try {
   const mine = (await h.request("agent", "GET", "/api/payouts/my")).body;
   assert.deepEqual(mine.map((p: any) => [p.partnerOrgId, p.agentShare]).sort((a: any, b: any) => (a[0] ?? 0) - (b[0] ?? 0)), [[null, "260.00"], [org, "315.00"]], "one direct payout and one through a partner, 575.00 together");
 
+  // Only the chosen statement is recorded as US dollars, and the mark can be taken off again.
+  const other = (await sql(`INSERT INTO residual_imports(month,file_name,status,total_rows,matched_rows,unmatched_rows,flagged_rows) VALUES('2026-09','september.csv','confirmed',0,0,0,0) RETURNING id`))[0].id;
+  const currencies = async () => (await sql(`SELECT id,currency FROM residual_imports WHERE id = ANY($1) ORDER BY id`, [[importId, other]])).map((r: any) => r.currency);
+  const record = (role: "agent" | "manager", ids: number[], currency: unknown) => h.request(role, "POST", "/api/residuals/imports/currency", { ids, currency });
+  assert.equal((await record("agent", [importId], "USD")).status, 403);
+  assert.equal((await record("manager", [importId], "EUR")).status, 400);
+  assert.equal((await h.request("manager", "POST", "/api/residuals/imports/currency", { ids: [importId] })).status, 400, "leaving the currency out changes nothing");
+  assert.deepEqual((await record("manager", [importId], "USD")).body, { recorded: 1 });
+  assert.deepEqual(await currencies(), ["USD", null], "the other statement stays unmarked");
+  assert.deepEqual((await record("manager", [importId], "USD")).body, { recorded: 0 }, "recording twice changes nothing");
+  assert.deepEqual((await record("manager", [importId, other], null)).body, { recorded: 1 });
+  assert.deepEqual(await currencies(), [null, null]);
+
   // A second statement in the same month adds to the payout; a corrected line replaces the earlier one instead of paying twice.
   const second = (await sql(`INSERT INTO residual_imports(month,file_name,status,total_rows,matched_rows,unmatched_rows,flagged_rows) VALUES($1,'november-2.csv','pending',2,0,2,0) RETURNING id`, [month]))[0].id;
   const more = async (mid: string, gross: string, dealId: number) => {

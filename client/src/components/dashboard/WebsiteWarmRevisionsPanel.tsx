@@ -99,7 +99,7 @@ export function WebsiteWarmRevisionsPanel({ canControl, sequences }: { canContro
         <CardDescription>
           Copies of your sequences for people who fill in a website form. A copy is email only and never changes the sequence it came from.
           Choose which form uses a copy on{" "}
-          <Link href="/dashboard/outbound-readiness" className="underline">Outbound readiness</Link>.
+          <Link href="/dashboard/outbound-readiness" className="underline">Sending</Link>.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">

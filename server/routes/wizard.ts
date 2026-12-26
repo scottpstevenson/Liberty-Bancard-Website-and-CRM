@@ -675,7 +675,7 @@ export function registerWizardRoutes(app: Express): void {
 
     const outboundGlobalPaused = !(await authorize({})).allowed;
     if (outboundGlobalPaused || !await canExecute("sequences")) {
-      return res.status(409).json({ ok: false, message: "Sending is paused, so no test emails were sent.", detail: "Sequence test emails are held by outbound controls." });
+      return res.status(409).json({ ok: false, message: "Outreach is paused, so no test emails were sent.", detail: "Sequence test emails are held by outbound controls." });
     }
 
     // Determine send route upfront
@@ -874,7 +874,7 @@ export function registerWizardRoutes(app: Express): void {
       // action emitted by: server/services/sequence-worker.ts (contactability gate blocks enrollment)
       { stage: "Checked before joining a sequence",    description: "Contactability evaluated before enrollment",                    logAction: "sequence_enrollment_blocked_contactability", severity: "informational" },
       // action emitted by: server/services/sequence-worker.ts (kill-switch gate fires)
-      { stage: "Held while sending is paused",             description: "outboundGlobalPaused evaluated before every send",              logAction: "sequence_step_skipped_global_pause",          severity: "informational" },
+      { stage: "Held while outreach is paused",             description: "outboundGlobalPaused evaluated before every send",              logAction: "sequence_step_skipped_global_pause",          severity: "informational" },
       // action emitted by: server/services/sequence-worker.ts (auto-enrollment from trigger)
       { stage: "Added to a sequence",           description: "Contact auto-enrolled in a follow-up sequence",                 logAction: "sequence_auto_enrolled",                     severity: "warning" },
       // action emitted by: server/services/sequence-worker.ts line 1263 (step executed successfully)
@@ -942,7 +942,7 @@ export function registerWizardRoutes(app: Express): void {
       severity: "blocker",
       note: pause.source === "safe_default" ? "It could not be read, so sending is held to be safe."
         : pause.state === "unpaused" ? "Sending is allowed. Each campaign still needs its own approval, and each contact must be allowed to receive it."
-          : pause.state === "activating" ? "Sending is being turned on." : "Sending is paused.",
+          : pause.state === "activating" ? "Outreach is being turned on." : "Outreach is paused.",
     });
 
     // Check contact count
@@ -1062,7 +1062,7 @@ export function registerWizardRoutes(app: Express): void {
         status: pauseState === "unavailable" || !releaseState ? "warning"
           : outboundGlobalPaused || releaseState.sequenceReleasePending ? "blocked" : "go",
         notes: [
-          pauseState === "unavailable" ? "Sending could not be checked, so it is held to be safe." : pauseState === "unpaused" ? "Sending is not paused." : pauseState === "activating" ? "Sending is being turned on." : "Sending is paused.",
+          pauseState === "unavailable" ? "Sending could not be checked, so it is held to be safe." : pauseState === "unpaused" ? "Outreach is on." : pauseState === "activating" ? "Outreach is being turned on." : "Outreach is paused.",
           releaseState ? `New contacts ${releaseState.admissionOpen ? "can" : "cannot"} join a campaign. ${releaseState.live ? "Contacts already in one can continue." : "No campaign is approved to send."}` : "Campaign approvals could not be read.",
           releaseState?.sequenceReleasePending ? "Campaign sending also needs an administrator's approval." : null,
         ].filter(Boolean).join(" "),

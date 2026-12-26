@@ -1,3 +1,4 @@
+import { leadNextStep } from "@/lib/lead-next-step";
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Link } from "wouter";
@@ -14,7 +15,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { PageTabsRow } from "@/components/crm/PageTabs";
 import { useCrmQuery } from "@/hooks/use-crm-query";
 import { useToast } from "@/hooks/use-toast";
 import { describeReadError, humanErrorMessage } from "@/lib/api-error";
@@ -127,16 +129,16 @@ export default function OutreachCommand() {
       </ScopedMetricStrip>
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="h-auto flex-wrap gap-1">
-          <TabsTrigger value="overview" data-testid="tab-overview">Pipeline</TabsTrigger>
-          <TabsTrigger value="outreach-sources" data-testid="tab-outreach-sources">Messages by source</TabsTrigger>
-          <TabsTrigger value="signatures" data-testid="tab-signatures">Signatures</TabsTrigger>
-        </TabsList>
+        <PageTabsRow label="Outreach counts view" value={activeTab} onChange={setActiveTab} tabs={[
+          { value: "overview", label: "Pipeline", testId: "tab-overview" },
+          { value: "outreach-sources", label: "Messages by source", testId: "tab-outreach-sources" },
+          { value: "signatures", label: "Signatures", testId: "tab-signatures" },
+        ]} />
 
         <TabsContent value="overview" className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
             <Group title="Florida registry" section={sections.registry} rows={[
-              ["Hot", entities?.hot], ["Warm", entities?.warm], ["Cold", entities?.cold], ["Unqualified", entities?.unqualified],
+              [leadNextStep("hot"), entities?.hot], [leadNextStep("warm"), entities?.warm], [leadNextStep("cold"), entities?.cold], [leadNextStep("unqualified"), entities?.unqualified],
               ["Enriched", entities?.enriched], ["Waiting for enrichment", entities?.pending]]} />
             <Group title="Prospects" section={sections.prospects} rows={[
               ["With email", prospects?.withEmail], ["Qualified (A or B)", prospects?.qualified], ["Converted to contacts", prospects?.converted]]} />

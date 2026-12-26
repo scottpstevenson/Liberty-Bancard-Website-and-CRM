@@ -3,7 +3,8 @@ import { useMutation } from "@tanstack/react-query";
 import { formatBusinessDateTime, plural } from "@shared/crm-format";
 import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
 import { CrmDataState, CrmPageHeader } from "@/components/crm/CrmPresentation";
-import { statusHeadline, StatusSummary, TechnicalSection, type StatusItem, type StatusTone } from "@/components/operator/StatusSummary";
+import { SystemVerdictLine } from "@/components/operator/SystemStatus";
+import { StatusSummary, TechnicalSection, type StatusItem, type StatusTone } from "@/components/operator/StatusSummary";
 import { Button } from "@/components/ui/button";
 import { WorkerRuntimeSummary } from "@/components/WorkerRuntimeSummary";
 import { useAuth } from "@/hooks/use-auth";
@@ -35,44 +36,10 @@ interface FlowAuditResponse {
   additionalChecks: Array<{ check: string; ok: boolean; severity: "blocker" | "warning" | "informational"; note: string }>;
 }
 
-const LOOKUPS = ["serperApiKey", "apolloApiKey", "apifyToken", "outscraperKey"];
 const GATE: Record<GoNoGoReport["gates"][number]["status"], { tone: StatusTone; status: string }> = {
   go: { tone: "ok", status: "ready" }, warning: { tone: "attention", status: "needs a check" }, blocked: { tone: "off", status: "off" }, no_go: { tone: "attention", status: "not ready" },
 };
 const SEEN: Record<FlowAuditResponse["pipelineStages"][number]["severity"], StatusTone> = { blocker: "attention", warning: "attention", informational: "off" };
-
-/** Every row says what stops working and who can fix it. Something nobody has set up yet is "not set up", not a fault. */
-function setupItems(data: ReadinessData): StatusItem[] {
-  const { ghl, smtp, env, sendingIdentities: senders } = data;
-  const missing = ghl.workflowReadiness?.missingSupported.length ?? 0;
-  const lookups = LOOKUPS.filter((key) => env[key]).length;
-  const ghlLink = { href: "/dashboard/ghl-integration?tab=settings", linkLabel: "Open GoHighLevel settings" };
-  return [
-    ghl.status === "ok" ? { id: "ghl", label: "GoHighLevel", tone: "ok", status: "connected" }
-      : ghl.status === "expired" ? { id: "ghl", label: "GoHighLevel", tone: "attention", status: "access has expired", text: "Calls, texts and replies are not reaching the CRM. Ask your developer to renew the access.", ...ghlLink }
-      : { id: "ghl", label: "GoHighLevel", tone: "off", status: "not connected", text: "Calls, texts and replies stay in GoHighLevel. Ask your developer to connect it.", ...ghlLink },
-    ...(ghl.configured && !env.ghlWebhookSecret ? [{ id: "ghl-check", label: "Messages from GoHighLevel", tone: "attention", status: "not checked for forgery", text: "Ask your developer to add the GoHighLevel webhook secret." } as StatusItem] : []),
-    !ghl.workflowReadiness ? { id: "handoffs", label: "GoHighLevel workflows", tone: "unknown", status: "could not be checked", text: "Refresh to try again." }
-      : missing ? { id: "handoffs", label: "GoHighLevel workflows", tone: ghl.configured ? "attention" : "off", status: `${missing} of ${ghl.workflowReadiness.supportedTotal} have no ID`, text: "Those follow-ups are skipped. Sequences are not affected.", href: "/dashboard/ghl-workflow-ids", linkLabel: "Add workflow IDs" }
-      : { id: "handoffs", label: "GoHighLevel workflows", tone: "ok", status: "all have an ID" },
-    smtp.configured ? { id: "email", label: "Email from the CRM", tone: "ok", status: "set up" }
-      : smtp.host ? { id: "email", label: "Email from the CRM", tone: "attention", status: "password missing", text: "Proposals, welcome emails and alerts are not being sent. Ask your developer to add the email password." }
-      : { id: "email", label: "Email from the CRM", tone: "off", status: "not set up", text: "Proposals, welcome emails and alerts depend on GoHighLevel alone. Ask your developer to add an email account." },
-    senders.activeCount === null ? { id: "senders", label: "Outreach senders", tone: "unknown", status: "could not be read", text: "Refresh to try again." }
-      : senders.activeCount >= 3 ? { id: "senders", label: "Outreach senders", tone: "ok", status: plural(senders.activeCount, "address", "addresses") }
-      : { id: "senders", label: "Outreach senders", tone: senders.activeCount ? "attention" : "off", status: senders.activeCount ? `${plural(senders.activeCount, "address", "addresses")} ready` : "none ready", text: "Three or more keep each address under its daily limit.", href: "/dashboard/admin-hub?tab=integrations", linkLabel: "Open integrations" },
-    data.openai.configured ? { id: "ai", label: "AI", tone: "ok", status: "set up" } : { id: "ai", label: "AI", tone: "off", status: "not set up", text: "Suggestions, reply sorting and written proposals are not available. Ask your developer to add an AI key." },
-    data.redis.real ? { id: "jobs", label: "Background work", tone: "ok", status: "set up" } : { id: "jobs", label: "Background work", tone: "off", status: "not set up", text: "Imports, sequences and reminders do not run by themselves. Ask your developer to connect the job service." },
-    env.adminEmail ? { id: "digest", label: "Daily and weekly summary emails", tone: "ok", status: "have a recipient" } : { id: "digest", label: "Daily and weekly summary emails", tone: "off", status: "no recipient", text: "Nobody receives them. Tell your developer who should." },
-    { id: "lookups", label: "Business lookups", tone: lookups === LOOKUPS.length ? "ok" : "off", status: `${lookups} of ${LOOKUPS.length} services set up`, text: lookups ? undefined : "New businesses are not found or filled in automatically." },
-  ];
-}
-
-function setupHeadline(items: StatusItem[]): string {
-  if (items.some((item) => item.tone === "attention" || item.tone === "unknown")) return statusHeadline(items);
-  const off = items.filter((item) => item.tone === "off").length;
-  return off ? `${plural(off, "part")} of the CRM ${off === 1 ? "is" : "are"} not set up yet` : "Everything is set up";
-}
 
 function TechnicalList({ data }: { data: ReadinessData }) {
   const flags: Array<[string, boolean]> = [["Outreach", data.sdr.sdrEnabled], ["Automatic outreach planning", data.sdr.orchestratorEnabled], ["Older outreach tool", data.sdr.legacyOutreachEnabled], ["AI phone calls", data.sdr.voiceAiEnabled], ["Text messages", data.sdr.smsEnabled], ["Nightly search for new businesses", data.sdr.nightlyDiscoveryEnabled]];
@@ -103,15 +70,14 @@ export default function SystemReadiness() {
   });
 
   const { data } = readiness;
-  const items = data ? setupItems(data) : [];
   return (
     <div className="space-y-6">
-      <CrmPageHeader title="System readiness" description="What is set up, what is missing, and what that stops."
+      <CrmPageHeader title="Setup and tests" description="Checks before messages go out, and safe ways to try things."
         secondaryActions={<Button variant="outline" onClick={() => { void readiness.refetch(); void report.refetch(); }} disabled={readiness.isFetching} data-testid="button-refresh-readiness">{readiness.isFetching ? "Checking…" : "Check again"}</Button>} />
 
+      <SystemVerdictLine />
       {readiness.isLoading ? <CrmDataState state="loading" message="Checking what is set up…" />
-        : !data ? <CrmDataState state="unavailable" message="Setup could not be checked. Try again." onRetry={() => void readiness.refetch()} />
-        : <StatusSummary testId="banner-overall-health" label="What is set up" items={items} headline={setupHeadline(items)} />}
+        : !data && <CrmDataState state="unavailable" message="Setup could not be checked. Try again." onRetry={() => void readiness.refetch()} />}
 
       <section className="space-y-2" aria-labelledby="background-jobs-heading" data-testid="card-redis-status">
         <h2 id="background-jobs-heading" className="text-lg font-semibold">Background jobs</h2>
@@ -152,7 +118,7 @@ export default function SystemReadiness() {
         </div>
       </section>}
 
-      {data && <TechnicalSection testId="readiness-technical"><TechnicalList data={data} /></TechnicalSection>}
+      {data && <TechnicalSection title="What is set up, for your developer" defaultOpen testId="readiness-technical"><TechnicalList data={data} /></TechnicalSection>}
 
       <ConfirmDialog open={asking} title="Send test emails?" description={`One test copy of each email in ${report.data ? plural(report.data.activeSequences, "active sequence") : "every active sequence"} goes to the company test inbox. While sending is paused, none go out.`}
         confirmLabel="Send test emails" busy={testEmails.isPending} problem={problem} onClose={() => setAsking(false)} onConfirm={() => testEmails.mutate()} testId="dialog-test-emails" />

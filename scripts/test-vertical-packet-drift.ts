@@ -52,7 +52,10 @@ function assert(condition: boolean, label: string, detail = "") {
  * (they should fall through to the general/local-business collateral instead).
  * Anything not in this list must resolve to a real packet, or the test fails.
  */
-const EXPECTED_FALLBACK_LABELS = new Set(["Other", "Unknown", "General / Local Business"]);
+const EXPECTED_FALLBACK_LABELS = new Set(["Other", "Unknown", "General / Local Business",
+  // Industries on the shared list that have no packet of their own.
+  "Professional Services", "Insurance", "Real Estate", "Transportation", "Marketing/Media", "Technology", "Education", "Manufacturing",
+  "Cleaning Services", "Food/Beverage"]);
 
 /**
  * Extract the coarse bucket names classifyVertical() can return, straight from the

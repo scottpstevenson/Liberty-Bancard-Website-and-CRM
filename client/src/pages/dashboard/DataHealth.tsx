@@ -6,6 +6,7 @@ import { formatBusinessDate, formatBusinessDateTime, plural } from "@shared/crm-
 import { CrmDataState, CrmPage, CrmPageHeader } from "@/components/crm/CrmPresentation";
 import { StatusSummary, TechnicalSection, type StatusItem } from "@/components/operator/StatusSummary";
 import { Button } from "@/components/ui/button";
+import { LeadRecordTools } from "@/pages/dashboard/LeadOps/LeadRepairTools";
 import { useAuth } from "@/hooks/use-auth";
 import { useCrmQuery } from "@/hooks/use-crm-query";
 import { useToast } from "@/hooks/use-toast";
@@ -302,6 +303,8 @@ export default function DataHealth() {
           </div>
         )}
       </section>}
+
+      <LeadRecordTools />
 
       {summary && <TechnicalSection title="Technical details" testId="data-health-technical">
         <dl className="space-y-2 text-sm">

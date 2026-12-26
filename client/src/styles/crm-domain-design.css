@@ -30,32 +30,16 @@
 .crm-domain-design [data-testid^="text-deal-owner-"] { overflow-wrap: anywhere; }
 .crm-domain-design [data-testid="contact-compact-header"] { border-bottom: 1px solid hsl(var(--border)); padding-bottom: 16px; }
 .crm-domain-design [data-testid="contact-next-action"] { padding: 10px 12px; border-left: 3px solid hsl(var(--crm-blue)); border-radius: 4px; background: hsl(var(--muted)); }
-.crm-domain-design [data-testid="contact-primary-actions"] { align-content: flex-start; }
-.crm-domain-design .crm-record-area-menu summary { list-style-position: inside; }
-.crm-domain-design .crm-record-area-menu .crm-contact-area-nav { display: flex; flex-wrap: wrap; border: 0; padding: 0; }
-.crm-domain-design .crm-contact-section-nav { padding-block: 4px 12px; }
-.crm-domain-design .crm-contact-section-nav [role="tablist"] { flex-wrap: nowrap; min-width: max-content; background: transparent; }
-.crm-domain-design .crm-contact-section-nav [role="tab"] { flex: none; white-space: nowrap; }
 .crm-domain-design.crm-company-record [data-testid^="company-contact-row-"] { min-height: 48px; align-items: flex-start; gap: 12px; }
 .crm-domain-design.crm-company-record a { overflow-wrap: anywhere; }
 .crm-domain-design.crm-account-workspace .crm-portfolio-table { max-height: 65dvh; scrollbar-gutter: stable; }
 .crm-domain-design.crm-account-workspace .crm-portfolio-table thead { position: sticky; top: 0; z-index: 2; background: hsl(var(--card)); }
 .crm-domain-design.crm-account-workspace .crm-portfolio-table :is(td,th) { padding: 4px 12px; height: 48px; }
 .crm-domain-design.crm-account-workspace .crm-portfolio-table :is(td,th):first-child { position: sticky; left: 0; z-index: 1; min-width: 220px; background: hsl(var(--card)); box-shadow: 1px 0 hsl(var(--border)); }
-@media (max-width: 1100px) {
-  .crm-domain-design [data-testid="contact-compact-header"] > div:first-child { flex-direction: column; }
-  .crm-domain-design [data-testid="contact-primary-actions"] { width: 100%; justify-content: flex-start; }
-}
 @media (max-width: 767px) {
   .crm-domain-design .crm-contact-record-table .crm-record-name { align-items: flex-start; padding-block: 6px; }
   .crm-domain-design .crm-pipeline-mobile-record { width: 100%; }
   .crm-domain-design .crm-pipeline-mobile-record dd { overflow-wrap: anywhere; }
-  .crm-domain-design [data-testid="contact-primary-actions"] { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) 48px; gap: 8px; }
-  .crm-domain-design [data-testid="contact-primary-actions"] > :is(button,[role="button"]) { width: 100%; min-width: 0; padding-inline: 8px; }
-  .crm-domain-design [data-testid="contact-primary-actions"] > button[aria-label="Workflow guides and tour"] { width: 44px; }
-  .crm-domain-design [data-testid="contact-identities"] { gap: 8px; }
-  .crm-domain-design [data-testid="contact-identities"] > span { max-width: 100%; }
-  .crm-domain-design [data-testid="contact-authority-status"] { gap: 8px; }
   .crm-domain-design.crm-company-record [data-testid^="company-contact-row-"] { flex-wrap: wrap; }
 }
 @media (max-height: 540px) {
@@ -63,23 +47,6 @@
   .crm-domain-design.crm-account-workspace .crm-portfolio-table { max-height: none; }
 }
 
-@media (min-width: 1101px) {
-  .crm-domain-design [data-testid="contact-primary-actions"] { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); flex: 0 0 288px; }
-  .crm-domain-design [data-testid="contact-primary-actions"] > :last-child { grid-column: 1 / -1; }
-}
 .crm-domain-design .crm-record-name { text-wrap: pretty; }
 
-@media (max-width: 767px) {
-  .crm-contact-record [data-testid="contact-compact-header"] .crm-contact-area-nav {
-    display: flex;
-    flex-wrap: nowrap;
-    max-width: 100%;
-    overflow-x: auto;
-    scroll-padding-inline: 4px;
-  }
-}
 
-/* Contact actions sit on one line once there is room, so the record itself starts higher on the page. */
-@media (min-width: 1280px) {
-  .crm-domain-design [data-testid="contact-primary-actions"] { display: flex; flex: none; flex-wrap: nowrap; }
-}

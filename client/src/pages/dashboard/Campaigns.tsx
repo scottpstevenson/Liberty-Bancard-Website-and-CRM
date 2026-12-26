@@ -1,3 +1,6 @@
+import { LEAD_SCORES, leadNextStep } from "@/lib/lead-next-step";
+import { contentWorkspaceState } from "@/lib/crm-destination-state";
+import { useSearch } from "wouter";
 import { ApiRequestError, humanErrorMessage, toReadableText } from "@/lib/api-error";
 import { Link as DashboardLink } from "wouter";
 import {RecordChangeActions} from "@/components/crm/RecordChangeActions";
@@ -10,8 +13,8 @@ import { useAuth } from "@/hooks/use-auth";
 import { useMutation } from "@tanstack/react-query";
 import { useCrmQuery } from "@/hooks/use-crm-query";
 import { useCatalogReadiness } from "@/hooks/use-catalog-readiness";
-import { EmailLaneStates, LaneVerdictLine } from "@/components/crm/EmailLaneStates";
-import { campaignLaneStates } from "@/lib/email-lane-states";
+import { EmailLaneStates } from "@/components/crm/EmailLaneStates";
+import { campaignLaneStates, campaignNextStep } from "@/lib/email-lane-states";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useForm } from "react-hook-form";
@@ -1171,6 +1174,11 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
   const wanted = search.trim().toLowerCase();
   const listedCampaigns = wanted ? shownCampaigns.filter((c) => `${c.name} ${c.description ?? ""}`.toLowerCase().includes(wanted)) : shownCampaigns;
 
+  // A link that asks for the content workspace opens it at the top; otherwise it waits below the list.
+  const workspaceAsked = contentWorkspaceState(useSearch()).requested;
+  // Counted only while the package list is loaded; the rows say it themselves when it is not known.
+  const outsidePackage = catalogClassByCampaign ? listedCampaigns.filter(c => ownershipOf(c.id) !== "current").length : 0;
+
   return (
     <div className="space-y-4">
       {!stuckBannerDismissed && (
@@ -1183,17 +1191,13 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
         </div>}
 
         {campaignView === "campaigns" && campaigns && campaigns.length > 0 && (
-          <Input type="search" aria-label="Search campaigns" placeholder="Search campaigns" className="h-11 basis-full text-base sm:max-w-xs sm:flex-1 sm:basis-0 md:h-9 md:text-sm" value={search} onChange={(event) => setSearch(event.target.value)} data-testid="input-search-campaigns" />
+          <Input type="search" aria-label="Search campaigns" placeholder="Search campaigns" className="h-11 min-w-0 flex-1 basis-0 text-base sm:max-w-xs md:h-9 md:text-sm" value={search} onChange={(event) => setSearch(event.target.value)} data-testid="input-search-campaigns" />
         )}
-        <select aria-label="Email campaign view" className="h-11 max-w-full rounded-md border bg-card px-3 text-base md:h-9 md:text-sm"
-          value={campaignView} onChange={event => setCampaignView(event.currentTarget.value)}>
-          <option value="campaigns">Campaign list</option>
-          <option value="readiness">Delivery readiness</option>
-        </select>
-        <div className="[&:has([aria-expanded=true])]:order-last [&:has([aria-expanded=true])]:basis-full sm:ml-auto"><ContentWorkspaceEntrance /></div>
+        {campaignView === "readiness" && <Button variant="outline" className="min-h-11" onClick={() => setCampaignView("campaigns")} data-testid="button-back-campaign-list">Back to campaigns</Button>}
+        {workspaceAsked && <div className="order-last basis-full"><ContentWorkspaceEntrance /></div>}
         <Dialog open={isCreateOpen} onOpenChange={(open) => { if (!open && createDirty) setConfirmDiscard(true); else setIsCreateOpen(open); }}>
           <DialogTrigger asChild>
-            <Button className="gap-2" data-testid="button-create-campaign">
+            <Button className="ml-auto min-h-11 gap-2" data-testid="button-create-campaign">
               <Plus className="w-4 h-4" /> New campaign
             </Button>
           </DialogTrigger>
@@ -1341,9 +1345,9 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
                   name="targetScores"
                   render={() => (
                     <FormItem>
-                      <FormLabel>Lead scores</FormLabel>
+                      <FormLabel>Next step</FormLabel>
                       <div className="flex flex-wrap gap-4">
-                        {["hot", "warm", "cold"].map((score) => (
+                        {LEAD_SCORES.map((score) => (
                           <FormField
                             key={score}
                             control={form.control}
@@ -1364,7 +1368,7 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
                                     data-testid={`checkbox-score-${score}`}
                                   />
                                 </FormControl>
-                                <FormLabel className="font-normal capitalize cursor-pointer">{score}</FormLabel>
+                                <FormLabel className="font-normal cursor-pointer">{leadNextStep(score)}</FormLabel>
                               </FormItem>
                             )}
                           />
@@ -1463,7 +1467,8 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
         </div>
       ) : campaigns && campaigns.length > 0 ? (
         <>
-        {catalogClassByCampaign && (
+        {/* Only worth a row of buttons when there is more than one group to choose between. */}
+        {catalogClassByCampaign && Object.values(ownershipCounts).filter(Boolean).length > 1 && (
           <div className="mb-3 flex flex-wrap items-center gap-2" role="group" aria-label="Campaign ownership" data-testid="campaign-ownership-filter">
             {([["all", `All (${campaigns.length})`], ["current", `Current (${ownershipCounts.current})`], ["historical", `Past (${ownershipCounts.historical})`], ["other", `Other (${ownershipCounts.other})`]] as const).map(([value, label]) => (
               <Button key={value} type="button" size="sm" className="min-h-11" variant={ownershipFilter === value ? "default" : "outline"}
@@ -1472,6 +1477,11 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
               </Button>
             ))}
           </div>
+        )}
+        {outsidePackage > 0 && (
+          <p className="mb-3 text-sm text-muted-foreground" data-testid="text-outside-package">
+            {outsidePackage === listedCampaigns.length ? (outsidePackage === 1 ? "This campaign is" : "These campaigns are") : `${outsidePackage} of these are`} not in the package in use now, so nothing in {outsidePackage === 1 ? "it" : "them"} can send.
+          </p>
         )}
         {listedCampaigns.length === 0 && (
           <p className="text-sm text-muted-foreground" data-testid="text-ownership-empty">{wanted ? "No campaigns match your search." : "No campaigns in this group. Choose All to see the rest."}</p>
@@ -1488,6 +1498,7 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
             });
             const audience = targetList ? `${targetList.name}, ${plural(targetList.totalRecords ?? 0, "record")}`
               : campaign.targetVerticals?.length ? campaign.targetVerticals.map((v) => plainLabel(v)).join(", ") : "Audience not chosen";
+            const nextStep = campaignNextStep({ status: campaign.status, totalSteps: campaign.totalSteps ?? null, hasAudience: Boolean(campaign.targetListId || campaign.targetVerticals?.length) }, lanes);
             return (
               <li key={campaign.id} className="p-3 md:px-4" data-testid={`card-campaign-${campaign.id}`}>
                 <div className="grid items-center gap-x-4 gap-y-2 md:grid-cols-[minmax(0,1fr)_auto_auto]">
@@ -1502,13 +1513,14 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
                       )}
                     </div>
                     <p className="text-sm text-muted-foreground md:truncate" data-testid={targetList ? `text-target-list-${campaign.id}` : `badge-crm-mode-${campaign.id}`}>{audience}{campaign.totalSteps ? `. ${plural(campaign.totalSteps, "step")}` : ""}</p>
-                    <LaneVerdictLine states={lanes} testId={`campaign-lane-verdict-${campaign.id}`} />
+                    {nextStep && <p className="mt-0.5 text-sm font-medium" data-testid={`text-campaign-next-${campaign.id}`}>{nextStep}</p>}
                   </div>
-                  <dl className="grid grid-cols-4 gap-x-4 text-sm">
+                  {campaign.totalSent === 0 ? <p className="text-sm text-muted-foreground" data-testid={`text-total-sent-${campaign.id}`}>Nothing sent yet</p>
+                  : <dl className="grid grid-cols-4 gap-x-4 text-sm">
                     {([["Sent", campaign.totalSent, "sent"], ["Opened", campaign.totalOpened, "opened"], ["Replied", campaign.totalReplied, "replied"], ["Bounced", campaign.totalBounced, "bounced"]] as const).map(([label, value, key]) => (
                       <div key={key}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="font-semibold tabular-nums" data-testid={`text-total-${key}-${campaign.id}`}>{countText(value)}</dd></div>
                     ))}
-                  </dl>
+                  </dl>}
                   <Button variant="outline" size="sm" className="min-h-11 md:min-h-9" aria-expanded={isExpanded} onClick={() => setExpandedId(isExpanded ? null : campaign.id)} data-testid={`button-expand-campaign-${campaign.id}`}>
                     {isExpanded ? "Close" : "Open"}
                   </Button>
@@ -1535,6 +1547,10 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
           </CardContent>
         </Card>
       )}
+      <div className="flex flex-wrap items-start gap-2" data-testid="campaign-more-tools">
+        <Button variant="outline" className="min-h-11" onClick={() => setCampaignView("readiness")} data-testid="button-delivery-readiness">See delivery readiness</Button>
+        {!workspaceAsked && <div className="[&:has([aria-expanded=true])]:basis-full"><ContentWorkspaceEntrance /></div>}
+      </div>
         </>
       )}
     </div>

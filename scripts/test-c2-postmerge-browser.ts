@@ -97,7 +97,7 @@ try {
   await browser.set('[data-testid="input-email"]',h.email("admin"));
   await browser.set('[data-testid="input-password"]',h.password);
   await browser.click('[data-testid="button-login"]');
-  await browser.waitFor(/Dashboard|Today|My day/);
+  await browser.waitFor(/Good (morning|afternoon|evening)|Dashboard|My day/);
   await browser.evaluate("localStorage.setItem('liberty_setup_notice_hidden','true');localStorage.setItem('libertycrm_tour_completed','true');localStorage.setItem('prefer_desktop','true')");
   await browser.navigate("/dashboard/calendar?cal_month=2026-10&cal_date=2026-10-20");
   await until(`!!document.querySelector('[data-testid="button-edit-invalid-date-event_${repairId}"]')`);
@@ -134,7 +134,7 @@ try {
   await new Promise(resolve=>setTimeout(resolve,800));
   await browser.screenshot("contact-pending-population");
   await writeFile(`${directory}/contact-text.txt`,await browser.text());
-  await until("document.querySelector('[data-testid=\"text-pending-tasks\"]')?.textContent==='2'");
+  await until("document.querySelectorAll('[data-testid^=\"contact-open-task-\"]').length===2");
   await browser.screenshot("contact-pending-count-two");
   const pending = scoped.find((task: any) => task.effectiveState === "open");
   assert.ok(pending);
@@ -143,7 +143,7 @@ try {
   });
   assert.equal(complete.status,200,JSON.stringify(complete.body));
   await browser.navigate(`/dashboard/contacts/${contact}?area=overview&section=overview`);
-  await until("document.querySelector('[data-testid=\"text-pending-tasks\"]')?.textContent==='1'");
+  await until("document.querySelectorAll('[data-testid^=\"contact-open-task-\"]').length===1");
   const after = await h.request("admin","GET",`/api/tasks?contactId=${contact}`);
   assert.equal(after.body.filter((task: any)=>task.contactId===contact).filter(isPendingTask).length,1);
   await browser.call("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});

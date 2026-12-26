@@ -3304,6 +3304,27 @@
       "when": 1800400330086,
       "tag": "0476_statement_and_payout_unique_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 472,
+      "version": "7",
+      "when": 1800400330087,
+      "tag": "0477_statement_currency",
+      "breakpoints": true
+    },
+    {
+      "idx": 473,
+      "version": "7",
+      "when": 1800400330088,
+      "tag": "0478_growth_playbook_entries",
+      "breakpoints": true
+    },
+    {
+      "idx": 474,
+      "version": "7",
+      "when": 1800400330089,
+      "tag": "0479_one_partner_record",
+      "breakpoints": true
     }
   ]
 }

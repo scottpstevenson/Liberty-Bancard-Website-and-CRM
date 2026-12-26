@@ -379,6 +379,52 @@ async function convergeSfpCampaignStagingDefaultOff(): Promise<SeedTargetResult>
   });
 }
 
+// One-time copy that belongs to migration 0479. Partners had two type fields. The category staff chose on the old Referral
+// pipeline page moves into partner_type, but only where partner_type still held its default. The first run settles EVERY
+// partner that exists, and the marker stops any later run, so a type chosen afterwards is never changed. A type that staff
+// change before the first run is already settled (see the tracking route), so it is left alone too.
+export const PARTNER_TYPE_COPY_MARKER = "production_seed_partner_type_from_category_v1";
+async function convergePartnerTypeFromCategory(): Promise<SeedTargetResult> {
+  const id = "partner_type_from_category_v1";
+  const tables = ["partners", "system_settings"];
+  return withLock(`seed:${id}`, async (tx) => {
+    await assertColumns(tx, "partners", { partner_type: "text", partner_category: "text", partner_type_before_merge: "text" });
+    await assertColumns(tx, "system_settings", { key: "text", value: "jsonb" });
+    const marker = rows(await tx.execute(sql`SELECT key FROM system_settings WHERE key = ${PARTNER_TYPE_COPY_MARKER} FOR UPDATE`))[0];
+    if (marker) return { id, classification: "historical_backfill", tables, outcome: "already_present", detail: "one-time partner type copy already recorded" };
+
+    // Both fields were chosen and they disagree. The type wins; the record numbers are kept so staff can check them.
+    const conflicts = rows(await tx.execute(sql`
+      SELECT id FROM partners
+       WHERE partner_type_before_merge IS NULL AND COALESCE(partner_type, 'referral') <> 'referral'
+         AND partner_category IN ('agent', 'iso', 'cpa_accountant', 'pos_vendor', 'web_agency', 'local_partner')
+         AND partner_type <> CASE partner_category WHEN 'agent' THEN 'iso_agent' ELSE partner_category END
+       ORDER BY id
+    `)).map((row) => Number(row.id));
+    const settled = rows(await tx.execute(sql`
+      UPDATE partners
+         SET partner_type_before_merge = COALESCE(partner_type, ''),
+             partner_type = CASE
+               WHEN COALESCE(partner_type, 'referral') = 'referral'
+                AND partner_category IN ('agent', 'iso', 'cpa_accountant', 'pos_vendor', 'web_agency', 'local_partner')
+               THEN CASE partner_category WHEN 'agent' THEN 'iso_agent' ELSE partner_category END
+               ELSE partner_type END
+       WHERE partner_type_before_merge IS NULL
+       RETURNING id, partner_type IS DISTINCT FROM NULLIF(partner_type_before_merge, '') AS copied
+    `));
+    const copied = settled.filter((row) => row.copied).length;
+    await tx.execute(sql`
+      INSERT INTO system_settings (key, value, updated_at)
+      VALUES (${PARTNER_TYPE_COPY_MARKER}, ${JSON.stringify({ version: 1, partners: settled.length, copied, conflictingPartnerIds: conflicts })}::jsonb, NOW())
+    `);
+    return {
+      id, classification: "historical_backfill", tables, outcome: copied > 0 ? "backfilled" : "already_present",
+      detail: `copied the chosen category into the type for ${copied} of ${settled.length} partner(s)` +
+        (conflicts.length ? `; kept the type of ${conflicts.length} partner(s) whose category says something else: ${conflicts.join(", ")}` : ""),
+    };
+  });
+}
+
 // Safe repeatable legacy source-lineage completion for rows the migration
 // could not mark because Publish may synchronize schema without replaying its
 // data UPDATE. New staging writes always set source_kind explicitly.
@@ -1273,6 +1319,7 @@ export const SEED_TARGETS: Array<{ id: string; classification: SeedClassificatio
     seedKeys: { columns: ["version"], values: [["1"]] },
   },
   { id: "sfp_campaign_staging_default_off_v1", classification: "historical_backfill", tables: ["sfp_programs", "system_settings"], write: convergeSfpCampaignStagingDefaultOff },
+  { id: "partner_type_from_category_v1", classification: "historical_backfill", tables: ["partners", "system_settings"], write: convergePartnerTypeFromCategory },
   { id: "sfp_staging_source_lineage", classification: "historical_backfill", tables: ["sfp_campaign_staging_intents", "sfp_outreach_eligibility"], write: convergeSfpStagingSourceLineage },
   { id: "commercial_graph_revisions_backfill", classification: "historical_backfill", tables: ["commercial_subject_revisions", "commercial_membership_revisions"], write: convergeCommercialGraphRevisions },
   {
@@ -1369,6 +1416,8 @@ export async function runProductionSeedConvergence(): Promise<SeedConvergenceRep
     console.error("[ProductionSeedConvergence] One or more targets failed:", JSON.stringify(report.results, null, 2));
     throw firstError;
   }
+  const partnerTypes = results.find((r) => r.id === "partner_type_from_category_v1");
+  if (partnerTypes?.detail.startsWith("copied")) console.log(`[ProductionSeedConvergence] Partner types: ${partnerTypes.detail}`);
   console.log(`[ProductionSeedConvergence] All ${results.length} targets converged:`, results.map((r) => `${r.id}=${r.outcome}`).join(", "));
   return report;
 }
