@@ -1,3 +1,4 @@
+import { callOutcomeLabel } from "@shared/call-outcomes";
 // #460 + #1475 — Call Log & Voicemails tab on contact detail
 import { Phone, PhoneMissed, Voicemail } from "lucide-react";
 import { formatBusinessDateTime } from "@shared/crm-format";
@@ -35,7 +36,6 @@ interface VoicemailEvent {
   } | null;
 }
 
-const outcomeText = (outcome: string) => /^left vm$/i.test(outcome) ? "Left voicemail" : /^not now/i.test(outcome) ? "Not now" : words(outcome) ?? outcome;
 function outcomeTone(outcome: string): Tone {
   if (/not a fit|no.?show/i.test(outcome)) return "bad";
   if (/connected|answered/i.test(outcome) && !/no.?answer/i.test(outcome)) return "good";
@@ -100,7 +100,7 @@ export function CallLogsTab({ contactId }: { contactId: number }) {
               <li key={`call-${log.id}`} className="flex gap-3 py-3 text-sm first:pt-0 last:pb-0" data-testid={`call-log-${log.id}`}>
                 <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                 <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2"><p className="font-medium">{log.direction === "inbound" ? "They called us" : "We called them"}</p>{log.outcome && <Chip tone={outcomeTone(log.outcome)}>{outcomeText(log.outcome)}</Chip>}</div>
+                  <div className="flex flex-wrap items-center gap-2"><p className="font-medium">{log.direction === "inbound" ? "They called us" : "We called them"}</p>{log.outcome && <Chip tone={outcomeTone(log.outcome)}>{callOutcomeLabel(log.outcome)}</Chip>}</div>
                   {(log.summary || log.notes) && <p className="max-w-[75ch] whitespace-pre-line break-words">{log.summary || log.notes}</p>}
                   {log.nextSteps && <p className="break-words"><span className="font-medium">Next:</span> {log.nextSteps}</p>}
                   <p className="text-muted-foreground">{formatBusinessDateTime(log.calledAt || log.createdAt)}{log.duration ? `, ${durationText(log.duration)}` : ""}{log.agentEmail ? `, ${nameOf(log.agentEmail)}` : ""}</p>

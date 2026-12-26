@@ -7,6 +7,7 @@ import { eq, and, lte, gte, isNull, isNotNull, or, desc, inArray, sql, asc, getT
 import { authorizeContactAccess } from "../services/crm-object-access";
 import {advanceDealStage,DealStageConflictError,DealStageIllegalTransitionError} from "../services/deal-stage-service";
 import {GoLiveGateError} from "../services/go-live-gate";
+import { moveSuggestion, readHomeQueue } from "../services/home-queue";
 import { z } from "zod";
 import { taskReadPredicate, taskStateSql, readTaskMetrics } from "../services/task-read-authority";
 import { revenuePredicateSql } from "../services/revenue-read-authority";
@@ -54,6 +55,32 @@ function getAuthUser(req: Request, res: Response): AuthUser | null {
 }
 
 export function registerMyDayRoutes(app: Express) {
+  /** What to do next, for Home. A rep sees their own; a manager may ask for the whole team. */
+  app.get("/api/home/queue", isDashboardUser, async (req, res) => {
+    const limit = Number(req.query.limit ?? 25);
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200) return res.status(400).json({ message: "Choose a limit from 1 to 200" });
+    try {
+      res.setHeader("Cache-Control", "private, no-store");
+      return res.json(await readHomeQueue(req.user as AuthUser, { team: req.query.scope === "team", limit }));
+    } catch (err) {
+      console.error("home queue error:", err);
+      return res.status(500).json({ message: "Your list could not be loaded. Try again." });
+    }
+  });
+
+  app.post("/api/home/suggestions/:contactId/later", isDashboardUser, async (req, res) => {
+    const contactId = Number(req.params.contactId);
+    if (!Number.isSafeInteger(contactId) || contactId < 1) return res.status(400).json({ message: "Choose a contact" });
+    try {
+      if (!await authorizeContactAccess(req, res, contactId)) return;
+      const dueAt = await moveSuggestion(contactId);
+      return dueAt ? res.json({ contactId, dueAt }) : res.status(409).json({ message: "This suggestion is no longer open. Reload the list." });
+    } catch (err) {
+      console.error("home suggestion error:", err);
+      return res.status(500).json({ message: "The suggestion was not moved. Try again." });
+    }
+  });
+
   app.get("/api/my-day", isDashboardUser, async (req, res) => {
     try {
       const user = getAuthUser(req, res);
@@ -175,9 +202,10 @@ export function registerMyDayRoutes(app: Express) {
       const metrics = await readTaskMetrics(taskScope);
       const readable = user.role === "agent" ? (await readTaskMetrics({...taskScope, assignedToActor:false})).rows[0].total : metrics.rows[0].total;
 
-      const openDeals = myDeals.filter(
-        (d) => d.stage !== "Closed Won" && d.stage !== "Closed Lost"
-      );
+      // Sales deals only, the same deals the Pipeline shows. Onboarding is counted on its own.
+      const stillOpen = myDeals.filter((d) => d.stage !== "Closed Won" && d.stage !== "Closed Lost" && !d.archivedAt);
+      const openDeals = stillOpen.filter((d) => d.pipeline !== "onboarding");
+      const onboardingCount = stillOpen.length - openDeals.length;
 
       const closedWonThisMonth = myDeals.filter((d) => {
         if (d.stage !== "Closed Won" || !d.closedAt) return false;
@@ -275,6 +303,7 @@ export function registerMyDayRoutes(app: Express) {
         contacts: contactsForDeals,
         dealsByStage,
         openDeals,
+        onboardingCount,
         quota: quotaWithActuals,
         closedWonThisMonth: closedWonThisMonth.length,
         tasksToday: myTasks.map(task=>({...task,

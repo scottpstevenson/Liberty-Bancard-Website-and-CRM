@@ -7,7 +7,7 @@ import { CALL_RESULTS, SPOKE_RESULTS, isSpoke } from "@shared/call-outcomes";
 import { BUSINESS_TIMEZONE, businessInputToInstant, businessZoneAbbreviation } from "@shared/business-time";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { humanErrorMessage } from "@/lib/api-error";
-import { followUpAt } from "@/lib/follow-up-at";
+import { followUpAt } from "@shared/follow-up-at";
 import { invalidateWorkFacts } from "@/hooks/use-work-commands";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";

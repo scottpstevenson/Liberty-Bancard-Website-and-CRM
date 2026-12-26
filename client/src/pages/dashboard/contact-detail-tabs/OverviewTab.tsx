@@ -13,7 +13,7 @@ import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
 import { type StepRef, useNextSteps } from "@/hooks/use-next-steps";
-import { moveLaterLabel } from "@/lib/follow-up-at";
+import { moveLaterLabel } from "@shared/follow-up-at";
 import { humanErrorMessage } from "@/lib/api-error";
 import { consentState } from "@/lib/contact-header-presentation";
 import { contactReach, reachReasons, optOutSource } from "@shared/contact-reach";

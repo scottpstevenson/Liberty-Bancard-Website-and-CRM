@@ -507,6 +507,9 @@ export default function MobilePipeline() {
   // Every deal is shown somewhere: a stage outside the usual list still gets its own section.
   const stages = [...SALES_STAGES, ...new Set(filteredDeals.map((d) => d.stage).filter((stage) => !(SALES_STAGES as readonly string[]).includes(stage)))];
   const sections = stages.map((stage) => ({ stage, deals: filteredDeals.filter((d) => d.stage === stage) })).filter((section) => section.deals.length);
+  // The same count as Home: open sales deals. Won and lost deals stay listed below, and are counted apart.
+  const openDeals = salesDeals.filter((deal) => !["Closed Won", "Closed Lost"].includes(deal.stage)), closedDeals = salesDeals.length - openDeals.length;
+  const openLabel = `${plural(openDeals.length, "open deal")}${closedDeals ? `, ${closedDeals} closed` : ""}`;
   const narrowed = myDealsOnly || !!searchQuery.trim();
 
   // Only admin/manager/agent can create deals
@@ -518,7 +521,7 @@ export default function MobilePipeline() {
         <div className="flex min-h-11 items-center gap-2 pr-14">
           <h1 className="text-xl font-bold">Pipeline</h1>
           <span className="flex-1 text-sm text-muted-foreground" data-testid="text-deal-count">
-            {deals === null ? "" : narrowed ? `${filteredDeals.length} of ${plural(salesDeals.length, "deal")}` : dealVolumeTotals(salesDeals).label}
+            {deals === null ? "" : narrowed ? `${filteredDeals.length} of ${plural(salesDeals.length, "deal")}` : openLabel}
           </span>
         </div>
         <div className="mt-2 flex gap-2">

@@ -107,7 +107,6 @@ const headingSources: Record<string, { file: string; text: string }> = {
   "/dashboard/intake": { file: "IntakeCenter", text: "Submissions" },
   "/dashboard": { file: "Overview", text: "Home" },
   "/dashboard/my-day": { file: "SalesRepHome", text: "My day" },
-  "/dashboard/nba": { file: "NbaPriorityPage", text: "Next best action" },
   "/dashboard/contacts": { file: "Contacts", text: "Contacts" },
   "/dashboard/pipeline": { file: "Pipeline", text: "Sales pipeline" },
   "/dashboard/comms-hub": { file: "CommsHub", text: "Inbox" },

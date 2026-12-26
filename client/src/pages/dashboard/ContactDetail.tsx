@@ -1013,6 +1013,8 @@ function ContactDetailRecord() {
   const [taskSaveError,setTaskSaveError]=useState<string|null>(null);
 
   const [emailComposerOpen, setEmailComposerOpen] = useState(false);
+  // "Email" on Home opens this record with the message ready to write, once.
+  const emailAsked = new URLSearchParams(search).get("compose") === "email";
   const [logCallOpen, setLogCallOpen] = useState(false); // #1475
   const [nextStepsOpen, setNextStepsOpen] = useState(false);
   const emailActionButtonRef = useRef<HTMLButtonElement>(null);
@@ -1040,6 +1042,13 @@ function ContactDetailRecord() {
     refetchOnWindowFocus: true,
   });
   const detailAuthorized = Boolean(data?.contact && !data.contact.archivedAt && !error);
+  const mayEmail = detailAuthorized && !!data?.contact?.email && !data.contact.doNotContact;
+  useEffect(() => {
+    if (!emailAsked || !mayEmail) return;
+    setEmailComposerOpen(true);
+    const params = new URLSearchParams(search); params.delete("compose");
+    setLocation(`${recordPath}${params.size ? `?${params}` : ""}`, { replace: true });
+  }, [emailAsked, mayEmail, search, recordPath, setLocation]);
   // Contact core retained across section reads. Keyed by actor scope + entity, so another actor or contact never reuses it.
   const recordReview=useRecoveryReview("contact",()=>void refetch());
   const {data:owner}=useQuery<{name:string|null}>({queryKey:["/api/contacts",contactId,"owner"],queryFn:async({signal})=>(await apiRequest("GET",`/api/contacts/${contactId}/owner`,undefined,undefined,signal)).json(),enabled:!!data?.contact?.assignedTo});

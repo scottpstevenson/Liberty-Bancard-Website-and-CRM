@@ -26,7 +26,7 @@ const claims=text.split("\n").filter(line=>/^\| (CRM3-\d+|REF-\d+) \|/.test(line
 assert.equal(claims.length,30);
 const roots=["Overview","MyDay","Contacts","ContactsAndLeads","ContactDetail","CompanyDetail","Pipeline","CommsHub",
   "Tasks","TasksAppointments","Calendar","Notifications","CallOutcome","ReviewComplete","AiChat","BinLookup",
-  "StageRules","NbaPriorityPage","MobileHome","MobileTasks","MobileInbox","MobileContacts","MobileContactDetail","MobilePipeline"];
+  "StageRules","MobileHome","MobileTasks","MobileInbox","MobileContacts","MobileContactDetail","MobilePipeline"];
 const sourceFiles:string[]=[];
 function walk(directory:string){
   for(const entry of fs.readdirSync(directory,{withFileTypes:true})){

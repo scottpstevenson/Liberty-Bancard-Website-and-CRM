@@ -4,8 +4,6 @@
  * Every row is one question with its own source, window and destination. A read that is loading, failed, or not configured is
  * stated as such; it is never rendered as zero, because zero on Today reads as "nothing to do".
  */
-import { inboxSummary } from "./mobile-more-summary";
-import type { InboxSourcePage } from "./inbox-source";
 import { buildAppointmentWindowHref, buildInboxWorkspaceHref, buildIntakeCohortHref, todayDestinations } from "./crm-destination-state";
 import { summarizeUnassigned } from "./unassigned-work";
 
@@ -40,18 +38,15 @@ export function cockpitPermissions(role: string | null | undefined) {
 
 type Read<T> = { isLoading: boolean; isError: boolean; data: T | undefined };
 
-export function unreadRow(read: Read<InboxSourcePage>): CockpitRow {
-  const base = { key: "unread" as const, label: "Unread conversations", href: COCKPIT_DESTINATIONS.inbox, cta: "Open Inbox" };
-  const summary = inboxSummary(read);
-  if (summary.tone === "loading") return { ...base, value: null, qualifier: null, state: "loading", note: null, tone: "normal" };
-  if (summary.tone === "unavailable") return { ...base, value: null, qualifier: null, state: "unavailable", note: "The inbox could not be read. This is not an all-clear.", tone: "normal" };
-  const count = read.data?.items.length ?? 0;
-  if (summary.tone === "unread") {
-    return { ...base, value: count, qualifier: summary.complete ? null : "or more", state: summary.complete ? "ready" : "partial",
-      note: summary.complete ? null : "The list may be incomplete; open Inbox for the full set.", tone: "alert" };
+/** The same count as the badge on Inbox: every unread message this person can see. */
+export function unreadRow(read: Read<{ count: number }>): CockpitRow {
+  const base = { key: "unread" as const, label: "Unread messages", href: COCKPIT_DESTINATIONS.inbox, cta: "Open Inbox" };
+  if (read.isLoading) return { ...base, value: null, qualifier: null, state: "loading", note: null, tone: "normal" };
+  const value = read.data?.count;
+  if (read.isError || typeof value !== "number" || !Number.isFinite(value)) {
+    return { ...base, value: null, qualifier: null, state: "unavailable", note: "The inbox could not be read. This is not an all-clear.", tone: "normal" };
   }
-  if (summary.tone === "none") return { ...base, value: 0, qualifier: null, state: "ready", note: null, tone: "normal" };
-  return { ...base, value: null, qualifier: null, state: "partial", note: summary.label, tone: "normal" };
+  return { ...base, value, qualifier: null, state: "ready", note: null, tone: value > 0 ? "alert" : "normal" };
 }
 
 export type IntakeSummaryRead = { needsReview: number | null; received?: number | null; windowDays?: number | null };

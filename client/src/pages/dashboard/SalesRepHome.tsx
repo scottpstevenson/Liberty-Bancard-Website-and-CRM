@@ -1,11 +1,9 @@
-import { recordedEmail } from "@/lib/record-text";
 import { useState, useEffect } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
 import QRCode from "qrcode";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { BUSINESS_TIMEZONE, BUSINESS_TIMEZONE_QUERY, formatBusinessDateTime } from "@shared/business-time";
-import { buildTaskCohortHref, taskSelectionHref } from "@/lib/crm-destination-state";
 import { useAuth } from "@/hooks/use-auth";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -18,25 +16,16 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { Link } from "wouter";
-import {
-  Phone, Mail, User, Clock, TrendingUp, Target, CheckCircle2, AlertTriangle,
-  Loader2, CalendarDays, PhoneCall, Link2, Copy, ChevronRight, Star,
-  BookOpen, LayoutDashboard, Users, ClipboardList, Calendar, FileText,
-  ChevronDown, ExternalLink, XCircle, Activity, MessageSquare, Voicemail, Video,
-  Trophy, TrendingDown, Minus, Crown, Medal, Award, Smartphone, QrCode, Calculator,
-} from "lucide-react";
-import { mayDiscard } from "@/lib/discard-changes";
+import { Phone, Mail, Clock, TrendingUp, Target, CheckCircle2, AlertTriangle, CalendarDays, PhoneCall, Link2, Copy, ChevronRight, BookOpen, LayoutDashboard, Users, ClipboardList, Calendar, FileText, ChevronDown, ExternalLink, Activity, MessageSquare, Voicemail, Video, Trophy, TrendingDown, Minus, Crown, Medal, Award, Smartphone, QrCode, Calculator } from "lucide-react";
+import { callOutcomeLabel } from "@shared/call-outcomes";
 import { plainLabel } from "@/lib/plain-label";
 import { humanErrorMessage } from "@/lib/api-error";
-import { taskDueText, taskPriorityLabel } from "@/lib/task-presentation";
-import { formatMoney, formatPhone, plural } from "@shared/crm-format";
+import { formatMoney, plural } from "@shared/crm-format";
 import { winRateDisplay } from "@shared/win-rate";
 import { SALES_STAGES } from "@shared/schema";
-import { trackPhoneCallClick } from "@/lib/analytics";
-import { CrmPage, CrmPageHeader, ScopedMetricStrip } from "@/components/crm/CrmPresentation";
-import { TodayWorkQueue } from "@/components/dashboard/TodayWorkQueue";
-import { stopped } from "@/components/crm/ReachLinks";
-import { useOutboundPauseObservation } from "@/hooks/use-outbound-pause-observation";
+import { CrmPage, CrmPageHeader } from "@/components/crm/CrmPresentation";
+import { DayCounts, WhatToDoNext } from "@/components/dashboard/WhatToDoNext";
+import { useUnreadCount } from "@/hooks/use-unread-count";
 
 interface Appointment {
   id: string;
@@ -413,6 +402,7 @@ interface MyDayData {
     nextFollowUp: string | null; // #518
   }>>;
   openDeals: any[];
+  onboardingCount?: number;
   quota: {
     period: string;
     targetDeals: number;
@@ -482,80 +472,6 @@ async function copyLink(url: string, toast: Toast, description: string) {
   }
 }
 
-function LogActivityDialog({
-  contactId,
-  contactName,
-  open,
-  onClose,
-}: {
-  contactId: number;
-  contactName: string;
-  open: boolean;
-  onClose: () => void;
-}) {
-  const { toast } = useToast();
-  const [type, setType] = useState("call");
-  const [notes, setNotes] = useState("");
-
-  const logMutation = useMutation({
-    mutationFn: () => apiRequest("POST", "/api/my-day/log-activity", { contactId, type, notes }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/my-day"] });
-      toast({ title: "Activity logged" });
-      onClose();
-      setNotes("");
-    },
-    onError: (err: Error) => toast({ title: "The activity was not logged", description: humanErrorMessage(err, "Your note is still here. Try again."), variant: "destructive" }),
-  });
-  const requestClose = () => { if (!logMutation.isPending && mayDiscard(!!notes.trim())) onClose(); };
-
-  return (
-    <Dialog open={open} onOpenChange={(next) => { if (!next) requestClose(); }}>
-      <DialogContent data-testid="dialog-log-activity">
-        <DialogHeader>
-          <DialogTitle>Log activity with {contactName}</DialogTitle>
-          <DialogDescription>Adds to their history and updates when you last spoke. Nothing is sent to them.</DialogDescription>
-        </DialogHeader>
-        <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); if (!logMutation.isPending) logMutation.mutate(); }}>
-          <div className="space-y-2">
-            <Label htmlFor="log-activity-type">What did you do?</Label>
-            <Select value={type} onValueChange={setType}>
-              <SelectTrigger id="log-activity-type" data-testid="select-activity-type">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="call">Phone call</SelectItem>
-                <SelectItem value="email">Email</SelectItem>
-                <SelectItem value="sms">Text message</SelectItem>
-                <SelectItem value="meeting">Meeting</SelectItem>
-                <SelectItem value="voicemail">Voicemail</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="log-activity-notes">Notes (optional)</Label>
-            <Input
-              id="log-activity-notes"
-              value={notes}
-              maxLength={1000}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="What happened?"
-              data-testid="input-activity-notes"
-            />
-          </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" disabled={logMutation.isPending} onClick={requestClose} data-testid="button-cancel-log">Cancel</Button>
-            <Button type="submit" disabled={logMutation.isPending} data-testid="button-submit-log">
-              {logMutation.isPending ? "Saving…" : "Log activity"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-/** Moves a deal the same way the Pipeline does: only to a stage the server allows. Winning or losing asks for a reason, so that happens on the deal. */
 function MoveStageDialog({ deal, title, onClose }: { deal: { id: number; stage: string }; title: string; onClose: () => void }) {
   const { toast } = useToast();
   const [stage, setStage] = useState("");
@@ -770,13 +686,12 @@ function MobileAppCard() {
   );
 }
 
+const businessDay = (at: Date) => at.toLocaleDateString("en-CA", { timeZone: BUSINESS_TIMEZONE });
+
 export default function SalesRepHome() {
-  const outbound=useOutboundPauseObservation();
   const { user } = useAuth();
   const { toast } = useToast();
-  const [logActivityContact, setLogActivityContact] = useState<{ id: number; name: string } | null>(null);
   const [moveStageDeal, setMoveStageDeal] = useState<DayDeal | null>(null);
-  const [shownContacts, setShownContacts] = useState(8);
   const [onePagerOpen, setOnePagerOpen] = useState(false);
 
   // "Today" is the business day, requested explicitly rather than inherited from a server default.
@@ -787,6 +702,9 @@ export default function SalesRepHome() {
   });
 
   // #598 — Deals closing this month
+  const unread = useUnreadCount();
+  const { data: calendar } = useQuery<AppointmentResponse>({ queryKey: ["/api/appointments"], queryFn: async ({ signal }) => (await apiRequest("GET", "/api/appointments", undefined, undefined, signal)).json(), refetchInterval: 5 * 60_000 });
+  const eventsToday = calendar?.configured ? calendar.appointments.filter(item => item.startTime && !item.noShow && businessDay(new Date(item.startTime)) === businessDay(new Date())).length : null;
   const { data: closingThisMonth } = useQuery<{ count: number; deals: any[] }>({
     queryKey: ["/api/analytics/deals-closing-this-month"],
     staleTime: 5 * 60 * 1000,
@@ -847,14 +765,10 @@ export default function SalesRepHome() {
     (s) => s !== "Closed Won" && s !== "Closed Lost" && (dealsByStage[s]?.length ?? 0) > 0
   );
 
-  const overdueTasks = tasksToday.filter(
-    (t) => t.dueDate && new Date(t.dueDate) < new Date() && t.status !== "completed"
-  );
-
+  const openDeals = data?.openDeals?.length ?? 0;
   const quotaDealsPercent = quota && quota.targetDeals > 0
     ? Math.min(Math.round((quota.actualDeals / quota.targetDeals) * 100), 100)
     : null;
-
   const quotaRevenueTarget = parseFloat(quota?.targetRevenue ?? "0");
   const quotaRevenueActual = parseFloat(quota?.actualRevenue ?? "0");
   const quotaRevenuePercent = quotaRevenueTarget > 0
@@ -869,11 +783,11 @@ export default function SalesRepHome() {
         description={`${new Date().getHours() < 12 ? "Good morning" : new Date().getHours() < 18 ? "Good afternoon" : "Good evening"}, ${user?.firstName || "there"} · ${today}`}
         secondaryActions={
           <>
-            <Button variant="outline" size="sm" onClick={() => setOnePagerOpen(true)} data-testid="button-generate-link">
+            <Button variant="outline" size="sm" className="hidden sm:inline-flex" onClick={() => setOnePagerOpen(true)} data-testid="button-generate-link">
               <Link2 className="w-4 h-4 mr-2" />
               Share one-pager
             </Button>
-            <Button variant="outline" size="sm" className="min-h-11" asChild>
+            <Button variant="outline" size="sm" className="hidden min-h-11 sm:inline-flex" asChild>
               <Link href="/assets" data-testid="link-collateral">
                 <BookOpen className="w-4 h-4 mr-2" />
                 Collateral
@@ -884,46 +798,8 @@ export default function SalesRepHome() {
       /></div>
 
       {/* Quick Stats */}
-      <ScopedMetricStrip className="md:grid-cols-4 xl:grid-cols-4" scopeId="owned-my-day" sourceLabel="Only your own records are counted.">
-        <Card data-testid="stat-contacts-today">
-          <CardContent className="pt-4 pb-3">
-            <div className="flex items-center gap-2 text-muted-foreground text-xs mb-1">
-              <Users className="w-3.5 h-3.5" />
-              My contacts
-            </div>
-            <div className="text-2xl font-bold" data-testid="text-contacts-count">{totalAssignedContacts}</div>
-          </CardContent>
-        </Card>
-        <Card data-testid="stat-open-deals">
-          <CardContent className="pt-4 pb-3">
-            <div className="flex items-center gap-2 text-muted-foreground text-xs mb-1">
-              <TrendingUp className="w-3.5 h-3.5" />
-              Open deals
-            </div>
-            <div className="text-2xl font-bold" data-testid="text-open-deals-count">
-              {Object.values(dealsByStage).flat().length}
-            </div>
-            {Object.values(dealsByStage).flat().some(deal => deal.pipeline === "onboarding") && <p className="text-xs text-muted-foreground">
-              {Object.values(dealsByStage).flat().filter(deal => deal.pipeline === "onboarding").length} in onboarding
-            </p>}
-          </CardContent>
-        </Card>
-        <Card data-testid="stat-tasks-due">
-          <CardContent className="pt-4 pb-3">
-            <div className="text-xs text-muted-foreground">Tasks due</div>
-            <div className="text-2xl font-semibold tabular-nums" data-testid="text-tasks-count">{data?.taskQueue?.total ?? "—"}</div>
-            <p className="text-xs text-muted-foreground">
-              {(data?.taskQueue?.total ?? 0) > tasksToday.length ? `${overdueTasks.length} of the first ${tasksToday.length} are overdue` : `${overdueTasks.length} overdue`}
-            </p>
-          </CardContent>
-        </Card>
-        <Card data-testid="stat-closed-won">
-          <CardContent className="pt-4 pb-3">
-            <div className="text-xs text-muted-foreground">Won this month</div>
-            <div className="text-2xl font-semibold tabular-nums" data-testid="text-closed-won-count">{closedWonThisMonth}</div>
-          </CardContent>
-        </Card>
-      </ScopedMetricStrip>
+      <DayCounts unread={unread.data} eventsToday={eventsToday} />
+      <WhatToDoNext />
       {/* #1445 — Save Cases priority card: open retention cases assigned to this rep */}
       {openSaveCases.length > 0 && (
         <Card className="border-red-200 dark:border-red-800 bg-red-50/30 dark:bg-red-950/10" data-testid="card-save-cases">
@@ -980,181 +856,6 @@ export default function SalesRepHome() {
       <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
 
         <div className="min-w-0 space-y-4 xl:col-span-2">
-          {/* Tasks Due Today */}
-          <Card data-testid="card-tasks-today">
-            <CardHeader className="pb-3">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-base flex items-center gap-2">
-                  <ClipboardList className="w-4 h-4 text-primary" />
-                  Tasks due
-                </CardTitle>
-                <Button variant="ghost" size="sm" asChild data-testid="link-all-tasks">
-                  <Link href="/dashboard/tasks">
-                    All tasks <ChevronRight className="w-3 h-3 ml-1" />
-                  </Link>
-                </Button>
-              </div>
-            </CardHeader>
-            <CardContent className="p-0">
-              {tasksToday.length === 0 ? (
-                <div className="px-4 py-6 text-center text-sm text-muted-foreground" data-testid="text-no-tasks">
-                  Nothing is due today or overdue.
-                </div>
-              ) : (
-                <div className="divide-y" data-testid="tasks-list">
-                  {tasksToday.slice(0, 8).map((task) => {
-                    const isOverdue = task.dueDate && new Date(task.dueDate) < new Date() && task.status !== "completed";
-                    return (
-                      <div
-                        key={task.id}
-                        className="px-4 py-2.5 flex items-start gap-2"
-                        data-testid={`task-row-${task.id}`}
-                      >
-                        <div className="flex-1 min-w-0">
-                          <Link href={taskSelectionHref(task.id)} className="flex min-h-11 items-center break-words text-sm font-medium hover:underline lg:min-h-0" data-testid={`text-task-title-${task.id}`}
-                            title={task.title}>
-                            {task.title}
-                          </Link>
-                          {task.dueDate && (
-                            <div className={`text-xs mt-0.5 ${isOverdue ? "text-destructive" : "text-muted-foreground"}`} data-testid={`text-task-due-${task.id}`}>
-                              {(({ when, late }) => late ? `${late}, due ${when}` : `Due ${when}`)(taskDueText(task.dueDate, !!isOverdue))}
-                              {["high", "urgent"].includes(task.priority ?? "") && ` · ${taskPriorityLabel(task.priority)} priority`}
-                            </div>
-                          )}
-                        </div>
-                        {task.status === "completed" && (
-                          <CheckCircle2 className="w-4 h-4 text-green-600 shrink-0" />
-                        )}
-                      </div>
-                    );
-                  })}
-                  {(data?.taskQueue?.total ?? tasksToday.length) > 8 && (
-                    <Link href={buildTaskCohortHref("/dashboard/tasks-appointments", { status: "open", due: "all", owner: "mine" })} className="flex min-h-11 items-center px-4 text-sm font-medium text-primary underline underline-offset-4">
-                      See all {data?.taskQueue?.total ?? tasksToday.length} tasks due
-                    </Link>
-                  )}
-                </div>
-              )}
-              {(data?.taskQueue?.othersTotal ?? 0) > 0 && (
-                <Link href={buildTaskCohortHref("/dashboard/tasks-appointments", { status: "open", due: "all" })} className="flex min-h-11 items-center border-t px-4 text-sm text-muted-foreground underline underline-offset-4" data-testid="link-others-tasks">
-                  {plural(data!.taskQueue!.othersTotal!, "more task")} due on your contacts, not assigned to you
-                </Link>
-              )}
-            </CardContent>
-          </Card>
-
-
-          {/* Contacts to call */}
-          <Card data-testid="card-contacts-today">
-            <CardHeader className="pb-3">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-base flex items-center gap-2">
-                  <Phone className="w-4 h-4 text-primary" />
-                  Contacts to call
-                </CardTitle>
-                <Button variant="ghost" size="sm" asChild data-testid="link-all-contacts">
-                  <Link href="/dashboard/contacts">
-                    All contacts <ChevronRight className="w-3 h-3 ml-1" />
-                  </Link>
-                </Button>
-              </div>
-            </CardHeader>
-            <CardContent className="p-0">
-              {contacts.length === 0 ? (
-                <div className="px-6 py-8 text-center text-sm text-muted-foreground" data-testid="text-no-contacts">
-                  No contacts are assigned to you yet. Your manager assigns them.
-                </div>
-              ) : (
-                <div className="divide-y" data-testid="contacts-list">
-                  {contacts.slice(0, shownContacts).map((contact) => (
-                    <div
-                      key={contact.id}
-                      className="px-4 py-3 hover:bg-muted/30 transition-colors"
-                      data-testid={`contact-row-${contact.id}`}
-                    >
-                      <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-medium text-sm" data-testid={`text-contact-name-${contact.id}`}>
-                              {contact.firstName} {contact.lastName}
-                            </span>
-                            {contact.dealStage && (
-                              <Badge
-                                variant="outline"
-                                className="text-xs"
-                                data-testid={`badge-contact-stage-${contact.id}`}
-                              >
-                                {contact.dealStage}
-                              </Badge>
-                            )}
-                          </div>
-                          {contact.companyName && (
-                            <div className="text-xs text-muted-foreground mt-0.5" data-testid={`text-contact-company-${contact.id}`}>
-                              {contact.companyName}
-                            </div>
-                          )}
-                          <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground flex-wrap">
-                            <a
-                              href={stopped(contact, outbound).call.blocked ? undefined : `tel:${contact.phone}`}
-                              aria-disabled={stopped(contact, outbound).call.blocked}
-                              title={stopped(contact, outbound).call.reason}
-                              className="flex items-center gap-1 max-sm:min-h-11 max-sm:text-sm hover:text-primary"
-                              data-testid={`link-call-${contact.id}`}
-                              onClick={event=>{if(stopped(contact, outbound).call.blocked){event.preventDefault();return;}trackPhoneCallClick({ contactId: contact.id, sourcePage: "/dashboard/sales-rep" });}}
-                            >
-                              <Phone className="w-3 h-3" />
-                              {formatPhone(contact.phone)}
-                            </a>
-                            <span className="flex items-center gap-1">
-                              <Clock className="w-3 h-3" />
-                              {contact.lastContactedAt ? `Last contact ${formatRelative(contact.lastContactedAt).toLowerCase()}` : "Not contacted yet"}
-                            </span>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1.5 flex-shrink-0">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="h-7 text-xs px-2"
-                            onClick={() => setLogActivityContact({ id: contact.id, name: `${contact.firstName} ${contact.lastName}` })}
-                            data-testid={`button-log-activity-${contact.id}`}
-                          >
-                            <PhoneCall className="w-3 h-3 mr-1" />
-                            Log
-                            <span className="sr-only"> activity with {contact.firstName} {contact.lastName}</span>
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="h-7 text-xs px-2"
-                            asChild
-                          >
-                            <Link href={`/dashboard/contacts/${contact.id}`} data-testid={`link-view-contact-${contact.id}`}>
-                              <User className="w-3 h-3 mr-1" />
-                              View
-                              <span className="sr-only"> {contact.firstName} {contact.lastName}</span>
-                            </Link>
-                          </Button>
-                          {recordedEmail(contact.email) && <a href={stopped(contact, outbound).email.blocked ? undefined : `mailto:${contact.email}`} aria-disabled={stopped(contact, outbound).email.blocked} title={stopped(contact, outbound).email.reason} data-testid={`link-email-${contact.id}`}
-                            aria-label={`Email ${contact.firstName} ${contact.lastName}`}
-                            className={`inline-flex h-11 w-11 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${stopped(contact, outbound).email.blocked ? "cursor-not-allowed opacity-50" : "hover:bg-muted"}`}>
-                            <Mail className="h-4 w-4" aria-hidden="true" />
-                          </a>}
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                  {contacts.length > shownContacts && (
-                    <Button variant="ghost" className="min-h-11 w-full rounded-none" onClick={() => setShownContacts(contacts.length)} data-testid="button-more-contacts">
-                      Show {contacts.length - shownContacts} more
-                    </Button>
-                  )}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          {/* My Pipeline Strip */}
           <Card data-testid="card-pipeline">
             <CardHeader className="pb-3">
               <div className="flex items-center justify-between">
@@ -1241,47 +942,10 @@ export default function SalesRepHome() {
             </CardContent>
           </Card>
           {/* #518 — Upcoming Deal Follow-ups (inside left column) */}
-          {(() => {
-          const now = Date.now();
-          const weekAhead = now + 7 * 24 * 60 * 60 * 1000;
-          const upcoming = Object.values(dealsByStage).flat().filter(d => {
-            if (!d.nextFollowUp) return false;
-            const t = new Date(d.nextFollowUp).getTime();
-            return t <= weekAhead;
-          }).sort((a, b) => new Date(a.nextFollowUp!).getTime() - new Date(b.nextFollowUp!).getTime());
-          if (upcoming.length === 0) return null;
-          return (
-            <Card data-testid="card-upcoming-follow-ups">
-              <CardHeader className="pb-3">
-                <CardTitle className="text-base flex items-center gap-2">
-                  <CalendarDays className="w-4 h-4 text-amber-500" />
-                  Deal follow-ups
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2">
-                {upcoming.slice(0, 5).map(deal => {
-                  const at = taskDueText(deal.nextFollowUp, new Date(deal.nextFollowUp!).getTime() < now);
-                  return (
-                    <div key={deal.id} className="flex items-center justify-between text-sm border rounded-md px-3 py-2" data-testid={`follow-up-${deal.id}`}>
-                      <div>
-                        <Link href={`/dashboard/pipeline?id=${deal.id}`} className="inline-flex min-h-11 items-center font-medium hover:underline lg:min-h-0">{dealTitle(deal)}</Link>
-                        <div className="text-xs text-muted-foreground">{deal.stage}</div>
-                      </div>
-                      <div className={`shrink-0 pl-3 text-right text-xs font-medium ${at.late ? "text-destructive" : "text-muted-foreground"}`}>
-                        {at.late ?? at.when}
-                      </div>
-                    </div>
-                  );
-                })}
-              </CardContent>
-            </Card>
-          );
-          })()}
         </div>
 
         {/* Right Column */}
         <div className="min-w-0 space-y-4">
-      <TodayWorkQueue role={user?.role} />
         {/* #972 — At-risk deals: no follow-up set + no activity for 10+ days */}
         {(() => {
           const atRisk = Object.values(dealsByStage).flat().filter((d: any) => {
@@ -1399,7 +1063,7 @@ export default function SalesRepHome() {
                       ? `${entry.contactFirstName} ${entry.contactLastName ?? ""}`.trim()
                       : entry.contactCompanyName ?? "Name not recorded";
                     const activityType = entry.outcome ?? "activity";
-                    const typeLabel = plainLabel(activityType);
+                    const known = callOutcomeLabel(entry.outcome), typeLabel = known && known !== entry.outcome ? known : plainLabel(activityType);
                     const icon = activityType === "call" ? Phone
                       : activityType === "email" ? Mail
                       : activityType === "sms" ? MessageSquare
@@ -1443,9 +1107,11 @@ export default function SalesRepHome() {
             </CardContent>
           </Card>
 
-      <details className="group rounded-xl border bg-card px-4">
-        <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold">More numbers<ChevronDown className="ml-auto h-4 w-4 shrink-0 text-muted-foreground group-open:rotate-180" aria-hidden="true" /></summary>
+      <details open className="group rounded-xl border bg-card px-4">
+        <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold">My numbers<ChevronDown className="ml-auto h-4 w-4 shrink-0 text-muted-foreground group-open:rotate-180" aria-hidden="true" /></summary>
         <div className="grid gap-3 pb-4 sm:grid-cols-2">
+        {([["Open sales deals", openDeals, "text-open-deals-count"], ["In onboarding", data?.onboardingCount ?? 0, "text-onboarding-count"], ["Won this month", closedWonThisMonth, "text-closed-won-count"], ["My contacts", totalAssignedContacts, "text-contacts-count"]] as const).map(([label, value, testId]) =>
+          <div key={testId}><div className="mb-1 text-xs text-muted-foreground">{label}</div><div className="text-2xl font-semibold tabular-nums" data-testid={testId}>{value}</div></div>)}
         {(() => {
           // closedDealsHistory is pre-sorted by close date desc by the server
           let streak = 0;
@@ -1569,6 +1235,7 @@ export default function SalesRepHome() {
                   </Link>
                 </Button>
               ))}
+              <Button variant="outline" size="sm" className="min-h-11 justify-start text-xs sm:hidden" onClick={() => setOnePagerOpen(true)}><Link2 className="w-3.5 h-3.5 mr-2" />Share one-pager</Button>
             </CardContent>
           </Card>
           {/* Mobile Field App */}
@@ -1578,14 +1245,6 @@ export default function SalesRepHome() {
       </div>
 
       {/* Dialogs */}
-      {logActivityContact && (
-        <LogActivityDialog
-          contactId={logActivityContact.id}
-          contactName={logActivityContact.name}
-          open={!!logActivityContact}
-          onClose={() => setLogActivityContact(null)}
-        />
-      )}
       {moveStageDeal && (
         <MoveStageDialog
           key={moveStageDeal.id}

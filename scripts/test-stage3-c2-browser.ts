@@ -125,7 +125,7 @@ try{
         assert.ok(destination.startsWith("/mobile"),`${requested}: ${destination}`);
       if(role!=="agent" && ["/dashboard/my-leads","/dashboard/my-day"].includes(requested))
         assert.ok(!destination.startsWith(requested),`Expected agent-only redirect: ${requested}`);
-      if(role==="agent" && ["/dashboard/stage-rules","/dashboard/nba"].includes(requested))
+      if(requested==="/dashboard/nba" || role==="agent" && requested==="/dashboard/stage-rules")
         assert.ok(!destination.startsWith(requested),`Expected privileged redirect: ${requested}`);
       receipts.push({role,routeId:entrance.id,requested,destination,
         outcome:"actual direct entrance/wrapper observation; child/action coverage remains separate"});
@@ -196,7 +196,7 @@ try{
       [`/dashboard/chat?contactId=${contactId}`,"chat-capability-reason"],
       ["/dashboard/bin-lookup","bin-capability-reason"],
       [`/dashboard/call-outcome?contactId=${contactId}&dealId=${dealId}`,"call-outcome-pause-reason"],
-      ...(role==="agent"?[]:[["/dashboard/stage-rules","stage-activation-reason"],["/dashboard/nba","nba-pause-reason"]]),
+      ...(role==="agent"?[]:[["/dashboard/stage-rules","stage-activation-reason"]]),
     ]){
       await browser.navigate(page);
       await waitForDom(`!!document.querySelector('[data-testid="${reason}"]')`);

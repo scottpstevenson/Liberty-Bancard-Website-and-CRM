@@ -10,19 +10,19 @@ import { EmailLink, PhoneLink, stopped } from "@/components/crm/ReachLinks";
 import { useAuth } from "@/hooks/use-auth";
 import { useOutboundPauseObservation } from "@/hooks/use-outbound-pause-observation";
 import { formatMoney, plural } from "@shared/crm-format";
-import { formatBusinessDateTime } from "@shared/business-time";
+import { businessInputToInstant, formatBusinessDateTime } from "@shared/business-time";
 import { plainLabel } from "@/lib/plain-label";
 import { getApiErrorMessage } from "@/lib/ghlTruth";
 import {
-  ChevronLeft, Phone, MessageSquare, Mail, Building, MapPin,
+  Ban, ChevronLeft, Phone, MessageSquare, Mail, Building, MapPin,
   Zap, Loader2, Activity, Edit2,
   DollarSign, Hash, Globe, ListOrdered,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import MobileQuickLog, { CALL_OUTCOMES, callOutcomeTestId } from "./MobileQuickLog";
-import { ChoiceList, MobileSheet } from "./mobile-parts";
+import { LogCallFields, callIsDirty, callNotSaved, callPayload, emptyCall, saveCallLabel, useSaveCall, type CallDraft } from "@/components/crm/LogCallForm";
+import { callOutcomeLabel } from "@shared/call-outcomes";
+import MobileQuickLog from "./MobileQuickLog";
+import { MobileSheet } from "./mobile-parts";
 import { useOwnedToast as useToast } from "@/hooks/use-owned-toast";
 
 function getInitials(first: string, last: string): string {
@@ -160,10 +160,9 @@ function MobileContactRecord() {
   const [quickLogOpen, setQuickLogOpen] = useState(false);
   const [logCallOpen, setLogCallOpen] = useState(false);
   const [enrollOpen, setEnrollOpen] = useState(false);
-  const [selectedOutcome, setSelectedOutcome] = useState<(typeof CALL_OUTCOMES)[number]["value"] | "">("");
+  const [call, setCall] = useState<CallDraft>(emptyCall);
   const [callError, setCallError] = useState("");
   const { toast } = useToast();
-  const [callNotes, setCallNotes] = useState("");
   const [editing, setEditing] = useState(false);
 
   const contactId = Number(params.id);
@@ -216,24 +215,18 @@ function MobileContactRecord() {
     enabled: !!contactId && seesSeries,
   });
 
-  const logCallMutation = useMutation({
-    mutationFn: async (data: { outcome: string; notes: string }) => {
-      const res = await apiRequest("POST", "/api/call-logs", {
-        contactId,
-        direction: "outbound",
-        outcome: data.outcome,
-        summary: data.notes || undefined,
-      });
-      return res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/contacts", contactId, "activity"] });
+  const { save: saveCall, saving: savingCall } = useSaveCall();
+  function closeLogCall() { setLogCallOpen(false); setCall(emptyCall); setCallError(""); }
+  async function logCall() {
+    setCallError("");
+    if (call.followUp && !businessInputToInstant(call.followUp)) { setCallError("Enter the follow-up day and time in full, or clear it."); return; }
+    try {
+      const saved = await saveCall(contactId, callPayload(call));
+      if (!saved) return;
       closeLogCall();
-      toast({ title: "Call logged" });
-    },
-    onError: (err: Error) => setCallError(getApiErrorMessage(err, "The call was not logged. Check your connection, then try again.")),
-  });
-  function closeLogCall() { setLogCallOpen(false); setSelectedOutcome(""); setCallNotes(""); setCallError(""); }
+      toast({ title: saved.followUpTask ? "Call saved, follow-up added" : "Call saved" });
+    } catch (error) { setCallError(callNotSaved(error)); }
+  }
 
   function startEdit(){setEditing(true)}
 
@@ -331,16 +324,16 @@ function MobileContactRecord() {
           </div>
         </div>
 
-        {may.reasons.length > 0 && <p className="mt-3 rounded-lg bg-white px-3 py-2 text-sm font-medium text-red-700" data-testid="contact-reach-stops">{may.reasons.join(". ")}</p>}
-        {outbound.blocked && (contact.phone || contact.email) && <p className="mt-3 text-sm text-white" data-testid="contact-pause-reason">Call, text and email are off here. {outbound.reason}</p>}
+        {may.reasons.length > 0 && <p role="status" className="mt-3 rounded-lg border border-red-300 bg-red-50 px-3 py-3 text-base font-semibold text-red-800" data-testid="contact-reach-stops">{may.reasons.join(". ")}</p>}
+        {outbound.blocked && (contact.phone || contact.email) && <p className="mt-3 text-sm text-white" data-testid="contact-pause-reason">Texts and emails are paused. You can still call.</p>}
         {(
           <div className="flex gap-2 mt-4">
             {contact.phone && (
               <a data-testid="link-call-contact" href={may.call.blocked ? undefined : `tel:${contact.phone}`}
                 aria-disabled={may.call.blocked} title={may.call.reason}
                 onClick={event=>{if(may.call.blocked){event.preventDefault();return;}trackPhoneCallClick({ contactId: contact.id, sourcePage: "/mobile/contacts/" + contact.id });}}
-                className="flex-1 min-h-11 aria-disabled:opacity-60 bg-white text-blue-700 rounded-xl flex items-center justify-center gap-2 font-semibold text-sm active:scale-95 transition-transform">
-                <Phone className="w-4 h-4" />Call
+                className="flex-1 min-h-11 aria-disabled:bg-gray-200 aria-disabled:text-gray-700 bg-white text-blue-700 rounded-xl flex items-center justify-center gap-2 font-semibold text-sm active:scale-95 transition-transform">
+                {may.call.blocked ? <><Ban className="w-4 h-4" aria-hidden="true" />Do not call</> : <><Phone className="w-4 h-4" aria-hidden="true" />Call</>}
               </a>
             )}
             {contact.phone && (
@@ -490,7 +483,7 @@ function MobileContactRecord() {
                       </div>
                       <div>
                         <div className="text-xs font-medium text-gray-700 dark:text-gray-300">
-                          {event.type === "call" ? `Call: ${CALL_OUTCOMES.find((o) => o.value === event.details?.outcome)?.label || event.details?.outcome || "logged"}` :
+                          {event.type === "call" ? `Call: ${callOutcomeLabel(event.details?.outcome) || "logged"}` :
                            event.type === "note" ? "Note added" :
                            plainLabel(event.action, "Activity")}
                         </div>
@@ -505,14 +498,10 @@ function MobileContactRecord() {
         )}
       </div>
 
-      <MobileSheet open={logCallOpen} onClose={closeLogCall} title="Log a call" description={`With ${name}`} dirty={!!selectedOutcome || !!callNotes.trim()}
-        busy={logCallMutation.isPending} busyLabel="Logging…" error={callError} saveLabel="Log call" saveDisabled={!selectedOutcome} saveTestId="button-submit-call-log" testId="mobile-dialog-log-call"
-        onSave={() => { setCallError(""); logCallMutation.mutate({ outcome: selectedOutcome, notes: callNotes }); }}>
-        <ChoiceList label="How did it go?" value={selectedOutcome} onChange={setSelectedOutcome} options={CALL_OUTCOMES} testId={callOutcomeTestId} />
-        <div className="space-y-1.5">
-          <Label htmlFor="contact-call-notes">Notes (optional)</Label>
-          <Textarea id="contact-call-notes" data-testid="input-call-notes" value={callNotes} onChange={(e) => setCallNotes(e.target.value)} rows={3} />
-        </div>
+      <MobileSheet open={logCallOpen} onClose={closeLogCall} title="Log a call" description={`With ${name}`} dirty={callIsDirty(call)}
+        busy={savingCall} error={callError} saveLabel={saveCallLabel(call)} saveDisabled={!call.outcome} saveTestId="button-submit-call-log" testId="mobile-dialog-log-call"
+        onSave={() => void logCall()}>
+        <LogCallFields draft={call} onChange={setCall} canFollowUp={!contact.recordClass || contact.recordClass === "production"} />
       </MobileSheet>
 
       <MobileQuickLog open={quickLogOpen} onClose={() => setQuickLogOpen(false)} preselectedContactId={contactId} />

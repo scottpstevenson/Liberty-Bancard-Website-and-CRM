@@ -4,11 +4,11 @@ import { businessInputToInstant } from "@shared/business-time";
 import { invalidateWorkFacts, useWorkCommands } from "@/hooks/use-work-commands";
 import { useOwnedToast } from "@/hooks/use-owned-toast";
 import { humanErrorMessage } from "@/lib/api-error";
-import { followUpAt } from "@/lib/follow-up-at";
+import { followUpAt } from "@shared/follow-up-at";
 import { apiRequest } from "@/lib/queryClient";
 import { currentDealVersion, readDeal } from "@/lib/save-deal";
 
-export type StepRef = { kind: "task"; task: Pick<Task, "id" | "authorityFence"> } | { kind: "follow-up"; dealId: number; at: string };
+export type StepRef = { kind: "task"; task: Pick<Task, "id" | "authorityFence"> } | { kind: "follow-up"; dealId: number; at: string } | { kind: "suggestion"; contactId: number };
 export type StepChange = "done" | "tomorrow";
 
 /** Finish a next step, or move it to the next working morning. A task and a deal follow-up behave the same to the person using them. */
@@ -22,6 +22,7 @@ export function useNextSteps() {
         if (saved?.id !== step.task.id) throw new Error("The change was not confirmed. Reload the page to check it.");
         return;
       }
+      if (step.kind === "suggestion") { await apiRequest("POST", change === "done" ? `/api/contacts/${step.contactId}/nba/execute` : `/api/home/suggestions/${step.contactId}/later`); return; }
       // The date on screen must still be the one on the deal, or someone has already moved it.
       const opened = { ...(await readDeal(step.dealId)), nextFollowUp: step.at as unknown as Date };
       const { expectedUpdatedAt } = await currentDealVersion(opened, ["nextFollowUp"]);

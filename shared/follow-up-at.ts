@@ -1,4 +1,4 @@
-import { instantToBusinessInput } from "@shared/business-time";
+import { instantToBusinessInput } from "./business-time";
 
 /** Business wall time, the given number of days from now, as a `datetime-local` value. A weekend moves to Monday. */
 export function followUpAt(days: number, now = new Date(), time = "09:00"): string {

@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { businessInputToInstant, businessZoneAbbreviation, formatBusinessDateTime } from "@shared/business-time";
-import { followUpAt } from "@/lib/follow-up-at";
+import { followUpAt } from "@shared/follow-up-at";
 import { apiRequest } from "@/lib/queryClient";
 import { ApiRequestError, humanErrorMessage } from "@/lib/api-error";
 import { useRetainedLocalIntent } from "@/hooks/use-retained-local-intent";
