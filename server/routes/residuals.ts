@@ -14,7 +14,7 @@ import { registerStatementMid, readStatementMidOwner } from "../services/merchan
 import {projectPayoutLedger} from "../services/payout-ledger-projection";
 
 
-/** Postgres 42P10: the unique rule named by ON CONFLICT is not in this database (see migration 0475). */
+/** Postgres 42P10: the unique rule named by ON CONFLICT is not in this database (see migration 0476). */
 function missingUniqueRule(err: any): boolean {
   return (err?.code ?? err?.cause?.code) === "42P10";
 }
