@@ -23,6 +23,7 @@ function Lines({row,wide}:{row:MailRow;wide:boolean}){
  return <span className={cn('block min-w-0',wide&&'md:grid md:grid-cols-[13rem_minmax(0,1fr)_auto] md:items-baseline md:gap-4')}>
   <span className="flex min-w-0 items-baseline gap-2">
    <span className={cn('min-w-0 flex-1 truncate text-[15px] leading-5 md:text-sm',row.unread?'font-semibold':'font-medium')}>{row.unread&&<span className="sr-only">Unread, </span>}{row.sender}{row.org&&row.org!==row.sender&&<span className="font-normal text-muted-foreground"> {row.org}</span>}</span>
+   {(row.ids?.length??0)>1&&<span className="shrink-0 rounded-full bg-muted px-1.5 text-xs leading-5 tabular-nums text-muted-foreground" data-testid="mail-conversation-count">{row.ids!.length}<span className="sr-only"> messages</span></span>}
    <Time at={row.at} unread={row.unread} className={wide?'md:hidden':undefined}/>
   </span>
   <span className={cn('mt-0.5 block min-w-0',wide&&'md:mt-0 md:flex md:items-baseline md:gap-2')}>
@@ -42,7 +43,7 @@ function Row({row,selected,onOpen,wide}:{row:MailRow;selected:boolean;onOpen?:(i
 export function MailList({rows,selected='',onOpen,label,wide=false}:{rows:MailRow[];selected?:string;onOpen?:(id:string)=>void;label:string;wide?:boolean}){
  const [opened,setOpened]=useState<Record<string,boolean>>({});
  return <ul className="divide-y" aria-label={label}>{groupMail(rows).map(entry=>{
-  if(entry.kind==='one')return <li key={entry.row.id} className="relative"><Row row={entry.row} selected={entry.row.id===selected} onOpen={onOpen} wide={wide}/></li>;
+  if(entry.kind==='one')return <li key={entry.row.id} className="relative"><Row row={entry.row} selected={(entry.row.ids??[entry.row.id]).includes(selected)} onOpen={onOpen} wide={wide}/></li>;
   const first=entry.rows[0],holds=entry.rows.some(row=>row.id===selected),open=opened[entry.id]??holds;
   return <li key={entry.id} className="relative" data-testid="mail-group">
    <button type="button" aria-expanded={open} className={rowClass(false)} onClick={()=>setOpened(now=>({...now,[entry.id]:!open}))}>

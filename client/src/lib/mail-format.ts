@@ -68,8 +68,21 @@ export function mailPreview(subject: string, body: string | null | undefined, au
 /** Our own alerts begin with the company name, which the sender column already says. */
 export const mailSubject = (subject: string | null | undefined) => (subject ?? "").replace(/^liberty bancard:\s*/i, "").trim() || "(No subject)";
 
-export interface MailRowData { id: string; sender: string; subject: string; preview: string; at: string | null; unread: boolean; automated?: boolean }
+export interface MailRowData { id: string; sender: string; subject: string; preview: string; at: string | null; unread: boolean; automated?: boolean;
+  /** Whose conversation this message belongs to. Messages without one stay on their own line. */ person?: string | null; /** Every message this line stands for, newest first. */ ids?: string[] }
 export type MailEntry<T extends MailRowData> = { kind: "one"; row: T } | { kind: "group"; id: string; rows: T[]; unread: number };
+/** One line for each person, at their newest message. It is unread while any of their messages is, and opening it shows them all. */
+export function oneLinePerPerson<T extends MailRowData>(rows: T[]): T[] {
+  const people = new Map<string, T>(), lines: T[] = [];
+  for (const row of rows) {
+    const first = row.person ? people.get(row.person) : undefined;
+    if (first) { first.ids!.push(row.id); first.unread ||= row.unread; continue; }
+    const line = { ...row, ids: [row.id] };
+    if (row.person) people.set(row.person, line);
+    lines.push(line);
+  }
+  return lines;
+}
 /** Folds the same automated alert, from the same sender on the same day, into one row at its newest position. Every message stays in the group. */
 export function groupMail<T extends MailRowData>(rows: T[]): MailEntry<T>[] {
   const keyOf = (row: T) => row.automated && row.at ? JSON.stringify([row.sender, row.subject, businessDayKey(new Date(row.at))]) : null;
