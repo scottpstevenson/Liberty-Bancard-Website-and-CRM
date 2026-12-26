@@ -2,7 +2,8 @@ import { useState, useMemo, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { PageTabsRow } from "@/components/crm/PageTabs";
 import { Progress } from "@/components/ui/progress";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
@@ -1232,6 +1233,7 @@ export default function GrowthPlaybook() {
     setChecked(prev => ({ ...prev, [id]: !prev[id] }));
   }
 
+  const [openTab, setOpenTab] = useState("cro");
   const totalTasks = useMemo(() => SECTIONS.flatMap(s => s.tasks).length, []);
   const completedTasks = useMemo(() => SECTIONS.flatMap(s => s.tasks).filter(t => checked[t.id]).length, [checked]);
   const pct = Math.round((completedTasks / totalTasks) * 100);
@@ -1265,36 +1267,19 @@ export default function GrowthPlaybook() {
       </details>
 
       {/* Tabs */}
-      <Tabs defaultValue="cro">
-        <div>
-          <TabsList className="mb-1 h-auto gap-1 md:flex-wrap md:justify-start" aria-label="Playbook sections">
-            {SECTIONS.map(s => {
-              const Icon = s.icon;
-              const sectionDone = s.tasks.filter(t => checked[t.id]).length;
-              return (
-                <TabsTrigger key={s.id} value={s.id} className="whitespace-nowrap" data-testid={`tab-${s.id}`}>
-                  {s.title.split(" — ")[0].replace("Conversion Rate Optimization", "Conversion").replace("Strategic Partnerships & Integrations", "Partnerships").replace("Podcast Guesting & Video", "Podcast/Video").replace("Community & Networking", "Community").replace("Review Generation Engine", "Reviews").replace("Platform Features to Build (Growth Unlocks)", "Features").replace("Weekly Activity Tracker", "Weekly")}
-                  {sectionDone > 0 && ` (${sectionDone})`}
-                </TabsTrigger>
-              );
-            })}
-            <TabsTrigger value="tools" className="whitespace-nowrap" data-testid="tab-tools">
-              Tools
-            </TabsTrigger>
-            <TabsTrigger value="partner-pipeline" className="whitespace-nowrap" data-testid="tab-partner-pipeline">
-              Partners
-            </TabsTrigger>
-            <TabsTrigger value="content-repurposing" className="whitespace-nowrap" data-testid="tab-content-repurposing">
-              Content reuse
-            </TabsTrigger>
-            <TabsTrigger value="weekly-review" className="whitespace-nowrap" data-testid="tab-weekly-review">
-              Weekly review
-            </TabsTrigger>
-            <TabsTrigger value="scorecard" className="whitespace-nowrap" data-testid="tab-scorecard">
-              Scorecard
-            </TabsTrigger>
-          </TabsList>
-        </div>
+      <Tabs value={openTab} onValueChange={setOpenTab}>
+        <PageTabsRow label="Playbook section" value={openTab} onChange={setOpenTab} tabs={[
+          ...SECTIONS.map(s => {
+            const sectionDone = s.tasks.filter(t => checked[t.id]).length;
+            const name = s.title.split(" — ")[0].replace("Conversion Rate Optimization", "Conversion").replace("Strategic Partnerships & Integrations", "Partnerships").replace("Podcast Guesting & Video", "Podcast/Video").replace("Community & Networking", "Community").replace("Review Generation Engine", "Reviews").replace("Platform Features to Build (Growth Unlocks)", "Features").replace("Weekly Activity Tracker", "Weekly");
+            return { value: s.id, label: sectionDone > 0 ? `${name} (${sectionDone})` : name, testId: `tab-${s.id}` };
+          }),
+          { value: "tools", label: "Tools", testId: "tab-tools" },
+          { value: "partner-pipeline", label: "Partners", testId: "tab-partner-pipeline" },
+          { value: "content-repurposing", label: "Content reuse", testId: "tab-content-repurposing" },
+          { value: "weekly-review", label: "Weekly review", testId: "tab-weekly-review" },
+          { value: "scorecard", label: "Scorecard", testId: "tab-scorecard" },
+        ]} />
 
         {SECTIONS.map(s => (
           <TabsContent key={s.id} value={s.id} className="mt-3 space-y-2">

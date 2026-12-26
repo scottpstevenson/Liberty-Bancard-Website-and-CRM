@@ -7,7 +7,8 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { PageTabsRow } from "@/components/crm/PageTabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -193,11 +194,11 @@ export default function SocialComposer() {
       ]} />
 
       <Tabs value={tab} onValueChange={setTab}>
-        <TabsList>
-          <TabsTrigger value="drafts" data-testid="tab-drafts">Posts</TabsTrigger>
-          <TabsTrigger value="compose" data-testid="tab-compose">Write</TabsTrigger>
-          <TabsTrigger value="ai" data-testid="tab-ai">Write with AI</TabsTrigger>
-        </TabsList>
+        <PageTabsRow label="LinkedIn view" value={tab} onChange={setTab} tabs={[
+          { value: "drafts", label: "Posts", testId: "tab-drafts" },
+          { value: "compose", label: "Write", testId: "tab-compose" },
+          { value: "ai", label: "Write with AI", testId: "tab-ai" },
+        ]} />
 
         <TabsContent value="drafts" className="mt-4">
           <Card>

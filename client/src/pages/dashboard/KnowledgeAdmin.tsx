@@ -5,7 +5,8 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { PageTabsRow } from "@/components/crm/PageTabs";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
@@ -192,11 +193,11 @@ export default function KnowledgeAdmin() {
       )}
 
       <Tabs value={tabSelection.value} onValueChange={(v) => tabSelection.setValue(v as typeof knowledgeAdminViews[number])}>
-        <TabsList>
-          <TabsTrigger value="sources" data-testid="tab-sources">Sources{sourcesState === "ready" || sourcesState === "stale" ? ` (${sources.length})` : ""}</TabsTrigger>
-          <TabsTrigger value="unanswered" data-testid="tab-unanswered">Unanswered{unanswered.length > 0 ? ` (${unanswered.length}${unanswered.length === 50 ? "+" : ""})` : ""}</TabsTrigger>
-          <TabsTrigger value="feedback" data-testid="tab-feedback">Feedback</TabsTrigger>
-        </TabsList>
+        <PageTabsRow label="Knowledge section" value={tabSelection.value} onChange={(v) => tabSelection.setValue(v as typeof knowledgeAdminViews[number])} tabs={[
+          { value: "sources", label: `Sources${sourcesState === "ready" || sourcesState === "stale" ? ` (${sources.length})` : ""}`, testId: "tab-sources" },
+          { value: "unanswered", label: `Unanswered${unanswered.length > 0 ? ` (${unanswered.length}${unanswered.length === 50 ? "+" : ""})` : ""}`, testId: "tab-unanswered" },
+          { value: "feedback", label: "Feedback", testId: "tab-feedback" },
+        ]} />
 
         <TabsContent value="sources" className="mt-4">
           {sourcesState === "unavailable" ? (

@@ -5,7 +5,8 @@ import { CrmDataState, CrmPageHeader } from "@/components/crm/CrmPresentation";
 import { IntegrationReadiness } from "@/components/dashboard/IntegrationReadiness";
 import { statusHeadline, StatusSummary, TechnicalSection, type StatusItem, type StatusTone } from "@/components/operator/StatusSummary";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { PageTabsRow } from "@/components/crm/PageTabs";
 import { useAuth } from "@/hooks/use-auth";
 import { useCrmQuery } from "@/hooks/use-crm-query";
 import { useToast } from "@/hooks/use-toast";
@@ -158,10 +159,10 @@ export default function LaunchReadiness() {
   return <div className="space-y-5 pb-12">
     <CrmPageHeader title="Launch readiness" description="What works, what is not set up yet, and what needs you before the CRM goes live." />
     <Tabs value={tab} onValueChange={setTab}>
-      <TabsList>
-        <TabsTrigger value="full">CRM</TabsTrigger>
-        <TabsTrigger value="infra">Server and sending</TabsTrigger>
-      </TabsList>
+      <PageTabsRow label="Checks" value={tab} onChange={setTab} tabs={[
+        { value: "full", label: "CRM" },
+        { value: "infra", label: "Server and sending" },
+      ]} />
       <TabsContent value="full" className="mt-4"><CrmChecks /></TabsContent>
       <TabsContent value="infra" className="mt-4"><ServerChecks /></TabsContent>
     </Tabs>

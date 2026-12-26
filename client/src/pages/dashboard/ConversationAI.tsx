@@ -13,7 +13,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { PageTabsRow } from "@/components/crm/PageTabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/hooks/use-auth";
 import { useCrmQuery } from "@/hooks/use-crm-query";
@@ -270,6 +271,7 @@ function ConnectionTab() {
 
 /** Settings for the website and message bots, the rules that hand a chat to staff, and the chats a bot is in now. */
 export default function ConversationAI() {
+  const [openTab, setOpenTab] = useState("contexts");
   const live = useList<LiveSession>("/api/bot-conversations/live", 30000);
   return (
     <div className="space-y-4">
@@ -277,13 +279,13 @@ export default function ConversationAI() {
         <PageTitle className="text-xl font-semibold">Chat bot settings</PageTitle>
         <p className="mt-1 max-w-[68ch] text-sm text-muted-foreground">Bots and rules are saved in the CRM only. The live bot does not read them yet, so a change here does not change what it says.</p>
       </div>
-      <Tabs defaultValue="contexts" className="space-y-4">
-        <TabsList>
-          <TabsTrigger value="contexts" data-testid="tab-bot-contexts">Bots</TabsTrigger>
-          <TabsTrigger value="handoff" data-testid="tab-handoff-rules">Rules</TabsTrigger>
-          <TabsTrigger value="live" data-testid="tab-live-conversations">Bot chats{live.data?.length ? ` (${live.data.length})` : ""}</TabsTrigger>
-          <TabsTrigger value="webhooks" data-testid="tab-webhooks">Connection</TabsTrigger>
-        </TabsList>
+      <Tabs value={openTab} onValueChange={setOpenTab} className="space-y-4">
+        <PageTabsRow label="Website chat section" value={openTab} onChange={setOpenTab} tabs={[
+          { value: "contexts", label: "Bots", testId: "tab-bot-contexts" },
+          { value: "handoff", label: "Rules", testId: "tab-handoff-rules" },
+          { value: "live", label: `Bot chats${live.data?.length ? ` (${live.data.length})` : ""}`, testId: "tab-live-conversations" },
+          { value: "webhooks", label: "Connection", testId: "tab-webhooks" },
+        ]} />
         <TabsContent value="contexts"><BotsTab /></TabsContent>
         <TabsContent value="handoff"><RulesTab /></TabsContent>
         <TabsContent value="live"><LiveTab /></TabsContent>

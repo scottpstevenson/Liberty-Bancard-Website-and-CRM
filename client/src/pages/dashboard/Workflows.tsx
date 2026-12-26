@@ -16,7 +16,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { PageTabsRow } from "@/components/crm/PageTabs";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useUrlParam } from "@/hooks/use-url-param";
 import { Plus, Trash2, Clock, CheckCircle2, XCircle, AlertTriangle, Search } from "lucide-react";
@@ -341,10 +342,10 @@ export default function Workflows() {
       </RecordEditDrawer>
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList data-testid="tabs-workflows">
-          <TabsTrigger value="workflows" className="min-h-11" data-testid="tab-workflows">Workflows ({workflows?.length ?? "…"})</TabsTrigger>
-          <TabsTrigger value="runs" className="min-h-11" data-testid="tab-runs">Run history ({runsPage ? runsPage.total : "…"})</TabsTrigger>
-        </TabsList>
+        <PageTabsRow label="Workflow view" testId="tabs-workflows" value={activeTab} onChange={setActiveTab} tabs={[
+          { value: "workflows", label: `Workflows (${workflows?.length ?? "…"})`, testId: "tab-workflows" },
+          { value: "runs", label: `Run history (${runsPage ? runsPage.total : "…"})`, testId: "tab-runs" },
+        ]} />
 
         <TabsContent value="workflows" className="mt-4">
           {isLoading ? (

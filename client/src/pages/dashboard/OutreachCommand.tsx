@@ -14,7 +14,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { PageTabsRow } from "@/components/crm/PageTabs";
 import { useCrmQuery } from "@/hooks/use-crm-query";
 import { useToast } from "@/hooks/use-toast";
 import { describeReadError, humanErrorMessage } from "@/lib/api-error";
@@ -127,11 +128,11 @@ export default function OutreachCommand() {
       </ScopedMetricStrip>
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="h-auto flex-wrap gap-1">
-          <TabsTrigger value="overview" data-testid="tab-overview">Pipeline</TabsTrigger>
-          <TabsTrigger value="outreach-sources" data-testid="tab-outreach-sources">Messages by source</TabsTrigger>
-          <TabsTrigger value="signatures" data-testid="tab-signatures">Signatures</TabsTrigger>
-        </TabsList>
+        <PageTabsRow label="Outreach counts view" value={activeTab} onChange={setActiveTab} tabs={[
+          { value: "overview", label: "Pipeline", testId: "tab-overview" },
+          { value: "outreach-sources", label: "Messages by source", testId: "tab-outreach-sources" },
+          { value: "signatures", label: "Signatures", testId: "tab-signatures" },
+        ]} />
 
         <TabsContent value="overview" className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
