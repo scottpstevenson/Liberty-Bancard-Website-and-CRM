@@ -160,6 +160,12 @@ export function getSalesScript(id: SalesScriptId, vertical?: string): SalesScrip
     references: references.filter((reference, index) => references.findIndex(item => item.href === reference.href) === index) };
 }
 
+/** The parts of a script in the order a rep uses them. Every page that shows a script reads these. */
+export const salesScriptParts = (script: SalesScript) =>
+  [["What to say", script.say], ["What to ask next", script.ask], ["Next step", script.next]] as const;
+export const salesScriptText = (script: SalesScript) =>
+  [script.title, ...salesScriptParts(script).flat()].join("\n\n");
+
 export function salesScriptGuidance(script: SalesScript): AdvisorGuidance {
   const ref = { title: script.title, href: "/dashboard/training?tab=scripts&script=" + script.id };
   return { ...guidance(script.say, script.ask, script.next, ref, ...script.references), script };

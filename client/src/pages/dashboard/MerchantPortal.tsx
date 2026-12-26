@@ -1,8 +1,9 @@
 import {usePortalTab} from "@/hooks/use-portal-tab";
 import {useCrmQuery} from "@/hooks/use-crm-query";
 import {PortalConversation,MerchantServiceHome} from "@/components/crm/PortalConversation";
+import { ChargebackBanner, MerchantChargebacks, openChargebacks, useMerchantChargebacks } from "@/components/portal/MerchantChargebacks";
 import { PageTitle } from "@/components/ui/page-header";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { formatBusinessDate, formatMoney, plural } from "@shared/crm-format";
 import { plainError } from "@/lib/report-error";
 import { ViewSelect } from "@/components/crm/ViewSelect";
@@ -27,9 +28,9 @@ import {
   CheckCircle, Circle, Loader2, Plus, Upload,
   Calendar, Hash, CreditCard, Activity, ArrowRight,
   PlayCircle, BookOpen, ChevronDown, ChevronUp, Shield, Clock, Zap, Star,
-  Phone, Mail, AlertCircle, AlertTriangle, FileCheck, CheckCircle2, Gift, Copy, ExternalLink,
+  Phone, Mail, AlertCircle, AlertTriangle, CheckCircle2, Gift, Copy, ExternalLink,
   DollarSign,
-  FileSearch2, RefreshCw,
+  FileSearch2,
 } from "lucide-react";
 import { Link } from "wouter";
 import type { MerchantProfile, OnboardingStep, Ticket, MerchantReferral } from "@shared/schema";
@@ -67,7 +68,7 @@ function getStatusLabel(status: string | null | undefined): string {
     case "pending": return "Pending review";
     case "under_review": return "Under review";
     case "suspended": return "Suspended";
-    default: return "Pending";
+    default: return "In progress";
   }
 }
 
@@ -90,10 +91,6 @@ function getStatusTextColor(status: string | null | undefined): string {
 }
 
 const formatDate = (date: string | Date | null | undefined) => formatBusinessDate(date);
-// Chargeback dates are whole days stored at midnight UTC, so they are shown without a time zone shift.
-const wholeDay = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
-const formatDay = (date: string | null | undefined) => date ? wholeDay.format(new Date(date)) : "Not recorded";
-const todayInMiami = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date());
 const asNumber = (value: string | null | undefined) => { const n = Number(String(value ?? "").replace(/[$,\s]/g, "")); return value && Number.isFinite(n) ? n : null; };
 
 function AccountStatusBanner({ profile, isLoading }: { profile: MerchantProfile | null | undefined; isLoading: boolean }) {
@@ -115,15 +112,15 @@ function AccountStatusBanner({ profile, isLoading }: { profile: MerchantProfile 
       data-testid="account-status-banner"
     >
       <div className="flex items-center flex-wrap gap-2 flex-auto min-w-0">
-        <Badge variant={getStatusBadgeVariant(status)} className="shrink-0" data-testid="banner-status-badge">
+        {profile ? <Badge variant={getStatusBadgeVariant(status)} className="shrink-0" data-testid="banner-status-badge">
           {getStatusLabel(status)}
-        </Badge>
+        </Badge> : <span className="text-sm" data-testid="banner-no-account">No merchant account is linked to this login yet</span>}
         {profile?.merchantMid && (
           <span className="num text-sm text-muted-foreground" data-testid="banner-mid">
             Merchant ID {profile.merchantMid}
           </span>
         )}
-        {!profile?.merchantMid && (
+        {profile && !profile.merchantMid && (
           <span className={`text-xs ${textColorClass}`} data-testid="banner-mid-pending">
             {status === "pending" ? "Your merchant ID is assigned after approval" : status === "under_review" ? "Application under review" : ""}
           </span>
@@ -584,81 +581,6 @@ function ApplicationStatusCard({ accountActive }: { accountActive: boolean }) {
         <p className="text-xs text-muted-foreground">Questions? Call 786-375-9726.</p>
       </CardContent>
     </Card>
-  );
-}
-
-// ─── Chargebacks Tab ────────────────────────────────────────────────────────
-type ChargebackRow = {
-  id: number;
-  transactionDate: string;
-  amount: number;
-  cardBrand: string;
-  reasonCode: string;
-  reasonDescription: string | null;
-  status: string;
-  responseDeadline: string | null;
-  respondedAt: string | null;
-  outcome: string | null;
-  createdAt: string;
-};
-
-function getChargebackStatusBadge(status: string): "default" | "secondary" | "destructive" | "outline" {
-  switch (status) {
-    case "Won": return "default";
-    case "Lost": return "destructive";
-    case "Responded": return "secondary";
-    case "Under Review": return "outline";
-    default: return "secondary";
-  }
-}
-
-function ChargebacksTab() {
-  const { data: chargebacks, isLoading, isError, refetch } = useQuery<ChargebackRow[]>({
-    queryKey: ["/api/merchant-portal/chargebacks"],
-    queryFn: async () => {
-      const res = await fetch("/api/merchant-portal/chargebacks", { credentials: "include" });
-      if (!res.ok) throw new Error("Chargebacks unavailable");
-      return res.json();
-    },
-  });
-
-  return (
-    <div className="space-y-4" data-testid="chargebacks-tab">
-      <div>
-        <h2 className="text-lg font-semibold" data-testid="text-chargebacks-title">Chargebacks</h2>
-        <p className="text-sm text-muted-foreground">To respond to a case, contact your representative.</p>
-      </div>
-
-      {isLoading ? (
-        <Card><CardContent className="p-6"><Skeleton className="h-40 w-full" /></CardContent></Card>
-      ) : isError || !chargebacks ? (
-        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-md border p-4 text-sm">Chargebacks could not be loaded. <Button variant="outline" className="min-h-11" onClick={() => void refetch()}>Try again</Button></div>
-      ) : chargebacks.length === 0 ? (
-        <Card data-testid="card-chargebacks-empty">
-          <CardContent className="flex flex-col items-center justify-center py-12 gap-3 text-center">
-            <CheckCircle2 className="w-10 h-10 text-emerald-500" />
-            <p className="text-base font-semibold" data-testid="text-chargebacks-empty">No chargebacks recorded</p>
-          </CardContent>
-        </Card>
-      ) : (
-        <Card data-testid="card-chargebacks-list">
-          <CardContent className="p-0"><ul className="divide-y">
-            {chargebacks.map((cb) => {
-              const closed = ["Won", "Lost", "Responded"].includes(cb.status);
-              const isOverdue = !!cb.responseDeadline && cb.responseDeadline.slice(0, 10) < todayInMiami() && !closed;
-              return (
-                <li key={cb.id} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 px-4 py-3 text-sm" data-testid={`row-chargeback-${cb.id}`}>
-                  <span className="min-w-0"><span className="font-medium tabular-nums" data-testid={`text-chargeback-amount-${cb.id}`}>{formatMoney(cb.amount, { cents: true })}</span>, {cb.cardBrand}
-                    <span className="block text-muted-foreground" data-testid={`text-chargeback-date-${cb.id}`}>Paid {formatDay(cb.transactionDate)}. {cb.reasonDescription || `Reason ${cb.reasonCode}`}</span></span>
-                  <span className="sm:text-right"><Badge variant={getChargebackStatusBadge(cb.status)} data-testid={`text-chargeback-status-${cb.id}`}>{cb.status}</Badge>
-                    <span className={`block ${isOverdue ? "font-medium text-destructive" : "text-muted-foreground"}`} data-testid={`text-chargeback-deadline-${cb.id}`}>{cb.outcome || (cb.responseDeadline ? `${isOverdue ? "Reply was due" : "Reply by"} ${formatDay(cb.responseDeadline)}` : "No reply date recorded")}</span></span>
-                </li>
-              );
-            })}
-          </ul></CardContent>
-        </Card>
-      )}
-    </div>
   );
 }
 
@@ -1932,6 +1854,7 @@ type FinancialOverview = {
 
 
 function FinancialTab() {
+  const disputes = useMerchantChargebacks();
   const summary = useQuery<FinancialOverview | null>({
     queryKey: ["/api/merchant/financial-overview"],
     queryFn: async ({ signal }) => {
@@ -1984,7 +1907,7 @@ function FinancialTab() {
           <MerchantStatLine label="Last 30 days" items={[
               { label: "processed", value: formatMoney(data.overview.vol30, { cents: true }) },
               { label: "transactions", value: data.overview.tx30?.toLocaleString("en-US") ?? "Not recorded" },
-              { label: "chargebacks", value: data.overview.chargebacks30?.toLocaleString("en-US") ?? "Not recorded" },
+              { label: "open chargebacks", value: disputes.data ? openChargebacks(disputes.data).length.toLocaleString("en-US") : disputes.isError ? "Not loaded" : "…" },
             ]} />
         ) : (
           <p className="rounded-md border p-4 text-sm text-muted-foreground">
@@ -2004,10 +1927,18 @@ function FinancialTab() {
 const TICKET_STATUS: Record<string, string> = { "New Ticket": "Received", "In Progress": "In progress", "Waiting on Merchant": "Waiting for your reply", "Resolved": "Resolved", "Closed": "Closed" };
 type PortalTicket = Pick<Ticket, "id" | "subject" | "status" | "createdAt">;
 
-function SupportTab({ contactId }: { contactId: number | null | undefined }) {
+function SupportTab({ contactId, subject, onSubjectUsed }: { contactId: number | null | undefined; subject?: string | null; onSubjectUsed?: () => void }) {
   const { toast } = useToast();
   const [createOpen, setCreateOpen] = useState(false);
   const [newTicket, setNewTicket] = useState({ subject: "", description: "", priority: "Normal" });
+
+  // "Message support" elsewhere in the portal opens a new request about that subject.
+  useEffect(() => {
+    if (!subject) return;
+    setNewTicket({ subject, description: "", priority: "High" });
+    setCreateOpen(true);
+    onSubjectUsed?.();
+  }, [subject]);
 
   const {user: viewer} = useAuth();
   const [commandId, setCommandId] = useState(() => crypto.randomUUID());
@@ -2144,6 +2075,7 @@ function SupportTab({ contactId }: { contactId: number | null | undefined }) {
 export default function MerchantPortal() {
   const [activeTab, setActiveTab] = usePortalTab<TabKey>(TABS.map(t=>t.key),"guide");
   const { user } = useAuth();
+  const [supportSubject, setSupportSubject] = useState<string | null>(null);
 
   const { data: profile, isLoading: profileLoading, isError:profileError, refetch:retryProfile } = useCrmQuery<MerchantProfile | null>({
     queryKey: ["/api/merchant-profile"],
@@ -2164,7 +2096,17 @@ export default function MerchantPortal() {
         </p>
       </div>
 
-      {profileError&&<p role="alert" className="text-sm">Your account could not be loaded. <Button variant="outline" className="ml-2 min-h-11" onClick={()=>retryProfile()}>Try again</Button></p>}
+      {/* Without the account, every section would be guessing, so none of them is shown. */}
+      {profileError && !profile ? (
+        <div role="alert" className="space-y-3 rounded-lg border bg-card p-6" data-testid="portal-load-error">
+          <h2 className="text-lg font-semibold">We could not load your account</h2>
+          <p className="text-sm">This is a problem on our side. Nothing about your account has changed. Try again, or call <a className="underline" href="tel:7863759726">786-375-9726</a>.</p>
+          <Button className="min-h-11" onClick={() => void retryProfile()} data-testid="button-portal-retry">Try again</Button>
+        </div>
+      ) : profileLoading ? (
+        <div role="status" aria-label="Loading your account" className="space-y-3" data-testid="portal-loading"><Skeleton className="h-12 w-full" /><Skeleton className="h-10 w-full" /><Skeleton className="h-40 w-full" /></div>
+      ) : <>
+      {user?.role === "merchant" && activeTab !== "chargebacks" && <ChargebackBanner onOpen={() => setActiveTab("chargebacks")} />}
       <AccountStatusBanner profile={profile} isLoading={profileLoading} />
       {user?.role==="merchant"&&activeTab==="guide"&&<MerchantServiceHome onNavigate={tab=>setActiveTab(tab as TabKey)}/>}
 
@@ -2208,15 +2150,16 @@ export default function MerchantPortal() {
           <DocumentsTab contactId={profile?.contactId} />
         )}
         {activeTab === "support" && (
-          <SupportTab contactId={profile?.contactId} />
+          <SupportTab contactId={profile?.contactId} subject={supportSubject} onSubjectUsed={() => setSupportSubject(null)} />
         )}
         {activeTab === "referrals" && (
           <ReferralTab profile={profile} />
         )}
         {activeTab === "chargebacks" && (
-          <ChargebacksTab />
+          <MerchantChargebacks onMessageSupport={(subject) => { setSupportSubject(subject); setActiveTab("support"); }} />
         )}
       </div>
+      </>}
     </div>
   );
 }

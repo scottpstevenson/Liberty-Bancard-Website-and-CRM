@@ -7,7 +7,8 @@ import type { Express } from "express";
 import { isAuthenticated, isDashboardUser, requireRole } from "../replit_integrations/auth";
 import { storage } from "../storage";
 import {readBoardingDealPopulation} from "../storage/deals";
-import { db } from "../db";
+import { db, pool } from "../db";
+import { boardingNeedsAttention } from "@shared/boarding-status";
 import { sql, eq, and } from "drizzle-orm";
 import { merchantApplications, dealBoardingOutbox, deals } from "@shared/schema";
 import { getProcessor, getDefaultProcessor, getEnabledAdapterNames, ingestMidDataForActiveMids } from "../services/processors/registry";
@@ -1021,23 +1022,18 @@ export function registerBoardingRoutes(app: Express) {
         return res.status(403).json({message:"Boarding read scope unavailable"});
       const rawStatus=req.query.status;
       if(rawStatus!==undefined&&(typeof rawStatus!=="string"||
-        !["all","submitted","under_review","more_info_needed","approved","declined"].includes(rawStatus)))
+        !["all","queued","submitted","under_review","more_info_needed","approved","declined"].includes(rawStatus)))
         return res.status(400).json({message:"Invalid/conflicting boarding status"});
       const statusFilter=rawStatus==="all"?undefined:rawStatus as string|undefined;
       const population=await readBoardingDealPopulation({recordClass:"production",
         ownerEmail:actor.role==="agent"?actor.email:undefined});
       const allDeals = population.data;
 
-      const inFlight = allDeals.filter((d) => {
-        const s = d.boardingStatus || "not_submitted";
-        if (s === "not_submitted") return false;
-        if (statusFilter && statusFilter !== "all" && s !== statusFilter) return false;
-        return true;
-      });
+      const inFlight = allDeals.filter((d) => (d.boardingStatus || "not_submitted") !== "not_submitted");
 
       const now = new Date(population.asOf).getTime();
       const { maskMid: _maskMidSubmissions, sanitizeLatestLogMessage: _sanitizeMsg } = await import("../utils/mask-mid");
-      const submissions = inFlight.map((d) => {
+      const recorded = inFlight.map((d) => {
         const fullName = [d.contactFirstName,d.contactLastName].filter(Boolean).join(" ").trim();
         const merchantName =
           d.contactCompanyName?.trim() ||
@@ -1073,20 +1069,33 @@ export function registerBoardingRoutes(app: Express) {
         };
       });
 
-      submissions.sort((a, b) => {
+      recorded.sort((a, b) => {
         const at = a.boardingSubmittedAt ? new Date(a.boardingSubmittedAt).getTime() : 0;
         const bt = b.boardingSubmittedAt ? new Date(b.boardingSubmittedAt).getTime() : 0;
         return bt - at || b.dealId-a.dealId;
       });
 
+      const submissions = statusFilter ? recorded.filter((s) => s.boardingStatus === statusFilter) : recorded;
+      // Stuck applications are returned whatever the filter, with the saved reason and time.
+      const stuck = recorded.filter((s) => boardingNeedsAttention(s.boardingStatus));
+      const failures = stuck.length ? (await pool.query(
+        `SELECT DISTINCT ON (deal_id) deal_id, last_error, updated_at FROM deal_boarding_outbox WHERE deal_id = ANY($1::int[]) ORDER BY deal_id, updated_at DESC NULLS LAST`,
+        [stuck.map((s) => s.dealId)])).rows as Array<{ deal_id: number; last_error: string | null; updated_at: Date | null }> : [];
+      const attention = stuck.map((s) => {
+        const failure = failures.find((f) => f.deal_id === s.dealId);
+        const code = failure?.last_error?.match(/BOARDING_[A-Z_]+|ACTIVATION_SNAPSHOT_REQUIRED/)?.[0] ?? null;
+        return { ...s, failureCode: code, failedAt: failure?.updated_at ?? s.latestLogTimestamp };
+      });
+
       const counts: Record<string, number> = {
+        queued: 0,
         submitted: 0,
         under_review: 0,
         more_info_needed: 0,
         approved: 0,
         declined: 0,
       };
-      for (const s of submissions) {
+      for (const s of recorded) {
         if (counts[s.boardingStatus] !== undefined) counts[s.boardingStatus]++;
       }
 
@@ -1095,8 +1104,8 @@ export function registerBoardingRoutes(app: Express) {
         actorId:actor.id,recordClass:"production",archive:"excluded",status:statusFilter||"all",
         ownerScope:actor.role==="agent"?"self_or_unassigned":"administrative_global",
         meaning:"stored_boarding_state_not_native_refresh_or_ingestion_receipt"};
-      res.json({ submissions, counts,total:submissions.length,read,
-        snapshot:crypto.createHash("sha256").update(JSON.stringify({read,submissions,counts})).digest("hex") });
+      res.json({ submissions, attention, counts,total:submissions.length,read,
+        snapshot:crypto.createHash("sha256").update(JSON.stringify({read,submissions,attention,counts})).digest("hex") });
     } catch (err: any) {
       console.error("[Boarding] List error:", err.message);
       serverError(res, err);

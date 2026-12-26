@@ -1171,6 +1171,10 @@ export async function operatorUpdate(params: {
       if (!canTransition(String(row.status), String(parsed.status))) {
         throw new ConflictError(`Invalid status transition ${row.status}->${parsed.status}`, "invalid_transition");
       }
+      // The merchant is told why, so a decline without a reason is refused.
+      if (parsed.status === "declined" && (parsed.declineReason ?? row.declineReason ?? "").trim().length < 3) {
+        throw new ValidationError("Enter a reason for declining. The merchant sees it in the decline email.", "declineReason");
+      }
       updates.status = parsed.status;
       // Lifecycle timestamps are derived by the server at the moment of the transition.
       const at = new Date();

@@ -167,8 +167,8 @@ async function execute(intent: ClaimedIntent) {
       if (!dec || dec.override_action !== action) { result = { disposition: "not_applicable" }; break; }
       if (intent.effect_type === "underwriting_reject_notification") {
         await storage.createNotification({
-          channel: "internal", title: "Underwriting Decision Rejected",
-          message: `Deal #${deal.id} was manually rejected and returned to Review In Progress.`,
+          channel: "internal", title: "Statement check returned to review",
+          message: `Deal #${deal.id} went back to Review In Progress after its statement check.`,
           type: "alert", recipientId: dec.overridden_by,
           metadata: { dealId: deal.id, decisionId, eventType: "underwriting_rejected", intentId: intent.id },
         });
@@ -181,8 +181,8 @@ async function execute(intent: ClaimedIntent) {
       const task = await createGhlTask({
         contactId: contact.ghlContactId,
         title: action === "approve"
-          ? `Underwriting Approved — Deal #${deal.id}: ${company} — advance to Proposal Sent`
-          : `Underwriting Rejected — Deal #${deal.id}: ${company} — returned to Review In Progress${dec.override_note ? ` — Note: ${dec.override_note}` : ""}`,
+          ? `Statement check passed for deal #${deal.id}, ${company}: ready for a proposal`
+          : `Statement check returned to review for deal #${deal.id}, ${company}${dec.override_note ? `. Note: ${dec.override_note}` : ""}`,
         dueDate: new Date(Date.now() + 24 * 60 * 60 * 1000),
         assignedTo: undefined,
       });

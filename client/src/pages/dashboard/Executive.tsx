@@ -51,9 +51,11 @@ function GoalModal({ onClose, currentGoals }: { onClose: () => void; currentGoal
   const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(GOAL_FIELDS.map(f => [f.key, Number(currentGoals.find(g => g.key === f.key)?.value) ? String(Number(currentGoals.find(g => g.key === f.key)!.value)) : ""])));
   const mutation = useMutation({
     mutationFn: async () => {
+      const wrong = GOAL_FIELDS.find(f => { const text = values[f.key]?.trim(), n = Number(text); return !!text && !(Number.isFinite(n) && n >= 0 && ("step" in f || Number.isInteger(n))); });
+      if (wrong) throw new Error(`${wrong.label}: enter ${"step" in wrong ? "a number" : "a whole number"} of 0 or more.`);
       // A goal that was set and is now blank is saved as 0, which every report reads as no goal.
       const goals = GOAL_FIELDS.filter(f => values[f.key]?.trim() || currentGoals.some(g => g.key === f.key && Number(g.value)))
-        .map(f => ({ key: f.key, value: parseFloat(values[f.key]) || 0, periodType: "weekly" }));
+        .map(f => ({ key: f.key, value: Number(values[f.key]) || 0, periodType: "weekly" }));
       await apiRequest("PUT", "/api/executive/goals", goals);
     },
     onSuccess: () => {

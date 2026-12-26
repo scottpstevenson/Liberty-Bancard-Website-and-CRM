@@ -1,5 +1,7 @@
 import {readOperationalDocuments} from '../services/records-identity-scope';
-import {db} from "../db";
+import {db, pool} from "../db";
+import { CHARGEBACK_EVIDENCE, chargebackSettled, MAX_CHARGEBACK_FILES } from "@shared/chargeback-due";
+import { createPreferenceAwareNotification } from "../services/digest-service";
 import {eq} from "drizzle-orm";
 import {contacts,merchantProfiles} from "@shared/schema";
 import {merchantCanReadDocument} from "@shared/merchant-document-access";
@@ -11,7 +13,7 @@ import { insertCollateralPacketSchema, insertDocumentSchema, insertKnowledgeBase
 import { generateDealBlueprint } from "../services/deal-blueprint";
 import { advanceDealStage } from "../services/deal-stage-service";
 import { persistAndEnqueueStatementCommand } from "../services/statement-command-worker";
-import { getProtectedObject, putProtectedObject } from "../services/protected-object";
+import { getProtectedObject, getProtectedObjectMetadata, putProtectedObject } from "../services/protected-object";
 import {
   claimCommand,
   computeRequestFingerprint,
@@ -30,6 +32,12 @@ import { ZipArchive } from "archiver";
 import { serverError } from "../utils/server-error";
 import { authorizeContactAccess, authorizeDealAccess } from "../services/crm-object-access";
 import { authorizeGhlRouteMutation, requireGhlRouteMutationAllowed } from "./ghl-mutation-pause";
+
+/** Reads the file's first bytes. The type a browser claims is never trusted. */
+function evidenceFileType(bytes: Buffer): string | null {
+  const head = bytes.subarray(0, 8).toString("hex");
+  return head.startsWith("25504446") ? "application/pdf" : head.startsWith("ffd8ff") ? "image/jpeg" : head === "89504e470d0a1a0a" ? "image/png" : null;
+}
 
 export function registerDocumentsRoutes(app: Express) {
   // === MERCHANT DOCUMENT VAULT ===
@@ -517,7 +525,6 @@ export function registerDocumentsRoutes(app: Express) {
       if (status === "rejected" && doc.contactId) {
         (async () => {
           try {
-            const { createPreferenceAwareNotification } = await import("../services/digest-service");
             await createPreferenceAwareNotification({
               channel: "internal",
               title: "Document Rejected",
@@ -628,7 +635,11 @@ export function registerDocumentsRoutes(app: Express) {
 
       const token = generateDocumentToken(doc.id, user.id);
       const serveUrl = `/api/merchant-documents/serve/${token}`;
-      res.json({ url: serveUrl, expiresInSeconds: 900, viewable: viewableType(doc.mimeType) });
+      // A record can outlive its file. Say so here, before anyone is offered a preview or a download.
+      const available = isProtectedObjectRef(doc.storageKey)
+        ? await getProtectedObjectMetadata(doc.storageKey, protectedObjectAuthorization(doc)).then((file) => file?.validationState === "validated" && file.retentionState === "active")
+        : !!doc.storageKey && !!findLegacyDocumentFile(doc.storageKey);
+      res.json({ url: serveUrl, expiresInSeconds: 900, viewable: viewableType(doc.mimeType), available });
     } catch (err: any) {
       serverError(res, err);
     }
@@ -1130,9 +1141,51 @@ export function registerDocumentsRoutes(app: Express) {
         respondedAt: cb.respondedAt,
         outcome: cb.outcome,
         createdAt: cb.createdAt,
+        files: (cb.evidenceFiles ?? []).filter((file: any) => file.from === "merchant").map((file: any) => ({ name: file.name, kind: file.kind ?? null, uploadedAt: file.uploadedAt })),
       }));
 
       return res.json(safe);
+    } catch (err: any) {
+      serverError(res, err);
+    }
+  });
+
+  // POST /api/merchant-portal/chargebacks/:id/evidence
+  // The merchant sends one file for their own open case. Staff see it on the case and are notified.
+  app.post("/api/merchant-portal/chargebacks/:id/evidence", requireRole("merchant"), (req, res, next) => {
+    upload.single("file")(req, res, (err: any) => {
+      if (err?.code === "LIMIT_FILE_SIZE") return res.status(400).json({ message: "This file is too large. Choose one of 10 MB or less." });
+      if (err) return res.status(400).json({ message: "This kind of file cannot be used. Choose a PDF, PNG or JPG." });
+      next();
+    });
+  }, async (req, res) => {
+    try {
+      const id = parseId(req.params.id), kind = CHARGEBACK_EVIDENCE.find((item) => item.key === req.body?.kind);
+      const profile = await storage.getMerchantProfileByUser((req.user as any).id);
+      const owned = id === null ? undefined : await storage.getChargeback(id);
+      if (!owned || !profile?.contactId || owned.contactId !== profile.contactId) return res.status(404).json({ message: "This chargeback was not found on your account." });
+      if (!kind || !req.file) return res.status(400).json({ message: "Choose a file to send." });
+      const mimeType = evidenceFileType(req.file.buffer);
+      if (!mimeType) return res.status(400).json({ message: "This kind of file cannot be used. Choose a PDF, PNG or JPG." });
+      if (chargebackSettled(owned.status)) return res.status(409).json({ message: "This case has already been answered. Message support if you have more to add." });
+      if ((owned.evidenceFiles?.length ?? 0) >= MAX_CHARGEBACK_FILES) return res.status(409).json({ message: "This case has all the files it can hold. Message support if you have more." });
+
+      const object = await putProtectedObject({ bytes: req.file.buffer, mimeType, fileName: req.file.originalname, tenantScope: `chargeback:${owned.id}` });
+      const entry = { name: req.file.originalname.slice(0, 200), storageKey: object.objectRef, mimeType, fileSize: req.file.size, uploadedAt: new Date().toISOString(), kind: kind.key, from: "merchant" };
+      // One atomic append, so two files sent at once are both kept and the limit still holds.
+      const saved = await pool.query(
+        `UPDATE chargebacks SET evidence_files = coalesce(evidence_files, '[]'::jsonb) || $2::jsonb, updated_at = now()
+         WHERE id = $1 AND status NOT IN ('Won','Lost','Responded') AND jsonb_array_length(coalesce(evidence_files, '[]'::jsonb)) < $3 RETURNING id`,
+        [owned.id, JSON.stringify([entry]), MAX_CHARGEBACK_FILES]);
+      if (!saved.rowCount) return res.status(409).json({ message: "This case changed while the file was sending. Reload the page and check it." });
+      await storage.createAuditLog({ action: "chargeback_evidence_uploaded", entityType: "chargeback", entityId: owned.id, userId: (req.user as any).id,
+        details: { from: "merchant", kind: kind.key, mimeType, fileSize: req.file.size } });
+      await createPreferenceAwareNotification({
+        channel: "internal", type: "info", title: "Merchant sent chargeback evidence",
+        message: `${kind.label} was added to chargeback #${owned.id}. Check it and answer the card company before the reply date.`,
+        metadata: { chargebackId: owned.id, eventType: "chargeback_evidence_received", link: "/dashboard/chargebacks" },
+      }, "chargeback_evidence_received").catch((err: any) => console.error("[Chargeback] Evidence notice was not saved:", err?.message));
+      res.status(201).json({ ok: true });
     } catch (err: any) {
       serverError(res, err);
     }

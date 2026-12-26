@@ -181,20 +181,23 @@ export default function Prospects() {
     },
   });
 
+  const [converting, setConverting] = useState<Prospect | null>(null);
   const convertMutation = useMutation({
     mutationFn: async (prospectId: number) => {
       const res = await apiRequest("POST", `/api/prospects/${prospectId}/convert`);
       return res.json();
     },
     onSuccess: (data: { status?: string }) => {
+      setConverting(null);
       queryClient.invalidateQueries({ queryKey: ["/api/prospects"] });
       queryClient.invalidateQueries({ queryKey: ["/api/contacts"] });
       queryClient.invalidateQueries({ queryKey: ["/api/deals"] });
       toast(data?.status === "already_converted"
         ? { title: "Already a contact", description: "This prospect was converted earlier. Nothing changed." }
-        : { title: "Prospect converted", description: "A contact and a New Lead opportunity were created. Nothing was sent." });
+        : { title: "Prospect converted", description: "A contact and a New Lead deal were created. Nothing was sent." });
     },
     onError: (err: Error) => {
+      setConverting(null);
       toast({ title: "Prospect could not be converted", description: convertProblem(err), variant: "destructive" });
     },
   });
@@ -383,6 +386,16 @@ export default function Prospects() {
         onClose={() => setConfirming(null)}
       />
       <ConfirmDialog
+        open={converting !== null}
+        testId="dialog-convert-prospect"
+        title={`Convert ${converting?.companyName || "this prospect"}?`}
+        description="This creates a contact and a New Lead deal. It cannot be undone from here. Nothing is sent."
+        confirmLabel="Convert"
+        busy={convertMutation.isPending}
+        onConfirm={() => converting && convertMutation.mutate(converting.id)}
+        onClose={() => setConverting(null)}
+      />
+      <ConfirmDialog
         open={confirming === "convert"}
         testId="dialog-convert-prospects"
         title={`Convert ${plural(hotAndOpen.length, "prospect")} to contact first?`}
@@ -568,7 +581,7 @@ export default function Prospects() {
                         {canConvert(prospect) && (
                           <Button
                             variant="outline" className="min-h-11 gap-2 lg:min-h-9 lg:px-3"
-                            onClick={() => convertMutation.mutate(prospect.id)}
+                            onClick={() => setConverting(prospect)}
                             disabled={convertMutation.isPending}
                             aria-label={`Convert ${prospect.companyName || "this prospect"} to a contact`}
                             data-testid={`button-convert-${prospect.id}`}

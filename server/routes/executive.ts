@@ -6,6 +6,7 @@
  */
 
 import type { Express } from "express";
+import { z } from "zod";
 import { db } from "../db";
 import { desc } from "drizzle-orm";
 import { executiveWeeklySnapshots, executiveGoals } from "@shared/schema";
@@ -13,6 +14,11 @@ import { isDashboardUser, requireRole } from "../replit_integrations/auth";
 import { buildExecutiveSnapshot } from "../services/executive-kpi";
 import { generateExecutiveAi } from "../services/executive-ai";
 import { serverError } from "../utils/server-error";
+
+/** A goal of 0 means no goal. Money and margin may have decimals; everything else is a count. */
+const amount = z.number().finite().nonnegative().max(1e12);
+const weeklyGoals = z.array(z.object({ key: z.string().min(1).max(80), value: amount, periodType: z.string().min(1).max(20).optional() })
+  .refine((goal) => ["weekly_revenue", "gross_margin_pct"].includes(goal.key) || Number.isInteger(goal.value))).max(50);
 
 export function registerExecutiveRoutes(app: Express) {
   const adminOrManager = requireRole("admin", "manager");
@@ -204,15 +210,12 @@ export function registerExecutiveRoutes(app: Express) {
   app.put("/api/executive/goals", isDashboardUser, requireRole("admin"), async (req, res) => {
     try {
       const userId = (req.user as any)?.id ?? null;
-      const goals: Array<{ key: string; value: number; periodType?: string }> = req.body;
-
-      if (!Array.isArray(goals)) {
-        return res.status(400).json({ message: "Body must be an array of goal objects" });
-      }
+      const parsed = weeklyGoals.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: "Enter each goal as a number of 0 or more. Counts must be whole numbers." });
+      const goals = parsed.data;
 
       const results = [];
       for (const g of goals) {
-        if (!g.key || g.value == null) continue;
         const [row] = await db
           .insert(executiveGoals)
           .values({
