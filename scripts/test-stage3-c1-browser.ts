@@ -209,14 +209,14 @@ try {
       assert.ok(!browser.requests.some(r=>r.url.startsWith("/api/forecasting/summary")),"agent has no Financial child fetch");
     }else{
       await browser.waitFor(/Forecast/);
-      assert.equal(await browser.evaluate("document.querySelector('[data-testid=tab-financial-forecasting]').getAttribute('data-state')"),"active");
+      assert.equal(await browser.evaluate("document.querySelector('nav[aria-label=\"Finance views\"] a[aria-current=page]')?.textContent"),"Forecast");
       assert.ok(browser.requests.some(r=>r.url==="/api/forecasting/summary"));
-      await browser.click('[data-testid="tab-financial-terminal-roi"]');
+      await browser.click('nav[aria-label="Finance views"] a[href*="terminal-roi"]');
       await browser.waitFor(/Terminal ROI/);
       assert.equal(await browser.evaluate("new URLSearchParams(location.search).get('financialTab')"),"terminal-roi");
       await browser.call("Runtime.evaluate",{expression:"history.back()"});
       await wait();
-      assert.equal(await browser.evaluate("document.querySelector('[data-testid=tab-financial-forecasting]').getAttribute('data-state')"),"active");
+      assert.equal(await browser.evaluate("document.querySelector('nav[aria-label=\"Finance views\"] a[aria-current=page]')?.textContent"),"Forecast");
       receipt(role,"Financial-mounted-alias-click-back",{realSelectedChild:true,request:true});
     }
     if(role!=="agent"){
