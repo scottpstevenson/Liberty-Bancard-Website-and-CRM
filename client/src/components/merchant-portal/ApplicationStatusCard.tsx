@@ -3,6 +3,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CheckCircle, Calendar, Hash, AlertCircle, CheckCircle2 } from "lucide-react";
+import type { MerchantProgress } from "@shared/merchant-progress";
+import { showProcessorAnswer } from "./merchant-steps";
 import { formatDate } from "./portal-format";
 
 // ─── Boarding-status types & helpers ───────────────────────────────────────
@@ -18,18 +20,20 @@ type BoardingStatusData = {
   boardingApprovedAt: string | null;
 };
 
+/** Being sent, or stuck on our side. Either way the merchant has nothing to do, and nothing has reached the processor for certain. */
+const SENDING = {
+  label: "Being sent",
+  color: "bg-muted border-muted",
+  textColor: "text-muted-foreground",
+  description: "We are sending your application to the processor. You do not need to do anything.",
+};
+
 const BOARDING_STATUS_META: Record<string, { label: string; color: string; textColor: string; description: string }> = {
-  not_submitted: {
-    label: "Not submitted",
-    color: "bg-muted border-muted",
-    textColor: "text-muted-foreground",
-    description: "Your application has not yet been submitted to the processor.",
-  },
   submitted: {
     label: "Submitted",
     color: "bg-blue-50 border-blue-200 dark:bg-blue-950/30 dark:border-blue-800",
     textColor: "text-blue-700 dark:text-blue-300",
-    description: "Your application has been submitted and is queued for review.",
+    description: "The processor has your application and will review it.",
   },
   under_review: {
     label: "Under review",
@@ -44,21 +48,21 @@ const BOARDING_STATUS_META: Record<string, { label: string; color: string; textC
     description: "The processor needs more information before it can decide.",
   },
   approved: {
-    label: "Approved",
+    label: "Approved by the processor",
     color: "bg-emerald-50 border-emerald-200 dark:bg-emerald-950/30 dark:border-emerald-800",
     textColor: "text-emerald-700 dark:text-emerald-300",
-    description: "Your application has been approved.",
+    description: "The processor approved your account. We are finishing the setup with you.",
   },
   declined: {
-    label: "Declined",
+    label: "Declined by the processor",
     color: "bg-red-50 border-red-200 dark:bg-red-950/30 dark:border-red-800",
     textColor: "text-red-700 dark:text-red-300",
-    description: "Your application was declined. Please contact your representative for next steps.",
+    description: "The processor declined your application. Contact support for next steps.",
   },
 };
 
-/** What the processor said about the application. The four steps above it already show how far it is. */
-export function ApplicationStatusCard() {
+/** What the processor said, shown once Liberty has approved. The four steps above it already show how far it is. */
+export function ApplicationStatusCard({ progress }: { progress: MerchantProgress | null | undefined }) {
   const { data, isLoading, isError } = useQuery<BoardingStatusData>({
     queryKey: ["/api/merchant-portal/boarding-status"],
     queryFn: async () => {
@@ -70,10 +74,11 @@ export function ApplicationStatusCard() {
 
   if (isLoading) return null;
 
-  if (isError) return <Card data-testid="card-boarding-status"><CardContent className="p-4 text-sm" role="alert">Your application status could not be loaded. Reload the page to try again.</CardContent></Card>;
+  if (isError) return <Card data-testid="card-boarding-status"><CardContent className="p-4 text-sm" role="alert">Your processor status could not be loaded. Reload the page to try again.</CardContent></Card>;
   const status = data?.boardingStatus ?? "not_submitted";
-  if (status === "not_submitted") return null;
-  const meta = BOARDING_STATUS_META[status] ?? BOARDING_STATUS_META["not_submitted"];
+  if (!showProcessorAnswer(progress, status)) return null;
+  const sent = Object.hasOwn(BOARDING_STATUS_META, status);
+  const meta = sent ? BOARDING_STATUS_META[status] : SENDING;
   // Find the most recent more_info_needed log entry
   const moreInfoEntry = status === "more_info_needed"
     ? [...(data?.boardingLog ?? [])].reverse().find(e => e.event === "more_info_needed" || e.moreInfoRequest)
@@ -82,7 +87,7 @@ export function ApplicationStatusCard() {
   return (
     <Card data-testid="card-boarding-status">
       <CardHeader className="flex flex-row items-center justify-between gap-2 flex-wrap">
-        <CardTitle className="text-base">Application status</CardTitle>
+        <CardTitle className="text-base">Card processor</CardTitle>
         <Badge
           className={`border ${meta.color} ${meta.textColor} font-medium`}
           variant="outline"
@@ -105,7 +110,7 @@ export function ApplicationStatusCard() {
         )}
 
         {/* Date submitted */}
-        {data?.boardingSubmittedAt && (
+        {sent && data?.boardingSubmittedAt && (
           <div className="flex items-center gap-2 text-sm" data-testid="text-boarding-submitted-at">
             <Calendar className="w-4 h-4 text-muted-foreground shrink-0" />
             <span className="text-muted-foreground">Submitted:</span>

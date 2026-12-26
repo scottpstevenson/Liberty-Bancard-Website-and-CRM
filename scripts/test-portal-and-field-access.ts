@@ -7,7 +7,10 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { boardingWaitDays } from "../shared/boarding-wait";
 import { merchantProgress } from "../shared/merchant-progress";
-import { isAccountStopped, isSetupOver, merchantRequest } from "../client/src/components/merchant-portal/merchant-steps";
+import { BOARDING_STATUS_TEXT } from "../shared/boarding-status";
+import { MAX_UPLOAD_MB, MERCHANT_UPLOAD_CATEGORIES, merchantUploadType } from "../shared/merchant-upload";
+import { MY_MERCHANT_GROUP, MY_MERCHANT_GROUPS } from "../shared/my-merchants";
+import { accountState, isAccountStopped, isSetupOver, merchantRequest, showProcessorAnswer } from "../client/src/components/merchant-portal/merchant-steps";
 import { stage3BHttpFixture } from "./fixtures/stage3-b-http";
 
 const h = await stage3BHttpFixture(async (app) => {
@@ -134,6 +137,58 @@ try {
   eq(["Underwriting Review", "Terminal Ordered", "Go-Live Scheduled", "Welcome & Kickoff", ""].map((name) => merchantRequest(name)), [null, null, null, null, null], "our steps are not asked of the merchant");
   eq(["active", "pending", "suspended", "Closed", "terminated", null].map((status) => isAccountStopped(status)), [false, false, true, true, true, false], "a suspended or closed account is never shown as live");
   eq(["submitted", "approved", "declined", "withdrawn"].map((applicationStatus) => isSetupOver(merchantProgress({ applicationStatus }))), [false, false, true, true], "a declined or withdrawn merchant is not asked for documents");
+  eq(["Business License", "EIN Letter", "PCI Questionnaire"].map((name) => merchantRequest(name)?.title), ["Business License", "EIN Letter", "PCI Questionnaire"], "a step we have no words for is shown by its own name");
+
+  // One account status, from the same progress as the steps. "Approved" waits for Liberty.
+  const state = (input: Parameters<typeof merchantProgress>[0]) => accountState(merchantProgress(input), input.accountStatus).label;
+  eq([state({ dealStage: "Underwriting Submitted", accountStatus: "pending" }), state({ dealStage: "Terminal Ordered", accountStatus: "pending" }), state({ dealStage: "Cancelled", accountStatus: "active" }),
+    state({ accountStatus: "suspended" }), state({ accountStatus: "terminated" }), state({ applicationStatus: "declined" }), state({})],
+    ["Underwriting", "Boarding & Activation", "Active", "Suspended", "Closed", "Not approved", "Being set up"], "the badge says what the steps say");
+  const reviewing = merchantProgress({ dealStage: "Underwriting Submitted", boardingStatus: "approved" }), approved = merchantProgress({ dealStage: "Approved" });
+  eq(Object.keys(BOARDING_STATUS_TEXT).filter((status) => showProcessorAnswer(reviewing, status)), ["more_info_needed"], "before Liberty approves, only a request for information is shown");
+  eq(Object.keys(BOARDING_STATUS_TEXT).filter((status) => !showProcessorAnswer(approved, status)), ["not_submitted"], "after that, every answer is shown");
+
+  // ── Every merchant stays on the rep's list ────────────────────────────────
+  for (const [accountStatus, outcome] of [["suspended", "suspended"], ["terminated", "ended"]]) {
+    await q("UPDATE merchant_profiles SET account_status=$2 WHERE id=$1", [mine.profileId, accountStatus]);
+    const row = rowsOf(await list("agent")).find((item) => item.dealId === mine.dealId);
+    eq([row.progress.outcome, MY_MERCHANT_GROUP[row.progress.outcome as keyof typeof MY_MERCHANT_GROUP]], [outcome, "Stopped"], `a ${accountStatus} merchant is listed under Stopped`);
+  }
+  await q("UPDATE merchant_profiles SET account_status='pending' WHERE id=$1", [mine.profileId]);
+  ok(Object.values(MY_MERCHANT_GROUP).every((group) => MY_MERCHANT_GROUPS.includes(group)), "every outcome has a group on the page");
+
+  // ── Uploads ───────────────────────────────────────────────────────────────
+  const send = async (role: string, path: string, file: { name: string; type: string; body: Buffer | string }, fields: Record<string, string>) => {
+    const { cookie, token } = h.sessions.get(role)!;
+    const form = new FormData();
+    form.append("file", new Blob([file.body], { type: file.type }), file.name);
+    for (const [key, value] of Object.entries(fields)) form.append(key, value);
+    const answer = await fetch(`${h.base}${path}`, { method: "POST", body: form, headers: { cookie, "x-csrf-token": token } });
+    return { status: answer.status, body: await answer.json().catch(() => null) };
+  };
+  const UPLOAD = "/api/merchant-portal/upload-statement", pdf = "%PDF-1.4 synthetic";
+  eq(MERCHANT_UPLOAD_CATEGORIES.filter((category) => merchantUploadType(category) === "merchant_statement"), ["Statement"], "only a statement goes to the statement reader");
+  for (const [category, name, type] of [["Photo ID", "scan.pdf", "government_id"], ["Photo ID", "march statement.pdf", "government_id"], ["Voided Check", "IMG_1.pdf", "voided_check"], ["Bank Statement", "bank.pdf", "bank_statement"]]) {
+    const saved = await send("merchant", UPLOAD, { name, type: "application/pdf", body: pdf }, { category });
+    eq([saved.status, saved.body?.type, saved.body?.category, saved.body?.contactId, saved.body?.dealId], [201, type, category, mine.contactId, mine.dealId], `${name} sent as ${category} is filed as ${category} ${JSON.stringify(saved.body).slice(0, 160)}`);
+  }
+  const flags = (await q("SELECT statement_received, id_received, voided_check_received FROM deals WHERE id=$1", [mine.dealId]))[0];
+  eq([!!flags.statement_received, flags.id_received, flags.voided_check_received], [false, true, true], "an ID or a check is not counted as a statement");
+  eq((await q("SELECT count(*)::int n FROM statement_upload_commands WHERE contact_id=$1", [mine.contactId]))[0].n, 0, "none of them reached the statement reader");
+  for (const fields of [{}, { category: "Passport" }] as Record<string, string>[]) eq((await send("merchant", UPLOAD, { name: "passport.pdf", type: "application/pdf", body: pdf }, fields)).status, 400, "a file with no known type is refused, not guessed");
+  eq((await send("merchant", UPLOAD, { name: "id.pdf", type: "application/pdf", body: "<html><script>1</script></html>" }, { category: "Photo ID" })).status, 400, "a web page named as a PDF is refused");
+  const tooBig = await send("merchant", UPLOAD, { name: "big.pdf", type: "application/pdf", body: Buffer.concat([Buffer.from(pdf), Buffer.alloc(MAX_UPLOAD_MB * 1024 * 1024)]) }, { category: "Other" });
+  eq([tooBig.status, tooBig.body?.message], [400, `This file is too large. Choose one of ${MAX_UPLOAD_MB} MB or less.`], "a file that is too big says so");
+
+  // ── Replacing a file ──────────────────────────────────────────────────────
+  const [old] = await q("INSERT INTO documents(contact_id,deal_id,type,category,file_name,status,access_scope) VALUES($1,$2,'voided_check','Voided Check','old.pdf','approved','merchant') RETURNING id", [mine.contactId, mine.dealId]);
+  const REPLACE = "/api/merchant-documents/upload", copy = { name: "new.pdf", type: "application/pdf", body: pdf };
+  const fresh = await send("manager", REPLACE, copy, { replacesDocumentId: String(old.id), contactId: String(theirs.contactId), category: "Other" });
+  eq([fresh.status, fresh.body?.accessScope, fresh.body?.type, fresh.body?.category, fresh.body?.contactId, fresh.body?.dealId], [201, "merchant", "voided_check", "Voided Check", mine.contactId, mine.dealId], "the new file keeps the old one's merchant, type and visibility");
+  await q("UPDATE documents SET status='approved' WHERE id=$1", [fresh.body.id]);
+  ok((await get("merchant", `/api/merchant-documents/contact/${mine.contactId}`)).body.some((doc: any) => doc.id === fresh.body.id), "the merchant sees the new file once it is approved");
+  eq((await send("other", REPLACE, copy, { replacesDocumentId: String(old.id) })).status, 404, "a rep cannot replace another rep's file");
+
   eq(h.externalCalls(), 0, "no outside service was called");
   console.log(`PASS portal and field access: ${checks} checks`);
 } finally { await h.close(); }

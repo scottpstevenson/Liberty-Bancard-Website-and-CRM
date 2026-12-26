@@ -3,9 +3,11 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Phone, Mail } from "lucide-react";
 import type { MerchantProfile } from "@shared/schema";
 import { trackPhoneCallClick } from "@/lib/analytics";
-import { getStatusBadgeVariant, getStatusColor, getStatusLabel, getStatusTextColor } from "./portal-format";
+import type { MerchantProgress } from "@shared/merchant-progress";
+import { accountState } from "./merchant-steps";
+import { ACCOUNT_TONE } from "./portal-format";
 
-export function AccountStatusBanner({ profile, isLoading }: { profile: MerchantProfile | null | undefined; isLoading: boolean }) {
+export function AccountStatusBanner({ profile, progress, isLoading }: { profile: MerchantProfile | null | undefined; progress: MerchantProgress | null | undefined; isLoading: boolean }) {
   if (isLoading) {
     return (
       <div className="sticky top-14 z-20 rounded-lg border p-3 mb-2">
@@ -14,28 +16,25 @@ export function AccountStatusBanner({ profile, isLoading }: { profile: MerchantP
     );
   }
 
-  const status = profile?.accountStatus || "pending";
-  const colorClass = getStatusColor(status);
-  const textColorClass = getStatusTextColor(status);
+  const state = accountState(progress, profile?.accountStatus);
+  const beforeApproval = progress?.outcome === "in_progress" && (progress.current === "application" || progress.current === "underwriting");
 
   return (
     <div
-      className={`md:sticky md:top-14 z-20 rounded-lg border px-4 pt-3 pb-0 md:py-3 flex flex-wrap items-center gap-x-3 gap-y-0 ${colorClass}`}
+      className={`md:sticky md:top-14 z-20 rounded-lg border px-4 pt-3 pb-0 md:py-3 flex flex-wrap items-center gap-x-3 gap-y-0 ${ACCOUNT_TONE[state.tone].box}`}
       data-testid="account-status-banner"
     >
       <div className="flex items-center flex-wrap gap-2 flex-auto min-w-0">
-        {profile ? <Badge variant={getStatusBadgeVariant(status)} className="shrink-0" data-testid="banner-status-badge">
-          {getStatusLabel(status)}
+        {profile ? <Badge variant={ACCOUNT_TONE[state.tone].badge} className="shrink-0" data-testid="banner-status-badge">
+          {state.label}
         </Badge> : <span className="text-sm" data-testid="banner-no-account">No merchant account is linked to this login yet</span>}
         {profile?.merchantMid && (
           <span className="num text-sm text-muted-foreground" data-testid="banner-mid">
             Merchant ID {profile.merchantMid}
           </span>
         )}
-        {profile && !profile.merchantMid && (
-          <span className={`text-xs ${textColorClass}`} data-testid="banner-mid-pending">
-            {status === "pending" ? "Your merchant ID is assigned after approval" : status === "under_review" ? "Application under review" : ""}
-          </span>
+        {profile && !profile.merchantMid && beforeApproval && (
+          <span className="text-xs text-muted-foreground" data-testid="banner-mid-pending">Your merchant ID is assigned after approval</span>
         )}
       </div>
       <div className="flex items-center gap-4 text-xs text-muted-foreground shrink-0">

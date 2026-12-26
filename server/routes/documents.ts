@@ -5,7 +5,8 @@ import { createPreferenceAwareNotification } from "../services/digest-service";
 import {eq} from "drizzle-orm";
 import {contacts,merchantProfiles} from "@shared/schema";
 import {merchantCanReadDocument} from "@shared/merchant-document-access";
-import type { Express } from "express";
+import { MAX_UPLOAD_MB, merchantUploadType } from "@shared/merchant-upload";
+import type { Express, RequestHandler } from "express";
 import { authStorage, isAuthenticated, isDashboardUser, requireRole } from "../replit_integrations/auth";
 import { storage } from "../storage";
 import { z } from "zod";
@@ -37,6 +38,23 @@ import { authorizeGhlRouteMutation, requireGhlRouteMutationAllowed } from "./ghl
 function evidenceFileType(bytes: Buffer): string | null {
   const head = bytes.subarray(0, 8).toString("hex");
   return head.startsWith("25504446") ? "application/pdf" : head.startsWith("ffd8ff") ? "image/jpeg" : head === "89504e470d0a1a0a" ? "image/png" : null;
+}
+
+/** One upload the portal accepts, with an answer the merchant can act on when the file is too big or the wrong kind. */
+const merchantFile = (kinds: string): RequestHandler => (req, res, next) => {
+  upload.single("file")(req, res, (err: any) => {
+    if (err?.code === "LIMIT_FILE_SIZE") return res.status(400).json({ message: `This file is too large. Choose one of ${MAX_UPLOAD_MB} MB or less.` });
+    if (err) return res.status(400).json({ message: `This kind of file cannot be used. Choose a ${kinds}.` });
+    next();
+  });
+};
+
+/** A CSV is plain text with no signature of its own, so it needs the right name and must not hold a web page or binary data. */
+function portalFileType(bytes: Buffer, fileName: string): string | null {
+  const known = evidenceFileType(bytes);
+  if (known) return known;
+  const isCsv = /\.csv$/i.test(fileName) && bytes.length > 0 && !bytes.includes(0) && !/^\s*</.test(bytes.subarray(0, 512).toString("utf8").replace(/^\uFEFF/, ""));
+  return isCsv ? "text/csv" : null;
 }
 
 export function registerDocumentsRoutes(app: Express) {
@@ -249,6 +267,7 @@ export function registerDocumentsRoutes(app: Express) {
 
       const user = req.user as any;
       let { category, contactId, dealId } = req.body;
+      let replaced: Awaited<ReturnType<typeof storage.getDocumentById>> | undefined = undefined;
 
       // Merchant users: derive contactId server-side from their profile — reject client-supplied ownership
       if (user?.role === "merchant") {
@@ -261,6 +280,14 @@ export function registerDocumentsRoutes(app: Express) {
         if (category && !MERCHANT_ALLOWED_CATEGORIES.has(category)) {
           return res.status(400).json({ message: "Invalid document category" });
         }
+      } else if (req.body.replacesDocumentId && ["admin", "manager", "agent"].includes(user?.role)) {
+        // A new copy of a file we already hold: who can see it, what it is and whose it is all come from the old one.
+        const oldId = parseId(req.body.replacesDocumentId);
+        replaced = oldId === null ? undefined : await storage.getDocumentById(oldId);
+        if (!replaced || !await canAccessContactDocs(user, replaced.contactId) || !canAccessDocument(user, replaced)) return res.status(404).json({ message: "The file to replace was not found." });
+        category = replaced.category || "Other";
+        contactId = replaced.contactId ? String(replaced.contactId) : undefined;
+        dealId = replaced.dealId ? String(replaced.dealId) : undefined;
       } else if (contactId && !await canAccessContactDocs(user, parseId(contactId))) {
         return res.status(403).json({ message: "Access denied" });
       }
@@ -392,14 +419,14 @@ export function registerDocumentsRoutes(app: Express) {
       const doc = await storage.createDocument({
         contactId: contactId ? Number(contactId) : null,
         dealId: dealId ? Number(dealId) : null,
-        type: category || "Other",
+        type: replaced?.type || category || "Other",
         category: category || "Other",
         fileName,
         fileSize,
         mimeType,
         uploadedBy,
         storageKey,
-        accessScope: "internal",
+        accessScope: replaced?.accessScope || "internal",
         status: "pending",
       });
 
@@ -1152,13 +1179,7 @@ export function registerDocumentsRoutes(app: Express) {
 
   // POST /api/merchant-portal/chargebacks/:id/evidence
   // The merchant sends one file for their own open case. Staff see it on the case and are notified.
-  app.post("/api/merchant-portal/chargebacks/:id/evidence", requireRole("merchant"), (req, res, next) => {
-    upload.single("file")(req, res, (err: any) => {
-      if (err?.code === "LIMIT_FILE_SIZE") return res.status(400).json({ message: "This file is too large. Choose one of 10 MB or less." });
-      if (err) return res.status(400).json({ message: "This kind of file cannot be used. Choose a PDF, PNG or JPG." });
-      next();
-    });
-  }, async (req, res) => {
+  app.post("/api/merchant-portal/chargebacks/:id/evidence", requireRole("merchant"), merchantFile("PDF, PNG or JPG"), async (req, res) => {
     try {
       const id = parseId(req.params.id), kind = CHARGEBACK_EVIDENCE.find((item) => item.key === req.body?.kind);
       const profile = await storage.getMerchantProfileByUser((req.user as any).id);
@@ -1191,7 +1212,7 @@ export function registerDocumentsRoutes(app: Express) {
     }
   });
 
-  app.post("/api/merchant-portal/upload-statement", isAuthenticated, upload.single("file"), async (req, res) => {
+  app.post("/api/merchant-portal/upload-statement", isAuthenticated, merchantFile("PDF, PNG, JPG or CSV"), async (req, res) => {
     // Tracks the idempotency slot we own so a synchronous post-claim error (before
     // handing off to the authoritative chain) can honestly mark it recoverable-failed.
     let ownedCommandId: string | null = null;
@@ -1200,25 +1221,12 @@ export function registerDocumentsRoutes(app: Express) {
 
       const user = req.user as any;
       const fileName = req.file.originalname;
-      const fileNameLower = fileName.toLowerCase();
-
-      // Determine document type from filename for non-statement files
-      const explicitDocType = req.body?.docType;
-      const validDocTypes = ["merchant_statement", "voided_check", "government_id", "application"];
-      let docType: string;
-
-      if (explicitDocType && validDocTypes.includes(explicitDocType)) {
-        docType = explicitDocType;
-      } else {
-        docType = "merchant_statement";
-        if (/\bvoid(ed)?\b/.test(fileNameLower) || /\bcheck\b/.test(fileNameLower) || /\bbank\b/.test(fileNameLower)) {
-          docType = "voided_check";
-        } else if (/\blicense\b/.test(fileNameLower) || /\bpassport\b/.test(fileNameLower) || /\bgov(ernment)?[_-]?id\b/.test(fileNameLower) || /\bphoto[_-]?id\b/.test(fileNameLower) || /\bdriver/i.test(fileNameLower)) {
-          docType = "government_id";
-        } else if (/\bapplication\b/.test(fileNameLower)) {
-          docType = "application";
-        }
-      }
+      // The person who uploads says what the file is. The name is never used to guess, so an ID is never read as a statement.
+      const category: unknown = req.body?.category;
+      const docType = merchantUploadType(category);
+      if (!docType) return res.status(400).json({ message: "Choose what this file is, then upload it again." });
+      const mimeType = portalFileType(req.file.buffer, fileName);
+      if (!mimeType) return res.status(400).json({ message: "This kind of file cannot be used. Choose a PDF, PNG, JPG or CSV." });
 
       // Resolve the uploader's contact via merchant profile (strict ownership — no heuristic)
       const merchantProfile = await storage.getMerchantProfileByUser(user.id).catch(() => null);
@@ -1431,75 +1439,44 @@ export function registerDocumentsRoutes(app: Express) {
       }
 
       // === Legacy path for non-statement document types ===
-      const categoryMap: Record<string, string> = {
-        merchant_statement: "Processing Statement",
-        voided_check: "Voided Check",
-        government_id: "Photo ID",
-        application: "Application",
-      };
-
       const object = await putProtectedObject({
         bytes: req.file.buffer,
-        mimeType: req.file.mimetype,
+        mimeType,
         fileName,
         tenantScope: uploaderContactId ? `contact:${uploaderContactId}` : "merchant",
       });
       const storageKey = object.objectRef;
 
+      // The file goes on a deal of this merchant only. No new deal is made for an ID or a check.
+      const ownDeals = uploaderContactId ? await storage.getDealsByContact(uploaderContactId) : [];
       const targetDealId = req.body?.dealId ? parseId(req.body.dealId) : null;
-      let associatedDealId: number | null = null;
-      let dealId: number | undefined;
-
-      if (uploaderContact) {
-        const { data: allDeals } = await storage.getDeals({ limit: 500 });
-        if (targetDealId) {
-          const matchingDeal = allDeals.find(d => d.id === targetDealId && d.contactId === uploaderContact.id);
-          if (matchingDeal) associatedDealId = matchingDeal.id;
-        }
-        const existingDeal = allDeals.find(d => d.contactId === uploaderContact.id);
-        if (existingDeal) {
-          dealId = existingDeal.id;
-        } else {
-          const newDeal = await storage.createDeal({
-            contactId: uploaderContact.id,
-            pipeline: "sales",
-            stage: "Statement Received",
-            notes: `Document uploaded via merchant portal: ${fileName}`,
-            leadSource: "merchant_portal",
-          });
-          dealId = newDeal.id;
-        }
-      }
-
-      // Honour explicit category from client (e.g. "KYC") — overrides filename-derived mapping
-      const explicitCategory = req.body?.category;
-      const resolvedCategory = explicitCategory || categoryMap[docType] || "Other";
+      const deal = ownDeals.find((d) => d.id === targetDealId) ?? ownDeals.find((d) => d.id === merchantProfile?.dealId)
+        ?? ownDeals.find((d) => d.pipeline === "onboarding") ?? ownDeals[0];
 
       const doc = await storage.createDocument({
         type: docType,
-        category: resolvedCategory,
+        category: String(category),
         fileName,
         fileSize: req.file.size,
-        mimeType: req.file.mimetype,
+        mimeType,
         uploadedBy: user ? `${user.firstName || ""} ${user.lastName || ""}`.trim() || user.email : undefined,
         storageKey,
         accessScope: "merchant",
         contactId: uploaderContactId,
-        dealId: associatedDealId || dealId,
+        dealId: deal?.id,
         status: "pending",
       });
 
       await storage.createNotification({
         channel: "internal",
         title: "New Document Uploaded",
-        message: `${user.firstName} ${user.lastName} uploaded: ${fileName} (${docType})`,
+        message: `${user.firstName} ${user.lastName} uploaded: ${fileName} (${String(category)})`,
         type: "info",
-        metadata: { contactId: uploaderContactId || undefined, dealId: associatedDealId || dealId || undefined },
+        metadata: { contactId: uploaderContactId || undefined, dealId: deal?.id },
       });
 
-      if (dealId) {
-        await storage.updateDeal(dealId, { statementReceived: true });
-      }
+      if (deal && docType === "voided_check") await storage.updateDeal(deal.id, { voidedCheckReceived: true });
+      if (deal && docType === "government_id") await storage.updateDeal(deal.id, { idReceived: true });
 
       res.status(201).json(doc);
     } catch (err: any) {

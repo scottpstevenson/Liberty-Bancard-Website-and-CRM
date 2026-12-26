@@ -1,4 +1,4 @@
-import type { MerchantProgress } from "./merchant-progress";
+import type { MerchantOutcome, MerchantProgress } from "./merchant-progress";
 
 /** One signed merchant as its rep sees it. Read-only: no bank details, documents, file names or merchant ID. */
 export interface MyMerchant {
@@ -13,3 +13,10 @@ export interface MyMerchant {
   /** Null when the document checklist was never started. */
   missing: string[] | null;
 }
+
+export const MY_MERCHANT_GROUPS = ["Getting set up", "Live", "Stopped"] as const;
+/** Every outcome has a group, so no merchant can drop off the list. */
+export const MY_MERCHANT_GROUP: Record<MerchantOutcome, typeof MY_MERCHANT_GROUPS[number]> = {
+  in_progress: "Getting set up", unknown: "Getting set up", live: "Live",
+  declined: "Stopped", withdrawn: "Stopped", closed: "Stopped", suspended: "Stopped", ended: "Stopped",
+};

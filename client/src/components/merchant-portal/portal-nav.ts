@@ -37,6 +37,10 @@ export function usePortalSection() {
 
 export const portalHref = (key: PortalSection) => key === "home" ? MERCHANT_PORTAL_PATH : `${MERCHANT_PORTAL_PATH}?portalTab=${key}`;
 
+/** The name of the open portal page for the browser tab. Null on any other page. */
+export const portalPageName = (path: string, search: string) => path !== MERCHANT_PORTAL_PATH ? null
+  : (ALL_SECTIONS.find((item) => item.key === new URLSearchParams(search).get("portalTab")) ?? MAIN_SECTIONS[0]).label;
+
 /** The merchant's own progress and next step. Only a merchant login may read it. */
 export function useMerchantService() {
   const { user } = useAuth();

@@ -3,13 +3,7 @@ import { MerchantProgress } from "@/components/crm/MerchantProgress";
 import { Button } from "@/components/ui/button";
 import { useCrmQuery } from "@/hooks/use-crm-query";
 import { formatAge } from "@shared/crm-format";
-import type { MyMerchant } from "@shared/my-merchants";
-
-const GROUPS: Array<[string, (merchant: MyMerchant) => boolean]> = [
-  ["Getting set up", (merchant) => merchant.progress.outcome === "in_progress" || merchant.progress.outcome === "unknown"],
-  ["Live", (merchant) => merchant.progress.outcome === "live"],
-  ["Stopped", (merchant) => ["declined", "withdrawn", "closed"].includes(merchant.progress.outcome)],
-];
+import { MY_MERCHANT_GROUP, MY_MERCHANT_GROUPS, type MyMerchant } from "@shared/my-merchants";
 
 /** A rep's own merchants after the sale: the step each is on and what is still missing. Nothing here can be changed. */
 export function MyMerchantsList({ contactHref }: { contactHref: (contactId: number) => string }) {
@@ -26,8 +20,8 @@ export function MyMerchantsList({ contactHref }: { contactHref: (contactId: numb
 
   return (
     <div className="space-y-6">
-      {GROUPS.map(([title, belongs]) => {
-        const rows = data.merchants.filter(belongs);
+      {MY_MERCHANT_GROUPS.map((title) => {
+        const rows = data.merchants.filter((merchant) => MY_MERCHANT_GROUP[merchant.progress.outcome] === title);
         return rows.length > 0 && (
           <section key={title} aria-label={title}>
             <h2 className="mb-2 text-sm font-semibold">{title} <span className="font-normal text-muted-foreground">{rows.length}</span></h2>

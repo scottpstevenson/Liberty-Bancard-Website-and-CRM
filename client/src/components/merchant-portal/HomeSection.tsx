@@ -82,7 +82,7 @@ export function HomeSection({ profile, isLoading, onNavigate }: { profile: Merch
   const note = milestone && [milestone.milestone, milestone.equipment, milestone.tracking, milestone.contactName].some(Boolean);
   return (
     <div className="space-y-4" data-testid="merchant-home" data-live={live}>
-      <AccountStatusBanner profile={profile} isLoading={false} />
+      <AccountStatusBanner profile={profile} progress={progress} isLoading={false} />
       {service.isError && <p role="alert" className="text-sm">Your next step could not be loaded. <Button variant="outline" className="ml-2 min-h-11" onClick={() => void service.refetch()}>Try again</Button></p>}
       {stopped && service.data && <StoppedNotice data={service.data} onNavigate={onNavigate} />}
       {(live || stopped) && <><ProcessingActivity /><DepositsAndStatements profile={profile} /></>}

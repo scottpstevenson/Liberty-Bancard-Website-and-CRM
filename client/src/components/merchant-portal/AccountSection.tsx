@@ -13,7 +13,9 @@ import { User, Loader2, Calendar, Hash, CreditCard, Activity, ArrowRight, Phone,
 import { Link } from "wouter";
 import type { MerchantProfile } from "@shared/schema";
 import { trackPhoneCallClick } from "@/lib/analytics";
-import { asNumber, formatDate, getStatusBadgeVariant, getStatusLabel } from "./portal-format";
+import { ACCOUNT_TONE, asNumber, formatDate } from "./portal-format";
+import { accountState } from "./merchant-steps";
+import { useMerchantService } from "./portal-nav";
 import { RateReviewCard } from "./RateReviewCard";
 
 function AdminMidEditor({ profile }: { profile: MerchantProfile }) {
@@ -98,7 +100,8 @@ export function NoAccountYet() {
 }
 
 export function AccountTab({ profile, isLoading, isAdmin }: { profile: MerchantProfile | null | undefined; isLoading: boolean; isAdmin: boolean }) {
-  if (isLoading) {
+  const service = useMerchantService();
+  if (isLoading || (profile && service.isLoading)) {
     return (
       <div className="space-y-4" data-testid="account-loading">
         <Skeleton className="h-32 w-full" />
@@ -110,14 +113,15 @@ export function AccountTab({ profile, isLoading, isAdmin }: { profile: MerchantP
   if (!profile) {
     return <NoAccountYet />;
   }
+  const state = accountState(service.data?.progress, profile.accountStatus);
 
   return (
     <div className="space-y-6">
       <Card data-testid="card-account-status">
         <CardHeader className="flex flex-row items-center justify-between gap-2 flex-wrap">
           <CardTitle className="text-base">Your account</CardTitle>
-          <Badge variant={getStatusBadgeVariant(profile.accountStatus)} data-testid="badge-account-status">
-            {getStatusLabel(profile.accountStatus)}
+          <Badge variant={ACCOUNT_TONE[state.tone].badge} data-testid="badge-account-status">
+            {state.label}
           </Badge>
         </CardHeader>
         <CardContent>
@@ -185,7 +189,7 @@ export function AccountTab({ profile, isLoading, isAdmin }: { profile: MerchantP
         </CardContent>
       </Card>
 
-      {profile.accountStatus === "active" && (
+      {state.tone === "live" && (
         <Card data-testid="card-processing-history">
           <CardHeader>
             <CardTitle className="text-base">Statements</CardTitle>

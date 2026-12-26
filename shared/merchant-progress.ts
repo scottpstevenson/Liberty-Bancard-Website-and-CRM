@@ -122,6 +122,8 @@ export function merchantProgress(input: MerchantProgressInput): MerchantProgress
 
   if (account === "ended" || account === "suspended") return result(furthest, account);
   if (account === "unrecognized" && furthest === "live") return result(null, "unknown");
+  // An open account is live even when an old onboarding deal was given up.
+  if (account === "live") return result("live", "live");
   if (dealStage && CLOSED_DEAL_STAGES.has(dealStage)) return result(furthest, "closed");
   if (furthest === "live") return result("live", "live");
   if (applicationStatus === "declined") return result("underwriting", "declined");

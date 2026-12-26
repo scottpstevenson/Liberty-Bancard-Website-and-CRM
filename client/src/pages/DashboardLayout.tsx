@@ -3,6 +3,7 @@ import {HeaderUtilities} from "@/components/crm/HeaderUtilities";
 import {useTouchLayout} from "@/hooks/use-touch-layout";
 import {useTruncationTitle} from "@/hooks/use-truncation-title";
 import { confirmedCount, attentionTitle } from "@/lib/crm-attention";
+import { portalPageName } from "@/components/merchant-portal/portal-nav";
 import { MobileDock } from "@/components/crm/LibertyNavigation";
 import { useCompactNavigation } from "@/hooks/use-compact-navigation";
 import { useDeveloperTools } from "@/hooks/use-developer-tools";
@@ -453,10 +454,11 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
     noteRouteChange(user?.id, role, location, layoutSearch ? `${location}?${layoutSearch.replace(/^\?/, "")}` : location);
   }, [location, layoutSearch, user?.id, role]);
 
+  const portalPage = role === "merchant" ? portalPageName(location, layoutSearch) : null;
   // #487 — Update page title with unread count (after counts are declared)
   useEffect(() => {
-    document.title = attentionTitle(notificationsUnreadCount, smsUnreadCount);
-  }, [notificationsUnreadCount, smsUnreadCount]);
+    document.title = attentionTitle(notificationsUnreadCount, smsUnreadCount, portalPage);
+  }, [notificationsUnreadCount, smsUnreadCount, portalPage]);
 
   const badges: Record<string, number | null> = {
     smsUnread: smsUnreadCount,

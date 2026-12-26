@@ -139,9 +139,8 @@ export default function DocumentVault() {
     mutationFn: async ({ doc, file, key }: { doc: DocumentWithContact; file: File; key: string }) => {
       const form = new FormData();
       form.append("file", file);
-      form.append("category", doc.category || "Other");
-      if (doc.contactId) form.append("contactId", String(doc.contactId));
-      if (doc.dealId) form.append("dealId", String(doc.dealId));
+      // The server gives the new file the old one's merchant, type and who can see it.
+      form.append("replacesDocumentId", String(doc.id));
       const csrfToken = getCsrfToken();
       const res = await fetch("/api/merchant-documents/upload", { method: "POST", credentials: "include", body: form,
         headers: { "Idempotency-Key": key, ...(csrfToken ? { "X-CSRF-Token": csrfToken } : {}) } });

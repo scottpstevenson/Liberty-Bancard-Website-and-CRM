@@ -14,27 +14,13 @@ import { Loader2, Upload, AlertCircle } from "lucide-react";
 import { MERCHANT_DOC_LABELS, formatDate } from "./portal-format";
 import type { Document as DocType } from "@shared/schema";
 import { READER_NOT_STARTED, SAVED_BUT_NOT_READ_TEXT } from "./statement-reader";
+import { MAX_UPLOAD_MB, MERCHANT_UPLOAD_CATEGORIES } from "@shared/merchant-upload";
 import { DocumentChecklist } from "./DocumentChecklist";
-
-const MAX_FILE_SIZE_MB = 20;
-const ACCEPTED_TYPES = ".pdf, .png, .jpg, .jpeg, .csv";
-
-const MERCHANT_DOC_CATEGORIES = [
-  "Statement",
-  "Voided Check",
-  "Photo ID",
-  "Bank Statement",
-  "EIN Letter",
-  "Signed Proposal",
-  "KYC",
-  "Other",
-] as const;
-
 
 export function DocumentsTab({ contactId, dealId }: { contactId: number | null | undefined; dealId: number | null | undefined }) {
   const { toast } = useToast();
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [uploadCategory, setUploadCategory] = useState<string>("Statement");
+  const [uploadCategory, setUploadCategory] = useState<string>("");
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [fileError, setFileError] = useState<string | null>(null);
@@ -56,8 +42,8 @@ export function DocumentsTab({ contactId, dealId }: { contactId: number | null |
     const file = e.target.files?.[0] || null;
     setFileError(null);
     if (file) {
-      if (file.size > MAX_FILE_SIZE_MB * 1024 * 1024) {
-        setFileError(`This file is too large. Choose one of ${MAX_FILE_SIZE_MB} MB or less.`);
+      if (file.size > MAX_UPLOAD_MB * 1024 * 1024) {
+        setFileError(`This file is too large. Choose one of ${MAX_UPLOAD_MB} MB or less.`);
         setSelectedFile(null);
         e.target.value = "";
         return;
@@ -74,7 +60,7 @@ export function DocumentsTab({ contactId, dealId }: { contactId: number | null |
   };
 
   const handleUpload = async () => {
-    if (!selectedFile || uploading) return;
+    if (!selectedFile || !uploadCategory || uploading) return;
     setUploading(true);
     setUploadProgress(10);
     try {
@@ -105,6 +91,7 @@ export function DocumentsTab({ contactId, dealId }: { contactId: number | null |
       setUploadProgress(100);
       toast({ title: "Document uploaded", description: `${selectedFile.name} is with our team.` });
       setSelectedFile(null);
+      setUploadCategory("");
       setUploadProgress(0);
       const fileInput = document.querySelector('[data-testid="input-upload-file"]') as HTMLInputElement;
       if (fileInput) fileInput.value = "";
@@ -147,7 +134,7 @@ export function DocumentsTab({ contactId, dealId }: { contactId: number | null |
                   <SelectValue placeholder="Choose a type" />
                 </SelectTrigger>
                 <SelectContent>
-                  {MERCHANT_DOC_CATEGORIES.map(cat => (
+                  {MERCHANT_UPLOAD_CATEGORIES.map(cat => (
                     <SelectItem key={cat} value={cat} data-testid={`option-category-${cat.replace(/\s+/g, "-").toLowerCase()}`}>{MERCHANT_DOC_LABELS[cat] ?? cat}</SelectItem>
                   ))}
                 </SelectContent>
@@ -164,7 +151,7 @@ export function DocumentsTab({ contactId, dealId }: { contactId: number | null |
                 className="cursor-pointer"
               />
               <p id="upload-file-help" className="text-xs text-muted-foreground">
-                <span data-testid="text-accepted-types">PDF, PNG, JPG or CSV</span>, <span data-testid="text-max-size">{MAX_FILE_SIZE_MB} MB or less</span>
+                <span data-testid="text-accepted-types">PDF, PNG, JPG or CSV</span>, <span data-testid="text-max-size">{MAX_UPLOAD_MB} MB or less</span>
               </p>
               {fileError && (
                 <p role="alert" className="text-sm text-destructive flex items-center gap-1" data-testid="text-file-error">
@@ -175,7 +162,7 @@ export function DocumentsTab({ contactId, dealId }: { contactId: number | null |
             </div>
             <Button
               onClick={handleUpload}
-              disabled={!selectedFile || uploading || !!fileError}
+              disabled={!selectedFile || !uploadCategory || uploading || !!fileError}
               data-testid="button-upload-statement"
               className="sm:self-start"
             >
@@ -231,4 +218,4 @@ export function DocumentsTab({ contactId, dealId }: { contactId: number | null |
   );
 }
 
-const DOCUMENT_TYPE_LABELS: Record<string, string> = { statement: "Statement", voided_check: "Voided check", photo_id: "Photo ID", bank_statement: "Bank statement", kyc: "Identity document" };
+const DOCUMENT_TYPE_LABELS: Record<string, string> = { statement: "Statement", voided_check: "Voided check", photo_id: "Photo ID", government_id: "Photo ID", merchant_statement: "Processing statement", ein_letter: "Tax ID (EIN) letter", signed_proposal: "Signed proposal", bank_statement: "Bank statement", kyc: "Identity document" };

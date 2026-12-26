@@ -87,7 +87,7 @@ export function OnboardingSection({ dealId, accountStatus, onNavigate }: { dealI
       {service.data && <ProgressCard data={service.data} />}
       {service.isError && <p role="alert" className="text-sm">Your progress could not be loaded. <Button variant="outline" className="ml-2 min-h-11" onClick={() => void service.refetch()}>Try again</Button></p>}
       {!isSetupOver(progress) && <RequestList dealId={dealId} onNavigate={onNavigate} />}
-      <ApplicationStatusCard />
+      <ApplicationStatusCard progress={progress} />
     </div>
   );
 }

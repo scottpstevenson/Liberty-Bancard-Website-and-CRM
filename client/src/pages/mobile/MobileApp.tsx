@@ -1,5 +1,10 @@
 import { useEffect, useState } from "react";
-import { protectedContextToken } from "@/lib/queryClient";
+import { apiRequest, protectedContextToken } from "@/lib/queryClient";
+import { useCrmQuery } from "@/hooks/use-crm-query";
+import { decodeInboxSourcePage, type InboxSourcePage } from "@/lib/inbox-source";
+import { inboxSummary, taskSummary } from "@/lib/mobile-more-summary";
+import { decodeTaskRows } from "@/lib/task-source";
+import type { Task } from "@shared/schema";
 import { Switch, Route, useLocation, Redirect } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 import { CheckSquare, Home, LayoutList, Loader2, MessageSquare, MoreHorizontal, WifiOff } from "lucide-react";
@@ -38,7 +43,7 @@ function useOnlineStatus() {
   return online;
 }
 
-/** The same five places, in the same order, as the bottom bar in the CRM. */
+/** The five places staff use most on a phone. Everything else is under More. */
 const TABS = [
   { path: "/mobile", label: "Home", icon: Home },
   { path: "/mobile/pipeline", label: "Pipeline", icon: LayoutList },
@@ -47,7 +52,25 @@ const TABS = [
   { path: "/mobile/more", label: "More", icon: MoreHorizontal },
 ];
 
+const PAGE_NAMES: Record<string, string> = {
+  "/mobile": "Home", "/mobile/login": "Sign in", "/mobile/pipeline": "Pipeline", "/mobile/tasks": "Tasks", "/mobile/inbox": "Inbox", "/mobile/more": "More",
+  "/mobile/contacts": "Contacts", "/mobile/merchants": "My merchants", "/mobile/field-day": "Field day", "/mobile/outreach": "Outreach",
+  "/mobile/sequences": "Sequences", "/mobile/profile": "Profile",
+};
+const pageTitle = (path: string) => `${/^\/mobile\/contacts\/./.test(path) ? "Contact" : PAGE_NAMES[path.replace(/\/$/, "")] ?? "Field app"} · Liberty Bancard`;
+
+/** Unread messages and open tasks. A read that failed or is not finished shows no number, never a zero. */
+function useTabCounts(): Record<string, { badge: string | null; label: string }> {
+  // Same task collection and open-task rule as Home and Tasks.
+  const tasks = useCrmQuery<Task[]>({ queryKey: ["/api/tasks"], staleTime: 120_000,
+    queryFn: async ({ signal }) => decodeTaskRows(await (await apiRequest("GET", "/api/tasks", undefined, undefined, signal)).json()) });
+  const inbox = useCrmQuery<InboxSourcePage>({ queryKey: ["/api/inbox/items", "unread-count", { channel: "all", filter: "unread", limit: 30 }], staleTime: 30_000,
+    queryFn: async ({ signal }) => decodeInboxSourcePage(await (await apiRequest("GET", "/api/inbox/items?channel=all&filter=unread&limit=30", undefined, undefined, signal)).json()) });
+  return { "/mobile/tasks": taskSummary(tasks), "/mobile/inbox": inboxSummary(inbox) };
+}
+
 function BottomNav() {
+  const counts = useTabCounts();
   const [location, setLocation] = useLocation();
   const within = (path: string) => location === path || location.startsWith(`${path}/`);
   // Contacts, My merchants, Field day and the rest are opened from More, so More stays marked on them.
@@ -59,8 +82,11 @@ function BottomNav() {
         {TABS.map(({ path, label, icon: Icon }) => (
           <button key={path} type="button" data-testid={`nav-${label.toLowerCase()}`} aria-current={current === path ? "page" : undefined} onClick={() => setLocation(path)}
             className={`flex min-h-[52px] flex-col items-center justify-center gap-[3px] rounded-lg text-xs font-semibold ${current === path ? "text-primary" : "text-muted-foreground"}`}>
-            <Icon className="h-5 w-5" strokeWidth={current === path ? 2.4 : 2} aria-hidden="true" />
-            {label}
+            <span className="relative">
+              <Icon className="h-5 w-5" strokeWidth={current === path ? 2.4 : 2} aria-hidden="true" />
+              {counts[path]?.badge && <span aria-hidden="true" data-testid={`nav-${label.toLowerCase()}-count`} className="num absolute -top-1.5 left-3 min-w-4 rounded-full bg-primary px-1 text-center text-[11px] leading-4 text-primary-foreground">{counts[path].badge}</span>}
+            </span>
+            {label}{counts[path]?.badge && <span className="sr-only">, {counts[path].label}</span>}
           </button>
         ))}
       </div>
@@ -176,6 +202,7 @@ function MobileEmployeeShell(){
 
 export default function MobileApp() {
   const [location] = useLocation();
+  useEffect(() => { document.title = pageTitle(location); }, [location]);
 
   if (location === "/mobile/login") {
     return <MobileLogin />;
