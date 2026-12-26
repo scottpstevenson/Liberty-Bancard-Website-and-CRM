@@ -154,8 +154,8 @@ export default function RFIs() {
           {subject(row)}<p className="line-clamp-2 break-words text-xs text-muted-foreground">#{row.id}{row.description && ` · ${row.description}`}</p>
           <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-sm">
             {([["Status", statusBadge(row)], ["Priority", row.priority || "Normal"], ["Assigned to", staffName(row.assignedTo)], ["Due", formatBusinessDate(row.dueDate, "No due date")], ["Category", row.category || "Not recorded"]] as const).map(([label, value]) => <div key={label} className="min-w-0"><dt className="text-xs text-muted-foreground">{label}</dt><dd>{value}</dd></div>)}
-            <div className="flex items-end justify-end" onClick={e => e.stopPropagation()}><CrmActionMenu label={`Actions for RFI #${row.id}`} actions={actionsFor(row)} /></div>
-          </dl></li>)}</ul>
+          </dl>
+          <div className="flex justify-end" onClick={e => e.stopPropagation()}><CrmActionMenu label={`Actions for RFI #${row.id}`} actions={actionsFor(row)} /></div></li>)}</ul>
         : <div className="crm-dense-worklist rounded-lg border bg-card">
           <StaffTable singleAction aria-label="RFIs" className="table-fixed [&_:is(td,th)]:!py-1" style={{ minWidth: 900, width: "100%" }}>
             <TableHeader><TableRow>

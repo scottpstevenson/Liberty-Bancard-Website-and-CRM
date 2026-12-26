@@ -190,11 +190,8 @@ const BusinessDetailPage = lazy(() => import("@/pages/dashboard/LeadOps/Business
 const OutreachQueue = lazy(() => import("@/pages/dashboard/OutreachQueue"));
 const ExecutiveDashboard = lazy(() => import("@/pages/dashboard/Executive"));
 const LaunchReadiness = lazy(() => import("@/pages/dashboard/LaunchReadiness"));
-const OutboundReadiness = lazy(() => import("@/pages/dashboard/OutboundReadiness"));
-const OutboundPreflight = lazy(() => import("@/pages/dashboard/OutboundPreflight"));
 const DataHealth = lazy(() => import("@/pages/dashboard/DataHealth"));
 const BlockedContacts = lazy(() => import("@/pages/dashboard/BlockedContacts"));
-const DeliverabilitySettings = lazy(() => import("@/pages/dashboard/DeliverabilitySettings"));
 const ArbitrationLog = lazy(() => import("@/pages/dashboard/ArbitrationLog"));
 const GhlConflicts = lazy(() => import("@/pages/dashboard/GhlConflicts"));
 const SetupWizard = lazy(() => import("@/pages/dashboard/SetupWizard"));
@@ -986,10 +983,10 @@ function Router() {
           <ProtectedRoute component={LaunchReadiness} allowedRoles={["admin", "manager"]} />
         </Route>
         <Route path="/dashboard/outbound-readiness">
-          <ProtectedRoute component={OutboundReadiness} allowedRoles={["admin", "manager"]} />
+          <ProtectedRoute component={DeliverabilityHub} allowedRoles={["admin", "manager"]} />
         </Route>
         <Route path="/dashboard/outbound-preflight">
-          <ProtectedRoute component={OutboundPreflight} allowedRoles={["admin", "manager"]} />
+          <ProtectedRoute component={DeliverabilityHub} allowedRoles={["admin", "manager"]} />
         </Route>
         <Route path="/dashboard/data-health">
           <ProtectedRoute component={DataHealth} allowedRoles={["admin", "manager"]} />
@@ -1001,7 +998,7 @@ function Router() {
           <ProtectedRoute component={BlockedContacts} allowedRoles={["admin", "manager"]} />
         </Route>
         <Route path="/dashboard/deliverability-settings">
-          <ProtectedRoute component={DeliverabilitySettings} allowedRoles={["admin", "manager"]} />
+          <ProtectedRoute component={DeliverabilityHub} allowedRoles={["admin", "manager"]} />
         </Route>
         <Route path="/dashboard/ghl-conflicts">
           <ProtectedRoute component={GhlConflicts} allowedRoles={["admin", "manager"]} />

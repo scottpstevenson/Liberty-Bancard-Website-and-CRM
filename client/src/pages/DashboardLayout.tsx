@@ -255,7 +255,7 @@ const devModeAutomationItems: MenuItem[] = [
   { icon: Megaphone,      label: "Campaigns",           href: "/dashboard/campaigns",          roles: ["admin", "manager"] },
   { icon: FileBarChart,   label: "Sequence report",     href: "/dashboard/sequence-report",    roles: ["admin", "manager"] },
   { icon: GitBranch,      label: "Stage rules",         href: "/dashboard/stage-rules",        roles: ["admin", "manager"] },
-  { icon: Mail,           label: "Outbound Health",     href: "/dashboard/deliverability-hub", roles: ["admin", "manager"] },
+  { icon: Mail,           label: "Sending",     href: "/dashboard/deliverability-hub", roles: ["admin", "manager"] },
   { icon: RocketIcon,     label: "Go-live controls",    href: "/dashboard/activation",         roles: ["admin", "manager"] },
   { icon: FlaskConical,   label: "Setup and tests",        href: "/dashboard/setup-wizard",       roles: ["admin", "manager"] },
   { icon: ArrowRightLeft, label: "Round robin",         href: "/dashboard/round-robin",        roles: ["admin", "manager"] },
@@ -289,36 +289,52 @@ function filterByRole(items: MenuItem[], role: UserRole): MenuItem[] {
 }
 
 
-function GhlAlertBanner({ role }: { role: UserRole }) {
-  const isPrivileged = role === "admin" || role === "manager";
-  const [dismissed, setDismissed] = useState(false);
+/** The GoHighLevel notice has its full line only where it changes the work: Home, Inbox and System status. Everywhere else it is the dot in the header. */
+const GHL_NOTICE_PAGES = new Set(["/dashboard", "/dashboard/comms-hub", "/dashboard/system-health"]);
+const GHL_NOTICE_KEY = "liberty-ghl-notice-hidden";
+type GhlNoticeStatus = "ok" | "expired" | "unconfigured";
+const ghlNoticeWords = (status: GhlNoticeStatus) => status === "unconfigured" ? "GoHighLevel is not connected" : "GoHighLevel sync needs attention";
 
-  const { data } = useQuery<{ connected: boolean; status: "ok" | "expired" | "unconfigured"; error?: string; locationName?: string }>({
+function useGhlNotice(role: UserRole) {
+  const { data } = useQuery<{ connected: boolean; status: GhlNoticeStatus; error?: string; locationName?: string }>({
     queryKey: ["/api/admin/ghl-health"],
-    enabled: isPrivileged && !dismissed,
+    enabled: role === "admin" || role === "manager",
     refetchInterval: 60_000,
     retry: false,
     staleTime: 25_000,
   });
+  // A hidden notice stays hidden until the connection works again or fails in another way.
+  const [hidden, setHidden] = useState(() => { try { return localStorage.getItem(GHL_NOTICE_KEY); } catch { return null; } });
+  const status = data?.status;
+  useEffect(() => { if (status !== "ok") return; setHidden(null); try { localStorage.removeItem(GHL_NOTICE_KEY); } catch {} }, [status]);
+  const hide = () => { if (!status) return; setHidden(status); try { localStorage.setItem(GHL_NOTICE_KEY, status); } catch {} };
+  return { problem: status && status !== "ok" ? status : null, hidden: !!status && hidden === status, hide };
+}
+type GhlNotice = ReturnType<typeof useGhlNotice>;
 
-  if (!isPrivileged || dismissed || !data || data.status === "ok") return null;
-
-  const isUnconfigured = data.status === "unconfigured";
-
+function GhlAlertBanner({ notice, path }: { notice: GhlNotice; path: string }) {
+  if (!notice.problem || notice.hidden || !GHL_NOTICE_PAGES.has(path)) return null;
   return (
     <div data-testid="banner-ghl-alert" className="liberty-notice" role="status">
       <Workflow className="w-4 h-4 shrink-0" aria-hidden="true" />
       <span className="liberty-notice-text">
-        {isUnconfigured?"GoHighLevel is not connected":"GoHighLevel sync needs attention"}<span className="liberty-notice-more">. Messages and activity may be incomplete.</span>
+        {ghlNoticeWords(notice.problem)}<span className="liberty-notice-more">. Messages and activity may be incomplete.</span>
       </span>
       <Link href="/dashboard/ghl-integration" data-testid="link-ghl-banner-fix" aria-label="Open GoHighLevel settings">
         <span className="liberty-notice-more">Open settings</span><span className="liberty-notice-short">Fix</span>
       </Link>
-      <button type="button" onClick={() => setDismissed(true)} data-testid="button-ghl-banner-dismiss" aria-label="Hide this until the page is reloaded">
+      <button type="button" onClick={notice.hide} data-testid="button-ghl-banner-dismiss" aria-label="Hide this notice. A dot stays in the header.">
         <X className="w-4 h-4" />
       </button>
     </div>
   );
+}
+
+/** Shown whenever the full line is not. */
+function GhlNoticeDot({ notice, path }: { notice: GhlNotice; path: string }) {
+  if (!notice.problem || (!notice.hidden && GHL_NOTICE_PAGES.has(path))) return null;
+  const words = `${ghlNoticeWords(notice.problem)}. Open System status.`;
+  return <Link href="/dashboard/system-health" className="inline-flex h-11 w-6 shrink-0 items-center justify-center rounded-md hover:bg-accent md:w-9" aria-label={words} title={words} data-testid="dot-ghl-alert"><span className="h-2.5 w-2.5 rounded-full bg-amber-500" aria-hidden="true" /></Link>;
 }
 
 const MOBILE_REDIRECT_KEY = "desktop_preferred";
@@ -350,6 +366,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
   const [resourcesOpen, setResourcesOpen] = useState(false);
   const [partnersOpen, setPartnersOpen] = useState(false);
   const role = (user?.role as UserRole) || "merchant";
+  const ghlNotice = useGhlNotice(role);
   const isEmployeeCrm = ["admin", "manager", "agent"].includes(role)
     && location.startsWith("/dashboard")
     && !location.startsWith("/dashboard/merchant-portal")
@@ -779,6 +796,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
                     <span className="hidden sm:inline">Offline</span>
                   </span>
                 )}
+                <GhlNoticeDot notice={ghlNotice} path={location} />
                 {/* Merchants have no notifications page or CRM email: both would only send them back to their portal. */}
                 {role !== "merchant" && <Link
                   href="/dashboard/notifications"
@@ -837,7 +855,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
           {isEmployeeRole && location!=="/dashboard" && <WorkspaceTabs role={role}/>}
           <div className="relative flex flex-1 overflow-hidden min-h-0">
             <main tabIndex={-1} id="liberty-main" data-page-width={isEmployeeCrm ? (isWidePage(location, layoutSearch) ? "wide" : "standard") : undefined} className={`flex-1 overflow-y-auto overflow-x-hidden${isEmployeeCrm ? "" : " max-w-[1600px]"} mx-auto w-full${isContactRecordRoute || isPeopleRoute || location === "/dashboard/reporting" ? "" : " p-3 sm:p-6"}`} data-testid="dashboard-main" style={{ scrollPaddingBottom: "5rem", paddingBottom: "4rem" }}>
-          <div className="liberty-alerts" aria-label="Account notices"><GhlAlertBanner role={role} /></div>
+          <div className="liberty-alerts" aria-label="Account notices"><GhlAlertBanner notice={ghlNotice} path={location} /></div>
               {isEmployeeRole && <div className="mb-3 empty:hidden"><CrmProtectionAlert /></div>}
               <ErrorBoundary key={location}>
                 {children}

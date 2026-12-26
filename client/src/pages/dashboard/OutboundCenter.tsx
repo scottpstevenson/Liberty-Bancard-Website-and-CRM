@@ -58,12 +58,14 @@ export default function OutboundCenter() {
 
   return (
     <CrmPage className="space-y-4" data-testid="page-campaigns">
-      <PageTitle className="text-2xl font-semibold" data-testid="text-page-title">{tab === "sequences" ? "Sequences" : "Campaigns"}</PageTitle>
+      {tab === "sequences" || tab === "command"
+        ? <PageTitle className="text-2xl font-semibold" data-testid="text-page-title">{tab === "sequences" ? "Sequences" : "Counts and signatures"}</PageTitle>
+        : <PageTitle className="text-2xl font-semibold" data-testid="text-page-title">Campaigns</PageTitle>}
       {selector.issues.length > 0 && (
         <p role="status" className="rounded-md border bg-muted/40 px-3 py-2 text-sm" data-testid="outbound-selection-issue">{selector.issues[0].reason}</p>
       )}
       <PageHeadingLevel level={2}>
-      <Tabs value={tab} onValueChange={handleTabChange}>
+      <Tabs value={tab} onValueChange={handleTabChange} className="max-md:mt-3!">
         {/* Sequences and Sending have their own place in the Marketing row, so only the campaign pages share these tabs. */}
         {campaignTabs.some(item => item.value === tab) && <PageTabsRow label="Campaign view" value={tab} onChange={handleTabChange} tabs={campaignTabs} />}
 

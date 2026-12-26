@@ -10,6 +10,7 @@ import { decodeJsonResponse, isRecord } from "@/lib/decode-json-response";
 import { formatRelativeTime } from "@/lib/format-relative-time";
 import { isReferenceOnly, workflowDescription, workflowName } from "@/lib/ghl-workflow-words";
 import { integrationsViews } from "@/lib/crm-destination-state";
+import { SENDING_INBOXES } from "@/components/sending/outreach-checks";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { useDeveloperTools } from "@/hooks/use-developer-tools";
@@ -24,7 +25,6 @@ import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { PageTabsRow } from "@/components/crm/PageTabs";
 import { CrmDataState, CrmPageHeader } from "@/components/crm/CrmPresentation";
 import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
-import { RecordEditDrawer } from "@/components/crm/RecordEditDrawer";
 import { IntegrationCardEvidence } from "@/components/crm/IntegrationCardEvidence";
 import { ProcessorCardMetadata } from "@/components/crm/ProcessorCardMetadata";
 import { CommunicationSyncHealth } from "@/components/communications/CommunicationSyncHealth";
@@ -42,26 +42,8 @@ interface WorkflowEnvEntry {
   isSet: boolean;
 }
 
-interface SendingIdentity {
-  id: number;
-  label: string;
-  domain: string;
-  emailAddress: string;
-  mailboxType: string | null;
-  isActive: boolean | null;
-  warmupStatus: string | null;
-  dailyLimit: number | null;
-  healthScore: number | null;
-  verticalAssignment: string | null;
-  sentToday: number | null;
-}
-
-const isSeedReceipt = (v: unknown): v is { created: boolean; message?: string } =>
-  isRecord(v) && typeof v.created === "boolean" && (v.message === undefined || typeof v.message === "string");
-
 /** Admin-only writes: the workflow-ID, sending-identity, seed and auto-run endpoints reject managers. */
 const ADMIN_ONLY_REASON = "Only administrators can change this. Managers can view it.";
-const MAIN_SENDER = "Scott@mail.libertybancard.com";
 const linkClass = "font-medium text-primary underline underline-offset-4";
 
 function Section({ title, description, action, children }: { title: string; description: ReactNode; action?: ReactNode; children: ReactNode }) {
@@ -149,111 +131,8 @@ function GhlWorkflowEnvTab() {
 
 // ── Sender addresses ──
 
-const MAILBOX_TYPES = [["google_workspace", "Google Workspace"], ["microsoft_365", "Microsoft 365"], ["smtp", "Other mail server (SMTP)"], ["other", "Something else"]] as const;
-const WARMUP: Record<string, string> = { warm: "Ready", warming: "Warming up", paused: "Paused" };
-const NEW_SENDER = { label: "", emailAddress: "", domain: "", mailboxType: "google_workspace", dailyLimit: "30", warmupStatus: "warming", vertical: "" };
-type SenderForm = typeof NEW_SENDER;
-/** One problem per field, so the message sits beside the box that needs fixing. */
-function senderProblems(form: SenderForm): Partial<Record<keyof SenderForm, string>> {
-  const limit = Number(form.dailyLimit);
-  return {
-    ...(!form.label.trim() && { label: "Enter a name for this sender." }),
-    ...(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.emailAddress.trim()) && { emailAddress: "Enter a full email address, such as name@example.com." }),
-    ...(!/^[^\s@]+\.[^\s@]+$/.test(form.domain.trim()) && { domain: "Enter the part after the @, such as example.com." }),
-    ...(!(Number.isInteger(limit) && limit >= 20 && limit <= 35) && { dailyLimit: "Enter a whole number from 20 to 35." }),
-  };
-}
-
-function AddIdentityDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { toast } = useToast();
-  const [form, setForm] = useState<SenderForm>(NEW_SENDER);
-  const [checked, setChecked] = useState(false);
-  const problems = senderProblems(form);
-  const done = () => { setForm(NEW_SENDER); setChecked(false); create.reset(); onClose(); };
-  const create = useMutation({
-    mutationFn: async () => {
-      await apiRequest("POST", "/api/sdr/sending-identities", {
-        label: form.label.trim(), emailAddress: form.emailAddress.trim(), domain: form.domain.trim(), mailboxType: form.mailboxType, isActive: true,
-        warmupStatus: form.warmupStatus, // the server records when warming up started
-        dailyLimit: Number(form.dailyLimit), verticalAssignment: form.vertical.trim() || null,
-      });
-    },
-    onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ["/api/sdr/sending-identities"] }); toast({ title: "Sender added", description: "Nothing was sent." }); done(); },
-  });
-  const set = (key: keyof SenderForm, value: string) => setForm((now) => ({ ...now, [key]: value }));
-  const field = (key: keyof SenderForm, label: string, testId: string, help?: string, props: Record<string, unknown> = {}) => {
-    const id = `sender-${key}`, problem = checked ? problems[key] : undefined;
-    return <div className="space-y-1.5"><Label htmlFor={id}>{label}</Label>
-      <Input id={id} value={form[key]} onChange={(event) => set(key, event.target.value)} aria-invalid={!!problem} aria-describedby={problem || help ? `${id}-note` : undefined} data-testid={testId} {...props} />
-      {(problem || help) && <p id={`${id}-note`} className={`text-sm ${problem ? "text-destructive" : "text-muted-foreground"}`} role={problem ? "alert" : undefined}>{problem ?? help}</p>}
-    </div>;
-  };
-  const select = (key: keyof SenderForm, label: string, testId: string, options: readonly (readonly [string, string])[]) => <div className="space-y-1.5"><Label htmlFor={`sender-${key}`}>{label}</Label>
-    <select id={`sender-${key}`} value={form[key]} onChange={(event) => set(key, event.target.value)} data-testid={testId} className="block min-h-11 w-full rounded-md border bg-background px-3 text-base text-foreground md:text-sm">{options.map(([value, text]) => <option key={value} value={value}>{text}</option>)}</select></div>;
-  return <RecordEditDrawer open={open} onOpenChange={(next) => { if (!next) done(); }} title="Add a sender" description="Adding an address does not start any sending." testId="dialog-add-identity"
-    dirty={JSON.stringify(form) !== JSON.stringify(NEW_SENDER)} saving={create.isPending} submitLabel="Add sender" submitTestId="button-submit-add-identity"
-    onSubmit={() => { setChecked(true); if (Object.keys(problems).length) { document.getElementById(`sender-${Object.keys(problems)[0]}`)?.focus(); return; } create.mutate(); }}>
-    {field("label", "Name", "input-identity-label", "Only staff see this.")}
-    {field("emailAddress", "Email address", "input-identity-email", undefined, { type: "email", autoComplete: "off", onBlur: () => { const domain = form.emailAddress.split("@")[1]?.trim(); if (!form.domain && domain) set("domain", domain); } })}
-    {field("domain", "Domain", "input-identity-domain", "The part after the @. Filled in for you.")}
-    {select("mailboxType", "Mailbox type", "select-identity-mailbox-type", MAILBOX_TYPES)}
-    {field("dailyLimit", "Most emails a day", "input-identity-daily-limit", "20 to 35. The limits for each sender and the whole account still apply.", { type: "number", inputMode: "numeric", min: 20, max: 35 })}
-    {select("warmupStatus", "Is it ready to send?", "select-identity-warmup-status", [["warming", "Warming up"], ["warm", "Ready"], ["paused", "Paused"]])}
-    {field("vertical", "Business type (optional)", "input-identity-vertical", "Leave empty to use it for every business type.")}
-    {create.error && <p role="alert" className="text-sm text-destructive">{humanErrorMessage(create.error, "The sender was not added. Try again.")}</p>}
-  </RecordEditDrawer>;
-}
-
 function SendingIdentitiesTab() {
-  const { user } = useAuth();
-  // The sending-identity endpoints are administrator-only. Managers get a read-only
-  // explanation and no request is made.
-  if (user?.role !== "admin") {
-    return <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground" role="status" data-testid="text-sending-identities-readonly">Administrators manage the addresses outreach is sent from. Ask one if you need to see or change them.</p>;
-  }
-  return <SendingIdentitiesAdminTab />;
-}
-
-function SendingIdentitiesAdminTab() {
-  const { toast } = useToast();
-  const [adding, setAdding] = useState(false);
-  const [removing, setRemoving] = useState<SendingIdentity | null>(null);
-  const { data: identities, isError, refetch } = useQuery<SendingIdentity[]>({ queryKey: ["/api/sdr/sending-identities"] });
-  const seed = useMutation({
-    mutationFn: async () => {
-      const res = await apiRequest("POST", "/api/admin/seed-scott-identity", {});
-      return decodeJsonResponse(res, isSeedReceipt, "Seed");
-    },
-    onSuccess: (data) => {
-      void queryClient.invalidateQueries({ queryKey: ["/api/sdr/sending-identities"] });
-      toast({ title: data.created ? "Main sender added" : "The main sender is already here", description: "Nothing was sent." });
-    },
-    onError: (error) => toast({ title: "The main sender was not added", description: humanErrorMessage(error), variant: "destructive" }),
-  });
-  const remove = useMutation({
-    mutationFn: async (id: number) => { await apiRequest("DELETE", `/api/sdr/sending-identities/${id}`); },
-    onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ["/api/sdr/sending-identities"] }); toast({ title: "Sender removed" }); setRemoving(null); },
-  });
-  const hasMain = identities?.some((identity) => identity.emailAddress === MAIN_SENDER);
-  return <Section title="Addresses outreach is sent from" description="The CRM picks the healthiest ready address for each message. Adding one does not start sending."
-    action={<Button onClick={() => setAdding(true)} data-testid="button-add-identity"><Plus className="h-4 w-4" aria-hidden="true" />Add sender</Button>}>
-    {isError && !identities ? <CrmDataState state="unavailable" message="The senders did not load." onRetry={() => void refetch()} />
-      : !identities ? <CrmDataState state="loading" message="Loading senders…" />
-      : <>
-        {!identities.length ? <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">No senders yet. Outreach cannot send until there is one.</p>
-          : <ul className="divide-y rounded-lg border bg-card">{identities.map((identity) => <li key={identity.id} className="grid items-center gap-x-4 gap-y-2 px-4 py-3 text-sm md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]" data-testid={`row-identity-${identity.id}`}>
-            <div className="min-w-0"><p className="font-medium">{identity.label}{identity.emailAddress === MAIN_SENDER && <span className="font-normal text-muted-foreground" data-testid="banner-scott-exists"> (main sender)</span>}</p><p className="break-all text-muted-foreground">{identity.emailAddress}</p></div>
-            <div><p>{identity.isActive === false ? "Turned off" : WARMUP[identity.warmupStatus ?? ""] ?? "Readiness not recorded"}, {identity.sentToday ?? "—"} of {identity.dailyLimit ?? "—"} sent today</p>
-              <p className="text-muted-foreground">Health {identity.healthScore == null ? "not recorded" : <span className={identity.healthScore < 60 ? "font-medium text-destructive" : undefined}>{identity.healthScore.toFixed(0)} out of 100</span>}. {identity.verticalAssignment ? `Used for ${identity.verticalAssignment}.` : "Used for every business type."}</p></div>
-            <Button variant="outline" className="justify-self-start text-destructive" aria-label={`Remove ${identity.label}`} onClick={() => { remove.reset(); setRemoving(identity); }} data-testid={`button-delete-identity-${identity.id}`}>Remove</Button>
-          </li>)}</ul>}
-        {!hasMain && <p className="text-sm text-muted-foreground">The usual main sender, {MAIN_SENDER}, is not in the list. <Button variant="outline" className="ml-1" disabled={seed.isPending} onClick={() => seed.mutate()} data-testid="button-seed-scott">{seed.isPending ? "Adding…" : "Add main sender"}</Button></p>}
-      </>}
-    <TechnicalSection testId="technical-senders"><IntegrationCardEvidence kind="sending" /></TechnicalSection>
-    <AddIdentityDrawer open={adding} onClose={() => setAdding(false)} />
-    <ConfirmDialog open={!!removing} title={`Remove ${removing?.emailAddress ?? "this sender"}?`} description="Outreach can no longer be sent from this address. Messages already sent stay in the record. To use it again you would add it back." confirmLabel="Remove sender" destructive
-      busy={remove.isPending} problem={remove.error ? humanErrorMessage(remove.error, "The sender was not removed. Try again.") : undefined} onClose={() => setRemoving(null)} onConfirm={() => removing && remove.mutate(removing.id)} testId="dialog-remove-sender" />
-  </Section>;
+  return <p className="rounded-lg border bg-card p-4 text-sm" data-testid="text-sending-identities-moved">The inboxes outreach is sent from are now in one place, with their daily limits. <Link href={SENDING_INBOXES} className={linkClass}>Open the inboxes under Sending</Link>.</p>;
 }
 
 // ── Card processors ──

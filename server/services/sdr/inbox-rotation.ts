@@ -3,7 +3,8 @@ import {createDailyTimer} from "../../../shared/daily-schedule";
 import {runScheduledPeriod} from "../scheduled-period";
 import {isUsableSenderIdentity,effectiveSenderDailyLimit} from "./sender-identity-state";
 import { db } from "../../db";
-import { sendingIdentities, identityPerformanceDaily, domainBusinessLog } from "@shared/schema";
+import { ALLOWED_SENDING_DOMAINS, sendingIdentities, identityPerformanceDaily, domainBusinessLog } from "@shared/schema";
+import { inboxDailyLimitProblem, inboxDomainProblem } from "@shared/sender-identity-state";
 import type { SendingIdentity, InsertIdentityPerformanceDaily } from "@shared/schema";
 import { eq, and, desc, sql, gte, lte, asc } from "drizzle-orm";
 
@@ -11,8 +12,6 @@ const WARMUP_DURATION_DAYS = 14;
 const BOUNCE_RATE_THRESHOLD = 0.05;
 const COMPLAINT_RATE_THRESHOLD = 0.001;
 const HEALTH_SCORE_PAUSE_THRESHOLD = 50;
-const MIN_SAFE_DAILY_LIMIT = 20;
-const MAX_SAFE_DAILY_LIMIT = 35;
 
 function getEstDateString(): string {
   return new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
@@ -310,8 +309,18 @@ export async function recordReply(
   }
 }
 
-export function clampDailyLimit(limit: number): number {
-  return Math.max(MIN_SAFE_DAILY_LIMIT, Math.min(MAX_SAFE_DAILY_LIMIT, limit));
+/**
+ * The one check on an inbox before it is saved, for every endpoint that saves one: an allowed domain and 20 to 35 a day.
+ * Out of range is refused, not moved into range, so a low limit is never raised without anyone asking.
+ * A value that is already saved and is not being changed is left alone.
+ */
+export function senderProblem(next: { emailAddress?: string | null; dailyLimit?: number | null }, saved?: { emailAddress: string; dailyLimit: number | null }): string | null {
+  if (next.emailAddress && next.emailAddress !== saved?.emailAddress) {
+    const problem = inboxDomainProblem(next.emailAddress, ALLOWED_SENDING_DOMAINS);
+    if (problem) return problem;
+  }
+  if (next.dailyLimit != null && next.dailyLimit !== saved?.dailyLimit) return inboxDailyLimitProblem(next.dailyLimit);
+  return null;
 }
 
 /** Dates arrive as text over HTTP. The saved shape wants a real date, so without this "Resume inbox" was always refused. */

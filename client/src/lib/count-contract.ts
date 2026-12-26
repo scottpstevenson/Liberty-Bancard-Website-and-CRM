@@ -108,7 +108,7 @@ export const POPULATION_STAGES: readonly PopulationStage[] = [
   { key: "prepared_held", term: "Ready, on hold", unit: "people",
     meaning: "A person whose email is checked and who is waiting in a paused sequence.",
     notThis: "Held means not sent. Releasing people is a separate step for administrators, with a daily limit.",
-    authority: "Launch list, ready and on hold", owner: { label: "Outreach readiness", href: "/dashboard/outbound-readiness" } },
+    authority: "Launch list, ready and on hold", owner: { label: "Sending", href: "/dashboard/outbound-readiness" } },
   { key: "admitted", term: "In line for a check", unit: "possible details",
     meaning: "A found email address waiting for the email checking service to answer.",
     notThis: "Waiting for a check, not admitted to send, and not the same people as those picked above.",

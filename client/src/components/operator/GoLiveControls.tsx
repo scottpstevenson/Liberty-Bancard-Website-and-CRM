@@ -2,13 +2,15 @@ import { useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { formatBusinessDateTime, NOT_RECORDED, plural } from "@shared/crm-format";
-import { effectiveSenderDailyLimit, isUsableSenderIdentity, remainingDailyCapacity } from "@shared/sender-identity-state";
+import { ALLOWED_SENDING_DOMAINS } from "@shared/schema";
+import { effectiveSenderDailyLimit, inboxDailyLimitProblem, inboxDomainProblem, isUsableSenderIdentity, remainingDailyCapacity } from "@shared/sender-identity-state";
 import { AuthorizedContactPicker, type ContactChoice } from "@/components/crm/AuthorizedContactPicker";
 import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
 import { RecordEditDrawer } from "@/components/crm/RecordEditDrawer";
 import { StaffTable } from "@/components/crm/StaffTable";
 import { WebsiteEmailLaneSummary } from "@/components/dashboard/WebsiteEmailLaneCard";
 import { Empty, Figures, Heading, LINK, Loaded, Rows } from "@/components/operator/MonitorPanels";
+import { SENDING_INBOXES, useOutreachChecks } from "@/components/sending/outreach-checks";
 import { StatusSummary, TechnicalSection, type StatusItem } from "@/components/operator/StatusSummary";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -52,7 +54,8 @@ export function OutreachPausePanel({ canEdit }: { canEdit: boolean }) {
   </div>;
 }
 
-function PauseControls({ data, canEdit }: { data: OutboundSettings; canEdit: boolean }) {
+/** The pause, the daily limit and the reason. Go-live and Sending show this same control, so they cannot say different things. */
+export function PauseControls({ data, canEdit }: { data: OutboundSettings; canEdit: boolean }) {
   const { toast } = useToast();
   const qc = useQueryClient();
   const paused = data.outboundGlobalPaused;
@@ -62,6 +65,7 @@ function PauseControls({ data, canEdit }: { data: OutboundSettings; canEdit: boo
   const [reason, setReason] = useState(PAUSE_REASONS[saved] ? "" : saved);
   const [cap, setCap] = useState(String(data.outboundDailyEmailCap));
   const [capProblem, setCapProblem] = useState("");
+  const checks = useOutreachChecks(paused && asking === "pause");
   const save = useMutation({
     mutationFn: ({ body }: { body: Partial<OutboundSettings>; done: string }) => apiRequest("PATCH", OUTBOUND_KEY[0], body),
     onSuccess: async (_r, { done }) => { setAsking(null); setNote(""); toast({ title: done }); await qc.invalidateQueries({ queryKey: OUTBOUND_KEY }); },
@@ -97,6 +101,10 @@ function PauseControls({ data, canEdit }: { data: OutboundSettings; canEdit: boo
     <ConfirmDialog open={asking === "pause"} title={paused ? "Turn outreach on?" : "Pause outreach?"} testId="dialog-outreach-pause" confirmLabel={paused ? "Turn outreach on" : "Pause outreach"} destructive={!paused} busy={save.isPending} problem={problem} onClose={() => setAsking(null)}
       description={paused ? `Sequences that are on start sending to real people again, up to ${data.outboundDailyEmailCap.toLocaleString("en-US")} emails a day. Do-not-contact choices still apply.` : "Emails and texts the CRM sends by itself stop. Contacts keep their place and carry on when outreach is turned on."}
       onConfirm={() => save.mutate({ body: { outboundGlobalPaused: !paused, outboundGlobalPausedReason: note.trim() || null }, done: paused ? "Outreach is on" : "Outreach is paused" })}>
+      {paused && checks.notPassed.length > 0 && <div className="rounded-md border border-destructive/40 p-3 text-sm" data-testid="list-resume-failing-checks">
+        <p className="font-medium">These checks have not passed:</p>
+        <ul className="mt-1 list-disc pl-5">{checks.notPassed.map(item => <li key={item.id}>{item.label}{item.tone === "unknown" && ` (${item.status})`}</li>)}</ul>
+      </div>}
       <Field id="pause-note" label="Reason (optional)" maxLength={300} value={note} onChange={e => setNote(e.target.value)} />
     </ConfirmDialog>
     <ConfirmDialog open={asking === "cap"} title={`Raise the limit to ${limit.toLocaleString("en-US")} a day?`} testId="dialog-daily-cap" confirmLabel="Raise limit" busy={save.isPending} problem={problem} onClose={() => setAsking(null)}
@@ -116,8 +124,8 @@ const WARMUP: Record<string, string> = { warm: "ready", warming: "warming up", p
 const emptySender: SenderForm = { label: "", emailAddress: "", dailyLimit: "30", warmupStatus: "warming" };
 const senderProblems = (f: SenderForm) => ({
   label: f.label.trim() ? "" : "Give it a name your team will know.",
-  emailAddress: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.emailAddress.trim()) ? "" : "Enter a full email address, such as sales@example.com.",
-  dailyLimit: Number.isInteger(Number(f.dailyLimit)) && Number(f.dailyLimit) >= 20 && Number(f.dailyLimit) <= 35 ? "" : "Enter a whole number from 20 to 35.",
+  emailAddress: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.emailAddress.trim()) ? inboxDomainProblem(f.emailAddress.trim(), ALLOWED_SENDING_DOMAINS) ?? "" : "Enter a full email address, such as sales@libertybancard.com.",
+  dailyLimit: inboxDailyLimitProblem(f.dailyLimit) ?? "",
 });
 const senderBody = (f: SenderForm) => ({ label: f.label.trim(), emailAddress: f.emailAddress.trim(), domain: f.emailAddress.trim().split("@")[1], dailyLimit: Number(f.dailyLimit), warmupStatus: f.warmupStatus });
 
@@ -137,7 +145,6 @@ export function SenderSetup({ identities, ghl }: { identities: SenderIdentity[];
   const [form, setForm] = useState(emptySender);
   const [tried, setTried] = useState(false);
   const [check, setCheck] = useState<SenderCheck | null>(null);
-  const [editing, setEditing] = useState<SenderIdentity | null>(null);
   const [asking, setAsking] = useState(false);
   const connected = !!ghl?.configured && !!ghl.authTest;
   const problems = senderProblems(form);
@@ -171,9 +178,8 @@ export function SenderSetup({ identities, ghl }: { identities: SenderIdentity[];
       <Step number={2} title="Add the address" state={identities.length === 0 ? "None yet" : identities.some(isUsableSenderIdentity) ? "Ready to send" : "Saved, not ready to send"} testId="wizard-step-identity">
         {identities.length ? <>
           <ul className="divide-y" data-testid="text-identity-summary">{identities.map(i => <li key={i.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2" data-testid={`identity-row-${i.id}`}>
-            <div className="min-w-0"><p className="font-medium">{i.label}</p><p className="break-all">{i.emailAddress}</p><p className="text-muted-foreground">{i.isActive === true ? `Turned on, ${WARMUP[i.warmupStatus ?? ""] ?? "readiness not recorded"}` : "Turned off"}. {plural(remainingDailyCapacity(i), "more email")} allowed today. Health {i.healthScore == null ? "not recorded" : `${Math.round(i.healthScore)} out of 100`}.</p></div>
-            <Button variant="outline" className={BUTTON} aria-label={`Edit ${i.label}`} onClick={() => setEditing(i)} data-testid={`button-edit-identity-${i.id}`}>Edit</Button></li>)}</ul>
-          <p className="text-muted-foreground">Add or remove more in <Link href="/dashboard/admin-hub?tab=integrations" className={LINK}>Integrations</Link>.</p>
+            <div className="min-w-0"><p className="font-medium">{i.label}</p><p className="break-all">{i.emailAddress}</p><p className="text-muted-foreground">{i.isActive === true ? `Turned on, ${WARMUP[i.warmupStatus ?? ""] ?? "readiness not recorded"}` : "Turned off"}. {plural(remainingDailyCapacity(i), "more email")} allowed today. Health {i.healthScore == null ? "not recorded" : `${Math.round(i.healthScore)} out of 100`}.</p></div></li>)}</ul>
+          <p className="text-muted-foreground">Add, change or remove inboxes under <Link href={SENDING_INBOXES} className={LINK}>Sending</Link>.</p>
         </> : <form className="space-y-4" noValidate onSubmit={e => { e.preventDefault(); submit(() => check?.ok ? create.mutate() : validate.mutate()); }}>
           <SenderFields prefix="wizard" form={form} onChange={edit} problems={tried ? problems : {}} />
           {check && <div role="status" data-testid="text-wizard-validation"><p className={check.ok ? "font-medium" : "font-medium text-destructive"}>{check.ok ? "The address can be added." : "The address cannot be added yet."}</p>
@@ -194,24 +200,11 @@ export function SenderSetup({ identities, ghl }: { identities: SenderIdentity[];
     </ol>
     <ConfirmDialog open={asking} title="Check and set up GoHighLevel?" testId="dialog-ghl-setup" confirmLabel="Check and set up" busy={setUp.isPending} problem={setUp.isError ? requestProblem(setUp.error as Error, "GoHighLevel did not answer. Check the connection and try again.") : ""} onClose={() => setAsking(false)} onConfirm={() => setUp.mutate()}
       description="The CRM checks the connection and adds its own fields and tags to your GoHighLevel account if they are missing. No message is sent." />
-    {editing && <EditSender key={editing.id} sender={editing} onClose={() => setEditing(null)} onSaved={refresh} />}
   </div>;
 }
 
 function Step({ number, title, state, testId, children }: { number: number; title: string; state: string; testId: string; children: ReactNode }) {
   return <li className="space-y-3 px-4 py-4 text-sm" data-testid={testId}><h3 className="text-base font-semibold">{number}. {title} <span className="font-normal text-muted-foreground">{state}</span></h3>{children}</li>;
-}
-
-function EditSender({ sender, onClose, onSaved }: { sender: SenderIdentity; onClose: () => void; onSaved: () => void }) {
-  const { toast } = useToast();
-  const [form, setForm] = useState<SenderForm>({ label: sender.label, emailAddress: sender.emailAddress, dailyLimit: String(sender.dailyLimit ?? ""), warmupStatus: sender.warmupStatus ?? "warming" });
-  const [tried, setTried] = useState(false);
-  const problems = senderProblems(form);
-  const save = useMutation({ mutationFn: () => apiRequest("PUT", `/api/sdr/sending-identities/${sender.id}`, senderBody(form)), onSuccess: () => { onSaved(); toast({ title: "Sender saved" }); onClose(); } });
-  const dirty = form.label !== sender.label || form.emailAddress !== sender.emailAddress || form.dailyLimit !== String(sender.dailyLimit ?? "") || form.warmupStatus !== (sender.warmupStatus ?? "warming");
-  return <Drawer title={`Edit ${sender.label}`} description="Changes apply to the next email." dirty={dirty} saving={save.isPending} error={save.isError ? requestProblem(save.error as Error, "The sender was not saved. Try again.") : undefined} onClose={onClose} onSave={() => { setTried(true); if (!Object.values(problems).some(Boolean)) save.mutate(); }} saveLabel="Save sender">
-    <SenderFields prefix="identity" form={form} onChange={setForm} problems={tried ? problems : {}} />
-  </Drawer>;
 }
 
 // ── Checks ──────────────────────────────────────────────────────────────────────────

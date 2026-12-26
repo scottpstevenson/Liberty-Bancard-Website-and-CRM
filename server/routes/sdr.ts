@@ -2196,11 +2196,10 @@ export function registerSdrRoutes(app: Express) {
   app.post("/api/sdr/sending-identities", isAdmin, async (req, res) => {
     try {
       const { insertSendingIdentitySchema } = await import("@shared/schema");
-      const { clampDailyLimit } = await import("../services/sdr/inbox-rotation");
+      const { senderProblem } = await import("../services/sdr/inbox-rotation");
       const parsed = insertSendingIdentitySchema.parse(req.body);
-      if (parsed.dailyLimit !== undefined && parsed.dailyLimit !== null) {
-        parsed.dailyLimit = clampDailyLimit(parsed.dailyLimit);
-      }
+      const problem = senderProblem(parsed);
+      if (problem) return res.status(400).json({ message: problem });
       const identity = await storage.createSendingIdentity(parsed);
       res.status(201).json(identity);
     } catch (err: unknown) {
@@ -2213,12 +2212,11 @@ export function registerSdrRoutes(app: Express) {
   app.put("/api/sdr/sending-identities/:id", isAdmin, async (req, res) => {
     try {
       const { insertSendingIdentitySchema } = await import("@shared/schema");
-      const { clampDailyLimit, withWarmupDate } = await import("../services/sdr/inbox-rotation");
+      const { senderProblem, withWarmupDate } = await import("../services/sdr/inbox-rotation");
       const updateSchema = insertSendingIdentitySchema.partial();
       const parsed = updateSchema.parse(withWarmupDate(req.body));
-      if (parsed.dailyLimit !== undefined && parsed.dailyLimit !== null) {
-        parsed.dailyLimit = clampDailyLimit(parsed.dailyLimit);
-      }
+      const problem = senderProblem(parsed, await storage.getSendingIdentity(Number(req.params.id)));
+      if (problem) return res.status(400).json({ message: problem });
       const identity = await storage.updateSendingIdentity(Number(req.params.id), parsed);
       if (!identity) return res.status(404).json({ message: "Not found" });
       res.json(identity);
