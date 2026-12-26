@@ -27,6 +27,7 @@ export const submissionViewLabels: Record<SubmissionView, string> = {
 export interface SubmissionRow {
   id: string; kind: SubmissionKind; name: string | null; about: string | null; status: string; received_at: string;
   owner: string | null; owner_name: string | null; due_at: string | null; overdue: boolean; response_overdue: boolean; email_problem: boolean;
+  meta_issue?: "intake" | "unlinked" | null;
   task_id: number | null; contact_id: number | null; is_new: boolean;
   /** Sales leads only: the card volume they gave, and whether the contact is approved while its deal is not. */
   stated_volume: string | null; deal_waiting: boolean;

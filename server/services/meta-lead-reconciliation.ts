@@ -1,9 +1,9 @@
 import { pool } from "../db";
 import { sanitizeAuditPayload } from "./audit-sanitizer";
-import { STAFF_TEST_LABEL_PATTERN } from "../../shared/staff-test-label";
+import { isStaffTestSubmission, COMPANY_MAILBOX_DOMAIN } from "../../shared/staff-test-label";
 import { REVIEW_FALLBACK_OWNER_EMAIL as scott } from "./inbound-review-policy";
 import { communicationContactLockKey } from "./communication-contact-lock";
-import { retainMetaOutboundEmail } from "./communication-events";
+import { retainMetaOutboundActivity } from "./communication-events";
 import {
   fetchMetaHistory,
   libertyLocation,
@@ -53,7 +53,8 @@ function facts(row: any) {
   if (
     refs?.schema !== "wc-inquiry-v1" ||
     refs.mode !== "general_inquiry" ||
-    new RegExp(STAFF_TEST_LABEL_PATTERN, "i").test(refs.businessName ?? "")
+    isStaffTestSubmission({texts:[refs.businessName, refs.name, refs.submittedName, refs.note]}) ||
+    row?.submitted_email?.toLowerCase().endsWith("@" + COMPANY_MAILBOX_DOMAIN)
   )
     return;
   const answers = readMetaLeadNote(refs);
@@ -63,7 +64,7 @@ function facts(row: any) {
   if (
     !email ||
     row.submitted_email !== email ||
-    !phone ||
+    !/^\d{10}$/.test(phone) ||
     (Object.hasOwn(refs, "submittedPhone")
       ? phone !== phoneKey(refs.submittedPhone)
       : refs.phoneProvided !== true || !/^\d{10}$/.test(phone))
@@ -85,6 +86,7 @@ export async function reconcileMetaLead(
   id: string,
   apply: boolean,
   reader?: HistoryReader,
+  allowLink = false,
 ) {
   const snapshot = (await pool.query(evidence, [id])).rows[0];
   const source = facts(snapshot);
@@ -117,6 +119,11 @@ export async function reconcileMetaLead(
       JSON.stringify(facts(row)) !== JSON.stringify(source)
     )
       throw Error("lead_changed");
+    if (history && (typeof history.remoteId !== "string" || !/^[\w-]{1,128}$/.test(history.remoteId) ||
+        (source.ghlId && history.remoteId !== source.ghlId))) {
+      history = undefined;
+      historyIssue = "conflicting_link";
+    }
     if (
       history &&
       (
@@ -175,18 +182,30 @@ export async function reconcileMetaLead(
             "SELECT pg_advisory_xact_lock(hashtextextended($1,0))",
             ["meta-history:" + key],
           );
+      const channels = new Map<string, string>();
+      let mixed = false;
+      for (const message of messages) {
+        for (const key of [message.id, ...message.aliases]) {
+          if (channels.has(key) && channels.get(key) !== message.channel) mixed = true;
+          channels.set(key, message.channel);
+        }
+      }
       const conflict = await tx.query(
-        `SELECT FROM communication_events WHERE provider='ghl'
-        AND (external_message_id=ANY($1::text[]) OR ghl_message_id=ANY($1::text[]) OR metadata->'metaAliases' ?| $1::text[])
-        AND (contact_id IS DISTINCT FROM $2 OR direction<>'outbound' OR channel<>'email'
+        `SELECT FROM communication_events ce
+        JOIN unnest($1::text[],$4::text[]) AS m(key,kind)
+          ON ce.external_message_id=m.key OR ce.ghl_message_id=m.key OR ce.metadata->'metaAliases' ? m.key
+        WHERE ce.provider='ghl'
+        AND (contact_id IS DISTINCT FROM $2 OR direction<>'outbound' OR channel<>m.kind
           OR coalesce(metadata->>'locationId',$3)<>$3) LIMIT 1`,
-        [ids, row.cid, libertyLocation],
+        [ids, row.cid, libertyLocation, ids.map(key => channels.get(key))],
       );
-      if (conflict.rowCount) {
+      if (mixed || conflict.rowCount) {
         messages.length = 0;
         historyIssue = "message_identity_conflict";
       }
     }
+    const canLink = !!history && !row.ghl_contact_id?.trim() && historyIssue !== "message_identity_conflict";
+    const link = canLink && allowLink;
     const confirmed = messages.filter((m) => m.status !== "pending");
     const resolvedIds = new Set(confirmed.flatMap((m) => [m.id, ...m.aliases]));
     const pending = [];
@@ -210,7 +229,8 @@ export async function reconcileMetaLead(
       "HighLevel email attempt: thread marked sent, individual email pending. Delivery unconfirmed. Check HighLevel before following up.";
     const resolvedNote =
       "HighLevel email activity recorded. Check the contact timeline before reaching out. Check the current review status.";
-    const marker = pending.length ? pendingNote : resolvedNote;
+    const marker = pending.length ? pendingNote : confirmed.some(m => m.channel === "email")
+      ? resolvedNote : "HighLevel outreach activity recorded. Check the timeline for delivery and call outcomes before following up.";
     const reviewWhere = `WHERE w.request_id=$1 AND w.task_id=t.id AND t.command_key='inbound:'||w.request_id::text||':task'
           AND crm_work_is_active('task',t.id) AND t.deleted_at IS NULL AND t.completed_at IS NULL AND t.authority_state IN ('open','in_progress')
           AND coalesce(t.status,'pending') NOT IN ('completed','cancelled','canceled')
@@ -230,7 +250,7 @@ export async function reconcileMetaLead(
       reviewUpdated = false;
     if (apply) {
       for (const message of confirmed) {
-        const state = await retainMetaOutboundEmail(
+        const state = await retainMetaOutboundActivity(
           tx,
           row.cid,
           libertyLocation,
@@ -243,6 +263,7 @@ export async function reconcileMetaLead(
       let touch: Date | null = null;
       for (const message of confirmed) {
         if (
+          message.channel === "call" || // Completed calls can include voicemail.
           ["failed", "bounced"].includes(message.status) ||
           (row.last_contacted_at && message.at <= row.last_contacted_at) ||
           (touch && message.at <= touch)
@@ -261,13 +282,14 @@ export async function reconcileMetaLead(
         )
           touch = message.at;
       }
-      if (volume || terminal || contactOwner || touch)
+      if (link || volume || terminal || contactOwner || touch)
         await tx.query(
           `UPDATE contacts SET
+        ghl_contact_id=coalesce($7::text,ghl_contact_id),
         monthly_volume=coalesce($2,monthly_volume),need_terminal=CASE WHEN $3 THEN true ELSE need_terminal END,
         assigned_to=CASE WHEN $4 THEN $5 ELSE assigned_to END,
         last_contacted_at=coalesce($6::timestamptz AT TIME ZONE 'UTC',last_contacted_at), updated_at=now() WHERE id=$1`,
-          [row.cid, volume, terminal, contactOwner, scott, touch],
+          [row.cid, volume, terminal, contactOwner, scott, touch, link ? history?.remoteId : null],
         );
       if (dealOwner)
         await tx.query(
@@ -299,6 +321,7 @@ export async function reconcileMetaLead(
         reviewUpdated = !!changed.rowCount;
       }
       if (
+        link ||
         volume ||
         terminal ||
         contactOwner ||
@@ -319,6 +342,7 @@ export async function reconcileMetaLead(
               terminal,
               contactOwner,
               dealOwner,
+              link,
               dealId: row.did,
               touch,
               imported,
@@ -336,7 +360,11 @@ export async function reconcileMetaLead(
       contactOwner,
       dealOwner,
       ownerUnavailable: !active && free(row.assigned_to),
-      matchedEmails: confirmed.length,
+      highLevelLink: canLink ? (!apply ? "would_link" : link ? "linked" : "link_disabled")
+        : row.ghl_contact_id?.trim() ? "existing" : "unmatched",
+      matchedEmails: confirmed.filter(m => m.channel === "email").length,
+      matchedSms: confirmed.filter(m => m.channel === "sms").length,
+      matchedCalls: confirmed.filter(m => m.channel === "call").length,
       wouldAnnotateReview: apply ? reviewUpdated : wouldAnnotateReview,
       pendingAttempts: pending.map((m) => m.at),
       identitySource: source.requiresProvider
@@ -360,6 +388,7 @@ export async function metaBatch(
   limit: number,
   apply: boolean,
   reader?: HistoryReader,
+  allowLink = false,
 ) {
   const { rows } = await pool.query(
     `SELECT r.id FROM inbound_requests r WHERE ${eligible}
@@ -369,7 +398,7 @@ export async function metaBatch(
   const results = [];
   for (const { id } of rows) {
     try {
-      results.push(await reconcileMetaLead(id, apply, reader));
+      results.push(await reconcileMetaLead(id, apply, reader, allowLink));
     } catch {
       results.push({ id, error: "reconciliation_failed" });
     }
@@ -391,7 +420,7 @@ export function tickMetaHistory() {
   )
     return;
   running = true;
-  void metaBatch(after, 8, true, fetchMetaHistory)
+  void metaBatch(after, 8, true, fetchMetaHistory, process.env.META_LEAD_LINKING_ENABLED === "true")
     .then((batch) => {
       after = batch.cursor;
       if (

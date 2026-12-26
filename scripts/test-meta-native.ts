@@ -36,6 +36,9 @@ async function main() {
     assert.equal((await send({...sample,form_id:"900000"})).status,403);
     assert.equal((await send({...sample,pewcConsent:true})).status,400);
     const v2=["29673961418924563","1507617477964722","1854277899155289"];
+    process.env.LIBERTY_META_FORM_PROCESSING=v2[0];
+    assert.equal((await send(sample)).status,503);
+    process.env.LIBERTY_META_FORM_PROCESSING="100001";
     const codes=["under_10k","50k_to_100k","unsure"];
     const labels=["Under $10,000","$50,000 to under $100,000","I’m not sure"];
     for(const monthly_card_volume of [undefined,"garbage"]) {
@@ -74,7 +77,20 @@ async function main() {
       assert.equal((await send({...body,company_name:"Conflicting payload"})).status,409);
       console.log("PASS",body.business_type,"Meta source, answers, no SMS consent, review task",rows[0].id,"replay and conflict");
     }
-    for(const table of ["contacts","deals","inbound_requests","inbound_request_work_links"])assert.equal((await pool.query("select count(*)::int n from "+table)).rows[0].n,6);
+    process.env.LIBERTY_META_EXTRA_FORMS = JSON.stringify([{id:"100001",family:"FREE_TERMINAL"}]);
+    assert.equal((await send(sample)).status,503);
+    process.env.LIBERTY_META_EXTRA_FORMS = JSON.stringify([{id:"900000",family:"FREE_TERMINAL"}]);
+    const extra={...sample,lead_id:"900001",form_id:"900000",campaign_id:"900002",ad_id:"900003",email:"terminal@example.invalid",
+      quote_interest:"Choose a terminal",monthly_card_volume:"100k_plus"};
+    const accepted=await send(extra);
+    assert.equal(accepted.status,201);
+    const {requestReceipt}=await accepted.json();
+    const refs=(await pool.query("SELECT attribution_refs FROM inbound_requests WHERE id=$1",[requestReceipt])).rows[0].attribution_refs;
+    assert.equal(refs.attribution.utmContent,extra.ad_id);
+    assert.equal(refs.attribution.utmCampaign,extra.campaign_id);
+    assert.equal((await import("../shared/meta-lead-note")).readMetaLeadNote(refs)?.volume,"$100,000 or more");
+    assert.equal((await (await send(extra)).json()).requestReceipt,requestReceipt);
+    for(const table of ["contacts","deals","inbound_requests","inbound_request_work_links"])assert.equal((await pool.query("select count(*)::int n from "+table)).rows[0].n,7);
   } finally {
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     await pool.end();

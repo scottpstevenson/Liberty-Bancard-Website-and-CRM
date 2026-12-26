@@ -52,6 +52,7 @@ function Row({ row }: { row: SubmissionRow }) {
           <p className="break-words">{row.owner_name ?? "Nobody yet"}</p>
           {row.overdue ? <Badge variant="destructive">Overdue</Badge> : row.response_overdue ? <Badge variant="destructive">Reply overdue</Badge>
             : row.is_new && row.due_at ? <p className="text-muted-foreground">Due {formatBusinessDate(row.due_at)}</p> : null}
+          {row.meta_issue && <p className="text-destructive">{row.meta_issue === "intake" ? "Meta intake incomplete" : "HighLevel contact not linked"}</p>}
           {row.email_problem && <p className="text-destructive">Email not sent</p>}
         </div>
       </div>

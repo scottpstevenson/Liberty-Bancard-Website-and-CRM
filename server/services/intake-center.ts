@@ -69,6 +69,14 @@ const TRIAGE_CTES = `triage AS (
          ELSE COALESCE(t.authority_state IN ('open', 'in_progress')
               AND t.status NOT IN ('completed', 'cancelled', 'canceled'), false) END AS deadline_open,
     (coalesce(lower(t.priority) IN ('high','urgent','critical'),false) OR coalesce(lower(request.attribution_refs->>'urgency')='urgent',false)) AS urgent,
+    CASE WHEN r.kind='forms' AND request.caller_scope='provider:liberty-meta'
+      AND acc.closed_at IS NULL AND acc.paused_at IS NULL AND contact.archived_at IS NULL
+      AND request.lifecycle_state NOT IN ('cancelled','rejected')
+      AND NOT EXISTS (SELECT 1 FROM deals linked WHERE linked.id=request.deal_id
+        AND (linked.archived_at IS NOT NULL OR linked.closed_at IS NOT NULL)) THEN
+      CASE WHEN request.deal_id IS NULL OR contact.id IS NULL OR request.lifecycle_state='failed' THEN 'intake'
+           WHEN nullif(btrim(contact.ghl_contact_id),'') IS NULL THEN 'unlinked' END
+    END AS meta_issue,
     ack.state AS receipt_state, a.state AS staff_alert_state,
     (a.state IN ('pending','attempting') AND a.created_at < now() - interval '${STAFF_ALERT_TARGET_SECONDS} seconds') AS staff_alert_waiting,t.id AS task_id,
     acc.response_due_at,acc.responded_at,acc.paused_at,acc.closed_at,acc.trashed_at,
@@ -121,7 +129,7 @@ export async function listRecentIntakeTriage(kind: IntakeKind, includePrivacy: b
    ${filter}${departmentFilter}
   ), ${TRIAGE_CTES}
   SELECT *,count(*) OVER()::int AS queue_total FROM queue WHERE (${viewParam}='tests' AND is_test) OR (NOT archived_contact AND NOT is_test AND CASE ${viewParam}
-      WHEN 'recent' THEN true WHEN 'attention' THEN unassigned OR overdue OR response_overdue OR due_today OR delivery OR (deadline_open AND urgent)
+      WHEN 'recent' THEN true WHEN 'attention' THEN meta_issue IS NOT NULL OR unassigned OR overdue OR response_overdue OR due_today OR delivery OR (deadline_open AND urgent)
       WHEN 'unassigned' THEN unassigned WHEN 'overdue' THEN overdue WHEN 'response_overdue' THEN response_overdue WHEN 'due_today' THEN due_today
       WHEN 'delivery' THEN delivery ELSE false END)
   ORDER BY CASE WHEN ${viewParam}<>'recent' AND (overdue OR response_overdue) THEN 0 WHEN ${viewParam}<>'recent' AND delivery THEN 1 ELSE 2 END,
@@ -142,7 +150,7 @@ const IS_NEW = `(closed_at IS NULL AND trashed_at IS NULL AND CASE kind
   WHEN 'introductions' THEN status IN ('pending_review','duplicate_review','competing_referrer')
   ELSE coalesce(status,'pending') IN ('pending','submitted') END)`;
 const VIEW_SQL: Record<SubmissionView, string> = {
- new: "is_new", attention: "(unassigned OR overdue OR response_overdue OR due_today OR delivery OR (deadline_open AND urgent))",
+ new: "is_new", attention: "(meta_issue IS NOT NULL OR unassigned OR overdue OR response_overdue OR due_today OR delivery OR (deadline_open AND urgent))",
  overdue: "overdue", due_today: "due_today", response_overdue: "response_overdue", delivery: "delivery", recent: "true", tests: "true",
 };
 /** What the submission is about, when the name on it is the person who sent it rather than the business. */
@@ -165,7 +173,7 @@ export async function listSubmissions(input: { type: SubmissionType; view: Submi
   SELECT (SELECT count(*)::int FROM listed) AS total,
    (SELECT coalesce(json_object_agg(kind,n),'{}') FROM (SELECT kind,count(*)::int n FROM owned GROUP BY kind) c) AS counts,
    (SELECT coalesce(json_agg(owner ORDER BY owner),'[]') FROM (SELECT DISTINCT lower(btrim(owner)) AS owner FROM seen WHERE nullif(btrim(owner),'') IS NOT NULL) o) AS owners,
-   (SELECT coalesce(json_agg(p),'[]') FROM (SELECT id,kind,name,status,received_at,owner,due_at,overdue,response_overdue,delivery AS email_problem,task_id,linked_contact_id AS contact_id,is_new
+   (SELECT coalesce(json_agg(p),'[]') FROM (SELECT id,kind,name,status,received_at,owner,due_at,overdue,response_overdue,delivery AS email_problem,meta_issue,task_id,linked_contact_id AS contact_id,is_new
      FROM listed ORDER BY (overdue OR response_overdue) DESC, received_at DESC NULLS LAST, kind, id LIMIT ${SUBMISSION_PAGE} OFFSET $5) p) AS rows
  `, [input.includePrivacy, input.q ?? "", input.owner ?? "", kindsOfType(input.type), (input.page - 1) * SUBMISSION_PAGE]);
  const rows = out.rows as SubmissionRow[];
