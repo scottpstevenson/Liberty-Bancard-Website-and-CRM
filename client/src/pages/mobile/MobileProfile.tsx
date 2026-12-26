@@ -112,7 +112,7 @@ export default function MobileProfile() {
 
   if (!user) return null;
 
-  const name = [user.firstName, user.lastName].filter(Boolean).join(" ") || user.email;
+  const name = [user.firstName, user.lastName].filter(Boolean).join(" ") || user.email || "Your account";
 
   return (
     <div>

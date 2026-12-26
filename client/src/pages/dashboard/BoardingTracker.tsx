@@ -10,7 +10,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { FilterButtons } from "@/components/crm/FilterButtons";
+import { ShortId } from "@/components/crm/ShortId";
 import { PageHeader, CrmPage } from "@/components/crm/CrmPresentation";
 import { DataState } from "@/components/ui/data-state";
 import { boardingStatuses, boardingViews } from "@/lib/crm-destination-state";
@@ -19,7 +20,6 @@ import { useC4RetainedSelection } from "@/hooks/use-c4-retained-selection";
 import { formatBusinessDate, plural } from "@shared/crm-format";
 import { formatBusinessDateTime } from "@shared/business-time";
 import { plainError } from "@/lib/report-error";
-import { ViewSelect } from "@/components/crm/ViewSelect";
 import { ResponsiveTable } from "@/components/ui/responsive-table";
 import {
   Search, RefreshCw, Loader2, ExternalLink, Building2,
@@ -41,6 +41,7 @@ interface Submission {
   boardingSubmittedAt: string | null;
   boardingApprovedAt: string | null;
   daysPending: number | null;
+  boardingDecidedAt: string | null;
   latestLogMessage: string | null;
   latestLogTimestamp: string | null;
   mid: string | null;
@@ -115,14 +116,14 @@ const IN_FLIGHT_STATUSES: BoardingStatus[] = [
 ];
 
 function BoardingViewSwitch({ view, setView }: { view: (typeof boardingViews)[number]; setView: (v: (typeof boardingViews)[number]) => void }) {
-  return (
-    <Tabs value={view} onValueChange={(v) => { if ((boardingViews as readonly string[]).includes(v)) setView(v as (typeof boardingViews)[number]); }} data-testid="tabs-boarding-view">
-      <TabsList className="flex-wrap h-auto gap-1">
-        <TabsTrigger value="submissions" data-testid="tab-boarding-view-submissions">Submissions</TabsTrigger>
-        <TabsTrigger value="mid-registry" data-testid="tab-boarding-view-mid-registry">Merchant IDs</TabsTrigger>
-      </TabsList>
-    </Tabs>
-  );
+  return <FilterButtons label="Show" testId="tabs-boarding-view" value={view} onChange={(next) => setView(next as (typeof boardingViews)[number])}
+    options={[{ value: "submissions", label: "Submissions", testId: "tab-boarding-view-submissions" }, { value: "mid-registry", label: "Merchant IDs", testId: "tab-boarding-view-mid-registry" }]} />;
+}
+
+/** "12 days", "Decided in 3 days", or a dash when the day of the decision was never recorded. */
+function waitText(submission: Submission): string {
+  if (submission.daysPending === null) return "—";
+  return submission.boardingDecidedAt ? `Decided in ${plural(submission.daysPending, "day")}` : plural(submission.daysPending, "day");
 }
 
 /** `?view=submissions|mid-registry` (typed, URL-owned). The status selector keeps its own `?status=` URL. */
@@ -300,26 +301,8 @@ function BoardingSubmissionsView({ switcher, viewIssues }: { switcher: ReactNode
         </div>
       </div>
 
-      <ViewSelect label="Status" value={statusFilter} options={STATUS_TABS.map(tab => ({ ...tab, label: tabTotal(tab.value) === null ? tab.label : `${tab.label} (${tabTotal(tab.value)})` }))} onChange={setStatusFilter} />
-      <Tabs
-        className="hidden md:block"
-        value={statusFilter}
-        onValueChange={setStatusFilter}
-        data-testid="tabs-boarding-status"
-      >
-        <TabsList className="flex-wrap h-auto gap-1">
-          {STATUS_TABS.map((tab) => (
-            <TabsTrigger
-              key={tab.value}
-              value={tab.value}
-              data-testid={`tab-boarding-${tab.value}`}
-            >
-              {tab.label}
-              {tab.value !== "all" && <span className="num ml-1.5 text-muted-foreground" data-testid={`kpi-${tab.value}`}>{tabTotal(tab.value) ?? "—"}</span>}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-      </Tabs>
+      <FilterButtons label="Boarding status" testId="tabs-boarding-status" value={statusFilter} onChange={setStatusFilter}
+        options={STATUS_TABS.map((tab) => ({ ...tab, count: tabTotal(tab.value), testId: `tab-boarding-${tab.value}` }))} />
       {statusState.issues.map(issue=><p key={issue.key} role="status" className="text-sm text-destructive">{issue.reason}</p>)}
 
       {!isLoading&&!isError&&data&&<p className="text-sm text-muted-foreground">Checked {formatBusinessDateTime(data.read.asOf)}. Refresh statuses to ask the processor again.</p>}
@@ -362,9 +345,7 @@ function BoardingSubmissionsView({ switcher, viewIssues }: { switcher: ReactNode
               {
                 header: "Processor reference",
                 cell: (s) => (
-                  <span className="font-mono text-xs" data-testid={`text-app-id-${s.dealId}`}>
-                    {s.processorApplicationId || "—"}
-                  </span>
+                  <ShortId value={s.processorApplicationId} label="processor reference" testId={`text-app-id-${s.dealId}`} />
                 ),
               },
               {
@@ -378,7 +359,7 @@ function BoardingSubmissionsView({ switcher, viewIssues }: { switcher: ReactNode
               {
                 header: "Submitted",
                 cell: (s) => (
-                  <span className="text-sm text-muted-foreground" data-testid={`text-submitted-${s.dealId}`}>
+                  <span className="whitespace-nowrap text-sm text-muted-foreground" data-testid={`text-submitted-${s.dealId}`}>
                     {formatDate(s.boardingSubmittedAt)}
                   </span>
                 ),
@@ -386,14 +367,14 @@ function BoardingSubmissionsView({ switcher, viewIssues }: { switcher: ReactNode
               {
                 header: "Waiting",
                 cell: (s) => (
-                  <span className="text-sm font-medium" data-testid={`text-days-${s.dealId}`}>
-                    {s.daysPending !== null ? plural(s.daysPending, "day") : "—"}
+                  <span className="whitespace-nowrap text-sm font-medium" data-testid={`text-days-${s.dealId}`}>
+                    {waitText(s)}
                   </span>
                 ),
               },
               {
                 header: "Latest update",
-                className: "max-w-xs",
+                className: "w-full min-w-[10rem] max-w-0",
                 cell: (s) => (
                   <div>
                     <p className="text-xs text-muted-foreground truncate" title={s.latestLogMessage || ""} data-testid={`text-log-${s.dealId}`}>
@@ -415,7 +396,7 @@ function BoardingSubmissionsView({ switcher, viewIssues }: { switcher: ReactNode
               },
               {
                 header: "Actions",
-                className: "text-right",
+                className: "sticky right-0 z-[1] w-px whitespace-nowrap bg-card text-right",
                 cell: (s) =>
                   s.contactId ? (
                     <Link href={`/dashboard/contacts/${s.contactId}`}>
@@ -451,7 +432,7 @@ function BoardingSubmissionsView({ switcher, viewIssues }: { switcher: ReactNode
                   <div className="grid grid-cols-2 gap-2 text-xs">
                     <div>
                       <span className="text-muted-foreground">Reference: </span>
-                      <span className="font-mono">{s.processorApplicationId || "—"}</span>
+                      <ShortId value={s.processorApplicationId} label="processor reference" />
                     </div>
                     <div>
                       <span className="text-muted-foreground">Merchant ID: </span>
@@ -463,7 +444,7 @@ function BoardingSubmissionsView({ switcher, viewIssues }: { switcher: ReactNode
                     </div>
                     <div>
                       <span className="text-muted-foreground">Waiting: </span>
-                      <span className="font-medium">{s.daysPending !== null ? plural(s.daysPending, "day") : "—"}</span>
+                      <span className="font-medium">{waitText(s)}</span>
                     </div>
                   </div>
                   {s.latestLogMessage && (

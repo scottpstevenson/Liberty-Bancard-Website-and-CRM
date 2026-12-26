@@ -12,6 +12,7 @@ import { sql, eq, and } from "drizzle-orm";
 import { merchantApplications, dealBoardingOutbox, deals } from "@shared/schema";
 import { getProcessor, getDefaultProcessor, getEnabledAdapterNames, ingestMidDataForActiveMids } from "../services/processors/registry";
 import { serverError, safeMessage } from "../utils/server-error";
+import { boardingDecidedAt, boardingWaitDays } from "@shared/boarding-wait";
 import { startDealBoardingOutboxWorker } from "../services/deal-boarding-outbox-worker";
 import { isProcessorBoardingWorkerSelected } from "../services/background-profile";
 import { auditChange } from "../services/audit-change";
@@ -1047,10 +1048,7 @@ export function registerBoardingRoutes(app: Express) {
           (d.contactId?`Contact #${d.contactId} — identifying fields unavailable`:"No linked contact recorded");
         const log = (d.boardingLog as any[]) || [];
         const latestLog = log.length > 0 ? log[log.length - 1] : null;
-        const submittedAt = d.boardingSubmittedAt ? new Date(d.boardingSubmittedAt) : null;
-        const daysPending = submittedAt
-          ? Math.max(0, Math.floor((now - submittedAt.getTime()) / (1000 * 60 * 60 * 24)))
-          : null;
+        const daysPending = boardingWaitDays(d, now);
 
         return {
           dealId: d.id,
@@ -1062,6 +1060,7 @@ export function registerBoardingRoutes(app: Express) {
           boardingSubmittedAt: d.boardingSubmittedAt,
           boardingApprovedAt: d.boardingApprovedAt,
           daysPending,
+          boardingDecidedAt: boardingDecidedAt(d),
           latestLogMessage: _sanitizeMsg(latestLog?.message || latestLog?.event || null),
           latestLogTimestamp: latestLog?.timestamp || null,
           // REV-05A: Raw MID omitted from submissions list; masked value only.

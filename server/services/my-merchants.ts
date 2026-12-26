@@ -49,7 +49,9 @@ export async function readMyMerchants(email: string | null | undefined): Promise
   const rows = found.rows as any[];
   const entered = await stageEnteredDays(rows.map((row) => Number(row.id)));
   return rows.map((row) => {
-    const progress = merchantProgress({ dealStage: row.stage, applicationStatus: row.application_status, boardingStatus: row.boarding_status, hasMerchantId: row.has_mid, accountStatus: row.account_status });
+    const progress = merchantProgress({
+      // A won sale with no onboarding deal yet is waiting at the first step, Application.
+      dealStage: row.stage === "Closed Won" ? "Application Submitted" : row.stage, applicationStatus: row.application_status, boardingStatus: row.boarding_status, hasMerchantId: row.has_mid, accountStatus: row.account_status });
     const checklist = row.checklist as Record<string, string> | null;
     const owes = progress.outcome === "in_progress" || progress.outcome === "unknown";
     return {

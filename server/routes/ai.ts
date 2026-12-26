@@ -1,3 +1,4 @@
+import { stageEnteredDays } from "../services/my-merchants";
 import type { Express } from "express";
 import { isAuthenticated, isDashboardUser, requireRole } from "../replit_integrations/auth";
 import { storage } from "../storage";
@@ -1108,6 +1109,8 @@ Return JSON with:
       const contactRows = await storage.getContactsByIds(dealContactIds);
       const contactMap = new Map(contactRows.map(c => [c.id, c]));
 
+      const stageEntered = await stageEnteredDays(onboardingDeals.map(d => d.id));
+
       const stageOrder = [
         "Contract Sent", "Application Started", "Underwriting Submitted",
         "Approved", "Terminal Ordered", "Go-Live Scheduled",
@@ -1163,6 +1166,7 @@ Return JSON with:
           pendingTasks: pendingTasks.length,
           nextStep,
           daysSinceSignup,
+          stageEnteredAt: stageEntered.get(deal.id)?.toISOString() ?? null,
           docReadiness,
           goLiveDate: deal.goLiveDate,
           updatedAt: deal.updatedAt,

@@ -26,27 +26,12 @@ import { ONBOARDING_STAGES } from "@shared/schema";
 import { useAuth } from "@/hooks/use-auth";
 import { MerchantStatLine } from "@/components/crm/MerchantStatLine";
 import { mayDiscard } from "@/lib/discard-changes";
+import { FilterButtons } from "@/components/crm/FilterButtons";
+import { MerchantProgress } from "@/components/crm/MerchantProgress";
+import { OnboardingStageBoard, OnboardingStageList, dealProgress, type OnboardingStatus, type OnboardingView } from "@/components/onboarding/OnboardingStages";
+import { showSetupChecklist } from "@shared/merchant-progress";
 
-interface OnboardingStatus {
-  dealId: number;
-  contactId: number | null;
-  stage: string;
-  progress: number;
-  milestones: Array<{ name: string; done: boolean }>;
-  pendingTasks: number;
-  nextStep: string;
-  daysSinceSignup: number;
-  docReadiness: {
-    statement: boolean;
-    voidedCheck: boolean;
-    id: boolean;
-    appCompleted: boolean;
-    score: number;
-  };
-  goLiveDate: string | null;
-  updatedAt: string | null;
-  createdAt: string | null;
-}
+const VIEW_KEY = "onboarding_view";
 
 interface GoLiveCheck {
   key: string;
@@ -58,12 +43,6 @@ function getDaysLabel(days: number): string {
   if (days === 0) return "Today";
   if (days === 1) return "1 day";
   return `${days} days`;
-}
-
-function getDaysColor(days: number): string {
-  if (days <= 3) return "text-green-600 dark:text-green-400";
-  if (days <= 7) return "text-amber-600 dark:text-amber-400";
-  return "text-red-600 dark:text-red-400";
 }
 
 function ResendInviteButton({ dealId }: { dealId: number }) {
@@ -235,6 +214,8 @@ export default function Onboarding() {
 
   const [selectedDeal, setSelectedDeal] = useState<Deal | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
+  const [view, setView] = useState<OnboardingView>(() => { try { return localStorage.getItem(VIEW_KEY) === "board" ? "board" : "list"; } catch { return "list"; } });
+  const chooseView = (next: string) => { setView(next as OnboardingView); try { localStorage.setItem(VIEW_KEY, next); } catch { /* the choice lasts until the page closes */ } };
 
   const [editStage, setEditStage] = useState("");
   const [editNotes, setEditNotes] = useState("");
@@ -421,7 +402,6 @@ export default function Onboarding() {
     setDetailOpen(true);
   };
 
-  const getDealsByStage = (stage: string) => deals?.filter((d) => (d.stage || "No stage") === stage) || [];
   // A deal in a stage outside the standard list still gets its own column, so none drops out of view.
   const columns: string[] = [...new Set((deals ?? []).map(d => d.stage || "No stage"))].filter(s => !(ONBOARDING_STAGES as readonly string[]).includes(s)).concat(ONBOARDING_STAGES);
 
@@ -469,48 +449,12 @@ export default function Onboarding() {
         { label: "missing documents", value: pendingDocsCount, testId: "text-pending-docs" },
       ]} />
 
-      <div className="md:overflow-x-auto" data-testid="onboarding-board" role="region" aria-label="Onboarding stages" tabIndex={0}>
-        <div className="flex flex-col gap-4 md:w-max md:flex-row md:pb-4">
-          {columns.map((stage) => {
-            const stageDeals = getDealsByStage(stage);
-            return (
-              <section key={stage} aria-label={stage} className={`md:w-[270px] md:flex-shrink-0 ${stageDeals.length ? "" : "hidden md:block"}`} data-testid={`stage-column-${stage.replace(/[\s()\/]+/g, "-").toLowerCase()}`}>
-                <h3 className="mb-3 flex items-center justify-between gap-2 border-b-2 border-primary pb-2 text-sm font-semibold">
-                  <span className="truncate" title={stage}>{stage}</span>
-                  <Badge variant="secondary" data-testid={`badge-count-${stage.replace(/[\s()\/]+/g, "-").toLowerCase()}`}>{stageDeals.length}</Badge>
-                </h3>
-                <div className="space-y-3">
-                  {stageDeals.map((deal) => {
-                    const status = onboardingStatuses?.find(s => s.dealId === deal.id);
-                    const cardIdentity = getDealCardIdentity(deal, contactsMap.get(deal.contactId ?? 0));
-                    const docs = status?.docReadiness;
-                    const missing = docs ? [!docs.statement && "statement", !docs.voidedCheck && "voided check", !docs.id && "ID", !docs.appCompleted && "application"].filter(Boolean) : [];
-                    return (
-                      <button type="button" key={deal.id} onClick={() => openDealDetail(deal)} data-testid={`card-onboarding-deal-${deal.id}`}
-                        className="block w-full space-y-1.5 rounded-lg border bg-card p-3 text-left text-sm hover:bg-muted/40">
-                        <span className="flex items-start justify-between gap-2">
-                          <span className="min-w-0 font-medium" data-testid={`text-onboarding-contact-${deal.id}`}>{cardIdentity.primary}</span>
-                          {status && <span className="shrink-0 text-xs text-muted-foreground" data-testid={`text-days-since-${deal.id}`}>{getDaysLabel(status.daysSinceSignup)}</span>}
-                        </span>
-                        {cardIdentity.secondary && <span className="block truncate text-xs text-muted-foreground" data-testid={`text-onboarding-company-${deal.id}`}>{cardIdentity.secondary}</span>}
-                        {deal.goLiveDate && <span className="block text-xs text-muted-foreground" data-testid={`text-onboarding-golive-${deal.id}`}>Go-live {formatBusinessDate(deal.goLiveDate)}</span>}
-                        {status && <span className="block space-y-1.5" data-testid={`onboarding-progress-${deal.id}`}>
-                          <Progress value={status.progress} className="h-1.5" aria-label={`${status.progress}% done`} />
-                          <span className="block text-xs">{status.progress}% done. Next: {status.nextStep}</span>
-                          {missing.length > 0 && <span className="block text-xs text-amber-600 dark:text-amber-400" data-testid={`doc-readiness-${deal.id}`}>Missing {missing.join(", ")}</span>}
-                          {status.pendingTasks > 0 && <span className="block text-xs text-muted-foreground">{plural(status.pendingTasks, "open task")}</span>}
-                        </span>}
-                        <span className="block text-xs text-muted-foreground" data-testid={deal.mid ? `badge-mid-${deal.id}` : `badge-mid-pending-${deal.id}`}>{deal.mid ? `Merchant ID ${deal.mid}` : "No merchant ID yet"}{deal.terminalStatus ? `, terminal ${deal.terminalStatus.toLowerCase()}` : ""}</span>
-                      </button>
-                    );
-                  })}
-                  {stageDeals.length === 0 && <p className="py-4 text-center text-xs text-muted-foreground">None</p>}
-                </div>
-              </section>
-            );
-          })}
-        </div>
-      </div>
+      {totalDeals > 0 && <>
+        <FilterButtons label="Show merchants as" value={view} onChange={chooseView} options={[{ value: "list", label: "List", testId: "button-onboarding-list" }, { value: "board", label: "Board", testId: "button-onboarding-board" }]} />
+        {view === "board"
+          ? <OnboardingStageBoard stages={columns} deals={deals ?? []} contacts={contactsMap} statuses={onboardingStatuses} onOpen={openDealDetail} />
+          : <OnboardingStageList stages={columns} deals={deals ?? []} contacts={contactsMap} statuses={onboardingStatuses} onOpen={openDealDetail} />}
+      </>}
       {totalDeals === 0 && <p className="text-sm text-muted-foreground">No merchants are in onboarding. Use New onboarding to start one from a won deal.</p>}
       {user?.role === "admin" && <StaffMerchantPortalTest key={user.id} />}
 
@@ -553,52 +497,45 @@ export default function Onboarding() {
                 const status = onboardingStatuses?.find(s => s.dealId === selectedDeal.id);
                 return status ? (
                   <>
-                    <div className="border-t pt-3 space-y-2">
-                      <div className="flex items-center justify-between">
+                    <div className="space-y-3 border-t pt-3">
+                      <div className="flex items-center justify-between gap-2">
                         <h4 className="text-sm font-medium">Progress</h4>
-                        <span className={`text-xs font-medium ${getDaysColor(status.daysSinceSignup)}`}>
-                          {getDaysLabel(status.daysSinceSignup)} since signup
-                        </span>
+                        <span className="text-xs text-muted-foreground">{getDaysLabel(status.daysSinceSignup)} since signup</span>
                       </div>
-                      <Progress label="Onboarding done" value={status.progress} className="h-2" />
-                      <div className="space-y-1">
-                        {status.milestones.map((m, i) => (
-                          <div key={i} className="flex items-center gap-2 text-sm" data-testid={`milestone-${i}`}>
-                            {m.done ? (
-                              <CheckCircle2 className="w-4 h-4 text-green-500 shrink-0" />
-                            ) : (
-                              <Circle className="w-4 h-4 text-muted-foreground shrink-0" />
-                            )}
-                            <span className={m.done ? "text-muted-foreground line-through" : ""}>{m.name}</span>
-                          </div>
-                        ))}
-                      </div>
-                      <div className="text-sm bg-muted/50 p-2 rounded-md flex items-center gap-2">
-                        <Sparkles className="w-4 h-4 text-primary shrink-0" />
-                        <span>Next: {status.nextStep}</span>
-                      </div>
+                      <MerchantProgress progress={dealProgress(selectedDeal)} />
+                      {showSetupChecklist(dealProgress(selectedDeal)) && <>
+                        <ul className="space-y-1">
+                          {status.milestones.map((m, i) => (
+                            <li key={i} className="flex items-center gap-2 text-sm" data-testid={`milestone-${i}`}>
+                              {m.done ? <CheckCircle2 className="h-4 w-4 shrink-0 text-green-700 dark:text-green-500" aria-hidden="true" /> : <Circle className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
+                              <span>{m.name}<span className="sr-only">, {m.done ? "done" : "not done"}</span></span>
+                            </li>
+                          ))}
+                        </ul>
+                        <p className="rounded-md bg-muted/50 p-2 text-sm">Next: {status.nextStep}</p>
+                      </>}
                     </div>
 
-                    {status.docReadiness && (
+                    {status.docReadiness && showSetupChecklist(dealProgress(selectedDeal)) && (
                       <div className="border-t pt-3 space-y-2">
                         <h4 className="text-sm font-medium">Documents ({status.docReadiness.score}%)</h4>
                         <Progress label="Documents received" value={status.docReadiness.score} className="h-1.5" />
                         <div className="grid grid-cols-2 gap-2 text-sm">
                           <div className="flex items-center gap-2" data-testid="doc-statement-status">
                             {status.docReadiness.statement ? <CheckCircle2 className="w-3.5 h-3.5 text-green-500" /> : <Circle className="w-3.5 h-3.5 text-muted-foreground" />}
-                            <span className={status.docReadiness.statement ? "text-muted-foreground" : ""}>Statement</span>
+                            <span>Statement</span>
                           </div>
                           <div className="flex items-center gap-2" data-testid="doc-check-status">
                             {status.docReadiness.voidedCheck ? <CheckCircle2 className="w-3.5 h-3.5 text-green-500" /> : <Circle className="w-3.5 h-3.5 text-muted-foreground" />}
-                            <span className={status.docReadiness.voidedCheck ? "text-muted-foreground" : ""}>Voided check</span>
+                            <span>Voided check</span>
                           </div>
                           <div className="flex items-center gap-2" data-testid="doc-id-status">
                             {status.docReadiness.id ? <CheckCircle2 className="w-3.5 h-3.5 text-green-500" /> : <Circle className="w-3.5 h-3.5 text-muted-foreground" />}
-                            <span className={status.docReadiness.id ? "text-muted-foreground" : ""}>Government ID</span>
+                            <span>Government ID</span>
                           </div>
                           <div className="flex items-center gap-2" data-testid="doc-app-status">
                             {status.docReadiness.appCompleted ? <CheckCircle2 className="w-3.5 h-3.5 text-green-500" /> : <Circle className="w-3.5 h-3.5 text-muted-foreground" />}
-                            <span className={status.docReadiness.appCompleted ? "text-muted-foreground" : ""}>Application</span>
+                            <span>Application</span>
                           </div>
                         </div>
                       </div>
