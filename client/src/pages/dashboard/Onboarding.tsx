@@ -24,6 +24,8 @@ import { formatBusinessDate, formatBusinessDateTime, plural } from "@shared/crm-
 import type { Deal, Contact } from "@shared/schema";
 import { ONBOARDING_STAGES } from "@shared/schema";
 import { useAuth } from "@/hooks/use-auth";
+import { MerchantProgress } from "@/components/crm/MerchantProgress";
+import type { MerchantProgress as MerchantProgressData } from "@shared/merchant-progress";
 import { MerchantStatLine } from "@/components/crm/MerchantStatLine";
 import { mayDiscard } from "@/lib/discard-changes";
 
@@ -31,10 +33,9 @@ interface OnboardingStatus {
   dealId: number;
   contactId: number | null;
   stage: string;
-  progress: number;
-  milestones: Array<{ name: string; done: boolean }>;
+  /** The same four steps as the checklist and the merchant portal. */
+  merchantProgress: MerchantProgressData | null;
   pendingTasks: number;
-  nextStep: string;
   daysSinceSignup: number;
   docReadiness: {
     statement: boolean;
@@ -429,10 +430,7 @@ export default function Onboarding() {
   const dealIds=new Set((deals ?? []).map(deal=>deal.id));
   const scopedStatuses=onboardingStatuses?.filter(status=>dealIds.has(status.dealId));
   const statusComplete=!statusError && !!scopedStatuses && scopedStatuses.length===dealIds.size;
-  const avgProgress = statusComplete && scopedStatuses.length>0
-    ? Math.round(scopedStatuses.reduce((sum, s) => sum + s.progress, 0) / scopedStatuses.length)
-    : null;
-  const atRiskDeals = statusComplete ? scopedStatuses.filter(s => s.daysSinceSignup > 7 && s.progress < 50).length : "—";
+  const notApproved = statusComplete ? scopedStatuses.filter(s => s.merchantProgress?.outcome === "in_progress" && (s.merchantProgress.current === "application" || s.merchantProgress.current === "underwriting")) : null;
   const pendingDocsCount = statusComplete ? scopedStatuses.filter(s => s.docReadiness && s.docReadiness.score < 100).length : "—";
 
   if (dealsLoading) {
@@ -464,8 +462,8 @@ export default function Onboarding() {
 
       <MerchantStatLine label="Onboarding totals" testId="onboarding-summary-stats" items={[
         { label: "in onboarding", value: totalDeals, testId: "text-total-onboarding" },
-        { label: "average progress", value: avgProgress === null ? "—" : `${avgProgress}%`, testId: "text-avg-progress" },
-        { label: "over a week and under half done", value: atRiskDeals, testId: "text-at-risk" },
+        { label: "not approved yet", value: notApproved?.length ?? "—", testId: "text-not-approved" },
+        { label: "waiting over a week for approval", value: notApproved?.filter(s => s.daysSinceSignup > 7).length ?? "—", testId: "text-at-risk" },
         { label: "missing documents", value: pendingDocsCount, testId: "text-pending-docs" },
       ]} />
 
@@ -495,8 +493,7 @@ export default function Onboarding() {
                         {cardIdentity.secondary && <span className="block truncate text-xs text-muted-foreground" data-testid={`text-onboarding-company-${deal.id}`}>{cardIdentity.secondary}</span>}
                         {deal.goLiveDate && <span className="block text-xs text-muted-foreground" data-testid={`text-onboarding-golive-${deal.id}`}>Go-live {formatBusinessDate(deal.goLiveDate)}</span>}
                         {status && <span className="block space-y-1.5" data-testid={`onboarding-progress-${deal.id}`}>
-                          <Progress value={status.progress} className="h-1.5" aria-label={`${status.progress}% done`} />
-                          <span className="block text-xs">{status.progress}% done. Next: {status.nextStep}</span>
+                          {status.merchantProgress && <MerchantProgress compact progress={status.merchantProgress} testId={`merchant-progress-${deal.id}`} />}
                           {missing.length > 0 && <span className="block text-xs text-amber-600 dark:text-amber-400" data-testid={`doc-readiness-${deal.id}`}>Missing {missing.join(", ")}</span>}
                           {status.pendingTasks > 0 && <span className="block text-xs text-muted-foreground">{plural(status.pendingTasks, "open task")}</span>}
                         </span>}
@@ -560,23 +557,7 @@ export default function Onboarding() {
                           {getDaysLabel(status.daysSinceSignup)} since signup
                         </span>
                       </div>
-                      <Progress label="Onboarding done" value={status.progress} className="h-2" />
-                      <div className="space-y-1">
-                        {status.milestones.map((m, i) => (
-                          <div key={i} className="flex items-center gap-2 text-sm" data-testid={`milestone-${i}`}>
-                            {m.done ? (
-                              <CheckCircle2 className="w-4 h-4 text-green-500 shrink-0" />
-                            ) : (
-                              <Circle className="w-4 h-4 text-muted-foreground shrink-0" />
-                            )}
-                            <span className={m.done ? "text-muted-foreground line-through" : ""}>{m.name}</span>
-                          </div>
-                        ))}
-                      </div>
-                      <div className="text-sm bg-muted/50 p-2 rounded-md flex items-center gap-2">
-                        <Sparkles className="w-4 h-4 text-primary shrink-0" />
-                        <span>Next: {status.nextStep}</span>
-                      </div>
+                      {status.merchantProgress ? <MerchantProgress progress={status.merchantProgress} /> : <p className="text-sm">Progress not recorded</p>}
                     </div>
 
                     {status.docReadiness && (

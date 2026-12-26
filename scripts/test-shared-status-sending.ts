@@ -8,7 +8,7 @@ import { campaignNextStep, type LaneState } from "../client/src/lib/email-lane-s
 const now = Date.parse("2026-12-26T12:00:00Z"), at = "2026-12-26T09:00:00Z";
 const good: SystemFacts = {
   changesPaused: false, ghl: { status: "ok", lastSync: at, failures: 0, replyChecks: true, stopped: false }, outreach: { state: "unpaused", byDefault: false },
-  inboxes: { ready: 2, total: 2, lastSentAt: at }, crmEmail: { configured: true, passwordMissing: false }, texts: { status: "registered" }, processors: [],
+  inboxes: { ready: 2, total: 2, lastSentAt: at }, crmEmail: { configured: true, passwordMissing: false }, texts: { approved: true, connected: true }, processors: [],
   emailChecking: { enabled: true, stopped: false, lastSuccessAt: at }, ai: { configured: true, lastSuccessAt: at }, businessSearch: { configured: true, lastSuccessAt: at },
   workflows: { missing: 0, total: 3 }, summaryEmails: { hasRecipient: true }, jobs: { connected: true, selected: 4, running: 4, quiet: 0, failed: 0, lastSeenAt: at },
   automations: { allowed: 10, stopped: 0, failing: 0, lastRunAt: at }, heldWork: { active: 0 }, weeklyCheck: { ranAt: at, problems: 0, hasResults: true },
@@ -31,6 +31,11 @@ assert.equal(row(see({ ai: { configured: true, lastSuccessAt: null } }, ["ai"]),
 assert.deepEqual(["ghl", "inboxes", "jobs", "outreach", "processor-../x", "ai", "processor-payarc"].map(isOptionalService), [false, false, false, false, false, true, true]);
 const manager = row(see({ jobs: { ...good.jobs!, running: 0 } }, ["linkedin"], false), "jobs");
 assert.equal(manager.fix, undefined, "a manager gets no link to a page only administrators can open"); assert.match(manager.text!, /Ask an administrator/);
+
+const texts = (approved: boolean, connected: boolean) => row(see({ texts: { approved, connected } }), "texts").state;
+assert.deepEqual([texts(true, true), texts(true, false), texts(false, true), texts(false, false)], ["working", "attention", "attention", "not_set_up"], "texts work once carriers approve and the CRM has the registration");
+const noKey = row(see({ ghl: { ...good.ghl!, replyChecks: false } }), "ghl");
+assert.equal(noKey.state, "attention"); assert.match(noKey.text!, /refuses them/); assert.doesNotMatch(noKey.text!, /forgery/);
 
 assert.deepEqual([INBOX_DAILY_MIN, INBOX_DAILY_MAX], [20, 35]);
 for (const ok of [20, 35, "25"]) assert.equal(inboxDailyLimitProblem(ok), null);

@@ -1,4 +1,4 @@
-import {merchantProgress} from "@shared/merchant-progress";
+import {merchantNextAction,merchantProgress} from "@shared/merchant-progress";
 import {merchantProgressByDeal} from "../services/merchant-progress";
 import {MERCHANT_DOCUMENT_CATEGORIES} from "@shared/merchant-document-access";
 import type {Express} from "express";
@@ -46,14 +46,8 @@ export function registerOperationsService(app:Express){
    if(rows.rows.length!==1)throw new WorkCommandError("Merchant account unavailable.",404);
    const {dealId,hasMerchantId,applicationStatus,...m}=rows.rows[0] as Record<string,any>;
    // Only the four shared steps leave the server. The internal stage names stay here.
-   const progress=(dealId?(await merchantProgressByDeal([Number(dealId)],tx)).get(Number(dealId)):undefined)??merchantProgress({hasMerchantId,applicationStatus,accountStatus:m.accountStatus});
-   const status=String(m.accountStatus??"pending");
-   const nextAction=m.milestone?{title:m.milestone,detail:"Your support team recorded this next milestone.",destination:"onboarding"}:
-    progress.outcome==="live"||["active","live","approved"].includes(status)?{title:"Your account is active",detail:"Ask for support if something is not working.",destination:"support"}:
-    progress.outcome==="in_progress"&&progress.current==="underwriting"?{title:"Your application is being reviewed",detail:"We check the business details and decide on approval. We will tell you if anything is missing.",destination:"onboarding"}:
-    progress.outcome==="in_progress"&&progress.current==="boarding"?{title:"Your account is being set up",detail:"You are approved. Next come your equipment and your first card payments.",destination:"onboarding"}:
-    ["declined","withdrawn","closed"].includes(progress.outcome)?{title:progress.outcome==="declined"?"Your application was not approved":"Your application is closed",detail:"Contact support if you have questions or want to apply again.",destination:"support"}:
-    {title:"Review your application checklist",detail:"See what is still needed and upload any documents we asked for.",destination:"onboarding"};
+   const progress=(dealId?(await merchantProgressByDeal([Number(dealId)],tx,m.accountStatus)).get(Number(dealId)):undefined)??merchantProgress({hasMerchantId,applicationStatus,accountStatus:m.accountStatus});
+   const nextAction=merchantNextAction(progress,m.milestone);
    return {milestone:m,progress,nextAction,source:"staff-reviewed merchant status",asOf:new Date().toISOString()};
   });res.set("Cache-Control","private, no-store").json(result);
  }catch(e){operationsFailure(res,e)}});
