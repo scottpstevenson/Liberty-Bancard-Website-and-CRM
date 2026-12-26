@@ -293,7 +293,7 @@ try {
     assert.equal(geometry.overflow,false,JSON.stringify(geometry));
     assert.ok(geometry.allocatedWidth>0&&geometry.stripVisible,JSON.stringify(geometry));
     assert.equal(geometry.current,"/dashboard/portfolio");
-    for(const path of ["/dashboard/merchant-applications","/dashboard/statement-review","/dashboard/boarding"])assert.ok(geometry.destinations.includes(path),path);
+    for(const path of ["/dashboard/merchant-applications","/dashboard/underwriting","/dashboard/boarding"])assert.ok(geometry.destinations.includes(path),path);
     if(theme==="light"&&(width===320||width===1280)){
       // Less used pages sit in one named menu so the row always fits. Open it and check the vault is there.
       const trigger=`Array.from(document.querySelectorAll('nav[aria-label="Merchants views"] button')).find(e=>e.innerText.trim()==="More merchant tools")`;

@@ -135,7 +135,9 @@ export function registerStatementReviewRoutes(app: Express) {
             } catch { relatedData.document = "unavailable"; }
           }
 
-          return { ...r, contactName, companyName, documentName, relatedData };
+          // The two figures a reviewer sorts by. Null means nobody has recorded them on the deal yet.
+          const deal = r.dealId ? await storage.getDeal(r.dealId).catch(() => undefined) : undefined;
+          return { ...r, contactName, companyName, documentName, relatedData, monthlyVolume: deal?.totalVolume ?? null, effectiveRate: deal?.effectiveRate ?? null };
         })
       );
 

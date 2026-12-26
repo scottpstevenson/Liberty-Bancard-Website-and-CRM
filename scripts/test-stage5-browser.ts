@@ -64,7 +64,7 @@ try {
   for (const [w, hgt, theme] of [[1280, 900, "light"], [768, 900, "dark"], [390, 900, "light"], [1280, 900, "dark"]] as const) {
     await b.evaluate(`localStorage.setItem('liberty-theme','${theme}')`);
     await b.call("Emulation.setDeviceMetricsOverride", { width: w, height: hgt, deviceScaleFactor: 1, mobile: false });
-    await b.navigate("/dashboard/underwriting");
+    await b.navigate("/dashboard/underwriting?underwritingView=queue");
     await until(`!!document.querySelector('[data-testid="badge-queue-total"]')`, "queue badge");
     await until(`/Page 1 of/.test(document.body.innerText)`, "pager");
     assert.equal(await b.evaluate("document.documentElement.classList.contains('dark')"), theme === "dark", `theme ${theme} applied`);
@@ -78,7 +78,7 @@ try {
 
   await b.call("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
   await b.evaluate("localStorage.setItem('liberty-theme','light')");
-  await b.navigate("/dashboard/underwriting");
+  await b.navigate("/dashboard/underwriting?underwritingView=queue");
   await until(`/Page 1 of/.test(document.body.innerText)`);
   const total0 = await num("badge-queue-total");
   await b.evaluate(`document.querySelector('[data-testid="pager-queue-next"]').scrollIntoView({block:'center'})`);

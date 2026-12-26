@@ -287,4 +287,32 @@ export async function assignMerchantMidToCanonical(input: {
   return input.tx ? run(input.tx) : db.transaction(run);
 }
 
+/** Statement files do not say which processor issued an account, so none is claimed. */
+export const STATEMENT_MID_PROCESSOR = "Not recorded";
+
+/**
+ * Makes sure a confirmed statement line has a registered merchant account. Revenue reads statement lines through the
+ * registry, so a line whose account number is not registered would be missing from it.
+ * An existing registration is never moved or rewritten. Returns the registered spelling of the account number, or null
+ * when the matched deal has no contact to register it for.
+ */
+export async function registerStatementMid(tx: any, input: { dealId: number; mid: string; actorId?: string | null; actorEmail?: string | null }): Promise<string | null> {
+  const known = await readStatementMidOwner(tx, input.mid);
+  if (known) return known.mid;
+  const [deal] = await tx.select({ contactId: deals.contactId }).from(deals).where(eq(deals.id, input.dealId)).limit(1);
+  if (!deal?.contactId) return null;
+  const { midRow } = await assignMerchantMidToCanonical({
+    dealId: input.dealId, contactId: deal.contactId, mid: input.mid, processorName: STATEMENT_MID_PROCESSOR,
+    actorId: input.actorId, actorEmail: input.actorEmail, tx,
+  });
+  return midRow.mid;
+}
+
+/** The registered account for a statement's account number, ignoring letter case and outer spaces. */
+export async function readStatementMidOwner(tx: any, mid: string): Promise<{ mid: string; contactId: number; dealId: number | null } | null> {
+  const [row] = await tx.select({ mid: merchantMids.mid, contactId: merchantMids.contactId, dealId: merchantMids.dealId }).from(merchantMids)
+    .where(sql`lower(trim(${merchantMids.mid})) = lower(trim(${mid}))`).orderBy(sql`${merchantMids.mid} = ${mid} DESC`, merchantMids.id).limit(1);
+  return row ?? null;
+}
+
 export const MID_LEGAL_TRANSITIONS = LEGAL;

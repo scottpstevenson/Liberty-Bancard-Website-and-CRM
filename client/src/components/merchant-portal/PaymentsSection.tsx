@@ -6,17 +6,19 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CreditCard, ExternalLink } from "lucide-react";
 import { MERCHANT_PAYMENTS_PATH } from "@shared/merchant-access";
+import { openChargebacks, useMerchantChargebacks } from "@/components/portal/MerchantChargebacks";
 import { formatDate } from "./portal-format";
 
 type FinancialOverview = {
   hasData: boolean;
   latestActivityDate: string | null;
-  overview: { vol30: number; tx30: number | null; chargebacks30: number | null };
+  overview: { vol30: number; tx30: number | null };
 };
 
 
 /** The last 30 days, on Home and on Payments. */
 export function ProcessingActivity() {
+  const disputes = useMerchantChargebacks();
   const summary = useQuery<FinancialOverview | null>({
     queryKey: ["/api/merchant/financial-overview"],
     queryFn: async ({ signal }) => {
@@ -46,7 +48,7 @@ export function ProcessingActivity() {
         <MerchantStatLine label="Last 30 days" items={[
             { label: "processed", value: formatMoney(data.overview.vol30, { cents: true }) },
             { label: "transactions", value: data.overview.tx30?.toLocaleString("en-US") ?? "Not recorded" },
-            { label: "chargebacks", value: data.overview.chargebacks30?.toLocaleString("en-US") ?? "Not recorded" },
+            { label: "open chargebacks", value: disputes.data ? openChargebacks(disputes.data).length.toLocaleString("en-US") : disputes.isError ? "Not loaded" : "…" },
           ]} />
       ) : (
         <p className="rounded-md border p-4 text-sm text-muted-foreground">

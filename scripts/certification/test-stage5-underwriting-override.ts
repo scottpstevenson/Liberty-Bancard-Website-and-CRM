@@ -72,22 +72,22 @@ check((await post("approve", dNone, {}, admin)).code === 404 && await stageOf(dN
 const intentsBefore = await intents(dv);
 const ok = await post("approve", dv, { reason: "looks fine" }, admin);
 const d1 = await decRow(dvDec);
-check(ok.code === 200 && ok.body.stageMoved === true, "approve succeeds and reports the stage move");
+check(ok.code === 200 && ok.body.stageMoved === false, "passing a statement check succeeds and says the stage did not move");
 check(d1.override_action === "approve" && d1.overridden_by === admin.id && d1.override_note === "looks fine" && d1.overridden_at, "the decision records the server-derived actor, note and time");
-check(await stageOf(dv) === "Proposal Sent", "the deal moved to Proposal Sent");
+check(await stageOf(dv) === "Review In Progress", "the deal is not marked Proposal Sent when nothing was sent");
 check(await audits(dv, "underwriting_manual_approve") === 1, "exactly one approve audit row was written");
-check(await intents(dv) > intentsBefore, "the stage move recorded its durable effect intents in the same commit");
+check(await intents(dv) > intentsBefore, "the follow-on work is recorded in the same commit");
 
 // Replay
 const again = await post("approve", dv, {}, admin);
 check(again.code === 409 && again.body.code === "already_overridden", "a second override of the same decision is a 409");
-check((await post("reject", dv, {}, admin)).code === 409 && await stageOf(dv) === "Proposal Sent" && await audits(dv, "underwriting_manual_reject") === 0, "a reject after an approve does not flip the stage or audit");
+check((await post("reject", dv, {}, admin)).code === 409 && await stageOf(dv) === "Review In Progress" && await audits(dv, "underwriting_manual_reject") === 0, "a reject after an approve does not flip the stage or audit");
 
 // Negative control: illegal transition rolls EVERYTHING back (old code left the decision overridden)
 const dIll = await mkDeal("illegal", "Closed Won"); const dIllDec = await mkDec(dIll, "review");
-const ill = await post("approve", dIll, {}, admin);
+const ill = await post("reject", dIll, {}, admin);
 check(ill.code === 409 && ill.body.code === "illegal_stage_transition", "an illegal stage move is a clear 409");
-check((await decRow(dIllDec)).override_action === null && await stageOf(dIll) === "Closed Won" && await audits(dIll, "underwriting_manual_approve") === 0, "the decision is NOT left overridden when the stage cannot move (atomic rollback)");
+check((await decRow(dIllDec)).override_action === null && await stageOf(dIll) === "Closed Won" && await audits(dIll, "underwriting_manual_reject") === 0, "the decision is NOT left overridden when the stage cannot move (atomic rollback)");
 
 // Negative control: injected failure on the audit insert rolls back decision + stage
 const dFail = await mkDeal("fault", "Review In Progress"); const dFailDec = await mkDec(dFail, "hold");
@@ -98,7 +98,7 @@ let fault: { code: number; body: any };
 try { fault = await post("approve", dFail, {}, admin); } finally { console.error = origErr; await db.execute(sql.raw(`DROP TRIGGER IF EXISTS s5ov_fail_${tag} ON audit_logs`)); await db.execute(sql.raw(`DROP FUNCTION IF EXISTS s5ov_fail_${tag}()`)); }
 check(fault!.code >= 500, "an injected audit failure surfaces as a server error");
 check((await decRow(dFailDec)).override_action === null && await stageOf(dFail) === "Review In Progress" && await intents(dFail) === 0, "decision, stage and effect intents all rolled back together");
-check((await post("approve", dFail, {}, admin)).code === 200 && await stageOf(dFail) === "Proposal Sent", "the same override succeeds once the fault is removed (nothing was half-applied)");
+check((await post("approve", dFail, {}, admin)).code === 200 && await stageOf(dFail) === "Review In Progress", "the same override succeeds once the fault is removed (nothing was half-applied)");
 
 // Concurrency: barrier of approve/reject/approve on one deal → exactly one winner
 const dRace = await mkDeal("race", "Review In Progress"); const dRaceDec = await mkDec(dRace, "hold");
@@ -122,7 +122,7 @@ check((await post("approve", dTie, {}, admin)).code === 200 && (await decRow(hi)
 const dOld = await mkDeal("older", "Review In Progress");
 const oldDec = await mkDec(dOld, "review", "2020-01-01T00:00:00Z"), newDec = await mkDec(dOld, "hold", "2021-01-01T00:00:00Z");
 check((await post("approve", dOld, {}, admin)).code === 200 && (await decRow(newDec)).override_action === "approve" && (await decRow(oldDec)).override_action === null, "the override targets the latest decision and leaves the older one untouched");
-check((await post("reject", dOld, {}, admin)).code === 409 && (await decRow(newDec)).override_action === "approve" && await stageOf(dOld) === "Proposal Sent", "a repeat or opposite command on the same decision is a 409 and changes nothing");
+check((await post("reject", dOld, {}, admin)).code === 409 && (await decRow(newDec)).override_action === "approve" && await stageOf(dOld) === "Review In Progress", "a repeat or opposite command on the same decision is a 409 and changes nothing");
 
 // Negative control: the original shape (unlocked read, then unconditional write) lets two reviewers both act
 // when released together, proving the barrier exposes the race the transaction closes.
@@ -169,7 +169,7 @@ check((await post("reject", dOld, {}, admin)).code === 409 && (await decRow(newD
   const intAfter = await intents(dC);
   const replay = await post("approve", dC, { ...exp, commandId: cid }, admin);
   check(first.code === 200 && first.body.replayed === false && replay.code === 200 && replay.body.replayed === true && replay.body.decision.id === decC, "the same command id replays the saved outcome (200, replayed)");
-  check(await audits(dC, "underwriting_manual_approve") === 1 && await intents(dC) === intAfter && await stageOf(dC) === "Proposal Sent", "a replay adds no audit row, no effect intent and no stage move");
+  check(await audits(dC, "underwriting_manual_approve") === 1 && await intents(dC) === intAfter && await stageOf(dC) === "Review In Progress", "a replay adds no audit row, no effect intent and no stage move");
   const reuse = await post("reject", dC, { ...exp, commandId: cid }, admin);
   check(reuse.code === 409 && reuse.body.code === "command_id_reused", "a command id cannot be reused for a different override");
 

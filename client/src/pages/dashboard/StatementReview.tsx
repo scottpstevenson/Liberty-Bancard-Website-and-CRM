@@ -6,6 +6,11 @@ import { formatMoney } from "@shared/crm-format";
 import { EMPTY_CALC_INPUTS, type CalcInputs } from "@shared/public-cost-calculator";
 import { PageTitle } from "@/components/ui/page-header";
 import { useState } from "react";
+import { useLocation, useSearch } from "wouter";
+import { useAuth } from "@/hooks/use-auth";
+import { selectValue, statementViews } from "@/lib/crm-destination-state";
+import { StatementChecks } from "@/components/statements/StatementChecks";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useMutation } from "@tanstack/react-query";
 import {useCrmQuery as useQuery} from "@/hooks/use-crm-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -127,6 +132,18 @@ const planColors: Record<string, string> = {
 
 export default function StatementReview() {
   const { toast } = useToast();
+  const { user } = useAuth();
+  const canCheck = user?.role === "admin" || user?.role === "manager";
+  const search = useSearch(), [, navigate] = useLocation();
+  const allowed = canCheck ? statementViews : statementViews.filter((v) => v !== "checks");
+  const view = selectValue(new URLSearchParams(search), "statementView", statementViews, "review", allowed);
+  const tab = view.value;
+  const setTab = (next: typeof tab) => {
+    const params = new URLSearchParams(window.location.search);
+    for (const key of ["underwritingView", "documentId"]) params.delete(key);
+    params.set("statementView", next);
+    navigate(`/dashboard/statement-review?${params}`);
+  };
   const [selectedDealId, setSelectedDealId] = useState<string>("");
   const [quote, setQuote] = useState<CalcInputs>(EMPTY_CALC_INPUTS);
   const [writtenTermsReviewed, setWrittenTermsReviewed] = useState(false);
@@ -247,18 +264,30 @@ export default function StatementReview() {
     }
   };
 
-  const getContactName = (contactId: number | null) => {
-    if (!contactId) return "Merchant not recorded";
-    const c = contacts.find((ct) => ct.id === contactId);
-    return c ? `${c.firstName} ${c.lastName}`.trim() || c.companyName || "Merchant not recorded" : "Merchant not recorded";
+  /** The business leads; the person is only a fallback. */
+  const businessName = (deal: Deal) => {
+    const c = deal.contactId ? contacts.find((ct) => ct.id === deal.contactId) : undefined;
+    return c?.companyName || (c ? `${c.firstName} ${c.lastName}`.trim() : "") || deal.name || "Merchant not recorded";
   };
 
   return (
     <div className="p-0 lg:p-6 space-y-5 max-w-7xl mx-auto" data-testid="page-statement-review">
-      <PageTitle className="text-2xl font-bold" data-testid="text-statement-review-title">Statement reviews</PageTitle>
+      <div>
+        <PageTitle className="text-2xl font-bold" data-testid="text-statement-review-title">Statement Analysis</PageTitle>
+        <p className="mt-0.5 text-sm text-muted-foreground">Review what a merchant pays now, then write the proposal.</p>
+      </div>
+      {view.issues.length > 0 && <p role="status" className="rounded border p-3 text-sm">{view.issues[0].reason}</p>}
+      <Tabs value={tab} onValueChange={(next) => setTab(next as typeof tab)}>
+        <TabsList className="h-auto flex-wrap justify-start" data-testid="tabs-statement-analysis">
+          <TabsTrigger value="review" className="min-h-11" data-testid="tab-statement-review">To review</TabsTrigger>
+          {canCheck && <TabsTrigger value="checks" className="min-h-11" data-testid="tab-statement-checks">Checks</TabsTrigger>}
+          <TabsTrigger value="proposals" className="min-h-11" data-testid="tab-statement-proposals">Proposals</TabsTrigger>
+        </TabsList>
+      </Tabs>
 
-      <StatementReviewPanel />
-
+      {tab === "review" && <StatementReviewPanel />}
+      {tab === "checks" && canCheck && <StatementChecks />}
+      {tab === "proposals" && <>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-semibold">Savings proposals</h2>
         <Button variant="outline" className="min-h-11 lg:hidden" aria-expanded={formOpen} aria-controls="new-proposal" onClick={() => setFormOpen(open => !open)} data-testid="button-toggle-new-proposal">
@@ -359,12 +388,11 @@ export default function StatementReview() {
                     >
                       <div className="min-w-0 max-sm:w-full sm:flex-1">
                         <div className="font-medium text-sm truncate">
-                          {getContactName(deal.contactId)}
+                          {businessName(deal)}
                         </div>
                         <div className="text-xs text-muted-foreground flex flex-wrap gap-2">
+                          <span className="text-sm text-foreground">{deal.totalVolume ? `${formatMoney(deal.totalVolume)} a month` : "Volume not recorded"}, {deal.effectiveRate ? `rate ${/%/.test(deal.effectiveRate) ? deal.effectiveRate : `${deal.effectiveRate}%`}` : "rate not recorded"}</span>
                           <span>{deal.stage}</span>
-                          {deal.effectiveRate && <span>Rate {deal.effectiveRate}</span>}
-                          {deal.totalVolume && <span>Volume {formatMoney(deal.totalVolume)}</span>}
                           {deal.shareToken && (deal.shareViewCount ?? 0) > 0 && (
                             <span
                               className="flex items-center gap-1 text-blue-600 dark:text-blue-400 font-medium"
@@ -465,8 +493,8 @@ export default function StatementReview() {
                         <Button
                           size="sm"
                           className="min-h-11"
-                          aria-label={`${deal.savingsProposal ? "View" : "Write"} the proposal for ${getContactName(deal.contactId)}`}
-                          variant={deal.savingsProposal ? "outline" : "default"}
+                          aria-label={`${deal.savingsProposal ? "View" : "Write"} the proposal for ${businessName(deal)}`}
+                          variant="outline"
                           onClick={() => handleViewExisting(deal)}
                           data-testid={`button-view-deal-${deal.id}`}
                         >
@@ -487,7 +515,7 @@ export default function StatementReview() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{askSend?.what === "link" ? "Email the savings link?" : "Email this proposal?"}</AlertDialogTitle>
-            <AlertDialogDescription>It goes to {askSend ? getContactName(askSend.deal.contactId) : "the merchant"}. An email cannot be taken back once it is sent.</AlertDialogDescription>
+            <AlertDialogDescription>It goes to {askSend ? businessName(askSend.deal) : "the merchant"}. An email cannot be taken back once it is sent.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
@@ -507,6 +535,7 @@ export default function StatementReview() {
           onProposalUpdated={(updated) => setActiveProposal((shown) => ({ ...updated, dealId: shown?.dealId ?? updated.dealId }))}
         />
       )}
+      </>}
     </div>
   );
 }

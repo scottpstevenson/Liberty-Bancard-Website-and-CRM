@@ -2860,6 +2860,9 @@
     "entityParameters": [],
     "queryPolicy": {
       "allowed": [
+        "statementView",
+        "underwritingView",
+        "documentId",
         "contactId",
         "companyId",
         "businessId",
@@ -3136,6 +3139,7 @@
     "entityParameters": [],
     "queryPolicy": {
       "allowed": [
+        "applicationId",
         "status",
         "contactId",
         "companyId",
@@ -6321,6 +6325,7 @@
     "entityParameters": [],
     "queryPolicy": {
       "allowed": [
+        "applicationId",
         "underwritingView",
         "contactId",
         "companyId",

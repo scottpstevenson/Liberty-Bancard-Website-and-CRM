@@ -1,5 +1,15 @@
 import { storage } from "../storage";
+import { createHash } from "node:crypto";
+import { getSalesScript, salesScriptParts } from "@shared/sales-advisor-guidance";
 import type { InsertContentAuthor, InsertSocialPost } from "@shared/schema";
+
+/** Built from the one approved script, so the knowledge base can never say something else. */
+function comparisonCallArticle(): string {
+  const script = getSalesScript("comparison");
+  return [`# ${script.title}`, ...salesScriptParts(script).map(([label, text]) => `## ${label}\n\n${text}`)].join("\n\n");
+}
+/** The article as it was first seeded. It promised costs "near zero"; copies nobody edited are replaced on startup. */
+const RETIRED_COMPARISON_ARTICLE = "d2a36e17c21c9719122c9cebb1f148b38aaf169e64cb8c648d9237562829d40f";
 
 const KB_SALES_SCRIPTS: Array<{ title: string; category: string; content: string; tags: string[]; isPublished: boolean }> = [
   {
@@ -7,76 +17,7 @@ const KB_SALES_SCRIPTS: Array<{ title: string; category: string; content: string
     category: "Sales Scripts",
     tags: ["call script", "comparison call", "statement review", "sales"],
     isPublished: true,
-    content: `# The 5-Minute Comparison Call Script
-
-Use this script on every comparison call. The goal is to get the merchant's current effective rate, show the math on what they'd save, and close for a statement upload or next-step commitment — all within 5 minutes.
-
----
-
-## OPENING (30 seconds)
-
-"Hi {{firstName}}, this is {{agentName}} from Liberty Bancard — thanks for taking a few minutes. Real quick, I want to make sure this is worth your time before we dive in. Do you currently accept credit and debit cards at your business?"
-
-[Yes] → "Great. And roughly how much volume are you running through your processor each month? Ballpark is fine."
-
-[Get a number] → "Perfect. And do you know offhand what your current effective rate is — meaning the actual percentage you're paying after all fees, not just the advertised rate?"
-
-- If they know: note it and proceed.
-- If they don't know: "No worries — most merchants don't. That's actually what I'm going to show you today."
-
----
-
-## STATEMENT REVIEW (2 minutes)
-
-"So here's the thing — most processors quote you one rate, but when you add up all the fees on your statement, the real number is usually 0.3% to 1% higher than what you think you're paying."
-
-"For example, if you're on 2.6% flat and your actual effective rate after all fees is 3.2%, on $[their monthly volume] a month, that gap alone is $[calculate: volume × 0.006]/month — or $[annualize] a year."
-
-CALCULATION TIP: If they're doing $80K/month and paying 3.2% effective vs. an ideal 2.2%, that's $800/month or $9,600/year.
-
-"What I want to do is pull up your last statement with you — or if you can forward it to me — and show you your real effective rate, line by line. No smoke and mirrors."
-
----
-
-## THE COMPARISON (1 minute)
-
-"Here's how our pricing works. We use interchange-plus pricing — that means you pay the actual Visa/Mastercard interchange rate plus a small, fixed markup. No bundled rates, no tiered surprises."
-
-"For a business like yours, our all-in effective rate would typically run about [give range based on vertical: retail 1.9–2.3%, restaurant 2.0–2.4%, healthcare 1.8–2.2%, high-ticket 1.7–2.1%]. Compare that to what you're currently paying."
-
-"And if you're open to a cash discount or dual-pricing program, we can get your net processing cost to near zero — legally, with full card-brand approval. That's a separate conversation if it's interesting."
-
----
-
-## THE CLOSE (30 seconds)
-
-Choose based on where the merchant is:
-
-**If they're engaged and motivated:**
-"The easiest next step is to forward me your last processing statement — PDF, photo of the paper, whatever you have. I'll do the full analysis overnight and send you a side-by-side comparison. Takes you 2 minutes. Does that work?"
-
-**If they're interested but cautious:**
-"I'm not going to push you to make any decisions today. Let me just show you the numbers — if it makes sense, great; if not, at least you'll know exactly what you're paying. Can we get 10 minutes on the calendar this week?"
-
-**If they want to think about it:**
-"Totally understand. One quick question before I let you go — is it the timing that's not right, or is there something specific that would need to change for this to make sense?"
-
----
-
-## OBJECTION HANDLING
-
-**"I'm in a contract."**
-"What's your early termination fee?"
-[They answer] → "If switching saves you $[X]/month, your breakeven is [ETF ÷ monthly savings] months. Most early terminations pay for themselves in 2–4 months. Worth running the math?"
-
-**"Need to think about it."**
-"Of course. What specifically would you want to think through? If it's the numbers, I can have the full comparison to you by tomorrow — that might make the decision easier."
-
-**"Happy with my current processor."**
-"That's great — and I'm not here to fix something that isn't broken. But when's the last time you had an independent look at your effective rate? Even happy customers are often surprised. If the analysis confirms you're getting a good deal, you'll have peace of mind. If it doesn't — you'll be glad you looked."
-
-**"Need to talk to my partner / accountant."**
-"Absolutely. Would it help if I put together a one-page summary of the numbers that you could share with them? That way they have all the facts in front of them when you discuss it."`,
+    content: comparisonCallArticle(),
   },
   {
     title: "Handling the 5 Most Common Merchant Objections",
@@ -134,9 +75,12 @@ Each objection below includes a reframe (what's really going on) and a suggested
   },
 ];
 
-async function seedKnowledgeBaseScripts() {
+export async function seedKnowledgeBaseScripts() {
   try {
     const existing = await storage.getKnowledgeBaseArticles();
+    for (const article of existing) {
+      if (createHash("sha256").update(article.content).digest("hex") === RETIRED_COMPARISON_ARTICLE) await storage.updateKnowledgeBaseArticle(article.id, { content: comparisonCallArticle() });
+    }
     const existingTitles = new Set(existing.map((a: any) => a.title));
     for (const article of KB_SALES_SCRIPTS) {
       if (!existingTitles.has(article.title)) {

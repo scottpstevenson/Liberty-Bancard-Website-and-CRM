@@ -17,6 +17,9 @@ import { applyCertificationProviderDenyBoundary } from "../certification-provide
 await assertDisposableTestInfrastructure({ operation: "Stage 5 boarding route certification" });
 process.env.VG_PROVIDER_DENY_MODE = "1";
 process.env.BACKGROUND_JOB_PROFILE = "off";
+// The real default (Payarc) has its own preparation step, covered by test-payarc-traditional-workflow.ts.
+process.env.ENABLED_PROCESSORS = "mock,payarc";
+process.env.DEFAULT_PROCESSOR = "mock";
 applyCertificationProviderDenyBoundary({ fatal: true });
 
 const { pool, db } = await import("../../server/db");
@@ -60,12 +63,12 @@ async function deal(label: string, over: { owner?: string; boardingStatus?: stri
     VALUES (${over.pipeline ?? "onboarding"}, ${over.stage ?? 'Underwriting'}, ${`S5BR ${tag} ${label}`}, ${over.owner ?? null}, ${over.boardingStatus ?? null}) RETURNING id`);
   const dealId = Number(((r as any).rows ?? r)[0].id);
   if (over.complete === false) {
-    await db.execute(sql`INSERT INTO merchant_applications (deal_id, legal_business_name, status) VALUES (${dealId}, ${`S5BR ${label}`}, 'submitted')`);
+    await db.execute(sql`INSERT INTO merchant_applications (deal_id, legal_business_name, status) VALUES (${dealId}, ${`S5BR ${label}`}, 'approved')`);
   } else {
     // Presence-only fixture values (readiness checks protected columns without decrypting).
     await db.execute(sql`INSERT INTO merchant_applications (deal_id, legal_business_name, business_address, business_city, business_state, business_zip,
         owner_first_name, owner_last_name, ein, owner_ssn, owner_dob, bank_routing_number, bank_account_number, status, preferred_program)
-      VALUES (${dealId}, ${`S5BR ${label}`}, '1 Fixture Way', 'Miami', 'FL', '33101', 'Fixie', 'Tester', 'enc', 'enc', 'enc', 'enc', 'enc', 'submitted', ${CERT_PROGRAM})`);
+      VALUES (${dealId}, ${`S5BR ${label}`}, '1 Fixture Way', 'Miami', 'FL', '33101', 'Fixie', 'Tester', 'enc', 'enc', 'enc', 'enc', 'enc', 'approved', ${CERT_PROGRAM})`);
   }
   return dealId;
 }
@@ -85,7 +88,7 @@ const boardingStatus = async (id: number) => (((await db.execute(sql`SELECT boar
   const otherDeal = await call(SUBMIT, { params: { id: String(b) }, headers: { "idempotency-key": key }, body: {}, user: admin });
   check(otherDeal.code === 409 && (await outboxRows(key)).length === 1, "negative control: same key on a different deal is a 409, not 'already queued'");
   check(await boardingStatus(b) === null, "the other deal was not claimed or changed");
-  const otherProcessor = await call(SUBMIT, { params: { id: String(a) }, headers: { "idempotency-key": key }, body: { processorName: "mock" }, user: admin });
+  const otherProcessor = await call(SUBMIT, { params: { id: String(a) }, headers: { "idempotency-key": key }, body: { processorName: "payarc" }, user: admin });
   check(otherProcessor.code === 409, "same key with a different processor is a 409");
 }
 {
@@ -120,10 +123,18 @@ const boardingStatus = async (id: number) => (((await db.execute(sql`SELECT boar
   await db.execute(sql`UPDATE underwriting_decisions SET override_action='reject' WHERE id = ${decId}`);
   const k3 = `s5br-${tag}-ready-3`;
   const r3 = await call(SUBMIT, { params: { id: String(rej) }, headers: { "idempotency-key": k3 }, body: {}, user: admin });
-  check(r3.code === 400 && r3.body.blockers?.some((b: any) => b.code === "internal_underwriting_not_cleared"), "a rejected latest internal decision blocks enqueue");
-  await db.execute(sql`INSERT INTO underwriting_decisions (deal_id, decision, score) VALUES (${rej}, 'approve', 90)`);
-  const r4 = await call(SUBMIT, { params: { id: String(rej) }, headers: { "idempotency-key": k3 }, body: {}, user: admin });
-  check(r4.code === 202, "control: a newer approving decision clears the block");
+  check(r3.code === 202, "a statement check from before the proposal does not block a merchant Liberty approved");
+  for (const status of ["submitted", "under_review"]) {
+    const waiting = await deal(`ready-${status}`);
+    await db.execute(sql`UPDATE merchant_applications SET status = ${status} WHERE deal_id = ${waiting}`);
+    await db.execute(sql`INSERT INTO underwriting_decisions (deal_id, decision, score) VALUES (${waiting}, 'approve', 90)`);
+    const key = `s5br-${tag}-ready-${status}`;
+    const r = await call(SUBMIT, { params: { id: String(waiting) }, headers: { "idempotency-key": key }, body: {}, user: admin });
+    check(r.code === 400 && r.body.blockers?.some((b: any) => b.code === "liberty_approval_required") && (await outboxRows(key)).length === 0,
+      `a ${status} application is not sent to the processor before Liberty approves it, even when the statement check passed`);
+    await db.execute(sql`UPDATE merchant_applications SET status = 'approved' WHERE deal_id = ${waiting}`);
+    check((await call(SUBMIT, { params: { id: String(waiting) }, headers: { "idempotency-key": key }, body: {}, user: admin })).code === 202, `control: approving the ${status} application clears the block`);
+  }
   const rd = await call(READY, { params: { id: String(inc) }, user: admin });
   check(rd.code === 200 && rd.body.ready === false && rd.body.facts.internalDecision === "none_recorded", "readiness route returns the same blockers and facts");
   check(rd.body.policyGates.map((g: any) => g.code).sort().join() === "e_signature_by_program,required_documents_by_program"
@@ -140,7 +151,7 @@ const boardingStatus = async (id: number) => (((await db.execute(sql`SELECT boar
   const ok = await deal("r3-ok");
   const rOk = await readiness(ok);
   check(rOk.ready === true && rOk.policyGates.every((g: any) => g.state === "resolved") && typeof rOk.caseVersion === "string" && rOk.caseVersion.length === 64,
-    "with an owner-recorded policy a complete submitted application is ready and the verdict carries a case version");
+    "with an owner-recorded policy a complete application that Liberty approved is ready and the verdict carries a case version");
 
   const prog = await deal("r3-inprogress");
   await db.execute(sql`UPDATE merchant_applications SET status = 'in_progress' WHERE deal_id = ${prog}`);
@@ -399,9 +410,9 @@ const REFRESH = "POST /api/boarding/refresh-all";
     body: { expectedDecisionId: Number(decisionRow.id), expectedRevision: decisionRow.rev, reason: "fixture approval", commandId: crypto.randomUUID() }, user: { ...admin, id: "fixture-admin" } });
   check(approve.code === 200 && approve.body.decision.overrideAction === "approve", "manager approval commits the local override");
   const stage = (((await db.execute(sql`SELECT stage FROM deals WHERE id = ${uwDeal}`)) as any).rows)[0].stage;
-  check(stage === "Proposal Sent", "approval advances the deal locally");
+  check(stage === "Review In Progress", "passing a statement check does not mark the deal Proposal Sent");
   const auditRow = (((await db.execute(sql`SELECT details FROM audit_logs WHERE action = 'underwriting_manual_approve' AND entity_id = ${uwDeal}`)) as any).rows)[0];
-  check(auditRow && auditRow.details.stageMoved === true && approve.body.followOns?.state === "queued", "audit is written in the commit; the optional GHL task is a durable queued follow-on, not a claim that it was sent");
+  check(auditRow && auditRow.details.stageMoved === false && approve.body.followOns?.state === "queued", "audit is written in the commit; the optional GHL task is a durable queued follow-on, not a claim that it was sent");
   const src = readFileSync("server/routes/underwriting.ts", "utf8");
   check(!/requireGhlRouteMutationAllowed/.test(src), "no pre-write GHL pause gate remains on the local decision commands");
 }
@@ -515,7 +526,7 @@ const REFRESH = "POST /api/boarding/refresh-all";
     "registry status, page and expanded deal are URL-owned (no component-state offset)");
   check(/Lost, archived and test deals are left out\. Deals nobody has reviewed yet are counted\./.test(reg) && /What is counted here/.test(reg) && /rail-mid-history/.test(reg) && !/\.mid\b(?!Masked)/.test(reg.replace(/mid_masked|midMasked/g, "")),
     "registry states its scope, offers a class breakdown and a masked history rail");
-  const uw = readFileSync("client/src/pages/dashboard/Underwriting.tsx", "utf8");
+  const uw = readFileSync("client/src/components/statements/StatementChecks.tsx", "utf8");
   check(/aria-labelledby="label-auto-approve"/.test(uw) && /id="label-auto-approve"/.test(uw) && /text-\[hsl\(var\(--crm-danger-text\)\)\]/.test(uw), "the auto-approve switch is named by its visible label and Return uses the danger-text token");
   check(/Requirements not recorded/.test(panel) && /policy_unresolved:/.test(panel), "unresolved-policy wording is merged into one 'Requirements not recorded' line");
 }

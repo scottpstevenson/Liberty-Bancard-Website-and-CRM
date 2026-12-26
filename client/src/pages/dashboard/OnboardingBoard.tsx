@@ -1,4 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
+import { Link } from "wouter";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
 import { CrmDataState } from "@/components/crm/CrmPresentation";
 import { isPendingTask } from "@/lib/task-source";
@@ -27,18 +28,10 @@ import {
   MERCHANT_ONBOARDING_STAGE_KEYS,
   MERCHANT_ONBOARDING_STAGE_LABELS,
 } from "@shared/schema";
+import { boardingAttention, boardingNeedsAttention, boardingStatusText } from "@shared/boarding-status";
 import { MerchantStatLine } from "@/components/crm/MerchantStatLine";
 import { useAuth } from "@/hooks/use-auth";
 import { getDealCardIdentity } from "@/lib/deal-identity";
-
-const BOARDING_STATUS_CONFIG: Record<string, { label: string; variant: "default" | "secondary" | "destructive" | "outline" }> = {
-  not_submitted: { label: "Not submitted", variant: "outline" },
-  submitted: { label: "Submitted", variant: "default" },
-  under_review: { label: "Under review", variant: "secondary" },
-  approved: { label: "Approved", variant: "default" },
-  declined: { label: "Declined", variant: "destructive" },
-  more_info_needed: { label: "More information needed", variant: "outline" },
-};
 
 type BoardEntry = {
   deal: {
@@ -255,10 +248,9 @@ function DealChecklistCard({ entry, canApprove }: { entry: BoardEntry; canApprov
                 </Badge>
               )}
               {deal.boardingStatus && (() => {
-                const cfg = BOARDING_STATUS_CONFIG[deal.boardingStatus] ?? { label: deal.boardingStatus, variant: "outline" as const };
-                const variant = deal.boardingStatus === "not_submitted" ? "secondary" : cfg.variant;
+                const cfg = boardingStatusText(deal.boardingStatus);
                 return (
-                  <Badge variant={variant} className="text-xs" data-testid={`badge-boarding-${deal.id}`}>
+                  <Badge variant={cfg.tone} className="whitespace-normal text-xs" data-testid={`badge-boarding-${deal.id}`}>
                     {cfg.label}
                   </Badge>
                 );
@@ -299,6 +291,15 @@ function DealChecklistCard({ entry, canApprove }: { entry: BoardEntry; canApprov
         {stats.totalItems > 0 && <Progress value={stats.progressPct} className="h-1.5 mt-2" aria-label={`${stats.progressPct}% of documents approved`} data-testid={`progress-bar-${deal.id}`} />}
       </CardHeader>
       <CardContent className="px-4 pb-4 space-y-4">
+        {boardingNeedsAttention(deal.boardingStatus) && (() => {
+          const { reason, next } = boardingAttention(deal.boardingStatus!);
+          return (
+            <div className="space-y-2 rounded-lg border border-destructive/40 p-3 text-sm" data-testid={`attention-boarding-${deal.id}`}>
+              <p>{deal.boardingStatus === "dead_letter" ? "The application did not reach the processor." : reason} {next}</p>
+              <Button variant="outline" size="sm" className="min-h-11" asChild><Link href="/dashboard/boarding">See why on Boarding</Link></Button>
+            </div>
+          );
+        })()}
         {/* Workflow Stage Progress */}
         <WorkflowStageProgress dealId={deal.id} />
 

@@ -52,6 +52,7 @@ const type = async (el: HTMLElement, value: string) => { await act(async () => {
   Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value")!.set!.call(el, value); el.dispatchEvent(new window.Event("input", { bubbles: true })); }); };
 const mount = async (Page: any) => { const root = createRoot(host); await act(async () => { root.render(React.createElement(QueryClientProvider, { client: queryClient }, React.createElement(Page))); }); await settle(); return () => act(async () => root.unmount()); };
 
+window.history.replaceState(null, "", "/dashboard/statement-review?statementView=proposals");
 let leave = await mount(StatementReview);
 await click(get("button-view-deal-22")); assert.match(get("text-proposal-merchant").textContent!, /Merchant 22/);
 await click(get("button-view-deal-11")); assert.match(get("text-proposal-merchant").textContent!, /Merchant 11/);

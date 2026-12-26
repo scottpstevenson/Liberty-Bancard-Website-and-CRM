@@ -129,7 +129,8 @@ export function ContactDocumentsTab({ contactId, userRole, isPartnerContact, lif
     try {
       const res = await fetch(`/api/merchant-documents/${doc.id}/access-token`, { credentials: "include" });
       if (!res.ok) throw new Error("Failed to get access token");
-      const { url } = await res.json();
+      const { url, available } = await res.json();
+      if (available === false) return void toast({ title: "This file is missing", description: "Ask the merchant to send it again.", variant: "destructive" });
       window.open(url, "_blank");
     } catch {
       toast({ title: "Document not downloaded", description: "The file could not be opened. Try again.", variant: "destructive" });
@@ -174,7 +175,7 @@ export function ContactDocumentsTab({ contactId, userRole, isPartnerContact, lif
                   <div className="flex flex-wrap items-center gap-2">
                     {isAdminOrManager && doc.status !== "approved" && <Button variant="outline" size="sm" className={sectionButton} onClick={() => statusMutation.mutate({ id: doc.id, status: "approved" })} disabled={statusMutation.isPending} aria-label={`Approve ${doc.fileName}`} data-testid={`button-approve-doc-${doc.id}`}>Approve</Button>}
                     {isAdminOrManager && doc.status !== "rejected" && <Button variant="outline" size="sm" className={sectionButton} onClick={() => statusMutation.mutate({ id: doc.id, status: "rejected" })} disabled={statusMutation.isPending} aria-label={`Reject ${doc.fileName}`} data-testid={`button-reject-doc-${doc.id}`}>Reject</Button>}
-                    <DocumentViewButton id={doc.id} fileName={doc.fileName} />
+                    <DocumentViewButton id={doc.id} contactId={doc.contactId} fileName={doc.fileName} />
                     <Button variant="ghost" size="icon" className="h-11 w-11 md:h-8 md:w-8" onClick={() => void download(doc)} aria-label={`Download ${doc.fileName}`} data-testid={`button-download-${doc.id}`}><Download className="h-4 w-4" aria-hidden="true" /></Button>
                     <RecordChangeActions kind="document" ids={[doc.id]} />
                   </div>

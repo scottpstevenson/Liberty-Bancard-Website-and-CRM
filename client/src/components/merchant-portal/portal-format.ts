@@ -16,7 +16,7 @@ export function getStatusLabel(status: string | null | undefined): string {
     case "pending": return "Pending review";
     case "under_review": return "Under review";
     case "suspended": return "Suspended";
-    default: return "Pending";
+    default: return "In progress";
   }
 }
 
@@ -39,10 +39,6 @@ export function getStatusTextColor(status: string | null | undefined): string {
 }
 
 export const formatDate = (date: string | Date | null | undefined) => formatBusinessDate(date);
-// Chargeback dates are whole days stored at midnight UTC, so they are shown without a time zone shift.
-const wholeDay = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
-export const formatDay = (date: string | null | undefined) => date ? wholeDay.format(new Date(date)) : "Not recorded";
-export const todayInMiami = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date());
 export const asNumber = (value: string | null | undefined) => { const n = Number(String(value ?? "").replace(/[$,\s]/g, "")); return value && Number.isFinite(n) ? n : null; };
 
 // The stored category names stay as they are; only the wording on screen changes.

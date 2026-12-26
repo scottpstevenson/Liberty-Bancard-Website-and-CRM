@@ -42,10 +42,12 @@ export function revenueFilterUrl(search:string,hash:string,filter:Omit<RevenueFi
   return destinationUrl(path,params,hash);
 }
 export const underwritingViews = ["queue","approved","config"] as const;
+/** Statement Analysis: files to review, the checks against the rules (managers), and proposals. */
+export const statementViews = ["review","checks","proposals"] as const;
 export const onboardingViews = ["overview", "board"] as const;
 export const applicationStatuses = ["all","submitted","under_review","approved","declined","draft","in_progress","withdrawn"] as const;
 export const boardingViews = ["submissions","mid-registry"] as const;
-export const boardingStatuses = ["all","submitted","under_review","more_info_needed","approved","declined"] as const;
+export const boardingStatuses = ["all","queued","submitted","under_review","more_info_needed","approved","declined"] as const;
 export const growthViews = ["channel-kpis","conversion-funnel"] as const;
 export const funnelFilterKeys=["funnelStart","funnelEnd","funnelVertical","funnelRep","funnelSource","funnelCampaign","funnelBreakdown","funnelStage","funnelAsOf","funnelCursor"] as const;
 export const outreachViews = ["campaigns","ab-testing","messages"] as const;

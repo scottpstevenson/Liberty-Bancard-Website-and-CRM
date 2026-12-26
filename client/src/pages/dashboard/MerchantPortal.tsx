@@ -1,12 +1,13 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PageTitle } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { PageTabs } from "@/components/crm/PageTabs";
 import { useAuth } from "@/hooks/use-auth";
 import { useCrmQuery } from "@/hooks/use-crm-query";
 import type { MerchantProfile } from "@shared/schema";
 import { AccountTab } from "@/components/merchant-portal/AccountSection";
-import { ChargebacksTab } from "@/components/merchant-portal/ChargebacksSection";
+import { ChargebackBanner, MerchantChargebacks } from "@/components/portal/MerchantChargebacks";
 import { DocumentsTab } from "@/components/merchant-portal/DocumentsSection";
 import { GuideSection } from "@/components/merchant-portal/GuideSection";
 import { HomeSection } from "@/components/merchant-portal/HomeSection";
@@ -24,6 +25,7 @@ const STAFF_TABS = (["guide", "account", "financial", "onboarding", "documents",
 export default function MerchantPortal() {
   const [section, setSection] = usePortalSection();
   const { user } = useAuth();
+  const [supportSubject, setSupportSubject] = useState<string | null>(null);
   const isMerchant = user?.role === "merchant";
   const isStaffAdmin = user?.role === "admin" || user?.role === "manager";
 
@@ -56,9 +58,9 @@ export default function MerchantPortal() {
       {open === "financial" && <FinancialTab />}
       {open === "onboarding" && <OnboardingSection dealId={profile?.dealId} onNavigate={setSection} />}
       {open === "documents" && <DocumentsTab contactId={profile?.contactId} dealId={profile?.dealId} />}
-      {open === "support" && <SupportTab contactId={profile?.contactId} />}
+      {open === "support" && <SupportTab contactId={profile?.contactId} subject={supportSubject} onSubjectUsed={() => setSupportSubject(null)} />}
       {open === "referrals" && <ReferralTab profile={profile} />}
-      {open === "chargebacks" && <ChargebacksTab />}
+      {open === "chargebacks" && <MerchantChargebacks onMessageSupport={(subject) => { setSupportSubject(subject); setSection("support"); }} />}
     </div>
   );
   const title = !isMerchant ? "Merchant portal" : open === "home" ? (user?.firstName ? `Welcome, ${user.firstName}` : "Welcome") : ALL_SECTIONS.find((item) => item.key === open)!.label;
@@ -66,8 +68,21 @@ export default function MerchantPortal() {
   return (
     <div className="mx-auto w-full max-w-5xl space-y-4" data-testid="merchant-portal">
       <PageTitle className="break-words text-2xl font-bold" data-testid="text-portal-title">{title}</PageTitle>
-      {isError && <p role="alert" className="text-sm">Your account could not be loaded. <Button variant="outline" className="ml-2 min-h-11" onClick={() => void refetch()}>Try again</Button></p>}
-      {isMerchant ? content : (
+      {/* Without the account, every section would be guessing, so none of them is shown. */}
+      {isError && !profile ? (
+        <div role="alert" className="space-y-3 rounded-lg border bg-card p-6" data-testid="portal-load-error">
+          <h2 className="text-lg font-semibold">We could not load your account</h2>
+          <p className="text-sm">This is a problem on our side. Nothing about your account has changed. Try again, or call <a className="underline" href="tel:7863759726">786-375-9726</a>.</p>
+          <Button className="min-h-11" onClick={() => void refetch()} data-testid="button-portal-retry">Try again</Button>
+        </div>
+      ) : isLoading ? (
+        <div role="status" aria-label="Loading your account" className="space-y-3" data-testid="portal-loading"><Skeleton className="h-12 w-full" /><Skeleton className="h-10 w-full" /><Skeleton className="h-40 w-full" /></div>
+      ) : isMerchant ? (
+        <>
+          {open !== "chargebacks" && <ChargebackBanner onOpen={() => setSection("chargebacks")} />}
+          {content}
+        </>
+      ) : (
         <PageTabs label="Merchant account sections" value={open} tabs={STAFF_TABS} onChange={(value) => setSection(value as PortalSection)} testId="tab-navigation">{content}</PageTabs>
       )}
     </div>

@@ -1,5 +1,5 @@
 import { PortalConversation } from "@/components/crm/PortalConversation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { mayDiscard } from "@/lib/discard-changes";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -33,10 +33,18 @@ export function usePortalTickets(contactId: number | null | undefined) {
   });
 }
 
-export function SupportTab({ contactId }: { contactId: number | null | undefined }) {
+export function SupportTab({ contactId, subject, onSubjectUsed }: { contactId: number | null | undefined; subject?: string | null; onSubjectUsed?: () => void }) {
   const { toast } = useToast();
   const [createOpen, setCreateOpen] = useState(false);
   const [newTicket, setNewTicket] = useState({ subject: "", description: "", priority: "Normal" });
+
+  // "Message support" elsewhere in the portal opens a new request about that subject.
+  useEffect(() => {
+    if (!subject) return;
+    setNewTicket({ subject, description: "", priority: "High" });
+    setCreateOpen(true);
+    onSubjectUsed?.();
+  }, [subject]);
 
   const {user: viewer} = useAuth();
   const [commandId, setCommandId] = useState(() => crypto.randomUUID());

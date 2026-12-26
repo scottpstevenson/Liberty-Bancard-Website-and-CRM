@@ -68,7 +68,7 @@ async function fixture(label: string, opts: { omitAccount?: boolean; omitCaseVer
     INSERT INTO merchant_applications (deal_id, legal_business_name, dba, business_address, business_city, business_state,
       business_zip, owner_first_name, owner_last_name, owner_email, business_phone, status, preferred_program)
     VALUES (${dealId}, ${`Fixture Legal ${tag} ${label}`}, 'Fixture DBA', '1 Fixture Way', 'Miami', 'FL', '33101',
-      'Fixie', 'Tester', 'fixie@example.invalid', '3055550100', 'submitted', ${CERT_PROGRAM}) RETURNING id`);
+      'Fixie', 'Tester', 'fixie@example.invalid', '3055550100', 'approved', ${CERT_PROGRAM}) RETURNING id`);
   const appId = Number(((appRes as any).rows ?? appRes)[0].id);
   const enc = processProtectedData(appId, {
     ein: SECRETS.ein, ssn: SECRETS.ssn, dob: SECRETS.dob, routing: SECRETS.routing,

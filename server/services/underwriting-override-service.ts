@@ -25,9 +25,11 @@ export class OverrideError extends Error {
   }
 }
 
-const TARGET: Record<"approve" | "reject", { stage: string; trigger: string; reason: string; audit: string }> = {
-  approve: { stage: "Proposal Sent", trigger: "underwriting_manual_approve", reason: "Manual underwriting approval", audit: "underwriting_manual_approve" },
-  reject: { stage: "Review In Progress", trigger: "underwriting_manual_reject", reason: "Manual underwriting rejection", audit: "underwriting_manual_reject" },
+// These are statement checks made before a proposal. Passing one means "ready for a proposal": the deal keeps its
+// stage, because only sending the proposal marks it sent. Approving the merchant happens on the application.
+const TARGET: Record<"approve" | "reject", { stage: string | null; trigger: string; reason: string; audit: string }> = {
+  approve: { stage: null, trigger: "underwriting_manual_approve", reason: "Statement check passed by a person", audit: "underwriting_manual_approve" },
+  reject: { stage: "Review In Progress", trigger: "underwriting_manual_reject", reason: "Statement check returned to review", audit: "underwriting_manual_reject" },
 };
 
 export interface OverrideResult {
@@ -61,7 +63,7 @@ export async function applyUnderwritingOverride(params: {
 }): Promise<OverrideResult> {
   const { dealId, action, userId, expectedDecisionId, expectedRevision, commandId } = params;
   const note = typeof params.reason === "string" ? params.reason.trim().slice(0, 2000) : "";
-  if (note.length < 3) throw new OverrideError(400, "reason_required", "A reason is required for a manual override");
+  if (note.length < 3) throw new OverrideError(400, "reason_required", "A reason is required");
   const t = TARGET[action];
 
   let outcome: { decision: any; previous: any; stage: Awaited<ReturnType<typeof advanceDealStageInTx>>; replayed?: boolean; followOns: string[] };
@@ -92,19 +94,19 @@ export async function applyUnderwritingOverride(params: {
         };
       }
       const excluded = dealExclusionReason(dealRow);
-      if (excluded) throw new OverrideError(409, "deal_out_of_scope", `This deal is ${excluded.replace("_", " ")} and is not underwriting work; nothing was changed`);
+      if (excluded) throw new OverrideError(409, "deal_out_of_scope", `This deal is ${excluded.replace("_", " ")} and cannot be checked; nothing was changed`);
 
       const latestRows: any = await tx.execute(sql.raw(`
         SELECT latest.*, ${decisionRevisionSql("latest")} AS revision FROM underwriting_decisions latest WHERE latest.deal_id = ${Number(dealId)}
         ORDER BY latest.created_at DESC NULLS LAST, latest.id DESC LIMIT 1 FOR UPDATE`));
       const latest = (latestRows.rows ?? latestRows)[0];
-      if (!latest) throw new OverrideError(404, "no_decision", "No underwriting decision found for this deal");
+      if (!latest) throw new OverrideError(404, "no_decision", "This deal has no statement check");
       // The reviewer must be acting on the decision, inputs and rules they saw. Checked before any local change.
       if (Number(latest.id) !== expectedDecisionId || latest.revision !== expectedRevision) {
-        throw new OverrideError(409, "stale_review", "The underwriting decision changed after you opened it; reload and review it again. Nothing was changed");
+        throw new OverrideError(409, "stale_review", "The statement check changed after you opened it. Reload and review it again. Nothing was changed");
       }
       if (latest.override_action) {
-        throw new OverrideError(409, "already_overridden", "The latest underwriting decision has already been overridden");
+        throw new OverrideError(409, "already_overridden", "A person already decided this statement check");
       }
 
       const upd: any = await tx.execute(sql`
@@ -113,10 +115,12 @@ export async function applyUnderwritingOverride(params: {
         WHERE id = ${latest.id} AND override_action IS NULL
         RETURNING *`);
       const decision = (upd.rows ?? upd)[0];
-      if (!decision) throw new OverrideError(409, "already_overridden", "The decision was overridden concurrently");
+      if (!decision) throw new OverrideError(409, "already_overridden", "A person already decided this statement check");
 
-      const stage = await advanceDealStageInTx(tx, dealId, t.stage, t.trigger, { reason: t.reason, actor: userId });
-      if (stage.gateBlocked) throw new GoLiveGateError(dealId, t.stage, stage.blockedMissing, t.trigger);
+      const stage = t.stage
+        ? await advanceDealStageInTx(tx, dealId, t.stage, t.trigger, { reason: t.reason, actor: userId })
+        : { stagedDeal: camel(((await tx.execute(sql`SELECT * FROM deals WHERE id = ${dealId}`)) as any).rows[0]) as any, applied: false, gateBlocked: false, blockedMissing: [] };
+      if (stage.gateBlocked) throw new GoLiveGateError(dealId, t.stage ?? "", stage.blockedMissing, t.trigger);
       if (!stage.stagedDeal) throw new OverrideError(404, "deal_not_found", "Deal not found");
 
       await auditChange({
@@ -160,7 +164,7 @@ export async function applyUnderwritingOverride(params: {
   if (outcome.replayed) {
     return { decision: camel(outcome.decision), previousDecision: outcome.previous.decision, stageMoved: false, deal: outcome.stage.stagedDeal, replayed: true, followOns: [] };
   }
-  if (outcome.stage.applied && outcome.stage.stagedDeal) {
+  if (t.stage && outcome.stage.applied && outcome.stage.stagedDeal) {
     await advanceDealStageAfterCommit(outcome.stage.stagedDeal, dealId, t.stage, t.trigger).catch((e: Error) =>
       console.warn("[Underwriting] post-commit stage telemetry (non-critical):", e.message));
   }

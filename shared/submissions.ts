@@ -32,10 +32,10 @@ export interface SubmissionRow {
 export interface SubmissionPage { rows: SubmissionRow[]; total: number; page: number; pageSize: number; owners: Array<{ email: string; name: string }>; counts: Record<SubmissionType, number> }
 
 /** Where a submission lives once it is decided, and where the decision is made when that is not the review window. */
-export function submissionHome(row: { kind: SubmissionKind; id: string; name?: string | null; contact_id?: number | null }): { href: string; label: string } | null {
+export function submissionHome(row: { kind: SubmissionKind; id: string; contact_id?: number | null }): { href: string; label: string } | null {
   switch (row.kind) {
     case "forms": return row.contact_id ? { href: `/dashboard/contacts/${row.contact_id}`, label: "Contact" } : null;
-    case "merchants": return { href: `/dashboard/merchant-applications${row.name ? `?find=${encodeURIComponent(row.name)}` : ""}`, label: "Merchants" };
+    case "merchants": return { href: `/dashboard/merchant-applications?applicationId=${row.id}`, label: "Merchants" };
     case "applications": return { href: `/dashboard/referral-program?tab=applications&appStatus=all&application=${row.id}`, label: "Partners" };
     case "introductions": return { href: `/dashboard/referral-program?tab=referrals&introduction=${row.id}`, label: "Partners" };
     case "referrals": return { href: "/dashboard/referral-program?tab=referrals", label: "Partners" };

@@ -24,15 +24,15 @@ export function AccountStatusBanner({ profile, isLoading }: { profile: MerchantP
       data-testid="account-status-banner"
     >
       <div className="flex items-center flex-wrap gap-2 flex-auto min-w-0">
-        <Badge variant={getStatusBadgeVariant(status)} className="shrink-0" data-testid="banner-status-badge">
+        {profile ? <Badge variant={getStatusBadgeVariant(status)} className="shrink-0" data-testid="banner-status-badge">
           {getStatusLabel(status)}
-        </Badge>
+        </Badge> : <span className="text-sm" data-testid="banner-no-account">No merchant account is linked to this login yet</span>}
         {profile?.merchantMid && (
           <span className="num text-sm text-muted-foreground" data-testid="banner-mid">
             Merchant ID {profile.merchantMid}
           </span>
         )}
-        {!profile?.merchantMid && (
+        {profile && !profile.merchantMid && (
           <span className={`text-xs ${textColorClass}`} data-testid="banner-mid-pending">
             {status === "pending" ? "Your merchant ID is assigned after approval" : status === "under_review" ? "Application under review" : ""}
           </span>

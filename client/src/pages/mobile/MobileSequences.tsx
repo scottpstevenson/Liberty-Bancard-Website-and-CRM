@@ -17,7 +17,7 @@ import { isGovernedSequence } from "@/lib/sequence-activation";
 import { formatAge, plural } from "@shared/crm-format";
 import { MobileHeader } from "./mobile-parts";
 
-type Sequence = { id: number; name: string; status: string; totalSteps: number; enrollmentCount?: number; version?: number; sequenceFamily?: string | null; eligibleConsentTiers?: string[] | null };
+type Sequence = { id: number; name: string; status: string; totalSteps: number; enrollmentCount?: number; version?: number; sequenceFamily?: string | null; eligibleConsentTiers?: string[] | null; canEdit?: boolean };
 type Coverage = { id: number; enrolled?: number; completed?: number; totalSteps?: number; lastEnrolledAt?: string | null };
 const FILTERS = [["all", "All"], ["active", "Active"], ["paused", "Paused"], ["draft", "Draft"]] as const;
 
@@ -32,7 +32,10 @@ export default function MobileSequences() {
   // The server refuses everyone else, so a rep is told so instead of being shown an empty list.
   const allowed = user?.role === "admin" || user?.role === "manager";
 
-  const { data: sequences, isLoading, isError, refetch } = useCrmQuery<Sequence[]>({ queryKey: ["/api/sequences"], staleTime: 120_000, enabled: allowed });
+  const { data: sequences, isLoading, isError, refetch } = useCrmQuery<Sequence[]>({
+    queryKey: ["/api/sequences", "all"], staleTime: 120_000, enabled: allowed,
+    queryFn: async ({ signal }) => (await apiRequest("GET", "/api/sequences?scope=all", undefined, undefined, signal)).json(),
+  });
   const { data: coverage } = useCrmQuery<Coverage[]>({ queryKey: ["/api/sequences/vertical-coverage"], staleTime: 300_000, enabled: user?.role === "admin" });
   const coverageOf = new Map((Array.isArray(coverage) ? coverage : []).map((row) => [row.id, row]));
 
@@ -86,7 +89,7 @@ export default function MobileSequences() {
         <p className="m-4 rounded-lg border p-4 text-sm" role="alert">Sequences could not be loaded. <button type="button" className="min-h-11 font-medium underline" onClick={() => void refetch()}>Try again</button></p>
       ) : shown.length === 0 ? (
         <p className="px-4 py-12 text-center text-sm text-muted-foreground" role="status">
-          {all.length === 0 ? user?.role === "admin" ? "No sequences yet. Create one in the desktop view." : "You have no sequences yet. Only the ones you create show here. Create one in the desktop view." : query ? `No sequences match "${search.trim()}".` : `No ${filterStatus} sequences.`}
+          {all.length === 0 ? "No sequences yet. Create one in the desktop view." : query ? `No sequences match "${search.trim()}".` : `No ${filterStatus} sequences.`}
         </p>
       ) : (
         <ul className="divide-y bg-card">
@@ -102,7 +105,7 @@ export default function MobileSequences() {
                   <p className="mt-0.5 text-xs text-muted-foreground">{facts.join(", ")}</p>
                   <Badge variant={seq.status === "active" ? "default" : "outline"} className="mt-1.5">{plainLabel(seq.status)}</Badge>
                 </div>
-                {seq.status !== "draft" && (
+                {seq.canEdit === false ? <span className="shrink-0 text-xs text-muted-foreground">View only</span> : seq.status !== "draft" && (
                   <Button type="button" variant="outline" className="min-h-11 shrink-0" aria-label={`${seq.status === "active" ? "Pause" : "Activate"} ${seq.name}`} data-testid={`button-toggle-sequence-${seq.id}`}
                     onClick={() => { setProblem(""); setChanging(seq); }}>
                     {seq.status === "active" ? <Pause className="h-4 w-4" aria-hidden="true" /> : <Play className="h-4 w-4" aria-hidden="true" />}{seq.status === "active" ? "Pause" : "Activate"}

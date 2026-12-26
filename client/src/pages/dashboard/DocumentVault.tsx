@@ -163,7 +163,8 @@ export default function DocumentVault() {
     try {
       const res = await fetch(`/api/merchant-documents/${doc.id}/access-token`, { credentials: "include" });
       if (!res.ok) throw new Error("Failed to get access token");
-      const { url } = await res.json();
+      const { url, available } = await res.json();
+      if (available === false) return void toast({ title: "This file is missing", description: "Ask the merchant to send it again.", variant: "destructive" });
       window.open(url, "_blank");
     } catch {
       toast({ title: "The file could not be opened", description: "Try again in a moment. If it keeps happening, ask for the file to be uploaded again.", variant: "destructive" });
@@ -427,7 +428,7 @@ export default function DocumentVault() {
                         <Button size="sm" variant="outline" className="min-h-11 lg:min-h-9" onClick={() => setRejecting(doc)} disabled={statusMutation.isPending}
                           aria-label={`Reject ${doc.fileName}`} data-testid={`button-reject-doc-${doc.id}`}>Reject</Button>
                       </>}
-                      <DocumentViewButton id={doc.id} fileName={doc.fileName}/>
+                      <DocumentViewButton id={doc.id} contactId={doc.contactId} fileName={doc.fileName}/>
                       <RowMenu label={`More actions for ${doc.fileName}`} testId={`button-doc-menu-${doc.id}`}>
                         <DropdownMenuItem onSelect={() => void download(doc)} data-testid={`button-download-doc-${doc.id}`}>Download</DropdownMenuItem>
                         {doc.contactId && <DropdownMenuItem onSelect={() => setLocation(`/dashboard/contacts/${doc.contactId}`)} data-testid={`button-view-merchant-${doc.id}`}>Open merchant record</DropdownMenuItem>}
