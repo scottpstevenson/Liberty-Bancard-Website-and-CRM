@@ -89,4 +89,9 @@ for (const role of ["admin","manager","agent"]) {
  for(const destination of ["/dashboard/chat","/dashboard/security"])assert.ok(links.some(item=>item.href===destination));
  for(const link of links)if(link.href!=="/assets")assert.ok(route(link.href),link.href);
 }
+// A help guide step without a matching menu entry loses its link, so a renamed page has to be renamed there too.
+const guideSteps = [...fs.readFileSync("client/src/components/crm/WorkflowHelp.tsx", "utf8").matchAll(/^\s+\["([^"]+)",/gm)].map(match => match[1]);
+const adminLabels = new Set(libertyNavigation("admin").flatMap(area => area.items).map(item => item.label));
+assert.ok(guideSteps.length > 10);
+for (const label of guideSteps) assert.ok(adminLabels.has(label), `help guide step "${label}" is in the menu`);
 console.log("Stage 3 C5 sidebar: PASS");

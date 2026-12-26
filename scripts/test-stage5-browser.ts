@@ -418,12 +418,12 @@ try {
     await b.evaluate(`document.querySelector('[data-testid="button-submit-to-processor"]').scrollIntoView({block:'center'})`);
     await new Promise(r => setTimeout(r, 400));
     await b.click('[data-testid="button-submit-to-processor"]');
-    await until(`/Queued/.test(document.querySelector('[data-testid="badge-boarding-status"]')?.textContent||'')`, "queued badge");
+    await until(`/Waiting to send/.test(document.querySelector('[data-testid="badge-boarding-status"]')?.textContent||'')`, "queued badge");
     const outbox = (await h.pool.query(`SELECT count(*)::int n FROM deal_boarding_outbox WHERE deal_id=$1`, [ready.d])).rows[0].n;
     assert.equal(outbox, 1, "exactly one durable outbox row from one click");
     assert.ok(!/Status: undefined/.test(await b.evaluate("document.body.innerText") as string) && !(await b.evaluate(`!!document.querySelector('[data-testid="text-processor-app-id"]')`)), "no fabricated application id or undefined status");
     await b.screenshot("boarding-panel-queued");
-    checks.push("BoardingPanel: ready deal submits through the real route; one outbox row; panel shows Queued (nothing sent)");
+    checks.push("BoardingPanel: ready deal submits through the real route; one outbox row; panel shows Waiting to send (nothing sent)");
   }
 
   // ── Public application wizard (anonymous) ─────────────────────────────────
