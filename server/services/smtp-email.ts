@@ -77,7 +77,9 @@ function readSfpColdSmtpConfig() {
         || !["465", "587"].includes(rawPort))) return null;
   if (host.toLowerCase() === process.env.SMTP_HOST?.trim().toLowerCase() &&
       user.toLowerCase() === process.env.SMTP_USER?.trim().toLowerCase()) return null;
-  return { host, port, user, pass, from };
+  // This mailbox uses mandatory STARTTLS even on deployments with the old 465 setting.
+  const mailforge = from.toLowerCase() === "sales@meetlibertybancard.com";
+  return { host, port: mailforge ? 587 : port, user, pass, from };
 }
 
 export function verifiedMailforgeRoute() {

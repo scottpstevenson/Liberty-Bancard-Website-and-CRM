@@ -365,9 +365,11 @@ process.env.SFP_COLD_SMTP_PORT = "465";
 localMailer.createTransport = ((options:any) => {
   if(options.host !== assignedHost) return fixtureTransport(options);
   assert.equal(options.auth.user,mailforgeAddress);
-  assert.equal(options.secure,true);
+  assert.equal(options.port,587);
+  assert.equal(options.secure,false);
+  assert.equal(options.requireTLS,true);
   if(options.tls) assert.equal(options.tls.rejectUnauthorized,true);
-  return fixtureTransport({...options,host:fixtureHost,auth:{...options.auth,user:fixtureUser}});
+  return fixtureTransport({...options,port:465,secure:true,requireTLS:false,host:fixtureHost,auth:{...options.auth,user:fixtureUser}});
 }) as typeof fixtureTransport;
 await seed.authorizeSeedMailbox({ mailbox, actorId: "cert" });
 const mailforgePreview = await seed.previewSeedSend({ packageKey, stepOrder: 1 });
@@ -425,7 +427,7 @@ check(savedSeed.recipient === mailbox && savedSeed.sender === mailforgeAddress &
 check(savedSeed.content.html.includes("data-can-spam-footer") && savedSeed.content.html.includes("seed.")
   && !savedSeed.content.text.includes("CAN-SPAM-FOOTER") && savedSeed.content.text.includes("Unsubscribe: https://"),
   "The saved copy uses both final transport parts and the staff-only unsubscribe link");
-assert.deepEqual(savedSeed.smtp_receipt, { response: "250 2.0.0 Ok: queued as SeedQueue123", queueId: "SeedQueue123", route:{host:assignedHost,port:465,tls:"implicit TLS"} });
+assert.deepEqual(savedSeed.smtp_receipt, { response: "250 2.0.0 Ok: queued as SeedQueue123", queueId: "SeedQueue123", route:{host:assignedHost,port:587,tls:"STARTTLS"} });
 const { recordEmailEngagement } = await import("../../server/services/email-engagement");
 check(!savedSeed.content.html.includes("/api/email-engagement/open/"), "SFP sends no open pixel");
 const clicks = [...savedSeed.content.html.matchAll(/click\/(seed[.][^/]+)\/([a-zA-Z0-9_-]+)/g)];
@@ -517,6 +519,19 @@ if (staff) {
   check(captured.length===start+3 && captured[start+2].rcpt.length===1 && captured[start+2].rcpt[0].includes(staff)
     && JSON.stringify(await snapshot())===JSON.stringify({...baseline,enrollments:baseline.enrollments+3}),
     "Exactly one release check, with caps, pause and prospects unchanged");
+  await pool.query(`UPDATE sequence_enrollments SET metadata=jsonb_set(metadata,'{occurrenceId}',to_jsonb($2::text)),
+    completed_at=now()-interval '1 hour' WHERE id=$1`,[final.id,"cd43e180-a93e-437a-967a-205ff7c59ee8"]);
+  await storage.setSystemSetting("coldEmailChannelPaused",false);
+  await expectError(runOnce,"STAFF_RETEST_REQUIRES_PAUSE","STARTTLS run requires paused prospects");
+  await storage.setSystemSetting("coldEmailChannelPaused",true);
+  const tlsRun=(await runOnce()).receipt;
+  const completed=await one("SELECT * FROM sequence_enrollments WHERE id=$1",[tlsRun.workerEnrollmentId]);
+  check(tlsRun.state==="sent" && completed.status==="completed" && completed.current_step===1
+    && completed.next_action_at===null && completed.contact_id===null && completed.deal_id===null,"STARTTLS stops after one worker step");
+  await fresh();
+  await expectError(runOnce,"STAFF_ALREADY_ENROLLED","No fifth enrollment");
+  check(captured.length===start+4 && captured[start+3].rcpt.length===1 && captured[start+3].rcpt[0].includes(staff)
+    && JSON.stringify(await snapshot())===JSON.stringify({...baseline,enrollments:baseline.enrollments+4}),"STARTTLS preserves pause and caps");
   await seed.revokeSeedMailbox();
   const checkVariant = async (packageKey: string) => {
     const preview = await seed.previewSeedSend({packageKey, stepOrder:1});

@@ -114,7 +114,7 @@ The SFP sequence worker and the authorized staff seed test use a dedicated SMTP 
 | Variable | Description |
 |---|---|
 | `SFP_COLD_SMTP_HOST` | SMTP hostname supplied by the cold outreach provider. |
-| `SFP_COLD_SMTP_PORT` | Defaults to 465 for direct TLS. Other ports require STARTTLS. |
+| `SFP_COLD_SMTP_PORT` | Liberty Mailforge uses 587 with required STARTTLS, including when unset or previously set to 465. Other senders default to 465 for direct TLS. |
 | `SFP_COLD_SMTP_USER` | Authentication username supplied by the dedicated SMTP provider. |
 | `SFP_COLD_SMTP_PASS` | Dedicated SMTP credential. Store as a deployment secret. |
 | `SFP_COLD_SMTP_FROM` | Set to `sales@meetlibertybancard.com` for the Mailforge pilot. This sets From and Reply-To. The root-domain Sales sender remains supported. Existing legacy SMTP deployments can leave it unset and retain their SMTP mailbox address. |
