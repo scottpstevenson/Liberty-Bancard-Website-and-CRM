@@ -14,7 +14,9 @@
  * the live-execution graph and any offline test/preflight tooling.
  */
 
-export const CRO03C_OPENAI_MODEL = "gpt-5";
+import { AI_MODELS } from "../../config/ai-models";
+
+export const CRO03C_OPENAI_MODEL = AI_MODELS.fast;
 
 export const CRO03C_OPENAI_SYSTEM_PROMPT =
   "You are a business-identity classification assistant used inside a governed, " +
@@ -60,7 +62,7 @@ export const CRO03C_OPENAI_FIELD_MAX_LENGTHS = {
 export const CRO03C_OPENAI_MAX_COMPLETION_TOKENS = 512;
 
 /**
- * A byte-pair-encoding tokenizer (the family GPT-5 uses) can never emit more
+ * A byte-pair-encoding tokenizer (the family OpenAI models use) can never emit more
  * tokens than there are UTF-8 bytes in the input, because every token
  * boundary is aligned to a whole number of bytes and the smallest possible
  * token is exactly one byte. So "UTF-8 byte count" is a mathematically sound

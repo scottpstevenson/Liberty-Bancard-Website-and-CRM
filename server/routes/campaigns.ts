@@ -1,4 +1,5 @@
 import {retainEditableCampaignStep} from '../services/communications/draft-step-trash';
+import { AI_MODELS, FAST_CHAT } from "../config/ai-models";
 import {bindWorkActor as bindDraftStepActor} from '../services/work-item-command';
 import { readSequenceFacts } from "../services/communications/sequence-facts";
 import { assertCampaignTemplateSupported } from "../services/campaign-merge-fields";
@@ -2149,15 +2150,15 @@ Please provide:
           triggerType: "sequence-analysis",
           actorType: "admin",
           actorId: String((req.user as any)?.id ?? "system"),
-          model: "gpt-4o",
+          model: AI_MODELS.fast,
         },
         () => openai.chat.completions.create({
-          model: "gpt-4o",
+          ...FAST_CHAT,
           messages: [
             { role: "system", content: systemPrompt },
             { role: "user", content: userPrompt },
           ],
-          max_tokens: 2000,
+          max_completion_tokens: 2000,
         })
       );
 

@@ -1,4 +1,5 @@
 import type { Express, RequestHandler } from "express";
+import { SMART_CHAT } from "../config/ai-models";
 import { isDashboardUser, isAuthenticated } from "../replit_integrations/auth";
 import { logAiCall } from "../services/ai-audit-logger";
 import { getTrainingHubStatus, createTrainingHub, appendGhlBlueprintsToDoc, syncGhlBlueprintsToMainDoc, LIBERTY_BANCARD_GHL_DOC_ID } from "../services/google-drive";
@@ -181,7 +182,7 @@ After your merchant reply, on a new line, include SCORE_JSON: {"toneScore": 8, "
       const { completion } = await logAiCall(
         { triggerType: "training-generation", actorType: (req as any).user?.role || "agent", actorId: (req as any).user?.id?.toString(), rawPrompt: JSON.stringify(messages) },
         () => openai.chat.completions.create({
-          model: "gpt-5",
+          ...SMART_CHAT,
           messages,
           max_completion_tokens: 3000,
         })
@@ -270,7 +271,7 @@ Return valid JSON with:
 
           const { completion } = await logAiCall(
             { triggerType: "training-generation", actorType: (req.user as any)?.role || "agent", actorId: String(userId) },
-            () => openai.chat.completions.create({ model: "gpt-5", messages: coachMessages, max_completion_tokens: 3000 }),
+            () => openai.chat.completions.create({ ...SMART_CHAT, messages: coachMessages, max_completion_tokens: 3000 }),
           );
           const raw = completion.choices[0]?.message?.content ?? "";
           const match = raw.match(/\{[\s\S]*\}/);

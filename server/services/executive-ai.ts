@@ -2,11 +2,12 @@
  * Executive AI Generation Service
  *
  * Uses Replit's built-in AI (OpenAI-compatible endpoint) for both:
- *   - GPT-4o: strategic executive briefing (analytical, concise)
- *   - Claude: per-rep coaching cards (empathetic, actionable)
+ *   - Strategic executive briefing (analytical, concise)
+ *   - Per-rep coaching cards (empathetic, actionable)
  */
 
 import type { ExecutiveSnapshot } from "./executive-kpi";
+import { FAST_CHAT } from "../config/ai-models";
 import { db } from "../db";
 import { sql } from "drizzle-orm";
 
@@ -32,10 +33,9 @@ Write an executive briefing (200–300 words) with:
 Rules: Professional business prose, no markdown headers, flowing paragraphs for the body. The 3 action items may be a numbered list. Be direct and specific — cite actual numbers. 200–300 words total.`;
 
     const response = await openai.chat.completions.create({
-      model: "gpt-4o",
+      ...FAST_CHAT,
       messages: [{ role: "user", content: prompt }],
       max_completion_tokens: 700,
-      temperature: 0.3,
     });
 
     const text = response.choices[0]?.message?.content?.trim() ?? null;
@@ -95,10 +95,9 @@ For EACH rep listed above, write a coaching card. Format as valid JSON array:
 Rules: Empathetic and encouraging tone, never harsh. Cite specific numbers. Focus on behaviors they can change this week. Return only the JSON array, no other text.`;
 
     const response = await openai.chat.completions.create({
-      model: "claude-sonnet-4-5",
+      ...FAST_CHAT,
       messages: [{ role: "user", content: prompt }],
       max_completion_tokens: 1500,
-      temperature: 0.4,
     });
 
     const raw = response.choices[0]?.message?.content?.trim() ?? "";

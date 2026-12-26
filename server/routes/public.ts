@@ -1,4 +1,5 @@
 import { metaEvent } from "../services/meta-capi";
+import { SMART_CHAT } from "../config/ai-models";
 import { rateLimit as metaLimit } from "express-rate-limit";
 import { measurementPolicy } from "../services/measurement-region";
 import { capture } from "../services/intake-evidence";
@@ -315,7 +316,7 @@ Current Provider: ${contact.currentProvider || "Unknown"}`
           const { completion } = await logAi(
             { triggerType: "statement-analysis", actorType: "system", rawPrompt: JSON.stringify(pubStmtMessages) },
             () => openai.chat.completions.create({
-              model: "gpt-5",
+              ...SMART_CHAT,
               messages: pubStmtMessages,
               max_completion_tokens: 8000,
             })

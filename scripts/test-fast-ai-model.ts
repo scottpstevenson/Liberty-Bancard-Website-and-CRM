@@ -1,6 +1,6 @@
 #!/usr/bin/env npx tsx
 /**
- * The fast AI model must be one the provider still accepts, called with settings it accepts.
+ * Every text request must use a model the provider still accepts, with settings it accepts.
  * gpt-4o-mini was refused in production with HTTP 400 UNSUPPORTED_MODEL. OpenAI is a stub; nothing leaves the process.
  */
 import assert from "node:assert/strict";
@@ -45,20 +45,26 @@ test("the fast model is gpt-6-luna with thinking turned off", () => {
   assert.deepEqual({ ...(models as any).FAST_CHAT }, { model: "gpt-6-luna", reasoning_effort: "none" });
 });
 
-test("no request names a retired model", () => {
-  const bad = all.filter((o) => /["'`]gpt-4o-mini["'`]/.test(o.model)).map((o) => o.at);
+test("the standard model is gpt-6-luna with thinking left on", () => {
+  assert.equal(models.AI_MODELS.standard, "gpt-6-luna");
+  assert.deepEqual({ ...(models as any).SMART_CHAT }, { model: "gpt-6-luna", reasoning_effort: "medium" });
+});
+
+test("no text request names its own model", () => {
+  // Speech, voice, image and embedding requests keep their own models: gpt-6-luna only writes text.
+  const bad = all.filter((o) => o.keys.includes("messages") && !o.keys.includes("modalities") && /^["'`]/.test(o.model)).map((o) => `${o.at} ${o.model}`);
   assert.deepEqual(bad, []);
 });
 
-test("fast-model requests leave out the settings it refuses", () => {
-  const fast = all.filter((o) => o.spreads.includes("FAST_CHAT"));
-  assert.ok(fast.length >= 15, `expected the shared settings at every fast call, found ${fast.length}`);
+test("text requests leave out the settings the model refuses", () => {
+  const fast = all.filter((o) => o.spreads.some((s) => s === "FAST_CHAT" || s === "SMART_CHAT"));
+  assert.ok(fast.length >= 30, `expected the shared settings at every text request, found ${fast.length}`);
   const bad = fast.filter((o) => o.keys.some((k) => ["temperature", "top_p", "max_tokens", "model", "reasoning_effort"].includes(k))).map((o) => o.at);
   assert.deepEqual(bad, []);
 });
 
-test("nothing passes the fast model without its settings", () => {
-  const bad = all.filter((o) => o.keys.includes("messages") && !o.keys.includes("reasoning_effort") && /AI_MODELS\.fast|gpt-6-luna/.test(o.model)).map((o) => o.at);
+test("nothing passes the model without a thinking setting", () => {
+  const bad = all.filter((o) => o.keys.includes("messages") && !o.keys.includes("reasoning_effort") && /AI_MODELS\./.test(o.model)).map((o) => o.at);
   assert.deepEqual(bad, []);
 });
 
@@ -76,16 +82,17 @@ test("the shared classifier sends the thinking setting only when asked", async (
   }) as unknown as typeof fetch;
   const input = { system: "s", prompt: "p", maxCompletionTokens: 600, validate: (v: unknown) => v };
   await performOpenAiClassification({ ...input, model: "gpt-6-luna", reasoningEffort: "none" } as any, { fetchImpl });
-  // gpt-5 has no "none" level, so the other caller must keep sending nothing.
-  await performOpenAiClassification({ ...input, model: "gpt-5" }, { fetchImpl });
+  await performOpenAiClassification({ ...input, model: "gpt-6-luna" }, { fetchImpl });
   assert.equal(bodies[0].reasoning_effort, "none");
   assert.equal("reasoning_effort" in bodies[1], false);
 });
 
-test("the industry step asks for the fast model with thinking off", () => {
+test("both governed classifiers ask for thinking off", () => {
   const source = readFileSync(path.join(root, "server/services/cro03/sfp-classification-bridge.ts"), "utf8");
   assert.ok(/model: SFP_OPENAI_MODEL, reasoningEffort: FAST_CHAT\.reasoning_effort/.test(source), "bridge does not turn thinking off");
   assert.ok(/reasoningEffort: input\.reasoningEffort/.test(readFileSync(path.join(root, "server/services/cro03/sfp-live-provider-adapters.ts"), "utf8")), "adapter drops the setting");
+  assert.ok(/model: input\.model, reasoningEffort: FAST_CHAT\.reasoning_effort/.test(readFileSync(path.join(root, "server/services/cro03/live-provider-executors.ts"), "utf8")), "evidence classifier does not turn thinking off");
+  assert.ok(/CRO03C_OPENAI_MODEL = AI_MODELS\.fast/.test(readFileSync(path.join(root, "server/services/cro03/cro03c-openai-prompt.ts"), "utf8")), "evidence classifier names its own model");
 });
 
 let failed = 0;

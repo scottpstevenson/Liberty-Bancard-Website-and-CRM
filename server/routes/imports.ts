@@ -1,4 +1,5 @@
 import { integerStaffId } from "../services/integer-staff-id";
+import { SMART_CHAT } from "../config/ai-models";
 import {bindWorkActor,WorkCommandError} from "../services/work-item-command";
 import type { Express } from "express";
 import { isAuthenticated, isAdmin, isAffiliate, isDashboardUser, requireRole } from "../replit_integrations/auth";
@@ -237,7 +238,7 @@ Guidelines:
       const { completion } = await logAiCall(
         { triggerType: "content-generation", actorType: (req as any).user?.role || "agent", actorId: (req as any).user?.id?.toString(), rawPrompt: JSON.stringify(importGenMessages) },
         () => openai.chat.completions.create({
-          model: "gpt-5",
+          ...SMART_CHAT,
           messages: importGenMessages,
           response_format: { type: "json_object" },
         })

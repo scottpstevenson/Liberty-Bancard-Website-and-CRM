@@ -1,4 +1,5 @@
 import type { Express, Request, Response } from "express";
+import { AI_MODELS, SMART_CHAT } from "../../config/ai-models";
 import OpenAI from "openai";
 import { chatStorage } from "./storage";
 import { isAuthenticated } from "../auth";
@@ -83,11 +84,11 @@ export function registerChatRoutes(app: Express): void {
 
       // Stream response from OpenAI (kill-switch gate with atomic cap reservation)
       const { checkAiGate, recordAiSpend } = await import("../../services/ai-audit-logger");
-      const slot = await checkAiGate("gpt-5");
+      const slot = await checkAiGate(AI_MODELS.standard);
       let stream;
       try {
         stream = await openai.chat.completions.create({
-          model: "gpt-5.1",
+          ...SMART_CHAT,
           messages: chatMessages,
           stream: true,
           max_completion_tokens: 2048,
@@ -97,7 +98,7 @@ export function registerChatRoutes(app: Express): void {
         throw providerErr;
       }
       // Record estimated cost once stream is successfully initiated; reconcile the reservation
-      slot.settle(recordAiSpend("gpt-5", 0, 0, "advisor", 20));
+      slot.settle(recordAiSpend(AI_MODELS.standard, 0, 0, "advisor", 1));
 
       let fullResponse = "";
 

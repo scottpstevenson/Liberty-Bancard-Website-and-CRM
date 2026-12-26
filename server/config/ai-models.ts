@@ -6,7 +6,7 @@
 
 export const AI_MODELS = {
   /** General-purpose high-quality model — AI advisors, proposals, blueprint generation */
-  standard: "gpt-5",
+  standard: "gpt-6-luna",
 
   /** Lightweight fast model — intent classification, enrichment, scoring, campaign copy */
   fast: "gpt-6-luna",
@@ -27,6 +27,9 @@ export const AI_MODELS = {
  * out `temperature` and `top_p`.
  */
 export const FAST_CHAT = { model: AI_MODELS.fast, reasoning_effort: "none" } as const;
+
+/** Spread into requests that need more care: proposals, statement analysis, disputes, articles, coaching. */
+export const SMART_CHAT = { model: AI_MODELS.standard, reasoning_effort: "medium" } as const;
 
 export type AiModelKey = keyof typeof AI_MODELS;
 export type AiModelValue = (typeof AI_MODELS)[AiModelKey];

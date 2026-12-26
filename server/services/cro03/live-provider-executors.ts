@@ -1,4 +1,5 @@
 import OpenAI from "openai";
+import { FAST_CHAT } from "../../config/ai-models";
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { db } from "../../db";
@@ -44,7 +45,7 @@ export interface OpenAiClassificationInput {
   system: string;
   prompt: string;
   maxCompletionTokens: number;
-  /** Sent only when set: gpt-5, used by the other caller, has no "none" level. */
+  /** Sent only when set. */
   reasoningEffort?: "none" | "low" | "medium" | "high";
   schema?: typeof CRO03C_OPENAI_RESPONSE_SCHEMA | Record<string, unknown>;
   // Callers that pass a non-CRO03C `schema` MUST also pass a matching
@@ -669,7 +670,7 @@ export async function executeCro03cLiveProvider(
       await assertCro03cAuthorityBeforeIo(context);
       await dependencies.beforeTransportInvocation?.();
       const completion = await performOpenAiClassification({
-        model: input.model, system: input.system, prompt: input.prompt,
+        model: input.model, reasoningEffort: FAST_CHAT.reasoning_effort, system: input.system, prompt: input.prompt,
         maxCompletionTokens: input.maxCompletionTokens, schema: CRO03C_OPENAI_RESPONSE_SCHEMA,
       });
       if (completion.outcome === "invalid_output") {

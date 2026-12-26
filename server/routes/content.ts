@@ -1,4 +1,5 @@
 import { integerStaffId } from "../services/integer-staff-id";
+import { SMART_CHAT } from "../config/ai-models";
 import type { Express } from "express";
 import { isAuthenticated } from "../replit_integrations/auth";
 import { storage } from "../storage";
@@ -178,7 +179,7 @@ Guidelines:
       const { completion } = await logAiCall(
         { triggerType: "content-generation", actorType: (req as any).user?.role || "agent", actorId: (req as any).user?.id?.toString(), rawPrompt: JSON.stringify(contentMessages) },
         () => openai.chat.completions.create({
-          model: "gpt-5",
+          ...SMART_CHAT,
           messages: contentMessages,
           response_format: { type: "json_object" },
         })

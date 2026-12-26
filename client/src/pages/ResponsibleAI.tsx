@@ -16,7 +16,7 @@ export default function ResponsibleAI() {
             Responsible AI Disclosure
           </h1>
           <p className="text-sm text-muted-foreground mb-10" data-testid="text-responsible-ai-updated">
-            Last updated: February 19, 2026
+            Last updated: December 26, 2026
           </p>
 
           <div className="space-y-8 text-muted-foreground leading-relaxed">
@@ -57,7 +57,7 @@ export default function ResponsibleAI() {
             <section>
               <h2 className="text-xl font-display font-semibold text-foreground mb-3">AI Technology &amp; Data Practices</h2>
               <ul className="list-disc pl-6 space-y-2">
-                <li><strong>AI Provider:</strong> We use OpenAI's language models (GPT-4o and GPT-4o-mini) as our primary AI technology provider.</li>
+                <li><strong>AI Provider:</strong> OpenAI is our primary AI technology provider. We use its GPT-6 Luna model for written work such as drafting, analysis and classification, and other OpenAI models for voice and document search.</li>
                 <li><strong>Data Usage:</strong> Your data submitted to AI features is processed solely for the purpose of providing the requested service. We do not use your data to train AI models. Our AI provider's API data processing terms confirm that API inputs and outputs are not used for model training.</li>
                 <li><strong>Data Retention:</strong> AI-processed data is retained in accordance with our <Link href="/privacy-policy" className="underline">Privacy Policy</Link>. AI interaction logs are retained for compliance and audit purposes.</li>
                 <li><strong>No Sensitive Data in AI:</strong> We do not submit cardholder data (PAN, CVV, etc.), Social Security numbers, or other highly sensitive personal information to AI models. Statement analysis uses fee structures and transaction summaries, not individual cardholder-level data.</li>
