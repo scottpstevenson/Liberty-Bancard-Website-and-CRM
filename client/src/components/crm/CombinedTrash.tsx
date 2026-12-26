@@ -1,4 +1,4 @@
-import {Link} from "wouter";
+import {Link,useSearch} from "wouter";
 import {useState} from "react";
 import {formatBusinessDateTime} from "@shared/crm-format";
 import {useCrmQuery} from "@/hooks/use-crm-query";
@@ -16,8 +16,11 @@ import {CrmDetailDrawer} from "./CrmPresentation";
 
 const labels={contact:"Contact",deal:"Deal",company:"Company",location:"Location",task:"Task",ticket:"Ticket",rfi:"Information request",request:"Website request",campaign:"Campaign",sequence:"Sequence",user:"User"};
 type Row={kind:keyof typeof labels;id:string;label:string;deletedAt:string;deletedBy:string;fence:number};
+/** Trash used to have a page for each kind of record. Links to those pages open this list, narrowed where one type covers them. */
+const oldSections:Record<string,string>={requests:"request",masters:"company"};
 export function CombinedTrash(){
- const [filter,setFilter]=useState("all"),[search,setSearch]=useState(""),[offset,setOffset]=useState(0),[detail,setDetail]=useState<Row>();
+ const link=new URLSearchParams(useSearch()),wanted=link.get("type")??oldSections[link.get("section")??""]??"all",asked=Object.hasOwn(labels,wanted)?wanted:"all";
+ const [filter,setFilter]=useState(asked),[search,setSearch]=useState(""),[offset,setOffset]=useState(0),[detail,setDetail]=useState<Row>();
  const [from,setFrom]=useState(""),[until,setUntil]=useState("");
  const invalid=Boolean(from&&until&&from>until);
  const enabled=useDeleteAccess();

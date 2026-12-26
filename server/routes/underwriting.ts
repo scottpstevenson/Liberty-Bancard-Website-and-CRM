@@ -1,6 +1,6 @@
 import type { Express } from "express";
 import { applyUnderwritingOverride, OverrideError } from "../services/underwriting-override-service";
-import { getQueuePage, getApprovedSincePage, getStatsSummary, normalizePage, getBusinessDayWindow } from "../services/underwriting-read-model";
+import { getLatestStatementCheck, getQueuePage, getApprovedSincePage, getStatsSummary, normalizePage, getBusinessDayWindow } from "../services/underwriting-read-model";
 import { isDashboardUser, requireRole } from "../replit_integrations/auth";
 import { storage } from "../storage";
 import { z } from "zod";
@@ -71,6 +71,17 @@ export function registerUnderwritingRoutes(app: Express) {
       const { limit, offset } = normalizePage(req.query.limit, req.query.offset);
       const win = await getBusinessDayWindow(pool);
       res.json({ ...(await getQueuePage(pool, { decision: raw as "review" | "hold" | undefined, limit, offset })), unit: "deals", asOf: win.asOf, timezone: win.timezone });
+    } catch (err: any) {
+      serverError(res, err);
+    }
+  });
+
+  // ── GET the latest statement check for one deal, shown beside the merchant's application in Underwriting ──
+  app.get("/api/underwriting/deals/:id/statement-check", requireRole("admin", "manager"), async (req, res) => {
+    try {
+      const dealId = Number(req.params.id);
+      if (!Number.isInteger(dealId) || dealId <= 0 || dealId > 2147483647) return res.status(400).json({ message: "Invalid deal ID" });
+      res.json({ check: await getLatestStatementCheck(pool, dealId) });
     } catch (err: any) {
       serverError(res, err);
     }

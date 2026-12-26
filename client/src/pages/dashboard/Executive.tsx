@@ -4,7 +4,8 @@ import { apiRequest } from "@/lib/queryClient";
 import { plainError } from "@/lib/report-error";
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
-import { CrmDataState } from "@/components/crm/CrmPresentation";
+import { CrmDataState, CrmPage } from "@/components/crm/CrmPresentation";
+import { ReportsHeader } from "@/components/crm/ReportsHeader";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -50,9 +51,11 @@ function GoalModal({ onClose, currentGoals }: { onClose: () => void; currentGoal
   const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(GOAL_FIELDS.map(f => [f.key, Number(currentGoals.find(g => g.key === f.key)?.value) ? String(Number(currentGoals.find(g => g.key === f.key)!.value)) : ""])));
   const mutation = useMutation({
     mutationFn: async () => {
+      const wrong = GOAL_FIELDS.find(f => { const text = values[f.key]?.trim(), n = Number(text); return !!text && !(Number.isFinite(n) && n >= 0 && ("step" in f || Number.isInteger(n))); });
+      if (wrong) throw new Error(`${wrong.label}: enter ${"step" in wrong ? "a number" : "a whole number"} of 0 or more.`);
       // A goal that was set and is now blank is saved as 0, which every report reads as no goal.
       const goals = GOAL_FIELDS.filter(f => values[f.key]?.trim() || currentGoals.some(g => g.key === f.key && Number(g.value)))
-        .map(f => ({ key: f.key, value: parseFloat(values[f.key]) || 0, periodType: "weekly" }));
+        .map(f => ({ key: f.key, value: Number(values[f.key]) || 0, periodType: "weekly" }));
       await apiRequest("PUT", "/api/executive/goals", goals);
     },
     onSuccess: () => {
@@ -85,6 +88,10 @@ function GoalModal({ onClose, currentGoals }: { onClose: () => void; currentGoal
 }
 
 export default function Executive() {
+  return <CrmPage className="space-y-5"><ReportsHeader current="executive" /><ThisWeek /></CrmPage>;
+}
+
+function ThisWeek() {
   const { user } = useAuth();
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -102,8 +109,8 @@ export default function Executive() {
     onError: (e) => toast({ title: "The briefing was not updated", description: plainError(e), variant: "destructive" }),
   });
 
-  if (snapshot.isError) return <CrmDataState state="unavailable" message="The weekly summary could not be loaded." onRetry={() => void snapshot.refetch()} />;
-  if (!snapshot.data) return <div className="space-y-4" role="status" aria-label="Loading weekly summary"><Skeleton className="h-8 w-56" /><Skeleton className="h-28 w-full" /><Skeleton className="h-48 w-full" /></div>;
+  if (snapshot.isError) return <div className="space-y-4"><h2 className="text-lg font-semibold">This week</h2><CrmDataState state="unavailable" message="The weekly summary could not be loaded." onRetry={() => void snapshot.refetch()} /></div>;
+  if (!snapshot.data) return <div className="space-y-4" role="status" aria-label="Loading weekly summary"><h2 className="text-lg font-semibold">This week</h2><Skeleton className="h-28 w-full" /><Skeleton className="h-48 w-full" /></div>;
 
   const s = snapshot.data.snapshot, b = s.basis;
   const volume = !b.wonDeals ? "—" : b.wonVolumeMissing === b.wonDeals ? "Not recorded" : formatMoney(Math.round(s.closedWonRevenue));

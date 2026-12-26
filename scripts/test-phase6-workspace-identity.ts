@@ -63,22 +63,22 @@ eq(trail("agent", "/dashboard/my-day"), ["Home", "My day"], "agent Today");
 eq(trail("admin", "/dashboard/contacts-leads?tab=leads"), ["Sales", "Leads"], "Records, Leads tab");
 eq(trail("admin", "/dashboard/contacts-leads?tab=people"), ["Records", "Contacts"], "Records, People tab");
 eq(trail("agent", "/dashboard/contacts"), ["Records", "Contacts"], "agent People");
-eq(trail("admin", "/dashboard/pipeline"), ["Sales", "Sales pipeline"], "Pipeline");
-eq(trail("admin", "/dashboard/pipeline?id=2589"), ["Sales", "Sales pipeline", "Deal"], "Pipeline deal");
+eq(trail("admin", "/dashboard/pipeline"), ["Sales", "Pipeline"], "Pipeline");
+eq(trail("admin", "/dashboard/pipeline?id=2589"), ["Sales", "Pipeline", "Deal"], "Pipeline deal");
 eq(trail("admin", "/dashboard/comms-hub"), ["Inbox"], "Inbox");
-eq(trail("agent", "/dashboard/tasks-appointments?tab=calendar"), ["Work", "Appointments"], "Work, Appointments tab");
+eq(trail("agent", "/dashboard/tasks-appointments?tab=calendar"), ["Work", "Calendar"], "Work, Calendar tab");
 eq(trail("agent", "/dashboard/tasks-appointments?tab=tasks&taskId=77"), ["Work", "Tasks", "Task"], "Work, selected task");
-eq(trail("admin", "/dashboard/portfolio"), ["Merchants", "My portfolio"], "Merchant Operations");
+eq(trail("admin", "/dashboard/portfolio"), ["Merchants", "Accounts"], "Merchant Operations");
 eq(trail("admin", "/dashboard/lead-ops?tab=pipeline"), ["Sales", "Lead operations", "Inbound requests"], "Prospecting, inbound operations");
 eq(trail("admin", "/dashboard/lead-ops?tab=pipeline&ref=a1b2c3d4"), ["Sales", "Lead operations", "Inbound requests", "Request"], "Prospecting, one request");
 eq(trail("agent", "/dashboard/outreach-queue"), ["Sales", "Ready for outreach"], "agent Prospecting");
-eq(trail("manager", "/dashboard/outbound-center?tab=sequences"), ["Marketing", "Campaigns", "Sequences"], "Campaigns, Sequences tab");
-eq(trail("admin", "/dashboard/outbound-center?tab=release"), ["Marketing", "Campaigns", "Review & release"], "admin release bookmark has the same label as its tab");
+eq(trail("manager", "/dashboard/outbound-center?tab=sequences"), ["Marketing", "Sequences"], "Campaigns, Sequences tab");
+eq(trail("admin", "/dashboard/outbound-center?tab=release"), ["Marketing", "Campaigns", "Review and release"], "admin release bookmark has the same label as its tab");
 eq(trail("manager", "/dashboard/outbound-center?tab=release"), ["Marketing", "Campaigns"], "manager release bookmark does not advertise the admin tab");
-eq(trail("admin", "/dashboard/reporting?tab=win-loss"), ["Reports", "Win/Loss"], "Reports, Win/Loss tab");
+eq(trail("admin", "/dashboard/reporting?tab=win-loss"), ["Reports", "Sales", "Win/Loss"], "Reports, Win/Loss tab");
 eq(trail("agent", "/dashboard/my-earnings"), ["Finance", "My earnings"], "agent Reports");
-eq(trail("admin", "/dashboard/admin-hub?area=users-access&tab=users"), ["Settings", "User management"], "Administration tab");
-eq(trail("manager", "/dashboard/admin-hub?tab=agents"), ["Settings", "Agent management"], "manager Administration");
+eq(trail("admin", "/dashboard/admin-hub?area=users-access&tab=users"), ["Settings", "People"], "Administration tab");
+eq(trail("manager", "/dashboard/admin-hub?tab=agents"), ["Settings", "People"], "manager Administration");
 eq(trail("agent", "/dashboard/knowledge-base"), ["Resources", "Knowledge base"], "Resources");
 
 // 4. Record paths: the area is the one that owns the record; the page keeps its own heading and Back control.
@@ -90,9 +90,9 @@ ok(!isRecordPath("/dashboard/contacts") && !isRecordPath("/dashboard/contacts/12
 // 5. Unregistered or unsafe selectors add nothing: no invented tab, record or task names.
 eq(trail("admin", "/dashboard/tasks-appointments?tab=nonsense"), ["Work"], "unknown tab adds no crumb");
 eq(trail("admin", "/dashboard/tasks-appointments?tab=tasks&tab=calendar"), ["Work"], "repeated tab selects nothing");
-eq(trail("admin", "/dashboard/tasks-appointments?taskId=abc"), ["Work"], "non-numeric task id adds no crumb");
-eq(trail("admin", "/dashboard/tasks-appointments?taskId=0"), ["Work"], "zero task id adds no crumb");
-eq(trail("admin", "/dashboard/pipeline?id=-1"), ["Sales", "Sales pipeline"], "negative deal id adds no crumb");
+eq(trail("admin", "/dashboard/tasks-appointments?taskId=abc"), ["Work", "Tasks"], "non-numeric task id adds no crumb");
+eq(trail("admin", "/dashboard/tasks-appointments?taskId=0"), ["Work", "Tasks"], "zero task id adds no crumb");
+eq(trail("admin", "/dashboard/pipeline?id=-1"), ["Sales", "Pipeline"], "negative deal id adds no crumb");
 eq(trail("admin", "/dashboard/lead-ops?tab=pipeline&ref=zz"), ["Sales", "Lead operations", "Inbound requests"], "malformed request ref adds no crumb");
 eq(trail("admin", "/dashboard/lead-ops?tab=__proto__"), ["Sales", "Lead operations"], "prototype-looking tab adds no crumb");
 eq(trail("admin", "/dashboard/reporting?tab=constructor"), ["Reports"], "inherited property names are not tabs");
@@ -107,21 +107,20 @@ const headingSources: Record<string, { file: string; text: string }> = {
   "/dashboard/intake": { file: "IntakeCenter", text: "Submissions" },
   "/dashboard": { file: "Overview", text: "Home" },
   "/dashboard/my-day": { file: "SalesRepHome", text: "My day" },
-  "/dashboard/nba": { file: "NbaPriorityPage", text: "Next best action" },
   "/dashboard/contacts": { file: "Contacts", text: "Contacts" },
-  "/dashboard/pipeline": { file: "Pipeline", text: "Sales pipeline" },
+  "/dashboard/pipeline": { file: "Pipeline", text: "Pipeline" },
   "/dashboard/comms-hub": { file: "CommsHub", text: "Inbox" },
   "/dashboard/tasks-appointments": { file: "TasksAppointments", text: "Work" },
-  "/dashboard/portfolio": { file: "MerchantPortfolio", text: "My portfolio" },
+  "/dashboard/portfolio": { file: "MerchantPortfolio", text: "Accounts" },
   "/dashboard/lead-ops": { file: "LeadOpsCenter", text: "Lead operations" },
   "/dashboard/outreach-queue": { file: "OutreachQueue", text: "Ready for outreach" },
   "/dashboard/outbound-center": { file: "OutboundCenter", text: "Campaigns" },
-  "/dashboard/reporting": { file: "ReportingHub", text: "Reports" },
+  "/dashboard/reporting": { file: "../../components/crm/ReportsHeader", text: "Reports" },
   "/dashboard/finance": { file: "FinanceWorkspace", text: "Finance" },
   "/dashboard/my-earnings": { file: "MyEarnings", text: "My earnings" },
   "/dashboard/admin-hub": { file: "AdminHub", text: "Settings" },
   "/dashboard/knowledge-base": { file: "KnowledgeBase", text: "Knowledge base" },
-  "/dashboard/outbound-readiness": { file: "OutboundReadiness", text: "Outreach readiness" },
+  "/dashboard/outbound-readiness": { file: "DeliverabilityHub", text: "Sending" },
 };
 const pagesWithHeadings = Object.entries(PAGE_RULES).filter(([, rule]) => rule.page).map(([path]) => path).sort();
 eq(Object.keys(headingSources).sort(), pagesWithHeadings, "every registered page heading has a source to compare with");
@@ -131,6 +130,8 @@ for (const [path, source] of Object.entries(headingSources)) {
   const text = page(source.file);
   const escaped = source.text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const rendered = path==="/dashboard" ? text.includes("<DepartmentHome") && read("client/src/components/crm/DepartmentHome.tsx").includes('data-testid="text-overview-greeting"') :
+    // The menu has an entry for each lead tab, so the page asks this module for the name and falls back to its own.
+    path==="/dashboard/lead-ops" ? text.includes('?.pageTitle ?? "Lead operations"}</PageTitle>') :
     path==="/dashboard/tasks-appointments" ? text.includes('data-testid="tab-content-tasks"') && read("client/src/components/crm/LibertyNavigation.tsx").includes("WorkspaceTabs") :
     new RegExp(`(?:title=["'{]+${escaped}["'}]|title=\\{\\w+ === undefined \\? "${escaped}" : |<(?:PageTitle|h1)[^>]*>\\s*${escaped}\\b|PageHeader[^>]*title=["']${escaped}["'])`).test(text);
   ok(rendered, `${path}: ${source.file} renders the heading "${source.text}"`);
@@ -143,16 +144,17 @@ function triggers(file: string): Record<string, string> {
     const label = m[2].replace(/<[^>]+\/>/g, "").replace(/\{[^}]*\}/g, "").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
     if (label) out[m[1]] = label;
   }
+  // Pages on the shared tab row name their tabs in a list.
+  for (const m of read(file).matchAll(/\{ value: "([a-z-]+)", label: "([^"]+)"/g)) out[m[1]] = m[2];
   return out;
 }
 const hubs: Array<{ path: string; file: string; exclude?: string[]; extra?: Record<string, string> }> = [
   { path: "/dashboard/tasks-appointments", file: "TasksAppointments" },
 
-  { path: "/dashboard/outbound-center", file: "OutboundCenter" },
+  // Counts and Sequences are opened from the Marketing row, so they are not in the page's own tab list.
+  { path: "/dashboard/outbound-center", file: "OutboundCenter", extra: { command: "Counts and signatures", sequences: "Sequences" } },
   // master-leads and promotion-review are nested tabs inside the Staging tab, not top-level lead-ops tabs.
   { path: "/dashboard/lead-ops", file: "LeadOpsCenter", exclude: ["master-leads", "promotion-review"] },
-  // The remaining report tabs are selected through the area buttons (Operations, Outreach, Financial), not TabsTrigger.
-  { path: "/dashboard/reporting", file: "ReportingHub", exclude: ["conversion-funnel"], extra: { "outreach-analytics": "Outreach", operations: "Operations", financial: "Financial" } },
 ];
 for(const [value,label] of Object.entries(PAGE_RULES["/dashboard/contacts-leads"].tabs!)){
   const selected=resolveWorkspaceIdentity("admin","/dashboard/contacts-leads?tab="+value);
@@ -173,18 +175,23 @@ for (const hub of hubs) {
   for (const m of (block?.[1] ?? "").matchAll(/"([a-z-]+)":\s*"([^"]+)"/g)) labels[m[1]] = m[2];
   eq(PAGE_RULES["/dashboard/admin-hub"].tabs, labels, "Administration registry tabs equal AdminHub TAB_LABEL");
 }
-// The reporting area buttons really carry those labels.
+// Every report the reporting page can open is named the same in the breadcrumb and in the report row.
 {
-  const reporting = page("ReportingHub");
-  for (const label of ["Operations", "Outreach", "Financial"]) ok(new RegExp(`\\n\\s+${label}\\n\\s+</button>`).test(reporting), `ReportingHub area button "${label}"`);
+  const row = read("client/src/components/crm/ReportsHeader.tsx");
+  const named = Object.fromEntries([...row.matchAll(/\{ value: "([a-z-]+)", label: "([^"]+)"/g)].map(m => [m[1], m[2]]));
+  for (const elsewhere of ["executive", "sequence-report", "leaderboard", "conversion-funnel"]) { ok(named[elsewhere], `the report row offers ${elsewhere}`); delete named[elsewhere]; }
+  eq(PAGE_RULES["/dashboard/reporting"].tabs, named, "report names match between the breadcrumb and the report row");
+  const menu = (await import("../client/src/lib/liberty-navigation")).libertyNavigation("admin").find(area => area.name === "Reports")!.items;
+  ok(menu.some(item => item.label === "Operations" && item.href.endsWith("tab=operations")), 'the Reports menu opens "Operations"');
+  eq(trail("admin", "/dashboard/reporting?tab=outreach-analytics"), ["Reports", "Marketing", "Outreach"], "Outreach sits inside the Marketing report");
 }
 
-// Outbound Readiness is a subordinate Marketing page: the shell names it instead of falling back to a generic label.
+// The old Outbound Readiness address opens the Sending page: the shell names it instead of falling back to a generic label.
 {
   const identity = resolveWorkspaceIdentity("admin", "/dashboard/outbound-readiness");
-  eq([identity?.areaLabel, identity?.pageTitle], ["Marketing", "Outreach readiness"], "Outbound Readiness resolves to Marketing > Outreach readiness");
-  eq(identity?.crumbs.map(c => c.label), ["Marketing", "Outreach readiness"], "its breadcrumb names the area and the page");
-  eq(resolveWorkspaceIdentity("manager", "/dashboard/outbound-readiness?x=1")?.pageTitle, "Outreach readiness", "a manager sees the same name");
+  eq([identity?.areaLabel, identity?.pageTitle], ["Marketing", "Sending"], "Outbound Readiness resolves to Marketing > Sending");
+  eq(identity?.crumbs.map(c => c.label), ["Marketing", "Sending"], "its breadcrumb names the area and the page");
+  eq(resolveWorkspaceIdentity("manager", "/dashboard/outbound-readiness?x=1")?.pageTitle, "Sending", "a manager sees the same name");
   eq(resolveWorkspaceIdentity("agent", "/dashboard/outbound-readiness")?.areaLabel ?? null, null, "an agent has no Administration area, so no name is invented for it");
   eq(resolveWorkspaceIdentity("admin", "/dashboard/outbound-readiness-copy"), null, "a similar path is not claimed");
 }

@@ -57,7 +57,7 @@ assert.equal(document.querySelectorAll("a[aria-current]").length, 0, "no link cl
 
 // 2. The shell title stays in the page for assistive technology while the trail is shown, as the only heading.
 assert.equal(title()?.tagName, "H1", "the shell title is the h1 when no page owns it");
-assert.equal(title()?.textContent, "Sales", "the shell title names the selected area");
+assert.equal(title()?.textContent, "Lead operations", "the shell title names the open page");
 assert.ok(title()!.className.includes("sr-only"), "visually hidden while the trail is visible");
 assert.equal(document.querySelectorAll("h1").length, 1);
 
@@ -65,7 +65,7 @@ assert.equal(document.querySelectorAll("h1").length, 1);
 await act(async () => { (nav.querySelectorAll("a")[1] as HTMLElement).click(); });
 assert.equal(`${dom.window.location.pathname}${dom.window.location.search}`, "/dashboard/lead-ops", "the page crumb navigates");
 await show({ role: "admin", location: dom.window.location.pathname, search: dom.window.location.search.replace(/^\?/, "") });
-assert.deepEqual(crumbText(), ["Sales", "Lead operations"], "no tab selected: no invented tab crumb");
+assert.deepEqual(crumbText(), ["Sales", "Prospecting"], "no tab selected: the menu entry that opens this address");
 await show({ role: "admin", location: "/dashboard/lead-ops", search: "tab=health" });
 assert.deepEqual(crumbText(), ["Sales", "Lead operations", "Enrichment health"], "the selected tab is named");
 await show({ role: "admin", location: "/dashboard/lead-ops", search: "tab=pipeline&ref=a1b2c3d4" });
@@ -88,7 +88,7 @@ assert.equal(title()?.textContent, "Records");
 
 // 6. Routes in no sidebar area, or in an area this role does not have, keep the label the shell already computed.
 await show({ role: "admin", location: "/dashboard/notifications", search: "", fallback: "Notifications" });
-assert.equal(title()?.textContent, "Home", "Notifications belongs to the approved Home workspace");
+assert.equal(title()?.textContent, "Notifications", "the title names the page; the trail names its area");
 assert.deepEqual(crumbText(), ["Home", "Notifications"]);
 await show({ role: "admin", location: "/dashboard/no-such-area", search: "", fallback: "Existing fallback" });
 assert.equal(title()?.textContent, "Existing fallback");

@@ -142,7 +142,7 @@ export default function PciAssessment() {
               {completed} of {total} items ticked{data?.updatedAt ? `. Last changed ${formatBusinessDate(data.updatedAt)}` : ""}
             </span>
           </div>
-          <Progress value={percentage} className="h-3" data-testid="progress-pci-score" />
+          <Progress label="Self-assessment score" value={percentage} className="h-3" data-testid="progress-pci-score" />
         </CardContent>
       </Card>
 

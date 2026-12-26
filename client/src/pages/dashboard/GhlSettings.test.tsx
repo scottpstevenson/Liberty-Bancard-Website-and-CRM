@@ -83,7 +83,7 @@ const writes = () => requests.filter(r => r.method !== "GET");
 
 for (const next of ["populated", "error", "timeout", "ready"] as const) {
   const root = await mount(next);
-  await waitFor(() => text().includes("Settings") && text().includes("Sequence Guide"), `${next}: hub tabs`);
+  await waitFor(() => text().includes("Connection") && text().includes("Sequence guide"), `${next}: hub tabs`);
   await waitFor(() => document.querySelector('[data-testid="text-ghl-connection-status"]') !== null || next === "timeout" || next === "error", `${next}: settings page mounted`);
   await settle(250);
   assert.deepEqual(writes(), [], `${next}: mounting GHL Settings issues no write requests`);

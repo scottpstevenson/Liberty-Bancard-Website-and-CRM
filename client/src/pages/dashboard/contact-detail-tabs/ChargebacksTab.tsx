@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { formatBusinessDate, formatMoney } from "@shared/crm-format";
+import { formatMoney } from "@shared/crm-format";
+import { byChargebackUrgency, chargebackDue, chargebackSettled } from "@shared/chargeback-due";
 import type { Chargeback } from "@shared/schema";
 import { ChargebackCommandStatus } from "@/components/crm/ChargebackCommandStatus";
 import { ChargebackMidSelect } from "@/components/crm/ChargebackMidSelect";
@@ -16,7 +17,8 @@ import { actorIdentity, apiRequest } from "@/lib/queryClient";
 import { Chip, EmptyPanel, FactItem, Facts, LoadProblem, Panel, SectionLoading, sectionButton, words, type Tone } from "./shared";
 
 const field = "min-h-11 text-base lg:min-h-9 lg:text-sm";
-const settled = (chargeback: Chargeback) => ["Won", "Lost", "Responded"].includes(chargeback.status);
+const settled = (chargeback: Chargeback) => chargebackSettled(chargeback.status);
+const wholeDay = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 const TONE: Record<string, Tone> = { Won: "good", Lost: "bad", Responded: "plain" };
 
 export function ContactChargebacksTab({ contactId }: { contactId: number }) {
@@ -87,20 +89,19 @@ export function ContactChargebacksTab({ contactId }: { contactId: number }) {
   if (isError) return <LoadProblem what="Chargebacks" onRetry={() => void refetch()} />;
   if (chargebacks.length === 0) return <EmptyPanel title="No chargebacks" testId="text-no-chargebacks-contact">If a cardholder disputes a payment to this merchant, it appears here with the reply date.</EmptyPanel>;
 
-  const now = Date.now(), deadline = (cb: Chargeback) => cb.responseDeadline ? new Date(cb.responseDeadline).getTime() : Infinity;
-  const open = chargebacks.filter(cb => !settled(cb)).sort((a, b) => deadline(a) - deadline(b)), closed = chargebacks.filter(settled);
+  const open = byChargebackUrgency(chargebacks).filter(cb => !settled(cb)), closed = chargebacks.filter(settled);
   const won = closed.filter(cb => cb.status === "Won").length, lost = closed.filter(cb => cb.status === "Lost").length;
 
   const row = (cb: Chargeback) => {
-    const isOpen = !settled(cb), late = isOpen && deadline(cb) < now, isExpanded = expandedSubmit === cb.id, result = submitResult[cb.id];
+    const isOpen = !settled(cb), due = chargebackDue(cb).state, late = due === "late", isExpanded = expandedSubmit === cb.id, result = submitResult[cb.id];
     return (
       <li key={cb.id} className="space-y-3 py-4 text-sm first:pt-0 last:pb-0" data-testid={`card-cb-${cb.id}`}>
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
           <div className="min-w-0 flex-1 basis-60 space-y-1">
             <div className="flex flex-wrap items-center gap-2"><p className="text-base font-semibold">{formatMoney(cb.amount)}</p><Chip tone={TONE[cb.status] ?? "warn"}>{words(cb.status)}</Chip></div>
             <p className="break-words">{(cb as Chargeback & { reasonDescription?: string | null }).reasonDescription || `Reason code ${cb.reasonCode}`}</p>
-            <p className="text-muted-foreground">{words(cb.cardBrand)}{cb.transactionDate ? `, paid ${formatBusinessDate(cb.transactionDate)}` : ""}</p>
-            {isOpen && <p className={late ? "font-medium text-destructive" : undefined}>{cb.responseDeadline ? `${late ? "Reply was due" : "Reply by"} ${formatBusinessDate(cb.responseDeadline)}` : "Reply date not recorded"}</p>}
+            <p className="text-muted-foreground">{words(cb.cardBrand)}{cb.transactionDate ? `, paid ${wholeDay.format(new Date(cb.transactionDate))}` : ""}</p>
+            {isOpen && <p className={late || due === "today" ? "font-medium text-destructive" : undefined}>{cb.responseDeadline ? due === "today" ? "Reply due today" : `${late ? "Reply was due" : "Reply by"} ${wholeDay.format(new Date(cb.responseDeadline))}` : "Reply date not recorded"}</p>}
           </div>
           {isOpen && !isExpanded && <Button variant="outline" size="sm" className={sectionButton} aria-expanded={false} onClick={() => setExpandedSubmit(cb.id)} data-testid={`button-cb-submit-${cb.id}`}>Send evidence</Button>}
         </div>
@@ -131,7 +132,7 @@ export function ContactChargebacksTab({ contactId }: { contactId: number }) {
       <Panel title="Chargebacks">
         <Facts>
           <FactItem label="Total" testId="text-cb-total">{chargebacks.length}</FactItem>
-          <FactItem label="Reply overdue" testId="text-cb-overdue">{open.filter(cb => deadline(cb) < now).length}</FactItem>
+          <FactItem label="Reply overdue" testId="text-cb-overdue">{open.filter(cb => chargebackDue(cb).state === "late").length}</FactItem>
           <FactItem label="Amount disputed" testId="text-cb-amount">{formatMoney(chargebacks.reduce((sum, cb) => sum + (cb.amount || 0), 0))}</FactItem>
           <FactItem label="Won" testId="text-cb-winrate">{won + lost ? `${won} of ${won + lost} decided` : "—"}</FactItem>
         </Facts>

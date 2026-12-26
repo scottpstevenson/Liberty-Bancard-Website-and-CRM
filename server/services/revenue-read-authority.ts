@@ -1,3 +1,4 @@
+import { industryName, industrySpellings } from "@shared/industries";
 import { authorizeCommercialUseBatch } from "./commercial-resolution";
 import {pipelineProcessingCtes} from "./pipeline-processing-population";
 import { pool } from "../db";
@@ -62,7 +63,8 @@ export async function readResidualGroupScope(user:RevenueUser,parentId?:number,f
       const residuals=await client.query(`SELECT DISTINCT r.id FROM merchant_residuals r
         JOIN merchant_mids mm ON mm.mid=r.merchant_mid JOIN contacts c ON c.id=mm.contact_id
         LEFT JOIN deals d ON d.id=mm.deal_id
-        WHERE (c.id=$1 OR c.parent_contact_id=$1) AND ${contactPredicate}
+        LEFT JOIN residual_imports ri ON ri.id=r.import_id
+        WHERE (c.id=$1 OR c.parent_contact_id=$1) AND ${contactPredicate} AND ri.status IS DISTINCT FROM 'replaced'
           AND (mm.deal_id IS NULL OR (${dealPredicate})) ORDER BY r.id`,values);
       residualIds=residuals.rows.map(row=>row.id);
     }
@@ -74,7 +76,7 @@ export async function readResidualGroupScope(user:RevenueUser,parentId?:number,f
       mm.deal_id AS registered_mid_deal_id,c.id AS member_contact_id,
       COALESCE(c.company_name,concat_ws(' ',c.first_name,c.last_name)) AS member_label,
       concat_ws(' ',a.first_name,a.last_name) AS agent_label,
-      ri.status AS confirmed_import_status,od.id AS authorized_observation_deal_id,
+      ri.status AS confirmed_import_status,ri.currency AS import_currency,od.id AS authorized_observation_deal_id,
       od.partner_org_id AS observation_partner_org_id,
       po.id AS partner_org_id,po.name AS partner_org_name,po.slug AS partner_org_slug
       FROM merchant_residuals r JOIN merchant_mids mm ON mm.mid=r.merchant_mid
@@ -84,6 +86,7 @@ export async function readResidualGroupScope(user:RevenueUser,parentId?:number,f
       LEFT JOIN deals od ON od.id=r.deal_id AND (${capturedDealPredicate})
       LEFT JOIN partner_organizations po ON po.id=od.partner_org_id
       WHERE ${parentId?"(c.id=$1 OR c.parent_contact_id=$1) AND ":""} ${observationContactPredicate}
+        AND ri.status IS DISTINCT FROM 'replaced'
         AND (mm.deal_id IS NULL OR (${observationDealPredicate}))
       ORDER BY r.month DESC,r.id DESC`,observationValues);
     const projection=projectResidualObservations(observations.rows,filter);
@@ -117,6 +120,29 @@ export function revenuePredicateSql(user:RevenueUser, domain:"contact"|"deal", f
   chunks.push(sql.raw(text.slice(position)));
   return sql.join(chunks,sql``);
 }
+export type UncountedLineReason = "not_registered" | "no_account" | "no_contact" | "no_deal" | "hidden_record";
+/** Confirmed statement lines that Revenue (readResidualGroupScope, for a manager) leaves out, and why. */
+export async function readUncountedLines(executor: { execute(query: SQL): Promise<{ rows: any[] }> }, importId?: number): Promise<Array<{
+  id: number; month: string; mid: string | null; merchantName: string | null; revenue: string | null; currency: string | null; reason: UncountedLineReason }>> {
+  const manager: RevenueUser = { role: "manager" };
+  const { rows } = await executor.execute(sql`
+    SELECT r.id, r.month, r.merchant_mid AS mid, r.merchant_name AS "merchantName", r.revenue::text AS revenue,
+      (SELECT ri.currency FROM residual_imports ri WHERE ri.id = r.import_id) AS currency,
+      CASE WHEN nullif(trim(r.merchant_mid), '') IS NULL THEN 'no_account'
+        WHEN EXISTS (SELECT 1 FROM merchant_mids m WHERE m.mid = r.merchant_mid) THEN 'hidden_record'
+        WHEN r.deal_id IS NULL THEN 'no_deal'
+        WHEN (SELECT d.contact_id FROM deals d WHERE d.id = r.deal_id) IS NULL THEN 'no_contact'
+        ELSE 'not_registered' END AS reason
+    FROM merchant_residuals r
+    WHERE ${importId === undefined ? sql`true` : sql`r.import_id = ${importId}`}
+      AND NOT EXISTS (SELECT 1 FROM residual_imports ri WHERE ri.id = r.import_id AND ri.status = 'replaced') AND NOT EXISTS (
+      SELECT 1 FROM merchant_mids m JOIN contacts ON contacts.id = m.contact_id LEFT JOIN deals ON deals.id = m.deal_id
+      WHERE m.mid = r.merchant_mid AND ${revenuePredicateSql(manager, "contact", { recordClass: "production" })}
+        AND (m.deal_id IS NULL OR (${revenuePredicateSql(manager, "deal")})))
+    ORDER BY r.month DESC, r.id`);
+  return rows as any;
+}
+
 let observing = false;
 /**
  * Records the shadow reporting decision for records a list showed. It never changes what the list returns, so
@@ -171,10 +197,15 @@ function addContactFilters(filters: RevenueFilters, values: unknown[], alias = "
   if (filters.blocked) where.push(`(${alias}.do_not_contact = TRUE OR ${alias}.email_status IN ('bounced','invalid','opted_out','unsafe'))`);
   if (filters.vertical) {
     const target = resolveContactTargetVertical(filters.vertical);
-    values.push(target ?? filters.vertical);
-    const p = `$${values.length}`;
-    where.push(target ? `${effectiveContactVerticalSql(alias)} = ${p}`
-      : `${alias}.vertical = ${p}`);
+    const saved = `LOWER(BTRIM(COALESCE(${alias}.vertical,'')))`;
+    values.push(target ?? industrySpellings(filters.vertical));
+    where.push(target ? `${effectiveContactVerticalSql(alias)} = $${values.length}` : `${saved} = ANY($${values.length}::text[])`);
+    // Cleaning and construction share one outreach group, so the saved label tells them apart.
+    const industry = industryName(filters.vertical);
+    if (industry === "Cleaning Services" || industry === "Construction") {
+      values.push(industrySpellings("Cleaning Services"));
+      where.push(`${industry === "Construction" ? "NOT " : ""}(${saved} = ANY($${values.length}::text[]))`);
+    }
   }
   if (filters.tag) { values.push(filters.tag); where.push(`$${values.length} = ANY(COALESCE(${alias}.tags, ARRAY[]::text[]))`); }
   if (filters.contactedToday) where.push(`${alias}.last_contacted_at >= CURRENT_DATE AND ${alias}.last_contacted_at < CURRENT_DATE + INTERVAL '1 day'`);

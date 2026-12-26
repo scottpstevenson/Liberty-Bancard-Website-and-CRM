@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
+import { useLocation } from "wouter";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useAuth } from "@/hooks/use-auth";
 import { useCrmQuery } from "@/hooks/use-crm-query";
 import { countText, plainLabel } from "@/lib/plain-label";
 import type { OutreachStatus } from "@/types/outreach-status";
@@ -28,7 +30,11 @@ const Section = ({ title, children }: { title: string; children: ReactNode }) =>
 );
 
 export default function MobileOutreach() {
+  const [, setLocation] = useLocation();
   const { data, isLoading, isError, isFetching, refetch } = useCrmQuery<OutreachStatus>({ queryKey: ["/api/outreach/status"], staleTime: 5 * 60_000 });
+  const { user } = useAuth(), own = user?.role === "agent";
+  // A rep sees their own numbers first, counted the same way as Home and Pipeline.
+  const mine = useCrmQuery<{ contacts: { total: number }; pipeline: { totalActive: number } }>({ queryKey: ["/api/kpi/summary"], staleTime: 60_000, enabled: own });
   const sources = [...(data?.sourceBreakdown ?? [])].sort((a, b) => b.contactCount - a.contactCount);
   const sourceTotal = sources.reduce((sum, source) => sum + source.contactCount, 0);
   const industries = Object.entries(data?.verticalBreakdown ?? {}).sort((a, b) => b[1] - a[1]);
@@ -36,7 +42,7 @@ export default function MobileOutreach() {
 
   return (
     <div>
-      <MobileHeader title="Outreach" action={
+      <MobileHeader title="Outreach" back="More" onBack={() => setLocation("/mobile/more")} action={
         <Button type="button" variant="outline" size="icon" className="h-11 w-11" aria-label="Refresh" disabled={isFetching} onClick={() => void refetch()}>
           <RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`} aria-hidden="true" />
         </Button>} />
@@ -47,6 +53,13 @@ export default function MobileOutreach() {
       ) : (
         <div className="space-y-5 p-4">
           {isError && <p className="text-sm" role="alert">These counts could not be refreshed. They are from {formatAge(data.asOf).toLowerCase()} ago.</p>}
+          {own && <Section title="Mine">
+            <dl className="grid grid-cols-2 divide-x rounded-lg border bg-card" data-testid="outreach-mine">
+              <Count label="My contacts" value={mine.data?.contacts?.total} />
+              <Count label="My open sales deals" value={mine.data?.pipeline?.totalActive} />
+            </dl>
+          </Section>}
+          {own && <h2 className="!mb-[-0.75rem] text-sm font-semibold">Whole company</h2>}
           <dl className="grid grid-cols-2 divide-x rounded-lg border bg-card [&>*:nth-child(n+3)]:border-t">
             <Count label="Contacts" value={data.contacts?.total} note={data.contacts ? `${countText(data.contacts.withContactInfo)} with a phone or email` : undefined} />
             <Count label="Open sales deals" value={data.deals?.openSalesProduction} note={data.deals ? `${countText(data.deals.won)} won` : undefined} />

@@ -34,6 +34,12 @@ try{
   // so its modal does not sit on top of the controls under test.
   await h.pool.query(`UPDATE users SET tour_completed_at=NOW() WHERE id LIKE $1`,[`${h.prefix}-%`]);
   const count=(s:string)=>b!.evaluate(`document.querySelectorAll(${JSON.stringify(s)}).length`) as Promise<number>;
+  // A sequence opens in a side panel, which is where Edit lives.
+  const openPanel=async(id:number)=>{
+    await until(async()=>await count(`[data-testid="button-open-sequence-${id}"]`)>0,"sequence row");
+    await b!.click(`[data-testid="button-open-sequence-${id}"]`);
+    await until(async()=>await count(`[data-testid="button-edit-${id}"]`)>0,"edit button in the panel");
+  };
 
   // ── A. Manager creates a sequence through the real form ──
   b=await open("manager");
@@ -57,7 +63,7 @@ try{
   const created=(await h.pool.query(`SELECT id,status,total_steps FROM follow_up_sequences WHERE name=$1`,[seqName])).rows[0];
   check(created.status==="paused","created sequence is paused (server-owned status)");
   const steps=(await h.pool.query(`SELECT id,step_order,subject,body,action_type FROM sequence_steps WHERE sequence_id=$1 ORDER BY step_order`,[created.id])).rows;
-  check(steps.length===1&&steps[0].subject==="Hello from C3"&&steps[0].body==="Body for the first step","exactly one step with the typed subject and body is stored");
+  check(steps.length===1&&steps[0].subject==="Hello from C3"&&steps[0].body==="<p>Body for the first step</p>","exactly one step with the typed subject and body is stored");
   check(Number(created.total_steps)===1,"server owns total_steps and it matches the stored steps");
   const createPosts=b.requests.filter(r=>r.method==="POST"&&/\/api\/sequences(\/\d+\/steps)?$/.test(r.url));
   check(createPosts.every(r=>r.status&&r.status<300),"create and step requests were accepted by the strict server schemas (no 400)");
@@ -68,7 +74,7 @@ try{
   // ── B. Edit: advanced step config survives, step ID is preserved ──
   await h.pool.query(`UPDATE sequence_steps SET config=$2::jsonb WHERE id=$1`,[steps[0].id,JSON.stringify({c3Marker:"keep-me"})]);
   await b.navigate(route);
-  await until(async()=>await count(`[data-testid="button-edit-${created.id}"]`)>0,"edit button");
+  await openPanel(created.id);
   await b.click(`[data-testid="button-edit-${created.id}"]`);
   await until(async()=>(await b!.evaluate(`document.querySelector('[data-testid="input-step-subject-0"]')?.value||""`))==="Hello from C3","edit hydrates the stored step");
   await b.set('[data-testid="input-step-subject-0"]',"Edited by C3");
@@ -82,7 +88,7 @@ try{
 
   // ── C. Failed step hydration blocks Save (injected read fault) ──
   await b.navigate(route);
-  await until(async()=>await count(`[data-testid="button-edit-${created.id}"]`)>0,"edit button again");
+  await openPanel(created.id);
   b.failRead(`/api/sequences/${created.id}/steps`,{exact:true});
   await b.click(`[data-testid="button-edit-${created.id}"]`);
   await until(async()=>await count('[data-testid="sequence-hydration-error"]')>0,"hydration error shown");

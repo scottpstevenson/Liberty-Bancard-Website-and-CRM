@@ -22,3 +22,17 @@ export function remainingDailyCapacity(identity:SenderIdentityLike,now=new Date(
  const used=identity.counterDate&&identity.counterDate<today?0:Number(identity.sentToday??0);
  return Math.max(0,effectiveSenderDailyLimit(identity,now)-used);
 }
+/** The one daily limit every screen and every endpoint uses for an inbox. */
+export const INBOX_DAILY_MIN=20;
+export const INBOX_DAILY_MAX=35;
+export const INBOX_DAILY_WORDS=`Enter a whole number from ${INBOX_DAILY_MIN} to ${INBOX_DAILY_MAX}.`;
+export function inboxDailyLimitProblem(limit:unknown):string|null{
+ const value=typeof limit==='string'&&limit.trim()===''?NaN:Number(limit);
+ return Number.isInteger(value)&&value>=INBOX_DAILY_MIN&&value<=INBOX_DAILY_MAX?null:INBOX_DAILY_WORDS;
+}
+/** Outreach may only leave from addresses on these domains. */
+export function inboxDomainProblem(emailAddress:string,allowed:readonly string[]):string|null{
+ const at=emailAddress.lastIndexOf('@');
+ if(at===-1)return 'Enter a full email address, such as sales@example.com.';
+ return allowed.includes(emailAddress.slice(at+1).trim().toLowerCase())?null:`Outreach can only be sent from ${allowed.join(', ')}.`;
+}

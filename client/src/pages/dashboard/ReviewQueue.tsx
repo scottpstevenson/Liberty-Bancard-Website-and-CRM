@@ -9,7 +9,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Progress } from "@/components/ui/progress";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { FilterButtons } from "@/components/crm/FilterButtons";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import {Sheet,SheetContent,SheetTitle,SheetDescription} from "@/components/ui/sheet";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -70,7 +70,7 @@ interface GhlWorkflow {
 
 type StatusTab = "pending" | "approved" | "all";
 
-const typeLabel = (sourceType: string) => sourceType === "rfi" ? "RFI" : sourceType === "quiz" ? "Quiz" : plainLabel(sourceType);
+const typeLabel = (sourceType: string) => sourceType === "rfi" ? "Information request" : sourceType === "quiz" ? "Quiz" : plainLabel(sourceType);
 const typeBadge = (sourceType: string) => <span data-testid={`badge-type-${sourceType === "rfi" ? "rfi" : "quiz"}`}><MailTag>{typeLabel(sourceType)}</MailTag></span>;
 const statusBadge = (status: string) => <MailTag tone={status === "approved" ? "good" : "quiet"}>{status === "approved" ? "Approved" : "Waiting for review"}</MailTag>;
 /** Codes such as "high_fees" read as words; anything already written as words stays as it was typed. */
@@ -382,7 +382,7 @@ export default function ReviewQueue() {
     <div className="space-y-4" data-testid="page-review-queue">
       <div>
         <h2 className="text-xl font-semibold" data-testid="text-review-queue-title">Review queue</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Check each RFI and quiz submission, then approve it.</p>
+        <p className="mt-1 text-sm text-muted-foreground">Check each information request and quiz submission, then approve it.</p>
       </div>
       <dl className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
         {([["Waiting", "pending", "text-pending-count"], ["Approved", "approved", "text-approved-count"], ["All time", "total", "text-total-count"]] as const).map(([label, key, testId]) => (
@@ -392,13 +392,7 @@ export default function ReviewQueue() {
       {aggregatesError&&<CrmDataState state="unavailable" message="The totals could not be loaded. The list below is still correct." onRetry={()=>void retryAggregates()}/>}
       {checklistError&&<CrmDataState state="unavailable" message="The review checklist could not be loaded. You can read items, but you cannot complete or change them yet." onRetry={()=>void retryChecklist()}/>}
       <div className="flex items-center gap-4">
-        <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as StatusTab)}>
-          <TabsList data-testid="tabs-status-filter">
-            <TabsTrigger value="pending" data-testid="tab-pending">Waiting</TabsTrigger>
-            <TabsTrigger value="approved" data-testid="tab-approved">Approved</TabsTrigger>
-            <TabsTrigger value="all" data-testid="tab-all">All</TabsTrigger>
-          </TabsList>
-        </Tabs>
+        <FilterButtons label="Review status" testId="tabs-status-filter" value={activeTab} onChange={value => setActiveTab(value as StatusTab)} options={[{ value: "pending", label: "Waiting", testId: "tab-pending" }, { value: "approved", label: "Approved", testId: "tab-approved" }, { value: "all", label: "All", testId: "tab-all" }]} />
       </div>
 
       {viewState.issues.length ? <CrmDataState state="unavailable" message="This link has conflicting filters. Pick Waiting, Approved or All."/>
@@ -408,7 +402,7 @@ export default function ReviewQueue() {
       ) : items.length === 0 ? (
         <div className="rounded-lg border p-8 text-center text-sm">
           <p className="font-medium">{activeTab === "pending" ? "Nothing is waiting for review" : activeTab === "approved" ? "Nothing approved yet" : "No submissions yet"}</p>
-          <p className="mt-1 text-muted-foreground">RFI and quiz submissions from the website appear here.</p>
+          <p className="mt-1 text-muted-foreground">Information requests and quiz submissions from the website appear here.</p>
         </div>
       ) : (
         <div className="crm-dense-worklist rounded-lg border bg-card">
@@ -447,7 +441,7 @@ export default function ReviewQueue() {
                 {displayItem&&typeBadge(displayItem.sourceType)}
                 <SheetTitle className="font-semibold text-base" data-testid="text-panel-title">
                   {!displayItem?"Review item":displayItem.sourceType === "rfi"
-                    ? (getMetadata(displayItem).subject ?? "RFI")
+                    ? (getMetadata(displayItem).subject ?? "Information request")
                     : `Quiz lead: ${getContactName(getMetadata(displayItem))}`}
                 </SheetTitle>
               </div>
@@ -479,6 +473,7 @@ export default function ReviewQueue() {
                     </span>
                   </div>
                   <Progress
+                    label="Checks done"
                     value={totalCount > 0 ? (checkedCount / totalCount) * 100 : 0}
                     className="h-2 mb-4"
                     data-testid="progress-checklist"

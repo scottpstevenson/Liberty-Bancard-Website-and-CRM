@@ -178,9 +178,9 @@ export default function DeliverabilitySettings() {
   if (isError || !data) return <div className="p-4"><ReadProblem error={error} subject="The email safety settings" onRetry={() => void refetch()} testId="deliverability-settings-problem" /></div>;
 
   return (
-    <div className="mx-auto max-w-3xl flex-1 space-y-6 overflow-y-auto p-4 sm:p-6">
+    <div className="max-w-3xl space-y-4">
       <PageHeader
-        title="Deliverability settings"
+        title="Limits and test mode"
         subtitle="How many emails may go out, when email pauses itself, and who may be reached while testing."
       />
 
@@ -329,7 +329,7 @@ export default function DeliverabilitySettings() {
           </div>
 
           <InfoNote>
-            Checked every 30 minutes. Once you have found the cause, turn email back on from the Outreach readiness page.
+            Checked every 30 minutes. Once you have found the cause, turn email back on from the Status tab.
           </InfoNote>
         </CardContent>
       </Card>
@@ -447,7 +447,7 @@ export default function DeliverabilitySettings() {
         </CardHeader>
         <CardContent>
           <InfoNote>
-            You get a warning when replies fall 30% below the 7-day average, and a serious alert at 50%. Both show under Alerts in the SDR Hub.
+            You get a warning when replies fall 30% below the 7-day average, and a serious alert at 50%. Both show under Alerts on the Sales assistant page.
           </InfoNote>
         </CardContent>
       </Card>

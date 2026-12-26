@@ -25,7 +25,7 @@ export default function PartnerRecruitment(){
   finally{setBusy(false);}
  }
  return <section className="space-y-4 text-sm">
-  <header><PageTitle className="text-2xl font-semibold">Partner recruitment</PageTitle><p className="mt-1 text-muted-foreground">People and firms you are signing up to refer merchants.</p></header>
+  <header><PageTitle className="text-2xl font-semibold">Recruitment</PageTitle><p className="mt-1 text-muted-foreground">People and firms you are signing up to refer merchants.</p></header>
   <label className="block sm:hidden"><span className="mb-1 block font-medium">Stage</span><select className="block min-h-11 w-full rounded-md border bg-background px-3 text-base" value={stage} onChange={e=>{setStage(e.target.value);setPage(1)}} data-testid="select-recruitment-stage">{["",...recruitmentStages].map(s=><option key={s} value={s}>{(s||"All stages")+countOf(s)}</option>)}</select></label>
   <div className="hidden flex-wrap gap-2 sm:flex">{["",...recruitmentStages].map(s=><Button key={s} variant={stage===s?"default":"outline"} aria-pressed={stage===s} onClick={()=>{setStage(s);setPage(1)}}>{(s||"All stages")+countOf(s)}</Button>)}</div>
   {selection&&<p>Showing one recruitment record. <Link className="underline" href="/dashboard/partner-recruitment">Show all</Link></p>}<p role="status">{message}</p>

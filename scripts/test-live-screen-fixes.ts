@@ -78,14 +78,14 @@ const contact = read("client/src/pages/dashboard/ContactDetail.tsx");
 const overview = read("client/src/pages/dashboard/contact-detail-tabs/OverviewTab.tsx");
 ok(contact.includes('data-testid="contact-business-link"') && contact.includes("relationshipLabel"), "the header says when a business name is not linked");
 ok(contact.includes("openCompanyDialog(businessView.enteredName"), "an unlinked business can be linked in one step");
-ok(overview.indexOf("<NextSteps") < overview.indexOf("<LatestNotes"), "next steps come first on a contact");
+ok(overview.indexOf("<NextSteps ") > 0 && overview.indexOf("<NextSteps ") < overview.indexOf("{latest}</div>"), "next steps come first on a contact");
 
 // A follow-up lands in the owner's list, at a sensible time
 const { followUpAt } = await import("../client/src/pages/dashboard/contact-detail-tabs/NextStepsWidget");
 const friday = new Date("2026-12-26T02:30:00Z"); // Friday evening in the business zone, already Saturday in UTC
 eq([followUpAt(1, friday), followUpAt(3, friday), followUpAt(7, friday)], ["2026-12-28T09:00", "2026-12-28T09:00", "2027-01-01T09:00"], "quick dates use the business day and skip weekends");
 const scheduler = read("client/src/pages/dashboard/contact-detail-tabs/NextStepsWidget.tsx");
-ok(scheduler.includes("assignedTo: owner.trim()") && contact.includes("contact?.assignedTo,fields=>"), "a follow-up and a new task both go to the contact's owner");
+ok(scheduler.includes("assignedTo: owner.trim()") && contact.includes("taskDraft.assignedTo === null ? contact?.assignedTo : null,fields=>"), "a follow-up and a new task both go to the contact's owner");
 
 // Company page: a sale has a calendar day, a refusal stops the buttons, and nothing the server refuses is offered
 eq([calendarDay("2026-03-02T00:00:00.000Z"), calendarDay("2026-07-01"), calendarDay(new Date("2026-01-01T00:00:00Z")), calendarDay(null), calendarDay("soon")], ["Mar 2, 2026", "Jul 1, 2026", "Jan 1, 2026", "Not recorded", "Not recorded"], "an ownership date is the day that was entered, never the day before");
@@ -117,10 +117,12 @@ eq(overview.split('invalidateQueries({ queryKey: ["/api/contacts", contact.id] }
 const health = read("client/src/pages/dashboard/contact-detail-tabs/CommunicationHealthTab.tsx");
 ok(health.indexOf("Do not call, email or text them.") < health.indexOf("Manual review"), "a refusal comes before any advice on how to reach someone");
 
-for (const [file, needs] of [["mobile/MobileContactDetail", 3], ["mobile/MobilePipeline", 2], ["dashboard/SalesRepHome", 2]] as const) {
+for (const [file, needs] of [["mobile/MobileContactDetail", 3], ["mobile/MobilePipeline", 2]] as const) {
   const links = read(`client/src/pages/${file}.tsx`).match(/href=\{[^}]*(?:tel|sms|mailto):/g) ?? [];
   ok(links.length === needs && links.every(link => /\.(call|text|email)\.blocked \? undefined/.test(link)), `${file}: every call, text and email button checks the person's refusals first`);
 }
+const home = read("client/src/components/dashboard/WhatToDoNext.tsx");
+ok(/reach\.call \? "refused" : "call"/.test(home) && /main === "refused"[^}]*return <Button[^\n]*disabled/.test(home) && /if \(main === "call"[^\n]*\n[^\n]*tel:/.test(home) && home.match(/tel:/g)!.length === 1, "Home replaces the call button with the reason when a person refused calls");
 ok(/!contactReach\(contact\)\.call && \([\s\S]*tel:[\s\S]*!contactReach\(contact\)\.text && \([\s\S]*sms:/.test(read("client/src/pages/mobile/MobileContacts.tsx")), "the phone list drops the button a person refused");
 
 // Delete a contact or a deal: everyday words, and only the links that exist
@@ -130,7 +132,7 @@ ok(!/frozen|eligible ·|purge|cascade|local change|in Liberty|enrollments;|impac
 // Delete without a typed reason
 eq([writtenReason(NO_REASON), writtenReason("  "), writtenReason("Delete selected tasks to local Trash"), writtenReason(" Duplicate ")], [null, null, null, "Duplicate"], "a reason shows only when somebody wrote one");
 ok(NO_REASON.length >= 10, "the saved note satisfies the stored length rule");
-for (const file of ["WorkTrashPanel", "RecordChangeActions", "MasterTrashPanel", "DraftTrashPanel"]) {
+for (const file of ["WorkTrashPanel", "RecordChangeActions", "CombinedTrash", "DraftTrashPanel"]) {
   const source = read(`client/src/components/crm/${file}.tsx`);
   ok(!/<Textarea|<textarea|trash-reason|retention-reason/.test(source), `${file} asks for no typed reason`);
 }

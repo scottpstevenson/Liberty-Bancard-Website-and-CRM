@@ -1,71 +1,78 @@
-import {IntakeRecordDrawerProvider} from "@/components/intake/IntakeRecordActions";
-import {DepartmentQueues} from "@/components/intake/DepartmentQueues";
+import { lazy, Suspense, useEffect, useState } from "react";
+import { Link, useLocation, useSearch } from "wouter";
+import { ArrowLeft, Inbox } from "lucide-react";
+import { IntakeRecordDrawerProvider } from "@/components/intake/IntakeRecordActions";
 import { CoordinationReview } from "@/components/intake/CoordinationReview";
-import { IntakeTriage } from "@/components/intake/IntakeTriage";
-import { MerchantSubmittedReferrals } from "@/components/intake/MerchantSubmittedReferrals";
 import { IntakeAutomationStatus } from "@/components/intake/IntakeAutomationStatus";
-import type { IntakeKind } from "@/components/intake/IntakeRecordActions";
-import { useSearch } from "wouter";
-import { lazy, Suspense, useState } from "react";
-import { ChevronDown, Inbox, FileText, Building2, Users, Handshake, UserRoundPlus } from "lucide-react";
-import { useAuth } from "@/hooks/use-auth";
-import { useC4RetainedSelection } from "@/hooks/use-c4-retained-selection";
-import { CrmPage, CrmPageHeader, CrmDataState } from "@/components/crm/CrmPresentation";
+import { SubmissionList } from "@/components/intake/SubmissionList";
+import { CrmDataState, CrmPage, CrmPageHeader } from "@/components/crm/CrmPresentation";
+import { RowMenu } from "@/components/crm/RowMenu";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { PageHeadingLevel } from "@/components/ui/page-header";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
-import { intakeViews, intakeViewLabels } from "@/lib/crm-destination-state";
+import { useAuth } from "@/hooks/use-auth";
 
-const Forms = lazy(() => import("@/components/lead-ops/InboundOperationsPanel").then(m => ({default:m.InboundOperationsPanel})));
-const Merchants = lazy(() => import("./MerchantApplicationsList").then(m => ({default:m.MerchantApplicationsPanel})));
-const Applications = lazy(() => import("@/components/partner/PartnerApplicationsPanel").then(m => ({default:m.PartnerApplicationsPanel})));
-const Introductions = lazy(() => import("@/components/partner/PartnerIntroductionsReview").then(m => ({default:m.PartnerIntroductionsReview})));
-const Referrals = lazy(() => import("@/components/partner/MerchantReferralsPanel").then(m => ({default:m.MerchantReferralsPanel})));
-const icons = { forms: FileText, merchants: Building2, applications: Users, introductions: UserRoundPlus, referrals: Handshake };
+const WebsiteRequests = lazy(() => import("@/components/lead-ops/InboundOperationsPanel").then((m) => ({ default: m.InboundOperationsPanel })));
 
-/** Owner, deadline and email follow-up for one kind of submission. Closed until needed, or opened by a link to one of its views. */
-function FollowUp({ kinds }: { kinds: IntakeKind[] }) {
-  const linked = new URLSearchParams(useSearch()).has("intakeQueue");
-  const [open, setOpen] = useState(linked);
-  return (
-    <details className="group rounded-lg border bg-card" open={open} onToggle={(event) => setOpen(event.currentTarget.open)} data-testid="intake-follow-up">
-      <summary className="flex min-h-11 cursor-pointer items-center px-4 text-sm font-medium">Follow-up queue<ChevronDown className="ml-auto h-4 w-4 shrink-0 text-muted-foreground group-open:rotate-180" aria-hidden="true" /></summary>
-      {open && <div className="space-y-4 border-t p-4">{kinds.map((kind) => <IntakeTriage key={kind} kind={kind} />)}</div>}
-    </details>
-  );
-}
+/** Links that name one website request, a counted group or a request filter open the detailed request list, not the shared one. */
+const DETAIL_KEYS = ["ref", "formView", "intake", "formType", "formStatus", "formPage"];
+/** Older links open an application or introduction by its own parameter. They now open its review window. */
+const RECORD_KEYS = [["application", "applications"], ["introduction", "introductions"]] as const;
+
+type Tool = "linked" | "email";
+const TOOLS: Record<Tool, [string, string]> = {
+  linked: ["Submissions that may be linked", "Submissions that share a website, network or web host."],
+  email: ["Confirmation emails and follow-up", "What is sent automatically when a form comes in."],
+};
 
 export default function IntakeCenter() {
   const { user } = useAuth();
-  const selection = useC4RetainedSelection("/dashboard/intake", "tab", intakeViews, "forms");
-  if (user?.role !== "admin" && user?.role !== "manager") return <CrmDataState state="denied" message="The Intake Center is available to administrators and managers." />;
+  const search = useSearch();
+  const [, navigate] = useLocation();
+  const [tool, setTool] = useState<Tool | null>(null);
+  const params = new URLSearchParams(search);
+  const detailed = DETAIL_KEYS.some((key) => params.has(key));
+
+  useEffect(() => {
+    const next = new URLSearchParams(search);
+    // "Unassigned" used to be a queue of its own. It is an owner now.
+    if (next.get("intakeQueue") === "unassigned") {
+      next.delete("intakeQueue"); next.set("owner", "unassigned");
+      navigate(`/dashboard/intake?${next}`, { replace: true });
+      return;
+    }
+    for (const [key, kind] of RECORD_KEYS) {
+      const id = next.get(key);
+      if (!id) continue;
+      next.delete(key);
+      if (!next.has("reviewKind")) { next.set("reviewKind", kind); next.set("reviewId", id); }
+      navigate(`/dashboard/intake?${next}`, { replace: true });
+      return;
+    }
+  }, [search]);
+
+  if (user?.role !== "admin" && user?.role !== "manager") return <CrmDataState state="denied" message="Submissions are available to administrators and managers." />;
   return (
-    <IntakeRecordDrawerProvider><CrmPage className="space-y-3 min-w-0" data-testid="intake-center">
-      <CrmPageHeader title="Submissions" icon={<Inbox className="h-6 w-6" />} />
-      {selection.issues.map(issue => <p key={issue.key} role="status" className="text-sm text-destructive">{issue.reason}</p>)}
-      <Tabs value={selection.value} onValueChange={value => selection.setValue(value as typeof selection.value)}>
-        <div className="max-w-full overflow-x-auto rounded-xl border bg-muted/40 p-1" data-testid="intake-tab-strip">
-          <TabsList aria-label="Intake categories" className="inline-flex h-auto min-w-full justify-start gap-1 bg-transparent p-0">
-            {intakeViews.map(view => {
-              const Icon = icons[view];
-              return <TabsTrigger key={view} value={view} className="min-h-11! shrink-0 gap-2 rounded-lg px-4 text-sm data-[state=active]:bg-primary data-[state=active]:text-primary-foreground" data-testid={`intake-tab-${view}`}><Icon className="h-4 w-4 shrink-0" aria-hidden />{intakeViewLabels[view]}</TabsTrigger>;
-            })}
-          </TabsList>
-        </div>
-        <PageHeadingLevel level={2}>
-          {intakeViews.map(view => <TabsContent key={view} value={view} className="min-w-0 space-y-3" data-testid={`intake-panel-${view}`}>
-            <Suspense fallback={<div role="status" aria-label={`Loading ${intakeViewLabels[view]}`}><Skeleton className="h-40 w-full" /><span className="sr-only">Loading…</span></div>}>
-              {selection.value === view && (view === "forms" ? <Forms basePath="/dashboard/intake" /> : view === "merchants" ? <Merchants basePath="/dashboard/intake" /> : view === "applications" ? <Applications /> : view === "introductions" ? <Introductions /> : <><Referrals /><MerchantSubmittedReferrals /></>)}
-            </Suspense>
-            {selection.value === view && view !== "forms" && <FollowUp kinds={view === "referrals" ? ["referrals", "merchant_referrals"] : [view]} />}
-          </TabsContent>)}
-        </PageHeadingLevel>
-      </Tabs>
-      <section className="space-y-3 pt-2" aria-label="Queues and settings">
-        <DepartmentQueues/>
-        <IntakeAutomationStatus />
-        <CoordinationReview />
-      </section>
+    <IntakeRecordDrawerProvider><CrmPage className="min-w-0 space-y-3" data-testid="intake-center">
+      <CrmPageHeader title="Submissions" icon={<Inbox className="h-6 w-6" />} secondaryActions={
+        <RowMenu label="More submission tools" text="More" testId="button-submission-tools">
+          <DropdownMenuItem onSelect={() => navigate("/dashboard/intake?tab=forms&formView=new")}>Approve or reject leads in bulk</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => navigate("/dashboard/intake?tab=forms&formView=operational")}>Website request details</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => setTool("linked")}>{TOOLS.linked[0]}</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => setTool("email")}>{TOOLS.email[0]}</DropdownMenuItem>
+        </RowMenu>
+      } />
+      {detailed ? <PageHeadingLevel level={2}>
+        <Link href="/dashboard/intake" className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-primary underline-offset-4 hover:underline" data-testid="link-all-submissions"><ArrowLeft className="h-4 w-4" aria-hidden="true" />All submissions</Link>
+        <Suspense fallback={<Skeleton className="h-40 w-full" />}><WebsiteRequests basePath="/dashboard/intake" /></Suspense>
+      </PageHeadingLevel> : <SubmissionList />}
+      <Sheet open={!!tool} onOpenChange={(open) => { if (!open) setTool(null); }}>
+        <SheetContent className="w-full overflow-y-auto sm:max-w-2xl">
+          <SheetHeader><SheetTitle>{tool && TOOLS[tool][0]}</SheetTitle><SheetDescription>{tool && TOOLS[tool][1]}</SheetDescription></SheetHeader>
+          <div className="mt-4">{tool === "linked" ? <CoordinationReview defaultOpen /> : tool === "email" ? <IntakeAutomationStatus defaultOpen /> : null}</div>
+        </SheetContent>
+      </Sheet>
     </CrmPage></IntakeRecordDrawerProvider>
   );
 }

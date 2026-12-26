@@ -31,7 +31,7 @@ try {
   browser = await privateStage3Browser(h.base, "", h.originalFetch, directory, { realInput: true });
   await browser.navigate("/login"); await browser.waitFor(/Sign In/);
   await browser.set('[data-testid="input-email"]', h.email("admin")); await browser.set('[data-testid="input-password"]', h.password);
-  await browser.click('[data-testid="button-login"]'); await browser.waitFor(/Dashboard|Today|My day/);
+  await browser.click('[data-testid="button-login"]'); await browser.waitFor(/Good (morning|afternoon|evening)|Dashboard|My day/);
   await browser.evaluate("localStorage.setItem('liberty_setup_notice_hidden','true');localStorage.setItem('libertycrm_tour_completed','true');localStorage.setItem('prefer_desktop','true')");
   const landmarks = async () => JSON.parse(await browser!.evaluate(`JSON.stringify({main:document.querySelectorAll('main').length,h1:document.querySelectorAll('h1').length,enrichment:!!document.querySelector('[data-testid="canonical-enrichment"]')})`) as string);
 
@@ -53,10 +53,9 @@ try {
     await until(`!!document.querySelector('[data-crm-state="unavailable"]') || /could not be loaded/i.test(document.body.innerText)`, `${route} unavailable state`);
     const body = await browser.evaluate("document.body.innerText") as string;
     assert.ok(/could not be loaded/i.test(body) && /Try Again|Retry/i.test(body), `${route} shows the failure with Retry`);
-    assert.ok(!/No partners in the program yet|No partners found/.test(body), `${route} does not claim the program is empty`);
-    const metrics = await browser.evaluate(`[...document.querySelectorAll('[data-testid^="kpi-"] p.text-xl')].map(e=>e.textContent.trim())`) as string[];
-    assert.ok(metrics.length >= 3 && metrics.every(m => m === "Could not be loaded"), `${route} metrics say they could not be loaded, not zero: ${metrics}`);
-    checks.push(`${route}: failed read shows unavailable + Retry, metrics Unavailable, no empty-program claim`);
+    assert.ok(!/No partners yet|No partners match/.test(body), `${route} does not claim the program is empty`);
+    assert.equal(await browser.evaluate(`document.querySelectorAll('[data-testid^="kpi-"]').length`), 0, `${route} shows no counts when the list could not be read`);
+    checks.push(`${route}: a failed read opens the partner list with the failure and Try again, no counts and no empty-program claim`);
     await browser.screenshot(route.split("/").pop()!);
   }
   await writeFile(`${directory}/receipt.json`, JSON.stringify({ status: "passed", candidate: identity, checks, scope: "1280px desktop, admin session, isolated fixture; denied (403) and real-success partner states are covered by contract/unit checks only" }, null, 2));

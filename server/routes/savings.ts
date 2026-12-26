@@ -10,6 +10,7 @@ import { eq, sql } from "drizzle-orm";
 import { sendSmtpEmail, isSmtpConfigured } from "../services/smtp-email";
 import { getEmailSignatureHtml } from "../services/email-signatures";
 import { serverError } from "../utils/server-error";
+import { markProposalSent } from "../services/deal-stage-service";
 
 function getBaseUrl(req: any): string {
   const replitDomain = process.env.REPLIT_DOMAINS?.split(",")[0]?.trim();
@@ -253,6 +254,10 @@ export function registerSavingsRoutes(app: Express) {
             deliveryMethod,
           },
         });
+
+        // The email has left, so a stage problem is reported in the log and never as a failed send.
+        await markProposalSent(dealId, "savings_share_link_emailed").catch((err: Error) =>
+          console.error(`[savings] Deal ${dealId} was not moved to Proposal Sent:`, err.message));
 
         console.log(`[savings] Share link emailed to ${contact.email} for deal ${dealId} via ${deliveryMethod}`);
         res.json({ success: true, email: contact.email, shareUrl, deliveryMethod });

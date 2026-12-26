@@ -1,5 +1,6 @@
 import { formatMoney } from "./crm-format";
 import { submittedIntakeAnswers } from "./intake-safe-summary";
+import { readMetaLeadNote } from "./meta-lead-note";
 
 type ContactFacts = { firstName?: string | null; lastName?: string | null; companyName?: string | null; phone?: string | null; email?: string | null; monthlyVolume?: string | null };
 export interface SubmittedRequestIdentity {
@@ -13,7 +14,7 @@ const address = (value: string | null | undefined) => (/@no-email\.libertybancar
 export function submittedRequestIdentity(input: { attributionRefs: unknown; submittedEmail: string | null; contact?: ContactFacts | null }): SubmittedRequestIdentity {
   const answers = new Map(submittedIntakeAnswers(input.attributionRefs).map((answer) => [answer.label, answer.value]));
   const contact = input.contact ?? {};
-  const volume = answers.get("Stated monthly volume (estimate)") ?? text(contact.monthlyVolume);
+  const volume = answers.get("Stated monthly volume (estimate)") ?? readMetaLeadNote(input.attributionRefs)?.volume ?? text(contact.monthlyVolume);
   return {
     contactName: answers.get("Requester") ?? text([contact.firstName, contact.lastName].filter(Boolean).join(" ")),
     businessName: answers.get("Business") ?? text(contact.companyName),

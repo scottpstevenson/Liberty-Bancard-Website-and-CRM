@@ -2,7 +2,7 @@ import {conversationFilterParams,nativeFilterParams,type ConversationFilter} fro
 import { z } from 'zod';
 export type QueueMailbox='crm'|'gmail'|'sales';
 export interface QueueRow {key:string;nativeId:string;mailbox:QueueMailbox;channel:string;subject:string;
-  sender:string;company:string|null;receivedAt:string|null;unread:boolean|null;href:string;preview:string;deal:{id:number;name:string}|null;lastReply:{at:string;direction:string}|null;visibility:'Team'|'Restricted';}
+  sender:string;company:string|null;receivedAt:string|null;unread:boolean|null;href:string;preview:string;deal:{id:number;name:string}|null;lastReply:{at:string;direction:string}|null;visibility:'Team'|'Restricted';/** The contact a CRM message belongs to. */contactId?:number|null;}
 /** One source as last read. "loading" means older messages are still being copied, so a short or empty list is not the whole story. */
 export interface QueueSource {source:string;state:'ok'|'loading'|'unavailable'|'not_connected';percent:number|null;lastSyncAt:string|null;newestMessageAt:string|null;}
 export interface QueuePage {items:QueueRow[];next:string|null;complete:boolean;failures:string[];lastSyncAt:string|null;sources:QueueSource[];}
@@ -14,7 +14,7 @@ export function readSource(raw:z.infer<typeof sourceState>):QueueSource{
 }
 const reply=z.object({at:z.string(),direction:z.string()});
 const deal=z.object({id:z.number(),name:z.string()});
-const crmRow=z.object({id:z.string().min(1),channel:z.string(),contactName:z.string(),companyName:z.string().optional(),
+const crmRow=z.object({id:z.string().min(1),contactId:z.number().nullable().optional(),channel:z.string(),contactName:z.string(),companyName:z.string().optional(),
   receivedAt:z.string(),isRead:z.boolean().nullable(),subject:z.string().optional(),preview:z.string().optional(),deal:deal.nullable().optional(),lastReply:reply.nullable().optional(),visibility:z.enum(['Team','Restricted']).optional()});
 const nativeRow=z.object({id:z.string().min(1),from:z.string().nullable(),fromName:z.string().nullable().optional(),subject:z.string(),receivedAt:z.string().nullable(),
   unread:z.boolean(),snippet:z.string().optional(),context:z.object({company:z.string().nullable().optional(),dealId:z.number().nullable().optional(),lastReplyAt:z.string().nullable().optional(),lastReplyDirection:z.string().nullable().optional()}).nullable().optional()});
@@ -23,7 +23,7 @@ export function decodeQueuePage(mailbox:QueueMailbox,body:unknown):QueuePage{
     const page=z.object({items:z.array(crmRow),nextCursor:z.string().nullable(),complete:z.boolean(),
       sourceStatus:z.array(sourceState)}).parse(body);
     const sources=page.sourceStatus.map(readSource);
-    return {items:page.items.map(row=>({key:JSON.stringify([mailbox,row.id]),nativeId:row.id,mailbox,channel:row.channel,
+    return {items:page.items.map(row=>({key:JSON.stringify([mailbox,row.id]),nativeId:row.id,mailbox,contactId:row.contactId??null,channel:row.channel,
       subject:row.subject??'',sender:row.contactName,company:row.companyName??null,receivedAt:row.receivedAt,
       unread:row.isRead===null?null:!row.isRead,preview:row.preview??'',deal:row.deal??null,lastReply:row.lastReply??null,visibility:row.visibility??'Team',
       href:'/dashboard/comms-hub?'+new URLSearchParams({thread:row.id,channel:'all',filter:'all'})})),

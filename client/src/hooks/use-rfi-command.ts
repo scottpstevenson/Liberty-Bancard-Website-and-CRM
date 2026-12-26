@@ -10,7 +10,7 @@ type Intent={key:string;url:string;method:"POST"|"PUT";fields:Record<string,unkn
 function useFrozenWorkCommand(kind:"rfi"|"ticket",scope:string){
   const commands=useWorkCommands(kind),actor=useCrmActorIdentity();
   const context=JSON.stringify([actor,kind,scope]);
-  const label=kind==="rfi"?"RFI":"Ticket",collection=kind==="rfi"?"rfis":"tickets";
+  const label=kind==="rfi"?"Information request":"Ticket",collection=kind==="rfi"?"rfis":"tickets";
   const currentActor=useRef(context);currentActor.current=context;
   const intents=useRef(new Map<string,Intent>());
   const [uncertain,setUncertain]=useState<string[]>([]);

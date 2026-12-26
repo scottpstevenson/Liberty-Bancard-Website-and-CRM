@@ -28,6 +28,7 @@ import {
 } from "@shared/schema";
 import { eq, and, gte, desc, sql, inArray } from "drizzle-orm";
 import { createPreferenceAwareNotification } from "./digest-service";
+import { countedResidual } from "./statement-overlap";
 import { classifyTier } from "./churn-score";
 import { decideCr06SequenceLifecycle } from "./cr06-promotional-lifecycle-decision";
 
@@ -273,7 +274,7 @@ export async function runAttritionAnalysis(): Promise<AttritionMonitorResult> {
         transactions: merchantResiduals.transactions,
       })
       .from(merchantResiduals)
-      .where(and(eq(merchantResiduals.month, curMonth), sql`${merchantResiduals.contactId} IS NOT NULL`)),
+      .where(and(eq(merchantResiduals.month, curMonth), sql`${merchantResiduals.contactId} IS NOT NULL`, countedResidual)),
 
       db.select({
         contactId:    merchantResiduals.contactId,
@@ -281,7 +282,7 @@ export async function runAttritionAnalysis(): Promise<AttritionMonitorResult> {
         transactions: merchantResiduals.transactions,
       })
       .from(merchantResiduals)
-      .where(and(eq(merchantResiduals.month, prevMonth), sql`${merchantResiduals.contactId} IS NOT NULL`)),
+      .where(and(eq(merchantResiduals.month, prevMonth), sql`${merchantResiduals.contactId} IS NOT NULL`, countedResidual)),
     ]);
 
     // Build a map: contactId → prior volume

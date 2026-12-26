@@ -17,8 +17,8 @@ export async function c4InventoryCases(){
     if(c.kind==="historical-panel"&&n>=218&&n<=220)c.url+=`?underwritingView=${["queue","approved","config"][n-218]}`;
     if(c.kind==="historical-panel"&&n>=130&&n<=132)c.click=`[data-testid="tab-${["campaigns","ab-testing","messages"][n-130]}"]`;
     if(c.kind==="historical-panel"&&n>=195&&n<=200)c.click=`[data-testid="tab-metric-${metrics[n-195]}"]`;
-    if(c.kind==="historical-panel"&&n>=221&&n<=226)c.click=`[role="tab"][data-testid="tab-status-${["all","submitted","under_review","approved","declined","draft"][n-221]}"]`;
-    if(c.kind==="historical-panel"&&n>=227&&n<=232)c.click=`[role="tab"][data-testid="tab-boarding-${["all","submitted","under_review","more_info_needed","approved","declined"][n-227]}"]`;
+    if(c.kind==="historical-panel"&&n>=221&&n<=226)c.click=`button[data-testid="tab-status-${["all","submitted","under_review","approved","declined","draft"][n-221]}"]`;
+    if(c.kind==="historical-panel"&&n>=227&&n<=232)c.click=`button[data-testid="tab-boarding-${["all","submitted","under_review","more_info_needed","approved","declined"][n-227]}"]`;
     if(c.kind==="historical-panel"&&n>=252&&n<=255)c.click=`[role="tab"][data-testid="tab-${["pending","approved","rejected","all"][n-252]}"]`;
     if(c.kind==="historical-panel"&&n>=256&&n<=258)c.click=`[role="tab"][data-testid="tab-${["pending","approved","all"][n-256]}"]`;
   }

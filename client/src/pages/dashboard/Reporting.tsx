@@ -241,6 +241,7 @@ export default function Reporting() {
                     <Link href={buildPipelineStageHref(stage)} className="inline-flex min-h-11 min-w-11 items-center justify-end text-sm font-medium underline underline-offset-2" aria-label={`Open ${count} deals in ${stage}`} data-testid={`link-stage-${stage.toLowerCase().replace(/\s+/g, "-")}`}>{count}</Link>
                   </div>
                   <Progress
+                    label={`${stage}, ${count}`}
                     value={(count / stageMax) * 100}
                     className="h-2"
                     data-testid={`progress-stage-${stage.toLowerCase().replace(/\s+/g, "-")}`}
@@ -309,6 +310,7 @@ export default function Reporting() {
                       <span className="text-sm font-medium text-muted-foreground">{count}</span>
                     </div>
                     <Progress
+                      label={`${sentence(category)}, ${count}`}
                       value={(count / categoryMax) * 100}
                       className="h-2"
                     />

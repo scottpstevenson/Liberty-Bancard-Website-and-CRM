@@ -1,4 +1,5 @@
 import multer from "multer";
+import { MAX_UPLOAD_MB } from "@shared/merchant-upload";
 import os from "os";
 import path from "path";
 import { storage } from "../storage";
@@ -64,7 +65,7 @@ function mimeFilter(_req: any, file: Express.Multer.File, cb: multer.FileFilterC
 
 export const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 10 * 1024 * 1024 },
+  limits: { fileSize: MAX_UPLOAD_MB * 1024 * 1024 },
   fileFilter: mimeFilter,
 });
 /** MIME types accepted by large-file upload endpoints (CSV imports + Sunbiz ZIP). */

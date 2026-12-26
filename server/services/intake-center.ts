@@ -48,23 +48,20 @@ function staffAlertKind(kind: IntakeKind, source: IntakeSource) {
 
 /** A bounded triage view with the same role and source boundaries as the record drawer. */
 import {STAFF_ALERT_TARGET_SECONDS} from "@shared/staff-alert";
+import {kindsOfType,submissionTypes,type SubmissionPage,type SubmissionRow,type SubmissionType,type SubmissionView} from "@shared/submissions";
+import {requestSourceLabel} from "@shared/new-requests";
+import {submittedRequestIdentity} from "@shared/submitted-request";
 import {staffTestSql} from "@shared/staff-test-label";
 import {formDepartmentSql,type Department} from "@shared/intake-departments";
-export async function listRecentIntakeTriage(kind: IntakeKind, includePrivacy: boolean, view: IntakeTriageView = "recent",department?:Department,offset=0) {
- const filter = kind === "forms"
-  ? "WHERE NOT EXISTS (SELECT 1 FROM crm_intake_accountability removed WHERE removed.source_kind='forms' AND removed.source_id=source.id AND removed.trashed_at IS NOT NULL) AND source_class <> 'partner_application_request' AND ($3::boolean OR source_class <> 'privacy_request')"
-  : kind === "merchants" ? "WHERE submitted" : "";
- const viewParam = kind === "forms" ? "$4" : "$3";
- const departmentFilter=kind==="forms"&&department?` AND (${formDepartmentSql})=$5`:"";
- const offsetParam=kind==="forms"?department?"$6":"$5":"$4";
- const { rows } = await pool.query(`
-  WITH source_rows AS (
-   SELECT id, name, status, received_at, request_id, contact_id FROM (${definitions[kind]}) source
-   ${filter}${departmentFilter}
-  ), triage AS (
-  SELECT r.id, r.name, r.status, r.received_at,contact.archived_at IS NOT NULL AS archived_contact,
+const alertKindSql = `CASE r.kind ${intakeKinds.map(kind => `WHEN '${kind}' THEN '${staffAlertKinds[kind]}'`).join(" ")} END`;
+/** Owner, deadline, email and test facts for `source_rows(kind,id,name,status,received_at,request_id,contact_id)`. Shared by the per-kind queues and the one list. */
+const TRIAGE_CTES = `triage AS (
+  SELECT r.kind, r.id, r.name, r.status, r.received_at,contact.archived_at IS NOT NULL AS archived_contact,
+    COALESCE(request.contact_id,r.contact_id) AS linked_contact_id,contact.record_class AS contact_class,
+    request.source_class AS request_class,request.source_category AS request_category,request.lifecycle_state AS request_state,request.id AS inbound_id,
     CASE WHEN review.id IS NOT NULL THEN reviewer.email
-         ELSE COALESCE(t.canonical_assignee, t.assigned_to, request.assigned_to) END AS owner,
+         ELSE COALESCE(t.canonical_assignee, t.assigned_to, request.assigned_to,
+           CASE WHEN request.source_class='sales_request' THEN nullif(btrim(contact.assigned_to),'') END) END AS owner,
     CASE WHEN review.id IS NOT NULL THEN review.metadata->>'reviewDueAt'
          ELSE COALESCE(request.sla_due_at, t.due_date AT TIME ZONE 'UTC')::text END AS due_at,
     CASE WHEN review.metadata->>'reviewDueAt' IS NOT NULL THEN
@@ -81,10 +78,10 @@ export async function listRecentIntakeTriage(kind: IntakeKind, includePrivacy: b
       OR EXISTS(SELECT 1 FROM tasks direct WHERE direct.id=op.task_id AND direct.source='staff_test')
       OR EXISTS(SELECT 1 FROM inbound_request_work_links x JOIN tasks linked ON linked.id=x.task_id
         WHERE x.request_id=request.id AND linked.source='staff_test')
-      OR EXISTS(SELECT 1 FROM staff_test_records stm WHERE stm.source_kind=$1 AND stm.source_id=r.id)) AS is_test
+      OR EXISTS(SELECT 1 FROM staff_test_records stm WHERE stm.source_kind=r.kind AND stm.source_id=r.id)) AS is_test
   FROM source_rows r
-  LEFT JOIN intake_operations op ON op.source_kind=$1 AND op.source_id=r.id
-  LEFT JOIN crm_intake_accountability acc ON acc.source_kind=$1 AND acc.source_id=r.id
+  LEFT JOIN intake_operations op ON op.source_kind=r.kind AND op.source_id=r.id
+  LEFT JOIN crm_intake_accountability acc ON acc.source_kind=r.kind AND acc.source_id=r.id
   LEFT JOIN inbound_requests request ON request.id=COALESCE(r.request_id::uuid,op.request_id)
   LEFT JOIN contacts contact ON contact.id=COALESCE(request.contact_id,r.contact_id)
   LEFT JOIN inbound_request_work_links w ON w.request_id=request.id AND w.work_type='task'
@@ -100,8 +97,8 @@ export async function listRecentIntakeTriage(kind: IntakeKind, includePrivacy: b
    SELECT state FROM inbound_acknowledgements WHERE request_id=request.id
    ORDER BY updated_at DESC, id DESC LIMIT 1
   ) ack ON true
-  LEFT JOIN team_intake_alerts a ON a.event_key=(CASE WHEN $1='forms' AND request.source_type='appointment_booked'
-    THEN 'ghl_booking' ELSE $2 END) || ':' || r.id
+  LEFT JOIN team_intake_alerts a ON a.event_key=(CASE WHEN r.kind='forms' AND request.source_type='appointment_booked'
+    THEN 'ghl_booking' ELSE ${alertKindSql} END) || ':' || r.id
   ), queue AS (
     SELECT *,
       (response_due_at < now() AND responded_at IS NULL AND paused_at IS NULL AND closed_at IS NULL AND trashed_at IS NULL) AS response_overdue,
@@ -110,15 +107,90 @@ export async function listRecentIntakeTriage(kind: IntakeKind, includePrivacy: b
       (deadline_open AND (due_at::timestamptz AT TIME ZONE 'America/New_York')::date=(now() AT TIME ZONE 'America/New_York')::date AND due_at::timestamptz>=now()) AS due_today,
       (receipt_state IN ('failed','uncertain') OR staff_alert_state IN ('failed','uncertain') OR coalesce(staff_alert_waiting,false)) AS delivery
     FROM triage
-  )
+  )`;
+export async function listRecentIntakeTriage(kind: IntakeKind, includePrivacy: boolean, view: IntakeTriageView = "recent",department?:Department,offset=0) {
+ const filter = kind === "forms"
+  ? "WHERE NOT EXISTS (SELECT 1 FROM crm_intake_accountability removed WHERE removed.source_kind='forms' AND removed.source_id=source.id AND removed.trashed_at IS NOT NULL) AND source_class <> 'partner_application_request' AND ($2::boolean OR source_class <> 'privacy_request')"
+  : kind === "merchants" ? "WHERE submitted" : "";
+ const viewParam = kind === "forms" ? "$3" : "$2";
+ const departmentFilter=kind==="forms"&&department?` AND (${formDepartmentSql})=$4`:"";
+ const offsetParam=kind==="forms"?department?"$5":"$4":"$3";
+ const { rows } = await pool.query(`
+  WITH source_rows AS (
+   SELECT $1::text AS kind, id, name, status, received_at, request_id, contact_id FROM (${definitions[kind]}) source
+   ${filter}${departmentFilter}
+  ), ${TRIAGE_CTES}
   SELECT *,count(*) OVER()::int AS queue_total FROM queue WHERE (${viewParam}='tests' AND is_test) OR (NOT archived_contact AND NOT is_test AND CASE ${viewParam}
       WHEN 'recent' THEN true WHEN 'attention' THEN unassigned OR overdue OR response_overdue OR due_today OR delivery OR (deadline_open AND urgent)
       WHEN 'unassigned' THEN unassigned WHEN 'overdue' THEN overdue WHEN 'response_overdue' THEN response_overdue WHEN 'due_today' THEN due_today
       WHEN 'delivery' THEN delivery ELSE false END)
   ORDER BY CASE WHEN ${viewParam}<>'recent' AND (overdue OR response_overdue) THEN 0 WHEN ${viewParam}<>'recent' AND delivery THEN 1 ELSE 2 END,
     received_at DESC NULLS LAST,id DESC LIMIT 24 OFFSET ${offsetParam}
- `, [kind, staffAlertKinds[kind], ...(kind === "forms" ? [includePrivacy] : []), view,...(departmentFilter?[department]:[]),offset]);
+ `, [kind, ...(kind === "forms" ? [includePrivacy] : []), view,...(departmentFilter?[department]:[]),offset]);
  return rows;
+}
+
+const SUBMISSION_PAGE = 25;
+/** Still waiting on us. A website lead waits until its contact and deal are approved; other requests wait until their review is finished. */
+const IS_NEW = `(closed_at IS NULL AND trashed_at IS NULL AND CASE kind
+  WHEN 'forms' THEN request_state NOT IN ('cancelled','completed') AND (
+    CASE WHEN request_class='sales_request' AND request_category IN ('website_form','partner_referral') AND inbound_id IS NOT NULL AND contact_class IN ('unknown','production')
+      THEN contact_class='unknown' OR EXISTS (SELECT 1 FROM deals d WHERE d.inbound_request_id=inbound_id AND d.contact_id=linked_contact_id AND d.archived_at IS NULL AND d.record_class='unknown')
+      ELSE deadline_open OR unassigned OR status IN ('review_required','failed') END)
+  WHEN 'merchants' THEN status IN ('submitted','under_review')
+  WHEN 'applications' THEN status IN ('pending_review','needs_info')
+  WHEN 'introductions' THEN status IN ('pending_review','duplicate_review','competing_referrer')
+  ELSE coalesce(status,'pending') IN ('pending','submitted') END)`;
+const VIEW_SQL: Record<SubmissionView, string> = {
+ new: "is_new", attention: "(unassigned OR overdue OR response_overdue OR due_today OR delivery OR (deadline_open AND urgent))",
+ overdue: "overdue", due_today: "due_today", response_overdue: "response_overdue", delivery: "delivery", recent: "true", tests: "true",
+};
+/** What the submission is about, when the name on it is the person who sent it rather than the business. */
+const ABOUT: Partial<Record<IntakeKind, string>> = {
+ introductions: "SELECT id::text,business_name AS about FROM partner_introductions WHERE id::text=ANY($1)",
+ referrals: "SELECT id::text,coalesce(nullif(referred_company,''),referred_name) AS about FROM referrals WHERE id::text=ANY($1)",
+ merchant_referrals: "SELECT id::text,coalesce(nullif(referred_company,''),referred_name) AS about FROM merchant_referrals WHERE id::text=ANY($1)",
+};
+/** Every kind of submission in one list. The same privacy, Trash, archive and staff-test rules as the per-kind queues. */
+export async function listSubmissions(input: { type: SubmissionType; view: SubmissionView; owner?: string; q?: string; page: number; includePrivacy: boolean }): Promise<SubmissionPage> {
+ const sources = intakeKinds.map(kind => `SELECT '${kind}'::text AS kind, id, name, status, received_at, request_id, contact_id FROM (${definitions[kind]}) source ${
+  kind === "forms" ? "WHERE NOT EXISTS (SELECT 1 FROM crm_intake_accountability removed WHERE removed.source_kind='forms' AND removed.source_id=source.id AND removed.trashed_at IS NOT NULL) AND source_class <> 'partner_application_request' AND ($1::boolean OR source_class <> 'privacy_request')"
+  : kind === "merchants" ? "WHERE submitted" : ""}`).join(" UNION ALL ");
+ const { rows: [out] } = await pool.query(`
+  WITH source_rows AS (${sources}), ${TRIAGE_CTES}, judged AS (SELECT *, ${IS_NEW} AS is_new FROM queue),
+  seen AS (SELECT * FROM judged WHERE ${input.view === "tests" ? "is_test" : "NOT archived_contact AND NOT is_test"} AND ${VIEW_SQL[input.view]}
+    AND ($2='' OR strpos(lower(coalesce(name,'')),lower($2))>0 OR replace(id,'-','') LIKE lower($2)||'%')),
+  owned AS (SELECT * FROM seen WHERE $3='' OR ($3='unassigned' AND nullif(btrim(owner),'') IS NULL) OR lower(owner)=lower($3)),
+  listed AS (SELECT * FROM owned WHERE kind=ANY($4))
+  SELECT (SELECT count(*)::int FROM listed) AS total,
+   (SELECT coalesce(json_object_agg(kind,n),'{}') FROM (SELECT kind,count(*)::int n FROM owned GROUP BY kind) c) AS counts,
+   (SELECT coalesce(json_agg(owner ORDER BY owner),'[]') FROM (SELECT DISTINCT lower(btrim(owner)) AS owner FROM seen WHERE nullif(btrim(owner),'') IS NOT NULL) o) AS owners,
+   (SELECT coalesce(json_agg(p),'[]') FROM (SELECT id,kind,name,status,received_at,owner,due_at,overdue,response_overdue,delivery AS email_problem,task_id,linked_contact_id AS contact_id,is_new
+     FROM listed ORDER BY (overdue OR response_overdue) DESC, received_at DESC NULLS LAST, kind, id LIMIT ${SUBMISSION_PAGE} OFFSET $5) p) AS rows
+ `, [input.includePrivacy, input.q ?? "", input.owner ?? "", kindsOfType(input.type), (input.page - 1) * SUBMISSION_PAGE]);
+ const rows = out.rows as SubmissionRow[];
+ const about = new Map<string, string>();
+ for (const kind of Object.keys(ABOUT) as IntakeKind[]) {
+  const ids = rows.filter(row => row.kind === kind).map(row => row.id);
+  if (ids.length) for (const row of (await pool.query(ABOUT[kind]!, [ids])).rows) about.set(`${kind}:${row.id}`, row.about);
+ }
+ const forms = rows.filter(row => row.kind === "forms").map(row => row.id);
+ /** What a sales lead told us, and whether only its deal still waits: the same facts as the approval list. */
+ const leads = new Map<string, Pick<SubmissionRow, "stated_volume" | "deal_waiting">>();
+ if (forms.length) for (const row of (await pool.query(`SELECT r.id::text,r.source_type,r.source_class,r.attribution_refs,r.submitted_email,c.monthly_volume,
+   c.record_class='production' AND EXISTS(SELECT 1 FROM deals d WHERE d.inbound_request_id=r.id AND d.contact_id=c.id AND d.archived_at IS NULL AND d.record_class='unknown') AS deal_waiting
+   FROM inbound_requests r LEFT JOIN contacts c ON c.id=r.contact_id WHERE r.id::text=ANY($1)`, [forms])).rows) {
+  about.set(`forms:${row.id}`, requestSourceLabel(row.source_type, row.attribution_refs?.attribution?.utmSource));
+  if (row.source_class === "sales_request") leads.set(row.id, { deal_waiting: row.deal_waiting === true,
+   stated_volume: submittedRequestIdentity({ attributionRefs: row.attribution_refs, submittedEmail: row.submitted_email, contact: { monthlyVolume: row.monthly_volume } }).statedVolume });
+ }
+ const people = new Map<string, string>((await pool.query("SELECT lower(email) AS email,nullif(btrim(concat_ws(' ',first_name,last_name)),'') AS name FROM users WHERE lower(email)=ANY($1)",
+  [[...new Set([...out.owners, ...rows.map(row => row.owner?.trim().toLowerCase()).filter(Boolean)])]])).rows.map(row => [row.email, row.name ?? row.email]));
+ const nameOf = (email: string) => people.get(email.trim().toLowerCase()) ?? email;
+ const count = (type: SubmissionType) => kindsOfType(type).reduce((sum, kind) => sum + Number(out.counts[kind] ?? 0), 0);
+ return { rows: rows.map(row => ({ ...row, owner_name: row.owner ? nameOf(row.owner) : null, about: about.get(`${row.kind}:${row.id}`) ?? null,
+   stated_volume: null, deal_waiting: false, ...(row.kind === "forms" ? leads.get(row.id) : undefined) })), total: out.total, page: input.page, pageSize: SUBMISSION_PAGE,
+  owners: out.owners.map((email: string) => ({ email, name: nameOf(email) })), counts: Object.fromEntries(submissionTypes.map(type => [type, count(type)])) as SubmissionPage["counts"] };
 }
 
 export function intakeRecordHref(kind:IntakeKind,id:string) {

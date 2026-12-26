@@ -26,7 +26,11 @@ export function canTransition(from: string, to: string): boolean {
 /** Draft semantics: both `draft` and `in_progress` are unsubmitted drafts. */
 export const DRAFT_STATUSES: readonly string[] = ["draft", "in_progress"];
 
+/** Submitted applications that still need Liberty's decision in Underwriting. */
+export const WAITING_STATUSES: readonly string[] = ["submitted", "under_review"];
+
 /** Maps a list filter value to the concrete statuses it covers. */
 export function statusesForFilter(filter: string): string[] {
+  if (filter === "waiting") return [...WAITING_STATUSES];
   return filter === "draft" ? [...DRAFT_STATUSES] : [filter];
 }

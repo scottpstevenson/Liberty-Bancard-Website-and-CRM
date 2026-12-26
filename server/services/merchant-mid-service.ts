@@ -180,6 +180,8 @@ export async function assignMerchantMidToCanonical(input: {
   status?: string;
   actorId?: string | null;
   actorEmail?: string | null;
+  /** Never replace an account number the deal already shows, registered or not. */
+  keepAlias?: boolean;
   /** Run inside the caller's transaction (S5-18) so MID, deal state and audit commit together. */
   tx?: any;
 }): Promise<{ midRow: MerchantMid; previousMidMasked: string | null; isPrimary: boolean; created: boolean }> {
@@ -205,7 +207,9 @@ export async function assignMerchantMidToCanonical(input: {
     if (found) {
       const foundDealId = found.deal_id ?? found.dealId ?? null;
       const foundContactId = found.contact_id ?? found.contactId;
-      const adoptable = foundDealId === null && input.contactId !== null && foundContactId === input.contactId;
+      // A statement can only guess the deal, so its registration moves to the deal the processor reports for the same merchant.
+      const guessed = (found.processor_name ?? found.processorName) === STATEMENT_MID_PROCESSOR;
+      const adoptable = (foundDealId === null || guessed) && input.contactId !== null && foundContactId === input.contactId;
       if (foundDealId !== input.dealId && !adoptable) {
         throw new MerchantMidTransitionError("MID_ALREADY_ASSIGNED", "That MID is already attached to a different deal");
       }
@@ -251,8 +255,8 @@ export async function assignMerchantMidToCanonical(input: {
     // Primary / alias: only a live MID may be the alias, and an existing live alias is not displaced.
     let isPrimary = deal?.mid === trimmedMid;
     if (!isPrimary && midRow.status !== "closed") {
-      let aliasLive = false;
-      if (deal?.mid) {
+      let aliasLive = !!input.keepAlias && !!deal?.mid?.trim();
+      if (deal?.mid && !aliasLive) {
         const [aliasRow] = await tx.select({ status: merchantMids.status }).from(merchantMids)
           .where(and(eq(merchantMids.mid, deal.mid), eq(merchantMids.dealId, input.dealId))).limit(1);
         aliasLive = !!aliasRow && aliasRow.status !== "closed";
@@ -285,6 +289,34 @@ export async function assignMerchantMidToCanonical(input: {
     return { midRow, previousMidMasked, isPrimary, created };
   };
   return input.tx ? run(input.tx) : db.transaction(run);
+}
+
+/** Statement files do not say which processor issued an account, so none is claimed. */
+export const STATEMENT_MID_PROCESSOR = "Not recorded";
+
+/**
+ * Makes sure a confirmed statement line has a registered merchant account. Revenue reads statement lines through the
+ * registry, so a line whose account number is not registered would be missing from it.
+ * An existing registration is never moved or rewritten, and the account number the deal already shows stays. Returns the registered spelling of the account number, or null
+ * when the matched deal has no contact to register it for.
+ */
+export async function registerStatementMid(tx: any, input: { dealId: number; mid: string; actorId?: string | null; actorEmail?: string | null }): Promise<string | null> {
+  const known = await readStatementMidOwner(tx, input.mid);
+  if (known) return known.mid;
+  const [deal] = await tx.select({ contactId: deals.contactId }).from(deals).where(eq(deals.id, input.dealId)).limit(1);
+  if (!deal?.contactId) return null;
+  const { midRow } = await assignMerchantMidToCanonical({
+    dealId: input.dealId, contactId: deal.contactId, mid: input.mid, processorName: STATEMENT_MID_PROCESSOR,
+    actorId: input.actorId, actorEmail: input.actorEmail, keepAlias: true, tx,
+  });
+  return midRow.mid;
+}
+
+/** The registered account for a statement's account number, ignoring letter case and outer spaces. */
+export async function readStatementMidOwner(tx: any, mid: string): Promise<{ mid: string; contactId: number; dealId: number | null } | null> {
+  const [row] = await tx.select({ mid: merchantMids.mid, contactId: merchantMids.contactId, dealId: merchantMids.dealId }).from(merchantMids)
+    .where(sql`lower(trim(${merchantMids.mid})) = lower(trim(${mid}))`).orderBy(sql`${merchantMids.mid} = ${mid} DESC`, merchantMids.id).limit(1);
+  return row ?? null;
 }
 
 export const MID_LEGAL_TRANSITIONS = LEGAL;

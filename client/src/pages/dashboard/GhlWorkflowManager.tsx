@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { CheckCircle, Save, RefreshCw, Workflow, Search, Copy, Download, ChevronDown, ChevronRight, Bot, FileText, Phone, Mic, Mail, MessageSquare, Settings2, Play, Pause, Loader2 } from "lucide-react";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { jsPDF } from "jspdf";
 import {
   SEQUENCE_PROMPTS,
@@ -1620,12 +1620,7 @@ export default function GhlWorkflowManager() {
       </div>
 
       <Tabs value={tab} onValueChange={setTab}>
-        <ViewSelect label="GoHighLevel workflow views" value={tab} options={WORKFLOW_VIEWS} onChange={setTab} testId="select-ghl-workflow-view" />
-        <div className="hidden md:block">
-          <TabsList data-testid="tabs-ghl-workflows" aria-label="GoHighLevel workflow views">
-            {WORKFLOW_VIEWS.map(v => <TabsTrigger key={v.value} value={v.value} className="min-h-11" data-testid={`tab-${v.value}`}>{v.label}</TabsTrigger>)}
-          </TabsList>
-        </div>
+        <ViewSelect always label="Show" value={tab} options={WORKFLOW_VIEWS} onChange={setTab} testId="select-ghl-workflow-view" />
 
         <TabsContent value="id-manager" className="space-y-4 mt-4">
           <div className="flex flex-wrap items-center justify-between gap-2">

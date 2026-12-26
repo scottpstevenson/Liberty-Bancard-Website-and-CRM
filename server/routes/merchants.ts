@@ -7,7 +7,7 @@ import { storage } from "../storage";
 import { z } from "zod";
 import { DateValidationError } from "../utils/date-coerce";
 import { and, eq, or } from "drizzle-orm";
-import { insertEquipmentOrderSchema, insertMerchantProfileSchema, insertOnboardingStepSchema, deals, merchantApplications } from "@shared/schema";
+import { insertEquipmentOrderSchema, insertMerchantProfileSchema, insertOnboardingStepSchema, deals, merchantApplications, merchantProfiles, users } from "@shared/schema";
 import { db } from "../db";
 import crypto from "crypto";
 import { getDocumentStatus } from "../services/ghl";
@@ -595,9 +595,14 @@ export function registerMerchantsRoutes(app: Express) {
     }
   });
 
-  app.post("/api/merchant-profiles", requireRole('admin', 'manager', 'agent'), async (req, res) => {
+  app.post("/api/merchant-profiles", requireRole('admin', 'manager'), async (req, res) => {
     try {
       const input = insertMerchantProfileSchema.parse(req.body);
+      const [login] = await db.select({ role: users.role }).from(users).where(eq(users.id, input.userId));
+      if (login?.role !== "merchant") return res.status(400).json({ message: "Choose a merchant login.", field: "userId" });
+      const [linked] = await db.select({ id: merchantProfiles.id }).from(merchantProfiles)
+        .where(or(eq(merchantProfiles.userId, input.userId), input.contactId ? eq(merchantProfiles.contactId, input.contactId) : undefined)).limit(1);
+      if (linked) return res.status(409).json({ message: "This login or merchant already has an account profile." });
       const profile = await storage.createMerchantProfile(input);
       res.status(201).json(profile);
     } catch (err: any) {

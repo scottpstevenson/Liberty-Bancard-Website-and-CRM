@@ -1,9 +1,11 @@
+import { getSalesScript, salesScriptParts, salesScriptText } from "@shared/sales-advisor-guidance";
 import { GhlOwnershipNotice } from "@/components/dashboard/GhlOwnershipNotice";
 import { useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { PageTabsRow } from "@/components/crm/PageTabs";
 import {
   Select,
   SelectContent,
@@ -485,56 +487,8 @@ const SOCIAL_ADS: Record<Vertical, SocialAdSet> = {
 
 // ─── Call Script ────────────────────────────────────────────────────────────────
 
-const CALL_SCRIPT = `# The 5-Minute Comparison Call Script
-
-## OPENING (30 seconds)
-
-"Hi {{firstName}}, this is {{agentName}} from Liberty Bancard — thanks for taking a few minutes. Real quick, I want to make sure this is worth your time before we dive in. Do you currently accept credit and debit cards at your business?"
-
-[Yes] → "Great. And roughly how much volume are you running through your processor each month? Ballpark is fine."
-
-[Get a number] → "Perfect. And do you know offhand what your current effective rate is — meaning the actual percentage you're paying after all fees, not just the advertised rate?"
-
-- If they know: note it and proceed.
-- If they don't know: "No worries — most merchants don't. That's actually what I'm going to show you today."
-
----
-
-## STATEMENT REVIEW (2 minutes)
-
-"So here's the thing — most processors quote you one rate, but when you add up all the fees on your statement, the real number is usually 0.3% to 1% higher than what you think you're paying."
-
-"For example, if you're on 2.6% flat and your actual effective rate after all fees is 3.2%, on $[their monthly volume] a month, that gap alone is $[calculate: volume × 0.006]/month — or $[annualize] a year."
-
-**CALCULATION:** volume × (real rate – ideal rate) = monthly savings. Annualize × 12.
-
----
-
-## THE COMPARISON (1 minute)
-
-"Here's how our pricing works. We use interchange-plus pricing — that means you pay the actual Visa/Mastercard interchange rate plus a small, fixed markup. No bundled rates, no tiered surprises."
-
-"For a business like yours, our all-in effective rate would typically run about:"
-- Retail / Auto Shop: 1.9–2.3%
-- Restaurant: 2.0–2.4%
-- Healthcare / Dental / Vet: 1.8–2.2%
-- Jewelry / High-ticket: 1.7–2.1%
-- Med Spa: 1.8–2.2%
-
-"And if you're open to a cash discount or dual-pricing program, we can get your net processing cost to near zero — legally, with full card-brand approval."
-
----
-
-## THE CLOSE (30 seconds)
-
-**If engaged and motivated:**
-"The easiest next step is to forward me your last processing statement. I'll do the full analysis overnight and send you a side-by-side comparison. Takes you 2 minutes. Does that work?"
-
-**If interested but cautious:**
-"I'm not going to push you to make any decisions today. Let me just show you the numbers — if it makes sense, great; if not, at least you'll know exactly what you're paying. Can we get 10 minutes on the calendar this week?"
-
-**If wants to think about it:**
-"Totally understand. One quick question before I let you go — is it the timing that's not right, or is there something specific that would need to change for this to make sense?"`;
+// The same script reps see in Training and Call Assist. Change it in sales-advisor-guidance.ts only.
+const CALL_SCRIPT = getSalesScript("comparison");
 
 // ─── Objections ─────────────────────────────────────────────────────────────────
 
@@ -628,6 +582,7 @@ function EmailCard({ seq }: { seq: EmailSequence }) {
 // ─── Main Page ──────────────────────────────────────────────────────────────────
 
 export default function MarketingPlaybook() {
+  const [openTab, setOpenTab] = useState("ghl-workflows");
   const [selectedVertical, setSelectedVertical] = useState<Vertical>("Auto Shop");
 
   const emails = EMAIL_SEQUENCES[selectedVertical];
@@ -660,24 +615,14 @@ export default function MarketingPlaybook() {
         </CardContent>
       </Card>
 
-      <Tabs defaultValue="ghl-workflows">
-        <TabsList>
-          <TabsTrigger value="ghl-workflows" data-testid="tab-ghl-workflows">
-            Sequences
-          </TabsTrigger>
-          <TabsTrigger value="email" data-testid="tab-email-templates">
-            Emails
-          </TabsTrigger>
-          <TabsTrigger value="social" data-testid="tab-social-ads">
-            Social posts
-          </TabsTrigger>
-          <TabsTrigger value="script" data-testid="tab-call-script">
-            Call script
-          </TabsTrigger>
-          <TabsTrigger value="objections" data-testid="tab-objections">
-            Objections
-          </TabsTrigger>
-        </TabsList>
+      <Tabs value={openTab} onValueChange={setOpenTab}>
+        <PageTabsRow label="Playbook section" value={openTab} onChange={setOpenTab} tabs={[
+          { value: "ghl-workflows", label: "Sequences", testId: "tab-ghl-workflows" },
+          { value: "email", label: "Emails", testId: "tab-email-templates" },
+          { value: "social", label: "Social posts", testId: "tab-social-ads" },
+          { value: "script", label: "Call script", testId: "tab-call-script" },
+          { value: "objections", label: "Objections", testId: "tab-objections" },
+        ]} />
 
         {/* ─── GHL Workflows ─── */}
         <TabsContent value="ghl-workflows" className="mt-4 space-y-4">
@@ -882,30 +827,20 @@ export default function MarketingPlaybook() {
         <TabsContent value="script" className="mt-4">
           <Card data-testid="card-call-script">
             <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
-              <CardTitle className="text-base">Five-minute comparison call</CardTitle>
+              <CardTitle className="text-base">{CALL_SCRIPT.title}</CardTitle>
               <div className="flex gap-2">
                 <Button variant="outline" className="min-h-11" onClick={() => window.print()} data-testid="button-print-script">
                   Print
                 </Button>
-                <CopyButton text={CALL_SCRIPT} label="Copy script" />
+                <CopyButton text={salesScriptText(CALL_SCRIPT)} label="Copy script" />
               </div>
             </CardHeader>
             <CardContent>
               <div className="max-w-none">
-                {CALL_SCRIPT.split(/^(#{1,3} .+)$/m).map((chunk, i) => {
-                  if (/^#{1,3} /.test(chunk)) {
-                    const level = chunk.match(/^(#{1,3})/)?.[1].length ?? 1;
-                    const text = chunk.replace(/^#{1,3} /, "").replace(/^[A-Z][A-Z ]+/, words => words.charAt(0) + words.slice(1).toLowerCase());
-                    if (level === 1) return <h2 key={i} className="text-base font-bold mt-4 mb-2 border-b pb-1">{text}</h2>;
-                    if (level === 2) return <h3 key={i} className="text-sm font-bold mt-3 mb-1 text-primary">{text}</h3>;
-                    return <h4 key={i} className="text-sm font-semibold mt-2 mb-1">{text}</h4>;
-                  }
-                  return (
-                    <pre key={i} className="text-sm whitespace-pre-wrap font-sans leading-relaxed text-foreground bg-transparent m-0 p-0">
-                      {chunk.replace(/^---$/gm, "").replace(/\n{3,}/g, "\n\n").trim().split(/\*\*(.+?)\*\*/g).map((part, n) => n % 2 ? <strong key={n}>{part}</strong> : part)}
-                    </pre>
-                  );
-                })}
+                <dl className="space-y-4 text-sm leading-relaxed">
+                  {salesScriptParts(CALL_SCRIPT).map(([label, text]) => <div key={label}><dt className="font-semibold">{label}</dt><dd className="mt-1">{text}</dd></div>)}
+                </dl>
+                <p className="mt-4 text-sm text-muted-foreground">This is the same script as in <a href="/dashboard/training?tab=scripts&script=comparison" className="text-primary underline underline-offset-2">Sales training</a>.</p>
               </div>
             </CardContent>
           </Card>

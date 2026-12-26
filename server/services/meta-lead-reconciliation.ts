@@ -11,7 +11,8 @@ import {
   type History,
   type Identity,
 } from "./meta-lead-history";
-import { volumeLabels } from "../routes/meta-native";
+import { readMetaLeadNote } from "../../shared/meta-lead-note";
+import { storage } from "../storage";
 
 // The caller scope is set by authenticated middleware. UTM parameters and free text alone are untrusted.
 const eligible = `r.caller_scope='provider:liberty-meta' AND r.source_category='website_form'
@@ -55,15 +56,8 @@ function facts(row: any) {
     new RegExp(STAFF_TEST_LABEL_PATTERN, "i").test(refs.businessName ?? "")
   )
     return;
-  const note = String(refs.note ?? "");
-  const match = note.match(
-    /^Meta Instant Form • (?:PROCESSING|RESTAURANT|AUTO_REPAIR)\nBusiness: [^\n]+\nPayments: [^\n]+\nRequest: ([^\n]+)\n(?:Monthly card volume: ([^\n]+)\n)?Meta lead (\d+) \/ form (\d+)$/,
-  );
-  if (
-    !match ||
-    refs.attribution?.landingPage !== "meta:instant-form/" + match[4]
-  )
-    return;
+  const answers = readMetaLeadNote(refs);
+  if (!answers) return;
   const email = row.email?.trim().toLowerCase(),
     phone = phoneKey(row.phone);
   if (
@@ -81,8 +75,8 @@ function facts(row: any) {
     requiresProvider: !Object.hasOwn(refs, "submittedPhone"),
     ghlId: row.ghl_contact_id,
     since: row.source_received_at,
-    volume: [...volumeLabels.values()].includes(match[2]) ? match[2] : null,
-    terminal: refs.intent === "equipment" && /terminal|\bpos\b/i.test(match[1]),
+    volume: answers.volume,
+    terminal: refs.intent === "equipment" && /terminal|\bpos\b/i.test(answers.request),
   };
 }
 
@@ -412,4 +406,72 @@ export function tickMetaHistory() {
       next = Date.now() + (after ? 60_000 : 300_000);
       running = false;
     });
+}
+
+const OWNER_PASS_KEY = "meta_lead_owner_pass";
+const unowned = (column: string) => `nullif(trim(${column}),'') IS NULL`;
+const scottOrNobody = (column: string) => `coalesce(nullif(lower(trim(${column})),''),$1)=$1`;
+/** Meta leads whose contact or open deal has no owner, and where nobody but Scott owns either of them or another open deal. */
+const unownedMetaLeads = `SELECT r.id,c.id AS cid,d.id AS did,${unowned("c.assigned_to")} AS contact_free,${unowned("d.owner")} AS deal_free
+ FROM inbound_requests r JOIN contacts c ON c.id=r.contact_id
+ JOIN deals d ON d.id=r.deal_id AND d.contact_id=c.id AND d.inbound_request_id=r.id
+ WHERE ${eligible} AND c.archived_at IS NULL AND d.archived_at IS NULL AND d.closed_at IS NULL
+ AND c.record_class IN ('production','unknown') AND d.record_class IN ('production','unknown')
+ AND (${unowned("c.assigned_to")} OR ${unowned("d.owner")})
+ AND ${scottOrNobody("c.assigned_to")} AND ${scottOrNobody("d.owner")}
+ AND NOT EXISTS(SELECT FROM deals other WHERE other.contact_id=c.id AND other.archived_at IS NULL AND other.closed_at IS NULL
+   AND NOT ${scottOrNobody("other.owner")})
+ AND NOT EXISTS(SELECT FROM staff_test_records m WHERE
+   (m.source_kind='forms' AND m.source_id=r.id::text) OR (m.source_kind='contacts' AND m.source_id=c.id::text))
+ AND NOT EXISTS(SELECT FROM inbound_request_work_links w JOIN tasks t ON t.id=w.task_id
+   WHERE w.request_id=r.id AND (t.source='staff_test' OR t.deleted_at IS NOT NULL))`;
+
+/**
+ * Meta leads that arrived before intake started naming Scott as owner never got one. This gives them the same owner, once:
+ * a finished pass is recorded, so an owner somebody clears later stays cleared. It only fills an empty owner. It approves
+ * nothing, sends nothing and reads no provider. While Scott's account cannot own work nothing is recorded, and the next
+ * tick tries again.
+ */
+export async function assignUnownedMetaLeadsOnce(): Promise<
+  { done: true } | { waiting: "owner_unavailable" } | { assigned: number }
+> {
+  if (await storage.getSystemSetting(OWNER_PASS_KEY)) return { done: true };
+  const tx = await pool.connect();
+  let assigned = 0;
+  try {
+    await tx.query("BEGIN");
+    await tx.query("SET LOCAL lock_timeout='3s'");
+    await tx.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [OWNER_PASS_KEY]);
+    const owner = await tx.query(
+      "SELECT id FROM users WHERE lower(trim(email))=$1 AND account_state='active' AND role IN ('admin','manager') FOR SHARE",
+      [scott],
+    );
+    if (owner.rowCount !== 1) {
+      await tx.query("ROLLBACK");
+      return { waiting: "owner_unavailable" };
+    }
+    const contacts = await tx.query(`SELECT DISTINCT cid FROM (${unownedMetaLeads}) leads`, [scott]);
+    const keys = contacts.rows.map((row) => communicationContactLockKey(row.cid)).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    for (const key of keys) await tx.query("SELECT pg_advisory_xact_lock($1::bigint)", [key.toString()]);
+    // Read again under the row locks, so an owner chosen in the meantime is kept.
+    const { rows } = await tx.query(`${unownedMetaLeads} ORDER BY c.id,d.id FOR UPDATE OF c,d`, [scott]);
+    for (const row of rows) {
+      if (row.contact_free) await tx.query("UPDATE contacts SET assigned_to=$2,updated_at=now() WHERE id=$1", [row.cid, scott]);
+      if (row.deal_free) await tx.query("UPDATE deals SET owner=$2,updated_at=now() WHERE id=$1", [row.did, scott]);
+      await tx.query(
+        `INSERT INTO audit_logs(action,actor_type,entity_type,entity_id,entity_key,details)
+          VALUES('meta_lead_owner_assigned','system','contact',$1,$2,$3)`,
+        [row.cid, row.id, JSON.stringify(sanitizeAuditPayload({ contactOwner: row.contact_free, dealOwner: row.deal_free, dealId: row.did }))],
+      );
+      assigned++;
+    }
+    await tx.query("COMMIT");
+  } catch (error) {
+    await tx.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    tx.release();
+  }
+  await storage.setSystemSetting(OWNER_PASS_KEY, { at: new Date().toISOString(), assigned });
+  return { assigned };
 }

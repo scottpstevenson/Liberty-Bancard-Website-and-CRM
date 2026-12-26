@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useLocation } from "wouter";
 import { Navigation } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -123,6 +124,7 @@ function StopRow({ stop, routeId, onRefresh }: { stop: Stop; routeId: string; on
 }
 
 export default function MobileFieldDay() {
+  const [, setLocation] = useLocation();
   const status = useCrmQuery<{ enabled: boolean; eligible: boolean }>({ queryKey: ["/api/field-sales/status"], retry: false });
   const today = useCrmQuery<{ route: any; stops: Stop[] }>({ queryKey: ["/api/field-routes/my-today"], enabled: !!status.data?.eligible, retry: false });
   const available = !!status.data?.enabled && !!status.data?.eligible;
@@ -131,7 +133,7 @@ export default function MobileFieldDay() {
 
   return (
     <div>
-      <MobileHeader title="Field day">
+      <MobileHeader title="Field day" back="More" onBack={() => setLocation("/mobile/more")}>
         {route && <p className="text-sm text-muted-foreground">{stops.filter((stop) => stop.status === "completed").length} of {stops.length} stops done</p>}
       </MobileHeader>
       {status.isLoading || (available && today.isLoading) ? (

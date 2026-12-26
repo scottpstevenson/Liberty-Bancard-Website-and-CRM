@@ -28,12 +28,12 @@ check(new URL(typedTabUrl("/dashboard/sdr-hub", "?tab=sdr&tab=chatbot", "", { ta
 // Source census: every hub uses the shared codec, pushes history and keeps the issue notice.
 const hubs: Record<string, string> = {
   GhlIntegrationHub: "/dashboard/ghl-integration", ContentHub: "/dashboard/content-hub", PlaybooksHub: "/dashboard/playbooks",
-  SDRHub: "/dashboard/sdr-hub", DeliverabilityHub: "/dashboard/deliverability-hub",
+  Automation: "/dashboard/automation", DeliverabilityHub: "/dashboard/deliverability-hub",
 };
 for (const [name, path] of Object.entries(hubs)) {
   const src = fs.readFileSync(`client/src/pages/dashboard/${name}.tsx`, "utf8");
   check(/hubTabState<string>\(/.test(src) && src.includes(`typedTabUrl("${path}"`), `${name} decodes with hubTabState and changes with typedTabUrl`);
-  check(!/navigate\(`[^`]*\?tab=/.test(src) && !/replace/.test(src.replace(/Replace/g, "")), `${name} has no hand-built tab URL and no history replace`);
+  check(!/navigate\(`[^`]*\?tab=/.test(src) && !/replace/.test(src.replace(/Replace|replaceAll/g, "")), `${name} has no hand-built tab URL and no history replace`);
   check(src.includes("hub-selection-issue"), `${name} tells the user when a selection was rejected`);
 }
 const reg = JSON.parse(fs.readFileSync("client/src/lib/crm-route-registry.generated.json", "utf8"));

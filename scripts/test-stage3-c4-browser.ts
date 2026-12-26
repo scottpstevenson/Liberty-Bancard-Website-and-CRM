@@ -165,7 +165,8 @@ try {
       try{
         const state=await b.evaluate(`({
           origin:performance.timeOrigin,ready:document.readyState,
-          active:document.querySelector('[data-testid="${control}"]')?.getAttribute("data-state")??null
+          // A filter button says it is chosen with aria-pressed, a tab with data-state.
+          active:(e=>e?.getAttribute("aria-pressed")==="true"?"active":e?.getAttribute("data-state")??null)(document.querySelector('[data-testid="${control}"]'))
         })`);
         if(state.ready==="complete"&&state.active==="active"&&
           (previousDocumentOrigin===undefined||state.origin!==previousDocumentOrigin))return state.active;
@@ -192,7 +193,7 @@ try {
       `tab-${value}`,"outreachView",value,/Outreach Analytics/] as [string,string,string,string,RegExp]),
     ...leaderboardMetrics.map(value=>[
       `/dashboard/leaderboard?metric=${value==="deals"?"calls":"deals"}&page=2&cursor=retained-fixture`,
-      `tab-metric-${value}`,"metric",value,/Leaderboard/] as [string,string,string,string,RegExp]),
+      `tab-metric-${value}`,"metric",value,/Team/] as [string,string,string,string,RegExp]),
   ];
   for(const [route,control,parameter,value,ready] of retainedTabCases){
     await b.navigate(route);await b.waitFor(ready);
@@ -232,7 +233,7 @@ try {
     assert.equal(await b.evaluate(`(async()=>{
       for(let attempt=0;attempt<120;attempt++){
         const tab=document.querySelector('[data-testid="tab-status-draft"]');
-        if(tab&&tab.getAttribute("data-state")==="active"&&document.querySelector('[data-testid="text-draft-filter-scope"]'))return true;
+        if(tab&&tab.getAttribute("aria-pressed")==="true"&&document.querySelector('[data-testid="text-draft-filter-scope"]'))return true;
         await new Promise(r=>setTimeout(r,50));
       }return false;
     })()`),true,"status=in_progress opens the Draft tab, which says it includes In Progress");
@@ -259,6 +260,7 @@ try {
     assert.equal(await b.evaluate('new URLSearchParams(location.search).get("period")'),period);
     rows.push({phase:"Every Leaderboard period physical selection/reload/Back/Forward",period});
   }
+  let pickerPages:string[]=[];
   for(const theme of ["light","dark"]) for(const width of [320,390,768,1280,1440]) {
     await b.call("Emulation.setDeviceMetricsOverride",{width,height:1000,deviceScaleFactor:1,mobile:false});
     const started=performance.now();
@@ -273,17 +275,20 @@ try {
     assert.equal(await b.evaluate(visibleRecord),true,"actually visible hydrated business, not shell/offscreen text");
     const hydratedMs=performance.now()-started;
     await b.evaluate(`document.documentElement.classList.toggle("dark",${theme==="dark"})`);
-    // Merchant tools share the Liberty workspace strip at all widths. Check the live navigation,
+    // Merchant tools share the Liberty workspace strip, which is one picker on phones. Check the live navigation,
     // including its current destination, usable touch targets and contained scrolling.
     const geometry=await b.evaluate(`(()=>{
       const panel=document.querySelector("main .crm-account-workspace");
       const strip=document.querySelector('nav[aria-label="Merchants views"]');
-      const active=strip.querySelector('a[aria-current="page"]');
-      const links=Array.from(strip.querySelectorAll('a'));
-      const r=panel.getBoundingClientRect(),bar=strip.getBoundingClientRect(),a=active.getBoundingClientRect();
+      const picker=innerWidth<768?document.querySelector('[data-testid="area-picker"] select'):null;
+      const active=picker||strip.querySelector('a[aria-current="page"]');
+      const links=picker?[picker]:Array.from(strip.querySelectorAll('a'));
+      const pathOf=href=>new URL(href,location.origin).pathname;
+      const r=panel.getBoundingClientRect(),bar=(picker||strip).getBoundingClientRect(),a=active.getBoundingClientRect();
       return {allocatedWidth:r.width,h1:document.querySelectorAll("main h1").length,
         overflow:document.documentElement.scrollWidth>innerWidth+1,
-        destinations:links.map(link=>link.pathname),current:active.pathname,
+        destinations:picker?Array.from(picker.options).filter(o=>o.value).map(o=>pathOf(o.value)):links.map(link=>link.pathname),
+        current:picker?pathOf(picker.value):active.pathname,pickers:Array.from(document.querySelectorAll('[data-testid="area-picker"]')).filter(e=>e.getClientRects().length>0).length,
         stripVisible:bar.width>0&&bar.height>0&&bar.left>=0&&bar.right<=innerWidth+1&&a.left>=bar.left-1&&a.right<=bar.right+1,
         minimumHeight:Math.min(...links.map(link=>link.getBoundingClientRect().height)),
         usefulRows:Array.from(document.querySelectorAll('main a[href*="/dashboard/contacts/"]')).filter(e=>{
@@ -292,44 +297,46 @@ try {
     assert.equal(geometry.h1,1,"one main page H1");
     assert.equal(geometry.overflow,false,JSON.stringify(geometry));
     assert.ok(geometry.allocatedWidth>0&&geometry.stripVisible,JSON.stringify(geometry));
+    assert.equal(geometry.pickers,width<768?1:0,"phones get the picker and wider screens the row, never both");
     assert.equal(geometry.current,"/dashboard/portfolio");
-    for(const path of ["/dashboard/merchant-applications","/dashboard/statement-review","/dashboard/boarding"])assert.ok(geometry.destinations.includes(path),path);
-    if(theme==="light"&&(width===320||width===1280)){
-      // Less used pages sit in one named menu so the row always fits. Open it and check the vault is there.
-      const trigger=`Array.from(document.querySelectorAll('nav[aria-label="Merchants views"] button')).find(e=>e.innerText.trim()==="More merchant tools")`;
-      assert.equal(await b.evaluate(`!!${trigger}`),true,"Merchants row offers its named menu");
-      await b.evaluate(`${trigger}.dispatchEvent(new PointerEvent("pointerdown",{bubbles:true,button:0,pointerType:"mouse"}))`);
-      let inMenu=false;
-      for(let attempt=0;attempt<60&&!inMenu;attempt++){
-        inMenu=await b.evaluate(`Array.from(document.querySelectorAll('[role="menu"] a')).some(a=>a.pathname==="/dashboard/document-vault")`);
-        if(!inMenu)await new Promise(resolve=>setTimeout(resolve,50));
-      }
-      assert.equal(inMenu,true,"Document vault is in the Merchants menu");
-      await b.call("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
-      await b.call("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
-      for(let attempt=0;attempt<60&&await b.evaluate(`!!document.querySelector('[role="menu"]')`);attempt++)await new Promise(resolve=>setTimeout(resolve,50));
-    }
+    for(const path of ["/dashboard/merchant-applications","/dashboard/underwriting","/dashboard/boarding"])assert.ok(geometry.destinations.includes(path),path);
+    if(width<768){pickerPages=geometry.destinations;assert.ok(pickerPages.includes("/dashboard/document-vault"),"Document vault is in the Merchants picker");}
+    else assert.deepEqual(geometry.destinations.filter((path:string)=>!pickerPages.includes(path)),[],"a phone user can reach every page in the row");
+    // Merchants is short enough to show every page in its row, so it has no menu beside it.
+    if(width>=768)assert.ok(geometry.destinations.includes("/dashboard/document-vault"),"Document vault is in the Merchants row");
     assert.ok(geometry.minimumHeight>=44,JSON.stringify(geometry));
     rows.push({phase:"Portfolio hydrated browser",theme,width,hydratedMs,geometry,
       timingCondition:"110 eligible disposable merchants; environment Chromium; cold browser HTTP cache; loopback; reduced motion; no production latency claim"});
     await b.screenshot(`portfolio-${theme}-${width}`);
+    if(theme==="light"&&width===390){
+      // Choosing a page in the picker opens it, and the picker then shows that page.
+      const picker=`document.querySelector('[data-testid="area-picker"] select')`;
+      const open=(path:string)=>b.evaluate(`(()=>{const s=${picker};s.value=Array.from(s.options).find(o=>o.value&&new URL(o.value,location.origin).pathname===${JSON.stringify(path)}).value;s.dispatchEvent(new Event("change",{bubbles:true}));})()`);
+      for(const path of [...pickerPages.filter(page=>page!=="/dashboard/portfolio"),"/dashboard/portfolio"]){
+        await open(path);
+        const there=`location.pathname===${JSON.stringify(path)}&&!!${picker}?.value&&new URL(${picker}.value,location.origin).pathname===location.pathname`;
+        for(let attempt=0;attempt<100&&!await b.evaluate(there);attempt++)await new Promise(resolve=>setTimeout(resolve,50));
+        assert.equal(await b.evaluate(there),true,`the phone picker opens ${path}`);
+      }
+      rows.push({phase:"Merchants phone picker opens every page",pages:pickerPages});
+    }
   }
   await b.call("Emulation.setDeviceMetricsOverride",{width:1280,height:1000,deviceScaleFactor:1,mobile:false});
   await runC4TerminalActions(h,b,rows);
   b.failRead("/api/deal-competitors");
   await b.call("Page.navigate",{url:`${h.base}/dashboard/reporting?tab=win-loss`});
-  await b.waitFor(/Sales & Growth/);
+  await b.waitFor(/Win\/Loss/);
   assert.equal(await b.evaluate("document.querySelectorAll('main h1').length"),1);
-  assert.equal(await b.evaluate("document.querySelectorAll('nav[aria-label=\"Report areas\"] button').length"),4);
+  assert.equal(await b.evaluate("document.querySelectorAll('nav[aria-label=\"Reports\"] a').length"),5);
   await b.waitFor(/Competitor entries could not be loaded/);
   assert.ok(b.readFaults.some(f=>f.path==="/api/deal-competitors"&&f.status===503),"the Win/Loss read fault actually executed");
   assert.equal(await b.evaluate("document.body.innerText.includes('No competitor entries yet')"),false,"failed observations are not empty results");
   assert.equal(await b.evaluate("document.body.innerText.includes('Total Tracked Deals')"),false,"failed observations do not render zero KPI cards");
-  await b.screenshot("reports-four-areas");
+  await b.screenshot("reports-five");
   b.failRead(null);
   await b.click('[data-testid="button-retry"]');
   await b.waitFor(/No competitor entries yet/);
-  rows.push({phase:"Reports four-area rendering and Win/Loss read fault/retry",
+  rows.push({phase:"Reports row rendering and Win/Loss read fault/retry",
     fault:{path:"/api/deal-competitors",status:503,executed:true},
     readback:"real authorized reader returned200 with empty fixture population",
     scope:"mounted shell, retained Win/Loss URL and intercepted read-fault recovery; not aggregate/action/native certification"});
@@ -341,7 +348,6 @@ try {
   assert.equal(await b.evaluate('document.querySelector(\'[data-testid="text-total-revenue"]\')?.textContent'),"10.10");
   assert.equal(await b.evaluate('!!document.querySelector(\'[data-testid="card-revenue-chart"]\')'),false,"One recorded month is a figure, not a one-bar chart");
   await b.screenshot("financial-observed-scope");
-  await b.click('[data-testid="tab-by-partner"]');
   await b.waitFor(/C4 captured partner organization/);
   const partnerSelector=`[data-testid="row-partner-${capturedPartner.id}"]`;
   assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(partnerSelector)}).textContent.includes("10.10")`),true);
@@ -594,7 +600,8 @@ try {
   });
   await h.pool.query(`INSERT INTO agent_payouts(agent_user_id,period_month,agent_share,gross_residual,status)
     VALUES($1,$2,'','','pending')`,[h.userId("manager"),new Date().toISOString().slice(0,7)]);
-  await b.navigate("/dashboard/reporting?tab=financial&financialTab=revenue&revenueView=payouts");
+  // Without a month in the address, Payouts opens on the month of the newest statement.
+  await b.navigate(`/dashboard/reporting?tab=financial&financialTab=revenue&revenueView=payouts&payoutMonth=${new Date().toISOString().slice(0,7)}`);
   await b.waitFor(/Agent payouts/);
   // The heading is shown while the payouts are still loading.
   await b.waitFor(/Gross: Not recorded/);
@@ -713,7 +720,7 @@ try {
   await b.waitFor(new RegExp(`${h.prefix} Closed retained RFI`));
   await b.call("Page.reload");await b.waitFor(new RegExp(`${h.prefix} Closed retained RFI`));
   await b.navigate(`/dashboard/support-hub?tab=rfis&rfiView=Closed&id=${rfiRecords[2].id}&contactId=${preparationContactId}#rfi`);
-  await b.waitFor(/Saving an answer marks this RFI as responded. Nothing is emailed/);
+  await b.waitFor(/Saving an answer marks this request as responded. Nothing is emailed/);
   await b.call("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
   await b.call("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
   for(let attempt=0;attempt<60;attempt++){
@@ -726,19 +733,19 @@ try {
   assert.equal(await b.evaluate('location.hash'),"#rfi");
   b.failRead("/api/rfis",{exact:true});
   await b.call("Page.reload");
-  await b.waitFor(/RFIs could not be loaded. This does not mean there are none/);
+  await b.waitFor(/Information requests could not be loaded. This does not mean there are none/);
   assert.ok(b.readFaults.some(f=>f.path==="/api/rfis"&&f.status===503));
   assert.equal(await b.evaluate(`Array.from(document.querySelectorAll('[data-testid^="button-filter-"]')).length`),6);
   assert.equal(await b.evaluate(`Array.from(document.querySelectorAll('[data-testid^="button-filter-"]')).filter(e=>/[0-9]/.test(e.innerText)).length`),0,"An unknown count is never shown as a number");
   assert.equal(await b.evaluate('document.querySelector("[data-testid=button-create-rfi]").disabled'),true);
-  assert.doesNotMatch(await b.evaluate('document.querySelector("[data-testid=page-rfis]").innerText'),/No RFIs yet|No RFIs match/);
+  assert.doesNotMatch(await b.evaluate('document.querySelector("[data-testid=page-rfis]").innerText'),/No information requests yet|No information requests match/);
   await b.screenshot("rfis-read-unavailable");
   b.failRead(null);
   await b.click('[data-testid="page-rfis"] [data-testid="button-retry"]');
   await b.waitFor(new RegExp(`${h.prefix} Closed retained RFI`));
   const beforeInvalidRfi=b.requests.length;
   await b.navigate("/dashboard/support-hub?tab=rfis&rfiView=Open&rfiView=Closed");
-  await b.waitFor(/This link has conflicting RFI filters/);
+  await b.waitFor(/This link has conflicting request filters/);
   assert.equal(b.requests.slice(beforeInvalidRfi).filter(r=>r.url.startsWith("/api/rfis")).length,0);
   assert.equal(b.requests.slice(rfiRequestsBefore).filter(r=>["POST","PATCH","DELETE","PUT"].includes(r.method)).length,0);
   rows.push({phase:"RFI typed status/context/history, exact selected close and named collection failure",rfiIds:rfiRecords.map(row=>row.id),
@@ -778,12 +785,12 @@ try {
   const rfiFaultStart=h.responseFaultEvents.length;
   h.loseNextSuccessfulResponse("POST","/api/rfis","truncate");
   await b.click('[data-testid="button-submit-rfi"]');
-  await b.waitFor(/We could not confirm that the RFI was saved/);
+  await b.waitFor(/We could not confirm that the request was saved/);
   assert.ok(h.responseFaultEvents.slice(rfiFaultStart).some(event=>event.event==="executed"&&event.status===201),
     "Mounted RFI post-commit confirmation loss actually executed");
   // The problem is written in the dialog, so one Escape closes it and the page keeps the unconfirmed request.
   await closeCommandDialog();
-  await b.waitFor(/We could not confirm your last RFI change/);
+  await b.waitFor(/We could not confirm your last information request change/);
   assert.equal(await b.evaluate('!!document.querySelector("[data-testid=rfi-uncertain-create]")'),true);
   await b.screenshot("rfi-command-unconfirmed");
   const uiRfis=(await h.pool.query("SELECT id,authority_fence,status FROM rfis WHERE subject=$1",[uiRfiSubject])).rows;
@@ -792,14 +799,14 @@ try {
   const uiReceipts=(await h.pool.query("SELECT command_id FROM rfi_command_receipts WHERE rfi_id=$1",[uiRfiId])).rows;
   assert.equal(uiReceipts.length,1);
   await b.click('[data-testid="button-retry-rfi-create"]');
-  await b.waitFor(/RFI change confirmed/);
+  await b.waitFor(/Information request change confirmed/);
   await b.waitFor(new RegExp(uiRfiSubject));
   assert.equal(await b.evaluate('!!document.querySelector("[data-testid=rfi-uncertain-create]")'),false);
   assert.equal((await h.pool.query("SELECT count(*)::int AS n FROM rfi_command_receipts WHERE rfi_id=$1",[uiRfiId])).rows[0].n,1);
   assert.equal(b.requests.slice(rfiCommandRequests).filter(r=>r.method==="POST"&&r.url==="/api/rfis").length,2,
     "One initial creation and unchanged frozen replay, not a second durable intent");
   await chooseAction(`[data-testid="row-rfi-${uiRfiId}"] button[aria-haspopup="menu"]`,"Start work");
-  await b.waitFor(/RFI updated/);
+  await b.waitFor(/Information request updated/);
   await b.call("Page.reload");await b.waitFor(new RegExp(uiRfiSubject));
   const uiRfiReadback=(await h.pool.query("SELECT authority_fence,status FROM rfis WHERE id=$1",[uiRfiId])).rows[0];
   assert.deepEqual(uiRfiReadback,{authority_fence:1,status:"In Progress"});
@@ -889,7 +896,7 @@ try {
   const expectedReviewPending=String(reviewAggregate.body.pending);
   await b.navigate(`/dashboard/review-queue?reviewView=approved&dealId=${source.id}#review`);
   await b.waitFor(new RegExp(`${h.prefix} approved review read`));
-  assert.equal(await b.evaluate('document.querySelector("[data-testid=tab-approved]").getAttribute("aria-selected")'),"true");
+  assert.equal(await b.evaluate('document.querySelector("[data-testid=tab-approved]").getAttribute("aria-pressed")'),"true");
   assert.match(await b.evaluate('location.search'),new RegExp(`dealId=${source.id}`));
   assert.equal(await b.evaluate('location.hash'),"#review");
   const reviewHistory=await b.call("Page.getNavigationHistory");

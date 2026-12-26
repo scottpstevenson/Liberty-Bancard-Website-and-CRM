@@ -19,6 +19,7 @@ import { DollarSign, Clock, CheckCircle, Banknote, TrendingUp } from "lucide-rea
 interface AgentPayout {
   id: number;
   agentUserId: string;
+  partnerOrgId: number | null;
   periodMonth: string;
   grossResidual: string;
   agentShare: string;
@@ -27,6 +28,7 @@ interface AgentPayout {
   paidAt: string | null;
   notes: string | null;
   createdAt: string;
+  currency?: string | null;
 }
 
 function PayoutStatusBadge({ status }: { status: string }) {
@@ -69,14 +71,19 @@ export default function MyEarnings() {
   const totalPaid = paidObservations.length ? paidObservations.reduce((acc,p)=>acc+Number(p.agentShare),0) : null;
   const totalPending = pendingObservations.length ? pendingObservations.reduce((acc,p)=>acc+Number(p.agentShare),0) : null;
 
-  const latestPayout = payouts[0] ?? null;
+  // A month can hold several payouts: one for direct merchants and one for each partner.
+  const latestMonth = payouts.reduce<string | null>((latest, p) => latest === null || p.periodMonth > latest ? p.periodMonth : latest, null);
+  const latestPayouts = payouts.filter(p => p.periodMonth === latestMonth);
+  // A total is in dollars only when every payout in it is.
+  const usd = (rows: AgentPayout[]) => rows.length > 0 && rows.every(p => p.currency === "USD") ? "USD" : null;
+  const latestTotal = latestPayouts.reduce((acc, p) => acc + Number(p.agentShare), 0);
 
   return (
     <CrmPage className="space-y-6" data-testid="page-my-earnings">
       <AgentReportsNavigation />
       <div>
         <CrmPageHeader title="My earnings" description="Your share of residuals, month by month" titleTestId="text-page-title" />
-        <p className="text-xs text-muted-foreground">The currency is not recorded, so amounts have no dollar sign. {dataUpdatedAt ? `Data as of ${formatBusinessDateTime(new Date(dataUpdatedAt))}.` : ""}</p>
+        <p className="text-xs text-muted-foreground">{payouts.some(p => p.currency !== "USD") ? "Amounts without a dollar sign come from statements whose currency is not recorded. " : ""}{dataUpdatedAt ? `Data as of ${formatBusinessDateTime(new Date(dataUpdatedAt))}.` : ""}</p>
       </div>
       {isError ? <CrmDataState state="unavailable" message="Your earnings could not be loaded. This does not mean they are zero." onRetry={()=>void refetch()}/> : <>
 
@@ -92,7 +99,7 @@ export default function MyEarnings() {
               <Skeleton className="h-8 w-24" />
             ) : (
               <div className="text-2xl font-bold text-green-600" data-testid="text-total-paid">
-                {payouts.length?recordedAmount(totalPaid,"—"):"—"}
+                {payouts.length?recordedAmount(totalPaid,"—",usd(paidObservations)):"—"}
               </div>
             )}
             <p className="text-xs text-muted-foreground mt-1">Your share in months marked paid</p>
@@ -109,7 +116,7 @@ export default function MyEarnings() {
               <Skeleton className="h-8 w-24" />
             ) : (
               <div className="text-2xl font-bold" data-testid="text-pending-earnings">
-                {payouts.length?recordedAmount(totalPending,"—"):"—"}
+                {payouts.length?recordedAmount(totalPending,"—",usd(pendingObservations)):"—"}
               </div>
             )}
             <p className="text-xs text-muted-foreground mt-1">Waiting for approval, or approved and not yet paid</p>
@@ -124,12 +131,12 @@ export default function MyEarnings() {
           <CardContent>
             {isLoading ? (
               <Skeleton className="h-8 w-24" />
-            ) : latestPayout ? (
+            ) : latestMonth ? (
               <>
                 <div className="text-2xl font-bold" data-testid="text-latest-period-amount">
-                  {recordedAmount(latestPayout.agentShare)}
+                  {recordedAmount(latestTotal, undefined, usd(latestPayouts))}
                 </div>
-                <p className="text-xs text-muted-foreground mt-1">{monthLabel(latestPayout.periodMonth)}</p>
+                <p className="text-xs text-muted-foreground mt-1">{monthLabel(latestMonth)}{latestPayouts.length > 1 ? `, ${latestPayouts.length} payouts added up` : ""}</p>
               </>
             ) : (
               <div className="text-2xl font-bold text-muted-foreground">—</div>
@@ -168,6 +175,7 @@ export default function MyEarnings() {
                 <TableHeader>
                   <TableRow>
                     <TableHead>Period</TableHead>
+                    <TableHead>Source</TableHead>
                     <TableHead className="text-right">Gross residual</TableHead>
                     <TableHead className="text-right">Your share</TableHead>
                     <TableHead className="text-right">Partner share</TableHead>
@@ -180,13 +188,14 @@ export default function MyEarnings() {
                   {payouts.map((payout) => (
                     <TableRow key={payout.id} data-testid={`row-payout-${payout.id}`}>
                       <TableCell className="font-medium">{monthLabel(payout.periodMonth)}</TableCell>
-                      <TableCell className="text-right">{recordedAmount(payout.grossResidual)}</TableCell>
+                      <TableCell className="whitespace-nowrap text-sm text-muted-foreground" data-testid={`text-payout-source-${payout.id}`}>{payout.partnerOrgId == null ? "Direct" : "Through a partner"}</TableCell>
+                      <TableCell className="text-right">{recordedAmount(payout.grossResidual, undefined, payout.currency)}</TableCell>
                       <TableCell className="text-right font-semibold text-green-600 dark:text-green-400">
-                        {recordedAmount(payout.agentShare)}
+                        {recordedAmount(payout.agentShare, undefined, payout.currency)}
                       </TableCell>
                       <TableCell className="text-right text-muted-foreground">
                         {parseFloat(payout.partnerShare || "0") > 0
-                          ? recordedAmount(payout.partnerShare)
+                          ? recordedAmount(payout.partnerShare, undefined, payout.currency)
                           : <span className="text-xs">—</span>}
                       </TableCell>
                       <TableCell>

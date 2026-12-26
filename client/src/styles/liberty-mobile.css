@@ -16,8 +16,6 @@
   [data-workspace=true] .liberty-top .liberty-create summary { background:#1856cc; color:white; border-radius:12px; font-size:24px; font-weight:400; width:44px; padding:0 }
   .liberty-create summary span { display:none }
   .liberty-top [data-testid=button-topbar-notifications] span { top:0; right:0; font-size:12px }
-  .liberty-top [data-testid=button-data-agent-fab] { height:44px; width:44px }
-  .liberty-top [data-testid=button-data-agent-fab] svg { width:19px; height:19px }
   [data-workspace=true] .liberty-search input { background:var(--mobile-paper); border-radius:12px; padding-left:36px; box-shadow:none }
   .liberty-search [role=listbox], .liberty-search>div>div.absolute { max-height:calc(var(--workspace-height,100dvh) - 124px) }
   [data-workspace=true] .liberty-dock { background:hsl(var(--card)); padding:4px 6px max(4px,env(safe-area-inset-bottom)) }
@@ -31,8 +29,6 @@
   .crm-theme[data-mobile=true] [data-sidebar=footer] ul { flex-direction:row; justify-content:space-between }
   .crm-theme[data-mobile=true] [data-testid=button-sidebar-dev-mode] { background:transparent; color:hsl(var(--muted-foreground)); font-size:14px }
   .crm-theme[data-mobile=true] [data-testid=button-sidebar-dev-mode] span:last-child { background:hsl(var(--muted-foreground)) }
-  .liberty-nav .liberty-find input:focus-visible { outline:none!important; box-shadow:none }
-  .liberty-nav .liberty-find:focus-within { outline:2px solid #3476df }
   .liberty-nav .liberty-area small { border-radius:8px; padding:2px 8px; background:hsl(var(--muted)); font-variant-numeric:tabular-nums }
   .liberty-nav h2 { margin-block:14px 4px }
   .crm-theme.liberty-mobile-panel[role=dialog] { z-index:100; width:100%; max-width:none; overflow:hidden; background:hsl(var(--card)); color:hsl(var(--foreground)) }
@@ -90,7 +86,6 @@
   [data-workspace-keyboard] [data-mobile=true] [data-sidebar=footer] { display:none }
   .liberty-top [data-resume=true] { color:var(--mobile-blue); position:relative }
   .liberty-top [data-resume=true]:after { content:""; position:absolute; top:8px; right:7px; width:6px; height:6px; border-radius:50%; background:currentColor }
-  .liberty-mobile-panel [data-testid=button-data-agent-send] { background:#1856cc; color:white }
   [data-workspace=true] .liberty-top [data-testid=button-sidebar-toggle] { display:none }
   .crm-theme [aria-label=Communications] { scrollbar-width:none; width:100% }
   .crm-theme [aria-label=Communications] a { font-size:14px; padding-inline:10px }
@@ -190,7 +185,6 @@
   .liberty-top:has(.liberty-search:is(:focus-within,:has([aria-expanded=true]))) > div:nth-child(2) > div:last-child { display:none }
   .liberty-top .liberty-search:is(:focus-within,:has([aria-expanded=true])) { grid-column:1/-1 }
   .liberty-search>div>div.absolute, .liberty-search [role=listbox] { max-height:calc(var(--workspace-height,100dvh) - 76px)!important }
-  .liberty-top [data-testid=button-data-agent-fab]:not([data-resume=true]) { position:absolute; width:1px; height:1px; min-width:0; min-height:0; padding:0; overflow:hidden; opacity:0; pointer-events:none }
 
   /* Notices: the first one in full, the rest on request. */
   .liberty-alerts { flex-wrap:wrap }
@@ -227,9 +221,6 @@
   .crm-theme main [role=checkbox] { flex:none; width:44px; margin:-8px -12px -8px -14px }
 
   /* More actions: a list with words, not a strip of icons. */
-  .liberty-utility-items { flex-direction:column; align-items:stretch; right:-4px; width:max-content; min-width:236px; padding:6px; gap:0 }
-  .liberty-top .liberty-utility-items > button { width:100%; height:auto; min-height:44px; justify-content:flex-start; gap:12px; padding:0 12px; font-size:15px; font-weight:500 }
-  .liberty-top .liberty-utility-items > button::after { content:attr(aria-label) }
 }
 @media(min-width:768px) { .liberty-top .liberty-menu-only { display:none } }
 
@@ -272,6 +263,8 @@
 }
 /* Pages outside the CRM frame (sign-in, field app, not found) use the same quiet card and button edges as the CRM.
    Without these the shared card and button classes fall back to the text colour and draw a black outline. */
+/* Sign-in uses the CRM navy, not the near-black website button. */
+:root:not(.dark) .auth-page { --primary: 223 85% 18%; }
 .auth-page, .crm-standalone {
   --card-border:var(--border); --popover-border:var(--border);
   --button-outline:hsl(var(--muted-foreground) / .5); --badge-outline:hsl(var(--muted-foreground) / .4);

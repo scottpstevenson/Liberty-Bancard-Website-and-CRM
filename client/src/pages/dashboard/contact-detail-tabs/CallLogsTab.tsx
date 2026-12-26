@@ -1,5 +1,6 @@
+import { callOutcomeLabel, otherContact } from "@shared/call-outcomes";
 // #460 + #1475 — Call Log & Voicemails tab on contact detail
-import { Phone, PhoneMissed, Voicemail } from "lucide-react";
+import { Mail, MessageSquare, Phone, PhoneMissed, Users, Voicemail } from "lucide-react";
 import { formatBusinessDateTime } from "@shared/crm-format";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
 import { useStaffNames } from "@/hooks/use-staff-names";
@@ -35,7 +36,6 @@ interface VoicemailEvent {
   } | null;
 }
 
-const outcomeText = (outcome: string) => /^left vm$/i.test(outcome) ? "Left voicemail" : /^not now/i.test(outcome) ? "Not now" : words(outcome) ?? outcome;
 function outcomeTone(outcome: string): Tone {
   if (/not a fit|no.?show/i.test(outcome)) return "bad";
   if (/connected|answered/i.test(outcome) && !/no.?answer/i.test(outcome)) return "good";
@@ -91,16 +91,16 @@ export function CallLogsTab({ contactId }: { contactId: number }) {
     <div className="space-y-4">
       {callsError && <LoadProblem what="Calls" onRetry={() => void retryCalls()} />}
       {vmsError && <LoadProblem what="Voicemails" onRetry={() => void retryVms()} />}
-      {!nothing && <Panel title="Calls and voicemails">
+      {!nothing && <Panel title="Calls, meetings and voicemails">
         <ul className="divide-y" data-testid="call-log-list">
           {entries.map(entry => {
             if (entry.kind === "voicemail") return <VoicemailRow key={`vm-${entry.item.id}`} vm={entry.item} />;
-            const log = entry.item, missed = /no.?answer|busy|missed/i.test(log.outcome ?? ""), Icon = missed ? PhoneMissed : Phone;
+            const log = entry.item, other = otherContact(log.outcome), missed = /no.?answer|busy|missed/i.test(log.outcome ?? ""), Icon = other ? { meeting: Users, email: Mail, text: MessageSquare }[other.kind] : missed ? PhoneMissed : Phone;
             return (
               <li key={`call-${log.id}`} className="flex gap-3 py-3 text-sm first:pt-0 last:pb-0" data-testid={`call-log-${log.id}`}>
                 <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                 <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2"><p className="font-medium">{log.direction === "inbound" ? "They called us" : "We called them"}</p>{log.outcome && <Chip tone={outcomeTone(log.outcome)}>{outcomeText(log.outcome)}</Chip>}</div>
+                  <div className="flex flex-wrap items-center gap-2"><p className="font-medium">{log.direction === "inbound" ? "They called us" : `We ${other?.did ?? "called"} them`}</p>{log.outcome && !other && <Chip tone={outcomeTone(log.outcome)}>{callOutcomeLabel(log.outcome)}</Chip>}</div>
                   {(log.summary || log.notes) && <p className="max-w-[75ch] whitespace-pre-line break-words">{log.summary || log.notes}</p>}
                   {log.nextSteps && <p className="break-words"><span className="font-medium">Next:</span> {log.nextSteps}</p>}
                   <p className="text-muted-foreground">{formatBusinessDateTime(log.calledAt || log.createdAt)}{log.duration ? `, ${durationText(log.duration)}` : ""}{log.agentEmail ? `, ${nameOf(log.agentEmail)}` : ""}</p>

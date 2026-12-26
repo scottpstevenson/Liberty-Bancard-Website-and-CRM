@@ -5,7 +5,8 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { PageTabsRow } from "@/components/crm/PageTabs";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
@@ -171,7 +172,7 @@ export default function KnowledgeAdmin() {
     <CrmPage className="space-y-6" data-testid="knowledge-admin-page">
       <ResourcesNav current="/dashboard/knowledge-admin" />
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <CrmPageHeader title="Knowledge for the AI assistant" description="The approved Liberty text the assistant answers from. It uses published sources only." />
+        <CrmPageHeader title="AI knowledge" description="The approved Liberty text the assistant answers from. It uses published sources only." />
         <div className="flex flex-wrap gap-2">
           <Button className="min-h-11" onClick={() => openNew()} data-testid="button-add-source">Add source</Button>
           <Button variant="outline" className="min-h-11" onClick={() => reindexMutation.mutate()} disabled={reindexMutation.isPending || !stats?.openaiConfigured || !stats.publishedSources} data-testid="button-reindex-all">{reindexMutation.isPending ? "Refreshing…" : "Refresh all"}</Button>
@@ -192,11 +193,11 @@ export default function KnowledgeAdmin() {
       )}
 
       <Tabs value={tabSelection.value} onValueChange={(v) => tabSelection.setValue(v as typeof knowledgeAdminViews[number])}>
-        <TabsList>
-          <TabsTrigger value="sources" data-testid="tab-sources">Sources{sourcesState === "ready" || sourcesState === "stale" ? ` (${sources.length})` : ""}</TabsTrigger>
-          <TabsTrigger value="unanswered" data-testid="tab-unanswered">Unanswered{unanswered.length > 0 ? ` (${unanswered.length}${unanswered.length === 50 ? "+" : ""})` : ""}</TabsTrigger>
-          <TabsTrigger value="feedback" data-testid="tab-feedback">Feedback</TabsTrigger>
-        </TabsList>
+        <PageTabsRow label="Knowledge section" value={tabSelection.value} onChange={(v) => tabSelection.setValue(v as typeof knowledgeAdminViews[number])} tabs={[
+          { value: "sources", label: `Sources${sourcesState === "ready" || sourcesState === "stale" ? ` (${sources.length})` : ""}`, testId: "tab-sources" },
+          { value: "unanswered", label: `Unanswered${unanswered.length > 0 ? ` (${unanswered.length}${unanswered.length === 50 ? "+" : ""})` : ""}`, testId: "tab-unanswered" },
+          { value: "feedback", label: "Feedback", testId: "tab-feedback" },
+        ]} />
 
         <TabsContent value="sources" className="mt-4">
           {sourcesState === "unavailable" ? (

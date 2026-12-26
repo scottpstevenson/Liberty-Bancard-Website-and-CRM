@@ -23,7 +23,7 @@ export function ResourcesNav({ current }: { current: string }) {
       label={employee?"Related resources":"Resources views"}
       current={current}
       entries={destinations.map(d => ({
-        label: d.href === "/assets" ? "Collateral (public library)" : d.label, href: d.href, allowed: !d.managerOnly || manager,
+        label: d.label, href: d.href, allowed: !d.managerOnly || manager,
         reason: d.managerOnly && !manager ? "Available to managers and administrators." : undefined,
       }))}
     />

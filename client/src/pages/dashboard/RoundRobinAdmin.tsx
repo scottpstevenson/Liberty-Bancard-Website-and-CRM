@@ -63,9 +63,9 @@ export default function RoundRobinAdmin() {
     },
   });
 
-  if (!["admin", "manager"].includes(user?.role || "")) return <CrmDataState state="denied" message="Only administrators and managers can manage lead rotation." />;
-  if (poolQuery.isLoading) return <div role="status" aria-label="Loading lead rotation" className="space-y-2">{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-12 w-full" />)}</div>;
-  if (poolQuery.isError || !pool) return <CrmDataState state="unavailable" message="Lead rotation could not be loaded. This does not mean it is empty." onRetry={() => void poolQuery.refetch()} />;
+  if (!["admin", "manager"].includes(user?.role || "")) return <div className="space-y-4"><PageTitle>Lead rotation</PageTitle><CrmDataState state="denied" message="Only administrators and managers can manage lead rotation." /></div>;
+  if (poolQuery.isLoading) return <div role="status" aria-label="Loading lead rotation" className="space-y-2"><PageTitle>Lead rotation</PageTitle>{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-12 w-full" />)}</div>;
+  if (poolQuery.isError || !pool) return <div className="space-y-4"><PageTitle>Lead rotation</PageTitle><CrmDataState state="unavailable" message="Lead rotation could not be loaded. This does not mean it is empty." onRetry={() => void poolQuery.refetch()} /></div>;
 
   const reps = pool.reps, active = reps.filter(rep => !rep.paused);
   const staff = staffQuery.data ?? [], available = staff.filter(person => !reps.some(rep => rep.userId === person.id));
@@ -87,11 +87,11 @@ export default function RoundRobinAdmin() {
     <div className="space-y-6" data-testid="page-round-robin">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <PageTitle>Lead rotation</PageTitle>
+          <PageTitle>Lead assignment</PageTitle>
           <p className="text-sm text-muted-foreground" data-testid="text-rr-summary">{plural(active.length, "active rep")}{reps.length > active.length && `, ${reps.length - active.length} paused`}</p>
         </div>
-        <label className="flex min-h-11 items-center gap-3 text-sm font-medium">Rotation {pool.enabled ? "on" : "off"}
-          <Switch checked={pool.enabled} onCheckedChange={enabled => change.mutate({ method: "PUT", body: { enabled }, done: enabled ? "Lead rotation is on" : "Lead rotation is off" })} disabled={change.isPending} aria-label="Lead rotation" data-testid="switch-round-robin-enabled" />
+        <label className="flex min-h-11 items-center gap-3 text-sm font-medium">{pool.enabled ? "On" : "Off"}
+          <Switch checked={pool.enabled} onCheckedChange={enabled => change.mutate({ method: "PUT", body: { enabled }, done: enabled ? "Lead assignment is on" : "Lead assignment is off" })} disabled={change.isPending} aria-label="Lead assignment" data-testid="switch-round-robin-enabled" />
         </label>
       </header>
 

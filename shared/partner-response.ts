@@ -50,6 +50,8 @@ export type PartnerPipelineRecord = PartnerOperatorRecord & {
   /** complete: every open deal has a valid amount (or there are none); partial: some do not; unavailable: none do (volume is null). */
   openPipelineVolumeStatus: "complete" | "partial" | "unavailable";
   nextFollowupDue: string | null;
+  /** The organization portal connected to this partner, if there is one. */
+  organization: { id: number; name: string; status: string | null } | null;
 };
 
 /** Display text for one partner's open volume: a known total, a partial total with its unknown-deal count, or Unavailable. */

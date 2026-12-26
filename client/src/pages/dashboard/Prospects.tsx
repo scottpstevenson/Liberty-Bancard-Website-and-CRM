@@ -1,3 +1,6 @@
+import { useIsMobile } from "@/hooks/use-mobile";
+import { LEAD_STEP_OPTIONS, leadNextStep } from "@/lib/lead-next-step";
+import { DetailList, DisclosureRow } from "@/components/crm/DisclosureRow";
 import { formatBusinessDate, NOT_RECORDED, plural } from "@shared/crm-format";
 import { countText, plainLabel } from "@/lib/plain-label";
 import { EmailLink, PhoneLink } from "@/components/crm/ReachLinks";
@@ -12,21 +15,8 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
 import { Search, Sparkles, Loader2, UserPlus, Users, RefreshCw } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
@@ -34,15 +24,6 @@ import { PageReads } from "@/components/crm/ReadAge";
 import { useSearch as useLocationSearch } from "wouter";
 import DashboardErrorState from "@/components/DashboardErrorState";
 import type { Prospect, ProspectList } from "@shared/schema";
-
-function getScoreBadgeClass(score: string | null | undefined) {
-  switch (score) {
-    case "hot":  return "bg-red-100 text-red-800 border-red-200 dark:bg-red-900/30 dark:text-red-300 dark:border-red-800";
-    case "warm": return "bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-900/30 dark:text-amber-300 dark:border-amber-800";
-    case "cold": return "bg-blue-100 text-blue-800 border-blue-200 dark:bg-blue-900/30 dark:text-blue-300 dark:border-blue-800";
-    default:     return "bg-gray-100 text-gray-800 border-gray-200 dark:bg-gray-900/30 dark:text-gray-300 dark:border-gray-800";
-  }
-}
 
 function getStatusBadgeClass(status: string | null | undefined) {
   switch (status) {
@@ -59,6 +40,9 @@ const statusLabel = (status: string | null | undefined) => STATUS_LABEL[status ?
 /** Either mark counts: a prospect can carry the flag while its status still says something else. */
 const isBlocked = (prospect: Prospect) => prospect.doNotContact === true || prospect.status === "do_not_contact";
 const isHotAndOpen = (p: Prospect) => (p.score === "hot" || p.qualificationScore === "A") && p.status !== "converted" && !p.contactId;
+const isUnreachable = (p: Prospect) => (p.score === "hot" || p.score === "warm") && !p.phone && (!p.email || p.email.includes("placeholder.com"));
+const canConvert = (p: Prospect) => p.status !== "converted" && !p.contactId;
+const ownerName = (p: Prospect) => [p.ownerFirstName, p.ownerLastName].filter(Boolean).join(" ");
 const isMatchable = (p: Prospect) => Boolean(p.score) && !["campaign_assigned", "converted", "do_not_contact"].includes(p.status ?? "") && !p.doNotContact;
 const missing = <span className="text-sm text-muted-foreground">{NOT_RECORDED}</span>;
 
@@ -87,6 +71,7 @@ export default function Prospects() {
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
 
   const { toast } = useToast();
+  const isWide = !useIsMobile(1024);
   const actorIdentity = useCrmActorIdentity();
 
   // Search is debounced and executed on the server across the whole table.
@@ -196,20 +181,23 @@ export default function Prospects() {
     },
   });
 
+  const [converting, setConverting] = useState<Prospect | null>(null);
   const convertMutation = useMutation({
     mutationFn: async (prospectId: number) => {
       const res = await apiRequest("POST", `/api/prospects/${prospectId}/convert`);
       return res.json();
     },
     onSuccess: (data: { status?: string }) => {
+      setConverting(null);
       queryClient.invalidateQueries({ queryKey: ["/api/prospects"] });
       queryClient.invalidateQueries({ queryKey: ["/api/contacts"] });
       queryClient.invalidateQueries({ queryKey: ["/api/deals"] });
       toast(data?.status === "already_converted"
         ? { title: "Already a contact", description: "This prospect was converted earlier. Nothing changed." }
-        : { title: "Prospect converted", description: "A contact and a New Lead opportunity were created. Nothing was sent." });
+        : { title: "Prospect converted", description: "A contact and a New Lead deal were created. Nothing was sent." });
     },
     onError: (err: Error) => {
+      setConverting(null);
       toast({ title: "Prospect could not be converted", description: convertProblem(err), variant: "destructive" });
     },
   });
@@ -281,6 +269,10 @@ export default function Prospects() {
     });
   }, []);
 
+  const emptyText = searchTerm || filterVertical !== "all" || filterScore !== "all" || selectedListId !== "all"
+    ? "No prospects match. Clear the search or filters to see more."
+    : "No prospects yet. They appear here after a list is imported or a business search runs.";
+
   if (prospectsError && !prospectsResult) {
     return <DashboardErrorState title="Leads could not be loaded" message={describeReadError(prospectsRead.error, "The lead list").message} onRetry={() => refetchProspects()} />;
   }
@@ -326,25 +318,23 @@ export default function Prospects() {
         </Select>
 
         <Select value={filterScore} onValueChange={setFilterScore}>
-          <SelectTrigger className="min-h-11" aria-label="Score">
-            <SelectValue placeholder="All scores" />
+          <SelectTrigger className="min-h-11" aria-label="Next step">
+            <SelectValue placeholder="All next steps" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All scores</SelectItem>
-            <SelectItem value="hot">Hot</SelectItem>
-            <SelectItem value="warm">Warm</SelectItem>
-            <SelectItem value="cold">Cold</SelectItem>
+            <SelectItem value="all">All next steps</SelectItem>
+            {LEAD_STEP_OPTIONS.map(step => <SelectItem key={step.value} value={step.value}>{step.label}</SelectItem>)}
           </SelectContent>
         </Select>
 
         <Select value={scoreSort} onValueChange={(v) => setScoreSort(v as "none" | "asc" | "desc")} data-testid="select-score-sort">
           <SelectTrigger className="min-h-11" aria-label="Sort order">
-            <SelectValue placeholder="Sort by score" />
+            <SelectValue placeholder="Sort order" />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="none">Newest first</SelectItem>
-            <SelectItem value="desc">Highest score first</SelectItem>
-            <SelectItem value="asc">Lowest score first</SelectItem>
+            <SelectItem value="desc">Contact first at the top</SelectItem>
+            <SelectItem value="asc">Contact first at the bottom</SelectItem>
           </SelectContent>
         </Select>
       </div>
@@ -356,13 +346,13 @@ export default function Prospects() {
           {/* Search, filters and sort run on the server; these four describe only the rows loaded on this page. */}
           <p className="text-muted-foreground" data-testid="text-prospects-scope">
             On this page: <span data-testid="count-enriched">{prospects ? countText(enrichedCount) : "—"}</span> <span data-testid="label-enriched-count">enriched</span>
-            {", "}<span data-testid="count-hot">{prospects ? countText(hotCount) : "—"}</span> <span data-testid="label-hot-count">hot</span>
-            {", "}<span data-testid="count-warm">{prospects ? countText(warmCount) : "—"}</span> <span data-testid="label-warm-count">warm</span>
-            {", "}<span data-testid="count-cold">{prospects ? countText(coldCount) : "—"}</span> <span data-testid="label-cold-count">cold</span>
+            {", "}<span data-testid="count-hot">{prospects ? countText(hotCount) : "—"}</span> <span data-testid="label-hot-count">{leadNextStep("hot").toLowerCase()}</span>
+            {", "}<span data-testid="count-warm">{prospects ? countText(warmCount) : "—"}</span> <span data-testid="label-warm-count">{leadNextStep("warm").toLowerCase()}</span>
+            {", "}<span data-testid="count-cold">{prospects ? countText(coldCount) : "—"}</span> <span data-testid="label-cold-count">{leadNextStep("cold").toLowerCase()}</span>
           </p>
           {prospectsResult && <PageReads reads={[["The lead list", prospectsRead]]} testId="prospects" />}
         </div>
-        <div className="flex flex-wrap gap-2 max-sm:w-full max-sm:[&>button]:flex-1">
+        <div className="flex flex-wrap gap-2 max-sm:w-full max-sm:[&>button]:flex-1 max-sm:[&>button]:px-2 max-sm:[&_svg]:hidden">
           <Button
             variant="outline"
             data-testid="button-ai-route-prospects"
@@ -381,7 +371,7 @@ export default function Prospects() {
             disabled={hotAndOpen.length === 0}
           >
             <Users className="h-4 w-4" aria-hidden="true" />
-            Convert hot ({hotAndOpen.length})
+            Convert &quot;{leadNextStep("hot")}&quot; ({hotAndOpen.length})
           </Button>
         </div>
       </div>
@@ -389,16 +379,26 @@ export default function Prospects() {
         open={confirming === "match"}
         testId="dialog-match-prospects"
         title={`Match ${plural(matchable.length, "prospect")} to campaigns?`}
-        description="Each scored prospect on this page is matched to a campaign by industry and marked as matched. Nobody is enrolled or contacted."
+        description="Each prospect with a next step on this page is matched to a campaign by industry and marked as matched. Nobody is enrolled or contacted."
         confirmLabel="Match to campaigns"
         busy={routeProspectsMutation.isPending}
         onConfirm={() => routeProspectsMutation.mutate()}
         onClose={() => setConfirming(null)}
       />
       <ConfirmDialog
+        open={converting !== null}
+        testId="dialog-convert-prospect"
+        title={`Convert ${converting?.companyName || "this prospect"}?`}
+        description="This creates a contact and a New Lead deal. It cannot be undone from here. Nothing is sent."
+        confirmLabel="Convert"
+        busy={convertMutation.isPending}
+        onConfirm={() => converting && convertMutation.mutate(converting.id)}
+        onClose={() => setConverting(null)}
+      />
+      <ConfirmDialog
         open={confirming === "convert"}
         testId="dialog-convert-prospects"
-        title={`Convert ${plural(hotAndOpen.length, "hot prospect")}?`}
+        title={`Convert ${plural(hotAndOpen.length, "prospect")} to contact first?`}
         description="Each one on this page becomes a contact with a New Lead opportunity. Do not contact marks carry over. Nothing is sent. This cannot be undone in bulk."
         confirmLabel="Convert prospects"
         busy={batchConvertMutation.isPending}
@@ -432,8 +432,33 @@ export default function Prospects() {
         </div>
       )}
 
+      {/* ── Phone: two lines per prospect, the rest opens in place ────────── */}
+      {!isWide && (prospectsLoading ? <div className="space-y-2">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-14 w-full" />)}</div>
+        : !filteredProspects?.length ? <p className="rounded-lg border bg-card p-6 text-center text-sm text-muted-foreground" data-testid="text-no-prospects">{emptyText}</p>
+        : <ul className="divide-y rounded-lg border bg-card px-3" aria-label="Source prospects">
+          {filteredProspects.map(prospect => {
+            const name = prospect.companyName || "Name not recorded", blocked = isBlocked(prospect);
+            return <DisclosureRow key={prospect.id} testId={`row-prospect-${prospect.id}`} title={name}
+              meta={[ownerName(prospect) || "No owner", prospect.vertical ? plainLabel(prospect.vertical) : "no industry"].join(", ")}
+              value={<span className="text-xs">{blocked ? "Do not contact" : leadNextStep(prospect.score)}</span>}
+              valueNote={isUnreachable(prospect) ? "No way to reach yet" : statusLabel(prospect.status)}>
+              <DetailList items={[
+                ["Email", prospect.email ? <EmailLink email={prospect.email} person={{ doNotContact: blocked }} className="text-sm" /> : "No email"],
+                ["Phone", prospect.phone ? <PhoneLink phone={prospect.phone} person={{ doNotContact: blocked }} className="text-sm" /> : "No phone"],
+                ["Next step", leadNextStep(prospect.score)], ["Status", statusLabel(prospect.status)],
+                ["Last contacted", prospect.lastContactedAt ? formatBusinessDate(prospect.lastContactedAt) : NOT_RECORDED],
+              ]} />
+              <div className="flex flex-wrap items-center gap-2">
+                {canConvert(prospect) && <Button variant="outline" className="min-h-11" disabled={convertMutation.isPending} onClick={() => setConverting(prospect)} data-testid={`button-convert-${prospect.id}`}>Convert to contact</Button>}
+                <Button variant="outline" className="min-h-11" disabled={enrichMutation.isPending} onClick={() => enrichMutation.mutate(prospect.id)} data-testid={`button-enrich-${prospect.id}`}>Queue lookup</Button>
+                <label className="flex min-h-11 items-center gap-2 px-1"><Checkbox checked={selectedIds.has(prospect.id)} onCheckedChange={() => toggleOne(prospect.id)} aria-label={`Select ${name}`} />Select</label>
+              </div>
+            </DisclosureRow>;
+          })}
+        </ul>)}
+
       {/* ── Table ────────────────────────────────────────────────────────── */}
-      <Card>
+      {isWide && <Card>
         <CardContent className="p-0 overflow-x-auto">
           <Table className="min-w-[960px] lg:[&_td]:px-3 lg:[&_th]:px-3">
             <TableHeader>
@@ -450,7 +475,7 @@ export default function Prospects() {
                 <TableHead>Owner</TableHead>
                 <TableHead>Email and phone</TableHead>
                 <TableHead>Industry</TableHead>
-                <TableHead>Score</TableHead>
+                <TableHead>Next step</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>Last contacted</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
@@ -468,9 +493,7 @@ export default function Prospects() {
               ) : filteredProspects?.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={9} className="text-center h-24 text-muted-foreground" data-testid="text-no-prospects">
-                    {searchTerm || filterVertical !== "all" || filterScore !== "all" || selectedListId !== "all"
-                      ? "No prospects match. Clear the search or filters to see more."
-                      : "No prospects yet. They appear here after a list is imported or a business search runs."}
+                    {emptyText}
                   </TableCell>
                 </TableRow>
               ) : (
@@ -498,7 +521,7 @@ export default function Prospects() {
                       </div>
                     </TableCell>
                     <TableCell data-testid={`text-owner-${prospect.id}`}>
-                      {[prospect.ownerFirstName, prospect.ownerLastName].filter(Boolean).join(" ") || missing}
+                      {ownerName(prospect) || missing}
                     </TableCell>
                     <TableCell>
                       <div className="flex flex-col items-start lg:gap-1">
@@ -520,14 +543,12 @@ export default function Prospects() {
                       <div className="flex flex-wrap gap-1 lg:flex-col lg:items-start">
                         <Badge
                           variant="outline"
-                          className={`no-default-hover-elevate no-default-active-elevate ${getScoreBadgeClass(prospect.score)}`}
+                          className="no-default-hover-elevate no-default-active-elevate"
                           data-testid={`badge-score-${prospect.id}`}
                         >
-                          {prospect.score ? plainLabel(prospect.score) : "Not scored"}
+                          {leadNextStep(prospect.score)}
                         </Badge>
-                        {(prospect.score === "hot" || prospect.score === "warm") &&
-                          !prospect.phone &&
-                          (!prospect.email || prospect.email.includes("placeholder.com")) && (
+                        {isUnreachable(prospect) && (
                           <Badge
                             variant="outline"
                             className="no-default-hover-elevate no-default-active-elevate text-amber-600 border-amber-400 bg-amber-50 dark:bg-amber-950/30 dark:text-amber-400 dark:border-amber-700 text-xs"
@@ -557,10 +578,10 @@ export default function Prospects() {
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex items-center justify-end gap-1">
-                        {prospect.status !== "converted" && !prospect.contactId && (
+                        {canConvert(prospect) && (
                           <Button
                             variant="outline" className="min-h-11 gap-2 lg:min-h-9 lg:px-3"
-                            onClick={() => convertMutation.mutate(prospect.id)}
+                            onClick={() => setConverting(prospect)}
                             disabled={convertMutation.isPending}
                             aria-label={`Convert ${prospect.companyName || "this prospect"} to a contact`}
                             data-testid={`button-convert-${prospect.id}`}
@@ -585,7 +606,7 @@ export default function Prospects() {
             </TableBody>
           </Table>
         </CardContent>
-      </Card>
+      </Card>}
       <nav className="flex flex-wrap items-center justify-between gap-3" aria-label="Source prospect pages" data-testid="prospects-pagination">
         <span className="text-sm text-muted-foreground" data-testid="text-prospects-range">
           {serverTotal === 0 ? "No matching prospects" : `Showing ${pageStart} to ${pageEnd} of ${serverTotal}`}

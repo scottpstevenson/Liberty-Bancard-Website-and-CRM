@@ -64,7 +64,7 @@ export function RecordEditDrawer({ open, onOpenChange, title, description, dirty
   const close = () => { if (!saving && (!dirty || window.confirm("Discard your unsaved changes?"))) onOpenChange(false); };
   const submit = (event: FormEvent) => { event.preventDefault(); event.stopPropagation(); if (!saving && !submitDisabled) { saver.current = document.activeElement as HTMLElement | null; onSubmit?.(); } };
   return <Sheet open={open} onOpenChange={(next) => { if (!next) close(); }}>
-    <SheetContent data-testid={testId} aria-busy={saving} className="flex flex-col gap-0 overflow-hidden p-0"
+    <SheetContent data-testid={testId} data-record-drawer="" aria-busy={saving} className="flex flex-col gap-0 overflow-hidden p-0"
       style={mobile
         ? { width: "100vw", maxWidth: "none", maxHeight: "none", bottom: "auto", top: area?.top ?? 0, height: area ? `${area.height}px` : "100dvh", overflow: "hidden" }
         : { width: `min(${wide ? 720 : 520}px, 100vw)`, maxWidth: "none", overflow: "hidden" }}

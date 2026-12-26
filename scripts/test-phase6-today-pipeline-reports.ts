@@ -22,17 +22,14 @@ const eq = <T>(actual: T, expected: T, message: string) => { assert.deepEqual(ac
 const read = (path: string) => fs.readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
 // ── CRM-21 Today queue rows ─────────────────────────────────────────────────────────────────────────────────────────
-const page = (items: unknown[], extra: Record<string, unknown> = {}) => ({ items, complete: true, hasMoreKnown: false, sourceStatus: [], ...extra }) as never;
 eq(unreadRow({ isLoading: true, isError: false, data: undefined }).state, "loading", "a loading inbox is loading");
 const failedInbox = unreadRow({ isLoading: false, isError: true, data: undefined });
 ok(failedInbox.value === null && failedInbox.state === "unavailable" && failedInbox.note?.includes("not an all-clear"), "a failed inbox is unavailable, never zero");
 eq(cockpitRowText(failedInbox), "Unavailable", "an unavailable row prints Unavailable");
-eq(unreadRow({ isLoading: false, isError: false, data: page([]) }).value, 0, "a complete empty inbox is a real zero");
-const partialInbox = unreadRow({ isLoading: false, isError: false, data: page([{}, {}], { complete: false }) });
-ok(partialInbox.value === 2 && partialInbox.qualifier === "or more" && partialInbox.state === "partial", "an incomplete list is a lower bound");
-eq(cockpitRowText(partialInbox), "2 or more", "a lower bound reads 'or more'");
-const incompleteEmpty = unreadRow({ isLoading: false, isError: false, data: page([], { complete: false }) });
-ok(incompleteEmpty.value === null, "an empty but incomplete inbox is not zero");
+eq(unreadRow({ isLoading: false, isError: false, data: { count: 0 } }).value, 0, "an empty inbox is a real zero");
+const unreadInbox = unreadRow({ isLoading: false, isError: false, data: { count: 440 } });
+eq([unreadInbox.label, cockpitRowText(unreadInbox), unreadInbox.tone], ["Unread messages", "440", "alert"], "Home names what it counts and shows the whole number, like the badge on Inbox");
+ok(read("client/src/hooks/use-unread-count.ts").includes("/api/inbox/count?channel=all&filter=unread"), "Home reads the same count as the badge");
 
 eq(intakeRow({ isLoading: false, isError: false, data: { needsReview: 3 } }).value, 3, "intake reports the server count");
 eq(intakeRow({ isLoading: false, isError: false, data: { needsReview: 3 } }).href, "/dashboard/lead-ops?tab=pipeline&intake=needs_review", "intake opens the needs-review group, not the whole list");
@@ -72,7 +69,7 @@ ok(queue.includes("enabled: permitted.intake") && queue.includes("enabled: permi
 ok(queue.includes("response.status === 409") && queue.includes("not_configured"), "the calendar's not-configured answer is handled");
 ok(!/\?\? 0\b|\|\| 0\b/.test(queue), "the queue component never defaults a count to zero");
 ok(/<PriorityWorkspace [^\n]*attention=\{[^\n]*\n\s*<TodayWorkQueue role=\{user\?\.role\} embedded=/.test(read("client/src/pages/dashboard/Overview.tsx")) && read("client/src/pages/dashboard/Overview.tsx").includes("section-daily-briefing-disclosure"), "Today shows the queue and keeps the briefing behind a disclosure");
-ok(read("client/src/pages/dashboard/SalesRepHome.tsx").includes("<TodayWorkQueue role={user?.role} />"), "the rep home shows the same queue");
+ok(read("client/src/pages/dashboard/SalesRepHome.tsx").includes("<DayCounts") && read("client/src/pages/dashboard/SalesRepHome.tsx").includes("<WhatToDoNext />") && read("client/src/pages/dashboard/Overview.tsx").includes("<WhatToDoNext manager />"), "both homes open with the same list of what to do next");
 
 // ── CRM-21 Intake entrance ──────────────────────────────────────────────────────────────────────────────────────────
 const leadOps = read("client/src/pages/dashboard/LeadOpsCenter.tsx");
@@ -170,10 +167,11 @@ const tickets_ = read("client/src/pages/dashboard/Tickets.tsx");
 const serviceQueue=read('server/routes/operations-service-queue.ts');
 ok(tickets_.includes("state:cohort.state,sla:cohort.sla") && tickets_.includes("filters.set('page',String(effectivePage))") && tickets_.includes("/api/operations/tickets/queue?") && serviceQueue.includes('t.sla_deadline<statement_timestamp()') && serviceQueue.includes("snapshot:'single_statement'") && tickets_.includes("ticket-cohort-banner") && tickets_.includes("button-clear-ticket-cohort"), "Support requests the real server-filtered numbered pages, states the cohort and can clear it");
 ok(tickets_.includes('Page {effectivePage}') && tickets_.includes('${ticketsResult.total} matching') && tickets_.includes('Sort applies to all matches'), "Support discloses its current page and complete matching total, not an old loaded-array count");
-const hub = read("client/src/pages/dashboard/ReportingHub.tsx");
-ok(hub.includes('title="Reports"') && hub.includes('aria-pressed={activeArea === "sales"}') && hub.includes("aria-label=\"Report areas\""), "Reports title and the selected area are apparent");
+const reportsHeader = read("client/src/components/crm/ReportsHeader.tsx");
+ok(reportsHeader.includes('title="Reports"') && reportsHeader.includes("aria-current=") && reportsHeader.includes('aria-label="Reports"'), "Reports title and the selected report are apparent");
+for (const name of ["ReportingHub", "Executive", "SequenceReport", "Leaderboard"]) ok(read(`client/src/pages/dashboard/${name}.tsx`).includes("<ReportsHeader current="), `${name} shows the shared report row`);
 const sidebar=libertyNavigation("admin");
-ok(sidebar.some(area=>area.name==="Reports"&&area.items[0].href.startsWith("/dashboard/reporting")), "the sidebar name matches the Reports page title");
+ok(sidebar.some(area=>area.name==="Reports"&&area.items.some(item=>item.href==="/dashboard/reporting?tab=overview")), "the sidebar name matches the Reports page title");
 ok(sidebar.length===13 && sidebar.find(area=>area.name==="Work")?.items.some(item=>item.href==="/dashboard/intake"), "Work includes Submissions");
 
 // ── Dense worklists keep every fact ─────────────────────────────────────────────────────────────────────────────────

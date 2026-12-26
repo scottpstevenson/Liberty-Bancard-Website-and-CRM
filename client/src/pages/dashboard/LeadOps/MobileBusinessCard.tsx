@@ -1,13 +1,7 @@
-/**
- * MI-08: Mobile Business Card
- * Renders a canonical business as a card at ≤768px viewports.
- * - Touch targets ≥44px
- * - No horizontal scroll
- * - "Open in Maps" link using geo: URI, beside (not inside) the card link
- * - Tap → business record
- */
+/** One business as a two-line phone row: the row opens the business, the pin opens the maps app. Shares its wording with the desktop table. */
 import { MapPin } from "lucide-react";
-import { NOT_RECORDED, plural } from "@shared/crm-format";
+import { Link } from "wouter";
+import { NOT_RECORDED } from "@shared/crm-format";
 import { businessNextStep } from "@/lib/outreach-labels";
 import { plainLabel } from "@/lib/plain-label";
 
@@ -55,11 +49,6 @@ export interface BusinessListItem {
   } | null;
 }
 
-interface MobileBusinessCardProps {
-  business: BusinessListItem;
-  onTap: (b: BusinessListItem) => void;
-}
-
 // ─── Plain labels, shared with the desktop table ─────────────────────────────
 
 /** One industry, in words: the reviewed South Florida answer when there is one, otherwise the recorded industry. */
@@ -86,38 +75,30 @@ function geoUri(b: BusinessListItem): string | null {
   return null;
 }
 
-// ─── Component ────────────────────────────────────────────────────────────────
+// ─── Row ──────────────────────────────────────────────────────────────────────
 
-export function MobileBusinessCard({ business: b, onTap }: MobileBusinessCardProps) {
+/** Two lines per business on a phone. The rest is on the business page; the next step replaces the place when there is one. */
+export function MobileBusinessCard({ business: b }: { business: BusinessListItem }) {
   const mapsUri = geoUri(b);
-  const found = b.emailEvidenceDisplay?.candidateCount ?? 0;
   const place = [b.city, b.state].filter(Boolean).join(", ") || "Location not recorded";
+  const industry = businessIndustry(b);
+  const claimed = b.fieldClaim || b.field_claim_status === "claimed";
   return (
-    <article className="rounded-lg border bg-card text-sm shadow-sm">
-      <button
-        type="button"
-        className="w-full space-y-1 rounded-lg p-3 text-left active:bg-muted/30 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        style={{ minHeight: 44 }}
-        onClick={() => onTap(b)}
-        aria-label={`View details for ${b.canonical_name}`}
-      >
-        <span className="flex items-start justify-between gap-2">
-          <span className="min-w-0 font-semibold">{b.canonical_name}</span>
-          {b.fit_tier && <span className="shrink-0 text-muted-foreground">Fit {b.fit_tier}</span>}
+    <li className="flex items-center gap-2 text-sm">
+      <Link href={`/dashboard/lead-ops/business/${b.id}`} className="min-w-0 flex-1 py-2.5" aria-label={`Open business ${b.canonical_name ?? b.id}`}>
+        <span className="flex items-baseline justify-between gap-2">
+          <span className="truncate font-medium">{b.canonical_name ?? `Business #${b.id}`}</span>
+          {b.fit_tier && <span className="shrink-0 text-xs text-muted-foreground">Fit {b.fit_tier}</span>}
         </span>
-        <span className="block text-muted-foreground">{place}. {businessIndustry(b) === NOT_RECORDED ? "Industry not recorded" : businessIndustry(b)}</span>
-        <span className="block text-muted-foreground">Email: {businessEmailStatus(b).toLowerCase()}{found > 0 ? `, ${plural(found, "address", "addresses")} to check` : ""}</span>
-        <span className="block text-muted-foreground">Enrichment: {plainLabel(b.free_enrichment_status, "Not started").toLowerCase()}</span>
-        {b.safeNextAction && <span className="block">Next: {businessNextStep(b.safeNextAction).toLowerCase()}</span>}
-        {(b.fieldClaim || b.field_claim_status === "claimed") && (
-          <span className="block text-amber-700 dark:text-amber-400">Field visit claimed{b.fieldClaim?.claimedByEmail ? ` by ${b.fieldClaim.claimedByEmail}` : ""}</span>
-        )}
-      </button>
+        <span className="block truncate text-xs text-muted-foreground">
+          {claimed && <span className="text-amber-700 dark:text-amber-400">Field visit claimed · </span>}{b.safeNextAction ? businessNextStep(b.safeNextAction) : `Email: ${businessEmailStatus(b).toLowerCase()}`} · {place}{industry !== NOT_RECORDED && ` · ${industry}`}
+        </span>
+      </Link>
       {mapsUri && (
-        <a href={mapsUri} className="flex min-h-11 items-center gap-1.5 border-t px-3 text-blue-600 dark:text-blue-400" aria-label={`Open ${b.canonical_name} in Maps`}>
-          <MapPin className="h-4 w-4" aria-hidden /> Open in Maps
+        <a href={mapsUri} className="grid h-11 w-11 shrink-0 place-items-center text-muted-foreground" aria-label={`Open ${b.canonical_name ?? "this business"} in Maps`}>
+          <MapPin className="h-4 w-4" aria-hidden />
         </a>
       )}
-    </article>
+    </li>
   );
 }

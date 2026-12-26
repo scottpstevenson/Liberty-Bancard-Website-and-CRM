@@ -13,6 +13,8 @@ import fs from "fs";
 import { authorizeContactAccess, authorizeDealAccess } from "../services/crm-object-access";
 import { readChargebackMidOptions } from "../services/merchant-mid-service";
 import { maskMid } from "../utils/mask-mid";
+import { MAX_CHARGEBACK_FILES } from "@shared/chargeback-due";
+import { getProtectedObject } from "../services/protected-object";
 
 const ALLOWED_EVIDENCE_MIME_TYPES = new Set([
   "application/pdf",
@@ -22,7 +24,7 @@ const ALLOWED_EVIDENCE_MIME_TYPES = new Set([
   "text/csv",
   "application/vnd.ms-excel",
 ]);
-const MAX_EVIDENCE_FILES = 5;
+const MAX_EVIDENCE_FILES = MAX_CHARGEBACK_FILES;
 
 async function authorizeChargebackTarget(req: any, res: any, chargeback: any) {
   if (!chargeback) return false;
@@ -32,7 +34,8 @@ async function authorizeChargebackTarget(req: any, res: any, chargeback: any) {
 }
 
 export function registerChargebacksRoutes(app: Express) {
-  app.get("/api/chargebacks", isDashboardUser, async (req, res) => {
+  // The full lists are managers' work. A rep reads the cases of one of their own contacts or deals below.
+  app.get("/api/chargebacks", requireRole("admin", "manager"), async (req, res) => {
     try {
       const status = req.query.status as string | undefined;
       const contactId = req.query.contactId ? Number(req.query.contactId) : undefined;
@@ -46,7 +49,7 @@ export function registerChargebacksRoutes(app: Express) {
     }
   });
 
-  app.get("/api/chargebacks/stats", isDashboardUser, async (req, res) => {
+  app.get("/api/chargebacks/stats", requireRole("admin", "manager"), async (req, res) => {
     try {
       const stats = await storage.getChargebackStats();
       res.json(stats);
@@ -55,7 +58,7 @@ export function registerChargebacksRoutes(app: Express) {
     }
   });
 
-  app.get("/api/chargebacks/overdue", isDashboardUser, async (req, res) => {
+  app.get("/api/chargebacks/overdue", requireRole("admin", "manager"), async (req, res) => {
     try {
       const overdue = await storage.getOverdueChargebacks();
       res.json(overdue);
@@ -379,6 +382,12 @@ export function registerChargebacksRoutes(app: Express) {
       const evidenceFiles = (cb.evidenceFiles as any[]) || [];
       const entry = evidenceFiles.find((f: any) => f.storageKey === key);
       if (!entry) return res.status(404).json({ message: "Evidence file not found on this chargeback" });
+
+      // Files a merchant sends from the portal are kept encrypted in the database.
+      if (entry.from === "merchant") {
+        const bytes = await getProtectedObject(key, { tenantScope: `chargeback:${id}`, environmentScope: process.env.NODE_ENV || "development" });
+        return res.type(entry.mimeType || "application/octet-stream").attachment(entry.name).send(bytes);
+      }
 
       // Build and confine the path using basename only — reject any directory components
       const evidenceDir = path.resolve(process.cwd(), "uploads", "chargeback_evidence");

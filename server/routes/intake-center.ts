@@ -8,14 +8,21 @@ import {z} from 'zod';
 import {pool} from '../db';
 import {departments,departmentKeys} from "@shared/intake-departments";
 import {TEAM_INTAKE_RECIPIENT} from "../services/team-intake-alerts";
+import {submissionTypes,submissionViews} from "@shared/submissions";
 import {requireRole} from '../replit_integrations/auth';
 import {serverError} from '../utils/server-error';
-import {intakeKinds,intakeTriageViews,canonicalIntakeIdentity,readIntakeRecord,listRecentIntakeTriage,previewIntakeCorrespondence,queueIntakeCorrespondence,intakeAutomationStatus,enableIntakeAutomation,createIntakeFollowupTask} from '../services/intake-center';
+import {intakeKinds,intakeTriageViews,canonicalIntakeIdentity,readIntakeRecord,listRecentIntakeTriage,previewIntakeCorrespondence,queueIntakeCorrespondence,intakeAutomationStatus,enableIntakeAutomation,createIntakeFollowupTask,listSubmissions} from '../services/intake-center';
 const route=z.object({kind:z.enum(intakeKinds),id:z.string().max(40)});
 const content=z.object({subject:z.string().trim().min(1).max(180).refine(v=>!/[\r\n]/.test(v)),body:z.string().trim().min(1).max(8000)}).strict();
 export function registerIntakeCenterRoutes(app:Express){
  registerNewRequestRoutes(app);
  app.use('/api/intake-center',(_req,res,next)=>{res.setHeader('Cache-Control','no-store');next();});
+ app.get('/api/intake-center/submissions',requireRole('admin','manager'),async(req,res)=>{
+  const parsed=z.object({type:z.enum(submissionTypes).default("all"),view:z.enum(submissionViews).default("new"),owner:z.string().trim().max(200).default(""),
+   q:z.string().trim().max(100).default(""),page:z.coerce.number().int().min(1).max(100000).default(1)}).strict().safeParse(req.query);
+  if(!parsed.success)return res.status(400).json({message:"That list view does not exist."});
+  try{res.json(await listSubmissions({...parsed.data,includePrivacy:(req.user as any).role==='admin'}));}catch(e){serverError(res,e);}
+ });
  app.get('/api/intake-center/department',requireRole('admin','manager'),async(req,res)=>{
   const parsed=z.object({team:z.enum(departmentKeys as [keyof typeof departments,...(keyof typeof departments)[]]),
    kind:z.enum(intakeKinds),view:z.enum(intakeTriageViews).default("recent"),page:z.coerce.number().int().min(1).max(1000000).default(1)}).strict().safeParse(req.query);

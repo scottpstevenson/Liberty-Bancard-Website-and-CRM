@@ -186,6 +186,8 @@ function DealStatus({ deal, warning, retention, proposals, proposalsFailed, prop
 }
 
 export type DealCardContext = {
+  /** Tick boxes show only while someone is choosing deals. */
+  selecting: boolean;
   selectedIds: Set<number>;
   toggleSelection: (id: number) => void;
   actions: DealActions;
@@ -216,8 +218,8 @@ export const DealCard = memo(function DealCard({ deal, context }: { deal: DealRo
           {subtitle && <span className="block truncate text-muted-foreground" title={subtitle} data-testid={`text-deal-company-${deal.id}`}>{subtitle}</span>}
         </button>
         <span className="flex shrink-0 items-center gap-3">
-        <Checkbox aria-label={`Select ${title}`} checked={context.selectedIds.has(deal.id)}
-          onCheckedChange={() => context.toggleSelection(deal.id)} onClick={(event) => event.stopPropagation()} data-testid={`checkbox-deal-${deal.id}`} />
+        {context.selecting && <Checkbox aria-label={`Select ${title}`} checked={context.selectedIds.has(deal.id)}
+          onCheckedChange={() => context.toggleSelection(deal.id)} onClick={(event) => event.stopPropagation()} data-testid={`checkbox-deal-${deal.id}`} />}
         <DealActionsMenu deal={deal} actions={context.actions} /></span>
       </div>
       <dl className="mt-1.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-0.5" data-testid={`deal-card-facts-${deal.id}`}>
@@ -244,8 +246,8 @@ export function DealColumn({ stage, colorClass, deals, context, onAddDeal, filte
   const totals = dealVolumeTotals(deals);
   const { setNodeRef, isOver } = useDroppable({ id: stage });
   return (
-    <section className="w-[272px] shrink-0" aria-label={`${stage}, ${totals.label}`} data-testid={`stage-column-${slug}`}>
-      <header className="mb-1.5 rounded-md border bg-muted px-3 py-1 text-foreground">
+    <section className={`${deals.length ? "w-[272px]" : "w-[132px]"} shrink-0`} aria-label={`${stage}, ${totals.label}`} data-testid={`stage-column-${slug}`}>
+      <header className={`mb-1.5 rounded-md border bg-muted py-1 text-foreground md:min-h-[66px] ${deals.length ? "px-3" : "px-2"}`}>
         <div className="flex items-center gap-2">
           <span aria-hidden="true" className={`${colorClass} h-2 w-2 shrink-0 rounded-full`} />
           <h2 className="min-w-0 flex-1 text-sm font-semibold leading-5">{stage}</h2>
@@ -259,8 +261,8 @@ export function DealColumn({ stage, colorClass, deals, context, onAddDeal, filte
         <div ref={setNodeRef} className={`min-h-[160px] space-y-2 rounded-md ${isOver ? "bg-muted/60" : ""}`} data-droppable-stage={stage}>
           {deals.map((deal) => <DealCard key={deal.id} deal={deal} context={context} />)}
           {deals.length === 0 && (
-            <div className="flex flex-col items-center gap-2 rounded-md border border-dashed px-3 py-6 text-center text-xs text-muted-foreground" data-testid={`empty-state-${slug}`}>
-              <p>{filtered ? "No deals here match your filters." : "No deals in this stage."}</p>
+            <div className="flex flex-col items-center gap-2 rounded-md border border-dashed px-2 py-6 text-center text-xs text-muted-foreground" data-testid={`empty-state-${slug}`}>
+              <p>{filtered ? "No matches" : "Drop a deal here"}</p>
               {onAddDeal && !filtered && (
                 <Button variant="outline" size="sm" onClick={onAddDeal} data-testid={`button-add-deal-${slug}`}><Plus className="h-4 w-4" aria-hidden="true" />New deal</Button>
               )}

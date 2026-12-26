@@ -92,9 +92,14 @@ ok(!document.querySelector('[role="dialog"]') && text().includes("1 request appr
 ok((document.activeElement as HTMLElement)?.dataset?.testid === "text-new-requests-result", "Focus moves to the result, because the row that was decided is gone");
 
 await show(React.createElement(NewRequestsLane, { variant: "page" }));
+ok([...document.querySelectorAll("th")].some((item) => item.textContent === "Received") && text().includes("2 hr ago") && !/Age/.test(document.querySelector("thead")?.textContent ?? ""), "The table says when each request was received");
 await click(document.querySelector<HTMLElement>('[aria-label="Select all requests on this page"]'), "select all");
 await click(document.querySelector<HTMLElement>('[data-testid="button-review-selected"]'), "review selection");
 ok(text().includes("Approve and assign 2 requests"), "A selection is reviewed together before anything changes");
+
+rows = [row(1, { dealOnly: true, contactClass: "production" })];
+await show(React.createElement(NewRequestsLane, { variant: "page" }));
+ok(text().includes("Deal not in Pipeline yet") && !text().includes("Deal still hidden"), "An approved contact whose deal still waits says so in plain words");
 
 canReview = false;
 await show(React.createElement(NewRequestsLane, { variant: "page" }));

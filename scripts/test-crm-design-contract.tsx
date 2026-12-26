@@ -19,8 +19,9 @@ for(const role of ["admin","manager","agent"]){
 }
 assert.ok(!libertyNavigation("agent").some(area=>area.name==="Marketing"));
 assert.ok(libertyNavigation("admin").some(area=>area.name==="Service"));
-assert.ok(!showWorkspaceTabs("/dashboard/support-hub"));
-assert.ok(!showWorkspaceTabs("/dashboard/lead-ops"));
+for(const page of ["support-hub","lead-ops","onboarding","intake","merchant-risk","referral-program"])assert.ok(showWorkspaceTabs("/dashboard/"+page),page+" keeps the area row");
+for(const page of ["finance","reporting"])assert.ok(!showWorkspaceTabs("/dashboard/"+page),page+" shows its own row of the same pages");
+assert.ok(!showWorkspaceTabs("/dashboard/comms-hub"),"the inbox fills the window");
 assert.ok(!showWorkspaceTabs("/dashboard/companies/42"));
 assert.ok(showWorkspaceTabs("/dashboard/contacts-leads"));
 assert.ok(showWorkspaceTabs("/dashboard/tasks-appointments"),"Work renders its tabs in the shell");

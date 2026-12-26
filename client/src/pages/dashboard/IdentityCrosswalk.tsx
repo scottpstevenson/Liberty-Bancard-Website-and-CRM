@@ -9,11 +9,11 @@ import { formatBusinessDate, formatBusinessDateTime, NOT_RECORDED, plural } from
 import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
 import { CrmDataState, CrmPage, CrmPageHeader } from "@/components/crm/CrmPresentation";
 import { TechnicalSection } from "@/components/operator/StatusSummary";
-import { ViewSelect } from "@/components/crm/ViewSelect";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { PageTabsRow } from "@/components/crm/PageTabs";
 import { useCrmQuery } from "@/hooks/use-crm-query";
 import { useToast } from "@/hooks/use-toast";
 import { plainLabel } from "@/lib/plain-label";
@@ -225,8 +225,7 @@ export default function IdentityCrosswalk() {
               <SelectContent>{runs.map((r) => <SelectItem key={r.id} value={r.id}>{`Scan #${r.generation}, ${formatBusinessDate(r.created_at)}, ${(RUN_STATUS[r.status] ?? plainLabel(r.status)).toLowerCase()}`}</SelectItem>)}</SelectContent></Select></div>}
           <RunSummary run={run} busy={control.isPending} onAction={(action) => { if (action === "cancel") { setProblem(""); setAsking("cancel"); } else control.mutate({ runId: run.id, action }); }} />
           <Tabs value={panel} onValueChange={setPanel} className="space-y-4">
-            <ViewSelect label="Choose what to review" value={panel} onChange={setPanel} options={PANELS.map(([value, label]) => ({ value, label }))} testId="select-matching-view" />
-            <div className="hidden md:block"><TabsList>{PANELS.map(([value, label]) => <TabsTrigger key={value} value={value}>{label}</TabsTrigger>)}</TabsList></div>
+            <PageTabsRow label="Choose what to review" selectTestId="select-matching-view" value={panel} onChange={setPanel} tabs={PANELS.map(([value, label]) => ({ value, label }))} />
             <TabsContent value="subjects"><SubjectsPanel key={run.id} run={run} /></TabsContent>
             <TabsContent value="industries"><IndustriesPanel key={run.id} run={run} /></TabsContent>
             <TabsContent value="duplicates"><DuplicatesPanel key={run.id} run={run} /></TabsContent>

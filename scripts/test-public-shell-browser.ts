@@ -29,6 +29,7 @@ execFileSync(process.execPath, ["node_modules/tsx/dist/cli.mjs", "script/build.t
 const h = await stage3BHttpFixture(async (app) => {
   const { registerPartnersRoutes } = await import("../server/routes/partners");
   registerPartnersRoutes(app);
+  (await import("../server/routes/partner-portal")).registerPartnerPortalRoutes(app);
   app.use("/api", (_req, res) => res.status(501).json({ message: "Unregistered candidate fixture service" }));
   const { default: express } = await import("express");
   app.use(express.static(path.resolve("dist/public"), { index: false }));

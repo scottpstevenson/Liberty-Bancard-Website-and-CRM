@@ -3,7 +3,8 @@ import React from "react";
 Object.assign(globalThis, { React });
 import { seoIssue } from "../client/src/lib/seo-issue";
 import { guideHeading } from "../client/src/pages/dashboard/Training";
-import { mondayOf, shiftWeeks } from "../client/src/pages/dashboard/GrowthPlaybook";
+import { addWeeks, mondayOf, partnerCsv, readOldPlaybook } from "../client/src/lib/growth-playbook-browser";
+import { playbookValueSchema } from "../shared/growth-playbook";
 import { postWhen } from "../client/src/components/dashboard/ContentPieces";
 import { integerStaffId } from "../server/services/integer-staff-id";
 import { detectColumnMap } from "../server/services/statement-columns";
@@ -32,13 +33,26 @@ assert.equal(guideHeading("PCI COMPLIANCE BASICS"), "PCI compliance basics");
 assert.equal(guideHeading("LINKEDIN OUTREACH"), "LinkedIn outreach");
 assert.equal(guideHeading("How it works"), "How it works");
 
-// The scorecard keeps each number in its own week, and a week nobody filled in is empty, not zero.
+// The scorecard keeps each number under the Monday its week began on.
 assert.equal(mondayOf(new Date(2026, 11, 25, 23)), "2026-12-21");
 assert.equal(mondayOf(new Date(2026, 11, 27, 1)), "2026-12-21", "Sunday belongs to the week that began on Monday");
-assert.deepEqual(shiftWeeks([1, 2, 3, 4], "2026-12-21", "2026-12-21"), [1, 2, 3, 4]);
-assert.deepEqual(shiftWeeks([1, 2, 3, 4], "2026-12-14", "2026-12-21"), [2, 3, 4, null]);
-assert.deepEqual(shiftWeeks([1, 2, 3, 4], "2026-12-07", "2026-12-21"), [3, 4, null, null], "two weeks away moves two places");
-assert.deepEqual(shiftWeeks([1, 2, 3, 4], "2026-01-05", "2026-12-21"), [null, null, null, null]);
+assert.equal(addWeeks("2026-12-21", 2), "2027-01-04", "weeks cross the year");
+// A browser's old copy becomes shared items: damaged or unknown parts are left out, and rows of only zeros were never used.
+const old: Record<string, string> = {
+  gp_task_checks_v1: JSON.stringify({ "a-task": true, "b-task": false, unknown: true }),
+  gp_scorecard_v1: JSON.stringify({ mondayKey: "2026-12-21", channels: [{ id: "seo", owner: " Sam ", weeklyTarget: 5, weeks: [1, 2, 3, 4] }, { id: "ads", owner: "", weeklyTarget: 0, weeks: [0, 0, 0, 0] }] }),
+  gp_weekly_review_v1: "{broken",
+  gp_partner_pipeline_v1: JSON.stringify([{ name: "=Partner", company: "Test" }, { name: " " }]),
+};
+const moved = readOldPlaybook(key => old[key] ?? null, { tasks: new Set(["a-task", "b-task"]), channels: new Set(["seo", "ads"]), review: new Set() });
+assert.deepEqual(moved.items, [
+  { key: "task:a-task", value: { done: true } },
+  { key: "channel:seo", value: { owner: "Sam", weeklyTarget: 5, weeks: { "2026-11-30": 1, "2026-12-07": 2, "2026-12-14": 3, "2026-12-21": 4 } } },
+]);
+assert.deepEqual([moved.checks, moved.channels, moved.reviews, moved.partners.length], [1, 1, 0, 1]);
+for (const item of moved.items) assert.ok(playbookValueSchema(item.key)?.safeParse(item.value).success, `${item.key} is accepted by the server rule`);
+for (const bad of ["task:", "review:2026-13-01", "anything", "channel:UPPER"]) assert.equal(playbookValueSchema(bad), null, `${bad} is not a playbook key`);
+assert.match(partnerCsv(moved.partners), /"'=Partner"/, "a name that starts like a formula downloads as text");
 
 // A post without a date says so rather than showing an invalid one.
 assert.doesNotMatch(String(postWhen({ status: "scheduled", scheduledAt: null })), /Invalid|1970|null/);

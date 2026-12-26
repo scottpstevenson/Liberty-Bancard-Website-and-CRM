@@ -16,9 +16,9 @@ const partnerOrgLoginRateLimit = rateLimit({
 import { storage } from "../storage";
 import { z } from "zod";
 import { insertPartnerOrgSchema, insertPartnerOrgUserSchema } from "@shared/schema";
-import { partnerOrgUsers } from "@shared/schema";
+import { partnerOrgUsers, type PartnerOrgUser } from "@shared/schema";
 import { db } from "../db";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { upload } from "./helpers";
 import path from "path";
@@ -39,6 +39,7 @@ import {
   generateCoBrandedProposalHtml,
   generateCoBrandedProposalPdf,
 } from "../services/co-branded-proposal";
+import { isInternalViewer } from "../utils/internal-viewer";
 import { logOperationalDiagnostic, serverError } from "../utils/server-error";
 import { authorizeContactAccess, authorizeDealAccess, canAccessOwner, denyCrmObject } from "../services/crm-object-access";
 import { authorizeGhlRouteMutation, requireGhlRouteMutationAllowed } from "./ghl-mutation-pause";
@@ -51,7 +52,7 @@ import {
   markSucceeded,
   markRecoverableFailed,
 } from "../services/statement-upload-idempotency";
-import { consumeAuthAction, isAuthActionValid, issueAuthAction, setAuthActionDelivery } from "../services/auth-actions";
+import { consumeAuthAction, isAuthActionValid, issueAuthAction, revokeAuthActions, setAuthActionDelivery } from "../services/auth-actions";
 
 function isPartnerOrgAdmin(req: any) {
   return req.session?.partnerOrgUserId && req.session?.partnerOrgId;
@@ -60,6 +61,45 @@ function authActionHeaders(res: any) {
   res.setHeader("Cache-Control", "no-store"); res.setHeader("Pragma", "no-cache"); res.setHeader("Referrer-Policy", "no-referrer");
 }
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (char) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]!));
+
+/** Emails a one-time link to choose a new password and records whether it was sent. It never throws. */
+async function emailOrgPasswordReset(user: PartnerOrgUser, action: { id: string; token: string }, reason: string) {
+  try {
+    const { sendSmtpEmail, isSmtpConfigured } = await import("../services/smtp-email");
+    if (!isSmtpConfigured()) {
+      await setAuthActionDelivery(action.id, "definite_failure");
+      return;
+    }
+    const { getEmailSignatureHtml } = await import("../services/email-signatures");
+    const replitDomain = process.env.REPLIT_DOMAINS?.split(",")[0]?.trim();
+    const baseUrl = process.env.APP_URL || (replitDomain ? `https://${replitDomain}` : "https://libertybancard.com");
+    const slug = (await storage.getPartnerOrg(user.partnerOrgId))?.slug || "login";
+    const loginUrl = `${baseUrl}/partner-org/${encodeURIComponent(slug)}#action=reset&token=${encodeURIComponent(action.token)}`;
+    const result = await sendSmtpEmail({
+      to: user.email,
+      subject: "Reset your Liberty Bancard Partner Portal password",
+      html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#333;max-width:600px;">
+<p>Hi ${escapeHtml(user.firstName)},</p>
+<p>${escapeHtml(reason)}</p>
+<p><a href="${loginUrl}" style="display:inline-block;background-color:#1e3a5f;color:#ffffff;padding:10px 20px;border-radius:4px;text-decoration:none;font-size:13px;font-weight:bold;">Set New Password &rarr;</a></p>
+${getEmailSignatureHtml("partners")}
+</div>`,
+      category: "partners",
+    });
+    await setAuthActionDelivery(action.id, result.success ? "sent" : "definite_failure");
+  } catch {
+    await setAuthActionDelivery(action.id, "ambiguous").catch(() => {});
+  }
+}
+
+/** "Forgot password" for organization sign-ins: each active sign-in with this email gets its own one-hour link. */
+export async function requestOrgPasswordResets(email: string): Promise<void> {
+  for (const user of await storage.getPartnerOrgUsersByEmail(email.toLowerCase())) {
+    if (user.status !== "active") continue;
+    const action = await issueAuthAction({ purpose: "partner_org_password_reset", subject: { type: "partner_org_user", id: user.id }, ttlMs: 60 * 60 * 1000 });
+    void emailOrgPasswordReset(user, action, "We received a request to reset your Partner Portal password. This link works for 1 hour. If you did not ask for it, you can ignore this email.");
+  }
+}
 
 /** A proposal is addressed by its own id, so the path guard cannot see whose deal or contact it is. Returns false once refused. */
 async function authorizeProposal(req: Request, res: Response, proposal: { dealId: number | null; contactId: number | null }) {
@@ -469,12 +509,12 @@ export function registerPartnerOrgsRoutes(app: Express) {
         token, purpose,
         mutate: async (subject, tx) => {
           if (subject.type !== "partner_org_user") return false;
-          const [user] = await tx.select().from(partnerOrgUsers).where(eq(partnerOrgUsers.id, Number(subject.id)));
-          if (!user) return false;
-          await tx.update(partnerOrgUsers).set({
+          // A link sets a password for someone who may sign in or is joining. It never brings back a sign-in that staff turned off.
+          const saved = await tx.update(partnerOrgUsers).set({
             passwordHash, status: "active", sessionVersion: sql`${partnerOrgUsers.sessionVersion} + 1`,
-          }).where(eq(partnerOrgUsers.id, user.id));
-          return true;
+          }).where(and(eq(partnerOrgUsers.id, Number(subject.id)), inArray(partnerOrgUsers.status, ["active", "pending"])))
+            .returning({ id: partnerOrgUsers.id });
+          return saved.length === 1;
         },
       });
       return res.status(consumed.ok && consumed.value ? 200 : 400).json({
@@ -941,6 +981,9 @@ ${getEmailSignatureHtml("partners")}
       if (!user || user.partnerOrgId !== Number(req.params.orgId)) {
         return res.status(404).json({ message: "User not found in this org." });
       }
+      if (user.status !== "active" && user.status !== "pending") {
+        return res.status(409).json({ message: "This sign-in is turned off. Turn it on first, then send the link." });
+      }
 
       const action = await issueAuthAction({
         purpose: "partner_org_password_reset", subject: { type: "partner_org_user", id: user.id }, ttlMs: 60 * 60 * 1000,
@@ -955,35 +998,7 @@ ${getEmailSignatureHtml("partners")}
         details: { orgId: user.partnerOrgId },
       });
 
-      // Email a one-time password-reset link to the user.
-      (async () => {
-        try {
-          const { sendSmtpEmail, isSmtpConfigured } = await import("../services/smtp-email");
-          if (!isSmtpConfigured()) {
-            await setAuthActionDelivery(action.id, "definite_failure");
-            return;
-          }
-          const { getEmailSignatureHtml } = await import("../services/email-signatures");
-          const replitDomain = process.env.REPLIT_DOMAINS?.split(",")[0]?.trim();
-          const baseUrl = process.env.APP_URL || (replitDomain ? `https://${replitDomain}` : "https://libertybancard.com");
-           const slug = (await storage.getPartnerOrg(user.partnerOrgId))?.slug || "login";
-           const loginUrl = `${baseUrl}/partner-org/${encodeURIComponent(slug)}#action=reset&token=${encodeURIComponent(action.token)}`;
-           const result = await sendSmtpEmail({
-            to: user.email,
-            subject: "Your Liberty Bancard Partner Portal password has been reset",
-            html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#333;max-width:600px;">
-<p>Hi ${escapeHtml(user.firstName)},</p>
-<p>Your Partner Portal password was reset by an administrator. Use this one-time link to choose a new password.</p>
-<p><a href="${loginUrl}" style="display:inline-block;background-color:#1e3a5f;color:#ffffff;padding:10px 20px;border-radius:4px;text-decoration:none;font-size:13px;font-weight:bold;">Set New Password &rarr;</a></p>
-${getEmailSignatureHtml("partners")}
-</div>`,
-            category: "partners",
-          });
-          await setAuthActionDelivery(action.id, result.success ? "sent" : "definite_failure");
-        } catch {
-          await setAuthActionDelivery(action.id, "ambiguous");
-        }
-      })();
+      void emailOrgPasswordReset(user, action, "Your Partner Portal password was reset by an administrator. Use this one-time link to choose a new password.");
 
       res.json({ message: "Password reset link issued." });
     } catch (err: any) {
@@ -1000,6 +1015,8 @@ ${getEmailSignatureHtml("partners")}
       const { status, role } = req.body;
       const user = await storage.updatePartnerOrgUser(Number(req.params.userId), { status, role });
       if (!user) return res.status(404).json({ message: "Not found." });
+      // Links sent before it was turned off stay dead, also when it is turned on again.
+      if (user.status !== "active" && user.status !== "pending") await revokeAuthActions({ type: "partner_org_user", id: user.id });
       const { passwordHash: _ph, ...safeUser } = user;
       res.json(safeUser);
     } catch (err: any) {
@@ -1166,7 +1183,8 @@ ${getEmailSignatureHtml("partners")}
       // trackProposalView atomically claims the first view via UPDATE...WHERE viewed_at IS NULL;
       // only the claim winner fires owner notifications/audit. Use its result to gate GHL side
       // effects so concurrent page loads don't duplicate tags or workflow enrollments.
-      const { claimedFirstView } = await trackProposalView(req.params.token);
+      // Staff and partners who open the link while signed in are checking it. Only the merchant's own view counts.
+      const { claimedFirstView } = isInternalViewer(req) ? { claimedFirstView: false } : await trackProposalView(req.params.token);
 
       // T303: First view GHL side effects — gated on the atomic claim result
       if (claimedFirstView && proposal.dealId) {
@@ -1285,7 +1303,7 @@ ${getEmailSignatureHtml("partners")}
   // ── Public: tracking pixel for email open tracking ─────────────────────────
   app.get("/api/public/co-branded-proposal/:token/viewed", async (req, res) => {
     try {
-      await trackProposalView(req.params.token);
+      if (!isInternalViewer(req)) await trackProposalView(req.params.token);
     } catch {
     }
     const pixel = Buffer.from(

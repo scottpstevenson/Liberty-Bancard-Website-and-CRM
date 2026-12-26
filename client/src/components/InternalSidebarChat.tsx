@@ -7,6 +7,8 @@ import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
 import { cn } from "@/lib/utils";
 import type { AdvisorReference } from "@shared/sales-advisor-guidance";
 import { getCsrfToken } from "@/lib/queryClient";
+import { Link } from "wouter";
+import { AiStatusNotice, useAiStatus } from "@/components/crm/AiStatus";
 
 interface Source {
   title: string;
@@ -43,7 +45,8 @@ const SUGGESTIONS = [
   "What are the onboarding steps for a new merchant?",
   "Explain the 0% processing program",
   "Draft a follow-up email for a statement review lead",
-  "What docs are required for merchant application?",
+  "How many merchants activated this quarter?",
+  "Which lead sources bring the best contacts?",
 ];
 
 export function InternalSidebarChat({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
@@ -52,7 +55,8 @@ export function InternalSidebarChat({ collapsed, onToggle }: { collapsed: boolea
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [clearing, setClearing] = useState(false);
-  const [status, setStatus] = useState<"idle" | "ready" | "unavailable">("idle");
+  const ai = useAiStatus();
+  const ready = ai.state === "on";
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -70,16 +74,14 @@ export function InternalSidebarChat({ collapsed, onToggle }: { collapsed: boolea
   useEffect(() => {
     if (collapsed) return;
     void (async () => {
-      const ready = await fetch("/api/assistant/readiness").then(r => r.json()).catch(() => null);
-      const id = await openSession(sessionId);
-      setStatus(ready && ready.status !== "unavailable" && id ? "ready" : "unavailable");
+      await openSession(sessionId);
     })();
   }, [collapsed]);
 
   useEffect(() => { scrollToBottom(); }, [messages, scrollToBottom]);
 
   const sendMessage = useCallback(async (text: string) => {
-    if (!text.trim() || loading) return;
+    if (!text.trim() || loading || !ready) return;
     const userMsg: Message = { id: Date.now(), role: "user", content: text.trim() };
     setMessages(prev => [...prev, userMsg]);
     setInput("");
@@ -114,7 +116,7 @@ export function InternalSidebarChat({ collapsed, onToggle }: { collapsed: boolea
       setLoading(false);
       scrollToBottom();
     }
-  }, [loading, sessionId, openSession, scrollToBottom]);
+  }, [loading, ready, sessionId, openSession, scrollToBottom]);
 
   const handleFeedback = useCallback(async (msgId: number, rating: "thumbs_up" | "thumbs_down") => {
     if (!sessionId) return;
@@ -134,7 +136,7 @@ export function InternalSidebarChat({ collapsed, onToggle }: { collapsed: boolea
       <button
         onClick={onToggle}
         className="fixed right-0 top-1/2 -translate-y-1/2 z-40 flex items-center gap-1.5 bg-primary text-primary-foreground px-2 py-4 rounded-l-lg shadow-lg hover:bg-primary/90 transition-colors text-xs font-medium writing-mode-vertical"
-        aria-label="Open AI Assistant"
+        aria-label="Open AI Advisor"
         data-testid="button-internal-chat-open"
         style={{ writingMode: "vertical-rl", textOrientation: "mixed" }}
       >
@@ -159,14 +161,14 @@ export function InternalSidebarChat({ collapsed, onToggle }: { collapsed: boolea
             <Bot className="w-4 h-4 text-primary-foreground" />
           </div>
           <div>
-            <p className="text-sm font-semibold">Liberty AI</p>
+            <p className="text-sm font-semibold">AI Advisor</p>
             <div className="flex items-center gap-1">
               <span className={cn(
                 "w-1.5 h-1.5 rounded-full",
-                status === "ready" ? "bg-emerald-500" : status === "unavailable" ? "bg-red-400" : "bg-amber-400"
+                ready ? "bg-emerald-500" : ai.state === "off" ? "bg-red-400" : "bg-amber-400"
               )} />
               <span className="text-xs text-muted-foreground">
-                {status === "ready" ? "Ready" : status === "unavailable" ? "Not available" : "Connecting…"}
+                {ready ? "On" : ai.state === "off" ? "Off" : ai.state === "unknown" ? "Not known" : "Checking…"}
               </span>
             </div>
           </div>
@@ -175,7 +177,7 @@ export function InternalSidebarChat({ collapsed, onToggle }: { collapsed: boolea
           <Button size="icon" variant="ghost" className="h-11 w-11 lg:h-9 lg:w-9" disabled={messages.length === 0} onClick={() => setClearing(true)} aria-label="Clear conversation" data-testid="button-internal-chat-clear">
             <RefreshCw className="w-3.5 h-3.5" />
           </Button>
-          <Button size="icon" variant="ghost" className="h-11 w-11 lg:h-9 lg:w-9" onClick={onToggle} aria-label="Close AI assistant" data-testid="button-internal-chat-close">
+          <Button size="icon" variant="ghost" className="h-11 w-11 lg:h-9 lg:w-9" onClick={onToggle} aria-label="Close AI Advisor" data-testid="button-internal-chat-close">
             <X className="w-3.5 h-3.5" />
           </Button>
         </div>
@@ -186,15 +188,15 @@ export function InternalSidebarChat({ collapsed, onToggle }: { collapsed: boolea
         <div className="p-3 space-y-3">
           {messages.length === 0 && (
             <div className="space-y-2">
-              <p className="py-2 text-center text-sm text-muted-foreground">
-                Ask about products, onboarding, compliance or sales.
-              </p>
+              <AiStatusNotice status={ai} testId="sidebar-ai-status" />
+              <p className="flex flex-wrap gap-x-4 text-sm"><Link href="/dashboard/training?tab=scripts" className="inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-4">Call scripts</Link><Link href="/dashboard/chat" className="inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-4">Open the full page</Link></p>
+              <p className="text-sm text-muted-foreground">Ask about products, onboarding, compliance, sales or your own numbers.</p>
               <div className="space-y-1.5">
                 {SUGGESTIONS.map((s, i) => (
                   <button
                     key={i}
-                    onClick={() => sendMessage(s)}
-                    className="min-h-11 w-full text-left text-sm px-2.5 py-1.5 rounded-md border border-border hover:bg-muted transition-colors flex items-center gap-1.5"
+                    onClick={() => sendMessage(s)} disabled={!ready}
+                    className="min-h-11 w-full text-left text-sm px-2.5 py-1.5 rounded-md border border-border hover:bg-muted transition-colors flex items-center gap-1.5 disabled:opacity-50"
                     data-testid={`button-suggestion-${i}`}
                   >
                     <ChevronRight className="w-3 h-3 text-muted-foreground shrink-0" />
@@ -296,18 +298,18 @@ export function InternalSidebarChat({ collapsed, onToggle }: { collapsed: boolea
             value={input}
             onChange={e => setInput(e.target.value)}
             onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(input); } }}
-            placeholder={status === "unavailable" ? "Not available right now" : "Ask a question"}
-            aria-label="Question for Liberty AI"
+            placeholder={ai.state === "off" ? "AI is off" : "Ask a question"}
+            aria-label="Question for the AI Advisor"
             className="flex-1 resize-none text-base min-h-11 max-h-[100px] lg:text-sm"
             rows={1}
-            disabled={loading || status === "unavailable"}
+            disabled={loading || !ready}
             data-testid="input-internal-chat"
           />
           <Button
             size="icon"
             className="h-11 w-11 shrink-0"
             onClick={() => sendMessage(input)}
-            disabled={loading || !input.trim() || status === "unavailable"}
+            disabled={loading || !input.trim() || !ready}
             aria-label="Send message"
             data-testid="button-internal-chat-send"
           >

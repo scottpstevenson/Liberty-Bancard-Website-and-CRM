@@ -1,3 +1,4 @@
+import { BOARDING_STATUS_TEXT } from "@shared/boarding-status";
 import { humanErrorMessage } from "@/lib/api-error";
 import PayarcPreparation from "./PayarcPreparation";
 import { useRef, useState } from "react";
@@ -7,7 +8,6 @@ import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -78,16 +78,16 @@ interface BoardingPanelProps {
 }
 
 const STATUS_CONFIG: Record<string, { label: string; color: string; icon: typeof Clock }> = {
-  not_submitted: { label: "Not Submitted", color: "bg-gray-100 text-gray-600 border-gray-200 dark:bg-gray-800 dark:text-gray-300", icon: Clock },
-  submitted: { label: "Submitted", color: "bg-blue-100 text-blue-700 border-blue-200 dark:bg-blue-900/20 dark:text-blue-300", icon: Send },
-  under_review: { label: "Under Review", color: "bg-yellow-100 text-yellow-700 border-yellow-200 dark:bg-yellow-900/20 dark:text-yellow-300", icon: Clock },
-  more_info_needed: { label: "More Info Needed", color: "bg-orange-100 text-orange-700 border-orange-200 dark:bg-orange-900/20 dark:text-orange-300", icon: AlertCircle },
-  approved: { label: "Approved", color: "bg-green-100 text-green-700 border-green-200 dark:bg-green-900/20 dark:text-green-300", icon: CheckCircle2 },
-  declined: { label: "Declined", color: "bg-red-100 text-red-700 border-red-200 dark:bg-red-900/20 dark:text-red-300", icon: XCircle },
-  queued: { label: "Queued", color: "bg-blue-100 text-blue-700 border-blue-200 dark:bg-blue-900/20 dark:text-blue-300", icon: Clock },
-  dead_letter: { label: "Submission failed", color: "bg-red-100 text-red-700 border-red-200 dark:bg-red-900/20 dark:text-red-300", icon: XCircle },
-  ambiguous_reconciliation_required: { label: "Outcome unknown — on hold", color: "bg-orange-100 text-orange-700 border-orange-200 dark:bg-orange-900/20 dark:text-orange-300", icon: PauseCircle },
-  error: { label: "Needs attention", color: "bg-red-100 text-red-700 border-red-200 dark:bg-red-900/20 dark:text-red-300", icon: AlertCircle },
+  not_submitted: { label: BOARDING_STATUS_TEXT.not_submitted.label, color: "bg-gray-100 text-gray-600 border-gray-200 dark:bg-gray-800 dark:text-gray-300", icon: Clock },
+  submitted: { label: BOARDING_STATUS_TEXT.submitted.label, color: "bg-blue-100 text-blue-700 border-blue-200 dark:bg-blue-900/20 dark:text-blue-300", icon: Send },
+  under_review: { label: BOARDING_STATUS_TEXT.under_review.label, color: "bg-yellow-100 text-yellow-700 border-yellow-200 dark:bg-yellow-900/20 dark:text-yellow-300", icon: Clock },
+  more_info_needed: { label: BOARDING_STATUS_TEXT.more_info_needed.label, color: "bg-orange-100 text-orange-700 border-orange-200 dark:bg-orange-900/20 dark:text-orange-300", icon: AlertCircle },
+  approved: { label: BOARDING_STATUS_TEXT.approved.label, color: "bg-green-100 text-green-700 border-green-200 dark:bg-green-900/20 dark:text-green-300", icon: CheckCircle2 },
+  declined: { label: BOARDING_STATUS_TEXT.declined.label, color: "bg-red-100 text-red-700 border-red-200 dark:bg-red-900/20 dark:text-red-300", icon: XCircle },
+  queued: { label: BOARDING_STATUS_TEXT.queued.label, color: "bg-blue-100 text-blue-700 border-blue-200 dark:bg-blue-900/20 dark:text-blue-300", icon: Clock },
+  dead_letter: { label: BOARDING_STATUS_TEXT.dead_letter.label, color: "bg-red-100 text-red-700 border-red-200 dark:bg-red-900/20 dark:text-red-300", icon: XCircle },
+  ambiguous_reconciliation_required: { label: BOARDING_STATUS_TEXT.ambiguous_reconciliation_required.label, color: "bg-orange-100 text-orange-700 border-orange-200 dark:bg-orange-900/20 dark:text-orange-300", icon: PauseCircle },
+  error: { label: BOARDING_STATUS_TEXT.error.label, color: "bg-red-100 text-red-700 border-red-200 dark:bg-red-900/20 dark:text-red-300", icon: AlertCircle },
 };
 
 const BLOCKER_LABELS: Record<string, string> = {
@@ -95,10 +95,10 @@ const BLOCKER_LABELS: Record<string, string> = {
   deal_not_operational: "Deal is archived, lost or a test record",
   no_linked_application: "No merchant application is linked to this deal",
   application_on_sales_deal: "The application is on the Sales deal and has not been bridged to this deal",
+  liberty_approval_required: "Liberty has not approved this merchant yet. Decide in Underwriting first",
   application_not_active: "The application is not in a submittable state",
   application_contact_mismatch: "The application belongs to a different contact",
   application_incomplete: "The application is missing required fields",
-  internal_underwriting_not_cleared: "Internal underwriting has not cleared this deal",
   required_document_missing: "A required document is missing",
   e_signature_required: "A signed agreement is required",
 };
@@ -336,7 +336,7 @@ export default function BoardingPanel({ dealId, dealStage, dealPipeline, onStatu
 
   const s = status;
   const legacyConfig = STATUS_CONFIG[s.boardingStatus] || {
-    label: `Unrecognized status: ${s.boardingStatus}`,
+    label: "Status not recognized",
     color: "bg-red-100 text-red-700 border-red-200",
     icon: AlertCircle,
   };

@@ -425,8 +425,9 @@ export async function reopenPartnerApplication(id: string, input: ReopenInput, a
       reviewStatus: "pending_review", revision: application.revision + 1, path: nextPath, updatedAt: now,
     }).where(and(eq(partnerApplications.id, id), eq(partnerApplications.revision, expected))).returning();
     if (!updatedApp) return { ok: false, status: 409, code: "STALE_REVISION" };
+    const nextType = nextPath === "sales_agent" ? "iso_agent" : "referral";
     const [updatedPartner] = await tx.update(partners).set({
-      status: "pending", partnerType: nextPath === "sales_agent" ? "iso_agent" : "referral", updatedAt: now,
+      status: "pending", partnerType: nextType, partnerTypeBeforeMerge: nextType, updatedAt: now,
     }).where(eq(partners.id, partner.id)).returning();
 
     await appendReviewEvent(tx, {

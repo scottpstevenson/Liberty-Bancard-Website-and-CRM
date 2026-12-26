@@ -6,7 +6,9 @@
  * criteria: required document / e-signature conditions for the selected program are
  * a business-policy decision that has not been provided, so they are listed as
  * explicit `policyGates` (native decision required) rather than silently treated as met.
- * Internal underwriting approval is never relabelled as processor approval.
+ * Liberty's own approval of the merchant (the application is approved in Underwriting) is required before
+ * anything goes to the processor. It is never relabelled as processor approval, and a statement check made
+ * before the proposal is reported as a fact only: it neither approves nor blocks the merchant.
  */
 import crypto from "crypto";
 import { sql } from "drizzle-orm";
@@ -23,6 +25,7 @@ export interface BoardingReadiness {
   blockers: ReadinessBlocker[];
   /** Facts that inform but never block. */
   facts: {
+    /** Latest statement check on the deal, made before the proposal. */
     internalDecision: "none_recorded" | "approve" | "review" | "hold" | "reject";
     internalDecisionId: number | null;
     applicationStatus: string | null;
@@ -51,8 +54,10 @@ const PROTECTED_REQUIRED: Array<[string, string]> = [
   ["bank_routing_number", "bankRoutingNumber"], ["bank_account_number", "bankAccountNumber"],
 ];
 
-/** Positive list (R03): only these application states may proceed to boarding. */
-export const BOARDING_ALLOWED_APPLICATION_STATUSES = new Set(["submitted", "under_review", "approved"]);
+/** Positive list (R03): only an application Liberty has approved may proceed to boarding. */
+export const BOARDING_ALLOWED_APPLICATION_STATUSES = new Set(["approved"]);
+/** Complete applications that are still waiting for Liberty's decision. */
+const WAITING_FOR_LIBERTY = new Set(["submitted", "under_review"]);
 
 export const BOARDING_POLICY_GATES: Array<{ code: string; state: "native_policy_required"; meaning: string }> = [
   {
@@ -116,7 +121,7 @@ export async function evaluateBoardingReadiness(
   } else {
     const status = String(app.status ?? "").toLowerCase();
     if (!BOARDING_ALLOWED_APPLICATION_STATUSES.has(status)) {
-      blockers.push({ code: "application_not_active", detail: `status=${app.status}` });
+      blockers.push({ code: WAITING_FOR_LIBERTY.has(status) ? "liberty_approval_required" : "application_not_active", detail: `status=${app.status}` });
     }
     if (deal.contact_id != null && app.contact_id != null && app.contact_id !== deal.contact_id) {
       blockers.push({ code: "application_contact_mismatch" });
@@ -139,9 +144,6 @@ export async function evaluateBoardingReadiness(
   if (dec) {
     const effective = (dec.override_action ?? dec.decision) as string;
     internalDecision = (["approve", "review", "hold", "reject"].includes(effective) ? effective : "review") as any;
-    if (internalDecision === "reject" || internalDecision === "hold") {
-      blockers.push({ code: "internal_underwriting_not_cleared", detail: `latest decision=${internalDecision}` });
-    }
   }
 
   // Policy gates: unresolved gates BLOCK. They resolve only from the owner-recorded matrix for this program.

@@ -21,7 +21,7 @@ import { exportToCSV } from "@/lib/export-csv";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { requestProblem } from "@/lib/request-problem";
 import { ticketCohortLabel } from "@/lib/ticket-cohort";
-import { canClaimUnassignedWork, claimConflictMessage, isUnassignedWork, summarizeUnassigned, workOwner } from "@/lib/unassigned-work";
+import { canClaimUnassignedWork, claimConflictMessage, isUnassignedWork, UNASSIGNED_POLICY_NOTE, workOwner } from "@/lib/unassigned-work";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -46,7 +46,7 @@ import { StaffPicker } from "@/components/crm/StaffPicker";
 import { StaffTable } from "@/components/crm/StaffTable";
 import { WorkTrashAction } from "@/components/crm/WorkTrashPanel";
 import { TaskPicker } from "@/components/work/TaskPicker";
-import { UnassignedQueueBanner } from "@/components/work/UnassignedQueueBanner";
+import { FilterButtons } from "@/components/crm/FilterButtons";
 
 /** A ticket as the queue returns it: the record plus the names a person needs to read it. */
 type QueueTicket = Ticket & {
@@ -211,7 +211,8 @@ function TicketConversation({ ticket, draftToInsert, onDraftInserted }: {
 }
 
 const emptyTicket = { contactId: "", subject: "", description: "", category: "Other", priority: "Normal" };
-const serviceViews = [["all", "All tickets"], ["urgent", "Urgent"], ["breached", "Past deadline"], ["unassigned", "Unassigned"], ["waiting", "Waiting on merchant"]] as const;
+const serviceViews = [["all", "All"], ["breached", "Overdue"], ["due_today", "Due today"], ["unassigned", "Unassigned"], ["urgent", "Urgent"], ["waiting", "Waiting on merchant"]] as const;
+type ServiceView = typeof serviceViews[number][0];
 type TicketAction = { kind: "next" | "conversation" | "milestone" | "trash"; ticket: QueueTicket; nonce: number };
 type Suggestion = { category: string; priority: string; suggestedResponse: string; tags?: string[]; estimatedResolutionHours?: number };
 
@@ -253,6 +254,14 @@ export default function Tickets({ embedded = false }: { embedded?: boolean } = {
   const [searchTerm] = useUrlParam("service_q", "", v => v.length <= 250 ? v : undefined);
   const [ownerView] = useUrlParam("service_owner", "any", v => ["any", "mine", "unassigned"].includes(v) ? v : undefined);
   const [serviceView] = useUrlParam("service_view", "all", v => serviceViews.some(([key]) => key === v) ? v : undefined);
+  // Other pages link to unassigned tickets through the owner filter; both open the same button here.
+  const quickView = serviceView !== "all" ? serviceView : ownerView === "unassigned" ? "unassigned" : "all";
+  function setQuickView(value: string) {
+    const url = new URL(window.location.origin + serviceQueueFilterHref(window.location.href, "service_view", value));
+    const target = ownerView === "unassigned" || value === "unassigned" ? serviceQueueFilterHref(url.href, "service_owner", "any") : url.pathname + url.search + url.hash;
+    if (target !== window.location.pathname + window.location.search + window.location.hash) window.history.pushState(window.history.state, "", target);
+    window.dispatchEvent(new Event("liberty:urlparamchange"));
+  }
   const assignedToMe = ownerView === "mine", unassignedOnly = ownerView === "unassigned";
   // The group a Reports figure opened (`ticketState`, `ticketSla`): same rule as the figure, read from the address.
   const search = useSearch();
@@ -275,7 +284,7 @@ export default function Tickets({ embedded = false }: { embedded?: boolean } = {
   const effectivePage = pageParam;
   filters.set('page',String(effectivePage));
   useEffect(() => { setSelectedTicketIds(new Set()); }, [filterKey, effectivePage]);
-  const { data: ticketsResult, isLoading, isError, refetch } = useCrmQuery<{ data: QueueTicket[]; total: number; next: number | null }>({
+  const { data: ticketsResult, isLoading, isError, refetch } = useCrmQuery<{ data: QueueTicket[]; total: number; next: number | null; views?: Record<ServiceView, number> }>({
     queryKey: ["/api/tickets", filters.toString()],
     queryFn: async ({ signal }) => {
       const res = await fetch('/api/operations/tickets/queue?' + filters, { credentials: "include", signal });
@@ -384,7 +393,6 @@ export default function Tickets({ embedded = false }: { embedded?: boolean } = {
     ];
   };
 
-  const unassigned = summarizeUnassigned(tickets, isPastDeadline);
   const columns = (layout.columns.length ? layout.columns : defaultTicketColumns).filter(key => ticketColumns[key]);
   const tableWidth = 52 + 220 + 104 + columns.reduce((sum, key) => sum + ticketColumns[key].width, 0);
   const sorted = (key: string) => layout.sorts[0]?.field === key ? (layout.sorts[0].direction === "asc" ? "ascending" as const : "descending" as const) : undefined;
@@ -403,7 +411,9 @@ export default function Tickets({ embedded = false }: { embedded?: boolean } = {
     {SUPPORT_STAGES.map(status => <option key={status} value={status}>{status}</option>)}
   </select>;
   const mineControl = <Button type="button" variant={assignedToMe ? "default" : "outline"} aria-pressed={assignedToMe} className="min-h-11" onClick={() => setServiceParam("service_owner", assignedToMe ? "any" : "mine")} data-testid="chip-assigned-to-me-tickets">Assigned to me</Button>;
-  const hiddenFilters = mobile ? Number(!!statusFilter) + Number(assignedToMe) : 0;
+  const quickOptions = serviceViews.map(([value, label]) => ({ value, label, count: ticketsResult?.views?.[value], testId: `button-ticket-view-${value}` }));
+  const lessUsed = (value: string) => value === "urgent" || value === "waiting";
+  const hiddenFilters = mobile ? Number(!!statusFilter) + Number(assignedToMe) + Number(lessUsed(quickView)) : 0;
   const selectControl = (ticket: QueueTicket) => <Checkbox checked={selectedTicketIds.has(ticket.id)} onCheckedChange={() => toggleTicketSelect(ticket.id)} aria-label={`Select ticket #${ticket.id}`} data-testid={`checkbox-ticket-${ticket.id}`} />;
   const openControl = (ticket: QueueTicket) => <button type="button" className="block max-w-full text-left font-medium hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 max-md:min-h-11 max-md:break-words md:!min-h-0 md:truncate" title={ticket.subject} aria-label={`Open support ticket #${ticket.id}: ${ticket.subject}`} data-testid={`button-open-ticket-${ticket.id}`} onClick={e => { e.stopPropagation(); openTicketDetail(ticket); }}>{ticket.subject}</button>;
 
@@ -419,19 +429,18 @@ export default function Tickets({ embedded = false }: { embedded?: boolean } = {
         <p className="min-w-0 flex-1">That ticket is not available. It may be in Trash, or you may not have access to it.</p>
         {!selectedRecord.invalid && <Button variant="outline" onClick={() => void selectedRecord.refetch()}>Try again</Button>}
       </div>}
-      {/* Inside the Support Hub the selected tab is the visible title, so the list starts one row higher. */}
-      <div className={embedded ? "sr-only" : undefined}><PageHeader title={`${pageTitle}${ticketsResult ? ` (${ticketsResult.total})` : ""}`} testId="text-tickets-title" /></div>
+      {/* Inside Support the page title and the selected tab already say this. */}
+      <div className={embedded ? "sr-only" : undefined}><PageHeader title={pageTitle} testId="text-tickets-title" /></div>
+      <FilterButtons label="Show tickets" value={quickView} onChange={setQuickView} options={mobile ? quickOptions.filter(option => !lessUsed(option.value)) : quickOptions} testId="ticket-quick-views" />
+      {quickView === "unassigned" && <p className="text-sm text-muted-foreground" data-testid="text-unassigned-policy-ticket">{UNASSIGNED_POLICY_NOTE}{canClaim ? "" : " Ask a manager to assign it."}</p>}
 
       <div className="flex flex-wrap items-center gap-2" aria-label="Ticket filters" role="group">
         <Input type="search" className="min-h-11 w-full text-base sm:w-52 sm:text-sm" placeholder="Search tickets" value={searchTerm} maxLength={250} onChange={e => setServiceParam("service_q", e.target.value)} aria-label="Search support tickets" data-testid="input-ticket-search" />
-        <select aria-label="Service queue" className={directorySelectClass + " min-w-0 flex-1 sm:flex-none"} value={serviceView} onChange={e => setServiceParam("service_view", e.target.value)} data-testid="select-ticket-queue">
-          {serviceViews.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-        </select>
         {!mobile && statusControl}{!mobile && mineControl}
         <details className="relative" onKeyDown={e => { if (e.key === "Escape") { e.currentTarget.open = false; (e.currentTarget.firstElementChild as HTMLElement).focus(); } }}>
           <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md border px-3 text-sm font-medium [&::-webkit-details-marker]:hidden"><SlidersHorizontal className="h-4 w-4" aria-hidden="true" />Filters{hiddenFilters > 0 && ` (${hiddenFilters})`}</summary>
           <div className="absolute right-0 z-20 mt-1 w-[min(22rem,calc(100vw-1.5rem))] space-y-4 rounded-md border bg-popover p-4 text-sm text-popover-foreground shadow-md">
-            {mobile && <div className="grid gap-2">{statusControl}{mineControl}</div>}
+            {mobile && <div className="grid gap-2"><FilterButtons label="Show tickets that are" value={quickView} onChange={setQuickView} options={quickOptions.filter(option => lessUsed(option.value))} />{statusControl}{mineControl}</div>}
             <div className="space-y-2"><p className="font-medium">Saved views</p><p className="text-xs text-muted-foreground">Keep the current filters, columns and order under a name.</p>
             <SavedFilterBar
               entityType="ticket"
@@ -478,8 +487,8 @@ export default function Tickets({ embedded = false }: { embedded?: boolean } = {
               <span className="grid min-h-11 w-10 shrink-0 place-items-center" onClick={e => e.stopPropagation()}>{selectControl(ticket)}</span>
               <div className="min-w-0 flex-1">{openControl(ticket)}<p className="break-words text-xs text-muted-foreground">{aboutTicket(ticket)}</p></div>
             </div>
-            <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-sm sm:grid-cols-3">{columns.map(key => <div key={key} className="min-w-0"><dt className="text-xs text-muted-foreground">{ticketColumns[key].label}</dt><dd>{ticketColumns[key].cell(ticket)}</dd></div>)}
-              <div className="flex items-end justify-end" onClick={e => e.stopPropagation()}><CrmActionMenu label={`Actions for ticket #${ticket.id}`} actions={actionsFor(ticket)} /></div></dl>
+            <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-sm sm:grid-cols-3">{columns.map(key => <div key={key} className="min-w-0"><dt className="text-xs text-muted-foreground">{ticketColumns[key].label}</dt><dd>{ticketColumns[key].cell(ticket)}</dd></div>)}</dl>
+            <div className="flex justify-end" onClick={e => e.stopPropagation()}><CrmActionMenu label={`Actions for ticket #${ticket.id}`} actions={actionsFor(ticket)} /></div>
           </li>)}
         </ul> : <StaffTable singleAction className="table-fixed [&_:is(td,th)]:!py-1" style={{ minWidth: tableWidth, width: "100%" }} data-testid="table-tickets" aria-label="Support tickets">
           <TableHeader>
@@ -510,13 +519,12 @@ export default function Tickets({ embedded = false }: { embedded?: boolean } = {
       </div>
 
       <nav data-single-page={effectivePage === 1 && !ticketsResult?.next} aria-label="Ticket pages" className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
-        <span aria-live="polite">Page {effectivePage} · {ticketsResult ? `${ticketsResult.total} matching ${ticketsResult.total === 1 ? "ticket" : "tickets"}` : "Loading…"} · Sort applies to all matches</span>
+        <span aria-live="polite">Page {effectivePage} · {ticketsResult ? `${ticketsResult.total} matching ${ticketsResult.total === 1 ? "ticket" : "tickets"}` : "Loading…"} · {layout.sorts.length ? "Sort applies to all matches" : "Open tickets with the soonest deadline first"}</span>
         {(effectivePage > 1 || ticketsResult?.next) && <div className="flex gap-2">
           <Button variant="outline" className="min-h-11" disabled={effectivePage <= 1} onClick={() => setPageParam(effectivePage - 1)}>Previous page</Button>
           <Button variant="outline" className="min-h-11" disabled={!ticketsResult?.next} onClick={() => ticketsResult?.next && setPageParam(ticketsResult.next)}>Next page</Button>
         </div>}
       </nav>
-      {unassigned.unassigned > 0 && <UnassignedQueueBanner kind="ticket" summary={unassigned} active={unassignedOnly} canClaim={canClaim} overdueLabel="past their deadline" onShowUnassigned={() => setServiceParam("service_owner", "unassigned")} onShowAll={() => setServiceParam("service_owner", "any")} />}
 
       <Dialog open={createOpen} onOpenChange={next => { if (!createTicket.isPending) setCreateOpen(next); }}>
         <DialogContent data-testid="dialog-create-ticket" aria-busy={createTicket.isPending}>
