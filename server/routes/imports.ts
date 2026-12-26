@@ -1,3 +1,4 @@
+import { websiteMeasurement } from "../services/meta-website-intake";
 import { integerStaffId } from "../services/integer-staff-id";
 import { SMART_CHAT } from "../config/ai-models";
 import {bindWorkActor,WorkCommandError} from "../services/work-item-command";
@@ -877,7 +878,7 @@ Guidelines:
         contactId: contact.id,
         dealId: deal.id,
       });
-      res.status(201).json({ requestReceipt: request.id, status: request.lifecycleState, ...(freeAnalysisEmailConsentState ? { emailConsent: freeAnalysisEmailConsentState } : {}) });
+      res.status(201).json({ requestReceipt: request.id, status: request.lifecycleState, ...await websiteMeasurement({ success: true, status: request.lifecycleState, requestReceipt: request.id }), ...(freeAnalysisEmailConsentState ? { emailConsent: freeAnalysisEmailConsentState } : {}) });
     } catch (err: any) {
       console.error("Free analysis submission error:", err);
       if (claimedRequestId) {

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { metaEvent, quoteTicket } from "../server/services/meta-capi";
+import { createMetaEvent, quoteTicket } from "../server/services/meta-capi";
+import { fixtureLedger } from "./meta-web-fixture";
+const metaEvent = createMetaEvent(fixtureLedger());
 
 async function main() {
   const originalFetch = global.fetch;

@@ -1,4 +1,6 @@
-import { metaEvent } from "../services/meta-capi";
+import { websiteMeasurement } from "../services/meta-website-intake";
+import { createMetaEvent } from "../services/meta-capi";
+import { websiteLedger } from "../services/meta-web-ledger";
 import { SMART_CHAT } from "../config/ai-models";
 import { rateLimit as metaLimit } from "express-rate-limit";
 import { measurementPolicy } from "../services/measurement-region";
@@ -90,6 +92,7 @@ function publicInboundCallerScope(req: { ip?: string; path?: string }): string {
 }
 
 export function registerPublicRoutes(app: Express) {
+  const metaEvent = createMetaEvent(websiteLedger(evidencePool));
   app.post("/api/public/meta-events", metaLimit({ windowMs: 60000, max: 30 }), metaEvent);
   app.get("/api/public/measurement-policy", (req, res) => {
     res.set("Cache-Control", "private, no-store").vary("Sec-GPC").json({ mode: measurementPolicy(req) });
@@ -1072,7 +1075,7 @@ Current Provider: ${contact.currentProvider || "Unknown"}`
       };
       const accepted = await acceptInbound(req, { contactId: contact.id, dealId: deal.id });
       runPostAcceptEffects();
-      res.status(201).json(estimateEmailConsentState ? { ...accepted, emailConsent: estimateEmailConsentState } : accepted);
+      res.status(201).json({ ...accepted, ...await websiteMeasurement(accepted), ...(estimateEmailConsentState ? { emailConsent: estimateEmailConsentState } : {}) });
     } catch (err: any) {
       await respondInboundFailure(req, res, err);
     }
@@ -1334,7 +1337,7 @@ Current Provider: ${contact.currentProvider || "Unknown"}`
       };
       const accepted = await acceptInbound(req, { contactId: contact.id, dealId: deal.id });
       runPostAcceptEffects();
-      res.status(201).json(getStartedEmailConsentState ? { ...accepted, emailConsent: getStartedEmailConsentState } : accepted);
+      res.status(201).json({ ...accepted, ...await websiteMeasurement(accepted), ...(getStartedEmailConsentState ? { emailConsent: getStartedEmailConsentState } : {}) });
     } catch (err: any) {
       await respondInboundFailure(req, res, err);
     }

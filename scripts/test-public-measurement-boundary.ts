@@ -2,7 +2,9 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import express from 'express';
-import {metaEvent} from '../server/services/meta-capi';
+import {createMetaEvent} from '../server/services/meta-capi';
+import { fixtureLedger } from "./meta-web-fixture";
+const metaEvent = createMetaEvent(fixtureLedger());
 const keys=['META_CAPI_ENABLED','VITE_FB_PIXEL_ID','META_CAPI_ACCESS_TOKEN','META_CAPI_TEST_EVENT_CODE'];
 const saved=keys.map(k=>process.env[k]);const original=globalThis.fetch;
 const app=express();app.use(express.json());app.post('/api/public/meta-events',metaEvent);

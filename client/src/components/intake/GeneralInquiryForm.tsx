@@ -62,7 +62,7 @@ export function GeneralInquiryForm({ variant = "general", restaurant = false }: 
       // Once per saved request: a replay of the same confirmed request is not a second conversion.
       if (outcome.fresh !== false) {
         trackFormSubmission("general_inquiry_submission");
-        trackConversion("general_inquiry_submission", undefined, outcome.receipt, outcome.pendingReview ? undefined : outcome.metaLeadTicket);
+        trackConversion("general_inquiry_submission", undefined, outcome.receipt, outcome.metaLeadTicket, outcome.pendingReview || !outcome.metaLeadEligible);
       }
     } else if (outcome.kind === "rejected") {
       if (outcome.fieldErrors) {

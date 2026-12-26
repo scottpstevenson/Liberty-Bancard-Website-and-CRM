@@ -5,7 +5,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { getStoredUTMParams } from "@/lib/utm";
 import { trackEstimateRequest, trackFormSubmission } from "@/lib/tracking";
-import { trackConversion as trackConversionV2 } from "@/lib/analytics";
+import { trackConversion as trackConversionV2 } from "@/lib/tracking";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { Button } from "@/components/ui/button";
@@ -120,7 +120,7 @@ export default function Estimate() {
         if (consentNotice) toast({ title: "Request saved", description: consentNotice });
         trackEstimateRequest();
         trackFormSubmission("estimate_request");
-        trackConversionV2("estimate_request", { receipt: outcome.receipt });
+        trackConversionV2("estimate_request", undefined, outcome.receipt, outcome.metaLeadTicket, outcome.pendingReview || !outcome.metaLeadEligible);
       }
       setLocation("/thanks-estimate");
     } else if (outcome.kind === "rejected") {

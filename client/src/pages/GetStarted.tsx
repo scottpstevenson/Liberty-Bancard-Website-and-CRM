@@ -226,7 +226,7 @@ function GetStartedQuiz() {
         if (consentNotice) toast({ title: "Request saved", description: consentNotice });
         trackQuizComplete();
         trackFormSubmission("get_started_submission");
-        trackConversion("get_started_submission", undefined, outcome.receipt);
+        trackConversion("get_started_submission", undefined, outcome.receipt, outcome.metaLeadTicket, outcome.pendingReview || !outcome.metaLeadEligible);
       }
       setSubmitted(true);
     } else if (outcome.kind === "rejected") {
