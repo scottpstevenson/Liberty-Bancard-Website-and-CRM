@@ -48,9 +48,12 @@ try {
   assert.deepEqual(await statusOf(changed), { status: "approved", dated: true });
   await update(changed, { legalBusinessName: "Another Business LLC" });
   assert.deepEqual(await statusOf(changed), { status: "under_review", dated: false });
-  await sql(`UPDATE deals SET boarding_status='submitted' WHERE id=$1`, [boardedDeal]);
+  await sql(`UPDATE deals SET boarding_status='approved' WHERE id=$1`, [boardedDeal]);
   await update(boarded, { ownerFirstName: "Corrected" });
-  assert.equal((await statusOf(boarded)).status, "approved", "the processor already has this one");
+  assert.equal((await statusOf(boarded)).status, "approved", "the processor has approved this one, so nothing is sent again");
+  await sql(`UPDATE deals SET boarding_status='submitted' WHERE id=$1`, [boardedDeal]);
+  await update(boarded, { ownerFirstName: "Somebody" });
+  assert.equal((await statusOf(boarded)).status, "under_review", "if the processor declines, it cannot be sent again without a new decision");
 
   // Only a real send marks a proposal sent. Later deals keep their stage.
   const { markProposalSent } = await import("../server/services/deal-stage-service");

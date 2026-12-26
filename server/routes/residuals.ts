@@ -516,7 +516,7 @@ export function registerResidualsRoutes(app: Express) {
           SELECT * FROM residual_imports WHERE id = ${importRecord.id}
         `);
         const uncounted = await readUncountedLines(tx, importRecord.id);
-        return updatedRows[0] ? { ...updatedRows[0], uncountedMids: [...unlinked, ...uncounted.map((line) => line.mid)] } : null;
+        return updatedRows[0] ? { ...updatedRows[0], uncountedMids: [...unlinked, ...uncounted.map((line) => line.mid || line.merchantName || "A line with no account number")] } : null;
       }).catch((err: any) => {
         if (err?.alreadyConfirmed) {
           return { __alreadyConfirmed: true } as const;
@@ -603,7 +603,7 @@ export function registerResidualsRoutes(app: Express) {
   app.get("/api/residuals/uncounted", requireRole("admin", "manager"), async (_req, res) => {
     try {
       const lines = await readUncountedLines(db);
-      res.json(lines.map((line) => ({ ...line, mid: `••••${String(line.mid ?? "").slice(-4)}`, canRegister: line.reason === "not_registered" })));
+      res.json(lines.map((line) => ({ ...line, mid: line.mid?.trim() ? `••••${line.mid.slice(-4)}` : null, canRegister: line.reason === "not_registered" })));
     } catch (err: any) {
       serverError(res, err);
     }
@@ -617,7 +617,7 @@ export function registerResidualsRoutes(app: Express) {
         const { rows } = await tx.execute(sql`
           SELECT DISTINCT ON (r.merchant_mid) r.merchant_mid AS mid, r.deal_id AS "dealId"
           FROM merchant_residuals r JOIN deals d ON d.id = r.deal_id AND d.contact_id IS NOT NULL
-          WHERE NOT EXISTS (SELECT 1 FROM merchant_mids m WHERE m.mid = r.merchant_mid)
+          WHERE nullif(trim(r.merchant_mid), '') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM merchant_mids m WHERE m.mid = r.merchant_mid)
           ORDER BY r.merchant_mid, r.id DESC LIMIT 200`);
         let registered = 0;
         for (const line of rows as Array<{ mid: string; dealId: number }>) {

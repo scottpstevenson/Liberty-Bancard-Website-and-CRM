@@ -410,9 +410,10 @@ function ImportHistoryRow({ imp, onReimport }: { imp: ResidualImport; onReimport
   );
 }
 
-interface UncountedLine { id: number; month: string; mid: string; merchantName: string | null; revenue: string | null; canRegister: boolean; reason: "not_registered" | "no_contact" | "no_deal" | "hidden_record" }
+interface UncountedLine { id: number; month: string; mid: string | null; merchantName: string | null; revenue: string | null; canRegister: boolean; reason: "not_registered" | "no_account" | "no_contact" | "no_deal" | "hidden_record" }
 const UNCOUNTED_REASON: Record<UncountedLine["reason"], string> = {
   not_registered: "the account number is not saved on a merchant yet",
+  no_account: "the statement line has no account number",
   no_contact: "its deal has no contact yet",
   no_deal: "it is not linked to a deal",
   hidden_record: "its merchant is archived, a test record or not reviewed yet",
@@ -782,7 +783,7 @@ export default function ResidualRevenue() {
 
             {uncountedLines.length>0&&<div role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100" data-testid="notice-uncounted-lines">
               <p className="font-medium">{plural(uncountedLines.length,"confirmed line")} {uncountedLines.length===1?"is":"are"} not counted in Revenue</p>
-              <ul className="mt-2 space-y-1">{uncountedLines.slice(0,5).map(line=><li key={line.id}>{line.merchantName||"Name not recorded"}, MID {line.mid}, {monthLabel(line.month)}: {recordedAmount(line.revenue)}, {UNCOUNTED_REASON[line.reason]}</li>)}</ul>
+              <ul className="mt-2 space-y-1">{uncountedLines.slice(0,5).map(line=><li key={line.id}>{line.merchantName||"Name not recorded"}{line.mid?`, MID ${line.mid}`:""}, {monthLabel(line.month)}: {recordedAmount(line.revenue)}, {UNCOUNTED_REASON[line.reason]}</li>)}</ul>
               {uncountedLines.length>5&&<p className="mt-1">And {uncountedLines.length-5} more.</p>}
               {uncountedLines.some(line=>line.canRegister)&&<Button className="mt-3 min-h-11" variant="outline" disabled={countLinesMutation.isPending} onClick={()=>countLinesMutation.mutate()} data-testid="button-count-lines">{countLinesMutation.isPending?"Adding…":"Count these lines"}</Button>}
             </div>}

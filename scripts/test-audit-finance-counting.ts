@@ -51,7 +51,10 @@ try {
   assert.equal((await h.request("agent", "GET", "/api/residuals/uncounted")).status, 403);
   assert.equal((await h.request("agent", "POST", "/api/residuals/uncounted/register", {})).status, 403);
   await sql(`UPDATE deals SET contact_id=$1 WHERE id=$2`, [bob, looseDeal]);
+  // A stored line without an account number cannot be counted, and does not stop the others.
+  await sql(`INSERT INTO merchant_residuals(deal_id,merchant_mid,merchant_name,month,revenue) VALUES($1,NULL,$2,$3,'5.00')`, [annDeal, `NONE-${tag}`, month]);
   assert.ok((await h.request("manager", "POST", "/api/residuals/uncounted/register", {})).body.registered >= 1);
+  assert.deepEqual((await h.request("manager", "GET", "/api/residuals/uncounted")).body.filter((r: any) => r.merchantName === `NONE-${tag}`).map((r: any) => [r.mid, r.reason]), [[null, "no_account"]]);
   assert.ok((await counted()).includes(mids.loose), "lines confirmed earlier can be added to Revenue");
 
   const payouts = await h.request("admin", "POST", `/api/payouts/generate/${month}`, {});

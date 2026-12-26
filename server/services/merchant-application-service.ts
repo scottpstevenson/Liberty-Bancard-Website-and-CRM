@@ -1128,11 +1128,10 @@ async function assertValidLinks(
 
 const APPROVED_IDENTITY_FIELDS = ["legalBusinessName", "ownerFirstName", "ownerLastName", "preferredProgram", "contactId", "companyId", "dealId"] as const;
 
-/** True once an application has left for the processor, or may have. */
-async function processorHasApplication(tx: any, dealId: number | null): Promise<boolean> {
+async function processorHasApproved(tx: any, dealId: number | null): Promise<boolean> {
   if (!dealId) return false;
   const [deal] = await tx.select({ status: deals.boardingStatus }).from(deals).where(eq(deals.id, dealId)).limit(1);
-  return !["not_submitted", "queued", "dead_letter", "declined"].includes(deal?.status ?? "not_submitted");
+  return deal?.status === "approved";
 }
 
 export async function operatorUpdate(params: {
@@ -1192,12 +1191,12 @@ export async function operatorUpdate(params: {
       if (parsed.status === "submitted") updates.submittedAt = at;
     }
 
-    // Liberty approved one merchant with these details. Changing who it is needs a new decision, unless the processor
-    // already has the application.
+    // Liberty approved one merchant with these details. Changing who it is needs a new decision before anything more goes
+    // to the processor. Once the processor has approved the merchant nothing is sent again, so the record stays approved.
     const reopened = parsed.status === undefined && row.status === "approved"
       ? APPROVED_IDENTITY_FIELDS.filter((field) => parsed[field] !== undefined && String(parsed[field] ?? "").trim() !== String((row as any)[field] ?? "").trim())
       : [];
-    if (reopened.length && !(await processorHasApplication(tx, row.dealId))) {
+    if (reopened.length && !(await processorHasApproved(tx, row.dealId))) {
       updates.status = "under_review";
       updates.approvedAt = null;
     }
