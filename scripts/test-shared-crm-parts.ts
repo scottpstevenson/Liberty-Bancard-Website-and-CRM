@@ -30,12 +30,17 @@ for (const boardingStatus of ["submitted", "under_review", "more_info_needed", "
   assert.deepEqual(read({ dealStage: "Application Submitted", boardingStatus, accountStatus: "pending" }), ["underwriting", "in_progress", "dcuu"], `processor says ${boardingStatus}, Liberty has not approved`);
   assert.deepEqual(read({ dealStage: "Application Submitted", boardingStatus, applicationStatus: "approved" }), ["boarding", "in_progress", "ddcu"]);
 }
+// Changing who the merchant is reopens the application, so the deal's later stage no longer counts as approval.
+for (const dealStage of ["Approved", "Terminal Ordered", "Go-Live Scheduled"]) for (const applicationStatus of ["draft", "submitted", "under_review"]) {
+  assert.deepEqual(read({ dealStage, applicationStatus }), ["underwriting", "in_progress", "dcuu"], `${dealStage} with a ${applicationStatus} application`);
+  assert.deepEqual(read({ dealStage, applicationStatus, boardingStatus: "approved" }), ["boarding", "in_progress", "ddcu"], "the processor already approved");
+}
 assert.deepEqual(read({ boardingStatus: "declined", hasMerchantId: true }), ["underwriting", "declined", "dsuu"]);
 // The merchant is told "active" or "approved" only when that is on record.
 for (const dealStage of [null, ...ONBOARDING_STAGES, "Cancelled"]) for (const applicationStatus of [null, "draft", "submitted", "under_review", "approved", "declined", "withdrawn"])
   for (const boardingStatus of [null, "submitted", "more_info_needed", "approved", "declined"]) for (const accountStatus of [null, "pending", "active", "suspended", "terminated", "closed", "new word"]) for (const hasMerchantId of [false, true]) {
     const input = { dealStage, applicationStatus, boardingStatus, accountStatus, hasMerchantId }, said = Object.values(merchantNextAction(merchantProgress(input))).join(" "), about = JSON.stringify(input);
-    if (/You are approved/.test(said)) assert.ok(applicationStatus === "approved" || ["Approved", "Terminal Ordered", "Go-Live Scheduled"].includes(dealStage!), about);
+    if (/You are approved/.test(said)) assert.ok(applicationStatus === "approved" || (["Approved", "Terminal Ordered", "Go-Live Scheduled"].includes(dealStage!) && (applicationStatus === null || boardingStatus === "approved")), about);
     if (/is active/.test(said)) assert.ok(!["suspended", "terminated", "closed", "new word"].includes(accountStatus!), about);
     if (accountStatus === "terminated" || accountStatus === "closed") assert.match(said, /account is closed/, about);
   }
