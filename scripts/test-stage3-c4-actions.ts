@@ -331,9 +331,11 @@ try {
   const partnerOrgs=await h.db.insert(partnerOrganizations).values([1,2].map(n=>({
     name:"Same captured partner label",slug:`${h.prefix}-partner-${n}`,
   }))).returning();
-  const [confirmedImport,pendingImport]=await h.db.insert(residualImports).values([
+  // One import holds one line per merchant account, so each confirmed line has its own import.
+  const [confirmedImport,pendingImport,confirmedTwo,confirmedArchived,confirmedNoDeal]=await h.db.insert(residualImports).values([
     {month:"2026-10",fileName:"Owned confirmed record",status:"confirmed"},
     {month:"2026-10",fileName:"Owned pending record",status:"pending"},
+    ...["two","archived","no deal"].map(name=>({month:"2026-10",fileName:`Owned confirmed record ${name}`,status:"confirmed"})),
   ]).returning();
   const partnerDeals=await h.db.insert(deals).values([0,1,2].map(n=>({
     title:`${h.prefix} partner observation ${n}`,contactId:children.rows.at(-1).id,
@@ -342,9 +344,9 @@ try {
   }))).returning();
   await h.db.insert(merchantResiduals).values([
     {contactId:children.rows.at(-1).id,merchantMid:groupMid.mid,merchantName:"C4 partner one",month:"2026-10",importId:confirmedImport.id,dealId:partnerDeals[0].id,revenue:"10.10",netRevenue:null,partnerCommission:"0.10"},
-    {contactId:children.rows.at(-1).id,merchantMid:groupMid.mid,merchantName:"C4 partner two",month:"2026-10",importId:confirmedImport.id,dealId:partnerDeals[1].id,revenue:"0",netRevenue:"0",partnerCommission:null},
-    {contactId:children.rows.at(-1).id,merchantMid:groupMid.mid,month:"2026-10",importId:confirmedImport.id,dealId:partnerDeals[2].id,revenue:"0.20"},
-    {contactId:children.rows.at(-1).id,merchantMid:groupMid.mid,month:"2026-10",importId:confirmedImport.id,revenue:"0.30"},
+    {contactId:children.rows.at(-1).id,merchantMid:groupMid.mid,merchantName:"C4 partner two",month:"2026-10",importId:confirmedTwo.id,dealId:partnerDeals[1].id,revenue:"0",netRevenue:"0",partnerCommission:null},
+    {contactId:children.rows.at(-1).id,merchantMid:groupMid.mid,month:"2026-10",importId:confirmedArchived.id,dealId:partnerDeals[2].id,revenue:"0.20"},
+    {contactId:children.rows.at(-1).id,merchantMid:groupMid.mid,month:"2026-10",importId:confirmedNoDeal.id,revenue:"0.30"},
     {contactId:children.rows.at(-1).id,merchantMid:groupMid.mid,month:"2026-10",importId:pendingImport.id,dealId:partnerDeals[0].id,revenue:"0.40"},
   ]);
   for(const role of ["admin","manager"]) {
