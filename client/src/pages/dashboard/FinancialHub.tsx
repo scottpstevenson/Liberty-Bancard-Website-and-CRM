@@ -26,6 +26,7 @@ export default function FinancialHub({buildUrl=financialUrl}:{buildUrl?:typeof f
   const reason = state.issues[0]?.reason ?? selectionMessage(search);
   const [, navigate] = useLocation();
   const goTab = (next: string) => {
+    if (next === "forecasting" || next === "terminal-roi") return navigate(buildUrl(search, window.location.hash, next));
     if (!(revenueViews as readonly string[]).includes(next)) return;
     const params = new URLSearchParams(search);
     params.set("revenueView", next);
@@ -33,13 +34,6 @@ export default function FinancialHub({buildUrl=financialUrl}:{buildUrl?:typeof f
     navigate(buildUrl(params.toString(), window.location.hash, "revenue"));
   };
 
-  // Forecast and Terminal ROI are pages of the Finance area, so the row above already lists them and no tab opens them here.
-  if (view === "forecasting" || view === "terminal-roi") return (
-    <div className="space-y-4">
-      {reason && <p role="status">{reason}</p>}
-      {view === "forecasting" ? <Forecasting /> : <TerminalROI />}
-    </div>
-  );
   return (
     <Tabs value={view} onValueChange={goTab} className="space-y-4">
       {reason && <p role="status">{reason}</p>}
