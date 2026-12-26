@@ -225,9 +225,9 @@ try {
       if(role==="manager"){
         await browser.waitFor(/Only an admin can open that page/);
         assert.equal(await browser.evaluate("document.querySelector('[data-testid=tab-system-monitor]')"),null);
-        assert.equal(await browser.evaluate("document.querySelector('[data-testid=tab-system-readiness]').getAttribute('data-state')"),"active");
+        assert.equal(await browser.evaluate("document.querySelector('[data-testid=tab-system-status]').getAttribute('data-state')"),"active");
         assert.equal(await browser.evaluate("document.querySelector('[data-testid=panel-worker-heartbeats]')"),null);
-        // Readiness can request the shared admin/manager heartbeat summary.
+        // System status can request the shared admin/manager heartbeat summary.
         assert.ok(!browser.requests.slice(before).some(r=>/operator/.test(r.url)),"manager fallback does not invoke the Operator monitor");
       }else{
         for(let attempt=0;attempt<100&&!await browser.evaluate("!!document.querySelector('[data-testid=panel-worker-heartbeats]')");attempt++)await wait();
