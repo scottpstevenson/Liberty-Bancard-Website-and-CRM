@@ -7,8 +7,9 @@ import {FinanceReviewPanel} from "@/components/crm/FinanceReviewPanel";
 import { useState, useMemo, useRef, useEffect } from "react";
 import { businessDayKey, formatBusinessDateTime } from "@shared/business-time";
 import { formatAge, formatBusinessDate, plural } from "@shared/crm-format";
-import { CURRENCY_NOTE, centsAmount, isUsd, monthLabel, recordedAmount } from "@/lib/recorded-amount";
+import { CURRENCY_NOTE, amountWithNote, centsAmount, isUsd, monthLabel, recordedAmount } from "@/lib/recorded-amount";
 import { plainError } from "@/lib/report-error";
+import { Checkbox } from "@/components/ui/checkbox";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useSearch, useLocation } from "wouter";
 import { financeWorkspaceUrl, financeContextKeys, selectValue, safeParams, safeContextKeys, revenueTab, revenueViews,revenueFilterState,revenueFilterUrl,revenueFilterKeys,preserveRevenueFilters } from "@/lib/crm-destination-state";
@@ -290,7 +291,7 @@ interface AgentPayout {
 // ---------------------------------------------------------------------------
 // Import History Row — lazy fetches detail when expanded
 // ---------------------------------------------------------------------------
-function ImportHistoryRow({ imp, onReimport }: { imp: ResidualImport; onReimport: (month: string) => void }) {
+function ImportHistoryRow({ imp, onReimport, onCurrency }: { imp: ResidualImport; onReimport: (month: string) => void; onCurrency: (imp: ResidualImport) => void }) {
   const [expanded, setExpanded] = useState(false);
 
   // #1285/#1445 — Reconciliation: compare CSV row count vs actual DB row count
@@ -343,7 +344,10 @@ function ImportHistoryRow({ imp, onReimport }: { imp: ResidualImport; onReimport
           : reconLoading || !recon ? "Checking…"
           : <span data-testid={`badge-reconciliation-${imp.id}`}>{recon.reconciled ? `All ${plural(recon.dbRowCount, "line")}` : `${recon.dbRowCount} of ${plural(recon.csvRowCount, "line")}`}</span>],
       ]} />
-      <Button variant="outline" className="min-h-11" onClick={() => onReimport(imp.month)} data-testid={`button-reimport-${imp.id}`}>Import {monthLabel(imp.month)} again</Button>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" className="min-h-11" onClick={() => onReimport(imp.month)} data-testid={`button-reimport-${imp.id}`}>Import {monthLabel(imp.month)} again</Button>
+        {imp.status !== "rejected" && <Button variant="outline" className="min-h-11" onClick={() => onCurrency(imp)} data-testid={`button-currency-${imp.id}`}>{isUsd(imp.currency) ? "Not in US dollars" : "Record as US dollars"}</Button>}
+      </div>
       {detailError ? <CrmDataState state="unavailable" message="The lines in this statement could not be loaded." onRetry={()=>void retryDetail()}/> : detailLoading || !detail ? (
         <Skeleton className="h-16 w-full" />
       ) : <>
@@ -417,7 +421,7 @@ function MatchedLines({ rows, currency }: { rows: ResidualImportRow[]; currency?
   </div>;
 }
 
-interface UncountedLine { id: number; month: string; mid: string | null; merchantName: string | null; revenue: string | null; canRegister: boolean; reason: "not_registered" | "no_account" | "no_contact" | "no_deal" | "hidden_record" }
+interface UncountedLine { id: number; currency: string | null; month: string; mid: string | null; merchantName: string | null; revenue: string | null; canRegister: boolean; reason: "not_registered" | "no_account" | "no_contact" | "no_deal" | "hidden_record" }
 const UNCOUNTED_REASON: Record<UncountedLine["reason"], string> = {
   not_registered: "the account number is not saved on a merchant yet",
   no_account: "the statement line has no account number",
@@ -500,8 +504,11 @@ export default function ResidualRevenue() {
   const [dealSearch, setDealSearch] = useState("");
   const [selectedDealId, setSelectedDealId] = useState<number | null>(null);
   const [asking, setAsking] = useState<{ kind: "confirm" | "again" | "delete" | "upload"; id: number; reason?: string } | null>(null);
-  const [uploadCurrency, setUploadCurrency] = useState<"USD" | "">("USD");
-  const [recordingUsd, setRecordingUsd] = useState(false);
+  // Nothing is chosen for the person, so a currency is only ever recorded on purpose.
+  const [uploadCurrency, setUploadCurrency] = useState<"USD" | "unsure" | "">("");
+  /** Open while someone chooses statements to record as US dollars. Holds the ones ticked. */
+  const [usdChoice, setUsdChoice] = useState<number[] | null>(null);
+  const [clearingUsd, setClearingUsd] = useState<ResidualImport | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const { toast } = useToast();
 
@@ -665,25 +672,26 @@ export default function ResidualRevenue() {
     onError: (err: Error) => toast({ title: "Revenue not updated", description: plainError(err), variant: "destructive" }),
   });
 
-  const recordUsdMutation = useMutation({
-    mutationFn: async (ids: number[]) => (await apiRequest("POST", "/api/residuals/imports/currency", { ids, currency: "USD" })).json() as Promise<{ recorded: number }>,
-    onSuccess: ({ recorded }) => {
-      setRecordingUsd(false);
-      for (const key of ["/api/residuals/imports", "/api/revenue/residual-group-scope", "/api/payouts"]) queryClient.invalidateQueries({ queryKey: [key] });
-      toast({ title: "Currency saved", description: `${plural(recorded, "statement")} recorded as US dollars.` });
+  const currencyMutation = useMutation({
+    mutationFn: async (change: { ids: number[]; currency: "USD" | null }) => (await apiRequest("POST", "/api/residuals/imports/currency", change)).json() as Promise<{ recorded: number }>,
+    onSuccess: ({ recorded }, { currency: saved }) => {
+      setUsdChoice(null); setClearingUsd(null);
+      for (const key of ["/api/residuals/imports", "/api/residuals/uncounted", "/api/revenue/residual-group-scope", "/api/payouts"]) queryClient.invalidateQueries({ queryKey: [key] });
+      toast({ title: "Currency saved", description: saved ? `${plural(recorded, "statement")} recorded as US dollars.` : "The currency of this statement is no longer recorded." });
     },
-    onError: (err: Error) => { setRecordingUsd(false); toast({ title: "Currency not saved", description: plainError(err), variant: "destructive" }); },
+    onError: (err: Error) => { setUsdChoice(null); setClearingUsd(null); toast({ title: "Currency not saved", description: plainError(err), variant: "destructive" }); },
   });
 
   const upload = (again = false) => {
     const file = fileRef.current?.files?.[0];
     if (!file) return toast({ title: "Choose a CSV file first", variant: "destructive" });
+    if (!uploadCurrency) return toast({ title: "Choose the currency first", description: "Pick “Not sure” if you do not know it. It can be recorded later.", variant: "destructive" });
     const fd = new FormData();
     fd.append("file", file);
     fd.append("month", uploadMonth);
     fd.append("varianceThresholdPct", thresholdPct);
     fd.append("varianceThresholdAmt", thresholdAmt);
-    fd.append("currency", uploadCurrency);
+    fd.append("currency", uploadCurrency === "USD" ? "USD" : "");
     if (again) fd.append("uploadAgain", "true");
     uploadMutation.mutate(fd);
   };
@@ -824,7 +832,7 @@ export default function ResidualRevenue() {
 
             {uncountedLines.length>0&&<div role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100" data-testid="notice-uncounted-lines">
               <p className="font-medium">{plural(uncountedLines.length,"confirmed line")} {uncountedLines.length===1?"is":"are"} not counted in Revenue</p>
-              <ul className="mt-2 space-y-1">{uncountedLines.slice(0,5).map(line=><li key={line.id}>{line.merchantName||"Name not recorded"}{line.mid?`, MID ${line.mid}`:""}, {monthLabel(line.month)}: {recordedAmount(line.revenue)}, {UNCOUNTED_REASON[line.reason]}</li>)}</ul>
+              <ul className="mt-2 space-y-1">{uncountedLines.slice(0,5).map(line=><li key={line.id}>{line.merchantName||"Name not recorded"}{line.mid?`, MID ${line.mid}`:""}, {monthLabel(line.month)}: {amountWithNote(line.revenue, line.currency)}, {UNCOUNTED_REASON[line.reason]}</li>)}</ul>
               {uncountedLines.length>5&&<p className="mt-1">And {uncountedLines.length-5} more.</p>}
               {uncountedLines.some(line=>line.canRegister)&&<Button className="mt-3 min-h-11" variant="outline" disabled={countLinesMutation.isPending} onClick={()=>countLinesMutation.mutate()} data-testid="button-count-lines">{countLinesMutation.isPending?"Adding…":"Count these lines"}</Button>}
             </div>}
@@ -1142,7 +1150,7 @@ export default function ResidualRevenue() {
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             {withoutCurrency.length>0&&<div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4 text-sm lg:col-span-3" data-testid="notice-no-currency">
               <p className="min-w-0 flex-1 basis-72">{withoutCurrency.length===1?"1 statement has":`${withoutCurrency.length} statements have`} no currency recorded, so {withoutCurrency.length===1?"its":"their"} amounts show no dollar sign.</p>
-              <Button variant="outline" className="min-h-11" onClick={()=>setRecordingUsd(true)} data-testid="button-record-usd">Record as US dollars</Button>
+              <Button variant="outline" className="min-h-11" onClick={()=>setUsdChoice([])} data-testid="button-record-usd">Choose statements in US dollars</Button>
             </div>}
             {/* Upload Panel */}
             <Card className="lg:col-span-1" data-testid="card-upload">
@@ -1177,9 +1185,9 @@ export default function ResidualRevenue() {
                   </div>
                   <div className="space-y-1.5">
                     <Label htmlFor="upload-currency">Currency</Label>
-                    <select id="upload-currency" value={uploadCurrency} onChange={e=>setUploadCurrency(e.target.value as "USD"|"")} data-testid="select-upload-currency"
-                      className="block min-h-11 w-full rounded-md border bg-background px-3 text-base md:text-sm"><option value="USD">US dollars</option><option value="">Not sure</option></select>
-                    {!uploadCurrency&&<p className="text-xs text-muted-foreground">Amounts will show no dollar sign until someone records the currency.</p>}
+                    <select id="upload-currency" value={uploadCurrency} required onChange={e=>setUploadCurrency(e.target.value as "USD"|"unsure"|"")} data-testid="select-upload-currency"
+                      className="block min-h-11 w-full rounded-md border bg-background px-3 text-base md:text-sm"><option value="" disabled>Choose the currency</option><option value="USD">US dollars</option><option value="unsure">Not sure</option></select>
+                    {uploadCurrency==="unsure"&&<p className="text-xs text-muted-foreground">Amounts will show no dollar sign until someone records the currency.</p>}
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1.5">
@@ -1385,7 +1393,8 @@ export default function ResidualRevenue() {
               {importsError ? <CrmDataState state="unavailable" message="Imported statements could not be loaded." onRetry={()=>void retryImports()}/> : importsLoading ? <Skeleton className="h-32 w-full" />
                 : !imports?.length ? <p className="py-6 text-sm text-muted-foreground" data-testid="text-no-history">No statements yet. Upload the first one above.</p>
                 : <ul className="divide-y" data-testid="table-history">
-                  {imports.map(imp => <ImportHistoryRow key={imp.id} imp={imp} onReimport={month => { setUploadMonth(month); document.getElementById("upload-month")?.focus(); }} />)}
+                  {imports.map(imp => <ImportHistoryRow key={imp.id} imp={imp} onReimport={month => { setUploadMonth(month); document.getElementById("upload-month")?.focus(); }}
+                    onCurrency={chosen => { if (isUsd(chosen.currency)) setClearingUsd(chosen); else setUsdChoice([chosen.id]); }} />)}
                 </ul>}
             </CardContent>
           </Card>
@@ -1401,9 +1410,21 @@ export default function ResidualRevenue() {
         destructive={asking?.kind !== "confirm"} busy={confirmMutation.isPending || deleteMutation.isPending || uploadMutation.isPending}
         onConfirm={() => { if (asking?.kind === "delete") deleteMutation.mutate(asking.id); else if (asking?.kind === "upload") upload(true); else if (asking) confirmMutation.mutate({ id: asking.id, countAgain: asking.kind === "again" }); }} />
 
-      <ConfirmDialog open={recordingUsd} testId="dialog-record-usd" title="Are these statements in US dollars?" onClose={() => setRecordingUsd(false)}
-        description={`${plural(withoutCurrency.length, "statement")} (${[...new Set(withoutCurrency.map(i => monthLabel(i.month)))].slice(0, 6).join(", ")}${new Set(withoutCurrency.map(i => i.month)).size > 6 ? " and earlier or later months" : ""}) will be recorded as US dollars, and their amounts, payouts and earnings will show a dollar sign. Check with the processor first if you are not sure. This cannot be changed here afterwards.`}
-        confirmLabel="Record as US dollars" busy={recordUsdMutation.isPending} onConfirm={() => recordUsdMutation.mutate(withoutCurrency.map(i => i.id))} />
+      <ConfirmDialog open={usdChoice !== null} testId="dialog-record-usd" title="Which statements are in US dollars?" onClose={() => setUsdChoice(null)}
+        description="Tick only the ones you have checked. Their amounts, payouts and earnings will show a dollar sign. You can take it back in the list of all statements."
+        confirmLabel={usdChoice?.length ? `Record ${plural(usdChoice.length, "statement")} as US dollars` : "Record as US dollars"} disabled={!usdChoice?.length}
+        busy={currencyMutation.isPending} onConfirm={() => usdChoice && currencyMutation.mutate({ ids: usdChoice, currency: "USD" })}>
+        <ul className="max-h-[45vh] divide-y overflow-y-auto rounded-md border px-3 text-sm" aria-label="Statements with no currency recorded">
+          {withoutCurrency.map(imp => <li key={imp.id}><label className="flex min-h-12 cursor-pointer items-center gap-3 py-2">
+            <Checkbox checked={!!usdChoice?.includes(imp.id)} data-testid={`check-usd-${imp.id}`}
+              onCheckedChange={ticked => setUsdChoice(chosen => ticked ? [...(chosen ?? []), imp.id] : (chosen ?? []).filter(id => id !== imp.id))} />
+            <span className="min-w-0 flex-1"><span className="block font-medium">{monthLabel(imp.month)}</span><span className="block break-words text-xs text-muted-foreground">{imp.fileName}</span></span>
+            <span className="shrink-0 tabular-nums">{recordedAmount(imp.totalNetResidual)}</span></label></li>)}
+        </ul>
+      </ConfirmDialog>
+      <ConfirmDialog open={!!clearingUsd} testId="dialog-clear-usd" title="Remove the US dollar mark?" onClose={() => setClearingUsd(null)}
+        description={`The ${monthLabel(clearingUsd?.month)} statement (${clearingUsd?.fileName ?? "file name not recorded"}) goes back to no currency recorded, and its amounts lose the dollar sign. The amounts themselves do not change.`}
+        confirmLabel="Remove the mark" busy={currencyMutation.isPending} onConfirm={() => clearingUsd && currencyMutation.mutate({ ids: [clearingUsd.id], currency: null })} />
 
       <Dialog open={!!linkRow} onOpenChange={(open) => { if (!open) { setLinkRow(null); setSelectedDealId(null); setDealSearch(""); } }}>
         <DialogContent data-testid="dialog-link-merchant" className="max-w-2xl">
@@ -1556,8 +1577,9 @@ export function PayoutsTab({defaultMonth,waiting=false}:{defaultMonth?:string;wa
     onSuccess: (data) => {
       // The server also returns payouts it left alone because they are approved or paid.
       const waiting = (data.rows as AgentPayout[]).filter(row => row.status === "pending").length;
+      const monthCurrency = payoutRead?.groups.find(group => group.period === selectedMonth)?.currency;
       const changed = (data.rows as Array<AgentPayout & { statementShare?: string }>).filter(row => row.statementShare !== undefined);
-      if (changed.length) toast({ title: `${plural(changed.length, "decided payout")} no longer ${changed.length === 1 ? "matches" : "match"} the statements`, description: `${changed.slice(0, 3).map(row => `Paid out ${recordedAmount(row.agentShare)}, statements now give ${recordedAmount(row.statementShare)}`).join(". ")}. Decided payouts are not changed, so settle the difference yourself.`, variant: "destructive" });
+      if (changed.length) toast({ title: `${plural(changed.length, "decided payout")} no longer ${changed.length === 1 ? "matches" : "match"} the statements`, description: `${changed.slice(0, 3).map(row => `Paid out ${amountWithNote(row.agentShare, monthCurrency)}, statements now give ${amountWithNote(row.statementShare, monthCurrency)}`).join(". ")}. Decided payouts are not changed, so settle the difference yourself.`, variant: "destructive" });
       else toast(waiting > 0
         ? { title: "Payouts created", description: `${plural(waiting,"agent payout")} for ${monthLabel(selectedMonth)}, ready to approve.` }
         : { title: "No payouts to create", description: `${monthLabel(selectedMonth)} has no confirmed statement line with both a deal and an agent, or its payouts are already approved.` });

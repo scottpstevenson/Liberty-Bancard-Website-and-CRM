@@ -9,8 +9,15 @@ The live database schema is changed by Replit Publish, not by the files in `migr
    - **Waiting without Liberty's approval.** These will not be sent. They appear under Needs attention on Boarding until someone approves the merchant in Underwriting and sends it again.
    - **Approved, but on hold or rejected in the statement check.** A statement check no longer blocks sending, because Underwriting is where a merchant is approved. Confirm each approval is still right.
 5. Publish, then run step 2 again. All three rules should say `present`.
-6. Statements imported before this release have no currency, so Finance shows their amounts without a dollar sign. Once someone has confirmed that a statement is in US dollars, an admin can choose **Record as US dollars** on it in Finance. Nothing needs doing before Publish.
+   - Publish copies the schema from the development database, so its migrations have to be applied there first, through `0478`.
+   - Check that the live database has `residual_imports.currency`, `residual_imports.file_sha256` and the table `growth_playbook_entries`. Without the two columns, Processor statements, Revenue and Payouts cannot load. This read-only query should return 3:
+     ```sql
+     SELECT (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'residual_imports' AND column_name IN ('currency', 'file_sha256'))
+       + (SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'growth_playbook_entries');
+     ```
+6. Statements imported before this release have no currency, so Finance shows their amounts without a dollar sign. An admin or manager opens Finance, then Processor statements, then **Choose statements in US dollars**, and ticks only the ones they have checked. A mistake can be taken back with **Not in US dollars** on that statement. Nothing needs doing before Publish.
+7. Tell everyone who used the Growth playbook before to open it once in the same browser and choose **Add it to the CRM**. Their earlier checks and notes exist only in that browser until they do.
 
 **Adding a rule that was skipped in development.** Clean the duplicates, then run `migrations/0476_statement_and_payout_unique_rules.sql` again. It only adds what is missing.
 
-**Undoing the release.** Roll the code back first. The three rules can stay: earlier code also relies on them.
+**Undoing the release.** Roll the code back first. The three rules can stay: earlier code also relies on them. Keep `residual_imports.currency`, `residual_imports.file_sha256` and `growth_playbook_entries` too. Earlier code ignores them, but publishing it may offer to drop them. Decline that: dropping them loses the recorded currencies and the shared playbook work.

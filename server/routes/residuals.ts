@@ -381,20 +381,20 @@ export function registerResidualsRoutes(app: Express) {
     }
   });
 
-  /** Records that earlier statements are in US dollars. Only fills in statements that have no currency yet. */
+  /** Records the chosen statements as US dollars, or takes that mark off again (currency: null). Every change is in the audit log. */
   app.post("/api/residuals/imports/currency", requireRole("admin", "manager"), async (req, res) => {
     try {
       const ids = req.body?.ids;
-      if (req.body?.currency !== "USD" || !Array.isArray(ids) || !ids.length || ids.length > 1000 || !ids.every(id => Number.isSafeInteger(id) && id > 0)) {
+      if ((req.body?.currency !== "USD" && req.body?.currency !== null) || !Array.isArray(ids) || !ids.length || ids.length > 1000 || !ids.every(id => Number.isSafeInteger(id) && id > 0)) {
         return res.status(400).json({ message: "Choose the statements that are in US dollars." });
       }
-      const user = req.user as any;
+      const user = req.user as any, currency: "USD" | null = req.body.currency;
       const recorded = await db.transaction(async tx => {
-        const { rows } = await tx.execute(sql`UPDATE residual_imports SET currency = 'USD'
-          WHERE currency IS NULL AND id IN (${sql.join(ids.map(id => sql`${id}`), sql`, `)}) RETURNING id`);
+        const { rows } = await tx.execute(sql`UPDATE residual_imports SET currency = ${currency}
+          WHERE currency IS DISTINCT FROM ${currency}::text AND id IN (${sql.join(ids.map(id => sql`${id}`), sql`, `)}) RETURNING id`);
         const changed = rows.map(r => Number(r.id));
-        if (changed.length) await tx.insert(auditLogs).values({ userId: user.id, actorId: user.id, action: "statement_currency_recorded",
-          entityType: "residual_import", details: { currency: "USD", ids: changed } });
+        if (changed.length) await tx.insert(auditLogs).values({ userId: user.id, actorId: user.id, action: currency ? "statement_currency_recorded" : "statement_currency_removed",
+          entityType: "residual_import", details: { currency, ids: changed } });
         return changed;
       });
       res.json({ recorded: recorded.length });

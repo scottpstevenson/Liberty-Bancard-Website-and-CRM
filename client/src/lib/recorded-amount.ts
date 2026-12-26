@@ -16,6 +16,12 @@ export function recordedAmount(value: number | string | null | undefined, empty 
   return amount.toLocaleString("en-US", isUsd(currency) ? { ...digits, style: "currency", currency: "USD" } : digits);
 }
 
+/** Amount inside a sentence: says so when the currency is not recorded, because no nearby heading does. */
+export function amountWithNote(value: number | string | null | undefined, currency: string | null | undefined): string {
+  const amount = recordedAmount(value, "", currency);
+  return !amount ? NOT_RECORDED : isUsd(currency) ? amount : `${amount} (currency not recorded)`;
+}
+
 /** Stand-alone figure: says that the currency is not recorded. */
 export function recordedFigure(value: number | string | null | undefined, empty = NOT_RECORDED): string {
   return recordedAmount(value, "") ? formatMoney(value, { currency: null, cents: true }) : empty;

@@ -1,4 +1,4 @@
-import { industrySpellings } from "@shared/industries";
+import { industryName, industrySpellings } from "@shared/industries";
 import { authorizeCommercialUseBatch } from "./commercial-resolution";
 import {pipelineProcessingCtes} from "./pipeline-processing-population";
 import { pool } from "../db";
@@ -121,10 +121,11 @@ export function revenuePredicateSql(user:RevenueUser, domain:"contact"|"deal", f
 export type UncountedLineReason = "not_registered" | "no_account" | "no_contact" | "no_deal" | "hidden_record";
 /** Confirmed statement lines that Revenue (readResidualGroupScope, for a manager) leaves out, and why. */
 export async function readUncountedLines(executor: { execute(query: SQL): Promise<{ rows: any[] }> }, importId?: number): Promise<Array<{
-  id: number; month: string; mid: string | null; merchantName: string | null; revenue: string | null; reason: UncountedLineReason }>> {
+  id: number; month: string; mid: string | null; merchantName: string | null; revenue: string | null; currency: string | null; reason: UncountedLineReason }>> {
   const manager: RevenueUser = { role: "manager" };
   const { rows } = await executor.execute(sql`
     SELECT r.id, r.month, r.merchant_mid AS mid, r.merchant_name AS "merchantName", r.revenue::text AS revenue,
+      (SELECT ri.currency FROM residual_imports ri WHERE ri.id = r.import_id) AS currency,
       CASE WHEN nullif(trim(r.merchant_mid), '') IS NULL THEN 'no_account'
         WHEN EXISTS (SELECT 1 FROM merchant_mids m WHERE m.mid = r.merchant_mid) THEN 'hidden_record'
         WHEN r.deal_id IS NULL THEN 'no_deal'
@@ -197,9 +198,10 @@ function addContactFilters(filters: RevenueFilters, values: unknown[], alias = "
     values.push(target ?? industrySpellings(filters.vertical));
     where.push(target ? `${effectiveContactVerticalSql(alias)} = $${values.length}` : `${saved} = ANY($${values.length}::text[])`);
     // Cleaning and construction share one outreach group, so the saved label tells them apart.
-    if (filters.vertical === "Cleaning Services" || filters.vertical === "Construction") {
+    const industry = industryName(filters.vertical);
+    if (industry === "Cleaning Services" || industry === "Construction") {
       values.push(industrySpellings("Cleaning Services"));
-      where.push(`${filters.vertical === "Construction" ? "NOT " : ""}(${saved} = ANY($${values.length}::text[]))`);
+      where.push(`${industry === "Construction" ? "NOT " : ""}(${saved} = ANY($${values.length}::text[]))`);
     }
   }
   if (filters.tag) { values.push(filters.tag); where.push(`$${values.length} = ANY(COALESCE(${alias}.tags, ARRAY[]::text[]))`); }

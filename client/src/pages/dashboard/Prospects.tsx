@@ -449,7 +449,7 @@ export default function Prospects() {
                 ["Last contacted", prospect.lastContactedAt ? formatBusinessDate(prospect.lastContactedAt) : NOT_RECORDED],
               ]} />
               <div className="flex flex-wrap items-center gap-2">
-                {canConvert(prospect) && <Button variant="outline" className="min-h-11" disabled={convertMutation.isPending} onClick={() => convertMutation.mutate(prospect.id)} data-testid={`button-convert-${prospect.id}`}>Convert to contact</Button>}
+                {canConvert(prospect) && <Button variant="outline" className="min-h-11" disabled={convertMutation.isPending} onClick={() => setConverting(prospect)} data-testid={`button-convert-${prospect.id}`}>Convert to contact</Button>}
                 <Button variant="outline" className="min-h-11" disabled={enrichMutation.isPending} onClick={() => enrichMutation.mutate(prospect.id)} data-testid={`button-enrich-${prospect.id}`}>Queue lookup</Button>
                 <label className="flex min-h-11 items-center gap-2 px-1"><Checkbox checked={selectedIds.has(prospect.id)} onCheckedChange={() => toggleOne(prospect.id)} aria-label={`Select ${name}`} />Select</label>
               </div>

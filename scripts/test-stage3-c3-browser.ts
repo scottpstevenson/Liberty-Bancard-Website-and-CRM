@@ -180,6 +180,18 @@ try{
   check(await b.evaluate("document.activeElement&&document.activeElement!==document.body&&document.activeElement.matches('a,button,input,select,[tabindex],[role=button],[role=combobox]')"),"Tab moves focus to an interactive control");
   check(b.exceptions.length===0,"no uncaught browser exceptions");
   check(h.externalCalls()===0,"no external provider egress");
+  // ── 7a. On a phone a prospect is converted only after the same question as on a desktop ──
+  await b.call("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
+  await b.navigate("/dashboard/lead-ops?tab=prospects");
+  await until(async()=>await count('[data-testid^="row-prospect-"] summary')>0,"phone prospect rows");
+  await b.click('[data-testid^="row-prospect-"] summary');
+  await b.evaluate(`document.querySelector('[data-testid^="button-convert-"]').scrollIntoView({block:"center"})`);
+  await b.click('[data-testid^="button-convert-"]');
+  await until(async()=>await count('[data-testid="dialog-convert-prospect"]')===1,"convert question on a phone");
+  await settle(400);
+  check(!b.requests.some((r:any)=>r.method==="POST"&&/\/convert$/.test(String(r.url))),"nothing is converted before the question is answered");
+  await b.call("Emulation.setDeviceMetricsOverride",{width:1280,height:900,deviceScaleFactor:1,mobile:false});
+
   // ── 7b. Businesses: only the inventory; privileged matching sits collapsed on Data health and mounts only on open ──
   const matching='[data-testid="business-admin-context"]';
   for(const [width,height] of [[1280,900],[768,1024],[390,844]] as const) {
