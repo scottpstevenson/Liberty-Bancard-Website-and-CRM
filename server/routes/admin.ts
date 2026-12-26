@@ -34,12 +34,14 @@ import { getPilotRepIdsAsync, invalidatePilotCache } from "./field-territories";
 import { registerContactLinkCoverageRoutes } from "./contact-link-coverage";
 import {registerImportLockDiagnosticRoutes} from "./import-lock-diagnostics";
 import {registerTestimonialRoutes} from "./testimonials";
+import {registerSerperNationwideRoutes} from "./serper-nationwide";
 import { ownerEmailSql } from "../services/owner-email";
 
 export function registerAdminRoutes(app: Express) {
   registerAgentSplitApprovalRoutes(app);
   registerContactLinkCoverageRoutes(app);
   registerImportLockDiagnosticRoutes(app);
+  registerSerperNationwideRoutes(app);
 
   app.get("/api/admin/contact-business-matches/preview", isDashboardUser, requireRole("admin"), async (req, res) => {
     const parsed = z.object({
@@ -115,6 +117,33 @@ export function registerAdminRoutes(app: Express) {
     try {
       const { setDomainLocationAutomation } = await import("../services/contact-domain-location-automation");
       res.json({ state: await setDomainLocationAutomation(parsed.data.enabled, String((req.user as any).id)), paidProviderCalls: 0, messagesSent: 0 });
+    } catch (error) { serverError(res, error); }
+  });
+
+  // Imported contacts -> their company's business. Preview is read-only; the worker is off until an admin turns it on.
+  app.get("/api/admin/imported-company-links/preview", isDashboardUser, requireRole("admin"), async (req, res) => {
+    const parsed = z.object({
+      afterContactId: z.coerce.number().int().nonnegative().default(0),
+      limit: z.coerce.number().int().min(1).max(5000).default(2000),
+    }).safeParse(req.query);
+    if (!parsed.success) return res.status(400).json({ message: "Invalid imported company preview parameters" });
+    try {
+      const { previewImportedCompanies } = await import("../services/contact-import-company-links");
+      res.json(await previewImportedCompanies(parsed.data));
+    } catch (error) { serverError(res, error); }
+  });
+  app.get("/api/admin/imported-company-links/automation", isDashboardUser, requireRole("admin"), async (_req, res) => {
+    try {
+      const { getImportedCompanyAutomationStatus } = await import("../services/contact-import-company-automation");
+      res.json({ state: await getImportedCompanyAutomationStatus(), paidProviderCalls: 0 });
+    } catch (error) { serverError(res, error); }
+  });
+  app.put("/api/admin/imported-company-links/automation", isDashboardUser, requireRole("admin"), async (req, res) => {
+    const parsed = z.object({ enabled: z.boolean(), maxCompaniesPerDay: z.number().int().min(1).max(50000).optional() }).strict().safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: "Invalid imported company automation request" });
+    try {
+      const { setImportedCompanyAutomation } = await import("../services/contact-import-company-automation");
+      res.json({ state: await setImportedCompanyAutomation(parsed.data, String((req.user as any).id)), paidProviderCalls: 0, messagesSent: 0 });
     } catch (error) { serverError(res, error); }
   });
 
@@ -6794,7 +6823,11 @@ export function registerAdminRoutes(app: Express) {
       const reason = typeof body.reason === "string" ? body.reason.trim().slice(0, 500) : "";
       if (!reason) return res.status(400).json({ message: "reason is required" });
       const { parseContactPageStageGate, SERPER_CONTACT_PAGE_SETTING_KEY } = await import("../services/serper-contact-page-stage");
-      const value = body.enabled === false ? { enabled: false } : { enabled: true, perRunRequests: body.perRunRequests };
+      if (body.nationwide !== undefined && typeof body.nationwide !== "boolean") {
+        return res.status(400).json({ message: "nationwide must be true or false" });
+      }
+      const value = body.enabled === false ? { enabled: false }
+        : { enabled: true, perRunRequests: body.perRunRequests, nationwide: body.nationwide === true };
       if (value.enabled && !parseContactPageStageGate(value).enabled) {
         return res.status(400).json({ message: "perRunRequests must be a positive integer" });
       }
@@ -6806,6 +6839,41 @@ export function registerAdminRoutes(app: Express) {
         userId: (req.user as any)?.id ?? null, details: { before, after: value, reason },
       });
       res.json({ gate: parseContactPageStageGate(value), stored: value });
+    } catch (err: any) {
+      serverError(res, err);
+    }
+  });
+
+  // Free website email check: a read-only count of eligible sites and expected work, and the setting that opens the tick.
+  app.get("/api/admin/free-website-email-check", isDashboardUser, requireRole('admin'), async (_req, res) => {
+    try {
+      const { readWebsiteEmailCheckOverview } = await import("../services/free-discovery/website-email-check");
+      res.json(await readWebsiteEmailCheckOverview());
+    } catch (err: any) {
+      serverError(res, err);
+    }
+  });
+
+  app.put("/api/admin/free-website-email-check", isDashboardUser, requireRole('admin'), async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const reason = typeof body.reason === "string" ? body.reason.trim().slice(0, 500) : "";
+      if (!reason) return res.status(400).json({ message: "reason is required" });
+      if (typeof body.enabled !== "boolean") return res.status(400).json({ message: "enabled must be true or false" });
+      const { MAX_PER_RUN, WEBSITE_EMAIL_CHECK_SETTING_KEY, parseWebsiteEmailCheckGate } =
+        await import("../services/free-discovery/website-email-check");
+      const value = body.enabled ? { enabled: true, perRun: body.perRun } : { enabled: false };
+      if (body.enabled && (!parseWebsiteEmailCheckGate(value).enabled || Number(body.perRun) > MAX_PER_RUN)) {
+        return res.status(400).json({ message: `perRun must be a whole number from 1 to ${MAX_PER_RUN}` });
+      }
+      const before = ((await db.execute(sql`SELECT value FROM system_settings WHERE key=${WEBSITE_EMAIL_CHECK_SETTING_KEY}`)) as any).rows?.[0]?.value ?? null;
+      await db.execute(sql`INSERT INTO system_settings (key,value,updated_at) VALUES (${WEBSITE_EMAIL_CHECK_SETTING_KEY},${JSON.stringify(value)}::jsonb,NOW())
+        ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=NOW()`);
+      await storage.createAuditLog({
+        action: "free_website_email_check_gate_updated", entityType: "system_setting",
+        userId: (req.user as any)?.id ?? null, details: { before, after: value, reason },
+      });
+      res.json({ gate: parseWebsiteEmailCheckGate(value), stored: value });
     } catch (err: any) {
       serverError(res, err);
     }

@@ -614,6 +614,13 @@ const NAMED_QUEUE_SCHEDULES: NamedQueueSchedule[] = [
     jobId:        "zb-auto-run-repeatable",
   },
   {
+    // Nationwide best-first email checks. Closed unless system_settings.nationwide_email_checks is on.
+    queueName:    QUEUE_NAMES.ZEROBOUNCE_BATCH,
+    jobName:      "nationwide-email-checks",
+    repeatEveryMs: 60 * 60 * 1000,
+    jobId:        "nationwide-email-checks-repeatable",
+  },
+  {
     // CRO-03A qualification command outbox processor.
     // Picks up cro03a_qualification_commands rows written atomically with source-registry
     // import finalization and converts them to createCro03aQualificationRun() calls.
@@ -2700,6 +2707,10 @@ export class QueueManager {
             const { runZeroBounceAutoRun } = await import("./zerobounce-campaign-worker");
             const result = await runZeroBounceAutoRun();
             console.log(`[Queue:zerobounce-batch-validate] auto-run outcome: ${result.outcome}`);
+          } else if (_job.name === "nationwide-email-checks") {
+            const { runNationwideEmailChecks } = await import("./nationwide-email-checks");
+            const result = await runNationwideEmailChecks({ startedBy: "schedule" });
+            console.log(`[Queue:zerobounce-batch-validate] nationwide checks: ${result.outcome} ${result.stopReason ?? ""} credits=${result.creditsUsed}`);
           } else {
             // Event-driven run enqueued by POST /api/contacts/validate-emails-batch
             const { processZeroBounceRun } = await import("./zerobounce-campaign-worker");
@@ -2784,6 +2795,14 @@ export class QueueManager {
           for (let i = 0; i < 60 && result.claimed && result.state === "running" && Date.now() < drainDeadline; i++) {
             result = await processSfpFreeClassificationTick(undefined, { skipSideWork: true });
             if (result.claimed) console.log(`[SfpFreeClassification] ${JSON.stringify(result)}`);
+          }
+          // Industry labels for every business. Closed unless system_settings.industry_assignment_v1 opens it.
+          try {
+            const { processIndustryAssignmentTick } = await import("./industry/industry-assignment");
+            const industry = await processIndustryAssignmentTick({ budgetMs: 2 * 60_000 });
+            if (industry.state === "ran") console.log(`[IndustryAssignment] ${JSON.stringify(industry)}`);
+          } catch (error) {
+            console.error("[IndustryAssignment] held", safeCanonicalEnrichmentFailureDiagnostics(error));
           }
           break;
         }
@@ -2900,6 +2919,15 @@ export class QueueManager {
           } catch (error: any) {
             console.error("[DomainLocationAutomation] held", safeCanonicalEnrichmentFailureDiagnostics(error));
           }
+          try {
+            // Closed unless an administrator enables it. Imported contacts -> their company's business, from the
+            // imported website and company name. Local only: no provider call, send or enrollment.
+            const { processImportedCompanyAutomationTick } = await import("./contact-import-company-automation");
+            const imported = await processImportedCompanyAutomationTick();
+            if (imported.ran) console.log(`[ImportedCompanyAutomation] ${JSON.stringify(imported)}`);
+          } catch (error: any) {
+            console.error("[ImportedCompanyAutomation] held", safeCanonicalEnrichmentFailureDiagnostics(error));
+          }
           if (process.env.RETAINED_SUNBIZ_BUSINESS_COMPLETION_ENABLED !== "false") try {
             // Local-only: complete legacy Sunbiz promotions that never produced a business (contactless
             // prospects, South Florida). No provider call, contact, enrollment or send.
@@ -2908,6 +2936,25 @@ export class QueueManager {
             if (completed.eligible>0||completed.wrapped||completed.lockStatus!=="acquired") console.log(`[RetainedSunbizCompletion] ${JSON.stringify(completed)}`);
           } catch(error:any) {
             console.error("[RetainedSunbizCompletion] held",safeCanonicalEnrichmentFailureDiagnostics(error));
+          }
+          try {
+            // Nationwide Serper lookup of existing businesses without a website. Closed unless the operator enables
+            // serper_nationwide_lookup with per-run and per-day limits; creates no contact, link, industry or send.
+            // Runs before the free website check so a website found here is read for free in the same pass.
+            const {runNationwideSerperLookup}=await import("./serper-nationwide-lookup");
+            const nationwide=await runNationwideSerperLookup({actorId:"system:serper-nationwide-lookup"});
+            if (nationwide.ran) console.log(`[SerperNationwide] ${JSON.stringify(nationwide)}`);
+          } catch(error:any) {
+            console.error("[SerperNationwide] held",safeCanonicalEnrichmentFailureDiagnostics(error));
+          }
+          try {
+            // Free website email check. Closed unless an administrator enables free_website_email_check. Reads each
+            // business's own site; no provider call, contact, link, enrollment or send.
+            const {runWebsiteEmailCheckTick}=await import("./free-discovery/website-email-check");
+            const websites=await runWebsiteEmailCheckTick();
+            if (websites.ran&&websites.examined>0) console.log(`[WebsiteEmailCheck] ${JSON.stringify(websites)}`);
+          } catch(error:any) {
+            console.error("[WebsiteEmailCheck] held",safeCanonicalEnrichmentFailureDiagnostics(error));
           }
           try {
             // Serper contact-page stage: one governed /search request per accepted in-territory business whose free
@@ -4496,121 +4543,14 @@ export async function runFreeBusinessEnrichmentForBusiness(businessId: number): 
       // fetchCompleted stays uncounted — thrown = transport failure
     }
 
-    // 2. JSON-LD — business schema data + candidate emails (Correction #1)
-    let jsonldEmailCount = 0;
-    let jsonldEmails: string[] = [];
-    try {
-      const { runJsonLdBusinessEnrichment } = await import("./sdr/jsonld-enrichment");
-      const jldResult = await runJsonLdBusinessEnrichment(businessId, activeDomain);
-      if (jldResult.fetchCompleted) completedFetchCount++;
-      jsonldEmailCount = jldResult.emailCount;
-      jsonldEmails = jldResult.emails;
-      evidencePayload.jsonld = { emailCount: jldResult.emailCount };
-    } catch (jldErr: any) {
-      console.error(`[FreeEnrich-Business] JSON-LD error for business ${businessId}:`, jldErr?.message);
-      evidencePayload.jsonldError = jldErr?.message;
-    }
-
-    // 3. Contact-page — email candidate discovery (Correction #1: now returns actual emails)
-    let contactPageEmailCount = 0;
-    let contactPageEmails: string[] = [];
-    try {
-      const { runContactPageBusinessEnrichment } = await import("./sdr/contactpage-enrichment");
-      const cpResult = await runContactPageBusinessEnrichment(businessId, activeDomain);
-      if (cpResult.fetchCompleted) completedFetchCount++;
-      contactPageEmailCount = cpResult.emailCount;
-      contactPageEmails = cpResult.emails;
-      evidencePayload.contactPage = { emailCount: cpResult.emailCount };
-    } catch (cpErr: any) {
-      console.error(`[FreeEnrich-Business] ContactPage error for business ${businessId}:`, cpErr?.message);
-      evidencePayload.contactPageError = cpErr?.message;
-    }
-
-    // 3a. Persist discovered email addresses as encrypted free_discovery_candidates
-    //     (Correction #1: business enrichment must store actual addresses, not only counts).
-    //     Uses the domain cache to avoid recording candidates that were already crawled
-    //     within the TTL. Every candidate is ranked and deduplicated by normalized hash.
-    try {
-      const {
-        createFreeDiscoveryGeneration, completeFreeDiscoveryGeneration,
-        recordFreeDiscoveryCandidate, getDomainCache, markDomainCrawled,
-        newFreeDiscoveryRunKey,
-      } = await import("./free-discovery/evidence-service");
-
-      // Merge all discovered emails. JSON-LD schema markup = high confidence (85);
-      // contact-page crawl = lower confidence (60). Dedup by normalized address.
-      const emailsBySource = new Map<string, { source: string; confidence: number }>();
-      for (const e of jsonldEmails) {
-        if (!emailsBySource.has(e)) emailsBySource.set(e, { source: "jsonld", confidence: 85 });
-      }
-      for (const e of contactPageEmails) {
-        if (!emailsBySource.has(e)) emailsBySource.set(e, { source: "contact_page", confidence: 60 });
-      }
-
-      if (emailsBySource.size > 0) {
-        // Check domain cache — if a fresh cache hit exists, those addresses are already
-        // staged for this domain; only record truly new ones discovered this run.
-        const cacheState = await getDomainCache(activeDomain);
-        const cachedEmails = new Set(cacheState.emails.map(c => c.email));
-
-        // Create a generation to group this business's candidates together.
-        const runKey = newFreeDiscoveryRunKey(`biz-enrich-${businessId}`);
-        const { id: generationId } = await createFreeDiscoveryGeneration({
-          runKey,
-          actorId: "free-enrichment-pipeline",
-          reason: "business_free_enrichment",
-          purpose: "email_discovery",
-        });
-
-        let candidatesWritten = 0;
-        for (const [email, { source, confidence }] of emailsBySource) {
-          const isNewCrawl = !cachedEmails.has(email);
-          try {
-            await recordFreeDiscoveryCandidate({
-              generationId,
-              subjectType: "business",
-              businessId,
-              domain: activeDomain,
-              email,
-              source,
-              attributionScope: "role",
-              confidence,
-              // Only refresh the domain cache for emails found by an outbound crawl,
-              // not for addresses already known from a previous generation's cache.
-              refreshDomainCache: isNewCrawl,
-            });
-            candidatesWritten++;
-          } catch (candidateErr: any) {
-            console.warn(`[FreeEnrich-Business] Candidate write skipped for business ${businessId} (${email}):`, candidateErr?.message);
-          }
-        }
-
-        // If no emails were found at all, mark the domain as crawled-with-no-results
-        // so it isn't recrawled every batch within the cache TTL.
-        if (emailsBySource.size === 0 && contactPageEmailCount === 0) {
-          await markDomainCrawled(activeDomain, generationId).catch(() => {});
-        }
-
-        await completeFreeDiscoveryGeneration(generationId);
-        evidencePayload.candidatesWritten = candidatesWritten;
-        console.log(`[FreeEnrich-Business] Business ${businessId}: ${candidatesWritten} candidate(s) staged`);
-      } else if (contactPageEmailCount === 0 && jsonldEmailCount === 0) {
-        // Record a negative-result crawl on the domain cache so the next batch
-        // tick skips recrawling this domain within the TTL window.
-        const runKey = newFreeDiscoveryRunKey(`biz-enrich-${businessId}-neg`);
-        const { id: negGenId } = await createFreeDiscoveryGeneration({
-          runKey, actorId: "free-enrichment-pipeline",
-          reason: "business_free_enrichment_negative", purpose: "email_discovery",
-        });
-        await markDomainCrawled(activeDomain, negGenId).catch(() => {});
-        await completeFreeDiscoveryGeneration(negGenId);
-      }
-    } catch (candidatePersistErr: any) {
-      // Candidate persistence failure does not prevent CRO-03 evidence from being written —
-      // the count-based evidence is still correct and complete. Log prominently so it is
-      // visible but don't propagate: a retry would re-discover the same emails.
-      console.error(`[FreeEnrich-Business] Candidate persistence error for business ${businessId}:`, candidatePersistErr?.message);
-    }
+    // 2-3. The business's own website: structured data and contact pages in one bounded read. Applies its own
+    //      exclusions, claim, memory and finite retries, and stages labelled addresses with their source page.
+    const { checkBusinessWebsiteForEmails } = await import("./free-discovery/website-email-check");
+    const website = await checkBusinessWebsiteForEmails(businessId, {}, { evenWithEmail: true });
+    if (website.siteRead || (!website.checked && website.reason === "already_checked")) completedFetchCount++;
+    const jsonldEmailCount = 0; // kept in the evidence contract; the combined count is below
+    const contactPageEmailCount = website.emailsFound;
+    evidencePayload.website = website;
 
     // 4. HTML-only processor detection (MI-04 kill-line: NO Serper fallback)
     const processorSignalRows: Array<{ vendor: string; signalType: string; method: string; confidence: number; evidence: string }> = [];

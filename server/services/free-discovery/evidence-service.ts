@@ -25,10 +25,17 @@ import { sql } from "drizzle-orm";
 import { db } from "../../db";
 import { seal, unseal } from "../cro03/candidate-evidence-service";
 import { sanitizeAuditPayload } from "../audit-sanitizer";
+import {
+  WEBSITE_EMAIL_CHECK_RULE_VERSION, cleanSourceUrl, isBusinessInboxLocal, labelStoredEmail,
+  type EmailEvidenceKind, type PublishedEmailKind,
+} from "../sdr/published-email-policy";
 
 const rows = (result: any): any[] => result?.rows ?? result ?? [];
 
 const DOMAIN_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+/** A cache row cannot say whether an old empty result was a real one, so it may be refreshed, but only this many times. */
+const MAX_DOMAIN_CRAWLS = 3;
+const isInbox = (email: string) => isBusinessInboxLocal(email.split("@")[0] ?? "");
 
 export type FreeDiscoveryAttributionScope = "role" | "named";
 
@@ -44,6 +51,11 @@ export interface RecordFreeDiscoveryCandidateInput {
   personNameEvidence?: string | null;
   personTitleEvidence?: string | null;
   confidence: number;
+  /** Type of published address. Worked out from the address when a caller does not say. Never a validity claim. */
+  emailKind?: PublishedEmailKind;
+  /** How and where the business's own site published it. */
+  evidenceKind?: EmailEvidenceKind | null;
+  sourceUrl?: string | null;
   /**
    * True only when this role candidate came from a physical outbound crawl
    * performed for this exact call (not a domain-cache read, and not a reader
@@ -223,12 +235,14 @@ export async function recordFreeDiscoveryCandidate(
       (generation_id, field, subject_type, business_id, contact_id, domain, source,
        attribution_scope, person_name_evidence, person_title_evidence, disposition,
        confidence, envelope_ciphertext, envelope_nonce, envelope_tag, envelope_key_version,
-       normalized_value_hash, masked_value)
+       normalized_value_hash, masked_value, email_kind, evidence_kind, source_url)
     VALUES
       (${input.generationId}::uuid, 'email', ${input.subjectType}, ${input.businessId ?? null},
        ${input.contactId ?? null}, ${input.domain}, ${input.source}, ${input.attributionScope},
        ${input.personNameEvidence ?? null}, ${input.personTitleEvidence ?? null}, 'staged',
-       ${input.confidence}, ${ciphertext}, ${nonce}, ${tag}, 1, ${normalizedValueHash}, ${maskedValue})
+       ${input.confidence}, ${ciphertext}, ${nonce}, ${tag}, 1, ${normalizedValueHash}, ${maskedValue},
+       ${input.emailKind ?? labelStoredEmail(input.email)}, ${input.evidenceKind ?? null},
+       ${input.sourceUrl ? cleanSourceUrl(input.sourceUrl) : null})
     ON CONFLICT (generation_id, field, normalized_value_hash) DO NOTHING
     RETURNING id
   `))[0];
@@ -239,20 +253,25 @@ export async function recordFreeDiscoveryCandidate(
     `))[0];
     return { id: String(existing.id), wasNew: false, maskedValue };
   }
-  if (input.attributionScope === "role" && input.refreshDomainCache) {
+  // Business evidence may now be a named or Gmail-type address; only a shared inbox may ever be reused for other contacts.
+  if (input.attributionScope === "role" && input.refreshDomainCache && isInbox(input.email)) {
     await touchDomainCacheRoleEmail(input.domain, input.email, input.confidence, input.generationId);
   }
   return { id: String(inserted.id), wasNew: true, maskedValue };
 }
 
 export interface DomainCacheLookup {
-  /** True when there is a within-TTL cache row for this domain at all — a recrawl is NOT needed, even if emails is empty (a fresh negative result). */
+  /** True when this domain needs no recrawl, even if emails is empty (an earlier crawl found none). */
   fresh: boolean;
   emails: { email: string; confidence: number }[];
 }
 
 /**
- * Fresh (within TTL) domain-cache state. Distinguishes "no fresh cache row —
+ * Domain-cache state. A domain is NOT read again just because 30 days have passed: it stays "fresh" when the website email
+ * check has finished with it under the current rules, or once it was crawled MAX_DOMAIN_CRAWLS times. Only shared
+ * inboxes are ever returned.
+ *
+ * Fresh state. Distinguishes "no fresh cache row —
  * must crawl" (fresh:false) from "freshly crawled, found zero role emails —
  * do NOT recrawl" (fresh:true, emails:[]). Collapsing those two cases (as an
  * earlier version of this function did, by returning null for an empty list)
@@ -260,13 +279,16 @@ export interface DomainCacheLookup {
  */
 export async function getDomainCache(domain: string): Promise<DomainCacheLookup> {
   const row = rows(await db.execute(sql`
-    SELECT role_emails, last_crawled_at FROM email_discovery_domain_cache WHERE domain = ${domain}
+    SELECT c.role_emails, c.last_crawled_at, c.crawl_count,
+           EXISTS (SELECT 1 FROM website_email_checks w WHERE w.domain = k.domain AND w.status = 'completed'
+                     AND w.rule_version >= ${WEBSITE_EMAIL_CHECK_RULE_VERSION}) AS checked
+      FROM (SELECT ${domain}::text AS domain) k LEFT JOIN email_discovery_domain_cache c ON c.domain = k.domain
   `))[0];
-  if (!row) return { fresh: false, emails: [] };
-  const age = Date.now() - new Date(row.last_crawled_at).getTime();
-  if (age > DOMAIN_CACHE_TTL_MS) return { fresh: false, emails: [] };
-  const list = Array.isArray(row.role_emails) ? row.role_emails : [];
-  return { fresh: true, emails: list };
+  const cached = row?.last_crawled_at != null;
+  const recent = cached && Date.now() - new Date(row.last_crawled_at).getTime() <= DOMAIN_CACHE_TTL_MS;
+  if (!row?.checked && !recent && !(cached && Number(row.crawl_count) >= MAX_DOMAIN_CRAWLS)) return { fresh: false, emails: [] };
+  const list: { email: string; confidence: number }[] = Array.isArray(row.role_emails) ? row.role_emails : [];
+  return { fresh: true, emails: list.filter(e => typeof e?.email === "string" && isInbox(e.email)) };
 }
 
 /** Back-compat convenience wrapper: fresh, non-empty role emails only, or null. Prefer getDomainCache for new call sites that must also honor a fresh-but-empty negative cache. */

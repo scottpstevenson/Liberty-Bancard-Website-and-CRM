@@ -9,6 +9,7 @@
  */
 
 import { serperGateway } from "./serper-gateway";
+import { evaluateNationwidePlaces } from "./serper-nationwide-matcher";
 import { isDirectoryOrGovernmentDomain } from "@shared/source-domain-provenance";
 
 interface SerperOrganicResult {
@@ -25,6 +26,7 @@ interface SerperKnowledgeGraph {
   phone?: string;
   address?: string;
   description?: string;
+  attributes?: Record<string, string>;
 }
 
 interface SerperSearchResponse {
@@ -186,10 +188,33 @@ export interface SerperBusinessResult {
   providerAttempted: boolean;
 }
 
+/** What is already known about the business, used only to check that a result is really it. */
+export interface KnownBusinessFacts { streetAddress?: string | null; postalCode?: string | null; phone?: string | null }
+
+/** "Tulsa, OK", "OK", "Tulsa" or nothing. A missing state stays missing; it is never assumed. */
+const placeText = (city?: string, state?: string) => [city, state].map(v => v?.trim()).filter(Boolean).join(", ");
+const queryText = (...parts: Array<string | undefined>) => parts.filter(Boolean).join(" ");
+
+/**
+ * The website of the business panel, only when the panel itself shows it is this business: same name plus the same phone,
+ * street, ZIP or city and state. An ordinary search result proves nothing about whose site it is, so it never counts.
+ */
+function verifiedWebsite(
+  kg: SerperKnowledgeGraph | undefined, businessName: string, city?: string, state?: string, known: KnownBusinessFacts = {},
+): string | null {
+  if (!kg?.website || !kg.title) return null;
+  const verdict = evaluateNationwidePlaces(
+    { businessName, city: city ?? null, state: state ?? null, streetAddress: known.streetAddress ?? null, postalCode: known.postalCode ?? null, phone: known.phone ?? null },
+    [{ title: kg.title, website: kg.website, address: kg.address ?? kg.attributes?.Address, phoneNumber: kg.phone ?? kg.attributes?.Phone }],
+  );
+  return verdict.kind === "accepted" ? verdict.listing.websiteDomain : null;
+}
+
 export async function searchBusiness(
   name: string,
   city?: string,
-  state: string = "FL"
+  state?: string,
+  known: KnownBusinessFacts = {},
 ): Promise<SerperBusinessResult> {
   const result: SerperBusinessResult = {
     website: null,
@@ -203,8 +228,7 @@ export async function searchBusiness(
   };
 
   const cleanName = cleanEntityName(name);
-  const location = city ? `${city}, ${state}` : state === "FL" ? "Florida" : state;
-  const query = `${cleanName} ${location}`;
+  const query = queryText(cleanName, placeText(city, state));
 
   const { data, attempted } = await serperSearch(query, 10, "search_business");
   result.providerAttempted = attempted;
@@ -212,13 +236,11 @@ export async function searchBusiness(
 
   if (data.knowledgeGraph) {
     const kg = data.knowledgeGraph;
-    if (kg.website) {
-      const domain = extractDomainFromUrl(kg.website);
-      if (domain && isBusinessWebsite(domain)) {
-        result.knowledgeGraphWebsite = domain;
-        result.website = domain;
-        result.sources.push("serper_knowledge_graph");
-      }
+    const domain = verifiedWebsite(kg, name, city, state, known);
+    if (domain) {
+      result.knowledgeGraphWebsite = domain;
+      result.website = domain;
+      result.sources.push("serper_knowledge_graph");
     }
     if (kg.phone) {
       const cleaned = kg.phone.replace(/[^\d]/g, "");
@@ -235,10 +257,6 @@ export async function searchBusiness(
       const domain = extractDomainFromUrl(item.link);
       if (domain && isBusinessWebsite(domain)) {
         result.organicUrls.push(item.link);
-        if (!result.website) {
-          result.website = domain;
-          result.sources.push("serper_organic");
-        }
       }
 
       const snippetContacts = extractContactFromText(item.snippet || "");
@@ -270,7 +288,7 @@ export async function searchBusinessEmail(
   name: string,
   domain?: string,
   city?: string,
-  state: string = "FL"
+  state?: string,
 ): Promise<{ emails: string[]; phones: string[]; sources: string[]; providerAttempted: boolean }> {
   const cleanName = cleanEntityName(name);
   const emails: string[] = [];
@@ -279,9 +297,7 @@ export async function searchBusinessEmail(
 
   const query = domain
     ? `"${cleanName}" "${domain}" email contact`
-    : city
-      ? `"${cleanName}" "${city}" ${state} email "@"`
-      : `"${cleanName}" Florida email "@"`;
+    : queryText(`"${cleanName}"`, city && `"${city}"`, state, `email "@"`);
 
   const { data, attempted } = await serperSearch(query, 5, "search_business_email");
   if (!data) return { emails, phones, sources, providerAttempted: attempted };
@@ -313,7 +329,7 @@ export async function searchBusinessContacts(
   name: string,
   city?: string,
   address?: string,
-  state: string = "FL"
+  state?: string,
 ): Promise<{ emails: string[]; phones: string[]; website: string | null; sources: string[] }> {
   const cleanName = cleanEntityName(name);
   const emails: string[] = [];
@@ -321,8 +337,7 @@ export async function searchBusinessContacts(
   let website: string | null = null;
   const sources: string[] = [];
 
-  const location = city ? `"${city}" ${state}` : "Florida";
-  const query = `"${cleanName}" ${location} phone email`;
+  const query = queryText(`"${cleanName}"`, city && `"${city}"`, state, "phone email");
 
   const { data } = await serperSearch(query, 10, "search_business_contacts");
   if (!data) return { emails, phones, website, sources };
@@ -333,21 +348,14 @@ export async function searchBusinessContacts(
       const cleaned = kg.phone.replace(/[^\d]/g, "");
       if (cleaned.length >= 10) { phones.push(cleaned); sources.push("serper_kg_phone"); }
     }
-    if (kg.website) {
-      const domain = extractDomainFromUrl(kg.website);
-      if (domain && isBusinessWebsite(domain)) { website = domain; sources.push("serper_kg_website"); }
-    }
+    website = verifiedWebsite(kg, name, city, state, { streetAddress: address });
+    if (website) sources.push("serper_kg_website");
   }
 
   for (const item of (data.organic || []).slice(0, 5)) {
     const contacts = extractContactFromText(item.snippet || "");
     emails.push(...contacts.emails);
     phones.push(...contacts.phones);
-
-    if (!website) {
-      const domain = extractDomainFromUrl(item.link);
-      if (domain && isBusinessWebsite(domain)) { website = domain; }
-    }
   }
 
   if (emails.length > 0) sources.push("serper_contact_search");

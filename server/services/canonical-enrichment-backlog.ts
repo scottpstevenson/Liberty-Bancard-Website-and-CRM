@@ -306,10 +306,17 @@ async function readProgram(): Promise<ProgramScope | null> {
  * staged, main or contact email: the businesses the backlog reports as `email|*|website_searched_no_email_recheck`.
  * Uses the same ladder as the read model so a stage built on it can never disagree with the reported backlog.
  * `extraWhere` may reference `keyed.id` (the caller's own memory/claim exclusions).
+ *
+ * With `nationwide` the program's territory, verticals and campaign bindings do not apply: any US business qualifies once
+ * the free website email check has finished with its current website and found nothing.
  */
 export async function selectBusinessesAfterFreeEmailSearch(
-  opts: { limit: number; extraWhere?: ReturnType<typeof sql> },
+  opts: { limit: number; nationwide?: boolean; extraWhere?: ReturnType<typeof sql> },
 ): Promise<Array<{ businessId: number; domain: string }>> {
+  if (opts.nationwide) {
+    const { selectWebsitesCheckedWithoutEmail } = await import("./free-discovery/website-email-check");
+    return selectWebsitesCheckedWithoutEmail(opts);
+  }
   const program = await readProgram();
   const counties = program?.countyFips ?? [];
   if (!counties.length) return [];

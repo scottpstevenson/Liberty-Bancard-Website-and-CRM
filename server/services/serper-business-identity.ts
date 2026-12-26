@@ -138,7 +138,7 @@ function tokenize(name: string): Set<string> {
 /** Connector words that carry no identity ("Roofing and Repair" vs "Roofing & Repair" vs "Roofing Repair"). */
 const NAME_CONNECTOR_TOKENS = new Set(["and", "of", "the"]);
 
-function nameTokens(name: string, joinHyphens: boolean): Set<string> {
+export function nameTokens(name: string, joinHyphens: boolean): Set<string> {
   const text = name
     .toLowerCase()
     .replace(/['’`]/g, "")              // "Tyson's" and "Tysons" must agree; never split into "tyson" + "s"
@@ -155,7 +155,7 @@ function nameTokens(name: string, joinHyphens: boolean): Set<string> {
 }
 
 /** Best Jaccard over hyphen-split and hyphen-joined readings ("Tri-Coast" = "Tricoast", "Tri-County" = "Tri County"). */
-function nameSimilarity(a: string, b: string): number {
+export function nameSimilarity(a: string, b: string): number {
   return Math.max(
     jaccardSimilarity(nameTokens(a, false), nameTokens(b, false)),
     jaccardSimilarity(nameTokens(a, true), nameTokens(b, true)),
@@ -225,7 +225,8 @@ function normalizeZip(zip: string | null | undefined): string | null {
   return digits.length >= 5 ? digits.slice(0, 5) : null;
 }
 
-const US_STATE_CODES: Record<string, string> = {
+/** Full lowercase state name to lowercase two-letter code: the 50 states and DC. */
+export const US_STATE_CODES: Readonly<Record<string, string>> = {
   alabama: "al", alaska: "ak", arizona: "az", arkansas: "ar", california: "ca", colorado: "co",
   connecticut: "ct", delaware: "de", "district of columbia": "dc", florida: "fl", georgia: "ga",
   hawaii: "hi", idaho: "id", illinois: "il", indiana: "in", iowa: "ia", kansas: "ks", kentucky: "ky",
@@ -561,7 +562,7 @@ export interface AttemptTelemetry {
 }
 
 /** Async fire-and-forget telemetry insert — never throws. */
-async function recordAttemptTelemetry(tel: AttemptTelemetry): Promise<void> {
+export async function recordAttemptTelemetry(tel: AttemptTelemetry): Promise<void> {
   try {
     const { pool } = await import("../db");
     await pool.query(
@@ -597,7 +598,7 @@ async function recordAttemptTelemetry(tel: AttemptTelemetry): Promise<void> {
   }
 }
 
-function reportedCreditsOf(data: any): number | null {
+export function reportedCreditsOf(data: any): number | null {
   const credits = data?.credits;
   return typeof credits === "number" && Number.isFinite(credits) && credits >= 0 ? Math.round(credits) : null;
 }
@@ -669,7 +670,7 @@ async function runLookup(
 
   const buildGeoLocation = (): string => {
     const parts = [input.city, input.state].filter(Boolean);
-    return parts.length > 0 ? parts.join(", ") : "Florida, US";
+    return parts.length > 0 ? parts.join(", ") : "United States";
   };
 
   const geoLocation = buildGeoLocation();
@@ -750,7 +751,8 @@ async function runLookup(
         phone: p.phoneNumber ?? null,
         category: p.category ?? null,
         rating: p.rating ?? null,
-        reviewsCount: p.reviewsCount ?? null,
+        // Serper names this field ratingCount; reviewsCount is kept for retained older payloads.
+        reviewsCount: p.ratingCount ?? p.reviewsCount ?? null,
         source: "places" as const,
       };
     });

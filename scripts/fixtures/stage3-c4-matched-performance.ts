@@ -38,11 +38,12 @@ export async function runC4MatchedPerformance(
   };
   const candidateSchema=await readFile("shared/schema.ts","utf8");
   const baselineSchema=await readFile(path.join(baseline,"shared/schema.ts"),"utf8");
-  // The contact optimistic-edit version is the only approved schema delta.
+  // Approved schema deltas: the contact optimistic-edit version, and two partial indexes on the company website and
+  // email host (migration 0470). No column the matched readers use has changed.
   const priorContacts=tableDefinition(baselineSchema,"contacts");
   const currentContacts=tableDefinition(candidateSchema,"contacts");
   assert.equal(hash(priorContacts),"0b80235821cc1e53f1be2c6953895b4aeec260d5b349ebac6508800ba28340e7");
-  assert.equal(hash(currentContacts),"8e00edb529d0257571c3cb7fb6ca93a24361f5929d8b9272136ff56771b4342e");
+  assert.equal(hash(currentContacts),"f47eb66931a1ece64d16a07470811820e9bc6a2a58234aa45d6e94b85fa983f1");
   for(const table of ["merchantMids","deals","merchantHealthScores","tickets","tasks"])
     assert.equal(tableDefinition(candidateSchema,table),tableDefinition(baselineSchema,table),
       `Matched API/source rollback requires unchanged ${table} table definition`);

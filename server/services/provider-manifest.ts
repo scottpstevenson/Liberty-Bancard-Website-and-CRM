@@ -258,8 +258,8 @@ export const PROVIDER_SOURCE_MANIFEST = [
   },
   {
     id: "openai_classification", capability: ["classification"], billing: "paid_per_call", parser: "llm",
-    activationPolicy: "explicit_operator_enablement", approvedAdapters: ["server/services/sunbiz-enrichment.ts", "server/services/cro03/sfp-live-provider-adapters.ts"],
-    approvedCallers: ["server/services/sunbiz-enrichment.ts", "server/services/cro03/live-provider-executors.ts", "server/services/cro03/sfp-live-provider-adapters.ts", "server/services/cro03/sfp-classification-bridge.ts"], secretNames: ["AI_INTEGRATIONS_OPENAI_API_KEY"],
+    activationPolicy: "explicit_operator_enablement", approvedAdapters: ["server/services/sunbiz-enrichment.ts", "server/services/cro03/sfp-live-provider-adapters.ts", "server/services/industry/industry-ai.ts"],
+    approvedCallers: ["server/services/sunbiz-enrichment.ts", "server/services/cro03/live-provider-executors.ts", "server/services/cro03/sfp-live-provider-adapters.ts", "server/services/cro03/sfp-classification-bridge.ts", "server/services/industry/industry-assignment.ts"], secretNames: ["AI_INTEGRATIONS_OPENAI_API_KEY"],
     durableOperation: "queue_job", budget: { required: true, accounting: "ai_audit", unit: "token" }, timeoutMs: 30_000,
     retry: TRANSIENT_RETRY, normalizedOutcomes: STANDARD_OUTCOMES, candidateFields: ["classification", "summary", "owner_name"],
     redaction: STANDARD_REDACTION,
