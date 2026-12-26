@@ -390,6 +390,12 @@ try{
     assert.equal(await browser.evaluate("document.activeElement!==document.body && document.activeElement?.isConnected"),true,
       "Closing the keyboard Sheet with a detached menu trigger restores a connected focus target");
     receipts.push({role,control:"Pipeline quick edit exact protected contact / Cancel zero writes / actual unavailable read hides editable placeholders",recordId:contactId,outcome:"passed"});
+    // The Board shows tick boxes only after More, Select deals.
+    const chooseDeals=async()=>{
+      await browser.click('[data-testid="button-pipeline-more"]');await wait();
+      await browser.click('[data-testid="button-select-deals"]');
+      await waitForDom(`!!document.querySelector('[data-testid="checkbox-deal-${keyboardDealId}"]')`);
+    };
     const keyboardStage=async(stage:string,expectedStage=stage)=>{
       if(role==="agent"){
         await browser.evaluate(`document.querySelector('[data-testid="button-open-deal-${keyboardDealId}"]').focus()`);
@@ -422,6 +428,7 @@ try{
         await waitForDom(`!!document.querySelector('[data-testid="card-deal-${keyboardDealId}"]')`);
         return;
       }
+      await chooseDeals();
       await browser.evaluate(`document.querySelector('[data-testid="checkbox-deal-${keyboardDealId}"]').focus()`);
       await keyboardKey(" ","Space",32);await wait();
       await browser.evaluate("document.querySelector('[data-testid=\"button-bulk-actions\"]').focus()");
@@ -443,6 +450,7 @@ try{
     };
     if(role==="agent"){
       const beforeBulkDenial=browser.requests.filter(r=>r.method==="POST"&&new URL(r.url,h.base).pathname==="/api/deals/bulk-stage").length;
+      await chooseDeals();
       await browser.click(`[data-testid="checkbox-deal-${keyboardDealId}"]`);
       await browser.click('[data-testid="button-bulk-actions"]');await wait();
       assert.equal(await browser.evaluate("document.querySelector('[data-testid=\"button-bulk-move-stage\"]').getAttribute('aria-disabled')"),"true");
