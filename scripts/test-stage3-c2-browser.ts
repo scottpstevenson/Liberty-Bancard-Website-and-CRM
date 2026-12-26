@@ -104,9 +104,10 @@ try{
    await h.pool.query("INSERT INTO deals(contact_id,pipeline,stage,owner,record_class) VALUES($1,'onboarding','New',$2,'production')",[contactId,h.email("agent")]);
   await h.pool.query(`INSERT INTO tasks(title,contact_id,assigned_to,canonical_assignee,status,authority_state,due_date)
     VALUES('C2 due work',$1,$2,$2,'pending','open',NOW())`,[contactId,h.email("agent")]);
+  // The Inbox has one row per person, so the messages come from many people. The first person wrote twice.
   for(let n=0;n<23;n++)await h.pool.query(`INSERT INTO audit_logs(action,entity_type,entity_id,details,created_at)
     VALUES('inbound_email_received','contact',$1,$2::jsonb,NOW()-($3||' seconds')::interval)`,
-    [n===1?missingNameContactId:contactId,JSON.stringify({body:n===0?"https://example.test/"+("_".repeat(1500)):`C2 incoming ${n}`,channel:"email"}),String(n)]);
+    [n===1?missingNameContactId:n===0||n===22?contactId:contacts[n].id,JSON.stringify({body:n===0?"https://example.test/"+("_".repeat(1500)):`C2 incoming ${n}`,channel:"email"}),String(n)]);
   for(const role of ["admin","manager","agent"]){
     browser=await openC2Browser({realInput:true});
     await browser.navigate("/login");await browser.waitFor(/Sign In/);
@@ -946,7 +947,7 @@ try{
   assert.deepEqual(visualFailures,[],"Compiled visual/performance defects remain; collected observations are not acceptance");
   await fs.writeFile("docs/certification/stage3-c2/browser-receipts.json",JSON.stringify({identity,receipts,
      responseFaultsExecuted:h.responseLossCount(),externalEffects:h.externalCalls(),
-    environment:{runtime:process.version,seedContacts:601,seedSalesDeals:5,inboxMessages:23,missingNameContacts:1,browser:"environment Chromium wrapper",network:"private loopback; providers denied",
+    environment:{runtime:process.version,seedContacts:601,seedSalesDeals:5,inboxMessages:23,inboxPeople:22,missingNameContacts:1,browser:"environment Chromium wrapper",network:"private loopback; providers denied",
       hardware:{cpu:cpus()[0]?.model,availableParallelism:availableParallelism()},performanceQualification:"Separate bounded admin list/input timings; layout timings and other workspaces are not performance acceptance"},
     status:"bounded protected UI evidence; no blanket G01–G12/native/release acceptance"},null,2)+"\n");
   console.log(`C2 protected compiled browser: PASS (${receipts.length} bounded receipts)`);
