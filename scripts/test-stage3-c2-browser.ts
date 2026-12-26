@@ -328,13 +328,14 @@ try{
     }
     await browser.navigate("/dashboard/pipeline");await browser.waitFor(/Sales pipeline/);await wait();
     const beforePickerCancel=(await h.pool.query("SELECT count(*)::int n FROM deals")).rows[0].n;
-    await browser.click('[data-testid="button-new-deal"]');await browser.waitFor(/Create a deal/);
+    await browser.click('[data-testid="button-new-deal"]');await browser.waitFor(/The deal starts in New Lead/);
     await wait();
     await browser.set('[data-testid="new-deal-contact-search"]',"C2 Person 1 Synthetic");
     await waitForDom(`Boolean(document.querySelector('[data-testid="new-deal-contact-option-${contacts[0].id}"]'))`);
     await browser.click(`[data-testid="new-deal-contact-option-${contacts[0].id}"]`);
     await browser.waitFor(/C2 Person 1 Synthetic/);
-    await browser.click('[data-testid="button-cancel-create"]');await wait();
+    browser.acceptDialogs(true);
+    try { await browser.click('[data-testid="button-cancel-create"]');await wait(); } finally { browser.acceptDialogs(false); }
     assert.equal((await h.pool.query("SELECT count(*)::int n FROM deals")).rows[0].n,beforePickerCancel);
     receipts.push({role,control:"New Deal authorized contact search/select beyond page one; Cancel",contactId:contacts[0].id,
       outcome:"selected exact reader identity; cancelled with zero writes"});
