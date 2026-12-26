@@ -19,6 +19,7 @@ import { DollarSign, Clock, CheckCircle, Banknote, TrendingUp } from "lucide-rea
 interface AgentPayout {
   id: number;
   agentUserId: string;
+  partnerOrgId: number | null;
   periodMonth: string;
   grossResidual: string;
   agentShare: string;
@@ -69,7 +70,10 @@ export default function MyEarnings() {
   const totalPaid = paidObservations.length ? paidObservations.reduce((acc,p)=>acc+Number(p.agentShare),0) : null;
   const totalPending = pendingObservations.length ? pendingObservations.reduce((acc,p)=>acc+Number(p.agentShare),0) : null;
 
-  const latestPayout = payouts[0] ?? null;
+  // A month can hold several payouts: one for direct merchants and one for each partner.
+  const latestMonth = payouts.reduce<string | null>((latest, p) => latest === null || p.periodMonth > latest ? p.periodMonth : latest, null);
+  const latestPayouts = payouts.filter(p => p.periodMonth === latestMonth);
+  const latestTotal = latestPayouts.reduce((acc, p) => acc + Number(p.agentShare), 0);
 
   return (
     <CrmPage className="space-y-6" data-testid="page-my-earnings">
@@ -124,12 +128,12 @@ export default function MyEarnings() {
           <CardContent>
             {isLoading ? (
               <Skeleton className="h-8 w-24" />
-            ) : latestPayout ? (
+            ) : latestMonth ? (
               <>
                 <div className="text-2xl font-bold" data-testid="text-latest-period-amount">
-                  {recordedAmount(latestPayout.agentShare)}
+                  {recordedAmount(latestTotal)}
                 </div>
-                <p className="text-xs text-muted-foreground mt-1">{monthLabel(latestPayout.periodMonth)}</p>
+                <p className="text-xs text-muted-foreground mt-1">{monthLabel(latestMonth)}{latestPayouts.length > 1 ? `, ${latestPayouts.length} payouts added up` : ""}</p>
               </>
             ) : (
               <div className="text-2xl font-bold text-muted-foreground">—</div>
@@ -168,6 +172,7 @@ export default function MyEarnings() {
                 <TableHeader>
                   <TableRow>
                     <TableHead>Period</TableHead>
+                    <TableHead>Source</TableHead>
                     <TableHead className="text-right">Gross residual</TableHead>
                     <TableHead className="text-right">Your share</TableHead>
                     <TableHead className="text-right">Partner share</TableHead>
@@ -180,6 +185,7 @@ export default function MyEarnings() {
                   {payouts.map((payout) => (
                     <TableRow key={payout.id} data-testid={`row-payout-${payout.id}`}>
                       <TableCell className="font-medium">{monthLabel(payout.periodMonth)}</TableCell>
+                      <TableCell className="whitespace-nowrap text-sm text-muted-foreground" data-testid={`text-payout-source-${payout.id}`}>{payout.partnerOrgId == null ? "Direct" : "Through a partner"}</TableCell>
                       <TableCell className="text-right">{recordedAmount(payout.grossResidual)}</TableCell>
                       <TableCell className="text-right font-semibold text-green-600 dark:text-green-400">
                         {recordedAmount(payout.agentShare)}

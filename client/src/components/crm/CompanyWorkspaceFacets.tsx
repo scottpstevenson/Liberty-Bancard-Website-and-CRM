@@ -11,8 +11,11 @@ import {formatBusinessDateTime,plural} from '@shared/crm-format';
 import {CrmDetailDrawer} from './CrmPresentation';
 import {companyChangeLabel} from '@/lib/company-changes';
 import {linkedRecordFacts,linkedRecordName} from '@/lib/record-text';
+import {useAuth} from '@/hooks/use-auth';
 import {CompanyIdentityRelationships} from './CompanyIdentityRelationships';
 const labels={overview:'Overview',activity:'Changes',contacts:'Contacts',opportunities:'Deals',marketing:'Outreach',documents:'Documents',accounts:'Merchant accounts',service:'Tickets'};
+/** The server gives these lists to managers and administrators only, so nobody else is offered the tab. */
+const managerLists=new Set<string>(['marketing','documents','accounts','service']);
 const nouns:Record<Name,[string,string]>={activity:['change','changes'],contacts:['contact','contacts'],opportunities:['deal','deals'],marketing:['email or text series','email or text series'],documents:['document','documents'],accounts:['merchant account','merchant accounts'],service:['ticket','tickets']};
 type Name=Exclude<keyof typeof labels,'overview'>;
 type Row={id:number;title:string;subtitle?:string;kind:string;contactId:number|null;occurredAt?:string|null};
@@ -22,6 +25,7 @@ const titleOf=(row:Row)=>row.kind==='activity'?companyChangeLabel(row.title):lin
 export function CompanyWorkspaceFacets({companyId,children}:{companyId:number;children:(related:ReactNode)=>ReactNode}){
  const search=useSearch(),[path,navigate]=useLocation(),params=new URLSearchParams(search),requested=params.get('facet')||'overview';
  const facet=(Object.hasOwn(labels,requested)?requested:'overview') as keyof typeof labels,name=facet==='overview'?null:facet;
+ const {user}=useAuth(),manages=user?.role==='admin'||user?.role==='manager';
  const offset=Math.max(0,Math.min(100000,Math.floor(Number(params.get('facetOffset')))||0));
  const [selected,setSelected]=useState<Row|null>(null),[relationships,setRelationships]=useState(false);
  const key=`/api/records/companies/${companyId}/facets`;
@@ -37,12 +41,12 @@ export function CompanyWorkspaceFacets({companyId,children}:{companyId:number;ch
  const strip=useRef<HTMLDivElement>(null);
  useEffect(()=>{const box=strip.current,tab=box?.querySelector<HTMLElement>('[data-state=active]');if(box&&tab)box.scrollLeft+=tab.getBoundingClientRect().left-box.getBoundingClientRect().left-(box.clientWidth-tab.offsetWidth)/2},[facet]);
  return <section className="min-w-0 space-y-4" data-testid="company-facets">
- <Tabs value={facet} onValueChange={value=>move({facet:value,facetOffset:null})}><div ref={strip} className="overflow-x-auto"><TabsList style={{maxWidth:"none",minWidth:"max-content"}} className="h-auto w-max min-w-full justify-start" aria-label="Company sections">{Object.entries(labels).map(([value,label])=><TabsTrigger className="min-h-11 shrink-0" key={value} value={value} data-testid={`company-facet-${value}`}>{label}</TabsTrigger>)}</TabsList></div></Tabs>
+ <Tabs value={facet} onValueChange={value=>move({facet:value,facetOffset:null})}><div ref={strip} className="overflow-x-auto"><TabsList style={{maxWidth:"none",minWidth:"max-content"}} className="h-auto w-max min-w-full justify-start" aria-label="Company sections">{Object.entries(labels).filter(([value])=>manages||!managerLists.has(value)).map(([value,label])=><TabsTrigger className="min-h-11 shrink-0" key={value} value={value} data-testid={`company-facet-${value}`}>{label}</TabsTrigger>)}</TabsList></div></Tabs>
  {operationsTask&&/^[1-9]\d{0,9}$/.test(operationsTask)&&<OperationsTaskContext key={operationsTask} taskId={Number(operationsTask)} companyId={companyId}/>}
  {!name?children(<Button variant="outline" className="min-h-11 w-full" onClick={()=>setRelationships(true)} data-testid="company-relationship-drawer">Locations and related companies</Button>)
   :<DataState query={shown} source="Company records" scope="This company" isEmpty={()=>false} testId="company-facets">
    {later.isLoading&&offset>0?<div role="status" className="space-y-2"><span className="sr-only">Loading {labels[name].toLowerCase()}</span>{[1,2,3].map(n=><Skeleton key={n} className="h-14 w-full"/>)}</div>
-   :current?.restricted?<p role="status" className="rounded-lg border p-4 text-sm">Only managers can open this list.</p>
+   :current?.restricted?<p role="status" className="rounded-lg border p-4 text-sm">Only managers and administrators can open a company's {labels[name].toLowerCase()}. Ask your manager if you need something from it.</p>
    :!current?<p role="status" className="text-sm">This list could not be loaded.</p>
    :<div className="space-y-3"><p role="status" className={total?"text-sm text-muted-foreground":"sr-only"} data-testid="company-facet-count">{total>size?`${(offset+1).toLocaleString('en-US')} to ${(offset+current.items.length).toLocaleString('en-US')} of `:''}{plural(total,...nouns[name])}</p>
     {!current.items.length?<p role="status" className="rounded-lg border p-4 text-sm">{offset?'No more rows on this page.':name==='activity'?'No changes recorded yet.':`No ${nouns[name][1]} you can open are linked to this company.`}</p>

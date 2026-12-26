@@ -1126,6 +1126,14 @@ async function assertValidLinks(
   }
 }
 
+const APPROVED_IDENTITY_FIELDS = ["legalBusinessName", "ownerFirstName", "ownerLastName", "preferredProgram", "contactId", "companyId", "dealId"] as const;
+
+async function processorHasApproved(tx: any, dealId: number | null): Promise<boolean> {
+  if (!dealId) return false;
+  const [deal] = await tx.select({ status: deals.boardingStatus }).from(deals).where(eq(deals.id, dealId)).limit(1);
+  return deal?.status === "approved";
+}
+
 export async function operatorUpdate(params: {
   appId: number;
   body: unknown;
@@ -1171,12 +1179,26 @@ export async function operatorUpdate(params: {
       if (!canTransition(String(row.status), String(parsed.status))) {
         throw new ConflictError(`Invalid status transition ${row.status}->${parsed.status}`, "invalid_transition");
       }
+      // The merchant is told why, so a decline without a reason is refused.
+      if (parsed.status === "declined" && (parsed.declineReason ?? row.declineReason ?? "").trim().length < 3) {
+        throw new ValidationError("Enter a reason for declining. The merchant sees it in the decline email.", "declineReason");
+      }
       updates.status = parsed.status;
       // Lifecycle timestamps are derived by the server at the moment of the transition.
       const at = new Date();
       if (parsed.status === "approved") updates.approvedAt = at;
       if (parsed.status === "declined") updates.declinedAt = at;
       if (parsed.status === "submitted") updates.submittedAt = at;
+    }
+
+    // Liberty approved one merchant with these details. Changing who it is needs a new decision before anything more goes
+    // to the processor. Once the processor has approved the merchant nothing is sent again, so the record stays approved.
+    const reopened = parsed.status === undefined && row.status === "approved"
+      ? APPROVED_IDENTITY_FIELDS.filter((field) => parsed[field] !== undefined && String(parsed[field] ?? "").trim() !== String((row as any)[field] ?? "").trim())
+      : [];
+    if (reopened.length && !(await processorHasApproved(tx, row.dealId))) {
+      updates.status = "under_review";
+      updates.approvedAt = null;
     }
 
     const incomingNote = typeof parsed.underwritingNotes === "string" ? parsed.underwritingNotes.trim() : "";
@@ -1209,7 +1231,8 @@ export async function operatorUpdate(params: {
       entityId: appId,
       details: {
         fields: Object.keys(updates).filter(k => k !== "updatedAt" && k !== "stateVersion"),
-        ...(parsed.status && parsed.status !== row.status ? { transition: `${row.status}->${parsed.status}` } : {}),
+        ...(updates.status ? { transition: `${row.status}->${updates.status}` } : {}),
+        ...(updates.status && reopened.length ? { reopenedBecause: reopened } : {}),
         stateVersion: expectedVersion + 1,
       },
     }, tx);

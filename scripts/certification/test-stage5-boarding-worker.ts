@@ -68,7 +68,7 @@ async function fixture(label: string, opts: { omitAccount?: boolean; omitCaseVer
     INSERT INTO merchant_applications (deal_id, legal_business_name, dba, business_address, business_city, business_state,
       business_zip, owner_first_name, owner_last_name, owner_email, business_phone, status, preferred_program)
     VALUES (${dealId}, ${`Fixture Legal ${tag} ${label}`}, 'Fixture DBA', '1 Fixture Way', 'Miami', 'FL', '33101',
-      'Fixie', 'Tester', 'fixie@example.invalid', '3055550100', 'submitted', ${CERT_PROGRAM}) RETURNING id`);
+      'Fixie', 'Tester', 'fixie@example.invalid', '3055550100', 'approved', ${CERT_PROGRAM}) RETURNING id`);
   const appId = Number(((appRes as any).rows ?? appRes)[0].id);
   const enc = processProtectedData(appId, {
     ein: SECRETS.ein, ssn: SECRETS.ssn, dob: SECRETS.dob, routing: SECRETS.routing,
@@ -238,6 +238,16 @@ const auditFor = async (dealId: number) => (((await db.execute(sql`SELECT action
   await db.execute(sql`UPDATE deal_boarding_outbox SET status='processing', attempts=1, processor_name='payarc' WHERE id = ${k.outboxId}`);
   try { await worker.__test__.handleProcessorSubmit({ ...asRow(k, await outbox(k.outboxId), 1), processorName: "payarc" }); } catch { /* AlreadyTerminalError expected */ }
   check((await outbox(k.outboxId)).last_error === "ACTIVATION_SNAPSHOT_REQUIRED", "control: the owning claim still dead-letters without a snapshot");
+  check((await dealRow(k.dealId)).boarding_status === "dead_letter", "the deal shows it could not be sent, so it is listed as needing attention and can be sent again");
+  // A deal stopped this way before the fix still says queued. The worker marks it, and leaves a deal with a newer submission alone.
+  await db.execute(sql`UPDATE deals SET boarding_status='queued' WHERE id = ${k.dealId}`);
+  await worker.__test__.markStoppedDeals();
+  check((await dealRow(k.dealId)).boarding_status === "dead_letter", "a deal stopped earlier is marked too");
+  await db.execute(sql`UPDATE deals SET boarding_status='queued' WHERE id = ${k.dealId}`);
+  await db.execute(sql`UPDATE deal_boarding_outbox SET status='pending' WHERE id = ${k.outboxId}`);
+  await worker.__test__.markStoppedDeals();
+  check((await dealRow(k.dealId)).boarding_status === "queued", "a waiting submission is not marked");
+  await db.execute(sql`UPDATE deal_boarding_outbox SET status='dead_letter' WHERE id = ${k.outboxId}`);
   worker.__test__.setProcessorOverride(null);
 }
 

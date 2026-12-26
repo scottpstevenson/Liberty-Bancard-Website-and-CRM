@@ -70,6 +70,13 @@ function isLegalTransition(pipeline: string, from: string, to: string): boolean 
   return fromIndex >= 0 && toIndex >= 0 && toIndex > fromIndex;
 }
 
+/** A proposal really went to the merchant. Moves an earlier sales deal to "Proposal Sent"; a later deal stays where it is. */
+export async function markProposalSent(dealId: number, trigger: string): Promise<void> {
+  const deal = await storage.getDeal(dealId);
+  if (!deal || deal.pipeline !== "sales" || deal.stage === "Proposal Sent" || !isLegalTransition("sales", deal.stage, "Proposal Sent")) return;
+  await advanceDealStage(dealId, "Proposal Sent", trigger);
+}
+
 /** Read-only structural projection of the command owner's exact policy.
  * It does not authorize execution or bypass readiness/pause/object checks. */
 export function readDealStageTransitionOptions(pipeline:string,from:string) {

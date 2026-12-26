@@ -1,0 +1,15 @@
+# CRM audit release: steps before Publish
+
+The live database schema is changed by Replit Publish, not by the files in `migrations/`. The "skip a rule when duplicates exist" step in migration 0475 therefore protects development databases only.
+
+1. Make sure a recent backup of the live database can be restored.
+2. Run `npx tsx scripts/check-statement-payout-rules.ts` against the live database. It is read-only and prints record numbers only.
+3. If it ends with **STOP**, do not publish. An admin decides which of the duplicate statement lines or payouts is right and removes the others. Then run step 2 again.
+4. Look at the two merchant lists it prints:
+   - **Waiting without Liberty's approval.** These will not be sent. They appear under Needs attention on Boarding until someone approves the merchant in Underwriting and sends it again.
+   - **Approved, but on hold or rejected in the statement check.** A statement check no longer blocks sending, because Underwriting is where a merchant is approved. Confirm each approval is still right.
+5. Publish, then run step 2 again. All three rules should say `present`.
+
+**Adding a rule that was skipped in development.** Clean the duplicates, then run `migrations/0475_statement_and_payout_unique_rules.sql` again. It only adds what is missing.
+
+**Undoing the release.** Roll the code back first. The three rules can stay: earlier code also relies on them.

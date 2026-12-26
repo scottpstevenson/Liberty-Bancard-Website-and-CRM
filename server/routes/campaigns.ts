@@ -104,6 +104,13 @@ async function refuseIfPinned(res: Response, kind: "campaign" | "sequence", id: 
   return true;
 }
 
+/** Managers may read every campaign and sequence. Changing one still needs canMutateOwnedCampaignObject. */
+function canReadCampaignObject(req: Request): boolean {
+  return ["admin", "manager"].includes(String((req.user as OwnershipActor | undefined)?.role));
+}
+/** Lists give only what the person may change unless the page asks for everything and marks the rest view-only. */
+const wantsEverything = (req: Request) => req.query.scope === "all" && canReadCampaignObject(req);
+
 function denyManagerOwnership(res: Response) {
   return res.status(403).json({ message: "You do not own this resource" });
 }
@@ -191,13 +198,14 @@ export function registerCampaignsRoutes(app: Express) {
   app.get("/api/campaigns", isAuthenticated, requireRole("admin", "manager"), async (req, res) => {
     try {
       const campaigns = await storage.getCampaigns();
-      const visibleCampaigns = campaigns.filter((campaign) => canMutateOwnedCampaignObject(req, campaign.createdBy));
+      const visibleCampaigns = campaigns.filter((campaign) => wantsEverything(req) || canMutateOwnedCampaignObject(req, campaign.createdBy));
       // Attach computed send stats from outbound_messages for each campaign
       const totals = await storage.getOutboundStatsByCampaign(visibleCampaigns.map((campaign) => campaign.id));
       res.json(visibleCampaigns.map((campaign) => {
         const stats = totals.get(campaign.id);
         return {
           ...campaign,
+          canEdit: canMutateOwnedCampaignObject(req, campaign.createdBy),
           totalSent: stats?.sent ?? 0,
           totalOpened: stats?.opened ?? 0,
           totalReplied: stats?.replied ?? 0,
@@ -213,7 +221,7 @@ export function registerCampaignsRoutes(app: Express) {
     try {
       const campaign = await storage.getCampaign(Number(req.params.id));
       if (!campaign) return res.status(404).json({ message: "Campaign not found" });
-      if (!canMutateOwnedCampaignObject(req, campaign.createdBy)) return denyManagerOwnership(res);
+      if (!canReadCampaignObject(req)) return denyManagerOwnership(res);
       res.json(campaign);
     } catch (err: any) {
       serverError(res, err);
@@ -407,7 +415,7 @@ export function registerCampaignsRoutes(app: Express) {
       const campaignId = Number(req.params.id);
       const campaign = await storage.getCampaign(campaignId);
       if (!campaign) return res.status(404).json({ message: "Campaign not found" });
-      if (!canMutateOwnedCampaignObject(req, campaign.createdBy)) return denyManagerOwnership(res);
+      if (!canReadCampaignObject(req)) return denyManagerOwnership(res);
 
       const revRow = await pool.query(
         `SELECT COALESCE(content_revision, 1) AS content_revision,
@@ -445,7 +453,7 @@ export function registerCampaignsRoutes(app: Express) {
       const campaignId = Number(req.params.id);
       const campaign = await storage.getCampaign(campaignId);
       if (!campaign) return res.status(404).json({ message: "Campaign not found" });
-      if (!canMutateOwnedCampaignObject(req, campaign.createdBy)) return denyManagerOwnership(res);
+      if (!canReadCampaignObject(req)) return denyManagerOwnership(res);
       const analytics = await getCampaignAnalytics(campaignId);
       res.json(analytics);
     } catch (err: any) {
@@ -460,7 +468,7 @@ export function registerCampaignsRoutes(app: Express) {
       const campaignId = Number(req.params.id);
       const campaign = await storage.getCampaign(campaignId);
       if (!campaign) return res.status(404).json({ message: "Campaign not found" });
-      if (!canMutateOwnedCampaignObject(req, campaign.createdBy)) return denyManagerOwnership(res);
+      if (!canReadCampaignObject(req)) return denyManagerOwnership(res);
       const steps = await storage.getCampaignSteps(campaignId);
       res.json(steps);
     } catch (err: any) {
@@ -773,7 +781,7 @@ export function registerCampaignsRoutes(app: Express) {
   app.get("/api/sequences", isAuthenticated, requireRole("admin", "manager"), async (req, res) => {
     try {
       const allSequences = await storage.getFollowUpSequences();
-      const sequences = allSequences.filter(sequence => canMutateOwnedCampaignObject(req, sequence.createdBy));
+      const sequences = allSequences.filter(sequence => wantsEverything(req) || canMutateOwnedCampaignObject(req, sequence.createdBy));
       // #1443 — Augment each sequence with avgDelayDays computed from its steps
       if (sequences.length === 0) return res.json(sequences);
       const seqIds = sequences.map((s: any) => s.id);
@@ -792,6 +800,7 @@ export function registerCampaignsRoutes(app: Express) {
       const facts=await readSequenceFacts(pool,seqIds);
       const enriched = sequences.map((s: any) => ({
         ...s,
+        canEdit: canMutateOwnedCampaignObject(req, s.createdBy),
         totalSent: facts.get(s.id)?.acceptedAttempts ?? 0,
         runtimeFacts:facts.get(s.id),
         avgDelayDays: avgMap.get(s.id) ?? null,
@@ -875,7 +884,7 @@ export function registerCampaignsRoutes(app: Express) {
   });
 
   // === SEQUENCE GROUPING / FILTERING / GHL WIRING STATUS (read-only) ===
-  app.get("/api/sequences/grouping-meta", isDashboardUser, requireRole("admin"), async (_req, res) => {
+  app.get("/api/sequences/grouping-meta", isDashboardUser, requireRole("admin", "manager"), async (_req, res) => {
     try {
       const { classifySequenceBucket, getSequenceWiringMap } = await import("../services/sequence-grouping");
       const sequences = await storage.getFollowUpSequences();
@@ -918,7 +927,7 @@ export function registerCampaignsRoutes(app: Express) {
     try {
       const seq = await storage.getFollowUpSequence(Number(req.params.id));
       if (!seq) return res.status(404).json({ message: "Not found" });
-      if (!canMutateOwnedCampaignObject(req, seq.createdBy)) return denyManagerOwnership(res);
+      if (!canReadCampaignObject(req)) return denyManagerOwnership(res);
       res.json(seq);
     } catch (err: any) {
       serverError(res, err);
@@ -1165,7 +1174,7 @@ export function registerCampaignsRoutes(app: Express) {
       const sequenceId = Number(req.params.sequenceId);
       const sequence = await storage.getFollowUpSequence(sequenceId);
       if (!sequence) return res.status(404).json({ message: "Sequence not found" });
-      if (!canMutateOwnedCampaignObject(req, sequence.createdBy)) return denyManagerOwnership(res);
+      if (!canReadCampaignObject(req)) return denyManagerOwnership(res);
       const steps = await storage.getSequenceSteps(sequenceId);
       // #902 — Annotate each step with how many outbound sends it has produced
       const sentCountsResult = await pool.query(
@@ -1264,7 +1273,7 @@ export function registerCampaignsRoutes(app: Express) {
       if (!seq) {
         return res.status(404).json({ message: "Sequence not found" });
       }
-      if (!canMutateOwnedCampaignObject(req, seq.createdBy)) return denyManagerOwnership(res);
+      if (!canReadCampaignObject(req)) return denyManagerOwnership(res);
       const rows = await db
         .select({
           consentTier: contacts.consentTier,
@@ -1298,7 +1307,7 @@ export function registerCampaignsRoutes(app: Express) {
     try {
       const sequences = await storage.getFollowUpSequences();
       const owned = sequences.filter(sequence => (req.user as any)?.role === "admin"
-        || canMutateOwnedCampaignObject(req, sequence.createdBy));
+        || wantsEverything(req) || canMutateOwnedCampaignObject(req, sequence.createdBy));
       const enrollments = (await Promise.all(owned.map(sequence => storage.getSequenceEnrollments(sequence.id)))).flat();
       res.json(enrollments);
     } catch (err: any) { serverError(res, err); }

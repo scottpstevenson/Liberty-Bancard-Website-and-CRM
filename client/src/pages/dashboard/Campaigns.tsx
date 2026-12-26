@@ -143,7 +143,10 @@ type PreviewPollResponse = {
   error?: string;
 };
 
-function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campaign; currentPackage?: boolean }) {
+/** canEdit is false for a manager looking at a campaign someone else made: they read it and change nothing. */
+type ListedCampaign = Campaign & { canEdit?: boolean };
+
+function CampaignDetail({ campaign, currentPackage = false }: { campaign: ListedCampaign; currentPackage?: boolean }) {
   const { toast } = useToast();
   const [showStepForm, setShowStepForm] = useState(false);
   const [editingStep, setEditingStep] = useState<CampaignStep | null>(null);
@@ -155,6 +158,7 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
   const [showQueueConfirm, setShowQueueConfirm] = useState(false);
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
+  const viewOnly = campaign.canEdit === false;
   const [showApproveDialog, setShowApproveDialog] = useState(false);
   const [confirmActivate, setConfirmActivate] = useState(false);
   const [trashStep, setTrashStep] = useState<CampaignStep | null>(null);
@@ -273,7 +277,7 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
       if (!res.ok) throw new Error(`${res.status}`);
       return res.json();
     },
-    enabled: isCrmMode,
+    enabled: isCrmMode && !viewOnly,
     refetchInterval: (query) => {
       const status = (query.state.data as PreviewPollResponse | undefined)?.status;
       return status === "running" ? 2000 : false;
@@ -343,9 +347,10 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
 
   return (
     <div className="space-y-4 pt-4 border-t">
-      <RecordChangeActions kind="campaign" ids={[campaign.id]}/>
-      {campaign.status === "draft" && !currentPackage && <CampaignDraftSettings campaign={campaign} />}
-      {isCrmMode && (
+      {viewOnly ? <p className="text-sm text-muted-foreground" data-testid={`text-campaign-view-only-${campaign.id}`}>You can view this campaign but not change it, because an administrator or another manager made it.</p>
+        : <RecordChangeActions kind="campaign" ids={[campaign.id]}/>}
+      {!viewOnly && campaign.status === "draft" && !currentPackage && <CampaignDraftSettings campaign={campaign} />}
+      {isCrmMode && !viewOnly && (
         <div className="space-y-2 rounded-md border bg-muted/30 p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -477,7 +482,7 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
       )}
 
       {currentPackage && <p className="text-sm text-muted-foreground" data-testid="current-package-release-guidance">This campaign belongs to the current South Florida package. Edit it in the content workspace, and release it from <DashboardLink className="underline underline-offset-2" href="/dashboard/canonical-enrichment?view=backlog">Canonical Enrichment release</DashboardLink> for recipients. Generic campaign approval, activation and queueing are unavailable.</p>}
-      <div className="flex flex-wrap items-center gap-2">
+      {!viewOnly && <div className="flex flex-wrap items-center gap-2">
         {!currentPackage && (campaign.status === "draft" || campaign.status === "paused") && isAdmin && !approvalStatus?.approved && (
           <Button
             variant="outline"
@@ -544,7 +549,7 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
             Counting the audience…
           </p>
         )}
-      </div>
+      </div>}
 
       <ConfirmDialog open={confirmActivate} title={`Activate ${campaign.name}?`} description="The campaign becomes active. This does not send anything: outreach stays paused until an administrator turns it on, and people are released separately."
         confirmLabel="Activate campaign" busy={toggleStatusMutation.isPending} onConfirm={() => toggleStatusMutation.mutate()} onClose={() => setConfirmActivate(false)} testId={`dialog-activate-campaign-${campaign.id}`} />
@@ -644,7 +649,7 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
       <div>
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <h4 className="font-medium text-sm">Steps</h4>
-          <Button
+          {!viewOnly && <Button
             variant="outline"
             size="sm"
             onClick={() => setShowStepForm(!showStepForm)}
@@ -653,7 +658,7 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
             data-testid={`button-add-step-${campaign.id}`}
           >
             <Plus className="w-4 h-4 mr-1" /> Add step
-          </Button>
+          </Button>}
         </div>
 
         {stepsLoading ? (
@@ -699,7 +704,7 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
                   >
                     <Eye className="w-4 h-4" />
                   </Button>
-                  <Button
+                  {!viewOnly && <><Button
                     variant="ghost"
                     size="icon"
                     aria-label={`Edit step ${step.stepOrder}`}
@@ -731,7 +736,7 @@ function CampaignDetail({ campaign, currentPackage = false }: { campaign: Campai
                     data-testid={`button-delete-step-${step.id}`}
                   >
                     <Trash2 className="w-4 h-4" />
-                  </Button>
+                  </Button></>}
                 </div>
               </div>
               {editingStep?.id === step.id && (
@@ -1093,8 +1098,13 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
   const [campaignView, setCampaignView] = useState("campaigns");
   const [stuckBannerDismissed, setStuckBannerDismissed] = useState(false);
 
-  const { data: campaigns, isLoading, isError, error, isFetching, dataUpdatedAt, refetch } = useCrmQuery<Campaign[]>({
-    queryKey: ["/api/campaigns"],
+  const { data: campaigns, isLoading, isError, error, isFetching, dataUpdatedAt, refetch } = useCrmQuery<ListedCampaign[]>({
+    queryKey: ["/api/campaigns", "all"],
+    queryFn: async ({ signal }) => {
+      const res = await fetch("/api/campaigns?scope=all", { credentials: "include", signal });
+      if (!res.ok) throw new ApiRequestError(res.status, await res.text());
+      return res.json();
+    },
   });
 
   const [search, setSearch] = useState("");
@@ -1485,6 +1495,7 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
                     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                       <h3 className="min-w-0 break-words font-medium md:truncate" title={campaign.name} data-testid={`text-campaign-name-${campaign.id}`}>{campaign.name}</h3>
                       <Badge variant="outline" className={getStatusBadgeClass(campaign.status)} data-testid={`badge-campaign-status-${campaign.id}`}>{plainLabel(campaign.status, "Draft")}</Badge>
+                      {campaign.canEdit === false && <Badge variant="outline" data-testid={`badge-view-only-${campaign.id}`}>View only</Badge>}
                       {campaign.name.startsWith("SDR-") && <Badge variant="secondary" data-testid={`badge-template-${campaign.id}`}>Template</Badge>}
                       {(assetClass?.catalogClass === "current" || assetClass?.catalogClass === "historical") && (
                         <span className="text-xs text-muted-foreground" title={assetClass.catalogClass === "current" ? "Part of the package in use now" : "From an older package"} data-testid={`badge-catalog-class-${campaign.id}`}>{assetClass.catalogClass === "current" ? "Current" : "Past"}</span>

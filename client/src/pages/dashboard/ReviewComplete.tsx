@@ -28,9 +28,11 @@ const RECOMMENDED_PATHS = [
   "Keep Setup (No Change)",
 ] as const;
 
-// Saving a review moves the deal to Proposal Sent, and a deal only moves forward.
+// Saving a review leaves the deal ready for a proposal. Only sending the proposal marks it sent, and a deal only moves forward.
 const PAST_PROPOSAL: readonly string[] = ["Negotiation", "Negotiation / Follow-Up", "Verbal Commit", "Promise to Submit", "Closed Won", "Closed Lost", "Nurture / Not Now"];
 const canReview = (deal: { pipeline: string; stage: string }) => deal.pipeline === "sales" && !PAST_PROPOSAL.includes(deal.stage);
+
+const BEFORE_REVIEW: readonly string[] = ["New", "New Lead", "Warm Lead", "Discovery", "Appointment Set", "Appointment Completed", "Follow-Up", "Enriched", "Statement Requested", "Statement Received"];
 
 const TERMINAL_OPTIONS = [
   "Needs terminal",
@@ -136,7 +138,7 @@ export default function ReviewComplete() {
       const options = [values.optionASummary ? `Option A: ${values.optionASummary}` : "", values.optionBSummary ? `Option B: ${values.optionBSummary}` : ""].filter(Boolean).join("\n");
       const savedNotes = displayedDeal.notes ?? "";
       await apiRequest("PUT", `/api/deals/${dealId}`, {
-        stage: "Proposal Sent",
+        ...(BEFORE_REVIEW.includes(displayedDeal.stage) ? { stage: "Review In Progress" } : {}),
         expectedStage: displayedDeal.stage,
         effectiveRate: values.effectiveRate,
         totalVolume: values.totalVolume,
@@ -170,7 +172,7 @@ export default function ReviewComplete() {
       taskCommand.current = null;
       setPartialOutcome(null);
       invalidateWorkFacts();
-      toast({ title: "Review saved", description: `The deal is now in Proposal Sent, with a follow-up task due tomorrow.${saved.assigned ? "" : " Nobody owns this deal yet, so assign the task in Tasks."}` });
+      toast({ title: "Review saved", description: `The deal is ready for a proposal, with a follow-up task due tomorrow.${saved.assigned ? "" : " Nobody owns this deal yet, so assign the task in Tasks."}` });
       form.reset({ ...form.formState.defaultValues, contactId: "", dealId: "" });
       setSelectedContactId("");
     },
@@ -203,7 +205,7 @@ export default function ReviewComplete() {
 
   return (
     <CrmPage className="[--crm-page-width:48rem] space-y-5">
-      <CrmPageHeader title="Statement review" titleTestId="text-reviewcomplete-title" description="Save what the statement showed and what you recommend. The deal moves to Proposal Sent, and its owner gets a follow-up task due tomorrow." />
+      <CrmPageHeader title="Statement review" titleTestId="text-reviewcomplete-title" description="Save what the statement showed and what you recommend. The deal is then ready for a proposal, and its owner gets a follow-up task due tomorrow." />
       <Card>
         <CardContent className="pt-6">
           {selectedContactQuery.isError && <div className="mb-4 rounded-md border border-destructive/40 p-3 text-sm" role="alert">
@@ -249,7 +251,7 @@ export default function ReviewComplete() {
                       </SelectContent>
                     </Select>
                     {(pastDeal || (selectedContactQuery.isSuccess && contactDeals.length > 0 && reviewable.length === 0)) && <p className="text-sm text-muted-foreground" role="status">
-                      {pastDeal ? `This deal is in ${pastDeal.stage}, so it is already past Proposal Sent.` : "This contact's deals are already past Proposal Sent."} Open the deal in Pipeline to change it.</p>}
+                      {pastDeal ? `This deal is in ${pastDeal.stage}, so its proposal is already done.` : "This contact's deals already have their proposals."} Open the deal in Pipeline to change it.</p>}
                     <FormMessage />
                   </FormItem>
                 )}

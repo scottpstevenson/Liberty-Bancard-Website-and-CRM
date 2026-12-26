@@ -410,7 +410,7 @@ export default function DocumentVault() {
                           <ExternalLink className="h-3.5 w-3.5" />
                         </Button>
                       )}
-                      <DocumentViewButton id={doc.id} fileName={doc.fileName}/>
+                      <DocumentViewButton id={doc.id} contactId={doc.contactId} fileName={doc.fileName}/>
                       <Button
                         variant="ghost"
                         size="icon"
@@ -419,7 +419,8 @@ export default function DocumentVault() {
                           try {
                             const res = await fetch(`/api/merchant-documents/${doc.id}/access-token`, { credentials: "include" });
                             if (!res.ok) throw new Error("Failed to get access token");
-                            const { url } = await res.json();
+                            const { url, available } = await res.json();
+                            if (available === false) return void toast({ title: "This file is missing", description: "Ask the merchant to send it again.", variant: "destructive" });
                             window.open(url, "_blank");
                           } catch {
                             toast({ title: "The file could not be opened", description: "Try again in a moment. If it keeps happening, ask for the file to be uploaded again.", variant: "destructive" });
