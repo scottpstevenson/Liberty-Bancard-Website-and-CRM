@@ -318,9 +318,9 @@ try {
   await runC4TerminalActions(h,b,rows);
   b.failRead("/api/deal-competitors");
   await b.call("Page.navigate",{url:`${h.base}/dashboard/reporting?tab=win-loss`});
-  await b.waitFor(/Sales & Growth/);
+  await b.waitFor(/Conversion funnel/);
   assert.equal(await b.evaluate("document.querySelectorAll('main h1').length"),1);
-  assert.equal(await b.evaluate("document.querySelectorAll('nav[aria-label=\"Report areas\"] button').length"),4);
+  assert.equal(await b.evaluate("document.querySelectorAll('nav[aria-label=\"Reports views\"]').length"),1);
   await b.waitFor(/Competitor entries could not be loaded/);
   assert.ok(b.readFaults.some(f=>f.path==="/api/deal-competitors"&&f.status===503),"the Win/Loss read fault actually executed");
   assert.equal(await b.evaluate("document.body.innerText.includes('No competitor entries yet')"),false,"failed observations are not empty results");

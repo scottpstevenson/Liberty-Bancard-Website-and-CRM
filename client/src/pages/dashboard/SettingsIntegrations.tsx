@@ -18,11 +18,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { PageTabsRow } from "@/components/crm/PageTabs";
 import { CrmDataState, CrmPageHeader } from "@/components/crm/CrmPresentation";
 import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
 import { RecordEditDrawer } from "@/components/crm/RecordEditDrawer";
-import { ViewSelect } from "@/components/crm/ViewSelect";
 import { IntegrationCardEvidence } from "@/components/crm/IntegrationCardEvidence";
 import { ProcessorCardMetadata } from "@/components/crm/ProcessorCardMetadata";
 import { CommunicationSyncHealth } from "@/components/communications/CommunicationSyncHealth";
@@ -450,10 +450,7 @@ export default function SettingsIntegrations() {
       <ServicesSummary />
       {view.issues.length > 0 && <p role="status" className="text-sm text-muted-foreground" data-testid="text-integrations-selection-issue">That link did not match a service here, so you see the first one.</p>}
       <Tabs value={view.value} onValueChange={choose} data-testid="tabs-integrations">
-        <ViewSelect label="Choose a service" value={view.value} onChange={choose} options={integrationsViews.map((value) => ({ value, label: VIEW_LABELS[value].label }))} testId="select-integrations-view" />
-        <div className="hidden md:block"><TabsList aria-label="Services">
-          {integrationsViews.map((value) => <TabsTrigger key={value} value={value} className="min-h-11" data-testid={VIEW_LABELS[value].testId}>{VIEW_LABELS[value].label}</TabsTrigger>)}
-        </TabsList></div>
+        <PageTabsRow label="Choose a service" selectTestId="select-integrations-view" value={view.value} onChange={choose} tabs={integrationsViews.map((value) => ({ value, ...VIEW_LABELS[value] }))} />
         <TabsContent value="ghl-workflows" className="pt-2"><GhlWorkflowEnvTab /></TabsContent>
         <TabsContent value="sending-identities" className="pt-2"><SendingIdentitiesTab /></TabsContent>
         <TabsContent value="processor-adapters" className="pt-2"><ProcessorAdaptersTab /></TabsContent>

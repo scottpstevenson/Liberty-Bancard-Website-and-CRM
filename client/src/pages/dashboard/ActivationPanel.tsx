@@ -4,13 +4,13 @@ import { useLocation, useSearch } from "wouter";
 import { formatBusinessDateTime, plural } from "@shared/crm-format";
 import { WorkerRuntimeSummary } from "@/components/WorkerRuntimeSummary";
 import { CrmDataState, CrmPageHeader } from "@/components/crm/CrmPresentation";
-import { ViewSelect } from "@/components/crm/ViewSelect";
 import { ActivityPanel, BUTTON, ChecksPanel, IDENTITIES_KEY, OUTBOUND_KEY, OutreachPausePanel, PAUSE_REASONS, PlannerPanel, SenderSetup, validIdentities, type GhlHealth, type OutboundSettings, type SdrHealth, type SenderIdentity } from "@/components/operator/GoLiveControls";
 import { ChannelsPanel, LeadsPanel } from "@/components/operator/GoLiveReach";
 import { Heading, Loaded, Rows } from "@/components/operator/MonitorPanels";
 import { StatusSummary, TechnicalSection, type StatusItem } from "@/components/operator/StatusSummary";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { PageTabsRow } from "@/components/crm/PageTabs";
 import { useAuth } from "@/hooks/use-auth";
 import { useCrmQuery } from "@/hooks/use-crm-query";
 import { useToast } from "@/hooks/use-toast";
@@ -48,8 +48,7 @@ export default function ActivationPanel() {
     <CrmPageHeader title="Go-live controls" description="Whether outreach is on, what is still missing, and the switches for it."
       titleTestId="text-page-title" secondaryActions={<Button variant="outline" className={BUTTON} onClick={() => void qc.invalidateQueries({ refetchType: "active" })} data-testid="button-refresh-all">Refresh</Button>} />
     <Tabs value={tab} onValueChange={change} className="space-y-6">
-      <ViewSelect label="Go-live section" value={tab} options={tabs} onChange={change} testId="select-activation-tab" />
-      <div className="hidden md:block"><TabsList className="h-auto flex-wrap justify-start gap-1" aria-label="Go-live sections">{tabs.map(t => <TabsTrigger key={t.value} value={t.value} data-testid={t.testId}>{t.label}</TabsTrigger>)}</TabsList></div>
+      <PageTabsRow label="Go-live section" selectTestId="select-activation-tab" value={tab} onChange={change} tabs={tabs} />
       <TabsContent value="status"><Now isAdmin={isAdmin} /></TabsContent>
       <TabsContent value="kill-switch"><OutreachPausePanel canEdit={isAdmin} /></TabsContent>
       <TabsContent value="readiness"><ChecksPanel canEdit={isAdmin} /></TabsContent>

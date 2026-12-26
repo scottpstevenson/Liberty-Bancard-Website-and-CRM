@@ -3,7 +3,8 @@ import { useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { PageTabsRow } from "@/components/crm/PageTabs";
 import {
   Select,
   SelectContent,
@@ -628,6 +629,7 @@ function EmailCard({ seq }: { seq: EmailSequence }) {
 // ─── Main Page ──────────────────────────────────────────────────────────────────
 
 export default function MarketingPlaybook() {
+  const [openTab, setOpenTab] = useState("ghl-workflows");
   const [selectedVertical, setSelectedVertical] = useState<Vertical>("Auto Shop");
 
   const emails = EMAIL_SEQUENCES[selectedVertical];
@@ -660,24 +662,14 @@ export default function MarketingPlaybook() {
         </CardContent>
       </Card>
 
-      <Tabs defaultValue="ghl-workflows">
-        <TabsList>
-          <TabsTrigger value="ghl-workflows" data-testid="tab-ghl-workflows">
-            Sequences
-          </TabsTrigger>
-          <TabsTrigger value="email" data-testid="tab-email-templates">
-            Emails
-          </TabsTrigger>
-          <TabsTrigger value="social" data-testid="tab-social-ads">
-            Social posts
-          </TabsTrigger>
-          <TabsTrigger value="script" data-testid="tab-call-script">
-            Call script
-          </TabsTrigger>
-          <TabsTrigger value="objections" data-testid="tab-objections">
-            Objections
-          </TabsTrigger>
-        </TabsList>
+      <Tabs value={openTab} onValueChange={setOpenTab}>
+        <PageTabsRow label="Playbook section" value={openTab} onChange={setOpenTab} tabs={[
+          { value: "ghl-workflows", label: "Sequences", testId: "tab-ghl-workflows" },
+          { value: "email", label: "Emails", testId: "tab-email-templates" },
+          { value: "social", label: "Social posts", testId: "tab-social-ads" },
+          { value: "script", label: "Call script", testId: "tab-call-script" },
+          { value: "objections", label: "Objections", testId: "tab-objections" },
+        ]} />
 
         {/* ─── GHL Workflows ─── */}
         <TabsContent value="ghl-workflows" className="mt-4 space-y-4">

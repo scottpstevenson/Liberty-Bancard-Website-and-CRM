@@ -4,7 +4,8 @@ import { useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { PageTabsRow } from "@/components/crm/PageTabs";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/hooks/use-toast";
 import { Link } from "wouter";
@@ -1993,6 +1994,7 @@ function AiEmployeeTab() {
 // ─── Main Page ─────────────────────────────────────────────────────────────────
 
 export default function GhlSequenceGuide() {
+  const [openTab, setOpenTab] = useState("wf1");
   return (
     <div className="max-w-5xl mx-auto space-y-4 sm:p-6">
       {/* Page header */}
@@ -2031,28 +2033,28 @@ export default function GhlSequenceGuide() {
       </details>
 
       {/* Main tabs */}
-      <Tabs defaultValue="wf1">
-        <TabsList className="mb-2 h-auto gap-1 md:flex-wrap md:justify-start" aria-label="Guide sections">
-          <TabsTrigger value="wf1" data-testid="tab-wf1">1. Inbound</TabsTrigger>
-          <TabsTrigger value="wf2" data-testid="tab-wf2">2. Cold outreach</TabsTrigger>
-          <TabsTrigger value="wf3" data-testid="tab-wf3">3. Replied</TabsTrigger>
-          <TabsTrigger value="wf4" data-testid="tab-wf4">4. Statement</TabsTrigger>
-          <TabsTrigger value="wf5" data-testid="tab-wf5">5. Proposal</TabsTrigger>
-          <TabsTrigger value="wf6" data-testid="tab-wf6">6. Onboarding</TabsTrigger>
-          <TabsTrigger value="wf7" data-testid="tab-wf7">7. Go live</TabsTrigger>
-          <TabsTrigger value="wf8" data-testid="tab-wf8">8. Retention</TabsTrigger>
-          <TabsTrigger value="wf9" data-testid="tab-wf9">9. Win back</TabsTrigger>
-          <TabsTrigger value="reengage" data-testid="tab-reengage">Quiet leads</TabsTrigger>
-          <TabsTrigger value="tags" data-testid="tab-tags">Tags</TabsTrigger>
-          <TabsTrigger value="global" data-testid="tab-global">Shared setup</TabsTrigger>
-          <TabsTrigger value="admin-setup" data-testid="tab-admin-setup">Admin setup</TabsTrigger>
-          <TabsTrigger value="email-library" data-testid="tab-email-library">Email library</TabsTrigger>
-          <TabsTrigger value="manual-sequences" data-testid="tab-manual-sequences">Manual sequences</TabsTrigger>
-          <TabsTrigger value="multi-touch" data-testid="tab-multi-touch">Touch map</TabsTrigger>
-          <TabsTrigger value="ai-employee" data-testid="tab-ai-employee">AI employee</TabsTrigger>
-          <TabsTrigger value="signatures" data-testid="tab-signatures">Signatures</TabsTrigger>
-          <TabsTrigger value="workflow-guard" data-testid="tab-workflow-guard">Workflow guard</TabsTrigger>
-        </TabsList>
+      <Tabs value={openTab} onValueChange={setOpenTab}>
+        <PageTabsRow label="Guide section" value={openTab} onChange={setOpenTab} tabs={[
+          { value: "wf1", label: "1. Inbound", testId: "tab-wf1" },
+          { value: "wf2", label: "2. Cold outreach", testId: "tab-wf2" },
+          { value: "wf3", label: "3. Replied", testId: "tab-wf3" },
+          { value: "wf4", label: "4. Statement", testId: "tab-wf4" },
+          { value: "wf5", label: "5. Proposal", testId: "tab-wf5" },
+          { value: "wf6", label: "6. Onboarding", testId: "tab-wf6" },
+          { value: "wf7", label: "7. Go live", testId: "tab-wf7" },
+          { value: "wf8", label: "8. Retention", testId: "tab-wf8" },
+          { value: "wf9", label: "9. Win back", testId: "tab-wf9" },
+          { value: "reengage", label: "Quiet leads", testId: "tab-reengage" },
+          { value: "tags", label: "Tags", testId: "tab-tags" },
+          { value: "global", label: "Shared setup", testId: "tab-global" },
+          { value: "admin-setup", label: "Admin setup", testId: "tab-admin-setup" },
+          { value: "email-library", label: "Email library", testId: "tab-email-library" },
+          { value: "manual-sequences", label: "Manual sequences", testId: "tab-manual-sequences" },
+          { value: "multi-touch", label: "Touch map", testId: "tab-multi-touch" },
+          { value: "ai-employee", label: "AI employee", testId: "tab-ai-employee" },
+          { value: "signatures", label: "Signatures", testId: "tab-signatures" },
+          { value: "workflow-guard", label: "Workflow guard", testId: "tab-workflow-guard" },
+        ]} />
 
         {WORKFLOWS.map(wf => (
           <TabsContent key={wf.id} value={`wf${WORKFLOWS.indexOf(wf) + 1}`} className="mt-4">

@@ -53,17 +53,10 @@ export function activeDestination(role:string,path:string,search:string){
   return {area,label:"",href:""};
 }
 
-/** These hubs own their local tab row. Sibling tools remain in the workspace disclosure.
- * Keep this presentation policy separate from routing and authorization. */
-const localNavigationOwners = new Set([
-  "/dashboard/comms-hub", "/dashboard/intake",
-  "/dashboard/lead-ops", "/dashboard/outbound-center",
-  "/dashboard/reporting", "/dashboard/finance", "/dashboard/support-hub", "/dashboard/merchant-risk",
-  "/dashboard/merchant-success", "/dashboard/referral-program", "/dashboard/content-hub",
-  "/dashboard/onboarding", "/dashboard/partner-portal",
-]);
+/** The area row shows on every page of an area. It is left out where it would crowd the work: the inbox fills the
+ * window with its own lists, and a single contact, company or deal has its own sections. */
 export function showWorkspaceTabs(path: string) {
-  return !localNavigationOwners.has(path) && !/^\/dashboard\/(contacts|companies|deals)\//.test(path);
+  return path !== "/dashboard/comms-hub" && !/^\/dashboard\/(contacts|companies|deals)\//.test(path);
 }
 
 export type NavItem = {label:string;href:string};

@@ -1215,7 +1215,7 @@ html:not(.dark) :is(.crm-theme,.crm-portal) :is([class~="text-gray-400"],[class~
 /* A page's own tabs: one quiet style under the area row. Phones get a full-width picker instead (ViewSelect). */
 :is(.crm-theme,body) [role="tablist"].page-tabs:not([aria-orientation="vertical"]) { display: none; }
 @media (min-width: 768px) {
-  :is(.crm-theme,body) [role="tablist"].page-tabs:not([aria-orientation="vertical"]) { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 4px; width: 100%; max-width: 100%; height: auto; min-height: 0; padding: 0 0 6px; overflow: visible; border-radius: 0; border-bottom: 1px solid hsl(var(--border)); background: transparent; }
+  :is(.crm-theme,body) [role="tablist"].page-tabs:not([aria-orientation="vertical"],[data-long]) { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 4px; width: 100%; max-width: 100%; height: auto; min-height: 0; padding: 0 0 6px; overflow: visible; border-radius: 0; border-bottom: 1px solid hsl(var(--border)); background: transparent; }
   :is(.crm-theme,body) [role="tablist"].page-tabs:not([aria-orientation="vertical"]) > [role="tab"] { flex: none; min-height: 36px; padding-inline: 12px; border-radius: 6px; background: transparent; color: hsl(var(--muted-foreground)); font-size: 14px; font-weight: 500; box-shadow: none; }
   :is(.crm-theme,body) [role="tablist"].page-tabs:not([aria-orientation="vertical"]) > [role="tab"]:hover { background: hsl(var(--muted)); color: hsl(var(--foreground)); }
   :is(.crm-theme,body) [role="tablist"].page-tabs:not([aria-orientation="vertical"]) > [role="tab"][data-state="active"] { background: hsl(var(--muted)); color: hsl(var(--foreground)); font-weight: 600; box-shadow: inset 0 0 0 1px hsl(var(--border)); }
