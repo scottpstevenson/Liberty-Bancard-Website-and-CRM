@@ -59,7 +59,7 @@ check(/aria-current/.test(read("client/src/components/crm/LibertyNavigation.tsx"
 check(isValidReturnUrl("people", "/dashboard/contacts?emailHealth=valid&page=2"), "Return context accepts a filtered People URL");
 check(!isValidReturnUrl("people", "https://evil.example/dashboard/contacts") && !isValidReturnUrl("people", "//evil.example") && !isValidReturnUrl("people", "/dashboard/admin-hub"),
   "Return context rejects other origins and destinations");
-check(/Back to Resources/.test(read("client/src/pages/AssetPage.tsx")) && /public library/.test(read("client/src/components/dashboard/ResourcesNav.tsx")), "Collateral is labelled as a public handoff with an authenticated return");
+check(/href="\/dashboard\/collateral"[^>]*>Back to Collateral/.test(read("client/src/pages/AssetPage.tsx")) && /\["Collateral","collateral","all"\]/.test(read("client/src/lib/liberty-navigation.ts")), "Collateral opens inside the CRM, and a public asset still offers the way back");
 check(!/crm-theme|crm-page/.test(read("client/src/pages/AssetPage.tsx")), "Public assets carry no employee CSS");
 const biz = read("client/src/pages/dashboard/LeadOps/BusinessDetailPage.tsx");
 check(/readReturnUrl\("inventory"/.test(biz) && !/history\.back/.test(biz), "Business Back reads the remembered inventory URL, not browser history");
@@ -92,7 +92,7 @@ const prov = read("client/src/components/crm/CrmPresentation.tsx");
 check(/export function ProvenanceNote/.test(prov) && /<details\b/.test(prov) && /role="note"/.test(prov), "ProvenanceNote renders a visible summary plus expandable details");
 const lb = read("client/src/pages/dashboard/Leaderboard.tsx");
 check(/<ProvenanceNote testId="leaderboard-provenance"/.test(lb) && /not money received by Liberty/.test(lb.slice(lb.indexOf("<ProvenanceNote"), lb.indexOf("</ProvenanceNote>"))) &&
-  /summary=\{<>[^]*?as of[^]*?deals loaded[^]*?not money received/.test(lb), "Leaderboard summary keeps period, as-of, population and the not-revenue limit visible");
+  /summary=\{<>[^]*?As of[^]*?deals loaded[^]*?not money received/.test(lb), "Leaderboard summary keeps as-of, population and the not-revenue limit visible");
 { // Names now come with each file from the server, so every file is named; what the list leaves out stays in plain sight.
   const vault = read("client/src/pages/dashboard/DocumentVault.tsx"), docsRead = read("server/services/records-identity-scope.ts");
   check(/Files from test, archived and unreviewed contacts are hidden\./.test(vault) && /data-testid="button-toggle-document-scope"/.test(vault), "Document vault says which files it leaves out, with a control to show them");

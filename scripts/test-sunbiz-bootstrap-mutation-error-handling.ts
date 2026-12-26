@@ -1,7 +1,7 @@
 #!/usr/bin/env npx tsx
 /**
  * Behavioral test for the REAL client-side error path used by
- * bootstrapRunMutation in LeadOpsCenter.tsx: apiRequest() (from
+ * bootstrapRunMutation in LeadRepairTools.tsx: apiRequest() (from
  * client/src/lib/queryClient.ts) throws `Error(\`${status}: ${text}\`)` on a
  * non-OK response — it never returns the Response for inspection. A prior
  * review round caught the mutation reading `r.ok`/`r.json()` on a value that

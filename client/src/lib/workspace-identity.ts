@@ -53,7 +53,7 @@ export const PAGE_RULES: Readonly<Record<string, PageRule>> = {
     tabs: {
       businesses: "Businesses", prospects: "Source prospects", imports: "Imports", staging: "Imported leads", sources: "Public records",
       census: "Qualification check", intelligence: "Intelligence", quality: "Data quality", pipeline: "Inbound requests", sfp: "South Florida prospecting",
-      "provider-results": "Paid lookup results", pilot: "Pilot history (read-only)", health: "Enrichment health", canonical: "Enrichment progress",
+      "provider-results": "Paid lookup results", pilot: "Past pilot", health: "Enrichment health", canonical: "Enrichment progress",
     },
   },
   "/dashboard/outreach-queue": { page: "Ready for outreach" },

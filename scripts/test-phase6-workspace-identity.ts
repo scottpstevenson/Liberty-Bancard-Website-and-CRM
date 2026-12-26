@@ -116,7 +116,7 @@ const headingSources: Record<string, { file: string; text: string }> = {
   "/dashboard/lead-ops": { file: "LeadOpsCenter", text: "Lead operations" },
   "/dashboard/outreach-queue": { file: "OutreachQueue", text: "Ready for outreach" },
   "/dashboard/outbound-center": { file: "OutboundCenter", text: "Campaigns" },
-  "/dashboard/reporting": { file: "ReportingHub", text: "Reports" },
+  "/dashboard/reporting": { file: "../../components/crm/ReportsHeader", text: "Reports" },
   "/dashboard/finance": { file: "FinanceWorkspace", text: "Finance" },
   "/dashboard/my-earnings": { file: "MyEarnings", text: "My earnings" },
   "/dashboard/admin-hub": { file: "AdminHub", text: "Settings" },
@@ -151,8 +151,6 @@ const hubs: Array<{ path: string; file: string; exclude?: string[]; extra?: Reco
   { path: "/dashboard/outbound-center", file: "OutboundCenter" },
   // master-leads and promotion-review are nested tabs inside the Staging tab, not top-level lead-ops tabs.
   { path: "/dashboard/lead-ops", file: "LeadOpsCenter", exclude: ["master-leads", "promotion-review"] },
-  // The remaining report tabs are selected through the area buttons (Operations, Outreach, Financial), not TabsTrigger.
-  { path: "/dashboard/reporting", file: "ReportingHub", exclude: ["conversion-funnel"], extra: { "outreach-analytics": "Outreach", operations: "Operations", financial: "Financial" } },
 ];
 for(const [value,label] of Object.entries(PAGE_RULES["/dashboard/contacts-leads"].tabs!)){
   const selected=resolveWorkspaceIdentity("admin","/dashboard/contacts-leads?tab="+value);
@@ -173,10 +171,12 @@ for (const hub of hubs) {
   for (const m of (block?.[1] ?? "").matchAll(/"([a-z-]+)":\s*"([^"]+)"/g)) labels[m[1]] = m[2];
   eq(PAGE_RULES["/dashboard/admin-hub"].tabs, labels, "Administration registry tabs equal AdminHub TAB_LABEL");
 }
-// The reporting area buttons really carry those labels.
+// Every report the reporting page can open is named the same in the breadcrumb and in the report row.
 {
-  const reporting = page("ReportingHub");
-  for (const label of ["Operations", "Outreach", "Financial"]) ok(new RegExp(`\\n\\s+${label}\\n\\s+</button>`).test(reporting), `ReportingHub area button "${label}"`);
+  const row = read("client/src/components/crm/ReportsHeader.tsx");
+  const named = Object.fromEntries([...row.matchAll(/\{ value: "([a-z-]+)", label: "([^"]+)"/g)].map(m => [m[1], m[2]]));
+  for (const elsewhere of ["executive", "sequence-report", "leaderboard", "conversion-funnel"]) { ok(named[elsewhere], `the report row offers ${elsewhere}`); delete named[elsewhere]; }
+  eq(PAGE_RULES["/dashboard/reporting"].tabs, named, "report names match between the breadcrumb and the report row");
 }
 
 // Outbound Readiness is a subordinate Marketing page: the shell names it instead of falling back to a generic label.

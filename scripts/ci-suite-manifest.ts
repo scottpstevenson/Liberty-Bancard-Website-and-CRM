@@ -1151,6 +1151,12 @@ const RAW_SUITE_MANIFEST: SuiteManifestDefinition[] = [
     providerDenial: "pure functions only; no database, network, queues, or providers",
   },
   {
+    name: "One industry list, lead next steps, report addresses and payout currency",
+    script: "scripts/test-finance-leads-records.ts",
+    capability: "deterministic-static",
+    providerDenial: "pure functions only; no database, network, queues, or providers",
+  },
+  {
     name: "CRM report pages: statement columns, staff ids, SEO wording and scorecard weeks",
     script: "scripts/test-report-pages-rules.ts",
     capability: "deterministic-static",

@@ -251,6 +251,7 @@ export const CERTIFICATION_FIXTURE_SUITES: Suite[] = [
     timeoutSecs:480,requiresDisposableTestDatabase:true},
 ];
 export const MANDATORY_SUITES: Suite[] = [
+  { name: "Shared CRM Parts And Merchant Steps", script: "scripts/test-shared-crm-parts.tsx", timeoutSecs: 60 },
   { name: "Yelp Actor Contract", script: "scripts/test-apify-yelp-contract.ts" },
   {name:"CRM-wide Outscraper Budget Browser",script:"scripts/test-outscraper-budget-browser.ts",timeoutSecs:180,requiresDisposableTestDatabase:true},
   {name:"CRM-wide Outscraper Monthly Budget",script:"scripts/certification/test-outscraper-monthly-budget.ts",timeoutSecs:180,requiresDisposableTestDatabase:true},
@@ -1057,6 +1058,11 @@ export const MANDATORY_SUITES: Suite[] = [
   {
     name: "CRM report figures: business time, unknown amounts, small samples",
     script: "scripts/test-crm-report-figures.ts",
+    timeoutSecs: 60,
+  },
+  {
+    name: "One industry list, lead next steps, report addresses and payout currency",
+    script: "scripts/test-finance-leads-records.ts",
     timeoutSecs: 60,
   },
   {
