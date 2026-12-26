@@ -302,23 +302,8 @@ try {
     for(const path of ["/dashboard/merchant-applications","/dashboard/underwriting","/dashboard/boarding"])assert.ok(geometry.destinations.includes(path),path);
     if(width<768){pickerPages=geometry.destinations;assert.ok(pickerPages.includes("/dashboard/document-vault"),"Document vault is in the Merchants picker");}
     else assert.deepEqual(geometry.destinations.filter((path:string)=>!pickerPages.includes(path)),[],"a phone user can reach every page in the row");
-    if(theme==="light"&&width===1280){
-      // Less used pages sit in one named menu so the row always fits. Open it and check the vault is there.
-      const trigger=`Array.from(document.querySelectorAll('nav[aria-label="Merchants views"] button')).find(e=>e.innerText.trim()==="More merchant tools")`;
-      assert.equal(await b.evaluate(`!!${trigger}`),true,"Merchants row offers its named menu");
-      await b.evaluate(`${trigger}.dispatchEvent(new PointerEvent("pointerdown",{bubbles:true,button:0,pointerType:"mouse"}))`);
-      let inMenu=false;
-      for(let attempt=0;attempt<60&&!inMenu;attempt++){
-        inMenu=await b.evaluate(`Array.from(document.querySelectorAll('[role="menu"] a')).some(a=>a.pathname==="/dashboard/document-vault")`);
-        if(!inMenu)await new Promise(resolve=>setTimeout(resolve,50));
-      }
-      assert.equal(inMenu,true,"Document vault is in the Merchants menu");
-      const menuPages:string[]=await b.evaluate(`Array.from(document.querySelectorAll('[role="menu"] a')).map(a=>a.pathname)`);
-      assert.deepEqual(menuPages.filter(path=>!pickerPages.includes(path)),[],"a phone user can reach every page in the menu beside the row");
-      await b.call("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
-      await b.call("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
-      for(let attempt=0;attempt<60&&await b.evaluate(`!!document.querySelector('[role="menu"]')`);attempt++)await new Promise(resolve=>setTimeout(resolve,50));
-    }
+    // Merchants is short enough to show every page in its row, so it has no menu beside it.
+    if(width>=768)assert.ok(geometry.destinations.includes("/dashboard/document-vault"),"Document vault is in the Merchants row");
     assert.ok(geometry.minimumHeight>=44,JSON.stringify(geometry));
     rows.push({phase:"Portfolio hydrated browser",theme,width,hydratedMs,geometry,
       timingCondition:"110 eligible disposable merchants; environment Chromium; cold browser HTTP cache; loopback; reduced motion; no production latency claim"});
