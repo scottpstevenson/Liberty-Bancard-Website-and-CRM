@@ -346,7 +346,7 @@ export function registerActivityRoutes(app: Express) {
         if (input.contactId != null && deal.contactId !== input.contactId) return res.status(409).json({message:"The selected deal is not linked to this contact"});
       }
       const followUpOn = req.body.followUpOn ?? null;
-      const due = typeof followUpOn === "string" ? followUpDue(followUpOn) : null;
+      const due = typeof followUpOn === "string" ? followUpDue(followUpOn, req.body.followUpTime) : null;
       if (followUpOn !== null && (!due || !input.contactId)) return res.status(400).json({message:"Choose a contact and a real follow-up date"});
       const { log, followUpTask, replayed } = await saveCall({ log: input, actor: req.user as { id: string; email?: string | null }, followUp: due ? { due } : null });
       if (replayed) return res.json({ ...log, followUpTask });
@@ -495,6 +495,7 @@ Respond in this exact JSON format:
         sendEmail, sendSms,
         callSummary, nextSteps, sentiment,
         nextFollowUpDate,
+        nextFollowUpTime,
         interestedIn0Percent, needsTerminal, sendPacketNow, packetId,
       } = req.body;
 
@@ -514,7 +515,7 @@ Respond in this exact JSON format:
         "Closed Lost": "Closed Lost",
       };
 
-      const followUpDay = nextFollowUpDate ? followUpDue(String(nextFollowUpDate)) : null;
+      const followUpDay = nextFollowUpDate ? followUpDue(String(nextFollowUpDate), nextFollowUpTime) : null;
       if (nextFollowUpDate && !followUpDay) return res.status(400).json({ message: "Choose a real follow-up date" });
       const { log: callLog, followUpTask } = await saveCall({ actor: req.user as { id: string; email?: string | null },
         followUp: followUpDay ? { due: followUpDay, description: nextSteps || undefined } : null, log: {

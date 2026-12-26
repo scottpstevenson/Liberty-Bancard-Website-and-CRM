@@ -10,11 +10,12 @@ import { resolveWorkAssignee, WorkCommandError } from "./work-item-command";
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 export type CallFollowUpTask = { id: number; dueDate: Date | null; assignedTo: string | null };
 
-/** The end of the working day a rep picked, so the task stays on time for that whole day. Null when it is not a real date. */
-export function followUpDue(day: string): Date | null {
+/** The time a rep picked, or the end of the working day when they picked only a day. Null when it is not a real date and time. */
+export function followUpDue(day: string, time?: unknown): Date | null {
+  if (time != null && (typeof time !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time))) return null;
   const parsed = /^\d{4}-\d{2}-\d{2}$/.test(day) ? new Date(`${day}T00:00:00Z`) : null;
   if (!parsed || Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== day) return null;
-  return businessInputToInstant(`${day}T17:00`);
+  return businessInputToInstant(`${day}T${time ?? "17:00"}`);
 }
 
 /** The contact's owner does the follow-up. Without a current owner it goes to the person who logged the call. */

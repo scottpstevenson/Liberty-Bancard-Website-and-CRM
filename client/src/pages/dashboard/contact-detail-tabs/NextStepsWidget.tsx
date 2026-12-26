@@ -1,7 +1,8 @@
 /** Schedule a follow-up for a contact: how, when, and an optional reminder. It saves one task for the contact's owner. */
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { businessInputToInstant, businessZoneAbbreviation, formatBusinessDateTime, instantToBusinessInput } from "@shared/business-time";
+import { businessInputToInstant, businessZoneAbbreviation, formatBusinessDateTime } from "@shared/business-time";
+import { followUpAt } from "@/lib/follow-up-at";
 import { apiRequest } from "@/lib/queryClient";
 import { ApiRequestError, humanErrorMessage } from "@/lib/api-error";
 import { useRetainedLocalIntent } from "@/hooks/use-retained-local-intent";
@@ -14,13 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 
 const ACTION_TYPES = ["Call", "Email", "Text", "Meeting"];
 
-/** 9:00 AM business time, the given number of days from now; a weekend moves to Monday. */
-export function followUpAt(days: number, now = new Date()): string {
-  const day = new Date(`${instantToBusinessInput(now).slice(0, 10)}T12:00:00Z`);
-  day.setUTCDate(day.getUTCDate() + days);
-  while (day.getUTCDay() === 0 || day.getUTCDay() === 6) day.setUTCDate(day.getUTCDate() + 1);
-  return `${day.toISOString().slice(0, 10)}T09:00`;
-}
+export { followUpAt };
 const QUICK: Array<[string, number]> = [["Tomorrow", 1], ["In 3 days", 3], ["Next week", 7]];
 
 /**

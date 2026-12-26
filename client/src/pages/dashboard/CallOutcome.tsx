@@ -8,7 +8,6 @@ import { apiRequest, queryClient, protectedScope } from "@/lib/queryClient";
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
 import { toastError } from "@/lib/toast-helpers";
-import { humanErrorMessage } from "@/lib/api-error";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,11 +19,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import {
   Loader2, Mail, MessageSquare, Send, CheckCircle, Clock,
-  FileText, ArrowRight, ChevronDown, ChevronUp
+  FileText, ArrowRight, ChevronDown
 } from "lucide-react";
 import type { CollateralPacket } from "@shared/schema";
 import { computeSmsEligibility } from "@shared/sms-eligibility";
 import { formatBusinessDate } from "@shared/crm-format";
+import { businessInputToInstant, formatBusinessDateTime } from "@shared/business-time";
 import { SmsFollowUpSection } from "@/components/call-outcome/SmsFollowUpSection";
 import { TaskPicker } from "@/components/work/TaskPicker";
 import { useContextualContact } from "@/hooks/use-contextual-contact";
@@ -33,33 +33,13 @@ import { useToolCapability } from "@/hooks/use-tool-capabilities";
 import { invalidateWorkFacts } from "@/hooks/use-work-commands";
 import { safeParams, taskSelectionHref } from "@/lib/crm-destination-state";
 import { CrmPage, CrmPageHeader, CrmDataState } from "@/components/crm/CrmPresentation";
-
-const OUTCOMES = [
-  "Connected - Send Review Summary",
-  "Connected - Needs Proposal",
-  "Connected - Not a Fit",
-  "Did Not Answer", // #571 — voicemail / ring no answer
-  "No Show",
-  "Not Now (Nurture)",
-  "Closed Won",
-  "Closed Lost",
-] as const;
-
-const OUTCOME_HELP: Record<string, string> = {
-  "Connected - Send Review Summary": "They want to see the numbers.",
-  "Connected - Needs Proposal": "They are ready for a pricing proposal.",
-  "Connected - Not a Fit": "Not a match right now.",
-  "Did Not Answer": "No answer, or you left a voicemail.",
-  "No Show": "They missed a scheduled call.",
-  "Not Now (Nurture)": "Interested, but the timing is not right.",
-  "Closed Won": "They signed up.",
-  "Closed Lost": "They went another way.",
-};
+import { LogCallFields, callNotSaved, callPayload, saveCallLabel, useSaveCall } from "@/components/crm/LogCallForm";
+import { callOutcomeLabel } from "@shared/call-outcomes";
 
 const formSchema = z.object({
   contactId: z.string().min(1, "Choose a contact."),
   dealId: z.string(),
-  outcome: z.string().min(1, "Choose what happened on the call."),
+  outcome: z.string().min(1, "Choose how the call went."),
   notes: z.string().optional(),
   firefliesRecap: z.string().optional(),
   duration: z.string().optional(),
@@ -71,6 +51,8 @@ const formSchema = z.object({
 });
 
 type FormValues = z.infer<typeof formSchema>;
+
+const draftOf = (values: { outcome?: string; notes?: string; nextFollowUpDate?: string }) => ({ outcome: values.outcome ?? "", notes: values.notes ?? "", followUp: values.nextFollowUpDate ?? "" });
 
 interface FollowUpDrafts {
   email: { subject: string; body: string };
@@ -90,9 +72,7 @@ export default function CallOutcome() {
   const [selectedContactId, setSelectedContactId] = useState(initial.get("contactId") ?? "");
   const pause = useOutboundPauseObservation();
   const generation = useToolCapability("followups");
-  const [logging, setLogging] = useState(false);
-  const logCommand = useRef<{key:string;payload:Record<string,unknown>;attempted:boolean} | null>(null);
-  const logBusy = useRef(false);
+  const { save: saveCall, saving: logging } = useSaveCall();
   const [step, setStep] = useState<"log" | "review" | "sent">("log");
   const [drafts, setDrafts] = useState<FollowUpDrafts | null>(null);
   const [editEmailSubject, setEditEmailSubject] = useState("");
@@ -100,7 +80,6 @@ export default function CallOutcome() {
   const [editSmsBody, setEditSmsBody] = useState("");
   const [sendEmail, setSendEmail] = useState(true);
   const [sendSms, setSendSms] = useState(true);
-  const [showRecap, setShowRecap] = useState(false);
   const [sendResult, setSendResult] = useState<any>(null);
 
   const form = useForm<z.input<typeof formSchema>, unknown, FormValues>({
@@ -129,7 +108,7 @@ export default function CallOutcome() {
     const target=safeParams(search,["contactId","dealId"]);
     const contactId=target.get("contactId") ?? "";
     form.reset({...form.formState.defaultValues,contactId,dealId:target.get("dealId") ?? ""});
-    setSelectedContactId(contactId);logCommand.current=null;setEditEmailSubject("");setEditEmailBody("");setEditSmsBody("");
+    setSelectedContactId(contactId);setEditEmailSubject("");setEditEmailBody("");setEditSmsBody("");
   },[actorContext,form]);
 
   const recordQuery = useContextualContact(selectedContactId);
@@ -202,7 +181,8 @@ export default function CallOutcome() {
         callSummary: drafts?.callSummary || "",
         nextSteps: drafts?.nextSteps || "",
         sentiment: drafts?.sentiment || "neutral",
-        nextFollowUpDate: values.nextFollowUpDate || undefined,
+        nextFollowUpDate: callPayload(draftOf(values)).followUpOn,
+        nextFollowUpTime: callPayload(draftOf(values)).followUpTime,
         interestedIn0Percent: values.interestedIn0Percent,
         needsTerminal: values.needsTerminal,
         sendPacketNow: values.sendPacketNow,
@@ -212,7 +192,7 @@ export default function CallOutcome() {
     },
     onSuccess: (data,_variables,submitted) => {
       if(selection.current !== submitted?.context) return;
-      setSendResult({ ...data, followUpOn: data.followUpTask ? form.getValues("nextFollowUpDate") : undefined });
+      setSendResult({ ...data, followUpAt: data.followUpTask ? form.getValues("nextFollowUpDate") : undefined });
       setStep("sent");
       invalidateWorkFacts();
       queryClient.invalidateQueries({ queryKey: ["/api/call-logs"] });
@@ -236,58 +216,31 @@ export default function CallOutcome() {
   };
 
   const handleLogOnly = async () => {
-    if (logBusy.current) return;
-    logBusy.current = true;
+    if (logging) return;
     if (!await form.trigger(["contactId","outcome"],{shouldFocus:true}) || !canLog) {
       if (!form.getValues("contactId")) document.querySelector<HTMLElement>('[data-testid="task-contact-search"]')?.focus();
-      logBusy.current=false;return;
+      return;
     }
-    const values = form.getValues();
-    const submittedContact = selectedContactId;
-    const submittedContext = context;
-    const payload = {
-      contactId:Number(values.contactId),dealId:values.dealId ? Number(values.dealId) : undefined,direction:"outbound",
-      outcome:values.outcome,summary:values.notes || null,
-      duration:values.duration ? Number(values.duration) * 60 : null,
-      followUpOn:values.nextFollowUpDate || undefined,
-      metadata:{firefliesRecap:values.firefliesRecap || null,nextFollowUpRequested:values.nextFollowUpDate || null,
-        interestedIn0Percent:values.interestedIn0Percent,needsTerminal:values.needsTerminal,
-        disposition:"local_log_only; no stage/packet/send/enrollment effect"},
-    };
-    if (payload.duration !== null && (!Number.isSafeInteger(payload.duration) || payload.duration < 0)) {
-      toast({title:"The call was not saved",description:"Enter the call length in whole minutes, for example 15.",variant:"destructive"});logBusy.current=false;return;
+    const values = form.getValues(), submittedContext = context;
+    const duration = values.duration ? Number(values.duration) * 60 : null;
+    if (duration !== null && (!Number.isSafeInteger(duration) || duration < 0)) {
+      toast({title:"The call was not saved",description:"Enter the call length in whole minutes, for example 15.",variant:"destructive"});return;
     }
-    const key = JSON.stringify([context,payload]);
-    if (logCommand.current?.key !== key) logCommand.current = {key,payload:{...payload,idempotencyKey:crypto.randomUUID()},attempted:false};
-    const command = logCommand.current;
-    const readback = async () => {
-      const rows = await (await apiRequest("GET", `/api/call-logs/contact/${submittedContact}`)).json();
-      if (!Array.isArray(rows)) throw new Error("The saved calls could not be read.");
-      return rows.find(row => row.idempotencyKey === command.payload.idempotencyKey);
-    };
-    setLogging(true);
     try {
-      let data = command.attempted ? await readback() : undefined;
-      if (!data) {
-        command.attempted = true;
-        try { data = await (await apiRequest("POST","/api/call-logs",command.payload)).json(); }
-        catch(error) { data = await readback(); if(!data) throw error; }
-      }
-      if (!Number.isSafeInteger(data?.id) || data.contactId !== Number(submittedContact)) throw new Error("The saved call could not be read.");
-      if (selection.current !== submittedContext) return;
-      // The call and its follow-up task are saved together, so a call read back after a lost answer has its task too.
-      setSendResult({ ...data, followUpOn: command.payload.followUpOn });
+      const saved = await saveCall(Number(values.contactId), {
+        ...callPayload(draftOf(values)), dealId:values.dealId ? Number(values.dealId) : undefined, duration,
+        metadata:{firefliesRecap:values.firefliesRecap || null,nextFollowUpRequested:values.nextFollowUpDate || null,
+          interestedIn0Percent:values.interestedIn0Percent,needsTerminal:values.needsTerminal,
+          disposition:"local_log_only; no stage/packet/send/enrollment effect"},
+      });
+      if (!saved || selection.current !== submittedContext) return;
+      setSendResult({ ...saved, followUpAt: values.nextFollowUpDate });
       setStep("sent");
-      queryClient.invalidateQueries({ queryKey: ["/api/call-logs"] });
-      invalidateWorkFacts();
-      toast({ title: command.payload.followUpOn ? "Call and follow-up task saved" : "Call saved" });
-    } catch (err: any) {
-      if(selection.current === submittedContext) toast({ title: "The call may not be saved", description: `${humanErrorMessage(err)} Choose Save call again. It will not be saved twice.`, variant: "destructive" });
-    } finally { logBusy.current=false;setLogging(false); }
+      toast({ title: values.nextFollowUpDate ? "Call and follow-up task saved" : "Call saved" });
+    } catch (err) {
+      if(selection.current === submittedContext) toast({ title: "The call may not be saved", description: callNotSaved(err), variant: "destructive" });
+    }
   };
-
-  const selectedOutcome = form.watch("outcome");
-  const outcomeInfo = selectedOutcome ? OUTCOME_HELP[selectedOutcome] : null;
 
   // Proactive SMS eligibility gate — this is a UX improvement only. The
   // backend /api/call-follow-ups/send remains the final authority on
@@ -310,12 +263,10 @@ export default function CallOutcome() {
   const resetAll = () => {
     // Start clean: the contact and deal from the link, if any, belonged to the call that was just saved.
     form.reset({ ...form.formState.defaultValues, contactId: "", dealId: "", outcome: "", notes: "", firefliesRecap: "", duration: "", nextFollowUpDate: "", interestedIn0Percent: false, needsTerminal: false, sendPacketNow: false, packetId: "auto" });
-    logCommand.current = null;
     setSelectedContactId("");
     setStep("log");
     setDrafts(null);
     setSendResult(null);
-    setShowRecap(false);
   };
 
   if (step === "sent") {
@@ -330,12 +281,12 @@ export default function CallOutcome() {
               </div>
               <h2 className="text-lg font-semibold" data-testid="text-sent-heading">{sendResult?.id ? "Call saved" : "Call saved and follow-ups processed"}</h2>
               {sendResult?.id && <p className="text-sm text-muted-foreground">Nothing was sent. The deal stage did not change.</p>}
-              {sendResult?.followUpOn && (
+              {sendResult?.followUpAt && (
                 <p className="text-sm font-medium" data-testid="text-follow-up-task">
                   {sendResult.followUpTask
                     ? <>A <Link href={taskSelectionHref(sendResult.followUpTask.id)} className="text-primary underline underline-offset-4">follow-up task</Link> was added for </>
                     : "A follow-up task was added for "}
-                  {formatBusinessDate(`${sendResult.followUpOn}T12:00:00Z`)}.
+                  {formatBusinessDateTime(businessInputToInstant(sendResult.followUpAt))}.
                 </p>
               )}
               <div className="space-y-2 text-sm text-muted-foreground">
@@ -437,7 +388,7 @@ export default function CallOutcome() {
               <span className="text-muted-foreground">To:</span>
               <span className="font-medium">{drafts.contactName}</span>
               {drafts.companyName && <span className="text-muted-foreground">({drafts.companyName})</span>}
-              <Badge variant="secondary" className="ml-auto no-default-hover-elevate">{form.getValues().outcome}</Badge>
+              <Badge variant="secondary" className="ml-auto no-default-hover-elevate">{callOutcomeLabel(form.getValues().outcome)}</Badge>
             </div>
 
             {drafts.callSummary && (
@@ -534,155 +485,91 @@ export default function CallOutcome() {
 
   return (
     <CrmPage className="[--crm-page-width:42rem] space-y-4" data-testid="calloutcome-page">
-      <CrmPageHeader title="Log a call" description="Save what happened. This does not move the deal or send anything." />
+      <CrmPageHeader title="Log a call" description="Saves the result, your notes and the follow-up. It does not move the deal or send anything." />
       {recordQuery.isError && <CrmDataState state="unavailable" message="This contact could not be loaded." onRetry={() => void recordQuery.refetch()} />}
-      <Card>
-        <CardContent className="pt-6">
-          <Form {...form}>
-            <form onSubmit={event => { if (generation.blocked) { event.preventDefault(); void handleLogOnly(); } else void form.handleSubmit(onSubmitForReview)(event); }} className="space-y-5" noValidate>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <FormField
-                  control={form.control}
-                  name="contactId"
-                  render={({ field }) => (
-                    <FormItem data-testid="select-contact" ref={(box: HTMLDivElement | null) => field.ref(box && { focus: () => box.querySelector<HTMLElement>("input,button")?.focus() })}>
-                      <TaskPicker kind="contact" label="Contact" placeholder="Type a name or business" value={field.value} choose={(v) => {
-                        field.onChange(v);
-                        setSelectedContactId(v);
-                        form.setValue("dealId", "");
-                        if (v) form.clearErrors("contactId");
-                      }} />
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-
-                <FormField
-                  control={form.control}
-                  name="dealId"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Deal (optional)</FormLabel>
-                      <Select value={field.value || "none"} onValueChange={(v) => field.onChange(v === "none" ? "" : v)} disabled={!selectedContactId || dealsLoading || contactDeals.length === 0}>
-                        <FormControl>
-                          <SelectTrigger data-testid="select-deal"><SelectValue /></SelectTrigger>
-                        </FormControl>
-                        <SelectContent>
-                          <SelectItem value="none">{!selectedContactId ? "Choose a contact first" : dealsLoading ? "Loading deals…" : contactDeals.length === 0 ? "No deals for this contact" : "No deal"}</SelectItem>
-                          {contactDeals.map((d) => (
-                            <SelectItem key={d.id} value={String(d.id)} data-testid={`select-deal-${d.id}`}>
-                              {[d.name, d.stage].filter(Boolean).join(", ")}{contactDeals.filter(o => o.stage === d.stage && o.name === d.name).length > 1 ? `, added ${formatBusinessDate(d.createdAt)}` : ""}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      {recordQuery.isSuccess && !canLog && <p role="alert" className="text-sm text-destructive">This contact does not have that deal. Choose another, or No deal.</p>}
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
+      <Form {...form}>
+        <form onSubmit={event => { event.preventDefault(); void handleLogOnly(); }} className="space-y-5" noValidate>
+          {selectedContact
+            ? <div className="flex items-center justify-between gap-3 rounded-lg border bg-card p-4" data-testid="call-contact">
+                <div className="min-w-0"><p className="break-words font-semibold">{[selectedContact.firstName, selectedContact.lastName].filter(Boolean).join(" ") || "No name recorded"}</p>
+                  <p className="break-words text-sm text-muted-foreground">{[selectedContact.companyName, contactDeals.find(deal => String(deal.id) === selectedDealId)?.stage].filter(Boolean).join(", ")}</p></div>
+                <Button type="button" variant="ghost" className="min-h-11 shrink-0 text-primary" data-testid="button-change-contact"
+                  onClick={() => { form.setValue("contactId", ""); form.setValue("dealId", ""); setSelectedContactId(""); }}>Change</Button>
               </div>
-
-              <FormField
-                control={form.control}
-                name="outcome"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>What happened</FormLabel>
-                    <Select value={field.value} onValueChange={field.onChange}>
-                      <FormControl>
-                        <SelectTrigger data-testid="select-outcome">
-                          <SelectValue placeholder="Choose an outcome" />
-                        </SelectTrigger>
-                      </FormControl>
-                      <SelectContent>
-                        {OUTCOMES.map((o) => (
-                          <SelectItem key={o} value={o} data-testid={`select-outcome-${o.replace(/\s+/g, "-").toLowerCase()}`}>
-                            {o}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    {outcomeInfo && (
-                      <p className="text-xs text-muted-foreground mt-1">{outcomeInfo}</p>
+            : <FormField
+                    control={form.control}
+                    name="contactId"
+                    render={({ field }) => (
+                      <FormItem data-testid="select-contact" ref={(box: HTMLDivElement | null) => field.ref(box && { focus: () => box.querySelector<HTMLElement>("input,button")?.focus() })}>
+                        <TaskPicker kind="contact" label="Contact" placeholder="Type a name or business" value={field.value} choose={(v) => {
+                          field.onChange(v);
+                          setSelectedContactId(v);
+                          form.setValue("dealId", "");
+                          if (v) form.clearErrors("contactId");
+                        }} />
+                        <FormMessage />
+                      </FormItem>
                     )}
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
+                  />}
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <FormField
-                  control={form.control}
-                  name="duration"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Minutes on the call</FormLabel>
-                      <FormControl>
-                        <Input type="number" inputMode="numeric" min={0} {...field} data-testid="input-duration" />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
+          <LogCallFields draft={draftOf(form.watch())} outcomeError={form.formState.errors.outcome?.message}
+            onChange={next => {
+              form.setValue("outcome", next.outcome); form.setValue("notes", next.notes); form.setValue("nextFollowUpDate", next.followUp);
+              if (next.outcome) form.clearErrors("outcome");
+            }} />
 
-                <FormField
-                  control={form.control}
-                  name="nextFollowUpDate"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Follow up on</FormLabel>
-                      <FormControl>
-                        <Input type="date" {...field} data-testid="input-follow-up-date" />
-                      </FormControl>
-                      <p className="text-xs text-muted-foreground">Adds a follow-up task for that day.</p>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
+          <details className="group rounded-lg border bg-card" data-testid="call-more-details">
+            <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 px-4 py-2 text-sm font-semibold">More details and follow-up drafts <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" aria-hidden="true" /></summary>
+            <div className="space-y-5 border-t p-4">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <FormField
+                    control={form.control}
+                    name="dealId"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Deal (optional)</FormLabel>
+                        <Select value={field.value || "none"} onValueChange={(v) => field.onChange(v === "none" ? "" : v)} disabled={!selectedContactId || dealsLoading || contactDeals.length === 0}>
+                          <FormControl>
+                            <SelectTrigger data-testid="select-deal"><SelectValue /></SelectTrigger>
+                          </FormControl>
+                          <SelectContent>
+                            <SelectItem value="none">{!selectedContactId ? "Choose a contact first" : dealsLoading ? "Loading deals…" : contactDeals.length === 0 ? "No deals for this contact" : "No deal"}</SelectItem>
+                            {contactDeals.map((d) => (
+                              <SelectItem key={d.id} value={String(d.id)} data-testid={`select-deal-${d.id}`}>
+                                {[d.name, d.stage].filter(Boolean).join(", ")}{contactDeals.filter(o => o.stage === d.stage && o.name === d.name).length > 1 ? `, added ${formatBusinessDate(d.createdAt)}` : ""}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        {recordQuery.isSuccess && !canLog && <p role="alert" className="text-sm text-destructive">This contact does not have that deal. Choose another, or No deal.</p>}
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name="duration"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Minutes on the call</FormLabel>
+                        <FormControl>
+                          <Input type="number" inputMode="numeric" min={0} {...field} data-testid="input-duration" />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
               </div>
-
-              <FormField
-                control={form.control}
-                name="notes"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Notes</FormLabel>
-                    <FormControl>
-                      <Textarea
-                        {...field}
-                        rows={4}
-                        data-testid="input-notes"
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setShowRecap(!showRecap)}
-                  aria-expanded={showRecap}
-                  className="mb-2 min-h-11 gap-1.5"
-                  data-testid="button-toggle-recap"
-                >
-                  {showRecap ? "Hide meeting recap" : form.watch("firefliesRecap") ? "Show meeting recap" : "Add a meeting recap"}
-                  {showRecap ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                </Button>
-                {showRecap && (
                   <FormField
                     control={form.control}
                     name="firefliesRecap"
                     render={({ field }) => (
                       <FormItem>
+                      <FormLabel>Meeting recap</FormLabel>
                         <FormControl>
                           <Textarea
                             {...field}
-                            aria-label="Meeting recap"
-                            rows={6}
+                                                        rows={6}
                             data-testid="input-fireflies-recap"
                           />
                         </FormControl>
@@ -693,9 +580,6 @@ export default function CallOutcome() {
                       </FormItem>
                     )}
                   />
-                )}
-              </div>
-
               <div className="grid grid-cols-1 sm:grid-cols-3">
                 <FormField
                   control={form.control}
@@ -782,23 +666,24 @@ export default function CallOutcome() {
               )}
 
               <div className="space-y-2 border-t pt-4">
-                <div className="flex flex-wrap gap-2 max-sm:[&>button]:w-full">
-                  <Button type="button" onClick={handleLogOnly} disabled={logging || (!!selectedContactId && !canLog)} className="min-h-11" data-testid="button-log-only-skip">
-                    {logging ? "Saving…" : "Save call"}
-                  </Button>
-                  <Button type="submit" variant="outline" disabled={generation.blocked || generateMutation.isPending || !validAssociation} className="min-h-11" data-testid="button-generate-followups">
-                    {generateMutation.isPending ? "Writing drafts…" : "Write follow-up drafts"}
-                  </Button>
-                </div>
+                <Button type="button" variant="outline" onClick={() => void form.handleSubmit(onSubmitForReview)()} disabled={generation.blocked || generateMutation.isPending || !validAssociation} className="min-h-11" data-testid="button-generate-followups">
+                  {generateMutation.isPending ? "Writing drafts…" : "Write follow-up drafts"}
+                </Button>
                 <p className="text-xs text-muted-foreground" role="status">
                   {generation.blocked ? generation.reason : "Drafts are written by AI for you to check. Choose a deal first."}{" "}
                   <span data-testid="call-outcome-pause-reason">{pause.reason}</span>
                 </p>
               </div>
-            </form>
-          </Form>
-        </CardContent>
-      </Card>
+            </div>
+          </details>
+
+          <div className="sticky bottom-0 z-10 -mx-4 border-t bg-background px-4 py-3 sm:static sm:mx-0 sm:border-0 sm:p-0">
+            <Button type="submit" disabled={logging || (!!selectedContactId && !canLog)} className="min-h-12 w-full sm:w-auto" data-testid="button-log-only-skip">
+              {logging ? "Saving…" : saveCallLabel({ followUp: form.watch("nextFollowUpDate") ?? "" })}
+            </Button>
+          </div>
+        </form>
+      </Form>
     </CrmPage>
   );
 }

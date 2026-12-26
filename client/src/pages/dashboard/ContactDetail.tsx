@@ -2365,9 +2365,10 @@ function ContactDetailRecord() {
         open={logCallOpen}
         onClose={() => setLogCallOpen(false)}
         contactId={contactId}
+        contactName={[contact.firstName, contact.lastName].filter(Boolean).join(" ")}
+        detail={[contact.companyName, activeHeaderDeal?.stage].filter(Boolean).join(", ")}
         canAddTask={!notApproved}
         dealId={deals.find(d => !d.archivedAt)?.id ?? null}
-        owner={contact.assignedTo}
         onCloseAutoFocus={restoreFocusOnClose(primaryActionButtonRef)}
       />
 
