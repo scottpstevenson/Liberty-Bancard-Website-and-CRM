@@ -195,6 +195,7 @@ const BlockedContacts = lazy(() => import("@/pages/dashboard/BlockedContacts"));
 const ArbitrationLog = lazy(() => import("@/pages/dashboard/ArbitrationLog"));
 const GhlConflicts = lazy(() => import("@/pages/dashboard/GhlConflicts"));
 const SetupWizard = lazy(() => import("@/pages/dashboard/SetupWizard"));
+const MyMerchants = lazy(() => import("@/pages/dashboard/MyMerchants"));
 const MyEarnings = lazy(() => import("@/pages/dashboard/MyEarnings"));
 
 // ─── Unified CRM Console Pages ─────────────────────────────────────────────────
@@ -527,6 +528,7 @@ function Router() {
         <Route path="/mobile/tasks" component={MobileApp} />
         <Route path="/mobile/inbox" component={MobileApp} />
         <Route path="/mobile/more" component={MobileApp} />
+        <Route path="/mobile/merchants" component={MobileApp} />
         <Route path="/mobile/sequences" component={MobileApp} />
         <Route path="/mobile/outreach" component={MobileApp} />
         <Route path="/mobile/field-day" component={MobileApp} />
@@ -597,6 +599,9 @@ function Router() {
         </Route>
         <Route path="/dashboard/contacts">
           <ProtectedRoute component={Contacts} allowedRoles={["admin", "manager", "agent"]} />
+        </Route>
+        <Route path="/dashboard/my-merchants">
+          <AgentRoute component={MyMerchants} />
         </Route>
         <Route path="/dashboard/my-leads">
           <AgentRoute component={Leads} />

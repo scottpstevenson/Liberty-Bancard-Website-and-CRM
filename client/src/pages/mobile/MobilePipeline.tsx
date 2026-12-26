@@ -566,17 +566,17 @@ export default function MobilePipeline() {
       {/* List */}
       <div className="py-4">
         {isLoading && deals === null ? (
-          <div className="flex justify-center py-12"><Loader2 className="w-6 h-6 animate-spin text-gray-400" /></div>
+          <div className="flex justify-center py-12"><Loader2 className="w-6 h-6 animate-spin text-muted-foreground" /></div>
         ) : dealsError && deals === null ? (
           <div className="flex flex-col items-center justify-center py-16 px-8 text-center gap-4">
-            <WifiOff className="w-10 h-10 text-gray-300 dark:text-gray-600" />
-            <p className="text-sm font-medium text-gray-600 dark:text-gray-400">Deals could not be loaded</p>
-            <p className="text-xs text-gray-400 dark:text-gray-500">Check your connection and try again.</p>
+            <WifiOff className="w-10 h-10 text-muted-foreground" />
+            <p className="text-sm font-medium text-muted-foreground">Deals could not be loaded</p>
+            <p className="text-xs text-muted-foreground">Check your connection and try again.</p>
             <button
               data-testid="button-retry-pipeline"
               onClick={() => refetchDeals()}
               disabled={dealsFetching}
-              className="flex min-h-11 items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-xl text-sm font-semibold active:scale-95 transition-transform disabled:opacity-50"
+              className="flex min-h-11 items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg text-sm font-semibold active:scale-95 transition-transform disabled:opacity-50"
             >
               <RefreshCw className={`w-4 h-4 ${dealsFetching ? "animate-spin" : ""}`} />
               Try again

@@ -34,7 +34,8 @@ async function authorizeChargebackTarget(req: any, res: any, chargeback: any) {
 }
 
 export function registerChargebacksRoutes(app: Express) {
-  app.get("/api/chargebacks", isDashboardUser, async (req, res) => {
+  // The full lists are managers' work. A rep reads the cases of one of their own contacts or deals below.
+  app.get("/api/chargebacks", requireRole("admin", "manager"), async (req, res) => {
     try {
       const status = req.query.status as string | undefined;
       const contactId = req.query.contactId ? Number(req.query.contactId) : undefined;
@@ -48,7 +49,7 @@ export function registerChargebacksRoutes(app: Express) {
     }
   });
 
-  app.get("/api/chargebacks/stats", isDashboardUser, async (req, res) => {
+  app.get("/api/chargebacks/stats", requireRole("admin", "manager"), async (req, res) => {
     try {
       const stats = await storage.getChargebackStats();
       res.json(stats);
@@ -57,7 +58,7 @@ export function registerChargebacksRoutes(app: Express) {
     }
   });
 
-  app.get("/api/chargebacks/overdue", isDashboardUser, async (req, res) => {
+  app.get("/api/chargebacks/overdue", requireRole("admin", "manager"), async (req, res) => {
     try {
       const overdue = await storage.getOverdueChargebacks();
       res.json(overdue);
