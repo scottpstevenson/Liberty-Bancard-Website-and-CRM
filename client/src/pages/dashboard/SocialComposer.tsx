@@ -83,6 +83,12 @@ export default function SocialComposer() {
   const postsQuery = useQuery<SocialPost[]>({
     queryKey: ["/api/social/posts"],
   });
+  const connection = useQuery<{ linkedInConnected: boolean }>({ queryKey: ["/api/social/connection"], retry: false });
+  const connected = connection.data?.linkedInConnected;
+  // Not connected: the button only marks the post ready, so it says that. Unknown keeps the general wording.
+  const publishLabel = connected === false ? "Mark ready to copy" : "Publish";
+  const [openPosts, setOpenPosts] = useState<ReadonlySet<number>>(new Set());
+  const togglePost = (id: number) => setOpenPosts(now => { const next = new Set(now); if (!next.delete(id)) next.add(id); return next; });
   const posts = postsQuery.data ?? [];
   const postsState = readerState(postsQuery);
 
@@ -184,7 +190,7 @@ export default function SocialComposer() {
     <div className="space-y-6">
       <div>
         <PageTitle className="text-2xl font-bold" data-testid="text-social-heading">LinkedIn posts</PageTitle>
-        <p className="text-muted-foreground mt-1">Write and plan LinkedIn posts. If LinkedIn is not connected, copy a finished post and put it on LinkedIn yourself.</p>
+        <p className="text-muted-foreground mt-1">Write and plan LinkedIn posts. {connected === false ? "LinkedIn is not connected, so copy a finished post and put it on LinkedIn yourself." : connected ? "LinkedIn is connected." : "If LinkedIn is not connected, copy a finished post and put it on LinkedIn yourself."}</p>
       </div>
 
       <ContentCounts items={[
@@ -214,14 +220,17 @@ export default function SocialComposer() {
                   {posts.map(p => (
                     <div key={p.id} className="border-b py-4 last:border-0" data-testid={`row-social-${p.id}`}>
                       <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><SocialBadge status={p.status} />{[postWhen(p), p.pillar].filter(Boolean).join(" · ")}</div>
-                      <p className="text-sm whitespace-pre-wrap break-words" data-testid={`text-body-${p.id}`}>{p.body}</p>
-                      {p.hashtags && p.hashtags.length > 0 && (
+                      <button type="button" className="block min-h-11 w-full rounded-md text-left hover:bg-muted/40" aria-expanded={openPosts.has(p.id)} onClick={() => togglePost(p.id)} data-testid={`button-show-post-${p.id}`}>
+                        <span className={`text-sm break-words ${openPosts.has(p.id) ? "block whitespace-pre-wrap" : "line-clamp-2"}`} data-testid={`text-body-${p.id}`}>{p.body}</span>
+                        <span className="text-sm font-medium text-primary underline underline-offset-4">{openPosts.has(p.id) ? "Show less" : "Show all"}</span>
+                      </button>
+                      {openPosts.has(p.id) && p.hashtags && p.hashtags.length > 0 && (
                         <p className="mt-2 break-words text-sm text-muted-foreground">{p.hashtags.map(h => h.startsWith("#") ? h : "#" + h).join(" ")}</p>
                       )}
                       <div className="mt-2 flex flex-wrap gap-2">
                         <Button variant="outline" className="min-h-11" aria-label={`Copy post ${p.id}`} onClick={() => copyPost(p)} data-testid={`button-copy-${p.id}`}>Copy</Button>
                         <Button variant="outline" className="min-h-11" aria-label={`Edit post ${p.id}`} onClick={() => setEditingId(p.id)} data-testid={`button-edit-soc-${p.id}`}>Edit</Button>
-                        {p.status !== "published" && p.status !== "ready_to_publish" && <Button variant="outline" className="min-h-11" aria-label={`Publish post ${p.id}`} onClick={() => { publishMutation.reset(); setAsking({ kind: "ready", post: p }); }} data-testid={`button-pub-${p.id}`}>Publish</Button>}
+                        {p.status !== "published" && p.status !== "ready_to_publish" && <Button variant="outline" className="min-h-11" aria-label={connected === false ? `Mark post ${p.id} ready to copy` : `Publish post ${p.id}`} onClick={() => { publishMutation.reset(); setAsking({ kind: "ready", post: p }); }} data-testid={`button-pub-${p.id}`}>{publishLabel}</Button>}
                         <Button variant="ghost" className="min-h-11 text-destructive" aria-label={`Delete post ${p.id}`} onClick={() => { deleteMutation.reset(); setAsking({ kind: "delete", post: p }); }} data-testid={`button-del-${p.id}`}>Delete</Button>
                       </div>
                     </div>
@@ -332,9 +341,9 @@ export default function SocialComposer() {
       </Tabs>
       <ConfirmDialog
         open={!!asking}
-        title={asking?.kind === "delete" ? "Delete this post?" : "Publish this post?"}
-        description={asking?.kind === "delete" ? "It is removed from the CRM for good. A copy already on LinkedIn stays there." : "If LinkedIn is connected it goes out right away. If not, it is marked ready for you to copy to LinkedIn."}
-        confirmLabel={asking?.kind === "delete" ? "Delete post" : "Publish post"}
+        title={asking?.kind === "delete" ? "Delete this post?" : connected === false ? "Mark this post ready to copy?" : "Publish this post?"}
+        description={asking?.kind === "delete" ? "It is removed from the CRM for good. A copy already on LinkedIn stays there." : connected === false ? "Nothing is posted. It is marked ready, so you can copy it to LinkedIn yourself." : connected ? "It goes out on LinkedIn right away." : "If LinkedIn is connected it goes out right away. If not, it is marked ready for you to copy to LinkedIn."}
+        confirmLabel={asking?.kind === "delete" ? "Delete post" : connected === false ? "Mark ready to copy" : "Publish post"}
         destructive={asking?.kind === "delete"}
         busy={acting.isPending}
         problem={acting.isError ? plainError(acting.error, asking?.kind === "ready" ? "The post was not published. If sending is paused for the whole CRM, it has to be turned back on first." : undefined) : undefined}

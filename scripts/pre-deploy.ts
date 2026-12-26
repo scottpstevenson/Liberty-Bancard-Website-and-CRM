@@ -251,7 +251,8 @@ export const CERTIFICATION_FIXTURE_SUITES: Suite[] = [
     timeoutSecs:480,requiresDisposableTestDatabase:true},
 ];
 export const MANDATORY_SUITES: Suite[] = [
-  { name: "Shared CRM Parts And Merchant Steps", script: "scripts/test-shared-crm-parts.tsx", timeoutSecs: 60 },
+  { name: "Shared CRM Parts And Merchant Steps", script: "scripts/test-shared-crm-parts.ts", timeoutSecs: 60 },
+  { name: "System Status And Sending Checks", script: "scripts/test-shared-status-sending.ts", timeoutSecs: 60 },
   { name: "Yelp Actor Contract", script: "scripts/test-apify-yelp-contract.ts" },
   {name:"CRM-wide Outscraper Budget Browser",script:"scripts/test-outscraper-budget-browser.ts",timeoutSecs:180,requiresDisposableTestDatabase:true},
   {name:"CRM-wide Outscraper Monthly Budget",script:"scripts/certification/test-outscraper-monthly-budget.ts",timeoutSecs:180,requiresDisposableTestDatabase:true},
@@ -289,6 +290,7 @@ export const MANDATORY_SUITES: Suite[] = [
   {name:"Statement confirmation, revenue counting and payouts",script:"scripts/test-audit-finance-counting.ts",timeoutSecs:180,requiresDisposableTestDatabase:true},
   {name:"Liberty approval before the processor and proposal-sent accuracy",script:"scripts/test-audit-merchant-approval.ts",timeoutSecs:180,requiresDisposableTestDatabase:true},
   {name:"Merchant chargeback evidence and reply dates",script:"scripts/test-audit-merchant-chargebacks.ts",timeoutSecs:180,requiresDisposableTestDatabase:true},
+  {name:"One partner portal sign-in and one partner record",script:"scripts/test-audit-partner-portal.ts",timeoutSecs:180,requiresDisposableTestDatabase:true},
   {name:"View-only access, automations that start off, and accurate empty states",script:"scripts/test-audit-wrong-answers.ts",timeoutSecs:180,requiresDisposableTestDatabase:true},
   {name:"Rep follow-ups, last contact, texts and own tasks",script:"scripts/test-rep-follow-up-work.ts",timeoutSecs:180,requiresDisposableTestDatabase:true},
   {name:"CRM access permissions by role and owner",script:"scripts/test-access-permissions.ts",timeoutSecs:180,requiresDisposableTestDatabase:true},

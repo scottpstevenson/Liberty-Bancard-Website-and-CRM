@@ -38,7 +38,7 @@ export function EmailLaneStates({ states, testId }: { states: readonly LaneState
             <dd className="text-xs">
               <span className="font-medium">{state.summary}</span>
               <span className="block text-muted-foreground">{state.basis}</span>
-              {state.href && <Link href={state.href} className="inline-flex min-h-11 items-center underline md:min-h-0">{state.href.startsWith("/dashboard/lead-ops") ? "Open Lead Ops" : "Open Outbound readiness"}</Link>}
+              {state.href && <Link href={state.href} className="inline-flex min-h-11 items-center underline md:min-h-0">{state.href.startsWith("/dashboard/lead-ops") ? "Open Lead Ops" : "Open Sending"}</Link>}
             </dd>
           </div>
         ))}

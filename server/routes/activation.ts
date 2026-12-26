@@ -1486,7 +1486,7 @@ export function registerActivationRoutes(app: Express, dependencies: {
       // The pause control decides whether anything sends; the older setting can only add a pause, never report one lifted.
       const outboundGlobalPaused = pause.state !== "unpaused" || pausedRaw === true || pausedRaw === "true";
       const outboundGlobalPausedReason = typeof pausedReasonRaw === "string" ? pausedReasonRaw
-        : pause.source === "safe_default" ? "Sending is paused until an administrator confirms the sending settings." : pause.reason;
+        : pause.source === "safe_default" ? "Outreach is paused until an administrator confirms the sending settings." : pause.reason;
       const outboundDailyEmailCap = typeof capRaw === "number" ? capRaw : parseInt(String(capRaw ?? "200"), 10) || 200;
       const emailChannelPaused    = emailChannelPausedRaw === true    || emailChannelPausedRaw === "true";
       const smsChannelPaused      = smsChannelPausedRaw === true      || smsChannelPausedRaw === "true";

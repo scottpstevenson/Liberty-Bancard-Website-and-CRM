@@ -263,6 +263,8 @@
 }
 /* Pages outside the CRM frame (sign-in, field app, not found) use the same quiet card and button edges as the CRM.
    Without these the shared card and button classes fall back to the text colour and draw a black outline. */
+/* Sign-in uses the CRM navy, not the near-black website button. */
+:root:not(.dark) .auth-page { --primary: 223 85% 18%; }
 .auth-page, .crm-standalone {
   --card-border:var(--border); --popover-border:var(--border);
   --button-outline:hsl(var(--muted-foreground) / .5); --badge-outline:hsl(var(--muted-foreground) / .4);

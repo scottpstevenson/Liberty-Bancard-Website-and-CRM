@@ -90,7 +90,7 @@ function historyState(enrollments: readonly EnrollmentLike[] | null | undefined)
 
 function pauseState(sequenceStatus: string | null | undefined, pkg: CatalogPackage | undefined): LaneState {
   const base = { key: "pause" as const, label: LANE_LABELS.pause, href: OUTBOUND_READINESS };
-  const globalNote = " The outreach pause also applies to every send. See Outbound readiness.";
+  const globalNote = " The outreach pause also applies to every send. See Sending.";
   if (pkg) {
     const paused = pkg.readiness.paused;
     if (paused.state === "yes") return { ...base, tone: "blocked", summary: "This sequence is paused", basis: `Nothing goes out while it is paused.${globalNote}`, technical: paused.basis };
@@ -204,7 +204,7 @@ export function campaignLaneStates(input: CampaignLaneInput): LaneState[] {
   };
   const pause: LaneState = pkg ? pauseState(null, pkg) : {
     key: "pause", label: LANE_LABELS.pause, tone: "unknown", summary: campaign.status ? `${plainLabel(campaign.status)}; the outreach pause is checked elsewhere` : "Could not check",
-    basis: "The status is a setting, not proof that messages go out. The outreach pause applies to every send. See Outbound readiness.", href: OUTBOUND_READINESS,
+    basis: "The status is a setting, not proof that messages go out. The outreach pause applies to every send. See Sending.", href: OUTBOUND_READINESS,
   };
   if (!catalog) {
     return [configuration, unknownState("content", read), history, unknownState("eligibility", read), unknownState("worker", read), SUPPRESSION, pause, RELEASE];
@@ -252,6 +252,18 @@ export function laneVerdict(states: readonly LaneState[]): LaneVerdict {
     return { kind: "not_proven", text: `Not cleared for sending. Still to check: ${unknown.map(s => s.label.toLowerCase()).join(", ")}.` };
   }
   return { kind: "no_blocker_read", text: "Nothing here is blocking it. This is not permission to send: the outreach pause, release and contact rules still decide." };
+}
+
+/**
+ * What a campaign row says under its name: the next thing to do, never permission to send. A campaign outside the
+ * package in use gets null, because the list says that once above the rows and the opened row gives the reason.
+ */
+export function campaignNextStep(campaign: { status?: string | null; totalSteps?: number | null; hasAudience: boolean }, states: readonly LaneState[]): string | null {
+  if (campaign.status === "completed") return "Finished.";
+  if (campaign.totalSteps === 0) return "Next: write the first message.";
+  if (!campaign.hasAudience) return "Next: choose who it goes to.";
+  if (states.find(s => s.key === "eligibility")?.tone === "blocked") return null;
+  return laneVerdict(states).text;
 }
 
 export type PackageScope = "current" | "historical" | "other";

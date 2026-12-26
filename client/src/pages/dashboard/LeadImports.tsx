@@ -1,3 +1,4 @@
+import { Link } from "wouter";
 import { PageReads } from "@/components/crm/ReadAge";
 import { formatBusinessDateTime, plural, NOT_RECORDED } from "@shared/crm-format";
 import { plainLabel } from "@/lib/plain-label";
@@ -816,6 +817,10 @@ export default function LeadImports() {
         <h2 className="text-xl font-semibold">Import a list</h2>
         <p className="text-sm text-muted-foreground mt-1" data-testid="text-page-description">
           Upload a CSV or Excel file of leads. Importing does not check emails, enroll anyone or send anything.
+        </p>
+        <p className="mt-1 flex flex-wrap gap-x-6 text-sm">
+          <Link href="/dashboard/lead-gen" className="inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-4" data-testid="link-list-cleaner">Clean a messy list first</Link>
+          <Link href="/dashboard/prospects/import" className="inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-4" data-testid="link-prospect-import">Import prospects to look up</Link>
         </p>
       </div>
 

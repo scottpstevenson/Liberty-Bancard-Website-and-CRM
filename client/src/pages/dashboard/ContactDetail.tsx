@@ -884,7 +884,7 @@ function ContactNbaCard({ contactId }: { contactId: number }) {
   if (!data?.nba) return null;
   const nba = data.nba;
 
-  // Only an action someone can take. A blocked one offers nothing to do, and the header already says when sending is paused.
+  // Only an action someone can take. A blocked one offers nothing to do, and the header already says when outreach is paused.
   if (nba.status !== "OPEN") return null;
 
   return (
@@ -968,7 +968,7 @@ function ContactDetailRecord() {
   const mobileHeader = useIsMobile();
   const outboundRead=useOutboundPauseObservation();
   // Some pauses were stored with a system note instead of a reason a person wrote.
-  const outbound={...outboundRead,reason:/fail-closed|default/i.test(outboundRead.reason)?"Sending is paused until an administrator turns it on.":outboundRead.reason};
+  const outbound={...outboundRead,reason:/fail-closed|default/i.test(outboundRead.reason)?"Outreach is paused until an administrator turns it on.":outboundRead.reason};
   const employeeCrm = useEmployeeCrm();
   const params = useParams<{ id: string }>();
   const search = useSearch();
@@ -1351,7 +1351,7 @@ function ContactDetailRecord() {
             </div>
             {/* The same words the loaded page uses, so nothing changes under the reader. */}
             {!outbound.isLoading && outbound.blocked && <p className="text-sm text-muted-foreground" data-testid="outbound-pause-status" role="status">
-              {outbound.isError ? "Could not check whether sending is on." : outbound.data?.state === "paused" ? "Sending is paused for everyone." : outbound.reason}
+              {outbound.isError ? "Could not check whether outreach is on." : outbound.data?.state === "paused" ? "Outreach is paused for everyone." : outbound.reason}
             </p>}
           </div>
         </RecordHeader>
@@ -1793,7 +1793,7 @@ function ContactDetailRecord() {
                   </span>}
                   {/* Said only when it stops someone from sending, never as a permanent status. */}
                   {!outbound.isLoading && outbound.blocked && <span className="text-sm text-muted-foreground" data-testid="outbound-pause-status" role="status">
-                    {outbound.isError ? "Could not check whether sending is on." : outbound.data?.state === "paused" ? "Sending is paused for everyone." : outbound.reason}
+                    {outbound.isError ? "Could not check whether outreach is on." : outbound.data?.state === "paused" ? "Outreach is paused for everyone." : outbound.reason}
                   </span>}
                 </div>
                 {notApproved && <p className="max-w-3xl text-sm" role="note" data-testid="contact-not-approved">{notApproved}</p>}

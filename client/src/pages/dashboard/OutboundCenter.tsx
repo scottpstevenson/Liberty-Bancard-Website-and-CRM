@@ -6,7 +6,6 @@ import { PageTabsRow } from "@/components/crm/PageTabs";
 import { CrmDataState, CrmPage } from "@/components/crm/CrmPresentation";
 import { outboundSelectorState, typedTabUrl } from "@/lib/crm-destination-state";
 import { lazy, Suspense } from "react";
-import { resolveWorkspaceIdentity } from "@/lib/workspace-identity";
 import { useAuth } from "@/hooks/use-auth";
 import OutreachCommandPage from "./OutreachCommand";
 import CampaignsPage from "./Campaigns";
@@ -59,12 +58,14 @@ export default function OutboundCenter() {
 
   return (
     <CrmPage className="space-y-4" data-testid="page-campaigns">
-      <PageTitle className="text-2xl font-semibold" data-testid="text-page-title">{resolveWorkspaceIdentity(user?.role ?? "", `/dashboard/outbound-center?tab=${tab}`)?.pageTitle ?? "Campaigns"}</PageTitle>
+      {tab === "sequences" || tab === "command"
+        ? <PageTitle className="text-2xl font-semibold" data-testid="text-page-title">{tab === "sequences" ? "Sequences" : "Counts and signatures"}</PageTitle>
+        : <PageTitle className="text-2xl font-semibold" data-testid="text-page-title">Campaigns</PageTitle>}
       {selector.issues.length > 0 && (
         <p role="status" className="rounded-md border bg-muted/40 px-3 py-2 text-sm" data-testid="outbound-selection-issue">{selector.issues[0].reason}</p>
       )}
       <PageHeadingLevel level={2}>
-      <Tabs value={tab} onValueChange={handleTabChange}>
+      <Tabs value={tab} onValueChange={handleTabChange} className="max-md:mt-3!">
         {/* Sequences and Sending have their own place in the Marketing row, so only the campaign pages share these tabs. */}
         {campaignTabs.some(item => item.value === tab) && <PageTabsRow label="Campaign view" value={tab} onChange={handleTabChange} tabs={campaignTabs} />}
 

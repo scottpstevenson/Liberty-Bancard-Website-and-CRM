@@ -58,8 +58,8 @@ export const PAGE_RULES: Readonly<Record<string, PageRule>> = {
   },
   "/dashboard/outreach-queue": { page: "Ready for outreach" },
   "/dashboard/outbound-center": {
-    tabParam: "tab",
-    tabs: { command: "Counts", campaigns: "Campaigns", release: "Review & release", sequences: "Sequences", governance: "Approvals", prospects: "Re-engagement", analytics: "Analytics" },
+    page: "Campaigns", tabParam: "tab",
+    tabs: { command: "Counts and signatures", campaigns: "Campaigns", release: "Review and release", sequences: "Sequences", governance: "Approvals", prospects: "Re-engagement", analytics: "Results" },
   },
   "/dashboard/finance": {page:"Finance",tabParam:"financialTab",tabs:{revenue:"Revenue",forecasting:"Forecast","terminal-roi":"Terminal payback"}},
   "/dashboard/reporting": {
@@ -76,7 +76,8 @@ export const PAGE_RULES: Readonly<Record<string, PageRule>> = {
     },
   },
   "/dashboard/knowledge-base": { page: "Knowledge base" },
-  "/dashboard/outbound-readiness": { page: "Outreach readiness" },
+  // The old readiness address opens the Sending page.
+  "/dashboard/outbound-readiness": { page: "Sending" },
 };
 
 const idSegment = "[A-Za-z0-9_-]{1,64}";

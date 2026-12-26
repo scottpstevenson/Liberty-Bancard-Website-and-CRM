@@ -27,7 +27,7 @@ const SUBSYSTEMS: Record<string, { label: string; href?: string; linkLabel?: str
   "queues": { label: "Background work", href: "/dashboard/system-health", linkLabel: "Open System status" },
   "sequences": { label: "Sequences", href: "/dashboard/outbound-center?tab=sequences", linkLabel: "Open sequences" },
   "enrichment": { label: "Filling in business details", href: "/dashboard/canonical-enrichment", linkLabel: "Open enrichment" },
-  "inbox-health": { label: "Email senders", href: "/dashboard/deliverability-hub", linkLabel: "Open deliverability" },
+  "inbox-health": { label: "Email senders", href: "/dashboard/deliverability-hub", linkLabel: "Open Sending" },
   "ai-ops": { label: "AI jobs", href: "/dashboard/automation", linkLabel: "Open automation controls" },
   "ai-advisor": { label: "AI service", href: "/dashboard/automation", linkLabel: "Open automation controls" },
   "compliance-engine": { label: "Consent and sending rules", href: "/dashboard/admin-hub?tab=consent", linkLabel: "Open consent history" },

@@ -91,8 +91,10 @@ assert.match(css, /max-width:\s*767px\)\s*\{\s*\.crm-theme textarea\.crm-prose-e
 
 const si = read("client/src/pages/dashboard/SettingsIntegrations.tsx");
 assert.ok(!si.includes('Tabs defaultValue="ghl-workflows"') && si.includes('"integrationsView"'));
-assert.ok(si.includes("decodeJsonResponse(res, isSeedReceipt") && !si.includes("data?.created"), "seed receipt decoded");
-assert.ok(/user\?\.role !== "admin"[\s\S]{0,200}text-sending-identities-readonly/.test(si), "managers get a read-only sending-identities state before any request");
+const inboxes = read("client/src/pages/dashboard/InboxHealth.tsx");
+assert.ok(inboxes.includes("isSeedReceipt, \"Seed\"") && !inboxes.includes("data?.created"), "seed receipt decoded");
+assert.ok(si.includes("text-sending-identities-moved") && !si.includes("sending-identities\""+"]"), "Integrations points to the one inbox list and reads none of its own");
+assert.ok(inboxes.includes('isAdmin ? "/api/sdr/inbox-health" : INBOXES'), "managers never request the administrator inbox results");
 assert.ok(si.includes("canEdit={isAdminUser}") && si.includes("canToggleAutoRun"), "manager-visible write controls are gated");
 const tr = read("client/src/pages/dashboard/Training.tsx");
 assert.ok(!tr.includes('<Tabs defaultValue="docs"') && tr.includes('"/dashboard/training"'));
