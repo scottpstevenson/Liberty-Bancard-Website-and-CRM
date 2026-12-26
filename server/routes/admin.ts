@@ -37,6 +37,7 @@ import { registerContactLinkCoverageRoutes } from "./contact-link-coverage";
 import {registerImportLockDiagnosticRoutes} from "./import-lock-diagnostics";
 import {registerTestimonialRoutes} from "./testimonials";
 import {registerSerperNationwideRoutes} from "./serper-nationwide";
+import { registerIndustryLabelRoutes } from "./industry-labels";
 import { ownerEmailSql } from "../services/owner-email";
 
 export function registerAdminRoutes(app: Express) {
@@ -44,6 +45,7 @@ export function registerAdminRoutes(app: Express) {
   registerContactLinkCoverageRoutes(app);
   registerImportLockDiagnosticRoutes(app);
   registerSerperNationwideRoutes(app);
+  registerIndustryLabelRoutes(app);
 
   app.get("/api/admin/contact-business-matches/preview", isDashboardUser, requireRole("admin"), async (req, res) => {
     const parsed = z.object({

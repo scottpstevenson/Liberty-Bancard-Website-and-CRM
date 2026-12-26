@@ -42,6 +42,7 @@ targeted. None of the existing owned files (`sfp-*`, `crm-effective-vertical-pro
 ```
 
 - Website text waits for step 2, so `aiWebsiteEnabled` does nothing unless `aiHeldEnabled` is (or was) on.
+- `GET` / `PUT /api/admin/industry-labels` (admin): progress counts, and `{freeEnabled, reason}`. It cannot open a paid step.
 - Missing or malformed = closed. Only a literal `true` opens a switch. Each AI step also needs **both** limits above zero,
   `CRO03_PROVIDER_TRANSPORT_ENABLED=true`, the `openai` row in `provider_controls` enabled with its circuit closed, and the caller approval below.
 - `totalLimitUsd` is a lifetime total; `dailyLimitUsd` is any rolling 24 hours. The worst case is reserved before each request; an unclear failure stays

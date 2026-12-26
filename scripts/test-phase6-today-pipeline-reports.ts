@@ -69,7 +69,7 @@ ok(queue.includes("enabled: permitted.intake") && queue.includes("enabled: permi
 ok(queue.includes("response.status === 409") && queue.includes("not_configured"), "the calendar's not-configured answer is handled");
 ok(!/\?\? 0\b|\|\| 0\b/.test(queue), "the queue component never defaults a count to zero");
 ok(/<PriorityWorkspace [^\n]*attention=\{[^\n]*\n\s*<TodayWorkQueue role=\{user\?\.role\} embedded=/.test(read("client/src/pages/dashboard/Overview.tsx")) && read("client/src/pages/dashboard/Overview.tsx").includes("section-daily-briefing-disclosure"), "Today shows the queue and keeps the briefing behind a disclosure");
-ok(read("client/src/pages/dashboard/SalesRepHome.tsx").includes("<DayCounts") && read("client/src/pages/dashboard/SalesRepHome.tsx").includes("<WhatToDoNext />") && read("client/src/pages/dashboard/Overview.tsx").includes("<WhatToDoNext manager />"), "both homes open with the same list of what to do next");
+ok(read("client/src/pages/dashboard/SalesRepHome.tsx").includes("<DayCounts") && read("client/src/pages/dashboard/SalesRepHome.tsx").includes("<WhatToDoNext />") && !read("client/src/pages/dashboard/Overview.tsx").includes("<WhatToDoNext"), "the rep home opens with the list of what to do next; the admin home keeps its short priorities table");
 
 // ── CRM-21 Intake entrance ──────────────────────────────────────────────────────────────────────────────────────────
 const leadOps = read("client/src/pages/dashboard/LeadOpsCenter.tsx");

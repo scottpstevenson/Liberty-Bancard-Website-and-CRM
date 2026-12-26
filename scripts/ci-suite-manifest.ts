@@ -782,6 +782,13 @@ const RAW_SUITE_MANIFEST: SuiteManifestDefinition[] = [
     providerDenial: "made-up records on a disposable migrated database with every provider stubbed; provider network egress is denied and counted, and no send or enrollment path is reachable",
   },
   {
+    name: "Industry label admin routes",
+    script: "scripts/certification/test-industry-label-routes.ts",
+    isolateInfrastructure: true,
+    capability: "deterministic-integration",
+    providerDenial: "made-up records on a disposable migrated database; provider network egress is denied and counted, and no send or enrollment path is reachable",
+  },
+  {
     name: "Serper repeat and registry spend guards",
     script: "scripts/certification/test-serper-spend-guards.ts",
     isolateInfrastructure: true,
