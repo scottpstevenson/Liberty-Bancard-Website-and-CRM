@@ -366,7 +366,7 @@ try {
       const d = (await h.pool.query(`INSERT INTO deals (pipeline,stage,name,contact_id) VALUES ('onboarding','Underwriting',$1,$2) RETURNING id`, [`S5BR ${tag} panel-${label}`, c])).rows[0].id;
       if (complete) {
         await h.pool.query(`INSERT INTO merchant_applications (deal_id,contact_id,legal_business_name,business_address,business_city,business_state,business_zip,owner_first_name,owner_last_name,ein,owner_ssn,owner_dob,bank_routing_number,bank_account_number,status,preferred_program)
-          VALUES ($1,$2,$3,'1 Fixture Way','Miami','FL','33101','Fixie','Tester','enc','enc','enc','enc','enc','submitted',$4)`, [d, c, `S5BR ${tag} Panel${label}`, CERT_PROGRAM]);
+          VALUES ($1,$2,$3,'1 Fixture Way','Miami','FL','33101','Fixie','Tester','enc','enc','enc','enc','enc','approved',$4)`, [d, c, `S5BR ${tag} Panel${label}`, CERT_PROGRAM]);
       } else {
         await h.pool.query(`INSERT INTO merchant_applications (deal_id,contact_id,legal_business_name,status) VALUES ($1,$2,$3,'submitted')`, [d, c, `S5BR ${tag} Panel${label}`]);
       }
@@ -412,12 +412,12 @@ try {
     await b.evaluate(`document.querySelector('[data-testid="button-submit-to-processor"]').scrollIntoView({block:'center'})`);
     await new Promise(r => setTimeout(r, 400));
     await b.click('[data-testid="button-submit-to-processor"]');
-    await until(`/Queued/.test(document.querySelector('[data-testid="badge-boarding-status"]')?.textContent||'')`, "queued badge");
+    await until(`/Waiting to send/.test(document.querySelector('[data-testid="badge-boarding-status"]')?.textContent||'')`, "queued badge");
     const outbox = (await h.pool.query(`SELECT count(*)::int n FROM deal_boarding_outbox WHERE deal_id=$1`, [ready.d])).rows[0].n;
     assert.equal(outbox, 1, "exactly one durable outbox row from one click");
     assert.ok(!/Status: undefined/.test(await b.evaluate("document.body.innerText") as string) && !(await b.evaluate(`!!document.querySelector('[data-testid="text-processor-app-id"]')`)), "no fabricated application id or undefined status");
     await b.screenshot("boarding-panel-queued");
-    checks.push("BoardingPanel: ready deal submits through the real route; one outbox row; panel shows Queued (nothing sent)");
+    checks.push("BoardingPanel: ready deal submits through the real route; one outbox row; panel shows Waiting to send (nothing sent)");
   }
 
   // ── Public application wizard (anonymous) ─────────────────────────────────

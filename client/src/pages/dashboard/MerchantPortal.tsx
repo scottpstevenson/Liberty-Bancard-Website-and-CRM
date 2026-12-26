@@ -60,7 +60,7 @@ export default function MerchantPortal() {
       {open === "documents" && <DocumentsTab contactId={profile?.contactId} dealId={profile?.dealId} />}
       {open === "support" && <SupportTab contactId={profile?.contactId} subject={supportSubject} onSubjectUsed={() => setSupportSubject(null)} />}
       {open === "referrals" && <ReferralTab profile={profile} />}
-      {open === "chargebacks" && <MerchantChargebacks onMessageSupport={(subject) => { setSupportSubject(subject); setSection("support"); }} />}
+      {open === "chargebacks" && <MerchantChargebacks titled={!isMerchant} onMessageSupport={(subject) => { setSupportSubject(subject); setSection("support"); }} />}
     </div>
   );
   const title = !isMerchant ? "Merchant portal" : open === "home" ? (user?.firstName ? `Welcome, ${user.firstName}` : "Welcome") : ALL_SECTIONS.find((item) => item.key === open)!.label;
