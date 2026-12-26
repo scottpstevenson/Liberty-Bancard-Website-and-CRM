@@ -238,6 +238,16 @@ const auditFor = async (dealId: number) => (((await db.execute(sql`SELECT action
   await db.execute(sql`UPDATE deal_boarding_outbox SET status='processing', attempts=1, processor_name='payarc' WHERE id = ${k.outboxId}`);
   try { await worker.__test__.handleProcessorSubmit({ ...asRow(k, await outbox(k.outboxId), 1), processorName: "payarc" }); } catch { /* AlreadyTerminalError expected */ }
   check((await outbox(k.outboxId)).last_error === "ACTIVATION_SNAPSHOT_REQUIRED", "control: the owning claim still dead-letters without a snapshot");
+  check((await dealRow(k.dealId)).boarding_status === "dead_letter", "the deal shows it could not be sent, so it is listed as needing attention and can be sent again");
+  // A deal stopped this way before the fix still says queued. The worker marks it, and leaves a deal with a newer submission alone.
+  await db.execute(sql`UPDATE deals SET boarding_status='queued' WHERE id = ${k.dealId}`);
+  await worker.__test__.markStoppedDeals();
+  check((await dealRow(k.dealId)).boarding_status === "dead_letter", "a deal stopped earlier is marked too");
+  await db.execute(sql`UPDATE deals SET boarding_status='queued' WHERE id = ${k.dealId}`);
+  await db.execute(sql`UPDATE deal_boarding_outbox SET status='pending' WHERE id = ${k.outboxId}`);
+  await worker.__test__.markStoppedDeals();
+  check((await dealRow(k.dealId)).boarding_status === "queued", "a waiting submission is not marked");
+  await db.execute(sql`UPDATE deal_boarding_outbox SET status='dead_letter' WHERE id = ${k.outboxId}`);
   worker.__test__.setProcessorOverride(null);
 }
 

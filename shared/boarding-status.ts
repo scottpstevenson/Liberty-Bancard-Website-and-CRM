@@ -36,9 +36,13 @@ export function boardingAttention(status: string, code?: string | null): { reaso
     reason: "The processor may or may not have received this application.",
     next: "Ask the processor if it arrived. Do not send it again before they answer.",
   };
+  if (status === "error") return {
+    reason: "The last step with the processor failed.",
+    next: "Refresh the status on the deal. If it fails again, ask the processor before you send anything.",
+  };
   const known = Object.keys(REASONS).find((key) => code?.includes(key));
   return {
-    reason: known ? REASONS[known] : status === "error" ? "The last step with the processor failed." : "The processor refused it or could not be reached.",
+    reason: known ? REASONS[known] : "The processor refused it or could not be reached.",
     next: "Open the deal, check what is missing, then send it again.",
   };
 }
