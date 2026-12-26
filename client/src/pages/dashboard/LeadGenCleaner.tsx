@@ -1,4 +1,5 @@
 import { LEAD_STEP_OPTIONS, leadNextStep, NOT_REVIEWED } from "@/lib/lead-next-step";
+import { Link } from "wouter";
 import { useCallback, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { ArrowRightLeft, Building2, CheckCircle2, Globe, Loader2, Mail, Phone, Sparkles, Upload, User } from "lucide-react";
@@ -223,6 +224,7 @@ export default function LeadGenCleaner({ embedded = false }: { embedded?: boolea
       onDrop={(e) => { e.preventDefault(); setDragOver(false); handleFileUpload(e.dataTransfer.files); }}>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div>
+          {!embedded && <Link href="/dashboard/lead-ops?tab=imports" className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline underline-offset-4" data-testid="link-back-imports">Back to Imports</Link>}
           <PageTitle className="text-2xl font-semibold" data-testid="text-page-title">Lead list cleaner</PageTitle>
           <ReadAge testId="registry-age" asOf={stats?.asOf} failed={statsRead.isError || stats?.status === "stale"}
             refreshing={list.isFetching || statsRead.isFetching} onRefresh={refreshLists} />

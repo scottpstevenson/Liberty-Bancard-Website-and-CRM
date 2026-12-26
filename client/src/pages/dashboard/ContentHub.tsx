@@ -1,7 +1,8 @@
 import { useLocation, useSearch } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 import { hubTabs, hubTabState, typedTabUrl } from "@/lib/crm-destination-state";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { PageTabsRow } from "@/components/crm/PageTabs";
 import { ResourcesNav } from "@/components/dashboard/ResourcesNav";
 import ContentEditor from "./ContentEditor";
 import BlogGenerator from "./BlogGenerator";
@@ -26,12 +27,12 @@ export default function ContentHub() {
       <p role="status" className="rounded-md border bg-muted/40 px-3 py-2 text-sm" data-testid="hub-selection-issue">{selector.issues[0].reason}</p>
     )}
     <Tabs value={tab} onValueChange={goTab} className="space-y-4">
-      <TabsList>
-        <TabsTrigger value="content" data-testid="tab-content-engine">Content engine</TabsTrigger>
-        {isAdmin && <TabsTrigger value="blog" data-testid="tab-content-blog">Blog generator</TabsTrigger>}
-        <TabsTrigger value="linkedin" data-testid="tab-content-linkedin">LinkedIn</TabsTrigger>
-        <TabsTrigger value="blaze" data-testid="tab-content-blaze">Blaze.ai</TabsTrigger>
-      </TabsList>
+      <PageTabsRow label="Content section" value={tab} onChange={goTab} tabs={[
+        { value: "content", label: "Content engine", testId: "tab-content-engine" },
+        ...(isAdmin ? [{ value: "blog", label: "Blog generator", testId: "tab-content-blog" }] : []),
+        { value: "linkedin", label: "LinkedIn", testId: "tab-content-linkedin" },
+        { value: "blaze", label: "Blaze.ai", testId: "tab-content-blaze" },
+      ]} />
       <TabsContent value="content"><ContentEditor /></TabsContent>
       {isAdmin && <TabsContent value="blog"><BlogGenerator /></TabsContent>}
       <TabsContent value="linkedin"><SocialComposer /></TabsContent>

@@ -3,7 +3,7 @@ import {formatBusinessDateTime,plural} from '@shared/crm-format';
 import {decodeWorkerRuntime,workerObservationLabel,type WorkerRuntime} from "@shared/worker-runtime-state";
 import {useCrmQuery} from '@/hooks/use-crm-query';
 import {plainLabel} from '@/lib/plain-label';
-const SENDING:Record<string,string>={paused:'Sending is paused.',activating:'Sending is being turned on.',unpaused:'Sending is not paused.'};
+const SENDING:Record<string,string>={paused:'Outreach is paused.',activating:'Outreach is being turned on.',unpaused:'Outreach is on.'};
 const JOB_STATE:Record<string,string>={'Not selected':'off','Selected, not ready':'on, not started','Queue unavailable':'on, could not be checked','Queue paused':'paused','Heartbeat stale':'on, but has gone quiet','Worker active; event/cron driven':'on',Observed:'on','Awaiting heartbeat':'on, not seen yet'};
 export function WorkerRuntimeSummary(){
  const [expanded,setExpanded]=useState(false);

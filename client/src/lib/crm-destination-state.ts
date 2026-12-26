@@ -240,7 +240,7 @@ export const hubTabs = {
   content: ["content", "blog", "linkedin", "blaze"],
   playbooks: ["marketing", "growth"],
   sdr: ["sdr", "chatbot"],
-  deliverability: ["email-health", "inbox-health"],
+  deliverability: ["status", "inbox-health", "email-health", "limits"],
 } as const;
 export function hubTabState<T extends string>(search: string, allowed: readonly T[], permitted: readonly T[]): Selection<T> {
   return selectValue(new URLSearchParams(search), "tab", allowed, permitted[0], permitted);
@@ -371,9 +371,9 @@ export function financialUrl(search: string, hash = "", child?: typeof financial
 }
 export function systemState(search: string, isAdmin: boolean) {
   const params = new URLSearchParams(search);
-  const allowed = ["monitor", "readiness", "seo", "incidents"] as const;
-  const tab = selectValue(params, "tab", allowed, "readiness",
-    isAdmin ? allowed : ["readiness", "seo"]);
+  const allowed = ["status", "monitor", "readiness", "seo", "incidents"] as const;
+  const tab = selectValue(params, "tab", allowed, "status",
+    isAdmin ? allowed : ["status", "readiness", "seo"]);
   const view = selectValue(params, "view", operatorViews, "command-center");
   return { tab: tab.value, view: view.value, issues: [...tab.issues, ...view.issues] };
 }

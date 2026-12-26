@@ -209,14 +209,14 @@ try {
       assert.ok(!browser.requests.some(r=>r.url.startsWith("/api/forecasting/summary")),"agent has no Financial child fetch");
     }else{
       await browser.waitFor(/Forecast/);
-      assert.equal(await browser.evaluate("document.querySelector('[data-testid=tab-financial-forecasting]').getAttribute('data-state')"),"active");
+      assert.equal(await browser.evaluate("document.querySelector('nav[aria-label=\"Finance views\"] a[aria-current=page]')?.textContent"),"Forecast");
       assert.ok(browser.requests.some(r=>r.url==="/api/forecasting/summary"));
-      await browser.click('[data-testid="tab-financial-terminal-roi"]');
+      await browser.click('nav[aria-label="Finance views"] a[href*="terminal-roi"]');
       await browser.waitFor(/Terminal ROI/);
       assert.equal(await browser.evaluate("new URLSearchParams(location.search).get('financialTab')"),"terminal-roi");
       await browser.call("Runtime.evaluate",{expression:"history.back()"});
       await wait();
-      assert.equal(await browser.evaluate("document.querySelector('[data-testid=tab-financial-forecasting]').getAttribute('data-state')"),"active");
+      assert.equal(await browser.evaluate("document.querySelector('nav[aria-label=\"Finance views\"] a[aria-current=page]')?.textContent"),"Forecast");
       receipt(role,"Financial-mounted-alias-click-back",{realSelectedChild:true,request:true});
     }
     if(role!=="agent"){
@@ -225,9 +225,9 @@ try {
       if(role==="manager"){
         await browser.waitFor(/Only an admin can open that page/);
         assert.equal(await browser.evaluate("document.querySelector('[data-testid=tab-system-monitor]')"),null);
-        assert.equal(await browser.evaluate("document.querySelector('[data-testid=tab-system-readiness]').getAttribute('data-state')"),"active");
+        assert.equal(await browser.evaluate("document.querySelector('[data-testid=tab-system-status]').getAttribute('data-state')"),"active");
         assert.equal(await browser.evaluate("document.querySelector('[data-testid=panel-worker-heartbeats]')"),null);
-        // Readiness can request the shared admin/manager heartbeat summary.
+        // System status can request the shared admin/manager heartbeat summary.
         assert.ok(!browser.requests.slice(before).some(r=>/operator/.test(r.url)),"manager fallback does not invoke the Operator monitor");
       }else{
         for(let attempt=0;attempt<100&&!await browser.evaluate("!!document.querySelector('[data-testid=panel-worker-heartbeats]')");attempt++)await wait();

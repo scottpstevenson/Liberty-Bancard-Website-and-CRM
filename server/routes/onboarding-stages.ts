@@ -12,6 +12,7 @@ import { serverError } from "../utils/server-error";
 import { createAndSendNpsSurvey } from "../services/nps-email";
 import { checkGoLiveReadiness } from "../services/go-live-gate";
 import { authorizeDealAccess } from "../services/crm-object-access";
+import { merchantProgressByDeal } from "../services/merchant-progress";
 
 // Re-export so existing consumers (deals.ts, Onboarding.tsx API) still work
 export { checkGoLiveReadiness } from "../services/go-live-gate";
@@ -23,8 +24,9 @@ export function registerOnboardingStagesRoutes(app: Express) {
       const deal = await authorizeDealAccess(req, res, Number(req.params.id));
       if (!deal) return;
       if (deal.pipeline !== "onboarding") return res.status(404).json({ message: "Onboarding record unavailable" });
-      const [stages, activity] = await Promise.all([
+      const [stages, progress, activity] = await Promise.all([
         storage.getMerchantOnboardingStages(deal.id),
+        merchantProgressByDeal([deal.id]),
         deal.mid && deal.recordClass === "production" ? db.select({ date: midDailyStats.date })
           .from(midDailyStats)
           .where(and(eq(midDailyStats.dealId, deal.id), eq(midDailyStats.mid, deal.mid), gt(midDailyStats.txCount, 0)))
@@ -36,6 +38,7 @@ export function registerOnboardingStagesRoutes(app: Express) {
       };
       res.setHeader("Cache-Control", "no-store");
       res.json({
+        progress: progress.get(deal.id) ?? null,
         approval: stage("approved"),
         equipment: stage("equipment_terminal"),
         firstBatch: stage("first_batch_processed"),

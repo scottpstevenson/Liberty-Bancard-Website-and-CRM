@@ -1,3 +1,4 @@
+import { SystemVerdictLine } from "@/components/operator/SystemStatus";
 import { useQuery } from "@tanstack/react-query";
 import { Helmet } from "react-helmet-async";
 import { RefreshCw } from "lucide-react";
@@ -85,11 +86,12 @@ export default function InformationFlowPage() {
       <Helmet><title>Information flow | Liberty Bancard</title><meta name="robots" content="noindex" /></Helmet>
       <CrmPageHeader title="Information flow" description="Follow a lead from the first form to the reply, and see where it stops."
         secondaryActions={<Button variant="outline" onClick={() => void refetch()} disabled={isFetching} data-testid="button-refresh-flow"><RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`} aria-hidden="true" />Refresh</Button>} />
+      <SystemVerdictLine />
       {isLoading ? <CrmDataState state="loading" message="Loading the information flow…" />
         : !data ? <CrmDataState state="unavailable" message="The information flow did not load. Nothing was changed." onRetry={() => void refetch()} />
         : <>
           {isError && <p className="text-sm text-destructive" role="alert">The last refresh failed, so these figures may be out of date. Use Refresh to try again.</p>}
-          <StatusSummary items={statusItems(data)} testId="summary-information-flow" label="Connections and sending" />
+          <StatusSummary items={statusItems(data)} testId="summary-information-flow" label="Connections and sending" headline="Along the way" />
           <section className="rounded-lg border bg-card" aria-labelledby="flow-steps">
             <h3 id="flow-steps" className="px-4 py-3 text-base font-semibold">The path a lead takes</h3>
             <ol className="divide-y border-t">{data.stages.map((stage, index) => {

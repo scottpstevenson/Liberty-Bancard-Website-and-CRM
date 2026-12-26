@@ -1,3 +1,4 @@
+import { merchantProgressByDeal } from "../services/merchant-progress";
 import type { Express } from "express";
 import { isAuthenticated, isDashboardUser, requireRole } from "../replit_integrations/auth";
 import { isInternalViewer } from "../utils/internal-viewer";
@@ -1109,6 +1110,7 @@ Return JSON with:
         .filter((id): id is number => id != null);
       const contactRows = await storage.getContactsByIds(dealContactIds);
       const contactMap = new Map(contactRows.map(c => [c.id, c]));
+      const progressByDeal = await merchantProgressByDeal(onboardingDeals.map(d => d.id));
 
       const stageOrder = [
         "Contract Sent", "Application Started", "Underwriting Submitted",
@@ -1160,6 +1162,8 @@ Return JSON with:
             ? (contact.companyName || `${contact.firstName} ${contact.lastName}`.trim() || null)
             : null,
           stage: deal.stage,
+          // The shared four steps. `progress` is the older percent of eight milestones.
+          merchantProgress: progressByDeal.get(deal.id) ?? null,
           progress,
           milestones,
           pendingTasks: pendingTasks.length,

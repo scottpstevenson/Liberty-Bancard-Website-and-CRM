@@ -1,4 +1,6 @@
 import { useState, type ReactNode } from "react";
+import { SystemStatusRows, SystemVerdictLine, useSystemStatus } from "@/components/operator/SystemStatus";
+import { processorState, type ProcessorHealthState } from "@shared/processor-state";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { Loader2, Plus } from "lucide-react";
@@ -8,6 +10,7 @@ import { decodeJsonResponse, isRecord } from "@/lib/decode-json-response";
 import { formatRelativeTime } from "@/lib/format-relative-time";
 import { isReferenceOnly, workflowDescription, workflowName } from "@/lib/ghl-workflow-words";
 import { integrationsViews } from "@/lib/crm-destination-state";
+import { SENDING_INBOXES } from "@/components/sending/outreach-checks";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { useDeveloperTools } from "@/hooks/use-developer-tools";
@@ -18,11 +21,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { PageTabsRow } from "@/components/crm/PageTabs";
 import { CrmDataState, CrmPageHeader } from "@/components/crm/CrmPresentation";
 import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
-import { RecordEditDrawer } from "@/components/crm/RecordEditDrawer";
-import { ViewSelect } from "@/components/crm/ViewSelect";
 import { IntegrationCardEvidence } from "@/components/crm/IntegrationCardEvidence";
 import { ProcessorCardMetadata } from "@/components/crm/ProcessorCardMetadata";
 import { CommunicationSyncHealth } from "@/components/communications/CommunicationSyncHealth";
@@ -40,26 +42,8 @@ interface WorkflowEnvEntry {
   isSet: boolean;
 }
 
-interface SendingIdentity {
-  id: number;
-  label: string;
-  domain: string;
-  emailAddress: string;
-  mailboxType: string | null;
-  isActive: boolean | null;
-  warmupStatus: string | null;
-  dailyLimit: number | null;
-  healthScore: number | null;
-  verticalAssignment: string | null;
-  sentToday: number | null;
-}
-
-const isSeedReceipt = (v: unknown): v is { created: boolean; message?: string } =>
-  isRecord(v) && typeof v.created === "boolean" && (v.message === undefined || typeof v.message === "string");
-
 /** Admin-only writes: the workflow-ID, sending-identity, seed and auto-run endpoints reject managers. */
 const ADMIN_ONLY_REASON = "Only administrators can change this. Managers can view it.";
-const MAIN_SENDER = "Scott@mail.libertybancard.com";
 const linkClass = "font-medium text-primary underline underline-offset-4";
 
 function Section({ title, description, action, children }: { title: string; description: ReactNode; action?: ReactNode; children: ReactNode }) {
@@ -147,124 +131,11 @@ function GhlWorkflowEnvTab() {
 
 // ── Sender addresses ──
 
-const MAILBOX_TYPES = [["google_workspace", "Google Workspace"], ["microsoft_365", "Microsoft 365"], ["smtp", "Other mail server (SMTP)"], ["other", "Something else"]] as const;
-const WARMUP: Record<string, string> = { warm: "Ready", warming: "Warming up", paused: "Paused" };
-const NEW_SENDER = { label: "", emailAddress: "", domain: "", mailboxType: "google_workspace", dailyLimit: "30", warmupStatus: "warming", vertical: "" };
-type SenderForm = typeof NEW_SENDER;
-/** One problem per field, so the message sits beside the box that needs fixing. */
-function senderProblems(form: SenderForm): Partial<Record<keyof SenderForm, string>> {
-  const limit = Number(form.dailyLimit);
-  return {
-    ...(!form.label.trim() && { label: "Enter a name for this sender." }),
-    ...(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.emailAddress.trim()) && { emailAddress: "Enter a full email address, such as name@example.com." }),
-    ...(!/^[^\s@]+\.[^\s@]+$/.test(form.domain.trim()) && { domain: "Enter the part after the @, such as example.com." }),
-    ...(!(Number.isInteger(limit) && limit >= 20 && limit <= 35) && { dailyLimit: "Enter a whole number from 20 to 35." }),
-  };
-}
-
-function AddIdentityDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { toast } = useToast();
-  const [form, setForm] = useState<SenderForm>(NEW_SENDER);
-  const [checked, setChecked] = useState(false);
-  const problems = senderProblems(form);
-  const done = () => { setForm(NEW_SENDER); setChecked(false); create.reset(); onClose(); };
-  const create = useMutation({
-    mutationFn: async () => {
-      await apiRequest("POST", "/api/sdr/sending-identities", {
-        label: form.label.trim(), emailAddress: form.emailAddress.trim(), domain: form.domain.trim(), mailboxType: form.mailboxType, isActive: true,
-        warmupStatus: form.warmupStatus, // the server records when warming up started
-        dailyLimit: Number(form.dailyLimit), verticalAssignment: form.vertical.trim() || null,
-      });
-    },
-    onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ["/api/sdr/sending-identities"] }); toast({ title: "Sender added", description: "Nothing was sent." }); done(); },
-  });
-  const set = (key: keyof SenderForm, value: string) => setForm((now) => ({ ...now, [key]: value }));
-  const field = (key: keyof SenderForm, label: string, testId: string, help?: string, props: Record<string, unknown> = {}) => {
-    const id = `sender-${key}`, problem = checked ? problems[key] : undefined;
-    return <div className="space-y-1.5"><Label htmlFor={id}>{label}</Label>
-      <Input id={id} value={form[key]} onChange={(event) => set(key, event.target.value)} aria-invalid={!!problem} aria-describedby={problem || help ? `${id}-note` : undefined} data-testid={testId} {...props} />
-      {(problem || help) && <p id={`${id}-note`} className={`text-sm ${problem ? "text-destructive" : "text-muted-foreground"}`} role={problem ? "alert" : undefined}>{problem ?? help}</p>}
-    </div>;
-  };
-  const select = (key: keyof SenderForm, label: string, testId: string, options: readonly (readonly [string, string])[]) => <div className="space-y-1.5"><Label htmlFor={`sender-${key}`}>{label}</Label>
-    <select id={`sender-${key}`} value={form[key]} onChange={(event) => set(key, event.target.value)} data-testid={testId} className="block min-h-11 w-full rounded-md border bg-background px-3 text-base text-foreground md:text-sm">{options.map(([value, text]) => <option key={value} value={value}>{text}</option>)}</select></div>;
-  return <RecordEditDrawer open={open} onOpenChange={(next) => { if (!next) done(); }} title="Add a sender" description="Adding an address does not start any sending." testId="dialog-add-identity"
-    dirty={JSON.stringify(form) !== JSON.stringify(NEW_SENDER)} saving={create.isPending} submitLabel="Add sender" submitTestId="button-submit-add-identity"
-    onSubmit={() => { setChecked(true); if (Object.keys(problems).length) { document.getElementById(`sender-${Object.keys(problems)[0]}`)?.focus(); return; } create.mutate(); }}>
-    {field("label", "Name", "input-identity-label", "Only staff see this.")}
-    {field("emailAddress", "Email address", "input-identity-email", undefined, { type: "email", autoComplete: "off", onBlur: () => { const domain = form.emailAddress.split("@")[1]?.trim(); if (!form.domain && domain) set("domain", domain); } })}
-    {field("domain", "Domain", "input-identity-domain", "The part after the @. Filled in for you.")}
-    {select("mailboxType", "Mailbox type", "select-identity-mailbox-type", MAILBOX_TYPES)}
-    {field("dailyLimit", "Most emails a day", "input-identity-daily-limit", "20 to 35. The limits for each sender and the whole account still apply.", { type: "number", inputMode: "numeric", min: 20, max: 35 })}
-    {select("warmupStatus", "Is it ready to send?", "select-identity-warmup-status", [["warming", "Warming up"], ["warm", "Ready"], ["paused", "Paused"]])}
-    {field("vertical", "Business type (optional)", "input-identity-vertical", "Leave empty to use it for every business type.")}
-    {create.error && <p role="alert" className="text-sm text-destructive">{humanErrorMessage(create.error, "The sender was not added. Try again.")}</p>}
-  </RecordEditDrawer>;
-}
-
 function SendingIdentitiesTab() {
-  const { user } = useAuth();
-  // The sending-identity endpoints are administrator-only. Managers get a read-only
-  // explanation and no request is made.
-  if (user?.role !== "admin") {
-    return <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground" role="status" data-testid="text-sending-identities-readonly">Administrators manage the addresses outreach is sent from. Ask one if you need to see or change them.</p>;
-  }
-  return <SendingIdentitiesAdminTab />;
-}
-
-function SendingIdentitiesAdminTab() {
-  const { toast } = useToast();
-  const [adding, setAdding] = useState(false);
-  const [removing, setRemoving] = useState<SendingIdentity | null>(null);
-  const { data: identities, isError, refetch } = useQuery<SendingIdentity[]>({ queryKey: ["/api/sdr/sending-identities"] });
-  const seed = useMutation({
-    mutationFn: async () => {
-      const res = await apiRequest("POST", "/api/admin/seed-scott-identity", {});
-      return decodeJsonResponse(res, isSeedReceipt, "Seed");
-    },
-    onSuccess: (data) => {
-      void queryClient.invalidateQueries({ queryKey: ["/api/sdr/sending-identities"] });
-      toast({ title: data.created ? "Main sender added" : "The main sender is already here", description: "Nothing was sent." });
-    },
-    onError: (error) => toast({ title: "The main sender was not added", description: humanErrorMessage(error), variant: "destructive" }),
-  });
-  const remove = useMutation({
-    mutationFn: async (id: number) => { await apiRequest("DELETE", `/api/sdr/sending-identities/${id}`); },
-    onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ["/api/sdr/sending-identities"] }); toast({ title: "Sender removed" }); setRemoving(null); },
-  });
-  const hasMain = identities?.some((identity) => identity.emailAddress === MAIN_SENDER);
-  return <Section title="Addresses outreach is sent from" description="The CRM picks the healthiest ready address for each message. Adding one does not start sending."
-    action={<Button onClick={() => setAdding(true)} data-testid="button-add-identity"><Plus className="h-4 w-4" aria-hidden="true" />Add sender</Button>}>
-    {isError && !identities ? <CrmDataState state="unavailable" message="The senders did not load." onRetry={() => void refetch()} />
-      : !identities ? <CrmDataState state="loading" message="Loading senders…" />
-      : <>
-        {!identities.length ? <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">No senders yet. Outreach cannot send until there is one.</p>
-          : <ul className="divide-y rounded-lg border bg-card">{identities.map((identity) => <li key={identity.id} className="grid items-center gap-x-4 gap-y-2 px-4 py-3 text-sm md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]" data-testid={`row-identity-${identity.id}`}>
-            <div className="min-w-0"><p className="font-medium">{identity.label}{identity.emailAddress === MAIN_SENDER && <span className="font-normal text-muted-foreground" data-testid="banner-scott-exists"> (main sender)</span>}</p><p className="break-all text-muted-foreground">{identity.emailAddress}</p></div>
-            <div><p>{identity.isActive === false ? "Turned off" : WARMUP[identity.warmupStatus ?? ""] ?? "Readiness not recorded"}, {identity.sentToday ?? "—"} of {identity.dailyLimit ?? "—"} sent today</p>
-              <p className="text-muted-foreground">Health {identity.healthScore == null ? "not recorded" : <span className={identity.healthScore < 60 ? "font-medium text-destructive" : undefined}>{identity.healthScore.toFixed(0)} out of 100</span>}. {identity.verticalAssignment ? `Used for ${identity.verticalAssignment}.` : "Used for every business type."}</p></div>
-            <Button variant="outline" className="justify-self-start text-destructive" aria-label={`Remove ${identity.label}`} onClick={() => { remove.reset(); setRemoving(identity); }} data-testid={`button-delete-identity-${identity.id}`}>Remove</Button>
-          </li>)}</ul>}
-        {!hasMain && <p className="text-sm text-muted-foreground">The usual main sender, {MAIN_SENDER}, is not in the list. <Button variant="outline" className="ml-1" disabled={seed.isPending} onClick={() => seed.mutate()} data-testid="button-seed-scott">{seed.isPending ? "Adding…" : "Add main sender"}</Button></p>}
-      </>}
-    <TechnicalSection testId="technical-senders"><IntegrationCardEvidence kind="sending" /></TechnicalSection>
-    <AddIdentityDrawer open={adding} onClose={() => setAdding(false)} />
-    <ConfirmDialog open={!!removing} title={`Remove ${removing?.emailAddress ?? "this sender"}?`} description="Outreach can no longer be sent from this address. Messages already sent stay in the record. To use it again you would add it back." confirmLabel="Remove sender" destructive
-      busy={remove.isPending} problem={remove.error ? humanErrorMessage(remove.error, "The sender was not removed. Try again.") : undefined} onClose={() => setRemoving(null)} onConfirm={() => removing && remove.mutate(removing.id)} testId="dialog-remove-sender" />
-  </Section>;
+  return <p className="rounded-lg border bg-card p-4 text-sm" data-testid="text-sending-identities-moved">The inboxes outreach is sent from are now in one place, with their daily limits. <Link href={SENDING_INBOXES} className={linkClass}>Open the inboxes under Sending</Link>.</p>;
 }
 
 // ── Card processors ──
-
-type ProcessorHealthState =
-  | "disabled"
-  | "missing_contract"
-  | "missing_credentials"
-  | "configured_unverified"
-  | "sandbox_verified"
-  | "production_authorized"
-  | "expired_or_drifted"
-  | "held";
 
 interface AdapterStatus {
   id?:string;metadata?:ProcessorMetadata;
@@ -281,21 +152,6 @@ interface AdapterStatus {
   errorRate: number;
 }
 
-const PROCESSOR_STATE: Record<ProcessorHealthState, { status: string; next: string; tone: StatusItem["tone"] }> = {
-  disabled: { status: "Turned off", next: "Applications are not sent to it.", tone: "off" },
-  missing_contract: { status: "Agreement not recorded", next: "An administrator records what this processor allows before it can be used.", tone: "off" },
-  missing_credentials: { status: "Not connected", next: "Its sign-in details have not been added. Applications stay in the CRM.", tone: "off" },
-  configured_unverified: { status: "Set up, not tested", next: "Use Test connections to check it.", tone: "off" },
-  sandbox_verified: { status: "Working in test mode", next: "No real application is sent.", tone: "ok" },
-  production_authorized: { status: "Connected", next: "Approved for real applications.", tone: "ok" },
-  expired_or_drifted: { status: "Needs attention", next: "Its access has expired or its settings changed. Ask your processor contact to renew it.", tone: "attention" },
-  held: { status: "On hold", next: "Someone paused it. Applications wait.", tone: "attention" },
-};
-/** The server keeps connection mode apart from its check result: a processor verified on its live address is connected, not in test mode. */
-function processorState(adapter: AdapterStatus) {
-  if (adapter.connectionEnvironment === "production" && adapter.healthState === "sandbox_verified") return { status: "Connected", next: "Verified on the processor's live address.", tone: "ok" as const };
-  return PROCESSOR_STATE[adapter.healthState ?? (adapter.configured ? "configured_unverified" : "missing_credentials")] ?? PROCESSOR_STATE.configured_unverified;
-}
 const processorName = (adapter: AdapterStatus) => adapter.id === "mock" ? "Practice processor" : adapter.name;
 
 function ProcessorAdaptersTab() {
@@ -413,28 +269,12 @@ const VIEW_LABELS: Record<typeof integrationsViews[number], { label: string; tes
   zerobounce: { label: "Email checking", testId: "tab-zerobounce" },
 };
 
-/** Every outside service in one place, from the same reads the tabs use. A service that is not set up is off, not broken. */
+/** The same rows as System status, so the two pages cannot disagree. */
 function ServicesSummary() {
-  const { user } = useAuth();
-  const isAdmin = user?.role === "admin";
-  const ghl = useQuery<{ status: string }>({ queryKey: ["/api/admin/ghl-health"], retry: false, staleTime: 25_000 });
-  const processors = useQuery<{ adapters: AdapterStatus[] }>({ queryKey: ["/api/admin/processor-adapters"] });
-  const linkedin = useQuery<{ configured: boolean; enabled?: boolean }>({ queryKey: ["/api/proxycurl/status"] });
-  const zerobounce = useQuery<ZeroBounceSafety>({ queryKey: ["/api/admin/settings/zerobounce-safety"] });
-  const senders = useQuery<SendingIdentity[]>({ queryKey: ["/api/sdr/sending-identities"], enabled: isAdmin });
-  const reads = [ghl, processors, linkedin, zerobounce, ...(isAdmin ? [senders] : [])];
-  if (reads.some((read) => read.isLoading)) return <div role="status" className="rounded-lg border bg-card px-4 py-6 text-sm text-muted-foreground">Checking each service…</div>;
-  const unread = { tone: "unknown", status: "Could not be checked", text: "Refresh the page to try again." } as const;
-  const real = processors.data?.adapters.filter((adapter) => adapter.id !== "mock") ?? [];
-  const items: StatusItem[] = [
-    { id: "ghl", label: "GoHighLevel", href: isAdmin ? "/dashboard/ghl-integration?tab=settings" : undefined, linkLabel: "Open GoHighLevel settings",
-      ...(!ghl.data ? unread : ghl.data.status === "ok" ? { tone: "ok", status: "Connected" } as const : ghl.data.status === "unconfigured" ? { tone: "off", status: "Not connected" } as const : { tone: "attention", status: ghl.data.status === "expired" ? "Access has expired" : "Not answering" } as const), text: ghl.data ? "Delivers email and texts, and brings replies back." : unread.text },
-    ...(!processors.data ? [{ id: "processors", label: "Card processors", ...unread }] : real.map((adapter): StatusItem => { const state = processorState(adapter); return { id: adapter.name, label: adapter.name, tone: state.tone, status: state.status, text: state.next }; })),
-    ...(isAdmin ? [{ id: "senders", label: "Email senders", ...(!senders.data ? unread : senders.data.length ? { tone: "ok", status: plural(senders.data.length, "address", "addresses") } as const : { tone: "off", status: "None added", text: "Outreach cannot send until there is one." } as const) }] : []),
-    { id: "zerobounce", label: "Email checking", ...(!zerobounce.data ? unread : !zerobounce.data.enabled ? { tone: "off", status: "Off", text: "New addresses are not checked with ZeroBounce." } as const : zerobounce.data.circuitState !== "closed" ? { tone: "attention", status: "Stopped after repeated errors", text: "Check your ZeroBounce account." } as const : { tone: "ok", status: "On" } as const) },
-    { id: "linkedin", label: "LinkedIn lookup", ...(!linkedin.data ? unread : !linkedin.data.configured ? { tone: "off", status: "Not set up" } as const : linkedin.data.enabled === false ? { tone: "off", status: "Turned off" } as const : { tone: "ok", status: "Set up" } as const) },
-  ];
-  return <StatusSummary items={items} testId="summary-integrations" label="Connected services" />;
+  const status = useSystemStatus();
+  if (status.isLoading) return <div role="status" className="rounded-lg border bg-card px-4 py-6 text-sm text-muted-foreground">Checking each service…</div>;
+  if (!status.data) return <CrmDataState state="unavailable" message="The services could not be checked." onRetry={() => void status.refetch()} />;
+  return <SystemStatusRows rows={status.data.rows.filter((row) => row.group === "services")} title="Connected services" testId="summary-integrations" />;
 }
 
 export default function SettingsIntegrations() {
@@ -447,13 +287,11 @@ export default function SettingsIntegrations() {
   return (
     <div className="space-y-4" data-testid="page-settings-integrations">
       <CrmPageHeader title="Integrations" description="The outside services this CRM works with, and whether each one is connected." />
+      <SystemVerdictLine />
       <ServicesSummary />
       {view.issues.length > 0 && <p role="status" className="text-sm text-muted-foreground" data-testid="text-integrations-selection-issue">That link did not match a service here, so you see the first one.</p>}
       <Tabs value={view.value} onValueChange={choose} data-testid="tabs-integrations">
-        <ViewSelect label="Choose a service" value={view.value} onChange={choose} options={integrationsViews.map((value) => ({ value, label: VIEW_LABELS[value].label }))} testId="select-integrations-view" />
-        <div className="hidden md:block"><TabsList aria-label="Services">
-          {integrationsViews.map((value) => <TabsTrigger key={value} value={value} className="min-h-11" data-testid={VIEW_LABELS[value].testId}>{VIEW_LABELS[value].label}</TabsTrigger>)}
-        </TabsList></div>
+        <PageTabsRow label="Choose a service" selectTestId="select-integrations-view" value={view.value} onChange={choose} tabs={integrationsViews.map((value) => ({ value, ...VIEW_LABELS[value] }))} />
         <TabsContent value="ghl-workflows" className="pt-2"><GhlWorkflowEnvTab /></TabsContent>
         <TabsContent value="sending-identities" className="pt-2"><SendingIdentitiesTab /></TabsContent>
         <TabsContent value="processor-adapters" className="pt-2"><ProcessorAdaptersTab /></TabsContent>

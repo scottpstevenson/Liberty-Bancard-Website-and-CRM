@@ -47,13 +47,13 @@ assert.equal(initialsOf("(Test) Rep"), "TR");
 const root = createRoot(document.getElementById("root")!), $ = (s: string) => document.querySelector<HTMLElement>(s), all = (s: string) => [...document.querySelectorAll<HTMLElement>(s)];
 let picked = "";
 try {
-  await act(async () => root.render(<>
-    <Progress label="Goal" value={140} data-testid="over" /><Progress label="Goal" value={Number.NaN} data-testid="nan" />
-    <ToastProvider><Toast open><ToastClose /></Toast><ToastViewport /></ToastProvider>
-    <FilterButtons label="Status" value="open" onChange={v => { picked = v; }} options={[{ value: "open", label: "Open", count: 2 }, { value: "all", label: "All", testId: "all" }]} />
-    <PageTabs label="Sections" value="b" onChange={v => { picked = v; }} tabs={[{ value: "a", label: "A" }, { value: "b", label: "B" }]}><p id="panel">B content</p></PageTabs>
-    <MerchantProgress progress={merchantProgress({ dealStage: "Approved" })} /><MerchantProgress compact testId="compact" progress={merchantProgress({ applicationStatus: "declined" })} />
-  </>));
+  const h = React.createElement as (type: any, props?: any, ...children: any[]) => React.ReactElement;
+  await act(async () => root.render(h(React.Fragment, null,
+    h(Progress, { label: "Goal", value: 140, "data-testid": "over" }), h(Progress, { label: "Goal", value: Number.NaN, "data-testid": "nan" }),
+    h(ToastProvider, null, h(Toast, { open: true }, h(ToastClose)), h(ToastViewport)),
+    h(FilterButtons, { label: "Status", value: "open", onChange: (v: string) => { picked = v; }, options: [{ value: "open", label: "Open", count: 2 }, { value: "all", label: "All", testId: "all" }] }),
+    h(PageTabs, { label: "Sections", value: "b", onChange: (v: string) => { picked = v; }, tabs: [{ value: "a", label: "A" }, { value: "b", label: "B" }] }, h("p", { id: "panel" }, "B content")),
+    h(MerchantProgress, { progress: merchantProgress({ dealStage: "Approved" }) }), h(MerchantProgress, { compact: true, testId: "compact", progress: merchantProgress({ applicationStatus: "declined" }) }))));
   assert.equal($('[data-testid="over"]')?.getAttribute("aria-valuenow"), "100"); assert.equal($('[data-testid="nan"]')?.getAttribute("aria-valuenow"), "0");
   assert.equal($('[data-testid="over"]')?.getAttribute("aria-label"), "Goal");
   const close = $("[toast-close]")!; assert.equal(close.getAttribute("aria-label"), "Close notice"); assert.match(close.className, /h-11 w-11/); assert.doesNotMatch(close.className, /opacity-0/);

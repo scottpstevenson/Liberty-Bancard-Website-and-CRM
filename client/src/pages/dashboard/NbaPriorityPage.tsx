@@ -96,7 +96,7 @@ export default function NbaPriorityPage() {
         <DropdownMenuItem asChild><Link href={`/dashboard/contacts/${item.contactId}`}>Open contact</Link></DropdownMenuItem>
         <DropdownMenuItem disabled={pause.blocked || executeMutation.isPending} onSelect={() => executeMutation.mutate(item.contactId)}>Mark as done</DropdownMenuItem>
         <DropdownMenuItem disabled={dismissMutation.isPending} onSelect={() => dismissMutation.mutate(item.contactId)}>Dismiss</DropdownMenuItem>
-        {pause.blocked && <p className="px-2 py-1.5 text-xs text-muted-foreground">Marking as done is off while sending is paused.</p>}
+        {pause.blocked && <p className="px-2 py-1.5 text-xs text-muted-foreground">Marking as done is off while outreach is paused.</p>}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -134,7 +134,7 @@ export default function NbaPriorityPage() {
             {data.urgency.critical} critical, {data.urgency.high} high, {data.urgency.normal} normal, {data.urgency.low} low
           </p>
         )}
-        <p role="status" className="text-xs text-muted-foreground" data-testid="nba-pause-reason">{pause.blocked ? "Sending is paused, so actions cannot be marked as done here." : ""}</p>
+        <p role="status" className="text-xs text-muted-foreground" data-testid="nba-pause-reason">{pause.blocked ? "Outreach is paused, so actions cannot be marked as done here." : ""}</p>
       </div>
 
       {!data ? (

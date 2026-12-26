@@ -6,7 +6,6 @@ import { formatBusinessDateTime, formatDurationMinutes, plural } from "@shared/c
 import type { GhlActivityLog, MessageTemplate, SlaConfig } from "@shared/schema";
 import { ReadAge, ReadProblem } from "@/components/crm/ReadAge";
 import { ContentWorkspace } from "@/components/dashboard/ContentWorkspace";
-import { ViewSelect } from "@/components/crm/ViewSelect";
 import { TechnicalSection } from "@/components/operator/StatusSummary";
 import { GhlCommandAction } from "@/components/dashboard/GhlCommandAction";
 import { GhlInboundSyncCard } from "@/components/dashboard/GhlInboundSyncCard";
@@ -19,7 +18,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { PageTabsRow } from "@/components/crm/PageTabs";
 import { useAuth } from "@/hooks/use-auth";
 import { useCrmQuery } from "@/hooks/use-crm-query";
 import { useToast } from "@/hooks/use-toast";
@@ -293,10 +293,7 @@ export default function GhlSettings() {
       </div>
 
       <Tabs value={section} onValueChange={(value) => setSection(value as Section)}>
-        <ViewSelect label="GoHighLevel settings sections" value={section} options={SECTIONS.map(([value, label]) => ({ value, label }))} onChange={(value) => setSection(value as Section)} testId="select-ghl-section" />
-        <div className="hidden md:block"><TabsList className="h-auto flex-wrap justify-start gap-1" aria-label="GoHighLevel settings sections">
-          {SECTIONS.map(([value, label]) => <TabsTrigger key={value} value={value} className="min-h-11" data-testid={`tab-ghl-section-${value}`}>{label}</TabsTrigger>)}
-        </TabsList></div>
+        <PageTabsRow label="GoHighLevel settings sections" selectTestId="select-ghl-section" value={section} onChange={(value) => setSection(value as Section)} tabs={SECTIONS.map(([value, label]) => ({ value, label, testId: `tab-ghl-section-${value}` }))} />
 
         <TabsContent value="connection" className="space-y-4">
           <Card data-testid="card-ghl-admin-health">

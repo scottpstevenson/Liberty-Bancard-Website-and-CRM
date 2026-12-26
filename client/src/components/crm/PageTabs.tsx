@@ -6,14 +6,18 @@ import { ViewSelect } from "./ViewSelect";
 export type PageTab = { value: string; label: string; testId?: string; badge?: ReactNode };
 type RowProps = { label: string; value: string; tabs: ReadonlyArray<PageTab>; onChange: (value: string) => void; className?: string; testId?: string; selectTestId?: string };
 
+/** More than this wraps to several lines on a laptop, so the picker is used at every width. */
+const MOST_TABS = 8;
+
 /**
  * A page's own tabs, one step quieter than the area row above them. On phones they become one full-width
  * picker, so no tab hides past the edge. Goes inside <Tabs> with a TabsContent for every tab.
  */
 export function PageTabsRow({ label, value, tabs, onChange, className, testId, selectTestId }: RowProps) {
+  const long = tabs.length > MOST_TABS;
   return <>
-    <ViewSelect label={label} value={value} options={tabs} onChange={onChange} testId={selectTestId} />
-    <TabsList aria-label={label} data-testid={testId} className={cn("page-tabs", className)}>
+    <ViewSelect label={label} value={value} options={tabs} onChange={onChange} testId={selectTestId} always={long} />
+    <TabsList aria-label={label} data-testid={testId} data-long={long || undefined} className={cn("page-tabs", className)}>
       {tabs.map(tab => <TabsTrigger key={tab.value} value={tab.value} data-testid={tab.testId}>{tab.label}{tab.badge}</TabsTrigger>)}
     </TabsList>
   </>;
