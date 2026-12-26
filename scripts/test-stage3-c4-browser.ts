@@ -165,7 +165,7 @@ try {
       try{
         const state=await b.evaluate(`({
           origin:performance.timeOrigin,ready:document.readyState,
-          active:document.querySelector('[data-testid="${control}"]')?.getAttribute("data-state")??null
+          active:(control=>control?.getAttribute("aria-pressed")==="true"?"active":control?.getAttribute("data-state")??null)(document.querySelector('[data-testid="${control}"]'))
         })`);
         if(state.ready==="complete"&&state.active==="active"&&
           (previousDocumentOrigin===undefined||state.origin!==previousDocumentOrigin))return state.active;

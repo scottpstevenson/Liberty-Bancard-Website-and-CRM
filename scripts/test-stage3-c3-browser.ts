@@ -153,20 +153,25 @@ try{
       out.push({text:t.textContent.trim().slice(0,30),foreground:fg,background:b,ratio:Math.round(ratio*100)/100,need:large?3:4.5,pass:ratio>=(large?3:4.5)});}
     return out;})()`;
   const contrast:Record<string,any[]>={};
-  for(const mode of ["light","dark"]) {
-    await b.navigate("/dashboard/lead-ops?tab=prospects");
-    await b.waitFor(/Total matching/);
+  // The maintenance tools live on Data health, so both pages are measured.
+  for(const mode of ["light","dark"]) for(const [page,path,ready] of [["prospects","/dashboard/lead-ops?tab=prospects",/Total matching/],["maintenance","/dashboard/data-health",/Lead maintenance/]] as const) {
+    await b.navigate(path);
+    await b.waitFor(ready);
     await b.evaluate(mode==="dark"?"document.documentElement.classList.add('dark')":"document.documentElement.classList.remove('dark')");
     await settle(400);
-    // Open the native disclosure in the active theme so the browser paints its children
-    // before measuring their color against the actual card background.
-    await b.click('[data-testid="lead-ops-maintenance-summary"]');
-    await until(async()=>!!await b!.evaluate(`document.querySelector('[data-testid="lead-ops-maintenance"]')?.open`),"maintenance controls visible");
+    if(page==="maintenance") {
+      // Open the section in the active theme so the browser paints its children
+      // before measuring their color against the actual card background.
+      await b.click('[data-testid="lead-ops-maintenance"] > summary');
+      await until(async()=>!!await b!.evaluate(`document.querySelector('[data-testid="lead-ops-maintenance"]')?.open`),"maintenance controls visible");
+    }
+    // Colors can still be moving to the new theme when no frame was drawn, so finish that before measuring.
+    await b.evaluate(`document.getAnimations().forEach(a=>{try{a.finish()}catch{}})`);
     const rows=await b.evaluate(contrastScript) as any[];
-    contrast[mode]=rows;
+    contrast[mode+"-"+page]=rows;
     const failing=rows.filter(r=>!r.pass);
-    check(rows.length>5,`contrast was measured on ${rows.length} distinct text styles in ${mode} mode`);
-    check(failing.length===0,`all measured text styles meet WCAG AA in ${mode} mode${failing.length?": "+JSON.stringify(failing.slice(0,5)):""}`);
+    check(rows.length>5,`contrast was measured on ${rows.length} distinct text styles on ${page} in ${mode} mode`);
+    check(failing.length===0,`all measured text styles on ${page} meet WCAG AA in ${mode} mode${failing.length?": "+JSON.stringify(failing.slice(0,5)):""}`);
   }
   await b.evaluate("document.documentElement.classList.remove('dark')");
 
