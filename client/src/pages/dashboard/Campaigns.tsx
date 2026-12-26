@@ -1,3 +1,4 @@
+import { LEAD_SCORES, leadNextStep } from "@/lib/lead-next-step";
 import { contentWorkspaceState } from "@/lib/crm-destination-state";
 import { useSearch } from "wouter";
 import { ApiRequestError, humanErrorMessage, toReadableText } from "@/lib/api-error";
@@ -1344,9 +1345,9 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
                   name="targetScores"
                   render={() => (
                     <FormItem>
-                      <FormLabel>Lead scores</FormLabel>
+                      <FormLabel>Next step</FormLabel>
                       <div className="flex flex-wrap gap-4">
-                        {["hot", "warm", "cold"].map((score) => (
+                        {LEAD_SCORES.map((score) => (
                           <FormField
                             key={score}
                             control={form.control}
@@ -1367,7 +1368,7 @@ export default function Campaigns({embedded=false}:{embedded?:boolean}={}) {
                                     data-testid={`checkbox-score-${score}`}
                                   />
                                 </FormControl>
-                                <FormLabel className="font-normal capitalize cursor-pointer">{score}</FormLabel>
+                                <FormLabel className="font-normal cursor-pointer">{leadNextStep(score)}</FormLabel>
                               </FormItem>
                             )}
                           />

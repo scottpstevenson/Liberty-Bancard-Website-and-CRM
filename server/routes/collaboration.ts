@@ -56,26 +56,32 @@ async function control(tx:Tx,u:Viewer,kind:"company"|"deal",recordId:number){
  if(!owner)throw deny();
  return {ownerId:String(owner.id),label:String(row.label)};
 }
+// The read-only summary a teammate sees. The business, never the person: no names, contact details, money, risk or notes.
+const summary=sql`CASE WHEN g.deal_id IS NULL THEN jsonb_build_object('business',c.legal_name,'tradingName',nullif(btrim(c.dba),''),
+   'industry',nullif(btrim(c.vertical),''),'address',nullif(btrim(c.address),''),'website',nullif(btrim(c.website),''))
+  ELSE jsonb_build_object('business',nullif(btrim(dn.company_name),''),'industry',nullif(btrim(dn.vertical),''),
+   'address',nullif(concat_ws(', ',nullif(btrim(dn.city),''),nullif(btrim(dn.state),'')),''),'website',nullif(btrim(dn.website),''),
+   'stage',d.stage,'openedAt',d.created_at AT TIME ZONE 'UTC','followUpAt',d.next_follow_up AT TIME ZONE 'UTC','goLiveAt',coalesce(d.go_live_date,d.expected_go_live_date) AT TIME ZONE 'UTC','live',d.go_live_date IS NOT NULL) END`;
 // Separate projections deliberately do not authorize a full deal, person, file or export.
-async function grants(tx:Tx,u:Viewer,filter:{grantId?:number;kind?:string;recordId?:number;q?:string}){
- const {grantId,kind,recordId,q}=filter;
+async function grants(tx:Tx,u:Viewer,filter:{grantId?:number;kind?:string;recordId?:number;q?:string;by?:"me"}){
+ const {grantId,kind,recordId,q,by}=filter;
  const list=await tx.execute(sql`SELECT g.id,g.deal_id AS "dealId",g.company_id AS "companyId",
-   CASE WHEN g.deal_id IS NULL THEN c.legal_name ELSE concat('Deal #',d.id,' · ',d.stage) END AS label,
-   CASE WHEN g.deal_id IS NULL THEN 'company' ELSE 'deal' END AS kind,
+   CASE WHEN g.deal_id IS NULL THEN c.legal_name ELSE concat(coalesce(nullif(btrim(dn.company_name),''),'Deal #'||d.id),' · ',d.stage) END AS label,
+   CASE WHEN g.deal_id IS NULL THEN 'company' ELSE 'deal' END AS kind,${grantId?sql`${summary} AS summary,`:sql``}
    g.member_id=${u.id} AS recipient, g.granted_at AS "grantedAt",g.version,g.expires_at AS "expiresAt",
    coalesce(nullif(trim(concat_ws(' ',o.first_name,o.last_name)),''),o.email) AS owner,
    coalesce(nullif(trim(concat_ws(' ',m.first_name,m.last_name)),''),m.email) AS member,
    coalesce((SELECT jsonb_agg(jsonb_build_object('id',t.id,'task',t.task,'acceptedAt',t.accepted_at,'declinedAt',t.declined_at,'completedAt',t.completed_at,'createdAt',t.created_at)
      ORDER BY t.id DESC) FROM crm_delegations t WHERE t.grant_id=g.id),'[]'::jsonb) AS tasks
    FROM crm_collaborations g JOIN users m ON m.id=g.member_id JOIN users o ON o.id=g.owner_id
-   LEFT JOIN deals d ON d.id=g.deal_id LEFT JOIN companies c ON c.id=g.company_id
+   LEFT JOIN deals d ON d.id=g.deal_id LEFT JOIN contacts dn ON dn.id=d.contact_id LEFT JOIN companies c ON c.id=g.company_id
    WHERE g.revoked_at IS NULL AND g.expires_at>clock_timestamp() AND o.account_state='active' AND m.account_state='active'
    AND m.role IN ('agent','manager','admin') AND o.role IN ('agent','manager','admin')
    AND ((g.deal_id IS NOT NULL AND lower(btrim(d.owner))=lower(btrim(o.email)) AND ${cleanDeal})
       OR (g.company_id IS NOT NULL AND c.steward_user_id=o.id AND c.record_class='production'))
-   AND ${kind?(kind==="deal"?sql`g.deal_id=${recordId}`:sql`g.company_id=${recordId}`):sql`g.member_id=${u.id}`}
+   AND ${kind?(kind==="deal"?sql`g.deal_id=${recordId}`:sql`g.company_id=${recordId}`):by?sql`(g.owner_id=${u.id} OR ${u.staff?sql`g.granted_by=${u.id}`:sql`FALSE`})`:sql`g.member_id=${u.id}`}
    ${grantId?sql`AND g.id=${grantId}`:sql``}
-   ${q?sql`AND (strpos(lower(concat_ws(' ',c.legal_name,d.stage,'Deal #'||d.id)),lower(${q}))>0 OR EXISTS
+   ${q?sql`AND (strpos(lower(concat_ws(' ',c.legal_name,dn.company_name,d.stage,'Deal #'||d.id)),lower(${q}))>0 OR EXISTS
       (SELECT 1 FROM crm_delegations t WHERE t.grant_id=g.id AND strpos(lower(t.task),lower(${q}))>0))`:sql``}
    ORDER BY g.id DESC ${q?sql`LIMIT 5`:sql``}`);
  return list.rows;
@@ -159,7 +165,7 @@ async function applyChange(tx:Tx,u:Viewer,b:Command){
  return {grantId,taskId};
 }
 export function registerCollaboration(app:Express){
- const query=z.object({kind:scope.optional(),recordId:z.coerce.number().pipe(id).optional(),grantId:z.coerce.number().pipe(id).optional()}).strict();
+ const query=z.object({kind:scope.optional(),recordId:z.coerce.number().pipe(id).optional(),grantId:z.coerce.number().pipe(id).optional(),by:z.literal("me").optional()}).strict();
  function fail(res:import("express").Response,e:unknown){
   if(e instanceof WorkCommandError)return res.status(e.status).json({message:e.message});
   if(e instanceof z.ZodError)return res.status(400).json({message:"Check the selected record and task."});
@@ -171,7 +177,7 @@ export function registerCollaboration(app:Express){
    const params=query.parse(req.query);
    const data=await db.transaction(async tx=>{
     const u=await principal(tx,bindWorkActor(req.user));
-    if(params.kind&&params.recordId&&!params.grantId){
+    if(params.kind&&params.recordId&&!params.grantId&&!params.by){
      const target=await control(tx,u,params.kind,params.recordId);
      const people=await tx.execute(sql`SELECT id,trim(concat_ws(' ',first_name,last_name)) AS name,email FROM users
        WHERE ${eligible} AND id NOT IN (${target.ownerId},${u.id}) AND NOT EXISTS
@@ -179,7 +185,7 @@ export function registerCollaboration(app:Express){
          AND ${params.kind==="deal"?sql`g.deal_id=${params.recordId}`:sql`g.company_id=${params.recordId}`}) ORDER BY first_name,last_name,email`);
      return {...target,people:people.rows,rows:await grants(tx,u,params)};
     }
-    if(params.kind||params.recordId)throw deny();
+    if(params.kind||params.recordId||(params.by&&params.grantId))throw deny();
     const rows=await grants(tx,u,params);
     if(params.grantId&&!rows.length)throw deny();
     return {rows};

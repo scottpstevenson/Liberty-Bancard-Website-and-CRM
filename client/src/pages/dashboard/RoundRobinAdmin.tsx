@@ -63,9 +63,9 @@ export default function RoundRobinAdmin() {
     },
   });
 
-  if (!["admin", "manager"].includes(user?.role || "")) return <CrmDataState state="denied" message="Only administrators and managers can manage lead rotation." />;
-  if (poolQuery.isLoading) return <div role="status" aria-label="Loading lead rotation" className="space-y-2">{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-12 w-full" />)}</div>;
-  if (poolQuery.isError || !pool) return <CrmDataState state="unavailable" message="Lead rotation could not be loaded. This does not mean it is empty." onRetry={() => void poolQuery.refetch()} />;
+  if (!["admin", "manager"].includes(user?.role || "")) return <div className="space-y-4"><PageTitle>Lead rotation</PageTitle><CrmDataState state="denied" message="Only administrators and managers can manage lead rotation." /></div>;
+  if (poolQuery.isLoading) return <div role="status" aria-label="Loading lead rotation" className="space-y-2"><PageTitle>Lead rotation</PageTitle>{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-12 w-full" />)}</div>;
+  if (poolQuery.isError || !pool) return <div className="space-y-4"><PageTitle>Lead rotation</PageTitle><CrmDataState state="unavailable" message="Lead rotation could not be loaded. This does not mean it is empty." onRetry={() => void poolQuery.refetch()} /></div>;
 
   const reps = pool.reps, active = reps.filter(rep => !rep.paused);
   const staff = staffQuery.data ?? [], available = staff.filter(person => !reps.some(rep => rep.userId === person.id));

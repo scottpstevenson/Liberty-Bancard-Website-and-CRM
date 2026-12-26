@@ -1,3 +1,4 @@
+import { LEAD_SCORES, leadNextStep } from "@/lib/lead-next-step";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { SFP_CONTACT_VERTICAL_IDS } from "@shared/contact-vertical-taxonomy";
@@ -17,7 +18,6 @@ export interface DraftCampaign {
 interface Fields { name: string; description: string; industries: string[]; scores: string[]; readiness: string; aiPersonalization: boolean }
 const INDUSTRIES: readonly string[] = SFP_CONTACT_VERTICAL_IDS;
 const industry = (value: string) => INDUSTRIES.includes(value) ? value : plainLabel(value);
-const SCORES = ["hot", "warm", "cold"];
 const seed = (c: DraftCampaign): Fields => ({
   name: c.name, description: c.description ?? "", industries: c.targetVerticals ?? [], scores: c.targetScores ?? [],
   readiness: c.readinessThreshold == null ? "" : String(c.readinessThreshold), aiPersonalization: c.aiPersonalization !== false,
@@ -70,7 +70,7 @@ export function CampaignDraftSettings({ campaign }: { campaign: DraftCampaign })
       </div>
       <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-2">
         {([["Industries", current.industries.map(industry).join(", ") || (campaign.targetListId ? "Set by the prospect list" : "Any")],
-          ["Lead scores", current.scores.map((v) => plainLabel(v)).join(", ") || "Any"],
+          ["Next step", current.scores.map(leadNextStep).join(", ") || "Any"],
           ["Lowest readiness score", current.readiness || "No minimum"], ["AI personalization", current.aiPersonalization ? "On" : "Off"],
           ["Daily limit", countText(campaign.dailySendLimit)]] as const).map(([label, value]) => (
           <div key={label} className="flex justify-between gap-3 sm:block"><dt className="text-xs text-muted-foreground">{label}</dt><dd>{value}</dd></div>
@@ -97,9 +97,9 @@ export function CampaignDraftSettings({ campaign }: { campaign: DraftCampaign })
           ))}</div>
         </fieldset>
       )}
-      <fieldset><legend>Lead scores</legend>
-        <div className="flex flex-wrap gap-x-4">{SCORES.map((v) => (
-          <label key={v} className={box}><input type="checkbox" checked={now.scores.includes(v)} onChange={() => set({ scores: toggle(now.scores, v) })} />{plainLabel(v)}</label>
+      <fieldset><legend>Next step</legend>
+        <div className="flex flex-wrap gap-x-4">{LEAD_SCORES.map((v) => (
+          <label key={v} className={box}><input type="checkbox" checked={now.scores.includes(v)} onChange={() => set({ scores: toggle(now.scores, v) })} />{leadNextStep(v)}</label>
         ))}</div>
       </fieldset>
       <label className="block">Lowest readiness score, 0 to 100<Input className="mt-1 max-w-40 text-base md:text-sm" inputMode="numeric" value={now.readiness} onChange={(e) => set({ readiness: e.target.value })} placeholder="No minimum" /></label>

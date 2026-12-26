@@ -52,7 +52,7 @@ export const PAGE_RULES: Readonly<Record<string, PageRule>> = {
     tabs: {
       businesses: "Businesses", prospects: "Source prospects", imports: "Imports", staging: "Imported leads", sources: "Public records",
       census: "Qualification check", intelligence: "Intelligence", quality: "Data quality", pipeline: "Inbound requests", sfp: "South Florida prospecting",
-      "provider-results": "Paid lookup results", pilot: "Pilot history (read-only)", health: "Enrichment health", canonical: "Enrichment progress",
+      "provider-results": "Paid lookup results", pilot: "Past pilot", health: "Enrichment health", canonical: "Enrichment progress",
     },
   },
   "/dashboard/outreach-queue": { page: "Ready for outreach" },
@@ -63,7 +63,7 @@ export const PAGE_RULES: Readonly<Record<string, PageRule>> = {
   "/dashboard/finance": {page:"Finance",tabParam:"financialTab",tabs:{revenue:"Revenue",forecasting:"Forecast","terminal-roi":"Terminal payback"}},
   "/dashboard/reporting": {
     page: "Reports", tabParam: "tab",
-    tabs: { movement: "Opportunity movement", overview: "Overview", growth: "Growth metrics", "win-loss": "Win/Loss", "outreach-analytics": "Outreach", operations: "Operations", financial: "Financial" },
+    tabs: { movement: "Opportunity movement", overview: "Overview", growth: "Growth metrics", "win-loss": "Win/Loss", "outreach-analytics": "Outreach", operations: "Operations" },
   },
   "/dashboard/my-earnings": { page: "My earnings" },
   "/dashboard/admin-hub": {
@@ -136,6 +136,11 @@ export function resolveWorkspaceIdentity(role: string, location: string): Worksp
       tabLabel = rule.tabs[selected];
       tabHref = `${path}?${rule.tabParam}=${selected}`;
     }
+  }
+  if(path==="/dashboard/finance" && (!params.has("financialTab") || single(params,"financialTab")==="revenue")){
+    const view=single(params,"revenueView");
+    const held=view==="reconcile"||view==="history" ? ["Processor statements","reconcile"] : view==="payouts" ? ["Payouts","payouts"] : null;
+    if(held){tabLabel=held[0];tabHref=`/dashboard/finance?financialTab=revenue&revenueView=${held[1]}`;}
   }
   if(path==="/dashboard/reporting" && single(params,"tab")==="growth" && single(params,"growthView")==="conversion-funnel"){
     tabLabel="Conversion funnel";tabHref="/dashboard/reporting?tab=growth&growthView=conversion-funnel";

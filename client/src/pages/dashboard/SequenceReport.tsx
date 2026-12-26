@@ -7,7 +7,8 @@ import { apiRequest } from "@/lib/queryClient";
 import { plainError } from "@/lib/report-error";
 import { useToast } from "@/hooks/use-toast";
 import { PageTitle } from "@/components/ui/page-header";
-import { CrmDataState } from "@/components/crm/CrmPresentation";
+import { CrmDataState, CrmPage } from "@/components/crm/CrmPresentation";
+import { ReportsHeader } from "@/components/crm/ReportsHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -45,16 +46,20 @@ function AnalysisPanel({ data }: { data: ReportData }) {
 }
 
 export default function SequenceReport() {
+  return <CrmPage className="space-y-5"><Helmet><title>Sequence report | Liberty Bancard</title></Helmet><ReportsHeader current="sequence-report" /><SequenceFigures /></CrmPage>;
+}
+
+function SequenceFigures() {
   const { data, isLoading, isError, refetch, isFetching } = useQuery<ReportData>({ queryKey: ["/api/sequence-report"] });
-  const title = <Helmet><title>Sequence report | Liberty Bancard</title></Helmet>;
-  if (isLoading) return <>{title}<CrmDataState state="loading" message="Loading the sequence report…" /></>;
-  if (isError || !data) return <>{title}<CrmDataState state="unavailable" message="The sequence report could not be loaded." onRetry={() => void refetch()} /></>;
+  const heading = <PageTitle level={2} className="text-lg font-semibold">Sequence report</PageTitle>;
+  if (isLoading) return <div className="space-y-4">{heading}<CrmDataState state="loading" message="Loading the sequence report…" /></div>;
+  if (isError || !data) return <div className="space-y-4">{heading}<CrmDataState state="unavailable" message="The sequence report could not be loaded." onRetry={() => void refetch()} /></div>;
   const { summary, sendingIdentities, activeSequences, stalledEnrollments, enrollmentTotals, pausedByFamily } = data;
   const paused = data.runtime.globalPause.state;
   return (
-    <div className="space-y-5">{title}
+    <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div><PageTitle className="text-2xl font-bold">Sequence report</PageTitle><p className="text-sm text-muted-foreground">Read {formatBusinessDateTime(data.generatedAt)}</p></div>
+        <div>{heading}<p className="text-sm text-muted-foreground">Read {formatBusinessDateTime(data.generatedAt)}</p></div>
         <Button variant="outline" className="min-h-11" disabled={isFetching} onClick={() => void refetch()} data-testid="button-refresh-report"><RefreshCw className="mr-2 h-4 w-4" aria-hidden="true" />{isFetching ? "Refreshing…" : "Refresh"}</Button>
       </div>
       <p className="rounded-lg border bg-card p-3 text-sm" role="status">{paused === "paused" ? "Outreach is paused for the whole CRM. No sequence sends anything until it is turned back on." : paused === "unpaused" ? "Outreach is on. Each message still needs consent and passes the sending checks." : "The CRM could not confirm whether outreach is paused."}</p>

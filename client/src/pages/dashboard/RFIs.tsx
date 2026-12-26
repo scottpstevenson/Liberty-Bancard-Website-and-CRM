@@ -64,9 +64,9 @@ export default function RFIs() {
     queryKey: ["/api/rfis"], enabled: !viewState.issues.length,
     queryFn: async ({ signal }) => {
       const res = await fetch("/api/rfis", { credentials: "include", signal });
-      if (!res.ok) throw new Error(`${res.status}: RFIs unavailable`);
+      if (!res.ok) throw new Error(`${res.status}: Information requests unavailable`);
       const rows = await res.json();
-      if (!Array.isArray(rows) || rows.some(row => !Number.isInteger(row?.id))) throw new Error("RFIs unavailable");
+      if (!Array.isArray(rows) || rows.some(row => !Number.isInteger(row?.id))) throw new Error("Information requests unavailable");
       return rows;
     },
   });
@@ -82,8 +82,8 @@ export default function RFIs() {
   const create = useMutation({
     mutationFn: (body: Record<string, unknown>) => commands.execute(body),
     onMutate: () => setCreateProblem(""),
-    onError: err => setCreateProblem(requestProblem(err, "We could not confirm that the RFI was saved. Close this window and choose Check again.")),
-    onSuccess: () => { void invalidateWorkFacts(); toast({ title: "RFI created" }); setCreateOpen(false); setForm(emptyRfi); },
+    onError: err => setCreateProblem(requestProblem(err, "We could not confirm that the request was saved. Close this window and choose Check again.")),
+    onSuccess: () => { void invalidateWorkFacts(); toast({ title: "Information request created" }); setCreateOpen(false); setForm(emptyRfi); },
   });
   const submit = () => create.mutate({
     subject: form.subject.trim(), description: form.description.trim() || undefined, category: form.category, priority: form.priority,
@@ -94,9 +94,9 @@ export default function RFIs() {
     onMutate: () => setEditProblem(""),
     onError: (err, { row }) => {
       const problem = requestProblem(err, "This was not confirmed. Choose Check again above the list.");
-      if (selected.id === row.id) setEditProblem(problem); else toast({ title: "RFI not updated", description: problem, variant: "destructive" });
+      if (selected.id === row.id) setEditProblem(problem); else toast({ title: "Information request not updated", description: problem, variant: "destructive" });
     },
-    onSuccess: () => { void invalidateWorkFacts(); toast({ title: "RFI updated" }); if (selected.id !== null) void selected.refetch(); },
+    onSuccess: () => { void invalidateWorkFacts(); toast({ title: "Information request updated" }); if (selected.id !== null) void selected.refetch(); },
   });
   const changes: Record<string, unknown> = {};
   if (rfi && draft) {
@@ -113,10 +113,10 @@ export default function RFIs() {
   const visible = rows.filter(row => (filterStatus === "all" || row.status === filterStatus) && (!needle || [row.subject, row.description, `#${row.id}`].join(" ").toLowerCase().includes(needle)));
   const count = (status: string) => available ? ` (${status === "all" ? rows.length : rows.filter(row => row.status === status).length})` : "";
   const actionsFor = (row: Rfi) => [
-    { label: "Open RFI", allowed: true, onSelect: () => open(row) },
+    { label: "Open request", allowed: true, onSelect: () => open(row) },
     ...(row.status === "Open" ? [{ label: "Start work", allowed: true, pending: update.isPending, onSelect: () => update.mutate({ row, body: { status: "In Progress" } }) }] : []),
-    ...(row.status === "Responded" ? [{ label: "Close RFI", allowed: true, pending: update.isPending, onSelect: () => update.mutate({ row, body: { status: "Closed" } }) }] : []),
-    ...(row.status === "Closed" ? [{ label: "Reopen RFI", allowed: true, pending: update.isPending, onSelect: () => update.mutate({ row, body: { status: "Open" } }) }] : []),
+    ...(row.status === "Responded" ? [{ label: "Close request", allowed: true, pending: update.isPending, onSelect: () => update.mutate({ row, body: { status: "Closed" } }) }] : []),
+    ...(row.status === "Closed" ? [{ label: "Reopen request", allowed: true, pending: update.isPending, onSelect: () => update.mutate({ row, body: { status: "Open" } }) }] : []),
     { label: "Delete to Trash", allowed: true, destructive: true, onSelect: () => { if (selected.id !== null) close(); setTrash({ rfi: row, nonce: Date.now() }); } },
   ];
   const statusBadge = (row: Rfi) => <Badge className={`whitespace-nowrap ${statusColors[row.status || "Open"] ?? ""}`}>{statusLabel(row.status)}</Badge>;
@@ -124,40 +124,40 @@ export default function RFIs() {
 
   return (
     <div className="space-y-4" data-testid="page-rfis">
-      <PageTitle className="sr-only" data-testid="text-rfis-title">Requests for information</PageTitle>
+      <PageTitle className="sr-only" data-testid="text-rfis-title">Information requests</PageTitle>
       {commands.uncertain.map(key => <div key={key} role="alert" data-testid={`rfi-uncertain-${key}`} className="flex flex-wrap items-center gap-3 rounded-lg border p-4 text-sm">
-        <p className="min-w-0 flex-1">We could not confirm your last RFI change. Checking again will not save it twice.</p>
-        <Button data-testid={`button-retry-rfi-${key}`} onClick={() => void commands.retry(key).then(() => toast({ title: "RFI change confirmed" })).catch(err => toast({ title: "Still not confirmed", description: requestProblem(err, "Check your connection, then try again."), variant: "destructive" }))}>Check again</Button>
+        <p className="min-w-0 flex-1">We could not confirm your last information request change. Checking again will not save it twice.</p>
+        <Button data-testid={`button-retry-rfi-${key}`} onClick={() => void commands.retry(key).then(() => toast({ title: "Information request change confirmed" })).catch(err => toast({ title: "Still not confirmed", description: requestProblem(err, "Check your connection, then try again."), variant: "destructive" }))}>Check again</Button>
       </div>)}
       {(selected.isError || selected.invalid) && <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border p-4 text-sm">
-        <p className="min-w-0 flex-1">That RFI is not available. It may be in Trash, or you may not have access to it.</p>
+        <p className="min-w-0 flex-1">That information request is not available. It may be in Trash, or you may not have access to it.</p>
         {!selected.invalid && <Button variant="outline" onClick={() => void selected.refetch()}>Try again</Button>}
       </div>}
 
-      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="RFI filters">
-        <Input type="search" aria-label="Search RFIs" placeholder="Search RFIs" className="min-h-11 w-full text-base sm:w-52 sm:text-sm" value={term} maxLength={180} onChange={e => setTerm(e.target.value)} />
-        {mobile ? <select aria-label="RFI status" className={directorySelectClass + " min-w-0 flex-1"} value={filterStatus} onChange={e => setFilterStatus(e.target.value as typeof rfiViews[number])}>
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Request filters">
+        <Input type="search" aria-label="Search information requests" placeholder="Search requests" className="min-h-11 w-full text-base sm:w-52 sm:text-sm" value={term} maxLength={180} onChange={e => setTerm(e.target.value)} />
+        {mobile ? <select aria-label="Request status" className={directorySelectClass + " min-w-0 flex-1"} value={filterStatus} onChange={e => setFilterStatus(e.target.value as typeof rfiViews[number])}>
           <option value="all">All{count("all")}</option>{RFI_STATUSES.map(status => <option key={status} value={status}>{statusLabel(status)}{count(status)}</option>)}
         </select> : (["all", ...RFI_STATUSES] as const).map(status => <Button key={status} variant={filterStatus === status ? "default" : "outline"} aria-pressed={filterStatus === status} className="min-h-11" onClick={() => setFilterStatus(status)} data-testid={`button-filter-${status.toLowerCase().replace(/\s+/g, "-")}`}>{status === "all" ? "All" : statusLabel(status)}{count(status)}</Button>)}
-        <Button className="min-h-11 gap-2 sm:ml-auto" disabled={!available} onClick={() => setCreateOpen(true)} data-testid="button-create-rfi"><Plus className="h-4 w-4" aria-hidden="true" />New RFI</Button>
+        <Button className="min-h-11 gap-2 sm:ml-auto" disabled={!available} onClick={() => setCreateOpen(true)} data-testid="button-create-rfi"><Plus className="h-4 w-4" aria-hidden="true" />New request</Button>
       </div>
 
-      {viewState.issues.length ? <CrmDataState state="unavailable" message="This link has conflicting RFI filters. Choose a status above to see the list." />
-        : isError ? <CrmDataState state={/^403:/.test(error?.message || "") ? "denied" : "unavailable"} message="RFIs could not be loaded. This does not mean there are none." onRetry={() => void refetch()} />
-        : isLoading ? <div role="status" aria-label="Loading RFIs" className="space-y-2">{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-12 w-full" />)}</div>
+      {viewState.issues.length ? <CrmDataState state="unavailable" message="This link has conflicting request filters. Choose a status above to see the list." />
+        : isError ? <CrmDataState state={/^403:/.test(error?.message || "") ? "denied" : "unavailable"} message="Information requests could not be loaded. This does not mean there are none." onRetry={() => void refetch()} />
+        : isLoading ? <div role="status" aria-label="Loading information requests" className="space-y-2">{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-12 w-full" />)}</div>
         : !visible.length ? <div className="rounded-lg border p-8 text-center text-sm">
-          <p className="font-medium">{rows.length ? "No RFIs match" : "No RFIs yet"}</p>
+          <p className="font-medium">{rows.length ? "No information requests match" : "No information requests yet"}</p>
           <p className="mt-1 text-muted-foreground">{rows.length ? "Change the status or the search to see more." : "Ask a teammate or a merchant for missing information and track the answer here."}</p>
-          {!rows.length && <Button className="mt-4 min-h-11" onClick={() => setCreateOpen(true)} data-testid="button-create-first-rfi">New RFI</Button>}
+          {!rows.length && <Button className="mt-4 min-h-11" onClick={() => setCreateOpen(true)} data-testid="button-create-first-rfi">New request</Button>}
         </div>
-        : cards ? <ul className="space-y-3" aria-label="RFIs">{visible.map(row => <li key={row.id} className="space-y-2 rounded-lg border bg-card p-3" onClick={() => open(row)} data-testid={`row-rfi-${row.id}`}>
+        : cards ? <ul className="space-y-3" aria-label="Information requests">{visible.map(row => <li key={row.id} className="space-y-2 rounded-lg border bg-card p-3" onClick={() => open(row)} data-testid={`row-rfi-${row.id}`}>
           {subject(row)}<p className="line-clamp-2 break-words text-xs text-muted-foreground">#{row.id}{row.description && ` · ${row.description}`}</p>
           <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-sm">
             {([["Status", statusBadge(row)], ["Priority", row.priority || "Normal"], ["Assigned to", staffName(row.assignedTo)], ["Due", formatBusinessDate(row.dueDate, "No due date")], ["Category", row.category || "Not recorded"]] as const).map(([label, value]) => <div key={label} className="min-w-0"><dt className="text-xs text-muted-foreground">{label}</dt><dd>{value}</dd></div>)}
           </dl>
-          <div className="flex justify-end" onClick={e => e.stopPropagation()}><CrmActionMenu label={`Actions for RFI #${row.id}`} actions={actionsFor(row)} /></div></li>)}</ul>
+          <div className="flex justify-end" onClick={e => e.stopPropagation()}><CrmActionMenu label={`Actions for request #${row.id}`} actions={actionsFor(row)} /></div></li>)}</ul>
         : <div className="crm-dense-worklist rounded-lg border bg-card">
-          <StaffTable singleAction aria-label="RFIs" className="table-fixed [&_:is(td,th)]:!py-1" style={{ minWidth: 900, width: "100%" }}>
+          <StaffTable singleAction aria-label="Information requests" className="table-fixed [&_:is(td,th)]:!py-1" style={{ minWidth: 900, width: "100%" }}>
             <TableHeader><TableRow>
               <TableHead>Request</TableHead><TableHead style={{ width: 170 }}>Status</TableHead><TableHead style={{ width: 96 }}>Priority</TableHead><TableHead style={{ width: 120 }}>Category</TableHead>
               <TableHead style={{ width: 160 }}>Assigned to</TableHead><TableHead style={{ width: 124 }}>Due</TableHead><TableHead style={{ width: 104 }}>Actions</TableHead>
@@ -166,21 +166,21 @@ export default function RFIs() {
               <TableCell><div className="min-w-0">{subject(row)}<span className="block truncate text-xs text-muted-foreground" title={row.description ?? undefined}>#{row.id}{row.description && ` · ${row.description}`}</span></div></TableCell>
               <TableCell>{statusBadge(row)}</TableCell><TableCell>{row.priority || "Normal"}</TableCell><TableCell>{row.category || "Not recorded"}</TableCell>
               <TableCell>{staffName(row.assignedTo)}</TableCell><TableCell>{formatBusinessDate(row.dueDate, "No due date")}</TableCell>
-              <TableCell onClick={e => e.stopPropagation()}><CrmActionMenu label={`Actions for RFI #${row.id}`} actions={actionsFor(row)} /></TableCell>
+              <TableCell onClick={e => e.stopPropagation()}><CrmActionMenu label={`Actions for request #${row.id}`} actions={actionsFor(row)} /></TableCell>
             </TableRow>)}</TableBody>
           </StaffTable>
         </div>}
-      {available && <p className="text-sm text-muted-foreground" aria-live="polite">{plural(visible.length, "RFI")}{visible.length !== rows.length && ` of ${rows.length}`}</p>}
+      {available && <p className="text-sm text-muted-foreground" aria-live="polite">{plural(visible.length, "request")}{visible.length !== rows.length && ` of ${rows.length}`}</p>}
 
-      <CrmDetailDrawer open={selected.id !== null && !selected.isError} onOpenChange={next => { if (!next) close(); }} title={rfi?.subject ?? "RFI"} description={rfi ? `RFI #${rfi.id}` : undefined} dirty={dirty} saving={update.isPending}
+      <CrmDetailDrawer open={selected.id !== null && !selected.isError} onOpenChange={next => { if (!next) close(); }} title={rfi?.subject ?? "Information request"} description={rfi ? `Information request #${rfi.id}` : undefined} dirty={dirty} saving={update.isPending}
         footer={<>
           <Button type="button" variant="outline" className="min-h-11" disabled={update.isPending} onClick={() => { if (dirty && rfi) { setDraft(draftOf(rfi)); setEditProblem(""); } else close(); }}>{dirty ? "Cancel" : "Close"}</Button>
           <Button type="button" className="min-h-11" disabled={!rfi || !dirty || update.isPending} onClick={() => rfi && update.mutate({ row: rfi, body: changes })} data-testid="button-submit-response">{update.isPending ? "Saving…" : "Save changes"}</Button>
         </>}>
-        {!rfi || !draft ? <p role="status" className="text-sm">Loading RFI…</p> : <div className="relative space-y-5" data-testid="rfi-detail">
+        {!rfi || !draft ? <p role="status" className="text-sm">Loading information request…</p> : <div className="relative space-y-5" data-testid="rfi-detail">
           <div className="flex items-start justify-between gap-3">
             <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-sm">{rfi.description || "No description recorded."}</p>
-            <CrmActionMenu label="RFI actions" actions={actionsFor(rfi).slice(1).map(action => dirty ? { ...action, allowed: false, reason: "Save or cancel your changes first." } : action)} />
+            <CrmActionMenu label="Request actions" actions={actionsFor(rfi).slice(1).map(action => dirty ? { ...action, allowed: false, reason: "Save or cancel your changes first." } : action)} />
           </div>
           <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
             {([["Priority", rfi.priority || "Normal"], ["Category", rfi.category || "Not recorded"], ["Requested by", rfi.requestedBy || "Not recorded"], ["Created", formatBusinessDate(rfi.createdAt)],
@@ -192,14 +192,14 @@ export default function RFIs() {
             <div className="min-w-0 space-y-1.5"><Label htmlFor="rfi-due">Due date</Label><Input id="rfi-due" type="date" className="min-h-11 text-base sm:text-sm" disabled={update.isPending} value={draft.dueDate} onChange={e => setDraft({ ...draft, dueDate: e.target.value })} data-testid="input-rfi-due" /></div>
           </div>
           <div className="space-y-1.5"><Label htmlFor="rfi-response">Answer</Label><Textarea id="rfi-response" rows={5} disabled={update.isPending} value={draft.response} onChange={e => setDraft({ ...draft, response: e.target.value })} data-testid="input-rfi-response" />
-            <p className="text-xs text-muted-foreground">Saving an answer marks this RFI as responded. Nothing is emailed.</p></div>
+            <p className="text-xs text-muted-foreground">Saving an answer marks this request as responded. Nothing is emailed.</p></div>
           {editProblem && <p role="alert" className="text-sm text-destructive">{editProblem}</p>}
         </div>}
       </CrmDetailDrawer>
 
       <Dialog open={createOpen} onOpenChange={next => { if (!create.isPending) setCreateOpen(next); }}>
         <DialogContent aria-busy={create.isPending} data-testid="dialog-create-rfi">
-          <DialogHeader><DialogTitle>New RFI</DialogTitle><DialogDescription>A request for information, tracked here. Nothing is emailed.</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle>New information request</DialogTitle><DialogDescription>Something you need from a merchant or a teammate, tracked here. Nothing is emailed.</DialogDescription></DialogHeader>
           <form id="new-rfi-form" className="space-y-4" onSubmit={e => { e.preventDefault(); submit(); }}>
             <div className="space-y-1.5"><Label htmlFor="new-rfi-subject">What information is needed?</Label><Input id="new-rfi-subject" required maxLength={250} className="min-h-11 text-base sm:text-sm" value={form.subject} onChange={e => setForm(prev => ({ ...prev, subject: e.target.value }))} data-testid="input-rfi-subject" /></div>
             <div className="space-y-1.5"><Label htmlFor="new-rfi-description">Details (optional)</Label><Textarea id="new-rfi-description" rows={3} value={form.description} onChange={e => setForm(prev => ({ ...prev, description: e.target.value }))} data-testid="input-rfi-description" /></div>
@@ -215,7 +215,7 @@ export default function RFIs() {
           </form>
           <DialogFooter className="crm-dialog-footer gap-2">
             <Button type="button" variant="outline" className="min-h-11" disabled={create.isPending} onClick={() => setCreateOpen(false)}>Cancel</Button>
-            <Button type="submit" form="new-rfi-form" className="min-h-11" disabled={!available || !form.subject.trim() || create.isPending || commands.uncertain.includes("create") || (!manages && !form.contactId)} data-testid="button-submit-rfi">{create.isPending ? "Creating…" : "Create RFI"}</Button>
+            <Button type="submit" form="new-rfi-form" className="min-h-11" disabled={!available || !form.subject.trim() || create.isPending || commands.uncertain.includes("create") || (!manages && !form.contactId)} data-testid="button-submit-rfi">{create.isPending ? "Creating…" : "Create request"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

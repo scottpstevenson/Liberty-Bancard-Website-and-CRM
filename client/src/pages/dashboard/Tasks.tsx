@@ -745,7 +745,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
           </DialogHeader>
           <div className="space-y-4 pt-2">
             <div className="space-y-2">
-              <TaskPicker kind="owner" label="Assign to" value={bulkAssignTo} choose={setBulkAssignTo}/>
+              <TaskPicker inline kind="owner" label="Assign to" value={bulkAssignTo} choose={setBulkAssignTo}/>
             </div>
           </div>
           <DialogFooter>

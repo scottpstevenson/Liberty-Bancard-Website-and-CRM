@@ -132,7 +132,7 @@ ok(!/frozen|eligible ·|purge|cascade|local change|in Liberty|enrollments;|impac
 // Delete without a typed reason
 eq([writtenReason(NO_REASON), writtenReason("  "), writtenReason("Delete selected tasks to local Trash"), writtenReason(" Duplicate ")], [null, null, null, "Duplicate"], "a reason shows only when somebody wrote one");
 ok(NO_REASON.length >= 10, "the saved note satisfies the stored length rule");
-for (const file of ["WorkTrashPanel", "RecordChangeActions", "MasterTrashPanel", "DraftTrashPanel"]) {
+for (const file of ["WorkTrashPanel", "RecordChangeActions", "CombinedTrash", "DraftTrashPanel"]) {
   const source = read(`client/src/components/crm/${file}.tsx`);
   ok(!/<Textarea|<textarea|trash-reason|retention-reason/.test(source), `${file} asks for no typed reason`);
 }

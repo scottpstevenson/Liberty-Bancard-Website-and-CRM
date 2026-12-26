@@ -791,7 +791,7 @@ export default function SalesRepHome() {
               Share one-pager
             </Button>
             <Button variant="outline" size="sm" className="hidden min-h-11 sm:inline-flex" asChild>
-              <Link href="/assets" data-testid="link-collateral">
+              <Link href="/dashboard/collateral" data-testid="link-collateral">
                 <BookOpen className="w-4 h-4 mr-2" />
                 Collateral
               </Link>
@@ -1223,7 +1223,7 @@ export default function SalesRepHome() {
                 { href: "/dashboard/tasks", icon: ClipboardList, label: "Tasks" },
                 { href: "/dashboard/calendar", icon: Calendar, label: "Calendar" },
                 { href: "/dashboard/call-outcome", icon: PhoneCall, label: "Log call" },
-                { href: "/assets", icon: FileText, label: "Collateral" },
+                { href: "/dashboard/collateral", icon: FileText, label: "Collateral" },
                 { href: "/sales/agent-calculator", icon: Calculator, label: "Earnings calculator" },
               ].map((item) => (
                 <Button

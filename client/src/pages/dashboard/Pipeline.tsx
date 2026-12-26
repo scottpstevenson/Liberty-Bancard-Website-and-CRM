@@ -1,3 +1,4 @@
+import { industryName } from "@shared/industries";
 import { mayDiscard } from "@/lib/discard-changes";
 import { Link as DashboardLink } from "wouter";
 import {ContactProfileEditor} from "@/components/crm/ContactProfileEditor";
@@ -320,7 +321,7 @@ function DealCompetitorsSection({ dealId }: { dealId: number }) {
 /** Saved fields that mean something to a person. Anything else in the audit record is left out. */
 const HISTORY_FIELDS: Record<string, string> = {
   name: "Deal name", stage: "Stage", owner: "Owner", ownerName: "Owner", totalVolume: "Monthly volume", nextAction: "Next step", nextFollowUp: "Follow-up", notes: "Notes",
-  offerPath: "Offer path", vertical: "Business type", expectedGoLiveDate: "Expected go-live", mid: "Merchant ID", effectiveRate: "Effective rate", totalFees: "Monthly fees",
+  offerPath: "Offer path", vertical: "Industry", expectedGoLiveDate: "Expected go-live", mid: "Merchant ID", effectiveRate: "Effective rate", totalFees: "Monthly fees",
   recommendedPath: "Recommendation", terminalRecommendation: "Terminal", fundingNotes: "Funding notes", topCostDrivers: "Biggest costs", boardingStatus: "Boarding", proposalStatus: "Proposal",
   terminalApprovalStatus: "Terminal approval", equipmentType: "Equipment",
 };
@@ -1733,7 +1734,7 @@ function PipelineWorkspace() {
             </div>
             <SelectField label="Monthly volume" value={filters.volume === "all" ? "" : filters.volume} onChange={value => changeFilters({ volume: value === "recorded" || value === "missing" ? value : "all" })}
               empty="Any" options={[{ value: "recorded", label: "Recorded" }, { value: "missing", label: "Not recorded" }]} testId="select-pipeline-volume-filter" />
-            <SelectField label="Business type" ariaLabel="Filter pipeline by vertical" value={filters.vertical} onChange={vertical => changeFilters({ vertical })} empty="All business types" options={asOptions(VERTICALS)} testId="select-pipeline-vertical-filter" />
+            <SelectField label="Industry" ariaLabel="Filter pipeline by industry" value={industryName(filters.vertical)} onChange={vertical => changeFilters({ vertical })} empty="All industries" options={asOptions(VERTICALS)} testId="select-pipeline-vertical-filter" />
             <SelectField label="Offer path" ariaLabel="Filter pipeline by offer path" value={filters.offerPath} onChange={offerPath => changeFilters({ offerPath })} empty="All offer paths" options={asOptions(OFFER_PATHS)} testId="select-pipeline-offerpath-filter" />
             <div className="space-y-4 border-t pt-4">
               <p className="text-xs text-muted-foreground">These always apply, whichever match you chose above.</p>
@@ -2103,7 +2104,7 @@ function PipelineWorkspace() {
               <Input id="new-deal-next-step" value={newDeal.nextAction} onChange={event=>setNewDeal(current=>({...current,nextAction:event.target.value}))} placeholder="Call to ask for a processing statement" data-testid="input-new-deal-next-step"/></div>
             <div className="grid gap-4 sm:grid-cols-2">
               <SelectField label="Offer path" value={newDeal.offerPath} onChange={offerPath=>setNewDeal(current=>({...current,offerPath}))} empty="Not chosen" options={asOptions(OFFER_PATHS)} testId="select-offer-path"/>
-              <SelectField label="Business type" value={newDeal.vertical} onChange={vertical=>setNewDeal(current=>({...current,vertical}))} empty="Not chosen" options={asOptions(VERTICALS)} testId="select-deal-vertical"/>
+              <SelectField label="Industry" value={newDeal.vertical} onChange={vertical=>setNewDeal(current=>({...current,vertical}))} empty="Not chosen" options={asOptions(VERTICALS)} testId="select-deal-vertical"/>
             </div>
             <div className="space-y-1.5"><Label htmlFor="new-deal-notes">Notes</Label>
               <Textarea id="new-deal-notes" value={newDeal.notes} onChange={event=>setNewDeal(current=>({...current,notes:event.target.value}))} data-testid="input-notes"/></div>
@@ -2288,7 +2289,7 @@ function PipelineWorkspace() {
               <section className="space-y-3 border-t pt-4" aria-labelledby="deal-more">
                 <h3 id="deal-more" className="text-sm font-semibold">Other details</h3>
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <SelectField label="Business type" ariaLabel="Deal vertical" value={draft.vertical} onChange={vertical => edit({ vertical })} empty="Not chosen" options={asOptions(VERTICALS)} testId="select-edit-vertical" />
+                  <SelectField label="Industry" ariaLabel="Deal industry" value={draft.vertical} onChange={vertical => edit({ vertical })} empty="Not chosen" options={asOptions(VERTICALS)} testId="select-edit-vertical" />
                   <SelectField label="Offer path" value={draft.offerPath} onChange={offerPath => edit({ offerPath })} empty="Not chosen" options={asOptions(OFFER_PATHS)} testId="text-detail-offer" />
                   <div className="space-y-1.5"><Label htmlFor="deal-go-live">Expected go-live date</Label>
                     <Input id="deal-go-live" type="date" value={draft.expectedGoLiveDate} onChange={event => edit({ expectedGoLiveDate: event.target.value })} data-testid="input-edit-expected-go-live" /></div>

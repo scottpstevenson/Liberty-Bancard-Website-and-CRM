@@ -193,7 +193,7 @@ try {
       `tab-${value}`,"outreachView",value,/Outreach Analytics/] as [string,string,string,string,RegExp]),
     ...leaderboardMetrics.map(value=>[
       `/dashboard/leaderboard?metric=${value==="deals"?"calls":"deals"}&page=2&cursor=retained-fixture`,
-      `tab-metric-${value}`,"metric",value,/Leaderboard/] as [string,string,string,string,RegExp]),
+      `tab-metric-${value}`,"metric",value,/Team/] as [string,string,string,string,RegExp]),
   ];
   for(const [route,control,parameter,value,ready] of retainedTabCases){
     await b.navigate(route);await b.waitFor(ready);
@@ -302,23 +302,8 @@ try {
     for(const path of ["/dashboard/merchant-applications","/dashboard/underwriting","/dashboard/boarding"])assert.ok(geometry.destinations.includes(path),path);
     if(width<768){pickerPages=geometry.destinations;assert.ok(pickerPages.includes("/dashboard/document-vault"),"Document vault is in the Merchants picker");}
     else assert.deepEqual(geometry.destinations.filter((path:string)=>!pickerPages.includes(path)),[],"a phone user can reach every page in the row");
-    if(theme==="light"&&width===1280){
-      // Less used pages sit in one named menu so the row always fits. Open it and check the vault is there.
-      const trigger=`Array.from(document.querySelectorAll('nav[aria-label="Merchants views"] button')).find(e=>e.innerText.trim()==="More merchant tools")`;
-      assert.equal(await b.evaluate(`!!${trigger}`),true,"Merchants row offers its named menu");
-      await b.evaluate(`${trigger}.dispatchEvent(new PointerEvent("pointerdown",{bubbles:true,button:0,pointerType:"mouse"}))`);
-      let inMenu=false;
-      for(let attempt=0;attempt<60&&!inMenu;attempt++){
-        inMenu=await b.evaluate(`Array.from(document.querySelectorAll('[role="menu"] a')).some(a=>a.pathname==="/dashboard/document-vault")`);
-        if(!inMenu)await new Promise(resolve=>setTimeout(resolve,50));
-      }
-      assert.equal(inMenu,true,"Document vault is in the Merchants menu");
-      const menuPages:string[]=await b.evaluate(`Array.from(document.querySelectorAll('[role="menu"] a')).map(a=>a.pathname)`);
-      assert.deepEqual(menuPages.filter(path=>!pickerPages.includes(path)),[],"a phone user can reach every page in the menu beside the row");
-      await b.call("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
-      await b.call("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
-      for(let attempt=0;attempt<60&&await b.evaluate(`!!document.querySelector('[role="menu"]')`);attempt++)await new Promise(resolve=>setTimeout(resolve,50));
-    }
+    // Merchants is short enough to show every page in its row, so it has no menu beside it.
+    if(width>=768)assert.ok(geometry.destinations.includes("/dashboard/document-vault"),"Document vault is in the Merchants row");
     assert.ok(geometry.minimumHeight>=44,JSON.stringify(geometry));
     rows.push({phase:"Portfolio hydrated browser",theme,width,hydratedMs,geometry,
       timingCondition:"110 eligible disposable merchants; environment Chromium; cold browser HTTP cache; loopback; reduced motion; no production latency claim"});
@@ -340,18 +325,18 @@ try {
   await runC4TerminalActions(h,b,rows);
   b.failRead("/api/deal-competitors");
   await b.call("Page.navigate",{url:`${h.base}/dashboard/reporting?tab=win-loss`});
-  await b.waitFor(/Conversion funnel/);
+  await b.waitFor(/Win\/Loss/);
   assert.equal(await b.evaluate("document.querySelectorAll('main h1').length"),1);
-  assert.equal(await b.evaluate("document.querySelectorAll('nav[aria-label=\"Reports views\"]').length"),1);
+  assert.equal(await b.evaluate("document.querySelectorAll('nav[aria-label=\"Reports\"] a').length"),5);
   await b.waitFor(/Competitor entries could not be loaded/);
   assert.ok(b.readFaults.some(f=>f.path==="/api/deal-competitors"&&f.status===503),"the Win/Loss read fault actually executed");
   assert.equal(await b.evaluate("document.body.innerText.includes('No competitor entries yet')"),false,"failed observations are not empty results");
   assert.equal(await b.evaluate("document.body.innerText.includes('Total Tracked Deals')"),false,"failed observations do not render zero KPI cards");
-  await b.screenshot("reports-four-areas");
+  await b.screenshot("reports-five");
   b.failRead(null);
   await b.click('[data-testid="button-retry"]');
   await b.waitFor(/No competitor entries yet/);
-  rows.push({phase:"Reports four-area rendering and Win/Loss read fault/retry",
+  rows.push({phase:"Reports row rendering and Win/Loss read fault/retry",
     fault:{path:"/api/deal-competitors",status:503,executed:true},
     readback:"real authorized reader returned200 with empty fixture population",
     scope:"mounted shell, retained Win/Loss URL and intercepted read-fault recovery; not aggregate/action/native certification"});
@@ -363,7 +348,6 @@ try {
   assert.equal(await b.evaluate('document.querySelector(\'[data-testid="text-total-revenue"]\')?.textContent'),"10.10");
   assert.equal(await b.evaluate('!!document.querySelector(\'[data-testid="card-revenue-chart"]\')'),false,"One recorded month is a figure, not a one-bar chart");
   await b.screenshot("financial-observed-scope");
-  await b.click('[data-testid="tab-by-partner"]');
   await b.waitFor(/C4 captured partner organization/);
   const partnerSelector=`[data-testid="row-partner-${capturedPartner.id}"]`;
   assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(partnerSelector)}).textContent.includes("10.10")`),true);
@@ -616,7 +600,8 @@ try {
   });
   await h.pool.query(`INSERT INTO agent_payouts(agent_user_id,period_month,agent_share,gross_residual,status)
     VALUES($1,$2,'','','pending')`,[h.userId("manager"),new Date().toISOString().slice(0,7)]);
-  await b.navigate("/dashboard/reporting?tab=financial&financialTab=revenue&revenueView=payouts");
+  // Without a month in the address, Payouts opens on the month of the newest statement.
+  await b.navigate(`/dashboard/reporting?tab=financial&financialTab=revenue&revenueView=payouts&payoutMonth=${new Date().toISOString().slice(0,7)}`);
   await b.waitFor(/Agent payouts/);
   // The heading is shown while the payouts are still loading.
   await b.waitFor(/Gross: Not recorded/);
@@ -735,7 +720,7 @@ try {
   await b.waitFor(new RegExp(`${h.prefix} Closed retained RFI`));
   await b.call("Page.reload");await b.waitFor(new RegExp(`${h.prefix} Closed retained RFI`));
   await b.navigate(`/dashboard/support-hub?tab=rfis&rfiView=Closed&id=${rfiRecords[2].id}&contactId=${preparationContactId}#rfi`);
-  await b.waitFor(/Saving an answer marks this RFI as responded. Nothing is emailed/);
+  await b.waitFor(/Saving an answer marks this request as responded. Nothing is emailed/);
   await b.call("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
   await b.call("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
   for(let attempt=0;attempt<60;attempt++){
@@ -748,19 +733,19 @@ try {
   assert.equal(await b.evaluate('location.hash'),"#rfi");
   b.failRead("/api/rfis",{exact:true});
   await b.call("Page.reload");
-  await b.waitFor(/RFIs could not be loaded. This does not mean there are none/);
+  await b.waitFor(/Information requests could not be loaded. This does not mean there are none/);
   assert.ok(b.readFaults.some(f=>f.path==="/api/rfis"&&f.status===503));
   assert.equal(await b.evaluate(`Array.from(document.querySelectorAll('[data-testid^="button-filter-"]')).length`),6);
   assert.equal(await b.evaluate(`Array.from(document.querySelectorAll('[data-testid^="button-filter-"]')).filter(e=>/[0-9]/.test(e.innerText)).length`),0,"An unknown count is never shown as a number");
   assert.equal(await b.evaluate('document.querySelector("[data-testid=button-create-rfi]").disabled'),true);
-  assert.doesNotMatch(await b.evaluate('document.querySelector("[data-testid=page-rfis]").innerText'),/No RFIs yet|No RFIs match/);
+  assert.doesNotMatch(await b.evaluate('document.querySelector("[data-testid=page-rfis]").innerText'),/No information requests yet|No information requests match/);
   await b.screenshot("rfis-read-unavailable");
   b.failRead(null);
   await b.click('[data-testid="page-rfis"] [data-testid="button-retry"]');
   await b.waitFor(new RegExp(`${h.prefix} Closed retained RFI`));
   const beforeInvalidRfi=b.requests.length;
   await b.navigate("/dashboard/support-hub?tab=rfis&rfiView=Open&rfiView=Closed");
-  await b.waitFor(/This link has conflicting RFI filters/);
+  await b.waitFor(/This link has conflicting request filters/);
   assert.equal(b.requests.slice(beforeInvalidRfi).filter(r=>r.url.startsWith("/api/rfis")).length,0);
   assert.equal(b.requests.slice(rfiRequestsBefore).filter(r=>["POST","PATCH","DELETE","PUT"].includes(r.method)).length,0);
   rows.push({phase:"RFI typed status/context/history, exact selected close and named collection failure",rfiIds:rfiRecords.map(row=>row.id),
@@ -800,12 +785,12 @@ try {
   const rfiFaultStart=h.responseFaultEvents.length;
   h.loseNextSuccessfulResponse("POST","/api/rfis","truncate");
   await b.click('[data-testid="button-submit-rfi"]');
-  await b.waitFor(/We could not confirm that the RFI was saved/);
+  await b.waitFor(/We could not confirm that the request was saved/);
   assert.ok(h.responseFaultEvents.slice(rfiFaultStart).some(event=>event.event==="executed"&&event.status===201),
     "Mounted RFI post-commit confirmation loss actually executed");
   // The problem is written in the dialog, so one Escape closes it and the page keeps the unconfirmed request.
   await closeCommandDialog();
-  await b.waitFor(/We could not confirm your last RFI change/);
+  await b.waitFor(/We could not confirm your last information request change/);
   assert.equal(await b.evaluate('!!document.querySelector("[data-testid=rfi-uncertain-create]")'),true);
   await b.screenshot("rfi-command-unconfirmed");
   const uiRfis=(await h.pool.query("SELECT id,authority_fence,status FROM rfis WHERE subject=$1",[uiRfiSubject])).rows;
@@ -814,14 +799,14 @@ try {
   const uiReceipts=(await h.pool.query("SELECT command_id FROM rfi_command_receipts WHERE rfi_id=$1",[uiRfiId])).rows;
   assert.equal(uiReceipts.length,1);
   await b.click('[data-testid="button-retry-rfi-create"]');
-  await b.waitFor(/RFI change confirmed/);
+  await b.waitFor(/Information request change confirmed/);
   await b.waitFor(new RegExp(uiRfiSubject));
   assert.equal(await b.evaluate('!!document.querySelector("[data-testid=rfi-uncertain-create]")'),false);
   assert.equal((await h.pool.query("SELECT count(*)::int AS n FROM rfi_command_receipts WHERE rfi_id=$1",[uiRfiId])).rows[0].n,1);
   assert.equal(b.requests.slice(rfiCommandRequests).filter(r=>r.method==="POST"&&r.url==="/api/rfis").length,2,
     "One initial creation and unchanged frozen replay, not a second durable intent");
   await chooseAction(`[data-testid="row-rfi-${uiRfiId}"] button[aria-haspopup="menu"]`,"Start work");
-  await b.waitFor(/RFI updated/);
+  await b.waitFor(/Information request updated/);
   await b.call("Page.reload");await b.waitFor(new RegExp(uiRfiSubject));
   const uiRfiReadback=(await h.pool.query("SELECT authority_fence,status FROM rfis WHERE id=$1",[uiRfiId])).rows[0];
   assert.deepEqual(uiRfiReadback,{authority_fence:1,status:"In Progress"});

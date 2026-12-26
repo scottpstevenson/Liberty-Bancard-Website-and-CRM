@@ -20,7 +20,7 @@ const areas: Area[] = [
   ["Merchant lifecycle","Service", [["Support Hub","support-hub"],["Merchant risk","merchant-risk"],["Merchant success","merchant-success"]]],
   ["Merchant lifecycle","Finance", [["Revenue","finance?financialTab=revenue"],["Forecast","finance?financialTab=forecasting"],["Terminal payback","finance?financialTab=terminal-roi"],["My earnings","my-earnings","agent"]]],
   ["Insights & tools","Reports", [["This week","executive"],["Sales","reporting?tab=overview"],["Marketing","reporting?tab=growth"],["Operations","reporting?tab=operations"],["Team","leaderboard","all"]]],
-  ["Insights & tools","Resources", [["Knowledge base","knowledge-base","all"],["Training","training","all"],["Playbooks","playbooks","all"],["Collateral","/assets","all"],["AI knowledge","knowledge-admin"],["Card BIN lookup","bin-lookup","all"]]],
+  ["Insights & tools","Resources", [["Knowledge base","knowledge-base","all"],["Training","training","all"],["Playbooks","playbooks","all"],["Collateral","collateral","all"],["AI knowledge","knowledge-admin"],["Card BIN lookup","bin-lookup","all"]]],
   ["Insights & tools","Settings", [["People","admin-hub?tab=users","admin"],["People","admin-hub?tab=agents","manager"],["Permissions","admin-hub?tab=permissions","admin"],["Security","security","all"],
     ["Integrations","admin-hub?tab=integrations"],["GoHighLevel","ghl-integration"],["Information flow","admin-hub?tab=info-flow","admin"],
     ["Automations","automations"],["AI and chat bot","automation"],
@@ -95,9 +95,11 @@ export function activeDestination(role:string,path:string,search:string):ActiveD
 }
 
 /** The area row shows on every page of an area. It is left out where it would crowd the work: the inbox fills the
- * window with its own lists, and a single contact, company or deal has its own sections. */
+ * window with its own lists, and a single contact, company or deal has its own sections. Reports and Finance have one
+ * row of their own that already lists every page of the area, so a second row would only repeat it. */
+const ownRow = new Set(["/dashboard/comms-hub", "/dashboard/finance", "/dashboard/reporting", "/dashboard/executive", "/dashboard/sequence-report", "/dashboard/leaderboard"]);
 export function showWorkspaceTabs(path: string) {
-  return path !== "/dashboard/comms-hub" && !/^\/dashboard\/(contacts|companies|deals)\//.test(path);
+  return !ownRow.has(path) && !/^\/dashboard\/(contacts|companies|deals)\//.test(path);
 }
 
 export type NavItem = {label:string;href:string};

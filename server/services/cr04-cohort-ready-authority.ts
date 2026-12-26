@@ -3,6 +3,7 @@
  * and enrollment intents. Lower-layer authorities remain authoritative; this
  * service composes their decisions and never writes their source state.
  */
+import { industrySpellings } from "@shared/industries";
 import { createHash, randomUUID } from "crypto";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { db, pool } from "../db";
@@ -524,8 +525,8 @@ export async function queryCr04ReadyProjection(input: {
     }
   }
   if (filters.vertical) {
-    params.push(filters.vertical);
-    conditions.push(`c.vertical = $${params.length}`);
+    params.push(industrySpellings(filters.vertical));
+    conditions.push(`LOWER(BTRIM(c.vertical)) = ANY($${params.length}::text[])`);
   }
   if (filters.city) {
     params.push(`%${filters.city.toLowerCase()}%`);
@@ -701,7 +702,7 @@ export async function freezeCr04Cohort(input: {
       if (filters.assignedTo === "unassigned") conditions.push("c.assigned_to IS NULL");
       else { params.push(filters.assignedTo); conditions.push(ownerEmailText("c.assigned_to", `$${params.length}`)); }
     }
-    if (filters.vertical) { params.push(filters.vertical); conditions.push(`c.vertical = $${params.length}`); }
+    if (filters.vertical) { params.push(industrySpellings(filters.vertical)); conditions.push(`LOWER(BTRIM(c.vertical)) = ANY($${params.length}::text[])`); }
     if (filters.city) { params.push(`%${filters.city.toLowerCase()}%`); conditions.push(`LOWER(COALESCE(c.city,'')) LIKE $${params.length}`); }
     if (filters.score === "hot") conditions.push("COALESCE(c.lead_score,0) >= 70");
     if (filters.score === "warm") conditions.push("COALESCE(c.lead_score,0) >= 45 AND COALESCE(c.lead_score,0) < 70");

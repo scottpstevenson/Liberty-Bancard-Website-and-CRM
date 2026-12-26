@@ -163,16 +163,18 @@ ok(read("scripts/test-stage3-c4-browser.ts").includes("/api/contacts/facets?reco
 
 // ── R08: routine context first; maintenance and raw failure text behind named disclosures; no behavior change ────────────
 const leadOpsSource = read("client/src/pages/dashboard/LeadOpsCenter.tsx");
-const maintStart = leadOpsSource.indexOf('data-testid="lead-ops-maintenance"');
-const maintEnd = leadOpsSource.indexOf("</details>", maintStart);
-ok(maintStart > 0 && maintEnd > maintStart, "Lead Operations has a named Maintenance tools disclosure");
-const maintenance = leadOpsSource.slice(maintStart, maintEnd);
-ok(!/<details[^>]*\bopen\b/.test(leadOpsSource.slice(maintStart - 120, maintStart + 120)), "the maintenance disclosure starts closed");
-ok(maintenance.includes("Maintenance tools") && maintenance.includes("Sync Owner Data") && maintenance.includes("Clear SLA Flood"), "both maintenance actions are inside it");
-ok(/user\?\.role === "admin" && \(\s*<AlertDialog>/.test(maintenance), "Clear SLA Flood keeps its admin-only role check and confirmation dialog");
+const repairTools = read("client/src/pages/dashboard/LeadOps/LeadRepairTools.tsx");
+const maintenance = repairTools.slice(repairTools.indexOf("export function LeadMaintenanceActions"), repairTools.indexOf("export function LeadRecordTools"));
+const toolsSection = repairTools.slice(repairTools.indexOf("export function LeadRecordTools"));
+ok(maintenance.length > 0 && read("client/src/pages/dashboard/DataHealth.tsx").includes("<LeadRecordTools />"), "Data health holds the lead maintenance tools");
+eq((toolsSection.match(/<TechnicalSection title=/g) ?? []).length, 4, "each group of tools is a section that mounts only when opened");
+ok(!/defaultOpen|keepMounted/.test(toolsSection), "every tool section starts closed");
+eq((toolsSection.match(/\{isAdmin && <TechnicalSection/g) ?? []).length, 3, "email coverage, matching and registry tools stay with administrators");
+ok(maintenance.includes("Copy owner details to contacts") && maintenance.includes("Close reminders for leads nobody can reach"), "both maintenance actions are inside it");
+ok(/user\?\.role === "admin" && \(\s*<AlertDialog>/.test(maintenance), "closing reminders keeps its admin-only role check and confirmation dialog");
 ok(maintenance.includes("writebackMutation.mutate()") && maintenance.includes("clearSlaMutation.mutate()"), "the same mutations are called");
-const outsideMaintenance = leadOpsSource.slice(0, maintStart) + leadOpsSource.slice(maintEnd);
-ok(!outsideMaintenance.includes("Sync Owner Data") && !outsideMaintenance.includes("Clear SLA Flood</"), "neither action is offered in the main flow any more");
+ok(!/run-writeback|clear-sla-tasks|bootstrap|record-class-repair/i.test(leadOpsSource), "no repair tool is left in the everyday lead screens");
+ok(leadOpsSource.includes('href="/dashboard/data-health"'), "Lead operations says where the tools went");
 ok(leadOpsSource.includes("AREA_ENTRY[prospectingAreaForTab(activeTab)]") && leadOpsSource.includes("<CrmAreaNav"), "the Prospecting area navigation is unchanged");
 const health = read("client/src/pages/dashboard/LeadOps/ProgramHealthPanel.tsx");
 ok(health.includes("Program Health could not be read right now") && health.includes('data-testid="program-health-retry"'), "Program Health states unavailability plainly with Retry");

@@ -205,6 +205,7 @@ const OutboundCenter = lazy(() => import("@/pages/dashboard/OutboundCenter"));
 // ─── Dashboard Hub Pages ───────────────────────────────────────────────────────
 const OnboardingHub = lazy(() => import("@/pages/dashboard/OnboardingHub"));
 const GhlIntegrationHub = lazy(() => import("@/pages/dashboard/GhlIntegrationHub"));
+const Collateral = lazy(() => import("@/pages/dashboard/Collateral"));
 const PlaybooksHub = lazy(() => import("@/pages/dashboard/PlaybooksHub"));
 const ContentHub = lazy(() => import("@/pages/dashboard/ContentHub"));
 const ReportingHub = lazy(() => import("@/pages/dashboard/ReportingHub"));
@@ -769,6 +770,9 @@ function Router() {
         </Route>
         <Route path="/dashboard/knowledge-base">
           <ProtectedRoute component={KnowledgeBase} />
+        </Route>
+        <Route path="/dashboard/collateral">
+          <ProtectedRoute component={Collateral} allowedRoles={["admin","manager","agent"]} />
         </Route>
         <Route path="/dashboard/knowledge-admin">
           <ProtectedRoute component={KnowledgeAdmin} allowedRoles={["admin", "manager"]} />

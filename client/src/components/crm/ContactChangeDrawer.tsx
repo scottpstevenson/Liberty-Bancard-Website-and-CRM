@@ -78,7 +78,7 @@ export function ContactChangeDrawer({ contacts, changes, onClose, onSaved }: {
             <option value="">Choose…</option>
             {change === "status" && contactStatuses.map((status) => <option key={status}>{status}</option>)}
             {change === "lifecycle" && contactLifecycleStates.map((state) => <option key={state} value={state}>{readableCode(state)}</option>)}
-            {change === "vertical" && VERTICALS.map((vertical) => <option key={vertical} value={vertical}>{readableCode(vertical)}</option>)}
+            {change === "vertical" && VERTICALS.map((vertical) => <option key={vertical} value={vertical}>{vertical}</option>)}
             {change === "owner" && <><option value={NO_OWNER}>No owner</option>{agents.data?.filter((agent) => !agent.status || agent.status === "active").map((agent) => <option key={agent.id} value={agent.email}>{[agent.firstName, agent.lastName].filter(Boolean).join(" ") || agent.email}</option>)}</>}
           </select>
         {change === "owner" && agents.isError && <p role="alert" className="text-sm">Staff could not be loaded. <Button type="button" variant="outline" size="sm" onClick={() => void agents.refetch()}>Try again</Button></p>}

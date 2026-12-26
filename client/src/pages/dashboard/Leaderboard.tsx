@@ -2,6 +2,8 @@ import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
 import { CrmDataState, CrmPage } from "@/components/crm/CrmPresentation";
+import { PageTabsRow } from "@/components/crm/PageTabs";
+import { ReportsHeader } from "@/components/crm/ReportsHeader";
 import { AgentReportsNavigation } from "@/components/crm/AgentReportsNavigation";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { PageHeader, ProvenanceNote } from "@/components/crm/CrmPresentation";
@@ -17,13 +19,12 @@ import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { plainError } from "@/lib/report-error";
 import { formatBusinessDate, formatBusinessDateTime, formatMoney, plural } from "@shared/crm-format";
 import { MIN_CLOSED_FOR_WIN_RATE, winRateDisplay } from "@shared/win-rate";
 import {
-  Trophy,
   TrendingUp,
   TrendingDown,
   Minus,
@@ -31,12 +32,8 @@ import {
   Medal,
   Award,
   Settings,
-  DollarSign,
-  PhoneCall,
-  Send,
   Target,
   Users,
-  Percent,
 } from "lucide-react";
 
 type TimePeriod = "week" | "month" | "quarter" | "all";
@@ -111,6 +108,13 @@ function RankBadge({ rank }: { rank: number }) {
   if (rank === 2) return <Medal className="w-5 h-5 text-gray-400" data-testid={`icon-rank-${rank}`} />;
   if (rank === 3) return <Award className="w-5 h-5 text-amber-600" data-testid={`icon-rank-${rank}`} />;
   return <span className="text-sm font-bold text-muted-foreground w-5 text-center" data-testid={`text-rank-${rank}`}>{rank}</span>;
+}
+
+/** A passed goal reads as passed, with how far past. Below the goal the share still says how close. */
+export function goalNote(metric: string, done: number, goal: number) {
+  if (done < goal) return `${Math.floor((done / goal) * 100)}% of goal`;
+  const over = done - goal;
+  return over ? `Goal passed by ${metric === "revenue" ? formatMoney(over) : plural(over, "deal")}` : "Goal reached";
 }
 
 function formatRevenue(val: number | null) {
@@ -206,15 +210,15 @@ export default function Leaderboard() {
     return metric === "responseRate" ? `${value}%` : value.toLocaleString("en-US");
   };
 
-  type MetricTab = { key: string; label: string; icon: React.ElementType };
+  type MetricTab = { key: string; label: string };
   const tabs = [
-    settings?.showDeals !== false && { key: "deals", label: "Deals", icon: Trophy },
-    settings?.showRevenue !== false && { key: "revenue", label: "Volume won", icon: DollarSign },
-    settings?.showProposals !== false && { key: "proposals", label: "Proposals", icon: Send },
-    settings?.showCallsMade !== false && { key: "calls", label: "Calls", icon: PhoneCall },
-    settings?.showResponseRate && { key: "responseRate", label: "Proposals per deal", icon: Percent },
-    { key: "closeRate", label: "Win rate", icon: Percent }, // #530
-    { key: "contacts", label: "Contacts added", icon: Users }, // #910
+    settings?.showDeals !== false && { key: "deals", label: "Deals" },
+    settings?.showRevenue !== false && { key: "revenue", label: "Volume won" },
+    settings?.showProposals !== false && { key: "proposals", label: "Proposals" },
+    settings?.showCallsMade !== false && { key: "calls", label: "Calls" },
+    settings?.showResponseRate && { key: "responseRate", label: "Proposals per deal" },
+    { key: "closeRate", label: "Win rate" }, // #530
+    { key: "contacts", label: "Contacts added" }, // #910
   ].filter(Boolean) as MetricTab[];
 
   function openSettings() {
@@ -224,10 +228,11 @@ export default function Leaderboard() {
 
   return (
     <CrmPage className="space-y-6" data-testid="leaderboard-page">
-      {role==="agent"&&<AgentReportsNavigation />}
+      {role==="agent"?<AgentReportsNavigation />:<ReportsHeader current="leaderboard" />}
       <PageHeader
         title="Team leaderboard"
-        subtitle="What each active rep closed, sent and added"
+        headingLevel={role==="agent"?1:2}
+        subtitle={data ? period === "all" ? "All dates" : `${formatBusinessDate(data.read.currentStart)} to ${formatBusinessDate(data.read.currentEnd)}` : undefined}
         testId="text-leaderboard-title"
         actions={
           <>
@@ -250,12 +255,6 @@ export default function Leaderboard() {
         }
       />
 
-      <ProvenanceNote testId="leaderboard-provenance"
-        summary={<>{data ? <>{period === "all" ? "All dates" : `${formatBusinessDate(data.read.currentStart)} to ${formatBusinessDate(data.read.currentEnd)}`}, Eastern Time · as of {formatBusinessDateTime(data.read.asOf)} · {data.read.loadedDealCount.toLocaleString("en-US")} of {data.read.totalDealCount.toLocaleString("en-US")} deals loaded. Volume is the merchant’s estimated monthly processing, not money received by Liberty.</> : "Loading…"}</>}>
-        <p>Deals count for the rep who owns them now. Win rate is won deals divided by won plus lost; it needs at least {MIN_CLOSED_FOR_WIN_RATE} closed deals before a percentage is shown.</p>
-        <p>Contacts added count for the person who created them. Proposals per deal compares proposals sent with deals created in the period.</p>
-        <p>Calls are not shown per person because stored calls do not record who made them.</p>
-      </ProvenanceNote>
       {editingSettings && localSettings && (
         <Card data-testid="card-leaderboard-settings">
           <CardHeader>
@@ -326,14 +325,8 @@ export default function Leaderboard() {
 
       {[...periodState.issues,...metricState.issues].map(issue=><p key={issue.key} role="status" className="text-sm text-destructive">{issue.reason}</p>)}
       <Tabs value={activeMetric} onValueChange={(v) => setActiveMetric(v as MetricKey)}>
-        <TabsList className="h-auto flex-wrap gap-1" data-testid="tabs-leaderboard-metrics">
-          {tabs.map(({ key, label, icon: Icon }) => (
-            <TabsTrigger key={key} value={key} data-testid={`tab-metric-${key}`}>
-              <Icon className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
-              {label}
-            </TabsTrigger>
-          ))}
-        </TabsList>
+        <PageTabsRow label="Measure" value={activeMetric} onChange={v => setActiveMetric(v as MetricKey)} testId="tabs-leaderboard-metrics" selectTestId="select-leaderboard-metric"
+          tabs={tabs.map(({ key, label }) => ({ value: key, label, testId: `tab-metric-${key}` }))} />
 
         {tabs.map(({ key }) => (
           <TabsContent key={key} value={key} className="mt-4">
@@ -379,7 +372,7 @@ export default function Leaderboard() {
                           data-testid={`row-agent-${entry.agentId}`}
                         >
                           <div className="w-6 flex justify-center shrink-0">
-                            {rankValue(entry) == null ? <span className="text-muted-foreground" aria-label="Not ranked">—</span> : <RankBadge rank={entry.rank} />}
+                            {!rankValue(entry) ? <span className="text-muted-foreground" aria-label="Not ranked">—</span> : <RankBadge rank={entry.rank} />}
                           </div>
                           <div className="w-9 h-9 rounded-full bg-primary/10 flex items-center justify-center text-primary font-bold text-sm shrink-0">
                             {entry.initials}
@@ -395,8 +388,8 @@ export default function Leaderboard() {
                             </div>
                             {goalPct !== null && (
                               <div className="mt-1 flex items-center gap-2">
-                                <Progress value={Math.min(100, goalPct)} className="h-1.5 flex-1" aria-label={`${entry.name}: ${goalPct}% of goal`} />
-                                <span className="text-xs text-muted-foreground shrink-0">{goalPct}% of goal</span>
+                                <Progress value={Math.min(100, goalPct)} className="h-1.5 max-w-48 flex-1" aria-label={`${entry.name}: ${goalNote(key, done ?? 0, goal)}`} />
+                                <span className="text-xs text-muted-foreground shrink-0">{goalNote(key, done ?? 0, goal)}</span>
                               </div>
                             )}
                           </div>
@@ -431,7 +424,7 @@ export default function Leaderboard() {
                           data-testid={`row-agent-${currentUserEntry.agentId}-pinned`}
                         >
                           <div className="w-6 flex justify-center shrink-0">
-                            {rankValue(currentUserEntry) == null ? <span className="text-muted-foreground" aria-label="Not ranked">—</span> : <RankBadge rank={currentUserEntry.rank} />}
+                            {!rankValue(currentUserEntry) ? <span className="text-muted-foreground" aria-label="Not ranked">—</span> : <RankBadge rank={currentUserEntry.rank} />}
                           </div>
                           <div className="w-9 h-9 rounded-full bg-primary/10 flex items-center justify-center text-primary font-bold text-sm shrink-0">
                             {currentUserEntry.initials}
@@ -470,6 +463,12 @@ export default function Leaderboard() {
           </TabsContent>
         ))}
       </Tabs>
+      <ProvenanceNote testId="leaderboard-provenance"
+        summary={<>{data ? <>As of {formatBusinessDateTime(data.read.asOf)} · {data.read.loadedDealCount.toLocaleString("en-US")} of {data.read.totalDealCount.toLocaleString("en-US")} deals loaded. Volume is the merchant’s estimated monthly processing, not money received by Liberty.</> : "Loading…"}</>}>
+        <p>Deals count for the rep who owns them now. Win rate is won deals divided by won plus lost; it needs at least {MIN_CLOSED_FOR_WIN_RATE} closed deals before a percentage is shown.</p>
+        <p>Contacts added count for the person who created them. Proposals per deal compares proposals sent with deals created in the period.</p>
+        <p>Calls are not shown per person because stored calls do not record who made them.</p>
+      </ProvenanceNote>
     </CrmPage>
   );
 }

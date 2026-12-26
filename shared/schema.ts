@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { users } from "./models/auth";
+import { INDUSTRIES } from "./industries";
 import {coverageBusinessKeys,coverageSourceKeys} from "./contact-coverage-keys";
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({
@@ -2831,23 +2832,8 @@ export const SUPPORT_STAGES = [
   "Closed",
 ] as const;
 
-export const VERTICALS = [
-  "Medical/Dental/Medspa",
-  "Automotive",
-  "Restaurant",
-  "Home Services",
-  "Retail",
-  "Med Spa",
-  "Dental",
-  "Auto Repair",
-  "Salon",
-  "Gym",
-  "Hotel",
-  "Landscaping",
-  "Construction",
-  "Legal",
-  "Other",
-] as const;
+/** The one industry list, under the name older code uses. */
+export const VERTICALS = INDUSTRIES;
 
 export const OFFER_PATHS = [
   "Wholesale",
@@ -4547,6 +4533,15 @@ export const insertMerchantResidualSchema = createInsertSchema(merchantResiduals
 export type MerchantResidual = typeof merchantResiduals.$inferSelect;
 export type InsertMerchantResidual = z.infer<typeof insertMerchantResidualSchema>;
 
+/** Growth playbook checks, weekly numbers and reviews. One row per item; shared/growth-playbook.ts holds the allowed keys. */
+export const growthPlaybookEntries = pgTable("growth_playbook_entries", {
+  key: text("key").primaryKey(),
+  value: jsonb("value").notNull(),
+  version: integer("version").notNull().default(1),
+  updatedBy: text("updated_by"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 // ── Residual Import Reconciliation ────────────────────────────────────────────
 export const residualImports = pgTable("residual_imports", {
   id: serial("id").primaryKey(),
@@ -4564,6 +4559,9 @@ export const residualImports = pgTable("residual_imports", {
   varianceThresholdPct: real("variance_threshold_pct").default(5),
   varianceThresholdAmt: real("variance_threshold_amt").default(50),
   varianceThresholdAmtDecimal: numeric("variance_threshold_amt_decimal", { precision: 14, scale: 2 }),
+  /** "USD" once someone has said so. Null means nobody has recorded it, never a guess. */
+  currency: text("currency"),
+  fileSha256: text("file_sha256"),
   confirmedAt: timestamp("confirmed_at"),
   confirmedBy: text("confirmed_by"),
   createdAt: timestamp("created_at").defaultNow(),
@@ -7221,7 +7219,7 @@ export const REVIEW_CHECKLIST_ITEMS = [
   { key: "confirm_business", label: "Confirm business type and volume" },
   { key: "review_data", label: "Review submitted data for completeness" },
   { key: "check_duplicate", label: "Check for duplicate contact" },
-  { key: "confirm_lead_source", label: "Confirm lead source / UTM" },
+  { key: "confirm_lead_source", label: "Confirm where the lead came from" },
   { key: "internal_notes", label: "Internal notes added" },
 ] as const;
 

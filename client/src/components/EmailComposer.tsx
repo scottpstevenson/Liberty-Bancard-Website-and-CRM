@@ -14,13 +14,8 @@ import { useMutation } from "@tanstack/react-query"
 import { Sparkles, Copy, Send, Loader2, Tag } from "lucide-react"
 import { useMessageDraft } from "@/hooks/use-message-draft"
 import { useOutboundPauseObservation } from "@/hooks/use-outbound-pause-observation"
+import { INDUSTRIES } from "@shared/industries"
 import { RecordPicker, type RecordChoice } from "@/components/communications/RecordPicker"
-
-const VERTICALS = [
-  "Restaurant", "Retail", "Healthcare", "Dental", "Med Spa",
-  "Auto Repair", "Salon/Beauty", "Gym/Fitness", "Hotel/Lodging",
-  "Landscaping", "Construction", "Legal",
-]
 
 const VERTICAL_SLUG_TO_DISPLAY: Record<string, string> = {
   med_spa: "Med Spa",
@@ -50,25 +45,27 @@ interface EmailComposerProps {
   contactId?: number
   prospectId?: number
   initialVertical?: string
+  /** Text to start from. It counts as typed, so a saved draft never replaces it. */
+  initialDraft?: { subject: string; body: string }
   onClose: () => void
   open: boolean
   onCloseAutoFocus?: ComponentPropsWithoutRef<typeof DialogContent>["onCloseAutoFocus"]
 }
 
 /** Opened from a contact it writes to that contact. Opened from the header, the writer chooses the contact first. */
-export function EmailComposer({ contactId: givenContactId, prospectId, initialVertical, onClose, open, onCloseAutoFocus }: EmailComposerProps) {
+export function EmailComposer({ contactId: givenContactId, prospectId, initialVertical, initialDraft, onClose, open, onCloseAutoFocus }: EmailComposerProps) {
   const [context, setContext] = useState("")
   const [tone, setTone] = useState("")
   const [vertical, setVertical] = useState(initialVertical || "")
-  const [subject, setSubject] = useState("")
-  const [body, setBody] = useState("")
+  const [subject, setSubject] = useState(initialDraft?.subject ?? "")
+  const [body, setBody] = useState(initialDraft?.body ?? "")
   const { toast } = useToast()
   const [recipient, setRecipient] = useState<RecordChoice | null>(null)
   const [keptText, setKeptText] = useState(false)
   const [replacing, setReplacing] = useState(false)
   const reopenSaved = () => { setReplacing(false); typed.current = false; void draft.reopen() }
   // Text already typed is never replaced because a recipient was chosen.
-  const typed = useRef(false)
+  const typed = useRef(!!initialDraft)
   const choosesRecipient = !givenContactId && !prospectId
   const contactId = givenContactId ?? recipient?.id
   const outbound = useOutboundPauseObservation()
@@ -184,7 +181,8 @@ export function EmailComposer({ contactId: givenContactId, prospectId, initialVe
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="_none">Any industry</SelectItem>
-                      {VERTICALS.map(v => (
+                      {/* The industry saved on the record stays on offer, even under an older name. */}
+                      {[...(vertical && !(INDUSTRIES as readonly string[]).includes(vertical) ? [vertical] : []), ...INDUSTRIES].map(v => (
                         <SelectItem key={v} value={v} data-testid={`option-email-vertical-${v.toLowerCase().replace(/\W+/g, "-")}`}>{v}</SelectItem>
                       ))}
                     </SelectContent>
