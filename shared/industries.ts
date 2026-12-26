@@ -2,6 +2,8 @@
  * The one industry list the CRM offers. These are the labels the lead work gives every business
  * (server/services/sdr/vertical-constants.ts); a test keeps the two the same.
  */
+import { resolveContactTargetVertical } from "./contact-vertical-taxonomy";
+
 export const INDUSTRIES = [
   "Restaurant", "Food/Beverage", "Retail", "Auto", "Healthcare", "Salon/Spa", "Fitness/Recreation", "Construction", "Cleaning Services",
   "Professional Services", "Legal", "Accounting", "Insurance", "Real Estate", "Hospitality", "Transportation", "Marketing/Media",
@@ -30,4 +32,14 @@ export const industryName = (value: string): string => names.get(key(value)) ?? 
 export function industrySpellings(value: string): string[] {
   const industry = industryName(value) as Industry;
   return [...new Set([industry, ...(OLD_NAMES[industry] ?? [])].map(key))];
+}
+
+/**
+ * The industry to show for a contact. The server sends the outreach group it checked (five broad groups, or none) and the
+ * saved label. The saved label is more exact, so it wins unless checked evidence put the contact in a different group.
+ */
+export function contactIndustry(checked: string | null | undefined, saved: string | null | undefined): string | null {
+  const label = saved?.trim();
+  if (label && (!checked || resolveContactTargetVertical(label) === checked)) return industryName(label);
+  return checked ? industryName(checked) : null;
 }

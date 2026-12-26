@@ -1,4 +1,4 @@
-import { industryName } from "@shared/industries";
+import { contactIndustry } from "@shared/industries";
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Columns3, Plus, Search, UserCheck } from "lucide-react";
@@ -69,7 +69,7 @@ const optionalColumns: Record<ColumnKey, { name: string; weight: number; sort?: 
   status: { name: "Status", sort: "status", weight: 12, cell: (c) => (c.status ? <Badge variant="outline" className="max-w-full"><span className="truncate">{c.status}</span></Badge> : none("Not set")) },
   next: { name: "Next step", sort: "nextStep", weight: 20, cell: (c) => <NextStep step={c.nextStep} /> },
   lifecycle: { name: "Lifecycle", sort: "lifecycle", weight: 13, empty: (c) => !c.lifecycleState, cell: (c) => (c.lifecycleState ? <Line>{readableCode(c.lifecycleState)}</Line> : none("Not set")) },
-  industry: { name: "Industry", sort: "vertical", weight: 13, empty: (c) => !c.vertical, cell: (c) => (c.vertical ? <Line>{industryName(c.vertical)}</Line> : none("Not recorded")) },
+  industry: { name: "Industry", sort: "vertical", weight: 13, empty: (c) => !contactIndustry(c.vertical, c.rawVertical), cell: (c) => (contactIndustry(c.vertical, c.rawVertical) ? <Line>{contactIndustry(c.vertical, c.rawVertical)}</Line> : none("Not recorded")) },
   tags: { name: "Tags", weight: 13, empty: (c) => !c.tags?.length, cell: (c) => (c.tags?.length ? <Line>{c.tags.join(", ")}</Line> : none("None")) },
   score: { name: "Reply due", weight: 9, empty: (c) => !c.nextSlaDueAt, cell: (c) => c.nextSlaDueAt ? <Line>{formatBusinessDateTime(c.nextSlaDueAt)}</Line> : none("No deadline") },
   source: { name: "Source", sort: "source", weight: 12, empty: (c) => !c.leadSource, cell: (c) => (c.leadSource ? <Line>{readableCode(c.leadSource)}</Line> : none("Not recorded")) },
