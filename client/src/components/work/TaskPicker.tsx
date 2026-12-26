@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { X } from "lucide-react";
 
 type Choice = {id:string|number; title:string; detail:string};
-export function TaskPicker({label,kind,value,choose,placeholder,currentName}:{label:string;placeholder?:string;/** The name the page already shows for this value, for when the person may not choose it themselves. */currentName?:string;kind:"owner"|"deal"|"contact"|"ticket";value:string;choose:(id:string)=>void}) {
+export function TaskPicker({label,kind,value,choose,placeholder,currentName,inline=false}:{label:string;/** Keeps the list in the page instead of over it, for a small window with nothing below it. */inline?:boolean;placeholder?:string;/** The name the page already shows for this value, for when the person may not choose it themselves. */currentName?:string;kind:"owner"|"deal"|"contact"|"ticket";value:string;choose:(id:string)=>void}) {
   const inputId=useId();
   const [text,setText]=useState("");
   const [term,setTerm]=useState("");
@@ -39,6 +39,9 @@ export function TaskPicker({label,kind,value,choose,placeholder,currentName}:{la
     window.addEventListener("pointerdown",outside,true);
     return()=>{window.removeEventListener("keydown",escape,true);window.removeEventListener("pointerdown",outside,true);clearTimeout(timer)};
   },[open]);
+  // Near the bottom of a window the list would open out of sight.
+  const list=useRef<HTMLDivElement>(null);
+  useEffect(()=>{if(open)list.current?.scrollIntoView?.({block:"nearest"})},[open,query.data]);
   return <div ref={root} className="relative space-y-2 min-w-0" data-task-picker onBlur={e=>{
     const box=e.currentTarget;
     // The list is drawn over the page and opens only on a click, a key or typing, so a form never changes height around it.
@@ -55,7 +58,7 @@ export function TaskPicker({label,kind,value,choose,placeholder,currentName}:{la
         if(e.key==="Enter"){e.preventDefault();if(open&&term===text.trim()&&query.data?.length===1)pick(query.data[0]);else setOpen(true)}
       }}/>}
     {warn&&<p id={inputId+"-hint"} role="alert" className="text-sm text-destructive">Nothing is chosen yet. Pick one from the list, or clear this box.</p>}
-    {open&&!value&&<div className="absolute inset-x-0 top-full z-20 !mt-1 max-h-48 overflow-auto rounded-md border bg-popover p-1 text-sm shadow-md">
+    {open&&!value&&<div ref={list} className={"max-h-48 overflow-auto rounded-md border bg-popover p-1 text-sm "+(inline?"":"absolute inset-x-0 top-full z-20 !mt-1 shadow-md")}>
       {query.isError?<button type="button" className="min-h-11 w-full px-2 text-left underline lg:min-h-9" onClick={()=>query.refetch()}>The list could not be loaded. Try again</button>:
         term!==text.trim()||query.isLoading?<p className="p-2 text-muted-foreground">Searching…</p>:!query.data?.length?<p className="p-2 text-muted-foreground">No match you can choose. Try another name.</p>:
         query.data.map(row=><button type="button" className="block w-full rounded text-left p-2 hover:bg-muted focus-visible:ring-2" key={row.id} data-task-option data-testid={`task-${kind}-option-${row.id}`}
