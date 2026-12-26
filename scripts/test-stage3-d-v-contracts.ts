@@ -41,13 +41,9 @@ const read = (p: string) => readFileSync(p, "utf8");
 {
   check(readFailureKind(new Error("403: Forbidden")) === "denied" && readFailureKind(new Error("500: boom")) === "unavailable" && readFailureKind(new TypeError("network")) === "unavailable", "403/401 are denied; other failures are unavailable");
   check(metricAvailability({ isError: false, data: [] }) === "available" && metricAvailability({ isError: true, data: undefined }) === "unknown" && metricAvailability({ isError: true, data: [1] }) === "stale", "metric availability derives from the read");
-  for (const f of ["PartnerPortalAdmin", "PartnerReferralPipeline"]) {
-    const src = read(`client/src/pages/dashboard/${f}.tsx`);
-    check(/metricAvailability\(partnersRead\)/.test(src) && /readFailureKind\(partnersRead\.error\)/.test(src) && /onRetry/.test(src), `${f} derives metric availability and renders denied/unavailable with Retry`);
-    check(!/data: partners = \[\]/.test(src), `${f} no longer defaults failed query data to an empty array`);
-  }
-  const admin = read("client/src/pages/dashboard/PartnerPortalAdmin.tsx");
-  check(!/if \(!res\.ok\) return \[\]/.test(admin) && /throw new Error\(`\$\{res\.status\}/.test(admin) && /referralsRead\.isError/.test(admin), "expanded partner referrals throw on non-OK and render the failure");
+  const directory = read("client/src/components/partner/PartnerDirectory.tsx");
+  check(/query\.isError && !query\.data[\s\S]{0,200}onRetry/.test(directory) && !/data: \w+ = \[\]/.test(directory), "the partner list says when it could not be read, offers Retry and never defaults a failed read to an empty list");
+  check(/!manages && !referrals\.data \? "Not known"/.test(directory) && /referrals\.isError/.test(directory), "referral counts that could not be read are not shown as none");
 }
 
 // M1/M2: named populations.

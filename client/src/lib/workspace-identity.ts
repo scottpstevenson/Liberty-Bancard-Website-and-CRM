@@ -125,7 +125,7 @@ export function resolveWorkspaceIdentity(role: string, location: string): Worksp
   const record = RECORD_ROUTES.find(route => route.pattern.test(path)) ?? null;
   const rule = PAGE_RULES[path];
   // The menu decides the name wherever it has one, so the menu, the heading and the breadcrumb stay the same.
-  const inside = destination.inside==="Review & release"&&role!=="admin" ? undefined : destination.inside;
+  const inside = destination.inside==="Review and release"&&role!=="admin" ? undefined : destination.inside;
   const named=Boolean(destination.label||inside);
   const pageTitle = inside ?? (destination.label || (rule?.page ?? areaLabel));
   let tabLabel: string | null = null;
@@ -159,7 +159,8 @@ export function resolveWorkspaceIdentity(role: string, location: string): Worksp
   if (named) {
     if (destination.label) trail.push({ label: destination.label, href: destination.href });
     if (inside) trail.push({ label: inside, href: tabHref && inside === tabLabel ? tabHref : path });
-    if (tabHref?.includes("growthView=")) trail.push({ label: tabLabel!, href: tabHref });
+    // Views the menu does not list still say which one is open.
+    if (tabHref?.includes("growthView=") || (path === "/dashboard/intake" && tabLabel)) trail.push({ label: tabLabel!, href: tabHref });
   } else {
     if (rule?.page) trail.push({ label: rule.page, href: path });
     if (tabLabel) trail.push({ label: tabLabel, href: tabHref });

@@ -80,7 +80,9 @@ export function activeDestination(role:string,path:string,search:string):ActiveD
   const rule=insidePages.filter(([address])=>"/dashboard/"+address.split("?")[0]===path&&carries(address.split("?")[1]))
     .sort((a,b)=>Number(b[0].includes("?"))-Number(a[0].includes("?")))[0];
   if(rule){
-    const [,name,entry,inside]=rule,area=nav.find(item=>item.name===name),parent=area?.items.find(item=>item.label===entry);
+    const [,name,entry,inside]=rule,group=nav.find(item=>item.name===name),parent=group?.items.find(item=>item.label===entry);
+    // A settings page is only named for someone whose menu leads to it.
+    const area=name==="Settings"&&entry&&!parent?undefined:group;
     return {area:area?.name,label:parent?.label??"",href:parent?.href??"",...(area&&inside?{inside}:{})};
   }
   const plain=candidates.find(item=>item.href===path);

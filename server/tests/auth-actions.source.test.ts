@@ -43,5 +43,9 @@ assert.match(read("server/services/merchant-portal-invite.ts"), /issuedActionId[
 assert.match(read("server/routes/partner-orgs.ts"), /app\.post\("\/api\/partner-org\/auth-action\/consume"/);
 assert.match(read("server/routes/partner-orgs.ts"), /partnerOrgSessionVersion/);
 assert.match(read("client/src/pages/PartnerLogin.tsx"), /useState\(\(\) =>/);
-assert.match(read("client/src/pages/PartnerPortal.tsx"), /initialReset/);
+assert.match(read("client/src/pages/PartnerLogin.tsx"), /captureAuthActionToken\(\)/);
+assert.match(read("client/src/pages/PartnerOrgEntry.tsx"), /useState\(\(\) =>[\s\S]*captureAuthActionToken\(\)/);
+// Reset links sent before sign-in moved open the portal address; the one-time token stays in the fragment on the way to sign-in.
+assert.match(read("client/src/pages/PartnerPortal.tsx"), /resetting = new URLSearchParams\(window\.location\.hash\.slice\(1\)\)\.has\("token"\)/);
+assert.match(read("client/src/pages/PartnerPortal.tsx"), /location\.replace\(`\/partner-login\$\{window\.location\.search\}\$\{window\.location\.hash\}`\)/);
 console.log("auth-action source contract passed");

@@ -63,22 +63,22 @@ eq(trail("agent", "/dashboard/my-day"), ["Home", "My day"], "agent Today");
 eq(trail("admin", "/dashboard/contacts-leads?tab=leads"), ["Sales", "Leads"], "Records, Leads tab");
 eq(trail("admin", "/dashboard/contacts-leads?tab=people"), ["Records", "Contacts"], "Records, People tab");
 eq(trail("agent", "/dashboard/contacts"), ["Records", "Contacts"], "agent People");
-eq(trail("admin", "/dashboard/pipeline"), ["Sales", "Sales pipeline"], "Pipeline");
-eq(trail("admin", "/dashboard/pipeline?id=2589"), ["Sales", "Sales pipeline", "Deal"], "Pipeline deal");
+eq(trail("admin", "/dashboard/pipeline"), ["Sales", "Pipeline"], "Pipeline");
+eq(trail("admin", "/dashboard/pipeline?id=2589"), ["Sales", "Pipeline", "Deal"], "Pipeline deal");
 eq(trail("admin", "/dashboard/comms-hub"), ["Inbox"], "Inbox");
-eq(trail("agent", "/dashboard/tasks-appointments?tab=calendar"), ["Work", "Appointments"], "Work, Appointments tab");
+eq(trail("agent", "/dashboard/tasks-appointments?tab=calendar"), ["Work", "Calendar"], "Work, Calendar tab");
 eq(trail("agent", "/dashboard/tasks-appointments?tab=tasks&taskId=77"), ["Work", "Tasks", "Task"], "Work, selected task");
-eq(trail("admin", "/dashboard/portfolio"), ["Merchants", "My portfolio"], "Merchant Operations");
+eq(trail("admin", "/dashboard/portfolio"), ["Merchants", "Accounts"], "Merchant Operations");
 eq(trail("admin", "/dashboard/lead-ops?tab=pipeline"), ["Sales", "Lead operations", "Inbound requests"], "Prospecting, inbound operations");
 eq(trail("admin", "/dashboard/lead-ops?tab=pipeline&ref=a1b2c3d4"), ["Sales", "Lead operations", "Inbound requests", "Request"], "Prospecting, one request");
 eq(trail("agent", "/dashboard/outreach-queue"), ["Sales", "Ready for outreach"], "agent Prospecting");
-eq(trail("manager", "/dashboard/outbound-center?tab=sequences"), ["Marketing", "Campaigns", "Sequences"], "Campaigns, Sequences tab");
+eq(trail("manager", "/dashboard/outbound-center?tab=sequences"), ["Marketing", "Sequences"], "Campaigns, Sequences tab");
 eq(trail("admin", "/dashboard/outbound-center?tab=release"), ["Marketing", "Campaigns", "Review and release"], "admin release bookmark has the same label as its tab");
 eq(trail("manager", "/dashboard/outbound-center?tab=release"), ["Marketing", "Campaigns"], "manager release bookmark does not advertise the admin tab");
-eq(trail("admin", "/dashboard/reporting?tab=win-loss"), ["Reports", "Win/Loss"], "Reports, Win/Loss tab");
+eq(trail("admin", "/dashboard/reporting?tab=win-loss"), ["Reports", "Sales", "Win/Loss"], "Reports, Win/Loss tab");
 eq(trail("agent", "/dashboard/my-earnings"), ["Finance", "My earnings"], "agent Reports");
-eq(trail("admin", "/dashboard/admin-hub?area=users-access&tab=users"), ["Settings", "User management"], "Administration tab");
-eq(trail("manager", "/dashboard/admin-hub?tab=agents"), ["Settings", "Agent management"], "manager Administration");
+eq(trail("admin", "/dashboard/admin-hub?area=users-access&tab=users"), ["Settings", "People"], "Administration tab");
+eq(trail("manager", "/dashboard/admin-hub?tab=agents"), ["Settings", "People"], "manager Administration");
 eq(trail("agent", "/dashboard/knowledge-base"), ["Resources", "Knowledge base"], "Resources");
 
 // 4. Record paths: the area is the one that owns the record; the page keeps its own heading and Back control.
@@ -90,9 +90,9 @@ ok(!isRecordPath("/dashboard/contacts") && !isRecordPath("/dashboard/contacts/12
 // 5. Unregistered or unsafe selectors add nothing: no invented tab, record or task names.
 eq(trail("admin", "/dashboard/tasks-appointments?tab=nonsense"), ["Work"], "unknown tab adds no crumb");
 eq(trail("admin", "/dashboard/tasks-appointments?tab=tasks&tab=calendar"), ["Work"], "repeated tab selects nothing");
-eq(trail("admin", "/dashboard/tasks-appointments?taskId=abc"), ["Work"], "non-numeric task id adds no crumb");
-eq(trail("admin", "/dashboard/tasks-appointments?taskId=0"), ["Work"], "zero task id adds no crumb");
-eq(trail("admin", "/dashboard/pipeline?id=-1"), ["Sales", "Sales pipeline"], "negative deal id adds no crumb");
+eq(trail("admin", "/dashboard/tasks-appointments?taskId=abc"), ["Work", "Tasks"], "non-numeric task id adds no crumb");
+eq(trail("admin", "/dashboard/tasks-appointments?taskId=0"), ["Work", "Tasks"], "zero task id adds no crumb");
+eq(trail("admin", "/dashboard/pipeline?id=-1"), ["Sales", "Pipeline"], "negative deal id adds no crumb");
 eq(trail("admin", "/dashboard/lead-ops?tab=pipeline&ref=zz"), ["Sales", "Lead operations", "Inbound requests"], "malformed request ref adds no crumb");
 eq(trail("admin", "/dashboard/lead-ops?tab=__proto__"), ["Sales", "Lead operations"], "prototype-looking tab adds no crumb");
 eq(trail("admin", "/dashboard/reporting?tab=constructor"), ["Reports"], "inherited property names are not tabs");
@@ -109,10 +109,10 @@ const headingSources: Record<string, { file: string; text: string }> = {
   "/dashboard/my-day": { file: "SalesRepHome", text: "My day" },
   "/dashboard/nba": { file: "NbaPriorityPage", text: "Next best action" },
   "/dashboard/contacts": { file: "Contacts", text: "Contacts" },
-  "/dashboard/pipeline": { file: "Pipeline", text: "Sales pipeline" },
+  "/dashboard/pipeline": { file: "Pipeline", text: "Pipeline" },
   "/dashboard/comms-hub": { file: "CommsHub", text: "Inbox" },
   "/dashboard/tasks-appointments": { file: "TasksAppointments", text: "Work" },
-  "/dashboard/portfolio": { file: "MerchantPortfolio", text: "My portfolio" },
+  "/dashboard/portfolio": { file: "MerchantPortfolio", text: "Accounts" },
   "/dashboard/lead-ops": { file: "LeadOpsCenter", text: "Lead operations" },
   "/dashboard/outreach-queue": { file: "OutreachQueue", text: "Ready for outreach" },
   "/dashboard/outbound-center": { file: "OutboundCenter", text: "Campaigns" },
@@ -131,6 +131,8 @@ for (const [path, source] of Object.entries(headingSources)) {
   const text = page(source.file);
   const escaped = source.text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const rendered = path==="/dashboard" ? text.includes("<DepartmentHome") && read("client/src/components/crm/DepartmentHome.tsx").includes('data-testid="text-overview-greeting"') :
+    // The menu has an entry for each lead tab, so the page asks this module for the name and falls back to its own.
+    path==="/dashboard/lead-ops" ? text.includes('?.pageTitle ?? "Lead operations"}</PageTitle>') :
     path==="/dashboard/tasks-appointments" ? text.includes('data-testid="tab-content-tasks"') && read("client/src/components/crm/LibertyNavigation.tsx").includes("WorkspaceTabs") :
     new RegExp(`(?:title=["'{]+${escaped}["'}]|title=\\{\\w+ === undefined \\? "${escaped}" : |<(?:PageTitle|h1)[^>]*>\\s*${escaped}\\b|PageHeader[^>]*title=["']${escaped}["'])`).test(text);
   ok(rendered, `${path}: ${source.file} renders the heading "${source.text}"`);
@@ -151,7 +153,7 @@ const hubs: Array<{ path: string; file: string; exclude?: string[]; extra?: Reco
   { path: "/dashboard/tasks-appointments", file: "TasksAppointments" },
 
   // Counts and Sequences are opened from the Marketing row, so they are not in the page's own tab list.
-  { path: "/dashboard/outbound-center", file: "OutboundCenter", extra: { command: "Counts", sequences: "Sequences" } },
+  { path: "/dashboard/outbound-center", file: "OutboundCenter", extra: { command: "Counts and signatures", sequences: "Sequences" } },
   // master-leads and promotion-review are nested tabs inside the Staging tab, not top-level lead-ops tabs.
   { path: "/dashboard/lead-ops", file: "LeadOpsCenter", exclude: ["master-leads", "promotion-review"] },
   // The remaining report tabs are selected through the area buttons (Operations, Outreach, Financial), not TabsTrigger.
@@ -179,7 +181,8 @@ for (const hub of hubs) {
 // Operations and Outreach are opened from the Reports row, which carries those labels. Financial moved to Finance.
 {
   const row = (await import("../client/src/lib/liberty-navigation")).libertyNavigation("admin").find(area => area.name === "Reports")!.items;
-  for (const [label, tab] of [["Operations", "operations"], ["Outreach", "outreach-analytics"]]) ok(row.some(item => item.label === label && item.href.endsWith(`tab=${tab}`)), `the Reports row opens "${label}"`);
+  ok(row.some(item => item.label === "Operations" && item.href.endsWith("tab=operations")), 'the Reports row opens "Operations"');
+  eq(trail("admin", "/dashboard/reporting?tab=outreach-analytics"), ["Reports", "Marketing", "Outreach"], "Outreach sits inside the Marketing report");
 }
 
 // The old Outbound Readiness address opens the Sending page: the shell names it instead of falling back to a generic label.

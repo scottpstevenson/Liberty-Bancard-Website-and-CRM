@@ -39,7 +39,7 @@ export function PartnerDirectory({ role }: { role?: string }) {
   const summary: Array<[string, string, string]> = [
     ["Active partners", `${partners.filter(p => p.status === "active").length} of ${partners.length}`, "kpi-total-partners"],
     ["Waiting for approval", String(partners.filter(p => p.status === "pending").length), "kpi-pending-partners"],
-    ["Referrals converted", totals.sent ? `${totals.won} of ${totals.sent}` : "None yet", "kpi-conversion-rate"],
+    ["Referrals converted", !manages && !referrals.data ? "Not known" : totals.sent ? `${totals.won} of ${totals.sent}` : "None yet", "kpi-conversion-rate"],
     ...(open ? [["Card volume, open deals", open.total === null ? "Not recorded" : `${formatMoney(open.total)}${open.status === "partial" ? " so far" : ""}`, "kpi-pipeline-value"] as [string, string, string]] : []),
   ];
   const types = [...new Set(partners.map(p => p.partnerType || "referral"))].sort((a, b) => partnerTypeLabel(a).localeCompare(partnerTypeLabel(b)));
@@ -48,6 +48,7 @@ export function PartnerDirectory({ role }: { role?: string }) {
   const selected = openId ? partners.find(p => p.id === openId) : undefined;
   return (
     <div className="space-y-4" data-testid="partner-directory">
+      {(query.isError || referrals.isError) && <CrmDataState state="unavailable" message={query.isError ? "This list may be out of date because it could not be refreshed." : referrals.data ? "Referral counts may be out of date because they could not be refreshed." : "Referral counts could not be loaded."} onRetry={() => void (query.isError ? query : referrals).refetch()} />}
       <dl className="liberty-partner-stats grid grid-cols-2 gap-3 rounded-lg border bg-card p-4 lg:grid-cols-4">
         {summary.map(([label, value, testId]) => <div key={label}><dt className="text-sm text-muted-foreground">{label}</dt><dd className="text-xl font-semibold tabular-nums" data-testid={testId}>{value}</dd></div>)}
       </dl>
