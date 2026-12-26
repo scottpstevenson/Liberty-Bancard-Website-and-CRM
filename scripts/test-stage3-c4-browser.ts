@@ -299,7 +299,7 @@ try {
     assert.ok(geometry.allocatedWidth>0&&geometry.stripVisible,JSON.stringify(geometry));
     assert.equal(geometry.pickers,width<768?1:0,"phones get the picker and wider screens the row, never both");
     assert.equal(geometry.current,"/dashboard/portfolio");
-    for(const path of ["/dashboard/merchant-applications","/dashboard/statement-review","/dashboard/boarding"])assert.ok(geometry.destinations.includes(path),path);
+    for(const path of ["/dashboard/merchant-applications","/dashboard/underwriting","/dashboard/boarding"])assert.ok(geometry.destinations.includes(path),path);
     if(width<768){pickerPages=geometry.destinations;assert.ok(pickerPages.includes("/dashboard/document-vault"),"Document vault is in the Merchants picker");}
     else assert.deepEqual(geometry.destinations.filter((path:string)=>!pickerPages.includes(path)),[],"a phone user can reach every page in the row");
     if(theme==="light"&&width===1280){
