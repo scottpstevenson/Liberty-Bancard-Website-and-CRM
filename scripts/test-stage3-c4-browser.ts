@@ -318,18 +318,18 @@ try {
   await runC4TerminalActions(h,b,rows);
   b.failRead("/api/deal-competitors");
   await b.call("Page.navigate",{url:`${h.base}/dashboard/reporting?tab=win-loss`});
-  await b.waitFor(/Sales & Growth/);
+  await b.waitFor(/Win\/Loss/);
   assert.equal(await b.evaluate("document.querySelectorAll('main h1').length"),1);
-  assert.equal(await b.evaluate("document.querySelectorAll('nav[aria-label=\"Report areas\"] button').length"),4);
+  assert.equal(await b.evaluate("document.querySelectorAll('nav[aria-label=\"Reports\"] a').length"),5);
   await b.waitFor(/Competitor entries could not be loaded/);
   assert.ok(b.readFaults.some(f=>f.path==="/api/deal-competitors"&&f.status===503),"the Win/Loss read fault actually executed");
   assert.equal(await b.evaluate("document.body.innerText.includes('No competitor entries yet')"),false,"failed observations are not empty results");
   assert.equal(await b.evaluate("document.body.innerText.includes('Total Tracked Deals')"),false,"failed observations do not render zero KPI cards");
-  await b.screenshot("reports-four-areas");
+  await b.screenshot("reports-five");
   b.failRead(null);
   await b.click('[data-testid="button-retry"]');
   await b.waitFor(/No competitor entries yet/);
-  rows.push({phase:"Reports four-area rendering and Win/Loss read fault/retry",
+  rows.push({phase:"Reports row rendering and Win/Loss read fault/retry",
     fault:{path:"/api/deal-competitors",status:503,executed:true},
     readback:"real authorized reader returned200 with empty fixture population",
     scope:"mounted shell, retained Win/Loss URL and intercepted read-fault recovery; not aggregate/action/native certification"});
