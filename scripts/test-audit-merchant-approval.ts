@@ -51,6 +51,11 @@ try {
   await sql(`UPDATE deals SET boarding_status='approved' WHERE id=$1`, [boardedDeal]);
   await update(boarded, { ownerFirstName: "Corrected" });
   assert.equal((await statusOf(boarded)).status, "approved", "the processor has approved this one, so nothing is sent again");
+  const moved = await application(await deal("onboarding", "Approved"));
+  await update(moved, { status: "approved" });
+  await sql(`UPDATE deals SET boarding_status='approved' WHERE id=(SELECT deal_id FROM merchant_applications WHERE id=$1)`, [moved]);
+  await update(moved, { status: "approved", dealId: await deal("onboarding", "Approved"), legalBusinessName: "Moved Business LLC" });
+  assert.deepEqual(await statusOf(moved), { status: "under_review", dated: false }, "another deal needs its own decision");
   await sql(`UPDATE deals SET boarding_status='submitted' WHERE id=$1`, [boardedDeal]);
   await update(boarded, { ownerFirstName: "Somebody" });
   assert.equal((await statusOf(boarded)).status, "under_review", "if the processor declines, it cannot be sent again without a new decision");
