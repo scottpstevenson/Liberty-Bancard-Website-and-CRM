@@ -3318,6 +3318,13 @@
       "when": 1800400330088,
       "tag": "0478_growth_playbook_entries",
       "breakpoints": true
+    },
+    {
+      "idx": 474,
+      "version": "7",
+      "when": 1800400330089,
+      "tag": "0479_one_partner_record",
+      "breakpoints": true
     }
   ]
 }

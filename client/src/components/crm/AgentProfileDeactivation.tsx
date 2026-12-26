@@ -17,7 +17,7 @@ export function AgentStatusDialog({id,name,status,expectedUpdatedAt,onClose,onDo
  }
  return <ConfirmDialog open title={`${archive?'Archive':'Restore'} ${name}?`} testId="dialog-agent-status"
   description={archive?'New leads stop going to this agent. Their commission, payout and activity history is kept, and you can restore them at any time.':'New leads can go to this agent again. Their commission split and territory are as they were.'}
-  confirmLabel={archive?'Archive agent':'Restore agent'} destructive={archive} busy={busy} problem={problem} onClose={onClose} onConfirm={()=>void save()}>
-  {archive&&<div className="space-y-3 text-sm"><AgentImpact id={id}/><p>Archiving does not turn off their login or move their work. An administrator does both under Users, with “Turn off login”.</p></div>}
+  confirmLabel={archive?'Archive profile':'Restore profile'} destructive={archive} busy={busy} problem={problem} onClose={onClose} onConfirm={()=>void save()}>
+  {archive&&<div className="space-y-3 text-sm"><AgentImpact id={id}/><p>Archiving does not turn off their login or move their work. An administrator does both under Access, with “Turn off login”.</p></div>}
  </ConfirmDialog>;
 }

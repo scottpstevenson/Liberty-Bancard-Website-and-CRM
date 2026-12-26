@@ -1,10 +1,11 @@
+import { isPartnerType } from "@shared/partner-types";
 import type { Express } from "express";
 import { isDashboardUser, requireRole } from "../replit_integrations/auth";
 import { parseId } from "./helpers";
 import { storage } from "../storage";
 import { db } from "../db";
-import { merchantOnboardingStages, deals, contacts, tasks, midDailyStats, MERCHANT_ONBOARDING_STAGE_KEYS, OPEN_SALES_LEAD_STAGES } from "@shared/schema";
-import { eq, and, asc, gt, lt, isNull, sql } from "drizzle-orm";
+import { merchantOnboardingStages, deals, contacts, partnerOrganizations, tasks, midDailyStats, MERCHANT_ONBOARDING_STAGE_KEYS, OPEN_SALES_LEAD_STAGES } from "@shared/schema";
+import { eq, and, asc, gt, lt, isNotNull, isNull, sql } from "drizzle-orm";
 import { storedAmountNumericSql } from "../utils/amount-sql";
 import { amountAvailability } from "@shared/amount-contract";
 import { privatePartnerResponse, toPartnerOperatorRecord, toPartnerPipelineRecord } from "../utils/partner-response";
@@ -393,6 +394,9 @@ export function registerOnboardingStagesRoutes(app: Express) {
         aggregates.set(Number(row.partner_id), { referred: Number(row.referred_count), converted: Number(row.converted_count), deals: Number(row.deal_count), known: Number(row.known_count), volume: Number(row.volume) });
       }
 
+      const organizations = new Map((await db.select({ id: partnerOrganizations.id, name: partnerOrganizations.name, status: partnerOrganizations.status, partnerId: partnerOrganizations.partnerId })
+        .from(partnerOrganizations).where(isNotNull(partnerOrganizations.partnerId))).map(o => [o.partnerId!, { id: o.id, name: o.name, status: o.status }]));
+
       const enriched = await Promise.all(
         partners.map(async (p) => {
           // Next follow-up task for the referral owner
@@ -418,7 +422,7 @@ export function registerOnboardingStagesRoutes(app: Express) {
             openPipelineVolumeUnknownDeals: aggregate ? aggregate.deals - aggregate.known : 0,
             openPipelineVolumeStatus: amountAvailability(aggregate?.deals ?? 0, aggregate ? aggregate.deals - aggregate.known : 0),
             nextFollowupDue,
-          });
+          }, organizations.get(p.id) ?? null);
         })
       );
 
@@ -437,7 +441,9 @@ export function registerOnboardingStagesRoutes(app: Express) {
       const partner = await storage.getPartner(partnerId);
       if (!partner) return res.status(404).json({ message: "Partner not found" });
 
-      const { referralOwner, commissionStatus, lastContactAt, partnerCategory, notes } = req.body;
+      const { referralOwner, commissionStatus, lastContactAt, notes } = req.body;
+      // partnerCategory is the old name of the type, from before the two type lists became one.
+      const partnerType = req.body.partnerType ?? (req.body.partnerCategory === "agent" ? "iso_agent" : req.body.partnerCategory);
       const updates: Record<string, any> = { updatedAt: new Date() };
 
       if (referralOwner !== undefined) updates.referralOwner = referralOwner;
@@ -449,7 +455,14 @@ export function registerOnboardingStagesRoutes(app: Express) {
         updates.commissionStatus = commissionStatus;
       }
       if (lastContactAt !== undefined) updates.lastContactAt = lastContactAt ? new Date(lastContactAt) : null;
-      if (partnerCategory !== undefined) updates.partnerCategory = partnerCategory;
+      if (partnerType !== undefined && partnerType !== partner.partnerType) {
+        if (!isPartnerType(partnerType)) return res.status(400).json({ message: "Choose a partner type from the list." });
+        // Affiliates sign in on their own page, so changing to or from that type would lock the partner out.
+        if (partnerType === "affiliate" || partner.partnerType === "affiliate") return res.status(409).json({ message: "Affiliates have their own sign-in, so this type cannot be changed." });
+        updates.partnerType = partnerType;
+        // Staff have settled this type, so neither the one-time type copy nor its undo may change it.
+        updates.partnerTypeBeforeMerge = partnerType;
+      }
       if (notes !== undefined) updates.notes = notes;
 
       const updated = await storage.updatePartner(partnerId, updates as any);

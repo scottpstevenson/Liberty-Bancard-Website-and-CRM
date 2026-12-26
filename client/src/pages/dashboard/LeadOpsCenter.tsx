@@ -37,6 +37,7 @@ import { useToast } from "@/hooks/use-toast";
 import { InboundOperationsPanel } from "@/components/lead-ops/InboundOperationsPanel";
 import StatementChainPanel from "@/components/operator/StatementChainPanel";
 import { useAuth } from "@/hooks/use-auth";
+import { resolveWorkspaceIdentity } from "@/lib/workspace-identity";
 import { rememberReturnUrl } from "@/lib/crm-return-context";
 import { SouthFloridaQualificationPanel } from "@/components/lead-ops/SouthFloridaQualificationPanel";
 import { SouthFloridaProspectingPanel } from "@/components/lead-ops/SouthFloridaProspectingPanel";
@@ -1402,7 +1403,7 @@ export default function LeadOpsCenter() {
 
       {/* ── Page header ──────────────────────────────────────────────────── */}
       <div>
-        <PageTitle className="text-2xl font-bold tracking-tight">Lead operations</PageTitle>
+        <PageTitle className="text-2xl font-bold tracking-tight">{resolveWorkspaceIdentity(user?.role ?? "", `/dashboard/lead-ops?tab=${activeTab}`)?.pageTitle ?? "Lead operations"}</PageTitle>
         <p className="text-muted-foreground text-sm mt-0.5 max-sm:hidden">
           Businesses, sources and enrichment before outreach.
         </p>

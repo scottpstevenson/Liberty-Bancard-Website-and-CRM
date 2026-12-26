@@ -1,3 +1,4 @@
+import { workflowDisplayName } from "@/lib/automation-labels";
 import { callOutcomeLabel } from "@shared/call-outcomes";
 import type { ReactNode } from "react";
 import { formatBusinessDate } from "@shared/crm-format";
@@ -215,7 +216,7 @@ export function getDetailText(event: ActivityEvent): string | null {
   if (!details) return null;
   switch (event.action) {
     case "inbound_message_processed": return details.messagePreview ? String(details.messagePreview) : null;
-    case "workflow_auto_triggered": return details.workflowName ? String(details.workflowName) : null;
+    case "workflow_auto_triggered": return details.workflowName ? workflowDisplayName(String(details.workflowName)) : null;
     case "note_added": return details.content ? String(details.content) : null;
     case "call_logged": return [callOutcomeLabel(details.outcome), details.notes].filter(Boolean).join(". ") || null;
     case "lifecycle_transition": return details.toState ? (details.fromState ? `${words(details.fromState)} to ${words(details.toState)}` : `Now ${words(details.toState)}`) : null;

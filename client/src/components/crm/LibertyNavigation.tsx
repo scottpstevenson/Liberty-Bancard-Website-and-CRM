@@ -2,7 +2,7 @@ import {DropdownMenu,DropdownMenuTrigger,DropdownMenuContent,DropdownMenuItem} f
 import {Button} from "@/components/ui/button";
 import {useState,useEffect,useRef,useId} from "react";
 import {Link,useLocation,useSearch} from "wouter";
-import {House,ListChecks,Inbox,ContactRound,ChartNoAxesCombined,Megaphone,Handshake,Store,Headphones,Wallet,ChartColumn,BookOpen,Settings,ChevronDown,Search,LayoutGrid} from "lucide-react";
+import {House,ListChecks,Inbox,ContactRound,ChartNoAxesCombined,Megaphone,Handshake,Store,Headphones,Wallet,ChartColumn,BookOpen,Settings,ChevronDown,LayoutGrid} from "lucide-react";
 import {buildWorkWorkspaceHref} from "@/lib/crm-destination-state";
 import {useSidebar} from "@/components/ui/sidebar";
 import {activeDestination,areaSections,areaTabs,libertyNavigation,showWorkspaceTabs,type NavItem,type NavSection} from "@/lib/liberty-navigation";
@@ -16,7 +16,6 @@ export function LibertyNavigation({role,sms,overdue,inboxLoading=false,inboxHref
   const [path]=useLocation(),search=useSearch();
   const active=activeDestination(role,path,search);
   const [expanded,setExpanded]=useState<string|undefined>();
-  const [term,setTerm]=useState("");
   const navId=useId();
   const {setOpenMobile}=useSidebar();
   const route = path + "?" + search;
@@ -25,34 +24,28 @@ export function LibertyNavigation({role,sms,overdue,inboxLoading=false,inboxHref
     if (previousRoute.current !== route) setOpenMobile(false);
     previousRoute.current = route;
     setExpanded(undefined);
-    setTerm("");
   }, [route,active.area,setOpenMobile]);
-  const q=term.toLowerCase().trim();
-  const nav=libertyNavigation(role).map(area=>({...area,items:area.items.filter(item=>
-    (area.name+" "+item.label).toLowerCase().includes(q))})).filter(area=>area.items.length);
+  const nav=libertyNavigation(role);
   return <nav className="liberty-nav" aria-label="Employee navigation" data-testid="nav-employee-sidebar">
-    <label className="liberty-find"><Search size={16}/><input type="search" value={term} onChange={e=>setTerm(e.target.value)}
-      placeholder="Find a tool" aria-label="Find a tool" onKeyDown={e=>{if(e.key==="Escape")setTerm("")}}/></label>
-    {!nav.length&&<p role="status">No matching tools</p>}
     {nav.map(({group,name,items},i)=>{
-      const Icon=icons[name],open=!!q||expanded===name;
+      const Icon=icons[name],open=expanded===name;
       const selected=active.area===name;
       return <div key={name}>
         {nav[i-1]?.group!==group&&<h2>{group}</h2>}
         <div className="liberty-area" data-selected={selected}>
-          <Link href={name==="Inbox"&&inboxHref?inboxHref:items[0].href} onClick={()=>{setExpanded(undefined);setOpenMobile(false);setTerm("")}} aria-current={selected&&(!open||items.length===1)?"page":undefined} data-testid={"link-sidebar-"+name.toLowerCase()}>
-            <Icon size={17} aria-hidden="true"/>{q&&items.length===1?items[0].label:name}{name==="Inbox"&&<small aria-label={inboxLoading?"Loading unread messages":sms===null?"Unread messages unavailable":sms+" unread messages"}>{inboxLoading?"…":sms??"!"}</small>}{name==="Work"&&!!overdue&&<small aria-label={overdue+" overdue tasks"} title={overdue+" overdue tasks"}>{overdue}</small>}
+          <Link href={name==="Inbox"&&inboxHref?inboxHref:items[0].href} onClick={()=>{setExpanded(undefined);setOpenMobile(false)}} aria-current={selected&&(!open||items.length===1)?"page":undefined} data-testid={"link-sidebar-"+name.toLowerCase()}>
+            <Icon size={17} aria-hidden="true"/>{name}{name==="Inbox"&&<small aria-label={inboxLoading?"Loading unread messages":sms===null?"Unread messages unavailable":sms+" unread messages"}>{inboxLoading?"…":sms??"!"}</small>}{name==="Work"&&!!overdue&&<small aria-label={overdue+" overdue tasks"} title={overdue+" overdue tasks"}>{overdue}</small>}
           </Link>
           {items.length>1&&<button type="button" aria-label={name+" tools"} aria-expanded={open} aria-controls={`${navId}-${name}`}
-            onClick={()=>{setTerm("");setExpanded(open?undefined:name)}}><ChevronDown size={15}/></button>}
+            onClick={()=>{setExpanded(open?undefined:name)}}><ChevronDown size={15}/></button>}
         </div>
-        {open&&items.length>1&&<div id={`${navId}-${name}`} className="liberty-tools">{(name==="Settings"&&!q?areaSections(role,name):[{label:"",items}]).map(section=><div key={section.label}>
+        {open&&items.length>1&&<div id={`${navId}-${name}`} className="liberty-tools">{(name==="Settings"?areaSections(role,name):[{label:"",items}]).map(section=><div key={section.label}>
           {section.label&&section.items.length>1&&<h3>{section.label}</h3>}{section.items.map(({label,href})=>
           <Link key={href} href={href} aria-current={active.href===href?"page":undefined}
-            onClick={()=>{setTerm("");setOpenMobile(false)}}>{label}</Link>)}</div>)}</div>}
+            onClick={()=>setOpenMobile(false)}>{label}</Link>)}</div>)}</div>}
       </div>;
     })}
-    <MoreBelow watch={expanded??term}/>
+    <MoreBelow watch={expanded??""}/>
   </nav>;
 }
 
@@ -84,14 +77,13 @@ function moveFocus(e:React.KeyboardEvent<HTMLElement>){
 function AreaPicker({name,href,sections}:{name:string;href:string;sections:NavSection[]}){
   const id=useId(),[,navigate]=useLocation();
   const known=sections.some(section=>section.items.some(item=>item.href===href));
-  const options=(items:NavItem[])=>items.map(item=><option key={item.href} value={item.href}>{pageName(item)}</option>);
+  const options=(items:NavItem[])=>items.map(item=><option key={item.href} value={item.href}>{item.label}</option>);
   return <div className="liberty-area-picker" data-testid="area-picker"><label htmlFor={id}>{name}</label>
     <select id={id} value={known?href:""} onChange={event=>{if(event.target.value)navigate(event.target.value)}}>
       {!known&&<option value="">Choose a page</option>}
       {sections.map(section=>section.label?<optgroup key={section.label} label={section.label}>{options(section.items)}</optgroup>:options(section.items))}
     </select></div>;
 }
-const pageName=(item:NavItem)=>item.label==="Overview"?"Today":item.label;
 
 /** Settings: one row of sections, then the pages of the open section. Both rows are the same on every Settings page. */
 function SettingsTabs({role,href}:{role:string;href:string}){
@@ -122,12 +114,12 @@ export function WorkspaceTabs({role}:{role:string}){
   if(!area||area.items.length<2||!showWorkspaceTabs(path))return null;
   if(area.name==="Settings")return <SettingsTabs role={role} href={current.href||path+(search?"?"+search:"")}/>;
   const {primary,menus:groups}=areaTabs(area.name,area.items);
-  const linkTo=(item:NavItem)=>path==="/dashboard/tasks-appointments"&&item.href.startsWith(path+"?")?buildWorkWorkspaceHref(window.location.href,item.label==="Appointments"?"calendar":"tasks"):item.href;
+  const linkTo=(item:NavItem)=>path==="/dashboard/tasks-appointments"&&item.href.startsWith(path+"?")?buildWorkWorkspaceHref(window.location.href,item.label==="Calendar"?"calendar":"tasks"):item.href;
   // Every page of the area shows the same row, so moving between pages never loses the way back.
   const pickable=(items:NavItem[])=>items.map(item=>({label:item.label,href:linkTo(item)}));
   const here=area.items.find(item=>item.href===current.href);
   return <><AreaPicker name={area.name} href={here?linkTo(here):""} sections={[{label:"",items:pickable(primary)},...groups.map(group=>({label:group.label,items:pickable(group.items)}))]}/>
-  <nav ref={ref} className="liberty-tabs liberty-tabs-wide" aria-label={area.name+" views"} onKeyDown={moveFocus}>{primary.map(item=><Link key={item.href} href={linkTo(item)} aria-current={current.href===item.href?"page":undefined}>{pageName(item)}</Link>)}{groups.map(group=><DropdownMenu key={group.label}><DropdownMenuTrigger asChild><Button variant="ghost" aria-current={group.items.some(i=>i.href===current.href)?"page":undefined}>{group.label}<ChevronDown size={14} aria-hidden="true"/></Button></DropdownMenuTrigger><DropdownMenuContent align="start">{group.items.map(item=><DropdownMenuItem key={item.href} asChild><Link href={item.href} aria-current={current.href===item.href?"page":undefined}>{item.label}</Link></DropdownMenuItem>)}</DropdownMenuContent></DropdownMenu>)}</nav></>;
+  <nav ref={ref} className="liberty-tabs liberty-tabs-wide" aria-label={area.name+" views"} onKeyDown={moveFocus}>{primary.map(item=><Link key={item.href} href={linkTo(item)} aria-current={current.href===item.href?"page":undefined}>{item.label}</Link>)}{groups.map(group=><DropdownMenu key={group.label}><DropdownMenuTrigger asChild><Button variant="ghost" aria-current={group.items.some(i=>i.href===current.href)?"page":undefined}>{group.label}<ChevronDown size={14} aria-hidden="true"/></Button></DropdownMenuTrigger><DropdownMenuContent align="start">{group.items.map(item=><DropdownMenuItem key={item.href} asChild><Link href={item.href} aria-current={current.href===item.href?"page":undefined}>{item.label}</Link></DropdownMenuItem>)}</DropdownMenuContent></DropdownMenu>)}</nav></>;
 }
 
 /** The always-visible navigation below desktop width: a bottom dock on phones, a labelled side rail on tablets and in landscape. */

@@ -1702,7 +1702,7 @@ function PipelineWorkspace() {
       </div>}
       <div className="flex flex-wrap items-center gap-2 xl:flex-nowrap" data-testid="pipeline-toolbar">
         <PageTitle className="shrink-0 whitespace-nowrap text-xl font-semibold" data-testid="text-pipeline-title">
-          Sales pipeline
+          Pipeline
           {scopeTotal !== null && <span className="ml-2 text-base font-normal text-muted-foreground" data-testid="text-pipeline-total-count">({narrowed || sortMode === "past_golive" ? `${visibleDeals.length} of ${scopeTotal}` : `${openCount} open`})</span>}
         </PageTitle>
         <span className="mr-auto"><Popover>

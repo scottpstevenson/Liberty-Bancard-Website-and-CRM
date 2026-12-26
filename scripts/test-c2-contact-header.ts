@@ -72,7 +72,7 @@ async function login(zoom=1) {
   // The desktop-layout choice is stored before signing in: at native 200% zoom the page is under 768 CSS px wide, and a signed-in
   // landing page that is not part of the mobile app would otherwise show the choice notice instead of the dashboard.
   await b.evaluate("localStorage.setItem('liberty_setup_notice_hidden','true');localStorage.setItem('libertycrm_tour_completed','true');localStorage.setItem('prefer_desktop','true')");
-  await b.click('[data-testid="button-login"]');await b.waitFor(/Dashboard|Today|My day/);
+  await b.click('[data-testid="button-login"]');await b.waitFor(/Good (morning|afternoon|evening)|Dashboard|My day/);
   await b.navigate(href());await until("!!document.querySelector('[data-testid=\"text-contact-name\"]')");
   const realClick=b.click;
   b.click=async selector=>{

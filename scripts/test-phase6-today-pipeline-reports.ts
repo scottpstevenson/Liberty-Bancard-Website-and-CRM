@@ -171,7 +171,7 @@ const reportsHeader = read("client/src/components/crm/ReportsHeader.tsx");
 ok(reportsHeader.includes('title="Reports"') && reportsHeader.includes("aria-current=") && reportsHeader.includes('aria-label="Reports"'), "Reports title and the selected report are apparent");
 for (const name of ["ReportingHub", "Executive", "SequenceReport", "Leaderboard"]) ok(read(`client/src/pages/dashboard/${name}.tsx`).includes("<ReportsHeader current="), `${name} shows the shared report row`);
 const sidebar=libertyNavigation("admin");
-ok(sidebar.some(area=>area.name==="Reports"&&area.items[0].href.startsWith("/dashboard/reporting")), "the sidebar name matches the Reports page title");
+ok(sidebar.some(area=>area.name==="Reports"&&area.items.some(item=>item.href==="/dashboard/reporting?tab=overview")), "the sidebar name matches the Reports page title");
 ok(sidebar.length===13 && sidebar.find(area=>area.name==="Work")?.items.some(item=>item.href==="/dashboard/intake"), "Work includes Submissions");
 
 // ── Dense worklists keep every fact ─────────────────────────────────────────────────────────────────────────────────

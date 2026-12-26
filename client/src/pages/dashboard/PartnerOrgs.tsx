@@ -108,7 +108,7 @@ function OrgDialog({ org, onClose }: { org: PartnerOrganization | null; onClose:
     resolver: zodResolver(orgFormSchema),
     defaultValues: {
       name: org?.name ?? "", slug: org?.slug ?? "", logoUrl: org?.logoUrl ?? "", primaryColor: org?.primaryColor ?? "#2563eb", tagline: org?.tagline ?? "",
-      commissionRate: org ? org.commissionRate ?? "" : "", contactName: org?.contactName ?? "", email: org?.email ?? "", phone: org?.phone ?? "", notes: org?.notes ?? "", status: org?.status ?? "active",
+      commissionRate: org ? org.commissionRate ?? (org.partnerId ? 0 : "") : "", contactName: org?.contactName ?? "", email: org?.email ?? "", phone: org?.phone ?? "", notes: org?.notes ?? "", status: org?.status ?? "active",
     },
   });
   const save = useMutation({
@@ -132,7 +132,7 @@ function OrgDialog({ org, onClose }: { org: PartnerOrganization | null; onClose:
           {text("contactName", "Contact name", "input-org-contact")}
           {text("email", "Email", "input-org-email", { type: "email" })}
           {text("phone", "Phone", "input-org-phone", { type: "tel" })}
-          {text("commissionRate", "Commission, percent", "input-org-commission", { inputMode: "decimal", help: "From the signed agreement." })}
+          {org?.partnerId ? <p className="self-center text-sm text-muted-foreground">Commission {org.commissionRate == null ? "is not recorded" : `is ${org.commissionRate}%`}. It is kept on the connected partner record.</p> : text("commissionRate", "Commission, percent", "input-org-commission", { inputMode: "decimal", help: "From the signed agreement." })}
           {text("logoUrl", "Logo web address (optional)", "input-org-logo")}
           {text("tagline", "Tagline (optional)", "input-org-tagline")}
           <FormField control={form.control} name="primaryColor" render={({ field }) => <FormItem><FormLabel>Brand color</FormLabel><FormControl><input type="color" value={field.value} onChange={field.onChange} className="block h-11 w-20 cursor-pointer rounded border border-input bg-background p-1" data-testid="input-org-color" /></FormControl><FormMessage /></FormItem>} />

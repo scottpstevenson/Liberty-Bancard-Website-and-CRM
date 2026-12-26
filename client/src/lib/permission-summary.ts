@@ -2,7 +2,7 @@
 export const STAFF_ROLES = ["admin", "manager", "agent"] as const;
 export type StaffRole = typeof STAFF_ROLES[number];
 export type AreaAccess = "Everything" | "Most" | "Some" | "Almost none" | "View only" | "No access";
-type Rule = { method: string; path: string; access?: string; requiredRoles: string[] };
+export type Rule = { method: string; path: string; access?: string; requiredRoles: string[] };
 
 const AREAS: ReadonlyArray<readonly [id: string, name: string, prefixes: readonly string[]]> = [
   ["records", "Contacts and companies", ["contacts", "companies", "businesses", "contact-companies", "records", "notes", "comments", "relationships", "collaborations"]],
@@ -32,6 +32,20 @@ function level(rules: readonly Rule[], role: StaffRole): AreaAccess {
 export function accessByArea(routes: readonly Rule[]) {
   return AREAS.map(([id, name, prefixes]) => {
     const rules = routes.filter(rule => rule.access === "role" && prefixes.includes(rule.path.split("/")[2] ?? ""));
-    return { id, name, rules: rules.length, access: Object.fromEntries(STAFF_ROLES.map(role => [role, level(rules, role)])) as Record<StaffRole, AreaAccess> };
-  }).filter(area => area.rules);
+    return { id, name, rules, access: Object.fromEntries(STAFF_ROLES.map(role => [role, level(rules, role)])) as Record<StaffRole, AreaAccess> };
+  }).filter(area => area.rules.length);
+}
+
+const VERB: Record<string, string> = { GET: "See", POST: "Add or run", PUT: "Change", PATCH: "Change", DELETE: "Delete" };
+/** "/api/contacts/:id/merge-preview" reads as "contacts: merge preview". The last ids say nothing to a reader. */
+function subject(path: string): string {
+  const words = path.split("/").slice(2).filter(part => part && !/^[:*(]/.test(part)).map(part => part.replace(/[-_]/g, " "));
+  return words.length > 1 ? `${words[0]}: ${words.slice(1).join(", ")}` : words[0] ?? path;
+}
+
+/** The exact list behind a word such as "Most": what the role can do here and what it cannot. */
+export function accessDetail(rules: readonly Rule[], role: StaffRole) {
+  const list = (allowed: boolean) => [...new Set(rules.filter(rule => rule.requiredRoles.includes(role) === allowed).map(rule => `${VERB[rule.method] ?? rule.method} ${subject(rule.path)}`))].sort();
+  const can = list(true), cannot = list(false).filter(item => !can.includes(item));
+  return { can, cannot };
 }

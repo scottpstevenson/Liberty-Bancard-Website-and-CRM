@@ -239,7 +239,7 @@ export const hubTabs = {
   ghlIntegration: ["settings", "workflow-ids", "sequence-guide"],
   content: ["content", "blog", "linkedin", "blaze"],
   playbooks: ["marketing", "growth"],
-  sdr: ["sdr", "chatbot"],
+  aiChatBot: ["ai", "chatbot"],
   deliverability: ["status", "inbox-health", "email-health", "limits"],
 } as const;
 export function hubTabState<T extends string>(search: string, allowed: readonly T[], permitted: readonly T[]): Selection<T> {

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { useLocation, useSearch } from "wouter";
+import { Link } from "wouter";
 import { AlertTriangle, CheckCircle2, Loader2, RefreshCw, XCircle } from "lucide-react";
 import { formatBusinessDateTime, formatDurationMinutes, plural } from "@shared/crm-format";
 import type { GhlActivityLog, MessageTemplate, SlaConfig } from "@shared/schema";
@@ -18,8 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Tabs, TabsContent } from "@/components/ui/tabs";
-import { PageTabsRow } from "@/components/crm/PageTabs";
+import { TabsContent } from "@/components/ui/tabs";
 import { useAuth } from "@/hooks/use-auth";
 import { useCrmQuery } from "@/hooks/use-crm-query";
 import { useToast } from "@/hooks/use-toast";
@@ -153,10 +152,10 @@ interface BackfillStatus {
   missingGhlId: number | null;
 }
 
-type Section = "connection" | "sync" | "activity" | "messages" | "stages" | "times";
-const SECTIONS: Array<[Section, string]> = [
+export type GhlSection = "connection" | "sync" | "activity" | "messages" | "stages" | "times";
+export const GHL_SECTIONS: ReadonlyArray<{ value: GhlSection; label: string; testId: string }> = ([
   ["connection", "Connection"], ["sync", "Sync"], ["activity", "Activity"], ["messages", "Messages"], ["stages", "Stage mapping"], ["times", "Response times"],
-];
+] as const).map(([value, label]) => ({ value, label, testId: `tab-ghl-section-${value}` }));
 
 /** Nothing has loaded yet: say whether it is on its way or what went wrong. */
 function Waiting({ query, subject }: { query: { isError: boolean; error: unknown; isFetching: boolean; refetch: () => unknown }; subject: string }) {
@@ -171,25 +170,13 @@ const when = (value: string | null | undefined, empty = "Never") => (value ? for
 const setText = (value: boolean | null | undefined) => (value === true ? "Set" : value === false ? "Not set" : "Could not be checked");
 const DIRECTIONS: Record<string, string> = { inbound: "Received", outbound: "Sent", to_ghl: "To GoHighLevel", from_ghl: "From GoHighLevel" };
 
-export default function GhlSettings() {
+/** The settings sections of the GoHighLevel page. The page itself shows the tabs. */
+export default function GhlSettings({ section }: { section: GhlSection }) {
   const { toast } = useToast();
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
   const canEditTemplates = isAdmin || user?.role === "manager";
   // Each section reads only what it shows, once it is opened.
-  // The section is in the address, so a refresh or a shared link opens the same one.
-  const search = useSearch();
-  const [, navigate] = useLocation();
-  const address = new URLSearchParams(search);
-  // Links to one piece of content carry no section; the content workspace is under Messages.
-  const contentLink = address.has("content") || address.has("package");
-  const [openedOn] = useState<Section>(contentLink ? "messages" : "connection");
-  const section: Section = SECTIONS.find(([value]) => value === address.get("section"))?.[0] ?? (contentLink ? "messages" : openedOn);
-  const setSection = (value: Section) => {
-    const params = new URLSearchParams(search);
-    params.set("section", value);
-    navigate(`${window.location.pathname}${params.size ? `?${params}` : ""}`, { replace: true });
-  };
   const [editingTemplateId, setEditingTemplateId] = useState<number | null>(null);
   const [draftStageMappings, setDraftStageMappings] = useState<SemanticStageMapping[]>([]);
   const [selectedLocalPipeline, setSelectedLocalPipeline] = useState("");
@@ -285,15 +272,12 @@ export default function GhlSettings() {
   return (
     <div className="space-y-4" data-testid="ghlsettings-page">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-xl font-semibold" data-testid="text-ghlsettings-title">GoHighLevel settings</h2>
+        <h2 className="text-xl font-semibold" data-testid="text-ghlsettings-title">{GHL_SECTIONS.find(item => item.value === section)?.label}</h2>
         <Button variant="outline" onClick={() => testConnectionMutation.mutate()} disabled={testConnectionMutation.isPending} className="min-h-11 gap-2" data-testid="button-test-connection">
           {testConnectionMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
           {testConnectionMutation.isPending ? "Testing" : "Test connection"}
         </Button>
       </div>
-
-      <Tabs value={section} onValueChange={(value) => setSection(value as Section)}>
-        <PageTabsRow label="GoHighLevel settings sections" selectTestId="select-ghl-section" value={section} onChange={(value) => setSection(value as Section)} tabs={SECTIONS.map(([value, label]) => ({ value, label, testId: `tab-ghl-section-${value}` }))} />
 
         <TabsContent value="connection" className="space-y-4">
           <Card data-testid="card-ghl-admin-health">
@@ -334,6 +318,7 @@ export default function GhlSettings() {
         </TabsContent>
 
         <TabsContent value="sync" className="space-y-4">
+          <p className="text-sm"><Link href="/dashboard/ghl-conflicts" className="inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-4" data-testid="link-ghl-conflicts">Contacts that do not match</Link></p>
           <Card data-testid="card-sync-dashboard">
             <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 pb-2">
               <CardTitle className="text-base">Contacts and deals</CardTitle>
@@ -735,7 +720,6 @@ export default function GhlSettings() {
             </CardContent>
           </Card>
         </TabsContent>
-      </Tabs>
     </div>
   );
 }

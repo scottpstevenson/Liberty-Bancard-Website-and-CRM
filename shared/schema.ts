@@ -4762,7 +4762,10 @@ export const partners = pgTable("partners", {
   referralOwner: text("referral_owner"),
   commissionStatus: text("commission_status").default("pending"),
   lastContactAt: timestamp("last_contact_at"),
+  /** Not used any more: partnerType is the one type (0479). */
   partnerCategory: text("partner_category").default("referral"),
+  /** The type to go back to if 0479 is undone. Empty until the one-time copy at server start, or staff, settle the type. */
+  partnerTypeBeforeMerge: text("partner_type_before_merge"),
   referredCount: integer("referred_count").default(0),
   pipelineValue: text("pipeline_value").default("0"),
   nextFollowupTaskId: integer("next_followup_task_id"),
@@ -4788,6 +4791,7 @@ export type CommissionTier = typeof commissionTiers.$inferSelect;
 export type InsertCommissionTier = z.infer<typeof insertCommissionTierSchema>;
 
 export const insertPartnerSchema = createInsertSchema(partners).omit({
+  partnerTypeBeforeMerge: true,
   id: true,
   createdAt: true,
   updatedAt: true,
@@ -4957,15 +4961,7 @@ export const partnerPublicPolicyVersions = pgTable("partner_public_policy_versio
 ]);
 export type PartnerPublicPolicyVersion = typeof partnerPublicPolicyVersions.$inferSelect;
 
-export const PARTNER_TYPES = [
-  "referral",
-  "affiliate",
-  "iso_agent",
-  "bank_partner",
-  "technology",
-  "association",
-  "strategic",
-] as const;
+export { PARTNER_TYPES } from "./partner-types";
 
 export const REFERRAL_STATUSES = [
   "pending",
@@ -6972,6 +6968,8 @@ export const partnerOrganizations = pgTable("partner_organizations", {
   logoUrl: text("logo_url"),
   primaryColor: text("primary_color").default("#2563eb"),
   tagline: text("tagline"),
+  /** The partner record this portal belongs to. While it is set, that record's commission is the one that counts. */
+  partnerId: integer("partner_id").references(() => partners.id),
   commissionRate: real("commission_rate").default(10),
   status: text("status").default("active"),
   contactName: text("contact_name"),
@@ -6982,10 +6980,12 @@ export const partnerOrganizations = pgTable("partner_organizations", {
   updatedAt: timestamp("updated_at").defaultNow(),
 }, (table) => [
   index("partner_orgs_slug_idx").on(table.slug),
+  uniqueIndex("partner_organizations_partner_id_uidx").on(table.partnerId).where(sql`partner_id IS NOT NULL`),
 ]);
 
 export const insertPartnerOrgSchema = createInsertSchema(partnerOrganizations).omit({
   archivedAt:true,archivePriorStatus:true,archiveVersion:true,
+  partnerId: true,
   id: true,
   createdAt: true,
   updatedAt: true,

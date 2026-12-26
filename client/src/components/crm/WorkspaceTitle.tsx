@@ -7,7 +7,7 @@ import { isRecordPath, resolveWorkspaceIdentity } from "@/lib/workspace-identity
  * The employee shell's title slot. The selected area comes from the same registry as the sidebar, so the header can no longer
  * fall back to a generic label or a page name that belongs to another area. Where the route sits below the area (a page, a tab, a record)
  * the area name becomes the first crumb of one breadcrumb; the shell title stays in the page as visually hidden text so the
- * fallback heading is still announced. Single-record pages keep their own heading and Back control, so they show the area only.
+ * fallback heading is still announced, and it names the page itself. Single-record pages keep their own heading and Back control, so they show the area only.
  * Routes that belong to no sidebar area keep the label the shell already computed.
  */
 export function WorkspaceTitle({ role, location, search, fallbackLabel, className }: {
@@ -20,7 +20,7 @@ export function WorkspaceTitle({ role, location, search, fallbackLabel, classNam
   const showTrail = !!identity && !isRecordPath(location) && identity.crumbs.length > 1;
   return (
     <div className="min-w-0" data-testid="workspace-title" data-area={identity?.areaId ?? undefined}>
-      <ShellPageTitle label={identity?.areaLabel ?? fallbackLabel} className={showTrail ? "sr-only" : className} />
+      <ShellPageTitle label={(isRecordPath(location) ? identity?.areaLabel : identity?.pageTitle) ?? fallbackLabel} className={showTrail ? "sr-only" : className} />
       {showTrail && identity && (
         <nav aria-label="Breadcrumb" data-testid="shell-breadcrumb" className="min-w-0">
           <ol className="flex min-w-0 items-center gap-1.5 font-display text-sm font-semibold sm:text-base">

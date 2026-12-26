@@ -38,7 +38,7 @@ try {
   browser = await privateStage3Browser(h.base, "", h.originalFetch, directory, { realInput: true });
   await browser.navigate("/login"); await browser.waitFor(/Sign In/);
   await browser.set('[data-testid="input-email"]', h.email("admin")); await browser.set('[data-testid="input-password"]', h.password);
-  await browser.click('[data-testid="button-login"]'); await browser.waitFor(/Dashboard|Today|My day/);
+  await browser.click('[data-testid="button-login"]'); await browser.waitFor(/Good (morning|afternoon|evening)|Dashboard|My day/);
   await browser.evaluate("localStorage.setItem('liberty_setup_notice_hidden','true');localStorage.setItem('libertycrm_tour_completed','true');localStorage.setItem('prefer_desktop','true')");
 
   await browser.navigate(`/dashboard/contacts/${a}?area=sales-work&section=deals`);

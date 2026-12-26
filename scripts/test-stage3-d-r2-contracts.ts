@@ -71,7 +71,7 @@ const adopted: Record<string, string[]> = {
   "CoBrandedProposals": ["CrmPage", "CrmPageHeader"], "PartnerOrgs": ["CrmPage", "CrmPageHeader"], "ArbitrationLog": ["CrmPage", "CrmPageHeader"],
   "KnowledgeAdmin": ["CrmPage", "CrmPageHeader"], "KnowledgeBase": ["CrmPage", "CrmPageHeader"], "MerchantPortfolio": ["CrmPage", "CrmPageHeader"],
   "ReferralProgram": ["CrmPage", "CrmPageHeader"], "MyEarnings": ["CrmPage", "CrmPageHeader", "ScopedMetricStrip"], "OutreachQueue": ["CrmPage", "CrmPageHeader"],
-  "PartnerPortalAdmin": ["CrmPage", "ScopedMetricStrip"], "PartnerReferralPipeline": ["CrmPage", "ScopedMetricStrip"], "BoardingTracker": ["CrmPage"],
+  "BoardingTracker": ["CrmPage"],
   "MerchantApplicationsList": ["CrmPage"], "DocumentVault": ["CrmPage"], "Leaderboard": ["CrmPage"],
 };
 for (const [name, parts] of Object.entries(adopted)) {
@@ -117,7 +117,7 @@ function namedSwitch(source:string,id:string,label:string){
 check(namedSwitch(people,'switch-show-archived-contacts','Show archived contacts and Trash instead'), "People retained-record switch renders its precise accessible name");
 const pipelineSource=read('client/src/pages/dashboard/Pipeline.tsx');
 check(namedSwitch(pipelineSource,'switch-show-archived-deals','Include archived opportunities and Trash')&&['Hide empty stages','Show unassigned deals only'].every(l=>pipelineSource.includes(`aria-label="${l}"`)), "Pipeline retained-record and scope toggles have accessible names");
-check(/aria-label=\{`Email \$\{partner\.email\}`\}/.test(read("client/src/pages/dashboard/PartnerReferralPipeline.tsx")), "Partner email icon link has an accessible name");
+check(/href=\{`mailto:\$\{partner\.email\}`\}>\{partner\.email\}</.test(read("client/src/components/partner/PartnerRecord.tsx")), "Partner email link reads as the address itself");
 check(/aria-label=\{`Archive source /.test(read("client/src/pages/dashboard/KnowledgeAdmin.tsx")), "Knowledge source archive icon button has an accessible name");
 const ssr = read("server/routes/ssr-routes.ts");
 check(/function sendPublicNotFound[\s\S]*?res\.status\(404\)[\s\S]*?res\.send\(getPublicNotFoundHtml\(\)\)/.test(ssr), "shared missing-page owner returns a branded HTTP 404");
