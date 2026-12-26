@@ -1054,7 +1054,7 @@ export default function SalesRepHome() {
             <CardContent className="p-0">
               {recentActivity.length === 0 ? (
                 <div className="px-4 py-6 text-center text-sm text-muted-foreground" data-testid="text-no-recent-activity">
-                  Nothing logged yet. Use Log next to a contact after a call, email or meeting.
+                  Nothing logged yet. Open a contact to log a call, or choose More there to log a meeting, email or text.
                 </div>
               ) : (
                 <div className="divide-y" data-testid="recent-activity-list">

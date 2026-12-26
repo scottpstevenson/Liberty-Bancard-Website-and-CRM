@@ -7,6 +7,7 @@ process.env.DATABASE_URL ??= "postgresql://ci-static:ci-static@127.0.0.1:1/ci_st
 const dom = new JSDOM("<html><body></body></html>");
 Object.assign(globalThis, { document: dom.window.document, window: dom.window });
 const { CALL_RESULTS, SPOKE_RESULTS, callOutcomeLabel, classifyCallOutcome } = await import("../shared/call-outcomes");
+const { pauseNote } = await import("../shared/contact-reach");
 const { followUpAt, moveLaterLabel } = await import("../shared/follow-up-at");
 const { eventTimeText } = await import("../client/src/lib/event-time");
 const { contactTabs, contactTabsFor, everyViewHasATab } = await import("../client/src/lib/contact-tabs");
@@ -30,6 +31,14 @@ assert.deepEqual([followUpAt(1, tuesday), moveLaterLabel(tuesday)], ["2026-12-23
 assert.deepEqual(["2026-12-22T13:18:00Z", "2026-12-22T03:00:00Z", "2026-12-18T20:07:00Z", "2026-12-03T20:00:00Z", "2024-12-03T20:00:00Z"].map((at) => eventTimeText(at, tuesday).replace(/\u202f/g, " ")),
   ["today 8:18 AM", "yesterday 10:00 PM", "Fri 3:07 PM", "Dec 3", "Dec 3, 2024"]);
 
+// The pause note says "You can still call" only when that is true
+const phone = "+18135550101";
+assert.equal(pauseNote({ phone }), "Texts and emails are paused. You can still call.");
+assert.equal(pauseNote({ phone, unsubscribeStatus: "unsubscribed" }), "Texts and emails are paused. You can still call.", "a refusal of email does not stop a call");
+assert.equal(pauseNote({ phone: null }), "Texts and emails are paused.", "nobody can call without a number");
+assert.equal(pauseNote({ phone, doNotContact: true }), null);
+assert.equal(pauseNote({ phone, optOutStatus: "opted_out" }), null, "someone who refused everything is not offered a call");
+
 // Contact page: six tabs, five on a phone, and no old link without a tab
 assert.ok(everyViewHasATab);
 assert.deepEqual(contactTabs(false).map((tab) => tab.label), ["Summary", "Activity", "Deals", "Files", "Support", "Details"]);
@@ -47,6 +56,7 @@ for (const typed of ["813", "ab", "a@b.co", "(813) 555-0101", ""]) assert.equal(
 const mail = (id: string, person: string | null, unread = false) => ({ id, person, unread, sender: "", subject: "", preview: "", at: null });
 assert.deepEqual(oneLinePerPerson([mail("3", "a"), mail("2", "b"), mail("1", "a", true), mail("0", null), mail("x", null)]).map((row) => [row.id, row.ids, row.unread]),
   [["3", ["3", "1"], true], ["2", ["2"], false], ["0", ["0"], false], ["x", ["x"], false]]);
+assert.deepEqual(oneLinePerPerson([mail("3", "a"), mail("1", "a", true)])[0].earlier.map((row) => [row.id, row.unread]), [["1", true]], "the line keeps the earlier messages, so each can be opened");
 
 // Home: what the main button does
 assert.deepEqual(["Email the quote", "Send statement request", "Call Sofia", "Emailed list check", "Follow up"].map(actionForTitle), ["email", "email", "call", "call", "call"]);
@@ -57,10 +67,12 @@ assert.equal(box('<p>Hi <span data-field="firstName">First name</span>, a &lt; b
 assert.equal(box("loose<div>second</div><ul><li>One</li></ul>"), "<p>loose</p><p>second</p><ul><li>One</li></ul>");
 assert.equal(box('<p><a href="javascript:alert(1)" onclick="x()">bad</a><script>alert(1)</script><img src=x onerror=alert(1)></p>').replace("alert(1)", ""), "<p>bad</p>", "a script, an image and an unsafe link never survive");
 assert.equal(box("<p><br></p>"), "", "an empty box saves nothing");
-for (const saved of ["<p>Hi {{firstName}},</p><ul><li><strong>Fees</strong></li></ul>", '<p><a href="{{calendarLink}}">Pick a time</a><br>Thanks</p>', "<p>2 &lt; 3 &amp; 4</p>"]) {
+for (const saved of ["<p>Hi {{firstName}},</p><ul><li><strong>Fees</strong></li></ul>", '<p><a href="{{calendarLink}}">Pick a time</a><br>Thanks</p>', "<p>2 &lt; 3 &amp; 4</p>",
+  '<p><a href="https://a.test/?x=1&amp;y=2">Page</a> <a href="tel:+18135550000">Call us</a></p>']) {
   assert.ok(isSimpleMessage(saved)); assert.equal(box(saved), saved, "a saved message comes back exactly as it was");
 }
-for (const designed of ['<table><tr><td>x</td></tr></table>', '<p style="color:red">x</p>', "<!-- note --><p>x</p>", '<a href="x" class="button">x</a>', "<style>p{}</style>", "<p>x</p", "<h2>Title</h2>"]) assert.ok(!isSimpleMessage(designed), `${designed} opens as HTML`);
+for (const designed of ['<table><tr><td>x</td></tr></table>', '<p style="color:red">x</p>', "<!-- note --><p>x</p>", '<a href="x" class="button">x</a>', "<style>p{}</style>", "<p>x</p", "<h2>Title</h2>",
+  '<p><a href="sms:+18135550000">text us</a></p>', '<p><a href="[GOOGLE_REVIEW_LINK]">Review us</a></p>', '<p><a href="/pricing">Prices</a></p>']) assert.ok(!isSimpleMessage(designed), `${designed} opens as HTML`);
 assert.ok(!hasTags("a < b") && hasTags("<p>x</p>"));
 assert.equal(paragraphsFromText("Hi\nthere\n\nA < B"), "<p>Hi<br>there</p><p>A &lt; B</p>");
 assert.deepEqual(["libertybancard.com/x", "sam@example.test", "{{calendarLink}}", "https://a.test", "javascript:alert(1)", "two words", "data:text/html,x"].map(linkTarget),

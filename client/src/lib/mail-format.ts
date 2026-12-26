@@ -71,13 +71,14 @@ export const mailSubject = (subject: string | null | undefined) => (subject ?? "
 export interface MailRowData { id: string; sender: string; subject: string; preview: string; at: string | null; unread: boolean; automated?: boolean;
   /** Whose conversation this message belongs to. Messages without one stay on their own line. */ person?: string | null; /** Every message this line stands for, newest first. */ ids?: string[] }
 export type MailEntry<T extends MailRowData> = { kind: "one"; row: T } | { kind: "group"; id: string; rows: T[]; unread: number };
-/** One line for each person, at their newest message. It is unread while any of their messages is, and opening it shows them all. */
-export function oneLinePerPerson<T extends MailRowData>(rows: T[]): T[] {
-  const people = new Map<string, T>(), lines: T[] = [];
+/** One line for each person, at their newest message. It is unread while any of their messages is, and it keeps the others so each can be opened too. */
+export function oneLinePerPerson<T extends MailRowData>(rows: T[]): Array<T & { earlier: T[] }> {
+  type Line = T & { earlier: T[] };
+  const people = new Map<string, Line>(), lines: Line[] = [];
   for (const row of rows) {
     const first = row.person ? people.get(row.person) : undefined;
-    if (first) { first.ids!.push(row.id); first.unread ||= row.unread; continue; }
-    const line = { ...row, ids: [row.id] };
+    if (first) { first.ids!.push(row.id); first.earlier.push(row); first.unread ||= row.unread; continue; }
+    const line: Line = { ...row, ids: [row.id], earlier: [] };
     if (row.person) people.set(row.person, line);
     lines.push(line);
   }

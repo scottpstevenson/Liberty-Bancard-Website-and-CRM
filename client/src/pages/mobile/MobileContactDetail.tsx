@@ -9,6 +9,7 @@ import { trackPhoneCallClick } from "@/lib/analytics";
 import { EmailLink, PhoneLink, stopped } from "@/components/crm/ReachLinks";
 import { useAuth } from "@/hooks/use-auth";
 import { useOutboundPauseObservation } from "@/hooks/use-outbound-pause-observation";
+import { pauseNote } from "@shared/contact-reach";
 import { formatMoney, plural } from "@shared/crm-format";
 import { businessInputToInstant, formatBusinessDateTime } from "@shared/business-time";
 import { plainLabel } from "@/lib/plain-label";
@@ -325,7 +326,7 @@ function MobileContactRecord() {
         </div>
 
         {may.reasons.length > 0 && <p role="status" className="mt-3 rounded-lg border border-red-300 bg-red-50 px-3 py-3 text-base font-semibold text-red-800" data-testid="contact-reach-stops">{may.reasons.join(". ")}</p>}
-        {outbound.blocked && (contact.phone || contact.email) && <p className="mt-3 text-sm text-white" data-testid="contact-pause-reason">Texts and emails are paused. You can still call.</p>}
+        {outbound.blocked && (contact.phone || contact.email) && pauseNote(contact) && <p className="mt-3 text-sm text-white" data-testid="contact-pause-reason">{pauseNote(contact)}</p>}
         {(
           <div className="flex gap-2 mt-4">
             {contact.phone && (

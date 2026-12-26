@@ -17,6 +17,14 @@ export const TEMPLATE_FIELDS: MergeField[] = SEQUENCE_FIELDS.filter((field) => f
 const TAG = /<\/?([a-z][a-z0-9]*)\b([^>]*)>/gi;
 const SIMPLE = new Set(["p", "br", "strong", "b", "em", "i", "a", "ul", "ol", "li"]);
 
+/** A link the editor would drop on saving, such as sms: or a [PLACEHOLDER], keeps the message in the HTML view. */
+const keepsLink = (attributes: string) => {
+  const href = /^href\s*=\s*(?:"([^"]*)"|'([^']*)')$/i.exec(attributes);
+  if (!href) return false;
+  const address = (href[1] ?? href[2]).replace(/&amp;/g, "&");
+  return linkTarget(address) === address;
+};
+
 /** True when the text editor can show and save this message without losing anything. A designed layout cannot be. */
 export function isSimpleMessage(html: string): boolean {
   if (/<!|<\?/.test(html)) return false;
@@ -24,7 +32,7 @@ export function isSimpleMessage(html: string): boolean {
   for (const [tag, name, attributes] of html.matchAll(TAG)) {
     if (!SIMPLE.has(name.toLowerCase())) return false;
     const attrs = attributes.replace(/\/\s*$/, "").trim();
-    if (attrs && !(name.toLowerCase() === "a" && /^href\s*=\s*("[^"]*"|'[^']*')$/i.test(attrs))) return false;
+    if (attrs && !(name.toLowerCase() === "a" && keepsLink(attrs))) return false;
     rest = rest.replace(tag, "");
   }
   return !/<[a-z/]/i.test(rest);

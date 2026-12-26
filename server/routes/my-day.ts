@@ -387,6 +387,7 @@ export function registerMyDayRoutes(app: Express) {
         direction: "outbound",
         outcome: type,
         summary: parsed.data.notes || null,
+        metadata: { loggedBy: user.id },
         idempotencyKey: idempotencyKey ?? undefined,
       }).returning({ id: callLogs.id });
 

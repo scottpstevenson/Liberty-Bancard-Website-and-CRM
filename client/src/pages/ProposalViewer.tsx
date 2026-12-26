@@ -162,7 +162,7 @@ function ProposalDocument() {
         </dl>}
 
         {plan && <section className="rounded-xl border-2 border-blue-700 bg-white p-4 sm:p-6" data-testid="proposal-plan">
-          <h2 className="text-lg font-bold sm:text-xl" data-testid="text-proposal-plan">{proposal.accepted ? "Your plan" : isRecommended ? "Recommended" : "You chose"}: {plan.name}</h2>
+          <h2 className="text-lg font-bold sm:text-xl" data-testid="text-proposal-plan">{proposal.accepted && proposal.acceptedPlan === plan.shortName ? "Your plan" : isRecommended ? "Recommended" : "You chose"}: {plan.name}</h2>
           <ul className="mt-3 list-disc space-y-1.5 pl-5 marker:text-slate-500">
             <li>{plan.effectiveRate} effective rate on your card sales</li>
             {plan.howItWorks && <li>{plan.howItWorks}</li>}

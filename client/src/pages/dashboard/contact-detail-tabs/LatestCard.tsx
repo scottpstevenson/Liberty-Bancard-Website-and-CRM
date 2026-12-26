@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { FileText, Mail, MessageCircle, MessageSquare, Phone } from "lucide-react";
+import { FileText, Mail, MessageCircle, MessageSquare, Phone, Users } from "lucide-react";
 import type { LatestEvent } from "@shared/latest-event";
 import { callOutcomeLabel } from "@shared/call-outcomes";
 import { eventTimeText } from "@/lib/event-time";
@@ -10,7 +10,7 @@ import { useCrmQuery } from "@/hooks/use-crm-query";
 import { apiRequest } from "@/lib/queryClient";
 import { OverviewCard } from "./OverviewTab";
 
-const icons = { note: FileText, call: Phone, text: MessageSquare, email: Mail, message: MessageCircle };
+const icons = { note: FileText, call: Phone, meeting: Users, text: MessageSquare, email: Mail, message: MessageCircle };
 
 /** "You called", "Text from Sofia", "Note, Riley Santos": who did it and what it was, in one phrase. */
 export function eventTitle(event: Pick<LatestEvent, "kind" | "who">, firstName: string): string {
@@ -18,6 +18,8 @@ export function eventTitle(event: Pick<LatestEvent, "kind" | "who">, firstName: 
   if (who === "them") return kind === "call" ? `${firstName} called` : kind === "text" ? `Text from ${firstName}` : kind === "email" ? `Email from ${firstName}` : `Message from ${firstName}`;
   if (kind === "note") return name ? `Note, ${who === "you" ? "you" : name}` : "Note";
   if (kind === "call") return name ? `${name} called` : "Call";
+  if (kind === "meeting") return name ? `${name} met them` : "Meeting";
+  if (name && (kind === "text" || kind === "email")) return `${name} ${kind === "text" ? "texted" : "emailed"} them`;
   return kind === "text" ? "Text sent" : kind === "email" ? "Email sent" : "Message sent";
 }
 

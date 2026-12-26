@@ -18,6 +18,14 @@ export const SPOKE_RESULTS = [
   { value: "Connected - Not a Fit", label: "Not a fit" },
 ] as const;
 
+/** Contact that was not a phone call. It is kept in the same log, so its saved value says which it was. */
+export const OTHER_CONTACT = [
+  { value: "meeting", label: "Meeting", did: "met", kind: "meeting" },
+  { value: "email", label: "Email", did: "emailed", kind: "email" },
+  { value: "sms", label: "Text message", did: "texted", kind: "text" },
+] as const;
+export const otherContact = (outcome: string | null | undefined) => OTHER_CONTACT.find((item) => item.value === outcome);
+
 /** Results that older forms saved. They are no longer offered, but the history still has them. */
 const EARLIER_RESULTS: Record<string, string> = {
   "Connected - Send Review Summary": "We spoke, send the statement review",
@@ -36,7 +44,7 @@ export function callOutcomeLabel(outcome: string | null | undefined): string {
   if (!outcome) return "";
   const spoke = SPOKE_RESULTS.find((item) => item.value === outcome);
   if (spoke) return `We spoke, ${spoke.label.toLowerCase()}`;
-  return CALL_RESULTS.find((item) => item.value === outcome)?.label ?? EARLIER_RESULTS[outcome] ?? outcome;
+  return CALL_RESULTS.find((item) => item.value === outcome)?.label ?? otherContact(outcome)?.label ?? EARLIER_RESULTS[outcome] ?? outcome;
 }
 
 /** How activity reports group a saved call, whichever form wrote it. */

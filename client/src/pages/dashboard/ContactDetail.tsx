@@ -53,7 +53,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Archive, ArrowLeft, Ban, Edit2, Save, X, Plus, StickyNote, TrendingUp, CheckSquare, Ticket, Phone, Activity, Link2, Trash2, AlertTriangle, CheckCircle2, AlertCircle, FolderOpen, ChevronDown, ChevronUp, ShieldCheck, GitFork, Bot, FileSearch2, SendHorizonal, Clock, Copy, Check as CheckIcon, MoreHorizontal } from "lucide-react";
+import { Archive, ArrowLeft, Ban, Edit2, MessageSquare, Save, X, Plus, StickyNote, TrendingUp, CheckSquare, Ticket, Phone, Activity, Link2, Trash2, AlertTriangle, CheckCircle2, AlertCircle, FolderOpen, ChevronDown, ChevronUp, ShieldCheck, GitFork, Bot, FileSearch2, SendHorizonal, Clock, Copy, Check as CheckIcon, MoreHorizontal } from "lucide-react";
 import {
   labelForConfirmationStatus,
   variantForConfirmationStatus,
@@ -137,9 +137,10 @@ import { SalesPrepTab } from "./contact-detail-tabs/SalesPrepTab";
 import { DeliveryLogTab } from "./contact-detail-tabs/DeliveryLogTab";
 import { CommunicationTimelineTab } from "./contact-detail-tabs/CommunicationTimelineTab";
 import { CallLogsTab } from "./contact-detail-tabs/CallLogsTab"; // #460
+import { LogContactSheet } from "./contact-detail-tabs/LogContactSheet";
 import { LogCallSheet } from "./contact-detail-tabs/LogCallSheet"; // #1475
 import { businessInputToInstant } from "@shared/business-time";
-import { contactReach, reachReasons } from "@shared/contact-reach";
+import { contactReach, pauseNote, reachReasons } from "@shared/contact-reach";
 import { taskFormProblem, type TaskFields, type TaskFormProblem } from "@/components/work/TaskFormDrawer";
 import { useOwnerNames } from "@/hooks/use-owner-names";
 import { NextStepsWidget, saveContactTask } from "./contact-detail-tabs/NextStepsWidget"; // #1475
@@ -1021,6 +1022,7 @@ function ContactDetailRecord() {
   // "Email" on Home opens this record with the message ready to write, once.
   const emailAsked = new URLSearchParams(search).get("compose") === "email";
   const [logCallOpen, setLogCallOpen] = useState(false); // #1475
+  const [logContactOpen, setLogContactOpen] = useState(false);
   const [nextStepsOpen, setNextStepsOpen] = useState(false);
   const emailActionButtonRef = useRef<HTMLButtonElement>(null);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
@@ -1566,6 +1568,7 @@ function ContactDetailRecord() {
                     <DropdownMenuLabel>Contact actions</DropdownMenuLabel>
                     <DropdownMenuSeparator />
                     {mobileHeader && <DropdownMenuItem className="min-h-11" onSelect={() => { window.setTimeout(() => setLogCallOpen(true), 0); }} data-testid="menu-log-call"><Phone className="mr-2 h-4 w-4 shrink-0" />Log a call</DropdownMenuItem>}
+                    {user?.role === "agent" && <DropdownMenuItem className="min-h-11" onSelect={() => { window.setTimeout(() => setLogContactOpen(true), 0); }} data-testid="menu-log-contact"><MessageSquare className="mr-2 h-4 w-4 shrink-0" />Log a meeting, email or text</DropdownMenuItem>}
                     <DropdownMenuItem className="min-h-11" disabled={!!notApproved} onSelect={() => { window.setTimeout(() => setShowTaskDialog(true), 0); }} data-testid="contact-secondary-new-task"><CheckSquare className="mr-2 h-4 w-4 shrink-0" />New task</DropdownMenuItem>
                     {!mobileHeader && <DropdownMenuItem className="min-h-11" onSelect={() => { window.setTimeout(openNotes, 0); }} data-testid="contact-secondary-add-note"><StickyNote className="mr-2 h-4 w-4 shrink-0" />Add note</DropdownMenuItem>}
                     <DropdownMenuItem className="min-h-11" onSelect={() => { window.setTimeout(startEdit, 0); }} data-testid="contact-edit-profile"><Edit2 className="mr-2 h-4 w-4 shrink-0" />Edit contact</DropdownMenuItem>
@@ -1690,8 +1693,8 @@ function ContactDetailRecord() {
                   <div><p className="font-semibold text-destructive">Do not contact</p><p className="text-sm">{contact.dncReason ? `${contact.dncReason.replace(/\.$/, "")}. ` : ""}Do not call, text or email this person.</p></div>
                 </div> : (emailConsent.state === "denied" || smsConsent.state === "denied" || contactReach(contact).call) && <p className="text-sm font-medium text-destructive" data-testid="contactability-status">{reachReasons(contactReach(contact)).join(". ")}</p>}
                 {/* Said only when it stops someone from sending, never as a permanent status. */}
-                {!contact.doNotContact && !outbound.isLoading && outbound.data?.state !== "unpaused" && <p className="text-sm text-muted-foreground" data-testid="outbound-pause-status" role="status">
-                  {outbound.isError ? "Could not check whether texts and emails are on." : outbound.data?.state === "paused" ? "Texts and emails are paused. You can still call." : outbound.reason}
+                {pauseNote(contact) && !outbound.isLoading && outbound.data?.state !== "unpaused" && <p className="text-sm text-muted-foreground" data-testid="outbound-pause-status" role="status">
+                  {outbound.isError ? "Could not check whether texts and emails are on." : outbound.data?.state === "paused" ? pauseNote(contact) : outbound.reason}
                 </p>}
                 {notApproved && <p className="max-w-3xl text-sm" role="note" data-testid="contact-not-approved">{notApproved}</p>}
                 {/* The Summary's Next steps card says this just below, so it is not said twice. */}
@@ -2176,6 +2179,9 @@ function ContactDetailRecord() {
         dealId={deals.find(d => !d.archivedAt)?.id ?? null}
         onCloseAutoFocus={restoreFocusOnClose(primaryActionButtonRef)}
       />
+
+      <LogContactSheet open={logContactOpen} onClose={() => setLogContactOpen(false)} contactId={contactId}
+        contactName={[contact.firstName, contact.lastName].filter(Boolean).join(" ")} onCloseAutoFocus={restoreFocusOnClose(moreActionsButtonRef)} />
 
       {/* #1475 — Next Steps scheduler, opened from the compact record actions */}
       <NextStepsWidget

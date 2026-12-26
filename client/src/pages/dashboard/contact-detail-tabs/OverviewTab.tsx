@@ -12,7 +12,8 @@ import { Label } from "@/components/ui/label";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
-import { type StepRef, useNextSteps } from "@/hooks/use-next-steps";
+import type { HomeStep } from "@shared/home-queue";
+import { useNextSteps } from "@/hooks/use-next-steps";
 import { moveLaterLabel } from "@shared/follow-up-at";
 import { humanErrorMessage } from "@/lib/api-error";
 import { consentState } from "@/lib/contact-header-presentation";
@@ -46,9 +47,9 @@ function NextSteps({ followUps, tasks, onFollowUp }: { followUps: FollowUp[] | u
   const [all, setAll] = useState(false);
   const steps = [
     ...(followUps ?? []).map(followUp => ({ key: `deal-${followUp.dealId}`, id: followUp.dealId, due: at(followUp.at), at: followUp.at as string | Date | null, title: followUp.name ? `Follow up on ${followUp.name}` : "Follow up on their deal",
-      href: `/dashboard/pipeline?id=${followUp.dealId}`, ref: { kind: "follow-up", dealId: followUp.dealId, at: followUp.at } as StepRef, ready: true })),
+      href: `/dashboard/pipeline?id=${followUp.dealId}`, ref: { kind: "follow-up", dealId: followUp.dealId, at: followUp.at } as HomeStep, ready: true })),
     ...(tasks ?? []).map(task => ({ key: `task-${task.id}`, id: task.id, due: at(task.dueDate), at: task.dueDate as string | Date | null, title: task.title || "Untitled task",
-      href: taskSelectionHref(task.id), ref: { kind: "task", task } as StepRef, ready: Number.isInteger(task.authorityFence) })),
+      href: taskSelectionHref(task.id), ref: { kind: "task", id: task.id, authorityFence: task.authorityFence } as HomeStep, ready: Number.isInteger(task.authorityFence) })),
   ].sort((a, b) => { const left = a.due ?? Infinity, right = b.due ?? Infinity; return left === right ? a.id - b.id : left - right; });
   const shown = all ? steps : steps.slice(0, STEPS_SHOWN);
   return (

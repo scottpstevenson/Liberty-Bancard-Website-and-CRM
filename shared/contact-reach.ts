@@ -31,6 +31,12 @@ export function contactReach(contact: ReachFacts): ContactReach {
       : is(contact.smsConsentStatus, "a2p_blocked") ? broken("Texts are blocked for this number") : null,
   };
 }
+/** What to say while automatic texts and emails are paused. Nothing for someone who refused everything: the pause changes nothing for them. */
+export function pauseNote(contact: ReachFacts & { phone?: string | null }): string | null {
+  const { call, email, text } = contactReach(contact);
+  if (call && email && text) return null;
+  return contact.phone?.trim() && !call ? "Texts and emails are paused. You can still call." : "Texts and emails are paused.";
+}
 /**
  * How a refusal got on the record. An import or the system can set the same flag as the person themself, so staff see which it was
  * before they rely on it. An unknown source is said to be unknown, never guessed.

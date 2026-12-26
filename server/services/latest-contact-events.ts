@@ -1,5 +1,6 @@
 import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
 import { callLogs, notes, users } from "@shared/schema";
+import { otherContact } from "@shared/call-outcomes";
 import type { LatestEvent } from "@shared/latest-event";
 import { db } from "../db";
 import { getContactCommunicationEvents } from "./communication-events";
@@ -23,8 +24,8 @@ export async function readLatestContactEvents(contactId: number, actor: { id: st
   const person = (id: string | null, first: string | null, last: string | null) => id === actor.id ? "you" : [first, last].filter(Boolean).join(" ").trim() || null;
   const events: Array<Omit<LatestEvent, "at"> & { at: Date | null }> = [
     ...noteRows.map(row => ({ id: `note-${row.id}`, kind: "note" as const, who: person(row.authorId, row.first, row.last), text: clip(row.content), at: row.at })),
-    ...callRows.map(row => ({ id: `call-${row.id}`, kind: "call" as const, who: row.direction === "inbound" ? "them" : person(row.userId, row.first, row.last),
-      text: clip(row.summary), outcome: row.outcome, at: row.at })),
+    ...callRows.map(row => ({ id: `call-${row.id}`, kind: otherContact(row.outcome)?.kind ?? "call" as const, who: row.direction === "inbound" ? "them" : person(row.userId, row.first, row.last),
+      text: clip(row.summary), outcome: otherContact(row.outcome) ? null : row.outcome, at: row.at })),
     // Calls come from the call log above; anything else in the message record that is a real message is shown.
     ...messages.filter(row => row.channel !== "call" && ["sent", "received", "delivered", "opened", "replied"].includes(row.status)).map(row => ({ id: `message-${row.id}`, kind: kindOf[row.channel] ?? "message" as const,
       who: row.direction === "inbound" ? "them" : null, text: clip(row.channel === "email" ? row.subject || row.body : row.body || row.subject), at: row.createdAt })),
