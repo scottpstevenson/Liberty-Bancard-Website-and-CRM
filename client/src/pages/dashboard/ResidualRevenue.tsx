@@ -410,6 +410,14 @@ function ImportHistoryRow({ imp, onReimport }: { imp: ResidualImport; onReimport
   );
 }
 
+interface UncountedLine { id: number; month: string; mid: string | null; merchantName: string | null; revenue: string | null; canRegister: boolean; reason: "not_registered" | "no_account" | "no_contact" | "no_deal" | "hidden_record" }
+const UNCOUNTED_REASON: Record<UncountedLine["reason"], string> = {
+  not_registered: "the account number is not saved on a merchant yet",
+  no_account: "the statement line has no account number",
+  no_contact: "its deal has no contact yet",
+  no_deal: "it is not linked to a deal",
+  hidden_record: "its merchant is archived, a test record or not reviewed yet",
+};
 type ResidualScope={observationPartners:ResidualPartnerObservations;observationPayees:ResidualPayeeObservation[];parents:Array<{id:number;companyName:string|null;firstName:string;lastName:string}>;residualIds:number[];observations:MerchantResidual[];observationSeries:Array<{month:string;totalRevenue:number|null}>;observationSummary:{revenue:number|null;netRevenue?:number|null;averageRevenuePerRegisteredMid:number|null;registeredMidCount:number;period:string;currency:string;source:string;nativeExecution:string};asOf:string;completeness:string;snapshotIdentity:string};
 
 /** One complete read for a month, group and search; the trend uses the same read for every month. */
@@ -569,13 +577,17 @@ export default function ResidualRevenue() {
       const res = await apiRequest("POST", `/api/residuals/imports/${id}/confirm`, countAgain ? { countAgain } : {});
       return res.json();
     },
-    onSuccess: () => {
+    onSuccess: (confirmed: { uncountedMids?: string[] } | null) => {
       setAsking(null);
       queryClient.invalidateQueries({ queryKey: ["/api/residuals/imports"] });
       queryClient.invalidateQueries({ queryKey: ["/api/residuals/imports", selectedImportId] });
       queryClient.invalidateQueries({ queryKey: ["/api/merchant-residuals"] });
       queryClient.invalidateQueries({ queryKey: ["/api/revenue/residual-group-scope"] });
-      toast({ title: "Statement confirmed", description: "Revenue is counted for each matched merchant and agent." });
+      queryClient.invalidateQueries({ queryKey: ["/api/residuals/uncounted"] });
+      const uncounted: string[] = confirmed?.uncountedMids ?? [];
+      toast(uncounted.length
+        ? { title: "Statement confirmed, but some lines are not in Revenue", description: `${uncounted.slice(0, 3).join(", ")}${uncounted.length > 3 ? ` and ${uncounted.length - 3} more` : ""} are left out. The Revenue tab says why for each one.`, variant: "destructive" as const }
+        : { title: "Statement confirmed", description: "Revenue is counted for each matched merchant and agent." });
     },
     onError: (err: Error, { id }) => {
       if (/^409:.*ALREADY_COUNTED/s.test(err.message)) return setAsking({ kind: "again", id, reason: plainError(err) });
@@ -621,6 +633,16 @@ export default function ResidualRevenue() {
       toast({ title: "Statement deleted" });
     },
     onError: (err: Error) => toast({ title: "Statement not deleted", description: plainError(err), variant: "destructive" }),
+  });
+
+  const { data: uncountedLines = [] } = useQuery<UncountedLine[]>({ queryKey: ["/api/residuals/uncounted"] });
+  const countLinesMutation = useMutation({
+    mutationFn: async () => (await apiRequest("POST", "/api/residuals/uncounted/register", {})).json() as Promise<{ registered: number }>,
+    onSuccess: ({ registered }) => {
+      for (const key of ["/api/residuals/uncounted", "/api/merchant-residuals", "/api/revenue/residual-group-scope"]) queryClient.invalidateQueries({ queryKey: [key] });
+      toast({ title: registered ? "Revenue updated" : "Nothing to add", description: registered ? `${plural(registered, "merchant account")} added. Their confirmed lines now count.` : "These lines still need a deal with a contact." });
+    },
+    onError: (err: Error) => toast({ title: "Revenue not updated", description: plainError(err), variant: "destructive" }),
   });
 
   const handleUpload = (e: React.FormEvent<HTMLFormElement>) => {
@@ -758,6 +780,13 @@ export default function ResidualRevenue() {
                 </div>
               </div>
             )}
+
+            {uncountedLines.length>0&&<div role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100" data-testid="notice-uncounted-lines">
+              <p className="font-medium">{plural(uncountedLines.length,"confirmed line")} {uncountedLines.length===1?"is":"are"} not counted in Revenue</p>
+              <ul className="mt-2 space-y-1">{uncountedLines.slice(0,5).map(line=><li key={line.id}>{line.merchantName||"Name not recorded"}{line.mid?`, MID ${line.mid}`:""}, {monthLabel(line.month)}: {recordedAmount(line.revenue)}, {UNCOUNTED_REASON[line.reason]}</li>)}</ul>
+              {uncountedLines.length>5&&<p className="mt-1">And {uncountedLines.length-5} more.</p>}
+              {uncountedLines.some(line=>line.canRegister)&&<Button className="mt-3 min-h-11" variant="outline" disabled={countLinesMutation.isPending} onClick={()=>countLinesMutation.mutate()} data-testid="button-count-lines">{countLinesMutation.isPending?"Adding…":"Count these lines"}</Button>}
+            </div>}
 
             {reviewedLines>0&&reviewed.data&&<p className="border-t pt-3 text-sm" data-testid="finance-reviewed-total">
               Reviewed lines for {periodName}: {reviewed.data.reconciled.map(t=>`${centsAmount(t.amountCents,t.currency)} ${t.currency}`).join(", ")||"none matched yet"}
@@ -1610,7 +1639,9 @@ export function PayoutsTab() {
     onSuccess: (data) => {
       // The server also returns payouts it left alone because they are approved or paid.
       const waiting = (data.rows as AgentPayout[]).filter(row => row.status === "pending").length;
-      toast(waiting > 0
+      const changed = (data.rows as Array<AgentPayout & { statementShare?: string }>).filter(row => row.statementShare !== undefined);
+      if (changed.length) toast({ title: `${plural(changed.length, "decided payout")} no longer ${changed.length === 1 ? "matches" : "match"} the statements`, description: `${changed.slice(0, 3).map(row => `Paid out ${recordedAmount(row.agentShare)}, statements now give ${recordedAmount(row.statementShare)}`).join(". ")}. Decided payouts are not changed, so settle the difference yourself.`, variant: "destructive" });
+      else toast(waiting > 0
         ? { title: "Payouts created", description: `${plural(waiting,"agent payout")} for ${monthLabel(selectedMonth)}, ready to approve.` }
         : { title: "No payouts to create", description: `${monthLabel(selectedMonth)} has no confirmed statement line with both a deal and an agent, or its payouts are already approved.` });
       refetch();

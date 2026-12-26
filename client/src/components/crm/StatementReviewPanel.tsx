@@ -25,7 +25,7 @@ interface Review {
   id: number; documentId: number | null; contactId: number | null; dealId: number | null;
   status: string; analystName: string | null; aiSummary: unknown; analystNotes: string | null;
   savingsEstimateOverride: string | null; followUpDraft: string | null; version: number; createdAt: string;
-  contactName?: string; companyName?: string; documentName?: string;
+  contactName?: string; companyName?: string; documentName?: string; monthlyVolume?: string | null; effectiveRate?: string | null;
 }
 type RequestLink = { linked: boolean; shortRef?: string; reason?: string };
 
@@ -34,6 +34,7 @@ const STEPS = ["received", "in_review", "ai_analyzed", "reviewed", "complete"];
 const STEP_ACTION: Record<string, string> = { in_review: "Start review", ai_analyzed: "Mark as analyzed", reviewed: "Mark as reviewed", complete: "Mark as complete" };
 const link = "inline-flex min-h-11 items-center underline underline-offset-2";
 const who = (r: Review) => r.companyName || r.contactName || "Merchant not recorded";
+const rate = (value: string) => /%/.test(value) ? value : `${value}%`;
 const fileName = (r: Review) => r.documentName || (r.documentId ? "File name not available" : "No file attached");
 
 export function StatementReviewPanel() {
@@ -136,7 +137,8 @@ export function StatementReviewPanel() {
               {reviews.map(r => (
                 <li key={r.id}><button type="button" data-testid={`review-row-${r.id}`} aria-pressed={selected?.id === r.id} onClick={() => { if (!mayDiscard(typed)) return; select(r); if (window.matchMedia("(max-width: 1023px)").matches) requestAnimationFrame(() => document.getElementById("statement-review-detail")?.scrollIntoView?.({ block: "start" })); }} className={`w-full px-4 py-3 text-left text-sm hover:bg-muted/50 ${selected?.id === r.id ? "bg-muted" : ""}`}>
                   <span className="flex items-start justify-between gap-2"><span className="min-w-0 truncate font-medium" title={who(r)}>{who(r)}</span><Badge variant={r.status === "complete" ? "secondary" : "outline"} className="shrink-0">{STATEMENT_STATUS_LABELS[r.status] ?? "Unknown status"}</Badge></span>
-                  <span className="block truncate" title={fileName(r)}>{fileName(r)}</span>
+                  <span className="block">{r.monthlyVolume ? `${formatMoney(r.monthlyVolume)} a month` : "Volume not recorded"}, {r.effectiveRate ? `rate ${rate(r.effectiveRate)}` : "rate not recorded"}</span>
+                  <span className="block truncate text-xs text-muted-foreground" title={fileName(r)}>{fileName(r)}</span>
                   <span className="block text-xs text-muted-foreground">Review {r.id}, {formatBusinessDateTime(r.createdAt)}{r.analystName ? `, ${r.analystName}` : ""}</span>
                 </button></li>))}
             </ul>

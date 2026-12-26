@@ -105,7 +105,8 @@ const result = (current: MerchantStepKey | null, outcome: MerchantOutcome): Merc
 /**
  * Reads the step from what is on record. The furthest proof wins, so records that lag behind never move a
  * merchant back. An account that ended or is suspended is said first, whatever stage the deal is still in.
- * Only Liberty's own approval ends Underwriting: an approved application, or a deal moved to Approved or later.
+ * Only Liberty's own approval ends Underwriting: an approved application, or with no application on record, a deal moved
+ * to Approved or later.
  * A merchant ID or an answer from the processor is not that approval.
  * Missing or unfamiliar values give "unknown". They are never guessed.
  */
@@ -118,7 +119,11 @@ export function merchantProgress(input: MerchantProgressInput): MerchantProgress
   if (hasMerchantId || (boardingStatus && PROCESSOR_ANSWERED.has(boardingStatus))) add("underwriting");
   const account = accountPhase(accountStatus);
   if (account === "live") add("live");
-  const furthest = known.length ? MERCHANT_STEPS[Math.max(...known.map(step => MERCHANT_STEPS.indexOf(step)))] : null;
+  let furthest = known.length ? MERCHANT_STEPS[Math.max(...known.map(step => MERCHANT_STEPS.indexOf(step)))] : null;
+  // An application on record that is not approved, or was reopened because the merchant's identity changed, still needs
+  // Liberty's decision even if the deal was moved on. Once the processor has approved, there is nothing left to decide.
+  const undecided = !!applicationStatus && Object.hasOwn(APPLICATION_STEP, applicationStatus) && applicationStatus !== "approved";
+  if (furthest === "boarding" && undecided && boardingStatus !== "approved") furthest = "underwriting";
 
   if (account === "ended" || account === "suspended") return result(furthest, account);
   if (account === "unrecognized" && furthest === "live") return result(null, "unknown");

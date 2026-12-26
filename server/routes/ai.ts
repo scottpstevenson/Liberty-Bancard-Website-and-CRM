@@ -1,6 +1,7 @@
 import { merchantProgressByDeal } from "../services/merchant-progress";
 import type { Express } from "express";
 import { isAuthenticated, isDashboardUser, requireRole } from "../replit_integrations/auth";
+import { isInternalViewer } from "../utils/internal-viewer";
 import { storage } from "../storage";
 import { contacts, deals } from "@shared/schema";
 import { and, eq, isNull, sql } from "drizzle-orm";
@@ -881,7 +882,8 @@ Return JSON with:
 
       // Record first view — transitions proposalStatus to "viewed" so the follow-up
       // worker knows not to re-send and the deal card shows the correct status.
-      if (deal.proposalStatus === "sent" || deal.proposalStatus === "resent") {
+      // A signed-in staff member checking the link is not the merchant opening it.
+      if (!isInternalViewer(req) && (deal.proposalStatus === "sent" || deal.proposalStatus === "resent")) {
         await storage.updateDeal(deal.id, { proposalStatus: "viewed" });
         storage.createAuditLog({
           action: "proposal_viewed",
