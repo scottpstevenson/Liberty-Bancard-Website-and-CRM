@@ -7230,7 +7230,7 @@ export const REVIEW_CHECKLIST_ITEMS = [
   { key: "confirm_business", label: "Confirm business type and volume" },
   { key: "review_data", label: "Review submitted data for completeness" },
   { key: "check_duplicate", label: "Check for duplicate contact" },
-  { key: "confirm_lead_source", label: "Confirm lead source / UTM" },
+  { key: "confirm_lead_source", label: "Confirm where the lead came from" },
   { key: "internal_notes", label: "Internal notes added" },
 ] as const;
 

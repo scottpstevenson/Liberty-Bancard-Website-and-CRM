@@ -713,7 +713,7 @@ try {
   await b.waitFor(new RegExp(`${h.prefix} Closed retained RFI`));
   await b.call("Page.reload");await b.waitFor(new RegExp(`${h.prefix} Closed retained RFI`));
   await b.navigate(`/dashboard/support-hub?tab=rfis&rfiView=Closed&id=${rfiRecords[2].id}&contactId=${preparationContactId}#rfi`);
-  await b.waitFor(/Saving an answer marks this RFI as responded. Nothing is emailed/);
+  await b.waitFor(/Saving an answer marks this request as responded. Nothing is emailed/);
   await b.call("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
   await b.call("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
   for(let attempt=0;attempt<60;attempt++){
@@ -726,19 +726,19 @@ try {
   assert.equal(await b.evaluate('location.hash'),"#rfi");
   b.failRead("/api/rfis",{exact:true});
   await b.call("Page.reload");
-  await b.waitFor(/RFIs could not be loaded. This does not mean there are none/);
+  await b.waitFor(/Information requests could not be loaded. This does not mean there are none/);
   assert.ok(b.readFaults.some(f=>f.path==="/api/rfis"&&f.status===503));
   assert.equal(await b.evaluate(`Array.from(document.querySelectorAll('[data-testid^="button-filter-"]')).length`),6);
   assert.equal(await b.evaluate(`Array.from(document.querySelectorAll('[data-testid^="button-filter-"]')).filter(e=>/[0-9]/.test(e.innerText)).length`),0,"An unknown count is never shown as a number");
   assert.equal(await b.evaluate('document.querySelector("[data-testid=button-create-rfi]").disabled'),true);
-  assert.doesNotMatch(await b.evaluate('document.querySelector("[data-testid=page-rfis]").innerText'),/No RFIs yet|No RFIs match/);
+  assert.doesNotMatch(await b.evaluate('document.querySelector("[data-testid=page-rfis]").innerText'),/No information requests yet|No information requests match/);
   await b.screenshot("rfis-read-unavailable");
   b.failRead(null);
   await b.click('[data-testid="page-rfis"] [data-testid="button-retry"]');
   await b.waitFor(new RegExp(`${h.prefix} Closed retained RFI`));
   const beforeInvalidRfi=b.requests.length;
   await b.navigate("/dashboard/support-hub?tab=rfis&rfiView=Open&rfiView=Closed");
-  await b.waitFor(/This link has conflicting RFI filters/);
+  await b.waitFor(/This link has conflicting request filters/);
   assert.equal(b.requests.slice(beforeInvalidRfi).filter(r=>r.url.startsWith("/api/rfis")).length,0);
   assert.equal(b.requests.slice(rfiRequestsBefore).filter(r=>["POST","PATCH","DELETE","PUT"].includes(r.method)).length,0);
   rows.push({phase:"RFI typed status/context/history, exact selected close and named collection failure",rfiIds:rfiRecords.map(row=>row.id),
@@ -778,12 +778,12 @@ try {
   const rfiFaultStart=h.responseFaultEvents.length;
   h.loseNextSuccessfulResponse("POST","/api/rfis","truncate");
   await b.click('[data-testid="button-submit-rfi"]');
-  await b.waitFor(/We could not confirm that the RFI was saved/);
+  await b.waitFor(/We could not confirm that the request was saved/);
   assert.ok(h.responseFaultEvents.slice(rfiFaultStart).some(event=>event.event==="executed"&&event.status===201),
     "Mounted RFI post-commit confirmation loss actually executed");
   // The problem is written in the dialog, so one Escape closes it and the page keeps the unconfirmed request.
   await closeCommandDialog();
-  await b.waitFor(/We could not confirm your last RFI change/);
+  await b.waitFor(/We could not confirm your last information request change/);
   assert.equal(await b.evaluate('!!document.querySelector("[data-testid=rfi-uncertain-create]")'),true);
   await b.screenshot("rfi-command-unconfirmed");
   const uiRfis=(await h.pool.query("SELECT id,authority_fence,status FROM rfis WHERE subject=$1",[uiRfiSubject])).rows;
@@ -792,14 +792,14 @@ try {
   const uiReceipts=(await h.pool.query("SELECT command_id FROM rfi_command_receipts WHERE rfi_id=$1",[uiRfiId])).rows;
   assert.equal(uiReceipts.length,1);
   await b.click('[data-testid="button-retry-rfi-create"]');
-  await b.waitFor(/RFI change confirmed/);
+  await b.waitFor(/Information request change confirmed/);
   await b.waitFor(new RegExp(uiRfiSubject));
   assert.equal(await b.evaluate('!!document.querySelector("[data-testid=rfi-uncertain-create]")'),false);
   assert.equal((await h.pool.query("SELECT count(*)::int AS n FROM rfi_command_receipts WHERE rfi_id=$1",[uiRfiId])).rows[0].n,1);
   assert.equal(b.requests.slice(rfiCommandRequests).filter(r=>r.method==="POST"&&r.url==="/api/rfis").length,2,
     "One initial creation and unchanged frozen replay, not a second durable intent");
   await chooseAction(`[data-testid="row-rfi-${uiRfiId}"] button[aria-haspopup="menu"]`,"Start work");
-  await b.waitFor(/RFI updated/);
+  await b.waitFor(/Information request updated/);
   await b.call("Page.reload");await b.waitFor(new RegExp(uiRfiSubject));
   const uiRfiReadback=(await h.pool.query("SELECT authority_fence,status FROM rfis WHERE id=$1",[uiRfiId])).rows[0];
   assert.deepEqual(uiRfiReadback,{authority_fence:1,status:"In Progress"});

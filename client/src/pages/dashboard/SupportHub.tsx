@@ -1,10 +1,16 @@
-import { PageHeadingLevel } from "@/components/ui/page-header";
+import { PageHeadingLevel, PageTitle } from "@/components/ui/page-header";
 import { useLocation, useSearch } from "wouter";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { PageTabs } from "@/components/crm/PageTabs";
 import Tickets from "./Tickets";
 import RFIs from "./RFIs";
 import ReviewQueue from "./ReviewQueue";
 import { c4WorkspaceSelection, c4WorkspaceUrl, supportViews } from "@/lib/crm-destination-state";
+
+const tabs = [
+  { value: "tickets", label: "Tickets", testId: "tab-support-tickets" },
+  { value: "rfis", label: "Information requests", testId: "tab-support-rfis" },
+  { value: "review-queue", label: "Review queue", testId: "tab-support-review-queue" },
+];
 
 export default function SupportHub() {
   const search = useSearch();
@@ -16,18 +22,14 @@ export default function SupportHub() {
   };
 
   return (
-    <PageHeadingLevel level={2}>
-    <Tabs value={state.value} onValueChange={goTab} className="min-w-0 space-y-4">
+    <div className="min-w-0 space-y-4">
+      <PageTitle data-testid="text-support-title">Support</PageTitle>
       {state.issues.length > 0 && <p className="rounded-md border-l-2 border-destructive bg-muted px-3 py-2 text-sm" role="status">{state.issues[0].reason}</p>}
-      <TabsList>
-        <TabsTrigger value="tickets" data-testid="tab-support-tickets">Tickets</TabsTrigger>
-        <TabsTrigger value="rfis" data-testid="tab-support-rfis">RFIs</TabsTrigger>
-        <TabsTrigger value="review-queue" data-testid="tab-support-review-queue">Review queue</TabsTrigger>
-      </TabsList>
-      <TabsContent value="tickets"><Tickets embedded /></TabsContent>
-      <TabsContent value="rfis"><RFIs /></TabsContent>
-      <TabsContent value="review-queue"><ReviewQueue /></TabsContent>
-    </Tabs>
-    </PageHeadingLevel>
+      <PageHeadingLevel level={2}>
+        <PageTabs label="Support" value={state.value} onChange={goTab} tabs={tabs}>
+          {state.value === "tickets" ? <Tickets embedded /> : state.value === "rfis" ? <RFIs /> : <ReviewQueue />}
+        </PageTabs>
+      </PageHeadingLevel>
+    </div>
   );
 }
