@@ -27,7 +27,8 @@ export const MERCHANT_STEP_ABOUT: Record<MerchantStepKey, string> = {
 };
 
 export type MerchantStepState = "done" | "current" | "upcoming" | "stopped";
-export type MerchantOutcome = "in_progress" | "live" | "declined" | "withdrawn" | "closed" | "unknown";
+/** `closed` is a deal that was given up. `ended` and `suspended` are about the merchant's account itself. */
+export type MerchantOutcome = "in_progress" | "live" | "declined" | "withdrawn" | "closed" | "suspended" | "ended" | "unknown";
 
 export interface MerchantProgressInput {
   /** Stage of the onboarding deal. */
@@ -70,18 +71,29 @@ const APPLICATION_STEP: Record<string, MerchantStepKey> = {
   approved: "boarding",
 };
 
+/** What an account status says. Pending and review words say nothing about progress. Any other word is not guessed. */
+const ACCOUNT: Record<string, "live" | "suspended" | "ended" | "none"> = {
+  active: "live", suspended: "suspended", terminated: "ended", closed: "ended",
+  pending: "none", under_review: "none", approved: "none",
+};
+export const accountPhase = (status?: string | null) => {
+  const key = status?.trim().toLowerCase();
+  return !key ? "none" : Object.hasOwn(ACCOUNT, key) ? ACCOUNT[key] : "unrecognized";
+};
+
 /** Only answers from the processor count. A queued or failed attempt is not proof that anything was received. */
 const PROCESSOR_ANSWERED: ReadonlySet<string> = new Set(["submitted", "under_review", "approved", "more_info_needed", "declined"]);
 
 const result = (current: MerchantStepKey | null, outcome: MerchantOutcome): MerchantProgress => {
   const at = current ? MERCHANT_STEPS.indexOf(current) : -1;
-  const stopped = outcome === "declined" || outcome === "withdrawn" || outcome === "closed";
+  const stopped = outcome !== "in_progress" && outcome !== "live" && outcome !== "unknown";
   const steps = MERCHANT_STEPS.map((key, i) => ({
     key, label: MERCHANT_STEP_LABEL[key],
     state: (outcome === "live" || i < at ? "done" : i > at || at < 0 ? "upcoming" : stopped ? "stopped" : "current") as MerchantStepState,
   }));
   const label = current ? MERCHANT_STEP_LABEL[current] : "";
   const summary = outcome === "live" ? "Live"
+    : outcome === "ended" ? "Account closed" : outcome === "suspended" ? "Account suspended"
     : outcome === "unknown" || !current ? (outcome === "closed" ? "Closed" : outcome === "withdrawn" ? "Withdrawn" : "Progress not recorded")
     : outcome === "declined" ? `Declined at ${label}`
     : outcome === "withdrawn" ? `Withdrawn at ${label}`
@@ -92,7 +104,9 @@ const result = (current: MerchantStepKey | null, outcome: MerchantOutcome): Merc
 
 /**
  * Reads the step from what is on record. The furthest proof wins, so records that lag behind never move a
- * merchant back. A merchant ID alone means the account is being set up, not that it is live.
+ * merchant back. An account that ended or is suspended is said first, whatever stage the deal is still in.
+ * Only Liberty's own approval ends Underwriting: an approved application, or a deal moved to Approved or later.
+ * A merchant ID or an answer from the processor is not that approval.
  * Missing or unfamiliar values give "unknown". They are never guessed.
  */
 export function merchantProgress(input: MerchantProgressInput): MerchantProgress {
@@ -101,20 +115,41 @@ export function merchantProgress(input: MerchantProgressInput): MerchantProgress
   const add = (step: MerchantStepKey | undefined) => { if (step) known.push(step); };
   if (dealStage && Object.hasOwn(DEAL_STAGE_STEP, dealStage)) add(DEAL_STAGE_STEP[dealStage]);
   if (applicationStatus && Object.hasOwn(APPLICATION_STEP, applicationStatus)) add(APPLICATION_STEP[applicationStatus]);
-  if (hasMerchantId || (boardingStatus && PROCESSOR_ANSWERED.has(boardingStatus))) add("boarding");
-  if (accountStatus === "active") add("live");
+  if (hasMerchantId || (boardingStatus && PROCESSOR_ANSWERED.has(boardingStatus))) add("underwriting");
+  const account = accountPhase(accountStatus);
+  if (account === "live") add("live");
   const furthest = known.length ? MERCHANT_STEPS[Math.max(...known.map(step => MERCHANT_STEPS.indexOf(step)))] : null;
 
+  if (account === "ended" || account === "suspended") return result(furthest, account);
+  if (account === "unrecognized" && furthest === "live") return result(null, "unknown");
   if (dealStage && CLOSED_DEAL_STAGES.has(dealStage)) return result(furthest, "closed");
   if (furthest === "live") return result("live", "live");
   if (applicationStatus === "declined") return result("underwriting", "declined");
   if (applicationStatus === "withdrawn") return result("application", "withdrawn");
-  if (boardingStatus === "declined") return result("boarding", "declined");
+  if (boardingStatus === "declined") return result(furthest === "boarding" ? "boarding" : "underwriting", "declined");
   return furthest ? result(furthest, "in_progress") : result(null, "unknown");
 }
 
-/** The setup checklist is for merchants still being set up. */
-export const showSetupChecklist = (progress: MerchantProgress) => progress.outcome !== "live";
+/** The setup checklist is for merchants still being set up, not for a live, stopped or closed one. */
+export const showSetupChecklist = (progress: MerchantProgress) => progress.outcome === "in_progress" || progress.outcome === "unknown";
+
+export interface MerchantNextAction { title: string; detail: string; destination: "support" | "onboarding" }
+
+/**
+ * What the merchant is told to expect next. Boarding is only reached with Liberty's approval on record, so it is the
+ * only place that says "approved". A closed or suspended account is said before any milestone staff typed earlier.
+ */
+export function merchantNextAction(progress: MerchantProgress, staffMilestone?: string | null): MerchantNextAction {
+  if (progress.outcome === "ended") return { title: "Your account is closed", detail: "Contact support if you have questions or want to open an account again.", destination: "support" };
+  if (progress.outcome === "suspended") return { title: "Your account is suspended", detail: "Contact support to find out why and what happens next.", destination: "support" };
+  if (staffMilestone) return { title: staffMilestone, detail: "Your support team recorded this next milestone.", destination: "onboarding" };
+  if (progress.outcome === "live") return { title: "Your account is active", detail: "Ask for support if something is not working.", destination: "support" };
+  if (progress.outcome === "declined") return { title: "Your application was not approved", detail: "Contact support if you have questions or want to apply again.", destination: "support" };
+  if (progress.outcome === "withdrawn" || progress.outcome === "closed") return { title: "Your application is closed", detail: "Contact support if you have questions or want to apply again.", destination: "support" };
+  if (progress.current === "underwriting") return { title: "Your application is being reviewed", detail: "We check the business details and decide on approval. We will tell you if anything is missing.", destination: "onboarding" };
+  if (progress.current === "boarding") return { title: "Your account is being set up", detail: "You are approved. Next come your equipment and your first card payments.", destination: "onboarding" };
+  return { title: "Review your application checklist", detail: "See what is still needed and upload any documents we asked for.", destination: "onboarding" };
+}
 
 /** The detailed staff tasks, grouped inside the four steps. */
 export const STEP_OF_TASK: Record<MerchantOnboardingStageKey, MerchantStepKey> = {
