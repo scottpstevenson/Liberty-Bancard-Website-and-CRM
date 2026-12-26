@@ -23,13 +23,11 @@ import {
 } from "lucide-react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { CrmPage } from "@/components/crm/CrmPresentation";
-import { formatBusinessDate, formatMoney, formatPhone, plural } from "@shared/crm-format";
+import { formatBusinessDate, formatMoney, formatPhone } from "@shared/crm-format";
 import { formatBusinessDateTime } from "@shared/business-time";
 import { plainError } from "@/lib/report-error";
 import type { MerchantApplication, MerchantProfile, Document as DocType, UnderwritingNoteEntry } from "@shared/schema";
 import { canTransition, STATUS_TRANSITIONS, TERMINAL_APPLICATION_STATUSES } from "@shared/merchant-application-status";
-import { RecordClassBadge } from "@/components/crm/RecordClass";
-import { useC4RetainedSelection } from "@/hooks/use-c4-retained-selection";
 
 export function getStatusVariant(status: string | null | undefined): "default" | "secondary" | "destructive" | "outline" {
   switch (status) {
@@ -579,7 +577,6 @@ export function ApplicationDetailView({
               {deciding && <>
               {canStartReview && (
                 <Button
-                  variant="outline"
                   size="sm"
                   onClick={handleStartReview}
                   disabled={updateMutation.isPending}

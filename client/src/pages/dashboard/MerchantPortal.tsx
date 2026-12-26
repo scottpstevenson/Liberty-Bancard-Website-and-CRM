@@ -28,9 +28,9 @@ import {
   CheckCircle, Circle, Loader2, Plus, Upload,
   Calendar, Hash, CreditCard, Activity, ArrowRight,
   PlayCircle, BookOpen, ChevronDown, ChevronUp, Shield, Clock, Zap, Star,
-  Phone, Mail, AlertCircle, AlertTriangle, FileCheck, CheckCircle2, Gift, Copy, ExternalLink,
+  Phone, Mail, AlertCircle, AlertTriangle, CheckCircle2, Gift, Copy, ExternalLink,
   DollarSign,
-  FileSearch2, RefreshCw,
+  FileSearch2,
 } from "lucide-react";
 import { Link } from "wouter";
 import type { MerchantProfile, OnboardingStep, Ticket, MerchantReferral } from "@shared/schema";
