@@ -2,7 +2,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
 import {useUrlParam} from "@/hooks/use-url-param";
 import {useReviewTarget} from "@/hooks/use-review-target";
-import { StatementOverlapDialog, type OverlapChoice, type OverlapQuestion } from "@/components/crm/StatementOverlapDialog";
+import { StatementOverlapDialog, type OverlapAnswer, type OverlapQuestion } from "@/components/crm/StatementOverlapDialog";
 import { DetailList, DisclosureRow } from "@/components/crm/DisclosureRow";
 import {FinanceReviewPanel} from "@/components/crm/FinanceReviewPanel";
 import { useState, useMemo, useRef, useEffect } from "react";
@@ -337,7 +337,7 @@ function ImportHistoryRow({ imp, onReimport, onCurrency, onOverlap }: { imp: Res
       title={monthLabel(imp.month)}
       meta={`${imp.fileName} · Uploaded ${formatBusinessDate(imp.createdAt, "date not recorded")}`}
       value={recordedAmount(imp.totalNetResidual, undefined, imp.currency)}
-      valueNote={wrongLineCount ? <span className="font-medium text-amber-700 dark:text-amber-400">Lines missing</span> : imp.overlapQuestion ? <span className="font-medium text-amber-700 dark:text-amber-400">Replaces or adds?</span> : imp.status === "confirmed" ? "Confirmed" : imp.status === "pending" ? "To check" : imp.status === "replaced" ? "Replaced, not counted" : "Rejected"}>
+      valueNote={wrongLineCount || imp.overlapQuestion ? <span className="font-medium text-amber-700 dark:text-amber-400">{[wrongLineCount && "Lines missing", imp.overlapQuestion && "Replaces or adds?"].filter(Boolean).join(" · ")}</span> : imp.status === "confirmed" ? "Confirmed" : imp.status === "pending" ? "To check" : imp.status === "replaced" ? "Replaced, not counted" : "Rejected"}>
       {imp.overlapQuestion && <div className="space-y-2" data-testid={`notice-overlap-${imp.id}`}>
         <p className="text-sm">{imp.overlapQuestion.message} No payouts can be created for {monthLabel(imp.month)} until someone says what this statement is.</p>
         <Button className="min-h-11" onClick={() => onOverlap(imp)} data-testid={`button-overlap-${imp.id}`}>Say what it is</Button>
@@ -611,8 +611,8 @@ export default function ResidualRevenue() {
   });
 
   const confirmMutation = useMutation({
-    mutationFn: async ({ id, choice }: { id: number; choice?: OverlapChoice }) => {
-      const res = await apiRequest("POST", `/api/residuals/imports/${id}/confirm`, choice ? { overlap: choice } : {});
+    mutationFn: async ({ id, answer }: { id: number; answer?: OverlapAnswer }) => {
+      const res = await apiRequest("POST", `/api/residuals/imports/${id}/confirm`, answer ?? {});
       return res.json();
     },
     onSuccess: (confirmed: { uncountedMids?: string[] } | null) => {
@@ -639,9 +639,9 @@ export default function ResidualRevenue() {
   });
 
   const overlapMutation = useMutation({
-    mutationFn: async ({ id, choice }: { id: number; choice: OverlapChoice }) => (await apiRequest("POST", `/api/residuals/imports/${id}/overlap`, { overlap: choice })).json(),
-    onSuccess: (_, { choice }) => {
-      toast({ title: choice === "replace" ? "Earlier statement replaced" : "Both statements count", description: "Create the payouts of that month again to bring them up to date." });
+    mutationFn: async ({ id, answer }: { id: number; answer: OverlapAnswer }) => (await apiRequest("POST", `/api/residuals/imports/${id}/overlap`, answer)).json(),
+    onSuccess: (_, { answer }) => {
+      toast({ title: answer.overlap === "replace" ? `${plural(answer.replaces.length, "earlier statement")} replaced` : "Saved as extra money", description: "Create the payouts of that month again to bring them up to date." });
     },
     onError: (err: Error) => toast({ title: "Not saved", description: plainError(err), variant: "destructive" }),
     onSettled: () => {
@@ -1438,7 +1438,7 @@ export default function ResidualRevenue() {
         onConfirm={() => { if (asking?.kind === "delete") deleteMutation.mutate(asking.id); else if (asking?.kind === "upload") upload(true); else if (asking) confirmMutation.mutate({ id: asking.id }); }} />
 
       <StatementOverlapDialog question={overlap?.question ?? null} busy={confirmMutation.isPending || overlapMutation.isPending} onClose={() => setOverlap(null)}
-        onConfirm={choice => { if (!overlap) return; if (overlap.confirming) confirmMutation.mutate({ id: overlap.id, choice }); else overlapMutation.mutate({ id: overlap.id, choice }); }} />
+        onConfirm={answer => { if (!overlap) return; if (overlap.confirming) confirmMutation.mutate({ id: overlap.id, answer }); else overlapMutation.mutate({ id: overlap.id, answer }); }} />
 
       <ConfirmDialog open={usdChoice !== null} testId="dialog-record-usd" title="Which statements are in US dollars?" onClose={() => setUsdChoice(null)}
         description="Tick only the ones you have checked. Their amounts, payouts and earnings will show a dollar sign. You can take it back in the list of all statements."

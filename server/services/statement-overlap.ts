@@ -7,10 +7,25 @@ import { auditLogs, merchantResiduals } from "@shared/schema";
  * A replaced statement keeps its lines for reference, with status "replaced", and counts nowhere.
  */
 export type OverlapChoice = "replace" | "add";
-export interface OverlappingStatement { id: number; fileName: string; accounts: number; onlyThere: number }
+export interface OverlappingStatement { id: number; fileName: string; uploadedAt: string | null; net: string | null; currency: string | null; accounts: number; onlyThere: number }
+/** `replaced` holds the earlier statements this one stands in for. Earlier ones that are not in it keep counting. */
+export interface OverlapAnswer { choice: OverlapChoice; replaced: number[] }
 type Executor = { execute(query: SQL): Promise<{ rows: any[] }> };
 
-export const isOverlapChoice = (value: unknown): value is OverlapChoice => value === "replace" || value === "add";
+/**
+ * Reads an answer to the question about these statements, or null when it does not answer it. With several earlier
+ * statements "replace" must name which: a corrected adjustment replaces the adjustment, not the main statement.
+ */
+export function readOverlapAnswer(body: any, overlaps: OverlappingStatement[]): OverlapAnswer | null {
+  const ids = overlaps.map((row) => Number(row.id)), choice = body?.overlap;
+  // The person was asked about other statements than there are now.
+  if (body?.asked !== undefined && !(Array.isArray(body.asked) && body.asked.length === ids.length && ids.every((id) => body.asked.includes(id)))) return null;
+  if (choice === "add") return { choice, replaced: [] };
+  if (choice !== "replace") return null;
+  if (body.replaces === undefined) return ids.length === 1 ? { choice, replaced: ids } : null;
+  if (!Array.isArray(body.replaces) || !body.replaces.length || !body.replaces.every((id: unknown) => ids.includes(id as number))) return null;
+  return { choice, replaced: ids.filter((id) => body.replaces.includes(id)) };
+}
 
 /** For any read of merchant_residuals through Drizzle: leaves out lines of a replaced statement. */
 export const countedResidual = sql`NOT EXISTS (SELECT 1 FROM residual_imports replaced_import WHERE replaced_import.id = ${merchantResiduals.importId} AND replaced_import.status = 'replaced')`;
@@ -25,13 +40,13 @@ export async function overlappingStatements(executor: Executor, statement: { id:
       SELECT lower(trim(mid)) AS account FROM residual_import_rows WHERE import_id = ${statement.id} AND is_matched
       UNION SELECT lower(trim(merchant_mid)) FROM merchant_residuals WHERE import_id = ${statement.id}
     )
-    SELECT ri.id, ri.file_name AS "fileName",
+    SELECT ri.id, ri.file_name AS "fileName", to_char(ri.created_at, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "uploadedAt", ri.total_net_residual AS net, ri.currency,
       count(DISTINCT lower(trim(r.merchant_mid))) FILTER (WHERE mine.account IS NOT NULL)::int AS accounts,
       count(DISTINCT lower(trim(r.merchant_mid))) FILTER (WHERE mine.account IS NULL)::int AS "onlyThere"
     FROM residual_imports ri JOIN merchant_residuals r ON r.import_id = ri.id
     LEFT JOIN mine ON mine.account = lower(trim(r.merchant_mid))
     WHERE ri.month = ${statement.month} AND ri.status = 'confirmed' AND ri.id <> ${statement.id} AND nullif(trim(r.merchant_mid), '') IS NOT NULL
-    GROUP BY ri.id, ri.file_name HAVING count(*) FILTER (WHERE mine.account IS NOT NULL) > 0
+    GROUP BY ri.id HAVING count(*) FILTER (WHERE mine.account IS NOT NULL) > 0
     ORDER BY ri.id`);
   return rows as OverlappingStatement[];
 }
@@ -58,13 +73,11 @@ export async function earlierOverlaps(executor: Executor, statement: { id: numbe
 }
 
 /** Records the answer. Call it inside the transaction that holds the month lock. */
-export async function recordOverlapChoice(tx: any, statement: { id: number; month: string }, overlaps: OverlappingStatement[], choice: OverlapChoice, actorId: string | null): Promise<void> {
+export async function recordOverlapChoice(tx: any, statement: { id: number; month: string }, overlaps: OverlappingStatement[], { choice, replaced }: OverlapAnswer, actorId: string | null): Promise<void> {
   await tx.execute(sql`UPDATE residual_imports SET overlap_choice = ${choice} WHERE id = ${statement.id}`);
-  if (choice === "replace") for (const earlier of overlaps) {
-    await tx.execute(sql`UPDATE residual_imports SET status = 'replaced' WHERE id = ${earlier.id} AND status = 'confirmed'`);
-  }
+  for (const id of replaced) await tx.execute(sql`UPDATE residual_imports SET status = 'replaced' WHERE id = ${id} AND status = 'confirmed'`);
   await tx.insert(auditLogs).values({ userId: actorId, actorId, action: choice === "replace" ? "statement_replaced_earlier" : "statement_added_to_earlier",
-    entityType: "residual_import", entityId: statement.id, details: { month: statement.month, earlier: overlaps.map((row) => row.id) } });
+    entityType: "residual_import", entityId: statement.id, details: { month: statement.month, earlier: overlaps.map((row) => row.id), replaced } });
 }
 
 /** What the person is asked. The page shows the two answers next to it. */

@@ -65,20 +65,22 @@ SELECT (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'pu
 SELECT count(*) AS expect_0 FROM deal_boarding_outbox WHERE last_error = 'DISPATCH_STARTED' AND status IN ('pending', 'processing', 'failed');
 ```
 
-## 6. Merchant logins not linked to exactly one matching merchant. BEFORE Publish, and once more after it.
+## 6. Links between sign-ins and merchants to look at. BEFORE Publish, and once more after it.
 
-It shows ids only. `profiles` should be 1 and the three other columns false. `email_differs` alone can be fine, for example when a merchant signs in with a second address.
+It shows ids only. Each row is a merchant sign-in, or a link between a sign-in and a merchant, that does not look like one person with one matching merchant. `profiles` and `most_links_to_one_contact` should be 1 and the other columns false. `email_differs` alone can be fine, for example when a merchant signs in with a second address.
 
 ```sql
-SELECT u.id AS login_id, count(p.id) AS profiles, array_agg(p.id) FILTER (WHERE p.id IS NOT NULL) AS profile_ids,
+SELECT u.id AS login_id, u.role IS DISTINCT FROM 'merchant' AS other_role, count(p.id) AS profiles, array_agg(p.id) FILTER (WHERE p.id IS NOT NULL) AS profile_ids,
+       max(p.links_to_contact) AS most_links_to_one_contact,
        coalesce(bool_or(p.id IS NOT NULL AND p.contact_id IS NULL), false) AS no_contact,
        coalesce(bool_or(d.id IS NOT NULL AND d.contact_id IS DISTINCT FROM p.contact_id), false) AS deal_has_other_contact,
        coalesce(bool_or(c.id IS NOT NULL AND lower(btrim(u.email)) IS DISTINCT FROM lower(btrim(c.email))), false) AS email_differs
-  FROM users u LEFT JOIN merchant_profiles p ON p.user_id = u.id
+  FROM users u
+  LEFT JOIN (SELECT m.*, CASE WHEN m.contact_id IS NOT NULL THEN count(*) OVER (PARTITION BY m.contact_id) END AS links_to_contact FROM merchant_profiles m) p ON p.user_id = u.id
   LEFT JOIN contacts c ON c.id = p.contact_id LEFT JOIN deals d ON d.id = p.deal_id
- WHERE u.role = 'merchant'
+ WHERE u.role = 'merchant' OR p.id IS NOT NULL
  GROUP BY u.id
-HAVING count(p.id) <> 1 OR bool_or(p.contact_id IS NULL)
+HAVING u.role IS DISTINCT FROM 'merchant' OR count(p.id) <> 1 OR max(p.links_to_contact) > 1 OR bool_or(p.contact_id IS NULL)
     OR bool_or(d.id IS NOT NULL AND d.contact_id IS DISTINCT FROM p.contact_id)
     OR bool_or(c.id IS NOT NULL AND lower(btrim(u.email)) IS DISTINCT FROM lower(btrim(c.email)))
  ORDER BY 1;
