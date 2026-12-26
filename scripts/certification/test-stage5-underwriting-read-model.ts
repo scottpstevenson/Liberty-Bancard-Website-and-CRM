@@ -158,7 +158,7 @@ check(!/\.select\(\)\s*\.from\(underwritingDecisions\)\s*\.where\(filter/.test(r
 }
 
 // ── Orders/UI contract (source-checked) ─────────────────────────────────────
-const ui = readFileSync("client/src/pages/dashboard/Underwriting.tsx", "utf8");
+const ui = readFileSync("client/src/components/statements/StatementChecks.tsx", "utf8");
 check(/Promise\.all\(\[refetchQueue\(\), retryStats\(\), retryApproved\(\), retryRules\(\)\]\)/.test(ui), "Refresh refetches every reader on the page (source-checked)");
 check(!/All deals have been reviewed or auto-approved/.test(ui) && /text-queue-empty/.test(ui), "the empty queue copy no longer claims all deals are approved (source-checked)");
 console.log(`\nStage 5 underwriting read model certification: ${checks} checks passed`);

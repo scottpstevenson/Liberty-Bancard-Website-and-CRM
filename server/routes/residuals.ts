@@ -9,9 +9,16 @@ import { sendGhlInternalNotification } from "../services/ghl";
 import { sql, eq, inArray, isNotNull } from "drizzle-orm";
 import { serverError } from "../utils/server-error";
 import { applyPercentToMinor, minorToCurrency, parseCurrencyToMinor } from "../services/money";
-import { readResidualGroupScope } from "../services/revenue-read-authority";
+import { readResidualGroupScope, readUncountedLines } from "../services/revenue-read-authority";
+import { registerStatementMid, readStatementMidOwner } from "../services/merchant-mid-service";
 import {projectPayoutLedger} from "../services/payout-ledger-projection";
 
+
+/** Postgres 42P10: the unique rule named by ON CONFLICT is not in this database (see migration 0475). */
+function missingUniqueRule(err: any): boolean {
+  return (err?.code ?? err?.cause?.code) === "42P10";
+}
+const MISSING_RULE = { code: "DATABASE_RULE_MISSING", message: "Something is missing on our side, so nothing was saved. Tell an admin that the statement and payout rules need checking." };
 
 function parseNum(v: any): number {
   if (v === null || v === undefined || v === "") return 0;
@@ -473,7 +480,10 @@ export function registerResidualsRoutes(app: Express) {
         // Insert residuals idempotently within the transaction.
         // ON CONFLICT DO NOTHING on the (import_id, merchant_mid) partial unique index
         // is the last line of defence against duplicate rows.
+        const unlinked: string[] = rows.filter(r => r.isMatched && !r.matchedDealId).map(r => r.mid);
         for (const { row, agentCommission, partnerCommission } of residualsToInsert) {
+          // Revenue counts a line only through its registered merchant account, so register it with the confirmation.
+          const registeredMid = await registerStatementMid(tx, { dealId: row.matchedDealId!, mid: row.mid, actorId: user.id ?? null, actorEmail: user.email ?? null });
           // Use parsed transactions/cost from the import row; keep NULL when the
           // processor file omitted the column rather than forcing a zero.
           const txnCount: number | null = (row as any).transactions ?? null;
@@ -485,7 +495,7 @@ export function registerResidualsRoutes(app: Express) {
                volume, transactions, revenue, cost, net_revenue, agent_id, agent_commission,
                partner_commission, volume_change, revenue_change, flags, created_at)
             VALUES
-              (NULL, ${importRecord.id}, ${row.matchedDealId}, NULL, ${row.mid}, ${row.merchantName || ""},
+              (NULL, ${importRecord.id}, ${row.matchedDealId}, NULL, ${registeredMid ?? row.mid}, ${row.merchantName || ""},
                ${importRecord.month}, ${row.volume}, ${txnCount}, ${row.grossResidual}, ${procCost},
                ${row.netResidual}, ${row.agentId || null}, ${agentCommission}, ${partnerCommission},
                NULL, NULL, ${row.varianceStatus !== "in_range" ? sql`ARRAY[${row.varianceStatus ?? "flagged"}]::text[]` : sql`'{}'::text[]`},
@@ -505,7 +515,8 @@ export function registerResidualsRoutes(app: Express) {
         const { rows: updatedRows } = await tx.execute(sql`
           SELECT * FROM residual_imports WHERE id = ${importRecord.id}
         `);
-        return updatedRows[0] ?? null;
+        const uncounted = await readUncountedLines(tx, importRecord.id);
+        return updatedRows[0] ? { ...updatedRows[0], uncountedMids: [...unlinked, ...uncounted.map((line) => line.mid || line.merchantName || "A line with no account number")] } : null;
       }).catch((err: any) => {
         if (err?.alreadyConfirmed) {
           return { __alreadyConfirmed: true } as const;
@@ -583,6 +594,44 @@ export function registerResidualsRoutes(app: Express) {
       res.json(confirmed);
     } catch (err: any) {
       console.error("[Residuals Confirm]", err);
+      if (missingUniqueRule(err)) return res.status(409).json(MISSING_RULE);
+      serverError(res, err);
+    }
+  });
+
+  /** Confirmed statement lines that Revenue leaves out, each with the reason. */
+  app.get("/api/residuals/uncounted", requireRole("admin", "manager"), async (_req, res) => {
+    try {
+      const lines = await readUncountedLines(db);
+      res.json(lines.map((line) => ({ ...line, mid: line.mid?.trim() ? `••••${line.mid.slice(-4)}` : null, canRegister: line.reason === "not_registered" })));
+    } catch (err: any) {
+      serverError(res, err);
+    }
+  });
+
+  /** Registers the account number of already confirmed lines, so Revenue counts them. */
+  app.post("/api/residuals/uncounted/register", requireRole("admin", "manager"), async (req, res) => {
+    try {
+      const user = req.user as any;
+      const result = await db.transaction(async (tx) => {
+        const { rows } = await tx.execute(sql`
+          SELECT DISTINCT ON (r.merchant_mid) r.merchant_mid AS mid, r.deal_id AS "dealId"
+          FROM merchant_residuals r JOIN deals d ON d.id = r.deal_id AND d.contact_id IS NOT NULL
+          WHERE nullif(trim(r.merchant_mid), '') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM merchant_mids m WHERE m.mid = r.merchant_mid)
+          ORDER BY r.merchant_mid, r.id DESC LIMIT 200`);
+        let registered = 0;
+        for (const line of rows as Array<{ mid: string; dealId: number }>) {
+          const mid = await registerStatementMid(tx, { dealId: Number(line.dealId), mid: line.mid, actorId: user.id ?? null, actorEmail: user.email ?? null });
+          if (!mid) continue;
+          // Only the spelling can differ here: the same number, ignoring letter case and outer spaces.
+          if (mid !== line.mid) await tx.execute(sql`UPDATE merchant_residuals r SET merchant_mid = ${mid} WHERE r.merchant_mid = ${line.mid}
+            AND NOT EXISTS (SELECT 1 FROM merchant_residuals o WHERE o.import_id = r.import_id AND o.merchant_mid = ${mid})`);
+          registered++;
+        }
+        return { registered };
+      });
+      res.json(result);
+    } catch (err: any) {
       serverError(res, err);
     }
   });
@@ -665,6 +714,12 @@ export function registerResidualsRoutes(app: Express) {
       const deal = await storage.getDeal(Number(dealId));
       if (!deal) return res.status(404).json({ message: "Deal not found" });
 
+      // One account number belongs to one merchant. Linking it to another would split its revenue and commission.
+      const owner = await readStatementMidOwner(db, row.mid);
+      if (owner && owner.contactId !== deal.contactId) {
+        return res.status(409).json({ code: "MID_OTHER_MERCHANT", message: "This account number already belongs to another merchant in the CRM. Choose one of that merchant’s deals." });
+      }
+
       const { merchantProfiles, agentMerchants, companies } = await import("@shared/schema");
       const { eq } = await import("drizzle-orm");
 
@@ -708,10 +763,8 @@ export function registerResidualsRoutes(app: Express) {
       if (profile) {
         await db.update(merchantProfiles).set({ merchantMid: row.mid, updatedAt: new Date() }).where(eq(merchantProfiles.id, profile.id));
       }
-      // If no merchantProfile exists for the deal, future auto-matching will
-      // still work once this import is confirmed, because the confirm step
-      // calls createMerchantResidual(dealId, mid) which seeds the
-      // midToResidual lookup used by the importer.
+      // The confirm step registers the account number to this deal's merchant, which
+      // is what Revenue and later imports read. Until then the link can still be changed.
 
       // Recompute import-level aggregate counts based on previous row state
       const wasFlagged = row.varianceStatus && row.varianceStatus !== "in_range" && row.isMatched;
@@ -811,6 +864,7 @@ export function registerResidualsRoutes(app: Express) {
       res.status(201).json({ generated: rows.length, rows });
     } catch (err: any) {
       console.error("[Payouts Generate]", err);
+      if (missingUniqueRule(err)) return res.status(409).json(MISSING_RULE);
       serverError(res, err);
     }
   });

@@ -18,9 +18,9 @@ export default function OutreachAnalytics() {
   const child=useC4RetainedSelection("/dashboard/reporting","outreachView",outreachViews,"campaigns");
 
   const { data: campaigns, isLoading: campaignsLoading, isError: campaignsError, refetch: retryCampaigns } = useQuery<Campaign[]>({
-    queryKey: ["/api/campaigns"],
+    queryKey: ["/api/campaigns", "all"],
     queryFn:async({signal})=>{
-      const response=await fetch("/api/campaigns",{credentials:"include",signal});
+      const response=await fetch("/api/campaigns?scope=all",{credentials:"include",signal});
       if(!response.ok)throw new Error("Campaigns could not be loaded.");
       const rows=await response.json();
       if(!Array.isArray(rows)||rows.some(c=>!Number.isInteger(c?.id)||typeof c?.name!=="string"))

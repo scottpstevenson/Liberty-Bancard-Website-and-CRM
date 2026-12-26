@@ -18,6 +18,7 @@ import MidRegistryView, { type MidStatusFilter } from "@/components/boarding/Mid
 import { useC4RetainedSelection } from "@/hooks/use-c4-retained-selection";
 import { formatBusinessDate, plural } from "@shared/crm-format";
 import { formatBusinessDateTime } from "@shared/business-time";
+import { boardingAttention, boardingStatusText } from "@shared/boarding-status";
 import { plainError } from "@/lib/report-error";
 import { ViewSelect } from "@/components/crm/ViewSelect";
 import { ResponsiveTable } from "@/components/ui/responsive-table";
@@ -50,8 +51,11 @@ interface Submission {
   stage: string | null;
 }
 
+interface AttentionRow extends Submission { failureCode: string | null; failedAt: string | null }
+
 interface SubmissionsResponse {
   submissions: Submission[];
+  attention?: AttentionRow[];
   counts: Record<string, number>;
   read:{source:string;asOf:string;timezone:string;consistency:string;completeness:string;ownerScope:string;status:string;meaning:string};
   snapshot:string;
@@ -60,6 +64,7 @@ interface SubmissionsResponse {
 
 const STATUS_TABS: { value: string; label: string }[] = [
   { value: "all", label: "All" },
+  { value: "queued", label: "Waiting to send" },
   { value: "submitted", label: "Submitted" },
   { value: "under_review", label: "Under review" },
   { value: "more_info_needed", label: "More information needed" },
@@ -67,41 +72,8 @@ const STATUS_TABS: { value: string; label: string }[] = [
   { value: "declined", label: "Declined" },
 ];
 
-function getStatusVariant(
-  status: string
-): "default" | "secondary" | "destructive" | "outline" {
-  switch (status) {
-    case "approved":
-      return "default";
-    case "declined":
-      return "destructive";
-    case "more_info_needed":
-      return "outline";
-    case "under_review":
-      return "secondary";
-    case "submitted":
-      return "secondary";
-    default:
-      return "secondary";
-  }
-}
-
-function getStatusLabel(status: string): string {
-  switch (status) {
-    case "submitted":
-      return "Submitted";
-    case "under_review":
-      return "Under review";
-    case "more_info_needed":
-      return "More information needed";
-    case "approved":
-      return "Approved";
-    case "declined":
-      return "Declined";
-    default:
-      return "Status not recognized";
-  }
-}
+const getStatusVariant = (status: string) => boardingStatusText(status).tone;
+const getStatusLabel = (status: string) => boardingStatusText(status).label;
 
 function formatDate(date: string | null | undefined): string {
   if (!date) return "—";
@@ -284,6 +256,26 @@ function BoardingSubmissionsView({ switcher, viewIssues }: { switcher: ReactNode
       />
 
       {switcher}
+      {!isLoading && !isError && !!data?.attention?.length && (
+        <section aria-labelledby="boarding-attention-title" className="rounded-lg border border-destructive/40 bg-card" data-testid="section-boarding-attention">
+          <h2 id="boarding-attention-title" className="border-b px-4 py-3 text-base font-semibold">Needs attention ({data.attention.length})</h2>
+          <ul className="divide-y">
+            {data.attention.map((row) => {
+              const { reason, next } = boardingAttention(row.boardingStatus, row.failureCode);
+              return (
+                <li key={row.dealId} className="flex flex-wrap items-start justify-between gap-3 px-4 py-3" data-testid={`attention-boarding-${row.dealId}`}>
+                  <div className="min-w-0 flex-1 basis-72 space-y-1 text-sm">
+                    <p className="flex flex-wrap items-center gap-2"><span className="break-words font-medium">{row.merchantName}</span><Badge className="whitespace-normal" variant={getStatusVariant(row.boardingStatus)}>{getStatusLabel(row.boardingStatus)}</Badge></p>
+                    <p>{reason} {next}</p>
+                    <p className="text-muted-foreground">{row.failedAt ? formatBusinessDateTime(row.failedAt) : "Time not recorded"}</p>
+                  </div>
+                  {row.contactId && <Button variant="outline" className="min-h-11" asChild><Link href={`/dashboard/contacts/${row.contactId}?area=sales-work&section=deals&dealId=${row.dealId}`} aria-label={`Open the deal for ${row.merchantName}`} data-testid={`button-attention-open-${row.dealId}`}>Open the deal</Link></Button>}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
       {viewIssues.map((issue) => <p key={issue.key} role="status" className="text-sm text-destructive">{issue.reason}</p>)}
 
       <div className="flex items-center gap-3 flex-wrap">

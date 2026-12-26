@@ -64,6 +64,7 @@ try {
   assert.deepEqual((await h.request("manager", "GET", "/api/sequences")).body.find((row: any) => row.id === own).stepKinds.sort(), ["email", "sms"]);
   const find = async (role: "manager" | "admin" | "agent", q: string) => h.request(role, "GET", `/api/sequences/step-matches?q=${encodeURIComponent(q)}`);
   assert.deepEqual((await find("manager", "Quote PANGOLIN")).body, [own], "every word must be there, in the subject or the message, in a sequence they may read");
+  assert.deepEqual((await h.request("manager", "GET", "/api/sequences/step-matches?scope=all&q=pangolin")).body.sort((a: number, b: number) => a - b), [own, other], "the page also searches the sequences a manager can only view");
   assert.deepEqual((await find("admin", "pangolin")).body.sort((a: number, b: number) => a - b), [own, other]);
   for (const nothing of ["hiddenword", "pango_in", "%%", ""]) assert.deepEqual((await find("admin", nothing)).body, [], `"${nothing}" matches no wording`);
   assert.equal((await find("agent", "pangolin")).status, 403);

@@ -636,10 +636,15 @@ async function handleApprovalEmail(row: OutboxRow): Promise<void> {
 async function handleDealStage(row: OutboxRow): Promise<void> {
   const dealId = row.payload.dealId as number | null;
   if (!dealId) return;
-  const { advanceDealStage } = await import("./deal-stage-service");
+  const { advanceDealStage, readDealStageTransitionOptions } = await import("./deal-stage-service");
   await withOwnedClaim(row, async (tx) => {
     if (!(await statusEffectIsCurrent(tx, row, "approved"))) return;
-    await advanceDealStage(dealId, "Closed Won", "merchant_approval");
+    // Read the deal's own pipeline: a sale is won, and a merchant already in onboarding moves to Approved.
+    const deal = await storage.getDeal(dealId);
+    const stage = deal?.pipeline === "onboarding" ? "Approved" : "Closed Won";
+    // Onboarding that is already at or past Approved, or in an older stage name, stays where it is.
+    if (deal?.pipeline === "onboarding" && !readDealStageTransitionOptions("onboarding", deal.stage).includes("Approved")) return;
+    await advanceDealStage(dealId, stage, "merchant_approval");
   });
 }
 

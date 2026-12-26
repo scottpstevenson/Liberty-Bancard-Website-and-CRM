@@ -300,7 +300,7 @@ for (const [name, body, field] of [
   check(!/getDocumentStatus|applyEsignDocumentState|storage\.update|db\.(update|insert)/.test(getBlock), "GET esign-status contains no provider call and no write (source-checked)");
   const refreshBlock = slice('app.post("/api/merchant-applications/:id/esign-status/refresh"', "// GHL document webhook");
   check(/getDocumentStatus/.test(refreshBlock) && /applyEsignDocumentState/.test(refreshBlock) && /provider_unavailable/.test(refreshBlock), "the provider refresh is a separate POST command that reports an unreachable provider as unavailable (source-checked)");
-  const ui = readFileSync("client/src/pages/dashboard/MerchantApplicationsList.tsx", "utf8");
+  const ui = readFileSync("client/src/components/applications/ApplicationDetail.tsx", "utf8");
   check(!/\/api\/documents["`/]/.test(ui.replace(/\/api\/documents\/bulk/g, "")) && /\/api\/merchant-documents\/contact\//.test(ui) && /text-documents-unavailable/.test(ui), "the review UI uses the scoped document reader and renders an unavailable state distinct from empty (source-checked)");
   const pub = readFileSync("client/src/pages/MerchantApplication.tsx", "utf8");
   check(!/within 1 business day|within 1-2 business days|Most approvals within|ship your equipment/.test(pub), "the public application no longer promises timelines or shipment (source-checked)");

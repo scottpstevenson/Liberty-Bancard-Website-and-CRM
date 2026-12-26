@@ -218,15 +218,17 @@ export default function Sequences() {
     error: sequencesErrorObj,
     refetch: refetchSequences,
   } = useQuery<any[]>({
-    queryKey: ["/api/sequences"],
+    queryKey: ["/api/sequences", "all"],
+    queryFn: async ({ signal }) => (await apiRequest("GET", "/api/sequences?scope=all", undefined, undefined, signal)).json(),
   });
+  const viewOnlyCount = Array.isArray(sequencesRaw) ? sequencesRaw.filter((seq) => seq.canEdit === false).length : 0;
   const sequences = Array.isArray(sequencesRaw) ? sequencesRaw : [];
   // A link to one sequence opens it here, the same way campaign links do.
   const missingReview = useReviewTarget("reviewSequence", Array.isArray(sequencesRaw) ? sequencesRaw : undefined, (id) => {
     setPackageFilter("all"); setBucketFilter("all"); setStatusFilter("all"); setWiringFilter("all"); setFind(""); setOpenId(id);
   }, (id) => `[data-testid="sequence-panel-${id}"]`);
 
-  // Admin-only endpoint: a denied or failed read means the grouping is unknown,
+  // A denied or failed read means the grouping is unknown,
   // not that every sequence is uncategorized.
   const { data: groupingMetaRaw, isError: groupingMetaError, error: groupingMetaErrorObj } = useQuery<any[]>({
     queryKey: ["/api/sequences/grouping-meta"],
@@ -252,7 +254,8 @@ export default function Sequences() {
   const packageFilter = packageChoice ?? (packageCounts.current > 0 ? "current" : "all");
 
   const { data: allEnrollmentsRaw, isError: enrollmentReadError, isLoading: enrollmentReadLoading } = useQuery<any[]>({
-    queryKey: ["/api/sequence-enrollments/owned"],
+    queryKey: ["/api/sequence-enrollments/owned", "all"],
+    queryFn: async ({ signal }) => (await apiRequest("GET", "/api/sequence-enrollments/owned?scope=all", undefined, undefined, signal)).json(),
   });
   const allEnrollments = Array.isArray(allEnrollmentsRaw) ? allEnrollmentsRaw : [];
 
@@ -665,7 +668,7 @@ export default function Sequences() {
   const wording = useDebouncedValue(find.trim(), 300);
   const stepMatches = useQuery<number[]>({
     queryKey: ["/api/sequences/step-matches", wording], enabled: wording.length > 1, placeholderData: (previous) => previous,
-    queryFn: async ({ signal }) => (await apiRequest("GET", `/api/sequences/step-matches?q=${encodeURIComponent(wording)}`, undefined, undefined, signal)).json(),
+    queryFn: async ({ signal }) => (await apiRequest("GET", `/api/sequences/step-matches?scope=all&q=${encodeURIComponent(wording)}`, undefined, undefined, signal)).json(),
   });
   const wiringOf = (id: number) => groupingMetaById.get(id)?.wiring.status;
   const stateOf = (seq: any) => sequenceState(seq, wiringOf(seq.id));
@@ -854,6 +857,7 @@ export default function Sequences() {
             <FilterSelect id="seq-filter-workflow" testId="select-wiring-filter" label="GoHighLevel workflow" all="Any" value={wiringFilter === "all" ? "" : wiringFilter}
               onChange={(value) => { setWiringFilter(value ? "missing" : "all"); setPage(1); }} options={[["missing", "Workflow not linked"]]} />
           </FilterDrawer>
+          {viewOnlyCount > 0 && <p className="text-sm text-muted-foreground" data-testid="text-sequences-view-only">You can view {viewOnlyCount === sequences.length ? "these sequences" : `${viewOnlyCount} of these sequences`} but not change them, because an administrator or another manager made them. Ask an administrator if one needs a change.</p>}
           {groupingMetaError && !groupingMetaDenied && <p role="status" className="text-sm text-muted-foreground" data-testid="grouping-meta-unavailable">Groups and workflow links could not be loaded, so they are not shown.</p>}
           {enrollmentReadError && <p role="status" className="text-sm text-muted-foreground">The number of people in each sequence could not be loaded.</p>}
           {stepMatches.isError && <p role="status" className="text-sm text-muted-foreground">Step wording could not be searched, so only names are matched.</p>}

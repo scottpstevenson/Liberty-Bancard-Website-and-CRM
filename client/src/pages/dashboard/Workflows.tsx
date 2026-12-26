@@ -1,3 +1,4 @@
+import { RoleGate } from "@/components/crm/RoleGate";
 import {WorkflowOwner,WorkflowReplay} from "@/components/crm/WorkflowEvidence";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -89,6 +90,10 @@ function getClassification(wf: Workflow): string | null {
 }
 
 export default function Workflows() {
+  return <RoleGate roles={["admin", "manager"]} page="workflow automation"><WorkflowsPage /></RoleGate>;
+}
+
+function WorkflowsPage() {
   const { toast } = useToast();
   const [createOpen, setCreateOpen] = useState(false);
   const [detailWorkflow, setDetailWorkflow] = useState<Workflow | null>(null);
@@ -145,7 +150,7 @@ export default function Workflows() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/workflows"] });
-      toast({ title: "Workflow created" });
+      toast({ title: "Workflow created", description: "It is off. Turn it on in the list when it is ready." });
       setCreateOpen(false);
       resetCreateForm();
     },
@@ -179,7 +184,7 @@ export default function Workflows() {
     },
     onSuccess: (_result, { enabled }) => {
       queryClient.invalidateQueries({ queryKey: ["/api/workflows"] });
-      toast({ title: enabled ? "Workflow turned on" : "Workflow paused" });
+      toast({ title: enabled ? "Workflow turned on" : "Workflow turned off" });
     },
     onError: (err: Error) => {
       toast({ title: "The workflow was not changed", description: requestProblem(err, "Refresh the page, then try again."), variant: "destructive" });
@@ -246,7 +251,7 @@ export default function Workflows() {
       name: newName.trim(),
       triggerType: newTrigger,
       actions: newActions,
-      enabled: true,
+      enabled: false,
     };
     if (newTrigger === "inbound_message") {
       body.triggerConditions = { classification: newClassification };
@@ -374,7 +379,7 @@ export default function Workflows() {
                       </div>
                       <label className="flex min-h-11 items-center gap-2 text-sm">
                         <Switch checked={!!wf.enabled} disabled={!!wf.retiredAt || toggleMutation.isPending} aria-label={`${wf.name} is on`} onCheckedChange={(checked) => toggleMutation.mutate({ id: wf.id, enabled: checked })} data-testid={`switch-workflow-${wf.id}`} />
-                        {wf.retiredAt ? "Retired" : wf.enabled ? "On" : "Paused"}
+                        {wf.retiredAt ? "Retired" : wf.enabled ? "On" : "Off"}
                       </label>
                     </div>
                     {!!seen?.blockedSteps?.length && <ul className="space-y-1 rounded-md border border-amber-500 p-3 text-sm" aria-label="Steps that need a fix">{seen.blockedSteps.map((step, index) => <li key={index}><strong>{step.step ? `Step ${step.step}` : plainLabel(step.action)}</strong>: {step.fix}</li>)}</ul>}

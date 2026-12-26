@@ -64,7 +64,7 @@ try {
   for (const [w, hgt, theme] of [[1280, 900, "light"], [768, 900, "dark"], [390, 900, "light"], [1280, 900, "dark"]] as const) {
     await b.evaluate(`localStorage.setItem('liberty-theme','${theme}')`);
     await b.call("Emulation.setDeviceMetricsOverride", { width: w, height: hgt, deviceScaleFactor: 1, mobile: false });
-    await b.navigate("/dashboard/underwriting");
+    await b.navigate("/dashboard/underwriting?underwritingView=queue");
     await until(`!!document.querySelector('[data-testid="badge-queue-total"]')`, "queue badge");
     await until(`/Page 1 of/.test(document.body.innerText)`, "pager");
     assert.equal(await b.evaluate("document.documentElement.classList.contains('dark')"), theme === "dark", `theme ${theme} applied`);
@@ -78,7 +78,7 @@ try {
 
   await b.call("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
   await b.evaluate("localStorage.setItem('liberty-theme','light')");
-  await b.navigate("/dashboard/underwriting");
+  await b.navigate("/dashboard/underwriting?underwritingView=queue");
   await until(`/Page 1 of/.test(document.body.innerText)`);
   const total0 = await num("badge-queue-total");
   await b.evaluate(`document.querySelector('[data-testid="pager-queue-next"]').scrollIntoView({block:'center'})`);
@@ -388,6 +388,12 @@ try {
     await b.evaluate("localStorage.setItem('liberty-theme','light')");
     await b.navigate(`/dashboard/contacts/${ready.c}?section=deals`);
     await until(`!!document.querySelector('[data-testid="boarding-panel"]')`, "boarding panel (ready)");
+    // A complete application still waits for Liberty's own approval, on the page and on the server.
+    await until(`/approve/i.test(document.querySelector('[data-testid="boarding-panel"]')?.textContent||'')`, "approval named as the next step");
+    assert.ok(await b.evaluate(`document.querySelector('[data-testid="button-submit-to-processor"]')?.disabled!==false`), "submit waits for Liberty's approval");
+    await h.pool.query("UPDATE merchant_applications SET status='approved', approved_at=now() WHERE deal_id=$1", [ready.d]);
+    checks.push("BoardingPanel: a complete application cannot be submitted before Liberty approves it");
+    await b.navigate(`/dashboard/contacts/${ready.c}?section=deals`);
     await until(`document.querySelector('[data-testid="button-submit-to-processor"]')?.disabled===false`, "submit enabled when ready");
     await b.evaluate(`document.querySelector('[data-testid="button-submit-to-processor"]').scrollIntoView({block:'center'})`);
     await new Promise(r => setTimeout(r, 400));
@@ -412,12 +418,12 @@ try {
     await b.evaluate(`document.querySelector('[data-testid="button-submit-to-processor"]').scrollIntoView({block:'center'})`);
     await new Promise(r => setTimeout(r, 400));
     await b.click('[data-testid="button-submit-to-processor"]');
-    await until(`/Queued/.test(document.querySelector('[data-testid="badge-boarding-status"]')?.textContent||'')`, "queued badge");
+    await until(`/Waiting to send/.test(document.querySelector('[data-testid="badge-boarding-status"]')?.textContent||'')`, "queued badge");
     const outbox = (await h.pool.query(`SELECT count(*)::int n FROM deal_boarding_outbox WHERE deal_id=$1`, [ready.d])).rows[0].n;
     assert.equal(outbox, 1, "exactly one durable outbox row from one click");
     assert.ok(!/Status: undefined/.test(await b.evaluate("document.body.innerText") as string) && !(await b.evaluate(`!!document.querySelector('[data-testid="text-processor-app-id"]')`)), "no fabricated application id or undefined status");
     await b.screenshot("boarding-panel-queued");
-    checks.push("BoardingPanel: ready deal submits through the real route; one outbox row; panel shows Queued (nothing sent)");
+    checks.push("BoardingPanel: ready deal submits through the real route; one outbox row; panel shows Waiting to send (nothing sent)");
   }
 
   // ── Public application wizard (anonymous) ─────────────────────────────────
