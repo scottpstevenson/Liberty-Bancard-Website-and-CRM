@@ -388,6 +388,12 @@ try {
     await b.evaluate("localStorage.setItem('liberty-theme','light')");
     await b.navigate(`/dashboard/contacts/${ready.c}?section=deals`);
     await until(`!!document.querySelector('[data-testid="boarding-panel"]')`, "boarding panel (ready)");
+    // A complete application still waits for Liberty's own approval, on the page and on the server.
+    await until(`/approve/i.test(document.querySelector('[data-testid="boarding-panel"]')?.textContent||'')`, "approval named as the next step");
+    assert.ok(await b.evaluate(`document.querySelector('[data-testid="button-submit-to-processor"]')?.disabled!==false`), "submit waits for Liberty's approval");
+    await h.pool.query("UPDATE merchant_applications SET status='approved', approved_at=now() WHERE deal_id=$1", [ready.d]);
+    checks.push("BoardingPanel: a complete application cannot be submitted before Liberty approves it");
+    await b.navigate(`/dashboard/contacts/${ready.c}?section=deals`);
     await until(`document.querySelector('[data-testid="button-submit-to-processor"]')?.disabled===false`, "submit enabled when ready");
     await b.evaluate(`document.querySelector('[data-testid="button-submit-to-processor"]').scrollIntoView({block:'center'})`);
     await new Promise(r => setTimeout(r, 400));
