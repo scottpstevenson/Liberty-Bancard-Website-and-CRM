@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { protectedContextToken } from "@/lib/queryClient";
 import { Switch, Route, useLocation, Redirect } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
-import { CheckSquare, Loader2, Home, Users, LayoutList, Zap, MoreHorizontal, WifiOff } from "lucide-react";
+import { CheckSquare, Home, LayoutList, Loader2, MessageSquare, MoreHorizontal, WifiOff } from "lucide-react";
 import { useOfflineQueue } from "@/hooks/use-offline-queue";
 import MobileLogin from "./MobileLogin";
 import MobileHome from "./MobileHome";
@@ -16,9 +16,9 @@ import MobileSequences from "./MobileSequences";
 import MobileMore from "./MobileMore";
 import MobileOutreach from "./MobileOutreach";
 import MobileFieldDay from "./MobileFieldDay";
+import MobileMerchants from "./MobileMerchants";
+import { PersonAvatar } from "@/components/crm/PersonAvatar";
 import {EmployeeCrmProvider} from "@/components/crm/employee-crm-context";
-
-const PREFER_DESKTOP_KEY = "prefer_desktop";
 
 // Pages that already show a prominent profile header — hide the avatar overlay there
 const HIDE_AVATAR_PATHS = ["/mobile/profile"];
@@ -38,70 +38,32 @@ function useOnlineStatus() {
   return online;
 }
 
-/** Deterministic hue from a string — same logic used in contact avatars */
-function stringToHue(s: string): number {
-  let hash = 0;
-  for (let i = 0; i < s.length; i++) {
-    hash = s.charCodeAt(i) + ((hash << 5) - hash);
-  }
-  return Math.abs(hash) % 360;
-}
-
-function getAvatarStyle(name: string): { background: string; color: string } {
-  const hue = stringToHue(name);
-  return {
-    background: `hsl(${hue}, 55%, 45%)`,
-    color: "#ffffff",
-  };
-}
-
-function getInitials(first?: string | null, last?: string | null): string {
-  return `${first?.[0] || ""}${last?.[0] || ""}`.toUpperCase() || "?";
-}
-
+/** The same five places, in the same order, as the bottom bar in the CRM. */
 const TABS = [
   { path: "/mobile", label: "Home", icon: Home },
-  { path: "/mobile/contacts", label: "Contacts", icon: Users },
   { path: "/mobile/pipeline", label: "Pipeline", icon: LayoutList },
-  { path: "/mobile/sequences", label: "Sequences", icon: Zap },
+  { path: "/mobile/tasks", label: "Tasks", icon: CheckSquare },
+  { path: "/mobile/inbox", label: "Inbox", icon: MessageSquare },
   { path: "/mobile/more", label: "More", icon: MoreHorizontal },
 ];
 
-const TASKS_TAB = { path: "/mobile/tasks", label: "Tasks", icon: CheckSquare };
-
 function BottomNav() {
   const [location, setLocation] = useLocation();
-  const { user } = useAuth();
-  // Only managers and administrators may open email series, so a rep gets their tasks in that place instead of a refusal.
-  const tabs = user?.role === "admin" || user?.role === "manager" ? TABS : TABS.map(tab => tab.path === "/mobile/sequences" ? TASKS_TAB : tab);
-
-  function isActive(path: string) {
-    if (path === "/mobile") return location === "/mobile" || location === "/mobile/";
-    return location.startsWith(path);
-  }
+  const within = (path: string) => location === path || location.startsWith(`${path}/`);
+  // Contacts, My merchants, Field day and the rest are opened from More, so More stays marked on them.
+  const current = location.replace(/\/$/, "") === "/mobile" ? "/mobile" : TABS.slice(1).find((tab) => within(tab.path))?.path ?? "/mobile/more";
 
   return (
-    <nav
-      aria-label="Main"
-      className="fixed bottom-0 left-0 right-0 bg-white dark:bg-gray-900 border-t border-gray-200 dark:border-gray-700 flex z-50"
-      style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
-    >
-      {tabs.map(({ path, label, icon: Icon }) => (
-        <button
-          key={path}
-          data-testid={`nav-${label.toLowerCase()}`}
-          aria-current={isActive(path) ? "page" : undefined}
-          onClick={() => setLocation(path)}
-          className={`flex-1 flex flex-col items-center justify-center py-2 gap-0.5 text-xs font-medium transition-colors ${
-            isActive(path)
-              ? "text-blue-600 dark:text-blue-400"
-              : "text-gray-500 dark:text-gray-400"
-          }`}
-        >
-          <Icon className={`w-5 h-5 ${isActive(path) ? "text-blue-600 dark:text-blue-400" : "text-gray-500 dark:text-gray-400"}`} />
-          {label}
-        </button>
-      ))}
+    <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-50 border-t bg-card px-1.5 pt-1" style={{ paddingBottom: "max(4px, env(safe-area-inset-bottom))" }}>
+      <div className="mx-auto grid max-w-md grid-cols-5">
+        {TABS.map(({ path, label, icon: Icon }) => (
+          <button key={path} type="button" data-testid={`nav-${label.toLowerCase()}`} aria-current={current === path ? "page" : undefined} onClick={() => setLocation(path)}
+            className={`flex min-h-[52px] flex-col items-center justify-center gap-[3px] rounded-lg text-xs font-semibold ${current === path ? "text-primary" : "text-muted-foreground"}`}>
+            <Icon className="h-5 w-5" strokeWidth={current === path ? 2.4 : 2} aria-hidden="true" />
+            {label}
+          </button>
+        ))}
+      </div>
     </nav>
   );
 }
@@ -118,23 +80,18 @@ function AvatarOverlay() {
     return null;
   }
 
-  const initials = getInitials(user.firstName, user.lastName);
-  const name = [user.firstName, user.lastName].filter(Boolean).join(" ") || user.email || "";
-  const avatarStyle = getAvatarStyle(name);
-
   return (
     <button
       data-testid="button-avatar-overlay"
       onClick={() => setLocation("/mobile/profile")}
       aria-label="Your profile"
-      className="fixed z-20 flex items-center justify-center w-11 h-11 rounded-full shadow-md active:scale-90 transition-transform"
+      className="fixed z-20 flex h-11 w-11 items-center justify-center rounded-full"
       style={{
         top: "calc(env(safe-area-inset-top) + 12px)",
         right: "max(16px, calc((100vw - 448px) / 2 + 16px))",
-        ...avatarStyle,
       }}
     >
-      <span className="text-white text-xs font-bold leading-none">{initials}</span>
+      <PersonAvatar name={[user.firstName, user.lastName].filter(Boolean).join(" ") || user.email || ""} />
     </button>
   );
 }
@@ -151,8 +108,8 @@ function MobileShell() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-950">
-        <Loader2 className="w-8 h-8 animate-spin text-blue-600" />
+      <div className="min-h-screen flex items-center justify-center bg-background">
+        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" aria-label="Loading" />
       </div>
     );
   }
@@ -169,7 +126,7 @@ function MobileEmployeeShell(){
   const {queueCount,queueError,reviewCount,retryQueue}=useOfflineQueue();
   return (
     <div
-      className="crm-theme min-h-screen bg-gray-50 dark:bg-gray-950 max-w-md mx-auto relative"
+      className="crm-theme min-h-screen bg-background max-w-md mx-auto relative"
       style={{ paddingBottom: "calc(64px + env(safe-area-inset-bottom))" }}
     >
       {(queueError || reviewCount>0 || (online && (queueCount ?? 0)>0)) && <div
@@ -203,6 +160,7 @@ function MobileEmployeeShell(){
         <Route path="/mobile/profile" component={MobileProfile} />
         <Route path="/mobile/sequences" component={MobileSequences} />
         <Route path="/mobile/more" component={MobileMore} />
+        <Route path="/mobile/merchants" component={MobileMerchants} />
         <Route path="/mobile/outreach" component={MobileOutreach} />
         <Route path="/mobile/field-day" component={MobileFieldDay} />
         <Route><Redirect to="/mobile" /></Route>

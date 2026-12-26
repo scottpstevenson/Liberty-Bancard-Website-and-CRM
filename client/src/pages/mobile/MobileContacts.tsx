@@ -2,7 +2,7 @@ import { contactReach } from "@shared/contact-reach";
 import { formatAge, formatPhone, plural } from "@shared/crm-format";
 import { useState, useEffect } from "react";
 import type { InfiniteData, QueryKey } from "@tanstack/react-query";
-import { useLocation } from "wouter";
+import { useLocation, useSearch } from "wouter";
 import { Search, Phone, MessageSquare, Plus, User } from "lucide-react";
 import { trackPhoneCallClick } from "@/lib/analytics";
 import { apiRequest } from "@/lib/queryClient";
@@ -12,6 +12,7 @@ import { useCrmInfiniteQuery } from "@/hooks/use-crm-infinite-query";
 import { ContactCreateDrawer } from "@/components/crm/ContactCreateDrawer";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PersonAvatar } from "@/components/crm/PersonAvatar";
 import { MobileHeader, contactName } from "./mobile-parts";
 
 type ContactPage = { data: any[] };
@@ -27,24 +28,11 @@ function setCached(actorId: string, data: ContactPage) {
   try { localStorage.removeItem("mobile_contacts_cache"); localStorage.setItem(cacheKey(actorId), JSON.stringify(data)); } catch {}
 }
 
-function getInitials(first: string, last: string): string {
-  return `${first?.[0] || ""}${last?.[0] || ""}`.toUpperCase();
-}
-
-const AVATAR_COLORS = [
-  "bg-blue-500", "bg-purple-500", "bg-green-500", "bg-orange-500",
-  "bg-pink-500", "bg-teal-500", "bg-indigo-500", "bg-red-500",
-];
-
-function avatarColor(name: string): string {
-  let hash = 0;
-  for (const c of name) hash = (hash * 31 + c.charCodeAt(0)) % AVATAR_COLORS.length;
-  return AVATAR_COLORS[Math.abs(hash)];
-}
-
 export default function MobileContacts() {
   const [, setLocation] = useLocation();
   const { user } = useAuth();
+  // Home's "Find a contact" opens this page ready to type.
+  const finding = new URLSearchParams(useSearch()).has("find");
   const [typed, setTyped] = useState("");
   const [search, setSearch] = useState("");
   const [showCreate, setShowCreate] = useState(false);
@@ -73,13 +61,13 @@ export default function MobileContacts() {
 
   return (
     <div>
-      <MobileHeader title="Contacts" action={<>
+      <MobileHeader title="Contacts" back="More" onBack={() => setLocation("/mobile/more")} action={<>
         {total !== undefined && <span className="text-sm text-muted-foreground" data-testid="text-contact-count">{search ? plural(total, "match", "matches") : total.toLocaleString("en-US")}</span>}
         <Button type="button" size="icon" className="h-11 w-11" aria-label="Add contact" data-testid="button-create-contact" onClick={() => setShowCreate(true)}><Plus className="h-4 w-4" aria-hidden="true" /></Button>
       </>}>
         <div className="relative mt-2">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-          <Input data-testid="input-search-contacts" type="search" aria-label="Search contacts" className="pl-9" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Name, company, phone or email" />
+          <Input autoFocus={finding} data-testid="input-search-contacts" type="search" aria-label="Search contacts" className="pl-9" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Name, company, phone or email" />
         </div>
       </MobileHeader>
 
@@ -105,7 +93,7 @@ export default function MobileContacts() {
             return (
               <li key={contact.id} data-testid={`card-contact-${contact.id}`} className="flex items-center gap-2 px-4 py-2">
                 <button type="button" className="flex min-h-11 min-w-0 flex-1 items-center gap-3 text-left" onClick={() => setLocation(`/mobile/contacts/${contact.id}`)}>
-                  <span aria-hidden="true" className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold text-white ${avatarColor(`${contact.firstName}${contact.lastName}`)}`}>{getInitials(contact.firstName, contact.lastName) || name[0]?.toUpperCase()}</span>
+                  <PersonAvatar name={name} />
                   <span className="min-w-0">
                     <span className="block truncate text-sm font-medium">{name}</span>
                     {detail && <span className="block truncate text-xs text-muted-foreground">{detail}</span>}

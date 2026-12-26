@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
+import { useLocation } from "wouter";
 import { Pause, Play, Search } from "lucide-react";
 import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
 import { Badge } from "@/components/ui/badge";
@@ -21,6 +22,7 @@ type Coverage = { id: number; enrolled?: number; completed?: number; totalSteps?
 const FILTERS = [["all", "All"], ["active", "Active"], ["paused", "Paused"], ["draft", "Draft"]] as const;
 
 export default function MobileSequences() {
+  const [, setLocation] = useLocation();
   const { user } = useAuth();
   const { toast } = useToast();
   const [search, setSearch] = useState("");
@@ -59,7 +61,7 @@ export default function MobileSequences() {
 
   return (
     <div>
-      <MobileHeader title="Sequences">
+      <MobileHeader title="Sequences" back="More" onBack={() => setLocation("/mobile/more")}>
         {allowed && <>
           <div className="relative mt-2">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />

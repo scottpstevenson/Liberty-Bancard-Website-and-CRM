@@ -16,7 +16,7 @@ export function MobileHeader({ title, back, onBack, action, children }: {
   return (
     <div className="sticky top-0 z-10 border-b bg-background px-4 pb-3" style={{ paddingTop: "calc(env(safe-area-inset-top) + 12px)" }}>
       <div className="flex min-h-11 items-center gap-2 pr-14">
-        {onBack && <button type="button" onClick={onBack} aria-label={`Back to ${back}`} className="-ml-3 flex h-11 w-11 shrink-0 items-center justify-center" data-testid="button-mobile-back"><ChevronLeft className="h-5 w-5" aria-hidden="true" /></button>}
+        {onBack && <button type="button" onClick={onBack} aria-label={`Back to ${back}`} title={`Back to ${back}`} className="-ml-3 flex h-11 w-11 shrink-0 items-center justify-center" data-testid="button-mobile-back"><ChevronLeft className="h-5 w-5" aria-hidden="true" /></button>}
         <h1 className="min-w-0 flex-1 text-xl font-bold">{title}</h1>
         {action}
       </div>

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useLocation } from "wouter";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useCrmQuery } from "@/hooks/use-crm-query";
@@ -28,6 +29,7 @@ const Section = ({ title, children }: { title: string; children: ReactNode }) =>
 );
 
 export default function MobileOutreach() {
+  const [, setLocation] = useLocation();
   const { data, isLoading, isError, isFetching, refetch } = useCrmQuery<OutreachStatus>({ queryKey: ["/api/outreach/status"], staleTime: 5 * 60_000 });
   const sources = [...(data?.sourceBreakdown ?? [])].sort((a, b) => b.contactCount - a.contactCount);
   const sourceTotal = sources.reduce((sum, source) => sum + source.contactCount, 0);
@@ -36,7 +38,7 @@ export default function MobileOutreach() {
 
   return (
     <div>
-      <MobileHeader title="Outreach" action={
+      <MobileHeader title="Outreach" back="More" onBack={() => setLocation("/mobile/more")} action={
         <Button type="button" variant="outline" size="icon" className="h-11 w-11" aria-label="Refresh" disabled={isFetching} onClick={() => void refetch()}>
           <RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`} aria-hidden="true" />
         </Button>} />
