@@ -1,3 +1,4 @@
+import { SystemVerdictLine } from "@/components/operator/SystemStatus";
 import { Link as DashboardLink } from "wouter";
 import { systemState, systemUrl, operatorViews } from "@/lib/crm-destination-state";
 import { useState } from "react";
@@ -603,7 +604,7 @@ function CommandCenter() {
 
   return (
     <div className="space-y-6" data-testid="command-center">
-      <StatusSummary items={items} testId="attention-queue" label="What needs attention" note="Checked just now. This updates by itself." />
+      <StatusSummary items={items} testId="attention-queue" label="What is happening now" headline="What is happening now" note="Checked just now. This updates by itself." />
 
       <div className="grid gap-6 md:grid-cols-2" data-testid="command-center-snapshots">
         <section aria-labelledby="sent-today" data-testid="snapshot-sends">
@@ -635,8 +636,9 @@ export default function OperatorDashboard() {
 
   return (
     <div className="space-y-6">
-      <CrmPageHeader title="Operations" titleTestId="text-operator-title" description="What is working and what needs you."
+      <CrmPageHeader title="Operations" titleTestId="text-operator-title" description="The numbers behind each part of the CRM."
         secondaryActions={view === "command-center" ? <Button variant="outline" onClick={() => { setProblem(""); setAsking(true); }} data-testid="button-send-digest">Email today's summary</Button> : undefined} />
+      <SystemVerdictLine />
       <OperatorNavShell />
       <ConfirmDialog open={asking} title="Email today's summary?" description="The outreach summary for today goes to the person set up to receive it. No customer receives anything."
         confirmLabel="Email summary" busy={digestMutation.isPending} problem={problem} onClose={() => setAsking(false)} onConfirm={() => digestMutation.mutate()} testId="dialog-send-digest" />

@@ -1,3 +1,4 @@
+import { SystemVerdictLine } from "@/components/operator/SystemStatus";
 import { useState } from "react";
 import { Link } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -86,6 +87,7 @@ function AutomationList() {
   return (
     <div className="space-y-4" data-testid="page-automation-registry">
       <CrmPageHeader title="Automation registry" description="Everything the CRM does on its own. Turn one off here and it stops within 30 seconds." />
+      <SystemVerdictLine />
       {isError && !automations ? <CrmDataState state="unavailable" message="The list of automations did not load. Nothing was changed." onRetry={() => void refetch()} />
         : isLoading || !automations ? <div className="space-y-2" role="status" aria-label="Loading automations">{Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="h-14 w-full" />)}</div>
         : <section className="rounded-lg border bg-card" aria-label="Automations">

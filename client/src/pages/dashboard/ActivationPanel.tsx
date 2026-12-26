@@ -1,3 +1,4 @@
+import { SystemVerdictLine } from "@/components/operator/SystemStatus";
 import { useEffect } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useSearch } from "wouter";
@@ -47,6 +48,7 @@ export default function ActivationPanel() {
   return <div className="space-y-6" data-testid="activation-panel">
     <CrmPageHeader title="Go-live controls" description="Whether outreach is on, what is still missing, and the switches for it."
       titleTestId="text-page-title" secondaryActions={<Button variant="outline" className={BUTTON} onClick={() => void qc.invalidateQueries({ refetchType: "active" })} data-testid="button-refresh-all">Refresh</Button>} />
+    <SystemVerdictLine />
     <Tabs value={tab} onValueChange={change} className="space-y-6">
       <PageTabsRow label="Go-live section" selectTestId="select-activation-tab" value={tab} onChange={change} tabs={tabs} />
       <TabsContent value="status"><Now isAdmin={isAdmin} /></TabsContent>
