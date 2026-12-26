@@ -8,11 +8,12 @@
  * 1. Deterministic rules first (lifecycle state + scoring + compliance)
  * 2. Offer-router input (recommended_next_action from existing scoring)
  * 3. Collision check (active sequence, open SLA task, open NBA in flight)
- * 4. AI explanation (gpt-4o-mini) — falls back gracefully if unavailable
+ * 4. AI explanation (fast model) — falls back gracefully if unavailable
  * 5. UPSERT to contact_nba, move old → nba_recommendation_history
  */
 
 import { db } from "../db";
+import { FAST_CHAT } from "../config/ai-models";
 import { contacts, contactNba, nbaRecommendationHistory, sequenceEnrollments, deals, followUpSequences } from "@shared/schema";
 import { eq, and, isNull, sql } from "drizzle-orm";
 import { storage } from "../storage";
@@ -417,10 +418,9 @@ async function generateExplanation(
     const prompt = `You are a merchant services sales assistant. Write a concise (1-2 sentence) explanation for a sales rep of why the recommended next action is "${actionType}" for contact "${contactName ?? "this contact"}" who is currently in lifecycle stage "${lifecycleState}". Reason code: ${reasonCode}. Be direct and practical.`;
 
     const resp = await client.chat.completions.create({
-      model: "gpt-4o-mini",
+      ...FAST_CHAT,
       messages: [{ role: "user", content: prompt }],
       max_completion_tokens: 120,
-      temperature: 0.3,
     });
 
     const text = resp.choices[0]?.message?.content?.trim();

@@ -4,7 +4,7 @@ import type { SdrMerchant } from "@shared/schema";
 import { eq } from "drizzle-orm";
 import { onStageChange, onOptOut } from "./ghl-sync-rules";
 import { logAiCall } from "../ai-audit-logger";
-import { AI_MODELS } from "../../config/ai-models";
+import { AI_MODELS, FAST_CHAT } from "../../config/ai-models";
 
 export const INTENT_LABELS = [
   "interested",
@@ -106,9 +106,9 @@ export async function classifyIntent(
         rawPrompt: JSON.stringify(classifyMessages),
       },
       () => openai.chat.completions.create({
-        model: AI_MODELS.fast,
+        ...FAST_CHAT,
         messages: classifyMessages,
-        max_tokens: 200,
+        max_completion_tokens: 200,
         response_format: { type: "json_object" },
       })
     );

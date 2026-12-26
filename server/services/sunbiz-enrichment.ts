@@ -1,4 +1,5 @@
 import { storage } from "../storage";
+import { AI_MODELS, FAST_CHAT } from "../config/ai-models";
 import { db } from "../db";
 import { sql } from "drizzle-orm";
 import type { SunbizEntity } from "@shared/schema";
@@ -721,11 +722,11 @@ Provide JSON:
   "summary": "one sentence about what this business likely does and why they might need payment processing"
 }`;
 
-  const slot = await checkAiGate("gpt-4o-mini");
+  const slot = await checkAiGate(AI_MODELS.fast);
   let response;
   try {
     response = await getOpenAI().chat.completions.create({
-      model: "gpt-4o-mini",
+      ...FAST_CHAT,
       messages: [{ role: "user", content: prompt }],
       response_format: { type: "json_object" },
     });
@@ -735,7 +736,7 @@ Provide JSON:
   }
 
   try {
-    slot.settle(recordAiSpend("gpt-4o-mini", response.usage?.prompt_tokens ?? 0, response.usage?.completion_tokens ?? 0, "enrichment"));
+    slot.settle(recordAiSpend(AI_MODELS.fast, response.usage?.prompt_tokens ?? 0, response.usage?.completion_tokens ?? 0, "enrichment"));
     const content = response.choices[0]?.message?.content;
     if (!content) throw new Error("No AI response");
 
@@ -1511,14 +1512,14 @@ ${batchLines}
 Return JSON: {"results": [{"i": 0, "v": "Restaurant", "s": "hot"}, ...]}
 Only return the JSON, no explanation.`;
 
-  const slot2 = await checkAiGate("gpt-4o-mini");
+  const slot2 = await checkAiGate(AI_MODELS.fast);
   let batchResponse;
   try {
     batchResponse = await getOpenAI().chat.completions.create({
-      model: "gpt-4o-mini",
+      ...FAST_CHAT,
       messages: [{ role: "user", content: prompt }],
       response_format: { type: "json_object" },
-      max_tokens: 2000,
+      max_completion_tokens: 2000,
     });
   } catch (providerErr) {
     slot2.refund();
@@ -1527,7 +1528,7 @@ Only return the JSON, no explanation.`;
 
   try {
     const response = batchResponse;
-    slot2.settle(recordAiSpend("gpt-4o-mini", response.usage?.prompt_tokens ?? 0, response.usage?.completion_tokens ?? 0, "enrichment"));
+    slot2.settle(recordAiSpend(AI_MODELS.fast, response.usage?.prompt_tokens ?? 0, response.usage?.completion_tokens ?? 0, "enrichment"));
     const content = response.choices[0]?.message?.content;
     if (!content) throw new Error("No AI response");
     const parsed = JSON.parse(content);

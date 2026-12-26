@@ -145,7 +145,8 @@ It runs in a read-only transaction and prints counts only. "Name only" is busine
 - The queue wiring above, which is not applied. The full pre-deploy suite was not run.
 - A business merge does not carry a manual industry to the surviving business.
 
-## Urgent, separate from this work
+## Fast model change
 
-OpenAI's deprecation page says **`gpt-4o-mini` shuts down on January 14, 2027** and names `gpt-6-luna` as its replacement. The CRM uses it as `AI_MODELS.fast`
-in `server/config/ai-models.ts`, including the current outreach classifier. Those features will start failing that day unless the model is changed.
+Replit's OpenAI service began refusing `gpt-4o-mini` (HTTP 400 `UNSUPPORTED_MODEL`) in December 2026, ahead of OpenAI's own shutdown on January 14, 2027.
+`AI_MODELS.fast` in `server/config/ai-models.ts` is now `gpt-6-luna`, and quick requests spread `FAST_CHAT` from the same file.
+`scripts/test-fast-ai-model.ts` fails if a request names the old model or sends a setting the new one refuses.

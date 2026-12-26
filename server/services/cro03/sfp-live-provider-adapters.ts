@@ -143,6 +143,7 @@ export interface SfpOpenAiClassificationInput {
   system: string;
   text: string;
   maxCompletionTokens: number;
+  reasoningEffort?: OpenAiClassificationInput["reasoningEffort"];
   schema?: OpenAiClassificationInput["schema"];
   // Must match the shape of `schema` above -- see the doc comment on
   // OpenAiClassificationInput.validate for why a mismatched/missing
@@ -163,6 +164,7 @@ export async function executeSfpOpenAiClassification(
     system: input.system,
     prompt: input.text,
     maxCompletionTokens: input.maxCompletionTokens,
+    reasoningEffort: input.reasoningEffort,
     schema: input.schema,
     validate: input.validate,
   }, deps);

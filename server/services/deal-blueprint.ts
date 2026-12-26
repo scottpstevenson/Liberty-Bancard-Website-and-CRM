@@ -1,4 +1,5 @@
 import { storage } from "../storage";
+import { FAST_CHAT } from "../config/ai-models";
 import type { Contact, Deal } from "@shared/schema";
 import OpenAI from "openai";
 import { logAiCall } from "./ai-audit-logger";
@@ -96,7 +97,7 @@ COMPLIANCE RULES:
     const { completion: response } = await logAiCall(
       { triggerType: "blueprint", actorType: "system", rawPrompt: JSON.stringify(blueprintMessages) },
       () => getOpenAI().chat.completions.create({
-        model: "gpt-4o-mini",
+        ...FAST_CHAT,
         messages: blueprintMessages,
         response_format: { type: "json_object" },
       })

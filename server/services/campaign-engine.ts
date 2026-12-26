@@ -1,4 +1,5 @@
 import { storage } from "../storage";
+import { FAST_CHAT } from "../config/ai-models";
 import { createHash, randomUUID } from "crypto";
 import type { Prospect, Campaign, Contact, CampaignStep } from "@shared/schema";
 import OpenAI from "openai";
@@ -115,7 +116,7 @@ Return JSON: { "subject": "...", "body": "..." }`;
       const { completion: response, flagged: campFlagged, reviewQueueId: campReviewId } = await logAiCall(
         { triggerType: "outbound-copy", actorType: "system", rawPrompt: JSON.stringify(campaignMessages) },
         () => getOpenAI().chat.completions.create({
-          model: "gpt-4o-mini",
+          ...FAST_CHAT,
           messages: campaignMessages,
           response_format: { type: "json_object" },
         })
@@ -188,7 +189,7 @@ Return JSON: { "subject": "...", "body": "..." }`;
       const { completion: response, flagged, reviewQueueId } = await logAiCall(
         { triggerType: "outbound-copy", actorType: "system", rawPrompt: JSON.stringify(msgs) },
         () => getOpenAI().chat.completions.create({
-          model: "gpt-4o-mini",
+          ...FAST_CHAT,
           messages: msgs,
           response_format: { type: "json_object" },
         })

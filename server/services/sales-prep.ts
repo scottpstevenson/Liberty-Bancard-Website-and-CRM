@@ -1,4 +1,5 @@
 import { storage } from "../storage";
+import { AI_MODELS, FAST_CHAT } from "../config/ai-models";
 import type { ContactAiCache } from "@shared/schema";
 import crypto from "crypto";
 import { z } from "zod";
@@ -15,7 +16,7 @@ export async function isSdrSourcedContact(contactId:number) {
 
 const PROMPT_VERSION = "v3";
 const TEST_MODEL = "test-fixture";
-const LIVE_MODEL = "gpt-4o-mini";
+const LIVE_MODEL = AI_MODELS.fast;
 const SalesPrepSchema = z.object({
   talkingPoints: z.array(z.string()),
   objections: z.array(z.string()),
@@ -102,15 +103,14 @@ Be specific to the merchant's industry and current processor. Keep each field un
     const { checkAiGate, recordAiSpend } = await import("./ai-audit-logger");
     const slot = await checkAiGate(LIVE_MODEL);
     const { default: OpenAI } = await import("openai");
-    const openai = new OpenAI({ apiKey: process.env.AI_INTEGRATIONS_OPENAI_API_KEY });
+    const openai = new OpenAI({ apiKey: process.env.AI_INTEGRATIONS_OPENAI_API_KEY, baseURL: process.env.AI_INTEGRATIONS_OPENAI_BASE_URL });
     let response;
     try {
       response = await openai.chat.completions.create({
-        model: LIVE_MODEL,
+        ...FAST_CHAT,
         messages: [{ role: "user", content: prompt }],
         response_format: { type: "json_object" },
-        max_tokens: 400,
-        temperature: 0.6,
+        max_completion_tokens: 400,
       });
     } catch (providerErr) {
       slot.refund();

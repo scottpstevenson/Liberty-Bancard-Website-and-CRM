@@ -1,4 +1,5 @@
 import type { SdrLeadState } from "@shared/schema";
+import { FAST_CHAT } from "../../config/ai-models";
 import { processorSignals, adSignals, sdrMerchants } from "@shared/schema";
 import { db } from "../../db";
 import { eq } from "drizzle-orm";
@@ -638,10 +639,10 @@ Return JSON: { "websiteQuality": "...", "businessMaturity": "..." }`,
     const { completion: response } = await logAiCall(
       { triggerType: "website-quality", actorType: "system", rawPrompt: JSON.stringify(websiteMessages) },
       () => openai.chat.completions.create({
-        model: "gpt-4o-mini",
+        ...FAST_CHAT,
         messages: websiteMessages,
         response_format: { type: "json_object" },
-        max_tokens: 100,
+        max_completion_tokens: 100,
       }));
 
     const content = response.choices[0]?.message?.content;

@@ -8,6 +8,7 @@
  */
 
 import fs from "fs";
+import { FAST_CHAT } from "../server/config/ai-models";
 import path from "path";
 import https from "https";
 
@@ -58,7 +59,7 @@ async function callOpenAI(prompt: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const baseUrl = new URL(OPENAI_BASE_URL);
     const payload = JSON.stringify({
-      model: "gpt-4o-mini",
+      ...FAST_CHAT,
       messages: [
         {
           role: "system",
@@ -66,8 +67,7 @@ async function callOpenAI(prompt: string): Promise<string> {
         },
         { role: "user", content: prompt }
       ],
-      max_tokens: 800,
-      temperature: 0.3,
+      max_completion_tokens: 800,
     });
 
     const options: https.RequestOptions = {

@@ -24,7 +24,7 @@ import {
   settlePreCohortSfpProviderOperation,
 } from "./sfp-provider-operations";
 import { executeSfpOpenAiClassification } from "./sfp-live-provider-adapters";
-import { AI_MODELS } from "../../config/ai-models";
+import { AI_MODELS, FAST_CHAT } from "../../config/ai-models";
 import { sfpAiVerticalResponseSchema, validateSfpAiVerticalResult } from "./sfp-ai-vertical-result";
 import { calculateSfpUsageCostMicros, normalizeSfpProviderUsage } from "./sfp-billing-contract";
 import {
@@ -182,7 +182,7 @@ async function defaultOpenAiClassify(input: {
     }
     const completion = await invokePreCohortSfpProviderTransport(reservation, () =>
       executeSfpOpenAiClassification({
-        businessId: input.businessId, model: SFP_OPENAI_MODEL, system: SFP_OPENAI_SYSTEM_PROMPT,
+        businessId: input.businessId, model: SFP_OPENAI_MODEL, reasoningEffort: FAST_CHAT.reasoning_effort, system: SFP_OPENAI_SYSTEM_PROMPT,
         text: prompt, maxCompletionTokens: SFP_OPENAI_MAX_COMPLETION_TOKENS,
         schema: sfpAiVerticalResponseSchema(input.targetIds) as any,
         validate: (value: unknown) => validateSfpAiVerticalResult(value, input.targetIds),

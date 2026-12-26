@@ -927,7 +927,7 @@ try {
         const completion = (content: string) => reply(200, { id: "chatcmpl-fixture", object: "chat.completion", created: 1, model, choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: "stop" }], usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 } });
         // A 400 is not retried by the client library, so a refusal is immediate and deterministic.
         const refuse = () => reply(400, { error: { message: "fixture provider refusal", type: "invalid_request_error" } });
-        if (model.startsWith("gpt-4o-mini")) return fake.blueprint === "error" ? refuse() : completion(JSON.stringify(blueprint));
+        if (model.startsWith("gpt-6-luna")) return fake.blueprint === "error" ? refuse() : completion(JSON.stringify(blueprint));
         return refuse();
       });
     });
@@ -985,7 +985,7 @@ try {
         const upload = await upload1(`pv04w-${mode}`, { minutesAgo: 20, text });
         await run(upload.dealId);
         const rows = await records(upload.dealId);
-        check(await dealStatus(upload.dealId) === "complete" && fake.calls.includes("gpt-4o-mini") && !fake.calls.includes("gpt-4o"),
+        check(await dealStatus(upload.dealId) === "complete" && fake.calls.includes("gpt-6-luna") && !fake.calls.includes("gpt-4o"),
           `[${mode}] The blueprint ran and left the deal status at 'complete' even though the structured extraction then failed (the precondition of the false completion)`);
         check(rows.length === 1 && rows[0].action === "statement_analysis_failed" && String(rows[0].details.documentId) === String(upload.documentId) && await proposalStatus(upload.dealId) === "failed",
           `[${mode}] The analyzer recorded exactly one failure that names the retained document, and no completion record exists`);
@@ -1015,7 +1015,7 @@ try {
       await run(genuine.dealId);
       const genuineRows = await records(genuine.dealId);
       check(genuineRows.length === 1 && genuineRows[0].action === "statement_analysis_complete" && String(genuineRows[0].details.documentId) === String(genuine.documentId) && await proposalStatus(genuine.dealId) === "analyzed"
-        && fake.calls.length === 1 && fake.calls[0] === "gpt-4o-mini" && !fake.containsStatement,
+        && fake.calls.length === 1 && fake.calls[0] === "gpt-6-luna" && !fake.containsStatement,
         "A successful extraction writes one completion record that names its document, and only the blueprint reached the loopback transport");
       check(await agree(genuine.shortRef, "completed"), "A genuine matching-document completion is 'completed' on both surfaces");
 

@@ -1,4 +1,5 @@
 import { storage } from "../storage";
+import { FAST_CHAT } from "../config/ai-models";
 import { db } from "../db";
 import { enrichmentRuns, businesses } from "@shared/schema";
 import type { Prospect } from "@shared/schema";
@@ -128,7 +129,7 @@ Scoring criteria:
     const { completion: response, flagged: enrichFlagged, reviewQueueId: enrichReviewId } = await logAiCall(
       { triggerType: "enrichment", actorType: "system", rawPrompt: JSON.stringify(enrichMessages) },
       () => getOpenAI().chat.completions.create({
-        model: "gpt-4o-mini",
+        ...FAST_CHAT,
         messages: enrichMessages,
         response_format: { type: "json_object" },
       })

@@ -856,6 +856,12 @@ const RAW_SUITE_MANIFEST: SuiteManifestDefinition[] = [
     providerDenial: "pure functions over made-up records; no database, provider or network call",
   },
   {
+    name: "Fast AI model",
+    script: "scripts/test-fast-ai-model.ts",
+    capability: "deterministic-static",
+    providerDenial: "stubbed fetch and source checks; no database, provider or network call",
+  },
+  {
     name: "Email check labels",
     script: "scripts/test-email-check-labels.ts",
     isolateInfrastructure: true,

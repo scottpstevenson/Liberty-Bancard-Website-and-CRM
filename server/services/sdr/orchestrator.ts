@@ -1,4 +1,5 @@
 import {runInboxSendEffect} from './inbox-send-effect';
+import { FAST_CHAT } from "../../config/ai-models";
 import { storage } from "../../storage";
 import { db } from "../../db";
 import { sdrLeadState, sdrLeadEvents, sdrChannelAttempts, sdrMerchants, contacts, deals } from "@shared/schema";
@@ -540,9 +541,9 @@ ${template}`,
     const { completion: response, flagged: orchFlagged, reviewQueueId: orchReviewId } = await logAiCall(
       { triggerType: "outbound-copy", actorType: "system", rawPrompt: JSON.stringify(orchMessages) },
       () => openai.chat.completions.create({
-        model: "gpt-4o-mini",
+        ...FAST_CHAT,
         messages: orchMessages,
-        max_tokens: channel === "sms" ? 100 : 300,
+        max_completion_tokens: channel === "sms" ? 100 : 300,
       }));
 
     if (orchFlagged) {

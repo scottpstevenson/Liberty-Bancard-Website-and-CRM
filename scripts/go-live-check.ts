@@ -18,6 +18,7 @@
  */
 
 import { db } from "../server/db";
+import { FAST_CHAT } from "../server/config/ai-models";
 import {
   contacts,
   deals,
@@ -178,7 +179,7 @@ async function checkStage1(): Promise<StageResult> {
     // The Replit AI Integration token is NOT a standard OpenAI API key — it must be validated
     // against the Replit proxy (AI_INTEGRATIONS_OPENAI_BASE_URL), not api.openai.com.
     // GET /models returns 405 from the Replit proxy, so we use a minimal POST /chat/completions
-    // probe (max_tokens=1) instead — the smallest possible real request to confirm auth works.
+    // probe (a 16-token answer limit) instead — the smallest possible real request to confirm auth works.
     const baseUrl = openaiBaseUrl.replace(/\/+$/, "");
     const completionsUrl = `${baseUrl}/chat/completions`;
     try {
@@ -189,9 +190,9 @@ async function checkStage1(): Promise<StageResult> {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          model: "gpt-4o-mini",
+          ...FAST_CHAT,
           messages: [{ role: "user", content: "ping" }],
-          max_tokens: 1,
+          max_completion_tokens: 16,
         }),
       });
       if (res.ok) {

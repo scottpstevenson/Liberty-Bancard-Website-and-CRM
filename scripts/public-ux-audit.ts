@@ -7,6 +7,7 @@
  */
 
 import fs from "fs";
+import { FAST_CHAT } from "../server/config/ai-models";
 import path from "path";
 
 const OPENAI_BASE_URL = process.env.AI_INTEGRATIONS_OPENAI_BASE_URL || "https://api.openai.com/v1";
@@ -73,10 +74,9 @@ Respond ONLY with valid JSON matching this schema exactly:
       Authorization: `Bearer ${OPENAI_API_KEY}`,
     },
     body: JSON.stringify({
-      model: "gpt-4o-mini",
+      ...FAST_CHAT,
       messages: [{ role: "user", content: prompt }],
-      max_tokens: 1000,
-      temperature: 0.3,
+      max_completion_tokens: 1000,
     }),
   });
 

@@ -1,4 +1,5 @@
 import type { Express } from "express";
+import { FAST_CHAT } from "../config/ai-models";
 import { isAuthenticated, isDashboardUser, requireRole } from "../replit_integrations/auth";
 import { storage } from "../storage";
 import { z } from "zod";
@@ -458,8 +459,7 @@ Respond in this exact JSON format:
       const { completion: aiResponse, flagged: autoReplyFlagged, reviewQueueId: autoReplyReviewId } = await logAiCall(
         { triggerType: "auto-reply", actorType: (req as any).user?.role || "agent", actorId: (req as any).user?.id?.toString(), rawPrompt: JSON.stringify(autoReplyMessages) },
         () => openai.chat.completions.create({
-          model: "gpt-4o-mini",
-          temperature: 0.7,
+          ...FAST_CHAT,
           messages: autoReplyMessages,
         }));
 

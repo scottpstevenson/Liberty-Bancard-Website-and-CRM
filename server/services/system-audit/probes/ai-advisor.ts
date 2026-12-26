@@ -1,4 +1,5 @@
 import type { ProbeResult } from "./ghl-sync";
+import { AI_MODELS, FAST_CHAT } from "../../../config/ai-models";
 
 export async function probeAiAdvisor(): Promise<ProbeResult> {
   const apiKey = process.env.AI_INTEGRATIONS_OPENAI_API_KEY;
@@ -24,17 +25,17 @@ export async function probeAiAdvisor(): Promise<ProbeResult> {
 
   try {
     const { checkAiGate, recordAiSpend } = await import("../../ai-audit-logger");
-    const slot = await checkAiGate("gpt-4o-mini");
+    const slot = await checkAiGate(AI_MODELS.fast);
     const { default: OpenAI } = await import("openai");
-    const openai = new OpenAI({ apiKey });
+    const openai = new OpenAI({ apiKey, baseURL: process.env.AI_INTEGRATIONS_OPENAI_BASE_URL });
 
     const start = Date.now();
     let response;
     try {
       response = await openai.chat.completions.create({
-        model: "gpt-4o-mini",
+        ...FAST_CHAT,
         messages: [{ role: "user", content: "ping" }],
-        max_completion_tokens: 3,
+        max_completion_tokens: 16,
       });
     } catch (providerErr) {
       slot.refund();
@@ -42,7 +43,7 @@ export async function probeAiAdvisor(): Promise<ProbeResult> {
     }
     const latencyMs = Date.now() - start;
     const valid = !!response.choices[0]?.message?.content;
-    slot.settle(recordAiSpend("gpt-4o-mini", response.usage?.prompt_tokens ?? 0, response.usage?.completion_tokens ?? 0, "system-health"));
+    slot.settle(recordAiSpend(AI_MODELS.fast, response.usage?.prompt_tokens ?? 0, response.usage?.completion_tokens ?? 0, "system-health"));
 
     return {
       subsystem: "ai-advisor",
@@ -55,7 +56,7 @@ export async function probeAiAdvisor(): Promise<ProbeResult> {
         isDummyKey: false,
         latencyMs,
         responseValid: valid,
-        model: "gpt-4o-mini",
+        model: AI_MODELS.fast,
       },
     };
   } catch (err: any) {

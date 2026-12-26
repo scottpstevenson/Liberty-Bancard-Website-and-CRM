@@ -9,7 +9,7 @@ export const AI_MODELS = {
   standard: "gpt-5",
 
   /** Lightweight fast model — intent classification, enrichment, scoring, campaign copy */
-  fast: "gpt-4o-mini",
+  fast: "gpt-6-luna",
 
   /** Image generation */
   image: "gpt-image-1",
@@ -20,6 +20,13 @@ export const AI_MODELS = {
   /** Audio response / TTS */
   audio: "gpt-audio",
 } as const;
+
+/**
+ * Spread into every quick chat request. gpt-6-luna thinks by default, which adds delay and uses up small
+ * answer limits, so it is turned off. The model refuses `max_tokens`; use `max_completion_tokens`, and leave
+ * out `temperature` and `top_p`.
+ */
+export const FAST_CHAT = { model: AI_MODELS.fast, reasoning_effort: "none" } as const;
 
 export type AiModelKey = keyof typeof AI_MODELS;
 export type AiModelValue = (typeof AI_MODELS)[AiModelKey];

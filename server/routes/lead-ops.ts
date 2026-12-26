@@ -1,4 +1,5 @@
 import {preparingLeadHealth} from '@shared/lead-health-read';
+import { FAST_CHAT } from "../config/ai-models";
 import { sunbizCorpusSection } from "../services/sunbiz-corpus";
 import { readRegistryPage } from "../services/registry-page";
 import { canonicalBusinessTotalsSection } from "../services/canonical-business-totals";
@@ -619,7 +620,7 @@ Your task: produce a JSON object with these exact keys:
 Return maximum 5 segments, 4 recommendations, 4 outreach priorities, 3 quick wins.`;
 
       const completion = await openai.chat.completions.create({
-        model: "gpt-4o-mini",
+        ...FAST_CHAT,
         messages: [{ role: "user", content: prompt }],
         max_completion_tokens: 1800,
         response_format: { type: "json_object" },

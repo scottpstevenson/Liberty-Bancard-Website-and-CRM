@@ -1,4 +1,5 @@
 import { db } from "../db";
+import { AI_MODELS } from "../config/ai-models";
 import type { AiTriggerType } from "@shared/schema";
 import type OpenAI from "openai";
 import { createHash } from "crypto";
@@ -243,7 +244,7 @@ export interface AiGovernanceResult<T> {
 }
 
 function estimateCostCents(model: string, promptTokens: number, completionTokens: number): number {
-  const modelKey = Object.keys(MODEL_COSTS).find(k => model.startsWith(k)) || "gpt-4o-mini";
+  const modelKey = Object.keys(MODEL_COSTS).find(k => model.startsWith(k)) || AI_MODELS.fast;
   const costs = MODEL_COSTS[modelKey];
   return promptTokens * costs.inputCentsPerToken + completionTokens * costs.outputCentsPerToken;
 }
@@ -466,7 +467,7 @@ export async function logAiCall<T extends OpenAI.Chat.ChatCompletion>(
     throw new Error("AI operations are currently paused by an administrator. Please try again later.");
   }
   // Pre-reserve an estimated cost atomically in Redis before dispatching.
-  const modelKey = params.model || "gpt-4o-mini";
+  const modelKey = params.model || AI_MODELS.fast;
   const reservationCents = Object.entries(MODEL_MAX_RESERVATION_CENTS)
     .find(([k]) => modelKey.startsWith(k))?.[1] ?? 5;
   const capExceeded = await checkAndEnforceSpendCap(reservationCents);

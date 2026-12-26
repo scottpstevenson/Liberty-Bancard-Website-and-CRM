@@ -8,6 +8,7 @@
  */
 
 import { db } from "../db";
+import { AI_MODELS } from "../config/ai-models";
 import { sql } from "drizzle-orm";
 import { retrieveChunks, type RetrievedChunk } from "./knowledge-base";
 import {
@@ -263,8 +264,9 @@ export async function assistantChat(opts: {
         : {}),
     });
 
-    const useLuna = salesAdvisor && process.env.SALES_ADVISOR_MODEL !== "gpt-4o-mini";
-    const model = useLuna ? "gpt-6-luna" : process.env.ASSISTANT_MODEL || "gpt-4o-mini";
+    // ASSISTANT_MODEL may still hold the retired gpt-4o-mini, which the provider refuses.
+    const override = salesAdvisor || process.env.ASSISTANT_MODEL?.startsWith("gpt-4o-mini") ? undefined : process.env.ASSISTANT_MODEL;
+    const model = override || AI_MODELS.fast;
 
     const { completion } = await logAiCall(
       {
@@ -280,7 +282,7 @@ export async function assistantChat(opts: {
           model,
           messages,
           max_completion_tokens: 800,
-          ...(useLuna ? { reasoning_effort: "low" as const } : { temperature: 0.2 }),
+          ...(model === AI_MODELS.fast ? { reasoning_effort: "low" as const } : { temperature: 0.2 }),
         })
     );
 

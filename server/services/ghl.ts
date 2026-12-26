@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { AI_MODELS, FAST_CHAT } from "../config/ai-models";
 import { resolveSalesBooking, type SalesBookingResolution } from "./message-cta-contract";
 import { markGhlDispatch, GhlAmbiguousDispatchError } from "./ghl-dispatch-recorder";
 import { storage } from "../storage";
@@ -2411,17 +2412,16 @@ Deal Stage: ${deal?.stage || "No active deal"}
 Message Intent: ${classification.intent}
 Message Keywords: ${classification.keywords.join(", ")}`;
 
-  const slot = await checkAiGate("gpt-4o-mini");
+  const slot = await checkAiGate(AI_MODELS.fast);
   let completion;
   try {
     completion = await getOpenAI().chat.completions.create({
-      model: "gpt-4o-mini",
+      ...FAST_CHAT,
       messages: [
         { role: "system", content: systemPrompt },
         { role: "user", content: `${contactContext}\n\nInbound message:\n"${inboundMessage}"\n\nGenerate a ${channel} reply. ${isSms ? "Keep it under 300 characters." : "Include a subject line on the first line prefixed with 'Subject: ' followed by the body."}` }
       ],
-      max_tokens: isSms ? 150 : 500,
-      temperature: 0.7,
+      max_completion_tokens: isSms ? 150 : 500,
     });
   } catch (providerErr) {
     slot.refund();
@@ -2429,7 +2429,7 @@ Message Keywords: ${classification.keywords.join(", ")}`;
   }
 
   try {
-    slot.settle(recordAiSpend("gpt-4o-mini", completion.usage?.prompt_tokens ?? 0, completion.usage?.completion_tokens ?? 0, "ghl-reply"));
+    slot.settle(recordAiSpend(AI_MODELS.fast, completion.usage?.prompt_tokens ?? 0, completion.usage?.completion_tokens ?? 0, "ghl-reply"));
     const raw = completion.choices[0]?.message?.content?.trim() || "";
     if (!raw) return null;
 

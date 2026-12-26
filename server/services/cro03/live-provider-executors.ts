@@ -44,6 +44,8 @@ export interface OpenAiClassificationInput {
   system: string;
   prompt: string;
   maxCompletionTokens: number;
+  /** Sent only when set: gpt-5, used by the other caller, has no "none" level. */
+  reasoningEffort?: "none" | "low" | "medium" | "high";
   schema?: typeof CRO03C_OPENAI_RESPONSE_SCHEMA | Record<string, unknown>;
   // Callers that pass a non-CRO03C `schema` MUST also pass a matching
   // `validate` for that schema's shape. Without this, the server-side
@@ -88,6 +90,7 @@ export async function performOpenAiClassification(
     model: input.model,
     messages: [{ role: "system", content: input.system }, { role: "user", content: input.prompt }],
     max_completion_tokens: input.maxCompletionTokens,
+    ...(input.reasoningEffort ? { reasoning_effort: input.reasoningEffort } : {}),
     response_format: {
       type: "json_schema",
       json_schema: (input.schema ?? CRO03C_OPENAI_RESPONSE_SCHEMA) as typeof CRO03C_OPENAI_RESPONSE_SCHEMA,
