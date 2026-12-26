@@ -193,7 +193,7 @@ try {
       `tab-${value}`,"outreachView",value,/Outreach Analytics/] as [string,string,string,string,RegExp]),
     ...leaderboardMetrics.map(value=>[
       `/dashboard/leaderboard?metric=${value==="deals"?"calls":"deals"}&page=2&cursor=retained-fixture`,
-      `tab-metric-${value}`,"metric",value,/Leaderboard/] as [string,string,string,string,RegExp]),
+      `tab-metric-${value}`,"metric",value,/Team/] as [string,string,string,string,RegExp]),
   ];
   for(const [route,control,parameter,value,ready] of retainedTabCases){
     await b.navigate(route);await b.waitFor(ready);
