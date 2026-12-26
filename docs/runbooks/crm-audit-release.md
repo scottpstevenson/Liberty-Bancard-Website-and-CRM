@@ -2,31 +2,37 @@
 
 One list in three parts: before Publish, right after, and later by hand.
 
-Replit Publish changes the live database by copying the schema from the development database. It does not run the files in `migrations/`. The "skip a rule when duplicates exist" step in migration 0476 therefore protects development databases only, and the checks below are what protects the live one.
+Replit Publish changes the live database by copying the structure of the development database. It does not run the files in `migrations/`, so their safeguards do not protect the live database. The checks below do.
+
+**Where to run the checks.** The queries are in `docs/runbooks/crm-audit-live-checks.sql`. They only read.
+- Live: in Replit open Database, choose **Production**, then the SQL console.
+- Development: the same place with **Development** chosen.
+- Do not use Replit's Shell for a live check. It always uses the development database, so it would say everything is fine without looking at the live one.
 
 ## Before Publish
 
 - [ ] The final pull request is merged into `main`, and Replit has that version of the code.
-- [ ] A recent backup of the live database can be restored.
-- [ ] The development database in Replit has applied every migration through `0479`.
-- [ ] `npx tsx scripts/check-statement-payout-rules.ts` was run against the live database. It is read-only and prints record numbers only.
-- [ ] It did not end with **STOP**. If it did, do not publish. An admin decides which of the duplicate statement lines or payouts is right and removes the others. Then run it again.
-- [ ] Someone looked at the two merchant lists it prints:
-  - **Waiting without Liberty's approval.** These will not be sent. They appear under Needs attention on Boarding until someone approves the merchant in Underwriting and sends it again.
+- [ ] The live database can be restored to a point in time: Database, Production, Settings, Advanced, Point-in-time recovery. Write down the time just before Publish. Check how many days back it goes. This restores data only, not code.
+- [ ] **Development is complete.** It has applied every migration through `0479`. On Development, query 3 returns 3 rows and query 4 returns 5. If not, stop: whatever is missing there would be missing on the live database too. "Adding a rule that was skipped" below explains the usual reason.
+- [ ] **Query 0 on Production** shows about the numbers you see in the live CRM. If not, you are looking at the wrong database.
+- [ ] **Query 1 on Production returns no rows.** Any row is a set of duplicates. Do not publish. An admin decides which of the duplicate statement lines or payouts is right and removes the others. Then run it again.
+- [ ] **Query 2 on Production** was read by someone who knows the merchants:
+  - **Waiting without approval.** These will not be sent. They appear under Needs attention on Boarding until someone approves the merchant in Underwriting and sends it again.
   - **Approved, but on hold or rejected in the statement check.** A statement check no longer blocks sending, because Underwriting is where a merchant is approved. Confirm each approval is still right.
-- [ ] The schema changes Replit shows only add things: two columns on `residual_imports`, one on `partners`, one on `partner_organizations`, the table `growth_playbook_entries`, and indexes. If it offers to drop or empty anything, stop and ask.
+
+## During Publish
+
+- [ ] The changes Replit lists only add things: two columns on `residual_imports`, one on `partners`, one on `partner_organizations` with its link (foreign key) to `partners`, the table `growth_playbook_entries`, and indexes. If it wants to drop anything, cancel and ask.
+- [ ] Replit may warn about the new unique rules, because those tables already have rows. If it asks, choose to add the rule as it is.
+- **Never choose "Remove all rows, then add the constraint".** It empties the statement lines or payouts.
+- **Never choose "Copy your development database schema & data to production".** It replaces all live data with development data.
+- If the check of the changes fails, cancel. The live database has not changed. Run query 1 again, clean the duplicates, and start over.
 
 ## Right after Publish
 
-- [ ] `npx tsx scripts/check-statement-payout-rules.ts` was run again, and all three rules say `present`.
-- [ ] This read-only query on the live database returns 5. If it returns less, Processor statements, Revenue, Payouts, Partners or the Growth playbook cannot load.
-  ```sql
-  SELECT (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public'
-            AND (table_name, column_name) IN (('residual_imports', 'currency'), ('residual_imports', 'file_sha256'),
-                                              ('partners', 'partner_type_before_merge'), ('partner_organizations', 'partner_id')))
-       + (SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'growth_playbook_entries');
-  ```
+- [ ] The site opens. On Production, query 3 returns 3 rows and query 4 returns 5. If query 4 returns less, the server cannot start and the site is down: put the previous version of the code back first, then find out why Publish skipped the change.
 - [ ] Save the first startup log. Look for the line that starts with `[ProductionSeedConvergence] Partner types:`. It says how many partner types were copied and lists the record numbers of partners whose two old type fields disagreed. The copy runs by itself, once, and only fills a type that was still the default. While CRM changes are blocked it waits for the first start after that.
+- [ ] Expect some sales to move from "Waiting to send" to "Could not be sent" after the first start. They had already stopped because there was no processor connection, and now say so. Nothing is sent.
 - [ ] Check that each merchant login is linked to the right merchant. This is a read-only look at the live database. The query is kept with the project, not in this file.
 
 ## Later, by hand
@@ -41,7 +47,11 @@ None of these stop the CRM from working.
 
 ## If something goes wrong
 
-**Undoing the release.** Roll the code back first. Keep the three rules, `residual_imports.currency`, `residual_imports.file_sha256` and `growth_playbook_entries`. Earlier code works with them there, but publishing it may offer to drop them. Decline that: dropping them loses the recorded currencies and the shared playbook work. To undo the partner change, use the three statements at the top of `migrations/0479_one_partner_record.sql`, only after the code is rolled back. They leave any type that staff chose after the copy.
+**Undoing the release.** Roll the code back first. Rolling back code does not change live data, and restoring the database does not change the code.
+
+The earlier version does not require Liberty's approval, so **nobody should send applications to the processor until the release is back**. Do not leave it rolled back longer than needed.
+
+Keep the three rules, `residual_imports.currency`, `residual_imports.file_sha256` and `growth_playbook_entries`. Earlier code works with them there, but publishing it may offer to drop them. Decline that: dropping them loses the recorded currencies and the shared playbook work. To undo the partner change, use the three statements at the top of `migrations/0479_one_partner_record.sql`, only after the code is rolled back. They leave any type that staff chose after the copy.
 
 **Adding a rule that was skipped in development.** Clean the duplicates, then run `migrations/0476_statement_and_payout_unique_rules.sql` again. It only adds what is missing.
 

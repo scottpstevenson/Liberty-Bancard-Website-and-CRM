@@ -1,5 +1,6 @@
 /**
- * Run on the live database BEFORE publishing this release. Read-only: it changes nothing and prints record numbers only.
+ * Checks the database in DATABASE_URL. In Replit's Shell that is DEVELOPMENT, never the live one. For the live database
+ * use docs/runbooks/crm-audit-live-checks.sql. Read-only: it changes nothing and prints record numbers only.
  * Steps for each result: docs/runbooks/crm-audit-release.md. Usage: npx tsx scripts/check-statement-payout-rules.ts
  */
 import { pool } from "../server/db";
