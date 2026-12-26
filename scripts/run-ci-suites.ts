@@ -74,7 +74,7 @@ async function closestSuites(suites: SuiteManifestEntry[]): Promise<SuiteManifes
     await selectSuites(suites.map((suite) => suite.script), changed, budgetSeconds);
   console.log(`${changed.length} changed file(s): running ${selected.length} of ${suites.length} suites, about ${estimatedSeconds}s.`);
   if (deferred.length > 0) {
-    console.log(`Also close to this change, left for the full run on main:\n${deferred.map((script) => `  - ${script}`).join("\n")}`);
+    console.log(`Also close to this change, left for the full run, started by hand:\n${deferred.map((script) => `  - ${script}`).join("\n")}`);
   }
   return suites.filter((suite) => selected.includes(suite.script));
 }

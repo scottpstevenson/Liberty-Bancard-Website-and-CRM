@@ -18,6 +18,7 @@ const { QueryClientProvider } = await import("@tanstack/react-query");
 const { queryClient, transitionProtectedActor } = await import("../client/src/lib/queryClient");
 const { default: StatementReview } = await import("../client/src/pages/dashboard/StatementReview");
 const { default: Executive } = await import("../client/src/pages/dashboard/Executive");
+const { ProposalNextStep } = await import("../client/src/components/public/ProposalNextStep");
 const { default: WinLoss } = await import("../client/src/pages/dashboard/WinLoss");
 const actor = { id: "screen-admin", email: "screen-admin@example.test", role: "admin", authEpoch: 1, accountVersion: 1, accountState: "active" };
 await transitionProtectedActor(actor as any);
@@ -29,10 +30,12 @@ const proposal = (merchantName: string) => ({ merchantName, generatedAt: "2026-1
   plans: [plan], recommendedPlan: "interchangePlus", recommendedReason: "Because", urgencyCtas: [], complianceDisclaimer: "", feeBreakdown: { currentInterchange: "", currentMarkup: "", currentMonthlyFees: "", currentPciFees: "", hiddenFees: [] } });
 const deals = [11, 22].map((id) => ({ id, name: `Deal ${id}`, stage: "Statement Received", contactId: null, savingsProposal: proposal(`Merchant ${id}`) }));
 const writes: Array<{ path: string; body: any }> = [];
+let acceptStatus = 500;
 (globalThis as any).fetch = async (raw: string, init: RequestInit = {}) => {
   const path = String(raw), body = init.body ? JSON.parse(String(init.body)) : undefined;
   if (path.includes("/auth/user")) return Response.json(actor);
   if (path.includes("/csrf")) return Response.json({ csrfToken: "test" });
+  if (path.endsWith("/accept")) { writes.push({ path, body }); return Response.json({}, { status: acceptStatus }); }
   if (init.method && init.method !== "GET") { writes.push({ path, body }); return Response.json(path.includes("edit-proposal") ? { proposal: { ...proposal("Merchant 11"), recommendedReason: body.recommendedReason } } : { ok: true, goals: [] }); }
   if (path.startsWith("/api/deals")) return Response.json({ data: deals, total: 2 });
   if (path.startsWith("/api/contacts")) return Response.json({ data: [], total: 0 });
@@ -77,5 +80,13 @@ await open(); await type(document.getElementById("competitorName")!, "Other proc
 assert.equal(asked, 1); assert.equal((document.getElementById("competitorName") as HTMLInputElement).value, "Other processor", "the text stays when the person says no");
 answer = true; await cancel(); assert.equal(document.getElementById("competitorName"), null);
 await leave();
-console.log("PASS proposals save to their own deal, cleared goals clear, and typed text is kept until the person agrees");
+leave = await mount(() => React.createElement(ProposalNextStep, { token: "test-token", accepted: false }));
+await click(get("button-accept-proposal")); assert.match(get("text-accept-error").textContent!, /was not saved/, "a refused acceptance says so");
+assert.equal(get("text-proposal-accepted"), null, "and is never shown as accepted");
+acceptStatus = 200; await click(get("button-accept-proposal"));
+assert.match(get("text-proposal-accepted").textContent!, /Proposal accepted/); assert.equal(get("button-accept-proposal"), null, "an accepted proposal cannot be accepted again");
+assert.equal(writes.length, 2, "one request for each click");
+await leave(); writes.length = 0;
+
+console.log("PASS customers can accept a proposal; proposals save to their own deal, cleared goals clear, and typed text is kept until the person agrees");
 process.exit(0);

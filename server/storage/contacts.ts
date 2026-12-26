@@ -817,7 +817,7 @@ import { createValidationIntent, hashEmailToken, normalizeEmailToken } from "../
     const modelVer = opts.readinessModelVersion;
     const threshold = opts.readinessThreshold;
     const verticalSql = opts.verticals && opts.verticals.length > 0
-      ? sql`AND vertical = ANY(${opts.verticals}::text[])`
+      ? sql`AND vertical = ANY(${sql.param(opts.verticals)}::text[])`
       : sql``;
 
     const raw = await db.execute(sql`

@@ -1,6 +1,6 @@
 name: Pull request checks
 
-# Three jobs side by side, meant to finish in about five minutes. ci.yml runs every suite on main.
+# Three jobs side by side, meant to finish in about five minutes. ci.yml runs every suite when started by hand.
 on:
   pull_request:
 
