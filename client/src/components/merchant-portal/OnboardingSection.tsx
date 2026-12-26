@@ -1,7 +1,6 @@
 import { CheckCircle2, Circle } from "lucide-react";
 import type { OnboardingStep } from "@shared/schema";
 import { plural } from "@shared/crm-format";
-import { showSetupChecklist } from "@shared/merchant-progress";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { MerchantProgress } from "@/components/crm/MerchantProgress";
@@ -80,7 +79,7 @@ export function OnboardingSection({ dealId, accountStatus, onNavigate }: { dealI
   if (isAccountStopped(accountStatus)) {
     return <p className="rounded-lg border bg-card p-4 text-sm" data-testid="onboarding-stopped">Your account is {accountStatus?.trim().toLowerCase() === "suspended" ? "suspended" : "closed"}, so there is nothing to set up. Contact support if you have questions.</p>;
   }
-  if (progress && !showSetupChecklist(progress)) {
+  if (progress?.outcome === "live") {
     return <p className="rounded-lg border bg-card p-4 text-sm" data-testid="onboarding-finished">Your account is live. There is nothing left to set up.</p>;
   }
   return (

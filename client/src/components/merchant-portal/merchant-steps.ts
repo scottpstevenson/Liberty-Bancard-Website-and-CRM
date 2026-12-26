@@ -1,4 +1,4 @@
-import type { MerchantProgress } from "@shared/merchant-progress";
+import { accountPhase, type MerchantProgress } from "@shared/merchant-progress";
 import type { OnboardingStep } from "@shared/schema";
 
 export type MerchantRequest = { title: string; action: string; upload: boolean };
@@ -20,9 +20,8 @@ export function merchantRequest(stepName: string | null | undefined): MerchantRe
 
 export const isStepDone = (step: Pick<OnboardingStep, "status">) => step.status === "completed";
 
-/** The account stopped after it was opened. It is never shown as live, and nothing is asked for. */
-export const isAccountStopped = (accountStatus: string | null | undefined) =>
-  ["suspended", "closed", "terminated"].includes(accountStatus?.trim().toLowerCase() ?? "");
-/** Declined, withdrawn or closed: the setup list would ask for papers nobody will read. */
+/** The account was open and has stopped. It is never shown as live, and nothing is asked for. */
+export const isAccountStopped = (accountStatus: string | null | undefined) => ["suspended", "ended"].includes(accountPhase(accountStatus));
+/** Declined, withdrawn or stopped: the setup list would ask for papers nobody will read. */
 export const isSetupOver = (progress: MerchantProgress | null | undefined) =>
   !!progress && !["live", "in_progress", "unknown"].includes(progress.outcome);
