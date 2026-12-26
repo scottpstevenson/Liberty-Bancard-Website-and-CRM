@@ -422,6 +422,10 @@ export async function runDrizzleMigrations(): Promise<void> {
   const migrationClient = new PgClient({
     connectionString: process.env.DATABASE_URL,
   });
+  // A migration that skips a step says so with RAISE WARNING (code 01000), which would otherwise never be printed.
+  migrationClient.on("notice", (notice: { code?: string; message?: string }) => {
+    if (notice.code === "01000") console.warn("[DB Migrate] WARNING", notice.message);
+  });
   await migrationClient.connect();
   try {
     await migrationClient.query("SET statement_timeout = 0");

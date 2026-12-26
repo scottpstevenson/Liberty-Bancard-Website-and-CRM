@@ -40,6 +40,26 @@ try {
     assert.equal(await stageOf(id), to, `${pipeline} deal in ${from} after approval`);
   }
 
+  // Liberty approved these details. A change to who the merchant is needs a new decision; a contact detail does not.
+  const statusOf = async (id: number) => (await sql(`SELECT status, approved_at IS NOT NULL AS dated FROM merchant_applications WHERE id=$1`, [id]))[0];
+  const boardedDeal = await deal("onboarding", "Approved"), [changed, boarded] = [await application(await deal("onboarding", "Approved")), await application(boardedDeal)];
+  for (const id of [changed, boarded]) await update(id, { status: "approved" });
+  await update(changed, { legalBusinessName: "Approval Test LLC", ownerEmail: "new@example.test" });
+  assert.deepEqual(await statusOf(changed), { status: "approved", dated: true });
+  await update(changed, { legalBusinessName: "Another Business LLC" });
+  assert.deepEqual(await statusOf(changed), { status: "under_review", dated: false });
+  await sql(`UPDATE deals SET boarding_status='approved' WHERE id=$1`, [boardedDeal]);
+  await update(boarded, { ownerFirstName: "Corrected" });
+  assert.equal((await statusOf(boarded)).status, "approved", "the processor has approved this one, so nothing is sent again");
+  const moved = await application(await deal("onboarding", "Approved"));
+  await update(moved, { status: "approved" });
+  await sql(`UPDATE deals SET boarding_status='approved' WHERE id=(SELECT deal_id FROM merchant_applications WHERE id=$1)`, [moved]);
+  await update(moved, { status: "approved", dealId: await deal("onboarding", "Approved"), legalBusinessName: "Moved Business LLC" });
+  assert.deepEqual(await statusOf(moved), { status: "under_review", dated: false }, "another deal needs its own decision");
+  await sql(`UPDATE deals SET boarding_status='submitted' WHERE id=$1`, [boardedDeal]);
+  await update(boarded, { ownerFirstName: "Somebody" });
+  assert.equal((await statusOf(boarded)).status, "under_review", "if the processor declines, it cannot be sent again without a new decision");
+
   // Only a real send marks a proposal sent. Later deals keep their stage.
   const { markProposalSent } = await import("../server/services/deal-stage-service");
   for (const [pipeline, from, to] of [["sales", "Statement Received", "Proposal Sent"], ["sales", "Review In Progress", "Proposal Sent"], ["sales", "Closed Won", "Closed Won"], ["onboarding", "Underwriting", "Underwriting"]] as const) {
