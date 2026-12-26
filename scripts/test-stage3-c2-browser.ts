@@ -326,7 +326,7 @@ try{
       assert.equal((await h.pool.query("SELECT count(*)::int n FROM ma_events WHERE entity_type='company' AND entity_id=$1",[companyId])).rows[0].n,beforeMaCancel);
       receipts.push({role,control:"Company counterparty authorized exact selection beyond first page / Escape Cancel",contactId:contacts[0].id,outcome:"zero immutable-event writes"});
     }
-    await browser.navigate("/dashboard/pipeline");await browser.waitFor(/Sales pipeline/);await wait();
+    await browser.navigate("/dashboard/pipeline");await waitForDom("!!document.querySelector('[data-testid=button-new-deal]')");await wait();
     const beforePickerCancel=(await h.pool.query("SELECT count(*)::int n FROM deals")).rows[0].n;
     await browser.click('[data-testid="button-new-deal"]');await browser.waitFor(/Create a deal/);
     await wait();
@@ -506,7 +506,7 @@ try{
       [`/dashboard/pipeline?id=${dealId}`,"Pipeline"],
       ["/dashboard/comms-hub?channel=email","Inbox"],["/dashboard/tasks-appointments","Tasks"],
     ] as const){
-      const started=performance.now();await browser.navigate(page);await browser.waitFor(new RegExp(title,"i"));await wait();
+      const started=performance.now();await browser.navigate(page);await browser.waitFor(title==="Today"?/Good (morning|afternoon|evening)/:new RegExp(title,"i"));await wait();
       const measured=await browser.evaluate(`(()=>{const h=document.querySelector('main h1')||document.querySelector('h1');return {
         h1s:document.querySelectorAll('h1').length,title:h?.textContent,font:h?getComputedStyle(h).fontFamily:null,
         gutter:(()=>{const p=document.querySelector('main .crm-page');return p?{
@@ -913,7 +913,7 @@ try{
   await browser.navigate("/login");await browser.waitFor(/Sign In/);
   await browser.set('[data-testid="input-email"]',h.email("admin"));
   await browser.set('[data-testid="input-password"]',h.password);
-  await browser.click('[data-testid="button-login"]');await browser.waitFor(/Dashboard|Today/);
+  await browser.click('[data-testid="button-login"]');await browser.waitFor(/Good (morning|afternoon|evening)|Dashboard/);
   await browser.evaluate("localStorage.setItem('liberty_setup_notice_hidden','true');localStorage.setItem('libertycrm_tour_completed','true');localStorage.setItem('prefer_desktop','true')");
   for(const page of ["/dashboard","/dashboard/contacts",`/dashboard/contacts/${contactId}?section=notes`,
     "/dashboard/pipeline","/dashboard/comms-hub?channel=email","/dashboard/tasks-appointments"]){
