@@ -923,6 +923,7 @@ Return JSON with:
         urgencyCtas: proposal.urgencyCtas,
         complianceDisclaimer: proposal.complianceDisclaimer,
         accepted: deal.proposalStatus === "accepted",
+        acceptedPlan: (deal.savingsProposal as { acceptedPlan?: string }).acceptedPlan ?? null,
         feeBreakdown: proposal.feeBreakdown ? {
           currentInterchange: proposal.feeBreakdown.currentInterchange,
           currentMarkup: proposal.feeBreakdown.currentMarkup,
@@ -942,6 +943,9 @@ Return JSON with:
       const token = String(req.params.token || "");
       if (!token || token.length < 10) return res.status(400).json({ message: "Invalid token" });
       const tokenFingerprint = fingerprintProposalToken(token);
+      // The plan the customer was looking at. A page opened before this was added sends none, and still counts.
+      const choice = z.object({ plan: z.string().min(1).max(100).optional() }).safeParse(req.body ?? {});
+      if (!choice.success) return res.status(400).json({ message: "Choose one of the plans on the proposal." });
 
       const { db } = await import("../db");
       const { deals } = await import("@shared/schema");
@@ -957,10 +961,14 @@ Return JSON with:
           return { found: false as const };
         }
         if (deal.proposalStatus === "accepted") return { found: true as const, repeated: true as const };
+        const saved = deal.savingsProposal as ProposalData;
+        const plan = choice.data.plan === undefined ? null : saved.plans?.find((offered) => offered.shortName === choice.data.plan);
+        if (plan === undefined) return { found: true as const, unknownPlan: true as const };
 
         // Advance deal stage from "Proposal Sent" → "Negotiation / Follow-Up" on acceptance
         const nextStage = deal.stage === "Proposal Sent" ? "Negotiation / Follow-Up" : deal.stage;
-        await tx.update(deals).set({ proposalStatus: "accepted", updatedAt: new Date() }).where(eq(deals.id, deal.id));
+        await tx.update(deals).set({ proposalStatus: "accepted", updatedAt: new Date(),
+          ...(plan ? { savingsProposal: { ...saved, acceptedPlan: plan.shortName } } : {}) }).where(eq(deals.id, deal.id));
         const transition = nextStage === deal.stage ? null
           : await advanceDealStageInTx(tx, deal.id, nextStage, "public_proposal_accepted", {
               reason: "Public proposal acceptance",
@@ -972,13 +980,13 @@ Return JSON with:
           entityType: "deal",
           entityId: deal.id,
           actorType: "system",
-          details: { tokenFingerprint, contactId: deal.contactId, acceptedAt: new Date().toISOString(), previousStage: deal.stage, nextStage },
+          details: { tokenFingerprint, contactId: deal.contactId, acceptedAt: new Date().toISOString(), previousStage: deal.stage, nextStage, plan: plan?.shortName ?? null },
         }, tx);
         const merchantName = (deal.savingsProposal as ProposalData).merchantName || "A customer";
         await storage.createNotification({
           channel: "app",
           title: "Proposal accepted",
-          message: `${merchantName} accepted their proposal and expects a call about the next step.`,
+          message: `${merchantName} accepted their proposal${plan ? ` with the ${plan.name} plan` : ""} and expects a call about the next step.`,
           type: "success",
           metadata: { dealId: deal.id, eventType: "proposal_accepted" },
         }, tx);
@@ -986,6 +994,7 @@ Return JSON with:
       });
 
       if (!outcome.found) return res.status(404).json({ message: "Proposal not found" });
+      if ("unknownPlan" in outcome) return res.status(400).json({ message: "Choose one of the plans on the proposal." });
       if (outcome.repeated) {
         return res.json({ message: "Proposal already accepted. A representative will be in touch shortly." });
       }

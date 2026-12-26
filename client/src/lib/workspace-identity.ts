@@ -41,7 +41,6 @@ export const PAGE_RULES: Readonly<Record<string, PageRule>> = {
   "/dashboard/intake": { page: "Submissions", tabParam: "tab", tabs: intakeViewLabels },
   "/dashboard": { page: "Home" },
   "/dashboard/my-day": { page: "My day" },
-  "/dashboard/nba": { page: "Next best action" },
   "/dashboard/contacts": { page: "Contacts" },
   "/dashboard/contacts-leads": { tabParam: "tab", tabs: { people: "Contacts", leads: "Leads", companies:"Companies", directory:"Directory" } },
   "/dashboard/pipeline": { page: "Sales pipeline" },

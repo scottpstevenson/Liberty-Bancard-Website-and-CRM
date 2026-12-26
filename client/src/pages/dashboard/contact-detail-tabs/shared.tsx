@@ -1,3 +1,4 @@
+import { callOutcomeLabel } from "@shared/call-outcomes";
 import type { ReactNode } from "react";
 import { formatBusinessDate } from "@shared/crm-format";
 import { Button } from "@/components/ui/button";
@@ -118,7 +119,12 @@ export interface ContactDetailData {
     nextFollowUp?: string | null;
     /** Every open deal with a follow-up date, soonest first. */
     followUps?: FollowUp[];
+    /** Open sales deals, newest change first. Onboarding is counted on its own, as it is on the Pipeline. */
+    openDeals?: Array<Pick<Deal, "id" | "name" | "stage" | "totalVolume">>;
+    onboarding?: number;
   };
+  /** Open support tickets, for the tab. */
+  headerTicketCount?: number;
   /** The header's next task, read on every section: known (a task or none) or unavailable. Not a task list. */
   headerTaskFacts?: { state: "known"; task: { id: number; title: string } | null } | { state: "unavailable" };
 }
@@ -211,7 +217,7 @@ export function getDetailText(event: ActivityEvent): string | null {
     case "inbound_message_processed": return details.messagePreview ? String(details.messagePreview) : null;
     case "workflow_auto_triggered": return details.workflowName ? String(details.workflowName) : null;
     case "note_added": return details.content ? String(details.content) : null;
-    case "call_logged": return [words(details.outcome), details.notes].filter(Boolean).join(". ") || null;
+    case "call_logged": return [callOutcomeLabel(details.outcome), details.notes].filter(Boolean).join(". ") || null;
     case "lifecycle_transition": return details.toState ? (details.fromState ? `${words(details.fromState)} to ${words(details.toState)}` : `Now ${words(details.toState)}`) : null;
   }
   return details.subject || details.name || (details.stageName && `Stage: ${details.stageName}`) || words(details.category) || null;

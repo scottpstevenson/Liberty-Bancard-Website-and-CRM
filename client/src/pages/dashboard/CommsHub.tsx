@@ -1,3 +1,4 @@
+import { oneLinePerPerson } from "@/lib/mail-format";
 import { Link as DashboardLink } from "wouter";
 import {StoredInboxScope} from '@/components/communications/StoredInboxScope';
 /**
@@ -142,6 +143,7 @@ function inboxRow(item: InboxItem): MailRow {
   const openable = inboxRowOpenState(item).openable;
   return {
     id: item.id, sender: item.contactName || sender.name, org: item.companyName, at: item.receivedAt, unread: item.isRead === false, automated: sender.automated,
+    person: item.contactId ? `contact:${item.contactId}` : null,
     subject: item.channel === "email" ? mailSubject(item.subject) : item.channel === "voicemail" && item.durationSeconds ? `Voicemail, ${formatDuration(item.durationSeconds)}` : channel.label,
     preview: item.channel === "email" ? mailPreview(item.subject ?? "", said, sender.automated) : said || (item.channel === "voicemail" ? "No transcript was saved" : ""),
     tag: isUnlinked(item) ? <MailTag>No CRM contact</MailTag> : intent ? <MailTag tone={intent.tone}>{intent.label}</MailTag> : null,
@@ -641,6 +643,7 @@ function ContactInbox() {
     );
   });
 
+  const people = oneLinePerPerson(items.map(inboxRow));
   const unreadCount = allItems.filter(i => i.isRead === false).length;
   const selectedSource = useQuery({
     queryKey: ["/api/inbox/items", workspace.thread],
@@ -743,12 +746,12 @@ function ContactInbox() {
                 {inboxDegraded && <Button variant="outline" className="mt-3 ml-2 min-h-11" onClick={() => void refetch()} data-testid="button-inbox-retry">Try again</Button>}
               </div>
             ) : (
-              <MailList label="Messages" rows={items.map(inboxRow)} selected={workspace.thread} onOpen={id => go({ thread: id })} />
+              <MailList label="Messages" rows={people} selected={workspace.thread} onOpen={id => go({ thread: id })} />
             )}
           {!isLoading && items.length > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-x-2 px-4 py-1.5 border-t border-border shrink-0">
               <p className="text-xs text-muted-foreground">
-                {search ? `${plural(items.length, "match", "matches")}${wholeInbox ? "" : " in loaded messages"}` : `${items.length} of ${plural(lastPage?.knownFilteredCount ?? items.length, "message")}`}
+                {people.length < items.length && `${plural(people.length, "conversation")}, `}{search ? `${plural(items.length, "match", "matches")}${wholeInbox ? "" : " in loaded messages"}` : `${items.length} of ${plural(lastPage?.knownFilteredCount ?? items.length, "message")}`}
                 {unreadCount > 0 && <span data-testid="badge-unread-count">, {unreadCount} unread on page</span>}
               </p>
               {search && !wholeInbox && <button type="button" className="min-h-11 text-xs font-medium text-primary hover:underline md:min-h-8" onClick={() => setSearchAll(search.trim())} data-testid="button-search-all">Search all messages</button>}

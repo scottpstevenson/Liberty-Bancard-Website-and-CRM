@@ -137,13 +137,20 @@ export function MobileDock({role}:{role:string}){
   const selected=activeDestination(role,path,search).area;
   const {setOpenMobile,openMobile}=useSidebar();
   const areas=libertyNavigation(role),rail=mode==="rail";
-  const shown=rail?areas:areas.filter(area=>["Home","Work","Inbox","Records"].includes(area.name));
-  const moreSelected=!!selected&&!shown.some(area=>area.name===selected);
+  const home=(name:string)=>areas.find(area=>area.name===name)?.items[0].href;
+  // On a phone the four places a rep opens all day; contacts are one tap away in search, everything else is under More.
+  const shown=(rail?areas.map(area=>({name:area.name,label:area.name,href:area.items[0].href,current:selected===area.name})):[
+    {name:"Home",label:"Home",href:home("Home"),current:selected==="Home"},
+    {name:"Sales",label:"Pipeline",href:"/dashboard/pipeline",current:/^\/dashboard\/(pipeline|deals)(\/|$)/.test(path)},
+    {name:"Work",label:"Tasks",href:home("Work"),current:path==="/dashboard/tasks-appointments"},
+    {name:"Inbox",label:"Inbox",href:home("Inbox"),current:selected==="Inbox"},
+  ]).filter((item):item is {name:string;label:string;href:string;current:boolean}=>!!item.href);
+  const moreSelected=!!selected&&!shown.some(item=>item.current);
   return <nav className={rail?"liberty-rail-nav":"liberty-dock"} aria-label="Quick navigation">
-    {shown.map(area=>{
-      const Icon=icons[area.name];
-      return <Link key={area.name} href={area.items[0].href} aria-current={selected===area.name?"page":undefined}>
-        <Icon size={20} aria-hidden="true"/>{area.name}
+    {shown.map(item=>{
+      const Icon=icons[item.name];
+      return <Link key={item.name} href={item.href} aria-current={item.current?"page":undefined}>
+        <Icon size={20} aria-hidden="true"/>{item.label}
       </Link>;
     })}
     <button type="button" onClick={()=>setOpenMobile(!openMobile)} aria-label="More workspaces" aria-current={moreSelected?"page":undefined} aria-expanded={openMobile}><LayoutGrid size={20} aria-hidden="true"/>More</button>

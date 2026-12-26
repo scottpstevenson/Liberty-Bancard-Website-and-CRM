@@ -12,7 +12,7 @@ import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { MapPin, MessageSquare, CreditCard, Building2, Search, Users, TrendingUp, Ticket, ClipboardList, Target, Loader2, SlidersHorizontal, X, Inbox, ArrowLeft } from "lucide-react"
+import { MapPin, MessageSquare, CreditCard, Building2, Search, Users, TrendingUp, Ticket, ClipboardList, Target, Loader2, SlidersHorizontal, X, Inbox, ArrowLeft, UserPlus } from "lucide-react"
 
 interface SearchResult {
   type: string;
@@ -62,6 +62,7 @@ export default function UniversalSearch() {
   /** Types with more matches than shown, and the one type opened with "See all". */
   const [moreTypes, setMoreTypes] = useState<string[]>([]);
   const [onlyType, setOnlyType] = useState<string | null>(null);
+  const [close, setClose] = useState(false);
   const [coverageNote, setCoverageNote] = useState<string | null>(null);
   const [isOpen, setIsOpen] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -146,6 +147,7 @@ export default function UniversalSearch() {
         const data = await response.json();
         if (controller.signal.aborted) return;
         setSearchFailed(null);
+        setClose(data.close === true);
         setMoreTypes(Array.isArray(data.more) ? data.more : []);
         setCoverageNote(typeof data.coverage?.note === "string" ? data.coverage.note : null);
         if (controller.signal.aborted) return;
@@ -206,7 +208,7 @@ export default function UniversalSearch() {
     }
   }
 
-  function handleResultClick(href: string) {
+  function handleResultClick(href: string, state: Record<string, unknown> = {}) {
     // #239 — persist the search query as a recent search
     saveRecentSearch(query);
     setIsOpen(false);
@@ -214,7 +216,7 @@ export default function UniversalSearch() {
     setQuery("");
     setSelectedIndex(-1);
     setOnlyType(null);
-    setLocation(href, href.startsWith("/dashboard/companies/") ? {state:companyOrigin()} : {});
+    setLocation(href, href.startsWith("/dashboard/companies/") ? {state:companyOrigin()} : {state});
   }
 
   async function handleAdvancedSearch() {
@@ -521,9 +523,15 @@ export default function UniversalSearch() {
             >
               {searchFailed ?? "Nothing matches that search."}
               {!searchFailed && coverageNote && <span className="block mt-1 text-xs" data-testid="text-search-coverage">{coverageNote}</span>}
+              {!searchFailed && !isLoading && ["admin", "manager", "agent"].includes(user?.role ?? "") && (
+                <Button variant="outline" className="mt-3 min-h-11 max-w-full md:min-h-9" onClick={() => { const typed = query.trim(); handleResultClick("/dashboard/contacts-leads?tab=people&create=contact", { newContact: typed }); }} data-testid="button-search-add-contact">
+                  <UserPlus className="h-4 w-4 shrink-0" aria-hidden="true" /><span className="truncate">Add “{query.trim()}” as a contact</span>
+                </Button>
+              )}
             </div>
           ) : (
             <div className="py-1">
+              {close && <p className="px-3 py-2 text-sm" data-testid="text-search-close">Nothing matches exactly. These are close spellings.</p>}
               {(() => {
                 let globalIndex = 0;
                 return Object.entries(grouped).map(([type, items]) => (

@@ -228,7 +228,7 @@ try {
       await b!.click(tid(id));
     };
     const loc = () => b!.evaluate("location.pathname+location.search") as Promise<string>;
-    const backLabel = () => b!.evaluate(`document.querySelector('${tid("button-back")}')?.textContent?.trim()||''`) as Promise<string>;
+    const backLabel = () => b!.evaluate(`document.querySelector('${tid("button-back")}')?.getAttribute('aria-label')||''`) as Promise<string>;
     const contactReady = async (label: string) => {
       try { await until(`!!document.querySelector('${tid("contact-detail-page")}') && !!document.querySelector('${tid("button-back")}')`, label); }
       catch (e) {

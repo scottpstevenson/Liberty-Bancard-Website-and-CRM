@@ -6,7 +6,7 @@ type Area = [string, string, Destination[]];
 // Keep entry-point permissions narrower than or equal to the route wrapper.
 // Object and command authorization remains on the server.
 const areas: Area[] = [
-  ["Today","Home", [["Overview","","staff"],["My day","my-day","agent"],["Next best action","nba"],["AI Advisor","chat","all"],["Notifications","notifications","all"]]],
+  ["Today","Home", [["Overview","","staff"],["My day","my-day","agent"],["AI Advisor","chat","all"],["Notifications","notifications","all"]]],
   ["Today","Work", [["Tasks","tasks-appointments?tab=tasks&taskState=open&taskOwner=mine","all"],["Shared with me","shared","all"],["Submissions","intake"],["Appointments","tasks-appointments?tab=calendar","all"]]],
   ["Today","Inbox", [["Conversations","comms-hub","all"],["Unread SMS","comms-hub?channel=sms&filter=unread"],["Email","comms-hub?channel=email","all"],["Sales inbox","comms-hub?view=sales","admin"],["Sent emails","comms-hub?view=sent"]]],
   ["Relationships","Records", [["Contacts","contacts-leads?tab=people","all"],["Companies","contacts-leads?tab=companies","all"],["Directory","contacts-leads?tab=directory","admin"],["Merchant opportunities","merchant-opportunities","admin"]]],

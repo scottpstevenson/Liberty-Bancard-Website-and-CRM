@@ -4,7 +4,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
+import { MessageEditor } from "@/components/crm/MessageEditor";
+import { TEMPLATE_FIELDS } from "@/lib/message-html";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Loader2 } from "lucide-react";
@@ -278,8 +279,8 @@ export function MessageTemplateEditor({
                   </div>
                 )}
                 <div className="space-y-1">
-                  <Label htmlFor="tpl-body">{t.channel === "email" ? "Body (HTML)" : "Message"}</Label>
-                  <Textarea id="tpl-body" rows={14} value={body} onChange={(e) => touch(setBody)(e.target.value)} className="font-mono text-xs" data-testid="input-template-body" />
+                  <Label htmlFor="tpl-body">Message</Label>
+                  <MessageEditor key={t.id} id="tpl-body" label="Message" format={t.channel === "email" ? "email" : "text"} fields={TEMPLATE_FIELDS} rows={14} value={body} onChange={touch(setBody)} testId="input-template-body" />
                 </div>
               </div>
               <div className="space-y-2" data-testid="template-preview">

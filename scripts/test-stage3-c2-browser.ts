@@ -104,9 +104,10 @@ try{
    await h.pool.query("INSERT INTO deals(contact_id,pipeline,stage,owner,record_class) VALUES($1,'onboarding','New',$2,'production')",[contactId,h.email("agent")]);
   await h.pool.query(`INSERT INTO tasks(title,contact_id,assigned_to,canonical_assignee,status,authority_state,due_date)
     VALUES('C2 due work',$1,$2,$2,'pending','open',NOW())`,[contactId,h.email("agent")]);
+  // The Inbox has one row per person, so the messages come from many people. The first person wrote twice.
   for(let n=0;n<23;n++)await h.pool.query(`INSERT INTO audit_logs(action,entity_type,entity_id,details,created_at)
     VALUES('inbound_email_received','contact',$1,$2::jsonb,NOW()-($3||' seconds')::interval)`,
-    [n===1?missingNameContactId:contactId,JSON.stringify({body:n===0?"https://example.test/"+("_".repeat(1500)):`C2 incoming ${n}`,channel:"email"}),String(n)]);
+    [n===1?missingNameContactId:n===0||n===22?contactId:contacts[n].id,JSON.stringify({body:n===0?"https://example.test/"+("_".repeat(1500)):`C2 incoming ${n}`,channel:"email"}),String(n)]);
   for(const role of ["admin","manager","agent"]){
     browser=await openC2Browser({realInput:true});
     await browser.navigate("/login");await browser.waitFor(/Sign In/);
@@ -125,7 +126,7 @@ try{
         assert.ok(destination.startsWith("/mobile"),`${requested}: ${destination}`);
       if(role!=="agent" && ["/dashboard/my-leads","/dashboard/my-day"].includes(requested))
         assert.ok(!destination.startsWith(requested),`Expected agent-only redirect: ${requested}`);
-      if(role==="agent" && ["/dashboard/stage-rules","/dashboard/nba"].includes(requested))
+      if(requested==="/dashboard/nba" || role==="agent" && requested==="/dashboard/stage-rules")
         assert.ok(!destination.startsWith(requested),`Expected privileged redirect: ${requested}`);
       receipts.push({role,routeId:entrance.id,requested,destination,
         outcome:"actual direct entrance/wrapper observation; child/action coverage remains separate"});
@@ -153,7 +154,7 @@ try{
     receipts.push({role,control:"Contact Back/Forward; Work click preserves context/hash and pushes; exact legacy Inbox channels",outcome:"passed"});
     await browser.navigate("/dashboard/contacts");await browser.waitFor(/Add contact/);
     assert.equal(await browser.evaluate("location.pathname"),"/dashboard/contacts");await wait();
-    await browser.click('[data-testid="button-add-contact"]');await browser.waitFor(/Fields marked \* are required/);await wait();
+    await browser.click('[data-testid="button-add-contact"]');await browser.waitFor(/Enter a name, and a phone number or an email/);await wait();
     await waitForDom("!!document.querySelector('[data-testid=\"input-create-contact-first-name\"]')");
     const newContactFirst=`C2 header creation ${role} ${randomUUID()}`;
     await browser.set('[data-testid="input-create-contact-first-name"]',newContactFirst);
@@ -165,14 +166,14 @@ try{
       await waitForDom("!document.querySelector('[role=dialog]')");
     } finally { browser.acceptDialogs(false); }
     assert.equal((await h.pool.query("SELECT count(*)::int n FROM contacts WHERE first_name=$1",[newContactFirst])).rows[0].n,0);
-    await browser.click('[data-testid="button-add-contact"]');await browser.waitFor(/Fields marked \* are required/);await wait();
+    await browser.click('[data-testid="button-add-contact"]');await browser.waitFor(/Enter a name, and a phone number or an email/);await wait();
     await waitForDom("!!document.querySelector('[data-testid=\"input-create-contact-first-name\"]')");
     await browser.set('[data-testid="input-create-contact-first-name"]',newContactFirst);
     await browser.set('[data-testid="input-create-contact-last-name"]',"Synthetic");
     await browser.click('[role="dialog"] button[type="submit"]');await wait();await wait();
     assert.equal((await h.pool.query("SELECT count(*)::int n FROM contacts WHERE first_name=$1",[newContactFirst])).rows[0].n,0,
       "Retained required-field validation prevents creation");
-    assert.match(await browser.text(),/Enter email\./);
+    assert.match(await browser.text(),/Enter a phone number or an email\./);
     await browser.set('[data-testid="input-create-contact-email"]',`${h.prefix}header-${randomUUID()}@example.test`);
     await browser.set('[data-testid="input-create-contact-phone"]',`+1202555${String(Date.now()%10000).padStart(4,"0")}`);
     await browser.set('[data-testid="input-create-contact-company"]',"C2 synthetic header company");
@@ -196,7 +197,7 @@ try{
       [`/dashboard/chat?contactId=${contactId}`,"chat-capability-reason"],
       ["/dashboard/bin-lookup","bin-capability-reason"],
       [`/dashboard/call-outcome?contactId=${contactId}&dealId=${dealId}`,"call-outcome-pause-reason"],
-      ...(role==="agent"?[]:[["/dashboard/stage-rules","stage-activation-reason"],["/dashboard/nba","nba-pause-reason"]]),
+      ...(role==="agent"?[]:[["/dashboard/stage-rules","stage-activation-reason"]]),
     ]){
       await browser.navigate(page);
       await waitForDom(`!!document.querySelector('[data-testid="${reason}"]')`);
@@ -217,9 +218,9 @@ try{
     assert.equal(browser.requests.filter(r=>r.method==="POST" && r.url.endsWith("/api/ai/chat")).length,0);
     receipts.push({role,control:"Authorized Chat search beyond first 500 + paused Enter/button zero dispatch",outcome:"passed",recordId:contactId});
     await browser.navigate(`/dashboard/call-outcome?contactId=${contactId}&dealId=${dealId}`);await wait();await wait();
-    await browser.click('[data-testid="select-outcome"]');
-    await wait();
-    await browser.click('[data-testid="select-outcome-connected---needs-proposal"]');
+    await browser.click('[data-testid="call-result-connected"]');
+    await browser.click('[data-testid="call-result-connected-needs-proposal"]');
+    await browser.click('[data-testid="call-more-details"] > summary');await wait();
     assert.equal(await browser.evaluate("document.querySelector('[data-testid=\"button-generate-followups\"]').disabled"),true);
     const logCount=(await h.pool.query("SELECT count(*)::int n FROM call_logs WHERE contact_id=$1",[contactId])).rows[0].n;
     const revisionBefore=(await h.pool.query("SELECT value FROM system_settings WHERE key='crm_fact_cache_revision'")).rows[0]?.value;
@@ -328,13 +329,14 @@ try{
     }
     await browser.navigate("/dashboard/pipeline");await browser.waitFor(/Sales pipeline/);await wait();
     const beforePickerCancel=(await h.pool.query("SELECT count(*)::int n FROM deals")).rows[0].n;
-    await browser.click('[data-testid="button-new-deal"]');await browser.waitFor(/Create a deal/);
+    await browser.click('[data-testid="button-new-deal"]');await browser.waitFor(/The deal starts in New Lead/);
     await wait();
     await browser.set('[data-testid="new-deal-contact-search"]',"C2 Person 1 Synthetic");
     await waitForDom(`Boolean(document.querySelector('[data-testid="new-deal-contact-option-${contacts[0].id}"]'))`);
     await browser.click(`[data-testid="new-deal-contact-option-${contacts[0].id}"]`);
     await browser.waitFor(/C2 Person 1 Synthetic/);
-    await browser.click('[data-testid="button-cancel-create"]');await wait();
+    browser.acceptDialogs(true);
+    try { await browser.click('[data-testid="button-cancel-create"]');await wait(); } finally { browser.acceptDialogs(false); }
     assert.equal((await h.pool.query("SELECT count(*)::int n FROM deals")).rows[0].n,beforePickerCancel);
     receipts.push({role,control:"New Deal authorized contact search/select beyond page one; Cancel",contactId:contacts[0].id,
       outcome:"selected exact reader identity; cancelled with zero writes"});
@@ -389,6 +391,12 @@ try{
     assert.equal(await browser.evaluate("document.activeElement!==document.body && document.activeElement?.isConnected"),true,
       "Closing the keyboard Sheet with a detached menu trigger restores a connected focus target");
     receipts.push({role,control:"Pipeline quick edit exact protected contact / Cancel zero writes / actual unavailable read hides editable placeholders",recordId:contactId,outcome:"passed"});
+    // The Board shows tick boxes only after More, Select deals.
+    const chooseDeals=async()=>{
+      await browser.click('[data-testid="button-pipeline-more"]');await wait();
+      await browser.click('[data-testid="button-select-deals"]');
+      await waitForDom(`!!document.querySelector('[data-testid="checkbox-deal-${keyboardDealId}"]')`);
+    };
     const keyboardStage=async(stage:string,expectedStage=stage)=>{
       if(role==="agent"){
         await browser.evaluate(`document.querySelector('[data-testid="button-open-deal-${keyboardDealId}"]').focus()`);
@@ -421,6 +429,7 @@ try{
         await waitForDom(`!!document.querySelector('[data-testid="card-deal-${keyboardDealId}"]')`);
         return;
       }
+      await chooseDeals();
       await browser.evaluate(`document.querySelector('[data-testid="checkbox-deal-${keyboardDealId}"]').focus()`);
       await keyboardKey(" ","Space",32);await wait();
       await browser.evaluate("document.querySelector('[data-testid=\"button-bulk-actions\"]').focus()");
@@ -442,6 +451,7 @@ try{
     };
     if(role==="agent"){
       const beforeBulkDenial=browser.requests.filter(r=>r.method==="POST"&&new URL(r.url,h.base).pathname==="/api/deals/bulk-stage").length;
+      await chooseDeals();
       await browser.click(`[data-testid="checkbox-deal-${keyboardDealId}"]`);
       await browser.click('[data-testid="button-bulk-actions"]');await wait();
       assert.equal(await browser.evaluate("document.querySelector('[data-testid=\"button-bulk-move-stage\"]').getAttribute('aria-disabled')"),"true");
@@ -572,19 +582,21 @@ try{
     receipts.push({role,control:"Contact inline note actual UI save/reload",outcome:"passed",recordId:contactId});
     await browser.navigate(`/dashboard/contacts/${contactId}?area=sales-work&section=tasks`);await browser.waitFor(/C2 Person/);await wait();
     const recordTaskTitle=`C2 record task ${role} ${randomUUID()}`;
+    await browser.click('[data-testid="contact-more-actions"]');await wait();
     await browser.click('[data-testid="contact-secondary-new-task"]');await wait();
     await browser.set('[data-testid="input-task-title"]',recordTaskTitle);
     browser.acceptDialogs(true);
     try { await browser.click('[data-testid="button-cancel-task"]');await wait();await waitForDom(`!document.querySelector('[data-testid="input-task-title"]')`); } finally { browser.acceptDialogs(false); }
     assert.equal((await h.pool.query("SELECT count(*)::int n FROM tasks WHERE title=$1",[recordTaskTitle])).rows[0].n,0);
+    await browser.click('[data-testid="contact-more-actions"]');await wait();
     await browser.click('[data-testid="contact-secondary-new-task"]');await wait();
     await browser.set('[data-testid="input-task-title"]',recordTaskTitle);
     const recordLossBefore=h.responseLossCount();h.loseNextSuccessfulResponse("POST","/api/tasks","truncate");
     await browser.click('[data-testid="button-submit-task"]');
-    await waitForDom("!!document.querySelector('[data-testid=\"contact-task-save-error\"]')");
+    await waitForDom("!!document.querySelector('[data-testid=\"task-save-error\"]')");
     assert.equal(h.responseLossCount(),recordLossBefore+1,"Record create confirmation fault actually executed");
     assert.equal((await h.pool.query("SELECT count(*)::int n FROM tasks WHERE title=$1",[recordTaskTitle])).rows[0].n,1);
-    assert.ok(await browser.evaluate("!!document.querySelector('[data-testid=\"contact-task-save-error\"]')"));
+    assert.ok(await browser.evaluate("!!document.querySelector('[data-testid=\"task-save-error\"]')"));
     await browser.click('[data-testid="button-submit-task"]');await browser.waitFor(/Task created/);await wait();
     const recordTask=(await h.pool.query("SELECT * FROM tasks WHERE title=$1",[recordTaskTitle])).rows[0];
     assert.equal(recordTask.contact_id,contactId);
@@ -624,14 +636,13 @@ try{
           failedRequests:browser.requests.filter(r=>r.status && r.status>=500).slice(-5)});
       }
     }
-    for(const drawer of ["activity","history"]){
-      await browser.navigate(`/dashboard/contacts/${contactId}?area=conversations&section=notes&drawer=${drawer}#context`);
-      await browser.waitFor(new RegExp(drawer,"i"));await wait();
-      assert.ok(await browser.evaluate("!!document.querySelector('[role=dialog]')"));
-      await browser.call("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
-      await wait();assert.equal(await browser.evaluate("document.querySelector('[role=dialog]')"),null);
-      assert.equal(await browser.evaluate("new URLSearchParams(location.search).get('section')"),"notes");
-      receipts.push({role,drawer,outcome:"direct/open/Escape retains section"});
+    // Activity and History are views in the page. Links from when they were side panels open the same view, with no panel.
+    for(const view of ["activity","history"]){
+      await browser.navigate(`/dashboard/contacts/${contactId}?area=conversations&section=notes&drawer=${view}#context`);
+      await waitForDom(`!!document.querySelector('[data-testid="tab-content-${view}"]')`);await wait();
+      assert.equal(await browser.evaluate("document.querySelector('[role=dialog]')"),null);
+      assert.equal(await browser.evaluate("!!document.querySelector('[data-testid=\"tab-content-notes\"]')"),false);
+      receipts.push({role,view,outcome:"former side-panel link opens the view in the page"});
     }
     await browser.navigate("/dashboard/comms-hub?channel=email");await browser.waitFor(/Inbox/);
     await browser.waitFor(/on page/);await wait();
@@ -937,7 +948,7 @@ try{
   assert.deepEqual(visualFailures,[],"Compiled visual/performance defects remain; collected observations are not acceptance");
   await fs.writeFile("docs/certification/stage3-c2/browser-receipts.json",JSON.stringify({identity,receipts,
      responseFaultsExecuted:h.responseLossCount(),externalEffects:h.externalCalls(),
-    environment:{runtime:process.version,seedContacts:601,seedSalesDeals:5,inboxMessages:23,missingNameContacts:1,browser:"environment Chromium wrapper",network:"private loopback; providers denied",
+    environment:{runtime:process.version,seedContacts:601,seedSalesDeals:5,inboxMessages:23,inboxPeople:22,missingNameContacts:1,browser:"environment Chromium wrapper",network:"private loopback; providers denied",
       hardware:{cpu:cpus()[0]?.model,availableParallelism:availableParallelism()},performanceQualification:"Separate bounded admin list/input timings; layout timings and other workspaces are not performance acceptance"},
     status:"bounded protected UI evidence; no blanket G01–G12/native/release acceptance"},null,2)+"\n");
   console.log(`C2 protected compiled browser: PASS (${receipts.length} bounded receipts)`);

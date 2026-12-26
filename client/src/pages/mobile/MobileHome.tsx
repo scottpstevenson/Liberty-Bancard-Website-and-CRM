@@ -120,8 +120,8 @@ export default function MobileHome() {
 
   const counts = [
     { label: "Tasks due", value: tasksData ? todayTasks.length : null, loading: tasksLoading, failed: tasksError, retry: retryTasks, href: "/mobile/tasks", testId: "text-today-tasks" },
-    { label: "Open deals", value: sales?.pipeline?.totalActive, loading: salesLoading, failed: salesError, retry: retrySales, href: "/mobile/pipeline", testId: "text-active-deals" },
-    { label: "Contacts", value: contactsData?.total, loading: contactsLoading, failed: contactsError, retry: refetchContacts, href: "/mobile/contacts", testId: "text-total-contacts" },
+    { label: user?.role === "agent" ? "My open deals" : "Open deals", value: sales?.pipeline?.totalActive, loading: salesLoading, failed: salesError, retry: retrySales, href: "/mobile/pipeline", testId: "text-active-deals" },
+    { label: user?.role === "agent" ? "My contacts" : "Contacts", value: contactsData?.total, loading: contactsLoading, failed: contactsError, retry: refetchContacts, href: "/mobile/contacts", testId: "text-total-contacts" },
   ];
 
   return (
