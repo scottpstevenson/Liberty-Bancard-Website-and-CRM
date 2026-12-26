@@ -59,5 +59,5 @@ try {
   assert.ok((await h.request("admin", "POST", `/api/payouts/generate/${month}`, {})).status < 300, "creating payouts twice is safe");
   const mine = (await h.request("agent", "GET", "/api/payouts/my")).body;
   assert.deepEqual(mine.map((p: any) => [p.partnerOrgId, p.agentShare]).sort((a: any, b: any) => (a[0] ?? 0) - (b[0] ?? 0)), [[null, "260.00"], [org, "315.00"]], "one direct payout and one through a partner, 575.00 together");
-  console.log("AUDIT_FINANCE_COUNTING_PASS");
+  console.log("PASS test-audit-finance-counting");
 } finally { await h.close(); }
