@@ -1,4 +1,6 @@
 import { useState, type ReactNode } from "react";
+import { SystemStatusRows, SystemVerdictLine, useSystemStatus } from "@/components/operator/SystemStatus";
+import { processorState, type ProcessorHealthState } from "@shared/processor-state";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { Loader2, Plus } from "lucide-react";
@@ -256,16 +258,6 @@ function SendingIdentitiesAdminTab() {
 
 // ── Card processors ──
 
-type ProcessorHealthState =
-  | "disabled"
-  | "missing_contract"
-  | "missing_credentials"
-  | "configured_unverified"
-  | "sandbox_verified"
-  | "production_authorized"
-  | "expired_or_drifted"
-  | "held";
-
 interface AdapterStatus {
   id?:string;metadata?:ProcessorMetadata;
   name: string;
@@ -281,21 +273,6 @@ interface AdapterStatus {
   errorRate: number;
 }
 
-const PROCESSOR_STATE: Record<ProcessorHealthState, { status: string; next: string; tone: StatusItem["tone"] }> = {
-  disabled: { status: "Turned off", next: "Applications are not sent to it.", tone: "off" },
-  missing_contract: { status: "Agreement not recorded", next: "An administrator records what this processor allows before it can be used.", tone: "off" },
-  missing_credentials: { status: "Not connected", next: "Its sign-in details have not been added. Applications stay in the CRM.", tone: "off" },
-  configured_unverified: { status: "Set up, not tested", next: "Use Test connections to check it.", tone: "off" },
-  sandbox_verified: { status: "Working in test mode", next: "No real application is sent.", tone: "ok" },
-  production_authorized: { status: "Connected", next: "Approved for real applications.", tone: "ok" },
-  expired_or_drifted: { status: "Needs attention", next: "Its access has expired or its settings changed. Ask your processor contact to renew it.", tone: "attention" },
-  held: { status: "On hold", next: "Someone paused it. Applications wait.", tone: "attention" },
-};
-/** The server keeps connection mode apart from its check result: a processor verified on its live address is connected, not in test mode. */
-function processorState(adapter: AdapterStatus) {
-  if (adapter.connectionEnvironment === "production" && adapter.healthState === "sandbox_verified") return { status: "Connected", next: "Verified on the processor's live address.", tone: "ok" as const };
-  return PROCESSOR_STATE[adapter.healthState ?? (adapter.configured ? "configured_unverified" : "missing_credentials")] ?? PROCESSOR_STATE.configured_unverified;
-}
 const processorName = (adapter: AdapterStatus) => adapter.id === "mock" ? "Practice processor" : adapter.name;
 
 function ProcessorAdaptersTab() {
@@ -413,28 +390,12 @@ const VIEW_LABELS: Record<typeof integrationsViews[number], { label: string; tes
   zerobounce: { label: "Email checking", testId: "tab-zerobounce" },
 };
 
-/** Every outside service in one place, from the same reads the tabs use. A service that is not set up is off, not broken. */
+/** The same rows as System status, so the two pages cannot disagree. */
 function ServicesSummary() {
-  const { user } = useAuth();
-  const isAdmin = user?.role === "admin";
-  const ghl = useQuery<{ status: string }>({ queryKey: ["/api/admin/ghl-health"], retry: false, staleTime: 25_000 });
-  const processors = useQuery<{ adapters: AdapterStatus[] }>({ queryKey: ["/api/admin/processor-adapters"] });
-  const linkedin = useQuery<{ configured: boolean; enabled?: boolean }>({ queryKey: ["/api/proxycurl/status"] });
-  const zerobounce = useQuery<ZeroBounceSafety>({ queryKey: ["/api/admin/settings/zerobounce-safety"] });
-  const senders = useQuery<SendingIdentity[]>({ queryKey: ["/api/sdr/sending-identities"], enabled: isAdmin });
-  const reads = [ghl, processors, linkedin, zerobounce, ...(isAdmin ? [senders] : [])];
-  if (reads.some((read) => read.isLoading)) return <div role="status" className="rounded-lg border bg-card px-4 py-6 text-sm text-muted-foreground">Checking each service…</div>;
-  const unread = { tone: "unknown", status: "Could not be checked", text: "Refresh the page to try again." } as const;
-  const real = processors.data?.adapters.filter((adapter) => adapter.id !== "mock") ?? [];
-  const items: StatusItem[] = [
-    { id: "ghl", label: "GoHighLevel", href: isAdmin ? "/dashboard/ghl-integration?tab=settings" : undefined, linkLabel: "Open GoHighLevel settings",
-      ...(!ghl.data ? unread : ghl.data.status === "ok" ? { tone: "ok", status: "Connected" } as const : ghl.data.status === "unconfigured" ? { tone: "off", status: "Not connected" } as const : { tone: "attention", status: ghl.data.status === "expired" ? "Access has expired" : "Not answering" } as const), text: ghl.data ? "Delivers email and texts, and brings replies back." : unread.text },
-    ...(!processors.data ? [{ id: "processors", label: "Card processors", ...unread }] : real.map((adapter): StatusItem => { const state = processorState(adapter); return { id: adapter.name, label: adapter.name, tone: state.tone, status: state.status, text: state.next }; })),
-    ...(isAdmin ? [{ id: "senders", label: "Email senders", ...(!senders.data ? unread : senders.data.length ? { tone: "ok", status: plural(senders.data.length, "address", "addresses") } as const : { tone: "off", status: "None added", text: "Outreach cannot send until there is one." } as const) }] : []),
-    { id: "zerobounce", label: "Email checking", ...(!zerobounce.data ? unread : !zerobounce.data.enabled ? { tone: "off", status: "Off", text: "New addresses are not checked with ZeroBounce." } as const : zerobounce.data.circuitState !== "closed" ? { tone: "attention", status: "Stopped after repeated errors", text: "Check your ZeroBounce account." } as const : { tone: "ok", status: "On" } as const) },
-    { id: "linkedin", label: "LinkedIn lookup", ...(!linkedin.data ? unread : !linkedin.data.configured ? { tone: "off", status: "Not set up" } as const : linkedin.data.enabled === false ? { tone: "off", status: "Turned off" } as const : { tone: "ok", status: "Set up" } as const) },
-  ];
-  return <StatusSummary items={items} testId="summary-integrations" label="Connected services" />;
+  const status = useSystemStatus();
+  if (status.isLoading) return <div role="status" className="rounded-lg border bg-card px-4 py-6 text-sm text-muted-foreground">Checking each service…</div>;
+  if (!status.data) return <CrmDataState state="unavailable" message="The services could not be checked." onRetry={() => void status.refetch()} />;
+  return <SystemStatusRows rows={status.data.rows.filter((row) => row.group === "services")} title="Connected services" testId="summary-integrations" />;
 }
 
 export default function SettingsIntegrations() {
@@ -447,6 +408,7 @@ export default function SettingsIntegrations() {
   return (
     <div className="space-y-4" data-testid="page-settings-integrations">
       <CrmPageHeader title="Integrations" description="The outside services this CRM works with, and whether each one is connected." />
+      <SystemVerdictLine />
       <ServicesSummary />
       {view.issues.length > 0 && <p role="status" className="text-sm text-muted-foreground" data-testid="text-integrations-selection-issue">That link did not match a service here, so you see the first one.</p>}
       <Tabs value={view.value} onValueChange={choose} data-testid="tabs-integrations">
