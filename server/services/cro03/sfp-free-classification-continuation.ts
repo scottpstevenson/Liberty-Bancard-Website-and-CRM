@@ -10,6 +10,7 @@ import { runPreCohortClassificationBridge, type PreCohortClassificationBridgeDep
 import { getSfpProviderReadiness } from "./sfp-provider-operations";
 import { resolveGeographyForBusiness } from "./sfp-geography-resolver";
 import { processGeographyRecovery, type GeographyRecoveryDeps } from "./sfp-geography-recovery";
+import { findWaitingBusinesses, followupSelectionSql, saveWaitingCursor } from "./sfp-waiting-geography";
 import { sfpAttemptedAtSql, sfpReconsiderationDueSql } from "./sfp-reconsideration";
 import { SFP_VERTICAL_ACCEPTANCE_POLICY_VERSION } from "./sfp-vertical-acceptance";
 import {
@@ -29,6 +30,7 @@ const WINDOW_LIMIT = 100;
 const GEOGRAPHY_RECOVERY_LIMIT = 60;
 /** Idempotency-key tag for runs made with first-party website reads; keeps them from replaying runs made without. */
 const WEBSITE_READ_RUN_TAG = "web1";
+const GEOGRAPHY_FOLLOWUP_COST_ERROR = "SFP_GEOGRAPHY_FOLLOWUP_NONZERO_COST";
 /** OpenAI escalations per tick (paid). */
 const ESCALATION_LIMIT = 200;
 
@@ -320,48 +322,21 @@ async function processVerticalReconsideration(program: any, deps: PreCohortClass
 
 async function processResolvedGeographyFollowups(program: any, deps: PreCohortClassificationBridgeDeps = {}): Promise<number> {
   if (!program) return 0;
-  const pending = rows(await db.execute(sql`
-    SELECT DISTINCT ON (i.business_id) i.business_id
-      FROM sfp_classification_items i
-      JOIN sfp_classification_runs r ON r.id=i.run_id
-      JOIN businesses b ON b.id=i.business_id
-     WHERE r.program_id=${String(program.id)}::uuid
-       AND r.policy_version=${Number(program.policy_version)}
-       AND i.state='skipped'
-       AND (
-         CASE WHEN left(i.outcome_code,1)='{' THEN i.outcome_code::jsonb ELSE '{}'::jsonb END
-           @> '{"route":"geography_review"}'::jsonb
-         OR CASE WHEN left(i.outcome_code,1)='{' THEN i.outcome_code::jsonb ELSE '{}'::jsonb END
-           @> '{"route":"outside_territory"}'::jsonb
-       )
-       AND (
-         b.updated_at > i.created_at
-         OR EXISTS (
-           SELECT 1 FROM business_locations l
-            WHERE l.business_id=i.business_id
-              AND COALESCE(l.updated_at,l.created_at) > i.created_at
-         )
-         OR (
-           (CASE WHEN left(i.outcome_code,1)='{' THEN i.outcome_code::jsonb ELSE '{}'::jsonb END)
-             ->>'geographyAliasPolicy' IS DISTINCT FROM 'florida_state_alias_v1'
-           AND (upper(btrim(b.state))='FLORIDA' OR EXISTS (
-             SELECT 1 FROM business_locations l WHERE l.business_id=i.business_id
-               AND upper(btrim(l.state))='FLORIDA'
-           ))
-         )
-       )
-     ORDER BY i.business_id,i.created_at DESC
-     LIMIT ${RUN_LIMIT}
-  `));
+  const found = await findWaitingBusinesses({
+    lookup: "followup", program, limit: RUN_LIMIT,
+    select: (from, to, room) => followupSelectionSql(program, from, to, room),
+  });
   const checkedIds: number[] = [];
   const resolvedIds: number[] = [];
-  for (const row of pending) {
-    const businessId = Number(row.business_id);
+  for (const { businessId } of found.work) {
     checkedIds.push(businessId);
     const resolution = await resolveGeographyForBusiness(businessId, db);
     if (resolution.outcome === "resolved") resolvedIds.push(businessId);
   }
-  if (checkedIds.length === 0) return 0;
+  if (checkedIds.length === 0) {
+    await saveWaitingCursor("followup", program, found.next);
+    return 0;
+  }
 
   const priorRuns = rows(await db.execute(sql`
     SELECT COUNT(*)::bigint AS run_count FROM sfp_classification_runs
@@ -381,7 +356,7 @@ async function processResolvedGeographyFollowups(program: any, deps: PreCohortCl
     // resolved could only be classified from listing categories it may not have.
     allowFirstPartyWebsiteRead: true,
   }, deps);
-  if (result.costMicros !== 0) throw new Error("SFP_GEOGRAPHY_FOLLOWUP_NONZERO_COST");
+  if (result.costMicros !== 0) throw new Error(GEOGRAPHY_FOLLOWUP_COST_ERROR);
   // Version the new held decision so an unchanged alias/territory conflict does
   // not monopolize the next ordinary tick. Changed site evidence still revisits.
   // The new run's parked items inherit the latest retained-evidence recovery stamp, so an unchanged business
@@ -421,6 +396,7 @@ async function processResolvedGeographyFollowups(program: any, deps: PreCohortCl
            @> '{"route":"outside_territory"}'::jsonb
        )
   `);
+  await saveWaitingCursor("followup", program, found.next);
   return checkedIds.length;
 }
 
@@ -452,9 +428,17 @@ export async function processSfpFreeClassificationTick(programIdFilter?: string,
       console.error(`[SfpFreeClassification] geography recovery failed: ${String(error?.message ?? error)}`);
     }
   }
-  const geographyFollowups = runSideWork
-    ? await processResolvedGeographyFollowups(automaticProgram, options.bridgeDeps)
-    : 0;
+  let geographyFollowups = 0;
+  if (runSideWork) {
+    try {
+      geographyFollowups = await processResolvedGeographyFollowups(automaticProgram, options.bridgeDeps);
+    } catch (error: any) {
+      // Same rule: a failed re-check is logged and found again next run, and new businesses still get classified.
+      // The exception is the free-only spending guard, which must keep stopping the run.
+      if (error?.message === GEOGRAPHY_FOLLOWUP_COST_ERROR) throw error;
+      console.error(`[SfpFreeClassification] geography follow-up failed: ${String(error?.message ?? error)}`);
+    }
+  }
   const reconsidered = runSideWork ? await processVerticalReconsideration(automaticProgram, options.bridgeDeps) : 0;
   const escalation = runSideWork
     ? await processPendingVerticalEscalations(automaticProgram, options.bridgeDeps)
