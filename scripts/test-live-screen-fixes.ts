@@ -121,7 +121,8 @@ for (const [file, needs] of [["mobile/MobileContactDetail", 3], ["mobile/MobileP
   const links = read(`client/src/pages/${file}.tsx`).match(/href=\{[^}]*(?:tel|sms|mailto):/g) ?? [];
   ok(links.length === needs && links.every(link => /\.(call|text|email)\.blocked \? undefined/.test(link)), `${file}: every call, text and email button checks the person's refusals first`);
 }
-ok(/if \(reach\?\.call\) return <Button[^\n]*disabled[^\n]*\n[^\n]*tel:/.test(read("client/src/components/dashboard/WhatToDoNext.tsx")), "Home replaces the call button with the reason when a person refused calls");
+const home = read("client/src/components/dashboard/WhatToDoNext.tsx");
+ok(/reach\.call \? "refused" : "call"/.test(home) && /main === "refused"[^}]*return <Button[^\n]*disabled/.test(home) && /if \(main === "call"[^\n]*\n[^\n]*tel:/.test(home) && home.match(/tel:/g)!.length === 1, "Home replaces the call button with the reason when a person refused calls");
 ok(/!contactReach\(contact\)\.call && \([\s\S]*tel:[\s\S]*!contactReach\(contact\)\.text && \([\s\S]*sms:/.test(read("client/src/pages/mobile/MobileContacts.tsx")), "the phone list drops the button a person refused");
 
 // Delete a contact or a deal: everyday words, and only the links that exist
