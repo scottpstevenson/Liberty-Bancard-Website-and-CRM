@@ -75,7 +75,9 @@ try {
   assert.deepEqual(ownedAb.map((row:any)=>row.sequenceId),[sequenceFixtures[0].id]);
   await check("admin","GET",`/api/sequences/${sequenceFixtures[1].id}`,undefined,200,"numeric sequence route survives literal repair");
   await check("manager","GET",`/api/sequences/${sequenceFixtures[0].id}`,undefined,200,"manager numeric owned sequence read");
-  await check("manager","GET",`/api/sequences/${sequenceFixtures[1].id}`,undefined,403,"manager numeric foreign sequence denial");
+  await check("manager","GET",`/api/sequences/${sequenceFixtures[1].id}`,undefined,200,"manager reads a colleague's sequence");
+  await check("manager","PUT",`/api/sequences/${sequenceFixtures[1].id}`,{commandId:randomUUID(),expectedVersion:1,expectedActorId:h.userId("manager"),expectedAccountVersion:1,name:"Changed by a manager"},403,"manager cannot change a colleague's sequence");
+  await check("agent","GET",`/api/sequences/${sequenceFixtures[1].id}`,undefined,403,"rep numeric foreign sequence denial");
   assert.equal(h.externalCalls(),0,"A/B reads never activate sequences or dispatch providers");
   const {calendarEvents}=await import("../shared/schema");
   const originalHostTimezone=process.env.TZ;
