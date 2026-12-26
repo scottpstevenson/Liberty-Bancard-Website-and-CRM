@@ -3304,6 +3304,13 @@
       "when": 1800400330086,
       "tag": "0476_statement_and_payout_unique_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 472,
+      "version": "7",
+      "when": 1800400330089,
+      "tag": "0479_one_partner_record",
+      "breakpoints": true
     }
   ]
 }

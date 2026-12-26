@@ -109,8 +109,8 @@ assert.ok(blaze.includes("Status unavailable"), "Blaze never derives Not Connect
 
 const hub = read("client/src/pages/dashboard/AdminHub.tsx");
 const { areaSections } = await import("../client/src/lib/liberty-navigation");
-assert.deepEqual(areaSections("admin", "Settings").map(section => section.label), ["People and access", "Connections", "Automation", "Data and audit", "Trash"], "Settings is five plain sections");
-assert.ok(hub.includes("lazy(() => import") && !/^import \w+ from "\.\/(UserManagement|AuditLogs)"/m.test(hub), "children are lazy-mounted");
+assert.deepEqual(areaSections("admin", "Settings").map(section => section.label), ["People", "Connections", "Automation", "Data", "System status"], "Settings is five plain sections");
+assert.ok(hub.includes("lazy(() => import") && !/^import \w+ from "\.\/(People|AuditLogs)"/m.test(hub), "children are lazy-mounted");
 assert.ok(!hub.includes("CrmAreaNav") && !hub.includes("<Tabs"), "the hub has no second set of tabs under the Settings sections");
 assert.ok(hub.includes("CrmPageHeader"), "uses the shipped page header");
 for (const f of ["KnowledgeBase", "Training", "KnowledgeAdmin", "PlaybooksHub", "ContentHub"]) assert.ok(read(`client/src/pages/dashboard/${f}.tsx`).includes("<ResourcesNav"), `${f} has Resources navigation`);

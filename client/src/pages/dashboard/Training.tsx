@@ -20,6 +20,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useC4RetainedSelection } from "@/hooks/use-c4-retained-selection";
 import { trainingViews } from "@/lib/crm-destination-state";
 import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
+import { AiStatusNotice, useAiStatus } from "@/components/crm/AiStatus";
 import { plainError } from "@/lib/report-error";
 import { formatBusinessDate, formatBusinessDateTime, plural } from "@shared/crm-format";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -1148,6 +1149,7 @@ const difficultyBadgeClass = (d: string | null | undefined) => {
 };
 
 function RoleplayPractice() {
+  const ai = useAiStatus();
   const { toast } = useToast();
   const [selectedScenario, setSelectedScenario] = useState("");
   const [selectedPersona, setSelectedPersona] = useState("");
@@ -1187,7 +1189,8 @@ function RoleplayPractice() {
       setCoachingSummary(null);
       setRepMessage("");
     },
-    onError: (err: any) => toast({ title: "The practice call did not start", description: plainError(err), variant: "destructive" }),
+    // The reason stays next to the button instead of passing by in a message.
+    onError: (err: any) => { if (currentSession) toast({ title: "The practice call did not start", description: plainError(err), variant: "destructive" }); },
   });
 
   const nextDifficulty = (d: string | null | undefined): Difficulty =>
@@ -1406,6 +1409,7 @@ function RoleplayPractice() {
         </Button>
       </div>
 
+      {!currentSession && <AiStatusNotice status={ai} offText="Practice calls need AI, which is off" testId="practice-ai-status" />}
       {!currentSession ? (
         <Card data-testid="card-start-session">
           <CardHeader>
@@ -1461,7 +1465,7 @@ function RoleplayPractice() {
 
             <Button
               className="min-h-11 w-full sm:w-auto"
-              disabled={!canStart || startMutation.isPending}
+              disabled={!canStart || startMutation.isPending || ai.state === "off" || ai.state === "checking"}
               onClick={() => startMutation.mutate(undefined)}
               data-testid="button-start-session"
             >
@@ -1472,6 +1476,7 @@ function RoleplayPractice() {
               )}
               {startMutation.isPending ? "Starting…" : "Start practice call"}
             </Button>
+            {startMutation.isError && <p role="alert" className="text-sm text-destructive" data-testid="practice-start-problem">The practice call did not start. {plainError(startMutation.error)}</p>}
           </CardContent>
         </Card>
       ) : (
@@ -2084,7 +2089,7 @@ export default function Training() {
     <div className="sm:p-6 max-w-7xl mx-auto space-y-4">
       <ResourcesNav current="/dashboard/training" />
       <div>
-        <PageTitle className="text-2xl font-bold" data-testid="text-training-title">Sales training</PageTitle>
+        <PageTitle className="text-2xl font-bold" data-testid="text-training-title">Training</PageTitle>
         <p className="mt-1 text-sm text-muted-foreground">Guides, scripts and practice calls with an AI merchant.</p>
       </div>
 

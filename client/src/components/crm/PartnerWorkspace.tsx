@@ -10,6 +10,7 @@ import { plainError } from "@/lib/report-error";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { PageTitle } from "@/components/ui/page-header";
+import { OrganizationRecord } from "@/components/partner/OrganizationRecord";
 import { CrmDataState } from "./CrmPresentation";
 import { PartnerAssociationFields } from "./PartnerAssociationFields";
 import { PartnerCommissionLedger, type OrganizationCommission } from "./PartnerCommissionLedger";
@@ -65,9 +66,10 @@ export function PartnerWorkspace({ org, actions }: { org: PartnerOrganization; a
       <dl className="grid grid-cols-2 gap-3 rounded-lg border bg-card p-4 text-sm lg:grid-cols-4">
         <div><dt className="text-muted-foreground">Status</dt><dd className="font-medium">{words(org.status ?? "active")}</dd></div>
         <div><dt className="text-muted-foreground">Agreed commission</dt><dd className="font-medium">{org.commissionRate == null ? "Not recorded" : `${org.commissionRate}%`}</dd></div>
-        <div><dt className="text-muted-foreground">Partner portal</dt><dd><a className={link} href={`/partner-org/${encodeURIComponent(org.slug)}`} target="_blank" rel="noopener noreferrer">Open sign-in page</a></dd></div>
+        <div><dt className="text-muted-foreground">Partner portal</dt><dd><a className={link} href={`/partner-login?org=${encodeURIComponent(org.slug)}`} target="_blank" rel="noopener noreferrer">Open sign-in page</a></dd></div>
         <div><dt className="text-muted-foreground">Public page</dt><dd><a className={link} href={`/partner/${encodeURIComponent(org.slug)}`} target="_blank" rel="noopener noreferrer" data-testid={`link-portal-${id}`}>Open public page</a></dd></div>
       </dl>
+      <OrganizationRecord org={org} />
       {query.isError ? <CrmDataState state="unavailable" message="This partner's records could not be loaded." onRetry={() => void query.refetch()} />
         : !data ? <CrmDataState state="loading" message="Loading this partner's records…" /> : <>
         <div className="grid gap-4 lg:grid-cols-2 lg:items-start">

@@ -588,12 +588,12 @@ const INTERNAL_TOOLS: ToolCard[] = [
   { name: "Content Editor", description: "Write, draft with AI, schedule, and publish blog posts that rank for high-value keywords.", href: "/dashboard/content", icon: FileText },
   { name: "SEO Health", description: "Check the titles, descriptions and links of every public page.", href: "/dashboard/seo-health", icon: Search },
   { name: "Reports", description: "Lead sources, conversion and revenue.", href: "/dashboard/reporting", icon: BarChart2 },
-  { name: "Referral program", description: "Referral partners, their codes and what they are owed.", href: "/dashboard/referral-program", icon: Gift },
-  { name: "GHL workflows", description: "Keep a note of the GoHighLevel workflows. The CRM sets the timing, so they are not needed to start.", href: "/dashboard/ghl-integration?tab=workflow-ids", icon: Zap },
+  { name: "Partners", description: "Referral partners, their codes and what they are owed.", href: "/dashboard/referral-program", icon: Gift },
+  { name: "GoHighLevel workflow links", description: "Keep a note of the GoHighLevel workflows. The CRM sets the timing, so they are not needed to start.", href: "/dashboard/ghl-integration?tab=workflow-ids", icon: Zap },
   { name: "Sequences", description: "Build and manage multi-step outreach sequences for cold, warm, and nurture leads.", href: "/dashboard/sequences", icon: Mail },
   { name: "Contacts", description: "Every contact, with stage, tags and last activity.", href: "/dashboard/contacts", icon: Users },
-  { name: "Partner Portal", description: "What a partner sees: their merchants, commission and shared files.", href: "/partners/portal", icon: Handshake },
-  { name: "GHL sequence guide", description: "The design of all 6 sequences: inbound, cold, reply, statement, proposal and long term.", href: "/dashboard/ghl-sequence-guide", icon: BookOpen },
+  { name: "Partner portal sign-in", description: "Where partners and partner organizations sign in.", href: "/partner-login", icon: Handshake },
+  { name: "GoHighLevel sequence guide", description: "The design of all 6 sequences: inbound, cold, reply, statement, proposal and long term.", href: "/dashboard/ghl-sequence-guide", icon: BookOpen },
   { name: "Outreach", description: "Import businesses, find their details and prepare first messages.", href: "/dashboard/outreach", icon: Megaphone },
   { name: "Retention Campaigns", description: "Follow up with merchants who may leave.", href: "/dashboard/retention-campaigns", icon: Target },
   { name: "Operator Dashboard", description: "Sending, stuck leads and connection problems.", href: "/dashboard/operator", icon: BarChart3 },
@@ -1246,7 +1246,7 @@ export default function GrowthPlaybook() {
           <p className="mt-1 text-sm text-muted-foreground">A plan for more signups that costs little or nothing. Your checks and numbers are kept in this browser only.</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button asChild variant="outline" className="min-h-11"><Link href="/dashboard/ghl-sequence-guide" data-testid="btn-ghl-guide-link">GHL sequence guide</Link></Button>
+          <Button asChild variant="outline" className="min-h-11"><Link href="/dashboard/ghl-sequence-guide" data-testid="btn-ghl-guide-link">GoHighLevel sequence guide</Link></Button>
           <Button asChild variant="outline" className="min-h-11"><Link href="/dashboard/sequences" data-testid="btn-sequences-link">Sequences</Link></Button>
         </div>
       </div>

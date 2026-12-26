@@ -112,7 +112,7 @@ try{
     browser=await openC2Browser({realInput:true});
     await browser.navigate("/login");await browser.waitFor(/Sign In/);
     await browser.set('[data-testid="input-email"]',h.email(role));await browser.set('[data-testid="input-password"]',h.password);
-    await browser.click('[data-testid="button-login"]');await browser.waitFor(/Dashboard|Today|My day/);
+    await browser.click('[data-testid="button-login"]');await browser.waitFor(/Good (morning|afternoon|evening)|Dashboard|My day/);
     await browser.evaluate("localStorage.setItem('liberty_setup_notice_hidden','true');localStorage.setItem('libertycrm_tour_completed','true');localStorage.setItem('prefer_desktop','true')");
     // Literal assigned entrances retain real wrappers and compatibility
     // redirects. A destination observation is deliberately not an action pass.
@@ -212,11 +212,11 @@ try{
     await browser.waitFor(/C2 Person 601/);
     await browser.click(`[data-testid="contact-option-${contactId}"]`);await wait();
     assert.equal(await browser.evaluate("new URLSearchParams(location.search).get('contactId')"),String(contactId));
-    await browser.set('[data-testid="input-chat-message"]',"Do not execute provider");
-    await browser.call("Input.dispatchKeyEvent",{type:"keyDown",key:"Enter",code:"Enter",windowsVirtualKeyCode:13});
+    // While AI is off the message box itself is closed, so there is nothing to type and nothing to send.
+    assert.equal(await browser.evaluate("document.querySelector('[data-testid=\"input-chat-message\"]').disabled"),true);
     assert.equal(await browser.evaluate("document.querySelector('[data-testid=\"button-send-message\"]').disabled"),true);
     assert.equal(browser.requests.filter(r=>r.method==="POST" && r.url.endsWith("/api/ai/chat")).length,0);
-    receipts.push({role,control:"Authorized Chat search beyond first 500 + paused Enter/button zero dispatch",outcome:"passed",recordId:contactId});
+    receipts.push({role,control:"Authorized Chat search beyond first 500 + paused message box and button zero dispatch",outcome:"passed",recordId:contactId});
     await browser.navigate(`/dashboard/call-outcome?contactId=${contactId}&dealId=${dealId}`);await wait();await wait();
     await browser.click('[data-testid="call-result-connected"]');
     await browser.click('[data-testid="call-result-connected-needs-proposal"]');
@@ -327,7 +327,7 @@ try{
       assert.equal((await h.pool.query("SELECT count(*)::int n FROM ma_events WHERE entity_type='company' AND entity_id=$1",[companyId])).rows[0].n,beforeMaCancel);
       receipts.push({role,control:"Company counterparty authorized exact selection beyond first page / Escape Cancel",contactId:contacts[0].id,outcome:"zero immutable-event writes"});
     }
-    await browser.navigate("/dashboard/pipeline");await browser.waitFor(/Sales pipeline/);await wait();
+    await browser.navigate("/dashboard/pipeline");await waitForDom("!!document.querySelector('[data-testid=button-new-deal]')");await wait();
     const beforePickerCancel=(await h.pool.query("SELECT count(*)::int n FROM deals")).rows[0].n;
     await browser.click('[data-testid="button-new-deal"]');await browser.waitFor(/The deal starts in New Lead/);
     await wait();
@@ -516,7 +516,7 @@ try{
       [`/dashboard/pipeline?id=${dealId}`,"Pipeline"],
       ["/dashboard/comms-hub?channel=email","Inbox"],["/dashboard/tasks-appointments","Tasks"],
     ] as const){
-      const started=performance.now();await browser.navigate(page);await browser.waitFor(new RegExp(title,"i"));await wait();
+      const started=performance.now();await browser.navigate(page);await browser.waitFor(title==="Today"?/Good (morning|afternoon|evening)/:new RegExp(title,"i"));await wait();
       const measured=await browser.evaluate(`(()=>{const h=document.querySelector('main h1')||document.querySelector('h1');return {
         h1s:document.querySelectorAll('h1').length,title:h?.textContent,font:h?getComputedStyle(h).fontFamily:null,
         gutter:(()=>{const p=document.querySelector('main .crm-page');return p?{
@@ -925,7 +925,7 @@ try{
   await browser.navigate("/login");await browser.waitFor(/Sign In/);
   await browser.set('[data-testid="input-email"]',h.email("admin"));
   await browser.set('[data-testid="input-password"]',h.password);
-  await browser.click('[data-testid="button-login"]');await browser.waitFor(/Dashboard|Today/);
+  await browser.click('[data-testid="button-login"]');await browser.waitFor(/Good (morning|afternoon|evening)|Dashboard/);
   await browser.evaluate("localStorage.setItem('liberty_setup_notice_hidden','true');localStorage.setItem('libertycrm_tour_completed','true');localStorage.setItem('prefer_desktop','true')");
   for(const page of ["/dashboard","/dashboard/contacts",`/dashboard/contacts/${contactId}?section=notes`,
     "/dashboard/pipeline","/dashboard/comms-hub?channel=email","/dashboard/tasks-appointments"]){

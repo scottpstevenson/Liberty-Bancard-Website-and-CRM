@@ -1,6 +1,5 @@
 import { SEARCH_OFF_REASON } from "./labels";
 import { formatBusinessDateTime, plural } from "@shared/crm-format";
-import { leadSourceLabel } from "@/lib/outreach-labels";
 import { plainLabel } from "@/lib/plain-label";
 import { humanErrorMessage } from "@/lib/api-error";
 import { Link } from "wouter";
@@ -8,13 +7,9 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Loader2, AlertTriangle, BarChart3, Search, MapPin, Building2, Zap, Settings, Play, Square, CheckCircle2, XCircle, RefreshCw, Clock, TrendingUp, Mail, Key, FlaskConical } from "lucide-react";
+import { Loader2, AlertTriangle, BarChart3, Search, MapPin, Building2, Zap, CheckCircle2, XCircle, RefreshCw, TrendingUp, Mail, Key } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { useState } from "react";
 import { DiscoveryConfigCard, type SearchMatrixConfig, type SourceStatusData } from "./DiscoveryConfigCard";
 import { SourcePerformancePanel } from "./SourcePerformancePanel";
 
@@ -41,7 +36,6 @@ interface DiscoveryStatsData {
 
 interface DiscoveryStatusData {
   discoveryRunning: boolean;
-  nightlySchedulerActive: boolean;
 }
 
 interface DiscoveryJob {
@@ -69,22 +63,8 @@ interface KeyStatusData {
   zeroBounce: boolean;
 }
 
-const PAID_SOURCES = [
-  { key: "serper", label: "Serper" },
-  { key: "outscraper", label: "Outscraper" },
-  { key: "apify", label: "Apify" },
-];
-const FREE_SOURCES = [
-  { key: "osm", label: "OpenStreetMap" },
-  { key: "yellowpages", label: "Yellow Pages" },
-  { key: "bbb", label: "BBB" },
-];
-
 export function DiscoveryDashboard() {
   const { toast } = useToast();
-  const [showConfig, setShowConfig] = useState(false);
-  const [pilotLimit, setPilotLimit] = useState(25);
-  const [pilotSources, setPilotSources] = useState<string[]>(["osm"]);
 
   const { data: stats, isLoading: statsLoading, isError: statsError, refetch: refetchStats } = useQuery<DiscoveryStatsData>({
     queryKey: ["/api/sdr/discovery/stats"],
@@ -117,19 +97,6 @@ export function DiscoveryDashboard() {
     queryKey: ["/api/sdr/discovery/key-status"],
   });
 
-  const toggleNightlyMutation = useMutation({
-    mutationFn: async () => {
-      return apiRequest("POST", "/api/sdr/discovery/nightly/stop", {});
-    },
-    onSuccess: () => {
-      toast({ title: "Night search stopped" });
-      queryClient.invalidateQueries({ queryKey: ["/api/sdr/discovery/status"] });
-    },
-    onError: (err: any) => {
-      toast({ title: "Night search not stopped", description: humanErrorMessage(err), variant: "destructive" });
-    },
-  });
-
   const updateConfigMutation = useMutation({
     mutationFn: async (updates: Partial<SearchMatrixConfig>) => {
       return apiRequest("PUT", "/api/sdr/discovery/config", updates);
@@ -142,12 +109,6 @@ export function DiscoveryDashboard() {
       toast({ title: "Places to look not saved", description: humanErrorMessage(err), variant: "destructive" });
     },
   });
-
-  const togglePilotSource = (src: string) => {
-    setPilotSources(prev =>
-      prev.includes(src) ? prev.filter(s => s !== src) : [...prev, src]
-    );
-  };
 
   if (statsLoading) {
     return (
@@ -175,63 +136,12 @@ export function DiscoveryDashboard() {
   const todayStats = stats?.today || { rawFound: 0, newInserted: 0, duplicatesSkipped: 0, enrichmentQueued: 0, jobCount: 0, dedupRate: 0 };
   const weekStats = stats?.week || { rawFound: 0, newInserted: 0, duplicatesSkipped: 0, enrichmentQueued: 0, jobCount: 0 };
 
-  const pilotJobs = (jobs || []).filter(j => j.triggerType === "pilot");
-
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground" id="search-off-reason" data-testid="text-search-off">
-        {SEARCH_OFF_REASON} <Link href="/dashboard/lead-ops" className="font-medium text-primary underline underline-offset-2">Open Lead Ops</Link>
+        {SEARCH_OFF_REASON} <Link href="/dashboard/lead-ops?tab=businesses" className="font-medium text-primary underline underline-offset-2">Open Prospecting</Link>
       </p>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2 empty:hidden">
-          {status?.discoveryRunning && (
-            <Badge variant="secondary"  data-testid="badge-discovery-running">
-              <Loader2 className="w-3 h-3 mr-1 animate-spin" />
-              Searching now
-            </Badge>
-          )}
-          {status?.nightlySchedulerActive && (
-            <Badge variant="outline" data-testid="badge-nightly-active">
-              <Clock className="w-3 h-3 mr-1" />
-              Night search on
-            </Badge>
-          )}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            aria-expanded={showConfig}
-            onClick={() => setShowConfig(!showConfig)}
-            data-testid="btn-toggle-config"
-          >
-            <Settings className="w-4 h-4 mr-1" />
-            Where to look
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => toggleNightlyMutation.mutate()}
-            disabled={toggleNightlyMutation.isPending || !status?.nightlySchedulerActive}
-            aria-describedby="search-off-reason"
-            data-testid="btn-toggle-nightly"
-          >
-            {status?.nightlySchedulerActive ? (
-              <><Square className="w-4 h-4 mr-1" />Stop night search</>
-            ) : (
-              <><Clock className="w-4 h-4 mr-1" />Start night search</>
-            )}
-          </Button>
-          <Button
-            size="sm"
-            disabled
-            aria-describedby="search-off-reason"
-            data-testid="btn-run-discovery"
-          >
-            <Play className="w-4 h-4 mr-1" />Search now
-          </Button>
-        </div>
-      </div>
+      {status?.discoveryRunning && <Badge variant="secondary" data-testid="badge-discovery-running"><Loader2 className="w-3 h-3 mr-1 animate-spin" />Searching now</Badge>}
 
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
         <Card data-testid="card-discovery-raw">
@@ -306,7 +216,7 @@ export function DiscoveryDashboard() {
         </Card>
       </div>
 
-      {showConfig && config && (
+      {config && (
         <DiscoveryConfigCard
           config={config}
           sourceStatus={sourceStatus}
@@ -348,111 +258,6 @@ export function DiscoveryDashboard() {
           <p className="text-xs text-muted-foreground mt-3" data-testid="text-key-restart-note">
             An administrator connects these in the server settings.
           </p>
-        </CardContent>
-      </Card>
-
-      {/* Test search */}
-      <Card data-testid="card-run-pilot">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-sm font-medium flex items-center gap-2">
-            <FlaskConical className="w-4 h-4" />
-            Test search
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex items-center gap-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="pilot-limit" className="text-xs">Most results, up to 50</Label>
-              <Input
-                id="pilot-limit"
-                type="number"
-                min={1}
-                max={50}
-                value={pilotLimit}
-                onChange={e => setPilotLimit(Math.min(50, Math.max(1, Number(e.target.value))))}
-                className="w-24"
-                data-testid="input-pilot-limit"
-              />
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <p className="text-xs font-medium text-muted-foreground">Paid</p>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              {PAID_SOURCES.map(({ key, label }) => (
-                <div key={key} className="flex items-center gap-2" data-testid={`checkbox-source-${key}`}>
-                  <Checkbox
-                    id={`pilot-src-${key}`}
-                    checked={pilotSources.includes(key)}
-                    onCheckedChange={() => togglePilotSource(key)}
-                  />
-                  <Label htmlFor={`pilot-src-${key}`} className="text-sm cursor-pointer">{label}</Label>
-                  {keyStatus && !(keyStatus as any)[key] && (
-                    <Badge variant="outline" className="text-xs px-1">Not connected</Badge>
-                  )}
-                </div>
-              ))}
-              <div className="flex items-center gap-2 col-span-full" data-testid="checkbox-source-apollo-note">
-                <span className="text-xs text-muted-foreground ">Apollo finds people at a business you already have, so it is not listed here.</span>
-              </div>
-            </div>
-
-            <p className="text-xs font-medium text-muted-foreground mt-3">Free</p>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              {FREE_SOURCES.map(({ key, label }) => (
-                <div key={key} className="flex items-center gap-2" data-testid={`checkbox-source-${key}`}>
-                  <Checkbox
-                    id={`pilot-src-${key}`}
-                    checked={pilotSources.includes(key)}
-                    onCheckedChange={() => togglePilotSource(key)}
-                  />
-                  <Label htmlFor={`pilot-src-${key}`} className="text-sm cursor-pointer">{label}</Label>
-                  <Badge variant="secondary" className="text-xs px-1">Free</Badge>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <Button
-            size="sm"
-            disabled
-            aria-describedby="search-off-reason"
-            data-testid="btn-run-pilot"
-          >
-            <FlaskConical className="w-4 h-4 mr-1" />Run test search
-          </Button>
-
-          {pilotJobs.length > 0 && (
-            <div className="space-y-2 mt-3">
-              <p className="text-xs font-medium text-muted-foreground">Past test searches</p>
-              {pilotJobs.slice(0, 5).map((job) => (
-                <div key={job.id} className="border rounded-lg p-3 space-y-1" data-testid={`pilot-job-${job.id}`}>
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-medium">Test search {job.id}</span>
-                    <Badge variant={
-                      job.status === "completed" ? "secondary" :
-                      job.status === "running" ? "outline" :
-                      job.status === "failed" ? "destructive" : "secondary"
-                    } className="text-xs">
-                      {job.status === "running" && <Loader2 className="w-3 h-3 mr-1 animate-spin" />}
-                      {plainLabel(job.status)}
-                    </Badge>
-                    <Badge variant="outline" className="text-xs">
-                      Needs review
-                    </Badge>
-                  </div>
-                  {job.dataSources && job.dataSources.length > 0 && (
-                    <p className="text-xs text-muted-foreground">Looked in: {job.dataSources.map(leadSourceLabel).join(", ")}</p>
-                  )}
-                  <div className="flex gap-4 text-xs text-muted-foreground">
-                    <span>{job.rawFound ?? 0} found</span>
-                    <span >{job.newInserted ?? 0} new</span>
-                    <span >{job.duplicatesSkipped ?? 0} already known</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
         </CardContent>
       </Card>
 
@@ -548,21 +353,6 @@ export function DiscoveryDashboard() {
                         <span data-testid={`stat-${src}-calls`}>{plural(calls ?? 0, "lookup")}</span>
                         <span data-testid={`stat-${src}-records`}>{plural(records ?? 0, "result")}</span>
                         <span data-testid={`stat-${src}-cost`}>{cost == null ? "Cost not recorded" : `About $${Number(cost).toFixed(2)}`}</span>
-                      </div>
-                    )}
-                    {src === "apollo" && (
-                      <div className="pl-6 flex flex-col gap-1">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="w-fit"
-                          data-testid="btn-test-apollo-card"
-                          disabled
-                          aria-describedby="apollo-test-off"
-                        >
-                          <Zap className="w-3 h-3 mr-1" />Test Apollo
-                        </Button>
-                        <p id="apollo-test-off" className="text-xs text-muted-foreground">Connection tests are turned off here.</p>
                       </div>
                     )}
                   </div>

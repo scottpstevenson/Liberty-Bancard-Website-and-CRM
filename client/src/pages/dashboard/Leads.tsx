@@ -82,7 +82,7 @@ export default function Leads() {
 
   return (
     <CrmPage className="space-y-3">
-      <CrmPageHeader title={data ? `Leads (${data.total.toLocaleString("en-US")})` : "Leads"} />
+      <CrmPageHeader title={data ? `Leads (${data.total.toLocaleString("en-US")})` : "Leads"} secondaryActions={user?.role === "admin" && <Link href="/dashboard/merchant-opportunities" className="inline-flex min-h-11 items-center text-sm underline underline-offset-2">Merchant opportunities</Link>} />
       <div data-testid="revenue-leads-page" className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative min-w-0 flex-1 md:max-w-sm md:basis-56"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" /><ContactSearchInput testId="input-search-leads" label="Search leads" param="leadQuery" pageParam="leadPage" searchTerm={q} peoplePath={list.location} search={list.search} /></div>

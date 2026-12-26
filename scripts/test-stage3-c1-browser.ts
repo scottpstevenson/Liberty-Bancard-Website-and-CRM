@@ -214,7 +214,7 @@ try {
       assert.equal(await browser.evaluate("document.querySelector('nav[aria-label=\"Finance views\"] a[aria-current=page]')?.textContent"),"Forecast");
       assert.ok(browser.requests.some(r=>r.url==="/api/forecasting/summary"));
       await browser.click('nav[aria-label="Finance views"] a[href*="terminal-roi"]');
-      await browser.waitFor(/Terminal ROI/);
+      await browser.waitFor(/Terminal payback/);
       assert.equal(await browser.evaluate("new URLSearchParams(location.search).get('financialTab')"),"terminal-roi");
       await browser.call("Runtime.evaluate",{expression:"history.back()"});
       await wait();

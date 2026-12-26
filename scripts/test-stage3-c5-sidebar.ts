@@ -31,7 +31,7 @@ assert.equal(href("agent","finance"),"/dashboard/my-earnings");
 assert.equal(href("agent","marketing"),undefined);
 assert.equal(activeSidebarId("admin","/dashboard/intake?tab=applications"),"work");
 assert.equal(activeSidebarId("agent","/dashboard/intake"),null);
-assert.equal(activeSidebarId("admin","/dashboard/merchant-opportunities"),"records");
+assert.equal(activeSidebarId("admin","/dashboard/merchant-opportunities"),"sales");
 for (const role of ["admin", "manager", "agent"]) {
   for (const item of employeeSidebarFor(role)) {
     if (item.href.startsWith("/assets")) continue;
@@ -86,7 +86,7 @@ assert.ok(layout.includes("button-logout"));
 const {libertyNavigation}=await import("../client/src/lib/liberty-navigation");
 for (const role of ["admin","manager","agent"]) {
  const links=libertyNavigation(role).flatMap(area=>area.items);
- for(const destination of ["/dashboard/chat","/dashboard/security"])assert.ok(links.some(item=>item.href===destination));
+ assert.ok(links.some(item=>item.href==="/dashboard/security"));
  for(const link of links)if(link.href!=="/assets")assert.ok(route(link.href),link.href);
 }
 // A help guide step without a matching menu entry loses its link, so a renamed page has to be renamed there too.

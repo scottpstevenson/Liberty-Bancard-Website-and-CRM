@@ -78,7 +78,7 @@ export function applicationAnswers(input: PartnerApplicationInput): Record<strin
   };
 }
 
-async function uniqueAffiliateCode(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], fullName: string): Promise<string> {
+export async function uniqueAffiliateCode(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], fullName: string): Promise<string> {
   const stem = fullName.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 6) || "partner";
   for (let attempt = 0; attempt < 8; attempt++) {
     const code = `${stem}${crypto.randomBytes(3).toString("hex")}`;

@@ -10,12 +10,11 @@ import { GhlInboundSyncSummary } from "@/components/dashboard/GhlInboundSyncSumm
 import { adminSelectorState, type adminTabs } from "@/lib/crm-destination-state";
 
 // Every Administration child is lazy: only the selected, authorized child is fetched and mounted.
-const UserManagement = lazy(() => import("./UserManagement"));
+const People = lazy(() => import("./People"));
 const Permissions = lazy(() => import("./Permissions"));
 const AuditLogs = lazy(() => import("./AuditLogs"));
 const ConsentAudit = lazy(() => import("./ConsentAudit"));
 const PciAssessment = lazy(() => import("./PciAssessment"));
-const AgentManagement = lazy(() => import("./AgentManagement"));
 const InformationFlow = lazy(() => import("./InformationFlow"));
 const PreDeployGateResult = lazy(() => import("./PreDeployGateResult"));
 const AutomationRegistry = lazy(() => import("./AutomationRegistry"));
@@ -23,9 +22,9 @@ const SettingsIntegrations = lazy(() => import("./SettingsIntegrations"));
 
 type AdminTab = typeof adminTabs[number];
 const TAB_LABEL: Record<AdminTab, string> = {
-  "users": "User management", "permissions": "Permissions", "audit-log": "Audit log", "consent": "Consent history",
-  "pci": "PCI self-assessment", "agents": "Agent management", "integrations": "Integrations", "ghl": "GHL integration",
-  "info-flow": "Information flow", "gate-result": "Checks before an update", "automations": "Automations",
+  "users": "People", "permissions": "Permissions", "audit-log": "Audit log", "consent": "Consent history",
+  "pci": "PCI self-assessment", "agents": "People", "integrations": "Integrations", "ghl": "GoHighLevel",
+  "info-flow": "Information flow", "gate-result": "Checks before an update", "automations": "Background jobs",
 };
 
 function Child({ children }: { children: ReactNode }) {
@@ -52,12 +51,12 @@ export default function AdminHub() {
         <p role="status" className="rounded-md border bg-muted/40 px-3 py-2 text-sm" data-testid="admin-selection-issue">{refused.kind === "forbidden" ? "Your account cannot open that Settings page." : "That Settings page was not found."} Showing {TAB_LABEL[tab]} instead.</p>
       )}
       <section aria-label={TAB_LABEL[tab]}>
-        {isAdmin && tab === "users" && <Child><UserManagement /></Child>}
+        {/* Both addresses stay: managers were given ?tab=agents, administrators ?tab=users. */}
+        {((isAdmin && tab === "users") || (can("agents") && tab === "agents")) && <Child><People /></Child>}
         {isAdmin && tab === "permissions" && <Child><Permissions /></Child>}
         {isAdmin && tab === "audit-log" && <Child><AuditLogs /></Child>}
         {tab === "consent" && <Child><ConsentAudit /></Child>}
         {tab === "pci" && <Child><PciAssessment /></Child>}
-        {can("agents") && tab === "agents" && <Child><AgentManagement /></Child>}
         {can("integrations") && tab === "integrations" && (
           <Child><SettingsIntegrations /></Child>
         )}

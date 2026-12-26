@@ -5,7 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
-import { PageTabsRow } from "@/components/crm/PageTabs";
+import { ViewSelect } from "@/components/crm/ViewSelect";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/hooks/use-toast";
 import { Link } from "wouter";
@@ -1993,24 +1993,41 @@ function AiEmployeeTab() {
 
 // ─── Main Page ─────────────────────────────────────────────────────────────────
 
+const GUIDE_PARTS = [
+  { value: "wf1", label: "1. Inbound", group: "The nine sequences" },
+  { value: "wf2", label: "2. Cold outreach", group: "The nine sequences" },
+  { value: "wf3", label: "3. Replied", group: "The nine sequences" },
+  { value: "wf4", label: "4. Statement", group: "The nine sequences" },
+  { value: "wf5", label: "5. Proposal", group: "The nine sequences" },
+  { value: "wf6", label: "6. Onboarding", group: "The nine sequences" },
+  { value: "wf7", label: "7. Go live", group: "The nine sequences" },
+  { value: "wf8", label: "8. Retention", group: "The nine sequences" },
+  { value: "wf9", label: "9. Win back", group: "The nine sequences" },
+  { value: "reengage", label: "Quiet leads", group: "More sequences" },
+  { value: "manual-sequences", label: "Manual sequences", group: "More sequences" },
+  { value: "multi-touch", label: "Touch map", group: "More sequences" },
+  { value: "email-library", label: "Email library", group: "Texts" },
+  { value: "signatures", label: "Signatures", group: "Texts" },
+  { value: "tags", label: "Tags", group: "Setup in GoHighLevel" },
+  { value: "global", label: "Shared setup", group: "Setup in GoHighLevel" },
+  { value: "admin-setup", label: "Admin setup", group: "Setup in GoHighLevel" },
+  { value: "ai-employee", label: "AI employee", group: "Setup in GoHighLevel" },
+  { value: "workflow-guard", label: "Workflow guard", group: "Setup in GoHighLevel" },
+];
+
 export default function GhlSequenceGuide() {
-  const [openTab, setOpenTab] = useState("wf1");
+  const [part, setPart] = useState("wf1");
   return (
-    <div className="max-w-5xl mx-auto space-y-4 sm:p-6">
+    <div className="max-w-5xl space-y-4">
       {/* Page header */}
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <PageTitle className="text-2xl font-bold tracking-tight">GHL sequence guide</PageTitle>
+          <PageTitle className="text-2xl font-bold tracking-tight">Sequence guide</PageTitle>
           <p className="text-muted-foreground mt-1 text-sm">
             The design of all nine sequences, from first contact to winning a merchant back. Your checks are kept in this browser only.
           </p>
         </div>
         <div className="flex gap-2 flex-wrap">
-          <Button asChild variant="outline" className="min-h-11" data-testid="btn-ghl-manager-link">
-            <Link href="/dashboard/ghl-workflows">
-              GHL workflows
-            </Link>
-          </Button>
           <Button asChild variant="outline" className="min-h-11" data-testid="btn-ghl-external">
             <a href="https://app.gohighlevel.com" target="_blank" rel="noopener noreferrer">
               Open GoHighLevel
@@ -2033,28 +2050,8 @@ export default function GhlSequenceGuide() {
       </details>
 
       {/* Main tabs */}
-      <Tabs value={openTab} onValueChange={setOpenTab}>
-        <PageTabsRow label="Guide section" value={openTab} onChange={setOpenTab} tabs={[
-          { value: "wf1", label: "1. Inbound", testId: "tab-wf1" },
-          { value: "wf2", label: "2. Cold outreach", testId: "tab-wf2" },
-          { value: "wf3", label: "3. Replied", testId: "tab-wf3" },
-          { value: "wf4", label: "4. Statement", testId: "tab-wf4" },
-          { value: "wf5", label: "5. Proposal", testId: "tab-wf5" },
-          { value: "wf6", label: "6. Onboarding", testId: "tab-wf6" },
-          { value: "wf7", label: "7. Go live", testId: "tab-wf7" },
-          { value: "wf8", label: "8. Retention", testId: "tab-wf8" },
-          { value: "wf9", label: "9. Win back", testId: "tab-wf9" },
-          { value: "reengage", label: "Quiet leads", testId: "tab-reengage" },
-          { value: "tags", label: "Tags", testId: "tab-tags" },
-          { value: "global", label: "Shared setup", testId: "tab-global" },
-          { value: "admin-setup", label: "Admin setup", testId: "tab-admin-setup" },
-          { value: "email-library", label: "Email library", testId: "tab-email-library" },
-          { value: "manual-sequences", label: "Manual sequences", testId: "tab-manual-sequences" },
-          { value: "multi-touch", label: "Touch map", testId: "tab-multi-touch" },
-          { value: "ai-employee", label: "AI employee", testId: "tab-ai-employee" },
-          { value: "signatures", label: "Signatures", testId: "tab-signatures" },
-          { value: "workflow-guard", label: "Workflow guard", testId: "tab-workflow-guard" },
-        ]} />
+      <Tabs value={part} onValueChange={setPart}>
+        <ViewSelect always label="Part of the guide" value={part} options={GUIDE_PARTS} onChange={setPart} testId="select-guide-part" />
 
         {WORKFLOWS.map(wf => (
           <TabsContent key={wf.id} value={`wf${WORKFLOWS.indexOf(wf) + 1}`} className="mt-4">

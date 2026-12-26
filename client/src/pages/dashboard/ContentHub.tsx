@@ -1,4 +1,4 @@
-import { useLocation, useSearch } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 import { hubTabs, hubTabState, typedTabUrl } from "@/lib/crm-destination-state";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
@@ -33,7 +33,7 @@ export default function ContentHub() {
         { value: "linkedin", label: "LinkedIn", testId: "tab-content-linkedin" },
         { value: "blaze", label: "Blaze.ai", testId: "tab-content-blaze" },
       ]} />
-      <TabsContent value="content"><ContentEditor /></TabsContent>
+      <TabsContent value="content"><ContentEditor /><Link href="/dashboard/case-study-intake" className="mt-4 inline-flex min-h-11 items-center text-sm underline underline-offset-2">Collect a case study from a merchant</Link></TabsContent>
       {isAdmin && <TabsContent value="blog"><BlogGenerator /></TabsContent>}
       <TabsContent value="linkedin"><SocialComposer /></TabsContent>
       <TabsContent value="blaze"><BlazeIntegration /></TabsContent>

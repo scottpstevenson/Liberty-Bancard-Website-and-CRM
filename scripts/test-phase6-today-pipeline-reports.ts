@@ -170,7 +170,7 @@ ok(tickets_.includes('Page {effectivePage}') && tickets_.includes('${ticketsResu
 const hub = read("client/src/pages/dashboard/ReportingHub.tsx");
 ok(hub.includes('title="Reports"') && hub.includes('activeArea === "sales" && <PageTabsRow label="Sales and growth report"'), "Reports title and the selected area are apparent");
 const sidebar=libertyNavigation("admin");
-ok(sidebar.some(area=>area.name==="Reports"&&area.items[0].href.startsWith("/dashboard/reporting")), "the sidebar name matches the Reports page title");
+ok(sidebar.some(area=>area.name==="Reports"&&area.items.some(item=>item.href==="/dashboard/reporting?tab=overview")), "the sidebar name matches the Reports page title");
 ok(sidebar.length===13 && sidebar.find(area=>area.name==="Work")?.items.some(item=>item.href==="/dashboard/intake"), "Work includes Submissions");
 
 // ── Dense worklists keep every fact ─────────────────────────────────────────────────────────────────────────────────

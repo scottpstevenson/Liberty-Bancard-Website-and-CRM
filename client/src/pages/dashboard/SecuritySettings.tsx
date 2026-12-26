@@ -146,7 +146,7 @@ export default function SecuritySettings() {
   return (
     <div className="space-y-6 max-w-2xl" data-testid="page-security-settings">
       <div>
-        <PageTitle data-testid="text-security-title">Security settings</PageTitle>
+        <PageTitle data-testid="text-security-title">Security</PageTitle>
       </div>
 
       <Card data-testid="card-2fa">

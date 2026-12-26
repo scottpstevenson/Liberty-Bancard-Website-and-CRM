@@ -87,11 +87,11 @@ export default function RoundRobinAdmin() {
     <div className="space-y-6" data-testid="page-round-robin">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <PageTitle>Lead rotation</PageTitle>
+          <PageTitle>Lead assignment</PageTitle>
           <p className="text-sm text-muted-foreground" data-testid="text-rr-summary">{plural(active.length, "active rep")}{reps.length > active.length && `, ${reps.length - active.length} paused`}</p>
         </div>
-        <label className="flex min-h-11 items-center gap-3 text-sm font-medium">Rotation {pool.enabled ? "on" : "off"}
-          <Switch checked={pool.enabled} onCheckedChange={enabled => change.mutate({ method: "PUT", body: { enabled }, done: enabled ? "Lead rotation is on" : "Lead rotation is off" })} disabled={change.isPending} aria-label="Lead rotation" data-testid="switch-round-robin-enabled" />
+        <label className="flex min-h-11 items-center gap-3 text-sm font-medium">{pool.enabled ? "On" : "Off"}
+          <Switch checked={pool.enabled} onCheckedChange={enabled => change.mutate({ method: "PUT", body: { enabled }, done: enabled ? "Lead assignment is on" : "Lead assignment is off" })} disabled={change.isPending} aria-label="Lead assignment" data-testid="switch-round-robin-enabled" />
         </label>
       </header>
 

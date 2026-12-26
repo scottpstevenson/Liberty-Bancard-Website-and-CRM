@@ -1,5 +1,5 @@
 import { recordedEmail } from "@/lib/record-text";
-import { Link as DashboardLink } from "wouter";
+import { Link as DashboardLink, useSearch } from "wouter";
 import { PageTitle } from "@/components/ui/page-header";
 import { useState, useMemo, useEffect } from "react";
 import { useUrlParam, parseMonthParam } from "@/hooks/use-url-param";
@@ -133,10 +133,10 @@ interface AppointmentRead {
 
 type SourceFilter = "all" | "sales" | "account" | "local";
 const SOURCE_FILTERS: Array<{ value: SourceFilter; label: string; hint: string }> = [
-  { value: "all", label: "Sales and CRM", hint: "Sales appointments, events added here and deal follow-ups. Choose Accounts to see account appointments." },
-  { value: "sales", label: "Sales", hint: "Appointments from the GoHighLevel sales calendar." },
-  { value: "account", label: "Accounts", hint: "Appointments from the GoHighLevel account calendar." },
-  { value: "local", label: "CRM", hint: "Events added here and deal follow-ups, saved in this CRM only." },
+  { value: "all", label: "Sales and events", hint: "Sales appointments, events added here and deal follow-ups. Account appointments have their own filter." },
+  { value: "sales", label: "Sales appointments", hint: "Appointments from the GoHighLevel sales calendar." },
+  { value: "account", label: "Account appointments", hint: "Appointments from the GoHighLevel account calendar." },
+  { value: "local", label: "Events and follow-ups", hint: "Events added here and deal follow-ups, saved in this CRM only." },
 ];
 
 interface AppointmentDetail {
@@ -172,6 +172,7 @@ export default function CalendarPage({ embedded = false }: { embedded?: boolean 
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
+  const routeSearch = useSearch();
   const today = new Date();
   // Month, selected date, source and the opened item live in validated URL parameters so reload and Back/Forward restore them.
   const pad2 = (n: number) => String(n).padStart(2, "0");
@@ -225,6 +226,15 @@ export default function CalendarPage({ embedded = false }: { embedded?: boolean 
     setEventProblem(null);
     setShowAddDialog(true);
   };
+  // The New button opens this page with ?create=event. The value is removed, so reloading does not open the form again.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("create") !== "event") return;
+    url.searchParams.delete("create");
+    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+    openEventForm(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [routeSearch]);
   const closeEventForm = () => {
     if (!mayDiscard(JSON.stringify(eventForm) !== JSON.stringify(eventStart.form) || pickedContact?.id !== eventStart.contactId)) return;
     setShowAddDialog(false);

@@ -3,26 +3,57 @@ type Access = "staff" | "all" | Team;
 type Destination = [string, string, Access?];
 type Area = [string, string, Destination[]];
 
+// The one complete menu: areas, then pages. Nothing sits deeper than that. A page's name here is also its heading and its
+// breadcrumb. Pages that left the menu are listed in `insidePages` below, with the entry that now leads to them.
 // Keep entry-point permissions narrower than or equal to the route wrapper.
 // Object and command authorization remains on the server.
 const areas: Area[] = [
-  ["Today","Home", [["Overview","","staff"],["My day","my-day","agent"],["AI Advisor","chat","all"],["Notifications","notifications","all"]]],
-  ["Today","Work", [["Tasks","tasks-appointments?tab=tasks&taskState=open&taskOwner=mine","all"],["Shared with me","shared","all"],["Submissions","intake"],["Appointments","tasks-appointments?tab=calendar","all"]]],
-  ["Today","Inbox", [["Conversations","comms-hub","all"],["Unread SMS","comms-hub?channel=sms&filter=unread"],["Email","comms-hub?channel=email","all"],["Sales inbox","comms-hub?view=sales","admin"],["Sent emails","comms-hub?view=sent"]]],
-  ["Relationships","Records", [["Contacts","contacts-leads?tab=people","all"],["Companies","contacts-leads?tab=companies","all"],["Directory","contacts-leads?tab=directory","admin"],["Merchant opportunities","merchant-opportunities","admin"]]],
-  ["Relationships","Sales", [["Pipeline","pipeline","all"],["Statement Analysis","statement-review","all"],["Record a statement review","review-complete","all"],["Leads","contacts-leads?tab=leads"],["My leads","my-leads","agent"],["Log a call","call-outcome","all"],["Prospecting","lead-ops?tab=businesses"],["Source prospects","lead-ops?tab=prospects"],["Imports","lead-ops?tab=imports"],["Ready for outreach","outreach-queue","all"],["SDR Hub","sdr-hub"],["Lead intelligence","lead-ops?tab=intelligence"],["Data quality","lead-ops?tab=quality"],["Enrichment","canonical-enrichment"],["Lead database","lead-ops?tab=staging&stagingTab=master-leads","admin"]]],
-  ["Relationships","Marketing", [["Campaigns","outbound-center?tab=campaigns"],["Sequences","outbound-center?tab=sequences"],["Delivery","outbound-center?tab=command"],["Content","content-hub"],["Case study intake","case-study-intake"],["Deliverability","deliverability-hub"],["Blocked contacts","blocked-contacts"],["Readiness","outbound-readiness"],["Preflight","outbound-preflight"]]],
-  ["Relationships","Partners", [["Referral program","referral-program","all"],["Organizations","partner-orgs","admin"],["Recruitment","partner-recruitment"],["Referral pipeline","partner-referral-pipeline"],["Portal administration","partner-portal"],["Co-branded proposals","co-branded-proposals"],["Widgets","widget-generator"]]],
-  ["Merchant lifecycle","Merchants", [["Accounts","portfolio","all"],["My merchants","my-merchants","agent"],["Applications","merchant-applications"],["Document vault","document-vault"],["Underwriting","underwriting"],["Boarding","boarding","all"],["Onboarding","onboarding"],["New onboarding","onboarding-kickoff"]]],
+  ["Today","Home", [["Home","","staff"],["My day","my-day","agent"],["Notifications","notifications","all"]]],
+  ["Today","Work", [["Tasks","tasks-appointments?tab=tasks&taskState=open&taskOwner=mine","all"],["Calendar","tasks-appointments?tab=calendar","all"],["Shared with me","shared","all"],["Submissions","intake"]]],
+  ["Today","Inbox", [["Inbox","comms-hub","all"],["Unread SMS","comms-hub?channel=sms&filter=unread"],["Email","comms-hub?channel=email","all"],["Sales inbox","comms-hub?view=sales","admin"],["Sent emails","comms-hub?view=sent"]]],
+  ["Relationships","Records", [["Contacts","contacts-leads?tab=people","all"],["Companies","contacts-leads?tab=companies","all"],["Directory","contacts-leads?tab=directory","admin"]]],
+  ["Relationships","Sales", [["Pipeline","pipeline","all"],["Leads","contacts-leads?tab=leads"],["My leads","my-leads","agent"],["Statement Analysis","statement-review","all"],["Proposals","co-branded-proposals"],["Log a call","call-outcome","all"],
+    ["Ready for outreach","outreach-queue","all"],["Prospecting","lead-ops?tab=businesses"],["Source prospects","lead-ops?tab=prospects"],["Imports","lead-ops?tab=imports"],["Lead intelligence","lead-ops?tab=intelligence"],["Data quality","lead-ops?tab=quality"],["Enrichment","canonical-enrichment"],["Lead database","lead-ops?tab=staging&stagingTab=master-leads","admin"],["Sales assistant","sdr-hub"]]],
+  ["Relationships","Marketing", [["Campaigns","outbound-center?tab=campaigns"],["Sequences","outbound-center?tab=sequences"],["Content","content-hub"],["Sending","deliverability-hub"]]],
+  ["Relationships","Partners", [["Partners","referral-program","all"],["Recruitment","partner-recruitment"],["Widgets","widget-generator"]]],
+  ["Merchant lifecycle","Merchants", [["Accounts","portfolio","all"],["My merchants","my-merchants","agent"],["Applications","merchant-applications"],["Underwriting","underwriting"],["Boarding & Activation","boarding","all"],["Onboarding","onboarding"],["Document vault","document-vault"]]],
   ["Merchant lifecycle","Service", [["Support Hub","support-hub"],["Merchant risk","merchant-risk"],["Merchant success","merchant-success"]]],
-  ["Merchant lifecycle","Finance", [["Revenue","finance?financialTab=revenue"],["Forecast","finance?financialTab=forecasting"],["Terminal ROI","finance?financialTab=terminal-roi"],["My earnings","my-earnings","agent"]]],
-  ["Insights & tools","Reports", [["Reporting","reporting?tab=overview"],["Growth","reporting?tab=growth"],["Win and loss","reporting?tab=win-loss"],["Operations","reporting?tab=operations"],["Outreach","reporting?tab=outreach-analytics"],["Executive","executive"],["Sequence report","sequence-report","admin"],["Leaderboard","leaderboard","all"]]],
-  ["Insights & tools","Resources", [["Knowledge base","knowledge-base","all"],["Training","training","all"],["Playbooks","playbooks","all"],["Collateral","/assets","all"],["Knowledge administration","knowledge-admin"],["Card BIN lookup","bin-lookup","all"]]],
-  ["Insights & tools","Settings", [["Users","admin-hub?tab=users","admin"],["Agents","admin-hub?tab=agents"],["Permissions","admin-hub?tab=permissions","admin"],["Security","security","all"],
-    ["Integrations","admin-hub?tab=integrations"],["GHL integration","ghl-integration"],["GHL conflicts","ghl-conflicts"],["Queue holds","queue-holds","admin"],["Information flow","admin-hub?tab=info-flow","admin"],
-    ["Workflow automation","workflows"],["Automation controls","automation"],["Automation registry","automation-registry","admin"],["Stage rules","stage-rules"],["Round robin","round-robin"],
-    ["Consent history","admin-hub?tab=consent"],["Audit log","admin-hub?tab=audit-log","admin"],["Data health","data-health"],["Privacy requests","data-requests","admin"],["PCI self-assessment","admin-hub?tab=pci"],["Record matching","identity-crosswalk","admin"],["Weekly check","system-audit"],["System health","system-health"],
-    ["Trash","trash","all"]]],
+  ["Merchant lifecycle","Finance", [["Revenue","finance?financialTab=revenue"],["Forecast","finance?financialTab=forecasting"],["Terminal payback","finance?financialTab=terminal-roi"],["My earnings","my-earnings","agent"]]],
+  ["Insights & tools","Reports", [["This week","executive"],["Sales","reporting?tab=overview"],["Marketing","reporting?tab=growth"],["Operations","reporting?tab=operations"],["Team","leaderboard","all"]]],
+  ["Insights & tools","Resources", [["Knowledge base","knowledge-base","all"],["Training","training","all"],["Playbooks","playbooks","all"],["Collateral","/assets","all"],["AI knowledge","knowledge-admin"],["Card BIN lookup","bin-lookup","all"]]],
+  ["Insights & tools","Settings", [["People","admin-hub?tab=users","admin"],["People","admin-hub?tab=agents","manager"],["Permissions","admin-hub?tab=permissions","admin"],["Security","security","all"],
+    ["Integrations","admin-hub?tab=integrations"],["GoHighLevel","ghl-integration"],["Information flow","admin-hub?tab=info-flow","admin"],
+    ["Automations","automations"],["AI and chat bot","automation"],
+    ["Data health","data-health"],["Record matching","identity-crosswalk","admin"],["Consent history","admin-hub?tab=consent"],["Privacy requests","data-requests","admin"],["Audit log","admin-hub?tab=audit-log","admin"],["PCI self-assessment","admin-hub?tab=pci"],["Trash","trash","all"],
+    ["System status","system-health"],["Weekly check","system-audit"],["Work on hold","queue-holds","admin"]]],
+];
+
+/**
+ * Pages that are no longer menu entries. Their addresses still work. Each one names the area and the menu entry it belongs to,
+ * so the menu stays highlighted and the breadcrumb shows where the page really sits.
+ * The address may carry one query value; a rule with a query wins over the same address without one. A null entry means the page
+ * sits directly in the area.
+ */
+const insidePages: Array<[address:string,area:string,entry:string|null,name:string]> = [
+  ["chat","Home",null,"AI Advisor"],
+  ["merchant-opportunities","Sales","Leads","Merchant opportunities"],["review-complete","Sales","Statement Analysis","Record a statement review"],
+  ["prospects/import","Sales","Imports","Import prospects"],["lead-gen","Sales","Imports","Clean a lead list"],
+  ["outbound-center?tab=release","Marketing","Campaigns","Review and release"],["outbound-center?tab=governance","Marketing","Campaigns","Approvals"],
+  ["outbound-center?tab=prospects","Marketing","Campaigns","Re-engagement"],["outbound-center?tab=analytics","Marketing","Campaigns","Results"],
+  ["case-study-intake","Marketing","Content","Case study intake"],
+  ["outbound-center?tab=command","Marketing","Sending","Counts and signatures"],["blocked-contacts","Marketing","Sending","Blocked contacts"],["outbound-readiness","Marketing","Sending",""],
+  ["outbound-preflight","Marketing","Sending",""],["deliverability-settings","Marketing","Sending",""],
+  ["partner-orgs","Partners","Partners","Partner organizations"],["partner-referral-pipeline","Partners","Partners",""],["partner-portal","Partners","Partners",""],
+  ["onboarding-kickoff","Merchants","Onboarding","New onboarding"],
+  ["reporting?tab=movement","Reports","Sales","Opportunity movement"],["reporting?tab=win-loss","Reports","Sales","Win/Loss"],
+  ["reporting?tab=outreach-analytics","Reports","Marketing","Outreach"],["sequence-report","Reports","Marketing","Sequence report"],
+  ["admin-hub?tab=users","Settings","People",""],["admin-hub?tab=agents","Settings","People",""],["agent-management","Settings","People",""],
+  ["settings/integrations","Settings","Integrations",""],["admin-hub?tab=ghl","Settings","GoHighLevel",""],["ghl-conflicts","Settings","GoHighLevel","Contact conflicts"],
+  ["admin-hub?tab=automations","Settings","Automations","Background jobs"],["automation-registry","Settings","Automations","Background jobs"],["workflows","Settings","Automations","Workflows"],
+  ["stage-rules","Settings","Automations","Stage rules"],["round-robin","Settings","Automations","Lead assignment"],["settings/arbitration","Settings","Automations","Waiting times"],
+  ["contact-census","Settings","Data health","Contact check"],
+  ["admin-hub?tab=gate-result","Settings","System status","Checks before an update"],["activation","Settings","System status","Go-live controls"],["setup-wizard","Settings","System status","Setup and tests"],
+  ["launch-readiness","Settings","System status","Launch readiness"],
 ];
 
 export function libertyNavigation(role:string) {
@@ -33,23 +64,33 @@ export function libertyNavigation(role:string) {
   })).filter(area=>area.items.length);
 }
 
-export function activeDestination(role:string,path:string,search:string){
+export type ActiveDestination={area:string|undefined;label:string;href:string;
+  /** Name of a page that sits inside the menu entry rather than being one. */
+  inside?:string};
+export function activeDestination(role:string,path:string,search:string):ActiveDestination{
   const nav=libertyNavigation(role);
   const parameters=new URLSearchParams(search);
+  // The Tasks entry opens on your own open tasks. Changing those filters is still the Tasks page.
+  const startingFilters=["taskState","taskOwner"];
+  const carries=(query:string|undefined)=>Array.from(new URLSearchParams(query)).every(([k,v])=>startingFilters.includes(k)||parameters.getAll(k).length===1&&parameters.get(k)===v);
   const candidates=nav.flatMap(area=>area.items.map(item=>({area:area.name,...item})))
     .filter(item=>item.href.split("?")[0]===path);
-  const match=candidates.find(item=>{
-    const params=new URLSearchParams(item.href.split("?")[1]);
-    return params.size>0 && Array.from(params).every(([k,v])=>parameters.get(k)===v);
-  }) ?? candidates.find(item=>item.href===path) ?? candidates[0];
-  if(path==="/dashboard/reporting"&&parameters.get("tab")!=="financial"&&match?.area!=="Reports")return candidates.find(item=>item.area==="Reports")??{area:undefined,label:"",href:""};
-  if(path==="/dashboard/admin-hub"&&parameters.has("tab")&&match&&!match.href.endsWith("tab="+parameters.get("tab")))return {area:"Settings",label:"",href:""};
-  if(match) return match;
-  // Standalone pages opened inside the admin hub retain their workspace.
-  if((role==="admin"||role==="manager")&&/^\/dashboard\/(activation|setup-wizard|agent-management|settings\/integrations)$/.test(path))
-    return {area:"Settings",label:"",href:""};
+  const exact=candidates.find(item=>item.href.includes("?")&&carries(item.href.split("?")[1]));
+  if(exact)return exact;
+  const rule=insidePages.filter(([address])=>"/dashboard/"+address.split("?")[0]===path&&carries(address.split("?")[1]))
+    .sort((a,b)=>Number(b[0].includes("?"))-Number(a[0].includes("?")))[0];
+  if(rule){
+    const [,name,entry,inside]=rule,group=nav.find(item=>item.name===name),parent=group?.items.find(item=>item.label===entry);
+    // A settings page is only named for someone whose menu leads to it.
+    const area=name==="Settings"&&entry&&!parent?undefined:group;
+    return {area:area?.name,label:parent?.label??"",href:parent?.href??"",...(area&&inside?{inside}:{})};
+  }
+  const plain=candidates.find(item=>item.href===path);
+  if(plain)return plain;
+  // A hub address with a view that is not in the menu belongs to the hub's area, but no menu entry is claimed for it.
+  if(candidates[0])return parameters.has("tab")||path==="/dashboard/reporting"?{area:candidates[0].area,label:"",href:""}:candidates[0];
   const area=/^\/dashboard\/(companies|contacts)(\/|$)/.test(path)?"Records":
-    path.startsWith("/dashboard/deals/")?"Sales":undefined;
+    /^\/dashboard\/(deals|lead-ops\/business)\//.test(path)?"Sales":undefined;
   return {area,label:"",href:""};
 }
 
@@ -61,13 +102,13 @@ export function showWorkspaceTabs(path: string) {
 
 export type NavItem = {label:string;href:string};
 export type NavSection = {label:string;items:NavItem[]};
-/** Settings is one list of pages in five plain sections. Trash is a section of one page. */
+/** Settings is one list of pages in five plain groups. */
 const settingsLayout: Array<[string,string[]]> = [
-  ["People and access",["Users","Agents","Permissions","Security"]],
-  ["Connections",["Integrations","GHL integration","GHL conflicts","Queue holds","Information flow"]],
-  ["Automation",["Workflow automation","Automation controls","Automation registry","Stage rules","Round robin"]],
-  ["Data and audit",["Consent history","Audit log","Data health","Privacy requests","PCI self-assessment","Record matching","Weekly check","System health"]],
-  ["Trash",["Trash"]],
+  ["People",["People","Permissions","Security"]],
+  ["Connections",["Integrations","GoHighLevel","Information flow"]],
+  ["Automation",["Automations","AI and chat bot"]],
+  ["Data",["Data health","Record matching","Consent history","Privacy requests","Audit log","PCI self-assessment","Trash"]],
+  ["System status",["System status","Weekly check","Work on hold"]],
 ];
 /** Release and go-live pages keep their addresses. They join the menu only with the developer tools setting on. */
 const releaseTools: NavItem[] = [
@@ -85,10 +126,7 @@ export function areaSections(role:string,areaName:string,developer=false):NavSec
 }
 /** Tabs that stay visible in a long area. The rest move into the named menus, so one row always fits. */
 const tabLayout: Record<string,{primary:string[];menus:Array<[string,string[]?]>}> = {
-  Sales:{primary:["Pipeline","Leads","My leads","Statement Analysis","Ready for outreach"],menus:[["Find leads",["Prospecting","Source prospects","Imports"]],["More sales tools"]]},
-  Marketing:{primary:["Campaigns","Sequences","Delivery","Content","Deliverability"],menus:[["More marketing tools"]]},
-  Partners:{primary:["Referral program","Organizations","Partner applications","Introductions","Referrals"],menus:[["More partner tools"]]},
-  Merchants:{primary:["Accounts","Applications","Underwriting","Boarding","Onboarding"],menus:[["More merchant tools"]]},
+  Sales:{primary:["Pipeline","Leads","My leads","Statement Analysis","Proposals"],menus:[["Find leads",["Ready for outreach","Prospecting","Source prospects","Imports"]],["More sales tools"]]},
 };
 export function areaTabs(areaName:string,items:NavItem[]):{primary:NavItem[];menus:NavSection[]}{
   const layout=tabLayout[areaName];
@@ -106,8 +144,8 @@ export function areaTabs(areaName:string,items:NavItem[]):{primary:NavItem[];men
 /** Record lists and boards use the full window. Every other page shares one readable width. */
 const widePages = new Set(["contacts","contacts-leads","my-leads","pipeline","lead-ops","outreach-queue","master-lead-database","merchant-opportunities",
   "tasks-appointments","shared","intake","comms-hub","support-hub","portfolio","merchant-applications","boarding","underwriting","onboarding","document-vault",
-  "partner-orgs","partner-referral-pipeline","partner-recruitment","referral-program","outbound-center","blocked-contacts","canonical-enrichment",
-  "data-requests","ghl-conflicts","queue-holds","identity-crosswalk","automation-registry","sequence-report","trash","statement-review"]);
+  "partner-orgs","partner-referral-pipeline","co-branded-proposals","partner-recruitment","referral-program","outbound-center","blocked-contacts","canonical-enrichment",
+  "data-requests","ghl-conflicts","queue-holds","identity-crosswalk","automations","automation-registry","sequence-report","trash","statement-review"]);
 const wideSettingsTabs = new Set(["users","agents","permissions","audit-log","consent","automations"]);
 export function isWidePage(path:string,search=""):boolean{
   const page=path.replace(/^\/dashboard\/?/,"").replace(/\/$/,"");
