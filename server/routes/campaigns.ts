@@ -884,7 +884,7 @@ export function registerCampaignsRoutes(app: Express) {
   });
 
   // === SEQUENCE GROUPING / FILTERING / GHL WIRING STATUS (read-only) ===
-  app.get("/api/sequences/grouping-meta", isDashboardUser, requireRole("admin"), async (_req, res) => {
+  app.get("/api/sequences/grouping-meta", isDashboardUser, requireRole("admin", "manager"), async (_req, res) => {
     try {
       const { classifySequenceBucket, getSequenceWiringMap } = await import("../services/sequence-grouping");
       const sequences = await storage.getFollowUpSequences();

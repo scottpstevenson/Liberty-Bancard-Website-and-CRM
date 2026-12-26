@@ -28,6 +28,8 @@ try {
   assert.equal((await h.request("manager", "PUT", `/api/campaigns/${campaign}`, { name: "Changed" })).status, 403, "viewing never becomes changing");
   assert.equal((await h.request("manager", "POST", `/api/sequences/${admins}/steps`, { stepOrder: 1, actionType: "email", subject: "x", body: "y" })).status, 403);
   assert.equal((await h.request("agent", "GET", "/api/sequences?scope=all")).status, 403);
+  assert.equal((await h.request("manager", "GET", "/api/sequences/grouping-meta")).status, 200, "a manager sees how sequences are grouped");
+  assert.equal((await h.request("agent", "GET", "/api/sequences/grouping-meta")).status, 403);
 
   // A new workflow is off, even when the request says on.
   const workflow = await h.request("admin", "POST", "/api/workflows", { name: "New one", triggerType: "manual", actions: [{ type: "create_task", title: "Call" }], enabled: true });

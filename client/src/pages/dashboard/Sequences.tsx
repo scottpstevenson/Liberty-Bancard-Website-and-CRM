@@ -218,7 +218,7 @@ export default function Sequences() {
     setPackageFilter("all"); setBucketFilter("all"); setStatusFilter("all"); setWiringFilter("all"); setExpandedId(id);
   }, (id) => `[data-testid="card-sequence-${id}"]`);
 
-  // Admin-only endpoint: a denied or failed read means the grouping is unknown,
+  // A denied or failed read means the grouping is unknown,
   // not that every sequence is uncategorized.
   const { data: groupingMetaRaw, isError: groupingMetaError, error: groupingMetaErrorObj } = useQuery<any[]>({
     queryKey: ["/api/sequences/grouping-meta"],

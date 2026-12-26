@@ -20,11 +20,12 @@ export const workflowGuides = [
     ["Tasks","Set the next step. Leave the task open if you are not sure the message arrived."]]},
   {owner:"Matt",area:"Sales",title:"Move an opportunity",steps:[
     ["Pipeline","Find the deal by business or owner, open it and check its stage."],
-    ["Statements","If the deal needs a statement, check that the file opens and its review is finished."],
+    ["Statement Analysis","If the deal needs a statement, check that the file opens and its review is finished."],
     ["Pipeline","Move the deal to its new stage and set the next step."]]},
   {owner:"Matt",area:"Merchants",title:"Onboard a merchant",steps:[
     ["Applications","Match the application to the won deal. Check the owner, legal name and missing documents."],
     ["Document vault","Check that the files belong to this merchant. Ask for missing ones with a secure document request."],
+    ["Underwriting","Check the risk, the business details and the financials, then approve or decline. Nothing goes to the processor until Liberty approves."],
     ["Onboarding","Check whether onboarding has already started. If you are not sure which company or location it is, ask a manager."],
     ["Accounts","Check the merchant account and its boarding status before you mark onboarding finished."]]},
 ];
