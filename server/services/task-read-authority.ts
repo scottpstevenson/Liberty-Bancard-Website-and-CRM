@@ -6,7 +6,9 @@ import { STAFF_TEST_TASK_SOURCE } from "@shared/staff-test-label";
 import { ownerEmailSql } from "./owner-email";
 
 export type TaskReadScope = {
-  actor?: { role?: string; email?: string | null };
+  actor?: { id?: string; role?: string; email?: string | null };
+  /** Only work assigned to the actor, not everything they may read. */
+  assignedToActor?: boolean;
   intakeReviewTaskId?: number;
   recordClass?: "production" | "test" | "demo" | "all";
   states?: readonly ("open" | "in_progress" | "completed" | "cancelled")[];
@@ -66,6 +68,8 @@ export function taskReadPredicate(scope: TaskReadScope): SQL {
       WHERE tt.id=${tasks.ticketId} AND ${contactFilter("ttc")}))`,
     agent ? sql`(${tasks.contactId} IS NOT NULL OR ${tasks.dealId} IS NOT NULL OR ${tasks.ticketId} IS NOT NULL
       OR ${ownerEmailSql(sql`COALESCE(${tasks.canonicalAssignee},${tasks.assignedTo})`, owner)})` : undefined,
+    scope.assignedToActor ? sql`(${ownerEmailSql(sql`COALESCE(${tasks.canonicalAssignee},${tasks.assignedTo})`, owner)}
+      OR COALESCE(${tasks.canonicalAssignee},${tasks.assignedTo})=${scope.actor?.id ?? null})` : undefined,
     scope.states ? (scope.states.length
       ? sql`${taskStateSql} IN (${sql.join(scope.states.map(state => sql`${state}`), sql`,`)})`
       : sql`FALSE`) : undefined,
@@ -104,7 +108,7 @@ export async function readTaskMetrics(scope: TaskReadScope) {
     COUNT(*) FILTER(WHERE ${taskStateSql} IN ('open','in_progress') AND ${tasks.dueDate}<${scope.asOf})::int AS overdue
     FROM ${tasks} WHERE ${taskReadPredicate(scope)}`);
   return { rows: result.rows as Array<{ total: number; pending: number; in_progress: number; completed: number; cancelled: number; overdue: number }>, meta: { contractVersion: 1, population: "scoped_non_deleted_tasks",
-    recordClass: scope.recordClass ?? "production", actorScope: scope.actor?.role === "agent" ? "owned_linked_or_owned_unlinked" : "management",
+    recordClass: scope.recordClass ?? "production", actorScope: scope.assignedToActor ? "assigned_to_actor" : scope.actor?.role === "agent" ? "owned_linked_or_owned_unlinked" : "management",
     timezone: scope.timezone, asOf: scope.asOf.toISOString(), exact: true, snapshot: "statement" } };
 }
 

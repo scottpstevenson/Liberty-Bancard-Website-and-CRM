@@ -20,6 +20,7 @@ import { contactReach, reachReasons, optOutSource } from "@shared/contact-reach"
 import { taskSelectionHref } from "@/lib/crm-destination-state";
 import { apiRequest } from "@/lib/queryClient";
 import { readableCode, recordedEmail, volumeText } from "@/lib/record-text";
+import type { FollowUp } from "./shared";
 
 const card = "rounded-lg border bg-card p-4";
 const link = "inline-flex min-h-11 items-center gap-2 break-all text-blue-700 underline-offset-4 hover:underline dark:text-blue-400 lg:min-h-8";
@@ -38,8 +39,8 @@ function Fact({ label, children, testId }: { label: string; children: ReactNode;
 type OpenTask = Task & { effectiveState?: string };
 const at = (value: Date | string | null | undefined) => { const time = value ? new Date(value).getTime() : NaN; return Number.isNaN(time) ? null : time; };
 
-/** What to do next for this person: the scheduled follow-up and every open task, soonest first. */
-function NextSteps({ followUp, dealId, tasks, onFollowUp }: { followUp: string | null | undefined; dealId: number | null; tasks: OpenTask[] | undefined; onFollowUp?: () => void }) {
+/** What to do next for this person: every scheduled deal follow-up and open task, soonest first. */
+function NextSteps({ followUps, tasks, onFollowUp }: { followUps: FollowUp[] | undefined; tasks: OpenTask[] | undefined; onFollowUp?: () => void }) {
   const commands = useWorkCommands("task"), { toast } = useOwnedToast();
   const complete = useMutation({
     mutationFn: async (task: OpenTask) => {
@@ -49,8 +50,20 @@ function NextSteps({ followUp, dealId, tasks, onFollowUp }: { followUp: string |
     onSuccess: () => { invalidateWorkFacts(); toast({ title: "Task done" }); },
     onError: (error) => toast({ title: "Task not saved", description: humanErrorMessage(error), variant: "destructive" }),
   });
-  const due = at(followUp);
-  const sorted = [...(tasks ?? [])].sort((a, b) => (at(a.dueDate) ?? Infinity) - (at(b.dueDate) ?? Infinity) || a.id - b.id);
+  const steps = [
+    ...(followUps ?? []).map(followUp => ({ kind: "follow-up" as const, id: followUp.dealId, due: at(followUp.at), followUp })),
+    ...(tasks ?? []).map(task => ({ kind: "task" as const, id: task.id, due: at(task.dueDate), task })),
+  ].sort((a, b) => { const left = a.due ?? Infinity, right = b.due ?? Infinity; return left === right ? a.id - b.id : left - right; });
+  const taskStep = (task: OpenTask) => (
+    <li key={task.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3 text-sm" data-testid={`contact-open-task-${task.id}`}>
+      <div className="min-w-0 flex-1 basis-40">
+        <Link href={taskSelectionHref(task.id)} className="break-words font-medium underline-offset-4 hover:underline">{task.title || "Untitled task"}</Link>
+        <p><DueText at={task.dueDate} /></p>
+      </div>
+      <Button size="sm" variant="outline" className="min-h-11 gap-2 lg:min-h-9" disabled={complete.isPending || !Number.isInteger(task.authorityFence)} onClick={() => complete.mutate(task)}
+        aria-label={`Mark done: ${task.title}`} data-testid={`button-contact-task-done-${task.id}`}><Check className="h-4 w-4" aria-hidden="true" />Mark done</Button>
+    </li>
+  );
   return (
     <section className="rounded-lg border border-l-4 border-l-primary bg-card p-4" aria-label="Next steps" data-testid="contact-next-steps">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -58,20 +71,12 @@ function NextSteps({ followUp, dealId, tasks, onFollowUp }: { followUp: string |
           {onFollowUp && <Button size="sm" variant="outline" className="min-h-11 gap-2 lg:min-h-9" onClick={onFollowUp} data-testid="button-overview-follow-up"><CalendarPlus className="h-4 w-4" aria-hidden="true" />Schedule follow-up</Button>}
       </div>
       {tasks === undefined ? <p role="alert" className="text-sm">Tasks could not be loaded. Reload the page to try again.</p>
-        : !sorted.length && due === null ? <p className="py-2 text-sm text-muted-foreground" data-testid="contact-next-steps-empty">Nothing is planned for this contact.{onFollowUp && " Schedule a follow-up so they are not missed."}</p>
+        : !steps.length ? <p className="py-2 text-sm text-muted-foreground" data-testid="contact-next-steps-empty">Nothing is planned for this contact.{onFollowUp && " Schedule a follow-up so they are not missed."}</p>
         : <ul className="divide-y">
-          {due !== null && <li className="py-3 text-sm" data-testid="contact-follow-up">
-            {dealId ? <Link href={`/dashboard/pipeline?id=${dealId}`} className="font-medium underline-offset-4 hover:underline">Follow up on their deal</Link> : <p className="font-medium">Follow up</p>}
-            <p><DueText at={new Date(due)} /></p>
-          </li>}
-          {sorted.map(task => <li key={task.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3 text-sm" data-testid={`contact-open-task-${task.id}`}>
-            <div className="min-w-0 flex-1 basis-40">
-              <Link href={taskSelectionHref(task.id)} className="break-words font-medium underline-offset-4 hover:underline">{task.title || "Untitled task"}</Link>
-              <p><DueText at={task.dueDate} /></p>
-            </div>
-            <Button size="sm" variant="outline" className="min-h-11 gap-2 lg:min-h-9" disabled={complete.isPending || !Number.isInteger(task.authorityFence)} onClick={() => complete.mutate(task)}
-              aria-label={`Mark done: ${task.title}`} data-testid={`button-contact-task-done-${task.id}`}><Check className="h-4 w-4" aria-hidden="true" />Mark done</Button>
-          </li>)}
+          {steps.map(step => step.kind === "follow-up" ? <li key={`deal-${step.id}`} className="py-3 text-sm" data-testid="contact-follow-up">
+            <Link href={`/dashboard/pipeline?id=${step.id}`} className="break-words font-medium underline-offset-4 hover:underline">{step.followUp.name ? `Follow up on ${step.followUp.name}` : "Follow up on their deal"}</Link>
+            <p><DueText at={step.followUp.at} /></p>
+          </li> : taskStep(step.task))}
         </ul>}
     </section>
   );
@@ -236,8 +241,7 @@ function ContactDetails({ contact, ownerName, onEdit }: { contact: Contact; owne
 export type OverviewTabProps = {
   contact: Contact;
   ownerName: string | null;
-  nextFollowUp: string | null | undefined;
-  activeDealId: number | null;
+  followUps: FollowUp[] | undefined;
   openTasks: OpenTask[] | undefined;
   notes: Note[] | undefined;
   dealsCount: number | null;
@@ -252,12 +256,12 @@ export type OverviewTabProps = {
   onSection: (section: "deals" | "tickets" | "notes" | "tasks") => void;
 };
 
-export function OverviewTab({ contact, ownerName, nextFollowUp, activeDealId, openTasks, notes, dealsCount, totalDealVolume, openTicketsCount, business, children, onFollowUp, onEdit, onSection }: OverviewTabProps) {
+export function OverviewTab({ contact, ownerName, followUps, openTasks, notes, dealsCount, totalDealVolume, openTicketsCount, business, children, onFollowUp, onEdit, onSection }: OverviewTabProps) {
   const row = "flex min-h-11 w-full items-center justify-between gap-4 py-2 text-left hover:underline underline-offset-4";
   return (
     <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_360px]">
       <div className="min-w-0 space-y-4">
-        <NextSteps followUp={nextFollowUp} dealId={activeDealId} tasks={openTasks} onFollowUp={onFollowUp} />
+        <NextSteps followUps={followUps} tasks={openTasks} onFollowUp={onFollowUp} />
         {children}
         <LatestNotes notes={notes} onAll={() => onSection("notes")} />
         <OverviewCard title="Deals and support" testId="contact-work-summary">

@@ -52,7 +52,7 @@ import { isLastContactChoice, isNextStepChoice } from "@shared/crm-list-filters"
 import { savedPeopleOrder, contactReadPredicate, readPeople, readPeopleFacets } from "../services/revenue-read-authority";
 import { createCro03Batch } from "../services/cro03/enrichment-factory";
 import { enrichContactBatch, isContactEnrichRunning, getContactIdsNeedingEnrichment, getEnrichmentBacklogCount } from "../services/enrichment";
-import { claimInboundRequest, orchestrateInboundRequest } from "../services/inbound-request-authority";
+import { claimInboundRequest, closeMatchedStaffEntry, MATCHED_EXISTING_CONTACT, orchestrateInboundRequest } from "../services/inbound-request-authority";
 
 // ── Canonical email-validation predicates (task #1540A) ─────────────────────
 // Moved to server/services/zerobounce-eligibility.ts in #1541 so the durable
@@ -508,6 +508,7 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
         if (!current) return denyCrmObject(res);
         return res.status(!projectionPending && ["accepted", "completed"].includes(request.lifecycleState) ? 200 : 202)
           .json({ ...current, _ghlSyncPending: projectionPending,
+            ...(request.terminalReason === MATCHED_EXISTING_CONTACT ? { _intakeOutcome: "matched_existing" } : {}),
             _handoff: { requestId: request.id, state: request.lifecycleState, replay: true,
               providerProjection: projectionState, providerDelivery: "not_observed" } });
       }
@@ -536,6 +537,13 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
         ...(userId ? { staffEntry: { actorId: String(userId) } } : {}),
       });
       committedContact = contact;
+      // A retry of an interrupted save reads as "created", so also check which entry the person was first saved by.
+      if (contact._intakeOutcome === "matched_existing" || contact.primarySourceEventId !== contact._sourceEventId) {
+        const closed = await closeMatchedStaffEntry({ requestId: inboundClaim.request.id, contactId: contact.id });
+        const saved = await visible(contact.id);
+        if (!saved) return denyCrmObject(res);
+        return res.json({ ...contact, ...saved, _intakeOutcome: "matched_existing", _handoff: { requestId: closed.id, state: closed.lifecycleState, replay: false } });
+      }
       // The request authority owns the only task/assignment handoff.  All
       // external effects remain held in its frozen manifest.
       const handoff = await handoffLocalContact({ requestId: inboundClaim.request.id, contactId: contact.id });

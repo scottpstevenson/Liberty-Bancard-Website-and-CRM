@@ -31,7 +31,7 @@ import { useContextualContact } from "@/hooks/use-contextual-contact";
 import { useOutboundPauseObservation } from "@/hooks/use-outbound-pause-observation";
 import { useToolCapability } from "@/hooks/use-tool-capabilities";
 import { invalidateWorkFacts } from "@/hooks/use-work-commands";
-import { safeParams } from "@/lib/crm-destination-state";
+import { safeParams, taskSelectionHref } from "@/lib/crm-destination-state";
 import { CrmPage, CrmPageHeader, CrmDataState } from "@/components/crm/CrmPresentation";
 
 const OUTCOMES = [
@@ -212,10 +212,9 @@ export default function CallOutcome() {
     },
     onSuccess: (data,_variables,submitted) => {
       if(selection.current !== submitted?.context) return;
-      setSendResult(data);
+      setSendResult({ ...data, followUpOn: data.followUpTask ? form.getValues("nextFollowUpDate") : undefined });
       setStep("sent");
-      queryClient.invalidateQueries({ queryKey: ["/api/deals"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/tasks"] });
+      invalidateWorkFacts();
       queryClient.invalidateQueries({ queryKey: ["/api/call-logs"] });
       const smsCaveat = data.smsResult && data.smsResult !== "sent" && data.smsMessage && data.smsMessage !== "Follow-up SMS was not requested."
         ? ` ${data.smsMessage}`
@@ -250,9 +249,10 @@ export default function CallOutcome() {
       contactId:Number(values.contactId),dealId:values.dealId ? Number(values.dealId) : undefined,direction:"outbound",
       outcome:values.outcome,summary:values.notes || null,
       duration:values.duration ? Number(values.duration) * 60 : null,
+      followUpOn:values.nextFollowUpDate || undefined,
       metadata:{firefliesRecap:values.firefliesRecap || null,nextFollowUpRequested:values.nextFollowUpDate || null,
         interestedIn0Percent:values.interestedIn0Percent,needsTerminal:values.needsTerminal,
-        disposition:"local_log_only; no stage/task/packet/send/enrollment effect"},
+        disposition:"local_log_only; no stage/packet/send/enrollment effect"},
     };
     if (payload.duration !== null && (!Number.isSafeInteger(payload.duration) || payload.duration < 0)) {
       toast({title:"The call was not saved",description:"Enter the call length in whole minutes, for example 15.",variant:"destructive"});logBusy.current=false;return;
@@ -275,11 +275,12 @@ export default function CallOutcome() {
       }
       if (!Number.isSafeInteger(data?.id) || data.contactId !== Number(submittedContact)) throw new Error("The saved call could not be read.");
       if (selection.current !== submittedContext) return;
-      setSendResult(data);
+      // The call and its follow-up task are saved together, so a call read back after a lost answer has its task too.
+      setSendResult({ ...data, followUpOn: command.payload.followUpOn });
       setStep("sent");
       queryClient.invalidateQueries({ queryKey: ["/api/call-logs"] });
       invalidateWorkFacts();
-      toast({ title: "Call saved" });
+      toast({ title: command.payload.followUpOn ? "Call and follow-up task saved" : "Call saved" });
     } catch (err: any) {
       if(selection.current === submittedContext) toast({ title: "The call may not be saved", description: `${humanErrorMessage(err)} Choose Save call again. It will not be saved twice.`, variant: "destructive" });
     } finally { logBusy.current=false;setLogging(false); }
@@ -328,7 +329,15 @@ export default function CallOutcome() {
                 <CheckCircle className="h-6 w-6 text-green-600 dark:text-green-400" />
               </div>
               <h2 className="text-lg font-semibold" data-testid="text-sent-heading">{sendResult?.id ? "Call saved" : "Call saved and follow-ups processed"}</h2>
-              {sendResult?.id && <p className="text-sm text-muted-foreground">Nothing was sent. The deal stage and tasks did not change.</p>}
+              {sendResult?.id && <p className="text-sm text-muted-foreground">Nothing was sent. The deal stage did not change.</p>}
+              {sendResult?.followUpOn && (
+                <p className="text-sm font-medium" data-testid="text-follow-up-task">
+                  {sendResult.followUpTask
+                    ? <>A <Link href={taskSelectionHref(sendResult.followUpTask.id)} className="text-primary underline underline-offset-4">follow-up task</Link> was added for </>
+                    : "A follow-up task was added for "}
+                  {formatBusinessDate(`${sendResult.followUpOn}T12:00:00Z`)}.
+                </p>
+              )}
               <div className="space-y-2 text-sm text-muted-foreground">
                 {sendResult?.emailSent && (
                   <div className="flex items-center justify-center gap-2">
@@ -525,7 +534,7 @@ export default function CallOutcome() {
 
   return (
     <CrmPage className="[--crm-page-width:42rem] space-y-4" data-testid="calloutcome-page">
-      <CrmPageHeader title="Log a call" description="Save what happened. This does not move the deal, create a task or send anything." />
+      <CrmPageHeader title="Log a call" description="Save what happened. This does not move the deal or send anything." />
       {recordQuery.isError && <CrmDataState state="unavailable" message="This contact could not be loaded." onRetry={() => void recordQuery.refetch()} />}
       <Card>
         <CardContent className="pt-6">
@@ -626,7 +635,7 @@ export default function CallOutcome() {
                       <FormControl>
                         <Input type="date" {...field} data-testid="input-follow-up-date" />
                       </FormControl>
-                      <p className="text-xs text-muted-foreground">Saved with the call. It does not create a task.</p>
+                      <p className="text-xs text-muted-foreground">Adds a follow-up task for that day.</p>
                       <FormMessage />
                     </FormItem>
                   )}

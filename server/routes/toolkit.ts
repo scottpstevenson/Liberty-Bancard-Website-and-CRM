@@ -5,7 +5,7 @@ import { storage } from "../storage";
 import { serverError, safeMessage } from "../utils/server-error";
 import { getRoundRobinPool, assignNextRep, mutateRoundRobinPool, getEligibleRoundRobinReps } from "../services/round-robin-policy";
 import { resolveWorkAssignee, WorkCommandError } from "../services/work-item-command";
-import { canAccessOwner } from "../services/crm-object-access";
+import { canAccessOwner, denyCrmObject } from "../services/crm-object-access";
 import { db } from "../db";
 import { contacts } from "@shared/schema";
 import { inArray } from "drizzle-orm";
@@ -63,7 +63,8 @@ export function registerToolkitRoutes(app: Express, readerDependencies?: {
     });
   });
   // === SMS INBOX ===
-  // C-01 (#1626): all SMS inbox routes are admin/manager only. These routes
+  // C-01 (#1626): SMS inbox routes are admin/manager only, except that a rep may read one
+  // conversation when its contact is theirs (GET thread/:conversationId). These routes
   // read GHL conversations (PII) and can send SMS to arbitrary contacts —
   // requireRole gates them; the reply route also validates that the target
   // conversation/contact maps to a known local CRM contact before sending.
@@ -96,15 +97,20 @@ export function registerToolkitRoutes(app: Express, readerDependencies?: {
     }
   });
 
-  app.get("/api/sms-inbox/thread/:conversationId", requireRole("admin", "manager"), async (req, res) => {
+  app.get("/api/sms-inbox/thread/:conversationId", isDashboardUser, async (req, res) => {
     try {
       const config = getGhlConfig();
       if (!config) return res.status(503).json({ message: "GHL not configured" });
+      // The id becomes part of a provider path, so anything but a plain id stops here.
+      if (!/^[\w-]{1,128}$/.test(String(req.params.conversationId))) return denyCrmObject(res);
       // A provider conversation ID is not sufficient authority: resolve it to
       // the configured account's local CRM contact before returning its PII.
       const conversation = await ghlFetch(`/conversations/${req.params.conversationId}`);
       const ghlContactId = conversation?.contactId || conversation?.conversation?.contactId;
-      if (!ghlContactId || !await storage.getContactByGhlContactId(ghlContactId)) {
+      const contact = ghlContactId ? await storage.getContactByGhlContactId(ghlContactId) : undefined;
+      const user = req.user as Parameters<typeof canAccessOwner>[0];
+      if (user?.role === "agent" && (!contact || contact.archivedAt || !canAccessOwner(user, contact.assignedTo, true))) return denyCrmObject(res);
+      if (!contact) {
         return res.status(404).json({ message: "Conversation is not linked to a CRM contact" });
       }
       const result = await ghlFetch(

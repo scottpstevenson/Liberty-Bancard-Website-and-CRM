@@ -144,11 +144,6 @@ import { eq, desc, and, lt, isNull, ne, sql, asc, gte, lte, inArray, or, ilike, 
   }
 
 
-  async createCallLog(log: InsertCallLog) {
-    const [created] = await db.insert(callLogs).values(log).returning();
-    return created;
-  }
-
   async getEmailLogsByContactIds(contactIds: number[]) {
     if (contactIds.length === 0) return [];
     const CHUNK = 500;
