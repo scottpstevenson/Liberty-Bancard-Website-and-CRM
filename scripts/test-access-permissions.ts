@@ -233,6 +233,21 @@ try {
   const agentImpact = await h.request("manager", "GET", `/api/operations/agents/${agentId}/impact`);
   eq([agentImpact.status, JSON.stringify(agentImpact.body).includes(JSON.stringify(target)), agentImpact.body.login.email], [200, false, h.email("agent")], "the impact never carries the raw login ID");
 
+  // Merchant account profiles: managers and administrators only, for a merchant login, one per login and one per merchant.
+  const createProfile = async (role: string, body: Record<string, unknown>) => (await h.request(role, "POST", "/api/merchant-profiles", body)).status;
+  const profileCount = async () => (await one("SELECT count(*)::int AS n FROM merchant_profiles WHERE user_id=$1 OR contact_id=ANY($2)", [h.userId("merchant"), [mine, theirs]])).n;
+  const wanted = { userId: h.userId("merchant"), contactId: theirs };
+  for (const role of ["agent", "other", "merchant", "partner", "affiliate", "anonymous"]) for (const contactId of [mine, theirs])
+    eq([401, 403].includes(await createProfile(role, { ...wanted, contactId })), true, `${role} cannot create a merchant profile`);
+  eq(await createProfile("manager", { ...wanted, userId: h.userId("agent") }), 400, "only a merchant login is accepted");
+  eq(await profileCount(), 0, "a refused request saves nothing");
+  eq(await createProfile("manager", wanted), 201, "a manager can create one");
+  eq(await createProfile("admin", { ...wanted, contactId: mine }), 409, "the login is not given a second merchant");
+  const spareLogin = `${h.prefix}-spare-merchant`;
+  await h.pool.query("INSERT INTO users(id,email,password_hash,role,auth_provider,email_verified) VALUES($1,$2,'x','merchant','local',NOW())", [spareLogin, `${spareLogin}@example.test`]);
+  eq(await createProfile("admin", { ...wanted, userId: spareLogin }), 409, "the merchant is not given a second login");
+  eq(await profileCount(), 1, "one profile remains");
+
   eq(h.externalCalls(), 0, "no provider call");
   console.log(`PASS access permissions: ${checks} role, owner, assignment, deactivation and role-change checks through real sessions and PostgreSQL`);
 } finally { await h.close(); }
