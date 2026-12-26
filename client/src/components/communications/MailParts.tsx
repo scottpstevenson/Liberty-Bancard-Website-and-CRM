@@ -48,7 +48,7 @@ function PersonLine({row,selected,onOpen,wide}:{row:MailRow;selected:string;onOp
  return <>
   <Row row={row} selected={(row.ids??[row.id]).includes(selected)} onOpen={onOpen} wide={wide}/>
   {earlier.length>0&&<button type="button" aria-expanded={open} className="flex min-h-11 w-full items-center gap-1 px-4 pl-7 text-left text-sm font-medium text-primary hover:bg-muted/50 md:min-h-9" onClick={()=>setShown(!open)} data-testid={`mail-earlier-${row.id}`}>
-   {open?'Hide':'Show'} {plural(earlier.length,'earlier message')}<span className="sr-only"> from {row.sender}</span>{unread>0&&`, ${unread} unread`}<ChevronDown className={cn('size-3.5 transition-transform motion-reduce:transition-none',open&&'rotate-180')} aria-hidden="true"/></button>}
+   <span>{open?'Hide':'Show'} {plural(earlier.length,'earlier message')}<span className="sr-only"> from {row.sender}</span>{unread>0&&`, ${unread} unread`}</span><ChevronDown className={cn('size-3.5 transition-transform motion-reduce:transition-none',open&&'rotate-180')} aria-hidden="true"/></button>}
   {open&&earlier.length>0&&<ul className="divide-y border-t bg-muted/30 pl-4" aria-label={`Earlier messages from ${row.sender}`}>{earlier.map(item=><li key={item.id} className="relative"><Row row={item} selected={item.id===selected} onOpen={onOpen} wide={wide}/></li>)}</ul>}
  </>;
 }
