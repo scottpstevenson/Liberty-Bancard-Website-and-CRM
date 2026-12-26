@@ -728,7 +728,7 @@ try{
        assert.ok((await browser.text()).includes(`${mobilePrefix} open`));
        assert.ok(!(await browser.text()).includes(`${mobilePrefix} cancelled`));
        assert.ok(!(await browser.text()).includes(`${mobilePrefix} completed`));
-       await browser.waitFor(/GHL appointments are not set up yet/);
+       await browser.waitFor(/Your calendar is not connected/);
        receipts.push({role,viewport:"390x844 dedicated mobile",control:"Effective open/completed/cancelled phone Tasks and Home; native not-configured is separate from local events",
          outcome:"passed",fixtureIds:Object.fromEntries(mobileRows),providerEffects:0});
        await browser.call("Network.setBypassServiceWorker",{bypass:true});

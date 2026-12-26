@@ -9344,5 +9344,56 @@
       "forbidden": "existing wrapper/child denial before mount/request",
       "conflict": "reason + permitted fallback"
     }
+  },
+  {
+    "id": "R-155",
+    "pattern": "/dashboard/my-merchants",
+    "currentTarget": "MyMerchants",
+    "guard": "AgentRoute: agent",
+    "owner": "C2",
+    "workspace": "C2 / Records",
+    "sourceDeclarations": [
+      "<Route path=\"/dashboard/my-merchants\">\n          <AgentRoute component={MyMerchants} />\n        </Route>"
+    ],
+    "renderOwner": "C2 / Records",
+    "actualWrapperKinds": [
+      "AgentRoute"
+    ],
+    "component": "MyMerchants",
+    "componentPolicy": {
+      "source": "client/src/pages/dashboard/MyMerchants.tsx",
+      "selectors": [],
+      "queryKeys": [
+        "/api/my-merchants"
+      ],
+      "children": [],
+      "interpretation": "Source mount conditions are evidence, not an authorization grant; actual wrapper/handler and child tests remain required."
+    },
+    "wrapperRoles": [
+      "agent"
+    ],
+    "childCapabilities": {},
+    "entityParameters": [],
+    "queryPolicy": {
+      "allowed": [
+        "contactId",
+        "companyId",
+        "businessId",
+        "dealId",
+        "sourceId",
+        "from"
+      ],
+      "selectors": [],
+      "duplicates": "equal-collapse; conflict explicit safe fallback",
+      "unknown": "not authority; adopted codecs strip unregistered keys"
+    },
+    "fragmentPolicy": "registered local anchor matching #[a-z][a-z0-9_-]{0,63}; never external navigation",
+    "futureTarget": "/dashboard/my-merchants",
+    "status": "current render retained; future target is NOT activated by this registry",
+    "outcomes": {
+      "invalid": "reason + permitted fallback; no name lookup",
+      "forbidden": "existing wrapper/child denial before mount/request",
+      "conflict": "reason + permitted fallback"
+    }
   }
 ]

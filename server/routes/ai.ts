@@ -1,3 +1,4 @@
+import { stageEnteredDays } from "../services/my-merchants";
 import { merchantProgressByDeal } from "../services/merchant-progress";
 import type { Express } from "express";
 import { isAuthenticated, isDashboardUser, requireRole } from "../replit_integrations/auth";
@@ -1121,6 +1122,8 @@ Return JSON with:
       const contactMap = new Map(contactRows.map(c => [c.id, c]));
       const progressByDeal = await merchantProgressByDeal(onboardingDeals.map(d => d.id));
 
+      const stageEntered = await stageEnteredDays(onboardingDeals.map(d => d.id));
+
       const statuses = onboardingDeals.map(deal => {
         const dealTasks = allTasks.filter((t: any) => t.dealId === deal.id);
         const pendingTasks = dealTasks.filter((t: any) => t.status !== "completed");
@@ -1150,6 +1153,7 @@ Return JSON with:
           merchantProgress: progressByDeal.get(deal.id) ?? null,
           pendingTasks: pendingTasks.length,
           daysSinceSignup,
+          stageEnteredAt: stageEntered.get(deal.id)?.toISOString() ?? null,
           docReadiness,
           goLiveDate: deal.goLiveDate,
           updatedAt: deal.updatedAt,

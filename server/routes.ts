@@ -44,6 +44,7 @@ import { registerSeoAdminRoutes } from "./routes/seo-admin";
 import { registerGlossaryRoutes } from "./routes/glossary";
 import { registerTrainingRoutes } from "./routes/training";
 import { registerMyDayRoutes } from "./routes/my-day";
+import { registerMyMerchantsRoutes } from "./routes/my-merchants";
 import { registerLiveChatRoutes } from "./routes/live-chat";
 import { registerInboundAcknowledgementRoutes } from "./routes/inbound-acknowledgements";
 import { registerWebsiteEmailRoutes } from "./routes/website-email";
@@ -243,6 +244,7 @@ export async function registerRoutes(
   registerGlossaryRoutes(app);
   registerTrainingRoutes(app);
   registerMyDayRoutes(app);
+  registerMyMerchantsRoutes(app);
   registerLiveChatRoutes(app);
   registerInboundAcknowledgementRoutes(app);
   registerIntakeCenterRoutes(app);

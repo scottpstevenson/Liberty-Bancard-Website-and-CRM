@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useLocation } from "wouter";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/use-auth";
@@ -29,6 +30,7 @@ const Section = ({ title, children }: { title: string; children: ReactNode }) =>
 );
 
 export default function MobileOutreach() {
+  const [, setLocation] = useLocation();
   const { data, isLoading, isError, isFetching, refetch } = useCrmQuery<OutreachStatus>({ queryKey: ["/api/outreach/status"], staleTime: 5 * 60_000 });
   const { user } = useAuth(), own = user?.role === "agent";
   // A rep sees their own numbers first, counted the same way as Home and Pipeline.
@@ -40,7 +42,7 @@ export default function MobileOutreach() {
 
   return (
     <div>
-      <MobileHeader title="Outreach" action={
+      <MobileHeader title="Outreach" back="More" onBack={() => setLocation("/mobile/more")} action={
         <Button type="button" variant="outline" size="icon" className="h-11 w-11" aria-label="Refresh" disabled={isFetching} onClick={() => void refetch()}>
           <RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`} aria-hidden="true" />
         </Button>} />
