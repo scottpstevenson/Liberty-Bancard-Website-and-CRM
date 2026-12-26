@@ -100,7 +100,7 @@ try {
   const [merchantReferral] = await q("INSERT INTO merchant_referrals(referrer_profile_id,referred_email,referred_company,referral_code) VALUES($1,'friend@merchant.example',$2,$3) RETURNING id", [mine.profileId, `Friend ${tag}`, tag]);
   const privacy = randomUUID();
   await q(`INSERT INTO inbound_requests(id,idempotency_key,occurrence_key,request_fingerprint,source_category,source_type,source_class,caller_scope,actor_type,manifest_version,manifest_hash)
-    VALUES($1,$2,$3,$3,'website_form','privacy_request','privacy_request','fixture','anonymous','1',$3)`, [privacy, randomUUID(), "a".repeat(64)]);
+    VALUES($1,$2,$3,$3,'website_form','privacy_request','privacy_request','fixture','anonymous','1',$3)`, [privacy, randomUUID(), randomUUID().replaceAll("-", "").repeat(2)]);
   const has = (body: any, kind: string, id: unknown) => body.rows.some((row: any) => row.kind === kind && row.id === String(id));
   const all = await get("manager", PATH);
   eq(all.status, 200, `a manager reads submissions ${JSON.stringify(all.body).slice(0, 200)}`);

@@ -112,7 +112,7 @@ for(const view of operatorViews) {
   check(params.getAll("tab").length===1 && params.get("tab")==="monitor" && params.get("view")===view,"operator parent retained");
   check(systemState(params.toString(),true).view===view,"operator roundtrip");
 }
-check(systemState("tab=monitor&view=score-all",false).tab==="readiness","manager monitor does not mount");
+check(systemState("tab=monitor&view=score-all",false).tab==="status","manager monitor does not mount");
 check(systemState("tab=incidents",false).issues[0].kind==="forbidden","explicit child denial");
 check(systemState("tab=monitor&tab=seo",true).issues[0].kind==="conflict","parent conflict");
 check(!systemUrl("tab=monitor&view=lifecycle&contactId=12","#history","seo").includes("view="),"departure clears incompatible child only");
