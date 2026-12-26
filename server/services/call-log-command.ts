@@ -48,7 +48,7 @@ export async function saveCall(input: {
         return { log: saved, followUpTask: task ?? null, replayed: true };
       }
     }
-    const [saved] = await tx.insert(callLogs).values(log).returning();
+    const [saved] = await tx.insert(callLogs).values({ ...log, metadata: { ...(log.metadata as Record<string, unknown> | null ?? {}), loggedBy: actor.id } }).returning();
     // The phone's quick log also keeps texts here, and it cannot see whether one was sent.
     if (!saved.contactId || saved.outcome === "SMS Draft") return { log: saved, followUpTask: null, replayed: false };
 

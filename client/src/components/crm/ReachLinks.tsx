@@ -4,11 +4,11 @@ import { cn } from "@/lib/utils";
 
 /**
  * For a page that draws its own call, text or email button. A refusal comes before the pause, because it still holds when
- * sending is switched back on.
+ * sending is switched back on. The pause is about messages the CRM sends, so a person may still dial the phone.
  */
 export function stopped(person: ReachFacts, outbound: { blocked: boolean; reason?: string }) {
-  const reach = contactReach(person), read = (channel: "call" | "email" | "text") => ({ blocked: !!reach[channel] || outbound.blocked, reason: reach[channel]?.reason ?? outbound.reason });
-  return { call: read("call"), email: read("email"), text: read("text"), reasons: reachReasons(reach) };
+  const reach = contactReach(person), read = (channel: "email" | "text") => ({ blocked: !!reach[channel] || outbound.blocked, reason: reach[channel]?.reason ?? outbound.reason });
+  return { call: { blocked: !!reach.call, reason: reach.call?.reason }, email: read("email"), text: read("text"), reasons: reachReasons(reach) };
 }
 
 const shape = "block truncate max-md:py-3";

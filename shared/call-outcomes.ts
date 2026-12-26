@@ -14,7 +14,7 @@ export const CALL_RESULTS = [
 /** Offered only after "We spoke". Choosing none keeps the plain "Connected". */
 export const SPOKE_RESULTS = [
   { value: "Connected - Interested", label: "Interested" },
-  { value: "Connected - Needs Proposal", label: "Wants a quote" },
+  { value: "Connected - Needs Proposal", label: "Wants quote" },
   { value: "Connected - Not a Fit", label: "Not a fit" },
 ] as const;
 

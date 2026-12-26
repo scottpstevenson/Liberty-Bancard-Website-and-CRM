@@ -17,6 +17,7 @@ import { decideCr06SequenceLifecycle } from "../services/cr06-promotional-lifecy
 import {noteCommandFields,noteEntityKind,commandNote,readContextNotes} from "../services/note-command";
 import {bindWorkActor,WorkCommandError} from "../services/work-item-command";
 import {strictRecordId} from "@shared/work-item-commands";
+import { readLatestContactEvents } from "../services/latest-contact-events";
 import {followUpDue,saveCall} from "../services/call-log-command";
 
 export function registerActivityRoutes(app: Express) {
@@ -90,6 +91,19 @@ export function registerActivityRoutes(app: Express) {
   });
 
 
+  // === LATEST CONVERSATION ===
+  /** The last few notes, calls and messages with this person, for the contact summary. The full record is /activity. */
+  app.get("/api/contacts/:id/latest", isDashboardUser, async (req, res) => {
+    try {
+      const contactId = Number(req.params.id);
+      if (!await authorizeContactAccess(req, res, contactId)) return;
+      res.setHeader("Cache-Control", "private, no-store");
+      res.json({ events: await readLatestContactEvents(contactId, req.user as any) });
+    } catch (err: any) {
+      serverError(res, err);
+    }
+  });
+
   // === CONTACT ACTIVITY TIMELINE ===
   app.get("/api/contacts/:id/activity", isDashboardUser, async (req, res) => {
     try {
@@ -148,7 +162,7 @@ export function registerActivityRoutes(app: Express) {
           action: "call_logged",
           entityType: "call",
           entityId: c.id,
-          details: { outcome: c.outcome, duration: c.duration, notes: (c as any).notes },
+          details: { outcome: c.outcome, duration: c.duration, notes: c.summary },
           createdAt: c.createdAt,
         });
       });

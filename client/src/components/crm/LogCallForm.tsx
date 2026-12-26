@@ -21,7 +21,7 @@ export const callIsDirty = (draft: CallDraft) => !!(draft.outcome || draft.notes
 
 const slug = (value: string) => value.toLowerCase().replace(/[^a-z]+/g, "-").replace(/^-|-$/g, "");
 export const callResultTestId = (value: string) => `call-result-${slug(value)}`;
-const choice = (on: boolean) => cn("min-h-12 whitespace-normal px-3 text-center font-semibold", on && "border-primary bg-primary/10 text-primary ring-1 ring-primary hover:bg-primary/15 dark:text-foreground");
+const choice = (on: boolean) => cn("min-h-12 whitespace-normal px-3 text-center font-semibold", on && "border-ring bg-ring/10 text-ring ring-1 ring-ring hover:bg-ring/15 dark:text-foreground");
 
 function Choices({ label, quiet, options, value, onChoose, columns, describedBy }: {
   label: string; quiet?: boolean; options: ReadonlyArray<{ value: string; label: string }>; value: string; onChoose: (value: string) => void; columns: string; describedBy?: string;
