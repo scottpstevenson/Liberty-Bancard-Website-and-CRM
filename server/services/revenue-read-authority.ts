@@ -117,6 +117,26 @@ export function revenuePredicateSql(user:RevenueUser, domain:"contact"|"deal", f
   chunks.push(sql.raw(text.slice(position)));
   return sql.join(chunks,sql``);
 }
+export type UncountedLineReason = "not_registered" | "no_contact" | "no_deal" | "hidden_record";
+/** Confirmed statement lines that Revenue (readResidualGroupScope, for a manager) leaves out, and why. */
+export async function readUncountedLines(executor: { execute(query: SQL): Promise<{ rows: any[] }> }, importId?: number): Promise<Array<{
+  id: number; month: string; mid: string; merchantName: string | null; revenue: string | null; reason: UncountedLineReason }>> {
+  const manager: RevenueUser = { role: "manager" };
+  const { rows } = await executor.execute(sql`
+    SELECT r.id, r.month, r.merchant_mid AS mid, r.merchant_name AS "merchantName", r.revenue::text AS revenue,
+      CASE WHEN EXISTS (SELECT 1 FROM merchant_mids m WHERE m.mid = r.merchant_mid) THEN 'hidden_record'
+        WHEN r.deal_id IS NULL THEN 'no_deal'
+        WHEN (SELECT d.contact_id FROM deals d WHERE d.id = r.deal_id) IS NULL THEN 'no_contact'
+        ELSE 'not_registered' END AS reason
+    FROM merchant_residuals r
+    WHERE ${importId === undefined ? sql`true` : sql`r.import_id = ${importId}`} AND NOT EXISTS (
+      SELECT 1 FROM merchant_mids m JOIN contacts ON contacts.id = m.contact_id LEFT JOIN deals ON deals.id = m.deal_id
+      WHERE m.mid = r.merchant_mid AND ${revenuePredicateSql(manager, "contact", { recordClass: "production" })}
+        AND (m.deal_id IS NULL OR (${revenuePredicateSql(manager, "deal")})))
+    ORDER BY r.month DESC, r.id`);
+  return rows as any;
+}
+
 let observing = false;
 /**
  * Records the shadow reporting decision for records a list showed. It never changes what the list returns, so

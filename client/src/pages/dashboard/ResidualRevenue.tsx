@@ -410,7 +410,13 @@ function ImportHistoryRow({ imp, onReimport }: { imp: ResidualImport; onReimport
   );
 }
 
-interface UncountedLine { id: number; month: string; mid: string; merchantName: string | null; revenue: string | null; canRegister: boolean }
+interface UncountedLine { id: number; month: string; mid: string; merchantName: string | null; revenue: string | null; canRegister: boolean; reason: "not_registered" | "no_contact" | "no_deal" | "hidden_record" }
+const UNCOUNTED_REASON: Record<UncountedLine["reason"], string> = {
+  not_registered: "the account number is not saved on a merchant yet",
+  no_contact: "its deal has no contact yet",
+  no_deal: "it is not linked to a deal",
+  hidden_record: "its merchant is archived, a test record or not reviewed yet",
+};
 type ResidualScope={observationPartners:ResidualPartnerObservations;observationPayees:ResidualPayeeObservation[];parents:Array<{id:number;companyName:string|null;firstName:string;lastName:string}>;residualIds:number[];observations:MerchantResidual[];observationSeries:Array<{month:string;totalRevenue:number|null}>;observationSummary:{revenue:number|null;netRevenue?:number|null;averageRevenuePerRegisteredMid:number|null;registeredMidCount:number;period:string;currency:string;source:string;nativeExecution:string};asOf:string;completeness:string;snapshotIdentity:string};
 
 /** One complete read for a month, group and search; the trend uses the same read for every month. */
@@ -579,7 +585,7 @@ export default function ResidualRevenue() {
       queryClient.invalidateQueries({ queryKey: ["/api/residuals/uncounted"] });
       const uncounted: string[] = confirmed?.uncountedMids ?? [];
       toast(uncounted.length
-        ? { title: "Statement confirmed, but some lines are not in Revenue", description: `${uncounted.slice(0, 3).join(", ")}${uncounted.length > 3 ? ` and ${uncounted.length - 3} more` : ""} could not be tied to a merchant. Add a contact to the deal, then use “Count these lines” on the Revenue tab.`, variant: "destructive" as const }
+        ? { title: "Statement confirmed, but some lines are not in Revenue", description: `${uncounted.slice(0, 3).join(", ")}${uncounted.length > 3 ? ` and ${uncounted.length - 3} more` : ""} are left out. The Revenue tab says why for each one.`, variant: "destructive" as const }
         : { title: "Statement confirmed", description: "Revenue is counted for each matched merchant and agent." });
     },
     onError: (err: Error, { id }) => {
@@ -776,8 +782,7 @@ export default function ResidualRevenue() {
 
             {uncountedLines.length>0&&<div role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100" data-testid="notice-uncounted-lines">
               <p className="font-medium">{plural(uncountedLines.length,"confirmed line")} {uncountedLines.length===1?"is":"are"} not counted in Revenue</p>
-              <p className="mt-1">The account number is not saved on a merchant yet.</p>
-              <ul className="mt-2 space-y-1">{uncountedLines.slice(0,5).map(line=><li key={line.id}>{line.merchantName||"Name not recorded"}, MID {line.mid}, {monthLabel(line.month)}: {recordedAmount(line.revenue)}{line.canRegister?"":". Its deal has no contact yet"}</li>)}</ul>
+              <ul className="mt-2 space-y-1">{uncountedLines.slice(0,5).map(line=><li key={line.id}>{line.merchantName||"Name not recorded"}, MID {line.mid}, {monthLabel(line.month)}: {recordedAmount(line.revenue)}, {UNCOUNTED_REASON[line.reason]}</li>)}</ul>
               {uncountedLines.length>5&&<p className="mt-1">And {uncountedLines.length-5} more.</p>}
               {uncountedLines.some(line=>line.canRegister)&&<Button className="mt-3 min-h-11" variant="outline" disabled={countLinesMutation.isPending} onClick={()=>countLinesMutation.mutate()} data-testid="button-count-lines">{countLinesMutation.isPending?"Adding…":"Count these lines"}</Button>}
             </div>}
@@ -1633,7 +1638,9 @@ export function PayoutsTab() {
     onSuccess: (data) => {
       // The server also returns payouts it left alone because they are approved or paid.
       const waiting = (data.rows as AgentPayout[]).filter(row => row.status === "pending").length;
-      toast(waiting > 0
+      const changed = (data.rows as Array<AgentPayout & { statementShare?: string }>).filter(row => row.statementShare !== undefined);
+      if (changed.length) toast({ title: `${plural(changed.length, "decided payout")} no longer ${changed.length === 1 ? "matches" : "match"} the statements`, description: `${changed.slice(0, 3).map(row => `Paid out ${recordedAmount(row.agentShare)}, statements now give ${recordedAmount(row.statementShare)}`).join(". ")}. Decided payouts are not changed, so settle the difference yourself.`, variant: "destructive" });
+      else toast(waiting > 0
         ? { title: "Payouts created", description: `${plural(waiting,"agent payout")} for ${monthLabel(selectedMonth)}, ready to approve.` }
         : { title: "No payouts to create", description: `${monthLabel(selectedMonth)} has no confirmed statement line with both a deal and an agent, or its payouts are already approved.` });
       refetch();

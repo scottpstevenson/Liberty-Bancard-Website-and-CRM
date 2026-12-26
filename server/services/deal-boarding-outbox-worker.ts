@@ -639,6 +639,7 @@ async function handleProcessorSubmit(row: BoardingRow): Promise<BoardingSettleme
           ))
           .returning({ id: dealBoardingOutbox.id });
         if (fenced.length === 0) return;
+        await tx.update(deals).set({ boardingStatus: "dead_letter", updatedAt: new Date() }).where(eq(deals.id, dealId));
         await auditChange({
           actorType: "system",
           action: "deal_boarding_blocked_no_snapshot",
@@ -774,6 +775,18 @@ async function dispatchMarkerStillSet(row: BoardingRow): Promise<boolean> {
   return (((r as any).rows ?? r) as any[]).length > 0;
 }
 
+/**
+ * Deals stopped for a missing activation snapshot used to keep saying "queued", so nobody was told and they could not
+ * be sent again. Marks the ones whose latest submission stopped that way. Nothing is sent.
+ */
+async function markStoppedDeals(): Promise<void> {
+  await db.execute(sql`
+    UPDATE deals d SET boarding_status = 'dead_letter', updated_at = NOW()
+    FROM (SELECT DISTINCT ON (deal_id) deal_id, status, last_error FROM deal_boarding_outbox ORDER BY deal_id, created_at DESC) o
+    WHERE o.deal_id = d.id AND d.boarding_status = 'queued'
+      AND o.status = 'dead_letter' AND o.last_error = 'ACTIVATION_SNAPSHOT_REQUIRED'`);
+}
+
 async function tick(): Promise<void> {
   if (crmChangesBlocked()) return; // Held while the database protection check is failing.
   if (running) return;
@@ -786,6 +799,7 @@ async function tick(): Promise<void> {
   running = true;
   try {
     await reclaimStale();
+    await markStoppedDeals();
     for (let i = 0; i < 5; i++) {
       const row = await claimOne();
       if (!row) break;
@@ -833,6 +847,7 @@ export function startDealBoardingOutboxWorker(): void {
 }
 
 export const __test__ = {
+  markStoppedDeals,
   backoffMs, MAX_ATTEMPTS, STALE_LOCK_MS, scrubError,
   tick, claimOne, handleProcessorSubmit, ProviderRejectedError, missingProviderFields, REQUIRED_PROVIDER_FIELDS,
   setBeforeFinalFence(fn: (() => Promise<void>) | null) { beforeFinalFenceForTest = fn; },
