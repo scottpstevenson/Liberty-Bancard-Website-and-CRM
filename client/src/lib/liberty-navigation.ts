@@ -17,7 +17,7 @@ const areas: Area[] = [
   ["Merchant lifecycle","Service", [["Support Hub","support-hub"],["Merchant risk","merchant-risk"],["Merchant success","merchant-success"]]],
   ["Merchant lifecycle","Finance", [["Revenue","finance?financialTab=revenue"],["Forecast","finance?financialTab=forecasting"],["Terminal payback","finance?financialTab=terminal-roi"],["My earnings","my-earnings","agent"]]],
   ["Insights & tools","Reports", [["Reporting","reporting?tab=overview"],["Growth","reporting?tab=growth"],["Win and loss","reporting?tab=win-loss"],["Operations","reporting?tab=operations"],["Outreach","reporting?tab=outreach-analytics"],["Executive","executive"],["Sequence report","sequence-report","admin"],["Leaderboard","leaderboard","all"]]],
-  ["Insights & tools","Resources", [["Knowledge base","knowledge-base","all"],["Training","training","all"],["Playbooks","playbooks","all"],["Collateral","/assets","all"],["Knowledge administration","knowledge-admin"],["Card BIN lookup","bin-lookup","all"]]],
+  ["Insights & tools","Resources", [["Knowledge base","knowledge-base","all"],["Training","training","all"],["Playbooks","playbooks","all"],["Collateral","collateral","all"],["Knowledge administration","knowledge-admin"],["Card BIN lookup","bin-lookup","all"]]],
   ["Insights & tools","Settings", [["Users","admin-hub?tab=users","admin"],["Agents","admin-hub?tab=agents"],["Permissions","admin-hub?tab=permissions","admin"],["Security","security","all"],
     ["Integrations","admin-hub?tab=integrations"],["GHL integration","ghl-integration"],["GHL conflicts","ghl-conflicts"],["Queue holds","queue-holds","admin"],["Information flow","admin-hub?tab=info-flow","admin"],
     ["Workflow automation","workflows"],["Automation controls","automation"],["Automation registry","automation-registry","admin"],["Stage rules","stage-rules"],["Round robin","round-robin"],
@@ -58,7 +58,7 @@ export function activeDestination(role:string,path:string,search:string){
 const localNavigationOwners = new Set([
   "/dashboard/comms-hub", "/dashboard/intake",
   "/dashboard/lead-ops", "/dashboard/outbound-center",
-  "/dashboard/reporting", "/dashboard/finance", "/dashboard/support-hub", "/dashboard/merchant-risk",
+  "/dashboard/reporting", "/dashboard/executive", "/dashboard/sequence-report", "/dashboard/leaderboard", "/dashboard/finance", "/dashboard/support-hub", "/dashboard/merchant-risk",
   "/dashboard/merchant-success", "/dashboard/referral-program", "/dashboard/content-hub",
   "/dashboard/onboarding", "/dashboard/partner-portal",
 ]);

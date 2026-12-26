@@ -9342,5 +9342,56 @@
       "forbidden": "existing wrapper/child denial before mount/request",
       "conflict": "reason + permitted fallback"
     }
+  },
+  {
+    "id": "R-154",
+    "pattern": "/dashboard/collateral",
+    "currentTarget": "Collateral",
+    "guard": "ProtectedRoute: admin/manager/agent",
+    "owner": "C5",
+    "workspace": "C5 / Resources",
+    "sourceDeclarations": [
+      "<Route path=\"/dashboard/collateral\">\n          <ProtectedRoute component={Collateral} allowedRoles={[\"admin\",\"manager\",\"agent\"]} />\n        </Route>"
+    ],
+    "renderOwner": "C5 / Resources",
+    "actualWrapperKinds": [
+      "ProtectedRoute"
+    ],
+    "component": "Collateral",
+    "componentPolicy": {
+      "source": "client/src/pages/dashboard/Collateral.tsx",
+      "selectors": [],
+      "queryKeys": [],
+      "children": [],
+      "interpretation": "Source mount conditions are evidence, not an authorization grant; actual wrapper/handler and child tests remain required."
+    },
+    "wrapperRoles": [
+      "admin",
+      "manager",
+      "agent"
+    ],
+    "childCapabilities": {},
+    "entityParameters": [],
+    "queryPolicy": {
+      "allowed": [
+        "contactId",
+        "companyId",
+        "businessId",
+        "dealId",
+        "sourceId",
+        "from"
+      ],
+      "selectors": [],
+      "duplicates": "equal-collapse; conflict explicit safe fallback",
+      "unknown": "not authority; adopted codecs strip unregistered keys"
+    },
+    "fragmentPolicy": "registered local anchor matching #[a-z][a-z0-9_-]{0,63}; never external navigation",
+    "futureTarget": "/dashboard/collateral",
+    "status": "current render retained; future target is NOT activated by this registry",
+    "outcomes": {
+      "invalid": "reason + permitted fallback; no name lookup",
+      "forbidden": "existing wrapper/child denial before mount/request",
+      "conflict": "reason + permitted fallback"
+    }
   }
 ]

@@ -229,7 +229,7 @@ const partnersItems: MenuItem[] = [
 // ─── RESOURCES (collapsible) ───────────────────────────────────────────────────
 const resourcesItems: MenuItem[] = [
   { icon: BookOpen,    label: "Playbooks",     href: "/dashboard/playbooks",    roles: ["admin", "manager", "agent"] },
-  { icon: BookOpen,    label: "Collateral",    href: "/assets",                 roles: ["agent"] },
+  { icon: BookOpen,    label: "Collateral",    href: "/dashboard/collateral",            roles: ["agent"] },
   { icon: HelpCircle,  label: "Knowledge base", href: "/dashboard/knowledge-base" },
   { icon: GraduationCap, label: "Training",    href: "/dashboard/training",     roles: ["admin", "manager", "agent"] },
   { icon: ShieldCheck, label: "Security",      href: "/dashboard/security",     roles: ["admin", "manager", "agent", "merchant"] },

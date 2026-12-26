@@ -78,7 +78,7 @@ export const resourcesDestinations = [
   { label: "Knowledge base", href: "/dashboard/knowledge-base", managerOnly: false },
   { label: "Training", href: "/dashboard/training", managerOnly: false },
   { label: "Playbooks", href: "/dashboard/playbooks", managerOnly: false },
-  { label: "Collateral", href: "/assets", managerOnly: false },
+  { label: "Collateral", href: "/dashboard/collateral", managerOnly: false },
   { label: "Content", href: "/dashboard/content-hub", managerOnly: true },
   { label: "Knowledge Admin", href: "/dashboard/knowledge-admin", managerOnly: true },
 ] as const;

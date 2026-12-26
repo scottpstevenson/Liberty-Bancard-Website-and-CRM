@@ -50,25 +50,27 @@ interface EmailComposerProps {
   contactId?: number
   prospectId?: number
   initialVertical?: string
+  /** Text to start from. It counts as typed, so a saved draft never replaces it. */
+  initialDraft?: { subject: string; body: string }
   onClose: () => void
   open: boolean
   onCloseAutoFocus?: ComponentPropsWithoutRef<typeof DialogContent>["onCloseAutoFocus"]
 }
 
 /** Opened from a contact it writes to that contact. Opened from the header, the writer chooses the contact first. */
-export function EmailComposer({ contactId: givenContactId, prospectId, initialVertical, onClose, open, onCloseAutoFocus }: EmailComposerProps) {
+export function EmailComposer({ contactId: givenContactId, prospectId, initialVertical, initialDraft, onClose, open, onCloseAutoFocus }: EmailComposerProps) {
   const [context, setContext] = useState("")
   const [tone, setTone] = useState("")
   const [vertical, setVertical] = useState(initialVertical || "")
-  const [subject, setSubject] = useState("")
-  const [body, setBody] = useState("")
+  const [subject, setSubject] = useState(initialDraft?.subject ?? "")
+  const [body, setBody] = useState(initialDraft?.body ?? "")
   const { toast } = useToast()
   const [recipient, setRecipient] = useState<RecordChoice | null>(null)
   const [keptText, setKeptText] = useState(false)
   const [replacing, setReplacing] = useState(false)
   const reopenSaved = () => { setReplacing(false); typed.current = false; void draft.reopen() }
   // Text already typed is never replaced because a recipient was chosen.
-  const typed = useRef(false)
+  const typed = useRef(!!initialDraft)
   const choosesRecipient = !givenContactId && !prospectId
   const contactId = givenContactId ?? recipient?.id
   const outbound = useOutboundPauseObservation()
