@@ -35,7 +35,8 @@ try{
  check(await browser.evaluate('window.__p8DelayedLog')===200,'Late native response survives clearing the public request log between role phases');
  const routes=[{url:'/dashboard/system-health?systemTab=readiness',tab:'[data-testid="tab-system-readiness"]',pattern:/background jobs? switched on/},{url:'/dashboard/activation',tab:'[data-testid="tab-identity-wizard"]',pattern:/Saved, not ready to send/},{url:'/dashboard/lead-ops?tab=imports',tab:'',pattern:/Lead Operations|Lead Ops|Imports/}];
  // This page has more tabs than fit in a row, so they are one labelled chooser at every width.
- const openSetup=()=>browser.evaluate(`(()=>{const e=document.querySelector('[data-testid="select-activation-tab"]');if(!e.getClientRects().length)throw new Error('The chooser is not visible');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(e,'wizard');e.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+ const choose=(id:string,value:string)=>browser.evaluate(`(()=>{const e=document.querySelector('[data-testid="${id}"]');if(!e.getClientRects().length)throw new Error('The chooser is not visible');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(e,'${value}');e.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+ const openSetup=()=>choose('select-activation-tab','wizard');
  for(const width of [1280,768,390])for(const theme of ['light','dark']){
   await browser.call('Emulation.setDeviceMetricsOverride',{width,height:1000,deviceScaleFactor:1,mobile:false});
   await browser.call('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:theme}]});
@@ -44,7 +45,7 @@ try{
     await browser.waitFor(/Setup and tests/);
     check(await browser.evaluate('location.pathname+location.search')===r.url,'Responsive layout retains the exact destination without a desktop detour');
     check(!(await browser.text()).includes("This view is not in the mobile app"),'The requested tool opens directly on phones');
-   }if(i===1)await browser.waitFor(/Outreach is paused\./);if(i===1){await openSetup();}else if(r.tab){await browser.waitFor(i===0?/Setup and tests/:/Sender setup/);await browser.click(r.tab);}await browser.waitFor(r.pattern);
+   }if(i===1)await browser.waitFor(/Outreach is paused\./);if(i===1){await openSetup();}else if(r.tab){await browser.waitFor(/Setup and tests/);if(width===390)await choose('select-system-tab','readiness');else await browser.click(r.tab);}await browser.waitFor(r.pattern);
    await browser.evaluate(`document.documentElement.classList.toggle('dark',${theme==='dark'})`);
    const facts=await browser.evaluate(`({width:innerWidth,scroll:document.documentElement.scrollWidth,url:location.pathname+location.search,emptyButtons:[...document.querySelectorAll('button')].filter(e=>e.getClientRects().length&&!e.textContent.trim()&&!e.getAttribute('aria-label')&&!e.getAttribute('title')&&!e.querySelector('svg')).length})`);
    check(facts.scroll<=facts.width+1,`${width} ${theme} route ${i} stays within viewport`);
@@ -65,8 +66,8 @@ try{
  check(await browser.evaluate("document.activeElement!==document.body"),'Keyboard Tab reaches an actual focusable control');
  await browser.evaluate("document.documentElement.style.zoom='2'");check(await browser.evaluate('document.documentElement.scrollWidth<=innerWidth+1'),'200% reflow remains bounded');await browser.screenshot('zoom-200');
  browser.failRead('/api/admin/worker-heartbeats',{exact:true});await browser.navigate('/dashboard/system-health');await browser.waitFor(/Setup and tests/);await browser.click('[data-testid="tab-system-readiness"]');await browser.waitFor(/Background jobs could not be loaded\./);check(true,'Unavailable diagnostic displays retry, never invented healthy state');
- browser.failRead(null);await browser.navigate('/dashboard/activation');await browser.waitFor(/Sender setup/);await browser.click('[data-testid="tab-identity-wizard"]');await browser.waitFor(/Saved, not ready to send/);
- browser.failRead('/api/sdr/sending-identities',{exact:true});await browser.navigate('/dashboard/activation');await browser.waitFor(/Sender setup/);await browser.click('[data-testid="tab-identity-wizard"]');await browser.waitFor(/We could not read the sender addresses/);check(!/Set up a sender|None yet/.test(await browser.text()),'Unavailable identity source does not become an empty create wizard');
+ browser.failRead(null);await browser.navigate('/dashboard/activation');await browser.waitFor(/Outreach is paused\./);await openSetup();await browser.waitFor(/Saved, not ready to send/);
+ browser.failRead('/api/sdr/sending-identities',{exact:true});await browser.navigate('/dashboard/activation');await browser.waitFor(/Outreach is paused\./);await openSetup();await browser.waitFor(/We could not read the sender addresses/);check(!/Set up a sender|None yet/.test(await browser.text()),'Unavailable identity source does not become an empty create wizard');
  check(h.externalCalls()===0,'Mounted CRM makes zero external transport requests');
  await fs.mkdir(evidence,{recursive:true});await fs.writeFile(path.join(evidence,'results.json'),JSON.stringify({source:identity.sourceHead,inputHash:identity.inputHash,checks,rows,exceptions:browser.exceptions,qualification:'Chromium CSS viewport coverage; not real-phone/WebKit or deployed bundled-server acceptance'},null,2));
  check(browser.exceptions.length===0,'Mounted screens have no uncaught JavaScript exception');
