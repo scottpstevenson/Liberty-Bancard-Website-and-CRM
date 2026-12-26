@@ -17,7 +17,6 @@ import { useUrlParam } from "@/hooks/use-url-param";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { plainError } from "@/lib/report-error";
 import { CrmDataState, CrmPage, CrmPageHeader } from "@/components/crm/CrmPresentation";
-import { ViewSelect } from "@/components/crm/ViewSelect";
 import { PartnerCommissionPanel } from "@/components/partner/PartnerCommissionPanel";
 import { MerchantReferralsPanel } from "@/components/partner/MerchantReferralsPanel";
 import { PartnerApplicationsPanel } from "@/components/partner/PartnerApplicationsPanel";
@@ -33,7 +32,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { PageTabs } from "@/components/crm/PageTabs";
 import { Textarea } from "@/components/ui/textarea";
 
 // Every address that existed before still opens the right group: introductions with referrals, leaderboard with commission.
@@ -331,14 +330,12 @@ export default function ReferralProgram() {
         <CrmPageHeader title="Referral program" titleTestId="text-page-title" />
         {group.value === "partners" && <Button className="min-h-11 gap-2" onClick={() => setAdding(true)} data-testid="button-add-partner"><Plus className="h-4 w-4" /> Add partner</Button>}
       </div>
-      <ViewSelect label="Referral program section" value={group.value} options={GROUPS} onChange={(value) => setTab(value as ReferralTab)} />
-      <div className="hidden md:block"><Tabs value={group.value} onValueChange={(value) => setTab(value as ReferralTab)}>
-        <TabsList aria-label="Referral program">{GROUPS.map((g) => <TabsTrigger key={g.value} value={g.value} data-testid={`tab-${g.value}`}>{g.label}</TabsTrigger>)}</TabsList>
-      </Tabs></div>
+      <PageTabs label="Referral program section" value={group.value} tabs={GROUPS.map((g) => ({ ...g, testId: `tab-${g.value}` }))} onChange={(value) => setTab(value as ReferralTab)}>
       {group.value === "partners" && <PartnerDirectory isAdmin={isAdmin} />}
       {group.value === "applications" && <div className="space-y-4"><PartnerApplicationsPanel />{isAdmin ? <PartnerPolicyPanel /> : null}</div>}
       {group.value === "referrals" && <div className="space-y-6"><PartnerIntroductionsReview /><MerchantReferralsPanel /></div>}
       {group.value === "tiers" && <PartnerCommissionPanel isAdmin={isAdmin} />}
+      </PageTabs>
       <ReferralExplainer />
       {adding && <AddPartnerDialog onClose={() => setAdding(false)} />}
     </CrmPage>

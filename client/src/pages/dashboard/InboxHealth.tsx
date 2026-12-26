@@ -744,7 +744,7 @@ function WarmupAndCapPanel() {
               <span className="text-xs text-muted-foreground">Share of the daily limit</span>
             </div>
             <div className="text-2xl font-bold" data-testid="text-overall-capacity">{data.aggregated.overallCapUtilization == null ? "n/a" : `${data.aggregated.overallCapUtilization}%`}</div>
-            <Progress value={data.aggregated.overallCapUtilization ?? 0} className="h-2 mt-2" />
+            <Progress label="Share of the daily limit used by all inboxes" value={data.aggregated.overallCapUtilization ?? 0} className="h-2 mt-2" />
           </CardContent>
         </Card>
         <Card>
@@ -810,7 +810,7 @@ function WarmupAndCapPanel() {
                   <span>{identity.sentToday} of {identity.dailyLimit} sent today</span>
                   <span>{identity.capUtilization}%</span>
                 </div>
-                <Progress value={identity.capUtilization} className="h-2" />
+                <Progress label="Share of the daily limit used" value={identity.capUtilization} className="h-2" />
               </div>
 
               {identity.warmupStatus === "warming" && (
@@ -819,7 +819,7 @@ function WarmupAndCapPanel() {
                     <span>Warming up: day {identity.warmupDays} of 14</span>
                     <span>{identity.warmupProgress}%</span>
                   </div>
-                  <Progress value={identity.warmupProgress} className="h-2" />
+                  <Progress label="Warm-up done" value={identity.warmupProgress} className="h-2" />
                 </div>
               )}
 

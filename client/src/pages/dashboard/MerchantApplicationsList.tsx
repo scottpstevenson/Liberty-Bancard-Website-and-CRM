@@ -11,7 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { FilterButtons } from "@/components/crm/FilterButtons";
 import { Select as UISelect, SelectContent as UISelectContent, SelectItem as UISelectItem, SelectTrigger as UISelectTrigger, SelectValue as UISelectValue } from "@/components/ui/select";
 import {
   Search, FileText, Building2, Mail, Calendar,
@@ -1169,19 +1169,8 @@ export function MerchantApplicationsPanel({basePath="/dashboard/merchant-applica
       </div>
 
       <ViewSelect label="Status" value={statusFilter} options={STATUS_TABS} onChange={setStatusFilter} />
-      <Tabs value={statusFilter} onValueChange={setStatusFilter} data-testid="tabs-status-filter" className="hidden md:block">
-        <TabsList>
-          {STATUS_TABS.map((tab) => (
-            <TabsTrigger
-              key={tab.value}
-              value={tab.value}
-              data-testid={`tab-status-${tab.value}`}
-            >
-              {tab.label}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-      </Tabs>
+      <FilterButtons label="Application status" className="hidden md:flex" testId="tabs-status-filter" value={statusFilter} onChange={setStatusFilter}
+        options={STATUS_TABS.map((tab) => ({ ...tab, testId: `tab-status-${tab.value}` }))} />
       {statusState.issues.map(issue=><p key={issue.key} role="status" className="text-sm text-destructive">{issue.reason}</p>)}
       {statusFilter === "draft" && (
         <p className="text-xs text-muted-foreground" data-testid="text-draft-filter-scope">

@@ -347,7 +347,7 @@ function YourRankCard() {
                 {me.dealsClosed} / {dealGoal}
               </span>
             </div>
-            <Progress value={dealPct} className="h-1.5" />
+            <Progress label="Deals won against goal" value={dealPct} className="h-1.5" />
           </div>
         )}
 
@@ -362,7 +362,7 @@ function YourRankCard() {
                 {formatRevenueShort(me.revenueManaged)} / {formatRevenueShort(revenueGoal)}
               </span>
             </div>
-            <Progress value={revenuePct} className="h-1.5" />
+            <Progress label="Revenue against goal" value={revenuePct} className="h-1.5" />
           </div>
         )}
 
@@ -1351,6 +1351,7 @@ export default function SalesRepHome() {
                       </span>
                     </div>
                     <Progress
+                      label="Deals won against goal"
                       value={quotaDealsPercent ?? 0}
                       className="h-2"
                     />
@@ -1364,7 +1365,7 @@ export default function SalesRepHome() {
                           ${quotaRevenueActual.toLocaleString()} / ${quotaRevenueTarget.toLocaleString()}
                         </span>
                       </div>
-                      <Progress value={quotaRevenuePercent ?? 0} className="h-2" />
+                      <Progress label="Revenue against goal" value={quotaRevenuePercent ?? 0} className="h-2" />
                       <div className="text-xs text-right text-muted-foreground">{quotaRevenuePercent ?? 0}%</div>
                     </div>
                   )}

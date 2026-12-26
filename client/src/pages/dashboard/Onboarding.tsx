@@ -560,7 +560,7 @@ export default function Onboarding() {
                           {getDaysLabel(status.daysSinceSignup)} since signup
                         </span>
                       </div>
-                      <Progress value={status.progress} className="h-2" />
+                      <Progress label="Onboarding done" value={status.progress} className="h-2" />
                       <div className="space-y-1">
                         {status.milestones.map((m, i) => (
                           <div key={i} className="flex items-center gap-2 text-sm" data-testid={`milestone-${i}`}>
@@ -582,7 +582,7 @@ export default function Onboarding() {
                     {status.docReadiness && (
                       <div className="border-t pt-3 space-y-2">
                         <h4 className="text-sm font-medium">Documents ({status.docReadiness.score}%)</h4>
-                        <Progress value={status.docReadiness.score} className="h-1.5" />
+                        <Progress label="Documents received" value={status.docReadiness.score} className="h-1.5" />
                         <div className="grid grid-cols-2 gap-2 text-sm">
                           <div className="flex items-center gap-2" data-testid="doc-statement-status">
                             {status.docReadiness.statement ? <CheckCircle2 className="w-3.5 h-3.5 text-green-500" /> : <Circle className="w-3.5 h-3.5 text-muted-foreground" />}

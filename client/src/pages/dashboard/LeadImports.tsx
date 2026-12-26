@@ -1197,7 +1197,7 @@ export default function LeadImports() {
                     <span>Share of rows that were new</span>
                     <span>{Math.round(((imp.newRecords ?? 0) / (imp.totalRows ?? 1)) * 100)}%</span>
                   </div>
-                  <Progress value={((imp.newRecords ?? 0) / (imp.totalRows ?? 1)) * 100} />
+                  <Progress label="Share of rows that were new" value={((imp.newRecords ?? 0) / (imp.totalRows ?? 1)) * 100} />
                 </div>
               )}
 

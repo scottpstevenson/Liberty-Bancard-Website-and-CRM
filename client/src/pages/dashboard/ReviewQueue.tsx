@@ -9,7 +9,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Progress } from "@/components/ui/progress";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { FilterButtons } from "@/components/crm/FilterButtons";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import {Sheet,SheetContent,SheetTitle,SheetDescription} from "@/components/ui/sheet";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -392,13 +392,7 @@ export default function ReviewQueue() {
       {aggregatesError&&<CrmDataState state="unavailable" message="The totals could not be loaded. The list below is still correct." onRetry={()=>void retryAggregates()}/>}
       {checklistError&&<CrmDataState state="unavailable" message="The review checklist could not be loaded. You can read items, but you cannot complete or change them yet." onRetry={()=>void retryChecklist()}/>}
       <div className="flex items-center gap-4">
-        <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as StatusTab)}>
-          <TabsList data-testid="tabs-status-filter">
-            <TabsTrigger value="pending" data-testid="tab-pending">Waiting</TabsTrigger>
-            <TabsTrigger value="approved" data-testid="tab-approved">Approved</TabsTrigger>
-            <TabsTrigger value="all" data-testid="tab-all">All</TabsTrigger>
-          </TabsList>
-        </Tabs>
+        <FilterButtons label="Review status" testId="tabs-status-filter" value={activeTab} onChange={value => setActiveTab(value as StatusTab)} options={[{ value: "pending", label: "Waiting", testId: "tab-pending" }, { value: "approved", label: "Approved", testId: "tab-approved" }, { value: "all", label: "All", testId: "tab-all" }]} />
       </div>
 
       {viewState.issues.length ? <CrmDataState state="unavailable" message="This link has conflicting filters. Pick Waiting, Approved or All."/>
@@ -479,6 +473,7 @@ export default function ReviewQueue() {
                     </span>
                   </div>
                   <Progress
+                    label="Checks done"
                     value={totalCount > 0 ? (checkedCount / totalCount) * 100 : 0}
                     className="h-2 mb-4"
                     data-testid="progress-checklist"
