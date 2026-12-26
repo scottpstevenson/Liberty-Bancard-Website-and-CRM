@@ -321,6 +321,8 @@ const RAW_SUITE_MANIFEST: SuiteManifestDefinition[] = [
     capability:"deterministic-integration",providerDenial:"guarded disposable PG/Redis/private Chromium; provider attempts denied before egress"},
   {name:"Toast Viewport Frontend Browser",script:"scripts/test-toast-viewport-layout.mjs",
     capability:"deterministic-integration",providerDenial:"Vite/private Chromium loopback fixture; no DB, login or providers"},
+  {name:"Shared CRM Parts And Merchant Steps",script:"scripts/test-shared-crm-parts.tsx",capability:"deterministic-static",
+    providerDenial:"pure functions and mounted components; no server, database, network or provider"},
   {name:"Inbox Truth, Warm-up Mail And Protection Gate",script:"scripts/test-inbox-truth.ts",capability:"deterministic-static",
     providerDenial:"pure functions and fake clients; no server, database, network or provider"},
   {name:"Local Background Job Groups Send Nothing",script:"scripts/test-local-job-groups.ts",capability:"deterministic-integration",isolateInfrastructure:true,

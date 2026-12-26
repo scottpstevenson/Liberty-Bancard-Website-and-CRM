@@ -1227,7 +1227,7 @@ export default function Overview() {
                           <span>{step.stage}</span>
                           <span className="font-medium text-muted-foreground">{step.count}</span>
                         </div>
-                        <Progress value={maxFunnelCount > 0 ? (step.count / maxFunnelCount) * 100 : 0} className="h-2" />
+                        <Progress label={`${step.stage}, ${step.count}`} value={maxFunnelCount > 0 ? (step.count / maxFunnelCount) * 100 : 0} className="h-2" />
                       </div>
                     ))}
                     <div className="pt-2 flex gap-4 text-xs text-muted-foreground">
