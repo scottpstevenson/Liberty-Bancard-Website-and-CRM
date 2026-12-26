@@ -287,6 +287,8 @@ export const MANDATORY_SUITES: Suite[] = [
   {name:"Payarc Traditional workflow",script:"scripts/test-payarc-traditional-workflow.ts",timeoutSecs:180,requiresDisposableTestDatabase:true},
   {name:"Statement confirmation, revenue counting and payouts",script:"scripts/test-audit-finance-counting.ts",timeoutSecs:180,requiresDisposableTestDatabase:true},
   {name:"Liberty approval before the processor and proposal-sent accuracy",script:"scripts/test-audit-merchant-approval.ts",timeoutSecs:180,requiresDisposableTestDatabase:true},
+  {name:"Merchant chargeback evidence and reply dates",script:"scripts/test-audit-merchant-chargebacks.ts",timeoutSecs:180,requiresDisposableTestDatabase:true},
+  {name:"View-only access, automations that start off, and accurate empty states",script:"scripts/test-audit-wrong-answers.ts",timeoutSecs:180,requiresDisposableTestDatabase:true},
   {name:"Rep follow-ups, last contact, texts and own tasks",script:"scripts/test-rep-follow-up-work.ts",timeoutSecs:180,requiresDisposableTestDatabase:true},
   {name:"CRM access permissions by role and owner",script:"scripts/test-access-permissions.ts",timeoutSecs:180,requiresDisposableTestDatabase:true},
   {name:"New request review and Pipeline handoff",script:"scripts/test-new-request-review.ts",timeoutSecs:120,requiresDisposableTestDatabase:true},

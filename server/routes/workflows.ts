@@ -101,7 +101,8 @@ export function registerWorkflowsRoutes(app: Express) {
   app.post("/api/workflows", requireRole("admin", "manager"), async (req, res) => {
     try {
       const input = insertWorkflowSchema.omit({ version: true, retiredAt: true }).parse(req.body);
-      const wf = await storage.createWorkflow(input);
+      // Every new automation starts off, whatever the request says. Turning it on is a separate step.
+      const wf = await storage.createWorkflow({ ...input, enabled: false });
       await storage.createAuditLog({ action: "workflow_created", entityType: "workflow", entityId: wf.id, details: { name: wf.name, trigger: wf.triggerType } });
       res.status(201).json(wf);
     } catch (err: any) {

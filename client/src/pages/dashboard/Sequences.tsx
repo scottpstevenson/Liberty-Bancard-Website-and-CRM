@@ -208,8 +208,10 @@ export default function Sequences() {
     error: sequencesErrorObj,
     refetch: refetchSequences,
   } = useQuery<any[]>({
-    queryKey: ["/api/sequences"],
+    queryKey: ["/api/sequences", "all"],
+    queryFn: async ({ signal }) => (await apiRequest("GET", "/api/sequences?scope=all", undefined, undefined, signal)).json(),
   });
+  const viewOnlyCount = Array.isArray(sequencesRaw) ? sequencesRaw.filter((seq) => seq.canEdit === false).length : 0;
   const sequences = Array.isArray(sequencesRaw) ? sequencesRaw : [];
   // A link to one sequence opens it here, the same way campaign links do.
   const missingReview = useReviewTarget("reviewSequence", Array.isArray(sequencesRaw) ? sequencesRaw : undefined, (id) => {
@@ -242,7 +244,8 @@ export default function Sequences() {
   const packageFilter = packageChoice ?? (packageCounts.current > 0 ? "current" : "all");
 
   const { data: allEnrollmentsRaw, isError: enrollmentReadError, isLoading: enrollmentReadLoading } = useQuery<any[]>({
-    queryKey: ["/api/sequence-enrollments/owned"],
+    queryKey: ["/api/sequence-enrollments/owned", "all"],
+    queryFn: async ({ signal }) => (await apiRequest("GET", "/api/sequence-enrollments/owned?scope=all", undefined, undefined, signal)).json(),
   });
   const allEnrollments = Array.isArray(allEnrollmentsRaw) ? allEnrollmentsRaw : [];
 
@@ -738,6 +741,7 @@ export default function Sequences() {
         </Card>
       ) : (
         <>
+          {viewOnlyCount > 0 && <p className="text-sm text-muted-foreground" data-testid="text-sequences-view-only">You can view {viewOnlyCount === sequences.length ? "these sequences" : `${viewOnlyCount} of these sequences`} but not change them, because an administrator or another manager made them. Ask an administrator if one needs a change.</p>}
           {groupingMetaError && (
             <p role="status" className="text-sm text-muted-foreground" data-testid="grouping-meta-unavailable">
               {groupingMetaDenied
@@ -952,7 +956,7 @@ export default function Sequences() {
                           It has no steps yet. Add steps before you activate it.
                         </div>
                       )}
-                      {seq.status === "active" && <p className="mt-2 text-xs text-muted-foreground">Pause it before you edit or retire it.</p>}
+                      {seq.status === "active" && seq.canEdit !== false && <p className="mt-2 text-xs text-muted-foreground">Pause it before you edit or retire it.</p>}
                       {hasSmsSteps && seq.status !== "active" && (
                         <div className="flex items-center gap-1 mt-2 text-xs text-amber-700 dark:text-amber-300" data-testid={`warn-sms-paused-${seq.id}`}>
                           <AlertTriangle className="w-3 h-3" />
@@ -961,7 +965,7 @@ export default function Sequences() {
                       )}
                     </div>
                     <div className="flex items-center gap-2 flex-wrap">
-                      <RecordChangeActions kind="sequence" ids={[seq.id]}/>
+                      {seq.canEdit === false ? <Badge variant="outline" data-testid={`badge-view-only-${seq.id}`}>View only</Badge> : <><RecordChangeActions kind="sequence" ids={[seq.id]}/>
                       <Button
                         size="icon"
                         variant="ghost"
@@ -985,7 +989,7 @@ export default function Sequences() {
                         data-testid={`button-toggle-${seq.id}`}
                       >
                         {seq.status === "active" ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-                      </Button>
+                      </Button></>}
                       <Button
                         size="icon"
                         variant="ghost"
@@ -998,7 +1002,7 @@ export default function Sequences() {
                       >
                         {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
                       </Button>
-                      <Button
+                      {seq.canEdit !== false && <Button
                         size="icon"
                         variant="ghost"
                         aria-label={seq.retiredAt ? `Restore ${seq.name}` : `Retire ${seq.name}`}
@@ -1009,7 +1013,7 @@ export default function Sequences() {
                         data-testid={`button-delete-${seq.id}`}
                       >
                         {seq.retiredAt ? <RotateCcw className="w-4 h-4" /> : <Trash2 className="w-4 h-4" />}
-                      </Button>
+                      </Button>}
                     </div>
                   </div>
 
@@ -1752,7 +1756,7 @@ function SequenceStepsView({ sequenceId, enrollments }: { sequenceId: number; en
             <Button size="sm" variant="outline" className="ml-2" onClick={() => refetchSteps()}>Try again</Button>
           </div>
         ) : (!steps || steps.length === 0) ? (
-          <p className="text-sm text-muted-foreground">No steps yet. Use Edit to add the first one.</p>
+          <p className="text-sm text-muted-foreground">No steps yet.</p>
         ) : (
           <div className="space-y-1">
             {steps.map((step: any, i: number) => {
