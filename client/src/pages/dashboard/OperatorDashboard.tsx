@@ -320,9 +320,9 @@ function renderOperatorView(view: string) {
     case "launch-readiness":
       return <LaunchReadinessPage />;
     case "deliverability-settings":
-      return <OtherPage title="Email sending limits" href="/dashboard/deliverability-settings" link="Open email sending limits">How many emails can go out each day, and when sending stops by itself.</OtherPage>;
+      return <OtherPage title="Email sending limits" href="/dashboard/deliverability-hub?tab=limits" link="Open email sending limits">How many emails can go out each day, and when sending stops by itself.</OtherPage>;
     case "outbound-preflight":
-      return <OtherPage title="Checks before outreach" href="/dashboard/outbound-preflight" link="Open the checks">What must be in place before any outreach can be sent.</OtherPage>;
+      return <OtherPage title="Checks before outreach" href="/dashboard/deliverability-hub" link="Open the checks">What must be in place before any outreach can be sent.</OtherPage>;
     case "queue-holds":
       return <OtherPage title="Work on hold" href="/dashboard/queue-holds" link="Open work on hold">Work that is waiting because someone paused it, and what would happen if it started again.</OtherPage>;
     case "data-health":

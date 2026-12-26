@@ -90,7 +90,7 @@ function historyState(enrollments: readonly EnrollmentLike[] | null | undefined)
 
 function pauseState(sequenceStatus: string | null | undefined, pkg: CatalogPackage | undefined): LaneState {
   const base = { key: "pause" as const, label: LANE_LABELS.pause, href: OUTBOUND_READINESS };
-  const globalNote = " The outreach pause also applies to every send. See Outbound readiness.";
+  const globalNote = " The outreach pause also applies to every send. See Sending.";
   if (pkg) {
     const paused = pkg.readiness.paused;
     if (paused.state === "yes") return { ...base, tone: "blocked", summary: "This sequence is paused", basis: `Nothing goes out while it is paused.${globalNote}`, technical: paused.basis };
@@ -204,7 +204,7 @@ export function campaignLaneStates(input: CampaignLaneInput): LaneState[] {
   };
   const pause: LaneState = pkg ? pauseState(null, pkg) : {
     key: "pause", label: LANE_LABELS.pause, tone: "unknown", summary: campaign.status ? `${plainLabel(campaign.status)}; the outreach pause is checked elsewhere` : "Could not check",
-    basis: "The status is a setting, not proof that messages go out. The outreach pause applies to every send. See Outbound readiness.", href: OUTBOUND_READINESS,
+    basis: "The status is a setting, not proof that messages go out. The outreach pause applies to every send. See Sending.", href: OUTBOUND_READINESS,
   };
   if (!catalog) {
     return [configuration, unknownState("content", read), history, unknownState("eligibility", read), unknownState("worker", read), SUPPRESSION, pause, RELEASE];

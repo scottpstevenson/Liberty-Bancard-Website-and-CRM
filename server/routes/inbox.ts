@@ -232,9 +232,9 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
   app.get("/api/inbox/send-state", isDashboardUser, async (_req,res)=>{
     const pause=await getPauseState();
     const reason=pause.source==="safe_default"
-      ? "Sending is paused until an administrator confirms the sending settings."
-      : pause.state==="paused" ? !pause.reason||/fail-closed/i.test(pause.reason) ? "Sending is paused." : pause.reason
-      : pause.state==="activating" ? pause.reason || "Sending is being turned on and is not available yet."
+      ? "Outreach is paused until an administrator confirms the sending settings."
+      : pause.state==="paused" ? !pause.reason||/fail-closed/i.test(pause.reason) ? "Outreach is paused." : pause.reason
+      : pause.state==="activating" ? pause.reason || "Outreach is being turned on and is not available yet."
       : "Sending is off until delivery is confirmed for this channel.";
     res.setHeader("Cache-Control","no-store");
     res.json({state:pause.state,reason,source:pause.source,epoch:pause.epoch.toString(),

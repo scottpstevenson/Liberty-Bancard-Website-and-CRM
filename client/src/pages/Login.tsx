@@ -211,15 +211,16 @@ export default function Login() {
                   <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                   <Input
                     id="password"
-                    type="password"
+                    type={showPassword ? "text" : "password"}
                     autoComplete="current-password"
                     placeholder="Enter your password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="pl-10"
+                    className="pl-10 pr-20"
                     required
                     data-testid="input-password"
                   />
+                  <button type="button" className="absolute right-0 top-1/2 min-h-11 -translate-y-1/2 rounded-md px-3 text-sm font-medium text-primary underline-offset-4 hover:underline" aria-pressed={showPassword} aria-label={showPassword ? "Hide password" : "Show password"} onClick={() => setShowPassword(shown => !shown)} data-testid="button-show-password">{showPassword ? "Hide" : "Show"}</button>
                 </div>
               </div>
 
