@@ -258,6 +258,7 @@ export const contacts = pgTable("contacts", {
   index("contacts_company_website_idx").on(sql`crm_identity_domain(${table.website})`).where(sql`archived_at IS NULL`),
   index("contacts_company_email_host_idx").on(sql`lower(split_part(btrim(${table.email}),'@',2))`).where(sql`archived_at IS NULL`),
   index("contacts_phone_idx").on(table.phone),
+  index("idx_contacts_business_id").on(table.businessId),
   uniqueIndex("contacts_ghl_contact_id_unique").on(table.ghlContactId).where(sql`ghl_contact_id IS NOT NULL AND BTRIM(ghl_contact_id) <> ''`),
   index("contacts_created_at_idx").on(table.createdAt),
   index("contacts_email_archived_at_idx").on(table.email, table.archivedAt),
@@ -5754,7 +5755,9 @@ export const businessLocations = pgTable("business_locations", {
   licenseSourceKey: text("license_source_key"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
-});
+}, (table) => [
+  index("business_locations_business_idx").on(table.businessId),
+]);
 
 export const insertBusinessLocationSchema = createInsertSchema(businessLocations).omit({
   id: true,
@@ -10848,6 +10851,8 @@ export const sfpClassificationItems = pgTable("sfp_classification_items", {
 }, (table) => [
   uniqueIndex("sfp_classification_items_run_business_uidx").on(table.runId, table.businessId),
   index("sfp_classification_items_business_idx").on(table.businessId, table.createdAt),
+  // Businesses on hold only: lets the free industry job skip finished history.
+  index("sfp_classification_items_waiting_idx").on(table.businessId, table.createdAt).where(sql`state = 'skipped'`),
 ]);
 
 /** Task #1999 (C1/C2): append-only pre-cohort classification evidence. Every row is a
