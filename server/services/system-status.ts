@@ -39,7 +39,7 @@ export async function readSystemFacts(): Promise<SystemFacts> {
   const [ghl, outreach, inboxes, texts, processors, controls, workflows, jobs, automations, heldWork, weeklyCheck] = await Promise.all([
     read<SystemFacts["ghl"]>(async () => {
       const [{ ghlHealthSection }, { getGhlCircuitStatus }] = await Promise.all([import("./ghl-live-reads"), import("./ghl-sync")]);
-      const { value } = await ghlHealthSection.read(5_000), replyChecks = !!process.env.GHL_WEBHOOK_SECRET, stopped = getGhlCircuitStatus().circuitOpen === true;
+      const { value } = await ghlHealthSection.read(5_000), replyChecks = !!(process.env.GHL_WEBHOOK_SIGNATURE_PUBLIC_KEY || process.env.GHL_WEBHOOK_SECRET), stopped = getGhlCircuitStatus().circuitOpen === true;
       return value ? { status: value.status as "ok", lastSync: value.lastSync, failures: value.failureCount, replyChecks, stopped } : { status: "slow", lastSync: null, failures: null, replyChecks, stopped };
     }),
     read<SystemFacts["outreach"]>(async () => { const { getPauseState } = await import("./outbound-pause-authority"); const pause = await getPauseState(); return { state: pause.state as "paused", byDefault: pause.source !== "database" }; }),
@@ -47,7 +47,11 @@ export async function readSystemFacts(): Promise<SystemFacts> {
       const [identities, sent] = await Promise.all([storage.getSendingIdentities(), rowsOf(sql`SELECT max(sent_at) AS at FROM outbound_messages`)]);
       return { total: identities.length, ready: identities.filter(isUsableSenderIdentity).length, lastSentAt: iso(sent[0]?.at) };
     }),
-    read<SystemFacts["texts"]>(async () => { const value = await storage.getSystemSetting("sms_a2p_status"); return { status: typeof value === "string" ? value : value ? "configured" : "not_configured" }; }),
+    read<SystemFacts["texts"]>(async () => { 
+      // The same confirmation the Sending page saves and reads. Read here directly, so a failed read is not taken for "no".
+      const [row] = await rowsOf(sql`SELECT EXISTS (SELECT 1 FROM outbound_admin_attestations WHERE gate_key IN ('ghl_sms_a2p_approved','a2p_campaign_approved') AND superseded = FALSE AND (expires_at IS NULL OR expires_at > now())) AS approved`);
+      return { approved: row.approved === true, connected: !!(process.env.A2P_REGISTRATION_ID && process.env.GHL_PHONE_NUMBER_ID) };
+    }),
     read<SystemFacts["processors"]>(async () => {
       const { getAllAdapterStatuses } = await import("./processors/registry");
       return getAllAdapterStatuses().filter(adapter => adapter.id !== "mock").map(adapter => ({ id: String(adapter.id), name: adapter.name, ...processorState(adapter), lastSuccessAt: iso(adapter.lastSuccessAt) }));

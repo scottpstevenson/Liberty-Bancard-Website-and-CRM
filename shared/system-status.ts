@@ -35,7 +35,8 @@ export type SystemFacts = {
   outreach: { state: "paused" | "activating" | "unpaused"; byDefault: boolean } | null;
   inboxes: { ready: number; total: number; lastSentAt: string | null } | null;
   crmEmail: { configured: boolean; passwordMissing: boolean };
-  texts: { status: string } | null;
+  /** `approved`: an administrator confirmed carrier approval. `connected`: the CRM has the registration and number it needs to send. */
+  texts: { approved: boolean; connected: boolean } | null;
   processors: Array<{ id: string; name: string; status: string; next: string; tone: "ok" | "off" | "attention"; lastSuccessAt: string | null }> | null;
   emailChecking: { enabled: boolean; stopped: boolean; lastSuccessAt: string | null } | null;
   ai: { configured: boolean; lastSuccessAt: string | null };
@@ -49,7 +50,7 @@ export type SystemFacts = {
 };
 
 const PAGE = {
-  ghl: "/dashboard/ghl-integration?tab=settings", sending: "/dashboard/deliverability-hub", integrations: "/dashboard/settings/integrations",
+  ghl: "/dashboard/ghl-integration?tab=settings", sending: "/dashboard/deliverability-hub", connections: "/dashboard/deliverability-hub?tab=email-health", integrations: "/dashboard/settings/integrations",
   jobs: "/dashboard/system-health?tab=monitor&view=queue-metrics", setup: "/dashboard/system-health?tab=readiness",
   automations: "/dashboard/automation-registry", holds: "/dashboard/queue-holds", weekly: "/dashboard/system-audit", goLive: "/dashboard/activation",
 };
@@ -71,7 +72,7 @@ export function systemStatus(facts: SystemFacts, options: { now?: number; notUse
       : ghl.status === "expired" ? { id: "ghl", label: "GoHighLevel", state: "attention", status: "Connection refused", text: "Calls, texts and replies are not reaching the CRM. The access may have expired.", lastSuccessAt: ghl.lastSync, fix: fix(PAGE.ghl) }
       : ghl.stopped ? { id: "ghl", label: "GoHighLevel", state: "attention", status: "Paused after repeated errors", text: "The CRM stopped calling it for a while. It tries again by itself.", lastSuccessAt: ghl.lastSync, fix: fix(PAGE.ghl) }
       : ghl.failures ? { id: "ghl", label: "GoHighLevel", state: "attention", status: "Connected, with errors", text: `${plural(ghl.failures, "update")} failed in the last 24 hours.`, lastSuccessAt: ghl.lastSync, fix: fix(PAGE.ghl) }
-      : !ghl.replyChecks ? { id: "ghl", label: "GoHighLevel", state: "attention", status: "Connected, not fully protected", text: "Messages that arrive are not checked for forgery. Ask your developer to add the webhook secret.", lastSuccessAt: ghl.lastSync, fix: fix(PAGE.ghl) }
+      : !ghl.replyChecks ? { id: "ghl", label: "GoHighLevel", state: "attention", status: "Connected, replies turned away", text: "The CRM has no key to check that messages really come from GoHighLevel, so it refuses them. Ask your developer to add the webhook key.", lastSuccessAt: ghl.lastSync, fix: fix(PAGE.ghl) }
       : { id: "ghl", label: "GoHighLevel", state: "working", status: "Connected", lastSuccessAt: ghl.lastSync },
     !inboxes ? unread("inboxes", "Sending inboxes", PAGE.sending)
       : inboxes.ready ? { id: "inboxes", label: "Sending inboxes", state: "working", status: `${plural(inboxes.ready, "inbox", "inboxes")} ready`, lastSuccessAt: inboxes.lastSentAt }
@@ -80,10 +81,11 @@ export function systemStatus(facts: SystemFacts, options: { now?: number; notUse
     facts.crmEmail.configured ? { id: "crm-email", label: "Email from the CRM", state: "working", status: "Set up", lastSuccessNote: "Last email not recorded" }
       : facts.crmEmail.passwordMissing ? { id: "crm-email", label: "Email from the CRM", state: "attention", status: "Password missing", text: "Proposals, welcome emails and alerts are not sent from here. Ask your developer to add it.", fix: fix(PAGE.setup) }
       : { id: "crm-email", label: "Email from the CRM", state: "not_set_up", status: "Not set up", text: "Proposals, welcome emails and alerts depend on GoHighLevel alone.", fix: fix(PAGE.setup) },
-    !facts.texts ? unread("texts", "Text messages", `${PAGE.goLive}?tab=compliance`)
-      : facts.texts.status === "registered" ? { id: "texts", label: "Text messages", state: "working", status: "Approved by phone carriers", lastSuccessNote: "Last text not recorded here" }
-      : facts.texts.status === "not_configured" ? { id: "texts", label: "Text messages", state: "not_set_up", status: "Not set up", text: "Texts cannot go out until the phone carriers approve the business number.", fix: fix(`${PAGE.goLive}?tab=compliance`) }
-      : { id: "texts", label: "Text messages", state: "attention", status: "Waiting for carrier approval", text: "Texts cannot go out until the phone carriers approve the business number.", fix: fix(`${PAGE.goLive}?tab=compliance`) },
+    !facts.texts ? unread("texts", "Text messages", PAGE.connections)
+      : facts.texts.approved && facts.texts.connected ? { id: "texts", label: "Text messages", state: "working", status: "Approved by phone carriers", lastSuccessNote: "Last text not recorded here" }
+      : facts.texts.approved ? { id: "texts", label: "Text messages", state: "attention", status: "Approved, not connected", text: "The phone carriers approved the number, but the CRM does not have its registration. Ask your developer to add it.", fix: fix(PAGE.connections) }
+      : facts.texts.connected ? { id: "texts", label: "Text messages", state: "attention", status: "Approval not confirmed", text: "Check in GoHighLevel that the phone carriers approved the number, then confirm it on the Sending page.", fix: fix(PAGE.connections) }
+      : { id: "texts", label: "Text messages", state: "not_set_up", status: "Not set up", text: "Texts cannot go out until the phone carriers approve the business number.", fix: fix(PAGE.connections) },
     ...(!facts.processors ? [unread("processors", "Card processors", `${PAGE.integrations}?integrationsView=processor-adapters`)]
       : facts.processors.map((processor): Draft => ({ id: `processor-${processor.id}`, label: processor.name, status: processor.status, text: processor.tone === "ok" && processor.status === "Connected" ? undefined : processor.next,
           state: processor.tone === "ok" ? "working" : processor.tone === "attention" || /not tested/.test(processor.status) ? "attention" : "not_set_up", lastSuccessAt: processor.lastSuccessAt,
