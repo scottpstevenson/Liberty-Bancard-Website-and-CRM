@@ -33,7 +33,7 @@ export async function stageEnteredDays(dealIds: number[]): Promise<Map<number, D
 export async function readMyMerchants(email: string | null | undefined): Promise<MyMerchant[]> {
   const found = await db.execute(sql`
     SELECT d.id, d.stage,
-      CASE WHEN ${ownerEmailSql(sql`c.owner`, email)} THEN c.id END AS contact_id,
+      CASE WHEN ${ownerEmailSql(sql`c.assigned_to`, email)} THEN c.id END AS contact_id,
       coalesce(nullif(btrim(c.company_name), ''), nullif(btrim(concat_ws(' ', c.first_name, c.last_name)), ''), 'Name not recorded') AS merchant_name,
       (SELECT jsonb_object_agg(i.item_key, i.status) FROM onboarding_checklist_items i WHERE i.deal_id = d.id) AS checklist
     FROM deals d
