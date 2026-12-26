@@ -351,8 +351,8 @@ export default function GhlSettings() {
                   <Fact label="Deals" testId="text-dashboard-deals">{countText(syncDashboard.totalDeals)}</Fact>
                   <Fact label="Contacts last sent" testId="text-sync-last">{syncStatus ? when(syncStatus.lastSyncTo?.timestamp) : "—"}</Fact>
                 </dl>
-                {syncStatus?.hotLeadSync && <p className="text-sm text-muted-foreground" data-testid="text-hot-lead-sync-result">Hot leads last sent {when(syncStatus.hotLeadSync.timestamp)}: {syncStatus.hotLeadSync.synced} sent and {syncStatus.hotLeadSync.failed} failed of {syncStatus.hotLeadSync.total}.</p>}
-                {syncStatus?.hotLeadEnrollment && <p className="text-sm text-muted-foreground" data-testid="text-hot-lead-enrollment-result">Hot leads last added to a sequence {when(syncStatus.hotLeadEnrollment.timestamp)}: {syncStatus.hotLeadEnrollment.enrolled} added, {syncStatus.hotLeadEnrollment.skipped} skipped, {syncStatus.hotLeadEnrollment.blocked} blocked.</p>}
+                {syncStatus?.hotLeadSync && <p className="text-sm text-muted-foreground" data-testid="text-hot-lead-sync-result">&quot;Contact first&quot; leads last sent {when(syncStatus.hotLeadSync.timestamp)}: {syncStatus.hotLeadSync.synced} sent and {syncStatus.hotLeadSync.failed} failed of {syncStatus.hotLeadSync.total}.</p>}
+                {syncStatus?.hotLeadEnrollment && <p className="text-sm text-muted-foreground" data-testid="text-hot-lead-enrollment-result">&quot;Contact first&quot; leads last added to a sequence {when(syncStatus.hotLeadEnrollment.timestamp)}: {syncStatus.hotLeadEnrollment.enrolled} added, {syncStatus.hotLeadEnrollment.skipped} skipped, {syncStatus.hotLeadEnrollment.blocked} blocked.</p>}
                 {Object.keys(syncDashboard.entityStatuses ?? {}).length === 0
                   ? <p className="text-sm text-muted-foreground" data-testid="text-no-entity-sync">Nothing has been synced yet. Each kind of record appears here after its first sync.</p>
                   : (

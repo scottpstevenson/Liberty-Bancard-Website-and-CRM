@@ -9,40 +9,30 @@ import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
 import { Label } from "@/components/ui/label";
 import { Link as DashboardLink } from "wouter";
 import { readDeadline } from "@/lib/read-deadline";
-import {isPreparingLeadHealth,type PreparingLeadHealth} from '@shared/lead-health-read';
-import {ReadStatus} from "@/components/ui/data-state";
+import { isPreparingLeadHealth, type PreparingLeadHealth } from '@shared/lead-health-read';
+import { ReadStatus } from "@/components/ui/data-state";
 import ScheduledDiscoveryPanel from "@/components/discovery/ScheduledDiscoveryPanel";
 import { PageHeadingLevel } from "@/components/ui/page-header";
 import { PageTitle } from "@/components/ui/page-header";
-import { useState, useCallback, useRef, useEffect } from "react";
+import { useState, useCallback, useEffect } from "react";
 import { useCrmQuery } from "@/hooks/use-crm-query";
 import { CrmAreaNav } from "@/components/crm/CrmPresentation";
 import CanonicalEnrichment from "./CanonicalEnrichment";
 import { prospectingAreas, prospectingAreaTabs, prospectingAreaForTab, typedTabUrl } from "@/lib/crm-destination-state";
 import { useLocation, useSearch, Link } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { apiRequest, queryClient, parseApiRequestError } from "@/lib/queryClient";
+import { apiRequest, queryClient } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
-} from "@/components/ui/table";
-import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from "@/components/ui/select";
-import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
-  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  Sparkles, RefreshCw, Trash2, Search, ChevronDown, ChevronLeft, ChevronRight, AlertTriangle, CheckCircle, Clock, Zap, Users, Mail, Phone, TrendingUp, Brain, Target, ArrowRight, Download, Activity, X, Cpu, RotateCcw, ListTodo, XCircle, RotateCw, Building2, GitBranch, BarChart3, Layers, HeartPulse, MapPin, ArrowRightLeft, Loader2, ExternalLink,
-} from "lucide-react";
+import { Sparkles, RefreshCw, Search, ChevronLeft, ChevronRight, AlertTriangle, CheckCircle, Clock, Zap, Users, Mail, Phone, TrendingUp, Brain, Target, ArrowRight, Download, Activity, Cpu, RotateCcw, ListTodo, XCircle, RotateCw, Building2, GitBranch, BarChart3, Layers, HeartPulse, MapPin, ArrowRightLeft, Loader2, ExternalLink } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { InboundOperationsPanel } from "@/components/lead-ops/InboundOperationsPanel";
 import StatementChainPanel from "@/components/operator/StatementChainPanel";
@@ -53,550 +43,15 @@ import { SouthFloridaProspectingPanel } from "@/components/lead-ops/SouthFlorida
 import { SourceRegistryPanel } from "@/pages/dashboard/SourceRegistryPanel";
 import { ProgramHealthPanel } from "@/pages/dashboard/LeadOps/ProgramHealthPanel";
 import { PilotHistoryPanel } from "@/pages/dashboard/LeadOps/PilotHistoryPanel";
-import { BusinessDetailPanel } from "@/pages/dashboard/LeadOps/BusinessDetailPanel";
-import { BusinessAdminContext } from "@/pages/dashboard/LeadOps/BusinessAdminContext";
 import { businessEmailStatus, businessIndustry, MobileBusinessCard, type BusinessListItem } from "@/pages/dashboard/LeadOps/MobileBusinessCard";
 import MasterLeadDatabase, { PipelineReviewTab } from "@/pages/dashboard/MasterLeadDatabase";
 import Prospects from "@/pages/dashboard/Prospects";
 import LeadImports from "@/pages/dashboard/LeadImports";
 import LeadIntelligence from "@/pages/dashboard/LeadIntelligence";
 import DataQuality from "@/pages/dashboard/DataQuality";
+import { LEAD_STEP_OPTIONS, leadNextStep } from "@/lib/lead-next-step";
 import { usdFromMicros } from "@/lib/usd-from-micros";
 
-const CONTACT_RECONCILIATION_PATH = "/api/admin/contact-business-reconciliation";
-const CONTACT_SUGGESTIONS_PATH = "/api/admin/contact-business-suggestions";
-
-type ContactBusinessReconciliationProgress = {
-  jobId: string | null;
-  status: "idle" | "running" | "ready" | "paused" | "completed" | "error";
-  serverProcessing: boolean;
-  cursorContactId: number;
-  scannedContacts: number;
-  suggestionsRecorded: number;
-  ambiguousContacts: number;
-  unmatchedContacts: number;
-  batchSize: number;
-  startedAt: string | null;
-  updatedAt: string | null;
-  lastError: string | null;
-};
-
-type ContactBusinessSuggestion = {
-  candidateId: string;
-  contactId: number;
-  businessId: number;
-  confidence: number;
-  source: string;
-  sourceVersion: string;
-  createdAt: string;
-  contactCompanyName: string | null;
-  contactEmail: string | null;
-  projectedBusinessId: number | null;
-  safetyFlags: string[];
-  businessName: string | null;
-  businessDomain: string | null;
-  contactCandidateCount: number;
-  domainBusinessCount: number;
-  currentDecisionId: number | null;
-  currentDecision: string | null;
-  currentRevision: number;
-  ambiguous: boolean;
-  reviewBlocked: boolean;
-  isVerified: boolean;
-};
-
-type ContactBusinessSuggestionPage = {
-  candidates: ContactBusinessSuggestion[];
-  nextCursor: { createdAt: string; id: string } | null;
-  limit: number;
-};
-
-type ContactBusinessReviewInput = {
-  decision: string;
-  evidenceEventId: string;
-  decisionKey: string;
-};
-
-function maskContactEmail(email: string | null): string {
-  if (!email) return "Email unavailable";
-  const [local, domain] = email.split("@");
-  if (!domain) return "Email unavailable";
-  return `${local.slice(0, 1)}***@${domain}`;
-}
-
-function ContactBusinessReconciliationPanel({ contactId }: { contactId?: number } = {}) {
-  const { toast } = useToast();
-  const [previewLimit, setPreviewLimit] = useState(25);
-  const [showPreview, setShowPreview] = useState(false);
-  const [pageCursor, setPageCursor] = useState<{ createdAt: string; id: string } | null>(null);
-  const [cursorHistory, setCursorHistory] = useState<Array<{ createdAt: string; id: string } | null>>([]);
-  const [selectedCandidateIds, setSelectedCandidateIds] = useState<string[]>([]);
-  const [reviewInputs, setReviewInputs] = useState<Record<string, ContactBusinessReviewInput>>({});
-
-  const progressQuery = useQuery<ContactBusinessReconciliationProgress>({
-    queryKey: ["/api/admin/contact-business-reconciliation/progress"],
-    queryFn: async () => (await apiRequest("GET", `${CONTACT_RECONCILIATION_PATH}/progress`)).json(),
-    refetchInterval: 10_000,
-    enabled: contactId === undefined,
-    retry: false,
-  });
-
-  const previewQuery = useQuery({
-    queryKey: ["/api/admin/contact-business-reconciliation/preview", previewLimit],
-    queryFn: async () => (await apiRequest("GET", `${CONTACT_RECONCILIATION_PATH}/preview?limit=${previewLimit}`)).json() as Promise<{
-      mode: string;
-      sampleLimit: number;
-      sampledContacts: number;
-      sampleSuggestions: number;
-      sampleAmbiguousContacts: number;
-      sampleUnmatchedContacts: number;
-      eligibleUnlinkedContacts: number | null;
-      totalCountStatus: string;
-      paidProviderCalls: number;
-      writes: number;
-      note: string;
-    }>,
-    enabled: showPreview,
-    retry: false,
-  });
-
-  const suggestionQueryKey = [CONTACT_SUGGESTIONS_PATH, contactId ?? null, pageCursor?.createdAt ?? null, pageCursor?.id ?? null] as const;
-  const suggestionsQuery = useQuery<ContactBusinessSuggestionPage>({
-    queryKey: suggestionQueryKey,
-    queryFn: async () => {
-      const params = new URLSearchParams({ limit: "50" });
-      if (contactId !== undefined) params.set("contactId", String(contactId));
-      if (pageCursor) {
-        params.set("afterCreatedAt", pageCursor.createdAt);
-        params.set("afterId", pageCursor.id);
-      }
-      return (await apiRequest("GET", `${CONTACT_SUGGESTIONS_PATH}?${params.toString()}`)).json();
-    },
-    retry: false,
-  });
-
-  const invalidateWorkflowReads = () => {
-    queryClient.invalidateQueries({ queryKey: ["/api/admin/contact-business-reconciliation/progress"] });
-    queryClient.invalidateQueries({ queryKey: [CONTACT_SUGGESTIONS_PATH] });
-  };
-
-  const runControlMutation = useMutation({
-    mutationFn: async (action: "start" | "pause" | "resume") => {
-      const body = action === "start" ? { batchSize: 50 } : {};
-      return (await apiRequest("POST", `${CONTACT_RECONCILIATION_PATH}/${action}`, body)).json();
-    },
-    onSuccess: (_result, action) => {
-      toast({ title: `Matching ${action === "start" ? "started" : action === "pause" ? "paused" : "resumed"}` });
-      invalidateWorkflowReads();
-    },
-    onError: (error: Error) => toast({ title: "Matching could not be changed", description: humanErrorMessage(error), variant: "destructive" }),
-  });
-
-  const selectedRows = (suggestionsQuery.data?.candidates ?? [])
-    .filter((candidate) => selectedCandidateIds.includes(candidate.candidateId));
-  const reviewReadinessIssue = selectedRows.find((candidate) => {
-    const review = reviewInputs[candidate.candidateId];
-    if (!review?.decision) return true;
-    if (review.decision !== "verified") return false;
-    const evidenceEventId = Number(review.evidenceEventId);
-    const projectedToDifferentBusiness = candidate.projectedBusinessId != null
-      && candidate.projectedBusinessId !== candidate.businessId;
-    return candidate.ambiguous || candidate.reviewBlocked || candidate.isVerified
-      || projectedToDifferentBusiness || !Number.isInteger(evidenceEventId) || evidenceEventId < 1;
-  });
-
-  const reviewBatchMutation = useMutation({
-    mutationFn: async () => {
-      if (selectedRows.length === 0) throw new Error("Choose at least one suggestion.");
-      if (reviewReadinessIssue) {
-        const candidate = reviewReadinessIssue;
-        const review = reviewInputs[candidate.candidateId];
-        if (!review?.decision) throw new Error(`Choose a decision for ${candidate.contactCompanyName ?? "each contact"}.`);
-        if (review.decision === "verified" && candidate.ambiguous) throw new Error(`${candidate.contactCompanyName ?? "This contact"} matches more than one business, so it cannot be confirmed here.`);
-        if (review.decision === "verified" && candidate.reviewBlocked) throw new Error(`${candidate.contactCompanyName ?? "This contact"} has a safety warning, so it cannot be confirmed here.`);
-        if (review.decision === "verified" && candidate.projectedBusinessId != null && candidate.projectedBusinessId !== candidate.businessId) {
-          throw new Error(`${candidate.contactCompanyName ?? "This contact"} is already linked to a different business. Sort that out first.`);
-        }
-        if (review.decision === "verified" && (!Number.isInteger(Number(review.evidenceEventId)) || Number(review.evidenceEventId) < 1)) {
-          throw new Error(`Enter the evidence number to confirm ${candidate.contactCompanyName ?? "this contact"}.`);
-        }
-      }
-      const decisions = selectedRows.map((candidate) => {
-        const review = reviewInputs[candidate.candidateId];
-        if (!review) throw new Error(`Choose a decision for ${candidate.contactCompanyName ?? "each contact"}.`);
-        const evidenceId = review.evidenceEventId.trim() ? Number(review.evidenceEventId) : null;
-        return {
-          candidateId: candidate.candidateId,
-          contactId: candidate.contactId,
-          businessId: candidate.businessId,
-          decision: review.decision,
-          decisionKey: review.decisionKey,
-          evidenceSourceEventId: evidenceId,
-          expectedRevision: candidate.currentRevision,
-        };
-      });
-      return (await apiRequest("POST", `${CONTACT_SUGGESTIONS_PATH}/review-batch`, { decisions })).json() as Promise<{
-        outcomes: Array<{ candidateId: string; status: string; code?: string }>;
-        applied: number;
-        rejected: number;
-      }>;
-    },
-    onSuccess: (result) => {
-      toast({
-        title: "Decisions saved",
-        description: `${result.applied} saved, ${result.rejected} not saved.`,
-      });
-      setSelectedCandidateIds([]);
-      invalidateWorkflowReads();
-    },
-    onError: (error: Error) => toast({ title: "The decisions were not saved", description: humanErrorMessage(error), variant: "destructive" }),
-  });
-
-  const setCandidateReview = (candidateId: string, patch: Partial<ContactBusinessReviewInput>) => {
-    setReviewInputs((current) => {
-      const prior = current[candidateId] ?? {
-        decision: "",
-        evidenceEventId: "",
-        decisionKey: crypto.randomUUID(),
-      };
-      return {
-        ...current,
-        [candidateId]: {
-          ...prior,
-          ...patch,
-          // A changed payload must use a fresh decision key. A retry without
-          // edits retains the same key for server-side idempotent replay.
-          decisionKey: patch.decision !== undefined || patch.evidenceEventId !== undefined
-            ? crypto.randomUUID()
-            : prior.decisionKey,
-        },
-      };
-    });
-  };
-
-  const progress = progressQuery.data;
-  const canStart = progress?.status === "idle" || progress?.status === "completed";
-  const canResume = Boolean(progress && !progress.serverProcessing
-    && ["ready", "paused", "running", "error"].includes(progress.status));
-  const canPause = Boolean(progress?.serverProcessing);
-
-  return (
-    <Card data-testid="contact-business-reconciliation">
-      <CardHeader className="pb-3">
-        <CardTitle className="text-base">Match contacts to businesses</CardTitle>
-        <CardDescription>
-          Suggests which business each contact belongs to. A person decides; a suggestion never links records by itself, and nothing here contacts anyone.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4 pt-0">
-        {contactId !== undefined ? null : progressQuery.isLoading ? (
-          <div className="text-xs text-muted-foreground" role="status">Loading progress</div>
-        ) : progressQuery.isError ? (
-          <div className="text-xs text-red-700" role="alert">Progress could not be loaded. {humanErrorMessage(progressQuery.error)}</div>
-        ) : progress ? (
-          <div className="rounded border p-3 space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant={progress.status === "error" ? "destructive" : progress.status === "completed" ? "default" : "secondary"}>
-                {plainLabel(progress.status)}
-              </Badge>
-              <Badge variant={progress.serverProcessing ? "default" : "outline"}>
-                {progress.serverProcessing ? "Running on the server" : "Paused"}
-              </Badge>
-              <span className="text-xs text-muted-foreground">
-                {progress.jobId ? "Run recorded" : "Not run yet"}
-                {progress.updatedAt ? `. Updated ${formatBusinessDateTime(progress.updatedAt)}` : ""}
-              </span>
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-              {[
-                ["Contacts checked", progress.scannedContacts],
-                ["Suggestions made", progress.suggestionsRecorded],
-                ["More than one match", progress.ambiguousContacts],
-                ["No match", progress.unmatchedContacts],
-              ].map(([label, count]) => (
-                <div key={String(label)} className="rounded bg-muted/40 px-2 py-1.5">
-                  <div className="font-semibold">{count}</div>
-                  <div className="text-muted-foreground">{label}</div>
-                </div>
-              ))}
-            </div>
-            {progress.lastError && <div className="text-xs text-red-700" role="alert">Last problem: {toReadableText(progress.lastError, { fallback: "The last run stopped. The server log has the details." })}</div>}
-            {runControlMutation.isError && (
-              <div className="text-xs text-red-700" role="alert">
-                That did not work. {humanErrorMessage(runControlMutation.error)}
-              </div>
-            )}
-            <div className="flex flex-wrap gap-2">
-              {canStart && (
-                <Button size="sm" onClick={() => runControlMutation.mutate("start")}
-                  disabled={runControlMutation.isPending || progressQuery.isError}>
-                  {runControlMutation.isPending ? <Loader2 className="h-3 w-3 mr-1 animate-spin" /> : null}
-                  Start matching
-                </Button>
-              )}
-                  {canResume && (
-                <Button size="sm" onClick={() => runControlMutation.mutate("resume")}
-                  disabled={runControlMutation.isPending || progressQuery.isError}>
-                  {runControlMutation.isPending ? <Loader2 className="h-3 w-3 mr-1 animate-spin" /> : null}
-                      Resume
-                </Button>
-              )}
-              {canPause && (
-                <Button size="sm" variant="outline" onClick={() => runControlMutation.mutate("pause")}
-                  disabled={runControlMutation.isPending || progressQuery.isError}>
-                  Pause
-                </Button>
-              )}
-              <Button size="sm" variant="outline" onClick={() => progressQuery.refetch()} disabled={progressQuery.isFetching}>
-                <RefreshCw className={`h-3 w-3 mr-1 ${progressQuery.isFetching ? "animate-spin" : ""}`} />
-                Refresh progress
-              </Button>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              Matching continues on the server after you leave this page, and remembers where it stopped.
-            </p>
-          </div>
-        ) : null}
-
-        {contactId === undefined && <div className="rounded border p-3 space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-xs font-semibold">Try it on a few contacts</h3>
-            <label className="text-xs" htmlFor="contact-reconciliation-preview-limit">How many</label>
-            <Input
-              id="contact-reconciliation-preview-limit"
-              type="number"
-              min={1}
-              max={100}
-              className="h-8 w-20"
-              value={previewLimit}
-              onChange={(event) => setPreviewLimit(Math.max(1, Math.min(100, Number(event.target.value) || 1)))}
-            />
-            <Button size="sm" variant="outline"
-              onClick={() => showPreview ? previewQuery.refetch() : setShowPreview(true)}
-              disabled={previewQuery.isFetching}>
-              {previewQuery.isFetching ? <Loader2 className="h-3 w-3 mr-1 animate-spin" /> : null}
-              Preview matches
-            </Button>
-          </div>
-          {showPreview && previewQuery.isLoading && <p className="text-xs text-muted-foreground" role="status">Loading preview…</p>}
-          {showPreview && previewQuery.isError && (
-            <p className="text-xs text-red-700" role="alert">The preview could not be loaded. {humanErrorMessage(previewQuery.error)}</p>
-          )}
-          {showPreview && previewQuery.data && (
-            <>
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
-                {[
-                  ["Contacts looked at", previewQuery.data.sampledContacts],
-                  ["Possible matches", previewQuery.data.sampleSuggestions],
-                  ["More than one match", previewQuery.data.sampleAmbiguousContacts],
-                  ["No match", previewQuery.data.sampleUnmatchedContacts],
-                  ["Contacts without a business", previewQuery.data.eligibleUnlinkedContacts ?? "Not counted"],
-                ].map(([label, value]) => (
-                  <div key={String(label)} className="rounded bg-muted/40 px-2 py-1.5">
-                    <div className="font-semibold">{value}</div>
-                    <div className="text-muted-foreground">{label}</div>
-                  </div>
-                ))}
-              </div>
-              <p className="text-xs text-muted-foreground">A preview only. No records were changed and no paid lookups were made.</p>
-            </>
-          )}
-        </div>}
-
-        <div className="space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="text-xs font-semibold">Suggestions to review</h3>
-              <p className="text-xs text-muted-foreground">Emails are partly hidden. A suggestion is not a confirmed match.</p>
-            </div>
-            <Button size="sm" variant="outline" onClick={() => suggestionsQuery.refetch()} disabled={suggestionsQuery.isFetching}>
-              <RefreshCw className={`h-3 w-3 mr-1 ${suggestionsQuery.isFetching ? "animate-spin" : ""}`} />
-              Refresh suggestions
-            </Button>
-          </div>
-          {suggestionsQuery.isLoading ? (
-            <div className="text-xs text-muted-foreground" role="status">Loading suggestions</div>
-          ) : suggestionsQuery.isError ? (
-            <div className="text-xs text-red-700" role="alert">Suggestions could not be loaded. {humanErrorMessage(suggestionsQuery.error)}</div>
-          ) : suggestionsQuery.data ? (
-            <>
-              <div className="overflow-x-auto rounded border">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="w-10"><span className="sr-only">Choose</span></TableHead>
-                      <TableHead>Contact and business</TableHead>
-                      <TableHead>Why it was suggested</TableHead>
-                      <TableHead>Warnings</TableHead>
-                      <TableHead>Now</TableHead>
-                      <TableHead>Your decision</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {suggestionsQuery.data.candidates.map((candidate) => {
-                      const review = reviewInputs[candidate.candidateId];
-                      const selected = selectedCandidateIds.includes(candidate.candidateId);
-                      const projectionConflict = candidate.projectedBusinessId != null
-                        && candidate.projectedBusinessId !== candidate.businessId;
-                      const canVerifyCandidate = !candidate.ambiguous && !candidate.reviewBlocked
-                        && !candidate.isVerified && !projectionConflict;
-                      return (
-                        <TableRow key={candidate.candidateId}>
-                          <TableCell>
-                            <Checkbox
-                              checked={selected}
-                              disabled={candidate.isVerified}
-                              aria-label={`Choose the suggestion for ${candidate.contactCompanyName ?? "this contact"}`}
-                              onCheckedChange={(checked) => setSelectedCandidateIds((current) =>
-                                checked
-                                  ? current.includes(candidate.candidateId) ? current : [...current, candidate.candidateId]
-                                  : current.filter((id) => id !== candidate.candidateId))}
-                            />
-                          </TableCell>
-                          <TableCell className="min-w-[220px]">
-                            <DashboardLink href={`/dashboard/contacts/${candidate.contactId}`} className="font-medium text-blue-700 hover:underline">
-                              {candidate.contactCompanyName ?? "Contact with no company name"}
-                            </DashboardLink>
-                            <div className="text-xs">{maskContactEmail(candidate.contactEmail)}</div>
-                            <div className="mt-1 text-xs">Suggested: <DashboardLink href={`/dashboard/lead-ops/business/${candidate.businessId}`} className="text-blue-700 hover:underline">
-                              {candidate.businessName ?? "Business with no name"}
-                            </DashboardLink></div>
-                            <div className="text-xs text-muted-foreground">{candidate.businessDomain ?? "Website not recorded"}</div>
-                          </TableCell>
-                          <TableCell className="min-w-[180px] text-xs">
-                            <div>{plainLabel(candidate.source)}, {confidenceText(candidate.confidence)} sure</div>
-                            <div>Suggested {formatBusinessDateTime(candidate.createdAt)}</div>
-                            <div>{plural(candidate.contactCandidateCount, "suggestion")} for this contact, {plural(candidate.domainBusinessCount, "business", "businesses")} using this website</div>
-                            {candidate.ambiguous && <Badge variant="destructive" className="mt-1">More than one match</Badge>}
-                          </TableCell>
-                          <TableCell className="min-w-[150px]">
-                            {candidate.safetyFlags.length ? (
-                              <div className="space-y-1">
-                                {candidate.safetyFlags.map((flag) => <Badge key={flag} variant="destructive" className="mr-1">{plainLabel(flag)}</Badge>)}
-                                <div className="text-xs text-red-700">It cannot be confirmed until these are cleared.</div>
-                              </div>
-                            ) : <span className="text-xs text-muted-foreground">None</span>}
-                          </TableCell>
-                          <TableCell className="min-w-[170px]">
-                            {candidate.isVerified ? (
-                              <Badge variant="default">Linked</Badge>
-                            ) : (
-                              <Badge variant="outline">Not linked</Badge>
-                            )}
-                            {candidate.currentDecision && <div className="mt-1 text-xs text-muted-foreground">Earlier decision: {plainLabel(candidate.currentDecision).toLowerCase()}</div>}
-                            {projectionConflict && <Badge variant="destructive" className="mt-1">Linked to a different business</Badge>}
-                          </TableCell>
-                          <TableCell className="min-w-[220px]">
-                            <div className="space-y-1.5">
-                              <select
-                                className="min-h-11 w-full rounded border bg-background px-2 text-sm lg:min-h-9"
-                                aria-label={`Decision for ${candidate.contactCompanyName ?? "this contact"}`}
-                                value={review?.decision ?? ""}
-                                disabled={!selected || candidate.isVerified}
-                                onChange={(event) => setCandidateReview(candidate.candidateId, { decision: event.target.value })}
-                              >
-                                <option value="">Choose a decision</option>
-                                <option value="verified" disabled={!canVerifyCandidate}>Same business</option>
-                                <option value="conflicted">Conflicting information</option>
-                                <option value="rejected">Different business</option>
-                                <option value="missing">Business is missing from the CRM</option>
-                                <option value="legacy_unknown">Cannot tell</option>
-                              </select>
-                              <Input
-                                type="number"
-                                min={1}
-                                className="min-h-11 lg:min-h-9"
-                                placeholder="Evidence number"
-                                aria-label={`Evidence number for ${candidate.contactCompanyName ?? "this contact"}`}
-                                value={review?.evidenceEventId ?? ""}
-                                disabled={!selected || review?.decision !== "verified"}
-                                onChange={(event) => setCandidateReview(candidate.candidateId, { evidenceEventId: event.target.value })}
-                              />
-                              {review?.decision === "verified" && (
-                                <div className="text-xs text-amber-800">
-                                  Enter the number of the saved record that shows they are the same business.
-                                </div>
-                              )}
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                    {suggestionsQuery.data.candidates.length === 0 && (
-                      <TableRow><TableCell colSpan={6} className="text-center text-xs text-muted-foreground">
-                        {contactId !== undefined
-                          ? "No suggestion for this contact yet. Run Match contacts to businesses first."
-                          : "No suggestions to review."}
-                      </TableCell></TableRow>
-                    )}
-                  </TableBody>
-                </Table>
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="text-xs text-muted-foreground">
-                  {plural(suggestionsQuery.data.candidates.length, "suggestion")} on this page{selectedCandidateIds.length ? `, ${selectedCandidateIds.length} chosen` : ""}
-                </div>
-                <div className="flex gap-2">
-                  <Button size="sm" variant="outline"
-                    disabled={cursorHistory.length === 0 || suggestionsQuery.isFetching}
-                    onClick={() => {
-                      const previous = cursorHistory[cursorHistory.length - 1];
-                      setCursorHistory((history) => history.slice(0, -1));
-                      setPageCursor(previous ?? null);
-                      setSelectedCandidateIds([]);
-                    }}>
-                    Previous page
-                  </Button>
-                  <Button size="sm" variant="outline"
-                    disabled={!suggestionsQuery.data.nextCursor || suggestionsQuery.isFetching}
-                    onClick={() => {
-                      if (!suggestionsQuery.data?.nextCursor) return;
-                      setCursorHistory((history) => [...history, pageCursor]);
-                      setPageCursor(suggestionsQuery.data.nextCursor);
-                      setSelectedCandidateIds([]);
-                    }}>
-                    Next page
-                  </Button>
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Button size="sm" onClick={() => reviewBatchMutation.mutate()}
-                  disabled={!selectedCandidateIds.length || Boolean(reviewReadinessIssue) || reviewBatchMutation.isPending}>
-                  {reviewBatchMutation.isPending ? <Loader2 className="h-3 w-3 mr-1 animate-spin" /> : null}
-                  Save decisions
-                </Button>
-                {reviewReadinessIssue && selectedCandidateIds.length > 0 && (
-                  <span className="text-xs text-amber-800">
-                    Choose a decision for each one. Same business also needs an evidence number and no warnings.
-                  </span>
-                )}
-              </div>
-            </>
-          ) : (
-            <div className="text-xs text-muted-foreground">Suggestions have not loaded yet.</div>
-          )}
-          {reviewBatchMutation.isError && (
-            <div className="text-xs text-red-700" role="alert">The decisions were not saved. Your choices are still here. {humanErrorMessage(reviewBatchMutation.error)}</div>
-          )}
-          {reviewBatchMutation.data && (
-            <div className="rounded border p-2 text-xs" role="status">
-              Last time: {reviewBatchMutation.data.applied} saved, {reviewBatchMutation.data.rejected} not saved
-              {reviewBatchMutation.data.outcomes.filter((outcome) => outcome.status === "rejected").length > 0 && (
-                <ul className="mt-1 list-disc pl-4">
-                  {reviewBatchMutation.data.outcomes.filter((outcome) => outcome.status === "rejected").map((outcome) => (
-                    <li key={outcome.candidateId}>{plainLabel(outcome.code, "Not saved")}</li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-// ─── Types ────────────────────────────────────────────────────────────────────
 interface LeadOpsStats {
   total: number;
   processing_completed: number;
@@ -676,13 +131,6 @@ interface AiAnalysis {
 
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
-function scoreBadge(score: string | null) {
-  if (score === "hot")  return "bg-red-100 text-red-800 border-red-200 dark:bg-red-900/30 dark:text-red-300";
-  if (score === "warm") return "bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-900/30 dark:text-amber-300";
-  if (score === "cold") return "bg-blue-100 text-blue-800 border-blue-200 dark:bg-blue-900/30 dark:text-blue-300";
-  return "bg-gray-100 text-gray-700 border-gray-200 dark:bg-gray-800 dark:text-gray-300";
-}
-
 function statusBadge(status: string) {
   if (status === "enriched")   return "bg-green-100 text-green-800 border-green-200 dark:bg-green-900/30 dark:text-green-300";
   if (status === "pending")    return "bg-yellow-100 text-yellow-800 border-yellow-200";
@@ -1531,11 +979,6 @@ export function BusinessesTab({ userRole }: { userRole: string }) {
   }, [search, verticalFilter, emailStatusFilter, offset, inventoryActorId]);
   const [selectedBusiness, setSelectedBusiness] = useState<BusinessListItem | null>(null);
   const [, navigateTo] = useLocation();
-  const [bootstrapConfirmation, setBootstrapConfirmation] = useState("");
-  const [bootstrapLimit, setBootstrapLimit] = useState("10");
-  const [recordClassRepairConfirmation, setRecordClassRepairConfirmation] = useState("");
-  // Preview and progress reads for the repair tools are heavy, so they start only when an admin opens that section.
-  const [toolsOpen, setToolsOpen] = useState(false);
   const debouncedSearch = useDebouncedValue(search.trim());
   const LIMIT = 50;
   // Source vertical options from canonical businesses table, not legacy sunbiz_entities.
@@ -1549,157 +992,6 @@ export function BusinessesTab({ userRole }: { userRole: string }) {
     staleTime: 60_000,
   });
   const verticals = verticalsQuery.data?.verticals ?? [];
-
-  const bootstrapPreviewQuery = useQuery<any>({
-    queryKey: ["/api/lead-ops/sunbiz-bootstrap/preview", bootstrapLimit],
-    queryFn: async () => {
-      const r = await fetch(`/api/lead-ops/sunbiz-bootstrap/preview?limit=${encodeURIComponent(bootstrapLimit)}`, { credentials: "include" });
-      if (!r.ok) throw new ApiRequestError(r.status, await r.text());
-      return r.json();
-    },
-    enabled: userRole === "admin" && toolsOpen,
-    staleTime: 10_000,
-  });
-  const bootstrapStatusQuery = useQuery<any>({
-    queryKey: ["/api/lead-ops/sunbiz-bootstrap/status"],
-    queryFn: async () => {
-      const r = await fetch("/api/lead-ops/sunbiz-bootstrap/status", { credentials: "include" });
-      if (!r.ok) throw new ApiRequestError(r.status, await r.text());
-      return r.json();
-    },
-    enabled: userRole === "admin" && toolsOpen,
-    refetchInterval: 15_000,
-  });
-
-  // Task #2002 completion: truthful corpus-level backfill run status, driven
-  // by the recurring worker in server/services/sunbiz-full-backfill.ts.
-  // Distinct from bootstrapStatusQuery above (which reports claim totals,
-  // not run/cursor state).
-  const backfillStatusQuery = useQuery<any>({
-    queryKey: ["/api/lead-ops/sunbiz-bootstrap/backfill-status"],
-    queryFn: async () => {
-      const r = await fetch("/api/lead-ops/sunbiz-bootstrap/backfill-status", { credentials: "include" });
-      if (!r.ok) throw new ApiRequestError(r.status, await r.text());
-      return r.json();
-    },
-    enabled: userRole === "admin" && toolsOpen,
-    refetchInterval: 10_000,
-  });
-  const backfillResumeMutation = useMutation({
-    mutationFn: async () => (await apiRequest("POST", "/api/lead-ops/sunbiz-bootstrap/backfill/resume", {})).json(),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/lead-ops/sunbiz-bootstrap/backfill-status"] }),
-  });
-  const backfillPauseMutation = useMutation({
-    mutationFn: async () => (await apiRequest("POST", "/api/lead-ops/sunbiz-bootstrap/backfill/pause", {})).json(),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/lead-ops/sunbiz-bootstrap/backfill-status"] }),
-  });
-
-  // One-time correction: businesses the Sunbiz bootstrap created before the
-  // create.recordClass fix was published landed with record_class='unknown'
-  // instead of 'canonical', making them invisible to this page, the
-  // free-enrichment cohort, and MI-09 eligibility. Preview is read-only;
-  // execution is guarded by a typed confirmation phrase bound to a
-  // short-lived, single-use preview token, mirroring the bootstrap pattern
-  // above. Safe to leave running indefinitely — once the cohort is empty,
-  // preview always reports 0 and there is nothing left to run.
-  const recordClassRepairPreviewQuery = useQuery<any>({
-    queryKey: ["/api/lead-ops/sunbiz-bootstrap/record-class-repair/preview"],
-    queryFn: async () => {
-      const r = await fetch("/api/lead-ops/sunbiz-bootstrap/record-class-repair/preview", { credentials: "include" });
-      if (!r.ok) throw new ApiRequestError(r.status, await r.text());
-      return r.json();
-    },
-    enabled: userRole === "admin" && toolsOpen,
-    staleTime: 10_000,
-  });
-  const recordClassRepairRunMutation = useMutation({
-    mutationFn: async () => {
-      const previewToken = recordClassRepairPreviewQuery.data?.previewToken;
-      if (!previewToken) {
-        const err: Error & { code?: string } = new Error("The check has expired. It is being run again; try once it finishes.");
-        err.code = "no_active_preview_token";
-        throw err;
-      }
-      try {
-        const r = await apiRequest("POST", "/api/lead-ops/sunbiz-bootstrap/record-class-repair/run", {
-          confirmation: recordClassRepairConfirmation,
-          previewToken,
-        });
-        return await r.json();
-      } catch (e) {
-        const { code, reason } = parseApiRequestError(e instanceof Error ? e.message : String(e));
-        const err: Error & { code?: string } = new Error(reason || (e instanceof Error ? e.message : String(e)));
-        err.code = code;
-        throw err;
-      }
-    },
-    onSuccess: () => {
-      setRecordClassRepairConfirmation("");
-      queryClient.invalidateQueries({ queryKey: ["/api/lead-ops/sunbiz-bootstrap/record-class-repair/preview"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/lead-ops/businesses"] });
-    },
-    onError: (err: Error & { code?: string }) => {
-      // Same rationale as the bootstrap mutation above: only force a fresh
-      // preview/token when this one is actually dead, never on a typed
-      // confirmation typo (which leaves the server-side token untouched).
-      if (err?.code && err.code !== "typed_confirmation_required") {
-        queryClient.invalidateQueries({ queryKey: ["/api/lead-ops/sunbiz-bootstrap/record-class-repair/preview"] });
-      }
-    },
-  });
-  const bootstrapRunMutation = useMutation({
-    mutationFn: async () => {
-      // previewToken binds this run to the exact preview response the admin
-      // is looking at (candidateCount + confirmationPhrase). It's single-use
-      // and short-lived — if it's missing (preview hasn't loaded, or a prior
-      // attempt already consumed it), re-fetch preview instead of running.
-      const previewToken = bootstrapPreviewQuery.data?.previewToken;
-      if (!previewToken) {
-        const err: Error & { code?: string } = new Error("The check has expired. It is being run again; try once it finishes.");
-        err.code = "no_active_preview_token";
-        throw err;
-      }
-      try {
-        const r = await apiRequest("POST", "/api/lead-ops/sunbiz-bootstrap/run", {
-          limit: Number(bootstrapLimit),
-          confirmation: bootstrapConfirmation,
-          previewToken,
-        });
-        return await r.json();
-      } catch (e) {
-        // apiRequest() itself throws `Error(\`${status}: ${text}\`)` on any
-        // non-OK response — it never returns the Response for us to inspect,
-        // so the server's structured error code has to be recovered from the
-        // thrown message via parseApiRequestError. The server only DELETES
-        // the previewToken once limit+confirmation both validate (see
-        // peekSunbizBootstrapPreviewToken in sunbiz-bootstrap.ts), so a
-        // typed_confirmation_required rejection means the token is still
-        // alive and reusable — onError uses this code to tell that apart
-        // from a rejection that means the token is actually dead.
-        const { code, reason } = parseApiRequestError(e instanceof Error ? e.message : String(e));
-        const err: Error & { code?: string } = new Error(reason || (e instanceof Error ? e.message : String(e)));
-        err.code = code;
-        throw err;
-      }
-    },
-    onSuccess: () => {
-      setBootstrapConfirmation("");
-      queryClient.invalidateQueries({ queryKey: ["/api/lead-ops/sunbiz-bootstrap/preview"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/lead-ops/sunbiz-bootstrap/status"] });
-    },
-    onError: (err: Error & { code?: string }) => {
-      // Only force a fresh preview/token when THIS token is actually dead
-      // (missing, expired, already consumed/reused, or minted for a
-      // different limit) — never on typed_confirmation_required. A
-      // confirmation typo leaves the server-side token untouched, so
-      // refetching here would throw away a still-valid token and risk
-      // showing the operator a changed candidate count just for correcting
-      // a typo.
-      if (err?.code && err.code !== "typed_confirmation_required") {
-        queryClient.invalidateQueries({ queryKey: ["/api/lead-ops/sunbiz-bootstrap/preview"] });
-      }
-    },
-  });
 
   const params = new URLSearchParams({
     limit: String(LIMIT),
@@ -1777,14 +1069,12 @@ export function BusinessesTab({ userRole }: { userRole: string }) {
 
 
       {/* Mobile card list (≤768px) */}
-      <div className="md:hidden space-y-3">
+      <div className="md:hidden">
         {isLoading
-          ? Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-32 w-full rounded-lg" />)
+          ? Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="mb-2 h-14 w-full rounded-lg" />)
           : failed ? null : businesses.length === 0
             ? <p className="text-sm text-muted-foreground py-8 text-center">{emptyText}</p>
-            : businesses.map((b) => (
-                <MobileBusinessCard key={b.id} business={b} onTap={(biz) => navigateTo(`/dashboard/lead-ops/business/${biz.id}`)} />
-              ))
+            : <ul className="divide-y rounded-lg border bg-card px-3" aria-label="Businesses">{businesses.map(b => <MobileBusinessCard key={b.id} business={b} />)}</ul>
         }
       </div>
 
@@ -1881,196 +1171,6 @@ export function BusinessesTab({ userRole }: { userRole: string }) {
             Next <ChevronRight className="h-4 w-4" />
           </Button>
         </div>
-      )}
-      {userRole === "admin" && (
-        <details className="space-y-4 border-t pt-6" data-testid="business-privileged-tools" onToggle={(event) => setToolsOpen(event.currentTarget.open)}>
-          <summary className="min-h-11 cursor-pointer py-2 font-semibold">Admin repair tools</summary>
-          <div>
-            <h2 id="business-tools-heading" className="text-lg font-semibold">Repair tools</h2>
-            <p className="text-sm text-muted-foreground">Admins only. Opening this section changes nothing.</p>
-          </div>
-      {userRole === "admin" && (
-        <Card className="border-amber-200 dark:border-amber-900">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm">Add businesses from the Florida registry</CardTitle>
-            <CardDescription className="text-xs">
-              Up to 25 at a time, and only when you run it. A filing that was already added is never added twice.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3 pt-0">
-            <div className="flex flex-wrap items-end gap-2">
-              <label className="text-xs">Batch size
-                <Input className="h-8 w-20 mt-1" type="number" min={1} max={25} value={bootstrapLimit}
-                  onChange={(e) => setBootstrapLimit(String(Math.min(25, Math.max(1, Math.floor(Number(e.target.value) || 1)))))} />
-              </label>
-              <div className="text-xs text-muted-foreground">
-                {bootstrapPreviewQuery.isLoading ? "Checking what this batch would do" : <>
-                This batch has <strong>{countText(bootstrapPreviewQuery.data?.candidateCount)}</strong> filings:
-                {" "}{countText(bootstrapPreviewQuery.data?.wouldCreate)} new, {countText(bootstrapPreviewQuery.data?.wouldMatchExisting)} already
-                known, {countText(bootstrapPreviewQuery.data?.wouldDefer)} left for later.</>}
-              </div>
-            </div>
-            {bootstrapPreviewQuery.data?.candidates?.length > 0 && (
-              <div className="text-xs text-muted-foreground">
-                For example: {bootstrapPreviewQuery.data.candidates.slice(0, 5).map((c: any) => `${c.entityName} (${plainLabel(c.outcome).toLowerCase()})`).join(", ")}
-              </div>
-            )}
-            <div className="flex flex-wrap gap-2 items-end">
-              <label className="text-xs flex-1 min-w-[240px]">Type confirmation
-                <Input className="h-8 mt-1 font-mono" placeholder={`RUN SUNBIZ BOOTSTRAP ${bootstrapPreviewQuery.data?.candidateCount ?? "N"}`}
-                  value={bootstrapConfirmation} onChange={(e) => setBootstrapConfirmation(e.target.value)} />
-              </label>
-              <Button size="sm" variant="outline"
-                disabled={bootstrapRunMutation.isPending || !bootstrapPreviewQuery.data?.candidateCount || !bootstrapPreviewQuery.data?.previewToken}
-                onClick={() => bootstrapRunMutation.mutate()}>
-                {bootstrapRunMutation.isPending ? "Running" : "Run this batch"}
-              </Button>
-            </div>
-            {bootstrapRunMutation.error && <p className="text-xs text-red-600">{humanErrorMessage(bootstrapRunMutation.error)}</p>}
-            {bootstrapStatusQuery.data && (
-              <>
-                <div className="text-xs text-muted-foreground">
-                  So far: {countText(bootstrapStatusQuery.data.claimed)} picked up, {countText(bootstrapStatusQuery.data.created)} added, {countText(bootstrapStatusQuery.data.failed)} failed.
-                  Last finished {bootstrapStatusQuery.data.last_completed_at ? formatBusinessDateTime(bootstrapStatusQuery.data.last_completed_at) : "—"}.
-                </div>
-                <div className="text-xs text-muted-foreground">
-                  Failed filings can be tried again in a later batch.
-                </div>
-              </>
-            )}
-          </CardContent>
-        </Card>
-      )}
-      {userRole === "admin" && (
-        <Card className="border-amber-200 dark:border-amber-900">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm">Add the whole Florida registry</CardTitle>
-            <CardDescription className="text-xs">
-              Works through the hot and warm registry records in small batches, about once a minute. It is off until you
-              resume it. Pausing lets the current batch finish and starts no more.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-2 pt-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className={`text-xs font-medium px-2 py-0.5 rounded ${
-                backfillStatusQuery.data?.status === "running" ? "bg-green-100 text-green-800" :
-                backfillStatusQuery.data?.status === "paused" ? "bg-amber-100 text-amber-800" :
-                backfillStatusQuery.data?.status === "completed" ? "bg-blue-100 text-blue-800" :
-                backfillStatusQuery.data?.status === "failed" ? "bg-red-100 text-red-800" :
-                "bg-muted text-muted-foreground"
-              }`}>
-                {backfillStatusQuery.data ? plainLabel(backfillStatusQuery.data.status, "Not started") : "Status unavailable"}
-              </span>
-              {backfillStatusQuery.data?.status === "running" && backfillStatusQuery.data?.workerCapability?.active === false && (
-                <span className="text-xs font-medium px-2 py-0.5 rounded bg-red-100 text-red-800" data-testid="badge-worker-capability-not-active">
-                  Not advancing
-                </span>
-              )}
-              {backfillStatusQuery.data?.status === "running" ? (
-                <Button size="sm" variant="outline" disabled={backfillPauseMutation.isPending}
-                  onClick={() => backfillPauseMutation.mutate()}>
-                  {backfillPauseMutation.isPending ? "Pausing…" : "Pause"}
-                </Button>
-              ) : (
-                <Button size="sm" variant="outline" disabled={backfillResumeMutation.isPending}
-                  onClick={() => backfillResumeMutation.mutate()}>
-                  {backfillResumeMutation.isPending ? "Resuming…" : "Resume"}
-                </Button>
-              )}
-            </div>
-            {backfillStatusQuery.data?.status === "running" && backfillStatusQuery.data?.workerCapability?.active === false && (
-              <div className="text-xs text-red-600">
-                This is switched on, but the background process that does the work is not running, so nothing is being added.
-                A developer needs to enable the registry job on the server.
-              </div>
-            )}
-            <div className="flex flex-wrap items-center gap-2">
-              <span className={`text-xs font-medium px-2 py-0.5 rounded ${
-                backfillStatusQuery.data?.phase === "south_florida" ? "bg-sky-100 text-sky-800" :
-                backfillStatusQuery.data?.phase === "remaining" ? "bg-indigo-100 text-indigo-800" :
-                "bg-blue-100 text-blue-800"
-              }`} data-testid="badge-backfill-phase">
-                {backfillStatusQuery.data?.phase === "south_florida" ? "Step 1 of 2: South Florida" :
-                 backfillStatusQuery.data?.phase === "remaining" ? "Step 2 of 2: the rest of Florida" :
-                 "Both steps complete"}
-              </span>
-            </div>
-            <div className="text-xs text-muted-foreground" data-testid="text-backfill-soflo-lane">
-              South Florida: {countText(backfillStatusQuery.data?.southFlorida?.processedCount)} done,
-              {" "}{countText(backfillStatusQuery.data?.southFlorida?.deadLetterCount)} could not be added,
-              {" "}about {countText(backfillStatusQuery.data?.southFlorida?.remainingEligible)} left.
-            </div>
-            <div className="text-xs text-muted-foreground" data-testid="text-backfill-remaining-lane">
-              Rest of Florida: {countText(backfillStatusQuery.data?.remainingUniverse?.processedCount)} done,
-              {" "}{countText(backfillStatusQuery.data?.remainingUniverse?.deadLetterCount)} could not be added,
-              {" "}about {countText(backfillStatusQuery.data?.remainingUniverse?.remainingEligible)} left.
-            </div>
-            <div className="text-xs text-muted-foreground">
-              Total: {countText(backfillStatusQuery.data?.processedCount)} done, {countText(backfillStatusQuery.data?.deadLetterCount)} could not be added.
-              Last batch {backfillStatusQuery.data?.lastBatchAt ? formatBusinessDateTime(backfillStatusQuery.data.lastBatchAt) : "not run yet"}.
-            </div>
-            {backfillStatusQuery.data?.lastError && (
-              <div className="text-xs text-red-600">Last problem: {toReadableText(backfillStatusQuery.data.lastError, { strict: true, fallback: "The last batch failed. The server log has the details." })}</div>
-            )}
-          </CardContent>
-        </Card>
-      )}
-      {userRole === "admin" && (
-        <Card className="border-amber-200 dark:border-amber-900">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm">Show registry businesses that were hidden by mistake</CardTitle>
-            <CardDescription className="text-xs">
-              Some businesses added from the registry were saved without a type, which hides them from this list and
-              from enrichment. This sets the type. Once none are left it has nothing to do.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3 pt-0">
-            <div className="text-xs text-muted-foreground">
-              Hidden businesses found: <strong>{countText(recordClassRepairPreviewQuery.data?.cohortCount)}</strong>
-              {recordClassRepairPreviewQuery.isFetching && " (checking)"}
-            </div>
-            {recordClassRepairPreviewQuery.data?.rows?.length > 0 && (
-              <div className="text-xs text-muted-foreground">
-                For example: {recordClassRepairPreviewQuery.data.rows.slice(0, 5).map((r: any) => r.canonicalName).join(", ")}
-              </div>
-            )}
-            {recordClassRepairPreviewQuery.data?.cohortCount === 0 && (
-              <div className="text-xs text-muted-foreground">Nothing to repair right now.</div>
-            )}
-            <div className="flex flex-wrap gap-2 items-end">
-              <label className="text-xs flex-1 min-w-[240px]">Type confirmation
-                <Input
-                  className="h-8 mt-1 font-mono"
-                  placeholder={recordClassRepairPreviewQuery.data?.confirmationPhrase ?? "REPAIR SUNBIZ RECORD CLASS N"}
-                  value={recordClassRepairConfirmation}
-                  onChange={(e) => setRecordClassRepairConfirmation(e.target.value)}
-                />
-              </label>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={
-                  recordClassRepairRunMutation.isPending ||
-                  !recordClassRepairPreviewQuery.data?.cohortCount ||
-                  !recordClassRepairPreviewQuery.data?.previewToken
-                }
-                onClick={() => recordClassRepairRunMutation.mutate()}
-              >
-                {recordClassRepairRunMutation.isPending ? "Running" : "Run repair"}
-              </Button>
-            </div>
-            {recordClassRepairRunMutation.error && (
-              <p className="text-xs text-red-600">{humanErrorMessage(recordClassRepairRunMutation.error)}</p>
-            )}
-            {recordClassRepairRunMutation.data && (
-              <div className="text-xs text-muted-foreground">
-                Fixed {recordClassRepairRunMutation.data.repairedCount} of {recordClassRepairRunMutation.data.attemptedCount}.
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      )}
-        </details>
       )}
     </div>
   );
@@ -2239,29 +1339,6 @@ export default function LeadOpsCenter() {
     onError: (e: Error) => toast({ title: "AI analysis failed", description: humanErrorMessage(e), variant: "destructive" }),
   });
 
-  const writebackMutation = useMutation({
-    mutationFn: async () => {
-      const r = await apiRequest("POST", "/api/lead-ops/run-writeback", { limit: 2000 });
-      return r.json();
-    },
-    onSuccess: (data: any) => {
-      toast({ title: "Owner data synced", description: data.message });
-      queryClient.invalidateQueries({ queryKey: ["/api/lead-ops/stats"] });
-    },
-    onError: (e: Error) => toast({ title: "Sync failed", description: humanErrorMessage(e), variant: "destructive" }),
-  });
-
-  const clearSlaMutation = useMutation({
-    mutationFn: async () => {
-      const r = await apiRequest("POST", "/api/lead-ops/clear-sla-tasks", {});
-      return r.json();
-    },
-    onSuccess: (data: any) => {
-      toast({ title: "SLA tasks cleared", description: data.message });
-    },
-    onError: (e: Error) => toast({ title: "Failed", description: humanErrorMessage(e), variant: "destructive" }),
-  });
-
   const resetJobsMutation = useMutation({
     mutationFn: async () => {
       const r = await apiRequest("POST", "/api/lead-ops/reset-stuck-jobs", {});
@@ -2313,7 +1390,7 @@ export default function LeadOpsCenter() {
     { label: "Waiting",value: countText(stats?.pending_processing), icon: Clock,        color: "text-yellow-600 dark:text-yellow-400" },
     { label: "With email",    value: countText(stats?.current_email_inventory), icon: Mail,         color: "text-blue-600 dark:text-blue-400" },
     { label: "With phone",    value: countText(stats?.current_phone_inventory), icon: Phone,        color: "text-indigo-600 dark:text-indigo-400" },
-    { label: "Hot leads",          value: countText(stats?.hot), icon: TrendingUp,   color: "text-red-600 dark:text-red-400" },
+    { label: leadNextStep("hot"),          value: countText(stats?.hot), icon: TrendingUp,   color: "text-red-600 dark:text-red-400" },
   ];
 
   const healthPending=isPreparingLeadHealth(healthQuery.data);
@@ -2339,7 +1416,7 @@ export default function LeadOpsCenter() {
       <PageHeadingLevel level={2}>
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
         {/* inArea: leaf tabs shown for the active area. Hidden tabs stay valid compatibility URLs. */}
-        <TabsList className={areaTabs.length > 1 ? "flex-wrap h-auto gap-1" : "sr-only"} aria-label="Lead Ops workspace tabs">
+        <TabsList className={areaTabs.filter(tab => tab !== "pilot").length > 1 ? "flex-wrap h-auto gap-1" : "sr-only"} aria-label="Lead Ops workspace tabs">
           <TabsTrigger value="businesses" className={inArea("businesses") ? "gap-1.5 min-h-[44px] text-sm" : "hidden"}>
             <Building2 className="h-4 w-4" aria-hidden /> Businesses
           </TabsTrigger>
@@ -2373,9 +1450,8 @@ export default function LeadOpsCenter() {
           <TabsTrigger value="provider-results" className={inArea("provider-results") ? "gap-1.5 min-h-[44px] text-sm" : "hidden"}>
             <Activity className="h-4 w-4" aria-hidden /> Paid lookup results
           </TabsTrigger>
-          <TabsTrigger value="pilot" className={inArea("pilot") ? "gap-1.5 min-h-[44px] text-sm" : "hidden"}>
-            Pilot history (read-only)
-          </TabsTrigger>
+          {/* Archived: the pilot ended. Its saved link still opens it, and Health links to it at the bottom. */}
+          <TabsTrigger value="pilot" className="hidden">Past pilot</TabsTrigger>
           <TabsTrigger value="health" className={inArea("health") ? "gap-1.5 min-h-[44px] text-sm" : "hidden"}>
             <HeartPulse className="h-4 w-4" aria-hidden /> Enrichment health
           </TabsTrigger>
@@ -2400,7 +1476,7 @@ export default function LeadOpsCenter() {
         {/* ── Businesses tab ─────────────────────────────────────────────── */}
         <TabsContent value="businesses" className="space-y-4">
           <BusinessesTab userRole={user?.role ?? "agent"} />
-          {user?.role === "admin" && <BusinessAdminContext renderReconciliation={(contactId) => <ContactBusinessReconciliationPanel contactId={contactId} />} />}
+          <p className="text-sm text-muted-foreground">Repair and matching tools are in <Link href="/dashboard/data-health" className="underline underline-offset-4">Data health</Link>.</p>
         </TabsContent>
 
         {/* ── Staging & Promotion tab: Master Leads (all-origin inventory) vs
@@ -2827,7 +1903,7 @@ export default function LeadOpsCenter() {
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="text-sm font-medium truncate">{seg.name}</span>
-                            {seg.score && <Badge variant="outline" className={`text-xs px-1 py-0 h-4 ${scoreBadge(seg.score)}`}>{seg.score}</Badge>}
+                            {seg.score && <Badge variant="outline" className="text-xs px-1 py-0 h-4">{leadNextStep(seg.score)}</Badge>}
                             <Badge variant="outline" className="text-xs px-1 py-0 h-4">
                               {seg.channel}
                             </Badge>
@@ -2926,14 +2002,12 @@ export default function LeadOpsCenter() {
         </Select>
 
         <Select value={filterScore} onValueChange={(v) => { setFilterScore(v); setPage(0); }}>
-          <SelectTrigger className="h-11 w-32 md:h-9" aria-label="Filter by score">
-            <SelectValue placeholder="All scores" />
+          <SelectTrigger className="h-11 w-40 md:h-9" aria-label="Filter by next step">
+            <SelectValue placeholder="All next steps" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All scores</SelectItem>
-            <SelectItem value="hot">Hot</SelectItem>
-            <SelectItem value="warm">Warm</SelectItem>
-            <SelectItem value="cold">Cold</SelectItem>
+            <SelectItem value="all">All next steps</SelectItem>
+            {LEAD_STEP_OPTIONS.map(step => <SelectItem key={step.value} value={step.value}>{step.label}</SelectItem>)}
           </SelectContent>
         </Select>
 
@@ -3013,7 +2087,7 @@ export default function LeadOpsCenter() {
                   <div className="min-w-0 flex-1">
                     <p className="font-medium">{entity.entity_name}</p>
                     <p className="text-muted-foreground">{[entity.principal_city, plainLabel(entity.vertical, "")].filter(Boolean).join(", ") || NOT_RECORDED}</p>
-                    <p className="text-muted-foreground">{entity.owner_name || "No owner recorded"}. {plainLabel(entity.enrichment_status, "Not started")}{entity.score ? `, ${entity.score}` : ""}</p>
+                    <p className="text-muted-foreground">{entity.owner_name || "No owner recorded"}. {plainLabel(entity.enrichment_status, "Not started")}{entity.score ? `. ${leadNextStep(entity.score)}` : ""}</p>
                     {email && <a href={`mailto:${email}`} className="flex min-h-11 items-center break-all text-blue-600 dark:text-blue-400">{email}</a>}
                     {phone && <a href={`tel:${phone}`} className="flex min-h-11 items-center text-blue-600 dark:text-blue-400">{formatPhone(phone)}</a>}
                   </div>
@@ -3040,7 +2114,7 @@ export default function LeadOpsCenter() {
                 <TableHead>Owner</TableHead>
                 <TableHead>Contact</TableHead>
                 <TableHead>Industry</TableHead>
-                <TableHead>Score</TableHead>
+                <TableHead>Next step</TableHead>
                 <TableHead>Enrichment</TableHead>
               </TableRow>
             </TableHeader>
@@ -3101,10 +2175,7 @@ export default function LeadOpsCenter() {
                           </TableCell>
                           <TableCell className="py-1.5 text-sm"><div className="max-w-36 truncate">{plainLabel(entity.vertical)}</div></TableCell>
                           <TableCell className="py-1.5">
-                            {entity.score
-                              ? <Badge variant="outline" className={`text-xs ${scoreBadge(entity.score)}`}>{plainLabel(entity.score)}</Badge>
-                              : <span className="text-sm text-muted-foreground">Not scored</span>
-                            }
+                            {leadNextStep(entity.score)}
                           </TableCell>
                           <TableCell className="py-1.5">
                             <Badge variant="outline" className={`text-xs ${statusBadge(entity.enrichment_status)}`}>
@@ -3167,7 +2238,7 @@ export default function LeadOpsCenter() {
         {/* ── MI-09: Pilot Status tab (legacy) ────────────────────────── */}
         <TabsContent value="pilot" className="space-y-4">
           <p role="note" className="rounded-md border bg-muted/40 px-3 py-2 text-sm" data-testid="pilot-history-notice">
-            History of the paid pilot, which has ended. Nothing here can be changed. The emergency stop for paid providers is under Program Health, and current work is in the Enrichment area.
+            History of the paid pilot, which has ended. Nothing here can be changed. <Link href="/dashboard/lead-ops?tab=health" className="underline underline-offset-4">Back to Health</Link>
           </p>
           <PilotHistoryPanel />
         </TabsContent>
@@ -3175,59 +2246,11 @@ export default function LeadOpsCenter() {
         {/* ── Health tab ─────────────────────────────────────────────────── */}
         <TabsContent value="health" className="space-y-4">
           <ProgramHealthPanel />
+          <p className="text-sm text-muted-foreground">Archived: <Link href="/dashboard/lead-ops?tab=pilot" className="underline underline-offset-4" data-testid="link-past-pilot">history of the pilot that ended</Link></p>
         </TabsContent>
       </Tabs>
       </PageHeadingLevel>
 
-      {/* Occasional repair actions live behind a named disclosure so the first screen is for prospecting work. The actions,
-          their role checks and their server routes are unchanged; only where they are offered moved. */}
-      <details className="rounded-md border bg-card text-card-foreground px-3 text-sm sm:max-w-md" data-testid="lead-ops-maintenance">
-        <summary className="flex min-h-11 cursor-pointer items-center gap-1.5 font-medium" data-testid="lead-ops-maintenance-summary">
-          Maintenance tools<ChevronDown className="ml-auto h-4 w-4 text-muted-foreground" aria-hidden="true" />
-        </summary>
-        <div className="space-y-2 pb-3">
-          <p className="text-xs text-muted-foreground">Occasional repair actions. They change records, so they are kept out of the daily view.</p>
-      <div className="flex flex-wrap gap-2">
-        <Button
-          variant="outline" size="sm"
-          onClick={() => writebackMutation.mutate()}
-          disabled={writebackMutation.isPending}
-          className="gap-1.5 bg-card text-card-foreground"
-        >
-          {writebackMutation.isPending ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-          Sync Owner Data
-        </Button>
-
-        {user?.role === "admin" && (
-          <AlertDialog>
-            <AlertDialogTrigger asChild>
-              <Button variant="outline" size="sm" className="gap-1.5 border-red-200 text-red-700 hover:bg-red-50 dark:border-red-800 dark:text-red-400 dark:hover:bg-red-950">
-                <Trash2 className="h-3.5 w-3.5" />
-                Clear SLA Flood
-              </Button>
-            </AlertDialogTrigger>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>Clear stuck SLA tasks?</AlertDialogTitle>
-                <AlertDialogDescription>
-                  This will resolve all pending "SLA Alert" tasks for leads that have no email and no phone — contacts that can't be reached yet. They'll be re-created automatically once enrichment adds contact data.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>Cancel</AlertDialogCancel>
-                <AlertDialogAction
-                  className="bg-red-600 hover:bg-red-700"
-                  onClick={() => clearSlaMutation.mutate()}
-                >
-                  Clear Tasks
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-        )}
-      </div>
-        </div>
-      </details>
     </div>
   );
 }

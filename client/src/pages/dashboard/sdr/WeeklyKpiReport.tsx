@@ -1,3 +1,4 @@
+import { leadNextStep } from "@/lib/lead-next-step";
 import { formatBusinessDate } from "@shared/crm-format";
 import { plainLabel } from "@/lib/plain-label";
 import { ReadProblem } from "@/components/crm/ReadAge";
@@ -41,8 +42,8 @@ export function WeeklyKpiReport() {
     { id: "top-of-funnel", title: "New leads", items: [
       { label: "Leads found", value: data.topFunnel.leadsFound },
       { label: "Details found", value: withRate(data.topFunnel.leadsEnriched, data.topFunnel.enrichmentRate, data.topFunnel.leadsFound) },
-      { label: "Hot leads", value: data.topFunnel.hotCreated },
-      { label: "Warm leads", value: data.topFunnel.warmCreated },
+      { label: `New leads to ${leadNextStep("hot").toLowerCase()}`, value: data.topFunnel.hotCreated },
+      { label: `New leads to ${leadNextStep("warm").toLowerCase()}`, value: data.topFunnel.warmCreated },
     ]},
     { id: "outreach", title: "Outreach", items: [
       { label: "Emails sent", value: data.outreach.emailsSent },

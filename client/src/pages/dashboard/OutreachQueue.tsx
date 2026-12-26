@@ -1,3 +1,4 @@
+import { INDUSTRIES } from "@shared/industries";
 import { useState } from "react";
 import { Link, useLocation } from "wouter";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -59,12 +60,6 @@ interface QueuePage {
   asOf: string;
   reasonBuckets: Record<string, number>;
 }
-
-const VERTICALS = [
-  "Restaurant", "Retail", "Automotive", "Salon / Spa", "Med Spa", "Medical",
-  "Dental", "Gym", "Hotel", "Landscaping", "Cleaning", "Construction", "Legal",
-  "Professional Services", "Other",
-];
 
 const CHANNELS = { email: "Email", manual_call: "Phone call", sms: "Text message" } as const;
 type Channel = keyof typeof CHANNELS;
@@ -158,7 +153,7 @@ export default function OutreachQueue() {
           <SelectTrigger className={`${trigger} w-48`} aria-label="Industry"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All industries</SelectItem>
-            {VERTICALS.map((v) => <SelectItem key={v} value={v}>{v}</SelectItem>)}
+            {INDUSTRIES.map((v) => <SelectItem key={v} value={v}>{v}</SelectItem>)}
           </SelectContent>
         </Select>
         {isAdmin && (

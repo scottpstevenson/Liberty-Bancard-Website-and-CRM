@@ -1,3 +1,4 @@
+import { LEAD_STEP_OPTIONS, leadNextStep, NOT_REVIEWED } from "@/lib/lead-next-step";
 import { useCallback, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { ArrowRightLeft, Building2, CheckCircle2, Globe, Loader2, Mail, Phone, Sparkles, Upload, User } from "lucide-react";
@@ -21,7 +22,7 @@ import { apiRequest, getCsrfToken, queryClient } from "@/lib/queryClient";
 
 const PAGE_SIZE = 50;
 const ENRICH_LIMIT = 25;
-const SCORES = [["all", "All scores"], ["hot", "Hot"], ["warm", "Warm"], ["cold", "Cold"], ["raw", "Not scored"]] as const;
+const SCORES: ReadonlyArray<readonly [string, string]> = [["all", "All next steps"], ...LEAD_STEP_OPTIONS.map(step => [step.value, step.label] as const), ["raw", NOT_REVIEWED]];
 const STATUSES = [["all", "All statuses"], ["pending", "Waiting"], ["processing", "In progress"], ["enriched", "Enriched"], ["failed", "Failed"]] as const;
 const labelOf = (options: ReadonlyArray<readonly [string, string]>, value: string | null | undefined, fallback: string) =>
   options.find(([code]) => code === (value || fallback))?.[1] ?? plainLabel(value);
@@ -175,7 +176,7 @@ export default function LeadGenCleaner({ embedded = false }: { embedded?: boolea
   const contact = (entity: RegistryRow) => [entity.phone && formatPhone(entity.phone), entity.email || entity.ownerEmail].filter(Boolean).join(", ") || entity.website || NOT_RECORDED;
   const badges = (entity: RegistryRow) => (
     <span className="flex flex-wrap items-center gap-1">
-      <Badge variant="outline" data-testid={`badge-score-${entity.id}`}>{labelOf(SCORES, entity.score, "raw")}</Badge>
+      <Badge variant="outline" data-testid={`badge-score-${entity.id}`}>{leadNextStep(entity.score)}</Badge>
       <span className="text-xs text-muted-foreground">{labelOf(STATUSES, entity.enrichmentStatus, "pending")}</span>
     </span>
   );
@@ -205,7 +206,7 @@ export default function LeadGenCleaner({ embedded = false }: { embedded?: boolea
     { id: "contact", label: "Contact", render: (entity) => <span className="block w-[190px] truncate" title={contact(entity)}>{contact(entity)}</span> },
     { id: "location", label: "Location", render: (entity) => (
       <div className="w-[130px]"><span className="block truncate">{place(entity)}</span>{entity.vertical && <span className="block truncate text-xs text-muted-foreground">{plainLabel(entity.vertical)}</span>}</div>) },
-    { id: "status", label: "Score and status", render: badges },
+    { id: "status", label: "Next step and status", render: badges },
     { id: "actions", label: "Actions", render: actions },
   ];
 
@@ -257,7 +258,7 @@ export default function LeadGenCleaner({ embedded = false }: { embedded?: boolea
         <Input type="search" aria-label="Search businesses" placeholder="Search name, owner, email, city or filing number" className="min-h-11 basis-full text-base sm:min-w-[240px] sm:flex-1 sm:basis-0 md:text-sm"
           value={searchTerm} onChange={(e) => change(() => setSearchTerm(e.target.value))} data-testid="input-search" />
         <Select value={filterScore} onValueChange={(value) => change(() => setFilterScore(value))}>
-          <SelectTrigger className="min-h-11 w-[140px]" aria-label="Score" data-testid="select-filter-score"><SelectValue /></SelectTrigger>
+          <SelectTrigger className="min-h-11 w-[165px]" aria-label="Next step" data-testid="select-filter-score"><SelectValue /></SelectTrigger>
           <SelectContent>{SCORES.map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
         </Select>
         <Select value={filterStatus} onValueChange={(value) => change(() => setFilterStatus(value))}>

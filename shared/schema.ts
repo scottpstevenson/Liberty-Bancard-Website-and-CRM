@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { users } from "./models/auth";
+import { INDUSTRIES } from "./industries";
 import {coverageBusinessKeys,coverageSourceKeys} from "./contact-coverage-keys";
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({
@@ -2830,23 +2831,8 @@ export const SUPPORT_STAGES = [
   "Closed",
 ] as const;
 
-export const VERTICALS = [
-  "Medical/Dental/Medspa",
-  "Automotive",
-  "Restaurant",
-  "Home Services",
-  "Retail",
-  "Med Spa",
-  "Dental",
-  "Auto Repair",
-  "Salon",
-  "Gym",
-  "Hotel",
-  "Landscaping",
-  "Construction",
-  "Legal",
-  "Other",
-] as const;
+/** The one industry list, under the name older code uses. */
+export const VERTICALS = INDUSTRIES;
 
 export const OFFER_PATHS = [
   "Wholesale",

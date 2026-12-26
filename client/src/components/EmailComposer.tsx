@@ -14,13 +14,8 @@ import { useMutation } from "@tanstack/react-query"
 import { Sparkles, Copy, Send, Loader2, Tag } from "lucide-react"
 import { useMessageDraft } from "@/hooks/use-message-draft"
 import { useOutboundPauseObservation } from "@/hooks/use-outbound-pause-observation"
+import { INDUSTRIES } from "@shared/industries"
 import { RecordPicker, type RecordChoice } from "@/components/communications/RecordPicker"
-
-const VERTICALS = [
-  "Restaurant", "Retail", "Healthcare", "Dental", "Med Spa",
-  "Auto Repair", "Salon/Beauty", "Gym/Fitness", "Hotel/Lodging",
-  "Landscaping", "Construction", "Legal",
-]
 
 const VERTICAL_SLUG_TO_DISPLAY: Record<string, string> = {
   med_spa: "Med Spa",
@@ -186,7 +181,8 @@ export function EmailComposer({ contactId: givenContactId, prospectId, initialVe
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="_none">Any industry</SelectItem>
-                      {VERTICALS.map(v => (
+                      {/* The industry saved on the record stays on offer, even under an older name. */}
+                      {[...(vertical && !(INDUSTRIES as readonly string[]).includes(vertical) ? [vertical] : []), ...INDUSTRIES].map(v => (
                         <SelectItem key={v} value={v} data-testid={`option-email-vertical-${v.toLowerCase().replace(/\W+/g, "-")}`}>{v}</SelectItem>
                       ))}
                     </SelectContent>

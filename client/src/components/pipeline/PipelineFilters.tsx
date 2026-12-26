@@ -1,3 +1,4 @@
+import { industryName } from "@shared/industries";
 import { SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -22,7 +23,7 @@ export const NO_DEAL_FILTERS: DealFilterState = { match: "all", vertical: "", of
 /** The chosen filters as tests on one deal. Vertical matches the deal or its contact, the same as the server filter. */
 export function dealFilterCriteria(filters: DealFilterState): Array<(deal: DealRow) => boolean> {
   return [
-    ...(filters.vertical ? [(deal: DealRow) => deal.vertical === filters.vertical || deal.contactVertical === filters.vertical] : []),
+    ...(filters.vertical ? [(deal: DealRow) => [deal.vertical, deal.contactVertical].some(saved => !!saved && industryName(saved) === industryName(filters.vertical))] : []),
     ...(filters.offerPath ? [(deal: DealRow) => deal.offerPath === filters.offerPath] : []),
     ...(filters.unassigned ? [(deal: DealRow) => !deal.owner?.trim()] : []),
     ...(filters.noFollowUp ? [(deal: DealRow) => !deal.nextFollowUp] : []),

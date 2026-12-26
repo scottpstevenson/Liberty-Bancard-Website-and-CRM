@@ -1,3 +1,4 @@
+import { industrySpellings } from "@shared/industries";
 import { authorizeCommercialUseBatch } from "./commercial-resolution";
 import {pipelineProcessingCtes} from "./pipeline-processing-population";
 import { pool } from "../db";
@@ -171,10 +172,14 @@ function addContactFilters(filters: RevenueFilters, values: unknown[], alias = "
   if (filters.blocked) where.push(`(${alias}.do_not_contact = TRUE OR ${alias}.email_status IN ('bounced','invalid','opted_out','unsafe'))`);
   if (filters.vertical) {
     const target = resolveContactTargetVertical(filters.vertical);
-    values.push(target ?? filters.vertical);
-    const p = `$${values.length}`;
-    where.push(target ? `${effectiveContactVerticalSql(alias)} = ${p}`
-      : `${alias}.vertical = ${p}`);
+    const saved = `LOWER(BTRIM(COALESCE(${alias}.vertical,'')))`;
+    values.push(target ?? industrySpellings(filters.vertical));
+    where.push(target ? `${effectiveContactVerticalSql(alias)} = $${values.length}` : `${saved} = ANY($${values.length}::text[])`);
+    // Cleaning and construction share one outreach group, so the saved label tells them apart.
+    if (filters.vertical === "Cleaning Services" || filters.vertical === "Construction") {
+      values.push(industrySpellings("Cleaning Services"));
+      where.push(`${filters.vertical === "Construction" ? "NOT " : ""}(${saved} = ANY($${values.length}::text[]))`);
+    }
   }
   if (filters.tag) { values.push(filters.tag); where.push(`$${values.length} = ANY(COALESCE(${alias}.tags, ARRAY[]::text[]))`); }
   if (filters.contactedToday) where.push(`${alias}.last_contacted_at >= CURRENT_DATE AND ${alias}.last_contacted_at < CURRENT_DATE + INTERVAL '1 day'`);

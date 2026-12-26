@@ -1,3 +1,4 @@
+import { leadNextStep } from "@/lib/lead-next-step";
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Link } from "wouter";
@@ -136,7 +137,7 @@ export default function OutreachCommand() {
         <TabsContent value="overview" className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
             <Group title="Florida registry" section={sections.registry} rows={[
-              ["Hot", entities?.hot], ["Warm", entities?.warm], ["Cold", entities?.cold], ["Unqualified", entities?.unqualified],
+              [leadNextStep("hot"), entities?.hot], [leadNextStep("warm"), entities?.warm], [leadNextStep("cold"), entities?.cold], [leadNextStep("unqualified"), entities?.unqualified],
               ["Enriched", entities?.enriched], ["Waiting for enrichment", entities?.pending]]} />
             <Group title="Prospects" section={sections.prospects} rows={[
               ["With email", prospects?.withEmail], ["Qualified (A or B)", prospects?.qualified], ["Converted to contacts", prospects?.converted]]} />

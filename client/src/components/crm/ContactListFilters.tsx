@@ -4,14 +4,12 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { contactLifecycleStates, contactStatuses, readableCode } from "@/lib/record-text";
 import { cn } from "@/lib/utils";
-import { VERTICALS } from "@shared/schema";
+import { INDUSTRIES, industryName } from "@shared/industries";
 import { plural } from "@shared/crm-format";
-import { resolveContactTargetVertical, SFP_CONTACT_VERTICAL_IDS } from "@shared/contact-vertical-taxonomy";
 import { lastContactChoices, nextStepChoices } from "@shared/crm-list-filters";
 import { FilterDrawer, FilterSelect, LastContactSelect, NextStepSelect, SortSelect, listSelect as select, type SortChoice } from "./ListControls";
 
 export type ContactFacets = { total: number; byEmailHealth: Record<string, number> } | undefined;
-const industries = [...SFP_CONTACT_VERTICAL_IDS, ...VERTICALS.filter((vertical) => !resolveContactTargetVertical(vertical))];
 const sources = ["google_ads", "sunbiz", "imported_list", "referral", "outbound", "inbound", "partner"];
 
 /** Yes or no filters: address-bar key, value when on, wording, test id. */
@@ -41,7 +39,7 @@ export function filterLabel(key: string, value: string): string | null {
   if (key === "nextStep") return value === "any" || value === "none" ? nextStepChoices[value] : `Next step: ${(nextStepChoices[value as keyof typeof nextStepChoices] ?? value).toLowerCase()}`;
   if (key === "lastContact") return `Last contact: ${(lastContactChoices[value as keyof typeof lastContactChoices] ?? value).toLowerCase()}`;
   if (key === "emailHealth") return `Email: ${emailMarks[value] ?? readableCode(value)}`;
-  if (key === "vertical") return `Industry: ${value}`;
+  if (key === "vertical") return `Industry: ${industryName(value)}`;
   if (key === "tag") return `Tag: ${value}`;
   if (key === "leadSource") return `Source: ${readableCode(value)}`;
   if (key === "lifecycle") return `Lifecycle: ${readableCode(value)}`;
@@ -79,7 +77,8 @@ export function ContactListFilters({ open, onOpenChange, params, onChange, onCle
       <NextStepSelect value={value("nextStep")} onChange={(next) => onChange("nextStep", next)} />
       <LastContactSelect value={value("lastContact")} onChange={(next) => onChange("lastContact", next)} />
       {pick("lifecycle", "Lifecycle stage", "select-lifecycle-filter", "All stages", words(contactLifecycleStates))}
-      {pick("vertical", "Industry", "select-vertical-filter", "All industries", words(industries))}
+      {/* A link saved with an older name shows as the industry it now belongs to. */}
+      <FilterSelect id="select-vertical-filter" label="Industry" all="All industries" options={words(INDUSTRIES)} value={industryName(value("vertical"))} onChange={(next) => onChange("vertical", next)} />
       {pick("leadSource", "Source", "select-lead-source-filter", "All sources", words(sources))}
       <div className="space-y-1.5"><Label htmlFor="input-tag-filter">Tag</Label><Input id="input-tag-filter" data-testid="input-tag-filter" className="min-h-11" value={value("tag")} onChange={(event) => onChange("tag", event.target.value)} /></div>
     </div>
