@@ -27,6 +27,7 @@ import { sendSmtpEmail, getSmtpStatus, isSmtpConfigured } from "../services/smtp
 import { getWorkflowRegistryWithStatus } from "../services/ghl-workflows";
 import { summarizeChannelSafety } from "../services/contactability";
 import { classifyEligibility } from "../services/deal-eligibility";
+import { classifyCallOutcome } from "@shared/call-outcomes";
 import { serverError, safeMessage } from "../utils/server-error";
 import { requireGhlRouteMutationAllowed } from "./ghl-mutation-pause";
 import { authorizeDealAccess, denyCrmObject } from "../services/crm-object-access";
@@ -611,19 +612,6 @@ export function registerAdminRoutes(app: Express) {
 
       const { from, to } = getRangeBounds(rangeParam);
 
-      // Canonical call outcome values persisted by LogCallSheet.tsx:
-      //   Connected, Connected - Interested, Connected - Not a Fit,
-      //   Connected - Send Review Summary, Connected - Needs Proposal → human conversation
-      //   Left VM → voicemail
-      //   No Answer → no answer
-      function classifyOutcome(outcome: string | null): "human_conversation" | "voicemail" | "no_answer" | "other" {
-        if (!outcome) return "other";
-        if (outcome.startsWith("Connected")) return "human_conversation";
-        if (outcome === "Left VM") return "voicemail";
-        if (outcome === "No Answer") return "no_answer";
-        return "other";
-      }
-
       const allAgents = await db.select().from(agentsTable).orderBy(agentsTable.lastName);
 
       const report = await Promise.all(allAgents.map(async (agent) => {
@@ -657,7 +645,7 @@ export function registerAdminRoutes(app: Express) {
             const key = r.outcome ?? "unknown";
             callsByOutcome[key] = r.count;
             totalCalls += r.count;
-            const bucket = classifyOutcome(r.outcome);
+            const bucket = classifyCallOutcome(r.outcome);
             if (bucket === "human_conversation") humanConversation += r.count;
             else if (bucket === "voicemail") voicemail += r.count;
             else if (bucket === "no_answer") noAnswer += r.count;

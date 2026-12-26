@@ -97,13 +97,12 @@ async function capture(name:string) {
     return {viewport:{width:innerWidth,height:innerHeight,dpr:devicePixelRatio},
       documentWidth:document.documentElement.scrollWidth,
       header:box('[data-testid="contact-compact-header"]'),
-      // A phone has one section picker instead of two rows of tabs.
-      navigation:box(innerWidth<768?'[data-testid="contact-section-picker"]':'nav[aria-label="CRM areas"]'),
-      areaTabs:!!document.querySelector('nav[aria-label="CRM areas"]')?.getClientRects().length,
-      sections:document.querySelectorAll('[data-testid="contact-section-picker"] option').length,
-      content:box('[role=tabpanel][data-state=active]'),
-      status:box('[data-testid="contact-authority-status"]'),
-      nextAction:box('[data-testid="contact-next-action"]'),
+      // Every size has one row of tabs. A phone keeps Support under Details.
+      navigation:box('[data-testid="contact-tabs-list"]'),
+      tabs:[...document.querySelectorAll('[data-testid^="contact-tab-"]')].map(e=>e.dataset.testid.slice(12)),
+      tabRows:new Set([...document.querySelectorAll('[data-testid^="contact-tab-"]')].map(e=>Math.round(e.getBoundingClientRect().top))).size,
+      actions:box('[data-testid="contact-primary-actions"]'),
+      nextSteps:box('[data-testid="contact-next-steps"]'),
       back:box('[data-testid="button-back"]'),
       title:box('[data-testid="text-contact-name"]'),
       h1Count:document.querySelectorAll('h1').length};
@@ -113,22 +112,14 @@ async function capture(name:string) {
   if(!before){
     assert.ok(metrics.documentWidth<=metrics.viewport.width+1,`${name}: horizontal overflow`);
     const phone=metrics.viewport.width<768;
-    // On a phone's Summary the Next steps card says the next action just below the header, so the header does not repeat it.
-    for(const fact of ["header","navigation","status",...(phone?[]:["nextAction"])])assert.ok(metrics[fact]?.visible,`${name}: ${fact} missing`);
+    for(const fact of ["header","navigation","actions","back","title"])assert.ok(metrics[fact]?.visible,`${name}: ${fact} missing`);
     // Orientation controls share one row so they cost one line of height, and the header owns exactly one h1.
-    for(const fact of ["back","title"])assert.ok(metrics[fact]?.visible,`${name}: ${fact} missing`);
     assert.ok(Math.abs(metrics.title.top-metrics.back.top)<metrics.back.height,`${name}: the name is not on the Back row`);
-    assert.equal(metrics.areaTabs,!phone,`${name}: area tabs on a desk, one section picker on a phone`);
-    if(phone){
-      assert.ok(metrics.sections>=10,`${name}: the picker lists every permitted section`);
-      if(!name.includes("200"))assert.ok(metrics.content.top<metrics.viewport.height/2,`${name}: the record must start in the first half of the screen`);
-    }
+    assert.deepEqual(metrics.tabs,phone?["summary","activity","deals","files","details"]:["summary","activity","deals","files","support","details"],`${name}: tabs`);
+    assert.equal(metrics.tabRows,1,`${name}: the tabs share one row`);
     assert.equal(metrics.h1Count,1,`${name}: exactly one h1`);
-    assert.ok(metrics.navigation.top>=metrics.header.top&&metrics.navigation.top>=metrics.status.bottom-1,`${name}: area navigation must follow the status block`);
-    assert.ok(metrics.navigation.top>=0&&metrics.navigation.bottom>metrics.navigation.top,`${name}: area navigation has no geometry`);
-    if(!name.includes("200")){
-      for(const fact of ["status","navigation",...(phone?[]:["nextAction"])])assert.ok(metrics[fact].bottom<=metrics.viewport.height,`${name}: ${fact} below fold`);
-    }
+    assert.ok(metrics.navigation.top>=metrics.actions.bottom-1,`${name}: the tabs follow the actions`);
+    if(!name.includes("200"))assert.ok(metrics.navigation.bottom<=metrics.viewport.height/2,`${name}: the record must start in the first half of the screen`);
   }
   return metrics;
 }
@@ -146,27 +137,29 @@ try {
   await capture("mobile");
   if(!before){
     assert.equal(await b!.evaluate("document.querySelector('[data-testid=\"contact-more-actions\"]')?.getAttribute('aria-label')"),"More actions");
-    assert.equal(await b!.evaluate("document.querySelectorAll('[data-testid=\"contact-primary-action\"]').length"),1);
-    // A phone keeps Log call and New task; Edit, Add note, Activity and History sit in the menu, so the record starts on the first screen.
-    assert.equal(await b!.evaluate("document.querySelectorAll('[data-testid^=\"contact-secondary-\"]').length"),1);
-    assert.equal(await b!.evaluate("(()=>{const e=document.querySelector('[data-testid=\"contact-primary-actions\"]');return new Set([...e.children].map(x=>Math.round(x.getBoundingClientRect().top))).size})()"),1,"the phone actions share one row");
+    // A phone has Call, Text, Email and Note in one row. Log a call, New task and Edit sit in the menu beside the name.
+    const row=()=>b!.evaluate("(()=>{const e=[...document.querySelector('[data-testid=\"contact-primary-actions\"]').children].filter(x=>x.getClientRects().length);return {names:e.map(x=>x.textContent.split('.')[0].trim()),rows:new Set(e.map(x=>Math.round(x.getBoundingClientRect().top))).size}})()");
+    assert.deepEqual(await row(),{names:["Call","Text","Email","Note"],rows:1},"the phone actions share one row");
     await b!.click('[data-testid="contact-more-actions"]');
     await until("!!document.querySelector('[role=\"menu\"]')");
-    for(const item of ["menu-edit-contact","menu-add-note","menu-activity","menu-history"])assert.equal(await b!.evaluate(`document.querySelectorAll('[role="menu"] [data-testid="${item}"]').length`),1,item);
+    for(const item of ["menu-log-call","contact-secondary-new-task","contact-edit-profile"])assert.equal(await b!.evaluate(`document.querySelectorAll('[role="menu"] [data-testid="${item}"]').length`),1,item);
     await key("Escape");
     await until("!document.querySelector('[role=\"menu\"]')");
+    // The record checks sit under Details, closed until someone asks for them.
+    await b!.click('[data-testid="contact-tab-details"]');
+    await until("!!document.querySelector('[data-testid=\"contact-context-details\"]')");
+    assert.ok(await b!.evaluate("document.querySelectorAll('[data-testid=\"contact-section-picker\"] option').length>3"),"a phone picks a view from a list when a tab has many");
     assert.equal(await b!.evaluate("document.querySelector('[data-testid=\"contact-context-details\"]').open"),false);
-    assert.equal(await b!.evaluate("document.querySelectorAll('[data-testid=\"next-steps-widget\"],[data-testid=\"next-steps-widget-mobile\"]').length"),0);
     await b!.click('[data-testid="contact-context-details-toggle"]');
     await until("document.querySelector('[data-testid=\"contact-context-details\"]').open");
     await key("Enter");
     await until("!document.querySelector('[data-testid=\"contact-context-details\"]').open");
     await key("Enter");
     await until("!!document.querySelector('[data-testid=\"section-sfp-readiness\"]')");
-    await b!.click('[data-testid="contact-context-details-toggle"]');
-    checks.push("phone: one primary and one secondary in one row, the other four in the menu; the section picker and the first record card above the fold; diagnostic details keyboard-expandable");
+    checks.push("phone: Call, Text, Email and Note in one row, the rest in the menu; one row of tabs in the first half of the screen; record checks keyboard-expandable under Details");
     await b!.call("Emulation.clearDeviceMetricsOverride");
-    await until("document.querySelectorAll('[data-testid^=\"contact-secondary-\"]').length===2");
+    await b!.navigate(href());await until("!!document.querySelector('[data-testid=\"contact-primary-action\"]')");
+    assert.deepEqual(await row(),{names:["Call","Text","Email","Log call","More"],rows:1},"the desk actions share one row");
     // Real keyboard opens and closes the overflow, returning focus.
     await b!.click('[data-testid="contact-more-actions"]');
     await until("!!document.querySelector('[role=\"menu\"]')");
@@ -187,10 +180,15 @@ try {
     const fixturePhone=(await h.pool.query("SELECT phone FROM contacts WHERE id=$1",[contact])).rows[0].phone;
     assert.equal(await b!.evaluate("navigator.clipboard.readText()"),fixturePhone);
     await key("Escape");
-    await b!.click('[data-testid="contact-more-actions"]');
-    assert.equal(await b!.evaluate("document.querySelector('[data-testid=\"menu-action-call-phone\"]')?.getAttribute('aria-disabled')"),"true");
-    await key("Escape");
-    checks.push("clipboard menu commands use this record's actual values; paused dial command disabled");
+    // Calling uses the person's own phone, so the sending pause does not stop it. Only the contact's refusal does.
+    assert.equal(await b!.evaluate("document.querySelector('[data-testid=\"contact-action-call\"]').getAttribute('href')"),`tel:${fixturePhone}`);
+    await h.pool.query("UPDATE contacts SET do_not_contact=true WHERE id=$1",[contact]);
+    await b!.navigate(href());await until("!!document.querySelector('[data-testid=\"contact-action-call\"]')");
+    for(const way of ["call","text","email"])assert.equal(await b!.evaluate(`document.querySelector('[data-testid="contact-action-${way}"]').disabled`),true,`${way} is off for someone who asked not to be contacted`);
+    assert.match(await b!.text(),/Do not call, text or email this person/);
+    await h.pool.query("UPDATE contacts SET do_not_contact=false WHERE id=$1",[contact]);
+    await b!.navigate(href());await until("document.querySelector('[data-testid=\"contact-action-call\"]')?.tagName==='A'");
+    checks.push("clipboard menu commands use this record's actual values; Call dials this record's number and stops only for a refusal");
     await b!.click('[data-testid="contact-more-actions"]');
     await b!.click('[data-testid="menu-action-schedule-follow-up"]');
     await until("!!document.querySelector('[data-testid=\"next-steps-scheduler-dialog\"]')");
@@ -208,12 +206,13 @@ try {
     assert.ok(scheduled.status===200 || scheduled.status===201,JSON.stringify(scheduled));
     await until("document.activeElement?.getAttribute('data-testid')==='contact-more-actions'");
     checks.push("relocated follow-up scheduler invokes actual contact-bound task handler; focus returns; no floating scheduler overlays");
-    // Edit is now a primary header action. Verify the same record write and focus on its actual opener.
+    await b!.click('[data-testid="contact-more-actions"]');
     await b!.click('[data-testid="contact-edit-profile"]');
     await until("!!document.querySelector('[data-testid=\"input-edit-firstname\"]')");
     assert.equal(await b!.evaluate("document.querySelector('[data-testid=\"input-edit-firstname\"]').value"),"Header");
     await b!.click('[data-testid="button-cancel-edit"]');
-    await until("document.activeElement?.getAttribute('data-testid')==='contact-edit-profile'");
+    await until("document.activeElement?.getAttribute('data-testid')==='contact-more-actions'");
+    await b!.click('[data-testid="contact-more-actions"]');
     await b!.click('[data-testid="contact-edit-profile"]');
     await until("!!document.querySelector('[data-testid=\"input-edit-firstname\"]')");
     await b!.set('[data-testid="input-edit-firstname"]',"Header edited");
@@ -221,8 +220,8 @@ try {
     const edited=await mutation(`/api/contacts/${contact}`);
     assert.ok(edited.status===200 || edited.status===201,JSON.stringify(edited));
     assert.equal((await h.pool.query("SELECT first_name FROM contacts WHERE id=$1",[contact])).rows[0].first_name,"Header edited");
-    await until("document.activeElement?.getAttribute('data-testid')==='contact-edit-profile'");
-    checks.push("Edit actual record-bound save and cancellation restore Edit focus");
+    await until("document.activeElement?.getAttribute('data-testid')==='contact-more-actions'");
+    checks.push("Edit actual record-bound save and cancellation return focus to the menu");
     await b!.click('[data-testid="contact-more-actions"]');
     await b!.click('[data-testid="menu-action-deal"]');
     await until("!!document.querySelector('[data-testid=\"dialog-create-deal\"]')");
@@ -237,12 +236,11 @@ try {
       checks.push("Create Deal actual contact-bound SQL persistence");
     }
     await until("document.activeElement?.getAttribute('data-testid')==='contact-more-actions'");
-    await b!.click('[data-testid="contact-more-actions"]');
-    await b!.click('[data-testid="menu-action-email"]');
+    await b!.click('[data-testid="contact-action-email"]');
     await until("!!document.querySelector('[role=\"dialog\"]')");
     assert.ok(b!.requests.some(r=>r.url.includes(`/api/contacts/${contact}`)));
     await key("Escape");
-    await until("document.activeElement?.getAttribute('data-testid')==='contact-more-actions'");
+    await until("document.activeElement?.getAttribute('data-testid')==='contact-action-email'");
     await b!.click('[data-testid="contact-more-actions"]');
     await b!.click('[data-testid="menu-action-ticket"]');
     await until("!!document.querySelector('[data-testid=\"dialog-create-ticket\"]')");
@@ -259,6 +257,7 @@ try {
     await b!.navigate(href());await until("!!document.querySelector('[data-testid=\"contact-more-actions\"]')");
     checks.push("overflow Edit/Deal/Email/Ticket retain record handlers; ticket persists; modal dismissal focus returns; AI preserves existing vertical-context navigation");
 
+    await b!.click('[data-testid="contact-more-actions"]');
     await b!.click('[data-testid="contact-secondary-add-note"]');
     await until("!!document.querySelector('[data-testid=\"textarea-add-note\"]')");
     assert.ok(await b!.evaluate("location.search.includes('section=notes')"));
@@ -274,16 +273,18 @@ try {
     assert.ok(!JSON.stringify(otherNotes.body.notes).includes(note));
     checks.push("Add Note retains URL-backed notes section and real contact-bound persistence");
 
-    await b!.navigate(href());await until("!!document.querySelector('[data-testid=\"contact-secondary-new-task\"]')");
+    await b!.navigate(href());await until("!!document.querySelector('[data-testid=\"contact-more-actions\"]')");
+    await b!.click('[data-testid="contact-more-actions"]');
     await b!.click('[data-testid="contact-secondary-new-task"]');
     await until("!!document.querySelector('[data-testid=\"input-task-title\"]')");
     const title=`${h.prefix} header task`;
     await b!.set('[data-testid="input-task-title"]',title);
     await b!.click('[data-testid="button-submit-task"]');
     await b!.waitFor(/Task created/);
-    await until("document.activeElement?.getAttribute('data-testid')==='contact-secondary-new-task'");
+    await until("document.activeElement?.getAttribute('data-testid')==='contact-more-actions'");
     assert.equal((await h.pool.query("SELECT contact_id FROM tasks WHERE title=$1",[title])).rows[0]?.contact_id,contact);
-    await b!.navigate(href());
+    // The Summary says the next step in its own card; every other tab says it in the header.
+    await b!.navigate(`/dashboard/contacts/${contact}?area=conversations&section=notes`);
     const currentFacts=await h.request("agent","GET",`/api/contacts/${contact}/detail`);
     assert.equal(currentFacts.status,200);
     const followUp=currentFacts.body.headerDealFacts?.nextFollowUp;
@@ -298,16 +299,14 @@ try {
     checks.push("New Task submits the actual task handler with the current contact ID");
 
     await b!.click('[data-testid="contact-primary-action"]');
-    await until("!!document.querySelector('[data-testid=\"select-call-outcome\"]')");
-    await b!.click('[data-testid="select-call-outcome"]');
-    await until("!!document.querySelector('[role=\"option\"]')");
-    await b!.click('[role="option"]');
+    await until("!!document.querySelector('[data-testid=\"call-results\"]')");
+    assert.equal(await b!.evaluate("document.querySelector('[data-testid=\"button-save-call-log\"]').disabled"),true,"a call needs a result");
+    await b!.click('[data-testid="call-result-connected"]');
     const call=`${h.prefix} header call`;
     await b!.set('[data-testid="textarea-call-notes"]',call);
-    if(await b!.evaluate("document.querySelector('[data-testid=\"checkbox-create-task\"]')?.getAttribute('aria-checked')==='true'"))
-      await b!.click('[data-testid="checkbox-create-task"]');
+    assert.match(await b!.evaluate("document.querySelector('[data-testid=\"follow-up-summary\"]').textContent"),/No follow-up task yet/);
     await b!.click('[data-testid="button-save-call-log"]');
-    await b!.waitFor(/Call logged/);
+    await b!.waitFor(/Call saved/);
     await until("document.activeElement?.getAttribute('data-testid')==='contact-primary-action'");
     assert.equal((await h.pool.query("SELECT contact_id FROM call_logs WHERE summary=$1",[call])).rows[0]?.contact_id,contact);
     checks.push("Log Call submits the actual call log handler with the current contact ID");

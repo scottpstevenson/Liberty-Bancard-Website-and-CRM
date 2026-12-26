@@ -5,7 +5,8 @@ import { useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
+import { MessageEditor } from "@/components/crm/MessageEditor";
+import { TEMPLATE_FIELDS } from "@/lib/message-html";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -122,8 +123,8 @@ export function WorkflowEmailStepEditor({ target, onClose }: { target: WorkflowE
               <Input id="wf-email-subject" value={subject} onChange={(e) => setSubject(e.target.value)} data-testid="input-workflow-email-subject" />
             </div>
             <div className="space-y-1">
-              <Label htmlFor="wf-email-body">Body (HTML)</Label>
-              <Textarea id="wf-email-body" rows={14} value={body} onChange={(e) => setBody(e.target.value)} className="font-mono text-xs" data-testid="input-workflow-email-body" />
+              <Label htmlFor="wf-email-body">Message</Label>
+              <MessageEditor id="wf-email-body" label="Message" format="email" fields={TEMPLATE_FIELDS} rows={14} value={body} onChange={setBody} testId="input-workflow-email-body" />
             </div>
           </div>
           <div className="space-y-2" data-testid="workflow-email-preview">

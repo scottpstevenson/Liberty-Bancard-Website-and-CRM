@@ -9,7 +9,7 @@ import { apiRequest,parseApiRequestError } from '@/lib/queryClient';
 import { queueMailboxParams,decodeQueuePage,mergeQueuePages,queueReadState,type QueueMailbox,type QueuePage,type QueueRow } from '@/lib/communication-queue';
 import { SCOTT_GMAIL_ADDRESS } from '@shared/scott-gmail';
 import { plural } from '@shared/crm-format';
-import { mailPreview,mailSender,mailSubject } from '@/lib/mail-format';
+import { oneLinePerPerson,mailPreview,mailSender,mailSubject } from '@/lib/mail-format';
 import { MailList,MailTag,type MailRow } from './MailParts';
 import { RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -19,7 +19,7 @@ const channelWords:Record<string,string>={email:'Email',sms:'SMS',ghl_chat:'Web 
 const placeWords=(row:QueueRow)=>row.mailbox==='gmail'?'Gmail':row.mailbox==='sales'?'Sales':channelWords[row.channel]??'Message';
 function queueRow(row:QueueRow):MailRow{
   const sender=mailSender(row.sender),email=row.channel==='email';
-  return {id:row.key,href:row.href,sender:sender.name,org:row.company,at:row.receivedAt,unread:row.unread===true,automated:sender.automated,
+  return {id:row.key,href:row.href,sender:sender.name,org:row.company,at:row.receivedAt,unread:row.unread===true,automated:sender.automated,person:row.contactId?`contact:${row.contactId}`:null,
     subject:email?mailSubject(row.subject):row.subject||channelWords[row.channel]||'Message',
     preview:email?mailPreview(row.subject,row.preview,sender.automated):row.preview||(row.channel==='voicemail'?'No transcript was saved':''),
     tag:email||row.subject?<MailTag>{placeWords(row)}</MailTag>:null};
@@ -56,6 +56,7 @@ export function UnifiedConversationQueue(){
   const off=(error:unknown)=>error instanceof Error && parseApiRequestError(error).code==='sales_mailbox_not_connected';
   const pages=feeds.filter(f=>!denied(f.query.error)).flatMap(f=>f.query.data?.pages??[]);
   const rows=mergeQueuePages(pages).filter(row=>filters.filter!=='unread'||row.unread===true);
+  const people=oneLinePerPerson(rows.map(queueRow));
   const hasMore=feeds.some(f=>f.query.hasNextPage);
   const statuses:MailboxStatus[]=feeds.flatMap(({id,label,query}):MailboxStatus[]=>{
     const page=query.data?.pages.at(-1),state=off(query.error)?'Not connected':denied(query.error)?'You do not have access':query.isError?'Not available':query.isLoading?'Loading':'OK';
@@ -82,8 +83,8 @@ export function UnifiedConversationQueue(){
     :notConnected?<CrmDataState state="empty" message="The Sales mailbox is not connected yet, so there is nothing to show from it. Choose another source to see the rest of your messages."/>
     :state!=='success'&&!(rows.length>0&&['stale','degraded'].includes(state))&&<CrmDataState state={state} onRetry={state==='unavailable'?()=>{for(const feed of feeds)void feed.query.refetch();}:undefined}
       message={state==='unavailable'?'Messages could not be loaded. Try again.':state==='empty'?'No messages yet.':state==='no-match'?'No messages match these filters.':state==='pending'?'No matches in the loaded messages. Load more to look further back.':state==='degraded'?(historyLoading?'No matches. Some older messages are not in the CRM yet, so this may not be everything.':'Some sources are not available, so this list may be missing messages.'):state==='loading'?'Loading messages…':undefined}/>}
-    {state!=='denied'&&rows.length>0&&<div className="overflow-hidden border-y bg-card max-md:-mx-3 md:rounded-lg md:border-x"><MailList wide label="Messages" rows={rows.map(queueRow)}/></div>}
-    <div className="flex flex-wrap items-center gap-2">{rows.length>0&&<p className="mr-auto text-xs text-muted-foreground" data-testid="queue-loaded-count">{plural(rows.length,'message')} loaded{hasMore?', newest first':''}</p>}
+    {state!=='denied'&&rows.length>0&&<div className="overflow-hidden border-y bg-card max-md:-mx-3 md:rounded-lg md:border-x"><MailList wide label="Messages" rows={people}/></div>}
+    <div className="flex flex-wrap items-center gap-2">{rows.length>0&&<p className="mr-auto text-xs text-muted-foreground" data-testid="queue-loaded-count">{people.length<rows.length&&`${plural(people.length,'conversation')}, `}{plural(rows.length,'message')} loaded{hasMore?', newest first':''}</p>}
       {work.active&&rows.length===0&&state==='no-match'&&<Button variant="outline" className="min-h-11" onClick={()=>work.apply(emptyConversationFilter)}>Clear all filters</Button>}
       {feeds.filter(f=>f.query.hasNextPage).map(({id,label,query})=><Button key={id} variant="outline" className="min-h-11" disabled={query.isFetchingNextPage} onClick={()=>void query.fetchNextPage()}>{query.isFetchingNextPage?'Loading…':feeds.length>1?`Load more from ${label}`:'Load more'}</Button>)}</div>
   </section>;

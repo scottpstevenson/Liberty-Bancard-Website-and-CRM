@@ -32,6 +32,7 @@ import { getApiErrorMessage } from "@/lib/ghlTruth";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { RecordEditDrawer } from "@/components/crm/RecordEditDrawer";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
@@ -45,7 +46,7 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Plus, Sparkles, Loader2, Download, ChevronDown, ChevronUp, Archive, Settings, ArrowUp, ArrowDown, Pencil, Trash2, RotateCcw, MoreHorizontal, TrendingUp, TrendingDown, AlertTriangle, Activity, FileText, Copy, ExternalLink, Send, CheckCircle2, History, User, Bot, Monitor, ShieldCheck, ShieldAlert, ShieldX, Clock, ListChecks, Eye, Users, Search, Info, X } from "lucide-react";
+import { Plus, Sparkles, Loader2, Download, ChevronDown, ChevronUp, Archive, Settings, ArrowUp, ArrowDown, Pencil, Trash2, RotateCcw, MoreHorizontal, TrendingUp, TrendingDown, AlertTriangle, Activity, FileText, Copy, ExternalLink, Send, CheckCircle2, History, User, Bot, Monitor, ShieldCheck, ShieldAlert, ShieldX, Clock, ListChecks, CheckSquare, Eye, Users, Search, Info, X } from "lucide-react";
 import TerminalEconomicsCard from "@/components/TerminalEconomicsCard";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
@@ -527,6 +528,8 @@ function PipelineWorkspace() {
     staleTime: 0,
   });
   const [detailOpen, setDetailOpen] = useState(false);
+  const [selectingDeals, setSelectingDeals] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [sharingDealId, setSharingDealId] = useState<number | null>(null);
   const search = useSearch();
   const [, navigatePipeline] = useLocation();
@@ -1631,7 +1634,9 @@ function PipelineWorkspace() {
     restore: id => isManagerOrAdmin ? (trashing.current=false,trashReview.review("restore",[id])) : restoreDealMutation.mutate(id),
     trash: isManagerOrAdmin ? id => (trashing.current=true,trashReview.review("trash",[id])) : undefined,
   };
+  const selecting = !listView && (selectingDeals || selectedDealIds.size > 0);
   const cardContext: DealCardContext = {
+    selecting,
     selectedIds: selectedDealIds, toggleSelection: toggleDealSelection, actions: dealActions, retention: retentionStates as Record<string,string>,
     proposals: proposalsByDeal, proposalsFailed: proposalsFailedByDeal, proposalsRetrying: proposalsRetryingByDeal, retryProposals: id => void retryDealProposals(id),
     confirmationFailed: confirmationFailedMap,
@@ -1644,8 +1649,13 @@ function PipelineWorkspace() {
   const ownerChoices = [...new Set([...(agentsList ?? []).filter(agent => agent.status === "active" && agent.email).map(agent => agent.email.toLowerCase()), ...(draft.owner ? [draft.owner] : [])])]
     .map(email => ({ value: email, label: ownerNames.get(email) || email }));
 
-  const totals = dealVolumeTotals(listStages ? listRows : visibleDeals);
   const scopeTotal = dealsResult?.total ?? null;
+  // Open sales deals, the number Home gives. Won and lost deals are named beside it, never added to it.
+  const isOpenDeal = (deal: DealRow) => !["Closed Won", "Closed Lost"].includes(deal.stage);
+  const openCount = (scopeTotal ?? 0) - stageCount("Closed Won") - stageCount("Closed Lost");
+  const openOnly = !listStages && !narrowed;
+  const totals = dealVolumeTotals(listStages ? listRows : openOnly ? visibleDeals.filter(isOpenDeal) : visibleDeals);
+  const notOpen = openOnly ? visibleDeals.filter(deal => !isOpenDeal(deal)).length : 0;
   const newDealButton = <Button onClick={() => { setCreateError(""); setCreateOpen(true); }} data-testid="button-new-deal" className="order-1 shrink-0 xl:order-none"><Plus className="h-4 w-4" aria-hidden="true" />New deal</Button>;
   const ownerFilter = isManagerOrAdmin && (ownerOptions.isError
     ? <Button variant="outline" onClick={() => void ownerOptions.refetch()}>Owners did not load. Try again</Button>
@@ -1692,7 +1702,7 @@ function PipelineWorkspace() {
       <div className="flex flex-wrap items-center gap-2 xl:flex-nowrap" data-testid="pipeline-toolbar">
         <PageTitle className="shrink-0 whitespace-nowrap text-xl font-semibold" data-testid="text-pipeline-title">
           Pipeline
-          {scopeTotal !== null && <span className="ml-2 text-base font-normal text-muted-foreground" data-testid="text-pipeline-total-count">({narrowed || sortMode === "past_golive" ? `${visibleDeals.length} of ${scopeTotal}` : scopeTotal})</span>}
+          {scopeTotal !== null && <span className="ml-2 text-base font-normal text-muted-foreground" data-testid="text-pipeline-total-count">({narrowed || sortMode === "past_golive" ? `${visibleDeals.length} of ${scopeTotal}` : `${openCount} open`})</span>}
         </PageTitle>
         <span className="mr-auto"><Popover>
             <PopoverTrigger asChild><Button size="icon" variant="ghost" className="relative md:!h-8 md:!min-h-8 md:!w-8" aria-label="About this page" data-testid="button-pipeline-help"><Info className="h-4 w-4" aria-hidden="true" /></Button></PopoverTrigger>
@@ -1738,9 +1748,10 @@ function PipelineWorkspace() {
               </div>
             </div>
           </FiltersButton>
-          <Popover>
+          <Popover open={moreOpen} onOpenChange={setMoreOpen}>
             <PopoverTrigger asChild><Button variant="outline" className={isMobile ? "shrink-0 px-3" : "shrink-0"} aria-label="More pipeline actions" data-testid="button-pipeline-more"><MoreHorizontal className="h-4 w-4" aria-hidden="true" />{!isMobile && "More"}</Button></PopoverTrigger>
             <PopoverContent align="end" className="max-h-[70dvh] w-[min(320px,calc(100vw-2rem))] space-y-1 overflow-y-auto p-2" data-testid="pipeline-more">
+              {!listView && <Button variant="ghost" className="w-full justify-start" onClick={() => { setSelectingDeals(true); setMoreOpen(false); }} data-testid="button-select-deals"><CheckSquare className="h-4 w-4" aria-hidden="true" />Select deals</Button>}
               <Button variant="ghost" className="w-full justify-start" disabled={!hasCompleteDealSnapshot || !listRows.length} onClick={exportDeals} data-testid="button-export-deals"><Download className="h-4 w-4" aria-hidden="true" />Export {plural(listRows.length, "deal")}</Button>
               {isManagerOrAdmin && <Button variant="ghost" className="w-full justify-start" onClick={() => setAutoProgressOpen(true)} disabled={autoProgressMutation.isPending} data-testid="button-ai-auto-progress">
                 {autoProgressMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Sparkles className="h-4 w-4" aria-hidden="true" />}Move ready deals forward</Button>}
@@ -1775,7 +1786,7 @@ function PipelineWorkspace() {
         {dealsResult && (hasCompleteDealSnapshot
           ? <Popover open={countsOpen} onOpenChange={setCountsOpen}>
             <PopoverTrigger asChild><button type="button" className="relative inline-flex items-center gap-1 rounded text-foreground after:absolute after:-inset-2 hover:underline" title="Stage counts, upcoming dates and new deals by owner" data-testid="button-stage-counts">
-              <span data-testid="text-pipeline-volume-total">{totals.label}{totals.total !== null && `, ${compactMoney(totals.total)} a month`}</span><ChevronDown className="h-3 w-3" aria-hidden="true" /></button></PopoverTrigger>
+              <span data-testid="text-pipeline-volume-total">{openOnly ? totals.label.replace(/ deal/, " open deal") : totals.label}{totals.total !== null && `, ${compactMoney(totals.total)} a month`}{listView && notOpen > 0 && `. ${notOpen} closed`}</span><ChevronDown className="h-3 w-3" aria-hidden="true" /></button></PopoverTrigger>
             <PopoverContent align="start" className="max-h-[60dvh] w-[min(360px,calc(100vw-2rem))] space-y-3 overflow-y-auto text-sm">
               <dl data-testid="pipeline-stage-summary">
                 {displayStages.map(stage => <div key={stage} className="flex items-center gap-2 py-0.5">
@@ -1857,6 +1868,12 @@ function PipelineWorkspace() {
       </div>}
       {agentsError&&<CrmDataState state="unavailable" message="The team list did not load, so owner names and owner changes may be missing." onRetry={()=>void refetchAgents()}/>}
 
+      {selecting && selectedDealIds.size === 0 && (
+        <div className="sticky top-0 z-20 flex flex-wrap items-center gap-3 rounded-md border bg-card p-2 text-sm shadow-xs" role="status" data-testid="pipeline-selecting">
+          <span className="mr-auto pl-1">Tick the deals you want to change.</span>
+          <Button variant="ghost" size="sm" onClick={() => setSelectingDeals(false)} data-testid="button-stop-selecting">Done</Button>
+        </div>
+      )}
       {selectedDealIds.size > 0 && (
         <div className="sticky top-0 z-20 flex flex-wrap items-center gap-3 rounded-md border bg-card p-2 shadow-xs" data-testid="pipeline-bulk-bar">
           {!isManagerOrAdmin && <p className="text-sm text-muted-foreground">
@@ -1943,7 +1960,7 @@ function PipelineWorkspace() {
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => setSelectedDealIds(new Set())}
+            onClick={() => { setSelectedDealIds(new Set()); setSelectingDeals(false); }}
             data-testid="button-clear-selection"
           >
             Clear selection
@@ -2068,13 +2085,10 @@ function PipelineWorkspace() {
 
       <DealQuickEditSheet deal={quickEditDeal} open={quickEditDeal !== null} onClose={() => setQuickEditDeal(null)} />
 
-      <Dialog open={createOpen} onOpenChange={open => { if (!createDealMutation.isPending) setCreateOpen(open); }}>
-        <DialogContent className="flex flex-col gap-0 overflow-hidden p-0" onEscapeKeyDown={keepDialogForPicker} data-testid="dialog-create-deal">
-          <DialogHeader className="shrink-0 border-b px-5 py-4 pr-16">
-            <DialogTitle>Create a deal</DialogTitle>
-            <DialogDescription>The deal starts in New Lead. Change the stage after it is created.</DialogDescription>
-          </DialogHeader>
-          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+      <RecordEditDrawer open={createOpen} onOpenChange={setCreateOpen} title="New deal" description="The deal starts in New Lead. Change the stage after it is created." testId="dialog-create-deal"
+        dirty={JSON.stringify(newDeal) !== JSON.stringify(EMPTY_NEW_DEAL)} saving={createDealMutation.isPending} savingLabel="Creating" onSubmit={handleCreateDeal} submitLabel="Create deal"
+        submitTestId="button-submit-deal" cancelTestId="button-cancel-create">
+        {createError && <p role="alert" className="rounded-md border border-destructive/50 p-3 text-sm">{createError}</p>}
             <div className="space-y-1.5">
               <Label>Contact</Label>
               <AuthorizedContactPicker value={newDeal.contactId?newDealContactChoice:null} testId="new-deal-contact"
@@ -2093,29 +2107,20 @@ function PipelineWorkspace() {
             </div>
             <div className="space-y-1.5"><Label htmlFor="new-deal-notes">Notes</Label>
               <Textarea id="new-deal-notes" value={newDeal.notes} onChange={event=>setNewDeal(current=>({...current,notes:event.target.value}))} data-testid="input-notes"/></div>
-          </div>
-          <div className="shrink-0 border-t bg-background px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-            {createError && <p role="alert" className="mb-2 text-sm text-destructive">{createError}</p>}
-            <div className="flex justify-end gap-2">
-              <Button variant="outline" disabled={createDealMutation.isPending} onClick={() => setCreateOpen(false)} data-testid="button-cancel-create">Cancel</Button>
-              <Button onClick={handleCreateDeal} disabled={createDealMutation.isPending} data-testid="button-submit-deal">{createDealMutation.isPending ? "Creating" : "Create deal"}</Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
+      </RecordEditDrawer>
 
-      <Dialog open={detailOpen} onOpenChange={open => { if (open || (!saving && mayDiscard(dealDirty))) { setDetailOpen(open); setSharingDealId(null); } }}>
-        <DialogContent size="workspace" style={{ maxWidth: 880 }} className="flex max-h-[min(92dvh,900px)] flex-col gap-0 overflow-hidden p-0" onEscapeKeyDown={keepDialogForPicker} data-testid="dialog-deal-detail">
-          <DialogHeader className="shrink-0 border-b px-5 py-3 pr-16 text-left">
+      <Sheet open={detailOpen} onOpenChange={open => { if (open || (!saving && mayDiscard(dealDirty))) { setDetailOpen(open); setSharingDealId(null); } }}>
+        <SheetContent style={isMobile ? { width: "100vw", maxWidth: "none", height: "100dvh", maxHeight: "none" } : { width: "min(760px, 100vw)", maxWidth: "none" }} className="flex flex-col gap-0 overflow-hidden p-0" onEscapeKeyDown={keepDialogForPicker} data-testid="dialog-deal-detail">
+          <SheetHeader className="shrink-0 border-b px-5 py-3 pr-16 text-left">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
               <div className="min-w-0 flex-1 basis-60">
                 <p className="text-xs text-muted-foreground">Deal details</p>
-                <DialogTitle className="break-words text-lg leading-6">{selectedDeal ? dealNames(selectedDeal).title : "Deal"}</DialogTitle>
-                <DialogDescription className="sr-only">Next step, contact and volume come first. Changes are saved when you choose Save changes.</DialogDescription>
+                <SheetTitle className="break-words text-lg leading-6">{selectedDeal ? dealNames(selectedDeal).title : "Deal"}</SheetTitle>
+                <SheetDescription className="sr-only">Next step, contact and volume come first. Changes are saved when you choose Save changes.</SheetDescription>
               </div>
               {selectedDeal && !closeReasonOpen && <Button variant="outline" aria-expanded={sharingDealId === selectedDeal.id} onClick={() => setSharingDealId(sharingDealId === selectedDeal.id ? null : selectedDeal.id)} data-testid="share-record">{sharingDealId === selectedDeal.id ? "Back to deal" : "Share deal"}</Button>}
             </div>
-          </DialogHeader>
+          </SheetHeader>
           {selectedDeal && closeReasonOpen && (
             <section className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4" aria-labelledby="close-reason-title" data-testid="dialog-close-reason">
               <h3 id="close-reason-title" className="text-base font-semibold">{draft.stage === "Closed Won" ? "Mark as won" : "Mark as lost"}</h3>
@@ -2608,8 +2613,8 @@ function PipelineWorkspace() {
               )}
             </div>
           )}
-        </DialogContent>
-      </Dialog>
+        </SheetContent>
+      </Sheet>
 
       <Dialog open={configOpen} onOpenChange={setConfigOpen}>
         <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto" data-testid="dialog-configure-stages">

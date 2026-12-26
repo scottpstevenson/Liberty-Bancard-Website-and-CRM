@@ -134,7 +134,7 @@ try {
   await new Promise(resolve=>setTimeout(resolve,800));
   await browser.screenshot("contact-pending-population");
   await writeFile(`${directory}/contact-text.txt`,await browser.text());
-  await until("document.querySelector('[data-testid=\"text-pending-tasks\"]')?.textContent==='2'");
+  await until("document.querySelectorAll('[data-testid^=\"contact-open-task-\"]').length===2");
   await browser.screenshot("contact-pending-count-two");
   const pending = scoped.find((task: any) => task.effectiveState === "open");
   assert.ok(pending);
@@ -143,7 +143,7 @@ try {
   });
   assert.equal(complete.status,200,JSON.stringify(complete.body));
   await browser.navigate(`/dashboard/contacts/${contact}?area=overview&section=overview`);
-  await until("document.querySelector('[data-testid=\"text-pending-tasks\"]')?.textContent==='1'");
+  await until("document.querySelectorAll('[data-testid^=\"contact-open-task-\"]').length===1");
   const after = await h.request("admin","GET",`/api/tasks?contactId=${contact}`);
   assert.equal(after.body.filter((task: any)=>task.contactId===contact).filter(isPendingTask).length,1);
   await browser.call("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
