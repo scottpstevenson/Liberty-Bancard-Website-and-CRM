@@ -25,6 +25,7 @@ export const workflowGuides = [
   {owner:"Matt",area:"Merchants",title:"Onboard a merchant",steps:[
     ["Applications","Match the application to the won deal. Check the owner, legal name and missing documents."],
     ["Document vault","Check that the files belong to this merchant. Ask for missing ones with a secure document request."],
+    ["Underwriting","Check the risk, the business details and the financials, then approve or decline. Nothing goes to the processor until Liberty approves."],
     ["Onboarding","Check whether onboarding has already started. If you are not sure which company or location it is, ask a manager."],
     ["Accounts","Check the merchant account and its boarding status before you mark onboarding finished."]]},
 ];
