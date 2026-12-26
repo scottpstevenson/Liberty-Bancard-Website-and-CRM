@@ -4,7 +4,7 @@ One list in three parts: before Publish, right after, and later by hand.
 
 Replit Publish changes the live database by copying the structure of the development database. It does not run the files in `migrations/`, so their safeguards do not protect the live database. The checks below do.
 
-**Where to run the checks.** The queries are in `docs/runbooks/crm-audit-live-checks.sql`. They only read.
+**Where to run the checks.** The queries are in `docs/runbooks/crm-audit-live-checks.md`. They only read.
 - Live: in Replit open Database, choose **Production**, then the SQL console.
 - Development: the same place with **Development** chosen.
 - Do not use Replit's Shell for a live check. It always uses the development database, so it would say everything is fine without looking at the live one.
