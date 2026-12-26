@@ -29,6 +29,7 @@ import {
 import {
   extractWebsiteClassificationEvidence, type WebsiteClassificationEvidence, type WebsiteJsonLdOrganization,
 } from "./sfp-website-evidence";
+import { findWaitingBusinesses, recoverySelectionSql, saveWaitingCursor } from "./sfp-waiting-geography";
 
 const rows = (result: any): any[] => result?.rows ?? result ?? [];
 
@@ -319,51 +320,20 @@ export async function recoverBusinessGeography(
  * Bounded, restartable pass over parked geography items for the active policy. Attempts are versioned on the
  * item itself so an unchanged business is not retried until GEOGRAPHY_RECOVERY_RETRY_DAYS pass or the version
  * changes. The location rows it writes make the existing follow-up pass (which watches business_locations
- * timestamps) re-run classification for exactly those businesses.
+ * timestamps) re-run classification for exactly those businesses. Each call examines one section of the waiting
+ * businesses and the next call carries on from there (sfp-waiting-geography.ts).
  */
 export async function processGeographyRecovery(
   program: { id: string; policy_version: number | string },
   limit: number,
   deps: GeographyRecoveryDeps = {},
 ): Promise<{ examined: number; recovered: number; unresolved: number }> {
-  // The retry window is a BUSINESS-level checkpoint: pick each business's newest item first, and take the newest
-  // recovery stamp across all of its items, so an older unmarked historical hold can never re-select a business
-  // that was just attempted. Never-attempted businesses go first, then the longest-unattempted.
-  const pending = rows(await db.execute(sql`
-    WITH scoped AS (
-      SELECT i.id,i.business_id,i.state,i.created_at,
-             CASE WHEN left(i.outcome_code,1)='{' THEN i.outcome_code::jsonb ELSE '{}'::jsonb END AS j
-        FROM sfp_classification_items i
-        JOIN sfp_classification_runs r ON r.id=i.run_id
-       WHERE r.program_id=${String(program.id)}::uuid
-         AND r.policy_version=${Number(program.policy_version)}
-    ),
-    latest AS (
-      SELECT DISTINCT ON (business_id) id,business_id,state,j
-        FROM scoped ORDER BY business_id,created_at DESC,id DESC
-    ),
-    checkpoint AS (
-      SELECT business_id,max((j->>'geographyRecoveryAt')::timestamptz) AS attempted_at
-        FROM scoped WHERE j->>'geographyRecoveryVersion'=${GEOGRAPHY_RECOVERY_VERSION}
-       GROUP BY business_id
-    )
-    SELECT l.id AS item_id,l.business_id
-      FROM latest l
-      JOIN businesses b ON b.id=l.business_id
-      LEFT JOIN checkpoint c ON c.business_id=l.business_id
-     WHERE l.state='skipped'
-       AND l.j @> '{"route":"geography_review"}'::jsonb
-       AND b.record_class='canonical'
-       AND (c.attempted_at IS NULL OR c.attempted_at < NOW() - (${GEOGRAPHY_RECOVERY_RETRY_DAYS} * INTERVAL '1 day'))
-     -- Never-attempted businesses first; within a tier, businesses that have a verified linked contact (the ones
-     -- recovery can turn into recipients) before the rest, and Florida/unstated-state before businesses whose own
-     -- record already names another state (those can only resolve to out-of-territory).
-     ORDER BY (c.attempted_at IS NULL) DESC,
-       EXISTS(SELECT 1 FROM contacts k WHERE k.business_id=l.business_id AND k.record_class='production') DESC,
-       (upper(btrim(COALESCE(b.state,''))) IN ('','FL','FLORIDA')) DESC,
-       c.attempted_at NULLS FIRST,l.business_id
-     LIMIT ${limit}
-  `));
+  const found = await findWaitingBusinesses({
+    lookup: "recovery", program, limit,
+    select: (from, to, room) => recoverySelectionSql(program, from, to, room,
+      { version: GEOGRAPHY_RECOVERY_VERSION, retryDays: GEOGRAPHY_RECOVERY_RETRY_DAYS }),
+  });
+  const pending = found.work;
   let recovered = 0;
   let unresolved = 0;
   let next = 0;
@@ -373,7 +343,7 @@ export async function processGeographyRecovery(
     for (;;) {
       const row = pending[next++];
       if (!row) return;
-      const businessId = Number(row.business_id);
+      const businessId = row.businessId;
       let result: RecoveryOutcome;
       try {
         result = await recoverBusinessGeography(businessId, deps);
@@ -395,10 +365,11 @@ export async function processGeographyRecovery(
       await db.execute(sql`
         UPDATE sfp_classification_items
            SET outcome_code=(CASE WHEN left(outcome_code,1)='{' THEN outcome_code::jsonb ELSE '{}'::jsonb END || ${note}::jsonb)::text
-         WHERE id=${String(row.item_id)}::uuid AND state='skipped'
+         WHERE id=${row.itemId}::uuid AND state='skipped'
       `);
     }
   };
   await Promise.all(Array.from({ length: Math.min(GEOGRAPHY_RECOVERY_CONCURRENCY, pending.length) }, worker));
+  await saveWaitingCursor("recovery", program, found.next);
   return { examined: pending.length, recovered, unresolved };
 }

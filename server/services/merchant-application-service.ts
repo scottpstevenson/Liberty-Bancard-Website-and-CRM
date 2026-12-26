@@ -1192,11 +1192,12 @@ export async function operatorUpdate(params: {
     }
 
     // Liberty approved one merchant with these details. Changing who it is needs a new decision before anything more goes
-    // to the processor. Once the processor has approved the merchant nothing is sent again, so the record stays approved.
-    const reopened = parsed.status === undefined && row.status === "approved"
+    // to the processor. Once the processor has approved the merchant nothing is sent again for that deal, so the record stays
+    // approved. Moving the application to another deal always needs a new decision, because that deal can still be sent.
+    const reopened = row.status === "approved" && (parsed.status === undefined || parsed.status === "approved")
       ? APPROVED_IDENTITY_FIELDS.filter((field) => parsed[field] !== undefined && String(parsed[field] ?? "").trim() !== String((row as any)[field] ?? "").trim())
       : [];
-    if (reopened.length && !(await processorHasApproved(tx, row.dealId))) {
+    if (reopened.length && (reopened.includes("dealId") || !(await processorHasApproved(tx, row.dealId)))) {
       updates.status = "under_review";
       updates.approvedAt = null;
     }
