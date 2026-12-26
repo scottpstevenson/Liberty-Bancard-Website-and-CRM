@@ -1,3 +1,4 @@
+import { Link } from "wouter";
 import { PageReads } from "@/components/crm/ReadAge";
 import { formatBusinessDateTime, plural, NOT_RECORDED } from "@shared/crm-format";
 import { plainLabel } from "@/lib/plain-label";
@@ -817,6 +818,10 @@ export default function LeadImports() {
         <p className="text-sm text-muted-foreground mt-1" data-testid="text-page-description">
           Upload a CSV or Excel file of leads. Importing does not check emails, enroll anyone or send anything.
         </p>
+        <p className="mt-1 flex flex-wrap gap-x-6 text-sm">
+          <Link href="/dashboard/lead-gen" className="inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-4" data-testid="link-list-cleaner">Clean a messy list first</Link>
+          <Link href="/dashboard/prospects/import" className="inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-4" data-testid="link-prospect-import">Import prospects to look up</Link>
+        </p>
       </div>
 
       <ol className="flex flex-wrap gap-x-6 gap-y-1 text-sm sm:grid sm:grid-cols-3 sm:gap-2" aria-label="Import steps" data-testid="import-steps">
@@ -1197,7 +1202,7 @@ export default function LeadImports() {
                     <span>Share of rows that were new</span>
                     <span>{Math.round(((imp.newRecords ?? 0) / (imp.totalRows ?? 1)) * 100)}%</span>
                   </div>
-                  <Progress value={((imp.newRecords ?? 0) / (imp.totalRows ?? 1)) * 100} />
+                  <Progress label="Share of rows that were new" value={((imp.newRecords ?? 0) / (imp.totalRows ?? 1)) * 100} />
                 </div>
               )}
 

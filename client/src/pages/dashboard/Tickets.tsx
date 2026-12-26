@@ -478,8 +478,8 @@ export default function Tickets({ embedded = false }: { embedded?: boolean } = {
               <span className="grid min-h-11 w-10 shrink-0 place-items-center" onClick={e => e.stopPropagation()}>{selectControl(ticket)}</span>
               <div className="min-w-0 flex-1">{openControl(ticket)}<p className="break-words text-xs text-muted-foreground">{aboutTicket(ticket)}</p></div>
             </div>
-            <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-sm sm:grid-cols-3">{columns.map(key => <div key={key} className="min-w-0"><dt className="text-xs text-muted-foreground">{ticketColumns[key].label}</dt><dd>{ticketColumns[key].cell(ticket)}</dd></div>)}
-              <div className="flex items-end justify-end" onClick={e => e.stopPropagation()}><CrmActionMenu label={`Actions for ticket #${ticket.id}`} actions={actionsFor(ticket)} /></div></dl>
+            <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-sm sm:grid-cols-3">{columns.map(key => <div key={key} className="min-w-0"><dt className="text-xs text-muted-foreground">{ticketColumns[key].label}</dt><dd>{ticketColumns[key].cell(ticket)}</dd></div>)}</dl>
+            <div className="flex justify-end" onClick={e => e.stopPropagation()}><CrmActionMenu label={`Actions for ticket #${ticket.id}`} actions={actionsFor(ticket)} /></div>
           </li>)}
         </ul> : <StaffTable singleAction className="table-fixed [&_:is(td,th)]:!py-1" style={{ minWidth: tableWidth, width: "100%" }} data-testid="table-tickets" aria-label="Support tickets">
           <TableHeader>

@@ -102,7 +102,7 @@ try {
     browser = await privateStage3Browser(h.base, h.sessions.get(role)!.cookie, h.originalFetch, shots);
     await browser.navigate("/dashboard/canonical-enrichment");
     await browser.waitFor(/Backlog/);
-    await browser.evaluate(`(()=>{const b=[...document.querySelectorAll('nav[aria-label="Enrichment views"] button')].find(x=>/Backlog/.test(x.textContent));b.click();return true})()`);
+    await browser.evaluate(`(()=>{const s=document.querySelector('[data-testid="select-enrichment-view"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(s,"backlog");s.dispatchEvent(new Event("change",{bubbles:true}));return true})()`);
     await browser.waitFor(/Who is ready/);
   };
   const clickText = async (re: string) => {

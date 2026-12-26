@@ -44,6 +44,12 @@ export function registerSocialRoutes(app: Express) {
     res.json(posts);
   });
 
+  // Whether "Publish" would really post, so the page can name its button honestly. Never returns the token.
+  app.get("/api/social/connection", isAuthenticated, (req, res) => {
+    if (!isAdminOrManager(req)) return res.status(403).json({ error: "Admin/Manager only" });
+    res.json({ linkedInConnected: Boolean(process.env.LINKEDIN_ACCESS_TOKEN) });
+  });
+
   app.get("/api/social/posts/:id", isAuthenticated, async (req, res) => {
     if (!isAdminOrManager(req)) return res.status(403).json({ error: "Admin/Manager only" });
     const id = parseInt(req.params.id as string);

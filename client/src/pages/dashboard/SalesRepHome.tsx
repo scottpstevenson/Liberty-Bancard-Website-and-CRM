@@ -102,7 +102,8 @@ function UpcomingMeetingsWidget() {
       </CardHeader>
       <CardContent>
         {isLoading ? (
-          <div className="space-y-2">
+          <div className="space-y-2" role="status">
+            <span className="sr-only">Loading your meetings</span>
             {[1, 2, 3].map((i) => (
               <Skeleton key={i} className="h-12 w-full" />
             ))}
@@ -227,7 +228,8 @@ function YourRankCard() {
             Your rank
           </CardTitle>
         </CardHeader>
-        <CardContent className="space-y-3">
+        <CardContent className="space-y-3" role="status">
+          <span className="sr-only">Loading your rank</span>
           <Skeleton className="h-10 w-full" />
           <Skeleton className="h-4 w-full" />
           <Skeleton className="h-4 w-full" />
@@ -347,7 +349,7 @@ function YourRankCard() {
                 {me.dealsClosed} / {dealGoal}
               </span>
             </div>
-            <Progress value={dealPct} className="h-1.5" />
+            <Progress label="Deals won against goal" value={dealPct} className="h-1.5" />
           </div>
         )}
 
@@ -362,7 +364,7 @@ function YourRankCard() {
                 {formatRevenueShort(me.revenueManaged)} / {formatRevenueShort(revenueGoal)}
               </span>
             </div>
-            <Progress value={revenuePct} className="h-1.5" />
+            <Progress label="Revenue against goal" value={revenuePct} className="h-1.5" />
           </div>
         )}
 
@@ -815,7 +817,8 @@ export default function SalesRepHome() {
 
   if (isLoading) {
     return (
-      <div className="space-y-6" data-testid="my-day-loading">
+      <div className="space-y-6" data-testid="my-day-loading" role="status">
+        <span className="sr-only">Loading your day</span>
         <Skeleton className="h-8 w-64" />
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {[1, 2, 3].map((i) => <Skeleton key={i} className="h-28" />)}
@@ -1007,11 +1010,11 @@ export default function SalesRepHome() {
                     return (
                       <div
                         key={task.id}
-                        className="px-4 py-2.5 flex items-start gap-2"
+                        className="relative flex min-h-11 items-start gap-2 px-4 py-2.5 hover:bg-muted/40"
                         data-testid={`task-row-${task.id}`}
                       >
                         <div className="flex-1 min-w-0">
-                          <Link href={taskSelectionHref(task.id)} className="flex min-h-11 items-center break-words text-sm font-medium hover:underline lg:min-h-0" data-testid={`text-task-title-${task.id}`}
+                          <Link href={taskSelectionHref(task.id)} className="flex min-h-11 items-center break-words text-sm font-medium after:absolute after:inset-0 after:content-[''] hover:underline lg:min-h-0" data-testid={`text-task-title-${task.id}`}
                             title={task.title}>
                             {task.title}
                           </Link>
@@ -1264,7 +1267,7 @@ export default function SalesRepHome() {
                   return (
                     <div key={deal.id} className="flex items-center justify-between text-sm border rounded-md px-3 py-2" data-testid={`follow-up-${deal.id}`}>
                       <div>
-                        <Link href={`/dashboard/pipeline?id=${deal.id}`} className="inline-flex min-h-11 items-center font-medium hover:underline lg:min-h-0">{dealTitle(deal)}</Link>
+                        <Link href={`/dashboard/pipeline?id=${deal.id}`} className="inline-flex min-h-11 items-center font-medium hover:underline">{dealTitle(deal)}</Link>
                         <div className="text-xs text-muted-foreground">{deal.stage}</div>
                       </div>
                       <div className={`shrink-0 pl-3 text-right text-xs font-medium ${at.late ? "text-destructive" : "text-muted-foreground"}`}>
@@ -1307,7 +1310,7 @@ export default function SalesRepHome() {
                   return (
                     <div key={deal.id} className="flex items-center justify-between text-sm border border-orange-100 rounded-md px-3 py-2 dark:border-orange-900" data-testid={`at-risk-deal-${deal.id}`}>
                       <div>
-                        <Link href={`/dashboard/pipeline?id=${deal.id}`} className="inline-flex min-h-11 items-center font-medium hover:underline lg:min-h-0">{dealTitle(deal)}</Link>
+                        <Link href={`/dashboard/pipeline?id=${deal.id}`} className="inline-flex min-h-11 items-center font-medium hover:underline">{dealTitle(deal)}</Link>
                         <div className="text-xs text-muted-foreground">{deal.stage}</div>
                       </div>
                       <span className="text-xs text-orange-600 dark:text-orange-400 font-medium">{plural(daysStale, "day")}</span>
@@ -1351,6 +1354,7 @@ export default function SalesRepHome() {
                       </span>
                     </div>
                     <Progress
+                      label="Deals won against goal"
                       value={quotaDealsPercent ?? 0}
                       className="h-2"
                     />
@@ -1364,7 +1368,7 @@ export default function SalesRepHome() {
                           ${quotaRevenueActual.toLocaleString()} / ${quotaRevenueTarget.toLocaleString()}
                         </span>
                       </div>
-                      <Progress value={quotaRevenuePercent ?? 0} className="h-2" />
+                      <Progress label="Revenue against goal" value={quotaRevenuePercent ?? 0} className="h-2" />
                       <div className="text-xs text-right text-muted-foreground">{quotaRevenuePercent ?? 0}%</div>
                     </div>
                   )}

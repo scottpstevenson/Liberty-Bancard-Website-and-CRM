@@ -6,10 +6,9 @@ import { formatPartnerTerms } from "@shared/partner-public-content";
 import { usePortalTab } from "@/hooks/use-portal-tab";
 import { recordedAmount } from "@/lib/recorded-amount";
 import { SEO } from "@/components/SEO";
-import { ViewSelect } from "@/components/crm/ViewSelect";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { PageTabs } from "@/components/crm/PageTabs";
 import { PartnerIntroductionsTab } from "./PartnerIntroductionsTab";
 import { SignedInPartnerHeader } from "./SignedInPartnerHeader";
 
@@ -109,9 +108,7 @@ export function PartnerDashboard({ data, onLogout, copyLink }: { data: PartnerDa
         </div>
         <dl className={`${card} grid grid-cols-2 gap-3 sm:grid-cols-4`}>{facts.map(([label, value, testId]) => <div key={label}><dt className="text-sm text-muted-foreground">{label}</dt><dd className="text-xl font-semibold tabular-nums" data-testid={testId}>{value}</dd></div>)}</dl>
 
-        <ViewSelect label="Section" value={tab} options={TABS} onChange={(value) => setTab(value as Tab)} />
-        <div className="hidden md:block"><Tabs value={tab} onValueChange={(value) => setTab(value as Tab)}><TabsList aria-label="Partner sections">{TABS.map((t) => <TabsTrigger key={t.value} value={t.value} data-testid={`tab-${t.value}`}>{t.label}</TabsTrigger>)}</TabsList></Tabs></div>
-
+        <PageTabs label="Partner sections" value={tab} tabs={TABS.map((t) => ({ ...t, testId: `tab-${t.value}` }))} onChange={(value) => setTab(value as Tab)}>
         {tab === "merchants" && (!merchants.length ? (
           <div className={`${card} space-y-3 text-sm`}><p>No referrals yet. Share your link, or introduce a business that agreed to hear from us.</p><Button variant="outline" className="min-h-11" onClick={() => setTab("introductions")}>Introduce a business</Button></div>
         ) : <div className="space-y-2">{kpis.totalReferrals > merchants.length && <p className="text-sm text-muted-foreground">Showing {merchants.length} of {kpis.totalReferrals}.</p>}<ul className="divide-y rounded-lg border bg-card" data-testid="partner-pipeline-tab">{merchants.map((r) => (
@@ -140,6 +137,7 @@ export function PartnerDashboard({ data, onLogout, copyLink }: { data: PartnerDa
             .map(([label, value, testId]) => <div key={label} className="min-w-0"><dt className="text-muted-foreground">{label}</dt><dd className="break-words font-medium" data-testid={testId}>{value}</dd></div>)}
           <p className="text-muted-foreground sm:col-span-2">To change any of this, write to {contact}.</p>
         </dl>}
+        </PageTabs>
       </main>
     </div>
   );

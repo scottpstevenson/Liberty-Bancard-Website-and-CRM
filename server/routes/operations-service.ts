@@ -1,3 +1,5 @@
+import {merchantNextAction,merchantProgress} from "@shared/merchant-progress";
+import {merchantProgressByDeal} from "../services/merchant-progress";
 import {MERCHANT_DOCUMENT_CATEGORIES} from "@shared/merchant-document-access";
 import type {Express} from "express";
 import {sql,eq} from "drizzle-orm";
@@ -38,15 +40,15 @@ export function registerOperationsService(app:Express){
  app.get("/api/merchant-portal/service-home",isAuthenticated,requireRole("merchant"),async(req,res)=>{try{
   const result=await db.transaction(async tx=>{
    const u=await operationsPrincipal(tx,bindWorkActor(req.user),["merchant"]);
-   const rows=await tx.execute(sql`SELECT p.id,p.account_status AS "accountStatus",m.milestone,m.equipment,m.tracking,m.contact_name AS "contactName",m.contact_email AS "contactEmail",m.updated_at AS "updatedAt"
-    FROM merchant_profiles p LEFT JOIN crm_merchant_milestones m ON m.profile_id=p.id WHERE p.user_id=${u.id} FOR SHARE OF p`);
+   const rows=await tx.execute(sql`SELECT p.id,p.account_status AS "accountStatus",m.milestone,m.equipment,m.tracking,m.contact_name AS "contactName",m.contact_email AS "contactEmail",m.updated_at AS "updatedAt",
+     p.deal_id AS "dealId",nullif(btrim(p.merchant_mid),'') IS NOT NULL AS "hasMerchantId",a.status AS "applicationStatus"
+    FROM merchant_profiles p LEFT JOIN crm_merchant_milestones m ON m.profile_id=p.id LEFT JOIN merchant_applications a ON a.id=p.application_id WHERE p.user_id=${u.id} FOR SHARE OF p`);
    if(rows.rows.length!==1)throw new WorkCommandError("Merchant account unavailable.",404);
-   const m=rows.rows[0];
-   const status=String(m.accountStatus??"pending");
-   const nextAction=m.milestone?{title:m.milestone,detail:"Your support team recorded this next milestone.",destination:"onboarding"}:
-    ["active","live","approved"].includes(status)?{title:"Your account is active",detail:"Ask for support if something is not working.",destination:"support"}:
-    {title:"Review your application checklist",detail:"See what is still needed and upload any documents we asked for.",destination:"onboarding"};
-   return {milestone:m,nextAction,source:"staff-reviewed merchant status",asOf:new Date().toISOString()};
+   const {dealId,hasMerchantId,applicationStatus,...m}=rows.rows[0] as Record<string,any>;
+   // Only the four shared steps leave the server. The internal stage names stay here.
+   const progress=(dealId?(await merchantProgressByDeal([Number(dealId)],tx,m.accountStatus)).get(Number(dealId)):undefined)??merchantProgress({hasMerchantId,applicationStatus,accountStatus:m.accountStatus});
+   const nextAction=merchantNextAction(progress,m.milestone);
+   return {milestone:m,progress,nextAction,source:"staff-reviewed merchant status",asOf:new Date().toISOString()};
   });res.set("Cache-Control","private, no-store").json(result);
  }catch(e){operationsFailure(res,e)}});
  app.get("/api/operations/merchant-milestones",requireRole("admin","manager"),async(req,res)=>{try{

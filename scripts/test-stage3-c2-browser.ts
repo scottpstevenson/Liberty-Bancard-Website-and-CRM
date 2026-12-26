@@ -665,6 +665,7 @@ try{
     await browser.call("Input.dispatchKeyEvent",{type:"keyDown",key:"Enter",code:"Enter",windowsVirtualKeyCode:13});
     assert.equal(browser.requests.filter(request=>request.method==="POST" && /send|reply/.test(request.url)).length,0);
     await browser.call("Page.reload");await wait();await wait();
+    await waitForDom(`!!document.querySelector('[data-testid="thread-reply-input"]')?.value`);
     assert.equal(await browser.evaluate("document.querySelector('[data-testid=\"thread-reply-input\"]').value"),draftText);
     receipts.push({role,control:"Inbox channel-bound draft actual post-commit response loss / same-intent retry / durable reload / paused Enter and button",
       outcome:"passed",providerEffects:0});

@@ -14,7 +14,8 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { PageTabsRow } from "@/components/crm/PageTabs";
 import { useToast } from "@/hooks/use-toast";
 import { useC4RetainedSelection } from "@/hooks/use-c4-retained-selection";
 import { trainingViews } from "@/lib/crm-destination-state";
@@ -22,34 +23,7 @@ import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
 import { plainError } from "@/lib/report-error";
 import { formatBusinessDate, formatBusinessDateTime, plural } from "@shared/crm-format";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import {
-  BookOpen,
-  Loader2,
-  Target,
-  FileText,
-  Users,
-  TrendingUp,
-  CheckCircle,
-  Rocket,
-  Brain,
-  Send,
-  Star,
-  Trophy,
-  ChevronRight,
-  Play,
-  RotateCcw,
-  MessageSquare,
-  User,
-  Bot,
-  ClipboardList,
-  ArrowLeft,
-  Copy,
-  Check,
-  Quote,
-  AlertCircle,
-  Lightbulb,
-  BookMarked,
-} from "lucide-react";
+import { Loader2, Target, FileText, Users, TrendingUp, CheckCircle, Rocket, Brain, Send, Star, Trophy, ChevronRight, Play, RotateCcw, MessageSquare, User, Bot, ClipboardList, ArrowLeft, Copy, Check, Quote, AlertCircle, Lightbulb, BookMarked } from "lucide-react";
 
 // ── Training content ─────────────────────────────────────────────────────────
 
@@ -2120,22 +2094,12 @@ export default function Training() {
         </p>
       )}
       <Tabs value={trainingTab} onValueChange={(v) => trainingSelection.setValue(v as typeof trainingViews[number])} className="w-full">
-        <TabsList className="mb-4" data-testid="tabs-training">
-          <TabsTrigger value="docs" data-testid="tab-docs">
-            Guides
-          </TabsTrigger>
-          <TabsTrigger value="scripts" data-testid="tab-scripts">
-            Scripts
-          </TabsTrigger>
-          <TabsTrigger value="practice" data-testid="tab-practice">
-            Practice
-          </TabsTrigger>
-          {canManageHub && (
-            <TabsTrigger value="coaching" data-testid="tab-coaching">
-            Team
-            </TabsTrigger>
-          )}
-        </TabsList>
+        <PageTabsRow label="Training section" testId="tabs-training" value={trainingTab} onChange={(v) => trainingSelection.setValue(v as typeof trainingViews[number])} tabs={[
+          { value: "docs", label: "Guides", testId: "tab-docs" },
+          { value: "scripts", label: "Scripts", testId: "tab-scripts" },
+          { value: "practice", label: "Practice", testId: "tab-practice" },
+          ...(canManageHub ? [{ value: "coaching", label: "Team", testId: "tab-coaching" }] : []),
+        ]} />
 
         <TabsContent value="docs">
           <TrainingDocViewer />
