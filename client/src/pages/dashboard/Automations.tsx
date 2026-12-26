@@ -32,11 +32,21 @@ interface Pool { version: number; enabled: boolean; reps: Array<{ paused: boolea
 
 interface Row {
   id: string; kind: Kind; name: string; what: string; group: string; on: boolean; state: string;
-  href: string; edit: string; note?: string; problem?: string; locked?: boolean;
+  href: string; edit: string; note?: string; problem?: string; locked?: boolean; scheduled?: boolean;
   save: (on: boolean) => Promise<unknown>; refresh: string;
 }
-/** Jobs that failed or were switched off by the server are named as such; "On" is only used when the job may run. */
-const JOB_STATES: Record<string, string> = { active: "On", control_disabled: "Off", disabled: "Off", not_selected: "Not used here", paused: "Paused", error: "Failing" };
+/** The switch says whether a job is allowed to run. When something else keeps it from running, the row says so in words. */
+const JOB_NOTES: Record<string, string> = {
+  control_disabled: "Allowed here, but switched off on the server, so it is not running.", disabled: "Allowed here, but switched off on the server, so it is not running.",
+  not_selected: "Allowed here, but this server does not use it.", paused: "Allowed here, but paused right now.", error: "The last run failed.",
+};
+/** These workflows look for records on a clock, so records that already match are picked up too. */
+const TIMED_TRIGGERS = new Set(["scheduled", "application_reminder", "deal_sla_breach", "ticket_sla_breach", "go_live_milestone"]);
+/** Turning a job on is not a fresh start: it works through everything that is waiting, however old. */
+const turnOnText = (row: Row) => row.kind === "job"
+  ? `${row.what} It can run again within 30 seconds, on its usual schedule, and it also handles what has been waiting while it was off. ${row.id === "job-proposal-followup" ? "That includes every proposal sent more than 3 days ago that is still unopened. " : ""}Messages wait while outreach is paused.`
+  : row.scheduled ? `${row.what} It checks on a clock, so records that already match are picked up too.`
+  : `${row.what} It starts from now on; it does not go back over earlier records.`;
 
 export default function Automations() {
   const { toast } = useToast();
@@ -65,7 +75,7 @@ export default function Automations() {
       const only = replyKind(conditions?.classification) ?? (typeof config?.toStage === "string" ? `To ${config.toStage}` : null);
       all.push({
         id: `workflow-${w.id}`, kind: "workflow", name: workflowDisplayName(w.name), what: `${only ? `${only}: ` : ""}${only ? stepsText(w.actions).replace(/^./, (c) => c.toLowerCase()) : stepsText(w.actions)}`,
-        group: workflowTriggerLabel(w.triggerType), on: !!w.enabled && !w.retiredAt, state: w.retiredAt ? "Retired" : w.enabled ? "On" : "Off", locked: !!w.retiredAt,
+        group: workflowTriggerLabel(w.triggerType), scheduled: TIMED_TRIGGERS.has(w.triggerType), on: !!w.enabled && !w.retiredAt, state: w.retiredAt ? "Retired" : w.enabled ? "On" : "Off", locked: !!w.retiredAt,
         href: `/dashboard/workflows?wf_open=${w.id}`, edit: w.retiredAt ? "View" : "Edit", refresh: "/api/workflows",
         save: (enabled) => put("PUT", `/api/workflows/${w.id}`, { enabled, expectedVersion: w.version }),
       });
@@ -78,7 +88,7 @@ export default function Automations() {
     });
     for (const j of isAdmin && Array.isArray(jobs.data) ? jobs.data : []) all.push({
       id: `job-${j.key}`, kind: "job", name: BACKGROUND_JOBS[j.key]?.[0] ?? j.title ?? j.key, what: BACKGROUND_JOBS[j.key]?.[1] ?? j.triggerDescription ?? "No description recorded.",
-      group: workflowTriggerLabel("scheduled"), on: !j.killSwitchEnabled, state: j.killSwitchEnabled ? "Off" : JOB_STATES[j.status] ?? "On",
+      group: workflowTriggerLabel("scheduled"), on: !j.killSwitchEnabled, state: j.killSwitchEnabled ? "Off" : "On", note: j.killSwitchEnabled ? undefined : JOB_NOTES[j.status],
       href: j.key === "ghl-sync" ? "/dashboard/ghl-integration?tab=settings&section=sync" : `/dashboard/automation-registry#job-${j.key}`, edit: "Details", refresh: "/api/admin/automations",
       problem: (j.lastRunErrors ?? 0) > 0 && !j.killSwitchEnabled ? `${plural(j.lastRunErrors ?? 0, "error")} in the last run${j.lastRunAt ? `, ${formatBusinessDateTime(j.lastRunAt)}` : ""}` : undefined,
       save: (enabled) => put("PATCH", `/api/admin/automations/${encodeURIComponent(j.key)}`, { killSwitchEnabled: !enabled }),
@@ -156,9 +166,10 @@ export default function Automations() {
     </section>)}
 
     <AutomationHistory workflows={workflows} />
+    <p className="text-sm text-muted-foreground">When two automations want to message the same person, one waits. <Link href="/dashboard/settings/arbitration" className="inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-4" data-testid="link-waiting-times">Waiting times</Link></p>
 
     <ConfirmDialog open={!!asking} title={asking ? `Turn ${asking.on ? "on" : "off"} ${asking.row.name}?` : ""}
-      description={!asking ? "" : asking.on ? `${asking.row.what} It starts from now on; it does not go back over earlier records.` : "It stops within 30 seconds and stays off until someone turns it back on. Work already done stays as it is."}
+      description={!asking ? "" : asking.on ? turnOnText(asking.row) : "It stops within 30 seconds and stays off until someone turns it back on. Work already done stays as it is."}
       confirmLabel={asking?.on ? "Turn on" : "Turn off"} destructive={asking?.on === false} busy={change.isPending}
       problem={change.isError ? requestProblem(change.error, "Nothing was changed. The list was reloaded; try again.") : undefined}
       onClose={() => setAsking(null)} onConfirm={() => asking && change.mutate(asking)} testId="dialog-change-automation" />

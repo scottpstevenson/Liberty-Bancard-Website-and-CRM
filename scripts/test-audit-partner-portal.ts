@@ -77,6 +77,17 @@ try {
   assert.equal(joined.status, 200); assert.equal(joined.body.commissionRate, 27);
   assert.deepEqual((await sql(`SELECT o.commission_rate, p.commission_percent FROM partner_organizations o JOIN partners p ON p.id=o.partner_id WHERE o.id=$1`, [acme]))[0], { commission_rate: 25, commission_percent: 27 }, "the organization keeps its earlier rate for undo");
 
+  // A rate a partner record cannot hold is never rounded: the organization stays on its own rate, whatever is chosen.
+  for (const [name, rate] of [["decimal", 12.5], ["free", 0]] as const) {
+    const odd = await org(name, rate), spare = await partner(`${name}-partner`, { percent: 20 });
+    for (const body of [{ partnerId: spare }, { partnerId: spare, commissionPercent: 13 }, { partnerId: "new", commissionPercent: 12 }]) {
+      const refused = await connect("admin", odd, body);
+      assert.equal(refused.status, 409); assert.equal(refused.body.code, "RATE_NOT_WHOLE"); assert.ok(refused.body.message.includes(`${rate}%`) && refused.body.message.includes("whole percents"));
+    }
+    assert.deepEqual((await sql(`SELECT partner_id, commission_rate FROM partner_organizations WHERE id=$1`, [odd]))[0], { partner_id: null, commission_rate: rate });
+    assert.equal((await sql(`SELECT commission_percent FROM partners WHERE id=$1`, [spare]))[0].commission_percent, 20);
+  }
+
   // Now the member sees the connected partner, and nobody else's.
   session = (await olive.go("GET", "/api/partner-portal/session")).body;
   assert.equal(session.partner.partner.commissionPercent, 27); assert.equal(session.ownPartnerLogin, false);

@@ -460,6 +460,8 @@ export function registerOnboardingStagesRoutes(app: Express) {
         // Affiliates sign in on their own page, so changing to or from that type would lock the partner out.
         if (partnerType === "affiliate" || partner.partnerType === "affiliate") return res.status(409).json({ message: "Affiliates have their own sign-in, so this type cannot be changed." });
         updates.partnerType = partnerType;
+        // Staff have settled this type, so neither the one-time type copy nor its undo may change it.
+        updates.partnerTypeBeforeMerge = partnerType;
       }
       if (notes !== undefined) updates.notes = notes;
 

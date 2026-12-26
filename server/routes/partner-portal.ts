@@ -10,6 +10,7 @@ import { uniqueAffiliateCode } from "../services/partner-application";
 import { auditChange } from "../services/audit-change";
 import { openMemberSession, portalAccess, portalMember, portalPartner, portalPartnerUser } from "../services/partner-portal-session";
 import { storage } from "../storage";
+import { holdsCommission } from "@shared/partner-types";
 import { privatePartnerResponse } from "../utils/partner-response";
 import { logOperationalDiagnostic, serverError } from "../utils/server-error";
 import { requestOrgPasswordResets } from "./partner-orgs";
@@ -114,6 +115,9 @@ export function registerPartnerPortalRoutes(app: Express) {
           await tx.update(partnerOrganizations).set({ partnerId: null, commissionRate, updatedAt: new Date() }).where(eq(partnerOrganizations.id, orgId));
           return audit("partner_org_record_disconnected", { partnerId: org.partnerId, commissionRate: org.commissionRate }, { partnerId: null, commissionRate });
         }
+        // A partner record holds whole percents only. A rate such as 12.5% or 0% is never rounded: that organization keeps its own.
+        const ownRate = org.partnerId ? null : org.commissionRate;
+        if (ownRate !== null && !holdsCommission(ownRate)) throw new Refusal(409, `This organization's commission is ${ownRate}%. A partner record holds only whole percents from 1 to 100, so it keeps its own rate and cannot be connected.`, { code: "RATE_NOT_WHOLE" });
         const terms = parseCommissionTerms(input.commissionPercent);
         if (!terms.ok) throw new Refusal(400, "Commission must be a whole number from 1 to 100.");
         if (input.partnerId === "new") {

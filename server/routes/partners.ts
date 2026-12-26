@@ -1,3 +1,4 @@
+import { holdsCommission } from "@shared/partner-types";
 import type { Express } from "express";
 import { isAuthenticated, isDashboardUser, requireRole, isAffiliate, isPartnerAuthenticated } from "../replit_integrations/auth";
 import rateLimit from "express-rate-limit";
@@ -270,7 +271,7 @@ export function numericPartnerIdOnly(req: any, res: any, next: (arg?: any) => vo
 /** A recorded commission term is a whole number 1-100. Absent/null means "no terms"; anything else is invalid, never coerced. */
 export function parseCommissionTerms(value: unknown): { ok: true; value: number | null } | { ok: false } {
   if (value === undefined || value === null) return { ok: true, value: null };
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 100) return { ok: false };
+  if (typeof value !== "number" || !holdsCommission(value)) return { ok: false };
   return { ok: true, value };
 }
 

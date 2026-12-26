@@ -23,6 +23,9 @@ export function partnerTypeLabel(type: string | null | undefined): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/** What the commission on a partner record can hold: a whole percent from 1 to 100. Anything else is refused, never rounded. */
+export const holdsCommission = (percent: number) => Number.isInteger(percent) && percent >= 1 && percent <= 100;
+
 export const PARTNER_STATUS_LABELS: Record<string, string> = { active: "Active", pending: "Waiting for approval", suspended: "Suspended", inactive: "Inactive" };
 /** Whether the commission this partner has earned was approved or paid. It is not the agreed percent. */
 export const COMMISSION_PAYMENT_LABELS: Record<string, string> = { pending: "Not approved yet", approved: "Approved to pay", paid: "Paid" };

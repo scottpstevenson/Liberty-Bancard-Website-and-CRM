@@ -1,5 +1,6 @@
 import { mayDiscard } from "@/lib/discard-changes";
 import { useState } from "react";
+import { Link } from "wouter";
 import { useMutation } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -197,7 +198,10 @@ export default function ReferralProgram() {
     <CrmPage className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <CrmPageHeader title="Partners" titleTestId="text-page-title" />
-        {group.value === "partners" && <Button className="min-h-11 gap-2" onClick={() => setAdding(true)} data-testid="button-add-partner"><Plus className="h-4 w-4" /> Add partner</Button>}
+        <div className="flex flex-wrap gap-2">
+          {isAdmin && <Button asChild variant="outline" className="min-h-11"><Link href="/dashboard/partner-orgs" data-testid="link-partner-organizations">Partner organizations</Link></Button>}
+          {group.value === "partners" && <Button className="min-h-11 gap-2" onClick={() => setAdding(true)} data-testid="button-add-partner"><Plus className="h-4 w-4" /> Add partner</Button>}
+        </div>
       </div>
       <PageTabs label="Partners section" value={group.value} tabs={GROUPS.map((g) => ({ ...g, testId: `tab-${g.value}` }))} onChange={(value) => setTab(value as ReferralTab)}>
       {group.value === "partners" && <PartnerDirectory role={user?.role ?? undefined} />}

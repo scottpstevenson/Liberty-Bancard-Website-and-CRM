@@ -64,10 +64,6 @@ const MIGRATIONS_ROOT = path.join(process.cwd(), "migrations");
  *     runtime code depends on being present to function correctly.
  */
 const KNOWN_EXEMPT_SEEDS: Record<string, { table: string; classification: "historical_one_time" | "not_config_seed"; reason: string }[]> = {
-  "0479_one_partner_record.sql": [{
-    table: "partners", classification: "historical_one_time",
-    reason: "Copy the category staff chose into the one remaining type once, keeping the old value for undo. Repeating this on startup would overwrite later choices.",
-  }],
   "0454_stored_inbox.sql": [{
     table: "crm_inbox_backfill_progress", classification: "historical_one_time",
     reason: "Initialize the historical receipt high-water mark once. Resetting this progress would replay already stored inbox events.",

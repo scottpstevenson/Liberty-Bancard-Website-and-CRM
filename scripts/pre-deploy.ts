@@ -160,6 +160,8 @@ export const CERTIFICATION_FIXTURE_SUITES: Suite[] = [
     timeoutSecs:900,requiresDisposableTestDatabase:true},
   {name:"Partner program migration 0384/0385 (fresh, parity, upgrade, partial, replay, rollback rehearsal)",script:"scripts/test-partner-program-migration.ts",
     timeoutSecs:900,requiresDisposableTestDatabase:true},
+  {name:"Partner type copy (first start, staff choices, later starts, undo)",script:"scripts/test-partner-type-copy.ts",
+    timeoutSecs:900,requiresDisposableTestDatabase:true},
   {name:"Application review ownership and staff-test separation",script:"scripts/certification/test-review-ownership-and-staff-tests.ts",
     timeoutSecs:900,requiresDisposableTestDatabase:true},
   {name:"Google Voice incoming-call capture",script:"scripts/certification/test-google-voice-capture.ts",

@@ -70,6 +70,8 @@ try {
     await browser.screenshot(`${name}-success`);
 
     if (route === "/dashboard/referral-program") {
+      assert.equal(await browser.evaluate(`document.querySelector('[data-testid="link-partner-organizations"]')?.getAttribute('href')`), "/dashboard/partner-orgs", "administrators reach partner organizations from Partners");
+      checks.push("partners page links administrators to partner organizations");
       // The one partner record: its referrals load, are refused, or fail, and none of those reads as "none".
       const record = async () => {
         await browser!.navigate(`${route}?partner=${pid}`);

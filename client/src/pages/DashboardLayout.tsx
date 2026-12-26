@@ -798,7 +798,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
                     </span>
                   )}
                 </Link>}
-                {isEmployeeRole && <Button variant={aiChatOpen ? "default" : "ghost"} className="liberty-ask-ai min-h-11 gap-2 px-3 max-md:hidden" aria-pressed={aiChatOpen} aria-label={aiChatOpen ? "Close AI Advisor" : "Open AI Advisor"} data-testid="button-ai-assistant-toggle"
+                {isEmployeeRole && <Button variant={aiChatOpen ? "default" : "ghost"} className="liberty-ask-ai min-h-11 gap-2 px-3 max-md:hidden" aria-pressed={aiChatOpen} data-testid="button-ai-assistant-toggle"
                   onClick={() => { setAiChatOpen(open => !open); if (compactHeader) requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-testid=button-internal-chat-close]")?.focus()); }}>
                   <Bot className="h-4 w-4" aria-hidden="true" /><span>Ask AI</span>
                 </Button>}

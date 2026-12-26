@@ -151,7 +151,7 @@ function Account({ session }: { session: PortalSession }) {
   if (member) rows.push(["Signed in as", `${member.user.firstName} ${member.user.lastName ?? ""}`.trim()], ["Organization", member.org.name, "text-account-organization"]);
   if (partner) rows.push(
     ["Name", partner.name || "Not recorded", "text-account-name"], ["Email", partner.email || "Not recorded", "text-account-email"], ["Partner type", partnerTypeLabel(partner.partnerType)],
-    ["Commission", partner.commissionPercent == null ? "Terms pending" : `${formatPartnerTerms(partner.commissionPercent)} of net processing revenue`, "text-partner-terms"],
+    ["Commission", partner.commissionPercent == null ? "Terms pending" : `${formatPartnerTerms(partner.commissionPercent)} of the gross residual on your merchants, before costs`, "text-partner-terms"],
     ["Referral code", partner.code || "Not set up yet", "text-referral-code"]);
   else if (member) rows.push(["Email", member.user.email, "text-account-email"]);
   if (data?.tier) rows.push(["Commission tier", `${data.tier.name || "Current tier"}${data.tier.amount ? `, ${formatMoney(data.tier.amount)} per referral` : ""}`, "text-tier-name"]);

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Link } from "wouter";
-import { partnerTypeLabel } from "@shared/partner-types";
+import { holdsCommission, partnerTypeLabel } from "@shared/partner-types";
 import type { PartnerOrganization } from "@shared/schema";
 import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
 import { Button } from "@/components/ui/button";
@@ -42,13 +42,19 @@ export function OrganizationRecord({ org }: { org: PartnerOrganization }) {
     <h2 className="text-base font-semibold">Partner record</h2>
     <div className="flex flex-wrap items-center justify-between gap-3">
       <p><Link className="font-medium underline underline-offset-2" href={`/dashboard/referral-program?partner=${org.partnerId}`}>{connected ? partnerName(connected) : "Open the partner record"}</Link>
-        {connected && <span className="block text-muted-foreground">{partnerTypeLabel(connected.partnerType)}, commission {partnerCommission(connected)}. Change either on the partner record.</span>}</p>
+        {connected && <span className="block text-muted-foreground">{partnerTypeLabel(connected.partnerType)}, commission {partnerCommission(connected)}{connected.commissionPercent == null ? "" : " of the gross residual on its merchants, before costs"}. Change either on the partner record.</span>}</p>
       {!archived && <Button variant="outline" className="min-h-11" onClick={() => { save.reset(); setDisconnecting(true); }}>Disconnect</Button>}
     </div>
     <ConfirmDialog open={disconnecting} title="Disconnect this partner record?" description={`People who sign in for ${org.name} stop seeing this partner's referrals and earnings. The agreed commission stays the same on both records.`}
       confirmLabel="Disconnect" busy={save.isPending} problem={save.isError ? plainError(save.error) : undefined} onConfirm={() => save.mutate({ partnerId: null })} onClose={() => setDisconnecting(false)} testId="disconnect-partner-record" />
   </section>;
   if (archived) return null;
+  // A partner record holds whole percents only. Rounding would change what was agreed, so this organization stays on its own rate.
+  if (org.commissionRate != null && !holdsCommission(org.commissionRate)) return <section className="space-y-2 rounded-lg border bg-card p-4 text-sm" data-testid="organization-partner-record">
+    <h2 className="text-base font-semibold">Partner record</h2>
+    <p data-testid="text-rate-not-whole">Not connected. This organization's commission is {org.commissionRate}%, and a partner record can hold only whole percents from 1 to 100. It keeps its own rate, and nothing about its pay changes.</p>
+    <p className="text-muted-foreground">If the signed agreement gives a whole percent, press Edit, correct the commission, then connect it here.</p>
+  </section>;
 
   const options = (partners.data ?? []).filter(p => p.partnerType !== "affiliate" && !p.organization).sort((a, b) => partnerName(a).localeCompare(partnerName(b)));
   const choosing = save.isError ? commissionChoice(save.error) : null;
@@ -63,6 +69,7 @@ export function OrganizationRecord({ org }: { org: PartnerOrganization }) {
       {needsCommission && <div className="w-40 space-y-1"><Label htmlFor="org-partner-commission">Agreed commission, %</Label><Input id="org-partner-commission" inputMode="numeric" className="min-h-11" value={commission} onChange={e => setCommission(e.target.value)} data-testid="input-org-partner-commission" /></div>}
       <Button type="submit" className="min-h-11" disabled={!choice || save.isPending || (needsCommission && !/^\d{1,3}$/.test(commission.trim()))} data-testid="button-connect-partner">{save.isPending ? "Connecting…" : "Connect"}</Button>
     </form>}
+    {needsCommission && <p className="text-muted-foreground" data-testid="text-commission-basis">Enter a whole percent from 1 to 100. Each residual import pays this organization that percent of the gross residual on its merchants, before costs are taken off.</p>}
     {choosing ? <p role="alert">The partner record says {choosing.partner == null ? "no commission yet" : `${choosing.partner}%`} and this organization says {choosing.organization == null ? "none" : `${choosing.organization}%`}. Enter the percent in the signed agreement, then connect.</p>
       : save.isError && <p role="alert" className="text-destructive">{plainError(save.error)}</p>}
   </section>;

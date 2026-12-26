@@ -4766,6 +4766,7 @@ export const partners = pgTable("partners", {
   lastContactAt: timestamp("last_contact_at"),
   /** Not used any more: partnerType is the one type (0479). */
   partnerCategory: text("partner_category").default("referral"),
+  /** The type to go back to if 0479 is undone. Empty until the one-time copy at server start, or staff, settle the type. */
   partnerTypeBeforeMerge: text("partner_type_before_merge"),
   referredCount: integer("referred_count").default(0),
   pipelineValue: text("pipeline_value").default("0"),

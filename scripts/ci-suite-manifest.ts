@@ -296,6 +296,8 @@ const RAW_SUITE_MANIFEST: SuiteManifestDefinition[] = [
   {name:"Partner program migration 0384/0385 (fresh, parity, upgrade, partial, replay, rollback rehearsal)",script:"scripts/test-partner-program-migration.ts",
     isolateInfrastructure:true,
     capability:"deterministic-integration",providerDenial:"freshly created disposable PostgreSQL databases, the production migration harness and a temporary export of the audited base commit only; no provider, network, production database or control is touched"},
+  {name:"Partner type copy (first start, staff choices, later starts, undo)",script:"scripts/test-partner-type-copy.ts",
+    isolateInfrastructure:true,capability:"deterministic-integration",providerDenial:"disposable fixture rows; provider egress denied by the fixture"},
   {name:"Application review ownership and staff-test separation",script:"scripts/certification/test-review-ownership-and-staff-tests.ts",
     isolateInfrastructure:true,capability:"deterministic-integration",providerDenial:"disposable fixture rows; provider egress denied by the fixture"},
   {name:"Google Voice incoming-call capture",script:"scripts/certification/test-google-voice-capture.ts",
