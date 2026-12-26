@@ -1,3 +1,4 @@
+import { RoleGate } from "@/components/crm/RoleGate";
 import {WorkflowOwner,WorkflowReplay} from "@/components/crm/WorkflowEvidence";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -10,6 +11,7 @@ import { DealPicker } from "@/components/crm/DealPicker";
 import { RecordEditDrawer } from "@/components/crm/RecordEditDrawer";
 import { TechnicalSection } from "@/components/operator/StatusSummary";
 import { plainLabel } from "@/lib/plain-label";
+import { stepsText, triggerOrder, workflowDisplayName, workflowTriggerLabel } from "@/lib/automation-labels";
 import { requestProblem } from "@/lib/request-problem";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -27,21 +29,6 @@ import type { Workflow, WorkflowRun } from "@shared/schema";
 import { WORKFLOW_TRIGGERS, INBOUND_CLASSIFICATIONS, INBOUND_CLASSIFICATION_LABELS } from "@shared/schema";
 import DashboardErrorState from "@/components/DashboardErrorState";
 import { formatBusinessDateTime, plural } from "@shared/crm-format";
-
-const triggerLabels: Record<string, string> = {
-  deal_stage_changed: "A deal changes stage",
-  ticket_created: "A support ticket is opened",
-  contact_created: "A contact is added",
-  deal_created: "A deal is added",
-  ticket_sla_breach: "A ticket misses its response time",
-  deal_sla_breach: "A deal misses its response time",
-  form_submitted: "A website form is sent in",
-  go_live_milestone: "A merchant reaches a go-live step",
-  scheduled: "On a schedule",
-  manual: "Only when someone presses Run",
-  application_reminder: "An application reminder is due",
-  inbound_message: "A message arrives",
-};
 
 const actionTypeLabels: Record<string, string> = {
   create_task: "Create a task",
@@ -90,6 +77,10 @@ function getClassification(wf: Workflow): string | null {
 }
 
 export default function Workflows() {
+  return <RoleGate roles={["admin", "manager"]} page="workflow automation"><WorkflowsPage /></RoleGate>;
+}
+
+function WorkflowsPage() {
   const { toast } = useToast();
   const [createOpen, setCreateOpen] = useState(false);
   const [detailWorkflow, setDetailWorkflow] = useState<Workflow | null>(null);
@@ -120,6 +111,12 @@ export default function Workflows() {
   const [runPage, setRunPage] = useUrlParam<number>("wf_page", 1, raw => (/^[1-9]\d{0,5}$/.test(raw) ? Number(raw) : undefined));
   const runTrigger = useRef<HTMLButtonElement | null>(null);
   const [openRunParam, setOpenRunParam] = useUrlParam<number>("wf_run", 0, raw => (/^[1-9]\d{0,9}$/.test(raw) ? Number(raw) : undefined));
+  // Links from the Automations list open one workflow, or the form for a new one.
+  const [openParam, setOpenParam] = useUrlParam<number>("wf_open", 0, raw => (/^[1-9]\d{0,9}$/.test(raw) ? Number(raw) : undefined), { history: "replace" });
+  const [newParam, setNewParam] = useUrlParam<string>("wf_new", "", raw => (raw === "1" ? raw : undefined), { history: "replace" });
+  useEffect(() => { if (newParam) { setFormProblem(""); setCreateOpen(true); } }, [newParam]);
+  const linked = openParam ? workflows?.find(w => w.id === openParam) : undefined;
+  useEffect(() => { if (linked && !linked.retiredAt) openEdit(linked); }, [linked?.id]);
   const runOffset = (runPage - 1) * RUN_PAGE_SIZE;
   const setRunOffset = (offset: number) => setRunPage(Math.floor(offset / RUN_PAGE_SIZE) + 1);
   useEffect(() => { setRunSearchInput(runSearch); }, [runSearch]);
@@ -137,6 +134,8 @@ export default function Workflows() {
   });
   const runs = runsPage?.data;
   const openRun = openRunParam > 0 ? (runs?.find((r) => r.id === openRunParam) ?? null) : null;
+  const runWorkflow = openRun ? workflows?.find((w) => w.id === openRun.workflowId) : undefined;
+  const groups = [...new Set(workflows?.map((w) => workflowTriggerLabel(w.triggerType)))].sort((a, b) => triggerOrder(a) - triggerOrder(b));
   const runsFetchedAt = runsPage ? formatBusinessDateTime(new Date()) : undefined;
 
   const createMutation = useMutation({
@@ -146,9 +145,8 @@ export default function Workflows() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/workflows"] });
-      toast({ title: "Workflow created" });
-      setCreateOpen(false);
-      resetCreateForm();
+      toast({ title: "Workflow created", description: "It is off. Turn it on in the list when it is ready." });
+      closeCreate();
     },
     onError: (err: Error) => {
       setFormProblem(requestProblem(err, "The workflow was not created. Try again."));
@@ -163,8 +161,7 @@ export default function Workflows() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/workflows"] });
       toast({ title: "Workflow saved" });
-      setEditOpen(false);
-      setDetailWorkflow(null);
+      closeEdit();
     },
     onError: (err: Error) => {
       setFormProblem(requestProblem(err, "The changes were not saved. Try again."));
@@ -180,7 +177,7 @@ export default function Workflows() {
     },
     onSuccess: (_result, { enabled }) => {
       queryClient.invalidateQueries({ queryKey: ["/api/workflows"] });
-      toast({ title: enabled ? "Workflow turned on" : "Workflow paused" });
+      toast({ title: enabled ? "Workflow turned on" : "Workflow turned off" });
     },
     onError: (err: Error) => {
       toast({ title: "The workflow was not changed", description: requestProblem(err, "Refresh the page, then try again."), variant: "destructive" });
@@ -229,6 +226,8 @@ export default function Workflows() {
     },
   });
 
+  function closeCreate() { setCreateOpen(false); setNewParam(""); resetCreateForm(); }
+  function closeEdit() { setEditOpen(false); setDetailWorkflow(null); setOpenParam(0); }
   function resetCreateForm() {
     setNewName("");
     setNewTrigger("");
@@ -237,7 +236,7 @@ export default function Workflows() {
   }
 
   const createDirty = !!(newName || newTrigger || newActions.length);
-  const editDirty = !!detailWorkflow && (editName !== detailWorkflow.name || editClassification !== (getClassification(detailWorkflow) ?? "") || JSON.stringify(editActions) !== JSON.stringify(detailWorkflow.actions ?? []));
+  const editDirty = !!detailWorkflow && (editName !== workflowDisplayName(detailWorkflow.name) || editClassification !== (getClassification(detailWorkflow) ?? "") || JSON.stringify(editActions) !== JSON.stringify(detailWorkflow.actions ?? []));
 
   function handleCreate() {
     const problem = !newName.trim() ? "Enter a name." : !newTrigger ? "Choose what starts it." : newTrigger === "inbound_message" && !newClassification ? "Choose the kind of message." : !newActions.length ? "Add at least one step." : actionProblem(newActions);
@@ -247,7 +246,7 @@ export default function Workflows() {
       name: newName.trim(),
       triggerType: newTrigger,
       actions: newActions,
-      enabled: true,
+      enabled: false,
     };
     if (newTrigger === "inbound_message") {
       body.triggerConditions = { classification: newClassification };
@@ -258,7 +257,7 @@ export default function Workflows() {
   function openEdit(wf: Workflow) {
     setFormProblem("");
     setDetailWorkflow(wf);
-    setEditName(wf.name);
+    setEditName(workflowDisplayName(wf.name));
     setEditClassification(getClassification(wf) ?? "");
     setEditActions((wf.actions as ActionDef[]) || []);
     setEditOpen(true);
@@ -270,7 +269,8 @@ export default function Workflows() {
     setFormProblem(problem);
     if (problem) return;
     const body: any = {
-      name: editName.trim(),
+      // An unchanged plain name keeps the stored one, which wording updates look for.
+      name: editName.trim() === workflowDisplayName(detailWorkflow.name) ? detailWorkflow.name : editName.trim(),
       actions: editActions,
       expectedVersion: detailWorkflow.version,
     };
@@ -319,11 +319,11 @@ export default function Workflows() {
 
   return (
     <div className="space-y-6" data-testid="page-workflows">
-      <CrmPageHeader title="Workflow automation" titleTestId="text-workflows-title" description="Work the CRM does by itself when something happens, such as creating a task for a new ticket."
+      <CrmPageHeader title="Workflows" titleTestId="text-workflows-title" description="Work the CRM does by itself when something happens, such as creating a task for a new ticket."
         primaryAction={<Button className="min-h-11 gap-2" onClick={() => { setFormProblem(""); setCreateOpen(true); }} data-testid="button-create-workflow"><Plus className="w-4 h-4" aria-hidden="true" />New workflow</Button>} />
 
-      <RecordEditDrawer open={createOpen} onOpenChange={(open) => { setCreateOpen(open); if (!open) resetCreateForm(); }} title="New workflow"
-        description="It starts working as soon as you create it. You can pause it at any time." dirty={createDirty} saving={createMutation.isPending}
+      <RecordEditDrawer open={createOpen} onOpenChange={(open) => { if (open) setCreateOpen(true); else closeCreate(); }} title="New workflow"
+        description="It stays off until you turn it on in the list." dirty={createDirty} saving={createMutation.isPending}
         onSubmit={handleCreate} submitLabel="Create workflow" submitTestId="button-submit-workflow">
         <div className="space-y-2">
           <Label htmlFor="workflow-name">Name</Label>
@@ -333,7 +333,7 @@ export default function Workflows() {
           <Label htmlFor="workflow-trigger">Starts when</Label>
           <Select value={newTrigger} onValueChange={(v) => { setNewTrigger(v); setNewClassification(""); }}>
             <SelectTrigger id="workflow-trigger" className="min-h-11" data-testid="select-workflow-trigger"><SelectValue placeholder="Choose what starts it" /></SelectTrigger>
-            <SelectContent>{WORKFLOW_TRIGGERS.map((t) => <SelectItem key={t} value={t}>{triggerLabels[t] || plainLabel(t)}</SelectItem>)}</SelectContent>
+            <SelectContent>{WORKFLOW_TRIGGERS.map((t) => <SelectItem key={t} value={t}>{workflowTriggerLabel(t)}</SelectItem>)}</SelectContent>
           </Select>
         </div>
         {newTrigger === "inbound_message" && <MessageKind id="workflow-kind" value={newClassification} onChange={setNewClassification} testId="select-workflow-classification" />}
@@ -356,33 +356,35 @@ export default function Workflows() {
               <p className="mt-1 text-muted-foreground">Choose New workflow to have the CRM create a task or notify staff when something happens.</p>
             </div>
           ) : (
+            <div className="space-y-5">
+            {openParam > 0 && !linked && <p role="status" className="rounded-lg border bg-card p-4 text-sm">That workflow was not found. Choose one below.</p>}
+            {groups.map((group, index) => <section key={group} aria-labelledby={`workflow-group-${index}`} className="space-y-2">
+            <h2 id={`workflow-group-${index}`} className="text-base font-semibold">{group}</h2>
             <ul className="divide-y rounded-lg border bg-card">
-              {workflows.map((wf) => {
+              {workflows.filter((wf) => workflowTriggerLabel(wf.triggerType) === group).map((wf) => {
                 const wfActions = (wf.actions as ActionDef[]) || [];
                 const classification = getClassification(wf);
-                const seen = wf.observation;
+                const seen = wf.observation, name = workflowDisplayName(wf.name);
                 return (
                   <li key={wf.id} className="space-y-3 p-4" data-testid={`card-workflow-${wf.id}`}>
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0 flex-1 basis-60">
-                        <h3 className="break-words font-medium" data-testid={`text-workflow-name-${wf.id}`}>{wf.name}</h3>
+                        <h3 className="break-words font-medium" data-testid={`text-workflow-name-${wf.id}`}>{name}</h3>
                         <p className="mt-1 text-sm text-muted-foreground">
-                          {triggerLabels[wf.triggerType] || plainLabel(wf.triggerType)}
-                          {classification && <span data-testid={`badge-classification-${wf.id}`}> ({(INBOUND_CLASSIFICATION_LABELS[classification] || plainLabel(classification)).toLowerCase()})</span>}
-                          , then {wfActions.length ? wfActions.map((a) => (actionTypeLabels[a.type] ?? plainLabel(a.type)).toLowerCase()).join(", then ") : "nothing yet"}.
+                          {classification && <span data-testid={`badge-classification-${wf.id}`}>{INBOUND_CLASSIFICATION_LABELS[classification] || plainLabel(classification)}: </span>}{stepsText(wf.actions)}
                         </p>
                         <p className="mt-1 text-sm text-muted-foreground">Last finished: {seen?.lastSuccessAt ? formatBusinessDateTime(seen.lastSuccessAt) : "never"}</p>
                       </div>
                       <label className="flex min-h-11 items-center gap-2 text-sm">
-                        <Switch checked={!!wf.enabled} disabled={!!wf.retiredAt || toggleMutation.isPending} aria-label={`${wf.name} is on`} onCheckedChange={(checked) => toggleMutation.mutate({ id: wf.id, enabled: checked })} data-testid={`switch-workflow-${wf.id}`} />
-                        {wf.retiredAt ? "Retired" : wf.enabled ? "On" : "Paused"}
+                        <Switch checked={!!wf.enabled} disabled={!!wf.retiredAt || toggleMutation.isPending} aria-label={`${name} is on`} onCheckedChange={(checked) => toggleMutation.mutate({ id: wf.id, enabled: checked })} data-testid={`switch-workflow-${wf.id}`} />
+                        {wf.retiredAt ? "Retired" : wf.enabled ? "On" : "Off"}
                       </label>
                     </div>
                     {!!seen?.blockedSteps?.length && <ul className="space-y-1 rounded-md border border-amber-500 p-3 text-sm" aria-label="Steps that need a fix">{seen.blockedSteps.map((step, index) => <li key={index}><strong>{step.step ? `Step ${step.step}` : plainLabel(step.action)}</strong>: {step.fix}</li>)}</ul>}
                     <div className="flex flex-wrap gap-2">
-                      {!wf.retiredAt && <Button variant="outline" className="min-h-11" onClick={() => openEdit(wf)} aria-label={`Edit ${wf.name}`} data-testid={`button-detail-workflow-${wf.id}`}>Edit</Button>}
-                      {wf.triggerType === "manual" && !wf.retiredAt && wfActions.every((a) => a.type in actionTypeLabels) && <Button variant="outline" className="min-h-11" disabled={!wf.enabled} onClick={() => { setFormProblem(""); setRunContact(null); setRunDeal(null); setRunning(wf); }} aria-label={`Run ${wf.name}`} data-testid={`button-run-workflow-${wf.id}`}>Run</Button>}
-                      <Button variant="ghost" className="min-h-11" disabled={deleteMutation.isPending || restoreMutation.isPending} aria-label={`${wf.retiredAt ? "Restore" : "Retire"} ${wf.name}`}
+                      {!wf.retiredAt && <Button variant="outline" className="min-h-11" onClick={() => openEdit(wf)} aria-label={`Edit ${name}`} data-testid={`button-detail-workflow-${wf.id}`}>Edit</Button>}
+                      {wf.triggerType === "manual" && !wf.retiredAt && wfActions.every((a) => a.type in actionTypeLabels) && <Button variant="outline" className="min-h-11" disabled={!wf.enabled} onClick={() => { setFormProblem(""); setRunContact(null); setRunDeal(null); setRunning(wf); }} aria-label={`Run ${name}`} data-testid={`button-run-workflow-${wf.id}`}>Run</Button>}
+                      <Button variant="ghost" className="min-h-11" disabled={deleteMutation.isPending || restoreMutation.isPending} aria-label={`${wf.retiredAt ? "Restore" : "Retire"} ${name}`}
                         onClick={() => wf.retiredAt ? restoreMutation.mutate(wf) : setRetiring(wf)} data-testid={`button-delete-workflow-${wf.id}`}>{wf.retiredAt ? "Restore" : "Retire"}</Button>
                     </div>
                     <TechnicalSection title="Owner and last checks" className="border-0 bg-transparent [&>summary]:px-0">
@@ -394,9 +396,10 @@ export default function Workflows() {
                   </li>
                 );
               })}
-            </ul>
+            </ul></section>)}
+            </div>
           )}
-          <RecordEditDrawer open={running !== null} onOpenChange={(open) => { if (!open) setRunning(null); }} title={`Run ${running?.name ?? "workflow"}`} description="Choose who or what to run it for." saving={runMutation.isPending}
+          <RecordEditDrawer open={running !== null} onOpenChange={(open) => { if (!open) setRunning(null); }} title={`Run ${running ? workflowDisplayName(running.name) : "workflow"}`} description="Choose who or what to run it for." saving={runMutation.isPending}
             submitLabel="Run workflow" submitTestId="button-confirm-run-workflow" onSubmit={() => {
               const entityId = runFor === "contact" ? runContact?.id : runDeal;
               if (!running || !entityId) { setFormProblem(`Choose a ${runFor} first.`); return; }
@@ -413,7 +416,7 @@ export default function Workflows() {
             {runFor === "contact" ? <AuthorizedContactPicker value={runContact} onSelect={setRunContact} /> : <DealPicker value={runDeal} onChange={setRunDeal} />}
             {formProblem && <p role="alert" className="text-sm text-destructive">{formProblem}</p>}
           </RecordEditDrawer>
-          <ConfirmDialog open={retiring !== null} title={`Retire ${retiring?.name ?? "this workflow"}?`} description="It stops running. Its history is kept, and you can restore it later. A restored workflow starts paused."
+          <ConfirmDialog open={retiring !== null} title={`Retire ${retiring ? workflowDisplayName(retiring.name) : "this workflow"}?`} description="It stops running. Its history is kept, and you can restore it later. A restored workflow starts paused."
             confirmLabel="Retire workflow" busy={deleteMutation.isPending} onClose={() => setRetiring(null)} onConfirm={() => retiring && deleteMutation.mutate(retiring.id)} testId="dialog-retire-workflow" />
         </TabsContent>
 
@@ -476,7 +479,7 @@ export default function Workflows() {
                       const href = run.entityType === "contact" ? `/dashboard/contacts/${run.entityId}` : run.entityType === "deal" ? `/dashboard/deals/${run.entityId}` : null;
                       return (
                         <TableRow key={run.id} data-testid={`row-run-${run.id}`}>
-                          <TableCell className="font-medium">{wf?.name || "A workflow that was removed"}</TableCell>
+                          <TableCell className="font-medium">{wf ? workflowDisplayName(wf.name) : "A workflow that was removed"}</TableCell>
                           <TableCell>
                             <span className="flex items-center gap-1.5">
                               {statusIcon(run.status, runStepProblems(run))}
@@ -535,7 +538,7 @@ export default function Workflows() {
               trigger.focus({ preventScroll: true });
             }
           }}>
-          {openRun ? <><WorkflowReplay runId={openRun.id}/><RunDetailBody run={openRun} workflowName={workflows?.find((w) => w.id === openRun.workflowId)?.name} asOf={runsFetchedAt} /></>
+          {openRun ? <><WorkflowReplay runId={openRun.id}/><RunDetailBody run={openRun} workflowName={runWorkflow && workflowDisplayName(runWorkflow.name)} asOf={runsFetchedAt} /></>
             : (
               <>
                 <SheetHeader>
@@ -550,7 +553,7 @@ export default function Workflows() {
         </SheetContent>
       </Sheet>
 
-      <RecordEditDrawer open={editOpen} onOpenChange={(open) => { setEditOpen(open); if (!open) setDetailWorkflow(null); }} title="Edit workflow" dirty={editDirty} saving={updateMutation.isPending}
+      <RecordEditDrawer open={editOpen} onOpenChange={(open) => { if (open) setEditOpen(true); else closeEdit(); }} title="Edit workflow" dirty={editDirty} saving={updateMutation.isPending}
         onSubmit={handleUpdate} submitLabel="Save changes" submitTestId="button-submit-edit-workflow">
         {detailWorkflow && <>
           <div className="space-y-2">
@@ -559,7 +562,7 @@ export default function Workflows() {
           </div>
           <div className="text-sm">
             <p className="font-medium">Starts when</p>
-            <p>{triggerLabels[detailWorkflow.triggerType] || plainLabel(detailWorkflow.triggerType)}</p>
+            <p>{workflowTriggerLabel(detailWorkflow.triggerType)}</p>
             <p className="text-muted-foreground">To start it another way, create a new workflow.</p>
           </div>
           {detailWorkflow.triggerType === "inbound_message" && <MessageKind id="edit-workflow-kind" value={editClassification} onChange={setEditClassification} testId="select-edit-classification" />}

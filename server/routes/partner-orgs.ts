@@ -39,6 +39,7 @@ import {
   generateCoBrandedProposalHtml,
   generateCoBrandedProposalPdf,
 } from "../services/co-branded-proposal";
+import { isInternalViewer } from "../utils/internal-viewer";
 import { logOperationalDiagnostic, serverError } from "../utils/server-error";
 import { authorizeContactAccess, authorizeDealAccess, canAccessOwner, denyCrmObject } from "../services/crm-object-access";
 import { authorizeGhlRouteMutation, requireGhlRouteMutationAllowed } from "./ghl-mutation-pause";
@@ -1177,7 +1178,8 @@ ${getEmailSignatureHtml("partners")}
       // trackProposalView atomically claims the first view via UPDATE...WHERE viewed_at IS NULL;
       // only the claim winner fires owner notifications/audit. Use its result to gate GHL side
       // effects so concurrent page loads don't duplicate tags or workflow enrollments.
-      const { claimedFirstView } = await trackProposalView(req.params.token);
+      // Staff and partners who open the link while signed in are checking it. Only the merchant's own view counts.
+      const { claimedFirstView } = isInternalViewer(req) ? { claimedFirstView: false } : await trackProposalView(req.params.token);
 
       // T303: First view GHL side effects — gated on the atomic claim result
       if (claimedFirstView && proposal.dealId) {
@@ -1296,7 +1298,7 @@ ${getEmailSignatureHtml("partners")}
   // ── Public: tracking pixel for email open tracking ─────────────────────────
   app.get("/api/public/co-branded-proposal/:token/viewed", async (req, res) => {
     try {
-      await trackProposalView(req.params.token);
+      if (!isInternalViewer(req)) await trackProposalView(req.params.token);
     } catch {
     }
     const pixel = Buffer.from(

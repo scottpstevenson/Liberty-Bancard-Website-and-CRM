@@ -83,7 +83,7 @@ export default function WidgetGenerator() {
                   data-testid="input-ref-code"
                 />
                 <p id="ref-code-help" className="text-sm text-muted-foreground">
-                  Find it on the Referral program page. Without a code, no partner gets credit for the visitor.
+                  Find it on the Partners page. Without a code, no partner gets credit for the visitor.
                 </p>
               </div>
 

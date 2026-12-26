@@ -1,3 +1,4 @@
+import { RoleGate } from "@/components/crm/RoleGate";
 import { useEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useSearch } from "wouter";
@@ -8,6 +9,7 @@ import { requestProblem } from "@/lib/request-problem";
 import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
 import { CrmPage, CrmPageHeader, CrmDataState } from "@/components/crm/CrmPresentation";
 import { RecordEditDrawer } from "@/components/crm/RecordEditDrawer";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -97,6 +99,10 @@ function getEmptyAction(type: string): ActionConfig {
 }
 
 export default function StageRules() {
+  return <RoleGate roles={["admin", "manager"]} page="stage rules"><StageRulesPage /></RoleGate>;
+}
+
+function StageRulesPage() {
   const { toast } = useToast();
   const capability = useToolCapability("ai");
   const [createOpen, setCreateOpen] = useState(false);
@@ -389,11 +395,13 @@ export default function StageRules() {
                 <h3 className="break-words font-semibold" data-testid={`text-rule-name-${rule.id}`}>{rule.name}</h3>
                 <p className="text-muted-foreground"><span data-testid={`badge-pipeline-${rule.id}`}>{PIPELINE_LABELS[rule.pipeline] || plainLabel(rule.pipeline)}</span>: <span data-testid={`text-rule-stages-${rule.id}`}>{rule.fromStage || "any stage"} to {rule.toStage}</span></p>
                 <p data-testid={`actions-list-${rule.id}`}>{rule.actions?.length ? rule.actions.map((action) => actionLabel(action.type)).join(", then ") : "No steps, so this rule does nothing."}</p>
-                {idle.length > 0 && <p className="text-amber-700 dark:text-amber-400">Not carried out: {[...new Set(idle.map((action) => actionLabel(action.type).toLowerCase()))].join(", ")}. Edit the rule to fix it.</p>}
+                {idle.length > 0 && <p className="text-amber-700 dark:text-amber-400">This never runs: {[...new Set(idle.map((action) => actionLabel(action.type).toLowerCase()))].join(", ")}. </p>}
               </div>
               <div className="flex items-center gap-2">
-                <label className="flex min-h-11 items-center gap-2 text-sm"><Switch checked={rule.enabled} disabled={capability.blocked || toggleMutation.isPending} aria-label={`${rule.name} is ${rule.enabled ? "on" : "off"}`} onCheckedChange={(checked) => toggleMutation.mutate({ id: rule.id, enabled: checked })} data-testid={`switch-rule-enabled-${rule.id}`} />{rule.enabled ? "On" : "Off"}</label>
-                <Button variant="outline" className="min-h-11" aria-label={`Edit ${rule.name}`} onClick={() => openEdit(rule)} data-testid={`button-edit-rule-${rule.id}`}>Edit</Button>
+                {idle.length > 0 && <Badge variant="outline" className="border-amber-500 text-amber-800 dark:text-amber-300" data-testid={`badge-rule-fix-${rule.id}`}>Needs a fix</Badge>}
+                {/* A rule with a broken step can be turned off, but not on. */}
+                <label className="flex min-h-11 items-center gap-2 text-sm"><Switch checked={rule.enabled} disabled={capability.blocked || toggleMutation.isPending || (idle.length > 0 && !rule.enabled)} aria-label={`${rule.name} is ${rule.enabled ? "on" : "off"}`} onCheckedChange={(checked) => toggleMutation.mutate({ id: rule.id, enabled: checked })} data-testid={`switch-rule-enabled-${rule.id}`} />{idle.length > 0 && rule.enabled ? "Partly on" : rule.enabled ? "On" : "Off"}</label>
+                <Button variant={idle.length > 0 ? "default" : "outline"} className="min-h-11" aria-label={`${idle.length > 0 ? "Fix" : "Edit"} ${rule.name}`} onClick={() => openEdit(rule)} data-testid={`button-edit-rule-${rule.id}`}>{idle.length > 0 ? "Fix" : "Edit"}</Button>
                 <Button variant="ghost" className="min-h-11" aria-label={`Delete ${rule.name}`} onClick={() => setDeleting(rule)} data-testid={`button-delete-rule-${rule.id}`}>Delete</Button>
               </div>
             </li>;

@@ -19,6 +19,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Label } from "@/components/ui/label";
 import { CrmDataState } from "@/components/crm/CrmPresentation";
 import { MerchantStatLine } from "@/components/crm/MerchantStatLine";
+import { byChargebackUrgency, chargebackDue, chargebackSettled, MAX_CHARGEBACK_FILES } from "@shared/chargeback-due";
 import { mayDiscard } from "@/lib/discard-changes";
 import { plainError } from "@/lib/report-error";
 import { formatBusinessDate, formatBusinessDateTime, formatMoney, plural } from "@shared/crm-format";
@@ -58,17 +59,8 @@ const REASON_CODE_OPTIONS = [
   "Other",
 ];
 
-function isOverdue(cb: Chargeback): boolean {
-  if (!cb.responseDeadline) return false;
-  if (cb.status === "Won" || cb.status === "Lost") return false;
-  return new Date(cb.responseDeadline) < new Date();
-}
-
-function daysUntilDeadline(cb: Chargeback): number | null {
-  if (!cb.responseDeadline) return null;
-  const diff = new Date(cb.responseDeadline).getTime() - Date.now();
-  return Math.ceil(diff / (1000 * 60 * 60 * 24)) || 0;
-}
+const isOverdue = (cb: Chargeback) => chargebackDue(cb).state === "late";
+const daysUntilDeadline = (cb: Chargeback) => chargebackDue(cb).days;
 
 const formatCurrency = (amount: number) => formatMoney(amount);
 
@@ -610,7 +602,7 @@ function ChargebackDetailPanel({ chargeback: cb, onClose, onUpdated, onOpenCopil
             {cb.responseDeadline ? (
               <>
                 {formatDay(cb.responseDeadline)}
-                {days !== null && !["Won", "Lost"].includes(cb.status) && (
+                {days !== null && (
                   <span className="ml-1 text-xs">({deadlineNote(days)})</span>
                 )}
               </>
@@ -717,6 +709,7 @@ function ChargebackDetailPanel({ chargeback: cb, onClose, onUpdated, onOpenCopil
                   >
                     {f.name}
                   </a>
+                  {f.from === "merchant" && <Badge variant="outline" className="shrink-0">From the merchant</Badge>}
                   {f.fileSize && (
                     <span className="text-xs text-muted-foreground shrink-0">
                       {f.fileSize < 1024 * 1024
@@ -964,12 +957,12 @@ export default function Chargebacks() {
             </div>
           ) : (
             <ul className="divide-y rounded-lg border bg-card">
-              {chargebackList.map(cb => {
+              {byChargebackUrgency(chargebackList).map(cb => {
                 const overdue = isOverdue(cb);
                 const days = daysUntilDeadline(cb);
                 const statusConf = STATUS_CONFIG[cb.status] || STATUS_CONFIG["New"];
                 const aiPacket = cb.aiEvidencePacket as AiPacket | null;
-                const open = !["Won", "Lost"].includes(cb.status);
+                const open = !chargebackSettled(cb.status);
                 const merchant = cb.contactId ? merchantNames[cb.contactId] : undefined;
                 return (
                   <li key={cb.id} className="flex flex-col gap-1 px-4 py-3 md:flex-row md:items-center md:gap-4" data-testid={`row-chargeback-${cb.id}`}>
@@ -979,6 +972,7 @@ export default function Chargebacks() {
                         <span className="min-w-0 break-words font-medium" data-testid={`text-cb-merchant-${cb.id}`}>{merchant ?? (cb.contactId ? "" : "No merchant linked")}</span>
                         <Badge className={statusConf.className} variant={statusConf.variant} data-testid={`badge-cb-status-${cb.id}`}>{statusConf.label}</Badge>
                         {overdue && <Badge variant="destructive" data-testid={`badge-cb-overdue-${cb.id}`}>Late</Badge>}
+                        {days === 0 && <Badge variant="destructive" data-testid={`badge-cb-today-${cb.id}`}>Due today</Badge>}
                         {aiPacket && <Badge variant="outline" data-testid={`badge-cb-ai-${cb.id}`}>{aiPacket.finalizedAt ? "Packet saved" : "Packet draft"}</Badge>}
                       </span>
                       <span className="block text-sm text-muted-foreground"><span data-testid={`badge-cb-brand-${cb.id}`}>{cb.cardBrand}</span>, <span data-testid={`text-cb-reason-${cb.id}`}>{reasonText(cb.reasonCode)}</span></span>
@@ -1159,6 +1153,6 @@ export default function Chargebacks() {
 
 const EVIDENCE_ACCEPT = ".pdf,.jpg,.jpeg,.png,.csv";
 
-const MAX_EVIDENCE_FILES = 5;
+const MAX_EVIDENCE_FILES = MAX_CHARGEBACK_FILES;
 
 const MAX_EVIDENCE_BYTES = 10 * 1024 * 1024; // 10 MB

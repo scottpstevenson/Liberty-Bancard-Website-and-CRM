@@ -1,3 +1,4 @@
+import { RoleGate } from "@/components/crm/RoleGate";
 import { PageTitle } from "@/components/ui/page-header";
 import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
 import { ReadProblem } from "@/components/crm/ReadAge";
@@ -875,6 +876,10 @@ function WarmupAndCapPanel() {
 }
 
 export default function InboxHealth() {
+  return <RoleGate roles={["admin"]} page="the inboxes page"><InboxHealthPage /></RoleGate>;
+}
+
+function InboxHealthPage() {
   const { toast } = useToast();
   const { data, isLoading, isError, refetch } = useQuery<InboxHealthData>({
     queryKey: ["/api/sdr/inbox-health"],

@@ -10,7 +10,8 @@ export function plainError(error: unknown, fallback = "Nothing was changed. Chec
   if (/failed to fetch|networkerror|load failed/i.test(raw)) return "The CRM could not be reached. Check your connection and try again.";
   if (/abort|timed? ?out|deadline/i.test(raw)) return "The CRM took too long to answer. Try again in a moment.";
   if (status === 401) return "You are signed out. Sign in again to continue.";
-  if (status >= 500) return fallback;
+  // The server answered, so the reader's connection is not the problem.
+  if (status >= 500) return /connection/i.test(fallback) ? "Something went wrong on our side. Try again shortly, and tell an admin if it keeps happening." : fallback;
   const text = (status ? parseApiRequestError(raw).reason : raw)?.trim() ?? "";
   // A sentence: starts with a capital, has spaces, no markup, JSON, stack or database text.
   if (/^[A-Z“"].*\s.*[^\s]$/s.test(text) && text.length <= 240 && !/[{}<>]|_[a-z]|\bat \w+\.|sql|constraint|relation |column |unexpected token|status code/i.test(text)) return text;

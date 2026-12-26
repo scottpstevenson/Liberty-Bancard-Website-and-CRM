@@ -1,3 +1,4 @@
+import { workflowDisplayName } from "@/lib/automation-labels";
 import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
 import { PageTitle } from "@/components/ui/page-header";
 import { TechnicalDetails } from "@/components/crm/TechnicalDetails";
@@ -344,7 +345,7 @@ export default function EmailHealth() {
                   {ghlStatus.workflows.map((wf) => (
                     <li key={wf.id} className="flex items-center justify-between gap-3 py-2 text-sm" data-testid={`row-ghl-workflow-${wf.id}`}>
                       <span className="min-w-0">
-                        <span className="block font-medium">{wf.name}</span>
+                        <span className="block font-medium">{workflowDisplayName(wf.name)}</span>
                         <span className="block text-xs text-muted-foreground">{plainLabel(wf.category)}</span>
                       </span>
                       <span className="flex shrink-0 items-center gap-1 text-xs"><StatusDot ok={wf.isSet} />{wf.isSet ? "Connected" : "Not connected"}</span>

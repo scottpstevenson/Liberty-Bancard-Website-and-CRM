@@ -219,8 +219,8 @@ const reportsSettingsItems: MenuItem[] = [
 
 // ─── PARTNERS (collapsible) ────────────────────────────────────────────────────
 const partnersItems: MenuItem[] = [
-  { icon: Handshake, label: "Referral program", href: "/dashboard/referral-program",      roles: ["admin", "manager"] },
-  { icon: Link2,     label: "Partner Orgs",     href: "/dashboard/partner-orgs",          roles: ["admin"] },
+  { icon: Handshake, label: "Partners", href: "/dashboard/referral-program",      roles: ["admin", "manager"] },
+  { icon: Link2,     label: "Partner organizations",     href: "/dashboard/partner-orgs",          roles: ["admin"] },
 ];
 
 // ─── RESOURCES (collapsible) ───────────────────────────────────────────────────
@@ -262,8 +262,7 @@ const devModeAutomationItems: MenuItem[] = [
 
 const devModeGrowthItems: MenuItem[] = [
   { icon: UserPlus,   label: "People",   href: "/dashboard/agent-management",          roles: ["admin", "manager"] },
-  { icon: Handshake,  label: "Referral program",   href: "/dashboard/referral-program",          roles: ["admin", "manager"] },
-  { icon: Link2,      label: "Partner Referrals",  href: "/dashboard/partner-referral-pipeline", roles: ["admin", "manager"] },
+  { icon: Handshake,  label: "Partners",   href: "/dashboard/referral-program",          roles: ["admin", "manager"] },
   { icon: HeartPulse, label: "Merchant Success",   href: "/dashboard/merchant-success",          roles: ["admin", "manager"] },
   { icon: BookOpen,   label: "Case Study Intake",  href: "/dashboard/case-study-intake",         roles: ["admin", "manager"] },
   { icon: Code2,      label: "Widget Generator",   href: "/dashboard/widget-generator",          roles: ["admin", "manager"] },

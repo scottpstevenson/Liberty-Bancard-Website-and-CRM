@@ -1,11 +1,13 @@
 import { useLocation, useSearch } from "wouter";
 import { hubTabs, hubTabState, typedTabUrl } from "@/lib/crm-destination-state";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useAuth } from "@/hooks/use-auth";
 import EmailHealth from "./EmailHealth";
 import InboxHealth from "./InboxHealth";
 
 export default function DeliverabilityHub() {
   const search = useSearch();
+  const { user } = useAuth();
   const [, navigate] = useLocation();
   const selector = hubTabState<string>(search, hubTabs.deliverability, hubTabs.deliverability);
   const tab = selector.value;
@@ -20,7 +22,7 @@ export default function DeliverabilityHub() {
     <Tabs value={tab} onValueChange={goTab} className="space-y-4">
       <TabsList>
         <TabsTrigger value="email-health" data-testid="tab-deliverability-email">Email setup</TabsTrigger>
-        <TabsTrigger value="inbox-health" data-testid="tab-deliverability-inbox">Inboxes</TabsTrigger>
+        {user?.role === "admin" && <TabsTrigger value="inbox-health" data-testid="tab-deliverability-inbox">Inboxes</TabsTrigger>}
       </TabsList>
       <TabsContent value="email-health"><EmailHealth /></TabsContent>
       <TabsContent value="inbox-health"><InboxHealth /></TabsContent>
