@@ -566,7 +566,7 @@ try {
       endTime:new Date(Date.parse(calendarWindow.end)+3600000),ownerId:h.userId("admin")},
   ]).returning();
   await b.navigate("/dashboard/tasks-appointments?tab=calendar");
-  await b.waitFor(/The sales calendar is not connected, so its appointments are not shown here/);
+  await b.waitFor(/Appointments could not be loaded, so some may be missing here/);
   const calendarRequest=b.requests.find(r=>r.url.startsWith("/api/calendar-events?"));
   assert.ok(calendarRequest && calendarRequest.status===200,"Actual authorized Calendar reader was used");
   const requestedWindow=new URL(calendarRequest.url,h.base).searchParams;
@@ -590,12 +590,14 @@ try {
   }).returning();
   await h.db.insert(deals).values({
     title:`${h.prefix} observed processing volume`,contactId:preparationContactId,pipeline:"sales",stage:"Closed Won",
-    owner:`${scoreAgent.firstName} ${scoreAgent.lastName}`,recordClass:"production",totalVolume:"10.10",
+    owner:`${scoreAgent.firstName} ${scoreAgent.lastName}`,recordClass:"production",totalVolume:"10.10",closedAt:new Date(),
   });
   await h.pool.query(`INSERT INTO agent_payouts(agent_user_id,period_month,agent_share,gross_residual,status)
     VALUES($1,$2,'','','pending')`,[h.userId("manager"),new Date().toISOString().slice(0,7)]);
   await b.navigate("/dashboard/reporting?tab=financial&financialTab=revenue&revenueView=payouts");
   await b.waitFor(/Agent payouts/);
+  // The heading is shown while the payouts are still loading.
+  await b.waitFor(/Gross: Not recorded/);
   assert.match(await b.evaluate('document.querySelector("[data-testid^=card-payout-period-]").innerText'),/Gross: Not recorded/);
   b.failRead("/api/payouts",{exact:true});await b.call("Page.reload");
   await b.waitFor(/Payouts could not be loaded/);
@@ -609,9 +611,9 @@ try {
   await b.waitFor(/Campaigns could not be loaded/);
   for(const child of ["campaigns","ab-testing","messages"])
     assert.equal(await b.evaluate(`!!document.querySelector('[data-testid="tab-${child}"]')`),true);
-  await b.click('[data-testid="tab-ab-testing"]');await b.waitFor(/No experiments yet/);
+  await b.click('[data-testid="tab-ab-testing"]');await b.waitFor(/No test yet/);
   b.failRead("/api/admin/cro07/experiments",{exact:true});
-  await b.call("Page.reload");await b.waitFor(/Experiments could not be loaded/);
+  await b.call("Page.reload");await b.waitFor(/We could not read the tests/);
   await b.click('[data-testid="tab-messages"]');
   b.failRead("/api/outbound-messages",{exact:true});
   await b.call("Page.reload");await b.waitFor(/Messages could not be loaded/);

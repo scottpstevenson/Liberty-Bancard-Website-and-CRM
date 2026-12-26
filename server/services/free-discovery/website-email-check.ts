@@ -189,15 +189,19 @@ async function knownContactPages(businessId: number, domain: string): Promise<st
 
 const candidateHash = (email: string) => createHash("sha256").update(`email\0${email}`).digest("hex");
 
-/** Checks one business now if it is due. Safe to call from any lane: memory, exclusions and the claim are applied here. */
+/**
+ * Checks one business now if it is due. Safe to call from any lane: memory, exclusions and the claim are applied here.
+ * The recurring tick spends its limit only on businesses without a usable address. A lane that is already working on one
+ * business passes `evenWithEmail`, because its own site may publish a better inbox than the imported address.
+ */
 export async function checkBusinessWebsiteForEmails(
-  businessId: number, deps: Partial<WebsiteReadDeps> = {},
+  businessId: number, deps: Partial<WebsiteReadDeps> = {}, opts: { evenWithEmail?: boolean } = {},
 ): Promise<WebsiteEmailCheckResult> {
   const skipped = (reason: string): WebsiteEmailCheckResult =>
     ({ businessId, checked: false, reason, siteRead: false, emailsFound: 0, emailsStaged: 0 });
   const site = (await readStates<any>(sql`WITH ${websiteStates(businessId)} SELECT domain, host, state FROM states`))[0];
   if (!site) return skipped("not_canonical");
-  if (site.state !== "due") {
+  if (site.state !== "due" && !(opts.evenWithEmail && site.state === "has_email")) {
     return skipped(site.state === "running" ? "running_elsewhere" : String(site.state).startsWith("finished_") ? "already_checked" : site.state);
   }
   const domain = String(site.domain);

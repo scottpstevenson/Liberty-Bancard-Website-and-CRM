@@ -4546,7 +4546,7 @@ export async function runFreeBusinessEnrichmentForBusiness(businessId: number): 
     // 2-3. The business's own website: structured data and contact pages in one bounded read. Applies its own
     //      exclusions, claim, memory and finite retries, and stages labelled addresses with their source page.
     const { checkBusinessWebsiteForEmails } = await import("./free-discovery/website-email-check");
-    const website = await checkBusinessWebsiteForEmails(businessId);
+    const website = await checkBusinessWebsiteForEmails(businessId, {}, { evenWithEmail: true });
     if (website.siteRead || (!website.checked && website.reason === "already_checked")) completedFetchCount++;
     const jsonldEmailCount = 0; // kept in the evidence contract; the combined count is below
     const contactPageEmailCount = website.emailsFound;

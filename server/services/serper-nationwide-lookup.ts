@@ -14,6 +14,7 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { db } from "../db";
+import { sanitizeAuditPayload } from "./audit-sanitizer";
 import type { SerperGateway } from "./serper-gateway";
 import { recordAttemptTelemetry, reportedCreditsOf, US_STATE_CODES, type LookupOutcomeKind } from "./serper-business-identity";
 import {
@@ -309,10 +310,10 @@ async function saveAccepted(accepted: Accepted, ctx: SaveContext): Promise<SaveR
     await tx.execute(sql`
       INSERT INTO audit_logs(action,entity_type,entity_id,entity_key,actor_type,actor_id,details)
       VALUES('serper_nationwide_listing_accepted','business',${businessId},${String(businessId)},'system',${ctx.actorId},
-        ${JSON.stringify({
+        ${JSON.stringify(sanitizeAuditPayload({
           runId: ctx.runId, strategy: ctx.strategy, ruleVersion: NATIONWIDE_MATCHER_RULE_VERSION, corroboration: accepted.corroboration, confidence,
           evidenceIds: evidence, filledFields: Object.keys(fill), websiteHeldByBusinessId: heldBy, websiteNotUsed: listing.websiteRejected,
-        })}::jsonb)`);
+        }))}::jsonb)`);
     // Without a stored website the business would be selected again, so remember it, under the inputs as they are now:
     // the phone or address filled a moment ago must not look like a change that deserves another purchase.
     await recordSerperLookupOutcome({

@@ -246,6 +246,15 @@ try {
     && o1.expectedWork.maxPages === o1.dueNow * svc.MAX_WEBSITE_PAGES && o1.expectedWork.paidRequests === 0, `Expected work: ${JSON.stringify(o1.expectedWork)}`);
   check(o1.byState.find(s => s.state === "OH")!.due > 0 && o1.byState.reduce((n, s) => n + s.due, 0) === o1.dueNow, "Due sites add up by state");
   check(o1.notEligible.shared_website === 2 && o1.notEligible.website_not_usable >= 3 && o1.notEligible.has_email >= 1 && o1.finished.exhausted === 2 && o1.finished.siteUnavailable === 3, `Reasons: ${JSON.stringify(o1)}`);
+  // A lane already working on one business still reads its site once, because it may publish a better inbox.
+  const wh = web({ [`https://${has.domain}`]: `<a href="mailto:info@${has.domain}">Email</a>` });
+  const rh = await svc.checkBusinessWebsiteForEmails(has.businessId, wh.deps, { evenWithEmail: true });
+  check(rh.checked && rh.emailsStaged === 1 && (await staged(has.businessId))[0]?.email === `info@${has.domain}`, `A single-business read keeps the site's inbox: ${JSON.stringify(rh)}`);
+  const readsBefore = wh.urls.length;
+  const rh2 = await svc.checkBusinessWebsiteForEmails(has.businessId, wh.deps, { evenWithEmail: true });
+  check(!rh2.checked && rh2.reason === "already_checked" && wh.urls.length === readsBefore, "It is still read only once");
+  const barred = await svc.checkBusinessWebsiteForEmails(customer.businessId, wh.deps, { evenWithEmail: true });
+  check(!barred.checked && barred.reason === "customer_or_closed" && wh.urls.length === readsBefore, "Every other exclusion still applies");
   check(o1.businessesWithWebsite === o1.dueNow + o1.retryWaiting + o1.running + Object.values(o1.finished).reduce((x, y) => x + y, 0) + Object.values(o1.notEligible).reduce((x, y) => x + y, 0), "Every business with a website is counted once");
   check(o1.emailsByKind.business_inbox >= 1 && o1.emailsByKind.named_person >= 1, "Found addresses are counted by label");
   const wt = web({});
