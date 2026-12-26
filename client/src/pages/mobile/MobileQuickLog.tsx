@@ -176,13 +176,14 @@ export default function MobileQuickLog({
     <MobileSheet open={open} onClose={onClose} title="Quick log" dirty={dirty} busy={busy} error={error} testId="mobile-dialog-quick-log" {...save}>
       <div className="flex gap-1 rounded-lg bg-muted p-1" role="tablist" aria-label="What to log">
         {TABS.map(({ id, label, icon: Icon }) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} data-testid={`tab-${id}`} onClick={() => { setTab(id); setError(""); }}
+          <button key={id} type="button" role="tab" id={`quick-log-tab-${id}`} aria-controls="quick-log-panel" aria-selected={tab === id} data-testid={`tab-${id}`} onClick={() => { setTab(id); setError(""); }}
             className={`flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-md text-sm font-medium ${tab === id ? "bg-background text-foreground shadow-sm" : "text-muted-foreground"}`}>
             <Icon className="h-4 w-4" aria-hidden="true" />{label}
           </button>
         ))}
       </div>
 
+      <div id="quick-log-panel" role="tabpanel" aria-labelledby={`quick-log-tab-${tab}`} className="space-y-4">
       <MobileContactPicker label={tab === "call" || tab === "sms" ? "Contact" : "Contact (optional)"} value={contact} onChange={choose}
         testId={tab === "task" ? "select-task-contact" : tab === "photo" ? "select-photo-contact" : "select-contact"} />
 
@@ -248,6 +249,7 @@ export default function MobileQuickLog({
           <p className="text-xs text-muted-foreground">The photo is saved as soon as you choose it. Find it later in Documents.</p>
         </>
       )}
+      </div>
     </MobileSheet>
   );
 }
