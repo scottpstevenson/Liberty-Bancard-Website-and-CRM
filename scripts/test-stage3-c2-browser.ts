@@ -635,14 +635,13 @@ try{
           failedRequests:browser.requests.filter(r=>r.status && r.status>=500).slice(-5)});
       }
     }
-    for(const drawer of ["activity","history"]){
-      await browser.navigate(`/dashboard/contacts/${contactId}?area=conversations&section=notes&drawer=${drawer}#context`);
-      await browser.waitFor(new RegExp(drawer,"i"));await wait();
-      assert.ok(await browser.evaluate("!!document.querySelector('[role=dialog]')"));
-      await browser.call("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
-      await wait();assert.equal(await browser.evaluate("document.querySelector('[role=dialog]')"),null);
-      assert.equal(await browser.evaluate("new URLSearchParams(location.search).get('section')"),"notes");
-      receipts.push({role,drawer,outcome:"direct/open/Escape retains section"});
+    // Activity and History are views in the page. Links from when they were side panels open the same view, with no panel.
+    for(const view of ["activity","history"]){
+      await browser.navigate(`/dashboard/contacts/${contactId}?area=conversations&section=notes&drawer=${view}#context`);
+      await waitForDom(`!!document.querySelector('[data-testid="tab-content-${view}"]')`);await wait();
+      assert.equal(await browser.evaluate("document.querySelector('[role=dialog]')"),null);
+      assert.equal(await browser.evaluate("!!document.querySelector('[data-testid=\"tab-content-notes\"]')"),false);
+      receipts.push({role,view,outcome:"former side-panel link opens the view in the page"});
     }
     await browser.navigate("/dashboard/comms-hub?channel=email");await browser.waitFor(/Inbox/);
     await browser.waitFor(/on page/);await wait();
