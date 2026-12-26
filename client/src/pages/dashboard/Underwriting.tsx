@@ -13,7 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { FilterButtons } from "@/components/crm/FilterButtons";
 
 const PAGE_SIZE = 50;
 const VIEWS = [
@@ -64,9 +64,8 @@ export default function UnderwritingPage() {
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        <Tabs value={view} onValueChange={(next) => setView(next as typeof view)}>
-          <TabsList data-testid="tabs-underwriting">{VIEWS.map((v) => <TabsTrigger key={v.value} value={v.value} data-testid={`tab-underwriting-${v.value}`}>{v.label}{v.value === view && list.data ? ` (${total})` : ""}</TabsTrigger>)}</TabsList>
-        </Tabs>
+        <FilterButtons label="Show merchants" value={view} onChange={(next) => setView(next as typeof view)} testId="tabs-underwriting"
+          options={VIEWS.map((v) => ({ value: v.value, label: v.label, count: v.value === view && list.data ? total : null, testId: `tab-underwriting-${v.value}` }))} />
         <Input value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Search by business name or email" aria-label="Search merchants by business name or email" className="min-h-11 w-full sm:max-w-xs" data-testid="input-search-underwriting" />
       </div>
       {list.isError ? <CrmDataState state="unavailable" message="The merchants could not be loaded, so some may be waiting." onRetry={() => void list.refetch()} />
