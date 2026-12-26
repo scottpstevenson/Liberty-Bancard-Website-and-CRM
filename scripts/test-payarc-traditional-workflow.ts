@@ -86,7 +86,7 @@ async function seedApplication(name: string) {
   )[0];
   const application = (
     await q(
-      "INSERT INTO merchant_applications(deal_id,status,preferred_program,legal_business_name,dba,business_start_date,business_address,business_city,business_state,business_zip,business_phone,owner_first_name,owner_last_name,owner_email,owner_phone,owner_address,owner_city,owner_state,owner_zip,ownership_percent) VALUES($1,'submitted',$2,'Fixture Legal','Fixture DBA','2020-01-01','1 Fixture St','Miami','FL','33101','3055550100','Fixture','Owner','fixture@example.invalid','3055550100','1 Fixture St','Miami','FL','33101',100) RETURNING id",
+      "INSERT INTO merchant_applications(deal_id,status,preferred_program,legal_business_name,dba,business_start_date,business_address,business_city,business_state,business_zip,business_phone,owner_first_name,owner_last_name,owner_email,owner_phone,owner_address,owner_city,owner_state,owner_zip,ownership_percent) VALUES($1,'approved',$2,'Fixture Legal','Fixture DBA','2020-01-01','1 Fixture St','Miami','FL','33101','3055550100','Fixture','Owner','fixture@example.invalid','3055550100','1 Fixture St','Miami','FL','33101',100) RETURNING id",
       [deal.id, CERT_PROGRAM],
     )
   )[0];

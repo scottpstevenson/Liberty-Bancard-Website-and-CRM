@@ -4782,32 +4782,28 @@ export async function runStatementBlueprintJob(dealId: number): Promise<void> {
           },
         });
 
-        if (result.decision === "approve") {
-          const { advanceDealStage } = await import("./deal-stage-service");
-          await advanceDealStage(dealId, "Proposal Sent", "underwriting_auto_approve");
-          console.log(`[Underwriting] Deal #${dealId} auto-approved — advanced to Proposal Sent`);
-        } else {
-          // Hold or review: explicitly lock deal into Review In Progress
-          const { advanceDealStage } = await import("./deal-stage-service");
-          await advanceDealStage(dealId, "Review In Progress", "underwriting_flag");
-          const title = result.decision === "hold"
-            ? `Underwriting HOLD — Deal #${dealId} requires immediate review`
-            : `Underwriting Review Required — Deal #${dealId}`;
-          await storage.createNotification({
-            channel: "internal",
-            title,
-            message: result.reasons[0] ?? "Deal flagged for manual review",
-            type: "alert",
-            metadata: {
-              dealId,
-              decision: result.decision,
-              score: result.score,
-              link: `/dashboard/underwriting`,
-              eventType: "underwriting_flagged",
-            },
-          });
-          console.log(`[Underwriting] Deal #${dealId} decision=${result.decision} score=${result.score}`);
-        }
+        // Checked either way: the deal waits in Review In Progress. Passing means ready for a proposal, and only
+        // sending that proposal moves the deal to Proposal Sent.
+        const passed = result.decision === "approve";
+        const { advanceDealStage } = await import("./deal-stage-service");
+        // A deal that is already further along keeps its stage; the check result must still reach the team.
+        if (!passed || deal.stage !== "Proposal Sent") await advanceDealStage(dealId, "Review In Progress", passed ? "statement_check_passed" : "underwriting_flag")
+          .catch((err: Error) => console.log(`[StatementCheck] Deal #${dealId} kept its stage: ${err.message}`));
+        await storage.createNotification({
+          channel: "internal",
+          title: passed ? `Ready for a proposal: deal #${dealId}`
+            : result.decision === "hold" ? `Statement check on hold: deal #${dealId}` : `Statement check needs a person: deal #${dealId}`,
+          message: passed ? "The statement passed every rule. Write and send the proposal." : result.reasons[0] ?? "A rule needs a person to look at this deal",
+          type: passed ? "info" : "alert",
+          metadata: {
+            dealId,
+            decision: result.decision,
+            score: result.score,
+            link: passed ? "/dashboard/statement-review?statementView=proposals" : "/dashboard/statement-review?statementView=checks",
+            eventType: passed ? "statement_check_passed" : "underwriting_flagged",
+          },
+        });
+        console.log(`[StatementCheck] Deal #${dealId} decision=${result.decision} score=${result.score}`);
       }
     } catch (uwErr: any) {
       console.error(`[Underwriting] Engine failed for deal #${dealId} (non-fatal):`, uwErr.message);
