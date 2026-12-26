@@ -656,13 +656,16 @@ export function buildPipelineStageHref(stage: string) {
   return destinationUrl("/dashboard/pipeline", params, "");
 }
 /** Website request (Intake) cohorts. `intake` is a registered selector on the Intake list; the server filters with the same
- *  predicate that counts the group on Today and Overview. `intakeDays` only applies to the windowed "received" group. */
-export const intakeCohorts = ["received", "needs_review", "statement_attention"] as const;
+ *  predicate that counts the group on Today and Overview. `intakeDays` only applies to the windowed groups ("received" and "new_leads"). */
+export const intakeCohorts = ["received", "needs_review", "statement_attention", "new_leads"] as const;
+/** The groups that count one window of days rather than everything open now. */
+const windowedIntakeCohorts: readonly string[] = ["received", "new_leads"];
 export type IntakeCohort = typeof intakeCohorts[number];
 export const intakeCohortLabels: Record<IntakeCohort, string> = {
   received: "Website submissions received",
   needs_review: "Needs assignment or review",
   statement_attention: "Statement processing needs attention",
+  new_leads: "New leads",
 };
 export function intakeCohortState(search: string) {
   const params = new URLSearchParams(search);
@@ -670,11 +673,11 @@ export function intakeCohortState(search: string) {
   const daysRaw = params.getAll("intakeDays");
   const days = daysRaw.length === 1 && /^[1-9]\d?$/.test(daysRaw[0]) && Number(daysRaw[0]) <= 90 ? Number(daysRaw[0]) : null;
   const issues = [...cohort.issues, ...(daysRaw.length && days === null ? [{ key: "intakeDays", kind: "invalid" as const, reason: "This link asked for a number of days that does not exist, so 7 days are shown." }] : [])];
-  return { cohort: cohort.value || null, days: cohort.value === "received" ? days ?? 7 : null, issues };
+  return { cohort: cohort.value || null, days: windowedIntakeCohorts.includes(cohort.value) ? days ?? 7 : null, issues };
 }
 export function buildIntakeCohortHref(cohort: IntakeCohort, windowDays?: number | null) {
   const params = new URLSearchParams({ tab: "pipeline", intake: cohort });
-  if (cohort === "received") params.set("intakeDays", String(Number.isInteger(windowDays) && (windowDays as number) >= 1 && (windowDays as number) <= 90 ? windowDays : 7));
+  if (windowedIntakeCohorts.includes(cohort)) params.set("intakeDays", String(Number.isInteger(windowDays) && (windowDays as number) >= 1 && (windowDays as number) <= 90 ? windowDays : 7));
   return destinationUrl("/dashboard/lead-ops", params, "");
 }
 /** Appointment window opened from Today (`cal_window_from` ISO instant + `cal_window_days`). The calendar lists exactly the

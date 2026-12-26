@@ -12,7 +12,8 @@ import {
   type LaunchCountyVerticalCell, type LaunchGateKey, type LaunchInventoryPopulation, type LaunchInventoryProgress,
   type LaunchReasonCount, type LaunchReleaseBlocker, type SfpLaunchInventory,
 } from "@shared/sfp-launch-inventory";
-import { boundVerticalsCte, resolveBusinessCounty } from "./canonical-enrichment-backlog";
+import { boundVerticalsCte, resolveBusinessOutreachLocation } from "./canonical-enrichment-backlog";
+import { usStateName } from "./outreach-location";
 import { getActiveSfpOutreachPolicy } from "./cro03/sfp-outreach-policy";
 import { evaluateContactDecisions } from "./contactability";
 import { loadContactPolicySnapshot, withContactPolicySnapshot } from "./contact-policy-read-snapshot";
@@ -24,6 +25,8 @@ import { readSenderCapacity } from "./sfp-sender-capacity";
 const rows = (result: any): any[] => result?.rows ?? result ?? [];
 export const LAUNCH_INVENTORY_CACHE_SECONDS = 600;
 const COUNTY_NAMES: Record<string, string> = { "12011": "Broward", "12086": "Miami-Dade", "12099": "Palm Beach" };
+/** A South Florida county name, otherwise the state. */
+const placeName = (place: string) => COUNTY_NAMES[place] ?? usStateName(place);
 const POLICY_CONCURRENCY = 4;
 
 const CODE_LABELS: Record<string, string> = {
@@ -36,8 +39,7 @@ const CODE_LABELS: Record<string, string> = {
   website_source_unreviewed: "The website is a directory or government site, so it does not prove who owns the business",
   vertical_not_accepted: "The business has no target industry",
   no_live_sequence: "No email sequence is live for this industry",
-  outside_territory: "The business is outside the three program counties",
-  location_unresolved: "The county of the business is not known",
+  location_unresolved: "No US state is known for the business",
   no_fresh_validation: "The email address has no recent passed check",
   validation_not_valid: "The email address failed its latest check",
   membership_missing: "The person is not in the email sequence",
@@ -214,7 +216,7 @@ export function buildRecordedLaunchQuery(
     )
     SELECT i.id::text AS id, i.preparation_state AS state, i.contact_id, i.business_id, i.sequence_id, i.enrollment_id,
       i.normalized_email_hash AS email_hash, i.program_id::text AS program_id, i.preparation_snapshot AS snapshot,
-      c.email_mutation_generation AS email_generation, p.county_fips AS program_counties,
+      c.email_mutation_generation AS email_generation,
       COALESCE((${sql.raw(preparedFactsCurrentSql(setReads ? SET_READ_FACTS_OPTIONS : undefined))}), FALSE) AS facts_ok,
       (SELECT pkg.content_hash FROM sfp_campaign_package_versions pkg
         WHERE pkg.sequence_id=i.sequence_id AND pkg.lifecycle_state='current' ORDER BY pkg.id LIMIT 1) AS current_content_hash,
@@ -238,7 +240,7 @@ export function buildRecordedLaunchQuery(
       ${sql.raw(VERT)} AS vertical,
       (${sql.raw(VERT)} IN (SELECT vertical FROM bound_verticals)
         AND EXISTS(SELECT 1 FROM follow_up_sequences s WHERE s.id=i.sequence_id AND s.retired_at IS NULL)) AS sequence_ok,
-      b.state AS gstate, b.postal_code AS gzip, b.city AS gcity, b.website_domain AS gwebsite,
+      b.state AS gstate, b.postal_code AS gzip, b.city AS gcity, b.country AS gcountry, b.website_domain AS gwebsite,
       ${sql.raw(websiteOwnershipSourceTypesSql("sl", "b"))} AS gsource_types,
       ${glocs}
       obs.outcome AS obs_outcome, obs.operation_id::text AS obs_operation_id,
@@ -294,9 +296,9 @@ async function evaluateLaunchRows(
 
   const results: Row[] = recorded.map(r => {
     const state = r.state as Row["state"];
-    const geo = resolveBusinessCounty({ gstate: r.gstate, gzip: r.gzip, gcity: r.gcity, glocs: r.glocs });
-    const county = geo.countyFips;
-    const counties: string[] = (r.program_counties ?? []).map(String);
+    const geo = resolveBusinessOutreachLocation({ gstate: r.gstate, gzip: r.gzip, gcity: r.gcity, glocs: r.glocs }, r.gcountry);
+    // The county inside South Florida, so approvals made before nationwide outreach still match; the state elsewhere.
+    const county = geo.eligible && geo.countyFips ? geo.countyFips : geo.stateCode;
     const snapshot = (r.snapshot && typeof r.snapshot === "object" ? r.snapshot : {}) as Record<string, any>;
     let failure: Row["failure"] = null;
     const fail = (gate: LaunchGateKey, code: string) => { failure ??= { gate, code }; };
@@ -308,8 +310,7 @@ async function evaluateLaunchRows(
     else if (websiteSourceNeedsOwnershipReview(r.gwebsite, (r.gsource_types ?? []) as string[])) fail("business_current", "website_source_unreviewed");
     if (!r.vertical_ok) fail("accepted_vertical", "vertical_not_accepted");
     else if (!r.sequence_ok) fail("sequence_bound", "no_live_sequence");
-    if (geo.outcome !== "resolved") fail("in_territory", "location_unresolved");
-    else if (!counties.includes(String(county))) fail("in_territory", "outside_territory");
+    if (!geo.stateCode) fail("in_territory", "location_unresolved");
     // The recorded preparation must still describe today's facts, including the package pin. A stale pin is
     // refreshed by the ordinary preparation worker; until then the recipient is not releasable.
     const packageChanged = !!snapshot.contentHash && !!r.current_content_hash && snapshot.contentHash !== r.current_content_hash;
@@ -427,7 +428,7 @@ export async function readHeldRecipientForReview(intentId: string, enrollmentId:
 
 function qualifiedRecipient(row: Row): QualifiedReadyHeldRecipient {
   return { intentId: row.id, enrollmentId: row.enrollmentId!, contactId: row.contactId,
-    businessId: row.businessId, sequenceId: row.sequenceId!, county: row.county ? (COUNTY_NAMES[row.county] ?? row.county) : null,
+    businessId: row.businessId, sequenceId: row.sequenceId!, county: row.county ? placeName(row.county) : null,
     vertical: row.vertical, kind: row.kind, currentStep: row.currentStep, emailHash: row.emailHash,
     binding: row.binding, bindingHash: row.bindingHash, evidence: row.evidence };
 }
@@ -474,11 +475,11 @@ export async function computeSfpLaunchInventory(ctx?: LaunchReadContext): Promis
     };
   };
 
-  // County by vertical for qualified businesses (one primary recipient per business).
+  // County (South Florida) or state by vertical for qualified businesses (one primary recipient per business).
   const cells = new Map<string, { county: string; vertical: string; businesses: Set<number>; recipients: number }>();
   for (const r of results.filter(x => x.state === "ready_held" && !x.failure)) {
     const key = `${r.county}|${r.vertical}`;
-    const cell = cells.get(key) ?? { county: COUNTY_NAMES[String(r.county)] ?? String(r.county), vertical: String(r.vertical),
+    const cell = cells.get(key) ?? { county: placeName(String(r.county)), vertical: String(r.vertical),
       businesses: new Set<number>(), recipients: 0 };
     cell.businesses.add(r.businessId); cell.recipients++; cells.set(key, cell);
   }

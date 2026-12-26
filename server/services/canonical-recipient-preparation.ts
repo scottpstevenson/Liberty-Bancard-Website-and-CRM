@@ -6,7 +6,7 @@ import { db } from "../db";
 import { evaluateContactDecisions } from "./contactability";
 import { effectiveBusinessVerticalSql } from "@shared/effective-vertical";
 import { contactTargetVerticalSql } from "@shared/contact-vertical-taxonomy";
-import { resolveGeographyFromCandidates } from "./cro03/sfp-geography-resolver";
+import { resolveOutreachLocation } from "./outreach-location";
 import { relationshipReasonsSql, type RelationshipReasonsOptions } from "@shared/relationship-evidence-sql";
 import { assertSystemLinkDatabaseGuard } from "./commercial-link-authority";
 import { findFreshProviderObservation, lockCurrentSfpOutreachPolicy,isCanonicallySuppressed } from "./cro03/sfp-outreach-policy";
@@ -167,7 +167,7 @@ async function prepareCanonicalRecipientPass(input: CanonicalPreparationInput) {
     }
     if (!contact.business_id) return held("INDEPENDENT_BUSINESS_AFFILIATION_REQUIRED");
     const business = rows(await tx.execute(sql`
-      SELECT b.id,b.city,b.state,b.postal_code,${sql.raw(effectiveBusinessVerticalSql("b"))} AS vertical,
+      SELECT b.id,b.city,b.state,b.postal_code,b.country,${sql.raw(effectiveBusinessVerticalSql("b"))} AS vertical,
         md5(to_jsonb(b)::text||COALESCE((SELECT jsonb_agg(to_jsonb(bl) ORDER BY bl.id)::text
           FROM business_locations bl WHERE bl.business_id=b.id),'[]')) AS source_fingerprint
         FROM businesses b WHERE b.id=${Number(contact.business_id)} AND b.record_class='canonical'
@@ -195,15 +195,15 @@ async function prepareCanonicalRecipientPass(input: CanonicalPreparationInput) {
       SELECT id,is_primary,city,state,postal_code,county_fips FROM business_locations
        WHERE business_id=${Number(business.id)} ORDER BY id FOR SHARE
     `));
-    const geography = resolveGeographyFromCandidates([
+    const geography = resolveOutreachLocation([
       ...locations.map(location => ({
         locationId: Number(location.id),isPrimary: location.is_primary === true,
         city: location.city,state: location.state,postalCode: location.postal_code,countyFips: location.county_fips,
       })),
       { locationId: null,isPrimary: false,city: business.city,state: business.state,
         postalCode: business.postal_code,countyFips: null },
-    ]);
-    if (!geography.eligible || !geography.countyFips) return held("CURRENT_GEOGRAPHY_UNRESOLVED_OR_EXCLUDED");
+    ], business.country);
+    if (!geography.stateCode) return held("CURRENT_GEOGRAPHY_UNRESOLVED_OR_EXCLUDED");
     const packages = rows(await tx.execute(sql`
       SELECT p.id AS program_id,p.policy_version,package.id AS package_id,
         package.content_hash,package.campaign_id,sequence.trigger_config
@@ -212,8 +212,7 @@ async function prepareCanonicalRecipientPass(input: CanonicalPreparationInput) {
         LEFT JOIN sfp_campaign_package_versions package ON package.sequence_id=sequence.id
           AND (package.lifecycle_state='current' OR crm_future_package_admitted(package.id,${input.contactId},${Number(contact.email_mutation_generation)},${createHash('sha256').update(String(contact.email??'').trim().toLowerCase()).digest('hex')}))
           AND ${sql.raw(contactTargetVerticalSql("package.vertical"))}=${business.vertical}
-       WHERE p.is_active=TRUE AND ${geography.countyFips}::text=ANY(p.county_fips)
-         AND p.taxonomy_version=2
+       WHERE p.is_active=TRUE AND p.taxonomy_version=2
          AND ${business.vertical}::text=ANY(p.vertical_ids)
          AND (${input.programId ?? null}::uuid IS NULL OR p.id=${input.programId ?? null}::uuid)
          AND (package.id IS NOT NULL OR (
@@ -447,7 +446,7 @@ async function prepareCanonicalRecipientPass(input: CanonicalPreparationInput) {
       // Project that original receipt locally for this genuinely selected,
       // generation-pinned recipient, rather than leaving compatibility hygiene
       // permanently unvalidated. Never mint/extend provider evidence or spend.
-      if (await currentCanonicalValidationSelection(input.contactId,emailHash,tx)) {
+      if (await currentCanonicalValidationSelection(input.contactId,emailHash,tx,{anyState:true})) {
         await tx.execute(sql`UPDATE contacts SET email_status='valid',
           email_token_hash=${emailHash},email_validation_updated_at=${receipt.observedAt}::timestamptz
           WHERE id=${input.contactId} AND email_mutation_generation=${Number(contact.email_mutation_generation)}
@@ -504,7 +503,8 @@ export function preparedFactsCurrentSql(options: PreparedFactsReadOptions = {}):
        AND i.preparation_snapshot->>'emailMutationGeneration'=c.email_mutation_generation::text
        AND i.preparation_snapshot->>'canonicalVertical'=${effectiveBusinessVerticalSql("b")}
        AND i.preparation_snapshot->>'canonicalVertical'=ANY(p.vertical_ids)
-       AND i.preparation_snapshot->'geography'->>'countyFips'=ANY(p.county_fips)
+       AND (i.preparation_snapshot->'geography'->>'stateCode' IS NOT NULL
+         OR i.preparation_snapshot->'geography'->>'countyFips'=ANY(p.county_fips))
        AND i.preparation_snapshot->>'businessSourceFingerprint'=
          md5(to_jsonb(b)::text||COALESCE(${locationsFingerprint},'[]'))
        AND EXISTS (SELECT 1 FROM contact_business_link_decisions l
@@ -525,10 +525,14 @@ export function preparedFactsCurrentSql(options: PreparedFactsReadOptions = {}):
          AND seq.trigger_config->'canonicalVerticals' ? (i.preparation_snapshot->>'canonicalVertical'))`;
 }
 
-/** Only current, actually prepared recipients can enter paid hygiene work. */
+/**
+ * Only current, actually prepared recipients can enter paid hygiene work, and only in the program's own counties:
+ * sequences take any US state, but addresses elsewhere are bought solely by the separate nationwide checker, which has
+ * its own switch and limits. `anyState` is for callers that buy nothing.
+ */
 export async function currentCanonicalValidationSelection(
   contactId: number, emailTokenHash: string, tx: any = db,
-  options: { allowReleasedMembership?: boolean } = {},
+  options: { allowReleasedMembership?: boolean; anyState?: boolean } = {},
 ) {
   await assertCanonicalPreparationDatabaseGuard(tx);
   if (tx!==db) {
@@ -557,6 +561,7 @@ export async function currentCanonicalValidationSelection(
        AND c.archived_at IS NULL AND b.record_class='canonical'
        AND i.preparation_state IN ('pending_validation','ready_held')
        AND ${sql.raw(preparedFactsCurrentSql())}
+       ${options.anyState ? sql`` : sql`AND i.preparation_snapshot->'geography'->>'countyFips'=ANY(p.county_fips)`}
       ORDER BY i.created_at,i.id LIMIT 1 ${tx!==db ? sql`FOR SHARE OF i,p,seq,se` : sql``}
   `))[0];
   if (!selected) return null;

@@ -682,11 +682,11 @@ function LaunchInventorySection() {
           </p>
         </div>
         <div className="rounded-xl border border-border/70 bg-card p-4">
-          <p className="text-sm font-medium">Ready businesses by county and industry</p>
+          <p className="text-sm font-medium">Ready businesses by place and industry</p>
           {data.byCountyAndVertical.length === 0
             ? <p className="mt-3 text-sm text-muted-foreground">Nobody passes every check yet.</p>
             : <table className="mt-3 w-full text-sm">
-                <thead><tr className="text-left text-xs text-muted-foreground"><th className="pb-1 font-medium">County</th><th className="pb-1 font-medium">Industry</th><th className="pb-1 text-right font-medium">Businesses</th></tr></thead>
+                <thead><tr className="text-left text-xs text-muted-foreground"><th className="pb-1 font-medium">County or state</th><th className="pb-1 font-medium">Industry</th><th className="pb-1 text-right font-medium">Businesses</th></tr></thead>
                 <tbody>{data.byCountyAndVertical.map(c => (
                   <tr key={`${c.county}-${c.vertical}`}><td>{c.county}</td><td>{humanize(c.vertical)}</td><td className="text-right font-mono">{n(c.businesses)}</td></tr>
                 ))}</tbody>

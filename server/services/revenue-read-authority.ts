@@ -297,7 +297,7 @@ export function dealReadPredicate(user: RevenueUser, filters: Pick<RevenueFilter
   if(filters.followUpFrom) { values.push(filters.followUpFrom); where.push(`${alias}.next_follow_up >= $${values.length}::timestamptz`); }
   if(filters.followUpTo) { values.push(filters.followUpTo); where.push(`${alias}.next_follow_up < $${values.length}::timestamptz`); }
   if(filters.unassigned)where.push(`nullif(trim(${alias}.owner),'') IS NULL`);
-  // Same population as the Today "New leads in the last 7 days" figure (/api/kpi/summary newLeads7d).
+  // Same population as the "new in 7 days" deals figure on Overview (/api/kpi/summary newLeads7d).
   if(filters.wonLast30Days)where.push(`${alias}.stage='Closed Won' AND ${alias}.closed_at >= NOW() - INTERVAL '30 days'`);
   if(filters.createdLast7Days)where.push(`${alias}.created_at >= NOW() - INTERVAL '7 days'`);
   if(filters.pastGoLive)where.push(`${alias}.expected_go_live_date < CURRENT_TIMESTAMP AND LOWER(COALESCE(${alias}.boarding_status,'')) NOT IN ('live','approved')`);

@@ -123,6 +123,7 @@ function eligibilitySql(onlyBusinessId?: number) {
         FROM facts b LEFT JOIN linked l ON l.business_id=b.id
     )
     SELECT b.id, b.canonical_name, b.street_address, b.city, b.state, b.postal_code, b.main_phone, b.state_code,
+           (b.google_place_id IS NOT NULL) AS from_google,
            (b.has_phone OR (b.has_street AND b.has_location)) AS address_or_phone,
            (b.has_phone AND b.has_location) AS two_requests_possible,
            CASE
@@ -144,12 +145,15 @@ function eligibilitySql(onlyBusinessId?: number) {
 
 export interface NationwideTarget extends NationwideLookupInput { businessId: number }
 
-/** Street address or phone first, then ZIP or city and state; within each, businesses never tried before go first. */
+/**
+ * Street address or phone first, then ZIP or city and state; within each, businesses never tried before go first.
+ * Businesses that came from Google go last of all: their Google listing is where the missing website was missing.
+ */
 export async function selectNationwideLookupTargets(limit: number): Promise<NationwideTarget[]> {
   return rows(await db.execute(sql`
     SELECT e.* FROM (${eligibilitySql()}) e
      WHERE e.exclusion IS NULL
-     ORDER BY e.address_or_phone DESC,
+     ORDER BY e.from_google, e.address_or_phone DESC,
               EXISTS(SELECT 1 FROM sfp_serper_lookup_memory m WHERE m.business_id=e.id AND m.outcome_class IS NOT NULL),
               e.id
      LIMIT ${Math.max(1, Math.floor(limit))}

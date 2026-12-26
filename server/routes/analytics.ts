@@ -21,6 +21,14 @@ import { eq, and, gte, lte, desc, sql, count, inArray, isNull } from "drizzle-or
 import { publicLeadRateLimit } from "../middleware/public-rate-limit";
 import { serverError } from "../utils/server-error";
 import { readPipelineAnalytics, readLifecycleDistribution, contactReadPredicate, dealReadPredicate } from "../services/revenue-read-authority";
+import { syntheticQaIdentitySql } from "@shared/synthetic-qa-identity";
+import { countInboundIntakeCohort } from "../services/inbound-request-summary";
+
+/** Staff tests stay out of every count here, by the rule the People and Deals lists use, so a card and its list agree. */
+const NOT_STAFF_TEST_CONTACT = `NOT ${syntheticQaIdentitySql("contacts")}`;
+const NOT_STAFF_TEST_DEAL = `NOT EXISTS (SELECT 1 FROM contacts deal_person WHERE deal_person.id=deals.contact_id
+  AND (deal_person.record_class<>'production' OR deal_person.archived_at IS NOT NULL OR ${syntheticQaIdentitySql("deal_person")}))`;
+
 // CRO-02 population observation runs as a scheduled BullMQ job (CRO02_OBSERVATION queue,
 // every 2h in prod) and is NOT triggered from HTTP requests. Doing it per-request was
 // the primary cause of db:pool_pressure: up to 2 000 per-subject graph-resolution queries
@@ -131,7 +139,7 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
       const repPredicate = dealReadPredicate(actor, {}, repValues);
 
       // Query 1 — all deal aggregates in one scan (was 7 separate queries)
-      const [dealsAggRow, contactsAggRow, ticketsAggRow, tasksAggRow, topRepsRow] =
+      const [dealsAggRow, contactsAggRow, ticketsAggRow, tasksAggRow, topRepsRow, newInquiries7d] =
         await Promise.all([
           pool.query<{
             stage: string; pipeline: string; cnt: string;
@@ -218,6 +226,10 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
             ORDER BY COUNT(*) DESC
             LIMIT 5
           `, repValues),
+
+          // New leads: the sales requests people sent us this week, counted by the group the Intake list opens.
+          // Only staff who can open that list get the number.
+          ["admin", "manager"].includes(actor?.role) ? countInboundIntakeCohort("new_leads", 7) : Promise.resolve(null),
         ]);
 
       // ── Deals ──────────────────────────────────────────────────────────────
@@ -274,6 +286,7 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
           stagesBreakdown: stagesCount,
           newLeads7d,
         },
+        leads: { new7d: newInquiries7d },
         onboarding: {
           active: onboardingActive,
           live: onboardingLive,
@@ -463,7 +476,7 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
             COALESCE(NULLIF(utm_source,''), NULLIF(lead_source,''), 'direct') AS source,
             COUNT(*)::text AS leads
           FROM contacts
-          WHERE archived_at IS NULL AND record_class = 'production'
+          WHERE archived_at IS NULL AND record_class = 'production' AND ${NOT_STAFF_TEST_CONTACT}
             AND created_at >= $1
           GROUP BY source
         `, [thirtyDaysAgo]),
@@ -476,7 +489,7 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
             COUNT(*)::text AS deals,
             COUNT(*) FILTER (WHERE stage = 'Closed Won')::text AS won
           FROM deals
-          WHERE archived_at IS NULL AND record_class = 'production'
+          WHERE archived_at IS NULL AND record_class = 'production' AND ${NOT_STAFF_TEST_DEAL}
             AND pipeline = 'sales' AND created_at >= $1
           GROUP BY source
         `, [thirtyDaysAgo]),
@@ -567,7 +580,7 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
             lead_source,
             COUNT(*)::text AS count
           FROM contacts
-          WHERE archived_at IS NULL AND record_class = 'production'
+          WHERE archived_at IS NULL AND record_class = 'production' AND ${NOT_STAFF_TEST_CONTACT}
             AND created_at >= $1
           GROUP BY week_start, utm_source, lead_source
           ORDER BY week_start
@@ -577,7 +590,7 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
         pool.query<{ lead_source: string | null; stage: string; count: string }>(`
           SELECT lead_source, stage, COUNT(*)::text AS count
           FROM deals
-          WHERE archived_at IS NULL AND record_class = 'production' AND pipeline = 'sales'
+          WHERE archived_at IS NULL AND record_class = 'production' AND ${NOT_STAFF_TEST_DEAL} AND pipeline = 'sales'
           GROUP BY lead_source, stage
         `),
 
@@ -585,7 +598,7 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
         pool.query<{ utm_source: string | null; lead_source: string | null; count: string }>(`
           SELECT utm_source, lead_source, COUNT(*)::text AS count
           FROM contacts
-          WHERE archived_at IS NULL AND record_class = 'production'
+          WHERE archived_at IS NULL AND record_class = 'production' AND ${NOT_STAFF_TEST_CONTACT}
           GROUP BY utm_source, lead_source
         `),
       ]);
@@ -708,14 +721,14 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
         pool.query<{ day: string; cnt: string }>(`
           SELECT to_char(${businessLocalSql("created_at")},'YYYY-MM-DD') AS day, COUNT(*)::text AS cnt
           FROM contacts
-          WHERE archived_at IS NULL AND record_class = 'production'
+          WHERE archived_at IS NULL AND record_class = 'production' AND ${NOT_STAFF_TEST_CONTACT}
             AND created_at >= $1
           GROUP BY day ORDER BY day
         `, [sevenDaysAgo]),
         pool.query<{ day: string; cnt: string }>(`
           SELECT to_char(${businessLocalSql("created_at")},'YYYY-MM-DD') AS day, COUNT(*)::text AS cnt
           FROM deals
-          WHERE archived_at IS NULL AND record_class = 'production'
+          WHERE archived_at IS NULL AND record_class = 'production' AND ${NOT_STAFF_TEST_DEAL}
             AND pipeline = 'sales' AND created_at >= $1
           GROUP BY day ORDER BY day
         `, [sevenDaysAgo]),
@@ -818,7 +831,7 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
             ELSE 0 END
           ), 0)                                                                                                                           AS total_value
         FROM deals
-        WHERE archived_at IS NULL AND record_class = 'production'
+        WHERE archived_at IS NULL AND record_class = 'production' AND ${NOT_STAFF_TEST_DEAL}
         GROUP BY stage
       `);
 
@@ -1109,11 +1122,11 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
           .where(gte(analyticsEvents.occurredAt, since))
           .groupBy(analyticsEvents.eventName),
         pool.query<{ cnt: string }>(
-          `SELECT COUNT(*)::text AS cnt FROM contacts WHERE archived_at IS NULL AND record_class = 'production' AND created_at >= $1`,
+          `SELECT COUNT(*)::text AS cnt FROM contacts WHERE archived_at IS NULL AND record_class = 'production' AND ${NOT_STAFF_TEST_CONTACT} AND created_at >= $1`,
           [since]
         ),
         pool.query<{ cnt: string }>(
-          `SELECT COUNT(*)::text AS cnt FROM deals WHERE archived_at IS NULL AND record_class = 'production' AND pipeline = 'sales' AND created_at >= $1`,
+          `SELECT COUNT(*)::text AS cnt FROM deals WHERE archived_at IS NULL AND record_class = 'production' AND ${NOT_STAFF_TEST_DEAL} AND pipeline = 'sales' AND created_at >= $1`,
           [since]
         ),
       ]);
@@ -1405,7 +1418,7 @@ export function registerAnalyticsRoutes(app: Express, readOptions?: {
       const fullResult = await pool.query<{ id: string; stage: string; expected_go_live_date: string | null }>(`
         SELECT id, stage, expected_go_live_date
         FROM deals
-        WHERE archived_at IS NULL AND record_class = 'production'
+        WHERE archived_at IS NULL AND record_class = 'production' AND ${NOT_STAFF_TEST_DEAL}
           AND stage NOT IN ('Closed Won', 'Closed Lost')
           AND (expected_go_live_date BETWEEN $1 AND $2)
         ORDER BY expected_go_live_date ASC

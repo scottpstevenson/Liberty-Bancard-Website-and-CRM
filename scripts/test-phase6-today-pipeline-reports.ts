@@ -189,6 +189,8 @@ eq(buildIntakeCohortHref("statement_attention"), "/dashboard/lead-ops?tab=pipeli
 eq(buildIntakeCohortHref("received", 14), "/dashboard/lead-ops?tab=pipeline&intake=received&intakeDays=14", "received carries the window the count used");
 eq(buildIntakeCohortHref("received", 500), "/dashboard/lead-ops?tab=pipeline&intake=received&intakeDays=7", "an out-of-range window falls back to the summary default");
 eq(intakeCohortState("?intake=received&intakeDays=14"), { cohort: "received", days: 14, issues: [] }, "received parses its window");
+eq(buildIntakeCohortHref("new_leads", 7), "/dashboard/lead-ops?tab=pipeline&intake=new_leads&intakeDays=7", "new leads open the requests they counted");
+eq(intakeCohortState("?intake=new_leads&intakeDays=7"), { cohort: "new_leads", days: 7, issues: [] }, "new leads parse their window");
 eq(intakeCohortState("?intake=needs_review").days, null, "an all-time group has no window");
 ok(intakeCohortState("?intake=sideways").cohort === null && intakeCohortState("?intake=sideways").issues.length === 1, "an unknown intake group is reported, never widened");
 ok(intakeCohortState("?intake=received&intake=needs_review").cohort === null, "conflicting intake groups select nothing");

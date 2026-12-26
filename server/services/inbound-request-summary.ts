@@ -47,8 +47,8 @@ const VISIBLE_REQUEST = outsideRequestTrash(sql`r.id`);
 const NON_PRODUCTION = inboundStaffTestEvidence(sql`r.id`, sql`r.contact_id`, sql`r.attribution_refs`);
 const INCLUDED = sql`NOT ${NON_PRODUCTION} AND (c.id IS NULL OR c.archived_at IS NULL)`;
 
-/** Windowed intake populations. The summary counts them and the Intake list filters to them with this one definition. */
-export const INBOUND_INTAKE_COHORTS = ["received", "needs_review", "statement_attention"] as const;
+/** Intake populations. The summary counts them and the Intake list filters to them with this one definition. */
+export const INBOUND_INTAKE_COHORTS = ["received", "needs_review", "statement_attention", "new_leads"] as const;
 export type InboundIntakeCohort = typeof INBOUND_INTAKE_COHORTS[number];
 export const INBOUND_TASK_COHORTS = ["due_today", "overdue"] as const;
 export type InboundTaskCohort = typeof INBOUND_TASK_COHORTS[number];
@@ -66,6 +66,12 @@ export function inboundIntakeCohortIds(cohort: InboundIntakeCohort, windowDays =
         WHERE r.source_category = 'website_form' AND ${VISIBLE_REQUEST} AND ${INCLUDED}
           AND r.lifecycle_state NOT IN ('failed', 'cancelled', 'completed')
           AND (r.lifecycle_state = 'review_required' OR r.assignment_status IN ('review_required', 'unassigned_policy_missing'))`;
+    // New business: every sales request a person sent us, from the website or through a partner. Support, orders and
+    // account mail are not leads, and neither is a contact we imported or found ourselves.
+    case "new_leads":
+      return sql`SELECT DISTINCT r.id FROM inbound_requests r LEFT JOIN contacts c ON c.id = r.contact_id
+        WHERE r.source_category IN ('website_form', 'partner_referral') AND r.source_class = 'sales_request'
+          AND r.created_at >= now() - make_interval(days => ${days}) AND ${VISIBLE_REQUEST} AND ${INCLUDED}`;
     case "statement_attention":
       return sql`SELECT DISTINCT r.id FROM inbound_requests r
         JOIN inbound_request_effects e ON e.request_id = r.id AND e.effect_key = 'statement_review'
@@ -110,6 +116,10 @@ async function count(query: ReturnType<typeof sql>): Promise<number | null> {
     return null;
   }
 }
+
+/** One population's size, or null when it could not be read. */
+export const countInboundIntakeCohort = (cohort: InboundIntakeCohort, windowDays = 7) =>
+  count(sql`SELECT count(*)::int AS n FROM (${inboundIntakeCohortIds(cohort, windowDays)}) cohort`);
 
 export async function getInboundRequestSummary(windowDays = 7): Promise<InboundRequestSummary> {
   const days = clampSummaryWindowDays(windowDays);

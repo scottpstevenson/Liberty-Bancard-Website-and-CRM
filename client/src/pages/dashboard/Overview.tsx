@@ -18,7 +18,7 @@ import { writtenPauseReason } from "@/lib/pause-reason";
 import { TodayWorkQueue } from "@/components/dashboard/TodayWorkQueue";
 import { Link,useSearch } from "wouter";
 import { OPEN_SALES_LEAD_STAGES } from "@shared/schema";
-import { todayDestinations,reportDrilldowns } from "@/lib/crm-destination-state";
+import { buildIntakeCohortHref, todayDestinations,reportDrilldowns } from "@/lib/crm-destination-state";
 import { BUSINESS_TIMEZONE_QUERY, formatBusinessDateTime, isDueBusinessToday } from "@shared/business-time";
 import { CrmPage, CrmPageHeader, ScopedMetricStrip } from "@/components/crm/CrmPresentation";
 import { ProductionScopeNote } from "@/components/crm/RecordClass";
@@ -303,6 +303,7 @@ export default function Overview() {
 
   const { data: kpi, dataUpdatedAt:kpiUpdated, isLoading: kpiLoading, isError } = useQuery<{
     pipeline: { totalActive: number; totalActiveScope?: "all_owners" | "owned"; closedWon30d: number; closedLost30d: number; conversionRate: number; stagesBreakdown: Record<string, number>; newLeads7d: number };
+    leads?: { new7d: number | null };
     onboarding: { active: number; live: number };
     support: { openTickets: number; breachedSla: number; avgResolutionHours: number | null };
     tasks: { pending: number; overdue: number; meta?:{asOf?:string;timezone?:string} };
@@ -444,7 +445,10 @@ export default function Overview() {
     pending:{label:"Pending tasks",value:kpi?.tasks?.pending,href:todayDestinations.pendingTasks},
     overdue:{label:"Overdue tasks",value:kpi?.tasks?.overdue,href:todayDestinations.overdueTasks},
     pipeline:{label:"Open sales deals",value:kpi?.pipeline?.totalActive,href:reportDrilldowns.pipeline},
-    leads:{label:"New leads · 7 days",value:kpi?.pipeline?.newLeads7d,href:todayDestinations.newLeads7d},
+    // Only managers can open the website requests, so a rep keeps the count of their own new deals.
+    leads:user?.role==="admin"||user?.role==="manager"
+      ?{label:"New leads · 7 days",value:kpi?.leads?.new7d,href:buildIntakeCohortHref("new_leads",7)}
+      :{label:"New deals · 7 days",value:kpi?.pipeline?.newLeads7d,href:todayDestinations.newLeads7d},
     tickets:{label:"Open tickets",value:kpi?.support?.openTickets,href:reportDrilldowns.openTickets},
     breached:{label:"Overdue tickets",value:kpi?.support?.breachedSla,href:reportDrilldowns.slaBreaches},
     contacts:{label:"Contacts",value:kpi?.contacts?.total,href:"/dashboard/contacts-leads?tab=people"},
@@ -614,7 +618,7 @@ export default function Overview() {
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
             <Card data-testid="card-kpi-today-leads">
               <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-                <CardTitle className="text-sm font-medium text-muted-foreground">New leads today</CardTitle>
+                <CardTitle className="text-sm font-medium text-muted-foreground">New contacts today</CardTitle>
                 <CalendarDays className="w-4 h-4 text-primary" />
               </CardHeader>
               <CardContent>
@@ -630,7 +634,7 @@ export default function Overview() {
               </CardHeader>
               <CardContent>
                 <FactualStat value={kpi?.pipeline.totalActive} data-testid="text-active-pipeline" />
-                <p className="text-xs text-muted-foreground mt-1" data-testid="text-new-leads">{kpi?.pipeline.newLeads7d==null?"New-lead count unavailable":`${kpi.pipeline.newLeads7d} new this week`}</p>
+                <p className="text-xs text-muted-foreground mt-1" data-testid="text-new-leads">{kpi?.pipeline.newLeads7d==null?"New-deal count unavailable":<Link className="underline" href={todayDestinations.newLeads7d}>{`${kpi.pipeline.newLeads7d} new in 7 days`}</Link>}</p>
               </CardContent>
             </Card>
 

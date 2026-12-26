@@ -103,11 +103,21 @@ function websiteStates(businessId: number | null) {
   )`;
 }
 
+/** States that say the website itself must not be read or cannot be tied to one business. */
+const UNREAD_STATES = ["not_canonical", "no_website", "identity_quarantine", "state_registry_lineage", "do_not_visit", "customer_or_closed",
+  "outside_us", "website_not_usable", "shared_website"] as const;
+
 async function readStates<T>(query: ReturnType<typeof sql>): Promise<T[]> {
   return db.transaction(async tx => {
     await tx.execute(sql.raw(`SET LOCAL statement_timeout='${STATEMENT_TIMEOUT}'`));
     return rows(await tx.execute(query)) as T[];
   });
+}
+
+/** The business's own site when it may be read and belongs to this business alone; null otherwise. Applies the same exclusions. */
+export async function readUsableWebsiteHost(businessId: number): Promise<string | null> {
+  const [site] = await readStates<any>(sql`WITH ${websiteStates(businessId)} SELECT host, state FROM states`);
+  return site && !UNREAD_STATES.includes(site.state) ? String(site.host) : null;
 }
 
 export async function selectWebsitesDueForCheck(opts: { limit: number }): Promise<Array<{ businessId: number; domain: string }>> {

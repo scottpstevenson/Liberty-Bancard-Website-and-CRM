@@ -12,6 +12,15 @@
 export const STAFF_TEST_LABEL_PATTERN =
   "(do[ -]not[ -](board|approve|contact|call|email|send|fund)|qa[ -]?test|internal qa|synthetic (qa|test)|staff[- ]only test|test (merchant|application|submission)|liberty[ -]+([a-z0-9]+[ -]+){0,2}qa([^a-z]|$))";
 
+/** The company's own mailbox domain. Someone writing from it is staff, never a prospect or a customer. */
+export const COMPANY_MAILBOX_DOMAIN = "libertybancard.com";
+
+/**
+ * Plain test wording. Far too broad on its own (a real "Test Kitchen" exists), so it only ever counts on a form that was
+ * sent from the company's own mailbox. A merchant that staff enter with their own email carries none of these words.
+ */
+export const STAFF_MAILBOX_TEST_PATTERN = "(^|[^a-z])(test|tests|testing|qa|demo|fake|liberty)([^a-z]|$)";
+
 /** `tasks.source` value for work items created for a staff-test submission; production queues exclude it. */
 export const STAFF_TEST_TASK_SOURCE = "staff_test";
 

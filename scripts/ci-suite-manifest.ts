@@ -845,6 +845,19 @@ const RAW_SUITE_MANIFEST: SuiteManifestDefinition[] = [
     providerDenial: "made-up records on a disposable migrated database with every provider stubbed; provider network egress is denied and counted, and no send or enrollment path is reachable",
   },
   {
+    name: "Nationwide outreach and free state lookup",
+    script: "scripts/certification/test-nationwide-outreach.ts",
+    isolateInfrastructure: true,
+    capability: "deterministic-integration",
+    providerDenial: "made-up records on a disposable migrated database with every provider and web page stubbed; provider network egress is denied and counted, and no send path is reachable",
+  },
+  {
+    name: "Outreach location rules",
+    script: "scripts/test-outreach-location.ts",
+    capability: "deterministic-static",
+    providerDenial: "pure functions over made-up records; no database, provider or network call",
+  },
+  {
     name: "Nationwide Serper matcher",
     script: "scripts/test-serper-nationwide-matcher.ts",
     capability: "deterministic-static",

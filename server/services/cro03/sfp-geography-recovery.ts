@@ -180,7 +180,7 @@ export function websiteAddresses(
   return out;
 }
 
-async function loadBusinessIdentity(businessId: number): Promise<BusinessIdentity & { streetAddress: string | null }> {
+export async function loadBusinessIdentity(businessId: number): Promise<BusinessIdentity & { streetAddress: string | null }> {
   const row = rows(await db.execute(sql`
     SELECT canonical_name,normalized_name,website_domain,street_address FROM businesses WHERE id=${businessId}
   `))[0];

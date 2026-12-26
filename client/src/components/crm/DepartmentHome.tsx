@@ -54,7 +54,28 @@ export function DepartmentHome({role}:{role:string}){
   </div>;
 }
 
-type Priority={id:number;title:string;company:string|null;contactId:number|null;phone:string|null;dealStage:string|null;monthlyVolume:string|null;dueDate:string|null;priority:string|null;overdue:boolean};
+type Submission={href:string;business:string|null;person:string|null;phone:string|null;source:string;detail:string|null};
+/** Review tasks are stored under one general title, and inquiry titles end with the business the next column shows. */
+function actionTitle({title,submission}:Priority){
+  if(!submission)return title;
+  if(title==="Review website submission"){const form=submission.source.split(" · ")[0];return "Review "+form.charAt(0).toLowerCase()+form.slice(1);}
+  const ending=` — ${submission.business}`;
+  return submission.business&&title.endsWith(ending)?title.slice(0,-ending.length):title;
+}
+function PriorityFrom({row}:{row:Priority}){
+  const sent=row.submission,business=row.company??sent?.business??null,person=sent?.person??null,phone=row.phone??sent?.phone??null;
+  const name=business??person,href=sent?.href??(row.contactId?"/dashboard/contacts/"+row.contactId:null);
+  if(!name&&!phone)return <span className="text-muted-foreground">No contact</span>;
+  return <>{name&&(href?<Link href={href}>{name}</Link>:<span>{name}</span>)}
+    {business&&person&&<small className="block text-muted-foreground">{person}</small>}
+    {phone&&<small className="block whitespace-nowrap text-muted-foreground">{formatPhone(phone)}</small>}</>;
+}
+function PriorityAbout({row}:{row:Priority}){
+  const lines=[row.submission?.source,row.submission?.detail,row.dealStage&&`Deal: ${row.dealStage}`,
+    row.dealStage&&row.monthlyVolume&&!row.submission?.detail&&dealVolume({totalVolume:row.monthlyVolume,statedVolumeBand:null}).text+" a month"].filter(Boolean) as string[];
+  return lines.length?<span className="text-sm">{lines.map((line,index)=>index?<small className="block text-muted-foreground" key={line}>{line}</small>:line)}</span>:null;
+}
+type Priority={id:number;title:string;company:string|null;contactId:number|null;phone:string|null;dealStage:string|null;monthlyVolume:string|null;dueDate:string|null;priority:string|null;overdue:boolean;submission?:Submission|null};
 type CalendarItem={id:string;startTime:string|number;status:string;title:string;contactName:string};
 function Upcoming({role}:{role:string}){
   const [now,setNow]=useState(()=>Date.now());
@@ -92,12 +113,12 @@ export function PriorityWorkspace({role,attention}:{role:string;stages?:Record<s
       <section><header><h2>My priorities</h2><Link href="/dashboard/tasks-appointments?tab=tasks&taskState=open&taskOwner=mine">View work <ArrowUpRight size={15}/></Link></header>
         {work.isError?<button className="p-5 text-sm" onClick={()=>work.refetch()}>Your tasks could not be loaded. Try again</button>:
           work.isLoading?<p>Loading priorities…</p>:!work.data?.items.length?<p>No open tasks assigned to you.</p>:
-          <div><p className="px-4 py-2 text-sm"><Link className="underline" href="/dashboard/tasks-appointments?tab=tasks&taskState=open&taskOwner=mine&due=overdue">{work.data.overdueCount} overdue assigned to me</Link> · <Link className="underline" href={work.data.metrics?.open.drilldown??"/dashboard/tasks-appointments?tab=tasks&taskState=open&taskOwner=mine"}>{work.data.totalOpen} open assigned to me</Link>. {work.data.totalOpen>work.data.items.length&&`The first ${work.data.items.length} are below.`}</p><div className="overflow-x-auto"><table className="home-priorities w-full text-left"><thead><tr><th>Next action</th><th>Contact’s company</th><th>Deal</th><th>Due</th></tr></thead>
+          <div><p className="px-4 py-2 text-sm"><Link className="underline" href="/dashboard/tasks-appointments?tab=tasks&taskState=open&taskOwner=mine&due=overdue">{work.data.overdueCount} overdue assigned to me</Link> · <Link className="underline" href={work.data.metrics?.open.drilldown??"/dashboard/tasks-appointments?tab=tasks&taskState=open&taskOwner=mine"}>{work.data.totalOpen} open assigned to me</Link>. {work.data.totalOpen>work.data.items.length&&`The first ${work.data.items.length} are below.`}</p><div className="overflow-x-auto"><table className="home-priorities w-full text-left"><thead><tr><th>Next action</th><th>From</th><th>About</th><th>Due</th></tr></thead>
             <tbody>{work.data.items.map(row=><tr key={row.id}>
-              <td><Link data-testid={"home-priority-task-"+row.id} href={"/dashboard/tasks-appointments?tab=tasks&taskId="+row.id}><CircleCheck size={16}/>{row.title}{row.priority&&<small>{row.priority.charAt(0).toUpperCase()+row.priority.slice(1).toLowerCase()} priority</small>}</Link></td>
-              <td>{row.company&&row.contactId?<Link href={"/dashboard/contacts/"+row.contactId}>{row.company}</Link>:"—"}{row.phone&&<small className="block whitespace-nowrap text-muted-foreground">{formatPhone(row.phone)}</small>}</td>
-              <td>{row.dealStage?<span className="text-sm">{row.dealStage}<small className="block text-muted-foreground">{row.monthlyVolume?dealVolume({totalVolume:row.monthlyVolume,statedVolumeBand:null}).text+" a month":"No volume"}</small></span>:"—"}</td>
-              <td><span className={row.overdue?"late":"date"}>{row.overdue?"Overdue":row.dueDate?formatBusinessDateTime(row.dueDate):"Not recorded"}</span></td>
+              <td><Link data-testid={"home-priority-task-"+row.id} href={"/dashboard/tasks-appointments?tab=tasks&taskId="+row.id}><CircleCheck size={16}/>{actionTitle(row)}{row.priority&&<small>{row.priority.charAt(0).toUpperCase()+row.priority.slice(1).toLowerCase()} priority</small>}</Link></td>
+              <td><PriorityFrom row={row}/></td>
+              <td><PriorityAbout row={row}/></td>
+              <td><span className={row.overdue?"late":"date"}>{row.overdue?"Overdue":row.dueDate?formatBusinessDateTime(row.dueDate):"No due date"}</span></td>
             </tr>)}</tbody></table></div></div>}</section>
     </div>
     <div className="grid content-start gap-4 min-w-0">

@@ -10,6 +10,7 @@ const SOURCE_LABELS: Record<string, string> = {
   free_analysis: "Free analysis form", statement_upload: "Statement upload", integration_request: "Integration request",
   equipment_inquiry: "Terminal inquiry form", general_inquiry: "Website inquiry form", equipment_order: "Equipment order",
   support_form: "Support form", partner_form: "Partner referral form", partner_portal: "Partner page form",
+  appointment_booked: "Sales meeting booking", partner_application: "Agent / partner application", privacy_request: "Privacy request",
 };
 const CHANNEL_LABELS: Record<string, string> = {
   facebook: "Facebook", fb: "Facebook", instagram: "Instagram", ig: "Instagram", meta: "Meta ads", google: "Google", bing: "Bing", linkedin: "LinkedIn",

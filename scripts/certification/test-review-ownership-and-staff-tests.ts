@@ -197,6 +197,36 @@ const taskOnContact = await storage.createAuthorityTask({ title: `Ros follow up 
   const vis = (await db.select({ id: tasks.id }).from(tasks).where(and(readAuthority.taskReadPredicate({ asOf, timezone: "America/New_York", recordClass: "production" }), inArray(tasks.id, [taskOnContact.id])))).map((r) => r.id);
   check(vis.length === 0, "A task attached to the staff contact does not appear in production task reads");
 }
+// ── A form staff sent from the company mailbox with test wording is a staff test; one they sent for a merchant is a lead ──
+const makeForm = async (submittedEmail: string, businessName: string, contactEmail: string) => {
+  const formId = randomUUID();
+  const contactId = (await rows(`INSERT INTO contacts(first_name,last_name,company_name,email,phone,record_class,consent_tier) VALUES('Pat','Person',$1,$2,$3,'production','cold_no_consent') RETURNING id`, [businessName, contactEmail, nextPhone()]))[0].id as number;
+  await pool.query(`INSERT INTO inbound_requests(id,idempotency_key,occurrence_key,request_fingerprint,source_category,source_type,source_class,caller_scope,actor_type,manifest_version,manifest_hash,submitted_email,contact_id,attribution_refs)
+    VALUES($1::uuid,$2,$3,$4,'website_form','get_started_form','sales_request','fixture','public','fixture',$5,$6,$7,$8::jsonb)`, [formId, `idem-${formId}`, `occ-${formId}`, "a".repeat(64), "b".repeat(64), submittedEmail, contactId,
+    JSON.stringify({ businessName, submittedName: "Pat Person", phone: "3055550188", topic: "Lower fees", statedMonthlyVolume: "45000", attribution: { utmSource: "google" } })]);
+  return { formId, contactId, taskId: await formTask(formId) };
+};
+const staffForm = await makeForm(`ros-mailbox-${id}@libertybancard.com`, `Website Test ${id}`, `ros-mailbox-${id}@libertybancard.com`);
+const merchantByStaff = await makeForm(`ros-rep-${id}@libertybancard.com`, `Harbor Bakery ${id}`, `ros-rep-${id}@libertybancard.com`);
+const outsideTest = await makeForm(`ros-lab-${id}@fixture.invalid`, `Coastal Test Kitchen ${id}`, `ros-lab-${id}@fixture.invalid`);
+const mailboxDry = await staffTests.reconcileStaffTestRecords(actor, { dryRun: true });
+check(mailboxDry.formsMarked === 1 && mailboxDry.contactsMarked === 1 && mailboxDry.hiddenTaskIds.includes(staffForm.taskId), "A dry run names only the form staff sent as a test, with its contact and task");
+await staffTests.reconcileStaffTestRecords(actor);
+check((await staffTests.isStaffTestRecord("forms", staffForm.formId)) && (await staffTests.isStaffTestRecord("contacts", String(staffForm.contactId))) && (await taskRow(staffForm.taskId)).source === "staff_test", "A company-mailbox form with test wording, its contact and its task leave production in one pass");
+check(!(await staffTests.isStaffTestRecord("forms", merchantByStaff.formId)) && !(await staffTests.isStaffTestRecord("forms", outsideTest.formId)), "A merchant entered from a staff mailbox and an outside business with 'Test' in its name both stay leads");
+
+// ── Home shows what a review task is about: the business, the person, the form and where it came from ─────────────────
+const { readTaskSubmissions } = await import("../../server/services/intake-center");
+const about = await readTaskSubmissions([outsideTest.taskId, t1, taskOnContact.id], true);
+const form = about.get(outsideTest.taskId);
+check(form?.business === `Coastal Test Kitchen ${id}` && form.person === "Pat Person" && form.phone === "3055550188", "A review task with no linked contact names the business and person from its form");
+check(form?.source === "Get started form · Google" && form.detail === "Lower fees · $45,000 a month", "It says which form, which campaign and what was asked");
+check(form?.href === `/dashboard/intake?tab=forms&ref=${outsideTest.formId.replaceAll("-", "").slice(0, 8)}`, "It opens that exact submission");
+check(about.get(t1)?.person === "Ros Fixture" && about.get(t1)?.source === "Agent / partner application" && !about.has(taskOnContact.id), "An application names its applicant, and a task that came from no submission has none");
+await pool.query(`UPDATE inbound_requests SET source_class='privacy_request' WHERE id=$1::uuid`, [outsideTest.formId]);
+check(!(await readTaskSubmissions([outsideTest.taskId], false)).has(outsideTest.taskId) && (await readTaskSubmissions([outsideTest.taskId], true)).has(outsideTest.taskId), "A privacy request's details are given to an admin only");
+await pool.query(`UPDATE inbound_requests SET source_class='sales_request' WHERE id=$1::uuid`, [outsideTest.formId]);
+
 const repeatF = await staffTests.reconcileStaffTestRecords(actor);
 check(repeatF.formsMarked === 0 && repeatF.contactsMarked === 0 && repeatF.tasksHidden === 0, "A repeat run changes nothing");
 

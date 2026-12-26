@@ -11,7 +11,7 @@ import { businessHasDbprLineageSql } from "./dbpr";
 import { contactSuppressedSql } from "./canonical-contact-suppression";
 import { serperLookupExclusionSql } from "./cro03/sfp-serper-lookup-memory";
 import { readUnlabeledDiscoveryGate } from "./cro03/sfp-serper-allowance";
-import { resolveGeographyFromCandidates } from "./cro03/sfp-geography-resolver";
+import { resolveOutreachLocation, type OutreachLocation } from "./outreach-location";
 import { MATERIALIZATION_RULE_VERSION, HOLD_RETRY_HOURS, MAX_USABLE_CONTACTS_PER_BUSINESS }
   from "./free-discovery/staged-email-materialization";
 
@@ -51,6 +51,7 @@ const REASON_LABELS: Record<string, string> = {
   unlabeled_search_closed: "No industry yet, and website search without an industry is switched off",
   outside_program_territory: "Outside the territory",
   location_unresolved: "Its county is not known",
+  state_unknown: "Its state is not known. A free lookup checks its saved address and website",
   has_usable_contact: "Already has a usable contact",
   staged_email_ready: "A found email address is ready to become a contact",
   staged_emails_held: "Found email addresses are on hold",
@@ -241,31 +242,27 @@ const bump = (tally: Tally, family: string, key: string, n: number) => {
   tally.set(family, inner);
 };
 
-/** Resolve a business to a county with the same resolver provider selection and recipient preparation use. */
-export function resolveBusinessCounty(
-  g: { gstate: string | null; gzip: string | null; gcity: string | null; glocs: string | null },
-): { outcome: "resolved" | "unresolved"; countyFips: string | null } {
+/** Resolve a business to a county and state with the same rules recipient preparation uses. */
+export function resolveBusinessOutreachLocation(
+  g: { gstate: string | null; gzip: string | null; gcity: string | null; glocs: string | null }, country: string | null,
+): OutreachLocation {
   const locations: any[] = g.glocs ? JSON.parse(g.glocs) : [];
-  const resolution = resolveGeographyFromCandidates([
+  return resolveOutreachLocation([
     ...locations.map(l => ({
       locationId: Number(l.id), isPrimary: l.is_primary === true, city: l.city, state: l.state,
       postalCode: l.postal_code, countyFips: l.county_fips,
     })),
     { locationId: null, isPrimary: false, city: g.gcity, state: g.gstate, postalCode: g.gzip, countyFips: null },
-  ]);
-  if (resolution.outcome !== "resolved" || !resolution.eligible || !resolution.countyFips) {
-    return { outcome: "unresolved", countyFips: null };
-  }
-  return { outcome: "resolved", countyFips: resolution.countyFips };
+  ], country);
 }
 
-/** Territory check identical to the one provider selection and recipient preparation apply. */
+/** The program counties: where paid and free business discovery works. Recipient preparation takes any US state. */
 function territory(
   g: { gstate: string | null; gzip: string | null; gcity: string | null; glocs: string | null },
   countyFips: string[],
 ): "in" | "outside" | "unresolved" {
-  const r = resolveBusinessCounty(g);
-  if (r.outcome !== "resolved" || !r.countyFips) return "unresolved";
+  const r = resolveBusinessOutreachLocation(g, null);
+  if (r.outcome !== "resolved" || !r.eligible || !r.countyFips) return "unresolved";
   return countyFips.includes(r.countyFips) ? "in" : "outside";
 }
 
@@ -662,9 +659,8 @@ export async function computeCanonicalEnrichmentBacklog(
   for (const r of contactRows) {
     let key = String(r.k);
     if (key === "recipient|geo_check|ready_to_prepare") {
-      const t = territory({ gstate: r.gs, gzip: r.gz, gcity: r.gc, glocs: r.gl }, counties);
-      key = t === "in" ? "recipient|eligible_now|ready_to_prepare"
-        : `recipient|held|${t === "outside" ? "outside_program_territory" : "location_unresolved"}`;
+      key = resolveBusinessOutreachLocation({ gstate: r.gs, gzip: r.gz, gcity: r.gc, glocs: r.gl }, null).stateCode
+        ? "recipient|eligible_now|ready_to_prepare" : "recipient|held|state_unknown";
     }
     bump(tally, String(r.fam), key, Number(r.n));
   }

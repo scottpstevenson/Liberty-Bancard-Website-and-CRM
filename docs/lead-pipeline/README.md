@@ -10,8 +10,9 @@ Five pieces, built separately and combined on `claude/leads-contacts-1225`. Each
 | 4 | Contact-page lookup for sites where step 3 found nothing (Serper, paid) | enrichment pass | `serper_contact_page_stage`, `nationwide: true` | `free-emails.md` |
 | 5 | Industry labels (free rules, then OpenAI) | classification pass, every 10 minutes | `industry_assignment_v1` | `industry.md` |
 | 6 | Email checks, best first (ZeroBounce, paid) | hourly | `nationwide_email_checks` | `email-checks.md` |
+| 7 | Find the state of businesses that have none (free) | enrichment pass | `free_business_state_lookup` | below |
 
-Every setting is closed when missing or malformed. Steps 2, 4, 5 and 6 also need their provider's own switch.
+Every setting is closed when missing or malformed, except step 7, which is free and runs unless its setting is `{"enabled": false}`. Steps 2, 4, 5 and 6 also need their provider's own switch.
 
 ## What changes as soon as this is published, with no setting
 
@@ -31,6 +32,17 @@ None of these sends an email, enrolls anyone or changes who outreach targets.
 3. Look at about 50 linked businesses and 200 industry labels by hand.
 4. Serper lookup (2) at 100 requests a day; check the first 50 accepted businesses.
 5. Email checks (6) at 100 a day, then the paid parts of 4 and 5.
+
+## Which businesses a cold sequence accepts
+
+- Any business in a known US state (`server/services/outreach-location.ts`). No county is needed. No known state, or another
+  country: held. Opt-outs, bounces, customers, confirmed business matches, sender limits and releases are unchanged.
+- South Florida businesses keep their county, so existing approvals still match. Elsewhere the approval records the state.
+- Preparing someone outside the program's counties never buys an email check. Those wait for step 6.
+- Step 7 (`server/services/business-state-lookup.ts`) fills a blank `businesses.state` from saved locations, ZIPs and addresses,
+  then from an address on the business's own website where the state and ZIP agree. Facts naming several states are left alone.
+  Each attempt is an `audit_logs` row, `business_state_lookup`. It writes no location, so it cannot start a paid check.
+- `scripts/certification/test-nationwide-outreach.ts` covers all of this.
 
 ## Connected here, and what is not
 

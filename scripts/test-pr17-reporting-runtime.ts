@@ -49,6 +49,20 @@ try{
  const support=await h.request('manager','GET','/api/analytics/support');assert.equal(support.status,200,JSON.stringify(support.body));assert.equal(support.body.total,106);assert.equal(support.body.meta.exact,true);assert.equal(support.body.contract.sampleSize,106);assert.match(support.body.meta.scope,/production/);
  assert.equal((await h.request('agent','GET','/api/analytics/support')).status,403);
  checks.push('Service filters precede full-population paging:105 exact private matches over100+5 with no duplicate or foreign row; management Support total106 excludes unknown roots, retains exact scoped metadata and denies agents');
+ // A staff test's contact and deal stay out of every Overview card, and the lead count is the sales requests people sent.
+ const cards=async()=>{const get=async(url:string)=>{const r=await h.request('manager','GET',url);assert.equal(r.status,200,url+JSON.stringify(r.body));return r.body;};
+  const daily=await get('/api/analytics/daily-leads'),sources=await get('/api/analytics/lead-sources'),funnel=await get('/api/analytics/conversion-funnel'),stats=await get('/api/kpi/pipeline-stats'),kpi=await get('/api/kpi/summary');
+  await get('/api/analytics/growth-kpi');await get('/api/analytics/deals-closing-this-month');
+  return{contactsToday:daily.todayLeads,dealsToday:daily.todayDeals,sourceLeads:sources.sources.reduce((n:number,s:any)=>n+s.leads,0),funnelLeads:funnel.totalLeads,funnelDeals:funnel.totalDeals,stageDeals:stats.totalDeals,newLeads:kpi.leads.new7d};};
+ const addLead=async(tag:string)=>{const c=(await one("INSERT INTO contacts(first_name,last_name,email,phone,record_class) VALUES('Card',$1,$2,$3,'production') RETURNING id",[tag,tag+'@fixture.invalid','+1305555'+String(Math.floor(1000+Math.random()*8999))])).id;
+  await h.pool.query("INSERT INTO deals(name,stage,pipeline,record_class,contact_id) VALUES($1,'New Lead','sales','production',$2)",[tag,c]);
+  await h.pool.query("INSERT INTO inbound_requests(idempotency_key,occurrence_key,request_fingerprint,source_category,source_type,source_class,caller_scope,actor_type,manifest_version,manifest_hash,contact_id) VALUES($1,$1,repeat('a',64),'website_form','get_started_form','sales_request','fixture','public','fixture',repeat('b',64),$2)",[randomUUID(),c]);return c;};
+ const before=await cards();const testContact=await addLead('staff-check');const counted=await cards();
+ for(const key of Object.keys(before) as Array<keyof typeof before>)assert.equal(counted[key],before[key]+1,'one new lead adds one to '+key);
+ await h.pool.query("INSERT INTO staff_test_records(source_kind,source_id,reason,marked_by) VALUES('contacts',$1,'fixture','fixture')",[String(testContact)]);
+ assert.deepEqual(await cards(),before,'marking it a staff test takes it out of every card');
+ assert.equal((await h.request('agent','GET','/api/kpi/summary')).body.leads.new7d,null,'a rep is not given the company-wide lead count');
+ checks.push('Overview cards count a real lead once each and leave a staff test out of all of them');
  await h.pool.query("INSERT INTO tasks(title,assigned_to,canonical_assignee,source,due_date) SELECT 'Owned next action '||n,$1,$1,'manual',now()+n*interval '1 hour' FROM generate_series(1,6)n",[h.email('manager')]);
  await one("INSERT INTO tasks(title,assigned_to,canonical_assignee,source) VALUES('Foreign next action',$1,$1,'manual') RETURNING id",[h.email('agent')]);
  const priorities=await h.request('manager','GET','/api/home/priorities/summary');assert.equal(priorities.status,200,JSON.stringify(priorities.body));assert.equal(priorities.body.totalOpen,6);assert.equal(priorities.body.items.length,5);assert.ok(priorities.body.items.every((r:any)=>r.title.startsWith('Owned next action')));

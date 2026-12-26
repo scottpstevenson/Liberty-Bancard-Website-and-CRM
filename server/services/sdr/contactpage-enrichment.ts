@@ -178,8 +178,8 @@ const realReadDeps: WebsiteReadDeps = {
   fetchPage: url => safeFetchDetailed(url, { timeoutMs: 10_000 }),
   sleep: ms => new Promise(r => setTimeout(r, ms)),
 };
-const TEMPORARY_FAILURES: ReadonlySet<SafeFetchFailure> = new Set(["timeout", "network_error", "unresolvable"]);
-const isTemporaryStatus = (status: number) => status >= 500 || status === 429 || status === 408;
+export const TEMPORARY_FAILURES: ReadonlySet<SafeFetchFailure> = new Set(["timeout", "network_error", "unresolvable"]);
+export const isTemporaryStatus = (status: number) => status >= 500 || status === 429 || status === 408;
 
 /**
  * Reads one business's own website and returns the addresses it publishes, labelled and with their source page.

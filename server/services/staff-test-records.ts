@@ -5,14 +5,11 @@
  * workflow and are never changed by this module.
  */
 import { pool } from "../db";
-import { isStaffTestSubmission, STAFF_TEST_LABEL_PATTERN, STAFF_TEST_TASK_SOURCE } from "@shared/staff-test-label";
+import { COMPANY_MAILBOX_DOMAIN, isStaffTestSubmission, STAFF_MAILBOX_TEST_PATTERN, STAFF_TEST_LABEL_PATTERN, STAFF_TEST_TASK_SOURCE } from "@shared/staff-test-label";
 import { auditChange } from "./audit-change";
 import { commandWorkItems, WorkCommandError } from "./work-item-command";
 
 export type StaffTestKind = "forms" | "merchants" | "applications" | "introductions" | "referrals" | "merchant_referrals" | "contacts";
-
-/** The mailbox domain of the company itself. A contact on it is a staff member, never a prospect or a customer. */
-const COMPANY_MAILBOX_DOMAIN = "libertybancard.com";
 
 export async function recordStaffTest(kind: StaffTestKind, id: string, reason: string, markedBy: string): Promise<boolean> {
   const { rowCount } = await pool.query(
@@ -76,6 +73,16 @@ export async function reconcileStaffTestRecords(actor: string, opts: { dryRun?: 
     WHERE r.id = ANY($1::uuid[])
       AND NOT EXISTS (SELECT 1 FROM staff_test_records m WHERE m.source_kind='forms' AND m.source_id=r.id::text)`,
     [OWNER_IDENTIFIED_STAFF_TEST_FORMS.map((f) => f.requestId)]);
+  // Staff trying the website forms rarely type the label. Both facts are needed: the form came from the company's own
+  // mailbox, and its names use test wording. A merchant that staff enter with their own email stays a lead.
+  const mailboxForms = await pool.query<{ id: string }>(`
+    SELECT r.id::text AS id FROM inbound_requests r LEFT JOIN contacts c ON c.id = r.contact_id
+    WHERE r.source_category='website_form'
+      AND lower(split_part(coalesce(nullif(r.submitted_email,''), c.email, ''), '@', 2)) = $1
+      AND concat_ws(' ', r.attribution_refs->>'businessName', r.attribution_refs->>'submittedName', c.first_name, c.last_name, c.company_name) ~* '${STAFF_MAILBOX_TEST_PATTERN}'
+      AND NOT EXISTS (SELECT 1 FROM staff_test_records m WHERE m.source_kind='forms' AND m.source_id=r.id::text)`,
+    [COMPANY_MAILBOX_DOMAIN]);
+  const markedForms = [...OWNER_IDENTIFIED_STAFF_TEST_FORMS.map((f) => f.requestId), ...mailboxForms.rows.map((r) => r.id)];
   // A staff member's own contact created by a marked staff test (a booking made to test the flow). Only a company-mailbox
   // contact is ever marked, so a customer who is linked to a request is never swept in. The contact keeps its record class.
   const staffContacts = await pool.query<{ id: string }>(`
@@ -84,10 +91,10 @@ export async function reconcileStaffTestRecords(actor: string, opts: { dryRun?: 
         OR EXISTS (SELECT 1 FROM staff_test_records m WHERE m.source_kind='forms' AND m.source_id=r.id::text))
       AND lower(split_part(c.email, '@', 2)) = $2
       AND NOT EXISTS (SELECT 1 FROM staff_test_records m WHERE m.source_kind='contacts' AND m.source_id=c.id::text)`,
-    [OWNER_IDENTIFIED_STAFF_TEST_FORMS.map((f) => f.requestId), COMPANY_MAILBOX_DOMAIN]);
+    [markedForms, COMPANY_MAILBOX_DOMAIN]);
   out.applicationsMarked = apps.rows.length;
   out.merchantsMarked = merchants.rows.length;
-  out.formsMarked = ownerForms.rows.length;
+  out.formsMarked = ownerForms.rows.length + mailboxForms.rows.length;
   out.contactsMarked = staffContacts.rows.length;
   if (!dryRun) {
     for (const r of apps.rows) await recordStaffTest("applications", r.id, "explicit_staff_test_label", actor);
@@ -95,6 +102,7 @@ export async function reconcileStaffTestRecords(actor: string, opts: { dryRun?: 
     for (const r of ownerForms.rows) {
       await recordStaffTest("forms", r.id, OWNER_IDENTIFIED_STAFF_TEST_FORMS.find((f) => f.requestId === r.id)?.note ?? "owner_identified_staff_test", actor);
     }
+    for (const r of mailboxForms.rows) await recordStaffTest("forms", r.id, "company_mailbox_test_wording", actor);
     for (const r of staffContacts.rows) await recordStaffTest("contacts", r.id, "company_mailbox_contact_of_staff_test", actor);
   }
 
@@ -102,7 +110,7 @@ export async function reconcileStaffTestRecords(actor: string, opts: { dryRun?: 
   // In a dry run the not-yet-written markers are included explicitly so the preview matches the real run.
   const pendingApps = apps.rows.map((r) => r.id);
   const pendingMerchants = merchants.rows.map((r) => r.id);
-  const pendingForms = ownerForms.rows.map((r) => r.id);
+  const pendingForms = [...ownerForms.rows, ...mailboxForms.rows].map((r) => r.id);
   const { rows: tasks } = await pool.query<{ id: number; authority_fence: number }>(`
     SELECT t.id, t.authority_fence FROM tasks t
     WHERE t.deleted_at IS NULL AND COALESCE(t.source,'') <> $1 AND t.producer IN ('intake_center','inbound_request')
@@ -112,8 +120,8 @@ export async function reconcileStaffTestRecords(actor: string, opts: { dryRun?: 
               OR (o.source_kind='applications' AND o.source_id = ANY($2::text[]))
               OR (o.source_kind='merchants' AND o.source_id = ANY($3::text[]))
               OR (o.source_kind='forms' AND o.source_id = ANY($4::text[]))))
-        OR EXISTS (SELECT 1 FROM inbound_request_work_links w JOIN staff_test_records m ON m.source_kind='forms' AND m.source_id=w.request_id::text
-              WHERE w.task_id=t.id))
+        OR EXISTS (SELECT 1 FROM inbound_request_work_links w WHERE w.task_id=t.id AND (w.request_id::text = ANY($4::text[])
+              OR EXISTS (SELECT 1 FROM staff_test_records m WHERE m.source_kind='forms' AND m.source_id=w.request_id::text))))
     ORDER BY t.id LIMIT ${TASK_LIMIT}`, [STAFF_TEST_TASK_SOURCE, pendingApps, pendingMerchants, pendingForms]);
   out.tasksExamined = tasks.length;
   for (const task of tasks) {

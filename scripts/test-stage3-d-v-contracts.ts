@@ -32,7 +32,7 @@ const read = (p: string) => readFileSync(p, "utf8");
   const tasks = read("client/src/pages/dashboard/Tasks.tsx"), pipeline = read("client/src/pages/dashboard/Pipeline.tsx"), overview = read("client/src/pages/dashboard/Overview.tsx");
   check(/taskCohortState\(cohortSearch\)/.test(tasks) && !/useState<string>\("all"\);\s*\n\s*const \[filterSource/.test(tasks) && /isOverdueTask\(t, new Date\(\)\)/.test(tasks), "Tasks derives status/due from the URL, not one-time local state");
   check(/new URLSearchParams\(search\)\.get\("created"\) === "7d"/.test(pipeline) && /createdLast7Days:"true"/.test(pipeline) && /pipeline-created-cohort/.test(pipeline), "Pipeline derives the created=7d cohort from the URL each render, sends the server filter and shows a clearable chip");
-  check(/todayDestinations\.overdueTasks/.test(overview) && /todayDestinations\.newLeads7d/.test(overview) && !/href: "\/dashboard\/contacts", cta: "Open People"/.test(overview), "Today actions open the cohort they count");
+  check(/todayDestinations\.overdueTasks/.test(overview) && /todayDestinations\.newLeads7d/.test(overview) && /value:kpi\?\.leads\?\.new7d,href:buildIntakeCohortHref\("new_leads",7\)/.test(overview) && /label:"New deals · 7 days",value:kpi\?\.pipeline\?\.newLeads7d,href:todayDestinations\.newLeads7d/.test(overview) && !/href: "\/dashboard\/contacts", cta: "Open People"/.test(overview), "Today actions open the cohort they count");
   check(/OPEN_SALES_LEAD_STAGES/.test(overview) && !/d\.stage !== "Closed Won" && d\.stage !== "Closed Lost"/.test(overview), "Overview active deals use the canonical open sales stages");
   check(/createdLast7Days/.test(read("server/routes/deals.ts")), "deal list route accepts the created-last-7-days filter");
 }

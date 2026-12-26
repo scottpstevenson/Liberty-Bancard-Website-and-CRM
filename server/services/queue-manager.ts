@@ -2948,6 +2948,15 @@ export class QueueManager {
             console.error("[SerperNationwide] held",safeCanonicalEnrichmentFailureDiagnostics(error));
           }
           try {
+            // Free lookup of the state of businesses that have none, so sequences can take them. Reads saved facts and the
+            // business's own site; no provider call, contact, link, enrollment, paid check or send.
+            const {runBusinessStateLookup}=await import("./business-state-lookup");
+            const states=await runBusinessStateLookup();
+            if (states.examined>0) console.log(`[BusinessStateLookup] ${JSON.stringify(states)}`);
+          } catch(error:any) {
+            console.error("[BusinessStateLookup] held",safeCanonicalEnrichmentFailureDiagnostics(error));
+          }
+          try {
             // Free website email check. Closed unless an administrator enables free_website_email_check. Reads each
             // business's own site; no provider call, contact, link, enrollment or send.
             const {runWebsiteEmailCheckTick}=await import("./free-discovery/website-email-check");

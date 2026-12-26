@@ -40,11 +40,12 @@ async function measured<T>(work: () => Promise<T>) {
   return { value, queries: stat.n, dbMs: stat.ms, wallMs: Date.now() - startedAt };
 }
 
-type Kind = "eligible" | "geography_held" | "unbound";
+type Kind = "eligible" | "other_state" | "geography_held" | "unbound";
 async function fixture(kind: Kind, executionId: string | null) {
   const label = randomUUID().replaceAll("-", "");
   const place = `${prefix}_${label}_place`;
-  const [city, state, zip, vertical] = kind === "geography_held" ? ["Dallas", "TX", "75201", "Automotive"]
+  const [city, state, zip, vertical] = kind === "geography_held" ? ["Springfield", null, null, "Automotive"]
+    : kind === "other_state" ? ["Dallas", "TX", "75201", "Automotive"]
     : kind === "unbound" ? ["Miami", "FL", "33130", "Unmapped Heavy Industry"] : ["Miami", "FL", "33130", "Automotive"];
   const business = (await pool.query(`INSERT INTO businesses
     (canonical_name,normalized_name,record_class,google_place_id,vertical,city,state,postal_code)
@@ -126,7 +127,7 @@ try {
     return reasons;
   });
   check(controlRun.value.every(reason => reason === "CURRENT_GEOGRAPHY_UNRESOLVED_OR_EXCLUDED"),
-    "The writer itself holds out-of-territory contacts with CURRENT_GEOGRAPHY_UNRESOLVED_OR_EXCLUDED (parity with the page screen)");
+    "The writer itself holds contacts whose business has no known state with CURRENT_GEOGRAPHY_UNRESOLVED_OR_EXCLUDED (parity with the page screen)");
 
   const phaseA = await measured(() => processCanonicalRecipientPreparationTick({ uploadCohortOnly: true, cohortBudgetMs: 120_000 }));
   const a: any = phaseA.value;
@@ -137,7 +138,7 @@ try {
   check(await intentsFor([...geoHeld, ...unbound]) === 0, "No-write holds create no preparation rows");
   const reasonsA = await holdReasons([...geoHeld, ...unbound]);
   check(reasonsA.CURRENT_GEOGRAPHY_UNRESOLVED_OR_EXCLUDED === geoHeld.length,
-    "Every out-of-territory contact has a durable hold record naming geography");
+    "Every contact with no known state has a durable hold record naming geography");
   check(reasonsA.NO_CURRENT_PROGRAM_BINDING_OR_AVAILABLE_EMAIL === unbound.length,
     "Every unbound contact has a durable hold record naming the missing program binding");
   const afterA = await cursorValue();
@@ -162,7 +163,7 @@ try {
   // Phase B: a later upload with eligible recipients; open the revisit window explicitly (disposable cursor edit).
   const execB = await importExecution();
   const eligible = [] as number[];
-  for (let i = 0; i < 3; i++) eligible.push(await fixture("eligible", execB));
+  for (const kind of ["eligible", "other_state", "eligible"] as const) eligible.push(await fixture(kind, execB));
   await pool.query(`UPDATE system_settings SET value=jsonb_set(value,'{cohort,lastCycleAt}','"2020-01-01T00:00:00Z"'::jsonb)
     WHERE key='canonical_recipient_preparation_cursor'`);
   const phaseB = await measured(() => processCanonicalRecipientPreparationTick({ uploadCohortOnly: true, cohortBudgetMs: 120_000 }));

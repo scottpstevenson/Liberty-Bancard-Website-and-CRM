@@ -19,7 +19,7 @@ export const LAUNCH_GATE_LABELS: Record<LaunchGateKey, string> = {
   business_current: "Business is a current canonical business",
   accepted_vertical: "Business has a current accepted vertical in the program",
   sequence_bound: "A live sequence is bound to that vertical",
-  in_territory: "Business is in Broward, Miami-Dade or Palm Beach",
+  in_territory: "Business is in a known US state",
   fresh_validation: "A fresh valid address validation is on file",
   paused_membership: "The owned sequence membership exists and is paused",
   contact_policy: "Consent, hygiene and promotion rules allow an email",
@@ -28,6 +28,7 @@ export const LAUNCH_GATE_LABELS: Record<LaunchGateKey, string> = {
 
 export interface LaunchReasonCount { gate: LaunchGateKey; code: string; label: string; count: number }
 
+/** `county` is a South Florida county, or the state for a business anywhere else. */
 export interface LaunchCountyVerticalCell { county: string; vertical: string; businesses: number; recipients: number }
 
 export interface LaunchInventoryPopulation {

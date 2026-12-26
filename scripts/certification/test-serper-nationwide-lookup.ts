@@ -140,6 +140,11 @@ const quarantined = await business({ name: "Spruce Shoes", street: "1 Bay St", c
   check(ids.includes(poBox), "a PO box falls back to its city and state");
   const position = (id: number) => ids.indexOf(id);
   check(Math.max(position(street), position(phoneOnly), position(labelled)) < Math.min(position(area), position(zipOnly), position(poBox)), "street address or phone goes first", ids);
+  // Google already told us this business has no website, so a business Google has never described is worth more.
+  await pool.query(`UPDATE businesses SET google_place_id='place-fixture' WHERE id=$1`, [street]);
+  const ranked = await selectable();
+  check(ranked.includes(street) && ranked.indexOf(street) === ranked.length - 1, "a business that came from Google is looked up last", ranked);
+  await pool.query(`UPDATE businesses SET google_place_id=NULL WHERE id=$1`, [street]);
   const targets = await nationwide.selectNationwideLookupTargets(1000);
   check(targets.every(t => planNationwideRequests(t).length > 0), "every selected business has a request to send");
   const plannable = (await pool.query(`SELECT id,canonical_name,street_address,city,state,postal_code,main_phone FROM businesses WHERE id=ANY($1)`, [[nameOnly, nameState, nameCity]])).rows;

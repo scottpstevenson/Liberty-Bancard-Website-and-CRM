@@ -4,15 +4,17 @@ import {db,pool} from '../db';
 import {taskReadPredicate} from './task-read-authority';
 import {operationsPrincipal} from './operations-authority';
 import {contactReadPredicate} from './revenue-read-authority';
-import {listRecentIntakeTriage} from './intake-center';
+import {listRecentIntakeTriage,readTaskSubmissions,type TaskSubmission} from './intake-center';
 import {readOwnershipQueue} from './records-ownership-review';
 import {WorkCommandError,type WorkActor} from './work-item-command';
 import { ownerEmailSql } from "./owner-email";
 export async function readHomeTaskPriorities(actor:WorkActor,asOf=new Date()){
- return db.transaction(async tx=>{
+ let reviewer:string|null=null;
+ const read=await db.transaction(async tx=>{
   const p=await operationsPrincipal(tx,actor);
   if(!p.email?.trim())throw new WorkCommandError('Assignment identity unavailable',409);
   const management=p.role==='admin'||p.role==='manager';
+  if(management)reviewer=p.role!;
   const result=(await tx.execute(sql`WITH visible AS (
    SELECT tasks.id,tasks.title,c.company_name AS company,tasks.contact_id AS "contactId",tasks.priority,
     CASE WHEN ${management} OR ${ownerEmailSql(sql`c.assigned_to`,p.email)} THEN c.phone END AS phone,
@@ -32,6 +34,10 @@ export async function readHomeTaskPriorities(actor:WorkActor,asOf=new Date()){
   const metric=(overdue:boolean)=>metricContract({name:overdue?'My overdue tasks':'My open tasks',object:'task',inclusion:['Currently authorized production tasks assigned to the signed-in account','Open or in-progress authority state',...(overdue?['Recorded due_date precedes the observation instant']:[])],exclusion:['Trashed tasks','Unavailable linked records','Completed or cancelled work','Other assignees'],ownerScope:'assigned to me',eventDate:overdue?'due_date':'current authority state',timezone:'America/New_York',source:['tasks','contacts','deals'],asOf:asOf.toISOString(),from:null,until:null,snapshot:'single_statement',filters:{taskState:'open',taskOwner:'mine',...(overdue?{due:'overdue'}:{})},drilldown:'/dashboard/tasks-appointments?tab=tasks&taskState=open&taskOwner=mine'+(overdue?'&due=overdue':''),availability:'observed',sampleSize:Number(overdue?result.overdueCount:result.totalOpen)});
   return {...result,metrics:{open:metric(false),overdue:metric(true)},items:result.items,asOf:asOf.toISOString(),scope:'Assigned to me; open authorized production tasks. Overdue first, then priority and deadline.'};
  });
+ // Submissions are read by the staff who review them. Everyone else keeps the task's own words.
+ const items=read.items as Array<{id:number}>;
+ const about=reviewer?await readTaskSubmissions(items.map(item=>item.id),reviewer==='admin'):new Map<number,TaskSubmission>();
+ return {...read,items:items.map(item=>({...item,submission:about.get(item.id)??null}))};
 }
 /** Each card uses the same production/role cohort as its destination, not a capped browser sample. */
 export async function readHomeAttention(actor:WorkActor){

@@ -13,7 +13,7 @@ import { contacts, inboundRequestEffects, inboundRequestWorkLinks, inboundReques
 import { db } from "../server/db";
 import { listInboundRequests } from "../server/services/inbound-request-authority";
 import {
-  INBOUND_INTAKE_COHORTS, getInboundRequestSummary, readInboundTaskCohort, type InboundIntakeCohort,
+  INBOUND_INTAKE_COHORTS, countInboundIntakeCohort, getInboundRequestSummary, readInboundTaskCohort, type InboundIntakeCohort,
 } from "../server/services/inbound-request-summary";
 
 let checks = 0;
@@ -35,12 +35,12 @@ async function makeContact(label: string, recordClass: string, archived = false)
   return row.id;
 }
 async function makeRequest(label: string, input: {
-  contactId: number | null; lifecycle?: string; assignment?: string; category?: string; sourceType?: string; ageDays?: number; businessName?: string;
+  contactId: number | null; lifecycle?: string; assignment?: string; category?: string; sourceType?: string; ageDays?: number; businessName?: string; sourceClass?: string;
 }) {
   const [row] = await db.insert(inboundRequests).values({
     idempotencyKey: randomUUID(), occurrenceKey: randomUUID(), requestFingerprint: sha(randomUUID()),
     sourceCategory: input.category ?? "website_form", sourceType: input.sourceType ?? "contact_form",
-    sourceClass: "sales_request", callerScope: `test:${tag}:${label}`, actorType: "system", manifestVersion: "test", manifestHash: sha("manifest"),
+    sourceClass: input.sourceClass ?? "sales_request", callerScope: `test:${tag}:${label}`, actorType: "system", manifestVersion: "test", manifestHash: sha("manifest"),
     attributionRefs: input.businessName ? { businessName: input.businessName } : undefined,
     contactId: input.contactId, lifecycleState: input.lifecycle ?? "claimed", assignmentStatus: input.assignment ?? "assigned",
   } as never).returning({ id: inboundRequests.id });
@@ -90,6 +90,8 @@ try {
     labeledStaff: await makeRequest("labeled-staff", { contactId: unclassified, lifecycle: "review_required", businessName: "Liberty Internal QA" }),
     testContact: await makeRequest("test-contact", { contactId: test, lifecycle: "review_required" }),
     archivedContact: await makeRequest("archived-contact", { contactId: archived, lifecycle: "review_required" }),
+    support: await makeRequest("support", { contactId: production, sourceType: "support_form", sourceClass: "support_request" }),
+    partnerLead: await makeRequest("partner-lead", { contactId: production, category: "partner_referral", sourceType: "partner_form" }),
     otherCategory: await makeRequest("other-category", { contactId: production, lifecycle: "review_required", category: "provider_event", sourceType: "provider_event" }),
     stmtHeld: await makeRequest("stmt-held", { contactId: production, sourceType: "statement_upload" }),
     stmtFailed: await makeRequest("stmt-failed", { contactId: unclassified, sourceType: "statement_upload" }),
@@ -116,10 +118,13 @@ try {
   const expectedMembers: Record<InboundIntakeCohort, string[]> = {
     needs_review: [r.reviewRequired, r.unassigned, r.noContact, r.old],
     statement_attention: [r.stmtHeld, r.stmtFailed],
-    received: [r.reviewRequired, r.unassigned, r.completedReview, r.failedReview, r.noContact, r.stmtHeld, r.stmtFailed, r.stmtDone, r.stmtCancelled],
+    received: [r.reviewRequired, r.unassigned, r.completedReview, r.failedReview, r.noContact, r.stmtHeld, r.stmtFailed, r.stmtDone, r.stmtCancelled, r.support],
+    // Sales leads only: a support request is not a lead, and a partner's referral is one although it is not a website form.
+    new_leads: [r.reviewRequired, r.unassigned, r.completedReview, r.failedReview, r.noContact, r.stmtHeld, r.stmtFailed, r.stmtDone, r.stmtCancelled, r.partnerLead],
   };
   const countFor: Record<InboundIntakeCohort, number | null> = {
     needs_review: summary.needsReview, statement_attention: summary.statementAttention, received: summary.received,
+    new_leads: await countInboundIntakeCohort("new_leads", 7),
   };
   for (const kind of INBOUND_INTAKE_COHORTS) {
     const members = await listAll(kind, 7);
@@ -128,6 +133,8 @@ try {
     ok(![r.testContact, r.archivedContact, r.stmtTest, r.otherCategory].some((id) => members.includes(id)), `${kind}: test, archived and non-website rows are excluded from count and list alike`);
   }
   ok(!(await listAll("received", 7)).includes(r.old), "a request outside the window is not in the windowed group");
+  const leads = await listAll("new_leads", 7);
+  ok(!leads.includes(r.old) && !leads.includes(r.labeledStaff), "new leads leave out older requests and staff tests");
   ok((await listAll("received", 30)).includes(r.old), "the same request is in a wider window");
   const wide = await getInboundRequestSummary(30);
   eq((await listAll("received", 30)).length, wide.received, "received: a different window changes count and list together");

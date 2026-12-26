@@ -197,6 +197,54 @@ export function intakeRecordHref(kind:IntakeKind,id:string) {
  if(kind==='forms')return `/dashboard/intake?tab=forms&ref=${id.replaceAll('-','').slice(0,8)}`;
  return `/dashboard/intake?tab=${kind==='merchant_referrals'?'referrals':kind}${kind==='applications'?'&application='+id:kind==='introductions'?'&introduction='+id:''}`;
 }
+/** What a review task is about, for a list that would otherwise show only "Review website submission". */
+export type TaskSubmission = {href:string;business:string|null;person:string|null;phone:string|null;source:string;detail:string|null};
+const KIND_LABELS: Record<Exclude<IntakeKind,"forms">,string> = {
+ merchants:"Merchant application", applications:"Agent / partner application", introductions:"Partner introduction",
+ referrals:"Partner referral", merchant_referrals:"Merchant referral",
+};
+/** The submission behind each task, by task id. A task that came from no submission, or one in the Trash, has no entry. */
+export async function readTaskSubmissions(taskIds:readonly number[],includePrivacy:boolean):Promise<Map<number,TaskSubmission>> {
+ const out=new Map<number,TaskSubmission>();
+ if(!taskIds.length)return out;
+ const {rows:links}=await pool.query<{task_id:number;kind:IntakeKind;id:string}>(`
+  SELECT t.id AS task_id,coalesce(op.source_kind,'forms') AS kind,coalesce(op.source_id,work.request_id::text) AS id
+  FROM unnest($1::int[]) t(id)
+  LEFT JOIN LATERAL (SELECT source_kind,source_id FROM intake_operations WHERE task_id=t.id ORDER BY created_at,source_kind,source_id LIMIT 1) op ON true
+  LEFT JOIN LATERAL (SELECT request_id FROM inbound_request_work_links WHERE task_id=t.id AND work_type='task' ORDER BY created_at,id LIMIT 1) work ON true
+  WHERE op.source_id IS NOT NULL OR work.request_id IS NOT NULL`,[taskIds]);
+ const forms=links.filter(link=>link.kind==='forms');
+ if(forms.length){
+  const {rows}=await pool.query(`SELECT r.id::text,r.source_type,r.attribution_refs,r.submitted_email,
+    c.first_name,c.last_name,c.company_name,c.phone,c.email,c.monthly_volume
+   FROM inbound_requests r LEFT JOIN contacts c ON c.id=r.contact_id
+   WHERE r.id::text=ANY($1) AND ($2::boolean OR r.source_class<>'privacy_request') AND c.archived_at IS NULL
+    AND NOT EXISTS (SELECT 1 FROM crm_intake_accountability removed WHERE removed.source_kind='forms' AND removed.source_id=r.id::text AND removed.trashed_at IS NOT NULL)`,
+   [forms.map(link=>link.id),includePrivacy]);
+  const byId=new Map(rows.map(row=>[row.id as string,row]));
+  for(const link of forms){
+   const row=byId.get(link.id);
+   if(!row)continue;
+   const who=submittedRequestIdentity({attributionRefs:row.attribution_refs,submittedEmail:row.submitted_email,
+    contact:{firstName:row.first_name,lastName:row.last_name,companyName:row.company_name,phone:row.phone,email:row.email,monthlyVolume:row.monthly_volume}});
+   const answers=new Map(submittedIntakeAnswers(row.attribution_refs).map(answer=>[answer.label,answer.value]));
+   const volume=who.statedVolume&&(/^\$[\d,.]+$/.test(who.statedVolume)?`${who.statedVolume} a month`:who.statedVolume);
+   out.set(link.task_id,{href:intakeRecordHref('forms',link.id),business:who.businessName,person:who.contactName??who.email,phone:who.phone,
+    source:requestSourceLabel(row.source_type,row.attribution_refs?.attribution?.utmSource),
+    detail:[answers.get('Topic'),answers.get('Equipment'),volume].filter(Boolean).join(' · ')||null});
+  }
+ }
+ for(const link of links){
+  if(link.kind==='forms')continue;
+  const source=await readIntakeSource(link.kind,link.id);
+  if(!source)continue;
+  const about=ABOUT[link.kind]?(await pool.query(ABOUT[link.kind]!,[[link.id]])).rows[0]?.about??null:null;
+  const merchant=link.kind==='merchants';
+  out.set(link.task_id,{href:intakeRecordHref(link.kind,link.id),business:merchant?source.name:about,person:merchant?source.recipient_name??source.email:source.name,
+   phone:null,source:KIND_LABELS[link.kind],detail:null});
+ }
+ return out;
+}
 const stableUuid=(key:string)=>{const h=createHash('sha256').update(key).digest('hex');return `${h.slice(0,8)}-${h.slice(8,12)}-4${h.slice(13,16)}-a${h.slice(17,20)}-${h.slice(20,32)}`;};
 export async function intakeAutomationStatus() {
  return {backgroundProfile:(await import('./background-profile')).getBackgroundProfile(),enabledAt:await storage.getSystemSetting(INTAKE_ACTIVATION_KEY),capability:await getAckCapability(),heartbeat:await storage.getSystemSetting('intake_center_heartbeat')};

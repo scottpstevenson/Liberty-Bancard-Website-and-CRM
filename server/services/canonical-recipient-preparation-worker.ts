@@ -7,7 +7,7 @@ import { db } from "../db";
 import { effectiveBusinessVerticalSql } from "@shared/effective-vertical";
 import { contactTargetVerticalSql } from "@shared/contact-vertical-taxonomy";
 import { assertCanonicalPreparationDatabaseGuard,prepareCanonicalRecipient } from "./canonical-recipient-preparation";
-import { resolveGeographyFromCandidates } from "./cro03/sfp-geography-resolver";
+import { resolveOutreachLocation } from "./outreach-location";
 import { claimSfpRuntimeDeploymentOwner,lockCurrentSfpRuntimeOwner } from "./cro03/sfp-provider-operations";
 import { runCanonicalTransaction,boundCanonicalWriteTransaction } from "./canonical-transaction-retry";
 import {assertCanonicalPreparationLease,checkpointCanonicalPreparationLease} from "./canonical-preparation-lease";
@@ -185,15 +185,15 @@ export async function processCanonicalRecipientPreparationTick(
       programs.set(programId,[...(programs.get(programId) ?? []),Number(binding.sequence_id)]);
       bindingsByContact.set(contactId,programs);
     }
-    // Local pre-screen, one read per page. A contact whose own business has no verified relationship, no resolvable
-    // in-territory geography or no usable address can only end in the same no-write hold the preparation writer
+    // Local pre-screen, one read per page. A contact whose own business has no verified relationship, no known
+    // US state or no usable address can only end in the same no-write hold the preparation writer
     // reaches after its (expensive) qualification and lock phases, so the page records that hold directly. The writer
     // still performs every one of these checks under lock for any contact that passes the screen.
     const screenedHold=new Map<number,string>();
     const contactsWithoutPreparation=new Set(contacts.filter(contact=>contact.has_preparation!==true).map(contact=>Number(contact.id)));
     if (bindingsByContact.size) {
       const facts=rows(await timed("screen_query",()=>db.execute(sql`
-        SELECT c.id AS contact_id,c.email,b.city,b.state,b.postal_code,b.website_domain,${sql.raw(contactSuppressedSql("c"))} AS suppressed,
+        SELECT c.id AS contact_id,c.email,b.city,b.state,b.postal_code,b.country,b.website_domain,${sql.raw(contactSuppressedSql("c"))} AS suppressed,
           ${sql.raw(websiteOwnershipSourceTypesSql("sl","b"))} AS source_types,
           EXISTS(SELECT 1 FROM contact_business_link_decisions l WHERE l.contact_id=c.id AND l.business_id=c.business_id
             AND l.decision='verified' AND l.superseded_at IS NULL) AS has_link,
@@ -209,14 +209,14 @@ export async function processCanonicalRecipientPreparationTick(
           screenedHold.set(Number(fact.contact_id),"WEBSITE_SOURCE_OWNERSHIP_REVIEW_REQUIRED");continue;
         }
         const locations:any[]=Array.isArray(fact.locations) ? fact.locations : [];
-        const geography=resolveGeographyFromCandidates([
+        const geography=resolveOutreachLocation([
           ...locations.map(location=>({
             locationId:Number(location.id),isPrimary:location.is_primary===true,
             city:location.city,state:location.state,postalCode:location.postal_code,countyFips:location.county_fips,
           })),
           {locationId:null,isPrimary:false,city:fact.city,state:fact.state,postalCode:fact.postal_code,countyFips:null},
-        ]);
-        if (!geography.eligible || !geography.countyFips) {
+        ],fact.country);
+        if (!geography.stateCode) {
           screenedHold.set(Number(fact.contact_id),"CURRENT_GEOGRAPHY_UNRESOLVED_OR_EXCLUDED");continue;
         }
         if (!EMAIL_SHAPE.test(String(fact.email ?? "").trim().toLowerCase())) {
