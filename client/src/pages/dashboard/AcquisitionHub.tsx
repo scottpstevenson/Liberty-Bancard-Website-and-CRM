@@ -169,7 +169,7 @@ function OverviewTab({ days }: { days: number }) {
             ].map(s => (
               <div key={s.stage} className="flex items-center gap-3">
                 <span className="text-sm w-36 shrink-0 text-muted-foreground">{s.stage}</span>
-                <Progress value={Math.round(s.pct * 100)} className="flex-1 h-3" />
+                <Progress label={`${s.stage}, share of leads`} value={Math.round(s.pct * 100)} className="flex-1 h-3" />
                 <span className="text-sm font-semibold w-14 text-right">{s.val.toLocaleString()}</span>
                 <span className="text-xs text-muted-foreground w-12 text-right">{fmtPct(s.pct)}</span>
               </div>
@@ -193,7 +193,7 @@ function OverviewTab({ days }: { days: number }) {
                   <div key={r.source} className="flex items-center justify-between text-sm">
                     <span className="text-muted-foreground truncate max-w-[140px]">{r.source}</span>
                     <div className="flex items-center gap-2">
-                      <Progress value={d.totalLeads > 0 ? Math.round((r.leads / d.totalLeads) * 100) : 0} className="w-20 h-1.5" />
+                      <Progress label={`${r.source}, share of leads`} value={d.totalLeads > 0 ? Math.round((r.leads / d.totalLeads) * 100) : 0} className="w-20 h-1.5" />
                       <span className="font-medium w-8 text-right">{r.leads}</span>
                     </div>
                   </div>
@@ -336,7 +336,7 @@ function LeadQualityTab({ days }: { days: number }) {
             <CardContent className="pt-5 pb-4">
               <p className="text-sm text-muted-foreground mb-1">{t.label}</p>
               <p className={`text-3xl font-bold ${t.textColor}`}>{t.count.toLocaleString()}</p>
-              <Progress value={total > 0 ? Math.round((t.count / total) * 100) : 0} className={`mt-2 h-2`} />
+              <Progress label={`${t.label}, share of leads`} value={total > 0 ? Math.round((t.count / total) * 100) : 0} className={`mt-2 h-2`} />
               <p className="text-xs text-muted-foreground mt-1">{total > 0 ? Math.round((t.count / total) * 100) : 0}% of leads</p>
             </CardContent>
           </Card>

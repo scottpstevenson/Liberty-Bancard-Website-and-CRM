@@ -1012,7 +1012,7 @@ function OnboardingTab({ dealId, profile }: { dealId: number | null | undefined;
             </div>
             <span className="text-lg font-bold text-primary">{progressPct}%</span>
           </div>
-          <Progress value={progressPct} className="h-2.5" data-testid="onboarding-progress-bar" />
+          <Progress label="Setup steps done" value={progressPct} className="h-2.5" data-testid="onboarding-progress-bar" />
         </CardContent>
       </Card>
 
@@ -1324,7 +1324,7 @@ function DocumentsTab({ contactId }: { contactId: number | null | undefined }) {
                 <span>Uploading {selectedFile?.name}...</span>
                 <span>{uploadProgress}%</span>
               </div>
-              <Progress value={uploadProgress} className="h-1.5" data-testid="upload-progress-bar" />
+              <Progress label="Upload progress" value={uploadProgress} className="h-1.5" data-testid="upload-progress-bar" />
             </div>
           )}
         </CardContent>
