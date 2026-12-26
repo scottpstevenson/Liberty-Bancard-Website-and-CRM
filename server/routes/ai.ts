@@ -1,3 +1,4 @@
+import { merchantProgressByDeal } from "../services/merchant-progress";
 import type { Express } from "express";
 import { isAuthenticated, isDashboardUser, requireRole } from "../replit_integrations/auth";
 import { isInternalViewer } from "../utils/internal-viewer";
@@ -1118,38 +1119,15 @@ Return JSON with:
         .filter((id): id is number => id != null);
       const contactRows = await storage.getContactsByIds(dealContactIds);
       const contactMap = new Map(contactRows.map(c => [c.id, c]));
-
-      const stageOrder = [
-        "Contract Sent", "Application Started", "Underwriting Submitted",
-        "Approved", "Terminal Ordered", "Go-Live Scheduled",
-        "Live (First Batch)", "Active (7 Days)", "Active (30 Days)"
-      ];
+      const progressByDeal = await merchantProgressByDeal(onboardingDeals.map(d => d.id));
 
       const statuses = onboardingDeals.map(deal => {
-        const currentStageIndex = stageOrder.indexOf(deal.stage);
-        const milestones = [
-          { name: "Contract Sent", done: currentStageIndex >= 0 },
-          { name: "Application Submitted", done: currentStageIndex >= 1 || deal.appCompleted === true },
-          { name: "Documents Collected", done: deal.statementReceived === true && deal.voidedCheckReceived === true && deal.idReceived === true },
-          { name: "Underwriting Submitted", done: currentStageIndex >= 2 },
-          { name: "Approved", done: currentStageIndex >= 3 },
-          { name: "Terminal Ordered", done: currentStageIndex >= 4 },
-          { name: "Go-Live Scheduled", done: currentStageIndex >= 5 },
-          { name: "Live & Processing", done: currentStageIndex >= 6 },
-        ];
-        const completedMilestones = milestones.filter(m => m.done).length;
-        const progress = Math.round((completedMilestones / milestones.length) * 100);
-
         const dealTasks = allTasks.filter((t: any) => t.dealId === deal.id);
         const pendingTasks = dealTasks.filter((t: any) => t.status !== "completed");
 
         const daysSinceSignup = deal.createdAt
           ? Math.floor((Date.now() - new Date(deal.createdAt).getTime()) / (1000 * 60 * 60 * 24))
           : 0;
-
-        let nextStep = "All milestones complete";
-        const nextMilestone = milestones.find(m => !m.done);
-        if (nextMilestone) nextStep = nextMilestone.name;
 
         const docReadiness = {
           statement: deal.statementReceived === true,
@@ -1169,10 +1147,8 @@ Return JSON with:
             ? (contact.companyName || `${contact.firstName} ${contact.lastName}`.trim() || null)
             : null,
           stage: deal.stage,
-          progress,
-          milestones,
+          merchantProgress: progressByDeal.get(deal.id) ?? null,
           pendingTasks: pendingTasks.length,
-          nextStep,
           daysSinceSignup,
           docReadiness,
           goLiveDate: deal.goLiveDate,

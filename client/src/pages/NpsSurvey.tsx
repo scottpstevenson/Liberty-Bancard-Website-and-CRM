@@ -103,7 +103,7 @@ export default function NpsSurvey() {
       <div className="min-h-screen flex items-center justify-center bg-muted/20 px-4">
         <Card className="border-border max-w-md w-full">
           <CardContent className="pt-8 pb-8 text-center space-y-2">
-            <p className="text-lg font-semibold">Survey not found</p>
+            <h1 className="text-lg font-semibold">Survey not found</h1>
             <p className="text-sm text-muted-foreground">This link has expired or was copied incompletely.</p>
           </CardContent>
         </Card>
@@ -117,7 +117,7 @@ export default function NpsSurvey() {
         <Card className="border-border max-w-md w-full">
           <CardContent className="pt-10 pb-10 text-center space-y-4">
             <CheckCircle className="w-14 h-14 text-green-500 mx-auto" />
-            <p className="text-lg font-semibold">You already answered this survey</p>
+            <h1 className="text-lg font-semibold">You already answered this survey</h1>
             <p className="text-sm text-muted-foreground">Thank you. Your answer is saved.</p>
           </CardContent>
         </Card>
@@ -132,7 +132,7 @@ export default function NpsSurvey() {
           <CardContent className="pt-10 pb-10 text-center space-y-6">
             <CheckCircle className="w-14 h-14 text-green-500 mx-auto" />
             <div>
-              <p className="text-xl font-bold">Thank you for your feedback!</p>
+              <h1 className="text-xl font-bold">Thank you for your feedback!</h1>
               <p className="text-sm text-muted-foreground mt-1">Your answer is saved.</p>
             </div>
             {result.isPromoter && (
@@ -175,9 +175,7 @@ export default function NpsSurvey() {
           <div className="flex justify-center mb-3">
             <img src="/logo.svg" alt="Liberty Bancard" className="h-8" onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
           </div>
-          <CardTitle className="text-xl" data-testid="nps-title">
-            How are we doing?
-          </CardTitle>
+          <h1 className="text-xl font-semibold leading-none tracking-tight" data-testid="nps-title">How are we doing?</h1>
           <p className="text-sm text-muted-foreground mt-1">
             One question, and a comment if you have one.
           </p>

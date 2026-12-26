@@ -2,6 +2,8 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { formatBusinessDate } from "@shared/crm-format";
 import { MERCHANT_ONBOARDING_STAGE_KEYS, type MerchantOnboardingStage, type MerchantOnboardingStageKey, type MerchantOnboardingStageStatus } from "@shared/schema";
+import { MERCHANT_STEPS, MERCHANT_STEP_LABEL, STEP_OF_TASK, showSetupChecklist, type MerchantProgress as Progress } from "@shared/merchant-progress";
+import { MerchantProgress } from "@/components/crm/MerchantProgress";
 import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
 import { StaffPicker } from "@/components/crm/StaffPicker";
 import { Button } from "@/components/ui/button";
@@ -73,6 +75,9 @@ export function OnboardingStagesChecklist({ dealId }: { dealId: number }) {
   const { toast } = useToast(), queryClient = useQueryClient(), nameOf = useStaffNames();
   const [editing, setEditing] = useState<MerchantOnboardingStageKey | null>(null), [surveyAsk, setSurveyAsk] = useState(false);
   const read = useCrmQuery<Step[]>({ queryKey: [`/api/deals/${dealId}/onboarding-stages`] });
+  // The four steps come from the deal, the application and the processor. Ticking a task below never moves them.
+  const milestones = useCrmQuery<{ progress: Progress | null }>({ queryKey: [`/api/deals/${dealId}/merchant-milestones`] });
+  const progress = milestones.data?.progress ?? null;
   const begin = useMutation({
     mutationFn: async () => { await apiRequest("POST", `/api/deals/${dealId}/onboarding-stages/initialize`); },
     onSuccess: () => { void queryClient.invalidateQueries({ queryKey: [`/api/deals/${dealId}/onboarding-stages`] }); toast({ title: "Checklist started" }); },
@@ -86,14 +91,16 @@ export function OnboardingStagesChecklist({ dealId }: { dealId: number }) {
   };
   if (read.isError) return <LoadProblem what="The onboarding checklist" onRetry={() => void read.refetch()} testId="onboarding-error" />;
   if (!read.data) return <SectionLoading label="Loading the onboarding checklist" />;
-  if (!read.data.length) return <div data-testid="card-onboarding-stages"><EmptyPanel title="Onboarding checklist not started" testId="text-no-stages" action={<Button size="sm" className={sectionButton} onClick={() => begin.mutate()} disabled={begin.isPending} data-testid="button-init-stages">{begin.isPending ? "Starting…" : "Start checklist"}</Button>}>
+  const stepsBar = progress ? <MerchantProgress progress={progress} /> : milestones.isError ? <p role="status" className="text-sm">The merchant steps could not be loaded. The checklist below is still correct.</p> : null;
+  if (!read.data.length && progress && !showSetupChecklist(progress)) return <div data-testid="card-onboarding-stages">{stepsBar}</div>;
+  if (!read.data.length) return <div data-testid="card-onboarding-stages" className="space-y-4">{stepsBar}<EmptyPanel title="Onboarding checklist not started" testId="text-no-stages" action={<Button size="sm" className={sectionButton} onClick={() => begin.mutate()} disabled={begin.isPending} data-testid="button-init-stages">{begin.isPending ? "Starting…" : "Start checklist"}</Button>}>
     It has {MERCHANT_ONBOARDING_STAGE_KEYS.length} steps, from the application to the first card batch.</EmptyPanel>
     {begin.isError && <p role="alert" className="mt-2 text-sm text-destructive">{humanErrorMessage(begin.error, "The checklist was not started. Try again.")}</p>}</div>;
 
   const steps = new Map(read.data.map(step => [step.stageKey, step]));
   const doneCount = MERCHANT_ONBOARDING_STAGE_KEYS.filter(key => statusOf(steps.get(key)) === "complete").length;
   const stuck = MERCHANT_ONBOARDING_STAGE_KEYS.filter(key => statusOf(steps.get(key)) === "blocked"), next = MERCHANT_ONBOARDING_STAGE_KEYS.find(key => !["complete", "blocked"].includes(statusOf(steps.get(key))));
-  return (
+  const checklist = (
     <Panel title="Onboarding checklist" note={<span data-testid="badge-progress">{doneCount} of {MERCHANT_ONBOARDING_STAGE_KEYS.length} steps done</span>} testId="card-onboarding-stages">
       <div className="mb-3 space-y-3">
         <div role="progressbar" aria-label="Onboarding steps done" aria-valuemin={0} aria-valuenow={doneCount} aria-valuemax={MERCHANT_ONBOARDING_STAGE_KEYS.length} className="h-2 w-full overflow-hidden rounded-full bg-muted" data-testid="progress-bar-stages">
@@ -102,7 +109,9 @@ export function OnboardingStagesChecklist({ dealId }: { dealId: number }) {
         {stuck.length > 0 ? <p className="text-sm font-medium text-destructive" data-testid="text-stuck-steps">Stuck: {stuck.map(key => ONBOARDING_STEP[key]).join(", ")}. Sort this out first.</p>
           : next ? <p className="text-sm" data-testid="text-next-step"><span className="font-medium">Next step:</span> {ONBOARDING_STEP[next]}</p> : <p className="text-sm">Every step is done.</p>}
       </div>
-      <ol className="divide-y border-t">{MERCHANT_ONBOARDING_STAGE_KEYS.map(key => {
+      {MERCHANT_STEPS.map(group => <section key={group} aria-labelledby={`tasks-${dealId}-${group}`} data-testid={`task-group-${group}`}>
+      <h3 id={`tasks-${dealId}-${group}`} className="border-t pt-3 text-sm font-semibold">{MERCHANT_STEP_LABEL[group]}</h3>
+      <ol className="divide-y">{MERCHANT_ONBOARDING_STAGE_KEYS.filter(key => STEP_OF_TASK[key] === group).map(key => {
         const step = steps.get(key), status = statusOf(step), late = status !== "complete" && dayIsPast(step?.dueDate);
         const facts = [step?.owner ? (step.owner.includes("@") ? nameOf(step.owner) : step.owner) : "", step?.equipmentOrderRef && key === "equipment_terminal" ? `order ${step.equipmentOrderRef}` : ""].filter(Boolean).join(", ");
         return (
@@ -121,10 +130,13 @@ export function OnboardingStagesChecklist({ dealId }: { dealId: number }) {
             </div>
           </li>
         );
-      })}</ol>
+      })}</ol></section>)}
       {editing && <StepDialog key={editing} dealId={dealId} stepKey={editing} step={steps.get(editing)} onClose={() => setEditing(null)} />}
       <ConfirmDialog open={surveyAsk} title="Mark the first card batch as processed?" description="This emails the merchant a short survey, unless they already got it." confirmLabel="Mark done" busy={save.isPending} problem={save.isError ? humanErrorMessage(save.error, "The step was not changed. Try again.") : undefined}
         onConfirm={() => save.mutate({ key: "first_batch_processed", changes: { status: "complete" } }, { onSuccess: () => { setSurveyAsk(false); toast({ title: "First card batch marked done" }); } })} onClose={() => setSurveyAsk(false)} testId="dialog-first-batch" />
     </Panel>
   );
+  return <div className="space-y-4">{stepsBar}{progress && !showSetupChecklist(progress)
+    ? <details className="rounded-lg border bg-card" data-testid="finished-checklist"><summary className="flex min-h-11 cursor-pointer items-center px-4 text-sm font-medium">Setup checklist, {doneCount} of {MERCHANT_ONBOARDING_STAGE_KEYS.length} done</summary><div className="p-3">{checklist}</div></details>
+    : checklist}</div>;
 }

@@ -16,7 +16,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useHeadingLevel } from "@/components/ui/page-header";
+import { useHeadingLevel, PageTitle } from "@/components/ui/page-header";
 import { Label } from "@/components/ui/label";
 import { ArrowLeft } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -58,6 +58,19 @@ export default function CompanyDetail() {
   useAuth();
   const params=useParams<{id:string}>();
   return <CompanyWorkspace key={`${params.id}:${protectedContextToken()}`} />;
+}
+
+function CompanyNotOpen({ message, onRetry }: { message: string; onRetry?: () => void }) {
+  return (
+    <div className="container mx-auto max-w-4xl space-y-3 py-6" data-testid="company-not-open">
+      <PageTitle className="text-xl font-semibold">Company could not be opened</PageTitle>
+      <p className="text-muted-foreground" role="alert">{message}</p>
+      <div className="flex flex-wrap gap-2">
+        <Button asChild className="min-h-11"><Link href={companyReturn(window.history.state)}>Back to companies</Link></Button>
+        {onRetry && <Button className="min-h-11" variant="outline" onClick={onRetry}>Try again</Button>}
+      </div>
+    </div>
+  );
 }
 
 function CompanyWorkspace() {
@@ -108,11 +121,12 @@ function CompanyWorkspace() {
   });
 
   if (!validCompanyId) {
-    return <div className="container max-w-4xl mx-auto py-6" role="alert">This link does not point to a company.</div>;
+    return <CompanyNotOpen message="This link does not point to a company." />;
   }
   if (isLoading) {
     return (
-      <div className="container max-w-4xl mx-auto py-6 space-y-4">
+      <div className="container max-w-4xl mx-auto py-6 space-y-4" role="status">
+        <span className="sr-only">Loading company</span>
         <Skeleton className="h-8 w-48" />
         <Skeleton className="h-40 w-full" />
         <Skeleton className="h-40 w-full" />
@@ -121,12 +135,7 @@ function CompanyWorkspace() {
   }
 
   if (companyError || !company) {
-    return (
-      <div className="container max-w-4xl mx-auto py-6">
-        <p className="text-muted-foreground" role="alert">This company could not be opened. It may not exist, or your account may not have access.</p>
-        <Button className="mt-3" variant="outline" onClick={() => void retryCompany()}>Try again</Button>
-      </div>
-    );
+    return <CompanyNotOpen message="It may not exist, or your account may not have access." onRetry={() => void retryCompany()} />;
   }
 
   const state = company.localState ?? "active", site = company.website?.trim().replace(/^https?:\/\//i, "");

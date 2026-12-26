@@ -73,7 +73,7 @@ eq(trail("admin", "/dashboard/lead-ops?tab=pipeline"), ["Sales", "Lead operation
 eq(trail("admin", "/dashboard/lead-ops?tab=pipeline&ref=a1b2c3d4"), ["Sales", "Lead operations", "Inbound requests", "Request"], "Prospecting, one request");
 eq(trail("agent", "/dashboard/outreach-queue"), ["Sales", "Ready for outreach"], "agent Prospecting");
 eq(trail("manager", "/dashboard/outbound-center?tab=sequences"), ["Marketing", "Campaigns", "Sequences"], "Campaigns, Sequences tab");
-eq(trail("admin", "/dashboard/outbound-center?tab=release"), ["Marketing", "Campaigns", "Review & release"], "admin release bookmark has the same label as its tab");
+eq(trail("admin", "/dashboard/outbound-center?tab=release"), ["Marketing", "Campaigns", "Review and release"], "admin release bookmark has the same label as its tab");
 eq(trail("manager", "/dashboard/outbound-center?tab=release"), ["Marketing", "Campaigns"], "manager release bookmark does not advertise the admin tab");
 eq(trail("admin", "/dashboard/reporting?tab=win-loss"), ["Reports", "Win/Loss"], "Reports, Win/Loss tab");
 eq(trail("agent", "/dashboard/my-earnings"), ["Finance", "My earnings"], "agent Reports");
@@ -120,7 +120,7 @@ const headingSources: Record<string, { file: string; text: string }> = {
   "/dashboard/my-earnings": { file: "MyEarnings", text: "My earnings" },
   "/dashboard/admin-hub": { file: "AdminHub", text: "Settings" },
   "/dashboard/knowledge-base": { file: "KnowledgeBase", text: "Knowledge base" },
-  "/dashboard/outbound-readiness": { file: "OutboundReadiness", text: "Outreach readiness" },
+  "/dashboard/outbound-readiness": { file: "DeliverabilityHub", text: "Sending" },
 };
 const pagesWithHeadings = Object.entries(PAGE_RULES).filter(([, rule]) => rule.page).map(([path]) => path).sort();
 eq(Object.keys(headingSources).sort(), pagesWithHeadings, "every registered page heading has a source to compare with");
@@ -142,12 +142,15 @@ function triggers(file: string): Record<string, string> {
     const label = m[2].replace(/<[^>]+\/>/g, "").replace(/\{[^}]*\}/g, "").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
     if (label) out[m[1]] = label;
   }
+  // Pages on the shared tab row name their tabs in a list.
+  for (const m of read(file).matchAll(/\{ value: "([a-z-]+)", label: "([^"]+)"/g)) out[m[1]] = m[2];
   return out;
 }
 const hubs: Array<{ path: string; file: string; exclude?: string[]; extra?: Record<string, string> }> = [
   { path: "/dashboard/tasks-appointments", file: "TasksAppointments" },
 
-  { path: "/dashboard/outbound-center", file: "OutboundCenter" },
+  // Counts and Sequences are opened from the Marketing row, so they are not in the page's own tab list.
+  { path: "/dashboard/outbound-center", file: "OutboundCenter", extra: { command: "Counts", sequences: "Sequences" } },
   // master-leads and promotion-review are nested tabs inside the Staging tab, not top-level lead-ops tabs.
   { path: "/dashboard/lead-ops", file: "LeadOpsCenter", exclude: ["master-leads", "promotion-review"] },
   // The remaining report tabs are selected through the area buttons (Operations, Outreach, Financial), not TabsTrigger.
@@ -172,18 +175,18 @@ for (const hub of hubs) {
   for (const m of (block?.[1] ?? "").matchAll(/"([a-z-]+)":\s*"([^"]+)"/g)) labels[m[1]] = m[2];
   eq(PAGE_RULES["/dashboard/admin-hub"].tabs, labels, "Administration registry tabs equal AdminHub TAB_LABEL");
 }
-// The reporting area buttons really carry those labels.
+// Operations and Outreach are opened from the Reports row, which carries those labels. Financial moved to Finance.
 {
-  const reporting = page("ReportingHub");
-  for (const label of ["Operations", "Outreach", "Financial"]) ok(new RegExp(`\\n\\s+${label}\\n\\s+</button>`).test(reporting), `ReportingHub area button "${label}"`);
+  const row = (await import("../client/src/lib/liberty-navigation")).libertyNavigation("admin").find(area => area.name === "Reports")!.items;
+  for (const [label, tab] of [["Operations", "operations"], ["Outreach", "outreach-analytics"]]) ok(row.some(item => item.label === label && item.href.endsWith(`tab=${tab}`)), `the Reports row opens "${label}"`);
 }
 
-// Outbound Readiness is a subordinate Marketing page: the shell names it instead of falling back to a generic label.
+// The old Outbound Readiness address opens the Sending page: the shell names it instead of falling back to a generic label.
 {
   const identity = resolveWorkspaceIdentity("admin", "/dashboard/outbound-readiness");
-  eq([identity?.areaLabel, identity?.pageTitle], ["Marketing", "Outreach readiness"], "Outbound Readiness resolves to Marketing > Outreach readiness");
-  eq(identity?.crumbs.map(c => c.label), ["Marketing", "Outreach readiness"], "its breadcrumb names the area and the page");
-  eq(resolveWorkspaceIdentity("manager", "/dashboard/outbound-readiness?x=1")?.pageTitle, "Outreach readiness", "a manager sees the same name");
+  eq([identity?.areaLabel, identity?.pageTitle], ["Marketing", "Sending"], "Outbound Readiness resolves to Marketing > Sending");
+  eq(identity?.crumbs.map(c => c.label), ["Marketing", "Sending"], "its breadcrumb names the area and the page");
+  eq(resolveWorkspaceIdentity("manager", "/dashboard/outbound-readiness?x=1")?.pageTitle, "Sending", "a manager sees the same name");
   eq(resolveWorkspaceIdentity("agent", "/dashboard/outbound-readiness")?.areaLabel ?? null, null, "an agent has no Administration area, so no name is invented for it");
   eq(resolveWorkspaceIdentity("admin", "/dashboard/outbound-readiness-copy"), null, "a similar path is not claimed");
 }

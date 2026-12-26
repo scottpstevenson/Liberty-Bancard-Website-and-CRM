@@ -168,7 +168,7 @@ const serviceQueue=read('server/routes/operations-service-queue.ts');
 ok(tickets_.includes("state:cohort.state,sla:cohort.sla") && tickets_.includes("filters.set('page',String(effectivePage))") && tickets_.includes("/api/operations/tickets/queue?") && serviceQueue.includes('t.sla_deadline<statement_timestamp()') && serviceQueue.includes("snapshot:'single_statement'") && tickets_.includes("ticket-cohort-banner") && tickets_.includes("button-clear-ticket-cohort"), "Support requests the real server-filtered numbered pages, states the cohort and can clear it");
 ok(tickets_.includes('Page {effectivePage}') && tickets_.includes('${ticketsResult.total} matching') && tickets_.includes('Sort applies to all matches'), "Support discloses its current page and complete matching total, not an old loaded-array count");
 const hub = read("client/src/pages/dashboard/ReportingHub.tsx");
-ok(hub.includes('title="Reports"') && hub.includes('aria-pressed={activeArea === "sales"}') && hub.includes("aria-label=\"Report areas\""), "Reports title and the selected area are apparent");
+ok(hub.includes('title="Reports"') && hub.includes('activeArea === "sales" && <PageTabsRow label="Sales and growth report"'), "Reports title and the selected area are apparent");
 const sidebar=libertyNavigation("admin");
 ok(sidebar.some(area=>area.name==="Reports"&&area.items[0].href.startsWith("/dashboard/reporting")), "the sidebar name matches the Reports page title");
 ok(sidebar.length===13 && sidebar.find(area=>area.name==="Work")?.items.some(item=>item.href==="/dashboard/intake"), "Work includes Submissions");

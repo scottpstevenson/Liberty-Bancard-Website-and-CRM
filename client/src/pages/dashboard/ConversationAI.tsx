@@ -8,7 +8,8 @@ import { MailTag } from "@/components/communications/MailParts";
 import { PageTitle } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { PageTabsRow } from "@/components/crm/PageTabs";
 import { useCrmQuery } from "@/hooks/use-crm-query";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
@@ -143,6 +144,7 @@ function ConnectionTab() {
 
 /** The bots and handoff rules saved in the CRM (view only until the live bot reads them), and the chats a bot is in now. */
 export default function ConversationAI() {
+  const [openTab, setOpenTab] = useState("contexts");
   const live = useList<LiveSession>("/api/bot-conversations/live", 30000);
   return (
     <div className="space-y-4">
@@ -150,13 +152,13 @@ export default function ConversationAI() {
         <PageTitle className="text-xl font-semibold">Chat bot settings</PageTitle>
         <p className="mt-1 max-w-[68ch] text-sm text-muted-foreground">The live bot runs in GoHighLevel and does not read these bots and rules, so they are view only here. Change what the bot says in GoHighLevel.</p>
       </div>
-      <Tabs defaultValue="contexts" className="space-y-4">
-        <TabsList>
-          <TabsTrigger value="contexts" data-testid="tab-bot-contexts">Bots</TabsTrigger>
-          <TabsTrigger value="handoff" data-testid="tab-handoff-rules">Rules</TabsTrigger>
-          <TabsTrigger value="live" data-testid="tab-live-conversations">Bot chats{live.data?.length ? ` (${live.data.length})` : ""}</TabsTrigger>
-          <TabsTrigger value="webhooks" data-testid="tab-webhooks">Connection</TabsTrigger>
-        </TabsList>
+      <Tabs value={openTab} onValueChange={setOpenTab} className="space-y-4">
+        <PageTabsRow label="Website chat section" value={openTab} onChange={setOpenTab} tabs={[
+          { value: "contexts", label: "Bots", testId: "tab-bot-contexts" },
+          { value: "handoff", label: "Rules", testId: "tab-handoff-rules" },
+          { value: "live", label: `Bot chats${live.data?.length ? ` (${live.data.length})` : ""}`, testId: "tab-live-conversations" },
+          { value: "webhooks", label: "Connection", testId: "tab-webhooks" },
+        ]} />
         <TabsContent value="contexts"><BotsTab /></TabsContent>
         <TabsContent value="handoff"><RulesTab /></TabsContent>
         <TabsContent value="live"><LiveTab /></TabsContent>

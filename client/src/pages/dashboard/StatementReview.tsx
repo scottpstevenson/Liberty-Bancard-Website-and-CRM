@@ -10,7 +10,7 @@ import { useLocation, useSearch } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 import { selectValue, statementViews } from "@/lib/crm-destination-state";
 import { StatementChecks } from "@/components/statements/StatementChecks";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { PageTabs } from "@/components/crm/PageTabs";
 import { useMutation } from "@tanstack/react-query";
 import {useCrmQuery as useQuery} from "@/hooks/use-crm-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -284,14 +284,11 @@ export default function StatementReview() {
         <p className="mt-0.5 text-sm text-muted-foreground">Review what a merchant pays now, then write the proposal.</p>
       </div>
       {view.issues.length > 0 && <p role="status" className="rounded border p-3 text-sm">{view.issues[0].reason}</p>}
-      <Tabs value={tab} onValueChange={(next) => setTab(next as typeof tab)}>
-        <TabsList className="h-auto flex-wrap justify-start" data-testid="tabs-statement-analysis">
-          <TabsTrigger value="review" className="min-h-11" data-testid="tab-statement-review">To review</TabsTrigger>
-          {canCheck && <TabsTrigger value="checks" className="min-h-11" data-testid="tab-statement-checks">Checks</TabsTrigger>}
-          <TabsTrigger value="proposals" className="min-h-11" data-testid="tab-statement-proposals">Proposals</TabsTrigger>
-        </TabsList>
-      </Tabs>
-
+      <PageTabs label="Statement Analysis section" value={tab} onChange={(next) => setTab(next as typeof tab)} testId="tabs-statement-analysis" panelClassName="space-y-5" tabs={[
+        { value: "review", label: "To review", testId: "tab-statement-review" },
+        ...(canCheck ? [{ value: "checks", label: "Checks", testId: "tab-statement-checks" }] : []),
+        { value: "proposals", label: "Proposals", testId: "tab-statement-proposals" },
+      ]}>
       {tab === "review" && <StatementReviewPanel />}
       {tab === "checks" && canCheck && <StatementChecks />}
       {tab === "proposals" && <>
@@ -543,6 +540,7 @@ export default function StatementReview() {
         />
       )}
       </>}
+      </PageTabs>
     </div>
   );
 }

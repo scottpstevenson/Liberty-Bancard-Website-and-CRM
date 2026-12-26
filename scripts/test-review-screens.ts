@@ -9,7 +9,7 @@ for (const name of ["window", "document", "location", "history", "sessionStorage
   Object.defineProperty(globalThis, name, { configurable: true, value: name === "window" ? dom.window : (dom.window as any)[name] });
 }
 for (const key of ["addEventListener", "removeEventListener", "dispatchEvent"]) Object.defineProperty(globalThis, key, { configurable: true, value: (dom.window as any)[key].bind(dom.window) });
-Object.assign(globalThis, { React, IS_REACT_ACT_ENVIRONMENT: true, ResizeObserver: class { observe() {} unobserve() {} disconnect() {} } });
+Object.assign(globalThis, { React, IS_REACT_ACT_ENVIRONMENT: true, requestAnimationFrame: (run: () => void) => setTimeout(run, 0), cancelAnimationFrame: clearTimeout, ResizeObserver: class { observe() {} unobserve() {} disconnect() {} } });
 window.matchMedia = (() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) as any;
 Object.defineProperty(window, "innerWidth", { configurable: true, value: 1366 });
 

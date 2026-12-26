@@ -1,3 +1,4 @@
+import { PageTitle } from "@/components/ui/page-header";
 import {TechnicalDetails} from "@/components/crm/TechnicalDetails";
 import {RecordChangeActions} from "@/components/crm/RecordChangeActions";
 import {SavedViewTable} from "@/components/crm/SavedViewPresentation";
@@ -59,7 +60,7 @@ function TasksHeader({ embedded, title, count, actions, testId }: {
 }) {
   if (!embedded) return <div><PageHeader title={title} actions={actions} testId={testId} /><p className="text-sm text-muted-foreground">{count}</p></div>;
   return <div className="flex flex-wrap items-center justify-between gap-2" data-testid={testId}>
-    <h2 className="text-lg font-semibold">{title} <span className="ml-1 text-sm font-normal text-muted-foreground" data-testid="text-tasks-count">{count}</span></h2>
+    <div className="flex flex-wrap items-baseline gap-x-2"><PageTitle className="text-lg font-semibold">{title}</PageTitle><span className="text-sm text-muted-foreground" data-testid="text-tasks-count">{count}</span></div>
     {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
   </div>;
 }
@@ -919,7 +920,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
                   <TableCell className="max-sm:[grid-column:2/4]!">
                     <div className="work-task-cell">
                       <div className="flex min-w-0 items-center gap-2 max-sm:items-start">
-                        <Link href={buildTaskSelectionHref(window.location.href, task.id)} onClick={() => { openedFromList.current = task.id; }} className="work-task-title font-medium hover:underline" title={task.title || undefined} data-testid={`text-task-title-${task.id}`} aria-label={`Open task ${task.id}: ${task.title || "Untitled task"}`}>{task.title || "Untitled task"}</Link>
+                        <Link href={buildTaskSelectionHref(window.location.href, task.id)} onClick={() => { openedFromList.current = task.id; }} className="work-task-title font-medium hover:underline sm:-my-3 sm:py-3" title={task.title || undefined} data-testid={`text-task-title-${task.id}`} aria-label={`Open task ${task.id}: ${task.title || "Untitled task"}`}>{task.title || "Untitled task"}</Link>
                         {isSlaGeneratedTask(task) && (
                           <Badge variant="secondary" className="shrink-0 px-1.5 py-0 no-default-hover-elevate no-default-active-elevate" title="Created by an overdue response alert" data-testid={`badge-sla-${task.id}`}>
                             Alert
@@ -938,7 +939,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
                         {/* On a phone the whole card opens the task, so these read as text there instead of being tiny targets inside it. */}
                         {related.filter(link => !/^View /.test(link.label)).map(link => <span key={link.kind} className="max-w-full truncate sm:hidden">{link.label}</span>)}
                         {related.map(link => (
-                          <Link key={link.kind} href={link.href} className="max-w-full truncate text-blue-600 dark:text-blue-400 hover:underline max-sm:hidden" data-testid={`link-task-${task.id}-compact-${link.kind}`}>{link.label}</Link>
+                          <Link key={link.kind} href={link.href} className="-my-1.5 max-w-full truncate py-1.5 text-blue-600 dark:text-blue-400 hover:underline max-sm:hidden" data-testid={`link-task-${task.id}-compact-${link.kind}`}>{link.label}</Link>
                         ))}
                       </div>
                     </div>
@@ -960,7 +961,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
                   <TableCell className="hidden lg:table-cell" data-testid={`text-task-related-${task.id}`}>
                     <div className="text-xs">
                       {related.map(link => (
-                        <Link key={link.kind} href={link.href} title={link.label} className="block max-w-40 truncate text-blue-600 dark:text-blue-400 hover:underline" data-testid={`link-task-${task.id}-${link.kind}`}>{link.label}</Link>
+                        <Link key={link.kind} href={link.href} title={link.label} className="block max-w-40 truncate py-1.5 text-blue-600 dark:text-blue-400 hover:underline" data-testid={`link-task-${task.id}-${link.kind}`}>{link.label}</Link>
                       ))}
                       {related.length === 0 && <span className="text-muted-foreground" aria-label="No linked records">—</span>}
                     </div>

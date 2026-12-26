@@ -165,7 +165,7 @@ function WorkflowStageProgress({ dealId }: { dealId: number }) {
         </span>
         <span className="text-muted-foreground">{complete} of {total} done</span>
       </div>
-      <Progress value={pct} className="h-1" data-testid={`workflow-progress-${dealId}`} />
+      <Progress label="Workflow steps done" value={pct} className="h-1" data-testid={`workflow-progress-${dealId}`} />
       <div className="flex flex-wrap gap-1.5">
         {inProgress && (
           <Badge variant="secondary" className="text-xs px-1.5">
