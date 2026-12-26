@@ -35,7 +35,7 @@ const areas: Area[] = [
  * sits directly in the area.
  */
 const insidePages: Array<[address:string,area:string,entry:string|null,name:string]> = [
-  ["chat","Home",null,"AI Advisor"],["nba","Home",null,"Next best action"],
+  ["chat","Home",null,"AI Advisor"],
   ["merchant-opportunities","Sales","Leads","Merchant opportunities"],["review-complete","Sales","Statement Analysis","Record a statement review"],
   ["prospects/import","Sales","Imports","Import prospects"],["lead-gen","Sales","Imports","Clean a lead list"],
   ["outbound-center?tab=release","Marketing","Campaigns","Review and release"],["outbound-center?tab=governance","Marketing","Campaigns","Approvals"],
