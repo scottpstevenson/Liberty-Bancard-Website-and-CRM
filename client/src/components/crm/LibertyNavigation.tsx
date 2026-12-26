@@ -5,7 +5,7 @@ import {Link,useLocation,useSearch} from "wouter";
 import {House,ListChecks,Inbox,ContactRound,ChartNoAxesCombined,Megaphone,Handshake,Store,Headphones,Wallet,ChartColumn,BookOpen,Settings,ChevronDown,Search,LayoutGrid} from "lucide-react";
 import {buildWorkWorkspaceHref} from "@/lib/crm-destination-state";
 import {useSidebar} from "@/components/ui/sidebar";
-import {activeDestination,areaSections,areaTabs,libertyNavigation,showWorkspaceTabs,type NavItem} from "@/lib/liberty-navigation";
+import {activeDestination,areaSections,areaTabs,libertyNavigation,showWorkspaceTabs,type NavItem,type NavSection} from "@/lib/liberty-navigation";
 import {adminSelectorState} from "@/lib/crm-destination-state";
 import {useDeveloperTools} from "@/hooks/use-developer-tools";
 import {useCompactNavigation} from "@/hooks/use-compact-navigation";
@@ -80,6 +80,19 @@ function moveFocus(e:React.KeyboardEvent<HTMLElement>){
   e.preventDefault();links[e.key==="Home"?0:e.key==="End"?links.length-1:(i+(e.key==="ArrowLeft"?-1:1)+links.length)%links.length].focus();
 }
 
+/** Phone form of the area row: one picker with every page of the area, so nothing hides past the edge. */
+function AreaPicker({name,href,sections}:{name:string;href:string;sections:NavSection[]}){
+  const id=useId(),[,navigate]=useLocation();
+  const known=sections.some(section=>section.items.some(item=>item.href===href));
+  const options=(items:NavItem[])=>items.map(item=><option key={item.href} value={item.href}>{pageName(item)}</option>);
+  return <div className="liberty-area-picker" data-testid="area-picker"><label htmlFor={id}>{name}</label>
+    <select id={id} value={known?href:""} onChange={event=>{if(event.target.value)navigate(event.target.value)}}>
+      {!known&&<option value="">Choose a page</option>}
+      {sections.map(section=>section.label?<optgroup key={section.label} label={section.label}>{options(section.items)}</optgroup>:options(section.items))}
+    </select></div>;
+}
+const pageName=(item:NavItem)=>item.label==="Overview"?"Today":item.label;
+
 /** Settings: one row of sections, then the pages of the open section. Both rows are the same on every Settings page. */
 function SettingsTabs({role,href}:{role:string;href:string}){
   const [developer]=useDeveloperTools();
@@ -87,12 +100,12 @@ function SettingsTabs({role,href}:{role:string;href:string}){
   const sections=areaSections(role,"Settings",developer);
   const open=sections.find(section=>section.items.some(item=>item.href===href))??sections.find(section=>section.items.some(item=>item.href.split("?")[0]===path));
   const testId=(item:NavItem)=>item.href.startsWith("/dashboard/admin-hub?tab=")?"tab-admin-"+item.href.split("tab=")[1]:undefined;
-  return <div className="liberty-settings-tabs" data-testid="settings-sections">
+  return <><AreaPicker name="Settings" href={href} sections={sections}/><div className="liberty-settings-tabs liberty-tabs-wide" data-testid="settings-sections">
     <nav className="liberty-tabs" aria-label="Settings sections" onKeyDown={moveFocus}>{sections.map(section=>
       <Link key={section.label} href={section.items[0].href} aria-current={section===open?"true":undefined}>{section.label}</Link>)}</nav>
     {open&&open.items.length>1&&<nav className="liberty-subtabs" aria-label={open.label+" pages"} onKeyDown={moveFocus}>{open.items.map(item=>
       <Link key={item.href} href={item.href} aria-current={item.href===href?"page":undefined} data-testid={testId(item)}>{item.label}</Link>)}</nav>}
-  </div>;
+  </div></>;
 }
 
 export function WorkspaceTabs({role}:{role:string}){
@@ -109,7 +122,12 @@ export function WorkspaceTabs({role}:{role:string}){
   if(!area||area.items.length<2||!showWorkspaceTabs(path))return null;
   if(area.name==="Settings")return <SettingsTabs role={role} href={current.href||path+(search?"?"+search:"")}/>;
   const {primary,menus:groups}=areaTabs(area.name,area.items);
-  return <nav ref={ref} className="liberty-tabs" aria-label={area.name+" views"} onKeyDown={moveFocus}>{primary.map(item=><Link key={item.href} href={path==="/dashboard/tasks-appointments"&&item.href.startsWith(path+"?")?buildWorkWorkspaceHref(window.location.href,item.label==="Appointments"?"calendar":"tasks"):item.href} aria-current={current.href===item.href?"page":undefined}>{item.label==="Overview"?"Today":item.label}</Link>)}{groups.map(group=><DropdownMenu key={group.label}><DropdownMenuTrigger asChild><Button variant="ghost" aria-current={group.items.some(i=>i.href===current.href)?"page":undefined}>{group.label}<ChevronDown size={14} aria-hidden="true"/></Button></DropdownMenuTrigger><DropdownMenuContent align="start">{group.items.map(item=><DropdownMenuItem key={item.href} asChild><Link href={item.href} aria-current={current.href===item.href?"page":undefined}>{item.label}</Link></DropdownMenuItem>)}</DropdownMenuContent></DropdownMenu>)}</nav>;
+  const linkTo=(item:NavItem)=>path==="/dashboard/tasks-appointments"&&item.href.startsWith(path+"?")?buildWorkWorkspaceHref(window.location.href,item.label==="Appointments"?"calendar":"tasks"):item.href;
+  // Every page of the area shows the same row, so moving between pages never loses the way back.
+  const pickable=(items:NavItem[])=>items.map(item=>({label:item.label,href:linkTo(item)}));
+  const here=area.items.find(item=>item.href===current.href);
+  return <><AreaPicker name={area.name} href={here?linkTo(here):""} sections={[{label:"",items:pickable(primary)},...groups.map(group=>({label:group.label,items:pickable(group.items)}))]}/>
+  <nav ref={ref} className="liberty-tabs liberty-tabs-wide" aria-label={area.name+" views"} onKeyDown={moveFocus}>{primary.map(item=><Link key={item.href} href={linkTo(item)} aria-current={current.href===item.href?"page":undefined}>{pageName(item)}</Link>)}{groups.map(group=><DropdownMenu key={group.label}><DropdownMenuTrigger asChild><Button variant="ghost" aria-current={group.items.some(i=>i.href===current.href)?"page":undefined}>{group.label}<ChevronDown size={14} aria-hidden="true"/></Button></DropdownMenuTrigger><DropdownMenuContent align="start">{group.items.map(item=><DropdownMenuItem key={item.href} asChild><Link href={item.href} aria-current={current.href===item.href?"page":undefined}>{item.label}</Link></DropdownMenuItem>)}</DropdownMenuContent></DropdownMenu>)}</nav></>;
 }
 
 /** The always-visible navigation below desktop width: a bottom dock on phones, a labelled side rail on tablets and in landscape. */

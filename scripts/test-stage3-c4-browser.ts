@@ -232,7 +232,7 @@ try {
     assert.equal(await b.evaluate(`(async()=>{
       for(let attempt=0;attempt<120;attempt++){
         const tab=document.querySelector('[data-testid="tab-status-draft"]');
-        if(tab&&tab.getAttribute("data-state")==="active"&&document.querySelector('[data-testid="text-draft-filter-scope"]'))return true;
+        if(tab&&tab.getAttribute("aria-pressed")==="true"&&document.querySelector('[data-testid="text-draft-filter-scope"]'))return true;
         await new Promise(r=>setTimeout(r,50));
       }return false;
     })()`),true,"status=in_progress opens the Draft tab, which says it includes In Progress");
@@ -889,7 +889,7 @@ try {
   const expectedReviewPending=String(reviewAggregate.body.pending);
   await b.navigate(`/dashboard/review-queue?reviewView=approved&dealId=${source.id}#review`);
   await b.waitFor(new RegExp(`${h.prefix} approved review read`));
-  assert.equal(await b.evaluate('document.querySelector("[data-testid=tab-approved]").getAttribute("aria-selected")'),"true");
+  assert.equal(await b.evaluate('document.querySelector("[data-testid=tab-approved]").getAttribute("aria-pressed")'),"true");
   assert.match(await b.evaluate('location.search'),new RegExp(`dealId=${source.id}`));
   assert.equal(await b.evaluate('location.hash'),"#review");
   const reviewHistory=await b.call("Page.getNavigationHistory");

@@ -774,6 +774,7 @@ export default function MasterLeadDatabase() {
                   Copying contacts: {(backfillProgress.processed ?? 0).toLocaleString()} of {(backfillProgress.total ?? 0).toLocaleString()} checked
                 </p>
                 <Progress
+                  label="Records checked"
                   value={backfillProgress.total > 0 ? (backfillProgress.processed / backfillProgress.total) * 100 : 0}
                   className="h-1.5"
                 />
