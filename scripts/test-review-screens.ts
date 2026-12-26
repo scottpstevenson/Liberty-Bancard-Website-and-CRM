@@ -5,7 +5,7 @@ import { JSDOM } from "jsdom";
 
 const dom = new JSDOM('<html><body><div id="root"></div></body></html>', { url: "http://localhost/dashboard/statement-review", pretendToBeVisual: true });
 for (const name of ["window", "document", "location", "history", "sessionStorage", "localStorage", "navigator", "HTMLElement", "Element", "Node", "Event", "MouseEvent", "KeyboardEvent",
-  "MutationObserver", "CustomEvent", "DocumentFragment", "NodeFilter", "HTMLInputElement", "HTMLSelectElement", "HTMLButtonElement", "getComputedStyle", "requestAnimationFrame", "cancelAnimationFrame"]) {
+  "MutationObserver", "CustomEvent", "DocumentFragment", "NodeFilter", "HTMLInputElement", "HTMLSelectElement", "HTMLButtonElement", "getComputedStyle"]) {
   Object.defineProperty(globalThis, name, { configurable: true, value: name === "window" ? dom.window : (dom.window as any)[name] });
 }
 for (const key of ["addEventListener", "removeEventListener", "dispatchEvent"]) Object.defineProperty(globalThis, key, { configurable: true, value: (dom.window as any)[key].bind(dom.window) });
