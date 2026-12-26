@@ -56,7 +56,7 @@ export default function MerchantPortal() {
       {open === "guide" && <GuideSection />}
       {open === "account" && <AccountTab profile={profile} isLoading={isLoading} isAdmin={isStaffAdmin} />}
       {open === "financial" && <FinancialTab />}
-      {open === "onboarding" && <OnboardingSection dealId={profile?.dealId} onNavigate={setSection} />}
+      {open === "onboarding" && <OnboardingSection dealId={profile?.dealId} accountStatus={profile?.accountStatus} onNavigate={setSection} />}
       {open === "documents" && <DocumentsTab contactId={profile?.contactId} dealId={profile?.dealId} />}
       {open === "support" && <SupportTab contactId={profile?.contactId} subject={supportSubject} onSubjectUsed={() => setSupportSubject(null)} />}
       {open === "referrals" && <ReferralTab profile={profile} />}

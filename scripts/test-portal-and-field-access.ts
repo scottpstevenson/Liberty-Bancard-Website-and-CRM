@@ -6,7 +6,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { boardingWaitDays } from "../shared/boarding-wait";
-import { merchantRequest } from "../client/src/components/merchant-portal/merchant-steps";
+import { merchantProgress } from "../shared/merchant-progress";
+import { isAccountStopped, isSetupOver, merchantRequest } from "../client/src/components/merchant-portal/merchant-steps";
 import { stage3BHttpFixture } from "./fixtures/stage3-b-http";
 
 const h = await stage3BHttpFixture(async (app) => {
@@ -131,6 +132,8 @@ try {
   eq(boardingWaitDays({ boardingStatus: "submitted" }, now), null, "nothing sent, nothing to count");
   eq(["Voided Check", "Statement Received", "Documents Collected", "Contract Sent"].map((name) => !!merchantRequest(name)), [true, true, true, true], "the merchant's own steps are shown");
   eq(["Underwriting Review", "Terminal Ordered", "Go-Live Scheduled", "Welcome & Kickoff", ""].map((name) => merchantRequest(name)), [null, null, null, null, null], "our steps are not asked of the merchant");
+  eq(["active", "pending", "suspended", "Closed", "terminated", null].map((status) => isAccountStopped(status)), [false, false, true, true, true, false], "a suspended or closed account is never shown as live");
+  eq(["submitted", "approved", "declined", "withdrawn"].map((applicationStatus) => isSetupOver(merchantProgress({ applicationStatus }))), [false, false, true, true], "a declined or withdrawn merchant is not asked for documents");
   eq(h.externalCalls(), 0, "no outside service was called");
   console.log(`PASS portal and field access: ${checks} checks`);
 } finally { await h.close(); }

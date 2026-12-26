@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { MerchantServiceSummary, PortalConversation } from "@/components/crm/PortalConversation";
 import { NoAccountYet } from "./AccountSection";
+import { isAccountStopped, isSetupOver } from "./merchant-steps";
 import { AccountStatusBanner } from "./AccountStatusBanner";
 import { ProgressCard, RequestList } from "./OnboardingSection";
 import { ProcessingActivity } from "./PaymentsSection";
@@ -55,13 +56,29 @@ function DepositsAndStatements({ profile }: { profile: MerchantProfile }) {
   );
 }
 
+/** A suspended or closed account keeps its history, and says plainly that payments have stopped. */
+function StoppedNotice({ status, onNavigate }: { status: string | null | undefined; onNavigate: Navigate }) {
+  const suspended = status?.trim().toLowerCase() === "suspended";
+  return (
+    <section role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4" data-testid="home-account-stopped">
+      <div className="min-w-0 flex-1 basis-64">
+        <h2 className="font-semibold">{suspended ? "Your account is suspended" : "Your account is closed"}</h2>
+        <p className="text-sm text-muted-foreground">{suspended ? "Contact support to find out why and what to do next." : "Your past activity is still here. Contact support if you have questions."}</p>
+      </div>
+      <Button className="min-h-11" onClick={() => onNavigate("support")}>Contact support</Button>
+    </section>
+  );
+}
+
 /** Where a merchant lands: money and requests once live, steps and what we need from them until then. */
 export function HomeSection({ profile, isLoading, onNavigate }: { profile: MerchantProfile | null | undefined; isLoading: boolean; onNavigate: Navigate }) {
   const service = useMerchantService();
   if (isLoading || (profile && service.isLoading)) return <div className="space-y-4" role="status" aria-label="Loading your account"><Skeleton className="h-16 w-full" /><Skeleton className="h-32 w-full" /></div>;
   if (!profile) return profile === null ? <NoAccountYet /> : null;
   const progress = service.data?.progress;
-  const live = progress ? !showSetupChecklist(progress) : profile.accountStatus === "active";
+  const stopped = isAccountStopped(profile.accountStatus);
+  const live = !stopped && (progress ? !showSetupChecklist(progress) : profile.accountStatus === "active");
+  const setup = !stopped && !live && !isSetupOver(progress);
   const milestone = service.data?.milestone;
   // The team card appears once the team wrote something on it. The steps and the list below cover the rest.
   const note = milestone && [milestone.milestone, milestone.equipment, milestone.tracking, milestone.contactName].some(Boolean);
@@ -69,10 +86,11 @@ export function HomeSection({ profile, isLoading, onNavigate }: { profile: Merch
     <div className="space-y-4" data-testid="merchant-home" data-live={live}>
       <AccountStatusBanner profile={profile} isLoading={false} />
       {service.isError && <p role="alert" className="text-sm">Your next step could not be loaded. <Button variant="outline" className="ml-2 min-h-11" onClick={() => void service.refetch()}>Try again</Button></p>}
-      {live && <><ProcessingActivity /><DepositsAndStatements profile={profile} /></>}
-      {!live && service.data && <ProgressCard data={service.data} />}
-      {note && <MerchantServiceSummary data={service.data!} onNavigate={(tab) => onNavigate(tab as PortalSection)} />}
-      {!live && <RequestList dealId={profile.dealId} onNavigate={onNavigate} />}
+      {stopped && <StoppedNotice status={profile.accountStatus} onNavigate={onNavigate} />}
+      {(live || stopped) && <><ProcessingActivity /><DepositsAndStatements profile={profile} /></>}
+      {!live && !stopped && service.data && <ProgressCard data={service.data} />}
+      {note && !stopped && <MerchantServiceSummary data={service.data!} onNavigate={(tab) => onNavigate(tab as PortalSection)} />}
+      {setup && <RequestList dealId={profile.dealId} onNavigate={onNavigate} />}
       <OpenRequests contactId={profile.contactId} onNavigate={onNavigate} />
     </div>
   );

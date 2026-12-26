@@ -9,7 +9,7 @@ import type { MerchantServiceData } from "@/components/crm/PortalConversation";
 import { useCrmQuery } from "@/hooks/use-crm-query";
 import { ApplicationStatusCard } from "./ApplicationStatusCard";
 import { formatDate } from "./portal-format";
-import { isStepDone, merchantRequest } from "./merchant-steps";
+import { isAccountStopped, isSetupOver, isStepDone, merchantRequest } from "./merchant-steps";
 import { useMerchantService, type PortalSection } from "./portal-nav";
 
 type PortalTask = { id: number; title: string; status: string | null; isKycUploadTask?: boolean; dueDate: string | null; completedAt: string | null };
@@ -74,9 +74,12 @@ export function ProgressCard({ data }: { data: MerchantServiceData }) {
   );
 }
 
-export function OnboardingSection({ dealId, onNavigate }: { dealId: number | null | undefined; onNavigate: (section: PortalSection) => void }) {
+export function OnboardingSection({ dealId, accountStatus, onNavigate }: { dealId: number | null | undefined; accountStatus?: string | null; onNavigate: (section: PortalSection) => void }) {
   const service = useMerchantService();
   const progress = service.data?.progress;
+  if (isAccountStopped(accountStatus)) {
+    return <p className="rounded-lg border bg-card p-4 text-sm" data-testid="onboarding-stopped">Your account is {accountStatus?.trim().toLowerCase() === "suspended" ? "suspended" : "closed"}, so there is nothing to set up. Contact support if you have questions.</p>;
+  }
   if (progress && !showSetupChecklist(progress)) {
     return <p className="rounded-lg border bg-card p-4 text-sm" data-testid="onboarding-finished">Your account is live. There is nothing left to set up.</p>;
   }
@@ -84,7 +87,7 @@ export function OnboardingSection({ dealId, onNavigate }: { dealId: number | nul
     <div className="space-y-4" data-testid="onboarding-section">
       {service.data && <ProgressCard data={service.data} />}
       {service.isError && <p role="alert" className="text-sm">Your progress could not be loaded. <Button variant="outline" className="ml-2 min-h-11" onClick={() => void service.refetch()}>Try again</Button></p>}
-      <RequestList dealId={dealId} onNavigate={onNavigate} />
+      {!isSetupOver(progress) && <RequestList dealId={dealId} onNavigate={onNavigate} />}
       <ApplicationStatusCard />
     </div>
   );

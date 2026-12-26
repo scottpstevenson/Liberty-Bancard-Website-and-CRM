@@ -366,7 +366,7 @@ try {
       const d = (await h.pool.query(`INSERT INTO deals (pipeline,stage,name,contact_id) VALUES ('onboarding','Underwriting',$1,$2) RETURNING id`, [`S5BR ${tag} panel-${label}`, c])).rows[0].id;
       if (complete) {
         await h.pool.query(`INSERT INTO merchant_applications (deal_id,contact_id,legal_business_name,business_address,business_city,business_state,business_zip,owner_first_name,owner_last_name,ein,owner_ssn,owner_dob,bank_routing_number,bank_account_number,status,preferred_program)
-          VALUES ($1,$2,$3,'1 Fixture Way','Miami','FL','33101','Fixie','Tester','enc','enc','enc','enc','enc','approved',$4)`, [d, c, `S5BR ${tag} Panel${label}`, CERT_PROGRAM]);
+          VALUES ($1,$2,$3,'1 Fixture Way','Miami','FL','33101','Fixie','Tester','enc','enc','enc','enc','enc','submitted',$4)`, [d, c, `S5BR ${tag} Panel${label}`, CERT_PROGRAM]);
       } else {
         await h.pool.query(`INSERT INTO merchant_applications (deal_id,contact_id,legal_business_name,status) VALUES ($1,$2,$3,'submitted')`, [d, c, `S5BR ${tag} Panel${label}`]);
       }
