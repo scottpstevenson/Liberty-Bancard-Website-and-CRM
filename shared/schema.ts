@@ -4546,6 +4546,15 @@ export const insertMerchantResidualSchema = createInsertSchema(merchantResiduals
 export type MerchantResidual = typeof merchantResiduals.$inferSelect;
 export type InsertMerchantResidual = z.infer<typeof insertMerchantResidualSchema>;
 
+/** Growth playbook checks, weekly numbers and reviews. One row per item; shared/growth-playbook.ts holds the allowed keys. */
+export const growthPlaybookEntries = pgTable("growth_playbook_entries", {
+  key: text("key").primaryKey(),
+  value: jsonb("value").notNull(),
+  version: integer("version").notNull().default(1),
+  updatedBy: text("updated_by"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 // ── Residual Import Reconciliation ────────────────────────────────────────────
 export const residualImports = pgTable("residual_imports", {
   id: serial("id").primaryKey(),
@@ -4563,6 +4572,9 @@ export const residualImports = pgTable("residual_imports", {
   varianceThresholdPct: real("variance_threshold_pct").default(5),
   varianceThresholdAmt: real("variance_threshold_amt").default(50),
   varianceThresholdAmtDecimal: numeric("variance_threshold_amt_decimal", { precision: 14, scale: 2 }),
+  /** "USD" once someone has said so. Null means nobody has recorded it, never a guess. */
+  currency: text("currency"),
+  fileSha256: text("file_sha256"),
   confirmedAt: timestamp("confirmed_at"),
   confirmedBy: text("confirmed_by"),
   createdAt: timestamp("created_at").defaultNow(),

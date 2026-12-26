@@ -6,6 +6,8 @@ export const financialViews = ["revenue", "forecasting", "terminal-roi"] as cons
 // C4-owned nested extensions. They are separate from outer Reporting.tab and
 // Financial.financialTab; existing six legacy report values do not change.
 export const revenueViews = ["dashboard","by-partner","reconcile","history","payouts"] as const;
+/** The Finance tab that holds a revenue view: partners sit inside Revenue, and every statement is on one tab. */
+export const revenueTab = (view: typeof revenueViews[number]) => view === "by-partner" ? "dashboard" : view === "history" ? "reconcile" : view;
 export const financeContextKeys=["reviewPeriod","reviewLine","financeStep","payoutMonth","payoutStatus","reviewImport"] as const;
 export const revenueFilterKeys=["revenueQuery","revenueParentContactId","revenuePeriod"] as const;
 export function preserveRevenueFilters(search:string,params:URLSearchParams){

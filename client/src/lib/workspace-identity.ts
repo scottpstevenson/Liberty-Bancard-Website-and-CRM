@@ -61,7 +61,7 @@ export const PAGE_RULES: Readonly<Record<string, PageRule>> = {
     page: "Campaigns", tabParam: "tab",
     tabs: { command: "Counts", campaigns: "Campaigns", release: "Review & release", sequences: "Sequences", governance: "Approvals", prospects: "Re-engagement", analytics: "Analytics" },
   },
-  "/dashboard/finance": {page:"Finance",tabParam:"financialTab",tabs:{revenue:"Revenue",forecasting:"Forecast","terminal-roi":"Terminal ROI"}},
+  "/dashboard/finance": {page:"Finance",tabParam:"financialTab",tabs:{revenue:"Revenue",forecasting:"Forecast","terminal-roi":"Terminal payback"}},
   "/dashboard/reporting": {
     page: "Reports", tabParam: "tab",
     tabs: { movement: "Opportunity movement", overview: "Overview", growth: "Growth metrics", "win-loss": "Win/Loss", "outreach-analytics": "Outreach", operations: "Operations", financial: "Financial" },
@@ -134,6 +134,11 @@ export function resolveWorkspaceIdentity(role: string, location: string): Worksp
       tabLabel = rule.tabs[selected];
       tabHref = `${path}?${rule.tabParam}=${selected}`;
     }
+  }
+  if(path==="/dashboard/finance" && (!params.has("financialTab") || single(params,"financialTab")==="revenue")){
+    const view=single(params,"revenueView");
+    const held=view==="reconcile"||view==="history" ? ["Processor statements","reconcile"] : view==="payouts" ? ["Payouts","payouts"] : null;
+    if(held){tabLabel=held[0];tabHref=`/dashboard/finance?financialTab=revenue&revenueView=${held[1]}`;}
   }
   if(path==="/dashboard/reporting" && single(params,"tab")==="growth" && single(params,"growthView")==="conversion-funnel"){
     tabLabel="Conversion funnel";tabHref="/dashboard/reporting?tab=growth&growthView=conversion-funnel";

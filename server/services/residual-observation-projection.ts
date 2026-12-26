@@ -23,7 +23,7 @@ export function projectResidualObservations(raw:Record<string,any>[],filter:{sea
     volume:observationNumber(r.volume),volumeChange:observationNumber(r.volume_change),
     revenue:observationNumber(r.revenue),revenueChange:observationNumber(r.revenue_change),
     cost:observationNumber(r.cost),netRevenue:observationNumber(r.net_revenue),
-    agentCommission:observationNumber(r.agent_commission),flags:Array.isArray(r.flags)?r.flags:[],
+    agentCommission:observationNumber(r.agent_commission),currency:r.import_currency==="USD"?"USD":null,flags:Array.isArray(r.flags)?r.flags:[],
   }));
   const query=filter.search?.trim().toLowerCase()??"";
   const selected=allRows.map((r,i)=>({r,raw:raw[i]})).filter(({r})=>
@@ -49,7 +49,9 @@ export function projectResidualObservations(raw:Record<string,any>[],filter:{sea
     return Number(coefficient)/10**scale;
   }
   const periodValues=[...new Set(scopeRaw.map(r=>String(r.month)))].sort();
-  const series=periodValues.map(month=>({month,totalRevenue:sum("revenue",scopeRaw.filter(r=>r.month===month))}));
+  const series=periodValues.map(month=>{const own=scopeRaw.filter(r=>r.month===month);return {month,totalRevenue:sum("revenue",own),currency:own.every(r=>r.import_currency==="USD")?"USD":null};});
+  // Dollars are shown only when every participating statement was recorded as US dollars.
+  const currency=scopeRaw.length&&scopeRaw.every(r=>r.import_currency==="USD")?"USD":"not_recorded_in_source";
   const revenue=sum("revenue"),registeredMidCount=new Set(scopeRaw.map(r=>r.registered_mid_id)).size;
   const payeeGroups = new Map<number|null,Record<string,any>[]>();
   for (const observation of scopeRaw) {
@@ -113,7 +115,7 @@ export function projectResidualObservations(raw:Record<string,any>[],filter:{sea
     volume:sum("volume"),cost:sum("cost"),netRevenue:sum("netRevenue"),
     agentCommission:sum("agentCommission"),
     period:filter.period&&filter.period!=="all"?filter.period:"all_recorded_period_values",
-    search:filter.search?.trim()??"",currency:"not_recorded_in_source",
+    search:filter.search?.trim()??"",currency,
     nativeExecution:"unverified",source:"merchant_residuals_stored_observations",
   }};
 }

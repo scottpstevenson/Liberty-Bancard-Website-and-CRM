@@ -21,7 +21,7 @@ const journeys:Record<string,string[]> = {
   Sales:["Pipeline"],
   Marketing:["Campaigns","Sequences","Deliverability","Sequence report"],
   Operations:["Submissions","Applications","Onboarding","Support Hub"],
-  Finance:["Revenue","Forecast","Terminal ROI","Accounts"],
+  Finance:["Revenue","Forecast","Terminal payback","Accounts"],
   Executive:["Executive","Reporting","Revenue","Pipeline"],
 };
 function department(q:string){

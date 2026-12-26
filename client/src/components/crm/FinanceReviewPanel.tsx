@@ -25,9 +25,11 @@ export function amountToCents(input:string):string|null{
  return m?String(BigInt((m[1]?"-":"")+m[2].replaceAll(",","")+(m[3]??"").padEnd(2,"0"))):null;
 }
 const totals=(list:Array<{currency:string;amountCents:string}>)=>list.map(t=><p className="tabular-nums" key={t.currency}>{centsAmount(t.amountCents,t.currency)} {t.currency}</p>);
-export function FinanceReviewPanel(){
+/** `period` is the month the page around it shows. Without one the panel keeps its own month, saved in the address. */
+export function FinanceReviewPanel({period:pagePeriod}:{period?:string}={}){
  const apiRequest=useOperationsRequest();
- const {user}=useAuth();const [period,setPeriod]=useUrlParam("reviewPeriod",(businessDayKey(new Date())??new Date().toISOString()).slice(0,7),v=>/^20\d{2}-(0[1-9]|1[0-2])$/.test(v)?v:undefined);
+ const {user}=useAuth();const [ownPeriod,setPeriod]=useUrlParam("reviewPeriod",(businessDayKey(new Date())??new Date().toISOString()).slice(0,7),v=>/^20\d{2}-(0[1-9]|1[0-2])$/.test(v)?v:undefined);
+ const period=pagePeriod??ownPeriod;
  const [line,setLine]=useUrlParam("reviewLine","",v=>/^[1-9]\d{0,18}$/.test(v)?v:undefined);
  const [error,setError]=useState(""),[busy,setBusy]=useState(false),[drafts,setDrafts]=useState<Draft[]>([emptyDraft]);
  const command=useRef({body:"",id:crypto.randomUUID()});
@@ -58,7 +60,7 @@ export function FinanceReviewPanel(){
    await Promise.all([queryClient.invalidateQueries({queryKey:["/api/finance-review?period="+period]}),queryClient.invalidateQueries({queryKey:["/api/finance-review/exceptions"]})]);
   }catch(e){setError(plainError(e,"The lines were not saved. Your entries are still here; check the list above before trying again."))}finally{setBusy(false)}
  }
- return <section className="space-y-4" aria-labelledby="finance-review-panel-title"><header className="flex flex-wrap items-end justify-between gap-3"><h3 id="finance-review-panel-title" className="font-semibold">Reviewed statement lines</h3><label className="block text-sm">Statement month<Input className="min-h-11 w-44" type="month" required value={period} onChange={e=>{setLine("");setPeriod(e.target.value)}}/></label></header>
+ return <section className="space-y-4" aria-labelledby="finance-review-panel-title"><header className="flex flex-wrap items-end justify-between gap-3"><h3 id="finance-review-panel-title" className="font-semibold">Reviewed statement lines{pagePeriod?` for ${monthLabel(pagePeriod)}`:""}</h3>{!pagePeriod&&<label className="block text-sm">Statement month<Input className="min-h-11 w-44" type="month" required value={period} onChange={e=>{setLine("");setPeriod(e.target.value)}}/></label>}</header>
  {q.isError?<div role="alert"><p>Reviewed lines could not be loaded. Try again before using these amounts.</p><Button onClick={()=>q.refetch()}>Try again</Button><TechnicalDetails text={q.error.message} testId="finance-review-read-details"/></div>:!q.data?<p role="status">Loading reviewed lines…</p>:<>
   <div className="grid gap-3 sm:grid-cols-2"><div><h4 className="text-sm text-muted-foreground">Matched to a merchant</h4>{q.data.reconciled.length?totals(q.data.reconciled):<p>No matched lines for {monthLabel(period)}</p>}</div><div><h4 className="text-sm text-muted-foreground">Waiting for a match</h4>{q.data.quarantined.length?totals(q.data.quarantined):<p>None</p>}</div></div>
   <p className="text-xs text-muted-foreground">As of {formatBusinessDateTime(q.data.asOf)}. These amounts carry the currency entered with the statement. They are not proof of payment.</p>

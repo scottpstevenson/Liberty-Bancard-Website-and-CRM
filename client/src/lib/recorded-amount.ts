@@ -1,16 +1,19 @@
 import { NOT_RECORDED, formatMoney } from "@shared/crm-format";
 
 /**
- * Amounts read from processor statement files. Those files carry no currency, so the number is
- * shown without a symbol; the screen says once that no currency is recorded. Never assume dollars.
+ * Amounts read from processor statement files. The files themselves carry no currency. A dollar sign appears only when
+ * someone recorded the statement as US dollars; otherwise the number stands alone and the screen says why. Never assume dollars.
  */
-export const CURRENCY_NOTE = "The statement files do not say which currency they use, so amounts are shown without a currency symbol.";
+export const CURRENCY_NOTE = "A dollar sign is shown only when the statement was recorded as US dollars.";
+export const isUsd = (currency: string | null | undefined) => currency === "USD";
 
-/** Table cell: "1,234.50", or "Not recorded". */
-export function recordedAmount(value: number | string | null | undefined, empty = NOT_RECORDED): string {
+/** Table cell: "1,234.50", "$1,234.50" when the statement is recorded as US dollars, or "Not recorded". */
+export function recordedAmount(value: number | string | null | undefined, empty = NOT_RECORDED, currency?: string | null): string {
   if (value === null || value === undefined || (typeof value === "string" && !/^[+-]?\d+(?:\.\d+)?$/.test(value.trim()))) return empty;
   const amount = Number(value);
-  return Number.isFinite(amount) ? amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : empty;
+  if (!Number.isFinite(amount)) return empty;
+  const digits = { minimumFractionDigits: 2, maximumFractionDigits: 2 };
+  return amount.toLocaleString("en-US", isUsd(currency) ? { ...digits, style: "currency", currency: "USD" } : digits);
 }
 
 /** Stand-alone figure: says that the currency is not recorded. */

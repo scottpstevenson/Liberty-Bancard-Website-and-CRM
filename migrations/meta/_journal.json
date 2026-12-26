@@ -3297,6 +3297,20 @@
       "when": 1800400330085,
       "tag": "0475_statement_and_payout_unique_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 471,
+      "version": "7",
+      "when": 1800400330086,
+      "tag": "0476_statement_currency",
+      "breakpoints": true
+    },
+    {
+      "idx": 472,
+      "version": "7",
+      "when": 1800400330087,
+      "tag": "0477_growth_playbook_entries",
+      "breakpoints": true
     }
   ]
 }

@@ -54,6 +54,7 @@ import { registerChurnRoutes } from "./routes/churn";
 import { registerPortfolioRoutes } from "./routes/portfolio";
 import { registerRateReviewRoutes } from "./routes/rate-review";
 import { registerResidualsRoutes } from "./routes/residuals";
+import { registerGrowthPlaybookRoutes } from "./routes/growth-playbook";
 // registerVirtualTerminalRoutes removed — Virtual Terminal feature decommissioned (#1473)
 import { registerBoardingRoutes } from "./routes/boarding";
 import { registerPushRoutes } from "./routes/push";
@@ -253,6 +254,7 @@ export async function registerRoutes(
   registerPortfolioRoutes(app);
   registerRateReviewRoutes(app);
   registerResidualsRoutes(app);
+  registerGrowthPlaybookRoutes(app);
   // registerVirtualTerminalRoutes(app); — removed (#1473)
   registerBoardingRoutes(app);
   registerPushRoutes(app);
