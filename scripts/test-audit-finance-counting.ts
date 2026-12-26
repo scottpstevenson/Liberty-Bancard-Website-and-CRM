@@ -89,7 +89,7 @@ try {
   await more(newMid, "100.00", catDeal);
   await more(mids.ann, "540.00", annDeal);
   const asked = await h.request("manager", "POST", `/api/residuals/imports/${second}/confirm`, {});
-  assert.deepEqual([asked.status, asked.body.code, asked.body.statements], [409, "ALREADY_COUNTED", [{ id: importId, fileName: "november.csv", accounts: 1, onlyThere: 3 }]], "the question names the earlier file and what a replacement would drop");
+  assert.deepEqual([asked.status, asked.body.code, asked.body.statements.map(({ id, fileName, accounts, onlyThere }: any) => ({ id, fileName, accounts, onlyThere }))], [409, "ALREADY_COUNTED", [{ id: importId, fileName: "november.csv", accounts: 1, onlyThere: 3 }]], "the question names the earlier file and what a replacement would drop");
   assert.equal((await h.request("manager", "POST", `/api/residuals/imports/${second}/confirm`, { overlap: "both" })).status, 409, "an unknown answer is no answer");
   assert.equal((await h.request("manager", "POST", `/api/residuals/imports/${second}/confirm`, { overlap: "replace" })).status, 200);
   assert.deepEqual((await counted()).filter((name) => name !== `NONE-${tag}`), [mids.ann, newMid].sort(), "Revenue counts only the corrected statement");
@@ -138,6 +138,29 @@ try {
   assert.equal((await confirm(main)).status, 200);
   assert.equal((await confirm(await statement("2026-07", "july-adjustment.csv", [[mids.ann, "40.00", annDeal]]), { overlap: "add" })).status, 200);
   assert.equal(await pay("2026-07"), "520.00", "500.00 and the 20.00 adjustment");
+
+  // A corrected adjustment replaces the adjustment. The main statement keeps counting, and nobody can leave out which one is meant.
+  const [aprilMain, aprilAdjustment] = [await statement("2026-04", "april.csv", [[mids.ann, "1000.00", annDeal]]), await statement("2026-04", "april-adjustment.csv", [[mids.ann, "40.00", annDeal]])];
+  assert.equal((await confirm(aprilMain)).status, 200);
+  assert.equal((await confirm(aprilAdjustment, { overlap: "add" })).status, 200);
+  const aprilCorrected = await statement("2026-04", "april-adjustment-2.csv", [[mids.ann, "45.00", annDeal]]);
+  const both = [aprilMain, aprilAdjustment];
+  for (const unclear of [{ overlap: "replace" }, { overlap: "replace", replaces: [] }, { overlap: "replace", replaces: [aprilAdjustment, importId] }, { overlap: "replace", replaces: "all" },
+    { overlap: "replace", replaces: [aprilAdjustment], asked: [aprilAdjustment] }, { overlap: "add", asked: [aprilMain] }]) {
+    const refused = await confirm(aprilCorrected, unclear);
+    assert.deepEqual([refused.status, refused.body.code, refused.body.statements.map((s: any) => s.id)], [409, "ALREADY_COUNTED", both], JSON.stringify(unclear));
+  }
+  assert.equal((await confirm(aprilCorrected, { overlap: "replace", replaces: [aprilAdjustment], asked: both })).status, 200);
+  assert.deepEqual((await sql(`SELECT status FROM residual_imports WHERE month='2026-04' ORDER BY id`)).map((row: any) => row.status), ["confirmed", "replaced", "confirmed"]);
+  assert.equal(await pay("2026-04"), "522.50", "500.00 of the main statement and 22.50 of the corrected adjustment");
+
+  // The same three files, confirmed before anyone was asked. Each later one is answered on its own.
+  const [marchMain, marchAdjustment, marchCorrected] = [await statement("2026-03", "march.csv", [[mids.ann, "1000.00", annDeal]], true),
+    await statement("2026-03", "march-adjustment.csv", [[mids.ann, "40.00", annDeal]], true), await statement("2026-03", "march-adjustment-2.csv", [[mids.ann, "45.00", annDeal]], true)];
+  const say = (id: number, body: object) => h.request("manager", "POST", `/api/residuals/imports/${id}/overlap`, body);
+  assert.equal((await say(marchCorrected, { overlap: "replace" })).status, 409, "which one is replaced must be said");
+  assert.equal((await say(marchCorrected, { overlap: "replace", replaces: [marchAdjustment], asked: [marchMain, marchAdjustment] })).status, 200);
+  assert.equal(await pay("2026-03"), "522.50", "a replaced adjustment has nothing left to ask");
 
   // Two processors of one month share no account, so nobody is asked and both count.
   assert.equal((await confirm(await statement("2026-06", "first.csv", [[mids.ann, "100.00", annDeal]]))).status, 200);

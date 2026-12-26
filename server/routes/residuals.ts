@@ -13,7 +13,7 @@ import { serverError } from "../utils/server-error";
 import { applyPercentToMinor, minorToCurrency, parseCurrencyToMinor } from "../services/money";
 import { readResidualGroupScope, readUncountedLines } from "../services/revenue-read-authority";
 import { registerStatementMid, readStatementMidOwner } from "../services/merchant-mid-service";
-import { countedResidual, earlierOverlaps, isOverlapChoice, lockStatementMonth, overlapQuestion, overlappingStatements, recordOverlapChoice, undecidedStatements } from "../services/statement-overlap";
+import { countedResidual, earlierOverlaps, lockStatementMonth, overlapQuestion, overlappingStatements, readOverlapAnswer, recordOverlapChoice, undecidedStatements } from "../services/statement-overlap";
 import {projectPayoutLedger} from "../services/payout-ledger-projection";
 
 
@@ -439,9 +439,9 @@ export function registerResidualsRoutes(app: Express) {
       if (importRecord.status !== "pending") return res.status(400).json({ message: "This statement can no longer be confirmed. Import the file again." });
 
       // The same account in two statements of one month is either corrected or extra money. Ask which.
-      const choice = isOverlapChoice(req.body?.overlap) ? req.body.overlap : null;
       const overlaps = await overlappingStatements(db, importRecord);
-      if (overlaps.length && !choice) return res.status(409).json(overlapQuestion(overlaps));
+      const answer = readOverlapAnswer(req.body, overlaps);
+      if (overlaps.length && !answer) return res.status(409).json(overlapQuestion(overlaps));
 
       // ── Compute commissions before entering the lock (reads only, no writes) ──
       const rows = await storage.getResidualImportRows(importRecord.id);
@@ -526,7 +526,7 @@ export function registerResidualsRoutes(app: Express) {
         // Another statement may have been confirmed since the question was asked: then the answer was about something else.
         const current = await overlappingStatements(tx, importRecord);
         if (current.map(row => row.id).join() !== overlaps.map(row => row.id).join()) throw Object.assign(new Error("Statements changed"), { overlapsChanged: current });
-        if (current.length) await recordOverlapChoice(tx, importRecord, current, choice!, user.id ?? null);
+        if (current.length) await recordOverlapChoice(tx, importRecord, current, answer!, user.id ?? null);
 
         // Insert residuals idempotently within the transaction.
         // ON CONFLICT DO NOTHING on the (import_id, merchant_mid) partial unique index
@@ -661,16 +661,19 @@ export function registerResidualsRoutes(app: Express) {
   app.post("/api/residuals/imports/:id/overlap", requireRole("admin", "manager"), async (req, res) => {
     try {
       const user = req.user as any, choice = req.body?.overlap;
-      if (!isOverlapChoice(choice)) return res.status(400).json({ message: "Say whether this statement replaces the earlier one or adds to it." });
+      if (choice !== "replace" && choice !== "add") return res.status(400).json({ message: "Say whether this statement replaces the earlier one or adds to it." });
       const statement = await storage.getResidualImport(Number(req.params.id));
       if (!statement) return res.status(404).json({ message: "Not found" });
       const saved = await db.transaction(async (tx) => {
         await tx.execute(lockStatementMonth(statement.month));
-        if (!(await undecidedStatements(tx, statement.month)).includes(statement.id)) return false;
-        await recordOverlapChoice(tx, statement, await earlierOverlaps(tx, statement), choice, user.id ?? null);
-        return true;
+        if (!(await undecidedStatements(tx, statement.month)).includes(statement.id)) return "answered";
+        const overlaps = await earlierOverlaps(tx, statement), answer = readOverlapAnswer(req.body, overlaps);
+        if (!answer) return "unclear";
+        await recordOverlapChoice(tx, statement, overlaps, answer, user.id ?? null);
+        return "saved";
       });
-      if (!saved) return res.status(409).json({ message: "Someone has already answered this. Reload the page." });
+      if (saved === "unclear") return res.status(409).json({ message: "Say which of the earlier statements this one replaces. If the list has changed, reload the page." });
+      if (saved === "answered") return res.status(409).json({ message: "Someone has already answered this. Reload the page." });
       res.json({ overlap: choice });
     } catch (err: any) {
       serverError(res, err);

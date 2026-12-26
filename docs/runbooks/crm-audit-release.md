@@ -20,7 +20,7 @@ Replit Publish changes the live database by copying the structure of the develop
   - **Waiting without approval.** These will not be sent. They appear under Needs attention on Boarding until someone approves the merchant in Underwriting and sends it again.
   - **Approved, but on hold or rejected in the statement check.** A statement check no longer blocks sending, because Underwriting is where a merchant is approved. Confirm each approval is still right.
 - [ ] **Query 5 on Production returns 0.** Anything else is an application whose sending was interrupted, so the processor may already have it. Check with the processor before anyone sends it again.
-- [ ] **Query 6 on Production** was read by an admin. Each row is a merchant login that is not linked to exactly one merchant, or whose merchant looks like a different one. Correct those links before merchants use the new portal. No rows is the best answer.
+- [ ] **Query 6 on Production** was read by an admin. Each row is a sign-in whose link to a merchant needs a look: it is not one merchant sign-in with one matching merchant. Correct those links before merchants use the new portal. No rows is the best answer.
 - [ ] **Query 7 on Production** was read by whoever handles payouts. Each row is a statement with the same merchant accounts as an earlier one of that month. After Publish, no payouts can be created for that month until someone answers "Replaces or adds?" on it.
 
 ## During Publish
@@ -38,11 +38,11 @@ Replit Publish changes the live database by copying the structure of the develop
 
 ## Right after Publish
 
-- [ ] The site opens. On Production, query 3 returns 3 rows and query 4 returns 6. If query 4 returns less, the server cannot start and the site is down: put the previous version of the code back first, then find out why Publish skipped the change.
+- [ ] The site opens. On Production, query 3 returns 3 rows and query 4 returns 6. If query 4 returns less, Publish skipped a change. The server may not start, or a page such as Processor statements fails. Put the previous version of the code back first, then find out why.
 - [ ] Save the first startup log. Look for the line that starts with `[ProductionSeedConvergence] Partner types:`. It says how many partner types were copied and lists the record numbers of partners whose two old type fields disagreed. The copy runs by itself, once, and only fills a type that was still the default. While CRM changes are blocked it waits for the first start after that.
 - [ ] Expect some sales to move from "Waiting to send" to "Could not be sent" after the first start. They had already stopped because there was no processor connection, and now say so. Nothing is sent.
 - [ ] Run query 6 on Production once more. It should show only rows that were already looked at.
-- [ ] For each month from query 7, open Finance, then Processor statements, then All statements, and answer **Replaces or adds?** on the marked statement.
+- [ ] For each month from query 7, open Finance, then Processor statements, then All statements, and answer **Replaces or adds?** on the marked statement. When it shares accounts with several earlier statements, tick only the ones it corrects. The others keep counting.
 
 ## Later, by hand
 
