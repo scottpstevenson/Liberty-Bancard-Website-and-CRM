@@ -1,6 +1,6 @@
 import { useLocation, useSearch } from "wouter";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ViewSelect } from "@/components/crm/ViewSelect";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { PageTabsRow } from "@/components/crm/PageTabs";
 import ResidualRevenue from "./ResidualRevenue";
 import Forecasting from "./Forecasting";
 import TerminalROI from "./TerminalROI";
@@ -37,10 +37,7 @@ export default function FinancialHub({buildUrl=financialUrl}:{buildUrl?:typeof f
   return (
     <Tabs value={view} onValueChange={goTab} className="space-y-4">
       {reason && <p role="status">{reason}</p>}
-      <ViewSelect label="Finance view" value={view} options={VIEWS} onChange={goTab} testId="select-finance-view" />
-      <div className="hidden md:block"><TabsList aria-label="Finance views">
-        {VIEWS.map(v => <TabsTrigger key={v.value} value={v.value} data-testid={v.testId}>{v.label}</TabsTrigger>)}
-      </TabsList></div>
+      <PageTabsRow label="Finance views" value={view} tabs={VIEWS} onChange={goTab} selectTestId="select-finance-view" />
       {state.value !== "forecasting" && state.value !== "terminal-roi" && <ResidualRevenue />}
       <TabsContent value="forecasting" className="mt-0"><Forecasting /></TabsContent>
       <TabsContent value="terminal-roi" className="mt-0"><TerminalROI /></TabsContent>

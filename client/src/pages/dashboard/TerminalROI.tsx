@@ -11,6 +11,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Switch } from "@/components/ui/switch";
 import { CrmPageHeader } from "@/components/crm/CrmPresentation";
+import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
+import { DetailList, DisclosureRow } from "@/components/crm/DisclosureRow";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import {
@@ -91,6 +93,7 @@ export default function TerminalROI() {
   const [configOpen, setConfigOpen] = useState(false);
   const moreActionButtonRef = useRef<HTMLButtonElement>(null);
   const [modelsOpen, setModelsOpen] = useState(false);
+  const [deletingModel, setDeletingModel] = useState<EquipmentModel | null>(null);
   const [editModel, setEditModel] = useState<EquipmentModel | null>(null);
   const [newModelForm, setNewModelForm] = useState({ name: "", category: "Terminal", description: "", msrp: "", libertyCost: "", isActive: true });
   const [greenThreshold, setGreenThreshold] = useState("");
@@ -169,11 +172,12 @@ export default function TerminalROI() {
   const deleteModelMutation = useMutation({
     mutationFn: (id: number) => apiRequest("DELETE", `/api/equipment-models/${id}`),
     onSuccess: () => {
+      setDeletingModel(null);
       toast({ title: "Model deleted" });
       queryClient.invalidateQueries({ queryKey: ["/api/equipment-models"] });
       queryClient.invalidateQueries({ queryKey: ["/api/admin/terminal-roi-report"] });
     },
-    onError: (e: any) => toast({ title: "The model was not deleted", description: plainError(e), variant: "destructive" }),
+    onError: (e: any) => { setDeletingModel(null); return toast({ title: "The model was not deleted", description: plainError(e), variant: "destructive" }); },
   });
 
   const rows = report?.rows ?? [];
@@ -196,7 +200,7 @@ export default function TerminalROI() {
         approval: approvalLabel[r.terminalApprovalStatus] ?? "Not requested",
         asOf: formatBusinessDateTime(report.generatedAt),
       })),
-      "terminal-roi-report",
+      "terminal-payback",
       [
         { key: "dealId", label: "Deal ID" },
         { key: "merchant", label: "Merchant" },
@@ -282,8 +286,7 @@ export default function TerminalROI() {
         <CardHeader className="pb-3">
           <div className="flex items-center justify-between flex-wrap gap-2">
             <CardTitle className="text-base">By deal</CardTitle>
-            <div className="flex items-center gap-2">
-
+            <div className="flex flex-wrap items-center gap-2">
               {["all", "green", "yellow", "red"].map((t) => (
                 <button
                   key={t}
@@ -317,7 +320,16 @@ export default function TerminalROI() {
               {filterTier === "all" ? "No deal has a recommended terminal yet. Add one on the deal to see its payback." : "No deals on this page match this filter."}
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <>
+            <ul className="divide-y px-4 md:hidden">
+              {filteredRows.map((row) => (
+                <DisclosureRow key={row.dealId} testId={`card-terminal-${row.dealId}`} title={row.merchantName} meta={row.terminalModel || "Terminal not recorded"}
+                  value={row.paybackMonths != null ? `${row.paybackMonths} ${row.paybackMonths === 1 ? "month" : "months"}` : "—"} valueNote={tierLabel[row.tier] ?? tierLabel.unknown}>
+                  <DetailList items={[["Terminal cost", formatMoney(row.terminalCost)], ["Monthly profit", formatMoney(row.monthlyGP)], ["Approval", approvalLabel[row.terminalApprovalStatus] ?? "Not requested"], ["Stage", row.stage]]} />
+                </DisclosureRow>
+              ))}
+            </ul>
+            <div className="hidden overflow-x-auto md:block">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b bg-muted/40">
@@ -353,6 +365,7 @@ export default function TerminalROI() {
                 </tbody>
               </table>
             </div>
+            </>
           )}
         </CardContent>
       </Card>
@@ -515,7 +528,7 @@ export default function TerminalROI() {
                               <Button size="icon" variant="ghost" aria-label={`Edit ${m.name}`} onClick={() => setEditModel(m)} data-testid={`button-edit-model-${m.id}`}>
                                 <Pencil className="w-3.5 h-3.5" />
                               </Button>
-                              <Button size="icon" variant="ghost" aria-label={`Delete ${m.name}`} onClick={() => { if (confirm(`Delete ${m.name}? Deals that recommend it will lose its price.`)) deleteModelMutation.mutate(m.id); }} data-testid={`button-delete-model-${m.id}`}>
+                              <Button size="icon" variant="ghost" aria-label={`Delete ${m.name}`} onClick={() => setDeletingModel(m)} data-testid={`button-delete-model-${m.id}`}>
                                 <Trash2 className="w-3.5 h-3.5 text-red-500" />
                               </Button>
                             </div>
@@ -568,6 +581,9 @@ export default function TerminalROI() {
           </div>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog open={!!deletingModel} testId="dialog-delete-model" title={`Delete ${deletingModel?.name ?? "this model"}?`} description="Deals that recommend it will lose its price."
+        confirmLabel="Delete model" destructive busy={deleteModelMutation.isPending} onConfirm={() => deletingModel && deleteModelMutation.mutate(deletingModel.id)} onClose={() => setDeletingModel(null)} />
     </div>
   );
 }

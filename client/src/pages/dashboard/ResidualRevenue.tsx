@@ -370,7 +370,7 @@ function ImportHistoryRow({ imp, onReimport }: { imp: ResidualImport; onReimport
 
 /** Matched lines of the statement being checked: the ones outside the expected range first, the rest folded away. */
 function MatchedLines({ rows, currency }: { rows: ResidualImportRow[]; currency?: string | null }) {
-  const flagged = rows.filter(row => row.varianceStatus !== "in_range"), usual = rows.filter(row => row.varianceStatus === "in_range");
+  const flagged = rows.filter(row => row.varianceStatus !== "in_range").sort((a, b) => Math.abs(Number(b.variance)) - Math.abs(Number(a.variance))), usual = rows.filter(row => row.varianceStatus === "in_range");
   const amount = (value: string | null | undefined, empty?: string) => recordedAmount(value, empty, currency);
   const difference = (row: ResidualImportRow) => `${Number(row.variance) > 0 ? "+" : ""}${amount(row.variance, "—")}${Number(row.variancePct) ? ` (${Number(row.variancePct).toFixed(1)}%)` : ""}`;
   const lines = (list: ResidualImportRow[], testId?: string) => <>
@@ -1017,6 +1017,7 @@ export default function ResidualRevenue() {
                       <p className="text-2xl font-bold text-orange-500">{midStats.totalMids - midStats.activeMids}</p>
                     </div>
                   </div>
+                  <details><summary className="min-h-11 cursor-pointer py-2.5 text-sm font-medium">Latest data for each account</summary>
                   <Table data-testid="table-mid-stats">
                     <TableHeader>
                       <TableRow>
@@ -1074,7 +1075,7 @@ export default function ResidualRevenue() {
                         </TableRow>
                       ))}
                     </TableBody>
-                  </Table>
+                  </Table></details>
                 </div>
               ) : null}
             </CardContent>
