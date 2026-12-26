@@ -3306,10 +3306,10 @@
       "breakpoints": true
     },
     {
-      "idx": 471,
+      "idx": 472,
       "version": "7",
-      "when": 1800400330086,
-      "tag": "0476_one_partner_record",
+      "when": 1800400330089,
+      "tag": "0479_one_partner_record",
       "breakpoints": true
     }
   ]

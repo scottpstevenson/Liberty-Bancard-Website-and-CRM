@@ -4764,7 +4764,7 @@ export const partners = pgTable("partners", {
   referralOwner: text("referral_owner"),
   commissionStatus: text("commission_status").default("pending"),
   lastContactAt: timestamp("last_contact_at"),
-  /** Not used any more: partnerType is the one type (0476). */
+  /** Not used any more: partnerType is the one type (0479). */
   partnerCategory: text("partner_category").default("referral"),
   partnerTypeBeforeMerge: text("partner_type_before_merge"),
   referredCount: integer("referred_count").default(0),
