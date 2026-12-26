@@ -600,7 +600,8 @@ try {
   });
   await h.pool.query(`INSERT INTO agent_payouts(agent_user_id,period_month,agent_share,gross_residual,status)
     VALUES($1,$2,'','','pending')`,[h.userId("manager"),new Date().toISOString().slice(0,7)]);
-  await b.navigate("/dashboard/reporting?tab=financial&financialTab=revenue&revenueView=payouts");
+  // Without a month in the address, Payouts opens on the month of the newest statement.
+  await b.navigate(`/dashboard/reporting?tab=financial&financialTab=revenue&revenueView=payouts&payoutMonth=${new Date().toISOString().slice(0,7)}`);
   await b.waitFor(/Agent payouts/);
   // The heading is shown while the payouts are still loading.
   await b.waitFor(/Gross: Not recorded/);
