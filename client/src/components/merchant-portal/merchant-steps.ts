@@ -19,7 +19,7 @@ export function merchantRequest(stepName: string | null | undefined): MerchantRe
   if (/\b(id|identification)\b/.test(name)) return { title: "Photo ID", action: "Upload a government-issued photo ID for the main owner.", upload: true };
   if (/\b(documents?|paperwork|bank)\b/.test(name)) return { title: "Your documents", action: "Upload the documents we asked for. They are listed under Documents.", upload: true };
   if (OUR_WORK.test(name) || stepOfNamedRow(name)) return null;
-  return { title: stepName!.trim(), action: "Upload it under Documents. Message support if you are not sure what to send.", upload: true };
+  return { title: stepName!.trim(), action: "Message support if you are not sure what this is. Files go under Documents.", upload: true };
 }
 
 export const isStepDone = (step: Pick<OnboardingStep, "status">) => step.status === "completed";

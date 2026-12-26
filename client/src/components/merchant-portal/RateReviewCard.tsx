@@ -102,7 +102,7 @@ export function RateReviewCard({ profile }: { profile: MerchantProfile }) {
             <p className="text-sm font-medium">Rate review</p>
             <p className="text-xs text-muted-foreground mt-0.5">
               {profile.accountStatus !== "active"
-                ? "Available once your account is active."
+                ? "Available after 30 days of processing."
                 : daysRemaining !== null && daysRemaining > 0
                   ? `Available in ${plural(daysRemaining, "day")}, after 30 days of processing.`
                   : "Request a review of your processing rates."}
