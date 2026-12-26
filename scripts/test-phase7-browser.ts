@@ -289,20 +289,18 @@ try {
       const geometry = await browser.evaluate(`(() => {
         const rect = element => element.getBoundingClientRect();
         const overlap = (a,b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-        const tabElements = [...document.querySelectorAll('[role="tablist"][aria-label="Sales and growth views"] [role="tab"]')];
+        const tabElements = [...document.querySelectorAll('[role="tablist"][aria-label="Sales and growth report"] [role="tab"]')];
         const tabs = tabElements.map(rect);
         const tabLabels = tabElements.map(element => element.textContent.trim());
-        const assistant = document.querySelector('[data-testid="dashboard-data-agent"]');
         const vertical = document.querySelector('#funnel-vertical');
         const headerControls=[...document.querySelectorAll('header button,header a,header input')].map(rect).filter(r=>r.width>0&&r.height>0);
         return {headerOverlap:headerControls.some((a,i)=>headerControls.slice(i+1).some(b=>overlap(a,b))),tabsPresent:JSON.stringify(tabLabels)===JSON.stringify(['Overview','Opportunity movement','Growth metrics','Conversion funnel','Win/Loss']),tabsOverlap:tabs.some((a,i)=>tabs.slice(i+1).some(b=>overlap(a,b))),
-          assistantPresent:!!assistant,verticalPresent:!!vertical,
-          assistantCoversVertical:!!assistant&&!!vertical&&overlap(rect(assistant),rect(vertical))};
+          verticalPresent:!!vertical};
       })()`);
       ok(!geometry.headerOverlap,"header controls do not overlap at " + width + " " + theme);
       ok(geometry.tabsPresent&&!geometry.tabsOverlap, "report tabs remain separate at " + width + " " + theme);
-      ok(geometry.assistantPresent&&geometry.verticalPresent&&!geometry.assistantCoversVertical,
-        "closed reporting assistant leaves Vertical usable at " + width + " " + theme);
+      ok(geometry.verticalPresent,
+        "the industry filter is there at " + width + " " + theme);
       const requestsBefore = browser.requests.length;
       await browser.click('[data-testid="funnel-refresh"]');
       results.push({

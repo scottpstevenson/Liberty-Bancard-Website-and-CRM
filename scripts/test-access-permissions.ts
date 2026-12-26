@@ -206,16 +206,19 @@ try {
   eq([roleAudit.before_state.role, roleAudit.after_state.role, roleAudit.user_id], ["agent", "manager", h.userId("admin")], "role audit");
 
   // Two-factor overview is a read: administrators only, active staff only, nothing changes.
-  eq(await status("manager", "/api/operations/users-directory?view=all"), 403, "directory is for administrators");
+  eq([401, 403].includes(await status("agent", "/api/operations/people-directory?view=all")), true, "agents cannot list people");
+  for (const query of ["view=portal", "view=all&twoFactor=off", "view=all&sort=last_active"]) eq(await status("manager", `/api/operations/people-directory?${query}`), 400, `a manager cannot ask about logins: ${query}`);
+  const managerView = (await h.request("manager", "GET", "/api/operations/people-directory?view=all")).body;
+  eq([managerView.twoFactor, managerView.items.some((row: any) => row.account || row.agent?.userId)], [null, false], "a manager never receives login details");
   await h.pool.query("UPDATE users SET totp_enabled=true WHERE id=$1", [h.userId("manager")]);
-  const directory = (await h.request("admin", "GET", "/api/operations/users-directory?view=all")).body;
+  const directory = (await h.request("admin", "GET", "/api/operations/people-directory?view=all")).body;
   const expectedStaff = await one(`SELECT count(*)::int AS staff,count(*) FILTER(WHERE totp_enabled IS NOT TRUE)::int AS "without" FROM users WHERE account_state='active' AND role IN ('admin','manager','agent')`);
   eq([directory.twoFactor.staff, directory.twoFactor.without, directory.twoFactor.people.length], [expectedStaff.staff, expectedStaff.without, expectedStaff.without], "two-factor counts");
-  const off = (await h.request("admin", "GET", "/api/operations/users-directory?view=all&twoFactor=off")).body;
-  eq([off.total, off.items.some((row: any) => row.id === h.userId("manager"))], [expectedStaff.without, false], "two-factor filter");
+  const off = (await h.request("admin", "GET", "/api/operations/people-directory?view=all&twoFactor=off")).body;
+  eq([off.total, off.items.some((row: any) => row.account?.id === h.userId("manager"))], [expectedStaff.without, false], "two-factor filter");
 
   // Agents: the version the list gives out is the one the save accepts; archive and restore are managers' work and keep the record.
-  const listed = async () => (await h.request("manager", "GET", "/api/operations/agents-directory?view=all")).body.items.find((item: any) => item.id === agentId);
+  const listed = async () => (await h.request("manager", "GET", "/api/operations/people-directory?view=all")).body.items.find((item: any) => item.agent?.id === agentId)?.agent;
   const setStatus = (role: string, next: string, expectedUpdatedAt: string) => h.request(role, "PATCH", `/api/agents/${agentId}`, { status: next, expectedUpdatedAt });
   const first = (await listed()).updatedAt;
   for (const role of ["agent", "merchant"]) eq([401, 403].includes((await setStatus(role, "inactive", first)).status), true, `${role} cannot archive an agent`);
