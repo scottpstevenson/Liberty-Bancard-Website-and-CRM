@@ -110,7 +110,10 @@ async function checksums(client: Client, tables: Array<[string, string]>, only: 
   const out: Record<string, string> = {};
   for (const [table, order] of tables) {
     const where = only[table] ? `WHERE t.id = '${only[table]}'` : "";
-    out[table] = (await client.query(`SELECT md5(coalesce(string_agg(${table==="contacts"?"(to_jsonb(t)-'edit_version')::text":"t::text"}, '|' ORDER BY t.${order}), '')) AS d FROM ${table} t ${where}`)).rows[0].d;
+    // 0479 adds an empty column. The type copy runs at server start, not in a migration (test-partner-type-copy.ts).
+    const fields = table === "contacts" ? "(to_jsonb(t)-'edit_version')::text"
+      : table === "partners" ? "(to_jsonb(t)-'partner_type_before_merge')::text" : "t::text";
+    out[table] = (await client.query(`SELECT md5(coalesce(string_agg(${fields}, '|' ORDER BY t.${order}), '')) AS d FROM ${table} t ${where}`)).rows[0].d;
   }
   return out;
 }

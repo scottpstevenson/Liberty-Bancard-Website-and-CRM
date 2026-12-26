@@ -84,7 +84,7 @@ export function InboundAcknowledgementCard({ canControl }: { canControl: boolean
         </p>
         <p className="text-sm text-muted-foreground" data-testid="text-ack-not-marketing">
           Receipts are not marketing. Follow-up email to website leads is set up on{" "}
-          <Link href="/dashboard/outbound-readiness" className="underline">Outbound readiness</Link>.
+          <Link href="/dashboard/outbound-readiness" className="underline">Sending</Link>.
         </p>
         {isLoading ? (
           <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />

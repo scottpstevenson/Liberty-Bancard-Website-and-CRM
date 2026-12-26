@@ -2,7 +2,8 @@ import GovernedExperiments from "./GovernedExperiments";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
 import { CrmDataState } from "@/components/crm/CrmPresentation";
 import { Badge } from "@/components/ui/badge";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { PageTabsRow } from "@/components/crm/PageTabs";
 import { Link } from "wouter";
 import { formatBusinessDateTime, formatPhone, formatRate, plural } from "@shared/crm-format";
 import type { Campaign, OutboundMessage } from "@shared/schema";
@@ -18,9 +19,9 @@ export default function OutreachAnalytics() {
   const child=useC4RetainedSelection("/dashboard/reporting","outreachView",outreachViews,"campaigns");
 
   const { data: campaigns, isLoading: campaignsLoading, isError: campaignsError, refetch: retryCampaigns } = useQuery<Campaign[]>({
-    queryKey: ["/api/campaigns"],
+    queryKey: ["/api/campaigns", "all"],
     queryFn:async({signal})=>{
-      const response=await fetch("/api/campaigns",{credentials:"include",signal});
+      const response=await fetch("/api/campaigns?scope=all",{credentials:"include",signal});
       if(!response.ok)throw new Error("Campaigns could not be loaded.");
       const rows=await response.json();
       if(!Array.isArray(rows)||rows.some(c=>!Number.isInteger(c?.id)||typeof c?.name!=="string"))
@@ -66,11 +67,11 @@ export default function OutreachAnalytics() {
         : <dl className="grid grid-cols-2 gap-4 rounded-lg border bg-card p-4 lg:grid-cols-4" data-testid="text-total-campaigns">{figures.map(([id, label, value, note]) => <div key={id} data-testid={`card-kpi-${id}`}><dt className="text-sm text-muted-foreground">{label}</dt><dd className="text-xl font-semibold tabular-nums" data-testid={`text-${id}`}>{value}</dd><dd className="text-xs text-muted-foreground">{note}</dd></div>)}</dl>}
       {child.issues.map(issue => <p key={issue.key} role="status" className="text-sm text-destructive">This link asked for a view that does not exist, so Campaigns is shown.</p>)}
       <Tabs value={child.value} onValueChange={value => { if (outreachViews.includes(value as typeof child.value)) child.setValue(value as typeof child.value); }} data-testid="outreach-tabs">
-        <TabsList>
-          <TabsTrigger value="campaigns" data-testid="tab-campaigns">Campaigns</TabsTrigger>
-          <TabsTrigger value="ab-testing" data-testid="tab-ab-testing">A/B tests</TabsTrigger>
-          <TabsTrigger value="messages" data-testid="tab-messages">Messages</TabsTrigger>
-        </TabsList>
+        <PageTabsRow label="Outreach report" value={child.value} onChange={value => { if (outreachViews.includes(value as typeof child.value)) child.setValue(value as typeof child.value); }} tabs={[
+          { value: "campaigns", label: "Campaigns", testId: "tab-campaigns" },
+          { value: "ab-testing", label: "A/B tests", testId: "tab-ab-testing" },
+          { value: "messages", label: "Messages", testId: "tab-messages" },
+        ]} />
 
         <TabsContent value="campaigns" className="mt-4">
           {campaignsLoading ? <CrmDataState state="loading" message="Loading campaigns…" />

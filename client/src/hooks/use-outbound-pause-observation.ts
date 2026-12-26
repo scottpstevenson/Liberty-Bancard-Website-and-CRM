@@ -26,7 +26,7 @@ export function useOutboundPauseObservation(){
     },
     staleTime:0,refetchInterval:30000,
   });
-  return {...query,blocked:true as const,reason:query.data?.source==="safe_default" ? "Sending is paused until an administrator confirms the sending settings." : query.data?.reason ??
-    (query.isLoading ? "Checking sending settings. Sending is paused."
+  return {...query,blocked:true as const,reason:query.data?.source==="safe_default" ? "Outreach is paused until an administrator confirms the sending settings." : query.data?.reason ??
+    (query.isLoading ? "Checking sending settings. Outreach is paused."
       : "Sending settings could not be verified. Sending remains paused.")};
 }

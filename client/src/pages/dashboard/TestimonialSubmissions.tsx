@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { FilterButtons } from "@/components/crm/FilterButtons";
 import { Textarea } from "@/components/ui/textarea";
 import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
 import { CrmDataState } from "@/components/crm/CrmPresentation";
@@ -96,14 +96,7 @@ export default function TestimonialSubmissions() {
           <dd className="font-semibold tabular-nums" data-testid={`text-count-${key}`}>{isLoading ? "Loading" : readAvailable ? value : "Unavailable"}</dd></div>)}
       </dl>
 
-      <Tabs value={filter} onValueChange={value => setFilter(value as StatusFilter)}>
-        <TabsList data-testid="tabs-status-filter">
-          <TabsTrigger value="pending" data-testid="tab-pending">Waiting</TabsTrigger>
-          <TabsTrigger value="approved" data-testid="tab-approved">Approved</TabsTrigger>
-          <TabsTrigger value="rejected" data-testid="tab-rejected">Rejected</TabsTrigger>
-          <TabsTrigger value="all" data-testid="tab-all">All</TabsTrigger>
-        </TabsList>
-      </Tabs>
+      <FilterButtons label="Review status" testId="tabs-status-filter" value={filter} onChange={value => setFilter(value as StatusFilter)} options={[{ value: "pending", label: "Waiting", testId: "tab-pending" }, { value: "approved", label: "Approved", testId: "tab-approved" }, { value: "rejected", label: "Rejected", testId: "tab-rejected" }, { value: "all", label: "All", testId: "tab-all" }]} />
 
       {viewState.issues.length ? <CrmDataState state="unavailable" message="This link has conflicting filters. Pick Waiting, Approved, Rejected or All." />
       : isError ? <CrmDataState state={/^403:/.test(error?.message || "") ? "denied" : "unavailable"} message="Stories could not be loaded. This does not mean there are none." onRetry={() => void refetch()} />

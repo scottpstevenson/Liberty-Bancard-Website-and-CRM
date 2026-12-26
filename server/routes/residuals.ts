@@ -1,17 +1,27 @@
 import { detectColumnMap } from "../services/statement-columns";
+import { createHash } from "node:crypto";
 import type { Express } from "express";
 import { isAuthenticated, isDashboardUser, requireRole } from "../replit_integrations/auth";
 import { storage } from "../storage";
 import { db } from "../db";
 import { uploadCsv } from "./helpers";
 import { parse } from "csv-parse/sync";
+import { auditLogs } from "@shared/schema";
 import { sendGhlInternalNotification } from "../services/ghl";
 import { sql, eq, inArray, isNotNull } from "drizzle-orm";
 import { serverError } from "../utils/server-error";
 import { applyPercentToMinor, minorToCurrency, parseCurrencyToMinor } from "../services/money";
-import { readResidualGroupScope } from "../services/revenue-read-authority";
+import { readResidualGroupScope, readUncountedLines } from "../services/revenue-read-authority";
+import { registerStatementMid, readStatementMidOwner } from "../services/merchant-mid-service";
+import { countedResidual, earlierOverlaps, isOverlapChoice, lockStatementMonth, overlapQuestion, overlappingStatements, recordOverlapChoice, undecidedStatements } from "../services/statement-overlap";
 import {projectPayoutLedger} from "../services/payout-ledger-projection";
 
+
+/** Postgres 42P10: the unique rule named by ON CONFLICT is not in this database (see migration 0476). */
+function missingUniqueRule(err: any): boolean {
+  return (err?.code ?? err?.cause?.code) === "42P10";
+}
+const MISSING_RULE = { code: "DATABASE_RULE_MISSING", message: "Something is missing on our side, so nothing was saved. Tell an admin that the statement and payout rules need checking." };
 
 function parseNum(v: any): number {
   if (v === null || v === undefined || v === "") return 0;
@@ -75,6 +85,10 @@ export function registerResidualsRoutes(app: Express) {
       }
 
       const { month, varianceThresholdPct, varianceThresholdAmt } = req.body;
+      const currency = String(req.body.currency ?? "").trim() || null;
+      if (currency !== null && currency !== "USD") {
+        return res.status(400).json({ message: "Choose US dollars, or say that you are not sure." });
+      }
       if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(month ?? ""))) {
         return res.status(400).json({ message: "Choose the statement month." });
       }
@@ -106,11 +120,27 @@ export function registerResidualsRoutes(app: Express) {
         return res.status(400).json({ message: `MID ${repeated.slice(0, 3).join(", ")}${repeated.length > 3 ? ` and ${repeated.length - 3} more` : ""} appears on more than one line. Combine those lines into one per MID, then import again.` });
       }
 
+      // Statements imported before fingerprints were stored are compared by month, file name, lines and net total.
+      const fileSha256 = createHash("sha256").update(req.file.buffer).digest("hex");
+      if (String(req.body.uploadAgain ?? "") !== "true") {
+        const netTotal = sumOrNull(records.filter(r => (r[colMap.mid] || "").trim()).map(r => statementMoney(r[colMap.netResidual || colMap.grossResidual])));
+        const { rows: [same] } = await db.execute(sql`
+          SELECT id, month, file_name AS "fileName", status, created_at AS "createdAt" FROM residual_imports
+          WHERE file_sha256 = ${fileSha256}
+            OR (file_sha256 IS NULL AND month = ${month} AND file_name = ${req.file.originalname}
+              AND total_rows = ${midsInFile.length} AND total_net_residual IS NOT DISTINCT FROM ${netTotal}::text)
+          ORDER BY (month = ${month}) DESC, id DESC LIMIT 1`);
+        if (same) {
+          return res.status(409).json({ code: "SAME_FILE", statement: same,
+            message: `This file was already uploaded as "${same.fileName}" for ${same.month}. Uploading it again can count the same amounts twice.` });
+        }
+      }
+
       const { merchantProfiles, merchantResiduals, deals, agentMerchants, companies, merchantMids } = await import("@shared/schema");
 
       const [allProfiles, allMerchants, allDeals, allAgentMerchants, allCompanies, registeredMids] = await Promise.all([
         db.select().from(merchantProfiles),
-        db.select().from(merchantResiduals),
+        db.select().from(merchantResiduals).where(countedResidual),
         db.select().from(deals),
         db.select().from(agentMerchants),
         db.select().from(companies),
@@ -176,6 +206,8 @@ export function registerResidualsRoutes(app: Express) {
         totalVariance: null,
         varianceThresholdPct: thresholdPct,
         varianceThresholdAmtDecimal: thresholdAmtDecimal,
+        currency,
+        fileSha256,
       });
 
       const rowsToInsert: import("@shared/schema").InsertResidualImportRow[] = [];
@@ -344,7 +376,34 @@ export function registerResidualsRoutes(app: Express) {
       const ids = [...new Set(imports.map(i => i.importedBy).filter((v): v is string => !!v))];
       const people = ids.length ? await db.select({ id: users.id, first: users.firstName, last: users.lastName, email: users.email }).from(users).where(inArray(users.id, ids)) : [];
       const nameOf = new Map(people.map(p => [p.id, [p.first, p.last].filter(Boolean).join(" ") || p.email]));
-      res.json(imports.map(i => ({ ...i, importedByName: i.importedBy ? nameOf.get(i.importedBy) ?? (i.importedBy.includes("@") ? i.importedBy : null) : null })));
+      const questions = new Map<number, ReturnType<typeof overlapQuestion>>();
+      for (const id of await undecidedStatements(db)) {
+        const statement = imports.find(i => i.id === id);
+        if (statement) questions.set(id, overlapQuestion(await earlierOverlaps(db, statement)));
+      }
+      res.json(imports.map(i => ({ ...i, overlapQuestion: questions.get(i.id) ?? null, importedByName: i.importedBy ? nameOf.get(i.importedBy) ?? (i.importedBy.includes("@") ? i.importedBy : null) : null })));
+    } catch (err: any) {
+      serverError(res, err);
+    }
+  });
+
+  /** Records the chosen statements as US dollars, or takes that mark off again (currency: null). Every change is in the audit log. */
+  app.post("/api/residuals/imports/currency", requireRole("admin", "manager"), async (req, res) => {
+    try {
+      const ids = req.body?.ids;
+      if ((req.body?.currency !== "USD" && req.body?.currency !== null) || !Array.isArray(ids) || !ids.length || ids.length > 1000 || !ids.every(id => Number.isSafeInteger(id) && id > 0)) {
+        return res.status(400).json({ message: "Choose the statements that are in US dollars." });
+      }
+      const user = req.user as any, currency: "USD" | null = req.body.currency;
+      const recorded = await db.transaction(async tx => {
+        const { rows } = await tx.execute(sql`UPDATE residual_imports SET currency = ${currency}
+          WHERE currency IS DISTINCT FROM ${currency}::text AND id IN (${sql.join(ids.map(id => sql`${id}`), sql`, `)}) RETURNING id`);
+        const changed = rows.map(r => Number(r.id));
+        if (changed.length) await tx.insert(auditLogs).values({ userId: user.id, actorId: user.id, action: currency ? "statement_currency_recorded" : "statement_currency_removed",
+          entityType: "residual_import", details: { currency, ids: changed } });
+        return changed;
+      });
+      res.json({ recorded: recorded.length });
     } catch (err: any) {
       serverError(res, err);
     }
@@ -377,19 +436,12 @@ export function registerResidualsRoutes(app: Express) {
       if (importRecord.status === "confirmed") {
         return res.status(400).json({ message: "Import already confirmed" });
       }
+      if (importRecord.status !== "pending") return res.status(400).json({ message: "This statement can no longer be confirmed. Import the file again." });
 
-      // The same account confirmed twice for one month would be added up twice.
-      const { rows: [overlap] } = await db.execute(sql`
-        SELECT count(DISTINCT lower(trim(n.mid)))::int AS accounts
-        FROM residual_import_rows n
-        JOIN merchant_residuals o ON lower(trim(o.merchant_mid)) = lower(trim(n.mid))
-          AND o.month = ${importRecord.month} AND o.import_id <> ${importRecord.id}
-        WHERE n.import_id = ${importRecord.id} AND n.is_matched`);
-      const overlapping = Number(overlap?.accounts ?? 0);
-      if (overlapping && req.body?.countAgain !== true) {
-        return res.status(409).json({ code: "ALREADY_COUNTED", accounts: overlapping,
-          message: `This month already counts ${overlapping} of these merchant accounts from another statement. Confirming would count ${overlapping === 1 ? "it" : "them"} twice.` });
-      }
+      // The same account in two statements of one month is either corrected or extra money. Ask which.
+      const choice = isOverlapChoice(req.body?.overlap) ? req.body.overlap : null;
+      const overlaps = await overlappingStatements(db, importRecord);
+      if (overlaps.length && !choice) return res.status(409).json(overlapQuestion(overlaps));
 
       // ── Compute commissions before entering the lock (reads only, no writes) ──
       const rows = await storage.getResidualImportRows(importRecord.id);
@@ -402,7 +454,7 @@ export function registerResidualsRoutes(app: Express) {
       // Cache agent and deal/partnerOrg lookups to avoid redundant DB hits per row
       const agentCache = new Map<number, { commissionSplitPercent: number } | null>();
       const dealCache = new Map<number, { partnerOrgId: number | null } | null>();
-      const partnerOrgCache = new Map<number, { commissionRate: number } | null>();
+      const partnerOrgCache = new Map<number, { commissionRate: number | null } | null>();
 
       type ResidualPayload = { row: typeof rows[0]; agentCommission: string; partnerCommission: string | null };
       const residualsToInsert: ResidualPayload[] = [];
@@ -435,12 +487,13 @@ export function registerResidualsRoutes(app: Express) {
             const orgId = dealData.partnerOrgId;
             if (!partnerOrgCache.has(orgId)) {
               const org = await storage.getPartnerOrg(orgId);
-              partnerOrgCache.set(orgId, org ? { commissionRate: org.commissionRate ?? 10 } : null);
+              partnerOrgCache.set(orgId, // A connected partner record without agreed terms has an unknown share, never an assumed one.
+                org ? { commissionRate: org.commissionRate ?? (org.partnerId ? null : 10) } : null);
             }
             const orgData = partnerOrgCache.get(orgId);
-            if (orgData && gross === null) partnerCommission = null;
+            if (orgData && (gross === null || orgData.commissionRate === null)) partnerCommission = null;
             else if (orgData) {
-              const computed = applyPercentToMinor(gross!, orgData.commissionRate);
+              const computed = applyPercentToMinor(gross!, orgData.commissionRate!);
               partnerCommission = minorToCurrency(computed > 0n ? computed : 0n);
             }
           }
@@ -460,6 +513,7 @@ export function registerResidualsRoutes(app: Express) {
 
       const confirmed = await dbConn.transaction(async (tx) => {
         // Acquire xact-level advisory lock — blocks until no other tx holds it.
+        await tx.execute(lockStatementMonth(importRecord.month));
         await tx.execute(sql`SELECT pg_advisory_xact_lock(${importRecord.id})`);
 
         // Re-verify status inside the lock (catches the race between initial check and lock).
@@ -469,11 +523,18 @@ export function registerResidualsRoutes(app: Express) {
         if ((statusRows[0] as any)?.status === "confirmed") {
           throw Object.assign(new Error("Import already confirmed"), { alreadyConfirmed: true });
         }
+        // Another statement may have been confirmed since the question was asked: then the answer was about something else.
+        const current = await overlappingStatements(tx, importRecord);
+        if (current.map(row => row.id).join() !== overlaps.map(row => row.id).join()) throw Object.assign(new Error("Statements changed"), { overlapsChanged: current });
+        if (current.length) await recordOverlapChoice(tx, importRecord, current, choice!, user.id ?? null);
 
         // Insert residuals idempotently within the transaction.
         // ON CONFLICT DO NOTHING on the (import_id, merchant_mid) partial unique index
         // is the last line of defence against duplicate rows.
+        const unlinked: string[] = rows.filter(r => r.isMatched && !r.matchedDealId).map(r => r.mid);
         for (const { row, agentCommission, partnerCommission } of residualsToInsert) {
+          // Revenue counts a line only through its registered merchant account, so register it with the confirmation.
+          const registeredMid = await registerStatementMid(tx, { dealId: row.matchedDealId!, mid: row.mid, actorId: user.id ?? null, actorEmail: user.email ?? null });
           // Use parsed transactions/cost from the import row; keep NULL when the
           // processor file omitted the column rather than forcing a zero.
           const txnCount: number | null = (row as any).transactions ?? null;
@@ -485,7 +546,7 @@ export function registerResidualsRoutes(app: Express) {
                volume, transactions, revenue, cost, net_revenue, agent_id, agent_commission,
                partner_commission, volume_change, revenue_change, flags, created_at)
             VALUES
-              (NULL, ${importRecord.id}, ${row.matchedDealId}, NULL, ${row.mid}, ${row.merchantName || ""},
+              (NULL, ${importRecord.id}, ${row.matchedDealId}, NULL, ${registeredMid ?? row.mid}, ${row.merchantName || ""},
                ${importRecord.month}, ${row.volume}, ${txnCount}, ${row.grossResidual}, ${procCost},
                ${row.netResidual}, ${row.agentId || null}, ${agentCommission}, ${partnerCommission},
                NULL, NULL, ${row.varianceStatus !== "in_range" ? sql`ARRAY[${row.varianceStatus ?? "flagged"}]::text[]` : sql`'{}'::text[]`},
@@ -505,16 +566,24 @@ export function registerResidualsRoutes(app: Express) {
         const { rows: updatedRows } = await tx.execute(sql`
           SELECT * FROM residual_imports WHERE id = ${importRecord.id}
         `);
-        return updatedRows[0] ?? null;
+        const uncounted = await readUncountedLines(tx, importRecord.id);
+        return updatedRows[0] ? { ...updatedRows[0], uncountedMids: [...unlinked, ...uncounted.map((line) => line.mid || line.merchantName || "A line with no account number")] } : null;
       }).catch((err: any) => {
         if (err?.alreadyConfirmed) {
           return { __alreadyConfirmed: true } as const;
         }
+        if (err?.overlapsChanged) return { __overlapsChanged: err.overlapsChanged as Awaited<ReturnType<typeof overlappingStatements>> } as const;
         throw err;
       });
 
       if (confirmed && (confirmed as any).__alreadyConfirmed) {
         return res.status(400).json({ message: "Import already confirmed" });
+      }
+
+      if (confirmed && "__overlapsChanged" in confirmed) {
+        const now = (confirmed as { __overlapsChanged: Awaited<ReturnType<typeof overlappingStatements>> }).__overlapsChanged;
+        return now.length ? res.status(409).json(overlapQuestion(now))
+          : res.status(409).json({ code: "STATEMENTS_CHANGED", message: "The statements of this month just changed. Reload the page and confirm again." });
       }
 
       const flaggedRows = rows.filter(r => r.varianceStatus !== "in_range" && r.isMatched);
@@ -583,6 +652,64 @@ export function registerResidualsRoutes(app: Express) {
       res.json(confirmed);
     } catch (err: any) {
       console.error("[Residuals Confirm]", err);
+      if (missingUniqueRule(err)) return res.status(409).json(MISSING_RULE);
+      serverError(res, err);
+    }
+  });
+
+  /** Says what an already confirmed statement does to an earlier one with the same accounts, when nobody was asked at the time. */
+  app.post("/api/residuals/imports/:id/overlap", requireRole("admin", "manager"), async (req, res) => {
+    try {
+      const user = req.user as any, choice = req.body?.overlap;
+      if (!isOverlapChoice(choice)) return res.status(400).json({ message: "Say whether this statement replaces the earlier one or adds to it." });
+      const statement = await storage.getResidualImport(Number(req.params.id));
+      if (!statement) return res.status(404).json({ message: "Not found" });
+      const saved = await db.transaction(async (tx) => {
+        await tx.execute(lockStatementMonth(statement.month));
+        if (!(await undecidedStatements(tx, statement.month)).includes(statement.id)) return false;
+        await recordOverlapChoice(tx, statement, await earlierOverlaps(tx, statement), choice, user.id ?? null);
+        return true;
+      });
+      if (!saved) return res.status(409).json({ message: "Someone has already answered this. Reload the page." });
+      res.json({ overlap: choice });
+    } catch (err: any) {
+      serverError(res, err);
+    }
+  });
+
+  /** Confirmed statement lines that Revenue leaves out, each with the reason. */
+  app.get("/api/residuals/uncounted", requireRole("admin", "manager"), async (_req, res) => {
+    try {
+      const lines = await readUncountedLines(db);
+      res.json(lines.map((line) => ({ ...line, mid: line.mid?.trim() ? `••••${line.mid.slice(-4)}` : null, canRegister: line.reason === "not_registered" })));
+    } catch (err: any) {
+      serverError(res, err);
+    }
+  });
+
+  /** Registers the account number of already confirmed lines, so Revenue counts them. */
+  app.post("/api/residuals/uncounted/register", requireRole("admin", "manager"), async (req, res) => {
+    try {
+      const user = req.user as any;
+      const result = await db.transaction(async (tx) => {
+        const { rows } = await tx.execute(sql`
+          SELECT DISTINCT ON (r.merchant_mid) r.merchant_mid AS mid, r.deal_id AS "dealId"
+          FROM merchant_residuals r JOIN deals d ON d.id = r.deal_id AND d.contact_id IS NOT NULL
+          WHERE nullif(trim(r.merchant_mid), '') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM merchant_mids m WHERE m.mid = r.merchant_mid)
+          ORDER BY r.merchant_mid, r.id DESC LIMIT 200`);
+        let registered = 0;
+        for (const line of rows as Array<{ mid: string; dealId: number }>) {
+          const mid = await registerStatementMid(tx, { dealId: Number(line.dealId), mid: line.mid, actorId: user.id ?? null, actorEmail: user.email ?? null });
+          if (!mid) continue;
+          // Only the spelling can differ here: the same number, ignoring letter case and outer spaces.
+          if (mid !== line.mid) await tx.execute(sql`UPDATE merchant_residuals r SET merchant_mid = ${mid} WHERE r.merchant_mid = ${line.mid}
+            AND NOT EXISTS (SELECT 1 FROM merchant_residuals o WHERE o.import_id = r.import_id AND o.merchant_mid = ${mid})`);
+          registered++;
+        }
+        return { registered };
+      });
+      res.json(result);
+    } catch (err: any) {
       serverError(res, err);
     }
   });
@@ -630,6 +757,8 @@ export function registerResidualsRoutes(app: Express) {
       }
       const importRecord = await storage.getResidualImport(Number(req.params.id));
       if (!importRecord) return res.status(404).json({ message: "Not found" });
+      // Deleting it would cut its lines loose from the statement, and they would count again.
+      if (importRecord.status === "replaced") return res.status(409).json({ message: "A replaced statement is kept for reference and is not counted anywhere." });
       await storage.deleteResidualImport(importRecord.id);
       res.status(204).send();
     } catch (err: any) {
@@ -653,7 +782,7 @@ export function registerResidualsRoutes(app: Express) {
 
       const importRecord = await storage.getResidualImport(importId);
       if (!importRecord) return res.status(404).json({ message: "Import not found" });
-      if (importRecord.status === "confirmed") {
+      if (importRecord.status === "confirmed" || importRecord.status === "replaced") {
         return res.status(400).json({ message: "Cannot modify a confirmed import" });
       }
 
@@ -664,6 +793,12 @@ export function registerResidualsRoutes(app: Express) {
 
       const deal = await storage.getDeal(Number(dealId));
       if (!deal) return res.status(404).json({ message: "Deal not found" });
+
+      // One account number belongs to one merchant. Linking it to another would split its revenue and commission.
+      const owner = await readStatementMidOwner(db, row.mid);
+      if (owner && owner.contactId !== deal.contactId) {
+        return res.status(409).json({ code: "MID_OTHER_MERCHANT", message: "This account number already belongs to another merchant in the CRM. Choose one of that merchant’s deals." });
+      }
 
       const { merchantProfiles, agentMerchants, companies } = await import("@shared/schema");
       const { eq } = await import("drizzle-orm");
@@ -708,10 +843,8 @@ export function registerResidualsRoutes(app: Express) {
       if (profile) {
         await db.update(merchantProfiles).set({ merchantMid: row.mid, updatedAt: new Date() }).where(eq(merchantProfiles.id, profile.id));
       }
-      // If no merchantProfile exists for the deal, future auto-matching will
-      // still work once this import is confirmed, because the confirm step
-      // calls createMerchantResidual(dealId, mid) which seeds the
-      // midToResidual lookup used by the importer.
+      // The confirm step registers the account number to this deal's merchant, which
+      // is what Revenue and later imports read. Until then the link can still be changed.
 
       // Recompute import-level aggregate counts based on previous row state
       const wasFlagged = row.varianceStatus && row.varianceStatus !== "in_range" && row.isMatched;
@@ -810,7 +943,10 @@ export function registerResidualsRoutes(app: Express) {
       const rows = await storage.generatePayoutsForMonth(month);
       res.status(201).json({ generated: rows.length, rows });
     } catch (err: any) {
+      if (err?.overlapUndecided) return res.status(409).json({ code: "STATEMENT_OVERLAP_UNDECIDED",
+        message: "Two statements of this month have the same merchant accounts. Open Processor statements, find the one marked “Replaces or adds?” and answer it, then create the payouts." });
       console.error("[Payouts Generate]", err);
+      if (missingUniqueRule(err)) return res.status(409).json(MISSING_RULE);
       serverError(res, err);
     }
   });

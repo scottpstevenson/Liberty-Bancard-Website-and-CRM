@@ -170,6 +170,6 @@ ok(tasksPage.includes("workCommands.edit(task, { assignedTo: user.email })") && 
   "a task claim is one fenced edit of one task, assigned to the signed-in manager");
 ok(!/claim[A-Za-z]*All|bulkClaim/i.test(tasksPage), "there is no bulk claim");
 const ticketsPage = read("client/src/pages/dashboard/Tickets.tsx");
-ok(ticketsPage.includes("canClaimUnassignedWork") && ticketsPage.includes("UnassignedQueueBanner"), "Support wires the queue banner and the role gate");
+ok(ticketsPage.includes("canClaimUnassignedWork") && ticketsPage.includes("UNASSIGNED_POLICY_NOTE") && ticketsPage.includes('["unassigned", "Unassigned"]'), "Support offers unassigned tickets as a filter, explains assignment and keeps the role gate");
 
 console.log(`phase6 work presentation: ${checks} checks passed`);

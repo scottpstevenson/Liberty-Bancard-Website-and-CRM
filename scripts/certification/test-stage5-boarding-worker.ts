@@ -68,7 +68,7 @@ async function fixture(label: string, opts: { omitAccount?: boolean; omitCaseVer
     INSERT INTO merchant_applications (deal_id, legal_business_name, dba, business_address, business_city, business_state,
       business_zip, owner_first_name, owner_last_name, owner_email, business_phone, status, preferred_program)
     VALUES (${dealId}, ${`Fixture Legal ${tag} ${label}`}, 'Fixture DBA', '1 Fixture Way', 'Miami', 'FL', '33101',
-      'Fixie', 'Tester', 'fixie@example.invalid', '3055550100', 'submitted', ${CERT_PROGRAM}) RETURNING id`);
+      'Fixie', 'Tester', 'fixie@example.invalid', '3055550100', 'approved', ${CERT_PROGRAM}) RETURNING id`);
   const appId = Number(((appRes as any).rows ?? appRes)[0].id);
   const enc = processProtectedData(appId, {
     ein: SECRETS.ein, ssn: SECRETS.ssn, dob: SECRETS.dob, routing: SECRETS.routing,
@@ -238,6 +238,16 @@ const auditFor = async (dealId: number) => (((await db.execute(sql`SELECT action
   await db.execute(sql`UPDATE deal_boarding_outbox SET status='processing', attempts=1, processor_name='payarc' WHERE id = ${k.outboxId}`);
   try { await worker.__test__.handleProcessorSubmit({ ...asRow(k, await outbox(k.outboxId), 1), processorName: "payarc" }); } catch { /* AlreadyTerminalError expected */ }
   check((await outbox(k.outboxId)).last_error === "ACTIVATION_SNAPSHOT_REQUIRED", "control: the owning claim still dead-letters without a snapshot");
+  check((await dealRow(k.dealId)).boarding_status === "dead_letter", "the deal shows it could not be sent, so it is listed as needing attention and can be sent again");
+  // A deal stopped this way before the fix still says queued. The worker marks it, and leaves a deal with a newer submission alone.
+  await db.execute(sql`UPDATE deals SET boarding_status='queued' WHERE id = ${k.dealId}`);
+  await worker.__test__.markStoppedDeals();
+  check((await dealRow(k.dealId)).boarding_status === "dead_letter", "a deal stopped earlier is marked too");
+  await db.execute(sql`UPDATE deals SET boarding_status='queued' WHERE id = ${k.dealId}`);
+  await db.execute(sql`UPDATE deal_boarding_outbox SET status='pending' WHERE id = ${k.outboxId}`);
+  await worker.__test__.markStoppedDeals();
+  check((await dealRow(k.dealId)).boarding_status === "queued", "a waiting submission is not marked");
+  await db.execute(sql`UPDATE deal_boarding_outbox SET status='dead_letter' WHERE id = ${k.outboxId}`);
   worker.__test__.setProcessorOverride(null);
 }
 
@@ -271,6 +281,21 @@ const auditFor = async (dealId: number) => (((await db.execute(sql`SELECT action
   check(calls.payloads.length === 1, "the reclaimed row is NOT re-sent to the provider (negative control: the original retried with no local application id)");
   check(oc.status === "dead_letter" && dc.boarding_status === "ambiguous_reconciliation_required" && !dc.processor_application_id, "the unknown outcome is held for reconciliation, not delivered");
   check((await auditFor(c.dealId)).some((a) => a.action === "deal_boarding_ambiguous" && /never settled/.test(JSON.stringify(a.details))), "the hold is audited with the earlier-unsettled-dispatch reason");
+  // The outcome stays unknown when the deal is no longer ready or the application was edited after the interrupted send:
+  // neither may turn it into "could not be sent, send it again".
+  for (const [label, change] of [
+    ["crash-unready", (f: { dealId: number }) => sql`UPDATE deals SET pipeline='sales' WHERE id = ${f.dealId}`],
+    ["crash-edited", (f: { dealId: number }) => sql`UPDATE merchant_applications SET updated_at = now() + interval '1 second' WHERE deal_id = ${f.dealId}`],
+  ] as const) {
+    const u = await fixture(label);
+    await db.execute(sql`UPDATE deal_boarding_outbox SET last_error='DISPATCH_STARTED' WHERE id = ${u.outboxId}`);
+    await db.execute(change(u));
+    const sent = calls.payloads.length;
+    await worker.__test__.tick();
+    const ou = await outbox(u.outboxId);
+    check(calls.payloads.length === sent && ou.status === "dead_letter" && ou.last_error === "ambiguous_reconciliation_required"
+      && (await dealRow(u.dealId)).boarding_status === "ambiguous_reconciliation_required", `${label}: an interrupted send is held for reconciliation, never offered for sending again`);
+  }
   // A definite local/provider failure (no dispatch outcome unknown) clears the marker and stays retryable.
   const calls2: Calls = { payloads: [] };
   const r = await fixture("definite-failure");

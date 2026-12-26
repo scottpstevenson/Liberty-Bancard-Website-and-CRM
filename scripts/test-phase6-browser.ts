@@ -262,12 +262,12 @@ try {
   const pipelineArea = await admin.evaluate("document.querySelector('[data-testid=\"workspace-title\"]')?.getAttribute('data-area')");
   await goInApp(admin, recordHref(c1));
   await until(admin, "!!document.querySelector('[data-testid=\"text-contact-name\"]')", "record opened from Pipeline");
-  const backText = String(await admin.evaluate("document.querySelector('[data-testid=\"button-back\"]')?.textContent?.trim()"));
+  const backText = String(await admin.evaluate("document.querySelector('[data-testid=\"button-back\"]')?.getAttribute('aria-label')"));
   check(/^Back to /.test(backText) && !/Contacts$/.test(backText), `a record opened from the Pipeline offers Back to its area ("${backText}")`);
   check(await admin.evaluate("document.querySelectorAll('h1').length") === 1, "the record page has one h1");
   await admin.navigate(recordHref(c1));
   await until(admin, "!!document.querySelector('[data-testid=\"text-contact-name\"]')", "record after reload");
-  check(String(await admin.evaluate("document.querySelector('[data-testid=\"button-back\"]')?.textContent?.trim()")) === backText,
+  check(String(await admin.evaluate("document.querySelector('[data-testid=\"button-back\"]')?.getAttribute('aria-label')")) === backText,
     "after a full reload the record still offers the same Back destination");
   await admin.click('[data-testid="button-back"]');
   await until(admin, "location.pathname==='/dashboard/pipeline'", "Back returns to Pipeline");

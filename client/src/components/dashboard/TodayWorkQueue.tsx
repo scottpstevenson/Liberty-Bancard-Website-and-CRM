@@ -3,7 +3,7 @@ import { Link } from "wouter";
 import { ArrowUpRight } from "lucide-react";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
 import { apiRequest } from "@/lib/queryClient";
-import { decodeInboxSourcePage, type InboxSourcePage } from "@/lib/inbox-source";
+import { useUnreadCount } from "@/hooks/use-unread-count";
 import { decodeTaskRows } from "@/lib/task-source";
 import {
   appointmentRow, cockpitPermissions, cockpitRowText, intakeRow, unassignedRow, unreadRow,
@@ -77,14 +77,7 @@ export function TodayWorkQueue({ role, embedded }: { role: string | null | undef
     start: new Date(hourStart).toISOString(), end: new Date(hourStart + 7 * 24 * HOUR_MS + HOUR_MS).toISOString(),
   }), [hourStart]);
 
-  const unread = useQuery<InboxSourcePage>({
-    queryKey: ["/api/inbox/items", "today-queue", { channel: "all", filter: "unread", limit: 30 }],
-    queryFn: async ({ signal }) => decodeInboxSourcePage(
-      await (await apiRequest("GET", "/api/inbox/items?channel=all&filter=unread&limit=30", undefined, undefined, signal)).json(),
-    ),
-    staleTime: 30_000,
-    refetchInterval: 60_000,
-  });
+  const unread = useUnreadCount();
   const intake = useQuery<IntakeSummaryRead>({
     queryKey: ["/api/lead-ops/inbound-requests/summary"],
     enabled: permitted.intake && !embedded,

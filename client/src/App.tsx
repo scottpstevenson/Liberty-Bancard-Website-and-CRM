@@ -104,8 +104,8 @@ const MerchantApplication = lazy(() => import("@/pages/MerchantApplication"));
 const NpsSurvey = lazy(() => import("@/pages/NpsSurvey"));
 const PartnerPortal = lazy(() => import("@/pages/PartnerPortal"));
 const PartnerLogin = lazy(() => import("@/pages/PartnerLogin"));
+const PartnerOrgEntry = lazy(() => import("@/pages/PartnerOrgEntry"));
 const PartnerBrandedPage = lazy(() => import("@/pages/PartnerBrandedPage"));
-const PartnerOrgDashboard = lazy(() => import("@/pages/PartnerOrgDashboard"));
 
 // ─── Content Pages ────────────────────────────────────────────────────────────
 const FreeSmartTerminal = lazy(() => import("@/pages/FreeSmartTerminal"));
@@ -147,6 +147,7 @@ const ReviewComplete = lazy(() => import("@/pages/dashboard/ReviewComplete"));
 const OnboardingKickoff = lazy(() => import("@/pages/dashboard/OnboardingKickoff"));
 const Workflows = lazy(() => import("@/pages/dashboard/Workflows"));
 const CaseStudyIntake = lazy(() => import("@/pages/dashboard/CaseStudyIntake"));
+const Automations = lazy(() => import("@/pages/dashboard/Automations"));
 const Automation = lazy(() => import("@/pages/dashboard/Automation"));
 const ProspectImport = lazy(() => import("@/pages/dashboard/ProspectImport"));
 const ContactDetail = lazy(() => import("@/pages/dashboard/ContactDetail"));
@@ -159,7 +160,7 @@ const MerchantPortal = lazy(() => import("@/pages/dashboard/MerchantPortal"));
 const IntakeCenter = lazy(() => import("@/pages/dashboard/IntakeCenter"));
 const MerchantApplicationsList = lazy(() => import("@/pages/dashboard/MerchantApplicationsList"));
 const BoardingTracker = lazy(() => import("@/pages/dashboard/BoardingTracker"));
-const AgentManagement = lazy(() => import("@/pages/dashboard/AgentManagement"));
+const People = lazy(() => import("@/pages/dashboard/People"));
 const ReferralProgram = lazy(() => import("@/pages/dashboard/ReferralProgram"));
 const KnowledgeBase = lazy(() => import("@/pages/dashboard/KnowledgeBase"));
 const KnowledgeAdmin = lazy(() => import("@/pages/dashboard/KnowledgeAdmin"));
@@ -176,8 +177,6 @@ const DocumentVault = lazy(() => import("@/pages/dashboard/DocumentVault"));
 // VirtualTerminal removed — feature decommissioned (#1473)
 const PartnerOrgs = lazy(() => import("@/pages/dashboard/PartnerOrgs"));
 const PartnerRecruitment = lazy(() => import("@/pages/dashboard/PartnerRecruitment"));
-const PartnerReferralPipeline = lazy(() => import("@/pages/dashboard/PartnerReferralPipeline"));
-const PartnerPortalAdmin = lazy(() => import("@/pages/dashboard/PartnerPortalAdmin"));
 const CoBrandedProposals = lazy(() => import("@/pages/dashboard/CoBrandedProposals"));
 const WidgetGenerator = lazy(() => import("@/pages/dashboard/WidgetGenerator"));
 const PartnerEmbedWidget = lazy(() => import("@/pages/PartnerEmbedWidget"));
@@ -190,14 +189,12 @@ const BusinessDetailPage = lazy(() => import("@/pages/dashboard/LeadOps/Business
 const OutreachQueue = lazy(() => import("@/pages/dashboard/OutreachQueue"));
 const ExecutiveDashboard = lazy(() => import("@/pages/dashboard/Executive"));
 const LaunchReadiness = lazy(() => import("@/pages/dashboard/LaunchReadiness"));
-const OutboundReadiness = lazy(() => import("@/pages/dashboard/OutboundReadiness"));
-const OutboundPreflight = lazy(() => import("@/pages/dashboard/OutboundPreflight"));
 const DataHealth = lazy(() => import("@/pages/dashboard/DataHealth"));
 const BlockedContacts = lazy(() => import("@/pages/dashboard/BlockedContacts"));
-const DeliverabilitySettings = lazy(() => import("@/pages/dashboard/DeliverabilitySettings"));
 const ArbitrationLog = lazy(() => import("@/pages/dashboard/ArbitrationLog"));
 const GhlConflicts = lazy(() => import("@/pages/dashboard/GhlConflicts"));
 const SetupWizard = lazy(() => import("@/pages/dashboard/SetupWizard"));
+const MyMerchants = lazy(() => import("@/pages/dashboard/MyMerchants"));
 const MyEarnings = lazy(() => import("@/pages/dashboard/MyEarnings"));
 
 // ─── Unified CRM Console Pages ─────────────────────────────────────────────────
@@ -208,6 +205,7 @@ const OutboundCenter = lazy(() => import("@/pages/dashboard/OutboundCenter"));
 // ─── Dashboard Hub Pages ───────────────────────────────────────────────────────
 const OnboardingHub = lazy(() => import("@/pages/dashboard/OnboardingHub"));
 const GhlIntegrationHub = lazy(() => import("@/pages/dashboard/GhlIntegrationHub"));
+const Collateral = lazy(() => import("@/pages/dashboard/Collateral"));
 const PlaybooksHub = lazy(() => import("@/pages/dashboard/PlaybooksHub"));
 const ContentHub = lazy(() => import("@/pages/dashboard/ContentHub"));
 const ReportingHub = lazy(() => import("@/pages/dashboard/ReportingHub"));
@@ -223,7 +221,6 @@ const SharedWork = lazy(() => import("@/components/crm/Collaboration"));
 const LocalArchive = lazy(() => import("@/pages/dashboard/LocalArchive"));
 const AdminHub = lazy(() => import("@/pages/dashboard/AdminHub"));
 const AutomationRegistry = lazy(() => import("@/pages/dashboard/AutomationRegistry"));
-const NbaPriorityPage = lazy(() => import("@/pages/dashboard/NbaPriorityPage"));
 const MerchantRiskHub = lazy(() => import("@/pages/dashboard/MerchantRiskHub"));
 const SequenceReport = lazy(() => import("@/pages/dashboard/SequenceReport"));
 const IdentityCrosswalk = lazy(() => import("@/pages/dashboard/IdentityCrosswalk"));
@@ -257,28 +254,6 @@ function AgentRoute({ component: Component }: { component: React.ComponentType }
       <Component />
     </DashboardLayout>
   );
-}
-
-function PartnerProtectedRoute({ component: Component }: { component: React.ComponentType }) {
-  const { user, isLoading } = useAuth();
-
-  if (isLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
-        <Loader2 className="w-8 h-8 animate-spin text-primary" />
-      </div>
-    );
-  }
-
-  if (!user) {
-    return <Redirect to="/partner-login" />;
-  }
-
-  if ((user as any).role !== "partner" && (user as any).role !== "admin") {
-    return <Redirect to="/dashboard" />;
-  }
-
-  return <Component />;
 }
 
 function ProtectedRoute({ component: Component, allowedRoles }: { component: React.ComponentType; allowedRoles?: string[] }) {
@@ -334,6 +309,10 @@ function LegacyAlias({ from }: { from: string }) {
   return <Redirect replace to={legacyAliasUrl(from, search, window.location.hash)} />;
 }
 
+/** The recommended actions are part of Home now. Old links and bookmarks still work. */
+function LegacyNextActionRedirect() {
+  return <Redirect replace to="/dashboard" />;
+}
 function LegacyOperatorRedirect() {
   const search = useSearch();
   return <Redirect replace to={operatorAliasUrl(search, window.location.hash)} />;
@@ -506,15 +485,11 @@ function Router() {
         <Route path="/partners/bookkeeper" component={PartnerBookkeeper} />
         <Route path="/partners/insurance" component={PartnerInsurance} />
         <Route path="/partners" component={ISOPartnerProgram} />
-        <Route path="/partner-portal">
-          <PartnerProtectedRoute component={PartnerPortal} />
-        </Route>
+        <Route path="/partner-portal" component={PartnerPortal} />
         <Route path="/partner-login" component={PartnerLogin} />
-        <Route path="/dashboard/partner">
-          <PartnerProtectedRoute component={PartnerPortal} />
-        </Route>
+        <Route path="/dashboard/partner" component={PartnerPortal} />
         <Route path="/partner/:slug" component={PartnerBrandedPage} />
-        <Route path="/partner-org/:slug" component={PartnerOrgDashboard} />
+        <Route path="/partner-org/:slug" component={PartnerOrgEntry} />
         <Route path="/blog/:slug" component={BlogPost} />
         <Route path="/blog" component={Blog} />
         <Route path="/authors/:slug" component={AuthorPage} />
@@ -530,6 +505,7 @@ function Router() {
         <Route path="/mobile/tasks" component={MobileApp} />
         <Route path="/mobile/inbox" component={MobileApp} />
         <Route path="/mobile/more" component={MobileApp} />
+        <Route path="/mobile/merchants" component={MobileApp} />
         <Route path="/mobile/sequences" component={MobileApp} />
         <Route path="/mobile/outreach" component={MobileApp} />
         <Route path="/mobile/field-day" component={MobileApp} />
@@ -601,6 +577,9 @@ function Router() {
         <Route path="/dashboard/contacts">
           <ProtectedRoute component={Contacts} allowedRoles={["admin", "manager", "agent"]} />
         </Route>
+        <Route path="/dashboard/my-merchants">
+          <AgentRoute component={MyMerchants} />
+        </Route>
         <Route path="/dashboard/my-leads">
           <AgentRoute component={Leads} />
         </Route>
@@ -654,6 +633,9 @@ function Router() {
         </Route>
         <Route path="/dashboard/ghl-workflows">
           <LegacyAlias from="/dashboard/ghl-workflows" />
+        </Route>
+        <Route path="/dashboard/automations">
+          <ProtectedRoute component={Automations} allowedRoles={["admin", "manager"]} />
         </Route>
         <Route path="/dashboard/automation">
           <ProtectedRoute component={Automation} />
@@ -760,7 +742,7 @@ function Router() {
           <LegacyAlias from="/dashboard/retention-campaigns" />
         </Route>
         <Route path="/dashboard/agent-management">
-          <ProtectedRoute component={AgentManagement} />
+          <ProtectedRoute component={People} />
         </Route>
         <Route path="/dashboard/my-earnings">
           <ProtectedRoute component={MyEarnings} allowedRoles={["agent"]} />
@@ -775,10 +757,10 @@ function Router() {
           <ProtectedRoute component={PartnerRecruitment} allowedRoles={["admin","manager"]} />
         </Route>
         <Route path="/dashboard/partner-referral-pipeline">
-          <ProtectedRoute component={PartnerReferralPipeline} allowedRoles={["admin", "manager"]} />
+          <ProtectedRoute component={ReferralProgram} allowedRoles={["admin", "manager"]} />
         </Route>
         <Route path="/dashboard/partner-portal">
-          <ProtectedRoute component={PartnerPortalAdmin} allowedRoles={["admin", "manager"]} />
+          <ProtectedRoute component={ReferralProgram} allowedRoles={["admin", "manager"]} />
         </Route>
         <Route path="/dashboard/partner-orgs">
           <ProtectedRoute component={PartnerOrgs} allowedRoles={["admin"]} />
@@ -788,6 +770,9 @@ function Router() {
         </Route>
         <Route path="/dashboard/knowledge-base">
           <ProtectedRoute component={KnowledgeBase} />
+        </Route>
+        <Route path="/dashboard/collateral">
+          <ProtectedRoute component={Collateral} allowedRoles={["admin","manager","agent"]} />
         </Route>
         <Route path="/dashboard/knowledge-admin">
           <ProtectedRoute component={KnowledgeAdmin} allowedRoles={["admin", "manager"]} />
@@ -972,7 +957,7 @@ function Router() {
           <ProtectedRoute component={AutomationRegistry} allowedRoles={["admin"]} />
         </Route>
         <Route path="/dashboard/nba">
-          <ProtectedRoute component={NbaPriorityPage} allowedRoles={["admin", "manager"]} />
+          <ProtectedRoute component={LegacyNextActionRedirect} />
         </Route>
         <Route path="/dashboard/merchant-risk">
           <ProtectedRoute component={MerchantRiskHub} allowedRoles={["admin", "manager"]} />
@@ -981,10 +966,10 @@ function Router() {
           <ProtectedRoute component={LaunchReadiness} allowedRoles={["admin", "manager"]} />
         </Route>
         <Route path="/dashboard/outbound-readiness">
-          <ProtectedRoute component={OutboundReadiness} allowedRoles={["admin", "manager"]} />
+          <ProtectedRoute component={DeliverabilityHub} allowedRoles={["admin", "manager"]} />
         </Route>
         <Route path="/dashboard/outbound-preflight">
-          <ProtectedRoute component={OutboundPreflight} allowedRoles={["admin", "manager"]} />
+          <ProtectedRoute component={DeliverabilityHub} allowedRoles={["admin", "manager"]} />
         </Route>
         <Route path="/dashboard/data-health">
           <ProtectedRoute component={DataHealth} allowedRoles={["admin", "manager"]} />
@@ -996,7 +981,7 @@ function Router() {
           <ProtectedRoute component={BlockedContacts} allowedRoles={["admin", "manager"]} />
         </Route>
         <Route path="/dashboard/deliverability-settings">
-          <ProtectedRoute component={DeliverabilitySettings} allowedRoles={["admin", "manager"]} />
+          <ProtectedRoute component={DeliverabilityHub} allowedRoles={["admin", "manager"]} />
         </Route>
         <Route path="/dashboard/ghl-conflicts">
           <ProtectedRoute component={GhlConflicts} allowedRoles={["admin", "manager"]} />
@@ -1103,6 +1088,7 @@ const NON_MARKETING_PREFIXES = [
   "/activate-rep",
   "/partner-portal",
   "/partner-login",
+  "/partner-org/",
   "/merchant-application",
   "/nps/",
   "/login",

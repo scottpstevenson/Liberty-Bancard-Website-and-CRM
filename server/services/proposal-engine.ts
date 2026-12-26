@@ -1,5 +1,5 @@
 import { storage } from "../storage";
-import { advanceDealStage } from "./deal-stage-service";
+import { markProposalSent } from "./deal-stage-service";
 import { getEmailSignatureHtml } from "./email-signatures";
 
 interface ProposalPlan {
@@ -239,9 +239,9 @@ ${getEmailSignatureHtml("accounts")}
       proposalEmailSentAt: new Date(),
       proposalStatus: "sent",
     });
-    if (deal.stage === "Statement Received") {
-      await advanceDealStage(deal.id, "Proposal Sent", "proposal_engine_email_sent");
-    }
+    // The email has left, so a stage problem is reported in the log and never as a failed send.
+    await markProposalSent(deal.id, "proposal_engine_email_sent").catch((err: Error) =>
+      console.error(`[ProposalEngine] Deal ${deal.id} was not moved to Proposal Sent:`, err.message));
 
     // #1397 — record to canonical communication_events table
     if (contact.id) {

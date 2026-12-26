@@ -82,8 +82,8 @@ const patterns=declared.filter(p=>p!=="/dashboard/*");
 assert.equal(patterns.length,declared.length-1,"exactly one dashboard fallback");checks++;
 assert.deepEqual(crmRoutes.map(r=>r.pattern).sort(),patterns);checks++;
 assert.deepEqual(crmRoutes.find(r=>r.pattern==="/dashboard/trash")?.wrapperRoles,["admin","manager","agent"]);checks++;
-check(crmRoutes.length===153 && new Set(crmRoutes.map(r=>r.id)).size===153,"complete single-owner registry");
-assert.deepEqual(["C2","C3","C4","C5"].map(owner=>crmRoutes.filter(r=>r.owner===owner).length),[26,25,42,60]);checks++;
+check(crmRoutes.length===156 && new Set(crmRoutes.map(r=>r.id)).size===156,"complete single-owner registry");
+assert.deepEqual(["C2","C3","C4","C5"].map(owner=>crmRoutes.filter(r=>r.owner===owner).length),[27,25,42,62]);checks++;
 assert.equal(crmRoutes.find(r=>r.pattern==="/dashboard/shared")?.guard,"ProtectedRoute: admin/manager/agent");checks++;
 for(const r of crmRoutes) {
   check(r.sourceDeclarations.length>0 && r.outcomes.forbidden && r.futureTarget && r.guard,`contracts ${r.id}`);
@@ -112,7 +112,7 @@ for(const view of operatorViews) {
   check(params.getAll("tab").length===1 && params.get("tab")==="monitor" && params.get("view")===view,"operator parent retained");
   check(systemState(params.toString(),true).view===view,"operator roundtrip");
 }
-check(systemState("tab=monitor&view=score-all",false).tab==="readiness","manager monitor does not mount");
+check(systemState("tab=monitor&view=score-all",false).tab==="status","manager monitor does not mount");
 check(systemState("tab=incidents",false).issues[0].kind==="forbidden","explicit child denial");
 check(systemState("tab=monitor&tab=seo",true).issues[0].kind==="conflict","parent conflict");
 check(!systemUrl("tab=monitor&view=lifecycle&contactId=12","#history","seo").includes("view="),"departure clears incompatible child only");

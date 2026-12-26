@@ -41,43 +41,42 @@ export const PAGE_RULES: Readonly<Record<string, PageRule>> = {
   "/dashboard/intake": { page: "Submissions", tabParam: "tab", tabs: intakeViewLabels },
   "/dashboard": { page: "Home" },
   "/dashboard/my-day": { page: "My day" },
-  "/dashboard/nba": { page: "Next best action" },
   "/dashboard/contacts": { page: "Contacts" },
   "/dashboard/contacts-leads": { tabParam: "tab", tabs: { people: "Contacts", leads: "Leads", companies:"Companies", directory:"Directory" } },
-  "/dashboard/pipeline": { page: "Sales pipeline" },
+  "/dashboard/pipeline": { page: "Pipeline" },
   "/dashboard/comms-hub": { page: "Inbox" },
-  "/dashboard/tasks-appointments": { page: "Work", tabParam: "tab", tabs: { tasks: "Tasks", calendar: "Appointments" } },
-  "/dashboard/portfolio": { page: "My portfolio" },
+  "/dashboard/tasks-appointments": { page: "Work", tabParam: "tab", tabs: { tasks: "Tasks", calendar: "Calendar" } },
+  "/dashboard/portfolio": { page: "Accounts" },
   "/dashboard/lead-ops": {
     page: "Lead operations", tabParam: "tab",
     tabs: {
       businesses: "Businesses", prospects: "Source prospects", imports: "Imports", staging: "Imported leads", sources: "Public records",
       census: "Qualification check", intelligence: "Intelligence", quality: "Data quality", pipeline: "Inbound requests", sfp: "South Florida prospecting",
-      "provider-results": "Paid lookup results", pilot: "Pilot history (read-only)", health: "Enrichment health", canonical: "Enrichment progress",
+      "provider-results": "Paid lookup results", pilot: "Past pilot", health: "Enrichment health", canonical: "Enrichment progress",
     },
   },
   "/dashboard/outreach-queue": { page: "Ready for outreach" },
   "/dashboard/outbound-center": {
     page: "Campaigns", tabParam: "tab",
-    tabs: { command: "Counts", campaigns: "Campaigns", release: "Review & release", sequences: "Sequences", governance: "Approvals", prospects: "Re-engagement", analytics: "Analytics" },
+    tabs: { command: "Counts and signatures", campaigns: "Campaigns", release: "Review and release", sequences: "Sequences", governance: "Approvals", prospects: "Re-engagement", analytics: "Results" },
   },
-  "/dashboard/finance": {page:"Finance",tabParam:"financialTab",tabs:{revenue:"Revenue",forecasting:"Forecast","terminal-roi":"Terminal ROI"}},
+  "/dashboard/finance": {page:"Finance",tabParam:"financialTab",tabs:{revenue:"Revenue",forecasting:"Forecast","terminal-roi":"Terminal payback"}},
   "/dashboard/reporting": {
     page: "Reports", tabParam: "tab",
-    tabs: { movement: "Opportunity movement", overview: "Overview", growth: "Growth metrics", "win-loss": "Win/Loss", "outreach-analytics": "Outreach", operations: "Operations", financial: "Financial" },
+    tabs: { movement: "Opportunity movement", overview: "Overview", growth: "Growth metrics", "win-loss": "Win/Loss", "outreach-analytics": "Outreach", operations: "Operations" },
   },
   "/dashboard/my-earnings": { page: "My earnings" },
   "/dashboard/admin-hub": {
     page: "Settings", tabParam: "tab",
     tabs: {
-      users: "User management", permissions: "Permissions", "audit-log": "Audit log", consent: "Consent history", pci: "PCI self-assessment",
-      agents: "Agent management", integrations: "Integrations", ghl: "GHL integration", "info-flow": "Information flow",
-      "gate-result": "Checks before an update", automations: "Automations",
+      users: "People", permissions: "Permissions", "audit-log": "Audit log", consent: "Consent history", pci: "PCI self-assessment",
+      agents: "People", integrations: "Integrations", ghl: "GoHighLevel", "info-flow": "Information flow",
+      "gate-result": "Checks before an update", automations: "Background jobs",
     },
   },
   "/dashboard/knowledge-base": { page: "Knowledge base" },
-  // Operational controls: a subordinate page of Administration (admin and manager), not a sidebar entry of its own.
-  "/dashboard/outbound-readiness": { page: "Outreach readiness" },
+  // The old readiness address opens the Sending page.
+  "/dashboard/outbound-readiness": { page: "Sending" },
 };
 
 const idSegment = "[A-Za-z0-9_-]{1,64}";
@@ -124,16 +123,24 @@ export function resolveWorkspaceIdentity(role: string, location: string): Worksp
 
   const record = RECORD_ROUTES.find(route => route.pattern.test(path)) ?? null;
   const rule = PAGE_RULES[path];
-  const pageTitle = areaLabel==="Finance" && path==="/dashboard/reporting" ? destination.label : rule?.page ?? (rule?.tabs ? areaLabel : destination.label || areaLabel);
+  // The menu decides the name wherever it has one, so the menu, the heading and the breadcrumb stay the same.
+  const inside = destination.inside==="Review and release"&&role!=="admin" ? undefined : destination.inside;
+  const named=Boolean(destination.label||inside);
+  const pageTitle = inside ?? (destination.label || (rule?.page ?? areaLabel));
   let tabLabel: string | null = null;
   let tabHref: string | null = null;
-  if (!(areaLabel==="Finance" && path==="/dashboard/reporting") && rule?.tabParam && rule.tabs) {
+  if (rule?.tabParam && rule.tabs) {
     const selected = single(params, rule.tabParam);
     const adminRelease = path === "/dashboard/outbound-center" && selected === "release";
     if (selected && (!adminRelease || role === "admin") && slug.test(selected) && Object.prototype.hasOwnProperty.call(rule.tabs, selected)) {
       tabLabel = rule.tabs[selected];
       tabHref = `${path}?${rule.tabParam}=${selected}`;
     }
+  }
+  if(path==="/dashboard/finance" && (!params.has("financialTab") || single(params,"financialTab")==="revenue")){
+    const view=single(params,"revenueView");
+    const held=view==="reconcile"||view==="history" ? ["Processor statements","reconcile"] : view==="payouts" ? ["Payouts","payouts"] : null;
+    if(held){tabLabel=held[0];tabHref=`/dashboard/finance?financialTab=revenue&revenueView=${held[1]}`;}
   }
   if(path==="/dashboard/reporting" && single(params,"tab")==="growth" && single(params,"growthView")==="conversion-funnel"){
     tabLabel="Conversion funnel";tabHref="/dashboard/reporting?tab=growth&growthView=conversion-funnel";
@@ -153,9 +160,15 @@ export function resolveWorkspaceIdentity(role: string, location: string): Worksp
   }
 
   const trail: Array<{ label: string; href: string | null }> = [{ label: areaLabel, href: item.href }];
-  const pageHref = rule?.page || rule?.tabs ? path : null;
-  trail.push({ label: pageTitle, href: pageHref });
-  if (tabLabel) trail.push({ label: tabLabel, href: tabHref });
+  if (named) {
+    if (destination.label) trail.push({ label: destination.label, href: destination.href });
+    if (inside) trail.push({ label: inside, href: tabHref && inside === tabLabel ? tabHref : path });
+    // Views the menu does not list still say which one is open.
+    if (tabHref?.includes("growthView=") || (path === "/dashboard/intake" && tabLabel)) trail.push({ label: tabLabel!, href: tabHref });
+  } else {
+    if (rule?.page) trail.push({ label: rule.page, href: path });
+    if (tabLabel) trail.push({ label: tabLabel, href: tabHref });
+  }
   if (recordLabel) trail.push({ label: recordLabel, href: null });
   const crumbs: WorkspaceCrumb[] = [];
   for (const crumb of trail) {

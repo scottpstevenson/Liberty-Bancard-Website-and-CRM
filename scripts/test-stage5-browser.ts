@@ -58,13 +58,13 @@ try {
   b = await privateStage3Browser(h.base, "", h.originalFetch, dir, { realInput: true, startupTimeoutMs: 30000 });
   await b.navigate("/login"); await b.waitFor(/Sign In/);
   await b.set('[data-testid="input-email"]', h.email("admin")); await b.set('[data-testid="input-password"]', h.password);
-  await b.click('[data-testid="button-login"]'); await b.waitFor(/Dashboard|Today|My day/);
+  await b.click('[data-testid="button-login"]'); await b.waitFor(/Good (morning|afternoon|evening)|Dashboard|My day/);
   await b.evaluate("localStorage.setItem('liberty_setup_notice_hidden','true');localStorage.setItem('libertycrm_tour_completed','true');localStorage.setItem('prefer_desktop','true');localStorage.setItem('liberty-theme','light')");
 
   for (const [w, hgt, theme] of [[1280, 900, "light"], [768, 900, "dark"], [390, 900, "light"], [1280, 900, "dark"]] as const) {
     await b.evaluate(`localStorage.setItem('liberty-theme','${theme}')`);
     await b.call("Emulation.setDeviceMetricsOverride", { width: w, height: hgt, deviceScaleFactor: 1, mobile: false });
-    await b.navigate("/dashboard/underwriting");
+    await b.navigate("/dashboard/underwriting?underwritingView=queue");
     await until(`!!document.querySelector('[data-testid="badge-queue-total"]')`, "queue badge");
     await until(`/Page 1 of/.test(document.body.innerText)`, "pager");
     assert.equal(await b.evaluate("document.documentElement.classList.contains('dark')"), theme === "dark", `theme ${theme} applied`);
@@ -78,7 +78,7 @@ try {
 
   await b.call("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
   await b.evaluate("localStorage.setItem('liberty-theme','light')");
-  await b.navigate("/dashboard/underwriting");
+  await b.navigate("/dashboard/underwriting?underwritingView=queue");
   await until(`/Page 1 of/.test(document.body.innerText)`);
   const total0 = await num("badge-queue-total");
   await b.evaluate(`document.querySelector('[data-testid="pager-queue-next"]').scrollIntoView({block:'center'})`);
@@ -228,7 +228,7 @@ try {
       await b!.click(tid(id));
     };
     const loc = () => b!.evaluate("location.pathname+location.search") as Promise<string>;
-    const backLabel = () => b!.evaluate(`document.querySelector('${tid("button-back")}')?.textContent?.trim()||''`) as Promise<string>;
+    const backLabel = () => b!.evaluate(`document.querySelector('${tid("button-back")}')?.getAttribute('aria-label')||''`) as Promise<string>;
     const contactReady = async (label: string) => {
       try { await until(`!!document.querySelector('${tid("contact-detail-page")}') && !!document.querySelector('${tid("button-back")}')`, label); }
       catch (e) {
@@ -388,6 +388,12 @@ try {
     await b.evaluate("localStorage.setItem('liberty-theme','light')");
     await b.navigate(`/dashboard/contacts/${ready.c}?section=deals`);
     await until(`!!document.querySelector('[data-testid="boarding-panel"]')`, "boarding panel (ready)");
+    // A complete application still waits for Liberty's own approval, on the page and on the server.
+    await until(`/approve/i.test(document.querySelector('[data-testid="boarding-panel"]')?.textContent||'')`, "approval named as the next step");
+    assert.ok(await b.evaluate(`document.querySelector('[data-testid="button-submit-to-processor"]')?.disabled!==false`), "submit waits for Liberty's approval");
+    await h.pool.query("UPDATE merchant_applications SET status='approved', approved_at=now() WHERE deal_id=$1", [ready.d]);
+    checks.push("BoardingPanel: a complete application cannot be submitted before Liberty approves it");
+    await b.navigate(`/dashboard/contacts/${ready.c}?section=deals`);
     await until(`document.querySelector('[data-testid="button-submit-to-processor"]')?.disabled===false`, "submit enabled when ready");
     await b.evaluate(`document.querySelector('[data-testid="button-submit-to-processor"]').scrollIntoView({block:'center'})`);
     await new Promise(r => setTimeout(r, 400));
@@ -412,12 +418,12 @@ try {
     await b.evaluate(`document.querySelector('[data-testid="button-submit-to-processor"]').scrollIntoView({block:'center'})`);
     await new Promise(r => setTimeout(r, 400));
     await b.click('[data-testid="button-submit-to-processor"]');
-    await until(`/Queued/.test(document.querySelector('[data-testid="badge-boarding-status"]')?.textContent||'')`, "queued badge");
+    await until(`/Waiting to send/.test(document.querySelector('[data-testid="badge-boarding-status"]')?.textContent||'')`, "queued badge");
     const outbox = (await h.pool.query(`SELECT count(*)::int n FROM deal_boarding_outbox WHERE deal_id=$1`, [ready.d])).rows[0].n;
     assert.equal(outbox, 1, "exactly one durable outbox row from one click");
     assert.ok(!/Status: undefined/.test(await b.evaluate("document.body.innerText") as string) && !(await b.evaluate(`!!document.querySelector('[data-testid="text-processor-app-id"]')`)), "no fabricated application id or undefined status");
     await b.screenshot("boarding-panel-queued");
-    checks.push("BoardingPanel: ready deal submits through the real route; one outbox row; panel shows Queued (nothing sent)");
+    checks.push("BoardingPanel: ready deal submits through the real route; one outbox row; panel shows Waiting to send (nothing sent)");
   }
 
   // ── Public application wizard (anonymous) ─────────────────────────────────
@@ -440,13 +446,15 @@ try {
     await b.call("Emulation.setDeviceMetricsOverride", { width: 390, height: 900, deviceScaleFactor: 1, mobile: false });
     await b.navigate("/merchant-application");
     await until(`!!document.querySelector('[data-testid="input-legal-business-name"]')`, "wizard step 1");
-    await until(`!!document.querySelector('[data-testid="text-step-missing"]')`, "missing-fields guidance");
-    assert.ok(await b.evaluate(`document.querySelector('[data-testid="button-next"]').disabled===true`), "Next is disabled with required fields missing");
+    assert.ok(await b.evaluate(`!document.querySelector('[data-testid="text-step-missing"]') && !document.querySelector('[data-testid="step-business-info"] [aria-invalid="true"]')`), "Nothing is marked before Next is pressed");
+    await next();
+    await until(`!!document.querySelector('[data-testid="text-step-missing"]')`, "missing-fields guidance after Next");
+    assert.ok(await b.evaluate(`!!document.querySelector('[data-testid="step-business-info"]') && document.querySelector('[data-testid="input-ein"]').getAttribute('aria-invalid')==='true' && !document.querySelector('[data-testid="input-dba"]').hasAttribute('aria-invalid')`), "Next stays on the step and marks the required fields themselves");
     await b.click('[data-testid="button-focus-first-missing"]');
     await until(`document.activeElement && document.activeElement.id==='app-input-legal-business-name'`, "focus moved to the first missing field");
     await noOverflow("public wizard 390/dark");
     await b.screenshot("public-wizard-390-dark");
-    checks.push("Public wizard 390px dark: missing-field guidance announced, Next disabled, 'Go to' focuses the first missing field, no horizontal overflow");
+    checks.push("Public wizard 390px dark: nothing marked before Next, then required fields marked, 'Go to' focuses the first missing field, no horizontal overflow");
     // Full journey at desktop light with real pointer/keyboard input.
     await b.evaluate("localStorage.setItem('liberty-theme','light')");
     await b.call("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });

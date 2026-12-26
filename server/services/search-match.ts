@@ -6,6 +6,26 @@ export function matchesWords(q: string, text: SQL): SQL {
   return words.length ? sql`(${sql.join(words.map((word) => sql`strpos(lower(${text}),lower(${word}::text))>0`), sql` AND `)})` : sql`TRUE`;
 }
 
+/** Letters of one word with one mistake allowed: a wrong, missing, extra or swapped letter. */
+function oneMistake(word: string): string {
+  const letters = Array.from(word), cut = (from: number, to?: number) => letters.slice(from, to).join(""), forms = new Set([word]);
+  letters.forEach((letter, i) => {
+    forms.add(`${cut(0, i)}\\w${cut(i + 1)}`);
+    forms.add(`${cut(0, i)}\\w${cut(i)}`);
+    forms.add(`${cut(0, i)}${cut(i + 1)}\\M`);
+    if (letters[i + 1]) forms.add(`${cut(0, i)}${letters[i + 1]}${letter}${cut(i + 2)}`);
+  });
+  // A short word must match to its end, or "dana" would find every Daniel.
+  return `\\m(?:${[...forms].join("|")})${letters.length < 6 ? "\\M" : ""}`;
+}
+/** The pattern for each word of a misspelled name, or null when the search is not made of names. */
+export function closeSpellings(q: string): string[] | null {
+  const words = [...new Set(q.trim().toLowerCase().split(/\s+/).filter(Boolean))].slice(0, 4);
+  return words.length && words.every((word) => /^\p{L}{2,30}$/u.test(word)) && words.some((word) => word.length >= 4)
+    ? words.map((word) => word.length >= 4 ? oneMistake(word) : `\\m${word}`) : null;
+}
+export const matchesClosely = (patterns: string[], text: SQL): SQL => sql`(${sql.join(patterns.map((pattern) => sql`lower(${text}) ~ ${pattern}::text`), sql` AND `)})`;
+
 /** The digits of a phone-shaped search, without a leading US 1. Null when the search is not a phone number. */
 export function phoneDigits(q: string): string | null {
   if (!/^[\d\s()+.\-/]+$/.test(q)) return null;

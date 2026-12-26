@@ -85,9 +85,9 @@ async function main() {
   assert.ok(health.includes("/api/lead-ops/pilot/emergency-stop-paid") && health.includes("button-paid-provider-emergency-stop"));
   assert.ok(readFileSync("client/src/pages/dashboard/LeadOps/ProgramHealthPanel.tsx", "utf8").includes("<PaidProviderControlsPanel"));
   ok("emergency stop UI lives in Program Health");
-  const pre = readFileSync("client/src/pages/dashboard/OutboundPreflight.tsx", "utf8");
+  const pre = readFileSync("client/src/components/sending/SendingStatus.tsx", "utf8");
   assert.ok(!/Launch Cohort|cohort-launch/.test(pre));
-  ok("OutboundPreflight has no Launch Cohort entrance");
+  ok("the Sending page has no Launch Cohort entrance");
 
   console.log(`\n${passed} check groups passed`);
 }

@@ -77,6 +77,19 @@ export async function getQueuePage(db: Queryable, opts: { decision?: "review" | 
   return { rows, total, limit: opts.limit, offset: opts.offset, hasMore: opts.offset + rows.length < total };
 }
 
+/**
+ * The latest statement check for one merchant: on this deal, or on the sale an onboarding deal came from.
+ * Null when no statement was checked.
+ */
+export async function getLatestStatementCheck(db: Queryable, dealId: number) {
+  const { rows } = await db.query(
+    `SELECT ud.id, ud.decision, ud.score, ud.reasons, ud.decided_at, ud.override_action, ud.override_note,
+            d.total_volume, d.effective_rate
+     FROM deals asked JOIN deals d ON d.id IN (asked.id, asked.sales_deal_id) JOIN underwriting_decisions ud ON ud.deal_id = d.id
+     WHERE asked.id = $1 ORDER BY ud.created_at DESC NULLS LAST, ud.id DESC LIMIT 1`, [dealId]);
+  return rows[0] ?? null;
+}
+
 /** Decision EVENTS (approve) created since `since`. */
 export async function getApprovedSincePage(db: Queryable, opts: { since: Date | string; limit: number; offset: number }) {
   const { rows: countRows } = await db.query(

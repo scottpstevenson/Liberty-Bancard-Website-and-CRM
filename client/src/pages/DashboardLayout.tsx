@@ -3,11 +3,11 @@ import {HeaderUtilities} from "@/components/crm/HeaderUtilities";
 import {useTouchLayout} from "@/hooks/use-touch-layout";
 import {useTruncationTitle} from "@/hooks/use-truncation-title";
 import { confirmedCount, attentionTitle } from "@/lib/crm-attention";
+import { portalPageName } from "@/components/merchant-portal/portal-nav";
 import { MobileDock } from "@/components/crm/LibertyNavigation";
 import { useCompactNavigation } from "@/hooks/use-compact-navigation";
 import { useDeveloperTools } from "@/hooks/use-developer-tools";
 import { isWidePage } from "@/lib/liberty-navigation";
-import { Ellipsis } from "lucide-react";
 import { WorkflowHelp } from "@/components/crm/WorkflowHelp";
 import { apiRequest as readInbox } from "@/lib/queryClient";
 import { ReactNode, useState, useMemo, useEffect } from "react";
@@ -26,9 +26,8 @@ import logoBlue from "@/assets/logo-blue.png";
 import logoWhite from "@/assets/logo-white.png";
 import UniversalSearch from "@/components/UniversalSearch";
 import { InternalSidebarChat } from "@/components/InternalSidebarChat";
-import { DashboardDataAgent, OPEN_DATA_AGENT } from "@/components/DashboardDataAgent";
+import { CreateMenu } from "@/components/crm/CreateMenu";
 import { EmailComposer } from "@/components/EmailComposer";
-import { ThemeToggle } from "@/components/ThemeToggle";
 import { TourProvider } from "@/components/tour/TourProvider";
 import { useTour } from "@/components/tour/TourContext";
 import {
@@ -55,7 +54,6 @@ import {
   Upload,
   Send,
   Mail,
-  ChartColumn,
   PieChart,
   GitBranch,
   Repeat,
@@ -124,6 +122,7 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { WorkspaceTabs, LibertyNavigation } from "@/components/crm/LibertyNavigation";
 import { PageHeadingOwnerProvider } from "@/components/ui/page-header";
 import { WorkspaceTitle } from "@/components/crm/WorkspaceTitle";
+import { PortalDock, PortalSidebar } from "@/components/merchant-portal/PortalNavigation";
 import { noteRouteChange } from "@/lib/record-origin";
 import { EmployeeCrmProvider } from "@/components/crm/employee-crm-context";
 
@@ -222,14 +221,14 @@ const reportsSettingsItems: MenuItem[] = [
 
 // ─── PARTNERS (collapsible) ────────────────────────────────────────────────────
 const partnersItems: MenuItem[] = [
-  { icon: Handshake, label: "Referral program", href: "/dashboard/referral-program",      roles: ["admin", "manager"] },
-  { icon: Link2,     label: "Partner Orgs",     href: "/dashboard/partner-orgs",          roles: ["admin"] },
+  { icon: Handshake, label: "Partners", href: "/dashboard/referral-program",      roles: ["admin", "manager"] },
+  { icon: Link2,     label: "Partner organizations",     href: "/dashboard/partner-orgs",          roles: ["admin"] },
 ];
 
 // ─── RESOURCES (collapsible) ───────────────────────────────────────────────────
 const resourcesItems: MenuItem[] = [
   { icon: BookOpen,    label: "Playbooks",     href: "/dashboard/playbooks",    roles: ["admin", "manager", "agent"] },
-  { icon: BookOpen,    label: "Collateral",    href: "/assets",                 roles: ["agent"] },
+  { icon: BookOpen,    label: "Collateral",    href: "/dashboard/collateral",            roles: ["agent"] },
   { icon: HelpCircle,  label: "Knowledge base", href: "/dashboard/knowledge-base" },
   { icon: GraduationCap, label: "Training",    href: "/dashboard/training",     roles: ["admin", "manager", "agent"] },
   { icon: ShieldCheck, label: "Security",      href: "/dashboard/security",     roles: ["admin", "manager", "agent", "merchant"] },
@@ -238,7 +237,7 @@ const resourcesItems: MenuItem[] = [
 // ─── DEV MODE: ADVANCED TOOLS ──────────────────────────────────────────────────
 // Shown only when admin dev-mode toggle is on. All routes still work when navigated directly.
 const devModeLeadEngineItems: MenuItem[] = [
-  { icon: Bot,        label: "SDR Hub",             href: "/dashboard/sdr-hub",             roles: ["admin", "manager"] },
+  { icon: Bot,        label: "Sales assistant",             href: "/dashboard/sdr-hub",             roles: ["admin", "manager"] },
   { icon: Brain,      label: "Lead command center", href: "/dashboard/lead-command-center", roles: ["admin", "manager"] },
   { icon: Sparkles,   label: "Lead intelligence",   href: "/dashboard/lead-intelligence",   roles: ["admin", "manager"] },
   { icon: CreditCard, label: "Card BIN Lookup",     href: "/dashboard/bin-lookup",          roles: ["admin", "manager", "agent"] },
@@ -248,25 +247,24 @@ const devModeLeadEngineItems: MenuItem[] = [
 ];
 
 const devModeAutomationItems: MenuItem[] = [
-  { icon: BarChart3,      label: "Automation Overview", href: "/dashboard/automation",         roles: ["admin", "manager"] },
-  { icon: Zap,            label: "Workflow automation", href: "/dashboard/workflows",          roles: ["admin", "manager"] },
+  { icon: BarChart3,      label: "AI and chat bot", href: "/dashboard/automation",         roles: ["admin", "manager"] },
+  { icon: Zap,            label: "Workflows", href: "/dashboard/workflows",          roles: ["admin", "manager"] },
   { icon: ListOrdered,    label: "Sequences",           href: "/dashboard/sequences",          roles: ["admin", "manager"] },
   { icon: Megaphone,      label: "Campaigns",           href: "/dashboard/campaigns",          roles: ["admin", "manager"] },
   { icon: FileBarChart,   label: "Sequence report",     href: "/dashboard/sequence-report",    roles: ["admin", "manager"] },
   { icon: GitBranch,      label: "Stage rules",         href: "/dashboard/stage-rules",        roles: ["admin", "manager"] },
-  { icon: Mail,           label: "Outbound Health",     href: "/dashboard/deliverability-hub", roles: ["admin", "manager"] },
+  { icon: Mail,           label: "Sending",     href: "/dashboard/deliverability-hub", roles: ["admin", "manager"] },
   { icon: RocketIcon,     label: "Go-live controls",    href: "/dashboard/activation",         roles: ["admin", "manager"] },
   { icon: FlaskConical,   label: "Setup and tests",        href: "/dashboard/setup-wizard",       roles: ["admin", "manager"] },
-  { icon: ArrowRightLeft, label: "Round robin",         href: "/dashboard/round-robin",        roles: ["admin", "manager"] },
+  { icon: ArrowRightLeft, label: "Lead assignment",         href: "/dashboard/round-robin",        roles: ["admin", "manager"] },
   { icon: Database,       label: "Privacy requests",       href: "/dashboard/data-requests",      roles: ["admin", "manager"] },
   { icon: Activity,       label: "Weekly check",        href: "/dashboard/system-audit",       roles: ["admin", "manager"] },
-  { icon: Monitor,        label: "System Operations",   href: "/dashboard/system-health",      roles: ["admin", "manager"] },
+  { icon: Monitor,        label: "System status",   href: "/dashboard/system-health",      roles: ["admin", "manager"] },
 ];
 
 const devModeGrowthItems: MenuItem[] = [
-  { icon: UserPlus,   label: "Agent management",   href: "/dashboard/agent-management",          roles: ["admin", "manager"] },
-  { icon: Handshake,  label: "Referral program",   href: "/dashboard/referral-program",          roles: ["admin", "manager"] },
-  { icon: Link2,      label: "Partner Referrals",  href: "/dashboard/partner-referral-pipeline", roles: ["admin", "manager"] },
+  { icon: UserPlus,   label: "People",   href: "/dashboard/agent-management",          roles: ["admin", "manager"] },
+  { icon: Handshake,  label: "Partners",   href: "/dashboard/referral-program",          roles: ["admin", "manager"] },
   { icon: HeartPulse, label: "Merchant Success",   href: "/dashboard/merchant-success",          roles: ["admin", "manager"] },
   { icon: BookOpen,   label: "Case Study Intake",  href: "/dashboard/case-study-intake",         roles: ["admin", "manager"] },
   { icon: Code2,      label: "Widget Generator",   href: "/dashboard/widget-generator",          roles: ["admin", "manager"] },
@@ -275,12 +273,12 @@ const devModeGrowthItems: MenuItem[] = [
 ];
 
 const devModeSystemItems: MenuItem[] = [
-  { icon: Workflow,   label: "GHL integration",  href: "/dashboard/ghl-integration",      roles: ["admin", "manager"] },
+  { icon: Workflow,   label: "GoHighLevel",  href: "/dashboard/ghl-integration",      roles: ["admin", "manager"] },
   { icon: FileText,   label: "Content Hub",      href: "/dashboard/content-hub",          roles: ["admin", "manager"] },
   { icon: UserCog,    label: "Admin Hub",        href: "/dashboard/admin-hub",            roles: ["admin", "manager"] },
   { icon: Database,   label: "Privacy requests",    href: "/dashboard/data-requests",        roles: ["admin", "manager"] },
   { icon: Settings,   label: "Integrations",     href: "/dashboard/settings/integrations", roles: ["admin", "manager"] },
-  { icon: UserPlus,   label: "Agent management", href: "/dashboard/agent-management",     roles: ["admin", "manager"] },
+  { icon: UserPlus,   label: "People", href: "/dashboard/agent-management",     roles: ["admin", "manager"] },
 ];
 
 function filterByRole(items: MenuItem[], role: UserRole): MenuItem[] {
@@ -288,36 +286,52 @@ function filterByRole(items: MenuItem[], role: UserRole): MenuItem[] {
 }
 
 
-function GhlAlertBanner({ role }: { role: UserRole }) {
-  const isPrivileged = role === "admin" || role === "manager";
-  const [dismissed, setDismissed] = useState(false);
+/** The GoHighLevel notice has its full line only where it changes the work: Home, Inbox and System status. Everywhere else it is the dot in the header. */
+const GHL_NOTICE_PAGES = new Set(["/dashboard", "/dashboard/comms-hub", "/dashboard/system-health"]);
+const GHL_NOTICE_KEY = "liberty-ghl-notice-hidden";
+type GhlNoticeStatus = "ok" | "expired" | "unconfigured";
+const ghlNoticeWords = (status: GhlNoticeStatus) => status === "unconfigured" ? "GoHighLevel is not connected" : "GoHighLevel sync needs attention";
 
-  const { data } = useQuery<{ connected: boolean; status: "ok" | "expired" | "unconfigured"; error?: string; locationName?: string }>({
+function useGhlNotice(role: UserRole) {
+  const { data } = useQuery<{ connected: boolean; status: GhlNoticeStatus; error?: string; locationName?: string }>({
     queryKey: ["/api/admin/ghl-health"],
-    enabled: isPrivileged && !dismissed,
+    enabled: role === "admin" || role === "manager",
     refetchInterval: 60_000,
     retry: false,
     staleTime: 25_000,
   });
+  // A hidden notice stays hidden until the connection works again or fails in another way.
+  const [hidden, setHidden] = useState(() => { try { return localStorage.getItem(GHL_NOTICE_KEY); } catch { return null; } });
+  const status = data?.status;
+  useEffect(() => { if (status !== "ok") return; setHidden(null); try { localStorage.removeItem(GHL_NOTICE_KEY); } catch {} }, [status]);
+  const hide = () => { if (!status) return; setHidden(status); try { localStorage.setItem(GHL_NOTICE_KEY, status); } catch {} };
+  return { problem: status && status !== "ok" ? status : null, hidden: !!status && hidden === status, hide };
+}
+type GhlNotice = ReturnType<typeof useGhlNotice>;
 
-  if (!isPrivileged || dismissed || !data || data.status === "ok") return null;
-
-  const isUnconfigured = data.status === "unconfigured";
-
+function GhlAlertBanner({ notice, path }: { notice: GhlNotice; path: string }) {
+  if (!notice.problem || notice.hidden || !GHL_NOTICE_PAGES.has(path)) return null;
   return (
     <div data-testid="banner-ghl-alert" className="liberty-notice" role="status">
       <Workflow className="w-4 h-4 shrink-0" aria-hidden="true" />
       <span className="liberty-notice-text">
-        {isUnconfigured?"GoHighLevel is not connected":"GoHighLevel sync needs attention"}<span className="liberty-notice-more">. Messages and activity may be incomplete.</span>
+        {ghlNoticeWords(notice.problem)}<span className="liberty-notice-more">. Messages and activity may be incomplete.</span>
       </span>
       <Link href="/dashboard/ghl-integration" data-testid="link-ghl-banner-fix" aria-label="Open GoHighLevel settings">
         <span className="liberty-notice-more">Open settings</span><span className="liberty-notice-short">Fix</span>
       </Link>
-      <button type="button" onClick={() => setDismissed(true)} data-testid="button-ghl-banner-dismiss" aria-label="Hide this until the page is reloaded">
+      <button type="button" onClick={notice.hide} data-testid="button-ghl-banner-dismiss" aria-label="Hide this notice. A dot stays in the header.">
         <X className="w-4 h-4" />
       </button>
     </div>
   );
+}
+
+/** Shown whenever the full line is not. */
+function GhlNoticeDot({ notice, path }: { notice: GhlNotice; path: string }) {
+  if (!notice.problem || (!notice.hidden && GHL_NOTICE_PAGES.has(path))) return null;
+  const words = `${ghlNoticeWords(notice.problem)}. Open System status.`;
+  return <Link href="/dashboard/system-health" className="inline-flex h-11 w-6 shrink-0 items-center justify-center rounded-md hover:bg-accent md:w-9" aria-label={words} title={words} data-testid="dot-ghl-alert"><span className="h-2.5 w-2.5 rounded-full bg-amber-500" aria-hidden="true" /></Link>;
 }
 
 const MOBILE_REDIRECT_KEY = "desktop_preferred";
@@ -346,9 +360,11 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
   }, [mobileRedirectHref, setLocation]);
   const [emailOpen, setEmailOpen] = useState(false);
   const [aiChatOpen, setAiChatOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [resourcesOpen, setResourcesOpen] = useState(false);
   const [partnersOpen, setPartnersOpen] = useState(false);
   const role = (user?.role as UserRole) || "merchant";
+  const ghlNotice = useGhlNotice(role);
   const isEmployeeCrm = ["admin", "manager", "agent"].includes(role)
     && location.startsWith("/dashboard")
     && !location.startsWith("/dashboard/merchant-portal")
@@ -435,10 +451,11 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
     noteRouteChange(user?.id, role, location, layoutSearch ? `${location}?${layoutSearch.replace(/^\?/, "")}` : location);
   }, [location, layoutSearch, user?.id, role]);
 
+  const portalPage = role === "merchant" ? portalPageName(location, layoutSearch) : null;
   // #487 — Update page title with unread count (after counts are declared)
   useEffect(() => {
-    document.title = attentionTitle(notificationsUnreadCount, smsUnreadCount);
-  }, [notificationsUnreadCount, smsUnreadCount]);
+    document.title = attentionTitle(notificationsUnreadCount, smsUnreadCount, portalPage);
+  }, [notificationsUnreadCount, smsUnreadCount, portalPage]);
 
   const badges: Record<string, number | null> = {
     smsUnread: smsUnreadCount,
@@ -452,20 +469,22 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
   // #207 — Global keyboard shortcuts
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
+      // Ctrl+N, Cmd+C and the like belong to the browser. Letters typed into any editor or an open form are text.
+      const at = e.target as HTMLElement | null;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || at?.isContentEditable || at?.closest?.('[role="dialog"],[role="menu"],[role="listbox"]')) return;
       // "/" — focus universal search (skip when typing in an input/textarea)
       if (e.key === "/" && !["INPUT", "TEXTAREA", "SELECT"].includes((e.target as HTMLElement)?.tagName ?? "")) {
         e.preventDefault();
-        const searchInput = document.querySelector<HTMLInputElement>('[data-testid="universal-search-input"]');
+        const searchInput = document.querySelector<HTMLInputElement>('[data-testid="input-universal-search"]');
         searchInput?.focus();
       }
       // "n" — open new contact dialog from anywhere (#242)
       if (e.key === "n" && !["INPUT", "TEXTAREA", "SELECT"].includes((e.target as HTMLElement)?.tagName ?? "")) {
         e.preventDefault();
-        const addBtn = document.querySelector<HTMLButtonElement>('[data-testid="button-add-contact-trigger"]');
-        addBtn?.click();
+        setLocation("/dashboard/contacts-leads?tab=people&create=contact");
       }
       // "g c" sequence — go to contacts
-      if (e.key === "g" && !["INPUT", "TEXTAREA"].includes((e.target as HTMLElement)?.tagName ?? "")) {
+      if (e.key === "g" && !["INPUT", "TEXTAREA", "SELECT"].includes((e.target as HTMLElement)?.tagName ?? "")) {
         const next = (e2: KeyboardEvent) => {
           if (e2.key === "c") setLocation("/dashboard/contacts");
           if (e2.key === "p") setLocation("/dashboard/pipeline");
@@ -639,21 +658,6 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
   );
 
   useEffect(()=>{
-    const close=(event:Event)=>{
-      document.querySelectorAll<HTMLDetailsElement>(".liberty-top details[open]").forEach(panel=>{
-        if(panel.matches(".liberty-utilities") && !window.matchMedia("(max-width: 1023px)").matches)return;
-        if(event instanceof KeyboardEvent){
-          if(event.key!=="Escape") return;
-          panel.querySelector("summary")?.focus();
-        }else if(event.target instanceof Node && panel.contains(event.target))return;
-        panel.open=false;
-      });
-    };
-    document.addEventListener("pointerdown",close);
-    document.addEventListener("keydown",close);
-    return ()=>{document.removeEventListener("pointerdown",close);document.removeEventListener("keydown",close)};
-  },[]);
-  useEffect(()=>{
     const main=document.getElementById("liberty-main");
     if(main && !document.querySelector('[role="dialog"]')){
       main.scrollTop=0;
@@ -687,7 +691,8 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
 
           <SidebarContent>
             {isEmployeeRole ? <LibertyNavigation role={role} sms={smsUnreadCount} overdue={overdueTaskCount} inboxLoading={inboxAttention.isLoading} inboxHref={inboxAttention.data?.href??"/dashboard/comms-hub?channel=all&filter=unread"}/> : (
-              <>
+              // Merchants are kept inside their portal, so the menu holds its sections and nothing that would send them back.
+              role === "merchant" ? <PortalSidebar /> : <>
                 {renderGroup("Your account", merchantOpsItems)}
                 {renderResourcesGroup()}
               </>
@@ -748,7 +753,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
         <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
           <header className="liberty-top min-h-14 shrink-0 bg-background border-b flex flex-wrap items-center justify-between gap-2 sm:gap-4 px-3 py-2 lg:h-14 lg:flex-nowrap sm:px-6 lg:py-0 sticky top-0 z-50">
             <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-              <SidebarTrigger data-testid="button-sidebar-toggle" className="shrink-0" />
+              {!(role === "merchant" && isMobile) && <SidebarTrigger data-testid="button-sidebar-toggle" className="shrink-0" />}
               {isEmployeeRole && <Link href={role==="agent"?"/dashboard/my-day":"/dashboard"} className="liberty-mobile-logo">
                 <img src={logoBlue} alt="Liberty Bancard" className="dark:hidden"/>
                 <img src={logoWhite} alt="Liberty Bancard" className="hidden dark:block"/>
@@ -765,7 +770,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
               {isEmployeeRole && <div className="liberty-search min-w-0">
                 <UniversalSearch key={user?.id} />
               </div>}
-              <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+              <div className={`flex items-center gap-1 sm:gap-2 shrink-0${role === "merchant" ? " ml-auto" : ""}`}>
                 {/* #348 — Online/offline badge */}
                 {!isOnline && (
                   <span
@@ -777,7 +782,9 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
                     <span className="hidden sm:inline">Offline</span>
                   </span>
                 )}
-                <Link
+                <GhlNoticeDot notice={ghlNotice} path={location} />
+                {/* Merchants have no notifications page or CRM email: both would only send them back to their portal. */}
+                {role !== "merchant" && <Link
                   href="/dashboard/notifications"
                   className="relative inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring hover:bg-accent hover:text-accent-foreground h-9 w-9"
                   aria-label={notificationsUnreadCount===null ? (notifCountDataFailed ? "Notifications, count unavailable" : "Notifications") : `Notifications (${notificationsUnreadCount} need action)`}
@@ -792,41 +799,14 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
                       {notificationsUnreadCount > 99 ? "99+" : notificationsUnreadCount}
                     </span>
                   )}
-                </Link>
-                <HeaderUtilities compact={compactHeader} persistent={isEmployeeRole?<DashboardDataAgent/>:null}>
-                {isEmployeeRole && <Button size="icon" variant="ghost" className="liberty-menu-only" onClick={() => window.dispatchEvent(new Event(OPEN_DATA_AGENT))} aria-label="Ask about your data" data-testid="button-menu-data-agent">
-                  <ChartColumn className="w-4 h-4" />
+                </Link>}
+                {isEmployeeRole && <Button variant={aiChatOpen ? "default" : "ghost"} className="liberty-ask-ai min-h-11 gap-2 px-3 max-md:hidden" aria-pressed={aiChatOpen} data-testid="button-ai-assistant-toggle"
+                  onClick={() => { setAiChatOpen(open => !open); if (compactHeader) requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-testid=button-internal-chat-close]")?.focus()); }}>
+                  <Bot className="h-4 w-4" aria-hidden="true" /><span>Ask AI</span>
                 </Button>}
-                <ThemeToggle />
-                {["admin", "manager", "agent"].includes(role) && (
-                  <WorkflowHelp role={role} openTour={openTour}/>
-                )}
-                <Button size="icon" variant="ghost" onClick={() => setEmailOpen(true)} aria-label="Compose email" data-testid="button-compose-email">
-                  <Mail className="w-4 h-4" />
-                </Button>
-                {["admin", "manager", "agent"].includes(role) && (
-                  <Button
-                    size="icon"
-                    variant={aiChatOpen ? "default" : "ghost"}
-                    onClick={(event) => { setAiChatOpen(o => !o); if (!compactHeader) return;
-                      // The menu closes, so focus moves to the panel instead of being lost with the hidden button.
-                      event.currentTarget.closest("details")?.removeAttribute("open");
-                      requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-testid=button-internal-chat-close]")?.focus());
-                    }}
-                    aria-label={aiChatOpen ? "Close AI assistant" : "Open AI assistant"}
-                    data-testid="button-ai-assistant-toggle"
-                  >
-                    <Bot className="w-4 h-4" />
-                  </Button>
-                )}
-                </HeaderUtilities>
-                {isEmployeeRole && <details className="relative liberty-create">
-                  <summary className="cursor-pointer list-none rounded-md bg-primary text-primary-foreground px-4 py-2.5 text-sm font-semibold" aria-label="New">+<span> New</span></summary>
-                  <div className="absolute right-0 top-full mt-2 w-52 rounded-lg border bg-popover p-1 shadow-lg">
-                    {([["Task","tasks-appointments?tab=tasks&create=task"],["Contact","contacts-leads?tab=people&create=contact"],["Deal","pipeline?create=deal"]]).map(([name,to])=>
-                      <Link key={name} className="block rounded p-3 text-sm hover:bg-muted" href={"/dashboard/"+to} onClick={e=>e.currentTarget.closest("details")?.removeAttribute("open")}>{name}</Link>)}
-                  </div>
-                </details>}
+                <HeaderUtilities onAskAi={isEmployeeRole ? () => { setAiChatOpen(true); setTimeout(() => document.querySelector<HTMLElement>("[data-testid=button-internal-chat-close]")?.focus(), 100); } : undefined} onCompose={role !== "merchant" ? () => setEmailOpen(true) : undefined} onHelp={isEmployeeRole ? () => setHelpOpen(true) : undefined} />
+                {isEmployeeRole && <WorkflowHelp role={role} openTour={openTour} open={helpOpen} onOpenChange={setHelpOpen} />}
+                {isEmployeeRole && <CreateMenu />}
               </div>
             </div>
           </header>
@@ -834,7 +814,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
           {isEmployeeRole && location!=="/dashboard" && <WorkspaceTabs role={role}/>}
           <div className="relative flex flex-1 overflow-hidden min-h-0">
             <main tabIndex={-1} id="liberty-main" data-page-width={isEmployeeCrm ? (isWidePage(location, layoutSearch) ? "wide" : "standard") : undefined} className={`flex-1 overflow-y-auto overflow-x-hidden${isEmployeeCrm ? "" : " max-w-[1600px]"} mx-auto w-full${isContactRecordRoute || isPeopleRoute || location === "/dashboard/reporting" ? "" : " p-3 sm:p-6"}`} data-testid="dashboard-main" style={{ scrollPaddingBottom: "5rem", paddingBottom: "4rem" }}>
-          <div className="liberty-alerts" aria-label="Account notices"><GhlAlertBanner role={role} /></div>
+          <div className="liberty-alerts" aria-label="Account notices"><GhlAlertBanner notice={ghlNotice} path={location} /></div>
               {isEmployeeRole && <div className="mb-3 empty:hidden"><CrmProtectionAlert /></div>}
               <ErrorBoundary key={location}>
                 {children}
@@ -843,11 +823,12 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
             {aiChatOpen && (
               <InternalSidebarChat
                 collapsed={false}
-                onToggle={() => { setAiChatOpen(false); if (compactHeader) document.querySelector<HTMLElement>(".liberty-utilities summary")?.focus(); }}
+                onToggle={() => { setAiChatOpen(false); document.querySelector<HTMLElement>(isMobile ? "[data-testid=button-header-more]" : "[data-testid=button-ai-assistant-toggle]")?.focus(); }}
               />
             )}
           </div>
           {isEmployeeRole && compactNavigation==="dock" && <MobileDock role={role}/>}
+          {user?.role === "merchant" && isMobile && <PortalDock />}
         </div>
       </div>
     </SidebarProvider>

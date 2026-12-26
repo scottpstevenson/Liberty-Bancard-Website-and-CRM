@@ -1,5 +1,5 @@
 import {searchOwnerName} from './search-preview';
-import {matchRank,matchesPhone,matchesWords,ownerFilter,sameOwner} from './search-match';
+import {closeSpellings,matchRank,matchesClosely,matchesPhone,matchesWords,ownerFilter,sameOwner} from './search-match';
 import {and,desc,eq,or,sql,type SQL} from "drizzle-orm";
 import {db} from "../db";
 import {contacts,deals,tickets,tasks,prospects} from "@shared/schema";
@@ -15,12 +15,13 @@ export const workspaceQuery=z.object({
 }).refine(v=>!v.dateFrom||!v.dateTo||v.dateFrom<=v.dateTo,"Check the date range");
 
 /** `quick` is the search box: it also returns the lead database. `limit` applies to each type after access and matching. */
-export async function searchWorkspace(user:{role:string;email?:string|null;id:string},input:z.infer<typeof workspaceQuery>,quick=false,limit=quick?5:50,types?:readonly string[]){
+export async function searchWorkspace(user:{role:string;email?:string|null;id:string},input:z.infer<typeof workspaceQuery>,quick=false,limit=quick?5:50,types?:readonly string[],/** Used after an exact search found nothing: allows one mistake in each word of a name. */close=false){
   const {q,dateFrom,dateTo,tags,entityType}=input;
   const staff=["admin","manager"].includes(user.role);
   const agentEmail=user.role==="agent"?user.email??"":null;
   const owned=(column:SQL)=>agentEmail!==null?sameOwner(column,agentEmail):input.assignedTo?ownerFilter(column,input.assignedTo):undefined;
-  const match=(fields:SQL,phone?:SQL)=>q?or(matchesWords(q,fields),phone?matchesPhone(q,phone):undefined):undefined;
+  const spellings=close?closeSpellings(q):null;
+  const match=(fields:SQL,phone?:SQL)=>spellings?matchesClosely(spellings,fields):q?or(matchesWords(q,fields),phone?matchesPhone(q,phone):undefined):undefined;
   const best=(exact:SQL[],name:SQL,phone?:SQL)=>q?matchRank(q,exact,name,phone):sql`0::int`;
   const dates=(column:SQL)=>and(dateFrom?sql`${column} >= ${dateFrom}::date`:undefined,
     dateTo?sql`${column} < ${dateTo}::date + interval '1 day'`:undefined);

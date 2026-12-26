@@ -8,4 +8,4 @@ const STAGES: Record<string, string> = {
 export const sdrStageLabel = (stage: string | null | undefined) => STAGES[stage ?? ""] ?? plainLabel(stage);
 
 /** Every search started from this hub is refused by the server, so the buttons say so instead of failing. */
-export const SEARCH_OFF_REASON = "Searches cannot be started from here. Use Lead Ops, where the approval and spending checks are.";
+export const SEARCH_OFF_REASON = "Searches cannot be started from here. Use Prospecting, where the approval and spending checks are.";

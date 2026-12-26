@@ -103,5 +103,5 @@ function EmptyCompanies({data,filtered,past,onFirst,manage,onClear,onArchived}:{
   :away?['No active companies',`${away}.`]:['No companies yet','A company is added from a contact page, or when a lead is converted.'];
  return <div role="status" className="space-y-3 rounded-lg border bg-card p-6 text-center" data-testid="companies-empty"><p className="font-medium">{title}</p><p className="text-sm text-muted-foreground">{detail}</p>
   <div className="flex flex-wrap justify-center gap-2">{filtered&&!(nothing&&!manage)&&<Button variant="outline" className="min-h-11" onClick={onClear}>Clear search and filters</Button>}
-   {!filtered&&!!scope?.archived&&<Button variant="outline" className="min-h-11" onClick={onArchived}>Show archived</Button>}{!filtered&&!!scope?.trashed&&manage&&<Button variant="outline" className="min-h-11" asChild><Link href="/dashboard/trash">Open Trash</Link></Button>}</div></div>;
+   {!filtered&&!!scope?.archived&&<Button variant="outline" className="min-h-11" onClick={onArchived}>Show archived</Button>}{!filtered&&!!scope?.trashed&&manage&&<Button variant="outline" className="min-h-11" asChild><Link href="/dashboard/trash?type=company">Open Trash</Link></Button>}</div></div>;
 }

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';import React,{act} from 'react';
 const {JSDOM}=await import('jsdom');const dom=new JSDOM('<html><body><div id="root"></div></body></html>',{url:'http://localhost/dashboard/contacts',pretendToBeVisual:true});
 for(const name of ['window','document','location','history','sessionStorage','navigator','HTMLElement','Element','Node','Event','MouseEvent','MutationObserver','CustomEvent','DocumentFragment','NodeFilter','HTMLInputElement','HTMLSelectElement','HTMLTextAreaElement','HTMLButtonElement','getComputedStyle'])Object.defineProperty(globalThis,name,{configurable:true,value:name==='window'?dom.window:(dom.window as any)[name]});
-for(const key of ['addEventListener','removeEventListener','dispatchEvent'])Object.defineProperty(globalThis,key,{configurable:true,value:(dom.window as any)[key].bind(dom.window)});
+for(const key of ['addEventListener','removeEventListener','dispatchEvent','requestAnimationFrame','cancelAnimationFrame'])Object.defineProperty(globalThis,key,{configurable:true,value:(dom.window as any)[key].bind(dom.window)});
 (globalThis as any).React=React;(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;window.matchMedia=(()=>({matches:false,addEventListener(){},removeEventListener(){},addListener(){},removeListener(){}})) as any;
 (globalThis as any).ResizeObserver=class{observe(){}unobserve(){}disconnect(){}};
 const {createRoot}=await import('react-dom/client');const {QueryClientProvider}=await import('@tanstack/react-query');const {queryClient,transitionProtectedActor}=await import('../client/src/lib/queryClient');const {default:SharedWork}=await import('../client/src/components/crm/Collaboration');

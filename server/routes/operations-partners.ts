@@ -9,7 +9,7 @@ import {bindWorkActor,WorkCommandError} from "../services/work-item-command";
 import {auditChange} from "../services/audit-change";
 import {operationsFailure} from "./department-report";
 async function workspace(tx:OperationsTx,orgId:number,portal:boolean,commissionBefore?:number){
- const org=(await tx.execute(sql`SELECT id,name,slug,status,commission_rate AS "commissionRate" FROM partner_organizations WHERE id=${orgId} FOR SHARE`)).rows[0];
+ const org=(await tx.execute(sql`SELECT o.id,o.name,o.slug,o.status,CASE WHEN o.partner_id IS NULL THEN o.commission_rate ELSE (SELECT p.commission_percent FROM partners p WHERE p.id=o.partner_id) END AS "commissionRate" FROM partner_organizations o WHERE o.id=${orgId} FOR SHARE`)).rows[0];
  if(!org||(portal&&org.status!=="active"))throw new WorkCommandError("Partner workspace unavailable.",404);
  const contacts=(await tx.execute(sql`SELECT id,first_name AS "firstName",last_name AS "lastName",company_name AS "companyName" FROM contacts c
   WHERE partner_org_id=${orgId} AND record_class='production' AND archived_at IS NULL AND NOT ${sql.raw(syntheticQaIdentitySql('c'))} ORDER BY id`)).rows;

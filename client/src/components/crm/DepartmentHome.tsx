@@ -1,7 +1,4 @@
-import {formatPhone} from '@shared/crm-format';
-import {dealVolume} from '@shared/deal-summary';
-import {formatBusinessDateTime,BUSINESS_TIMEZONE} from '@shared/business-time';
-import type {MetricContract} from '@shared/metric-contract';
+import {BUSINESS_TIMEZONE} from '@shared/business-time';
 import {FinanceExceptions} from "./FinanceExceptions";
 import {ExecutiveMovement} from "./ExecutiveMovement";
 import {HomeAttention,type AttentionQueue} from "./HomeAttention";
@@ -9,7 +6,7 @@ import {useEffect,useState,type ReactNode} from "react";
 import {appointmentsInWindow} from "@/lib/today-cockpit";
 import {buildAppointmentWindowHref,reportDrilldowns} from "@/lib/crm-destination-state";
 import { Link, useLocation, useSearch } from "wouter";
-import { ArrowUpRight, CalendarDays, CircleCheck, Play, ChevronRight } from "lucide-react";
+import { ArrowUpRight, CalendarDays, Play, ChevronRight } from "lucide-react";
 import { libertyNavigation } from "@/lib/liberty-navigation";
 import { useAuth } from "@/hooks/use-auth";
 import { useTour } from "@/components/tour/TourContext";
@@ -19,10 +16,10 @@ import { WorkspaceTabs } from "./LibertyNavigation";
 
 const journeys:Record<string,string[]> = {
   Sales:["Pipeline"],
-  Marketing:["Campaigns","Sequences","Deliverability","Sequence report"],
+  Marketing:["Campaigns","Sequences","Sending"],
   Operations:["Submissions","Applications","Onboarding","Support Hub"],
-  Finance:["Revenue","Forecast","Terminal ROI","Accounts"],
-  Executive:["Executive","Reporting","Revenue","Pipeline"],
+  Finance:["Revenue","Forecast","Terminal payback","Accounts"],
+  Executive:["This week","Sales","Revenue","Pipeline"],
 };
 function department(q:string){
   const key=new URLSearchParams(q).get("department")||"Sales";
@@ -54,7 +51,6 @@ export function DepartmentHome({role}:{role:string}){
   </div>;
 }
 
-type Priority={id:number;title:string;company:string|null;contactId:number|null;phone:string|null;dealStage:string|null;monthlyVolume:string|null;dueDate:string|null;priority:string|null;overdue:boolean};
 type CalendarItem={id:string;startTime:string|number;status:string;title:string;contactName:string};
 function Upcoming({role}:{role:string}){
   const [now,setNow]=useState(()=>Date.now());
@@ -83,22 +79,11 @@ export function PriorityWorkspace({role,attention}:{role:string;stages?:Record<s
   const search=useSearch();
   const current=["admin","manager"].includes(role)?department(search):"Sales";
   const links=libertyNavigation(role).flatMap(a=>a.items.map(item=>({...item,area:a.name})));
-  const work=useCrmQuery<{items:Priority[];totalOpen:number;overdueCount:number;asOf:string;scope:string;metrics:{open:MetricContract;overdue:MetricContract}}>({queryKey:["/api/home/priorities/summary"],refetchInterval:60000});
   return <div className="liberty-overview">
     <div className="grid content-start gap-4 min-w-0">
       {current==="Executive"&&<ExecutiveMovement/>}
       {current==="Finance"&&<FinanceExceptions/>}
       <HomeAttention key={current} department={current} more={attention&&(clear=>attention({department:current,clear}))}/>
-      <section><header><h2>My priorities</h2><Link href="/dashboard/tasks-appointments?tab=tasks&taskState=open&taskOwner=mine">View work <ArrowUpRight size={15}/></Link></header>
-        {work.isError?<button className="p-5 text-sm" onClick={()=>work.refetch()}>Your tasks could not be loaded. Try again</button>:
-          work.isLoading?<p>Loading priorities…</p>:!work.data?.items.length?<p>No open tasks assigned to you.</p>:
-          <div><p className="px-4 py-2 text-sm"><Link className="underline" href="/dashboard/tasks-appointments?tab=tasks&taskState=open&taskOwner=mine&due=overdue">{work.data.overdueCount} overdue assigned to me</Link> · <Link className="underline" href={work.data.metrics?.open.drilldown??"/dashboard/tasks-appointments?tab=tasks&taskState=open&taskOwner=mine"}>{work.data.totalOpen} open assigned to me</Link>. {work.data.totalOpen>work.data.items.length&&`The first ${work.data.items.length} are below.`}</p><div className="overflow-x-auto"><table className="home-priorities w-full text-left"><thead><tr><th>Next action</th><th>Contact’s company</th><th>Deal</th><th>Due</th></tr></thead>
-            <tbody>{work.data.items.map(row=><tr key={row.id}>
-              <td><Link data-testid={"home-priority-task-"+row.id} href={"/dashboard/tasks-appointments?tab=tasks&taskId="+row.id}><CircleCheck size={16}/>{row.title}{row.priority&&<small>{row.priority.charAt(0).toUpperCase()+row.priority.slice(1).toLowerCase()} priority</small>}</Link></td>
-              <td>{row.company&&row.contactId?<Link href={"/dashboard/contacts/"+row.contactId}>{row.company}</Link>:"—"}{row.phone&&<small className="block whitespace-nowrap text-muted-foreground">{formatPhone(row.phone)}</small>}</td>
-              <td>{row.dealStage?<span className="text-sm">{row.dealStage}<small className="block text-muted-foreground">{row.monthlyVolume?dealVolume({totalVolume:row.monthlyVolume,statedVolumeBand:null}).text+" a month":"No volume"}</small></span>:"—"}</td>
-              <td><span className={row.overdue?"late":"date"}>{row.overdue?"Overdue":row.dueDate?formatBusinessDateTime(row.dueDate):"Not recorded"}</span></td>
-            </tr>)}</tbody></table></div></div>}</section>
     </div>
     <div className="grid content-start gap-4 min-w-0">
       {current==="Sales"&&<section><header><h2>Up next</h2><Link href="/dashboard/tasks-appointments?tab=calendar">Calendar <CalendarDays size={15}/></Link></header>

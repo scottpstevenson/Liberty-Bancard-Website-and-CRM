@@ -13,6 +13,7 @@ import { useToolCapability } from "@/hooks/use-tool-capabilities";
 import { useOutboundPauseObservation } from "@/hooks/use-outbound-pause-observation";
 import { WebsiteRequestsSummary } from "@/components/dashboard/WebsiteRequestsSummary";
 import { ListChecks, AlarmClock, ChartNoAxesCombined, UserRoundPlus, Headphones, UsersRound, Wallet } from "lucide-react";
+import { WhatToDoNext } from "@/components/dashboard/WhatToDoNext";
 import { PriorityWorkspace, DepartmentHome } from "@/components/crm/DepartmentHome";
 import { writtenPauseReason } from "@/lib/pause-reason";
 import { TodayWorkQueue } from "@/components/dashboard/TodayWorkQueue";
@@ -466,6 +467,7 @@ export default function Overview() {
   return (
     <CrmPage className="liberty-home space-y-5">
       <DepartmentHome role={user?.role??""} />
+      <WhatToDoNext manager />
       <ScopedMetricStrip className="crm-today-metrics" availability={kpi?keys.every(key=>Number.isFinite(metrics[key].value))?"available":"partial":"unknown"}
         sourceLabel="CRM" asOf={kpiUpdated?new Date(kpiUpdated).toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",timeZoneName:"short",timeZone:"America/New_York"}):undefined}>
         {keys.filter(key=>key!=="overdue"||!keys.includes("pending")).map(key=>{
@@ -1227,7 +1229,7 @@ export default function Overview() {
                           <span>{step.stage}</span>
                           <span className="font-medium text-muted-foreground">{step.count}</span>
                         </div>
-                        <Progress value={maxFunnelCount > 0 ? (step.count / maxFunnelCount) * 100 : 0} className="h-2" />
+                        <Progress label={`${step.stage}, ${step.count}`} value={maxFunnelCount > 0 ? (step.count / maxFunnelCount) * 100 : 0} className="h-2" />
                       </div>
                     ))}
                     <div className="pt-2 flex gap-4 text-xs text-muted-foreground">

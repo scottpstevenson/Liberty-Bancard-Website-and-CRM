@@ -1,11 +1,11 @@
 import { useAuth } from "@/hooks/use-auth";
-import { businessZoneAbbreviation } from "@shared/business-time";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Building2 } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
+import { TaskFormDrawer, type TaskFields, type TaskFormProblem } from "@/components/work/TaskFormDrawer";
 import { RecordEditDrawer } from "@/components/crm/RecordEditDrawer";
 import type { ContactCompany } from "@shared/schema";
 import type { CompanySearchItem, CompanySearchState } from "@/hooks/use-company-search";
@@ -15,7 +15,6 @@ import { plural } from "@shared/crm-format";
 
 type DealForm = { pipeline: string; stage: string; offerPath: string; totalVolume: string; notes: string };
 type TicketForm = { subject: string; description: string; priority: string; category: string };
-type TaskForm = { title: string; description: string; dueDate: string };
 type NewCompanyForm = { legalName: string; dba: string; vertical: string; website: string };
 
 interface Props {
@@ -40,8 +39,11 @@ interface Props {
 
   showTaskDialog: boolean;
   setShowTaskDialog: Dispatch<SetStateAction<boolean>>;
-  taskForm: TaskForm;
-  setTaskForm: Dispatch<SetStateAction<TaskForm>>;
+  taskForm: TaskFields;
+  setTaskForm: (change: (prev: TaskFields) => TaskFields) => void;
+  taskAbout?: string;
+  taskOwnerName?: string;
+  taskProblem?: TaskFormProblem | null;
   createTask: () => void;
   taskSaving?: boolean;
   taskSaveError?: string|null;
@@ -131,23 +133,9 @@ export function CreateDialogs(p: Props) {
         </div>
       </RecordEditDrawer>
 
-      <RecordEditDrawer open={p.showTaskDialog} onOpenChange={p.setShowTaskDialog} title="Create task" testId="dialog-create-task" onCloseAutoFocus={p.onTaskCloseAutoFocus}
-        dirty={!!(p.taskForm.title || p.taskForm.description || p.taskForm.dueDate)} saving={p.taskSaving} onSubmit={p.createTask} submitLabel="Create task" submitTestId="button-submit-task" cancelTestId="button-cancel-task" submitDisabled={!p.taskForm.title.trim()}>
-        {p.taskSaveError&&<p role="alert" className="rounded-md border border-destructive/50 p-3 text-sm" data-testid="contact-task-save-error">{p.taskSaveError}</p>}
-        <div className="space-y-1.5">
-          <Label htmlFor="task-title">Title *</Label>
-          <Input id="task-title" className="min-h-11" value={p.taskForm.title} onChange={e => p.setTaskForm(prev => ({ ...prev, title: e.target.value }))} data-testid="input-task-title" />
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="task-description">Description</Label>
-          <Textarea id="task-description" value={p.taskForm.description} onChange={e => p.setTaskForm(prev => ({ ...prev, description: e.target.value }))} rows={5} data-testid="textarea-task-description" />
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="task-due">Due</Label>
-          <Input id="task-due" type="datetime-local" className="min-h-11" value={p.taskForm.dueDate} onChange={e => p.setTaskForm(prev => ({ ...prev, dueDate: e.target.value }))} aria-describedby="task-due-help" data-testid="input-task-duedate" />
-          <p id="task-due-help" className="text-sm text-muted-foreground">Eastern time ({businessZoneAbbreviation()}).</p>
-        </div>
-      </RecordEditDrawer>
+      <TaskFormDrawer open={p.showTaskDialog} onClose={() => p.setShowTaskDialog(false)} about={p.taskAbout} fields={p.taskForm} onChange={change => p.setTaskForm(prev => ({ ...prev, ...change }))}
+        ownerName={p.taskOwnerName} problem={p.taskProblem ?? null} error={p.taskSaveError} dirty={!!(p.taskForm.title || p.taskForm.description || p.taskForm.dueDate)} saving={!!p.taskSaving}
+        onSubmit={p.createTask} onCloseAutoFocus={p.onTaskCloseAutoFocus} />
 
       <RecordEditDrawer open={p.showCompanyDialog} onOpenChange={p.setShowCompanyDialog} title="Link a company" testId="dialog-link-company"
         dirty={!!(p.selectedCompanyId || p.newCompanyForm.legalName || p.newCompanyForm.dba || p.newCompanyForm.website)} saving={p.addCompanyAssociation.isPending || p.createAndLinkCompany.isPending}

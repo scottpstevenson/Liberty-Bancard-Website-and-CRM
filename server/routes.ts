@@ -44,6 +44,7 @@ import { registerSeoAdminRoutes } from "./routes/seo-admin";
 import { registerGlossaryRoutes } from "./routes/glossary";
 import { registerTrainingRoutes } from "./routes/training";
 import { registerMyDayRoutes } from "./routes/my-day";
+import { registerMyMerchantsRoutes } from "./routes/my-merchants";
 import { registerLiveChatRoutes } from "./routes/live-chat";
 import { registerInboundAcknowledgementRoutes } from "./routes/inbound-acknowledgements";
 import { registerWebsiteEmailRoutes } from "./routes/website-email";
@@ -54,10 +55,12 @@ import { registerChurnRoutes } from "./routes/churn";
 import { registerPortfolioRoutes } from "./routes/portfolio";
 import { registerRateReviewRoutes } from "./routes/rate-review";
 import { registerResidualsRoutes } from "./routes/residuals";
+import { registerGrowthPlaybookRoutes } from "./routes/growth-playbook";
 // registerVirtualTerminalRoutes removed — Virtual Terminal feature decommissioned (#1473)
 import { registerBoardingRoutes } from "./routes/boarding";
 import { registerPushRoutes } from "./routes/push";
 import { registerPartnerOrgsRoutes } from "./routes/partner-orgs";
+import { registerPartnerPortalRoutes } from "./routes/partner-portal";
 import { registerPermissionsAuditRoutes } from "./routes/permissions-audit";
 import { registerCallAssistRoutes } from "./routes/call-assist";
 import { registerContentRoutes } from "./routes/content";
@@ -85,6 +88,7 @@ import { registerEmailEngagementRoutes, registerSentEmailRoutes } from "./routes
 import { registerSalesInboxRoutes } from "./routes/sales-inbox";
 import { registerScottGmailRoutes } from "./routes/scott-gmail";
 import { registerInformationFlowRoutes } from "./routes/information-flow";
+import { registerSystemStatusRoutes } from "./routes/system-status";
 import { registerInboxOwnershipRoutes } from "./routes/inbox-ownership";
 import { registerStatementReviewRoutes } from "./routes/statement-review";
 import { registerOnboardingStagesRoutes } from "./routes/onboarding-stages";
@@ -138,6 +142,7 @@ export async function registerRoutes(
       partnerAllowedExact.has(req.path) ||
       req.path.startsWith("/partner/dashboard/") ||
       req.path.startsWith("/partner-org/") ||
+      req.path.startsWith("/partner-portal/") ||
       req.path.startsWith("/auth");
     if (allowed) return next();
     return res.status(403).json({ message: "Partner accounts do not have CRM access." });
@@ -155,6 +160,7 @@ export async function registerRoutes(
   app.use(crmFactFreshnessMiddleware);
 
   registerPartnerOrgsRoutes(app);
+  registerPartnerPortalRoutes(app);
   registerContactsRoutes(app);
   registerCanonicalEnrichmentRoutes(app);
   registerContactDeletionRoutes(app);
@@ -242,6 +248,7 @@ export async function registerRoutes(
   registerGlossaryRoutes(app);
   registerTrainingRoutes(app);
   registerMyDayRoutes(app);
+  registerMyMerchantsRoutes(app);
   registerLiveChatRoutes(app);
   registerInboundAcknowledgementRoutes(app);
   registerIntakeCenterRoutes(app);
@@ -253,6 +260,7 @@ export async function registerRoutes(
   registerPortfolioRoutes(app);
   registerRateReviewRoutes(app);
   registerResidualsRoutes(app);
+  registerGrowthPlaybookRoutes(app);
   // registerVirtualTerminalRoutes(app); — removed (#1473)
   registerBoardingRoutes(app);
   registerPushRoutes(app);
@@ -280,6 +288,7 @@ export async function registerRoutes(
   registerSalesInboxRoutes(app);
   registerScottGmailRoutes(app);
   registerInformationFlowRoutes(app);
+  registerSystemStatusRoutes(app);
   registerInboxOwnershipRoutes(app);
   registerStatementReviewRoutes(app);
   registerOnboardingStagesRoutes(app);

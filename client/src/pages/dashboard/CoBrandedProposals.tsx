@@ -173,7 +173,7 @@ export default function CoBrandedProposals() {
 
   return (
     <CrmPage className="space-y-4">
-      <CrmPageHeader title="Co-branded proposals" description="Savings proposals that carry a partner's name. Make a new one from a deal." titleTestId="text-page-title" />
+      <CrmPageHeader title="Proposals" description="Savings proposals that carry a partner's name. Make a new one from a deal." titleTestId="text-page-title" />
 
       <div className="flex items-center gap-2 max-w-sm">
         <div className="relative flex-1">

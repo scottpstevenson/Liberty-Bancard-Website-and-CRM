@@ -16,7 +16,8 @@ import { storage } from "../storage";
 import { db, pool } from "../db";
 import { auditChange } from "../services/audit-change";
 import { z } from "zod";
-import { agents, consentAuditLogs, insertAgentMerchantSchema, insertAgentQuotaSchema, insertAgentSchema, insertConsentAuditLogSchema, insertDataDeleteRequestSchema, insertHealthAlertSchema, insertResidualReportSchema, insertReviewRequestSchema, insertSendingIdentitySchema, ALLOWED_SENDING_DOMAINS, users, contacts, deals, auditLogs, automationRegistry, merchantMids, insertMerchantMidSchema } from "@shared/schema";
+import { senderProblem, withWarmupDate } from "../services/sdr/inbox-rotation";
+import { agents, consentAuditLogs, insertAgentMerchantSchema, insertAgentQuotaSchema, insertAgentSchema, insertConsentAuditLogSchema, insertDataDeleteRequestSchema, insertHealthAlertSchema, insertResidualReportSchema, insertReviewRequestSchema, insertSendingIdentitySchema, users, contacts, deals, auditLogs, automationRegistry, merchantMids, insertMerchantMidSchema } from "@shared/schema";
 import { createMerchantMid, MerchantMidTransitionError, updateMerchantMid, writeMidAccessReceipt } from "../services/merchant-mid-service";
 import { desc, eq, getTableColumns, inArray, isNull, and, gte, or, like, count, not, sql } from "drizzle-orm";
 import { parse } from "csv-parse/sync";
@@ -26,6 +27,7 @@ import { sendSmtpEmail, getSmtpStatus, isSmtpConfigured } from "../services/smtp
 import { getWorkflowRegistryWithStatus } from "../services/ghl-workflows";
 import { summarizeChannelSafety } from "../services/contactability";
 import { classifyEligibility } from "../services/deal-eligibility";
+import { classifyCallOutcome } from "@shared/call-outcomes";
 import { serverError, safeMessage } from "../utils/server-error";
 import { requireGhlRouteMutationAllowed } from "./ghl-mutation-pause";
 import { authorizeDealAccess, denyCrmObject } from "../services/crm-object-access";
@@ -610,19 +612,6 @@ export function registerAdminRoutes(app: Express) {
 
       const { from, to } = getRangeBounds(rangeParam);
 
-      // Canonical call outcome values persisted by LogCallSheet.tsx:
-      //   Connected, Connected - Interested, Connected - Not a Fit,
-      //   Connected - Send Review Summary, Connected - Needs Proposal → human conversation
-      //   Left VM → voicemail
-      //   No Answer → no answer
-      function classifyOutcome(outcome: string | null): "human_conversation" | "voicemail" | "no_answer" | "other" {
-        if (!outcome) return "other";
-        if (outcome.startsWith("Connected")) return "human_conversation";
-        if (outcome === "Left VM") return "voicemail";
-        if (outcome === "No Answer") return "no_answer";
-        return "other";
-      }
-
       const allAgents = await db.select().from(agentsTable).orderBy(agentsTable.lastName);
 
       const report = await Promise.all(allAgents.map(async (agent) => {
@@ -656,7 +645,7 @@ export function registerAdminRoutes(app: Express) {
             const key = r.outcome ?? "unknown";
             callsByOutcome[key] = r.count;
             totalCalls += r.count;
-            const bucket = classifyOutcome(r.outcome);
+            const bucket = classifyCallOutcome(r.outcome);
             if (bucket === "human_conversation") humanConversation += r.count;
             else if (bucket === "voicemail") voicemail += r.count;
             else if (bucket === "no_answer") noAnswer += r.count;
@@ -2004,25 +1993,14 @@ export function registerAdminRoutes(app: Express) {
     }
   });
 
-  function validateSendingDomain(emailAddress: string | undefined): string | null {
-    if (!emailAddress) return null;
-    const atIdx = emailAddress.lastIndexOf("@");
-    if (atIdx === -1) return "Email address must contain @";
-    const domain = emailAddress.slice(atIdx + 1).toLowerCase();
-    if (!(ALLOWED_SENDING_DOMAINS as readonly string[]).includes(domain)) {
-      return `Domain "${domain}" is not allowed. Permitted domains: ${ALLOWED_SENDING_DOMAINS.join(", ")}`;
-    }
-    return null;
-  }
-
   app.post("/api/admin/sending-identities", requireRole("admin", "manager"), async (req, res) => {
     try {
       const parsed = insertSendingIdentitySchema.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({ message: "Invalid data", errors: parsed.error.flatten() });
       }
-      const domainError = validateSendingDomain(parsed.data.emailAddress);
-      if (domainError) return res.status(400).json({ message: domainError });
+      const problem = senderProblem(parsed.data);
+      if (problem) return res.status(400).json({ message: problem });
       const identity = await storage.createSendingIdentity(parsed.data);
       res.status(201).json(identity);
     } catch (err: any) {
@@ -2034,14 +2012,12 @@ export function registerAdminRoutes(app: Express) {
     try {
       const id = parseInt(String(req.params.id) as string, 10);
       if (isNaN(id)) return res.status(400).json({ message: "Invalid ID" });
-      const parsed = insertSendingIdentitySchema.partial().safeParse(req.body);
+      const parsed = insertSendingIdentitySchema.partial().safeParse(withWarmupDate(req.body));
       if (!parsed.success) {
         return res.status(400).json({ message: "Invalid data", errors: parsed.error.flatten() });
       }
-      if (parsed.data.emailAddress) {
-        const domainError = validateSendingDomain(parsed.data.emailAddress);
-        if (domainError) return res.status(400).json({ message: domainError });
-      }
+      const problem = senderProblem(parsed.data, await storage.getSendingIdentity(id));
+      if (problem) return res.status(400).json({ message: problem });
       const identity = await storage.updateSendingIdentity(id, parsed.data);
       if (!identity) return res.status(404).json({ message: "Identity not found" });
       res.json(identity);

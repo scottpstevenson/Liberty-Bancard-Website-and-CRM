@@ -19,8 +19,8 @@ const key="/api/intake-center/coordination";
 function RecordLink({row}:{row:Example}) {
   return row.contact ? <DashboardLink className="underline" href={`/dashboard/contacts/${row.contact}`}>{row.name}</DashboardLink> : <span>{row.name}</span>;
 }
-export function CoordinationReview(){
-  const [open,setOpen]=useState(false);
+export function CoordinationReview({defaultOpen=false}:{defaultOpen?:boolean}){
+  const [open,setOpen]=useState(defaultOpen);
   const [view,setView]=useState("pending");
   const [limit,setLimit]=useState(20);
   const read=useCrmQuery<Entry[]>({queryKey:[key],enabled:open,staleTime:0});
@@ -37,7 +37,7 @@ export function CoordinationReview(){
     }
   });
   const rows=read.data?.filter(row=>view==="all" || (view==="reviewed"?row.reviewed:!row.reviewed && row.matches.length));
-  return <details onToggle={e=>setOpen(e.currentTarget.open)} className="group rounded-lg border bg-card px-4">
+  return <details open={open} onToggle={e=>setOpen(e.currentTarget.open)} className="group rounded-lg border bg-card px-4">
     <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium">Submissions that may be linked<ChevronDown className="ml-auto h-4 w-4 shrink-0 text-muted-foreground group-open:rotate-180" aria-hidden="true" /></summary>
     <p className="my-3 text-sm text-muted-foreground">Submissions from the last 90 days that share a website, network or web host. Sharing one does not prove they are connected. Marking one as reviewed only records it here. It never rejects a lead or sends a message.</p>
         <select aria-label="Review queue" className="min-h-11 rounded-md border bg-background px-3 text-base sm:min-h-9 sm:text-sm" value={view} onChange={e=>{setView(e.target.value);setLimit(20)}}>

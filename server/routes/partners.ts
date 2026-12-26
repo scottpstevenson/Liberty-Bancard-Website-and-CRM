@@ -1,3 +1,4 @@
+import { holdsCommission } from "@shared/partner-types";
 import type { Express } from "express";
 import { isAuthenticated, isDashboardUser, requireRole, isAffiliate, isPartnerAuthenticated } from "../replit_integrations/auth";
 import rateLimit from "express-rate-limit";
@@ -12,7 +13,7 @@ import { z } from "zod";
 import { DateValidationError } from "../utils/date-coerce";
 import { businessMonth, monthStart, shiftMonth } from "@shared/business-periods";
 import { insertPartnerSchema, insertReferralSchema } from "@shared/schema";
-import type { InsertPartner } from "@shared/schema";
+import type { InsertPartner, Partner } from "@shared/schema";
 import bcrypt from "bcryptjs";
 import { createPartnerAccount, partnerMayHoldCredential, PARTNER_EMAIL_IN_USE } from "../services/partner-account";
 import { updatePartnerWithApproval, listPartnerDeliveries, resendPartnerDelivery } from "../services/partner-approval-delivery";
@@ -24,7 +25,7 @@ import { privatePartnerResponse, toPartnerOperatorRecord } from "../utils/partne
 import { consumeAuthAction, issueAuthAction, setAuthActionDelivery } from "../services/auth-actions";
 import { authorizeGhlRouteMutation, requireGhlRouteMutationAllowed } from "./ghl-mutation-pause";
 
-const partnerForgotPasswordRateLimit = rateLimit({
+export const partnerForgotPasswordRateLimit = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 3,
   standardHeaders: true,
@@ -32,7 +33,7 @@ const partnerForgotPasswordRateLimit = rateLimit({
   message: { message: "Too many password reset requests, please try again later." },
 });
 
-const partnerLoginRateLimit = rateLimit({
+export const partnerLoginRateLimit = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,
   standardHeaders: true,
@@ -99,6 +100,159 @@ async function failPartnerLoginClosed(req: any, res: any): Promise<void> {
   res.clearCookie("connect.sid");
 }
 
+/** The partner whose password this is, or null. Every reason for a refusal looks the same to the caller. */
+export async function verifyPartnerPassword(email: string, password: string): Promise<Partner | null> {
+  const partner = await storage.getPartnerByEmail(email.toLowerCase());
+  if (!partner?.passwordHash || !await bcrypt.compare(password, partner.passwordHash)) return null;
+  // Defense in depth: an application that is not accepted never opens a session, even if a credential somehow exists.
+  return await partnerMayHoldCredential(partner) ? partner : null;
+}
+
+/** Signs a verified partner in. When it returns false the refusal has already been sent. */
+export async function openPartnerSession(req: any, res: any, partner: Partner): Promise<boolean> {
+  const email = partner.email!.toLowerCase();
+  let user = await authStorage.getUserByEmail(email);
+  if (!user) {
+    const nameParts = (partner.contactName || "").split(" ");
+    user = await authStorage.upsertUser({
+      email,
+      firstName: nameParts[0] || "Partner",
+      lastName: nameParts.slice(1).join(" ") || "",
+      passwordHash: partner.passwordHash,
+      role: "partner",
+      authProvider: "local",
+    });
+  } else if (user.role !== "partner") {
+    res.status(403).json({ message: "This email belongs to an existing account. Please contact support." });
+    return false;
+  }
+  const failed = await new Promise<unknown>(resolve => req.logIn(user!, (error: unknown) => resolve(error ?? null)));
+  if (failed) { res.status(500).json({ message: "Login failed." }); return false; }
+  try { await registerPartnerLoginSession(req, user!.id); }
+  catch {
+    await failPartnerLoginClosed(req, res);
+    res.status(500).json({ message: "Login failed." });
+    return false;
+  }
+  return true;
+}
+
+/** Emails a one-hour reset link, when this address may have a partner password at all. The caller always gives the same answer. */
+export async function requestPartnerPasswordReset(email: string): Promise<void> {
+  let issuedActionId: string | undefined;
+  try {
+    const partner = await storage.getPartnerByEmail(email.toLowerCase());
+    // The answer is identical for an unknown address and for a partner who may not hold a credential (an application
+    // that is not accepted): no token is issued and nothing reveals which case applied.
+    if (partner && await partnerMayHoldCredential(partner)) {
+       const resetAction = await issueAuthAction({
+         purpose: "partner_password_reset", subject: { type: "partner", id: partner.id }, ttlMs: 60 * 60 * 1000,
+       });
+       issuedActionId = resetAction.id;
+
+      const replitDomain = process.env.REPLIT_DOMAINS?.split(",")[0]?.trim();
+      const baseUrl = process.env.APP_URL ||
+        (replitDomain ? `https://${replitDomain}` : "https://libertybancard.com");
+       const resetUrl = `${baseUrl}/partner-login#action=reset&token=${encodeURIComponent(resetAction.token)}`;
+
+      if (partner.email) {
+        const displayName = partner.contactName || "there";
+        const safeResetUrl = escapeHtml(resetUrl);
+        const subject = "Reset your Liberty Bancard partner password";
+        const html = `
+<div style="font-family:Arial,sans-serif;font-size:14px;color:#333;max-width:600px;">
+ <p>Hi ${escapeHtml(displayName)},</p>
+<p>We received a request to reset the password for your Liberty Bancard partner account.</p>
+<p><a href="${safeResetUrl}" style="display:inline-block;background-color:#1e3a5f;color:#ffffff;padding:10px 20px;border-radius:4px;text-decoration:none;font-size:13px;font-weight:bold;">Reset Your Password</a></p>
+<p>Or copy and paste this link into your browser:<br/><span style="font-family:monospace;font-size:12px;color:#555;">${safeResetUrl}</span></p>
+<p>This link will expire in 1 hour. If you didn't request a password reset, you can safely ignore this email.</p>
+${getEmailSignatureHtml("partners")}
+</div>`;
+        if (isGhlConfigured()) {
+          sendGhlPartnerTransactionalEmail({ email: partner.email, subject, body: html, fromEmail: "partners@libertybancard.com", fromName: "Liberty Bancard Partner Program" })
+            .then(result => setAuthActionDelivery(resetAction.id, result.success ? "sent" : "definite_failure"))
+            .catch(() => setAuthActionDelivery(resetAction.id, "ambiguous"));
+        } else if (isSmtpConfigured()) {
+          sendSmtpEmail({ to: partner.email, subject, html, category: "partners" })
+            .then(result => setAuthActionDelivery(resetAction.id, result.success ? "sent" : "definite_failure"))
+            .catch(() => setAuthActionDelivery(resetAction.id, "ambiguous"));
+        } else {
+           logOperationalDiagnostic("partner_password_reset_delivery", new Error("transport unavailable"), "transport_unavailable", { partnerId: partner.id });
+           await setAuthActionDelivery(resetAction.id, "definite_failure");
+        }
+      }
+    }
+  } catch (err) {
+    if (issuedActionId) await setAuthActionDelivery(issuedActionId, "ambiguous").catch(() => {});
+    throw err;
+  }
+}
+
+/** What a partner sees about their own referrals in the partner portal. */
+export async function partnerDashboardData(partner: Partner) {
+  const referralsList = await storage.getReferralsByPartner(partner.id);
+  const now = new Date();
+  const mtdStart = monthStart(businessMonth(now));
+
+  const convertedReferrals = referralsList.filter(r => r.status === "converted" || r.status === "paid");
+  const paidReferrals = referralsList.filter(r => r.status === "paid");
+  const mtdReferrals = referralsList.filter(r => r.createdAt && new Date(r.createdAt) >= mtdStart);
+  const mtdConverted = mtdReferrals.filter(r => r.status === "converted" || r.status === "paid");
+
+  const totalCommissionLifetime = paidReferrals.reduce((sum, r) => sum + parseFloat(r.incentiveAmount || "0"), 0);
+  const commissionMTD = mtdConverted.reduce((sum, r) => sum + parseFloat(r.incentiveAmount || "0"), 0);
+
+
+  const merchantList = referralsList.slice(0, 50).map(r => ({
+    id: r.id,
+    name: r.referredCompany || r.referredName || "Name not recorded",
+    status: r.status,
+    commissionEarned: parseFloat(r.incentiveAmount || "0"),
+    monthlyVolume: null as number | null,
+    createdAt: r.createdAt,
+  }));
+
+  const replitDomain = process.env.REPLIT_DOMAINS?.split(",")[0]?.trim();
+  const baseUrl = process.env.APP_URL ||
+    (replitDomain ? `https://${replitDomain}` : "https://libertybancard.com");
+  const referralLink = partner.affiliateCode ? `${baseUrl}/get-started?ref=${partner.affiliateCode}` : null;
+
+  const tiers = await storage.getCommissionTiers().catch(() => []);
+  const conversionCount = convertedReferrals.length;
+  const totalReferralCount = referralsList.length;
+  const activeTier = tiers
+    .filter(t => conversionCount >= (t.minReferrals ?? 0))
+    .sort((a, b) => (b.minReferrals ?? 0) - (a.minReferrals ?? 0))[0] ?? null;
+  const nextTier = tiers
+    .filter(t => conversionCount < (t.minReferrals ?? 0))
+    .sort((a, b) => (a.minReferrals ?? 0) - (b.minReferrals ?? 0))[0] ?? null;
+
+  return {
+    partner: {
+      name: partner.contactName,
+      code: partner.affiliateCode,
+      email: partner.email,
+      status: partner.status,
+      partnerType: partner.partnerType,
+      commissionPercent: partner.commissionPercent,
+      totalPayouts: partner.totalPayouts ?? null,
+    },
+    kpis: {
+      totalMerchants: conversionCount,
+      totalReferrals: totalReferralCount,
+      commissionMTD,
+      totalCommissionLifetime,
+      pendingReferrals: referralsList.filter(r => r.status === "pending" || r.status === "contacted").length,
+      totalClicks: partner.totalClicks ?? 0,
+      conversionRate: totalReferralCount > 0 ? Math.round((conversionCount / totalReferralCount) * 100) : 0,
+    },
+    tier: activeTier ? { name: activeTier.label, amount: activeTier.commissionAmount } : null,
+    nextTier: nextTier ? { name: nextTier.label, minReferrals: nextTier.minReferrals, amount: nextTier.commissionAmount } : null,
+    merchants: merchantList,
+    referralLink,
+  };
+}
+
 /**
  * `/api/partners/:id` is registered before several fixed sibling paths (`me`, `leaderboard`,
  * `referral-pipeline`, registered later or in other modules). A non-numeric segment must fall through
@@ -117,7 +271,7 @@ export function numericPartnerIdOnly(req: any, res: any, next: (arg?: any) => vo
 /** A recorded commission term is a whole number 1-100. Absent/null means "no terms"; anything else is invalid, never coerced. */
 export function parseCommissionTerms(value: unknown): { ok: true; value: number | null } | { ok: false } {
   if (value === undefined || value === null) return { ok: true, value: null };
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 100) return { ok: false };
+  if (typeof value !== "number" || !holdsCommission(value)) return { ok: false };
   return { ok: true, value };
 }
 
@@ -465,47 +619,15 @@ ${getEmailSignatureHtml("partners")}
       if (!email || !password) {
         return res.status(400).json({ message: "Email and password are required." });
       }
-      const partner = await storage.getPartnerByEmail(email.toLowerCase());
-      if (!partner || !partner.passwordHash) {
-        return res.status(401).json({ message: "Invalid email or password." });
-      }
-      const valid = await bcrypt.compare(password, partner.passwordHash);
-      if (!valid) {
-        return res.status(401).json({ message: "Invalid email or password." });
-      }
-      // Defense in depth: an application that is not accepted never opens a session, even if a credential somehow exists.
-      if (!(await partnerMayHoldCredential(partner))) {
-        return res.status(401).json({ message: "Invalid email or password." });
-      }
-
-      let user = await authStorage.getUserByEmail(email.toLowerCase());
-      if (!user) {
-        const nameParts = (partner.contactName || "").split(" ");
-        user = await authStorage.upsertUser({
-          email: email.toLowerCase(),
-          firstName: nameParts[0] || "Partner",
-          lastName: nameParts.slice(1).join(" ") || "",
-          passwordHash: partner.passwordHash,
-          role: "partner",
-          authProvider: "local",
-        });
-      } else if (user.role !== "partner") {
-        return res.status(403).json({ message: "This email belongs to an existing account. Please contact support." });
-      }
-      req.logIn(user, async (loginErr) => {
-        if (loginErr) return res.status(500).json({ message: "Login failed." });
-        try { await registerPartnerLoginSession(req, user!.id); }
-        catch {
-          await failPartnerLoginClosed(req, res);
-          return res.status(500).json({ message: "Login failed." });
-        }
-        return res.json({
-          affiliateCode: partner.affiliateCode,
-          name: partner.contactName,
-          email: partner.email,
-          status: partner.status,
-          partnerType: partner.partnerType,
-        });
+      const partner = await verifyPartnerPassword(email, password);
+      if (!partner) return res.status(401).json({ message: "Invalid email or password." });
+      if (!await openPartnerSession(req, res, partner)) return;
+      return res.json({
+        affiliateCode: partner.affiliateCode,
+        name: partner.contactName,
+        email: partner.email,
+        status: partner.status,
+        partnerType: partner.partnerType,
       });
     } catch (err: any) {
       serverError(res, err);
@@ -533,56 +655,14 @@ ${getEmailSignatureHtml("partners")}
   });
 
   app.post("/api/partners/forgot-password", partnerForgotPasswordRateLimit, async (req, res) => {
-    let issuedActionId: string | undefined;
     try {
       const { email } = req.body;
       if (!email || typeof email !== "string") {
         return res.status(400).json({ message: "Email is required." });
       }
-      const partner = await storage.getPartnerByEmail(email.toLowerCase());
-      // The answer is identical for an unknown address and for a partner who may not hold a credential (an application
-      // that is not accepted): no token is issued and nothing reveals which case applied.
-      if (partner && await partnerMayHoldCredential(partner)) {
-         const resetAction = await issueAuthAction({
-           purpose: "partner_password_reset", subject: { type: "partner", id: partner.id }, ttlMs: 60 * 60 * 1000,
-         });
-         issuedActionId = resetAction.id;
-
-        const replitDomain = process.env.REPLIT_DOMAINS?.split(",")[0]?.trim();
-        const baseUrl = process.env.APP_URL ||
-          (replitDomain ? `https://${replitDomain}` : "https://libertybancard.com");
-         const resetUrl = `${baseUrl}/partner-login#action=reset&token=${encodeURIComponent(resetAction.token)}`;
-
-        if (partner.email) {
-          const displayName = partner.contactName || "there";
-          const safeResetUrl = escapeHtml(resetUrl);
-          const subject = "Reset your Liberty Bancard partner password";
-          const html = `
-<div style="font-family:Arial,sans-serif;font-size:14px;color:#333;max-width:600px;">
-   <p>Hi ${escapeHtml(displayName)},</p>
-  <p>We received a request to reset the password for your Liberty Bancard partner account.</p>
-  <p><a href="${safeResetUrl}" style="display:inline-block;background-color:#1e3a5f;color:#ffffff;padding:10px 20px;border-radius:4px;text-decoration:none;font-size:13px;font-weight:bold;">Reset Your Password</a></p>
-  <p>Or copy and paste this link into your browser:<br/><span style="font-family:monospace;font-size:12px;color:#555;">${safeResetUrl}</span></p>
-  <p>This link will expire in 1 hour. If you didn't request a password reset, you can safely ignore this email.</p>
-${getEmailSignatureHtml("partners")}
-</div>`;
-          if (isGhlConfigured()) {
-            sendGhlPartnerTransactionalEmail({ email: partner.email, subject, body: html, fromEmail: "partners@libertybancard.com", fromName: "Liberty Bancard Partner Program" })
-              .then(result => setAuthActionDelivery(resetAction.id, result.success ? "sent" : "definite_failure"))
-              .catch(() => setAuthActionDelivery(resetAction.id, "ambiguous"));
-          } else if (isSmtpConfigured()) {
-            sendSmtpEmail({ to: partner.email, subject, html, category: "partners" })
-              .then(result => setAuthActionDelivery(resetAction.id, result.success ? "sent" : "definite_failure"))
-              .catch(() => setAuthActionDelivery(resetAction.id, "ambiguous"));
-          } else {
-             logOperationalDiagnostic("partner_password_reset_delivery", new Error("transport unavailable"), "transport_unavailable", { partnerId: partner.id });
-             await setAuthActionDelivery(resetAction.id, "definite_failure");
-          }
-        }
-      }
+      await requestPartnerPasswordReset(email);
       return res.json({ message: "If an account with that email exists, a reset link has been sent." });
     } catch (err: any) {
-      if (issuedActionId) await setAuthActionDelivery(issuedActionId, "ambiguous").catch(() => {});
       logOperationalDiagnostic("partner_password_reset", err, "reset_request_failed");
       return res.status(500).json({ message: "Something went wrong" });
     }
@@ -701,67 +781,7 @@ ${getEmailSignatureHtml("partners")}
         return res.status(403).json({ message: "Access denied." });
       }
 
-      const referralsList = await storage.getReferralsByPartner(partner.id);
-      const now = new Date();
-      const mtdStart = monthStart(businessMonth(now));
-
-      const convertedReferrals = referralsList.filter(r => r.status === "converted" || r.status === "paid");
-      const paidReferrals = referralsList.filter(r => r.status === "paid");
-      const mtdReferrals = referralsList.filter(r => r.createdAt && new Date(r.createdAt) >= mtdStart);
-      const mtdConverted = mtdReferrals.filter(r => r.status === "converted" || r.status === "paid");
-
-      const totalCommissionLifetime = paidReferrals.reduce((sum, r) => sum + parseFloat(r.incentiveAmount || "0"), 0);
-      const commissionMTD = mtdConverted.reduce((sum, r) => sum + parseFloat(r.incentiveAmount || "0"), 0);
-
-
-      const merchantList = referralsList.slice(0, 50).map(r => ({
-        id: r.id,
-        name: r.referredCompany || r.referredName || "Name not recorded",
-        status: r.status,
-        commissionEarned: parseFloat(r.incentiveAmount || "0"),
-        monthlyVolume: null as number | null,
-        createdAt: r.createdAt,
-      }));
-
-      const replitDomain = process.env.REPLIT_DOMAINS?.split(",")[0]?.trim();
-      const baseUrl = process.env.APP_URL ||
-        (replitDomain ? `https://${replitDomain}` : "https://libertybancard.com");
-      const referralLink = `${baseUrl}/get-started?ref=${partner.affiliateCode}`;
-
-      const tiers = await storage.getCommissionTiers().catch(() => []);
-      const conversionCount = convertedReferrals.length;
-      const totalReferralCount = referralsList.length;
-      const activeTier = tiers
-        .filter(t => conversionCount >= (t.minReferrals ?? 0))
-        .sort((a, b) => (b.minReferrals ?? 0) - (a.minReferrals ?? 0))[0] ?? null;
-      const nextTier = tiers
-        .filter(t => conversionCount < (t.minReferrals ?? 0))
-        .sort((a, b) => (a.minReferrals ?? 0) - (b.minReferrals ?? 0))[0] ?? null;
-
-      res.json({
-        partner: {
-          name: partner.contactName,
-          code: partner.affiliateCode,
-          email: partner.email,
-          status: partner.status,
-          partnerType: partner.partnerType,
-          commissionPercent: partner.commissionPercent,
-          totalPayouts: partner.totalPayouts ?? null,
-        },
-        kpis: {
-          totalMerchants: conversionCount,
-          totalReferrals: totalReferralCount,
-          commissionMTD,
-          totalCommissionLifetime,
-          pendingReferrals: referralsList.filter(r => r.status === "pending" || r.status === "contacted").length,
-          totalClicks: partner.totalClicks ?? 0,
-          conversionRate: totalReferralCount > 0 ? Math.round((conversionCount / totalReferralCount) * 100) : 0,
-        },
-        tier: activeTier ? { name: activeTier.label, amount: activeTier.commissionAmount } : null,
-        nextTier: nextTier ? { name: nextTier.label, minReferrals: nextTier.minReferrals, amount: nextTier.commissionAmount } : null,
-        merchants: merchantList,
-        referralLink,
-      });
+      res.json(await partnerDashboardData(partner));
     } catch (err: any) {
       serverError(res, err);
     }
@@ -1015,12 +1035,13 @@ ${getEmailSignatureHtml("partners")}
       // Fetch all residuals for this partner's deals (last 12 months)
       const { db: earnDb } = await import("../db");
       const { merchantResiduals, deals: dealsTable } = await import("@shared/schema");
-      const { inArray, desc } = await import("drizzle-orm");
+      const { inArray, desc, and } = await import("drizzle-orm");
+      const { countedResidual } = await import("../services/statement-overlap");
 
       const residuals = await earnDb
         .select()
         .from(merchantResiduals)
-        .where(inArray(merchantResiduals.dealId, dealIds))
+        .where(and(inArray(merchantResiduals.dealId, dealIds), countedResidual))
         .orderBy(desc(merchantResiduals.month))
         .limit(200);
 

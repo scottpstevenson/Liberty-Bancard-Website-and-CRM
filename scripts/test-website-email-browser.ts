@@ -291,8 +291,8 @@ try {
 
   // Activation panel: a status summary and a link, with no enabling control of its own.
   await b.navigate("/dashboard/activation");
-  await until(has("tab-kill-switch"), "activation tabs");
-  await scrollClick(tid("tab-kill-switch"));
+  await until(has("select-activation-tab"), "activation sections");
+  await b.evaluate(`(() => { const s = document.querySelector('[data-testid="select-activation-tab"]'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(s, "kill-switch"); s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
   await until(has("card-website-email-lane-summary"), "lane summary on the activation panel");
   await until(has("badge-website-lane-summary-state"), "lane summary state loaded");
   check(/Closed/.test(await textOf("badge-website-lane-summary-state")), "Activation panel summary reads Closed");

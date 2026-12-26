@@ -1,3 +1,4 @@
+import { LEAD_STEP_OPTIONS, leadNextStep, NOT_REVIEWED } from "@/lib/lead-next-step";
 import { useAuth } from "@/hooks/use-auth";
 import { ApiRequestError, humanErrorMessage } from "@/lib/api-error";
 import { plainLabel } from "@/lib/plain-label";
@@ -18,13 +19,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Skeleton } from "@/components/ui/skeleton";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DataState } from "@/components/ui/data-state";
-import {
-  Search, Upload, Sparkles, Loader2, ArrowRightLeft, UserPlus,
-  Mail, Phone, Globe, CheckCircle2, Clock, XCircle, Brain,
-  ChevronDown, ChevronRight, Zap, Users, PlayCircle, LayoutList, Target,
-  TrendingUp, AlertCircle, MapPin, Building2, FileText, DollarSign,
-  ChevronLeft, ChevronsLeft, ChevronsRight, Tag,
-} from "lucide-react";
+import { Search, Upload, Sparkles, Loader2, ArrowRightLeft, UserPlus, Mail, Phone, CheckCircle2, Clock, XCircle, Brain, ChevronDown, ChevronRight, Zap, Users, PlayCircle, LayoutList, Target, TrendingUp, MapPin, Building2, FileText, DollarSign, ChevronLeft, ChevronsLeft, ChevronsRight, Tag } from "lucide-react";
 import type { SunbizEntity, Prospect } from "@shared/schema";
 import type { OutreachStatus } from "@/types/outreach-status";
 import { KpiBreakdownPopover, type KpiBreakdownPopoverProps } from "@/components/ui/kpi-breakdown-popover";
@@ -132,15 +127,6 @@ function toUnifiedRows(entities: SunbizEntity[], prospects: Prospect[]): Unified
       enrichedAt: p.enrichedAt ? String(p.enrichedAt) : "",
     }));
   return [...eRows, ...pRows];
-}
-
-function getScoreVariant(score: string) {
-  switch (score) {
-    case "hot": return "destructive" as const;
-    case "warm": return "default" as const;
-    case "cold": return "secondary" as const;
-    default: return "outline" as const;
-  }
 }
 
 function getStatusIcon(status: string) {
@@ -265,7 +251,7 @@ function DetailRow({ row }: { row: UnifiedRow }) {
         <div className="space-y-1.5 text-muted-foreground">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="font-medium text-foreground min-w-[80px]">Score:</span>
-            <Badge variant={getScoreVariant(row.score)}>{row.score === "raw" ? "Not scored" : plainLabel(row.score)}</Badge>
+            <Badge variant="outline">{leadNextStep(row.score)}</Badge>
             {row.qualificationScore !== "--" && (
               <Badge variant="outline">Grade {row.qualificationScore}</Badge>
             )}
@@ -676,8 +662,8 @@ export default function LeadCommandCenter() {
                         <div className="text-sm">{row.city}{row.state ? `, ${row.state}` : ""}</div>
                       </TableCell>
                       <TableCell>
-                        <Badge variant={getScoreVariant(row.score)} data-testid={`badge-score-${row.id}`}>
-                          {row.score === "raw" ? "Not scored" : plainLabel(row.score)}
+                        <Badge variant="outline" data-testid={`badge-score-${row.id}`}>
+                          {leadNextStep(row.score)}
                         </Badge>
                       </TableCell>
                       <TableCell>
@@ -897,7 +883,7 @@ export default function LeadCommandCenter() {
           {
             testId: "text-kpi-hot",
             config: {
-              label: "Hot leads",
+              label: leadNextStep("hot"),
               total: kpis.hotLeads,
               rows: [
                 { label: "State filings", value: outreachStatus?.entities?.hot ?? null },
@@ -913,7 +899,7 @@ export default function LeadCommandCenter() {
           {
             testId: "text-kpi-warm",
             config: {
-              label: "Warm leads",
+              label: leadNextStep("warm"),
               total: kpis.warmLeads,
               rows: [
                 { label: "State filings", value: outreachStatus?.entities?.warm ?? null },
@@ -1005,7 +991,7 @@ export default function LeadCommandCenter() {
           </TabsTrigger>
           <TabsTrigger value="intelligence" data-testid="tab-intelligence">
             <Brain className="h-4 w-4 mr-1.5" />
-            Lead scores
+            How leads are ranked
           </TabsTrigger>
         </TabsList>
 
@@ -1023,15 +1009,13 @@ export default function LeadCommandCenter() {
               />
             </div>
             <Select value={filterScore} onValueChange={(v) => { setFilterScore(v); setCurrentPage(1); }}>
-              <SelectTrigger className="w-[130px]" aria-label="Score" data-testid="select-filter-score">
-                <SelectValue placeholder="Score" />
+              <SelectTrigger className="w-[165px]" aria-label="Next step" data-testid="select-filter-score">
+                <SelectValue placeholder="Next step" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All scores</SelectItem>
-                <SelectItem value="hot">Hot</SelectItem>
-                <SelectItem value="warm">Warm</SelectItem>
-                <SelectItem value="cold">Cold</SelectItem>
-                <SelectItem value="raw">Not scored</SelectItem>
+                <SelectItem value="all">All next steps</SelectItem>
+                {LEAD_STEP_OPTIONS.map(step => <SelectItem key={step.value} value={step.value}>{step.label}</SelectItem>)}
+                <SelectItem value="raw">{NOT_REVIEWED}</SelectItem>
               </SelectContent>
             </Select>
             <Select value={filterStatus} onValueChange={(v) => { setFilterStatus(v); setCurrentPage(1); }}>
@@ -1103,7 +1087,7 @@ export default function LeadCommandCenter() {
                 disabled={convertToContactsMutation.isPending || qualifiedRows.filter(r => r.score === "hot").length === 0}
                 data-testid="button-convert-all-hot"
               >
-                <Zap className="h-4 w-4 mr-1.5" /> Add all hot leads to contacts
+                <Zap className="h-4 w-4 mr-1.5" /> Add every &quot;{leadNextStep("hot")}&quot; lead to contacts
               </Button>
               <Button
                 size="sm"

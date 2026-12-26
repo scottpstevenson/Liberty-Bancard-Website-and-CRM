@@ -20,7 +20,8 @@ import {Badge} from '@/components/ui/badge';
 import {EmailPreviewContent} from '@/components/EmailPreviewModal';
 import {CrmDataState} from '@/components/crm/CrmPresentation';
 import {Skeleton} from '@/components/ui/skeleton';
-import {ApproveRequestsForm,NEW_REQUESTS_PATH} from '@/components/crm/NewRequestDecision';
+import {submissionHome} from '@shared/submissions';
+import {ApproveRequestsForm,RejectRequestsForm,NEW_REQUESTS_PATH} from '@/components/crm/NewRequestDecision';
 import type {NewRequestPreviewPage} from '@shared/new-requests';
 import {mayDiscard} from '@/lib/discard-changes';
 import {humanErrorMessage} from '@/lib/api-error';
@@ -36,12 +37,18 @@ function Deliveries({items,empty}:{items:Delivery[];empty:string}) {const {user}
 const sentence=(value:string)=>{const text=value.replaceAll('_',' ');return text.charAt(0).toUpperCase()+text.slice(1);};
 /** The approval step for a website lead that is still hidden from the Pipeline. Shown only while it is waiting. */
 function LeadApproval({id,onDecided}:{id:string;onDecided:()=>void}){
- const [open,setOpen]=useState(false);const [message,setMessage]=useState('');
+ const [open,setOpen]=useState<'approve'|'reject'|null>(null);const [message,setMessage]=useState<{text:string;approved:boolean}|null>(null);
  const waiting=useCrmQuery<NewRequestPreviewPage>({queryKey:[`${NEW_REQUESTS_PATH}/preview`,id],staleTime:0,queryFn:async({signal})=>(await apiRequest('POST',`${NEW_REQUESTS_PATH}/preview`,{ids:[id]},undefined,signal)).json()});
  const item=waiting.data?.items?.[0];
- if(message)return <p role="status" className="rounded-lg border bg-muted/50 p-3 text-sm">{message}</p>;
+ if(message)return <p role="status" className="rounded-lg border bg-muted/50 p-3 text-sm">{message.text}{message.approved&&<> <DashboardLink className="font-medium underline underline-offset-4" href="/dashboard/pipeline">Open the Pipeline</DashboardLink></>}</p>;
  if(!item?.row||item.blocked)return null;
- return <section className="overflow-hidden rounded-lg border" data-testid="lead-approval"><div className="flex flex-wrap items-center gap-3 p-4"><div className="min-w-0 flex-1"><h3 className="font-semibold">This lead is waiting for approval</h3><p className="text-sm text-muted-foreground">Its deal is not in the Pipeline yet.{item.row.likelySpam?` Possible spam: ${item.row.spamReasons.join('. ')}.`:''}</p></div>{!open&&<Button size="sm" className="min-h-11 md:min-h-9" onClick={()=>setOpen(true)}>Approve and assign</Button>}</div>{open&&<div className="border-t"><ApproveRequestsForm ids={[id]} onCancel={()=>setOpen(false)} onDone={text=>{setMessage(text);onDecided();}}/></div>}</section>;
+ return <section className="overflow-hidden rounded-lg border" data-testid="lead-approval"><div className="flex flex-wrap items-center gap-3 p-4"><div className="min-w-0 flex-1"><h3 className="font-semibold">This lead is waiting for approval</h3><p className="text-sm text-muted-foreground">Its deal is not in the Pipeline yet.{item.row.likelySpam?` Possible spam: ${item.row.spamReasons.join('. ')}.`:''}</p></div>{!open&&<div className="flex flex-wrap gap-2"><Button size="sm" className="min-h-11 md:min-h-9" onClick={()=>setOpen('approve')}>Approve and assign</Button><Button size="sm" variant="outline" className="min-h-11 md:min-h-9" onClick={()=>setOpen('reject')}>Reject</Button></div>}</div>{open&&<div className="border-t">{open==='approve'?<ApproveRequestsForm ids={[id]} onCancel={()=>setOpen(null)} onDone={text=>{setMessage({text,approved:true});onDecided();}}/>:<RejectRequestsForm rows={[item.row]} onCancel={()=>setOpen(null)} onDone={text=>{setMessage({text,approved:false});onDecided();}}/>}</div>}</section>;
+}
+/** Applications and introductions are decided on their own page, where the whole file is. This opens that one record there. */
+function DecideAtHome({kind,id}:{kind:IntakeKind;id:string}){
+ const home=kind==='forms'?null:submissionHome({kind,id});
+ if(!home)return null;
+ return <section className="flex flex-wrap items-center gap-3 rounded-lg border p-4" data-testid="submission-home"><p className="min-w-0 flex-1 text-sm">{kind==='referrals'?'This referral is kept under Partners.':`Approve or decline this in ${home.label}. It stays there afterwards.`}</p><Button asChild size="sm" className="min-h-11 md:min-h-9"><DashboardLink href={home.href}>Open in {home.label}</DashboardLink></Button></section>;
 }
 const IntakeDrawerHost=createContext(false);
 export function IntakeRecordDrawerProvider({children}:{children:ReactNode}){
@@ -62,7 +69,7 @@ function IntakeRecordActionsForActor({kind,id,drawerOnly=false,label}:{kind:Inta
  const [preview,setPreview]=useState<Preview|null>(null);const [commandKey,setCommandKey]=useState(()=>crypto.randomUUID());
  const path=`/api/intake-center/records/${kind}/${encodeURIComponent(id)}`;
  const read=useCrmQuery<RecordDetail>({queryKey:[path],enabled:open,refetchInterval:open?15000:false});
- const refresh=()=>Promise.all([queryClient.invalidateQueries({queryKey:[path]}), queryClient.invalidateQueries({queryKey:[`/api/intake-center/triage/${kind}`]})]);
+ const refresh=()=>Promise.all([queryClient.invalidateQueries({queryKey:[path]}), queryClient.invalidateQueries({queryKey:[`/api/intake-center/triage/${kind}`]}), queryClient.invalidateQueries({queryKey:['/api/intake-center/submissions']})]);
  const previewEmail=useMutation({mutationFn:async()=>{const res=await apiRequest('POST',`${path}/preview`,{subject,body});return res.json() as Promise<Preview>;},onSuccess:setPreview,onError:(e:Error)=>toast({title:'The preview could not be made',description:humanErrorMessage(e,'Check the subject and message, then try again.'),variant:'destructive'})});
  const send=useMutation({mutationFn:async()=>{if(!preview)throw Error('Preview this email first.');const res=await apiRequest('POST',`${path}/send`,{subject,body,previewHash:preview.hash,commandKey});return res.json();},onSuccess:()=>{toast({title:'Email queued',description:'It will go out shortly. Check back here for the result.'});emailDirty.current=false;setPreview(null);setCommandKey(crypto.randomUUID());void refresh();},onError:(e:Error)=>toast({title:'The email was not queued',description:humanErrorMessage(e,'Preview it again, then try again.'),variant:'destructive'})});
  const task=useMutation({mutationFn:()=>apiRequest('POST',`${path}/task`,{}),onSuccess:()=>{toast({title:'Follow-up task ready'});void refresh();},onError:(e:Error)=>toast({title:'The task was not created',description:humanErrorMessage(e,'Try again.'),variant:'destructive'})});
@@ -72,7 +79,7 @@ function IntakeRecordActionsForActor({kind,id,drawerOnly=false,label}:{kind:Inta
  {read.isLoading?<Skeleton className="h-80 mt-6"/>:read.isError||!read.data?<CrmDataState state="unavailable" message="This submission could not be loaded." onRetry={()=>void read.refetch()}/>:<div className="mt-6 space-y-7">
  <section><h3 className="font-semibold text-xl break-words">{read.data.source.name||'Submission'}</h3><p className="mt-1 text-sm text-muted-foreground">{sentence(read.data.source.status||'Status not recorded')} · received {read.data.source.received_at?formatBusinessDateTime(read.data.source.received_at):'time not recorded'}</p><p className="mt-1 text-sm break-all">{read.data.recipientMeaning}: {read.data.source.email||'No email given'}</p></section>
  <section><h3 className="font-semibold mb-3">Submitted information</h3>{read.data.submittedAnswers?.length?<dl className="grid gap-3 sm:grid-cols-2">{read.data.submittedAnswers.map(answer=><div key={answer.label} className={answer.label==='Original message'?'sm:col-span-2':''}><dt className="text-xs text-muted-foreground">{answer.label}</dt><dd className="text-sm whitespace-pre-wrap break-words">{answer.value}</dd></div>)}</dl>:<p className="text-sm text-muted-foreground">No answers can be shown here. Open the full record to see what was sent.</p>}</section>
- {kind==='forms'&&<LeadApproval id={id} onDecided={()=>void refresh()}/>}
+ {kind==='forms'?<LeadApproval id={id} onDecided={()=>void refresh()}/>:<DecideAtHome kind={kind} id={id}/>}
  <IntakeAccountability kind={kind} id={id} label={read.data.source.name||"Submission"} sourceClass={read.data.source.source_class} onDirty={value=>{planDirty.current=value;}} onDeleted={()=>setOpen(false)}/>
  {read.data.taskEvidence&&<IntakeStatementReview evidence={read.data.taskEvidence} onCreated={()=>void refresh()}/>}
  <section aria-label="Company and contact matches"><h3 className="font-semibold mb-3">Company and contact matches</h3><p className="text-sm text-muted-foreground">{read.data.identityMatches?.policy??'Possible matches could not be checked. Refresh, then look again.'}</p>{(['contacts','companies'] as const).map(type=><div key={type} className="mt-3"><h4 className="font-medium capitalize">{type}</h4>{read.data.identityMatches?.[type].length?<ul>{read.data.identityMatches[type].map(match=><li key={match.id} className="py-2 text-sm"><Link className="underline" href={`/dashboard/${type}/${match.id}`}>{match.name||'Unnamed record'}</Link> · {match.basis==='recorded_link'?'Linked to this submission':match.basis==='email_candidate'?'Same email address. Check it is the same person.':'Company of a contact with the same email. Check it before linking.'}</li>)}</ul>:<p className="text-sm">None found.</p>}</div>)}{read.data.identityMatches?.hasMore&&<p className="text-sm">Showing the first ten of each. Search Contacts or Companies to see more.</p>}</section>

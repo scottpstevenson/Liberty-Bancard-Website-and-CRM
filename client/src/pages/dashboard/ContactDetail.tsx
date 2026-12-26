@@ -9,11 +9,9 @@ import {RecoveryActions} from "@/components/crm/RecoveryActions";
 import {useRecoveryReview} from "@/hooks/use-recovery-review";
 import {readSaveProblem} from "@/lib/record-save-error";
 import {readableCode,recordedEmail} from "@/lib/record-text";
-import {formatBusinessDate,formatBusinessDateTime,formatPhone} from "@shared/crm-format";
+import { formatBusinessDate, formatBusinessDateTime } from "@shared/crm-format";
 import {useRecoveryStates,retentionLabel} from "@/hooks/use-recovery-states";
 import {companyOrigin} from "@/lib/company-return";
-import { WorkflowHelp } from "@/components/crm/WorkflowHelp";
-import { useTour } from "@/components/tour/TourContext";
 import "@/styles/crm-domain-design.css";
 import { PageTitle } from "@/components/ui/page-header";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
@@ -24,9 +22,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useUpdateContact } from "@/hooks/use-contacts";
 import { readReturnUrl } from "@/lib/crm-return-context";
 import { readRecordOrigin } from "@/lib/record-origin";
-import { businessIdentity, consentState, contactDisplayName, headerNextAction as headerNextActionFor, personName } from "@/lib/contact-header-presentation";
+import { businessIdentity, consentState, contactDisplayName, headerNextAction as headerNextActionFor } from "@/lib/contact-header-presentation";
 import { useCompanySearch, type CompanySearchItem } from "@/hooks/use-company-search";
-import { apiRequest, getCsrfToken, protectedContextToken, protectedScope } from "@/lib/queryClient";
+import { apiRequest, protectedContextToken, protectedScope } from "@/lib/queryClient";
 import { RetainedContactCore, projectContactCore, type ContactCoreProjection } from "@/lib/retained-contact-core";
 import { useOwnedToast as useToast } from "@/hooks/use-owned-toast";
 import { useAuth } from "@/hooks/use-auth";
@@ -35,8 +33,7 @@ import {useTicketCreateCommand} from "@/hooks/use-rfi-command";
 import { useOutboundPauseObservation } from "@/hooks/use-outbound-pause-observation";
 import { invalidateWorkFacts } from "@/hooks/use-work-commands";
 import { isPendingTask } from "@/lib/task-source";
-import type { Contact, Deal, Ticket as TicketType, Task as TaskType, Company, ContactCompany, Document, Agent } from "@shared/schema";
-import { VERTICALS, OFFER_PATHS } from "@shared/schema";
+import type { Contact, Deal, Company, ContactCompany, Document, Agent } from "@shared/schema";
 import RfiTab from "@/components/RfiTab";
 import { DueText } from "@/components/crm/DueText";
 
@@ -54,20 +51,9 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import {
-  Archive, ArrowLeft, Edit2, Save, X, Plus, StickyNote, TrendingUp, CheckSquare,
-  Ticket, Mail, Phone, Building2,
-  Activity, Link2, Trash2, Star, AlertTriangle,
-  CheckCircle2, AlertCircle, Linkedin, FolderOpen, Info,
-  ChevronDown, ChevronUp, ShieldCheck, GitFork, Bot, MapPin, Store,
-  FileSearch2, Merge, SendHorizonal, ClipboardList, BarChart2, UserCheck,
-  Zap, Clock, User, Copy, Check as CheckIcon, FileText,
-  MoreHorizontal, History as HistoryIcon,
-} from "lucide-react";
+import { Archive, ArrowLeft, Ban, Edit2, MessageSquare, Save, X, Plus, StickyNote, TrendingUp, CheckSquare, Ticket, Phone, Activity, Link2, Trash2, AlertTriangle, CheckCircle2, AlertCircle, FolderOpen, ChevronDown, ChevronUp, ShieldCheck, GitFork, Bot, FileSearch2, SendHorizonal, Clock, Copy, Check as CheckIcon, MoreHorizontal } from "lucide-react";
 import {
   labelForConfirmationStatus,
   variantForConfirmationStatus,
@@ -78,33 +64,9 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import Comments from "@/components/Comments";
 import { EmailComposer } from "@/components/EmailComposer";
 import { ReadinessCard } from "@/components/ReadinessCard";
-import { CrmDataState, CrmPage, RecordHeader, CrmPageHeader, CrmAreaNav, CrmDetailDrawer } from "@/components/crm/CrmPresentation";
-import { contactAreaSections, contactAreas, contactSectionArea, contactSections, contactWorkspaceState, buildContactWorkspaceHref, parseLocalEntityId, registryReturnFromSearch, requestedDealIdFromSearch, workReturnFromSearch, type ContactArea, type ContactSection } from "@/lib/crm-destination-state";
+import { CrmDataState, CrmPage, RecordHeader, CrmPageHeader } from "@/components/crm/CrmPresentation";
+import { contactSections, contactWorkspaceState, parseLocalEntityId, registryReturnFromSearch, requestedDealIdFromSearch, workReturnFromSearch, type ContactSection } from "@/lib/crm-destination-state";
 import { useEmployeeCrm } from "@/components/crm/employee-crm-context";
-
-/** Back and the person's name share one row, so the page starts with who this is. */
-function ContactHeading({ label, onBack, children }: { label: string; onBack: () => void; children: ReactNode }) {
-  return (
-    <div className="flex min-w-0 items-start gap-1 lg:flex-1">
-      <Button variant="ghost" className="-ml-2 min-h-11 shrink-0 px-3 max-md:w-11 max-md:px-0" onClick={onBack} aria-label={label} title={label} data-testid="button-back"><ArrowLeft className="h-4 w-4" aria-hidden="true" /><span className="max-md:sr-only">{label}</span></Button>
-      <div className="min-w-0 pt-1.5">{children}</div>
-    </div>
-  );
-}
-
-/** A phone gets one control for every section instead of two rows of tabs above the record. */
-function ContactSectionPicker({ value, permitted, label, onChange }: { value: string; permitted: readonly ContactSection[]; label: (section: ContactSection) => string; onChange: (section: string) => void }) {
-  return (
-    <label className="flex items-center gap-3 text-sm text-muted-foreground">Show
-      <select className="h-11 min-w-0 flex-1 rounded-md border bg-card px-3 text-base font-medium text-foreground" value={value} onChange={(event) => onChange(event.target.value)} data-testid="contact-section-picker">
-        {contactAreas.map((area) => {
-          const sections = contactAreaSections[area].filter((section) => permitted.includes(section));
-          return sections.length > 0 && <optgroup key={area} label={contactAreaLabels[area]}>{sections.map((section) => <option key={section} value={section}>{label(section)}</option>)}</optgroup>;
-        })}
-      </select>
-    </label>
-  );
-}
 
 // #240 — One-click copy button for phone/email
 function CopyButton({ value, label, menuItem = false }: { value: string; label: string; menuItem?: boolean }) {
@@ -148,15 +110,12 @@ function restoreFocusOnClose<T extends HTMLElement>(ref: { readonly current: T |
   };
 }
 
-import {
-  type ActivityEvent,
-  type ContactDetailData,
-  Chip, EmptyPanel, LoadProblem, Panel, SectionLoading, sectionButton,
-  statusColor,
-} from "./contact-detail-tabs/shared";
+import { type ActivityEvent, type ContactDetailData, Chip, EmptyPanel, LoadProblem, Panel, SectionLoading, sectionButton } from "./contact-detail-tabs/shared";
 import { LEAVING_REASONS, leavingAdvice, leavingRisk, leavingWeight, OWN_SCORE_REASONS, surveyAnswer, surveyName } from "@/lib/contact-section-words";
 import { OnboardingStagesChecklist } from "@/components/OnboardingStagesChecklist";
-import { OverviewCard, OverviewTab } from "./contact-detail-tabs/OverviewTab";
+import { AboutContact, OverviewCard, OverviewTab } from "./contact-detail-tabs/OverviewTab";
+import { ContactActions, ContactHeading, ContactTabBar, contactViewHref, openDealsText } from "./contact-detail-tabs/ContactHeader";
+import { LatestCard } from "./contact-detail-tabs/LatestCard";
 import { DealsTab } from "./contact-detail-tabs/DealsTab";
 import { LiveProcessingTabBody } from "./contact-detail-tabs/LiveProcessingTabBody";
 import { TicketsTab } from "./contact-detail-tabs/TicketsTab";
@@ -178,9 +137,11 @@ import { SalesPrepTab } from "./contact-detail-tabs/SalesPrepTab";
 import { DeliveryLogTab } from "./contact-detail-tabs/DeliveryLogTab";
 import { CommunicationTimelineTab } from "./contact-detail-tabs/CommunicationTimelineTab";
 import { CallLogsTab } from "./contact-detail-tabs/CallLogsTab"; // #460
+import { LogContactSheet } from "./contact-detail-tabs/LogContactSheet";
 import { LogCallSheet } from "./contact-detail-tabs/LogCallSheet"; // #1475
 import { businessInputToInstant } from "@shared/business-time";
-import { contactReach, reachReasons } from "@shared/contact-reach";
+import { contactReach, pauseNote, reachReasons } from "@shared/contact-reach";
+import { taskFormProblem, type TaskFields, type TaskFormProblem } from "@/components/work/TaskFormDrawer";
 import { useOwnerNames } from "@/hooks/use-owner-names";
 import { NextStepsWidget, saveContactTask } from "./contact-detail-tabs/NextStepsWidget"; // #1475
 import CallAssistPanel from "@/components/CallAssistPanel";
@@ -886,7 +847,7 @@ function ContactNbaCard({ contactId }: { contactId: number }) {
   if (!data?.nba) return null;
   const nba = data.nba;
 
-  // Only an action someone can take. A blocked one offers nothing to do, and the header already says when sending is paused.
+  // Only an action someone can take. A blocked one offers nothing to do, and the header already says when outreach is paused.
   if (nba.status !== "OPEN") return null;
 
   return (
@@ -933,16 +894,12 @@ function DocumentAccessHistory({ contactId }: { contactId: number }) {
   );
 }
 
-const contactAreaLabels: Record<ContactArea, string> = {
-  overview: "Overview",
-  "sales-work": "Sales work",
-  conversations: "Conversations",
-  lifecycle: "Lifecycle",
-  "service-performance": "Service & performance",
-};
 
 /** `/api/contacts/:id/companies` returns the authorized company row with each association. */
 type ContactCompanyRow = ContactCompany & { company?: Pick<Company, "legalName" | "dba"> | null };
+
+/** No owner chosen yet, which is not the same as choosing nobody. */
+const EMPTY_CONTACT_TASK: Omit<TaskFields, "assignedTo"> & { assignedTo: string | null } = { title: "", description: "", assignedTo: null, dueDate: "", priority: "normal" };
 
 export default function ContactDetail() {
   const params = useParams<{ id: string }>();
@@ -970,16 +927,16 @@ function ContactDetailRecord() {
   const mobileHeader = useIsMobile();
   const outboundRead=useOutboundPauseObservation();
   // Some pauses were stored with a system note instead of a reason a person wrote.
-  const outbound={...outboundRead,reason:/fail-closed|default/i.test(outboundRead.reason)?"Sending is paused until an administrator turns it on.":outboundRead.reason};
+  const outbound={...outboundRead,reason:/fail-closed|default/i.test(outboundRead.reason)?"Outreach is paused until an administrator turns it on.":outboundRead.reason};
   const employeeCrm = useEmployeeCrm();
   const params = useParams<{ id: string }>();
   const search = useSearch();
   const contactId = Number(params.id);
   const moreActionsButtonRef = useRef<HTMLButtonElement>(null);
   const primaryActionButtonRef = useRef<HTMLButtonElement>(null);
-  const newTaskActionButtonRef = useRef<HTMLButtonElement>(null);
-  const requestedDrawer = contactWorkspaceState(search).drawer;
-  const requestedWorkspace = contactWorkspaceState(search);
+    const requestedWorkspace = contactWorkspaceState(search);
+  // Activity and History are views inside a tab; links still name them the way they did when they were drawers.
+  const requestedView: ContactSection = requestedWorkspace.drawer ?? requestedWorkspace.section ?? "overview";
   // A link can name a section this contact does not have. The page then shows Overview, so it must read Overview too; reading the
   // named section would leave Overview without its tasks and notes and say they could not be loaded.
   const [missingSection, setMissingSection] = useState<string | null>(null);
@@ -990,7 +947,6 @@ function ContactDetailRecord() {
   const queryClient = useQueryClient();
   const updateContact = useUpdateContact();
   const { user } = useAuth();
-  const { openTour } = useTour();
   // Validated MID Registry return (path + list state) and requested deal, both carried in the record URL so they survive reload.
   const registryReturn = registryReturnFromSearch(search);
   const requestedDealId = requestedDealIdFromSearch(search);
@@ -1056,13 +1012,19 @@ function ContactDetailRecord() {
   },[ticketCreation.context]);
 
   const [showTaskDialog, setShowTaskDialog] = useState(false);
-  const [taskForm, setTaskForm] = useState({ title: "", description: "", dueDate: "" });
+  const [taskDraft, setTaskDraft] = useState(EMPTY_CONTACT_TASK);
+  const taskOwnerNames = useOwnerNames();
+  const [taskProblem, setTaskProblem] = useState<TaskFormProblem | null>(null);
   const [taskSaving,setTaskSaving]=useState(false);
   const [taskSaveError,setTaskSaveError]=useState<string|null>(null);
 
   const [emailComposerOpen, setEmailComposerOpen] = useState(false);
+  // "Email" on Home opens this record with the message ready to write, once.
+  const emailAsked = new URLSearchParams(search).get("compose") === "email";
   const [logCallOpen, setLogCallOpen] = useState(false); // #1475
+  const [logContactOpen, setLogContactOpen] = useState(false);
   const [nextStepsOpen, setNextStepsOpen] = useState(false);
+  const emailActionButtonRef = useRef<HTMLButtonElement>(null);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
 
   const [showCompanyDialog, setShowCompanyDialog] = useState(false);
@@ -1087,6 +1049,13 @@ function ContactDetailRecord() {
     refetchOnWindowFocus: true,
   });
   const detailAuthorized = Boolean(data?.contact && !data.contact.archivedAt && !error);
+  const mayEmail = detailAuthorized && !!data?.contact?.email && !data.contact.doNotContact;
+  useEffect(() => {
+    if (!emailAsked || !mayEmail) return;
+    setEmailComposerOpen(true);
+    const params = new URLSearchParams(search); params.delete("compose");
+    setLocation(`${recordPath}${params.size ? `?${params}` : ""}`, { replace: true });
+  }, [emailAsked, mayEmail, search, recordPath, setLocation]);
   // Contact core retained across section reads. Keyed by actor scope + entity, so another actor or contact never reuses it.
   const recordReview=useRecoveryReview("contact",()=>void refetch());
   const {data:owner}=useQuery<{name:string|null}>({queryKey:["/api/contacts",contactId,"owner"],queryFn:async({signal})=>(await apiRequest("GET",`/api/contacts/${contactId}/owner`,undefined,undefined,signal)).json(),enabled:!!data?.contact?.assignedTo});
@@ -1115,7 +1084,7 @@ function ContactDetailRecord() {
       if (!res.ok) throw new Error("Contact activity is unavailable");
       return res.json();
     },
-    enabled: detailAuthorized && requestedDrawer === "activity",
+    enabled: detailAuthorized && requestedView === "activity",
   });
 
   const { data: contactCompanies, isLoading: contactCompaniesLoading, isError: contactCompaniesError, refetch: retryContactCompanies } = useQuery<ContactCompanyRow[]>({
@@ -1146,7 +1115,7 @@ function ContactDetailRecord() {
       if (!res.ok) throw new Error("Rate review status unavailable");
       return res.json();
     },
-    enabled: sectionReadAllowed("overview"),
+    enabled: sectionReadAllowed("relationships"),
   });
 
   const markRateReviewViewedMutation = useMutation({
@@ -1198,7 +1167,7 @@ function ContactDetailRecord() {
       if (!res.ok) throw new Error("Contact confirmation status unavailable");
       return res.json();
     },
-    enabled: sectionReadAllowed("overview"),
+    enabled: sectionReadAllowed("relationships"),
   });
 
   const addCompanyAssociation = useMutation({
@@ -1252,7 +1221,7 @@ function ContactDetailRecord() {
     },
     refetchInterval: 60000,
     staleTime: 30000,
-    enabled: sectionReadAllowed("overview"),
+    enabled: sectionReadAllowed("relationships"),
   });
 
   const { data: parentAccount } = useQuery<Contact | null>({
@@ -1262,7 +1231,7 @@ function ContactDetailRecord() {
       if (!res.ok) throw new Error("Parent account context unavailable");
       return res.json();
     },
-    enabled: sectionReadAllowed("overview"),
+    enabled: sectionReadAllowed("relationships"),
     staleTime: 30000,
   });
 
@@ -1330,35 +1299,16 @@ function ContactDetailRecord() {
       if (section === "onboarding-stages") return retainedCore.capabilities?.hasOnboarding === true;
       return true;
     });
-    const retainedWorkspace = contactWorkspaceState(search, coreSections);
-    const retainedAreaEntries = contactAreas.map((area) => {
-      const first = contactAreaSections[area].find(section => coreSections.includes(section));
-      return {
-        label: contactAreaLabels[area],
-        href: first ? buildContactWorkspaceHref(window.location.href, { area, section: first, drawer: null }) : "#",
-        allowed: !!first,
-        reason: "No sections are available for this Contact.",
-      };
-    });
-    const retainedAreaFirst = retainedWorkspace.area ? contactAreaSections[retainedWorkspace.area].find(section => coreSections.includes(section)) : undefined;
-    const retainedCurrentHref = retainedWorkspace.area && retainedAreaFirst
-      ? buildContactWorkspaceHref(window.location.href, { area: retainedWorkspace.area, section: retainedAreaFirst, drawer: null }) : "";
+    const view = contactWorkspaceState(search, coreSections);
     return (
       <div className={`${employeeCrm ? "crm-page" : ""} space-y-4 pb-6 crm-domain-design crm-contact-record`} data-testid="contact-detail-page" aria-busy="true">
         <RecordHeader>
-          <div className="min-w-0 space-y-2 !border-b-0 !pb-0" data-testid="contact-compact-header">
-            <ContactHeading label={backLabel} onBack={() => setLocation(backTarget)}><CrmPageHeader title={contactDisplayName(core)} titleTestId="text-contact-name" /></ContactHeading>
-            <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
-              <span className="inline-flex items-center gap-1.5" data-testid="text-assigned-rep"><UserCheck className="h-4 w-4 shrink-0" />{(core as any).assignedTo ? `Owner: ${owner?.name ?? (owner ? "Name not available" : "…")}` : "No owner"}</span>
-              <Badge variant={statusColor(core.status)} data-testid="badge-status">{core.status}</Badge>
-            </div>
-            {/* The same words the loaded page uses, so nothing changes under the reader. */}
-            {!outbound.isLoading && outbound.blocked && <p className="text-sm text-muted-foreground" data-testid="outbound-pause-status" role="status">
-              {outbound.isError ? "Could not check whether sending is on." : outbound.data?.state === "paused" ? "Sending is paused for everyone." : outbound.reason}
-            </p>}
+          <div className="min-w-0 space-y-3 !border-b-0 !pb-0" data-testid="contact-compact-header">
+            <ContactHeading label={backLabel} onBack={() => setLocation(backTarget)} title={contactDisplayName(core)} />
+            {core.companyName && <p className="text-sm font-medium">{core.companyName}</p>}
           </div>
         </RecordHeader>
-        {!mobileHeader && <CrmAreaNav entries={retainedAreaEntries} current={retainedCurrentHref} className="crm-contact-area-nav !flex flex-wrap !py-0" />}
+        <ContactTabBar view={view.drawer ?? view.section ?? "overview"} permitted={coreSections} phone={mobileHeader} counts={{}} onView={(next) => setLocation(contactViewHref(next))} />
         <div role="status" className="rounded-md border p-4 text-sm text-muted-foreground" data-testid="contact-section-loading">Loading this section…</div>
       </div>
     );
@@ -1421,19 +1371,6 @@ function ContactDetailRecord() {
   const pendingTasks = tasksLoaded
     ? tasks.filter(isPendingTask)
     : undefined;
-  const totalDealVolume = dealsLoaded ? (() => {
-    const activeDeals = deals.filter(deal => !deal.archivedAt);
-    if (!activeDeals.length) return null;
-    const volumes = activeDeals.map(deal => {
-      const raw = deal.totalVolume ?? (deal as any).monthlyVolume;
-      if (raw == null || String(raw).trim() === "") return null;
-      const value = Number.parseFloat(String(raw));
-      return Number.isFinite(value) ? value : null;
-    });
-    return volumes.some(volume => volume === null)
-      ? null
-      : volumes.reduce<number>((sum, volume) => sum + (volume ?? 0), 0);
-  })() : null;
   const hasHeaderActiveDealFact = !!data.headerDealFacts && Object.prototype.hasOwnProperty.call(data.headerDealFacts, "activeDeal");
   const activeHeaderDeal = hasHeaderActiveDealFact
     ? data.headerDealFacts?.activeDeal ?? null
@@ -1503,7 +1440,7 @@ function ContactDetailRecord() {
         content: noteContent.trim(),
       }));
       noteIntents.accepted(`create:${contactId}`);
-      queryClient.invalidateQueries({ queryKey: ["/api/contacts", contactId, "detail"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/contacts", contactId] });
       setNoteContent("");
       toast({ title: "Note added" });
     } catch {
@@ -1569,9 +1506,13 @@ function ContactDetailRecord() {
     finally{ticketBusy.current=false;setTicketSaving(false);}
   };
 
+  // The task goes to the contact's owner until someone picks another person.
+  const taskForm: TaskFields = { ...taskDraft, assignedTo: taskDraft.assignedTo ?? contact?.assignedTo ?? "" };
   const createTask = async () => {
     if(taskSaving)return;
-    if (!taskForm.title.trim()) {setTaskSaveError("Task title is required.");return;}
+    const problem=taskFormProblem(taskForm);
+    setTaskProblem(problem);
+    if(problem)return;
     setTaskSaving(true);setTaskSaveError(null);
     try {
       const due = taskForm.dueDate ? businessInputToInstant(taskForm.dueDate) : null;
@@ -1580,11 +1521,13 @@ function ContactDetailRecord() {
         title: taskForm.title.trim(),
         description: taskForm.description || undefined,
         dueDate: due?.toISOString(),
-      },contact?.assignedTo,fields=>noteIntents.payload("task",fields));
+        priority: taskForm.priority,
+        ...(taskDraft.assignedTo ? { assignedTo: taskDraft.assignedTo } : {}),
+      },taskDraft.assignedTo === null ? contact?.assignedTo : null,fields=>noteIntents.payload("task",fields));
       if(!Number.isSafeInteger(saved?.id)||saved.contactId!==contactId)throw new Error("Task confirmation did not match this record.");
       noteIntents.accepted("task");invalidateWorkFacts();
       setShowTaskDialog(false);
-      setTaskForm({ title: "", description: "", dueDate: "" });
+      setTaskDraft(EMPTY_CONTACT_TASK);
       toast({ title: "Task created" });
     } catch(error) {
       setTaskSaveError(requestProblem(error,"The task may not have been saved. Try again; it will not be added twice."));
@@ -1600,128 +1543,38 @@ function ContactDetailRecord() {
     return true;
   });
   const workspace = contactWorkspaceState(search, permittedSections);
-  const activeTab = workspace.section ?? "";
+  const activeTab = workspace.drawer ?? workspace.section ?? "";
   const setActiveTab = (section: string) => {
-    if (!contactSections.includes(section as ContactSection) || section === "activity" || section === "history") return;
-    const area = contactSectionArea(section as ContactSection);
-    if (!area) return;
-    setLocation(buildContactWorkspaceHref(window.location.href, { area, section: section as ContactSection, drawer: null }));
+    if (contactSections.includes(section as ContactSection)) setLocation(contactViewHref(section as ContactSection));
   };
   /** "Add note" puts the cursor in the box, on whichever section the rep was. */
   const openNotes = () => { setNoteFocus((n) => n + 1); if (activeTab !== "notes") setActiveTab("notes"); };
-  const setDrawer = (drawer: "activity" | "history" | null) => {
-    setLocation(buildContactWorkspaceHref(window.location.href, { drawer }));
-  };
-  const sectionLabels: Record<ContactSection, string> = {
-    overview: "Summary", relationships: "Relationships", locations: "Locations", "company-intelligence": "Company intelligence",
-    deals: "Deals", tasks: "Tasks", "call-logs": "Calls", "call-assist": "Call assist",
-    "offer-intelligence": "Suggested offer", "sales-prep": "Sales prep", "comm-timeline": "Messages",
-    "comm-health": "Best way to reach them", "delivery-log": "Sent messages", notes: "Notes", comments: "Comments",
-    documents: "Documents", "onboarding-stages": "Onboarding stages", rfis: "Information requests", tickets: "Tickets",
-    "live-processing": "Card sales", chargebacks: "Chargebacks", "churn-risk": "Risk of leaving", nps: "Survey answers",
-    activity: "Activity", history: "History",
-  };
-  const sectionCount: Partial<Record<ContactSection, number | undefined>> = {
-    deals: dealsLoaded ? deals.length : undefined, tasks: tasksLoaded ? tasks.length : undefined, tickets: ticketsLoaded ? tickets.length : undefined, notes: notesLoaded ? sortedNotes.length : undefined,
-  };
-  const sectionLabel = (section: ContactSection) => `${sectionLabels[section]}${sectionCount[section] === undefined ? "" : ` (${sectionCount[section]})`}`;
-  const areaEntries = contactAreas.map((area) => {
-    const first = contactAreaSections[area].find(section => workspace.permittedSections.includes(section));
-    return {
-      label: contactAreaLabels[area],
-      href: first ? buildContactWorkspaceHref(window.location.href, { area, section: first, drawer: null }) : "#",
-      allowed: !!first,
-      reason: "No sections are available for this Contact.",
-    };
-  });
-  const currentAreaFirst = workspace.area
-    ? contactAreaSections[workspace.area].find(section => workspace.permittedSections.includes(section))
-    : undefined;
-  const currentAreaHref = workspace.area && currentAreaFirst
-    ? buildContactWorkspaceHref(window.location.href, { area: workspace.area, section: currentAreaFirst, drawer: null })
-    : "";
-
+  const salesDeals = data.headerDealFacts?.openDeals, onboardingDeals = data.headerDealFacts?.onboarding ?? 0;
+  const mine = !!contact.assignedTo && contact.assignedTo.trim().toLowerCase() === user?.email?.trim().toLowerCase();
+  const ownerText = mine ? "yours" : contact.assignedTo ? (owner ? (owner.name ? `owned by ${owner.name}` : "owner’s name not available") : null) : "no owner";
+  const dealsText = openDealsText(salesDeals?.length, onboardingDeals);
   /** The server keeps tasks and tickets for approved contacts only, so the page says so before anyone fills in a form. */
   const notApproved = contact.recordClass === "production" ? null
     : contact.recordClass === "unknown" ? "Not approved yet. This contact is left out of the main list, and tasks and tickets cannot be added to it. You can still log calls and add notes and deals."
     : "This is a test record. It is left out of the main list, and tasks and tickets cannot be added to it.";
-  const sectionPicker = <ContactSectionPicker value={activeTab} label={sectionLabel} permitted={workspace.permittedSections} onChange={setActiveTab} />;
-  const contactActions = (
-              <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto lg:justify-end" data-testid="contact-primary-actions">
-                {!mobileHeader && <WorkflowHelp role={user?.role ?? ""} openTour={openTour} />}
-                {!mobileHeader && <Button className="min-h-11" variant="outline" onClick={startEdit} data-testid="contact-edit-profile"><Edit2 className="mr-1.5 h-4 w-4" /> Edit contact</Button>}
-                <Button ref={primaryActionButtonRef} className="min-h-11" onClick={() => setLogCallOpen(true)} data-testid="contact-primary-action">
-                  <Phone className="mr-1.5 h-4 w-4" /> Log call
-                </Button>
-                {!mobileHeader && <Button className="min-h-11" variant="outline" onClick={openNotes} data-testid="contact-secondary-add-note">
-                  <StickyNote className="mr-1.5 h-4 w-4" /> Add note
-                </Button>}
-                <Button ref={newTaskActionButtonRef} className="min-h-11" variant="outline" disabled={!!notApproved} title={notApproved ?? undefined} onClick={() => setShowTaskDialog(true)} data-testid="contact-secondary-new-task">
-                  <CheckSquare className="mr-1.5 h-4 w-4" /> New task
-                </Button>
+  const moreMenu = (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button ref={moreActionsButtonRef} className="min-h-11" variant="outline" aria-label="More actions" data-testid="contact-more-actions">
-                      {mobileHeader ? <MoreHorizontal className="h-4 w-4" aria-hidden="true" /> : <>More actions <ChevronDown className="ml-1.5 h-4 w-4" /></>}
+                    <Button ref={moreActionsButtonRef} className={mobileHeader ? "h-11 w-11 shrink-0 p-0" : "min-h-11"} variant={mobileHeader ? "ghost" : "outline"} aria-label="More actions" data-testid="contact-more-actions">
+                      {mobileHeader ? <MoreHorizontal className="h-5 w-5" aria-hidden="true" /> : <>More <ChevronDown className="ml-1.5 h-4 w-4" /></>}
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="w-56 max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto">
                     <DropdownMenuLabel>Contact actions</DropdownMenuLabel>
                     <DropdownMenuSeparator />
-                    {/* A phone shows the two most used buttons; the rest of the header is here, so the record itself starts on the first screen. */}
-                    {mobileHeader && <>
-                      <DropdownMenuItem className="min-h-11" onSelect={() => { window.setTimeout(startEdit, 0); }} data-testid="menu-edit-contact"><Edit2 className="mr-2 h-4 w-4 shrink-0" />Edit contact</DropdownMenuItem>
-                      <DropdownMenuItem className="min-h-11" onSelect={() => { window.setTimeout(openNotes, 0); }} data-testid="menu-add-note"><StickyNote className="mr-2 h-4 w-4 shrink-0" />Add note</DropdownMenuItem>
-                      <DropdownMenuItem className="min-h-11" onSelect={() => { window.setTimeout(() => setDrawer("activity"), 0); }} data-testid="menu-activity"><HistoryIcon className="mr-2 h-4 w-4 shrink-0" />Activity</DropdownMenuItem>
-                      <DropdownMenuItem className="min-h-11" onSelect={() => { window.setTimeout(() => setDrawer("history"), 0); }} data-testid="menu-history"><FileText className="mr-2 h-4 w-4 shrink-0" />History of changes</DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                    </>}
+                    {mobileHeader && <DropdownMenuItem className="min-h-11" onSelect={() => { window.setTimeout(() => setLogCallOpen(true), 0); }} data-testid="menu-log-call"><Phone className="mr-2 h-4 w-4 shrink-0" />Log a call</DropdownMenuItem>}
+                    {user?.role === "agent" && <DropdownMenuItem className="min-h-11" onSelect={() => { window.setTimeout(() => setLogContactOpen(true), 0); }} data-testid="menu-log-contact"><MessageSquare className="mr-2 h-4 w-4 shrink-0" />Log a meeting, email or text</DropdownMenuItem>}
+                    <DropdownMenuItem className="min-h-11" disabled={!!notApproved} onSelect={() => { window.setTimeout(() => setShowTaskDialog(true), 0); }} data-testid="contact-secondary-new-task"><CheckSquare className="mr-2 h-4 w-4 shrink-0" />New task</DropdownMenuItem>
+                    {!mobileHeader && <DropdownMenuItem className="min-h-11" onSelect={() => { window.setTimeout(openNotes, 0); }} data-testid="contact-secondary-add-note"><StickyNote className="mr-2 h-4 w-4 shrink-0" />Add note</DropdownMenuItem>}
+                    <DropdownMenuItem className="min-h-11" onSelect={() => { window.setTimeout(startEdit, 0); }} data-testid="contact-edit-profile"><Edit2 className="mr-2 h-4 w-4 shrink-0" />Edit contact</DropdownMenuItem>
+                    <DropdownMenuSeparator />
                     {recordedEmail(contact.email) && <CopyButton value={contact.email!} label="email" menuItem />}
                     {contact.phone && <CopyButton value={contact.phone} label="phone" menuItem />}
-                    {contact.phone && contactReach(contact).call ? <DropdownMenuItem className="min-h-11 whitespace-normal" disabled data-outbound-blocked="true" data-testid="menu-action-call-phone"><Phone className="mr-2 h-4 w-4 shrink-0" />Do not call: {contactReach(contact).call!.reason.toLowerCase()}</DropdownMenuItem> : contact.phone && (outbound.blocked ? (
-                      <DropdownMenuItem
-                        className="min-h-11 items-start whitespace-normal"
-                        disabled
-                        title={outbound.reason}
-                        data-outbound-blocked="true"
-                        data-testid="menu-action-call-phone"
-                      >
-                        <Phone className="mt-0.5 h-4 w-4 shrink-0" />
-                        <span className="min-w-0">
-                          <span className="block font-medium">Calling from the CRM is off</span>
-                          <span className="block break-words text-xs text-muted-foreground">{outbound.reason}</span>
-                        </span>
-                      </DropdownMenuItem>
-                    ) : (
-                      <DropdownMenuItem
-                        asChild
-                        className="min-h-11"
-                        data-outbound-blocked="false"
-                        data-testid="menu-action-call-phone"
-                      >
-                        <a
-                          href={`tel:${contact.phone}`}
-                          title={outbound.reason}
-                          onClick={() => {
-                            const _csrfToken = getCsrfToken();
-                            fetch("/api/analytics/phone-call-click", {
-                              method: "POST",
-                              headers: {
-                                "Content-Type": "application/json",
-                                ...(_csrfToken ? { "X-CSRF-Token": _csrfToken } : {}),
-                              },
-                              credentials: "include",
-                              body: JSON.stringify({ contactId, sourcePage: "contact_detail" }),
-                            }).catch(() => {});
-                          }}
-                        >
-                          <Phone className="h-4 w-4" /> Call phone
-                        </a>
-                      </DropdownMenuItem>
-                    ))}
-                    <DropdownMenuItem className="min-h-11 whitespace-normal" disabled={!recordedEmail(contact.email) || !!contactReach(contact).email} onSelect={() => { window.setTimeout(() => setEmailComposerOpen(true), 0); }} data-testid="menu-action-email">
-                      <Mail className="h-4 w-4" /> {!recordedEmail(contact.email) ? "Cannot email: no email address" : contactReach(contact).email ? `Cannot email: ${contactReach(contact).email!.reason.toLowerCase()}` : "Compose email"}
-                    </DropdownMenuItem>
                     <DropdownMenuItem className="min-h-11" onSelect={() => { window.setTimeout(() => setShowDealDialog(true), 0); }} data-testid="menu-action-deal">
                       <TrendingUp className="h-4 w-4" /> Create deal
                     </DropdownMenuItem>
@@ -1744,119 +1597,11 @@ function ContactDetailRecord() {
                     </>}
                   </DropdownMenuContent>
                 </DropdownMenu>
-              </div>
   );
+  const contactActions = <ContactActions contact={contact} phone={mobileHeader} textsPaused={outbound.data?.state === "unpaused" ? null : outbound.reason} onEmail={() => setEmailComposerOpen(true)} onNote={openNotes}
+    onLogCall={() => setLogCallOpen(true)} logCallRef={primaryActionButtonRef} emailRef={emailActionButtonRef} menu={mobileHeader ? undefined : moreMenu} />;
 
-  return (
-    <div className={`${employeeCrm ? "crm-page" : ""} space-y-4 pb-6 crm-domain-design crm-contact-record`} data-testid="contact-detail-page">
-      {/* Header */}
-      <RecordHeader>
-          <div className="min-w-0 space-y-3 !border-b-0 !pb-0" data-testid="contact-compact-header">
-            <div className="flex min-w-0 flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-              <ContactHeading label={backLabel} onBack={() => setLocation(backTarget)}><CrmPageHeader title={contactDisplayName(contact)} titleTestId="text-contact-name" /></ContactHeading>
-              {!mobileHeader && contactActions}
-            </div>
-              <div className="min-w-0 space-y-2">
-                <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground" data-testid="contact-identities">
-                  {/* The heading is the person's name whenever one exists; the labelled line stays for assistive technology and shows only when it adds a fact. */}
-                  <span className={`inline-flex min-w-0 items-center gap-1.5${personName(contact) ? " sr-only" : ""}`} data-testid="contact-identity-person">
-                    <UserCheck className="h-4 w-4 shrink-0" />
-                    <span className="break-words">Person: <strong className="font-medium text-foreground">{personName(contact) ?? "No person name recorded"}</strong></span>
-                  </span>
-                  <span className="inline-flex min-w-0 items-center gap-1.5" data-testid="contact-identity-business">
-                    <Building2 className="h-4 w-4 shrink-0" />
-                    <span className="break-words" data-testid="text-company">
-                      <span className="sr-only">Business: </span>
-                      {linkedCompany && linkedName
-                        ? <Link href={`/dashboard/companies/${linkedCompany.companyId}`} state={companyOrigin()} className="font-medium text-foreground underline-offset-4 hover:underline" data-testid="contact-business-link">{linkedName}</Link>
-                        : <strong className="font-medium text-foreground">{businessView.verifiedName ?? businessView.enteredName ?? "No business recorded"}</strong>}
-                      {!linkedName && !contactCompaniesLoading && !contactCompaniesError && (businessView.verifiedName || businessView.enteredName) && <span className={businessView.tone === "attention" ? "text-amber-800 dark:text-amber-300" : ""} data-testid="contact-business-relationship" data-relationship-state={data.relationshipFacts?.business?.state ?? "not_loaded"} title={businessView.relationshipTitle}>{" "}({businessView.relationshipLabel})</span>}
-                    </span>
-                  </span>
-                  {recordedEmail(contact.email) && (
-                    <span className="inline-flex min-w-0 items-center gap-1.5" data-testid="text-email">
-                      <Mail className="h-4 w-4 shrink-0" />
-                        <span className="break-all">{recordedEmail(contact.email)}</span>
-                    </span>
-                  )}
-                  {contact.phone && (
-                    <span className="inline-flex min-w-0 items-center gap-1.5" data-testid="text-phone">
-                      <Phone className="h-4 w-4 shrink-0" />
-                        <span>{formatPhone(contact.phone)}</span>
-                    </span>
-                  )}
-                  <span className="inline-flex min-w-0 items-center gap-1.5" data-testid="text-assigned-rep"><UserCheck className="h-4 w-4 shrink-0" /><span className="break-words">{contact.assignedTo ? `Owner: ${owner?.name ?? (owner ? "Name not available" : "…")}` : "No owner"}</span></span>
-                  {contact.vertical && <Badge variant="outline" data-testid="badge-vertical">{readableCode(contact.vertical)}</Badge>}
-                </div>
-                <div className="flex min-w-0 flex-wrap items-center gap-2" data-testid="contact-authority-status">
-                  <Badge variant={statusColor(contact.status)} data-testid="badge-status">{contact.status}</Badge>
-                  {contact.lifecycleState && readableCode(contact.lifecycleState) !== contact.status && <Badge variant="outline" data-testid="badge-lifecycle-state">{readableCode(contact.lifecycleState)}</Badge>}
-                  {/* Consent is listed under "Contact permission". Only a refusal is repeated here, because it changes what anyone may do. */}
-                  {(contact.doNotContact || emailConsent.state === "denied" || smsConsent.state === "denied") && <span className="text-sm font-medium text-destructive" data-testid="contactability-status">
-                    {contact.doNotContact ? `Do not contact${contact.dncReason ? `: ${contact.dncReason}` : ""}` : reachReasons(contactReach(contact)).join(". ")}
-                  </span>}
-                  {/* Said only when it stops someone from sending, never as a permanent status. */}
-                  {!outbound.isLoading && outbound.blocked && <span className="text-sm text-muted-foreground" data-testid="outbound-pause-status" role="status">
-                    {outbound.isError ? "Could not check whether sending is on." : outbound.data?.state === "paused" ? "Sending is paused for everyone." : outbound.reason}
-                  </span>}
-                </div>
-                {notApproved && <p className="max-w-3xl text-sm" role="note" data-testid="contact-not-approved">{notApproved}</p>}
-                {/* On a phone's Overview the Next steps card says this just below, so it is not said twice. */}
-                {(!mobileHeader || activeTab !== "overview") && <p className="w-fit max-w-full text-sm text-muted-foreground" data-testid="contact-next-action">
-                  <span className="font-medium text-foreground">Next action:</span>{" "}
-                  {headerNextAction.href
-                    ? <Link href={headerNextAction.href} className="text-blue-600 dark:text-blue-400 underline-offset-2 hover:underline" data-testid="contact-next-action-link">{headerNextAction.text}</Link>
-                    : headerNextAction.text}
-                </p>}
-              </div>
-            {mobileHeader && <>{contactActions}{sectionPicker}</>}
-          </div>
-      </RecordHeader>
-      {!mobileHeader && <CrmAreaNav entries={areaEntries} current={currentAreaHref} className="crm-contact-area-nav !flex flex-wrap !py-0" />}
-      {recordReview.dialog}
-      <ConfirmDialog open={!!unlinking} title={`Unlink ${unlinking?.name ?? "this company"}?`} description="The company and its history stay in the CRM. You can link it again later." confirmLabel="Unlink" testId="dialog-unlink-company"
-        busy={removeCompanyAssociation.isPending} problem={removeCompanyAssociation.isError ? "The company is still linked. Try again." : undefined} onClose={closeUnlink} onConfirm={() => unlinking && removeCompanyAssociation.mutate(unlinking.id)} />
-
-      <ContactProfileEditor contact={contact} open={isEditing} onOpenChange={setIsEditing}/>
-      <EmailComposer
-        open={emailComposerOpen}
-        onClose={() => setEmailComposerOpen(false)}
-        contactId={contact.id}
-        initialVertical={contact.vertical ?? undefined}
-        onCloseAutoFocus={restoreFocusOnClose(moreActionsButtonRef)}
-      />
-      {workspace.issues.length > 0 && <div className="crm-state-panel" role="status" data-testid="contact-selection-notice">
-        <p>{workspace.issues[0].kind === "forbidden" ? "This contact does not have that section, so Overview is shown." : "That link did not match a section, so this one is shown."}</p>
-      </div>}
-      {/* Five destination areas keep the complete authorized section set, while
-          inactive interiors remain unmounted by Radix TabsContent. */}
-      {/* Section selector is deliberately scoped to the current area. */}
-      <Tabs value={activeTab} onValueChange={setActiveTab} data-testid="contact-tabs">
-        {!mobileHeader && <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <TabsList className="h-auto max-w-full flex-wrap justify-start" data-testid="contact-tabs-list">
-            {(workspace.area ? contactAreaSections[workspace.area] : []).filter(section => workspace.permittedSections.includes(section)).map(section =>
-              <TabsTrigger key={section} value={section} className="min-h-9" data-testid={`tab-${section}`}>{sectionLabel(section)}</TabsTrigger>)}
-          </TabsList>
-          <div className="crm-contact-drawer-actions">
-            <Button size="sm" variant="outline" className="min-h-11 lg:min-h-9" onClick={() => setDrawer("activity")} aria-expanded={workspace.drawer === "activity"}>Activity</Button>
-            <Button size="sm" variant="outline" className="min-h-11 lg:min-h-9" onClick={() => setDrawer("history")} aria-expanded={workspace.drawer === "history"}>History</Button>
-          </div>
-        </div>}
-
-        <TabsContent value="overview" data-testid="tab-content-overview">
-          <OverviewTab
-            contact={contact}
-            ownerName={contact.assignedTo ? owner?.name ?? null : "No owner"}
-            followUps={followUps}
-            openTasks={pendingTasks}
-            notes={notesLoaded ? sortedNotes : undefined}
-            dealsCount={dealsLoaded ? deals.length : null}
-            totalDealVolume={totalDealVolume}
-            openTicketsCount={openTickets?.length ?? null}
-            onFollowUp={notApproved ? undefined : () => setNextStepsOpen(true)}
-            onEdit={startEdit}
-            onSection={(section) => (section === "notes" && !sortedNotes.length ? openNotes() : setActiveTab(section))}
-            business={<OverviewCard title="Business" testId="section-associated-companies" action={contactCompanies?.length
+  const about = <AboutContact contact={contact} ownerName={contact.assignedTo ? owner?.name ?? null : "No owner"} onEdit={startEdit} business={<OverviewCard title="Business" testId="section-associated-companies" action={contactCompanies?.length
               ? <Button variant="outline" size="sm" className="min-h-11 lg:min-h-9" onClick={() => openCompanyDialog()} data-testid="button-add-company"><Link2 className="mr-1 h-4 w-4" /> Link another</Button> : undefined}>
               {contactCompaniesLoading ? <p className="text-sm text-muted-foreground">Loading…</p>
                 : contactCompaniesError ? <div className="text-sm" role="alert">
@@ -1919,14 +1664,93 @@ function ContactDetailRecord() {
               })}
                 </div>
               )}
-            </OverviewCard>}
+            </OverviewCard>} />;
+
+  return (
+    <div className={`${employeeCrm ? "crm-page" : ""} space-y-4 pb-6 crm-domain-design crm-contact-record`} data-testid="contact-detail-page">
+      {/* Header */}
+      <RecordHeader>
+          <div className="min-w-0 space-y-3 !border-b-0 !pb-0" data-testid="contact-compact-header">
+            <div className="flex min-w-0 flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+              <ContactHeading label={backLabel} onBack={() => setLocation(backTarget)} title={contactDisplayName(contact)} menu={mobileHeader ? moreMenu : undefined}>
+                <div className="mt-0.5 text-sm text-muted-foreground" data-testid="contact-identities">
+                  <p className="break-words" data-testid="contact-identity-business">
+                    {contact.title && !mobileHeader && <>{contact.title} at </>}
+                    {linkedCompany && linkedName
+                      ? <Link href={`/dashboard/companies/${linkedCompany.companyId}`} state={companyOrigin()} className="font-semibold text-foreground underline-offset-4 hover:underline" data-testid="contact-business-link">{linkedName}</Link>
+                      : <strong className="font-semibold text-foreground" data-testid="text-company">{businessView.verifiedName ?? businessView.enteredName ?? "No business recorded"}</strong>}
+                    {!linkedName && !contactCompaniesLoading && !contactCompaniesError && businessView.tone === "attention" && <span className="text-amber-800 dark:text-amber-300" data-testid="contact-business-relationship" data-relationship-state={data.relationshipFacts?.business?.state ?? "not_loaded"} title={businessView.relationshipTitle}>{" "}({businessView.relationshipLabel})</span>}
+                  </p>
+                  <p data-testid="text-assigned-rep">{[mobileHeader && contact.title, dealsText, ownerText].filter(Boolean).join(", ").replace(/^./, first => first.toUpperCase())}</p>
+                </div>
+              </ContactHeading>
+              {contactActions}
+            </div>
+              <div className="min-w-0 space-y-2">
+                {/* Consent is listed under "Contact permission". Only a refusal is repeated here, because it changes what anyone may do. */}
+                {contact.doNotContact ? <div role="note" className="flex items-start gap-3 rounded-lg border border-destructive/50 bg-destructive/5 p-4" data-testid="contactability-status">
+                  <Ban className="mt-0.5 h-5 w-5 shrink-0 text-destructive" aria-hidden="true" />
+                  <div><p className="font-semibold text-destructive">Do not contact</p><p className="text-sm">{contact.dncReason ? `${contact.dncReason.replace(/\.$/, "")}. ` : ""}Do not call, text or email this person.</p></div>
+                </div> : (emailConsent.state === "denied" || smsConsent.state === "denied" || contactReach(contact).call) && <p className="text-sm font-medium text-destructive" data-testid="contactability-status">{reachReasons(contactReach(contact)).join(". ")}</p>}
+                {/* Said only when it stops someone from sending, never as a permanent status. */}
+                {pauseNote(contact) && !outbound.isLoading && outbound.data?.state !== "unpaused" && <p className="text-sm text-muted-foreground" data-testid="outbound-pause-status" role="status">
+                  {outbound.isError ? "Could not check whether texts and emails are on." : outbound.data?.state === "paused" ? pauseNote(contact) : outbound.reason}
+                </p>}
+                {notApproved && <p className="max-w-3xl text-sm" role="note" data-testid="contact-not-approved">{notApproved}</p>}
+                {/* The Summary's Next steps card says this just below, so it is not said twice. */}
+                {activeTab !== "overview" && <p className="w-fit max-w-full text-sm text-muted-foreground" data-testid="contact-next-action">
+                  <span className="font-medium text-foreground">Next action:</span>{" "}
+                  {headerNextAction.href
+                    ? <Link href={headerNextAction.href} className="text-blue-600 dark:text-blue-400 underline-offset-2 hover:underline" data-testid="contact-next-action-link">{headerNextAction.text}</Link>
+                    : headerNextAction.text}
+                </p>}
+              </div>
+          </div>
+      </RecordHeader>
+      {recordReview.dialog}
+      <ConfirmDialog open={!!unlinking} title={`Unlink ${unlinking?.name ?? "this company"}?`} description="The company and its history stay in the CRM. You can link it again later." confirmLabel="Unlink" testId="dialog-unlink-company"
+        busy={removeCompanyAssociation.isPending} problem={removeCompanyAssociation.isError ? "The company is still linked. Try again." : undefined} onClose={closeUnlink} onConfirm={() => unlinking && removeCompanyAssociation.mutate(unlinking.id)} />
+
+      <ContactProfileEditor contact={contact} open={isEditing} onOpenChange={setIsEditing}/>
+      <EmailComposer
+        open={emailComposerOpen}
+        onClose={() => setEmailComposerOpen(false)}
+        contactId={contact.id}
+        initialVertical={contact.vertical ?? undefined}
+        onCloseAutoFocus={restoreFocusOnClose(emailActionButtonRef)}
+      />
+      {workspace.issues.length > 0 && <div className="crm-state-panel" role="status" data-testid="contact-selection-notice">
+        <p>{workspace.issues[0].kind === "forbidden" ? "This contact does not have that section, so Overview is shown." : "That link did not match a section, so this one is shown."}</p>
+      </div>}
+      <ContactTabBar view={activeTab as ContactSection} permitted={permittedSections} phone={mobileHeader} onView={setActiveTab}
+        counts={{ deals: salesDeals?.length, [mobileHeader ? "details" : "support"]: mobileHeader ? undefined : data.headerTicketCount }} />
+      {/* Only the open view is mounted, so a closed one reads nothing. */}
+      <div data-testid="contact-tabs">
+        {activeTab === "overview" && <div data-testid="tab-content-overview">
+          <OverviewTab
+            followUps={followUps}
+            openTasks={pendingTasks}
+            openDeals={salesDeals}
+            onboarding={onboardingDeals}
+            onFollowUp={notApproved ? undefined : () => setNextStepsOpen(true)}
+            onDeals={() => setActiveTab("deals")}
+            about={mobileHeader ? undefined : about}
+            latest={<><LatestCard contactId={contactId} firstName={contact.firstName?.trim() || "them"} noteContent={noteContent} setNoteContent={setNoteContent} addNote={addNote} noteBox={!mobileHeader}
+              onLogCall={() => setLogCallOpen(true)} onAll={() => setActiveTab("activity")} /><OriginalRequestCard contactId={contact.id} /></>}
           >
             <ContactNbaCard contactId={contactId} />
-            <OriginalRequestCard contactId={contact.id} />
           </OverviewTab>
-        </TabsContent>
+        </div>}
 
-        <TabsContent value="deals" data-testid="tab-content-deals">
+        {activeTab === "activity" && <div className="rounded-lg border bg-card p-4" data-testid="tab-content-activity">
+          {activityLoading ? <div role="status" aria-label="Loading activity" className="space-y-2"><div className="h-12 animate-pulse rounded bg-muted" /><div className="h-12 animate-pulse rounded bg-muted" /></div>
+            : activityError ? <LoadProblem what="The activity" onRetry={() => void retryActivity()} />
+            : <ActivityTimelineFull events={activityEvents ?? []} />}
+        </div>}
+
+        {activeTab === "history" && <div data-testid="tab-content-history"><ChangeHistoryTab entityType="contact" entityId={contactId} /></div>}
+
+        {activeTab === "deals" && <div data-testid="tab-content-deals">
           {dealsLoaded ? <DealsTab
             deals={deals}
             contactId={contactId}
@@ -1936,21 +1760,21 @@ function ContactDetailRecord() {
             setLocation={setLocation}
             requestedDealId={requestedDealId}
           /> : <CrmDataState state="unavailable" message="Deals could not be loaded." />}
-        </TabsContent>
+        </div>}
 
-        <TabsContent value="live-processing" data-testid="tab-content-live-processing">
+        {activeTab === "live-processing" && <div data-testid="tab-content-live-processing">
           {dealsLoaded ? <LiveProcessingTabBody deals={deals} /> : <CrmDataState state="unavailable" message="Deals could not be loaded." />}
-        </TabsContent>
+        </div>}
 
-        <TabsContent value="tickets" data-testid="tab-content-tickets">
+        {activeTab === "tickets" && <div data-testid="tab-content-tickets">
           {ticketsLoaded ? <TicketsTab tickets={tickets} contactId={contact.id} /> : <CrmDataState state="unavailable" message="Tickets could not be loaded." />}
-        </TabsContent>
+        </div>}
 
-        <TabsContent value="tasks" data-testid="tab-content-tasks">
+        {activeTab === "tasks" && <div data-testid="tab-content-tasks">
           {tasksLoaded ? <TasksTab tasks={tasks} /> : <CrmDataState state="unavailable" message="Tasks could not be loaded." />}
-        </TabsContent>
+        </div>}
 
-        <TabsContent value="notes" data-testid="tab-content-notes">
+        {activeTab === "notes" && <div data-testid="tab-content-notes">
           {!notesLoaded ? <CrmDataState state="unavailable" message="Notes could not be loaded." onRetry={() => void refetch()} /> :
           <NotesTab
             sortedNotes={sortedNotes}
@@ -1985,9 +1809,9 @@ function ContactDetailRecord() {
               void queryClient.invalidateQueries({queryKey:["/api/contacts",contactId,"detail"]});
             }}
           />}
-        </TabsContent>
+        </div>}
 
-        <TabsContent value="documents" data-testid="tab-content-documents">
+        {activeTab === "documents" && <div data-testid="tab-content-documents">
           <div className="space-y-4">
             <ContactDocumentsTab contactId={contactId} userRole={user?.role ?? undefined} isPartnerContact={!!contact?.partnerOrgId} lifecycleState={(contact as any)?.lifecycleState ?? null} />
             <Card data-testid="section-document-access-history">
@@ -2001,14 +1825,14 @@ function ContactDetailRecord() {
               </CardContent>
             </Card>
           </div>
-        </TabsContent>
+        </div>}
 
-        <TabsContent value="chargebacks" data-testid="tab-content-chargebacks">
+        {activeTab === "chargebacks" && <div data-testid="tab-content-chargebacks">
           <ContactChargebacksTab contactId={contactId} />
-        </TabsContent>
+        </div>}
 
         {/* #1475 — Calls & Voicemails tab */}
-        <TabsContent value="call-logs" data-testid="tab-content-call-logs">
+        {activeTab === "call-logs" && <div data-testid="tab-content-call-logs">
           <div className="space-y-3">
             <div className="flex justify-end">
               <Button size="sm" onClick={() => setLogCallOpen(true)} data-testid="button-log-call-in-tab">
@@ -2017,79 +1841,15 @@ function ContactDetailRecord() {
             </div>
             <CallLogsTab contactId={contactId} />
           </div>
-        </TabsContent>
-        {(user?.role === "agent" || user?.role === "manager" || user?.role === "admin") && (
-          <TabsContent value="call-assist" data-testid="tab-content-call-assist">
+        </div>}
+        {(user?.role === "agent" || user?.role === "manager" || user?.role === "admin") && activeTab === "call-assist" && <div data-testid="tab-content-call-assist">
             <CallAssistPanel key={contact.id} contactId={contact.id} />
-          </TabsContent>
-        )}
+          </div>}
 
-        <TabsContent value="relationships" data-testid="tab-content-relationships">
+        {activeTab === "relationships" && <div data-testid="tab-content-relationships">
+          <div className="space-y-4">
+          <div className="grid items-start gap-4 md:grid-cols-2">{about}</div>
           <RelationshipsTab contactId={contactId} />
-        </TabsContent>
-
-        <TabsContent value="locations" data-testid="tab-content-locations">
-          <LocationsTab contact={contact} />
-        </TabsContent>
-
-        <TabsContent value="comments" data-testid="tab-content-comments">
-          <Card>
-            <CardContent className="pt-4">
-              <Comments entityType="contact" entityId={contactId} />
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="churn-risk" data-testid="tab-content-churn-risk">
-          <ChurnRiskPanel contactId={contactId} isManagerOrAdmin={isManagerOrAdmin} />
-        </TabsContent>
-
-        <TabsContent value="delivery-log" data-testid="tab-content-delivery-log">
-          <DeliveryLogTab contactId={contactId} />
-        </TabsContent>
-
-        <TabsContent value="comm-timeline" data-testid="tab-content-comm-timeline">
-          <CommunicationTimelineTab contactId={contactId} />
-        </TabsContent>
-
-        <TabsContent value="comm-health" data-testid="tab-content-comm-health">
-          <CommunicationHealthTab contactId={contactId} />
-        </TabsContent>
-
-        <TabsContent value="offer-intelligence" data-testid="tab-content-offer-intelligence">
-          <OfferIntelligenceTab contact={contact} isManagerOrAdmin={isManagerOrAdmin} />
-        </TabsContent>
-
-        {contact.isParentAccount && (
-          <TabsContent value="company-intelligence" data-testid="tab-content-company-intelligence">
-            <CompanyIntelligenceTab contact={contact} />
-          </TabsContent>
-        )}
-
-        {data.capabilities?.sdrSourced === true && (
-          <TabsContent value="sales-prep" data-testid="tab-content-sales-prep">
-            <SalesPrepTab contactId={contactId} />
-          </TabsContent>
-        )}
-        {data.capabilities?.hasOnboarding === true && (
-          <TabsContent value="onboarding-stages" data-testid="tab-content-onboarding-stages">
-            {!dealsLoaded ? <CrmDataState state="unavailable" message="Onboarding stages could not be loaded." /> :
-              deals.filter(d => d.pipeline === "onboarding" && !d.archivedAt).map(deal => (
-                <OnboardingStagesChecklist key={deal.id} dealId={deal.id} />
-              ))}
-          </TabsContent>
-        )}
-
-        {/* ── RFIs Tab ───────────────────────────────────────────────── */}
-        <TabsContent value="rfis" data-testid="tab-content-rfis">
-          <RfiTab contactId={contactId} />
-        </TabsContent>
-
-        <TabsContent value="nps" data-testid="tab-content-nps">
-          <NpsHistoryPanel contactId={contactId} />
-        </TabsContent>
-      </Tabs>
-
       <details
         className="rounded-lg border border-border bg-card"
         open={diagnosticsOpen}
@@ -2128,11 +1888,11 @@ function ContactDetailRecord() {
       )}
 
       {/* Rate Review Banner */}
-      {requestedSection === "overview" && rateReviewsError && <div className="rounded-md border border-destructive/40 p-3 text-sm" role="alert">
+      {rateReviewsError && <div className="rounded-md border border-destructive/40 p-3 text-sm" role="alert">
         Rate review status is unavailable.
         <Button size="sm" variant="outline" className="ml-2" onClick={() => void refetchRateReviews()}>Retry</Button>
       </div>}
-      {requestedSection === "overview" && rateReviewsLoading && <div className="h-12 animate-pulse rounded bg-muted" role="status" aria-label="Loading rate review status" />}
+      {rateReviewsLoading && <div className="h-12 animate-pulse rounded bg-muted" role="status" aria-label="Loading rate review status" />}
       {(rateReviews ?? []).filter(r => r.status !== "resolved").map((review) => {
         const statusLabels: Record<string, string> = {
           requested: "Submitted — Awaiting Review",
@@ -2297,20 +2057,65 @@ function ContactDetailRecord() {
       </div>
         </div>}
       </details>
-
-      <CrmDetailDrawer open={workspace.drawer === "activity"} onOpenChange={(open) => setDrawer(open ? "activity" : null)}
-        title="Activity" description={"Calls, messages, notes and changes, newest first."}>
-        {activityLoading ? <div role="status" className="space-y-2"><div className="h-12 animate-pulse rounded bg-muted" /><div className="h-12 animate-pulse rounded bg-muted" /></div>
-          : activityError ? <div role="alert" className="space-y-3 rounded-md border p-4 text-sm">
-            <p>Contact activity could not be read. No events are assumed absent.</p>
-            <Button variant="outline" onClick={() => void retryActivity()}>Retry activity</Button>
           </div>
-            : <ActivityTimelineFull events={activityEvents ?? []} />}
-      </CrmDetailDrawer>
-      <CrmDetailDrawer open={workspace.drawer === "history"} onOpenChange={(open) => setDrawer(open ? "history" : null)}
-        title="Change history" description={"What was changed, when, and by whom."}>
-        {workspace.drawer === "history" && <ChangeHistoryTab entityType="contact" entityId={contactId} />}
-      </CrmDetailDrawer>
+        </div>}
+
+        {activeTab === "locations" && <div data-testid="tab-content-locations">
+          <LocationsTab contact={contact} />
+        </div>}
+
+        {activeTab === "comments" && <div data-testid="tab-content-comments">
+          <Card>
+            <CardContent className="pt-4">
+              <Comments entityType="contact" entityId={contactId} />
+            </CardContent>
+          </Card>
+        </div>}
+
+        {activeTab === "churn-risk" && <div data-testid="tab-content-churn-risk">
+          <ChurnRiskPanel contactId={contactId} isManagerOrAdmin={isManagerOrAdmin} />
+        </div>}
+
+        {activeTab === "delivery-log" && <div data-testid="tab-content-delivery-log">
+          <DeliveryLogTab contactId={contactId} />
+        </div>}
+
+        {activeTab === "comm-timeline" && <div data-testid="tab-content-comm-timeline">
+          <CommunicationTimelineTab contactId={contactId} />
+        </div>}
+
+        {activeTab === "comm-health" && <div data-testid="tab-content-comm-health">
+          <CommunicationHealthTab contactId={contactId} />
+        </div>}
+
+        {activeTab === "offer-intelligence" && <div data-testid="tab-content-offer-intelligence">
+          <OfferIntelligenceTab contact={contact} isManagerOrAdmin={isManagerOrAdmin} />
+        </div>}
+
+        {contact.isParentAccount && activeTab === "company-intelligence" && <div data-testid="tab-content-company-intelligence">
+            <CompanyIntelligenceTab contact={contact} />
+          </div>}
+
+        {data.capabilities?.sdrSourced === true && activeTab === "sales-prep" && <div data-testid="tab-content-sales-prep">
+            <SalesPrepTab contactId={contactId} />
+          </div>}
+        {data.capabilities?.hasOnboarding === true && activeTab === "onboarding-stages" && <div data-testid="tab-content-onboarding-stages">
+            {!dealsLoaded ? <CrmDataState state="unavailable" message="Onboarding stages could not be loaded." /> :
+              deals.filter(d => d.pipeline === "onboarding" && !d.archivedAt).map(deal => (
+                <OnboardingStagesChecklist key={deal.id} dealId={deal.id} />
+              ))}
+          </div>}
+
+        {/* ── RFIs Tab ───────────────────────────────────────────────── */}
+        {activeTab === "rfis" && <div data-testid="tab-content-rfis">
+          <RfiTab contactId={contactId} />
+        </div>}
+
+        {activeTab === "nps" && <div data-testid="tab-content-nps">
+          <NpsHistoryPanel contactId={contactId} />
+        </div>}
+      </div>
+
 
       <CreateDialogs
           showDealDialog={showDealDialog}
@@ -2330,13 +2135,16 @@ function ContactDetailRecord() {
           retryTicketCreation={retryTicketCreation}
           onDealCloseAutoFocus={restoreFocusOnClose(moreActionsButtonRef)}
           onTicketCloseAutoFocus={restoreFocusOnClose(moreActionsButtonRef)}
-          onTaskCloseAutoFocus={restoreFocusOnClose(newTaskActionButtonRef)}
+          onTaskCloseAutoFocus={restoreFocusOnClose(moreActionsButtonRef)}
           showTaskDialog={showTaskDialog}
-          setShowTaskDialog={setShowTaskDialog}
+          setShowTaskDialog={open=>{setShowTaskDialog(open);if(!open){setTaskDraft(EMPTY_CONTACT_TASK);setTaskProblem(null);setTaskSaveError(null);}}}
           taskForm={taskForm}
           taskSaving={taskSaving}
           taskSaveError={taskSaveError}
-          setTaskForm={setTaskForm}
+          setTaskForm={change=>{const next=change(taskForm);setTaskDraft(draft=>({...next,assignedTo:next.assignedTo===taskForm.assignedTo?draft.assignedTo:next.assignedTo}));}}
+          taskAbout={[contact.firstName,contact.lastName].filter(Boolean).join(" ")||contact.companyName||undefined}
+          taskOwnerName={taskForm.assignedTo?(taskForm.assignedTo===contact.assignedTo&&owner?.name)||taskOwnerNames(taskForm.assignedTo):undefined}
+          taskProblem={taskProblem}
           createTask={createTask}
           showCompanyDialog={showCompanyDialog}
           setShowCompanyDialog={setShowCompanyDialog}
@@ -2365,11 +2173,15 @@ function ContactDetailRecord() {
         open={logCallOpen}
         onClose={() => setLogCallOpen(false)}
         contactId={contactId}
+        contactName={[contact.firstName, contact.lastName].filter(Boolean).join(" ")}
+        detail={[contact.companyName, activeHeaderDeal?.stage].filter(Boolean).join(", ")}
         canAddTask={!notApproved}
         dealId={deals.find(d => !d.archivedAt)?.id ?? null}
-        owner={contact.assignedTo}
         onCloseAutoFocus={restoreFocusOnClose(primaryActionButtonRef)}
       />
+
+      <LogContactSheet open={logContactOpen} onClose={() => setLogContactOpen(false)} contactId={contactId}
+        contactName={[contact.firstName, contact.lastName].filter(Boolean).join(" ")} onCloseAutoFocus={restoreFocusOnClose(moreActionsButtonRef)} />
 
       {/* #1475 — Next Steps scheduler, opened from the compact record actions */}
       <NextStepsWidget

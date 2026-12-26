@@ -392,7 +392,9 @@ try {
       await until(async () => (await count('[data-testid="calendar-detail-drawer"]')) === 0, `drawer closed at ${width} ${theme}`);
       await b.navigate("/dashboard/workflows");
       await until(async () => (await count('[data-testid="tab-runs"]')) === 1, "runs tab");
-  await b.click('[data-testid="tab-runs"]');
+      // On a phone the tabs are one picker.
+      if (width < 768) await b.evaluate(`(()=>{const e=[...document.querySelectorAll('select')].find(x=>[...x.options].some(o=>o.value==='runs'));e.value='runs';e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+      else await b.click('[data-testid="tab-runs"]');
       await until(async () => (await count('[data-testid^="row-run-"]')) === 25, `runs at ${width} ${theme}`);
       const runOverflow = await overflow();
       const scroller = await b.evaluate(`(()=>{const e=document.querySelector('[aria-label="Workflow run history"]');return !!e&&e.getAttribute('role')==='region'})()`) as boolean;

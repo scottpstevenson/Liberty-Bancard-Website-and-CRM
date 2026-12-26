@@ -62,7 +62,7 @@ export function IdentityHealthView({ data, error, isLoading, onRetry }: Identity
           </div>
         ) : identities.length === 0 ? (
           <div className="text-center py-8 text-muted-foreground" data-testid="identity-health-empty">
-            No sending inboxes yet. Add one under Deliverability.
+            No sending inboxes yet. Add one on the Sending page.
           </div>
         ) : (
           <div className="space-y-3">

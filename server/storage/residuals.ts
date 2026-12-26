@@ -102,6 +102,11 @@ import {
 import { getTableColumns, eq, desc, and, lt, isNull, ne, sql, asc, gte, lte, inArray, or, ilike, count } from "drizzle-orm";
   import { type PaginationParams, type PaginatedResult, normalizePagination } from "./_shared";
 
+import { countedResidual, lockStatementMonth, undecidedStatements } from "../services/statement-overlap";
+
+/** Payouts carry no currency of their own: it is US dollars only when every confirmed statement of that month is. */
+const payoutCurrency = (month: unknown) => sql<string | null>`(SELECT CASE WHEN bool_and(coalesce(ri.currency, '') = 'USD') THEN 'USD' END FROM residual_imports ri WHERE ri.month = ${month} AND ri.status = 'confirmed')`;
+
   export class ResidualsStorage {
     async getResidualReports() {
     return await db.select().from(residualReports).orderBy(desc(residualReports.createdAt));
@@ -140,9 +145,9 @@ import { getTableColumns, eq, desc, and, lt, isNull, ne, sql, asc, gte, lte, inA
 
   async getMerchantResiduals(reportId?: number) {
     if (reportId) {
-      return await db.select().from(merchantResiduals).where(eq(merchantResiduals.reportId, reportId)).orderBy(desc(merchantResiduals.createdAt));
+      return await db.select().from(merchantResiduals).where(and(eq(merchantResiduals.reportId, reportId), countedResidual)).orderBy(desc(merchantResiduals.createdAt));
     }
-    return await db.select().from(merchantResiduals).orderBy(desc(merchantResiduals.createdAt));
+    return await db.select().from(merchantResiduals).where(countedResidual).orderBy(desc(merchantResiduals.createdAt));
   }
 
 
@@ -153,12 +158,12 @@ import { getTableColumns, eq, desc, and, lt, isNull, ne, sql, asc, gte, lte, inA
 
 
   async getMerchantResidualsByDeal(dealId: number) {
-    return await db.select().from(merchantResiduals).where(eq(merchantResiduals.dealId, dealId)).orderBy(desc(merchantResiduals.createdAt));
+    return await db.select().from(merchantResiduals).where(and(eq(merchantResiduals.dealId, dealId), countedResidual)).orderBy(desc(merchantResiduals.createdAt));
   }
 
 
   async getMerchantResidualsByMonth(month: string) {
-    return await db.select().from(merchantResiduals).where(eq(merchantResiduals.month, month)).orderBy(desc(merchantResiduals.createdAt));
+    return await db.select().from(merchantResiduals).where(and(eq(merchantResiduals.month, month), countedResidual)).orderBy(desc(merchantResiduals.createdAt));
   }
 
 
@@ -298,14 +303,14 @@ import { getTableColumns, eq, desc, and, lt, isNull, ne, sql, asc, gte, lte, inA
     if (filters?.status) conditions.push(eq(agentPayouts.status, filters.status));
     if (filters?.periodMonth) conditions.push(eq(agentPayouts.periodMonth, filters.periodMonth));
     const query = conditions.length
-      ? db.select({...getTableColumns(agentPayouts),agentName:sql<string|null>`(SELECT nullif(trim(concat_ws(' ',first_name,last_name)),'') FROM users WHERE users.id=${agentPayouts.agentUserId})`}).from(agentPayouts).where(and(...conditions as any))
-      : db.select({...getTableColumns(agentPayouts),agentName:sql<string|null>`(SELECT nullif(trim(concat_ws(' ',first_name,last_name)),'') FROM users WHERE users.id=${agentPayouts.agentUserId})`}).from(agentPayouts);
+      ? db.select({...getTableColumns(agentPayouts),agentName:sql<string|null>`(SELECT nullif(trim(concat_ws(' ',first_name,last_name)),'') FROM users WHERE users.id=${agentPayouts.agentUserId})`,currency:payoutCurrency(agentPayouts.periodMonth)}).from(agentPayouts).where(and(...conditions as any))
+      : db.select({...getTableColumns(agentPayouts),agentName:sql<string|null>`(SELECT nullif(trim(concat_ws(' ',first_name,last_name)),'') FROM users WHERE users.id=${agentPayouts.agentUserId})`,currency:payoutCurrency(agentPayouts.periodMonth)}).from(agentPayouts);
     return await query.orderBy(desc(agentPayouts.periodMonth));
   }
 
   async getAgentPayoutsForUser(agentUserId: string) {
     const { agentPayouts } = await import("@shared/schema");
-    return await db.select({...getTableColumns(agentPayouts),agentName:sql<string|null>`(SELECT nullif(trim(concat_ws(' ',first_name,last_name)),'') FROM users WHERE users.id=${agentPayouts.agentUserId})`}).from(agentPayouts)
+    return await db.select({...getTableColumns(agentPayouts),agentName:sql<string|null>`(SELECT nullif(trim(concat_ws(' ',first_name,last_name)),'') FROM users WHERE users.id=${agentPayouts.agentUserId})`,currency:payoutCurrency(agentPayouts.periodMonth)}).from(agentPayouts)
       .where(eq(agentPayouts.agentUserId, agentUserId))
       .orderBy(desc(agentPayouts.periodMonth));
   }
@@ -368,28 +373,28 @@ import { getTableColumns, eq, desc, and, lt, isNull, ne, sql, asc, gte, lte, inA
       // Acquire an exclusive advisory lock for this month's generation.
       // pg_advisory_xact_lock blocks until no other session holds the same key
       // and is released automatically at transaction end.
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('payouts_generate_' || ${month}))`);
+      await tx.execute(lockStatementMonth(month));
 
-      // Resolve the canonical confirmed import for this month: the most recently confirmed one.
-      // Generation aggregates ONLY residuals stamped with this import_id (rows from earlier imports
-      // for the same month are excluded). This prevents double-counting when a month is re-imported.
+      if ((await undecidedStatements(tx, month)).length) throw Object.assign(new Error("Statement overlap undecided"), { overlapUndecided: true });
+
+      // A month can have several confirmed statements, for example one per processor. Every one counts in
+      // full. A corrected statement replaced the earlier one when it was confirmed, so that one is no longer "confirmed".
       const { residualImports: riTable } = await import("@shared/schema");
-      const [canonicalImport] = await tx.select({ id: riTable.id })
+      const confirmedImports = await tx.select({ id: riTable.id })
         .from(riTable)
         .where(and(eq(riTable.month, month), eq(riTable.status, "confirmed")))
-        .orderBy(desc(riTable.id))
-        .limit(1);
+        .orderBy(desc(riTable.id));
 
       // Read the finalized residual snapshot inside the transaction.
-      // • When a confirmed import exists: use only its rows (import_id = canonicalImport.id).
+      // • When confirmed imports exist: use only their rows.
       // • When no confirmed import exists: use only legacy rows (import_id IS NULL).
       //   This explicitly excludes rows tied to a pending import — those are not yet finalized.
-      const residualFilter = canonicalImport
-        ? and(eq(merchantResiduals.month, month), eq(merchantResiduals.importId, canonicalImport.id))
+      const residualFilter = confirmedImports.length
+        ? and(eq(merchantResiduals.month, month), inArray(merchantResiduals.importId, confirmedImports.map((row) => row.id)))
         : and(eq(merchantResiduals.month, month), sql`${merchantResiduals.importId} IS NULL`);
 
       const residualRows = await tx.select().from(merchantResiduals)
-        .where(residualFilter);
+        .where(residualFilter).orderBy(desc(merchantResiduals.importId), desc(merchantResiduals.id));
 
       // Batch-resolve partnerOrgId for every unique dealId in one query.
       const allDealIds = [...new Set(residualRows.map(r => r.dealId).filter((id): id is number => id != null))];
@@ -526,7 +531,21 @@ import { getTableColumns, eq, desc, and, lt, isNull, ne, sql, asc, gte, lte, inA
               : eq(agentPayouts.partnerOrgId, partnerOrgId),
           ];
           const [existingRow] = await tx.select().from(agentPayouts).where(and(...conditions as any));
-          if (existingRow) results.push(existingRow);
+          // A decided payout is never changed here. Say so when the statements now add up to something else.
+          if (existingRow) results.push(existingRow.agentShare === agentShare ? existingRow : { ...existingRow, statementShare: agentShare });
+        }
+      }
+
+      // A replaced statement can leave a payout nothing stands behind any more. One still waiting becomes zero;
+      // a decided one is not changed, only reported with what the statements now give.
+      const { rows: [replaced] } = await tx.execute(sql`SELECT 1 FROM residual_imports WHERE month = ${month} AND status = 'replaced' LIMIT 1`);
+      if (replaced) {
+        const current = new Set(results.map((row) => row.id));
+        for (const row of await tx.select().from(agentPayouts).where(eq(agentPayouts.periodMonth, month))) {
+          if (current.has(row.id)) continue;
+          if (row.status !== "pending") results.push({ ...row, statementShare: "0.00" });
+          else await tx.update(agentPayouts).set({ grossResidual: "0.00", agentShare: "0.00", partnerShare: "0.00", updatedAt: new Date() })
+            .where(and(eq(agentPayouts.id, row.id), eq(agentPayouts.status, "pending")));
         }
       }
 

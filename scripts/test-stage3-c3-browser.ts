@@ -64,23 +64,20 @@ try{
   // ── 2. Six views are URL-addressable: click, reload, Back ──
   await b.navigate("/dashboard/lead-ops?tab=canonical&canonicalView=pipeline");
   await b.waitFor(/Enrichment|Progress/);
-  const viewButton=(n:number)=>`nav[aria-label="Enrichment views"] button:nth-child(${n})`;
-  await b.click(viewButton(3));
+  const pickView=(view:string)=>b!.evaluate(`(() => { const s=document.querySelector('[data-testid="select-enrichment-view"]');
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(s,${JSON.stringify(view)}); s.dispatchEvent(new Event("change",{bubbles:true})); })()`);
+  await pickView("records");
   for(let i=0;i<40&&!(await url()).includes("canonicalView=records");i++) await settle();
-  check((await url()).includes("canonicalView=records"),"clicking Records writes canonicalView=records");
-  await until(async()=>Boolean(await b!.evaluate(`(() => {
-    const tab = document.querySelector('${viewButton(6)}');
-    return tab && getComputedStyle(tab).pointerEvents !== "none";
-  })()`)), "Settings and health accepts pointer events after the Records transition");
-  await b.click(viewButton(6));
+  check((await url()).includes("canonicalView=records"),"choosing Records writes canonicalView=records");
+  await pickView("health");
   for(let i=0;i<40&&!(await url()).includes("canonicalView=health");i++) await settle();
-  check((await url()).includes("canonicalView=health"),"clicking Settings and health writes canonicalView=health");
+  check((await url()).includes("canonicalView=health"),"choosing Settings and health writes canonicalView=health");
   await b.evaluate("history.back()");
   for(let i=0;i<40&&!(await url()).includes("canonicalView=records");i++) await settle();
   check((await url()).includes("canonicalView=records"),"Back restores the previous canonical view");
   await b.navigate("/dashboard/lead-ops?tab=canonical&canonicalView=exceptions");
   await b.waitFor(/Needs attention/);
-  check((await b.evaluate(`document.querySelector('nav[aria-label="Enrichment views"] [aria-current="page"]')?.textContent||""`) as string).includes("Needs attention"),"reload selects the same child view");
+  check((await b.evaluate(`document.querySelector('[data-testid="select-enrichment-view"]')?.selectedOptions[0]?.textContent||""`) as string).includes("Needs attention"),"reload selects the same child view");
   await b.navigate("/dashboard/lead-ops?tab=canonical&canonicalView=pipeline&view=records");
   await b.waitFor(/Enrichment|Progress/);
   check(await count('[data-testid="canonical-view-issue"]')===1,"conflicting canonicalView and view report an issue instead of guessing");
@@ -153,20 +150,27 @@ try{
       out.push({text:t.textContent.trim().slice(0,30),foreground:fg,background:b,ratio:Math.round(ratio*100)/100,need:large?3:4.5,pass:ratio>=(large?3:4.5)});}
     return out;})()`;
   const contrast:Record<string,any[]>={};
-  for(const mode of ["light","dark"]) {
-    await b.navigate("/dashboard/lead-ops?tab=prospects");
-    await b.waitFor(/Total matching/);
+  // The maintenance tools live on Data health, so both pages are measured.
+  for(const mode of ["light","dark"]) for(const [page,path,ready] of [["prospects","/dashboard/lead-ops?tab=prospects",/Total matching/],["maintenance","/dashboard/data-health",/Lead maintenance/]] as const) {
+    await b.navigate(path);
+    await b.waitFor(ready);
     await b.evaluate(mode==="dark"?"document.documentElement.classList.add('dark')":"document.documentElement.classList.remove('dark')");
     await settle(400);
-    // Open the native disclosure in the active theme so the browser paints its children
-    // before measuring their color against the actual card background.
-    await b.click('[data-testid="lead-ops-maintenance-summary"]');
-    await until(async()=>!!await b!.evaluate(`document.querySelector('[data-testid="lead-ops-maintenance"]')?.open`),"maintenance controls visible");
-    const rows=await b.evaluate(contrastScript) as any[];
-    contrast[mode]=rows;
+    if(page==="maintenance") {
+      // Open the section in the active theme so the browser paints its children
+      // before measuring their color against the actual card background.
+      await b.click('[data-testid="lead-ops-maintenance"] > summary');
+      await until(async()=>!!await b!.evaluate(`document.querySelector('[data-testid="lead-ops-maintenance"]')?.open`),"maintenance controls visible");
+    }
+    // Colors can still be moving to the new theme when no frame was drawn, so finish that before measuring.
+    await b.evaluate(`document.getAnimations().forEach(a=>{try{a.finish()}catch{}})`);
+    let rows=await b.evaluate(contrastScript) as any[];
+    // A row drawn during the change starts its own color change. A real problem is still there a moment later.
+    for(let again=0;again<3&&rows.some(r=>!r.pass);again++){await settle(400);rows=await b.evaluate(contrastScript) as any[];}
+    contrast[mode+"-"+page]=rows;
     const failing=rows.filter(r=>!r.pass);
-    check(rows.length>5,`contrast was measured on ${rows.length} distinct text styles in ${mode} mode`);
-    check(failing.length===0,`all measured text styles meet WCAG AA in ${mode} mode${failing.length?": "+JSON.stringify(failing.slice(0,5)):""}`);
+    check(rows.length>5,`contrast was measured on ${rows.length} distinct text styles on ${page} in ${mode} mode`);
+    check(failing.length===0,`all measured text styles on ${page} meet WCAG AA in ${mode} mode${failing.length?": "+JSON.stringify(failing.slice(0,5)):""}`);
   }
   await b.evaluate("document.documentElement.classList.remove('dark')");
 
@@ -176,23 +180,35 @@ try{
   check(await b.evaluate("document.activeElement&&document.activeElement!==document.body&&document.activeElement.matches('a,button,input,select,[tabindex],[role=button],[role=combobox]')"),"Tab moves focus to an interactive control");
   check(b.exceptions.length===0,"no uncaught browser exceptions");
   check(h.externalCalls()===0,"no external provider egress");
-  // ── 7b. Businesses: inventory is rendered first; privileged matching is collapsed and mounts only on open ──
+  // ── 7a. On a phone a prospect is converted only after the same question as on a desktop ──
+  await b.call("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
+  await b.navigate("/dashboard/lead-ops?tab=prospects");
+  await until(async()=>await count('[data-testid^="row-prospect-"] summary')>0,"phone prospect rows");
+  await b.click('[data-testid^="row-prospect-"] summary');
+  await b.evaluate(`document.querySelector('[data-testid^="button-convert-"]').scrollIntoView({block:"center"})`);
+  await b.click('[data-testid^="button-convert-"]');
+  await until(async()=>await count('[data-testid="dialog-convert-prospect"]')===1,"convert question on a phone");
+  await settle(400);
+  check(!b.requests.some((r:any)=>r.method==="POST"&&/\/convert$/.test(String(r.url))),"nothing is converted before the question is answered");
+  await b.call("Emulation.setDeviceMetricsOverride",{width:1280,height:900,deviceScaleFactor:1,mobile:false});
+
+  // ── 7b. Businesses: only the inventory; privileged matching sits collapsed on Data health and mounts only on open ──
+  const matching='[data-testid="business-admin-context"]';
   for(const [width,height] of [[1280,900],[768,1024],[390,844]] as const) {
     await b.call("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:width<768});
     await b.navigate("/dashboard/lead-ops?tab=businesses");
     await until(async()=>await count('input[placeholder^="Search company"]')>0,`inventory search at ${width}px`);
-    await until(async()=>await count('[data-testid="business-admin-context"]')>0,`admin context at ${width}px`);
-    const geometry=await b.evaluate(`(()=>{const s=document.querySelector('input[placeholder^="Search company"]').getBoundingClientRect();
-      const d=document.querySelector('[data-testid="business-admin-context"]');return {searchTop:s.top+scrollY,contextTop:d.getBoundingClientRect().top+scrollY,
-      open:d.open,mounted:d.querySelectorAll(':scope > div').length};})()`) as any;
-    check(geometry.searchTop<geometry.contextTop,`inventory search renders above privileged matching at ${width}px`);
-    check(geometry.open===false&&geometry.mounted===0,`privileged matching is collapsed and unmounted at ${width}px`);
+    check(await count(matching)===0,`the Businesses list carries no privileged matching at ${width}px`);
+    await b.navigate("/dashboard/data-health");
+    await until(async()=>await count(matching)>0,`matching tool on Data health at ${width}px`);
+    const closed=await b.evaluate(`(()=>{const d=document.querySelector('${matching}');return {open:d.open,mounted:d.querySelectorAll(':scope > div').length};})()`) as any;
+    check(closed.open===false&&closed.mounted===0,`privileged matching is collapsed and unmounted at ${width}px`);
   }
   await b.call("Emulation.setDeviceMetricsOverride",{width:1280,height:900,deviceScaleFactor:1,mobile:false});
-  await b.navigate("/dashboard/lead-ops?tab=businesses");
-  await until(async()=>await count('[data-testid="business-admin-context-summary"]')>0,"disclosure summary");
-  await b.click('[data-testid="business-admin-context-summary"]');
-  await until(async()=>await b!.evaluate(`document.querySelector('[data-testid="business-admin-context"]').querySelectorAll(':scope > div').length`) as number>0,"privileged readers mount after the first open");
+  await b.navigate("/dashboard/data-health");
+  await until(async()=>await count(`${matching} > summary`)>0,"disclosure summary");
+  await b.click(`${matching} > summary`);
+  await until(async()=>await b!.evaluate(`document.querySelector('${matching}').querySelectorAll(':scope > div').length`) as number>0,"privileged readers mount after the first open");
   check(true,"opening the disclosure mounts the privileged readers");
 
   // ── 7c. Typed tab changes: context survives, stale state does not, history is pushed, Back/Forward restore ──
@@ -217,10 +233,10 @@ try{
   check(await count('[data-testid="tab-promotion-review"][data-state="active"]')===1,"Forward shows the Promotion Review child as active");
 
   await b.navigate("/dashboard/outbound-center?tab=campaigns&contactId=7&dealId=0x&from=https://evil.test&junk=1#panel");
-  await until(async()=>await count('[data-testid="tab-outbound-sequences"]')>0,"outbound tabs");
+  await until(async()=>await count('[data-testid="tab-outbound-governance"]')>0,"outbound tabs");
   const beforeOutbound=await historyPath();
-  await b.click('[data-testid="tab-outbound-sequences"]');
-  await until(async()=>(await historyPath()).includes("tab=sequences"),"outbound tab selected in the address");
+  await b.click('[data-testid="tab-outbound-governance"]');
+  await until(async()=>(await historyPath()).includes("tab=governance"),"outbound tab selected in the address");
   const afterOutbound=new URL(base()+await historyPath());
   check(afterOutbound.searchParams.get("contactId")==="7","typed contact context survives an outbound tab change");
   check(!afterOutbound.searchParams.has("dealId")&&!afterOutbound.searchParams.has("from")&&!afterOutbound.searchParams.has("junk"),"invalid, external and arbitrary parameters are dropped");

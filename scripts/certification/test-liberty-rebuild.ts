@@ -828,7 +828,7 @@ try{
           await b.navigate("/dashboard/contacts-leads?tab=companies");
           await b.waitFor(/No matching companies|[0-9]+ (?:matching )?companies/);
           await b.click('[data-testid="link-sidebar-service"]');
-          await b.waitFor(/RFIs/);
+          await b.waitFor(/Information requests/);
           await b.screenshot("service");
           await b.click('[aria-label="Resources tools"]');
           await b.waitFor(/Playbooks/);
@@ -859,7 +859,7 @@ try{
         await new Promise(resolve=>setTimeout(resolve,1100));
         if(await b.evaluate(`!!document.querySelector('[data-testid="button-tour-skip-text"]')`)) await b.click('[data-testid="button-tour-skip-text"]');
         assert.ok(!await b.evaluate('!!document.querySelector(\'[data-testid="button-open-desktop-layout"]\')'));
-        await b.waitFor(/RFIs/);
+        await b.waitFor(/Information requests/);
         await b.screenshot("narrow");
         // On a phone the filters button appears once search is in use.
         await b.click('[data-testid="input-universal-search"]');

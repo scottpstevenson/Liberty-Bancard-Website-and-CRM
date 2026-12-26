@@ -2,15 +2,18 @@ import { useAuth } from "@/hooks/use-auth";
 import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
 import {useUrlParam} from "@/hooks/use-url-param";
 import {useReviewTarget} from "@/hooks/use-review-target";
+import { StatementOverlapDialog, type OverlapChoice, type OverlapQuestion } from "@/components/crm/StatementOverlapDialog";
+import { DetailList, DisclosureRow } from "@/components/crm/DisclosureRow";
 import {FinanceReviewPanel} from "@/components/crm/FinanceReviewPanel";
-import { useState, useMemo, useRef } from "react";
+import { useState, useMemo, useRef, useEffect } from "react";
 import { businessDayKey, formatBusinessDateTime } from "@shared/business-time";
 import { formatAge, formatBusinessDate, plural } from "@shared/crm-format";
-import { CURRENCY_NOTE, centsAmount, monthLabel, recordedAmount, recordedFigure } from "@/lib/recorded-amount";
+import { CURRENCY_NOTE, amountWithNote, centsAmount, isUsd, monthLabel, recordedAmount } from "@/lib/recorded-amount";
 import { plainError } from "@/lib/report-error";
+import { Checkbox } from "@/components/ui/checkbox";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useSearch, useLocation } from "wouter";
-import { financeWorkspaceUrl, financeContextKeys, selectValue, safeParams, safeContextKeys, destinationUrl, revenueViews,revenueFilterState,revenueFilterUrl,revenueFilterKeys,preserveRevenueFilters } from "@/lib/crm-destination-state";
+import { financeWorkspaceUrl, financeContextKeys, selectValue, safeParams, safeContextKeys, revenueTab, revenueViews,revenueFilterState,revenueFilterUrl,revenueFilterKeys,preserveRevenueFilters } from "@/lib/crm-destination-state";
 import { getCsrfToken } from "@/lib/queryClient";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -28,6 +31,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
 import { CrmDataState } from "@/components/crm/CrmPresentation";
 import { queryClient, apiRequest } from "@/lib/queryClient";
+import { ApiRequestError } from "@/lib/api-error";
 import { Button } from "@/components/ui/button";
 import { exportToCSV } from "@/lib/export-csv";
 import {residualExportCell} from "@/lib/residual-observation-export";
@@ -95,6 +99,7 @@ interface MerchantResidual {
   agentId?: number|null;
   agent: string;
   agentCommission: number|null;
+  currency?: string|null;
   flags: string[];
 }
 
@@ -113,6 +118,9 @@ interface ResidualImport {
   totalVariance: string | null;
   varianceThresholdPct: number;
   varianceThresholdAmt: number;
+  currency?: string | null;
+  /** Set when an earlier statement of the month has the same accounts and nobody has said what this one does to it. */
+  overlapQuestion?: OverlapQuestion | null;
   confirmedAt: string | null;
   confirmedBy: string | null;
   createdAt: string;
@@ -135,7 +143,13 @@ interface ResidualImportRow {
   matchedDealId: number | null;
   agentId: number | null;
   agentName: string | null;
+  transactions?: number | null;
+  processingCost?: string | null;
 }
+
+/** The two comparisons a statement line can fail, named as they are on the statement itself. */
+const FLAG_LABEL: Record<string, string> = { under: "Below expected", over: "Above expected" };
+const flagLabel = (flag: string) => FLAG_LABEL[flag] ?? flag.replaceAll("_", " ").replace(/^./, first => first.toUpperCase());
 
 function ChangeIndicator({ value }: { value: number|null }) {
   if(value==null || !Number.isFinite(value))return null;
@@ -152,8 +166,8 @@ function ChangeIndicator({ value }: { value: number|null }) {
 function VarianceBadge({ status, variance }: { status: string; variance: string | null }) {
   if (variance === null) return <span className="block text-xs text-muted-foreground">Nothing to compare</span>;
   if (status === "in_range") return <Badge variant="secondary" className="text-xs bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400">As expected</Badge>;
-  if (status === "under") return <Badge variant="destructive" className="text-xs">Below expected</Badge>;
-  if (status === "over") return <Badge className="text-xs bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-400 border-0">Above expected</Badge>;
+  if (status === "under") return <Badge variant="destructive" className="text-xs">{FLAG_LABEL.under}</Badge>;
+  if (status === "over") return <Badge className="text-xs bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-400 border-0">{FLAG_LABEL.over}</Badge>;
   return <Badge variant="secondary" className="text-xs">{status}</Badge>;
 }
 
@@ -163,6 +177,7 @@ function ImportStatusBadge({ status }: { status: string }) {
   if (status === "confirmed") return <Badge className="text-xs bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400 border-0"><CheckCircle className="w-3 h-3 mr-1" />Confirmed</Badge>;
   if (status === "pending") return <Badge variant="secondary" className="text-xs"><Clock className="w-3 h-3 mr-1" />To check</Badge>;
   if (status === "rejected") return <Badge variant="destructive" className="text-xs"><XCircle className="w-3 h-3 mr-1" />Rejected</Badge>;
+  if (status === "replaced") return <Badge variant="secondary" className="text-xs">Replaced</Badge>;
   return <Badge variant="secondary" className="text-xs">{status}</Badge>;
 }
 
@@ -197,20 +212,17 @@ function TableSkeleton({ rows = 5, cols = 9 }: { rows?: number; cols?: number })
   );
 }
 
-function ByPartnerTab({data,isLoading,isError,onRetry,provenance}:{
-  data?:ResidualPartnerObservations;isLoading:boolean;isError:boolean;onRetry:()=>void;provenance:string;
+function PartnerRevenue({data,isLoading,isError,onRetry,provenance,currency}:{
+  data?:ResidualPartnerObservations;isLoading:boolean;isError:boolean;onRetry:()=>void;provenance:string;currency?:string|null;
 }) {
   const rows=data?.rows??[];
 
   return (
-    <TabsContent value="by-partner" className="space-y-4" data-testid="tab-content-by-partner">
+    <section id="revenue-by-partner" tabIndex={-1} className="space-y-4" aria-label="Revenue by partner" data-testid="section-by-partner">
       {isError && <CrmDataState state="unavailable" message="Partner residuals could not be loaded. Try again before using these figures." onRetry={onRetry}/>}
       <Card>
         <CardHeader>
-          <CardTitle className="text-base flex items-center gap-2">
-            <Users className="w-4 h-4 text-primary" />
-            Residuals by partner
-          </CardTitle>
+          <CardTitle className="text-base">Revenue by partner</CardTitle>
           <p className="text-xs text-muted-foreground">
             {provenance}
           </p>
@@ -251,9 +263,9 @@ function ByPartnerTab({data,isLoading,isError,onRetry,provenance}:{
                         </div>
                       </TableCell>
                       <TableCell className="text-right">{row.registeredMidCount}<span className="block text-xs text-muted-foreground">{plural(row.observationCount,"line")}</span></TableCell>
-                      <TableCell className="text-right">{recordedAmount(row.totalGrossResidual)}</TableCell>
-                      <TableCell className="text-right font-semibold text-foreground">{recordedAmount(row.totalNetResidual)}</TableCell>
-                       <TableCell className="text-right font-semibold text-emerald-600 dark:text-emerald-400">{recordedAmount(row.totalPartnerCommission)}</TableCell>
+                      <TableCell className="text-right">{recordedAmount(row.totalGrossResidual,undefined,currency)}</TableCell>
+                      <TableCell className="text-right font-semibold text-foreground">{recordedAmount(row.totalNetResidual,undefined,currency)}</TableCell>
+                       <TableCell className="text-right font-semibold text-emerald-600 dark:text-emerald-400">{recordedAmount(row.totalPartnerCommission,undefined,currency)}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -262,7 +274,7 @@ function ByPartnerTab({data,isLoading,isError,onRetry,provenance}:{
           )}
         </CardContent>
       </Card>
-    </TabsContent>
+    </section>
   );
 }
 
@@ -278,12 +290,13 @@ interface AgentPayout {
   paidAt: string | null;
   notes: string | null;
   createdAt: string;
+  currency?: string | null;
 }
 
 // ---------------------------------------------------------------------------
 // Import History Row — lazy fetches detail when expanded
 // ---------------------------------------------------------------------------
-function ImportHistoryRow({ imp, onReimport }: { imp: ResidualImport; onReimport: (month: string) => void }) {
+function ImportHistoryRow({ imp, onReimport, onCurrency, onOverlap }: { imp: ResidualImport; onReimport: (month: string) => void; onCurrency: (imp: ResidualImport) => void; onOverlap: (imp: ResidualImport) => void }) {
   const [expanded, setExpanded] = useState(false);
 
   // #1285/#1445 — Reconciliation: compare CSV row count vs actual DB row count
@@ -317,100 +330,115 @@ function ImportHistoryRow({ imp, onReimport }: { imp: ResidualImport; onReimport
   const matchedDetailRows = detail?.rows?.filter(r => r.isMatched) ?? [];
   const unmatchedDetailRows = detail?.rows?.filter(r => !r.isMatched) ?? [];
 
-  const uploadedDate = formatBusinessDate(imp.createdAt, "—");
+  const wrongLineCount = !!recon && !recon.reconciled;
 
   return (
-    <>
-      <TableRow
-        className="cursor-pointer hover:bg-muted/30"
-        onClick={() => setExpanded(v => !v)}
-        data-testid={`row-history-${imp.id}`}
-      >
-        <TableCell className="w-8 pr-0">
-          <button type="button" className="inline-flex h-9 w-9 items-center justify-center rounded-md" aria-expanded={expanded} aria-label={`Lines in ${imp.fileName}`}
-            onClick={e => { e.stopPropagation(); setExpanded(v => !v); }}><ChevronRight className={`w-4 h-4 text-muted-foreground transition-transform duration-150 ${expanded ? "rotate-90" : ""}`} aria-hidden="true" /></button>
-        </TableCell>
-        <TableCell className="text-sm text-muted-foreground whitespace-nowrap" title={formatBusinessDateTime(imp.createdAt)}>
-          <div className="font-medium text-foreground">{uploadedDate}</div>
-                  </TableCell>
-        <TableCell className="font-medium">{monthLabel(imp.month)}</TableCell>
-        <TableCell className="text-sm text-muted-foreground max-w-[180px] truncate" title={imp.fileName}>{imp.fileName}</TableCell>
-        <TableCell className="text-right">{imp.totalRows}</TableCell>
-        <TableCell className="text-right">{recordedAmount(imp.totalGrossResidual)}</TableCell>
-        <TableCell className="text-right font-medium">{recordedAmount(imp.totalNetResidual)}</TableCell>
-        <TableCell>
-          <div className="flex flex-col gap-1">
-            <ImportStatusBadge status={imp.status} />
-            {reconError && <CrmDataState state="unavailable" message="The line check could not be loaded." onRetry={()=>void retryRecon()}/>}
-            {imp.status==="confirmed" && reconLoading && <p role="status">Checking lines…</p>}
-            {!reconError && recon && (
-              <Badge
-                variant="outline"
-                className={`text-xs whitespace-nowrap ${recon.reconciled ? "border-green-400 text-green-700 dark:text-green-400" : "border-amber-400 text-amber-700 dark:text-amber-400"}`}
-                data-testid={`badge-reconciliation-${imp.id}`}
-              >
-                {recon.reconciled
-                  ? `All ${plural(recon.dbRowCount,"line")} saved`
-                  : `${recon.dbRowCount} of ${plural(recon.csvRowCount,"line")} saved`}
-              </Badge>
-            )}
-          </div>
-        </TableCell>
-        <TableCell className="text-sm text-muted-foreground">{imp.importedByName || "Not recorded"}</TableCell>
-        <TableCell>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="min-h-9 text-xs gap-1"
-            onClick={e => { e.stopPropagation(); onReimport(imp.month); }}
-            data-testid={`button-reimport-${imp.id}`}
-          >
-            <RefreshCw className="w-3 h-3" /> Import again
-          </Button>
-        </TableCell>
-      </TableRow>
-
-      {expanded && (
-        <TableRow data-testid={`row-history-detail-${imp.id}`}>
-          <TableCell colSpan={10} className="p-0 border-b bg-muted/10">
-            <div className="space-y-4 py-4 text-left sm:px-6">
-              {detailError ? <CrmDataState state="unavailable" message="The lines in this import could not be loaded." onRetry={()=>void retryDetail()}/> : detailLoading ? (
-                <div className="space-y-2">
-                  {[1, 2, 3].map(i => <Skeleton key={i} className="h-8 w-full" />)}
-                </div>
-              ) : (
-                <>
-                  {([["Matched", matchedDetailRows], ["Need a match", unmatchedDetailRows]] as const).map(([title, lines]) => lines.length > 0 && (
-                    <section key={title} aria-label={title}>
-                      <h3 className="text-sm font-semibold">{title} ({lines.length})</h3>
-                      <ul className="divide-y">
-                        {lines.map(row => (
-                          <li key={row.id} className="flex items-baseline justify-between gap-4 py-2 text-sm">
-                            <span className="min-w-0 break-words">{row.merchantName || "Name not in file"}
-                              <span className="block text-xs text-muted-foreground">MID {row.mid} · {row.isMatched ? row.agentName || "No agent recorded" : "Not linked to a merchant in the CRM"}</span></span>
-                            <span className="shrink-0 text-right tabular-nums">Net {recordedAmount(row.netResidual)}
-                              <span className="block text-xs text-muted-foreground">Gross {recordedAmount(row.grossResidual)}</span>
-                              {row.isMatched && <VarianceBadge status={row.varianceStatus} variance={row.variance} />}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </section>
-                  ))}
-
-                  {matchedDetailRows.length === 0 && unmatchedDetailRows.length === 0 && (
-                    <p className="text-sm text-muted-foreground text-center py-2">This import has no lines.</p>
-                  )}
-                </>
-              )}
-            </div>
-          </TableCell>
-        </TableRow>
-      )}
-    </>
+    <DisclosureRow testId={`row-history-${imp.id}`} onToggle={setExpanded}
+      title={monthLabel(imp.month)}
+      meta={`${imp.fileName} · Uploaded ${formatBusinessDate(imp.createdAt, "date not recorded")}`}
+      value={recordedAmount(imp.totalNetResidual, undefined, imp.currency)}
+      valueNote={wrongLineCount ? <span className="font-medium text-amber-700 dark:text-amber-400">Lines missing</span> : imp.overlapQuestion ? <span className="font-medium text-amber-700 dark:text-amber-400">Replaces or adds?</span> : imp.status === "confirmed" ? "Confirmed" : imp.status === "pending" ? "To check" : imp.status === "replaced" ? "Replaced, not counted" : "Rejected"}>
+      {imp.overlapQuestion && <div className="space-y-2" data-testid={`notice-overlap-${imp.id}`}>
+        <p className="text-sm">{imp.overlapQuestion.message} No payouts can be created for {monthLabel(imp.month)} until someone says what this statement is.</p>
+        <Button className="min-h-11" onClick={() => onOverlap(imp)} data-testid={`button-overlap-${imp.id}`}>Say what it is</Button>
+      </div>}
+      <DetailList items={[
+        ["Gross residual", recordedAmount(imp.totalGrossResidual, undefined, imp.currency)],
+        ["Net residual", recordedAmount(imp.totalNetResidual, undefined, imp.currency)],
+        ["Currency", isUsd(imp.currency) ? "US dollars" : "Not recorded"],
+        ["Uploaded", `${formatBusinessDateTime(imp.createdAt)}, ${imp.importedByName || "person not recorded"}`],
+        ["Lines in the file", imp.totalRows],
+        ["Lines saved", imp.status !== "confirmed" ? null : reconError
+          ? <span>Could not be checked. <button type="button" className="min-h-9 underline" onClick={() => void retryRecon()}>Try again</button></span>
+          : reconLoading || !recon ? "Checking…"
+          : <span data-testid={`badge-reconciliation-${imp.id}`}>{recon.reconciled ? `All ${plural(recon.dbRowCount, "line")}` : `${recon.dbRowCount} of ${plural(recon.csvRowCount, "line")}`}</span>],
+      ]} />
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" className="min-h-11" onClick={() => onReimport(imp.month)} data-testid={`button-reimport-${imp.id}`}>Import {monthLabel(imp.month)} again</Button>
+        {imp.status !== "rejected" && imp.status !== "replaced" && <Button variant="outline" className="min-h-11" onClick={() => onCurrency(imp)} data-testid={`button-currency-${imp.id}`}>{isUsd(imp.currency) ? "Not in US dollars" : "Record as US dollars"}</Button>}
+      </div>
+      {detailError ? <CrmDataState state="unavailable" message="The lines in this statement could not be loaded." onRetry={()=>void retryDetail()}/> : detailLoading || !detail ? (
+        <Skeleton className="h-16 w-full" />
+      ) : <>
+        {([["Matched", matchedDetailRows], ["Need a match", unmatchedDetailRows]] as const).map(([title, lines]) => lines.length > 0 && (
+          <section key={title} aria-label={title}>
+            <h4 className="text-sm font-semibold">{title} ({lines.length})</h4>
+            <ul className="divide-y">
+              {lines.map(row => (
+                <li key={row.id} className="flex items-baseline justify-between gap-4 py-2 text-sm">
+                  <span className="min-w-0 break-words">{row.merchantName || "Name not in file"}
+                    <span className="block text-xs text-muted-foreground">MID {row.mid} · {row.isMatched ? row.agentName || "No agent recorded" : "Not linked to a merchant in the CRM"}</span></span>
+                  <span className="shrink-0 text-right tabular-nums">{recordedAmount(row.netResidual, undefined, imp.currency)}
+                    {row.isMatched && row.varianceStatus !== "in_range" && <span className="block"><VarianceBadge status={row.varianceStatus} variance={row.variance} /></span>}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+        {matchedDetailRows.length === 0 && unmatchedDetailRows.length === 0 && <p className="text-sm text-muted-foreground">This statement has no lines.</p>}
+      </>}
+    </DisclosureRow>
   );
 }
 
-type ResidualScope={observationPartners:ResidualPartnerObservations;observationPayees:ResidualPayeeObservation[];parents:Array<{id:number;companyName:string|null;firstName:string;lastName:string}>;residualIds:number[];observations:MerchantResidual[];observationSeries:Array<{month:string;totalRevenue:number|null}>;observationSummary:{revenue:number|null;netRevenue?:number|null;averageRevenuePerRegisteredMid:number|null;registeredMidCount:number;period:string;currency:string;source:string;nativeExecution:string};asOf:string;completeness:string;snapshotIdentity:string};
+/** Matched lines of the statement being checked: the ones outside the expected range first, the rest folded away. */
+function MatchedLines({ rows, currency }: { rows: ResidualImportRow[]; currency?: string | null }) {
+  const flagged = rows.filter(row => row.varianceStatus !== "in_range").sort((a, b) => Math.abs(Number(b.variance)) - Math.abs(Number(a.variance))), usual = rows.filter(row => row.varianceStatus === "in_range");
+  const amount = (value: string | null | undefined, empty?: string) => recordedAmount(value, empty, currency);
+  const difference = (row: ResidualImportRow) => `${Number(row.variance) > 0 ? "+" : ""}${amount(row.variance, "—")}${Number(row.variancePct) ? ` (${Number(row.variancePct).toFixed(1)}%)` : ""}`;
+  const lines = (list: ResidualImportRow[], testId?: string) => <>
+    <ul className="divide-y md:hidden">
+      {list.map(row => <DisclosureRow key={row.id} testId={`card-matched-${row.id}`} title={row.merchantName || `MID ${row.mid}`} meta={`MID ${row.mid} · expected ${amount(row.expectedResidual, "not recorded")}`}
+        value={amount(row.netResidual)} valueNote={row.variance === null ? "Nothing to compare" : row.varianceStatus === "in_range" ? "As expected" : <span className={`font-medium ${varianceTone(row.variance)}`}>{difference(row)}</span>}>
+        <DetailList items={[["Compared with expected", <VarianceBadge status={row.varianceStatus} variance={row.variance} />], ["Agent", row.agentName || "No agent recorded"], ["Volume", amount(row.volume)],
+          ["Transactions", row.transactions != null ? Number(row.transactions).toLocaleString() : "Not recorded"], ["Processing cost", amount(row.processingCost)], ["Difference", difference(row)]]} />
+      </DisclosureRow>)}
+    </ul>
+    <div className="hidden overflow-x-auto md:block">
+      <Table data-testid={testId}>
+        <TableHeader><TableRow>
+          <TableHead>Merchant</TableHead><TableHead className="text-right">Expected</TableHead><TableHead className="text-right">Actual</TableHead><TableHead className="text-right">Difference</TableHead>
+          <TableHead>Compared with expected</TableHead><TableHead className="text-right">Volume</TableHead><TableHead className="text-right">Transactions</TableHead><TableHead className="text-right">Processing cost</TableHead><TableHead>Agent</TableHead>
+        </TableRow></TableHeader>
+        <TableBody>{list.map(row => (
+          <TableRow key={row.id} data-testid={`row-matched-${row.id}`}>
+            <TableCell className="text-sm font-medium">{row.merchantName || "Name not in file"}<span className="block font-mono text-xs font-normal text-muted-foreground">{row.mid}</span></TableCell>
+            <TableCell className="text-right text-sm tabular-nums">{amount(row.expectedResidual)}</TableCell>
+            <TableCell className="text-right text-sm font-medium tabular-nums">{amount(row.netResidual)}</TableCell>
+            <TableCell className={`whitespace-nowrap text-right text-sm font-medium tabular-nums ${varianceTone(row.variance)}`}>{difference(row)}</TableCell>
+            <TableCell><VarianceBadge status={row.varianceStatus} variance={row.variance} /></TableCell>
+            <TableCell className="text-right text-sm tabular-nums">{amount(row.volume)}</TableCell>
+            {/* #1285 — transaction count and processing cost */}
+            <TableCell className="text-right text-sm tabular-nums" data-testid={`cell-transactions-${row.id}`}>{row.transactions != null ? Number(row.transactions).toLocaleString() : "—"}</TableCell>
+            <TableCell className="text-right text-sm tabular-nums" data-testid={`cell-proc-cost-${row.id}`}>{row.processingCost != null ? amount(row.processingCost) : "—"}</TableCell>
+            <TableCell className="text-sm">{row.agentName || "—"}</TableCell>
+          </TableRow>))}
+        </TableBody>
+      </Table>
+    </div>
+  </>;
+  return <div className="space-y-4">
+    {flagged.length > 0 && <section aria-label="Lines to look at" data-testid="section-flagged-lines">
+      <h3 className="text-sm font-semibold" data-testid="banner-variance-alert">{plural(flagged.length, "line")} outside the expected range</h3>
+      <p className="text-xs text-muted-foreground">A large shortfall can mean a billing error or a merchant at risk.</p>
+      {lines(flagged, "table-matched-rows")}
+    </section>}
+    {usual.length > 0 && <details open={!flagged.length || undefined} data-testid="section-usual-lines">
+      <summary className="min-h-11 cursor-pointer py-2.5 text-sm font-medium">{plural(usual.length, "line")} as expected or with nothing to compare</summary>
+      {lines(usual, flagged.length ? undefined : "table-matched-rows")}
+    </details>}
+  </div>;
+}
+
+interface UncountedLine { id: number; currency: string | null; month: string; mid: string | null; merchantName: string | null; revenue: string | null; canRegister: boolean; reason: "not_registered" | "no_account" | "no_contact" | "no_deal" | "hidden_record" }
+const UNCOUNTED_REASON: Record<UncountedLine["reason"], string> = {
+  not_registered: "the account number is not saved on a merchant yet",
+  no_account: "the statement line has no account number",
+  no_contact: "its deal has no contact yet",
+  no_deal: "it is not linked to a deal",
+  hidden_record: "its merchant is archived, a test record or not reviewed yet",
+};
+type ResidualScope={observationPartners:ResidualPartnerObservations;observationPayees:ResidualPayeeObservation[];parents:Array<{id:number;companyName:string|null;firstName:string;lastName:string}>;residualIds:number[];observations:MerchantResidual[];observationSeries:Array<{month:string;totalRevenue:number|null;currency?:string|null}>;observationSummary:{revenue:number|null;netRevenue?:number|null;averageRevenuePerRegisteredMid:number|null;registeredMidCount:number;period:string;currency:string;source:string;nativeExecution:string};asOf:string;completeness:string;snapshotIdentity:string};
 
 /** One complete read for a month, group and search; the trend uses the same read for every month. */
 async function readResidualScope(scope:{parentId:number|null;search:string;period:string},signal?:AbortSignal):Promise<ResidualScope>{
@@ -432,7 +460,7 @@ export default function ResidualRevenue() {
   const search=useSearch();
   const [,navigate]=useLocation();
   const view=selectValue(new URLSearchParams(search),"revenueView",revenueViews,"dashboard");
-  const activeTab=view.value;
+  const activeTab=revenueTab(view.value);
   const setActiveTab=(next:string)=>{
     if(!revenueViews.includes(next as typeof activeTab))return;
     const params=safeParams(search,[...safeContextKeys,...revenueFilterKeys,...financeContextKeys]);
@@ -441,12 +469,27 @@ export default function ResidualRevenue() {
     navigate(financeWorkspaceUrl(params.toString(),window.location.hash,"revenue"));
   };
   const filters=revenueFilterState(search);
-  // The page opens on the current business month. "All months" is an explicit choice, kept in the address.
+  // One month covers the whole tab, the reviewed lines included. "All months" is an explicit choice, kept in the address.
   const selection=new URLSearchParams(search),reviewPeriod=selection.get("reviewPeriod");
   const currentMonth=(businessDayKey(new Date()) ?? new Date().toISOString()).slice(0,7);
   const searchQuery=filters.query,groupFilterParentId=filters.parentContactId;
-  const observationPeriod=selection.has("revenuePeriod") ? filters.period
-    : reviewPeriod && /^20\d{2}-(0[1-9]|1[0-2])$/.test(reviewPeriod) ? reviewPeriod : currentMonth;
+  const reviewMonth=reviewPeriod && /^20\d{2}-(0[1-9]|1[0-2])$/.test(reviewPeriod) ? reviewPeriod : null;
+  // A link to a reviewed line opens that line's month.
+  const chosenPeriod=reviewMonth && /^[1-9]\d{0,18}$/.test(selection.get("reviewLine")??"") ? reviewMonth
+    : selection.has("revenuePeriod") ? filters.period : reviewMonth;
+  const { data: imports, isLoading: importsLoading, isError: importsError, refetch: retryImports } = useQuery<ResidualImport[]>({
+    queryKey: ["/api/residuals/imports"],
+  });
+  const trend=useQuery<ResidualScope>({
+    queryKey:["/api/revenue/residual-group-scope",{parentId:groupFilterParentId,search:searchQuery,period:"all",issues:filters.issues}],
+    enabled:filters.issues.length===0&&(activeTab==="dashboard"||!chosenPeriod),
+    queryFn:({signal})=>readResidualScope({parentId:groupFilterParentId,search:searchQuery,period:"all"},signal),staleTime:0,
+  });
+  // Without a chosen month the page opens on the latest one that has a statement, so it never starts on an empty month.
+  const latestStatementMonth=[...(imports??[]).filter(i=>i.status==="confirmed").map(i=>i.month),...(trend.data?.observationSeries??[]).map(p=>p.month)].sort().at(-1)
+    ?? (imports??[]).filter(i=>i.status==="pending").map(i=>i.month).sort().at(-1) ?? currentMonth;
+  const periodReady=!!chosenPeriod||(!importsLoading&&!trend.isLoading);
+  const observationPeriod=chosenPeriod??latestStatementMonth;
   const setFilters=(next:Partial<Omit<typeof filters,"issues">>)=>{
     const period=next.period??observationPeriod;
     const url=new URL(revenueFilterUrl(search,window.location.hash,{...filters,...next,period},"/dashboard/finance"),window.location.origin);
@@ -469,29 +512,31 @@ export default function ResidualRevenue() {
   const [linkRow, setLinkRow] = useState<ResidualImportRow | null>(null);
   const [dealSearch, setDealSearch] = useState("");
   const [selectedDealId, setSelectedDealId] = useState<number | null>(null);
-  const [asking, setAsking] = useState<{ kind: "confirm" | "again" | "delete"; id: number; reason?: string } | null>(null);
+  const [asking, setAsking] = useState<{ kind: "confirm" | "delete" | "upload"; id: number; reason?: string } | null>(null);
+  /** The second-statement question: while confirming, or for a statement confirmed before it was asked. */
+  const [overlap, setOverlap] = useState<{ id: number; confirming: boolean; question: OverlapQuestion } | null>(null);
+  // Nothing is chosen for the person, so a currency is only ever recorded on purpose.
+  const [uploadCurrency, setUploadCurrency] = useState<"USD" | "unsure" | "">("");
+  /** Open while someone chooses statements to record as US dollars. Holds the ones ticked. */
+  const [usdChoice, setUsdChoice] = useState<number[] | null>(null);
+  const [clearingUsd, setClearingUsd] = useState<ResidualImport | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const { toast } = useToast();
 
   const membership=useQuery<ResidualScope>({
     queryKey:["/api/revenue/residual-group-scope",{parentId:groupFilterParentId,search:searchQuery,period:observationPeriod,issues:filters.issues}],
-    enabled:filters.issues.length===0,
+    enabled:filters.issues.length===0&&periodReady,
     queryFn:({signal})=>readResidualScope({parentId:groupFilterParentId,search:searchQuery,period:observationPeriod},signal),staleTime:0,
   });
-  const trend=useQuery<ResidualScope>({
-    queryKey:["/api/revenue/residual-group-scope",{parentId:groupFilterParentId,search:searchQuery,period:"all",issues:filters.issues}],
-    enabled:filters.issues.length===0&&activeTab==="dashboard",
-    queryFn:({signal})=>readResidualScope({parentId:groupFilterParentId,search:searchQuery,period:"all"},signal),staleTime:0,
-  });
   const reviewed=useQuery<ReviewTotals>({
-    queryKey:["/api/finance-review?period="+observationPeriod],enabled:activeTab==="dashboard"&&observationPeriod!=="all",
+    queryKey:["/api/finance-review?period="+observationPeriod],enabled:activeTab==="dashboard"&&periodReady&&observationPeriod!=="all",
   });
   const parentAccountsList=membership.data?.parents ?? [];
   const groupResidualIds=useMemo(()=>groupFilterParentId && membership.data && !membership.isError ?
     new Set(membership.data.residualIds) : null,[groupFilterParentId,membership.data,membership.isError]);
 
   const merchantResiduals=membership.data?.observations;
-  const residualsLoading=membership.isLoading;
+  const residualsLoading=membership.isLoading||!periodReady;
   const residualsError=membership.isError||filters.issues.length>0;
   const retryResiduals=membership.refetch;
 
@@ -521,10 +566,6 @@ export default function ResidualRevenue() {
     },
   });
 
-  const { data: imports, isLoading: importsLoading, isError: importsError, refetch: retryImports } = useQuery<ResidualImport[]>({
-    queryKey: ["/api/residuals/imports"],
-  });
-
   const missingReview=useReviewTarget("reviewImport",activeTab==="reconcile"&&!importsError?imports:undefined,setSelectedImportId,()=>'[data-testid="card-review-panel"]');
   const { data: selectedImport, isLoading: selectedImportLoading, isError: selectedImportError, refetch: retrySelectedImport } = useQuery<ResidualImport | null>({
     queryKey: ["/api/residuals/imports", selectedImportId],
@@ -550,37 +591,62 @@ export default function ResidualRevenue() {
       });
       if (!res.ok) {
         const err = await res.json();
-        throw new Error(`${res.status}: ${JSON.stringify(err)}`);
+        throw Object.assign(new Error(`${res.status}: ${JSON.stringify(err)}`), { sameFile: err?.code === "SAME_FILE" ? err.statement as Pick<ResidualImport, "month" | "fileName" | "status" | "createdAt"> : null });
       }
       return res.json() as Promise<ResidualImport & { skippedLines?: number }>;
     },
     onSuccess: (data) => {
+      setAsking(null);
       queryClient.invalidateQueries({ queryKey: ["/api/residuals/imports"] });
       setSelectedImportId(data.id);
       setReviewTab(data.matchedRows ? "matched" : "unmatched");
       toast({ title: "Statement imported", description: `${plural(data.totalRows, "line")}: ${data.matchedRows} matched, ${data.unmatchedRows} to match.${data.skippedLines ? ` ${plural(data.skippedLines, "line")} without a MID ${data.skippedLines === 1 ? "was" : "were"} left out.` : ""} Check it, then confirm.` });
       if (fileRef.current) fileRef.current.value = "";
     },
-    onError: (err: Error) => toast({ title: "Import failed", description: plainError(err), variant: "destructive" }),
+    onError: (err: Error & { sameFile?: Pick<ResidualImport, "month" | "fileName" | "status" | "createdAt"> | null }) => {
+      if (err.sameFile) return setAsking({ kind: "upload", id: 0, reason: `“${err.sameFile.fileName}” was uploaded for ${monthLabel(err.sameFile.month)} on ${formatBusinessDate(err.sameFile.createdAt)} and is ${err.sameFile.status === "confirmed" ? "already confirmed" : "waiting to be checked"}.` });
+      setAsking(null);
+      toast({ title: "Import failed", description: plainError(err), variant: "destructive" });
+    },
   });
 
   const confirmMutation = useMutation({
-    mutationFn: async ({ id, countAgain }: { id: number; countAgain?: boolean }) => {
-      const res = await apiRequest("POST", `/api/residuals/imports/${id}/confirm`, countAgain ? { countAgain } : {});
+    mutationFn: async ({ id, choice }: { id: number; choice?: OverlapChoice }) => {
+      const res = await apiRequest("POST", `/api/residuals/imports/${id}/confirm`, choice ? { overlap: choice } : {});
       return res.json();
     },
-    onSuccess: () => {
-      setAsking(null);
+    onSuccess: (confirmed: { uncountedMids?: string[] } | null) => {
+      setAsking(null); setOverlap(null);
       queryClient.invalidateQueries({ queryKey: ["/api/residuals/imports"] });
       queryClient.invalidateQueries({ queryKey: ["/api/residuals/imports", selectedImportId] });
       queryClient.invalidateQueries({ queryKey: ["/api/merchant-residuals"] });
       queryClient.invalidateQueries({ queryKey: ["/api/revenue/residual-group-scope"] });
-      toast({ title: "Statement confirmed", description: "Revenue is counted for each matched merchant and agent." });
+      queryClient.invalidateQueries({ queryKey: ["/api/residuals/uncounted"] });
+      const uncounted: string[] = confirmed?.uncountedMids ?? [];
+      toast(uncounted.length
+        ? { title: "Statement confirmed, but some lines are not in Revenue", description: `${uncounted.slice(0, 3).join(", ")}${uncounted.length > 3 ? ` and ${uncounted.length - 3} more` : ""} are left out. The Revenue tab says why for each one.`, variant: "destructive" as const }
+        : { title: "Statement confirmed", description: "Revenue is counted for each matched merchant and agent." });
     },
     onError: (err: Error, { id }) => {
-      if (/^409:.*ALREADY_COUNTED/s.test(err.message)) return setAsking({ kind: "again", id, reason: plainError(err) });
       setAsking(null);
+      if (err instanceof ApiRequestError && err.code === "ALREADY_COUNTED") {
+        const { statements } = JSON.parse(err.rawBody) as OverlapQuestion;
+        return setOverlap({ id, confirming: true, question: { message: plainError(err), statements } });
+      }
+      setOverlap(null);
       toast({ title: "Statement not confirmed", description: plainError(err), variant: "destructive" });
+    },
+  });
+
+  const overlapMutation = useMutation({
+    mutationFn: async ({ id, choice }: { id: number; choice: OverlapChoice }) => (await apiRequest("POST", `/api/residuals/imports/${id}/overlap`, { overlap: choice })).json(),
+    onSuccess: (_, { choice }) => {
+      toast({ title: choice === "replace" ? "Earlier statement replaced" : "Both statements count", description: "Create the payouts of that month again to bring them up to date." });
+    },
+    onError: (err: Error) => toast({ title: "Not saved", description: plainError(err), variant: "destructive" }),
+    onSettled: () => {
+      setOverlap(null);
+      for (const key of ["/api/residuals/imports", "/api/residuals/uncounted", "/api/merchant-residuals", "/api/revenue/residual-group-scope", "/api/payouts"]) queryClient.invalidateQueries({ queryKey: [key] });
     },
   });
 
@@ -623,17 +689,46 @@ export default function ResidualRevenue() {
     onError: (err: Error) => toast({ title: "Statement not deleted", description: plainError(err), variant: "destructive" }),
   });
 
-  const handleUpload = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
+  const { data: uncountedLines = [] } = useQuery<UncountedLine[]>({ queryKey: ["/api/residuals/uncounted"] });
+  const countLinesMutation = useMutation({
+    mutationFn: async () => (await apiRequest("POST", "/api/residuals/uncounted/register", {})).json() as Promise<{ registered: number }>,
+    onSuccess: ({ registered }) => {
+      for (const key of ["/api/residuals/uncounted", "/api/merchant-residuals", "/api/revenue/residual-group-scope"]) queryClient.invalidateQueries({ queryKey: [key] });
+      toast({ title: registered ? "Revenue updated" : "Nothing to add", description: registered ? `${plural(registered, "merchant account")} added. Their confirmed lines now count.` : "These lines still need a deal with a contact." });
+    },
+    onError: (err: Error) => toast({ title: "Revenue not updated", description: plainError(err), variant: "destructive" }),
+  });
+
+  const currencyMutation = useMutation({
+    mutationFn: async (change: { ids: number[]; currency: "USD" | null }) => (await apiRequest("POST", "/api/residuals/imports/currency", change)).json() as Promise<{ recorded: number }>,
+    onSuccess: ({ recorded }, { currency: saved }) => {
+      setUsdChoice(null); setClearingUsd(null);
+      for (const key of ["/api/residuals/imports", "/api/residuals/uncounted", "/api/revenue/residual-group-scope", "/api/payouts"]) queryClient.invalidateQueries({ queryKey: [key] });
+      toast({ title: "Currency saved", description: saved ? `${plural(recorded, "statement")} recorded as US dollars.` : "The currency of this statement is no longer recorded." });
+    },
+    onError: (err: Error) => { setUsdChoice(null); setClearingUsd(null); toast({ title: "Currency not saved", description: plainError(err), variant: "destructive" }); },
+  });
+
+  const upload = (again = false) => {
     const file = fileRef.current?.files?.[0];
     if (!file) return toast({ title: "Choose a CSV file first", variant: "destructive" });
+    if (!uploadCurrency) return toast({ title: "Choose the currency first", description: "Pick “Not sure” if you do not know it. It can be recorded later.", variant: "destructive" });
     const fd = new FormData();
     fd.append("file", file);
     fd.append("month", uploadMonth);
     fd.append("varianceThresholdPct", thresholdPct);
     fd.append("varianceThresholdAmt", thresholdAmt);
+    fd.append("currency", uploadCurrency === "USD" ? "USD" : "");
+    if (again) fd.append("uploadAgain", "true");
     uploadMutation.mutate(fd);
   };
+
+  // A saved link to the former "By partner" or "Import history" tab lands on that part of the page.
+  const landing = view.value === "by-partner" ? "revenue-by-partner" : view.value === "history" ? "all-statements" : null;
+  const landingReady = view.value === "by-partner" ? !!membership.data : !!imports;
+  useEffect(() => {
+    if (landing && landingReady) requestAnimationFrame(() => document.getElementById(landing)?.scrollIntoView({ block: "start" }));
+  }, [landing, landingReady]);
 
   const last6Months = trend.data?.observationSeries.slice(-6)??[];
   const maxRevenue = last6Months.reduce((m,r)=>Math.max(m,Math.abs(r.totalRevenue??0)),0);
@@ -642,7 +737,11 @@ export default function ResidualRevenue() {
   const periodName = observationPeriod==="all" ? "all months" : monthLabel(observationPeriod);
   const monthImports = importsError ? [] : (imports??[]).filter(i=>i.month===observationPeriod);
   const waitingImports = monthImports.filter(i=>i.status==="pending");
-  const latestMonth = trend.data?.observationSeries.map(p=>p.month).filter(m=>m!==observationPeriod).at(-1);
+  const otherMonth = trend.data?.observationSeries.map(p=>p.month).filter(m=>m!==observationPeriod).at(-1);
+  // An empty month shows one message, not a page of empty cards.
+  const emptyMonth = !residualsError && !residualsLoading && !hasData && !searchQuery && !groupFilterParentId;
+  const currency = summary?.currency;
+  const withoutCurrency = importsError ? [] : (imports??[]).filter(i=>!i.currency&&i.status!=="rejected"&&i.status!=="replaced");
   const previousMonth = trend.data?.observationSeries.filter(p=>p.month<observationPeriod).at(-1);
   const reviewedLines = reviewed.data?.rows.length??0;
 
@@ -665,7 +764,6 @@ export default function ResidualRevenue() {
 
   const matchedRows = selectedImport?.rows?.filter(r => r.isMatched) || [];
   const unmatchedRows = selectedImport?.rows?.filter(r => !r.isMatched) || [];
-  const flaggedMatchedRows = matchedRows.filter(r => r.varianceStatus !== "in_range");
 
   return (
     <div className="space-y-6" data-testid="page-residual-revenue">
@@ -676,20 +774,20 @@ export default function ResidualRevenue() {
         <TabsContent value="dashboard" className="mt-0 space-y-6">
           <section className="space-y-4 rounded-xl border bg-card p-4" aria-labelledby="finance-lead-title" data-testid="finance-lead">
             <div className="flex flex-wrap items-end justify-between gap-3">
-              <h2 id="finance-lead-title" className="text-lg font-semibold">Revenue for {periodName}</h2>
+              <h2 id="finance-lead-title" className="text-lg font-semibold">{periodReady?`Revenue for ${periodName}`:"Revenue"}</h2>
               <div className="flex flex-wrap items-end gap-2">
                 <div>
                   <Label htmlFor="residual-recorded-period" className="sr-only">Month</Label>
-                  <Input id="residual-recorded-period" type="month" value={observationPeriod==="all"?"":observationPeriod}
+                  <Input id="residual-recorded-period" type="month" value={!periodReady||observationPeriod==="all"?"":observationPeriod}
                     onChange={e=>{if(e.target.value)setFilters({period:e.target.value})}} className="min-h-11 w-44"/>
                 </div>
                 <Button variant="outline" className="min-h-11" aria-pressed={observationPeriod==="all"} data-testid="button-all-months"
-                  onClick={()=>setFilters({period:observationPeriod==="all"?currentMonth:"all"})}>{observationPeriod==="all"?"Current month":"All months"}</Button>
+                  onClick={()=>setFilters({period:observationPeriod==="all"?latestStatementMonth:"all"})}>{observationPeriod==="all"?"One month":"All months"}</Button>
                 <Button
                   variant="outline"
                   className="min-h-11"
                   onClick={() => exportToCSV(filteredMerchants.map(row=>Object.fromEntries(Object.entries({
-                      ...row,agent:row.agentId==null?"No agent recorded":row.agent,agentCommission:row.agentId==null?null:row.agentCommission,currency:"Not recorded",
+                      ...row,agent:row.agentId==null?"No agent recorded":row.agent,agentCommission:row.agentId==null?null:row.agentCommission,currency:row.currency??"Not recorded",
                       scope:[periodName,searchQuery&&`search: ${searchQuery}`].filter(Boolean).join("; "),
                       readAt:formatBusinessDateTime(membership.data?.asOf),
                     }).map(([key,value])=>[key,residualExportCell(value)]))), "residual_revenue", [
@@ -726,12 +824,12 @@ export default function ResidualRevenue() {
               <dl className="grid grid-cols-2 gap-4 md:grid-cols-4" data-testid="section-kpi-cards">
                 <div className="col-span-2 md:col-span-1">
                   <dt className="text-sm text-muted-foreground">Revenue</dt>
-                  <dd className="text-2xl font-semibold tabular-nums" data-testid="text-total-revenue">{recordedAmount(summary.revenue)}</dd>
-                  <dd className="text-xs text-muted-foreground">{previousMonth&&observationPeriod!=="all" ? `${recordedAmount(previousMonth.totalRevenue)} in ${monthLabel(previousMonth.month)}` : "Currency not recorded"}</dd>
+                  <dd className="text-2xl font-semibold tabular-nums" data-testid="text-total-revenue">{recordedAmount(summary.revenue,undefined,currency)}</dd>
+                  <dd className="text-xs text-muted-foreground">{previousMonth&&observationPeriod!=="all" ? `${recordedAmount(previousMonth.totalRevenue,undefined,previousMonth.currency)} in ${monthLabel(previousMonth.month)}` : isUsd(currency) ? "" : "Currency not recorded"}</dd>
                 </div>
                 <div>
                   <dt className="text-sm text-muted-foreground">Net revenue</dt>
-                  <dd className="text-2xl font-semibold tabular-nums">{recordedAmount(summary.netRevenue)}</dd>
+                  <dd className="text-2xl font-semibold tabular-nums">{recordedAmount(summary.netRevenue,undefined,currency)}</dd>
                 </div>
                 <div>
                   <dt className="text-sm text-muted-foreground">Merchant accounts</dt>
@@ -739,7 +837,7 @@ export default function ResidualRevenue() {
                 </div>
                 <div>
                   <dt className="text-sm text-muted-foreground">Average per account</dt>
-                  <dd className="text-2xl font-semibold tabular-nums" data-testid="text-avg-revenue">{recordedAmount(summary.averageRevenuePerRegisteredMid)}</dd>
+                  <dd className="text-2xl font-semibold tabular-nums" data-testid="text-avg-revenue">{recordedAmount(summary.averageRevenuePerRegisteredMid,undefined,currency)}</dd>
                 </div>
               </dl>
             ) : (
@@ -752,12 +850,19 @@ export default function ResidualRevenue() {
                 </p>
                 <div className="flex flex-wrap gap-2">
                   {searchQuery||groupFilterParentId ? <Button className="min-h-11" variant="outline" onClick={()=>setFilters({query:"",parentContactId:null})}>Clear search</Button>
-                    : monthImports.length ? <Button className="min-h-11" onClick={()=>{if(waitingImports[0])setSelectedImportId(waitingImports[0].id);setActiveTab(waitingImports.length?"reconcile":"history")}}>{waitingImports.length?"Check statement":"Open import history"}</Button>
-                    : <Button className="min-h-11" variant="outline" onClick={()=>{if(observationPeriod!=="all")setUploadMonth(observationPeriod);setActiveTab("reconcile")}} data-testid="button-import-month"><Upload className="mr-2 h-4 w-4" aria-hidden="true"/>{observationPeriod==="all"?"Import statement":`Import ${periodName}`}</Button>}
-                  {latestMonth&&observationPeriod!=="all"&&<Button className="min-h-11" variant="outline" onClick={()=>setFilters({period:latestMonth})} data-testid="button-latest-month">Show {monthLabel(latestMonth)}</Button>}
+                    : monthImports.length ? <Button className="min-h-11" onClick={()=>{if(waitingImports[0])setSelectedImportId(waitingImports[0].id);setActiveTab("reconcile")}}>{waitingImports.length?"Check statement":"Open processor statements"}</Button>
+                    : <Button className="min-h-11" onClick={()=>{if(observationPeriod!=="all")setUploadMonth(observationPeriod);setActiveTab("reconcile")}} data-testid="button-import-month"><Upload className="mr-2 h-4 w-4" aria-hidden="true"/>Import statement</Button>}
+                  {otherMonth&&observationPeriod!=="all"&&<Button className="min-h-11" variant="outline" onClick={()=>setFilters({period:otherMonth})} data-testid="button-latest-month">Show {monthLabel(otherMonth)}</Button>}
                 </div>
               </div>
             )}
+
+            {uncountedLines.length>0&&<div role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100" data-testid="notice-uncounted-lines">
+              <p className="font-medium">{plural(uncountedLines.length,"confirmed line")} {uncountedLines.length===1?"is":"are"} not counted in Revenue</p>
+              <ul className="mt-2 space-y-1">{uncountedLines.slice(0,5).map(line=><li key={line.id}>{line.merchantName||"Name not recorded"}{line.mid?`, MID ${line.mid}`:""}, {monthLabel(line.month)}: {amountWithNote(line.revenue, line.currency)}, {UNCOUNTED_REASON[line.reason]}</li>)}</ul>
+              {uncountedLines.length>5&&<p className="mt-1">And {uncountedLines.length-5} more.</p>}
+              {uncountedLines.some(line=>line.canRegister)&&<Button className="mt-3 min-h-11" variant="outline" disabled={countLinesMutation.isPending} onClick={()=>countLinesMutation.mutate()} data-testid="button-count-lines">{countLinesMutation.isPending?"Adding…":"Count these lines"}</Button>}
+            </div>}
 
             {reviewedLines>0&&reviewed.data&&<p className="border-t pt-3 text-sm" data-testid="finance-reviewed-total">
               Reviewed lines for {periodName}: {reviewed.data.reconciled.map(t=>`${centsAmount(t.amountCents,t.currency)} ${t.currency}`).join(", ")||"none matched yet"}
@@ -769,8 +874,9 @@ export default function ResidualRevenue() {
             </details>
           </section>
 
-          <FinanceReviewDisclosure open={!!selection.get("reviewLine")}/>
+          {(!emptyMonth||reviewedLines>0||!!selection.get("reviewLine"))&&<FinanceReviewDisclosure open={!!selection.get("reviewLine")} period={observationPeriod}/>}
 
+          {!emptyMonth&&<>
           {!residualsError&&last6Months.length>1&&<Card data-testid="card-revenue-chart">
             <CardHeader className="pb-2"><CardTitle className="text-base">Revenue by month</CardTitle></CardHeader>
             <CardContent>
@@ -779,7 +885,7 @@ export default function ResidualRevenue() {
                     const height = maxRevenue > 0 && report.totalRevenue!=null ? (Math.abs(report.totalRevenue) / maxRevenue) * 100 : 0;
                     return (
                       <div key={report.month} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1">
-                        <span className="text-xs tabular-nums text-muted-foreground">{recordedAmount(report.totalRevenue)}</span>
+                        <span className="text-xs tabular-nums text-muted-foreground">{recordedAmount(report.totalRevenue,undefined,report.currency)}</span>
                         {report.totalRevenue!=null && <div className={`w-full max-w-24 rounded-t-sm ${report.totalRevenue<0?"bg-destructive":"bg-primary/80 dark:bg-primary/60"}`} style={{ height: `${Math.max(height*0.75, 2)}%` }} />}
                         <span className="text-xs text-muted-foreground">{monthLabel(report.month).replace(/^(\w{3})\w* \d\d/,"$1 ’")}</span>
                       </div>
@@ -789,7 +895,7 @@ export default function ResidualRevenue() {
                 <details className="mt-3 text-sm"><summary className="min-h-8 cursor-pointer text-muted-foreground">Show as a table</summary>
                 <Table aria-label="Recorded period chart data alternative">
                   <TableHeader><TableRow><TableHead>Month</TableHead><TableHead className="text-right">Revenue</TableHead></TableRow></TableHeader>
-                  <TableBody>{last6Months.map(row=><TableRow key={row.month}><TableCell>{monthLabel(row.month)}</TableCell><TableCell className="text-right tabular-nums">{recordedAmount(row.totalRevenue)}</TableCell></TableRow>)}</TableBody>
+                  <TableBody>{last6Months.map(row=><TableRow key={row.month}><TableCell>{monthLabel(row.month)}</TableCell><TableCell className="text-right tabular-nums">{recordedAmount(row.totalRevenue,undefined,row.currency)}</TableCell></TableRow>)}</TableBody>
                 </Table></details>
             </CardContent>
           </Card>}
@@ -842,11 +948,11 @@ export default function ResidualRevenue() {
                 <p className="py-6 text-sm text-muted-foreground">{searchQuery||agentFilter!=="all"||groupFilterParentId ? "No merchants match these filters." : `No merchant lines for ${periodName}.`}</p>
               ) : <>
               <ul className="divide-y md:hidden">
-                {filteredMerchants.map(m=><li key={m.id} className="space-y-1 py-3 text-sm" data-testid={`card-merchant-${m.id}`}>
-                  <div className="flex items-baseline justify-between gap-3"><span className="min-w-0 break-words font-medium">{m.merchantName}</span><span className="shrink-0 font-semibold tabular-nums">{recordedAmount(m.revenue)}</span></div>
-                  <p className="text-xs text-muted-foreground">MID {m.mid}{observationPeriod==="all"&&m.month?` · ${monthLabel(m.month)}`:""} · {m.agentId==null?"No agent recorded":m.agent}</p>
-                  <p className="text-xs text-muted-foreground">Net {recordedAmount(m.netRevenue)} · Commission {commissionShown(m)}</p>
-                </li>)}
+                {filteredMerchants.map(m=><DisclosureRow key={m.id} testId={`card-merchant-${m.id}`} title={m.merchantName}
+                  meta={[observationPeriod==="all"&&m.month&&monthLabel(m.month),m.agentId==null?"No agent recorded":m.agent,...m.flags.map(flagLabel)].filter(Boolean).join(" · ")}
+                  value={recordedAmount(m.revenue,undefined,m.currency)} valueNote={`Net ${recordedAmount(m.netRevenue,undefined,m.currency)}`}>
+                  <DetailList items={[["MID",m.mid],["Volume",recordedAmount(m.volume,undefined,m.currency)],["Cost",recordedAmount(m.cost,undefined,m.currency)],["Net revenue",recordedAmount(m.netRevenue,undefined,m.currency)],["Commission",commissionShown(m,m.currency)],["Flags",m.flags.map(flagLabel).join(", ")||"None"]]}/>
+                </DisclosureRow>)}
               </ul>
               <div className="hidden overflow-x-auto md:block">
               <Table data-testid="table-merchant-residuals">
@@ -872,18 +978,18 @@ export default function ResidualRevenue() {
                         <TableCell className="max-w-56 truncate font-medium" title={merchant.merchantName}>{merchant.merchantName}</TableCell>
                         <TableCell className="text-muted-foreground">{merchant.mid}</TableCell>
                         {observationPeriod==="all"&&<TableCell className="whitespace-nowrap">{monthLabel(merchant.month)}</TableCell>}
-                        <TableCell className="text-right tabular-nums">{recordedAmount(merchant.volume)}<span className="flex justify-end"><ChangeIndicator value={merchant.volumeChange} /></span></TableCell>
-                        <TableCell className="text-right tabular-nums">{recordedAmount(merchant.revenue)}<span className="flex justify-end"><ChangeIndicator value={merchant.revenueChange} /></span></TableCell>
-                        <TableCell className="text-right tabular-nums">{recordedAmount(merchant.cost)}</TableCell>
-                        <TableCell className="text-right font-medium tabular-nums">{recordedAmount(merchant.netRevenue)}</TableCell>
+                        <TableCell className="text-right tabular-nums">{recordedAmount(merchant.volume,undefined,merchant.currency)}<span className="flex justify-end"><ChangeIndicator value={merchant.volumeChange} /></span></TableCell>
+                        <TableCell className="text-right tabular-nums">{recordedAmount(merchant.revenue,undefined,merchant.currency)}<span className="flex justify-end"><ChangeIndicator value={merchant.revenueChange} /></span></TableCell>
+                        <TableCell className="text-right tabular-nums">{recordedAmount(merchant.cost,undefined,merchant.currency)}</TableCell>
+                        <TableCell className="text-right font-medium tabular-nums">{recordedAmount(merchant.netRevenue,undefined,merchant.currency)}</TableCell>
                         <TableCell>{merchant.agentId==null?"No agent recorded":merchant.agent}</TableCell>
-                        <TableCell className="text-right tabular-nums">{commissionShown(merchant)}</TableCell>
+                        <TableCell className="text-right tabular-nums">{commissionShown(merchant,merchant.currency)}</TableCell>
                         <TableCell>
                           <div className="flex flex-wrap gap-1">
                             {merchant.flags.length > 0 ? (
                               merchant.flags.map((flag) => (
                                 <Badge key={flag} variant={flag === "critical" ? "destructive" : "secondary"} className="text-xs">
-                                  {flag === "critical" && <AlertTriangle className="w-3 h-3 mr-1" aria-hidden="true" />}{flag.replaceAll("_"," ")}
+                                  {flag === "critical" && <AlertTriangle className="w-3 h-3 mr-1" aria-hidden="true" />}{flagLabel(flag)}
                                 </Badge>
                               ))
                             ) : (
@@ -899,8 +1005,8 @@ export default function ResidualRevenue() {
             </CardContent>
           </Card>
 
-          {/* ── MID DATA FRESHNESS PANEL ──────────────────────────────── */}
-          <Card data-testid="card-mid-stats-freshness">
+          {/* ── MID DATA FRESHNESS PANEL: only once a merchant has an account number ── */}
+          {(midStatsError||!!midStats?.totalMids)&&<Card data-testid="card-mid-stats-freshness">
             <CardHeader className="flex flex-row items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-2">
                 <Activity className="w-5 h-5 text-primary" />
@@ -952,6 +1058,7 @@ export default function ResidualRevenue() {
                       <p className="text-2xl font-bold text-orange-500">{midStats.totalMids - midStats.activeMids}</p>
                     </div>
                   </div>
+                  <details><summary className="min-h-11 cursor-pointer py-2.5 text-sm font-medium">Latest data for each account</summary>
                   <Table data-testid="table-mid-stats">
                     <TableHeader>
                       <TableRow>
@@ -1009,16 +1116,11 @@ export default function ResidualRevenue() {
                         </TableRow>
                       ))}
                     </TableBody>
-                  </Table>
+                  </Table></details>
                 </div>
-              ) : (
-                <div className="py-8 text-center text-muted-foreground" data-testid="text-no-mid-data">
-                  <RefreshCw className="w-6 h-6 mx-auto mb-2 opacity-40" />
-                  <p className="text-sm">No processing activity received yet. It appears here once a merchant has a MID and the processor sends data.</p>
-                </div>
-              )}
+              ) : null}
             </CardContent>
-          </Card>
+          </Card>}
 
           <Card data-testid="card-agent-commissions">
             <CardHeader>
@@ -1043,8 +1145,8 @@ export default function ResidualRevenue() {
                       <TableRow key={agent.agentId ?? "unattributed"} data-testid={`row-agent-${agent.agentId ?? "unattributed"}`}>
                         <TableCell className="font-medium">{agentName(agent)}                        </TableCell>
                         <TableCell className="text-right">{agent.observationCount} · {plural(agent.registeredMidCount,"account")}</TableCell>
-                        <TableCell className="text-right">{recordedAmount(agent.revenue)}</TableCell>
-                        <TableCell className="text-right font-medium">{commissionShown(agent)}</TableCell>
+                        <TableCell className="text-right">{recordedAmount(agent.revenue,undefined,currency)}</TableCell>
+                        <TableCell className="text-right font-medium">{commissionShown(agent,currency)}</TableCell>
                       </TableRow>
                     ))
                   ) : (
@@ -1057,23 +1159,26 @@ export default function ResidualRevenue() {
               </div>
             </CardContent>
           </Card>
+
+          <PartnerRevenue data={membership.data?.observationPartners} isLoading={residualsLoading} currency={currency}
+            isError={residualsError||(!residualsLoading&&!membership.data)}
+            onRetry={()=>void membership.refetch()}
+            provenance={`${periodName==="all months"?"All months":periodName}${searchQuery?` · search “${searchQuery}”`:""}`}/>
+          </>}
         </TabsContent>
 
-        {/* ── BY PARTNER TAB ──────────────────────────────────────────────── */}
-        <ByPartnerTab data={membership.data?.observationPartners} isLoading={membership.isLoading}
-          isError={membership.isError||(!membership.isLoading&&!membership.data)}
-          onRetry={()=>void membership.refetch()}
-          provenance={`${periodName==="all months"?"All months":periodName}${searchQuery?` · search “${searchQuery}”`:""} · Data as of ${formatBusinessDateTime(membership.data?.asOf,{empty:"loading"})}`}/>
-
         {/* ── PAYOUTS TAB ─────────────────────────────────────────────────── */}
-        <PayoutsTab />
+        <PayoutsTab defaultMonth={periodReady?(observationPeriod==="all"?latestStatementMonth:observationPeriod):undefined} waiting={!periodReady}/>
 
-        {/* ── IMPORT & RECONCILE TAB ─────────────────────────────────────── */}
-
+        {/* ── PROCESSOR STATEMENTS TAB: upload, check, and every statement so far ── */}
         <TabsContent value="reconcile" className="mt-0 space-y-6">
           {missingReview&&<p role="status">That statement is no longer available, or your account cannot open it.</p>}
           {selectedImportError && <CrmDataState state="unavailable" message="This statement could not be loaded." onRetry={()=>void retrySelectedImport()}/>}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            {withoutCurrency.length>0&&<div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4 text-sm lg:col-span-3" data-testid="notice-no-currency">
+              <p className="min-w-0 flex-1 basis-72">{withoutCurrency.length===1?"1 statement has":`${withoutCurrency.length} statements have`} no currency recorded, so {withoutCurrency.length===1?"its":"their"} amounts show no dollar sign.</p>
+              <Button variant="outline" className="min-h-11" onClick={()=>setUsdChoice([])} data-testid="button-record-usd">Choose statements in US dollars</Button>
+            </div>}
             {/* Upload Panel */}
             <Card className="lg:col-span-1" data-testid="card-upload">
               <CardHeader>
@@ -1083,7 +1188,7 @@ export default function ResidualRevenue() {
                 </CardTitle>
               </CardHeader>
               <CardContent>
-                <form onSubmit={handleUpload} className="space-y-4">
+                <form onSubmit={e=>{e.preventDefault();upload();}} className="space-y-4">
                   <div className="space-y-1.5">
                     <Label htmlFor="upload-month">Statement month</Label>
                     <Input
@@ -1104,6 +1209,12 @@ export default function ResidualRevenue() {
                       data-testid="input-upload-file"
                     />
                     <p className="text-xs text-muted-foreground">CSV from the processor with MID, merchant name, volume, gross residual and net residual.</p>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="upload-currency">Currency</Label>
+                    <select id="upload-currency" value={uploadCurrency} required onChange={e=>setUploadCurrency(e.target.value as "USD"|"unsure"|"")} data-testid="select-upload-currency"
+                      className="block min-h-11 w-full rounded-md border bg-background px-3 text-base md:text-sm"><option value="" disabled>Choose the currency</option><option value="USD">US dollars</option><option value="unsure">Not sure</option></select>
+                    {uploadCurrency==="unsure"&&<p className="text-xs text-muted-foreground">Amounts will show no dollar sign until someone records the currency.</p>}
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1.5">
@@ -1237,12 +1348,12 @@ export default function ResidualRevenue() {
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     <div className="p-3 rounded-lg bg-muted/50">
                       <div className="text-xs text-muted-foreground mb-1">Net residual</div>
-                      <div className="font-bold text-lg">{recordedAmount(selectedImport.totalNetResidual)}</div>
+                      <div className="font-bold text-lg">{recordedAmount(selectedImport.totalNetResidual,undefined,selectedImport.currency)}</div>
                     </div>
                     <div className="p-3 rounded-lg bg-muted/50">
                       <div className="text-xs text-muted-foreground mb-1">Difference from expected</div>
                       <div className={`font-bold text-lg ${varianceTone(selectedImport.totalVariance)}`}>
-                        {recordedAmount(selectedImport.totalVariance, "—")}
+                        {recordedAmount(selectedImport.totalVariance, "—", selectedImport.currency)}
                       </div>
                     </div>
                     <div className="p-3 rounded-lg bg-muted/50">
@@ -1252,24 +1363,6 @@ export default function ResidualRevenue() {
                     <div className="p-3 rounded-lg bg-muted/50">
                       <div className="text-xs text-muted-foreground mb-1">Outside expected range</div>
                       <div className={`font-bold text-lg ${selectedImport.flaggedRows > 0 ? "text-orange-700 dark:text-orange-400" : ""}`}>{selectedImport.flaggedRows}</div>
-                    </div>
-                  </div>
-                )}
-
-                {/* #residual-variance — Variance alert banner */}
-                {flaggedMatchedRows.length > 0 && (
-                  <div
-                    className="flex items-start gap-3 p-3 rounded-md bg-orange-50 border border-orange-200 dark:bg-orange-900/20 dark:border-orange-800"
-                    data-testid="banner-variance-alert"
-                  >
-                    <AlertTriangle className="w-4 h-4 text-orange-500 mt-0.5 shrink-0" />
-                    <div>
-                      <p className="text-sm font-medium text-orange-800 dark:text-orange-300">
-                        {plural(flaggedMatchedRows.length,"account")} outside the expected range
-                      </p>
-                      <p className="text-xs text-orange-600 dark:text-orange-400 mt-0.5">
-                        Check the flagged lines below. A large shortfall can mean a billing error or a merchant at risk.
-                      </p>
                     </div>
                   </div>
                 )}
@@ -1289,52 +1382,7 @@ export default function ResidualRevenue() {
                     {selectedImportLoading ? (
                       <Table><TableBody><TableSkeleton rows={4} cols={7} /></TableBody></Table>
                     ) : matchedRows.length > 0 ? (
-                      <div className="overflow-x-auto">
-                        <Table data-testid="table-matched-rows">
-                          <TableHeader>
-                            <TableRow>
-                              <TableHead>MID</TableHead>
-                              <TableHead>Merchant</TableHead>
-                              <TableHead className="text-right">Volume</TableHead>
-                              <TableHead className="text-right">Transactions</TableHead>
-                              <TableHead className="text-right">Processing cost</TableHead>
-                              <TableHead className="text-right">Expected</TableHead>
-                              <TableHead className="text-right">Actual</TableHead>
-                              <TableHead className="text-right">Difference</TableHead>
-                              <TableHead>Compared with expected</TableHead>
-                              <TableHead>Agent</TableHead>
-                            </TableRow>
-                          </TableHeader>
-                          <TableBody>
-                            {matchedRows.map(row => (
-                              <TableRow
-                                key={row.id}
-                                className={row.varianceStatus !== "in_range" ? "bg-orange-50/50 dark:bg-orange-900/10" : ""}
-                                data-testid={`row-matched-${row.id}`}
-                              >
-                                <TableCell className="font-mono text-xs">{row.mid}</TableCell>
-                                <TableCell className="font-medium text-sm">{row.merchantName || "—"}</TableCell>
-                                <TableCell className="text-right text-sm">{recordedAmount(row.volume)}</TableCell>
-                                {/* #1285 — transaction count and processing cost */}
-                                <TableCell className="text-right text-sm" data-testid={`cell-transactions-${row.id}`}>
-                                  {(row as any).transactions != null ? Number((row as any).transactions).toLocaleString() : "—"}
-                                </TableCell>
-                                <TableCell className="text-right text-sm" data-testid={`cell-proc-cost-${row.id}`}>
-                                  {(row as any).processingCost != null ? recordedAmount((row as any).processingCost) : "—"}
-                                </TableCell>
-                                <TableCell className="text-right text-sm">{recordedAmount(row.expectedResidual)}</TableCell>
-                                <TableCell className="text-right text-sm font-medium">{recordedAmount(row.netResidual)}</TableCell>
-                                <TableCell className={`text-right text-sm font-medium ${varianceTone(row.variance)}`}>
-                                  {Number(row.variance) > 0 ? "+" : ""}{recordedAmount(row.variance, "—")}
-                                  {!!Number(row.variancePct) && <span className="text-xs text-muted-foreground ml-1">({Number(row.variancePct).toFixed(1)}%)</span>}
-                                </TableCell>
-                                <TableCell><VarianceBadge status={row.varianceStatus} variance={row.variance} /></TableCell>
-                                <TableCell className="text-sm">{row.agentName || "—"}</TableCell>
-                              </TableRow>
-                            ))}
-                          </TableBody>
-                        </Table>
-                      </div>
+                      <MatchedLines rows={matchedRows} currency={selectedImport?.currency} />
                     ) : (
                       <div className="text-center py-8 text-muted-foreground text-sm">No matched accounts</div>
                     )}
@@ -1344,43 +1392,17 @@ export default function ResidualRevenue() {
                     {selectedImportLoading ? (
                       <Table><TableBody><TableSkeleton rows={4} cols={4} /></TableBody></Table>
                     ) : unmatchedRows.length > 0 ? (
-                      <div className="overflow-x-auto">
-                        <Table data-testid="table-unmatched-rows">
-                          <TableHeader>
-                            <TableRow>
-                              <TableHead>MID</TableHead>
-                              <TableHead>Name in file</TableHead>
-                              <TableHead className="text-right">Volume</TableHead>
-                              <TableHead className="text-right">Net residual</TableHead>
-                              <TableHead className="text-right">Action</TableHead>
-                            </TableRow>
-                          </TableHeader>
-                          <TableBody>
-                            {unmatchedRows.map(row => (
-                              <TableRow key={row.id} data-testid={`row-unmatched-${row.id}`}>
-                                <TableCell className="font-mono text-xs">{row.mid}</TableCell>
-                                <TableCell className="text-sm">{row.merchantName || "—"}</TableCell>
-                                <TableCell className="text-right text-sm">{recordedAmount(row.volume)}</TableCell>
-                                <TableCell className="text-right text-sm font-medium">{recordedAmount(row.netResidual)}</TableCell>
-                                <TableCell className="text-right">
-                                  {selectedImport?.status === "pending" ? (
-                                    <Button
-                                      size="sm"
-                                      variant="outline"
-                                      onClick={() => { setLinkRow(row); setSelectedDealId(null); setDealSearch(""); }}
-                                      data-testid={`button-link-${row.id}`}
-                                    >
-                                      <Link2 className="w-3 h-3 mr-1" /> Link to a merchant
-                                    </Button>
-                                  ) : (
-                                    <span className="text-xs text-muted-foreground">—</span>
-                                  )}
-                                </TableCell>
-                              </TableRow>
-                            ))}
-                          </TableBody>
-                        </Table>
-                      </div>
+                      <ul className="divide-y" data-testid="table-unmatched-rows">
+                        {unmatchedRows.map(row => (
+                          <li key={row.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3 text-sm" data-testid={`row-unmatched-${row.id}`}>
+                            <span className="min-w-0 flex-1 basis-40"><span className="block truncate font-medium">{row.merchantName || "Name not in file"}</span>
+                              <span className="block text-xs text-muted-foreground">MID {row.mid} · volume {recordedAmount(row.volume, "not recorded", selectedImport?.currency)}</span></span>
+                            <span className="font-medium tabular-nums">{recordedAmount(row.netResidual, undefined, selectedImport?.currency)}</span>
+                            {selectedImport?.status === "pending" && <Button variant="outline" className="min-h-11" aria-label={`Link ${row.merchantName || row.mid} to a merchant`}
+                              onClick={() => { setLinkRow(row); setSelectedDealId(null); setDealSearch(""); }} data-testid={`button-link-${row.id}`}>Link to a merchant</Button>}
+                          </li>
+                        ))}
+                      </ul>
                     ) : (
                       <div className="text-center py-8 text-sm text-muted-foreground flex items-center justify-center gap-2">
                         <CheckCircle className="w-4 h-4 text-green-600" aria-hidden="true" /> {selectedImport?.rows?.length ? "Every line is matched" : "This statement has no lines"}
@@ -1391,75 +1413,48 @@ export default function ResidualRevenue() {
               </CardContent>
             </Card>
           )}
-        </TabsContent>
 
-        {/* ── HISTORY TAB ───────────────────────────────────────────────── */}
-        <TabsContent value="history" className="mt-0 space-y-4">
-          <Card data-testid="card-history">
-            <CardHeader>
-              <CardTitle className="text-base flex items-center gap-2">
-                <FileText className="w-4 h-4 text-primary" /> Import history
-              </CardTitle>
-              <p className="text-xs text-muted-foreground">
-                Every statement uploaded so far. Open one to see its lines.
-              </p>
-            </CardHeader>
+          <Card id="all-statements" className="scroll-mt-4" data-testid="card-history">
+            <CardHeader className="pb-2"><CardTitle className="text-base">All statements{imports&&!importsError&&<span className="ml-2 text-sm font-normal text-muted-foreground">{imports.length}</span>}</CardTitle></CardHeader>
             <CardContent>
-              <div className="overflow-x-auto">
-              {importsLoading ? (
-                <Table><TableBody><TableSkeleton rows={5} cols={10} /></TableBody></Table>
-              ) : imports && imports.length > 0 ? (
-                <Table data-testid="table-history">
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="w-8"></TableHead>
-                      <TableHead>Uploaded</TableHead>
-                      <TableHead>Period</TableHead>
-                      <TableHead>File</TableHead>
-                      <TableHead className="text-right">Lines</TableHead>
-                      <TableHead className="text-right">Gross residual</TableHead>
-                      <TableHead className="text-right">Net residual</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead>Uploaded by</TableHead>
-                      <TableHead></TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {imports.map(imp => (
-                      <ImportHistoryRow
-                        key={imp.id}
-                        imp={imp}
-                        onReimport={(month) => { setUploadMonth(month); setActiveTab("reconcile"); }}
-                      />
-                    ))}
-                  </TableBody>
-                </Table>
-              ) : (
-                <div className="text-center py-12 text-muted-foreground" data-testid="text-no-history">
-                  <FileText className="w-10 h-10 mx-auto mb-3 opacity-30" />
-                  <p className="text-sm">No imports yet.</p>
-                  <button
-                    className="text-sm mt-1 text-primary underline underline-offset-2 hover:opacity-80"
-                    onClick={() => setActiveTab("reconcile")}
-                    data-testid="link-go-to-reconcile"
-                  >
-                    Import a statement
-                  </button>
-                </div>
-              )}
-              </div>
+              {importsError ? <CrmDataState state="unavailable" message="Imported statements could not be loaded." onRetry={()=>void retryImports()}/> : importsLoading ? <Skeleton className="h-32 w-full" />
+                : !imports?.length ? <p className="py-6 text-sm text-muted-foreground" data-testid="text-no-history">No statements yet. Upload the first one above.</p>
+                : <ul className="divide-y" data-testid="table-history">
+                  {imports.map(imp => <ImportHistoryRow key={imp.id} imp={imp} onReimport={month => { setUploadMonth(month); document.getElementById("upload-month")?.focus(); }}
+                    onCurrency={chosen => { if (isUsd(chosen.currency)) setClearingUsd(chosen); else setUsdChoice([chosen.id]); }}
+                    onOverlap={chosen => chosen.overlapQuestion && setOverlap({ id: chosen.id, confirming: false, question: chosen.overlapQuestion })} />)}
+                </ul>}
             </CardContent>
           </Card>
         </TabsContent>
 
       <ConfirmDialog open={!!asking} testId="dialog-statement" onClose={() => setAsking(null)}
-        title={asking?.kind === "delete" ? "Delete this statement?" : asking?.kind === "again" ? "Count these accounts twice?" : "Confirm this statement?"}
+        title={asking?.kind === "delete" ? "Delete this statement?" : asking?.kind === "upload" ? "Upload the same file again?" : "Confirm this statement?"}
         description={asking?.kind === "delete" ? "Its lines are removed and nothing is counted. You can import the file again."
-          : asking?.kind === "again" ? `${asking.reason} Go ahead only if this file has different money from the first one.`
+          : asking?.kind === "upload" ? `${asking.reason} Uploading it again can count the same money twice.`
           : `${plural(matchedRows.length, "matched line")} will be counted as revenue for ${monthLabel(selectedImport?.month)}. ${unmatchedRows.length ? `${plural(unmatchedRows.length, "line")} without a match will be left out and cannot be linked afterwards. ` : ""}You cannot undo this.`}
-        confirmLabel={asking?.kind === "delete" ? "Delete statement" : asking?.kind === "again" ? "Count them again" : "Confirm statement"}
-        destructive={asking?.kind !== "confirm"} busy={confirmMutation.isPending || deleteMutation.isPending}
-        onConfirm={() => { if (asking?.kind === "delete") deleteMutation.mutate(asking.id); else if (asking) confirmMutation.mutate({ id: asking.id, countAgain: asking.kind === "again" }); }} />
+        confirmLabel={asking?.kind === "delete" ? "Delete statement" : asking?.kind === "upload" ? "Upload again" : "Confirm statement"}
+        destructive={asking?.kind !== "confirm"} busy={confirmMutation.isPending || deleteMutation.isPending || uploadMutation.isPending}
+        onConfirm={() => { if (asking?.kind === "delete") deleteMutation.mutate(asking.id); else if (asking?.kind === "upload") upload(true); else if (asking) confirmMutation.mutate({ id: asking.id }); }} />
+
+      <StatementOverlapDialog question={overlap?.question ?? null} busy={confirmMutation.isPending || overlapMutation.isPending} onClose={() => setOverlap(null)}
+        onConfirm={choice => { if (!overlap) return; if (overlap.confirming) confirmMutation.mutate({ id: overlap.id, choice }); else overlapMutation.mutate({ id: overlap.id, choice }); }} />
+
+      <ConfirmDialog open={usdChoice !== null} testId="dialog-record-usd" title="Which statements are in US dollars?" onClose={() => setUsdChoice(null)}
+        description="Tick only the ones you have checked. Their amounts, payouts and earnings will show a dollar sign. You can take it back in the list of all statements."
+        confirmLabel={usdChoice?.length ? `Record ${plural(usdChoice.length, "statement")} as US dollars` : "Record as US dollars"} disabled={!usdChoice?.length}
+        busy={currencyMutation.isPending} onConfirm={() => usdChoice && currencyMutation.mutate({ ids: usdChoice, currency: "USD" })}>
+        <ul className="max-h-[45vh] divide-y overflow-y-auto rounded-md border px-3 text-sm" aria-label="Statements with no currency recorded">
+          {withoutCurrency.map(imp => <li key={imp.id}><label className="flex min-h-12 cursor-pointer items-center gap-3 py-2">
+            <Checkbox checked={!!usdChoice?.includes(imp.id)} data-testid={`check-usd-${imp.id}`}
+              onCheckedChange={ticked => setUsdChoice(chosen => ticked ? [...(chosen ?? []), imp.id] : (chosen ?? []).filter(id => id !== imp.id))} />
+            <span className="min-w-0 flex-1"><span className="block font-medium">{monthLabel(imp.month)}</span><span className="block break-words text-xs text-muted-foreground">{imp.fileName}</span></span>
+            <span className="shrink-0 tabular-nums">{recordedAmount(imp.totalNetResidual)}</span></label></li>)}
+        </ul>
+      </ConfirmDialog>
+      <ConfirmDialog open={!!clearingUsd} testId="dialog-clear-usd" title="Remove the US dollar mark?" onClose={() => setClearingUsd(null)}
+        description={`The ${monthLabel(clearingUsd?.month)} statement (${clearingUsd?.fileName ?? "file name not recorded"}) goes back to no currency recorded, and its amounts lose the dollar sign. The amounts themselves do not change.`}
+        confirmLabel="Remove the mark" busy={currencyMutation.isPending} onConfirm={() => clearingUsd && currencyMutation.mutate({ ids: [clearingUsd.id], currency: null })} />
 
       <Dialog open={!!linkRow} onOpenChange={(open) => { if (!open) { setLinkRow(null); setSelectedDealId(null); setDealSearch(""); } }}>
         <DialogContent data-testid="dialog-link-merchant" className="max-w-2xl">
@@ -1559,27 +1554,29 @@ export default function ResidualRevenue() {
 }
 
 /** With no agent on the line there is no commission to state; the stored 0 is only a placeholder. */
-const commissionShown=(r:{agentId?:number|null;agentCommission:number|null})=>recordedAmount(r.agentId==null?null:r.agentCommission);
+const commissionShown=(r:{agentId?:number|null;agentCommission:number|null},currency?:string|null)=>recordedAmount(r.agentId==null?null:r.agentCommission,undefined,currency);
 const agentName=(a:{agentId:number|null;agentLabel:string})=>a.agentId===null?"No agent recorded":a.agentLabel==="Captured agent label unavailable"?"Agent name not recorded":a.agentLabel;
 
 /** Line-by-line review stays one click away; a saved link to a line opens it. */
-function FinanceReviewDisclosure({open}:{open:boolean}){
+function FinanceReviewDisclosure({open,period}:{open:boolean;period:string}){
   return <details className="rounded-xl border bg-card" open={open||undefined} data-testid="finance-review-disclosure">
     <summary className="min-h-11 cursor-pointer px-4 py-3 text-sm font-medium">Reviewed statement lines and where revenue came from</summary>
-    <div className="border-t p-4"><FinanceReviewPanel/></div>
+    <div className="border-t p-4">{period==="all"?<p className="text-sm text-muted-foreground">Choose one month above to see its reviewed lines.</p>:<FinanceReviewPanel period={period}/>}</div>
   </details>;
 }
 
-export function PayoutsTab() {
-  const [selectedMonth,setSelectedMonth]=useUrlParam("payoutMonth",(businessDayKey(new Date())??new Date().toISOString()).slice(0,7),v=>/^20\d{2}-(0[1-9]|1[0-2])$/.test(v)?v:undefined);
+/** Opens on `defaultMonth`, the month the Revenue tab shows, until the reader chooses another. */
+export function PayoutsTab({defaultMonth,waiting=false}:{defaultMonth?:string;waiting?:boolean}={}) {
+  const [selectedMonth,setSelectedMonth]=useUrlParam("payoutMonth",defaultMonth??(businessDayKey(new Date())??new Date().toISOString()).slice(0,7),v=>/^20\d{2}-(0[1-9]|1[0-2])$/.test(v)?v:undefined);
   const [statusFilter,setStatusFilter]=useUrlParam("payoutStatus","all",v=>["all","pending","approved","paid"].includes(v)?v:undefined);
   const { toast } = useToast();
 
   const { data: payoutRead, isLoading, isError, refetch } = useQuery<{
-    rows:AgentPayout[];groups:Array<{period:string;rowIds:number[];totalAgent:string|null;totalGross:string|null}>;
+    rows:AgentPayout[];groups:Array<{period:string;rowIds:number[];totalAgent:string|null;totalGross:string|null;currency?:string|null}>;
     read:{asOf:string;snapshotIdentity:string;population:string;source:string;completeness:string;filters:{month:string|null;status:string|null}};
   }>({
     queryKey: ["/api/payouts", { month: selectedMonth, status: statusFilter,read:"1" }],
+    enabled: !waiting,
     queryFn: async ({signal}) => {
       const params = new URLSearchParams();
       params.set("read","1");
@@ -1610,7 +1607,10 @@ export function PayoutsTab() {
     onSuccess: (data) => {
       // The server also returns payouts it left alone because they are approved or paid.
       const waiting = (data.rows as AgentPayout[]).filter(row => row.status === "pending").length;
-      toast(waiting > 0
+      const monthCurrency = payoutRead?.groups.find(group => group.period === selectedMonth)?.currency;
+      const changed = (data.rows as Array<AgentPayout & { statementShare?: string }>).filter(row => row.statementShare !== undefined);
+      if (changed.length) toast({ title: `${plural(changed.length, "decided payout")} no longer ${changed.length === 1 ? "matches" : "match"} the statements`, description: `${changed.slice(0, 3).map(row => `Paid out ${amountWithNote(row.agentShare, monthCurrency)}, statements now give ${amountWithNote(row.statementShare, monthCurrency)}`).join(". ")}. Decided payouts are not changed, so settle the difference yourself.`, variant: "destructive" });
+      else toast(waiting > 0
         ? { title: "Payouts created", description: `${plural(waiting,"agent payout")} for ${monthLabel(selectedMonth)}, ready to approve.` }
         : { title: "No payouts to create", description: `${monthLabel(selectedMonth)} has no confirmed statement line with both a deal and an agent, or its payouts are already approved.` });
       refetch();
@@ -1639,7 +1639,7 @@ export function PayoutsTab() {
   const isAdmin = useAuth().user?.role === "admin";
   const [paying, setPaying] = useState<AgentPayout | null>(null);
   const byPeriod=(payoutRead?.groups??[]).map(group=>[group.period,{
-    rows:payouts.filter(row=>group.rowIds.includes(row.id)),totalAgent:group.totalAgent,totalGross:group.totalGross,
+    rows:payouts.filter(row=>group.rowIds.includes(row.id)),totalAgent:group.totalAgent,totalGross:group.totalGross,currency:group.currency,
   }] as const);
 
   return (
@@ -1698,7 +1698,7 @@ export function PayoutsTab() {
       </Card>
 
       {/* Payout table */}
-      {isLoading ? (
+      {isLoading||waiting ? (
         <Card><CardContent className="p-6 space-y-3">
           {[1,2,3].map(i => <Skeleton key={i} className="h-10 w-full" />)}
         </CardContent></Card>
@@ -1717,8 +1717,8 @@ export function PayoutsTab() {
                 <div className="flex items-center justify-between flex-wrap gap-2">
                   <CardTitle className="text-sm font-semibold">{monthLabel(period)}</CardTitle>
                   <div className="flex gap-4 text-xs text-muted-foreground">
-                    <span>Gross: <strong className="text-foreground">{recordedAmount(group.totalGross)}</strong></span>
-                    <span>Agent share: <strong className="text-green-600">{recordedAmount(group.totalAgent)}</strong></span>
+                    <span>Gross: <strong className="text-foreground">{recordedAmount(group.totalGross,undefined,group.currency)}</strong></span>
+                    <span>Agent share: <strong className="text-green-600">{recordedAmount(group.totalAgent,undefined,group.currency)}</strong></span>
                     <span>{plural(group.rows.length,"payout")}</span>
                   </div>
                 </div>
@@ -1741,13 +1741,13 @@ export function PayoutsTab() {
                       {group.rows.map((payout) => (
                         <TableRow key={payout.id} data-testid={`row-payout-${payout.id}`}>
                           <TableCell className="font-medium">{payout.agentName||"Name not recorded"}</TableCell>
-                          <TableCell className="text-right">{recordedAmount(payout.grossResidual)}</TableCell>
+                          <TableCell className="text-right">{recordedAmount(payout.grossResidual,undefined,payout.currency)}</TableCell>
                           <TableCell className="text-right font-semibold text-green-600 dark:text-green-400">
-                            {recordedAmount(payout.agentShare)}
+                            {recordedAmount(payout.agentShare,undefined,payout.currency)}
                           </TableCell>
                           <TableCell className="text-right text-muted-foreground">
                             {parseFloat(payout.partnerShare || "0") > 0
-                              ? recordedAmount(payout.partnerShare)
+                              ? recordedAmount(payout.partnerShare,undefined,payout.currency)
                               : <span className="text-xs">—</span>}
                           </TableCell>
                           <TableCell><PayoutStatusBadge status={payout.status} /></TableCell>
@@ -1797,7 +1797,7 @@ export function PayoutsTab() {
         </div>
       )}
       <ConfirmDialog open={!!paying} testId="dialog-mark-paid" title="Mark this payout paid?" onClose={() => setPaying(null)}
-        description={`${paying?.agentName || "This agent"}: ${recordedAmount(paying?.agentShare)} for ${monthLabel(paying?.periodMonth)}. Do this after the money has been sent. It cannot be undone here.`}
+        description={`${paying?.agentName || "This agent"}: ${recordedAmount(paying?.agentShare,undefined,paying?.currency)} for ${monthLabel(paying?.periodMonth)}. Do this after the money has been sent. It cannot be undone here.`}
         confirmLabel="Mark paid" busy={markPaidMutation.isPending} onConfirm={() => paying && markPaidMutation.mutate(paying.id)} />
     </TabsContent>
   );

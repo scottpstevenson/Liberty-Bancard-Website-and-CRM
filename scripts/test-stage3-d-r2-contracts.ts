@@ -51,15 +51,15 @@ check(/AbortController/.test(hook) && /generation/i.test(hook), "Picker aborts a
 // UI-01, UI-03, UI-05, UI-06.
 const contact = read("client/src/pages/dashboard/ContactDetail.tsx");
 check(/RetainedContactCore/.test(contact) && /protectedScope\(user\)/.test(contact) && /contact-section-loading/.test(contact), "Contact core is retained only for the same actor and contact");
-const overview=read('client/src/pages/dashboard/Overview.tsx'),priorities=read('client/src/components/crm/DepartmentHome.tsx');
-check(/<PriorityWorkspace\b/.test(overview)&&priorities.includes('/api/home/priorities/summary')&&priorities.includes('home-priority-task-')&&priorities.includes('<th>Next action</th>'), "Home renders the current shared priority worklist and exact task links");
+const overview=read('client/src/pages/dashboard/Overview.tsx'),priorities=read('client/src/components/dashboard/WhatToDoNext.tsx');
+check(/<PriorityWorkspace\b/.test(overview)&&/<WhatToDoNext\b/.test(overview)&&priorities.includes('/api/home/queue')&&priorities.includes('taskSelectionHref(item.step.id)'), "Home renders the current shared priority worklist and exact task links");
 const people = read("client/src/pages/dashboard/Contacts.tsx") + read("client/src/components/crm/ContactListFilters.tsx").replace(/^import .*$/gm, "");
 check(/people-selected-filters/.test(people) && /people-quick-filters/.test(people), "People has selected chips and a filter drawer");
 check(/aria-current/.test(read("client/src/components/crm/LibertyNavigation.tsx")), "Current workspace navigation is announced; mounted grouping is covered by test-pr17-workspace-tabs");
 check(isValidReturnUrl("people", "/dashboard/contacts?emailHealth=valid&page=2"), "Return context accepts a filtered People URL");
 check(!isValidReturnUrl("people", "https://evil.example/dashboard/contacts") && !isValidReturnUrl("people", "//evil.example") && !isValidReturnUrl("people", "/dashboard/admin-hub"),
   "Return context rejects other origins and destinations");
-check(/Back to Resources/.test(read("client/src/pages/AssetPage.tsx")) && /public library/.test(read("client/src/components/dashboard/ResourcesNav.tsx")), "Collateral is labelled as a public handoff with an authenticated return");
+check(/href="\/dashboard\/collateral"[^>]*>Back to Collateral/.test(read("client/src/pages/AssetPage.tsx")) && /\["Collateral","collateral","all"\]/.test(read("client/src/lib/liberty-navigation.ts")), "Collateral opens inside the CRM, and a public asset still offers the way back");
 check(!/crm-theme|crm-page/.test(read("client/src/pages/AssetPage.tsx")), "Public assets carry no employee CSS");
 const biz = read("client/src/pages/dashboard/LeadOps/BusinessDetailPage.tsx");
 check(/readReturnUrl\("inventory"/.test(biz) && !/history\.back/.test(biz), "Business Back reads the remembered inventory URL, not browser history");
@@ -71,7 +71,7 @@ const adopted: Record<string, string[]> = {
   "CoBrandedProposals": ["CrmPage", "CrmPageHeader"], "PartnerOrgs": ["CrmPage", "CrmPageHeader"], "ArbitrationLog": ["CrmPage", "CrmPageHeader"],
   "KnowledgeAdmin": ["CrmPage", "CrmPageHeader"], "KnowledgeBase": ["CrmPage", "CrmPageHeader"], "MerchantPortfolio": ["CrmPage", "CrmPageHeader"],
   "ReferralProgram": ["CrmPage", "CrmPageHeader"], "MyEarnings": ["CrmPage", "CrmPageHeader", "ScopedMetricStrip"], "OutreachQueue": ["CrmPage", "CrmPageHeader"],
-  "PartnerPortalAdmin": ["CrmPage", "ScopedMetricStrip"], "PartnerReferralPipeline": ["CrmPage", "ScopedMetricStrip"], "BoardingTracker": ["CrmPage"],
+  "BoardingTracker": ["CrmPage"],
   "MerchantApplicationsList": ["CrmPage"], "DocumentVault": ["CrmPage"], "Leaderboard": ["CrmPage"],
 };
 for (const [name, parts] of Object.entries(adopted)) {
@@ -92,7 +92,7 @@ const prov = read("client/src/components/crm/CrmPresentation.tsx");
 check(/export function ProvenanceNote/.test(prov) && /<details\b/.test(prov) && /role="note"/.test(prov), "ProvenanceNote renders a visible summary plus expandable details");
 const lb = read("client/src/pages/dashboard/Leaderboard.tsx");
 check(/<ProvenanceNote testId="leaderboard-provenance"/.test(lb) && /not money received by Liberty/.test(lb.slice(lb.indexOf("<ProvenanceNote"), lb.indexOf("</ProvenanceNote>"))) &&
-  /summary=\{<>[^]*?as of[^]*?deals loaded[^]*?not money received/.test(lb), "Leaderboard summary keeps period, as-of, population and the not-revenue limit visible");
+  /summary=\{<>[^]*?As of[^]*?deals loaded[^]*?not money received/.test(lb), "Leaderboard summary keeps as-of, population and the not-revenue limit visible");
 { // Names now come with each file from the server, so every file is named; what the list leaves out stays in plain sight.
   const vault = read("client/src/pages/dashboard/DocumentVault.tsx"), docsRead = read("server/services/records-identity-scope.ts");
   check(/Files from test, archived and unreviewed contacts are hidden\./.test(vault) && /data-testid="button-toggle-document-scope"/.test(vault), "Document vault says which files it leaves out, with a control to show them");
@@ -117,7 +117,7 @@ function namedSwitch(source:string,id:string,label:string){
 check(namedSwitch(people,'switch-show-archived-contacts','Show archived contacts and Trash instead'), "People retained-record switch renders its precise accessible name");
 const pipelineSource=read('client/src/pages/dashboard/Pipeline.tsx');
 check(namedSwitch(pipelineSource,'switch-show-archived-deals','Include archived opportunities and Trash')&&['Hide empty stages','Show unassigned deals only'].every(l=>pipelineSource.includes(`aria-label="${l}"`)), "Pipeline retained-record and scope toggles have accessible names");
-check(/aria-label=\{`Email \$\{partner\.email\}`\}/.test(read("client/src/pages/dashboard/PartnerReferralPipeline.tsx")), "Partner email icon link has an accessible name");
+check(/href=\{`mailto:\$\{partner\.email\}`\}>\{partner\.email\}</.test(read("client/src/components/partner/PartnerRecord.tsx")), "Partner email link reads as the address itself");
 check(/aria-label=\{`Archive source /.test(read("client/src/pages/dashboard/KnowledgeAdmin.tsx")), "Knowledge source archive icon button has an accessible name");
 const ssr = read("server/routes/ssr-routes.ts");
 check(/function sendPublicNotFound[\s\S]*?res\.status\(404\)[\s\S]*?res\.send\(getPublicNotFoundHtml\(\)\)/.test(ssr), "shared missing-page owner returns a branded HTTP 404");

@@ -54,6 +54,8 @@ export function mobileDestinationFor(pathname: string, search: string, hash = ""
     };
   }
 
+  if (path === "/dashboard/my-merchants" && keys.length === 0) return { kind: "redirect", href: "/mobile/merchants" };
+
   if (path === "/dashboard/contacts") {
     return keys.length === 0
       ? { kind: "redirect", href: "/mobile/contacts" }

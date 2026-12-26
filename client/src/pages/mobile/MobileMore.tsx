@@ -3,14 +3,11 @@ import { useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 import { apiRequest } from "@/lib/queryClient";
 import { blockedContactsHref } from "@/lib/mobile-destination";
-import { decodeTaskRows } from "@/lib/task-source";
-import { decodeInboxSourcePage, type InboxSourcePage } from "@/lib/inbox-source";
 import {
-  decodeLiveHealth, healthFreshness, healthSummary, inboxSummary, taskSummary,
+  decodeLiveHealth, healthFreshness, healthSummary,
   type LiveHealth,
 } from "@/lib/mobile-more-summary";
-import type { Task } from "@shared/schema";
-import { Activity, BarChart3, CheckSquare, ChevronRight, Mail, MapPin, MessageSquare, Monitor, ShieldAlert, Smartphone, TrendingUp, Users } from "lucide-react";
+import { Activity, BarChart3, ChevronRight, Mail, MapPin, Monitor, ShieldAlert, Smartphone, Store, TrendingUp, UserRound, Users, Zap } from "lucide-react";
 import { MobileHeader } from "./mobile-parts";
 import { plainLabel } from "@/lib/plain-label";
 
@@ -54,22 +51,6 @@ export default function MobileMore() {
     retry: false,
   });
 
-  // Same task collection and open-task rule as mobile Home and Tasks.
-  const tasksRead = useQuery<Task[]>({
-    queryKey: ["/api/tasks"],
-    queryFn: async ({ signal }) => decodeTaskRows(await (await apiRequest("GET", "/api/tasks", undefined, undefined, signal)).json()),
-    staleTime: 1000 * 60 * 2,
-  });
-
-  // Unread work comes from the inbox authority (the feed the Inbox screen opens), not from notification totals.
-  const inboxRead = useQuery<InboxSourcePage>({
-    queryKey: ["/api/inbox/items", "more-summary", { channel: "all", filter: "unread", limit: 30 }],
-    queryFn: async ({ signal }) => decodeInboxSourcePage(
-      await (await apiRequest("GET", "/api/inbox/items?channel=all&filter=unread&limit=30", undefined, undefined, signal)).json(),
-    ),
-    staleTime: 1000 * 30,
-  });
-
   // The health read is admin-only; a failed or malformed answer is "unavailable", never healthy.
   const healthRead = useQuery<LiveHealth>({
     queryKey: ["/api/admin/live-health"],
@@ -92,8 +73,6 @@ export default function MobileMore() {
     window.location.href = "/mobile";
   }
 
-  const taskState = taskSummary({ isLoading: tasksRead.isLoading, isError: tasksRead.isError, data: tasksRead.data });
-  const inboxState = inboxSummary({ isLoading: inboxRead.isLoading, isError: inboxRead.isError, data: inboxRead.data });
   const healthState = healthSummary({ isLoading: isAdmin && healthRead.isLoading, isError: healthRead.isError, data: health });
   const healthFresh = healthFreshness(health, Date.now());
 
@@ -104,9 +83,10 @@ export default function MobileMore() {
       <MobileHeader title="More" />
 
       <Section title="Work">
+        <Row icon={Users} label="Contacts" sublabel="Find a person or business" onPress={() => setLocation("/mobile/contacts")} />
+        <Row icon={Store} label="My merchants" sublabel="How your signed merchants are getting on" onPress={() => setLocation("/mobile/merchants")} />
         {fieldSalesStatus?.eligible && <Row icon={MapPin} label="Field day" sublabel="Today's door-to-door stops" onPress={() => setLocation("/mobile/field-day")} />}
-        <Row icon={CheckSquare} label="Tasks" sublabel={taskState.label} onPress={() => setLocation("/mobile/tasks")} badge={taskState.badge ?? undefined} />
-        <Row icon={MessageSquare} label="Inbox" sublabel={inboxState.label} onPress={() => setLocation("/mobile/inbox")} badge={inboxState.badge ?? undefined} />
+        {canSeeOps && <Row icon={Zap} label="Sequences" sublabel="Pause or activate an email series" onPress={() => setLocation("/mobile/sequences")} />}
       </Section>
 
       {canSeeOps && (
@@ -135,7 +115,8 @@ export default function MobileMore() {
         </Section>
       )}
 
-      <Section title="This phone">
+      <Section title="You and this phone">
+        <Row icon={UserRound} label="Profile" sublabel="Notifications, security and sign out" onPress={() => setLocation("/mobile/profile")} />
         <Row icon={Monitor} label="Switch to the desktop view" sublabel="Every page and setting" onPress={switchToDesktop} />
         <Row icon={Smartphone} label="Always use the mobile layout" sublabel="Forgets an earlier choice to use the desktop view here" onPress={switchToMobile} />
       </Section>

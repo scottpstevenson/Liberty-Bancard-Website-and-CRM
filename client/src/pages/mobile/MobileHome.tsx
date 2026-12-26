@@ -4,7 +4,7 @@ import { queryClient, protectedScope } from "@/lib/queryClient";
 import { useAuth } from "@/hooks/use-auth";
 import { useLocation } from "wouter";
 import { useOfflineQueue } from "@/hooks/use-offline-queue";
-import { Calendar, ChevronRight, Zap, MapPin } from "lucide-react";
+import { Calendar, ChevronRight, MapPin, Search, Zap } from "lucide-react";
 import { MobileHeader, CompleteButton } from "./mobile-parts";
 import { countText } from "@/lib/plain-label";
 import { plural } from "@shared/crm-format";
@@ -120,8 +120,8 @@ export default function MobileHome() {
 
   const counts = [
     { label: "Tasks due", value: tasksData ? todayTasks.length : null, loading: tasksLoading, failed: tasksError, retry: retryTasks, href: "/mobile/tasks", testId: "text-today-tasks" },
-    { label: "Open deals", value: sales?.pipeline?.totalActive, loading: salesLoading, failed: salesError, retry: retrySales, href: "/mobile/pipeline", testId: "text-active-deals" },
-    { label: "Contacts", value: contactsData?.total, loading: contactsLoading, failed: contactsError, retry: refetchContacts, href: "/mobile/contacts", testId: "text-total-contacts" },
+    { label: user?.role === "agent" ? "My open deals" : "Open deals", value: sales?.pipeline?.totalActive, loading: salesLoading, failed: salesError, retry: retrySales, href: "/mobile/pipeline", testId: "text-active-deals" },
+    { label: user?.role === "agent" ? "My contacts" : "Contacts", value: contactsData?.total, loading: contactsLoading, failed: contactsError, retry: refetchContacts, href: "/mobile/contacts", testId: "text-total-contacts" },
   ];
 
   return (
@@ -143,6 +143,9 @@ export default function MobileHome() {
           <span className="flex-1"><span className="block text-sm font-semibold">Quick log</span><span className="block text-xs">Log a call, start a text or add a task</span></span>
           <ChevronRight className="h-5 w-5" aria-hidden="true" />
         </button>
+        <button type="button" data-testid="button-find-contact" onClick={() => setLocation("/mobile/contacts?find=1")} className="mt-2 flex min-h-11 w-full items-center gap-3 rounded-lg border bg-card px-4 text-left text-sm text-muted-foreground active:bg-muted">
+          <Search className="h-4 w-4 shrink-0" aria-hidden="true" />Find a contact
+        </button>
       </div>
 
       {fieldStatus?.eligible && (
@@ -150,23 +153,21 @@ export default function MobileHome() {
           <button
             data-testid="card-field-day"
             onClick={() => setLocation("/mobile/field-day")}
-            className="w-full bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl p-4 flex items-center gap-3 shadow-sm text-left"
+            className="flex min-h-14 w-full items-center gap-3 rounded-lg border bg-card px-4 py-3 text-left active:bg-muted"
           >
-            <div className="w-10 h-10 bg-green-600 rounded-xl flex items-center justify-center flex-shrink-0">
-              <MapPin className="w-5 h-5 text-white" />
-            </div>
+            <MapPin className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
             <div className="flex-1 min-w-0">
-              <div className="font-semibold text-gray-900 dark:text-white text-sm">Field day</div>
+              <div className="font-semibold text-foreground text-sm">Field day</div>
               {fieldRouteLoading ? (
-                <div className="text-gray-500 dark:text-gray-400 text-xs mt-0.5">Loading…</div>
+                <div className="text-muted-foreground text-xs mt-0.5">Loading…</div>
               ) : fieldRoute?.route ? (() => {
                 const stops = fieldRoute.stops ?? [];
                 const assigned = stops.length;
                 const completed = stops.filter((s: any) => s.status === "completed").length;
                 const remaining = assigned - completed;
                 return (
-                  <div className="text-gray-500 dark:text-gray-400 text-xs mt-0.5">
-                    <span data-testid="field-day-completed" className="text-green-600 dark:text-green-400 font-medium">{completed}</span>
+                  <div className="text-muted-foreground text-xs mt-0.5">
+                    <span data-testid="field-day-completed" className="font-medium">{completed}</span>
                     <span className="mx-1">of</span>
                     <span data-testid="field-day-assigned" className="font-medium">{assigned}</span>
                     <span className="mx-1">stops done</span>
@@ -176,10 +177,10 @@ export default function MobileHome() {
                   </div>
                 );
               })() : (
-                <div className="text-gray-500 dark:text-gray-400 text-xs mt-0.5">No route today. Ask your manager for one.</div>
+                <div className="text-muted-foreground text-xs mt-0.5">No route today. Ask your manager for one.</div>
               )}
             </div>
-            <ChevronRight className="w-5 h-5 text-gray-400 flex-shrink-0" />
+            <ChevronRight className="w-5 h-5 text-muted-foreground flex-shrink-0" />
           </button>
         </div>
       )}
@@ -211,31 +212,29 @@ export default function MobileHome() {
       </section>
 
       {appointmentsError || appointmentsData?.status === "provider_failed" ? (
-        <div className="mx-4 mt-4 rounded-2xl border p-4" role="alert">
+        <div className="mx-4 mt-4 rounded-lg border p-4" role="alert">
           Appointments could not be loaded, so there may be some you cannot see here.
           <button className="min-h-11 ml-2 underline" onClick={() => void retryAppointments()}>Try again</button>
         </div>
       ) : appointmentsLoading ? <p className="px-4 mt-4 text-sm" role="status">Loading appointments…</p> :
       appointmentsData?.status === "not_configured" ? (
-        <p className="px-4 mt-4 text-sm" data-testid="native-appointments-status">GHL appointments are not set up yet.</p>
+        <p className="px-4 mt-4 text-sm" data-testid="native-appointments-status">Your calendar is not connected.</p>
       ) : appointments.length === 0 ? (
-        <p className="px-4 mt-4 text-sm" data-testid="native-appointments-status">No upcoming GHL appointments.</p>
+        <p className="px-4 mt-4 text-sm" data-testid="native-appointments-status">No upcoming appointments.</p>
       ) : (
         <div className="px-4 mt-4">
           <div className="flex items-center justify-between mb-3">
-            <h2 className="font-semibold text-gray-900 dark:text-white text-base">Upcoming appointments</h2>
+            <h2 className="font-semibold text-foreground text-base">Upcoming appointments</h2>
           </div>
-          <p className="mb-2 text-xs text-gray-500 dark:text-gray-400">From GoHighLevel. Events added in the CRM are in Calendar. {businessZoneNote()}</p>
+          <p className="mb-2 text-xs text-muted-foreground">Events added in the CRM are in Calendar. {businessZoneNote()}</p>
           <div className="space-y-2" data-testid="card-appointments">
             {appointments.map((appt: any) => (
-              <div key={appt.id} className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-4 flex items-center gap-3">
-                <div className="w-10 h-10 bg-green-100 dark:bg-green-900/30 rounded-xl flex items-center justify-center flex-shrink-0">
-                  <Calendar className="w-5 h-5 text-green-600 dark:text-green-400" />
-                </div>
+              <div key={appt.id} className="flex items-center gap-3 rounded-lg border bg-card p-4">
+                <Calendar className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
                 <div className="flex-1 min-w-0">
-                  <div className="font-medium text-sm text-gray-900 dark:text-white line-clamp-1">{appt.title}</div>
-                  <div className="text-xs text-gray-500 dark:text-gray-400">{appt.contactName}</div>
-                  <div className="text-xs text-blue-600 dark:text-blue-400">{formatTime(appt.startTime)}</div>
+                  <div className="font-medium text-sm text-foreground line-clamp-1">{appt.title}</div>
+                  <div className="text-xs text-muted-foreground">{appt.contactName}</div>
+                  <div className="text-xs">{formatTime(appt.startTime)}</div>
                 </div>
               </div>
             ))}

@@ -1,3 +1,4 @@
+import { INDUSTRIES } from "@shared/industries";
 import { useState } from "react";
 import { Link, useLocation } from "wouter";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -59,12 +60,6 @@ interface QueuePage {
   asOf: string;
   reasonBuckets: Record<string, number>;
 }
-
-const VERTICALS = [
-  "Restaurant", "Retail", "Automotive", "Salon / Spa", "Med Spa", "Medical",
-  "Dental", "Gym", "Hotel", "Landscaping", "Cleaning", "Construction", "Legal",
-  "Professional Services", "Other",
-];
 
 const CHANNELS = { email: "Email", manual_call: "Phone call", sms: "Text message" } as const;
 type Channel = keyof typeof CHANNELS;
@@ -158,7 +153,7 @@ export default function OutreachQueue() {
           <SelectTrigger className={`${trigger} w-48`} aria-label="Industry"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All industries</SelectItem>
-            {VERTICALS.map((v) => <SelectItem key={v} value={v}>{v}</SelectItem>)}
+            {INDUSTRIES.map((v) => <SelectItem key={v} value={v}>{v}</SelectItem>)}
           </SelectContent>
         </Select>
         {isAdmin && (
@@ -193,7 +188,7 @@ export default function OutreachQueue() {
               See those in{" "}
               <Link href="/dashboard/lead-ops?tab=sfp" className="underline" data-testid="link-queue-empty-sfp">South Florida prospecting</Link>
               . An admin releases them under{" "}
-              <Link href="/dashboard/outbound-readiness" className="underline" data-testid="link-queue-empty-readiness">Outreach readiness</Link>.
+              <Link href="/dashboard/outbound-readiness" className="underline" data-testid="link-queue-empty-readiness">Sending</Link>.
             </p>
           )}
         </Card>
@@ -201,7 +196,7 @@ export default function OutreachQueue() {
 
       {contacts.length > 0 && (
         <>
-          <p className="text-sm text-muted-foreground">Outreach is not started from this list. An admin reviews and releases a group under <Link href="/dashboard/outbound-readiness" className="underline">Outreach readiness</Link>.</p>
+          <p className="text-sm text-muted-foreground">Outreach is not started from this list. An admin reviews and releases a group under <Link href="/dashboard/outbound-readiness" className="underline">Sending</Link>.</p>
           <ul className="space-y-2 md:hidden" aria-label="Ready leads">
             {contacts.map((c) => (
               <li key={c.id} className="rounded-lg border bg-card p-3 text-sm">

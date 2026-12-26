@@ -3,6 +3,7 @@
  * The full hold list, queue states and per-source counts sit in the closed technical section below it.
  */
 
+import { SystemVerdictLine } from "@/components/operator/SystemStatus";
 import { humanErrorMessage } from "@/lib/api-error";
 import React, { useEffect, useRef, useCallback, Component } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -613,15 +614,16 @@ function HeldWorkSummary() {
   items.push({ id: "handoffs", label: "GoHighLevel handoffs waiting", ...(!handoffs ? unread : handoffs.terminalFailed ? { tone: "attention", status: `${handoffs.terminalFailed} failed and will not retry`, text: `${handoffs.pending} more waiting.` } as const : { tone: "ok", status: handoffs.pending ? String(handoffs.pending) : "None" } as const) });
   items.push({ id: "updates", label: "Contacts waiting for a check after new details arrived", ...(!updates ? unread : updates.failed ? { tone: "attention", status: `${updates.failed} failed`, text: `${updates.pending} more waiting.` } as const : { tone: "ok", status: updates.pending ? String(updates.pending) : "None" } as const) });
   if (data && data.bullmq.status !== "ok") items.push({ id: "jobs", label: "Background job system", tone: "unknown", status: "Not connected here", text: "Normal on a test copy. On the live website, tell your developer. The other counts on this page do not depend on it." });
-  return <StatusSummary items={items} testId="summary-queue-holds" label="Held and waiting work" />;
+  return <StatusSummary items={items} testId="summary-queue-holds" label="Held and waiting work" headline="Held and waiting now" />;
 }
 
 export default function QueueHoldsPage() {
   const queryClient = useQueryClient();
   return (
     <CrmPage className="space-y-4">
-      <CrmPageHeader title="Queue holds" description="Work the CRM is holding back, and what is waiting. This page only shows information: nothing here sends or releases anything."
+      <CrmPageHeader title="Work on hold" description="Work the CRM is holding back, and what is waiting. This page only shows information: nothing here sends or releases anything."
         secondaryActions={<Button variant="outline" onClick={() => void queryClient.invalidateQueries({ queryKey: ["/api/admin/queue-holds"], exact: false })} data-testid="button-refresh-holds"><RefreshCw className="h-4 w-4" aria-hidden="true" />Refresh</Button>} />
+      <SystemVerdictLine />
       <HeldWorkSummary />
       <TechnicalSection keepMounted testId="technical-queue-holds">
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
