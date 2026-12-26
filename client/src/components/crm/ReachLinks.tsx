@@ -1,5 +1,7 @@
 import { formatPhone } from "@shared/crm-format";
 import { contactReach, reachReasons, type ReachFacts } from "@shared/contact-reach";
+import { Ban, Phone } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 /**
@@ -23,4 +25,10 @@ export function EmailLink({ email, person, className }: { email: string; person:
   const stop = contactReach(person).email;
   return stop ? <span className={cn(shape, "text-muted-foreground", className)} title={`${email}. ${stop.reason}`} data-reach-stopped="email">{email}<span className="sr-only">. {stop.reason}</span></span>
     : <a href={`mailto:${email}`} title={email} className={cn(shape, "hover:underline", className)}>{email}</a>;
+}
+/** The round call button beside a name on a phone. When this person may not be called it says why instead. */
+export function CallButton({ phone, person, name, testId }: { phone: string; person: ReachFacts; name: string; testId?: string }) {
+  const stop = contactReach(person).call;
+  return stop ? <Button variant="outline" className="h-11 w-11 shrink-0 p-0" disabled title={stop.reason}><Ban className="h-4 w-4" aria-hidden="true" /><span className="sr-only">Do not call {name}. {stop.reason}</span></Button>
+    : <Button asChild variant="outline" className="h-11 w-11 shrink-0 p-0"><a href={`tel:${phone.replace(/[^+\d]/g, "")}`} aria-label={`Call ${name}`} data-testid={testId}><Phone className="h-4 w-4" aria-hidden="true" /></a></Button>;
 }

@@ -5,7 +5,7 @@ import { JSDOM } from "jsdom";
 
 const dom = new JSDOM('<html><body><div id="root"></div></body></html>', { url: "http://localhost/dashboard/statement-review", pretendToBeVisual: true });
 for (const name of ["window", "document", "location", "history", "sessionStorage", "localStorage", "navigator", "HTMLElement", "Element", "Node", "Event", "MouseEvent", "KeyboardEvent",
-  "MutationObserver", "CustomEvent", "DocumentFragment", "NodeFilter", "HTMLInputElement", "HTMLSelectElement", "HTMLButtonElement", "getComputedStyle"]) {
+  "MutationObserver", "CustomEvent", "DocumentFragment", "NodeFilter", "HTMLInputElement", "HTMLSelectElement", "HTMLButtonElement", "getComputedStyle", "requestAnimationFrame", "cancelAnimationFrame"]) {
   Object.defineProperty(globalThis, name, { configurable: true, value: name === "window" ? dom.window : (dom.window as any)[name] });
 }
 for (const key of ["addEventListener", "removeEventListener", "dispatchEvent"]) Object.defineProperty(globalThis, key, { configurable: true, value: (dom.window as any)[key].bind(dom.window) });
@@ -80,12 +80,16 @@ await open(); await type(document.getElementById("competitorName")!, "Other proc
 assert.equal(asked, 1); assert.equal((document.getElementById("competitorName") as HTMLInputElement).value, "Other processor", "the text stays when the person says no");
 answer = true; await cancel(); assert.equal(document.getElementById("competitorName"), null);
 await leave();
-leave = await mount(() => React.createElement(ProposalNextStep, { token: "test-token", accepted: false }));
+leave = await mount(() => {
+  const [accepted, setAccepted] = React.useState(false);
+  return React.createElement(ProposalNextStep, { token: "test-token", accepted, choosing: true, plan: { name: "Flat rate", shortName: "flatRate" }, onAccepted: () => setAccepted(true) });
+});
+assert.match(get("text-accepting-plan").textContent!, /Flat rate/, "the plan being accepted is named beside the button");
 await click(get("button-accept-proposal")); assert.match(get("text-accept-error").textContent!, /was not saved/, "a refused acceptance says so");
 assert.equal(get("text-proposal-accepted"), null, "and is never shown as accepted");
 acceptStatus = 200; await click(get("button-accept-proposal"));
 assert.match(get("text-proposal-accepted").textContent!, /Proposal accepted/); assert.equal(get("button-accept-proposal"), null, "an accepted proposal cannot be accepted again");
-assert.equal(writes.length, 2, "one request for each click");
+assert.deepEqual(writes.map((w) => w.body), [{ plan: "flatRate" }, { plan: "flatRate" }], "one request for each click, with the plan on screen");
 await leave(); writes.length = 0;
 
 console.log("PASS customers can accept a proposal; proposals save to their own deal, cleared goals clear, and typed text is kept until the person agrees");

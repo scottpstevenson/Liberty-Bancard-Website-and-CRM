@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { Ban, Columns3, Phone, Plus, Search, UserCheck } from "lucide-react";
+import { Columns3, Plus, Search, UserCheck } from "lucide-react";
 import { Link, useLocation, useSearch } from "wouter";
 import SavedFilterBar from "@/components/SavedFilterBar";
 import { useArchiveReview } from "@/components/crm/ArchiveReview";
@@ -33,9 +33,8 @@ import { useRecoveryReview } from "@/hooks/use-recovery-review";
 import { retentionLabel, useRecoveryStates } from "@/hooks/use-recovery-states";
 import { publishSavedViewLayout, useSavedViewLayout } from "@/hooks/use-saved-view-layout";
 import { useToast } from "@/hooks/use-toast";
-import { contactReach } from "@shared/contact-reach";
 import { dueText } from "@/lib/due-text";
-import { PhoneLink } from "@/components/crm/ReachLinks";
+import { CallButton, PhoneLink } from "@/components/crm/ReachLinks";
 import { rememberReturnUrl } from "@/lib/crm-return-context";
 import { destinationUrl, peopleState } from "@/lib/crm-destination-state";
 import { exportToCSV } from "@/lib/export-csv";
@@ -280,14 +279,13 @@ export default function Contacts() {
   const phoneLine = (c: ContactRow) => {
     const label = contactLinkLabel(c), company = c.companyName?.trim() && c.companyName.trim() !== label ? c.companyName.trim() : null;
     const due = dueText(c.nextStep?.followUpAt ?? c.nextStep?.task?.dueAt ?? null), next = c.nextStep?.followUpAt ? "Follow up" : c.nextStep?.task?.title;
-    const stop = c.doNotContact ? "Do not contact" : c.archivedAt && isManagerOrAdmin ? retentionLabel(retentionStates[c.id]) : null, refused = contactReach(c).call;
+    const stop = c.doNotContact ? "Do not contact" : c.archivedAt && isManagerOrAdmin ? retentionLabel(retentionStates[c.id]) : null;
     return <div className="flex items-center gap-2">
       <div className="min-w-0 flex-1">
         <Link href={`/dashboard/contacts/${c.id}`} data-testid={`link-contact-${c.id}`} className="block truncate text-base font-medium leading-6">{label}{company && <span className="font-normal text-muted-foreground">, {company}</span>}</Link>
         <p className="truncate text-sm text-muted-foreground">{stop ? <span className="text-destructive">{stop}</span> : next ? <>{next}{due && <>, <span className={due.late ? "text-destructive" : undefined}>{due.text.charAt(0).toLowerCase() + due.text.slice(1)}</span></>}</> : [c.status, "no next step"].filter(Boolean).join(", ")}</p>
       </div>
-      {c.phone && (refused ? <Button variant="outline" className="h-11 w-11 shrink-0 p-0" disabled title={refused.reason}><Ban className="h-4 w-4" aria-hidden="true" /><span className="sr-only">Do not call {label}. {refused.reason}</span></Button>
-        : <Button asChild variant="outline" className="h-11 w-11 shrink-0 p-0"><a href={`tel:${c.phone.replace(/[^+\d]/g, "")}`} aria-label={`Call ${label}`} data-testid={`button-call-${c.id}`}><Phone className="h-4 w-4" aria-hidden="true" /></a></Button>)}
+      {c.phone && <CallButton phone={c.phone} person={c} name={label} testId={`button-call-${c.id}`} />}
     </div>;
   };
   const exportList = () => {

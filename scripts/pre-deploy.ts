@@ -290,6 +290,8 @@ export const MANDATORY_SUITES: Suite[] = [
   {name:"New request review and Pipeline handoff",script:"scripts/test-new-request-review.ts",timeoutSecs:120,requiresDisposableTestDatabase:true},
   {name:"Customer proposal acceptance",script:"scripts/test-proposal-acceptance.ts",timeoutSecs:120,requiresDisposableTestDatabase:true},
   {name:"Database lookups that take a list",script:"scripts/test-list-lookups.ts",timeoutSecs:120,requiresDisposableTestDatabase:true},
+  {name:"Daily sales screens",script:"scripts/test-daily-sales-screens.ts",timeoutSecs:60},
+  {name:"Home queue and sequence search",script:"scripts/test-home-queue.ts",timeoutSecs:120,requiresDisposableTestDatabase:true},
   {name:"Proposal, goal and unsaved text screens",script:"scripts/test-review-screens.ts",timeoutSecs:60},
   {name:"New requests lane and original request card",script:"scripts/test-new-requests-lane.ts",timeoutSecs:60},
   {name:"Unified Intake Center",script:"scripts/test-intake-center.ts",timeoutSecs:120,requiresDisposableTestDatabase:true},

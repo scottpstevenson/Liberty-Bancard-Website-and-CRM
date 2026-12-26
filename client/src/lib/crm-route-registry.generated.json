@@ -7481,29 +7481,26 @@
   {
     "id": "R-123",
     "pattern": "/dashboard/nba",
-    "currentTarget": "NbaPriorityPage",
-    "guard": "ProtectedRoute: admin/manager",
+    "currentTarget": "LegacyNextActionRedirect",
+    "guard": "ProtectedRoute: authenticated dashboard roles; merchant/partner boundaries",
     "owner": "C2",
     "workspace": "C2 / Today / contextual AI",
     "sourceDeclarations": [
-      "<Route path=\"/dashboard/nba\">\n          <ProtectedRoute component={NbaPriorityPage} allowedRoles={[\"admin\", \"manager\"]} />\n        </Route>"
+      "<Route path=\"/dashboard/nba\">\n          <ProtectedRoute component={LegacyNextActionRedirect} />\n        </Route>"
     ],
     "renderOwner": "C2 / Today / contextual AI",
     "actualWrapperKinds": [
       "ProtectedRoute"
     ],
-    "component": "NbaPriorityPage",
+    "component": "LegacyNextActionRedirect",
     "componentPolicy": {
-      "source": "client/src/pages/dashboard/NbaPriorityPage.tsx",
+      "source": null,
       "selectors": [],
       "queryKeys": [],
       "children": [],
       "interpretation": "Source mount conditions are evidence, not an authorization grant; actual wrapper/handler and child tests remain required."
     },
-    "wrapperRoles": [
-      "admin",
-      "manager"
-    ],
+    "wrapperRoles": null,
     "childCapabilities": {},
     "entityParameters": [],
     "queryPolicy": {
@@ -7520,7 +7517,7 @@
       "unknown": "not authority; adopted codecs strip unregistered keys"
     },
     "fragmentPolicy": "registered local anchor matching #[a-z][a-z0-9_-]{0,63}; never external navigation",
-    "futureTarget": "/dashboard/nba",
+    "futureTarget": "/dashboard",
     "status": "current render retained; future target is NOT activated by this registry",
     "outcomes": {
       "invalid": "reason + permitted fallback; no name lookup",
