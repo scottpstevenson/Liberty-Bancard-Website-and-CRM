@@ -259,6 +259,7 @@ try {
     assert.equal(await b.evaluate('new URLSearchParams(location.search).get("period")'),period);
     rows.push({phase:"Every Leaderboard period physical selection/reload/Back/Forward",period});
   }
+  let pickerPages:string[]=[];
   for(const theme of ["light","dark"]) for(const width of [320,390,768,1280,1440]) {
     await b.call("Emulation.setDeviceMetricsOverride",{width,height:1000,deviceScaleFactor:1,mobile:false});
     const started=performance.now();
@@ -273,17 +274,20 @@ try {
     assert.equal(await b.evaluate(visibleRecord),true,"actually visible hydrated business, not shell/offscreen text");
     const hydratedMs=performance.now()-started;
     await b.evaluate(`document.documentElement.classList.toggle("dark",${theme==="dark"})`);
-    // Merchant tools share the Liberty workspace strip at all widths. Check the live navigation,
+    // Merchant tools share the Liberty workspace strip, which is one picker on phones. Check the live navigation,
     // including its current destination, usable touch targets and contained scrolling.
     const geometry=await b.evaluate(`(()=>{
       const panel=document.querySelector("main .crm-account-workspace");
       const strip=document.querySelector('nav[aria-label="Merchants views"]');
-      const active=strip.querySelector('a[aria-current="page"]');
-      const links=Array.from(strip.querySelectorAll('a'));
-      const r=panel.getBoundingClientRect(),bar=strip.getBoundingClientRect(),a=active.getBoundingClientRect();
+      const picker=innerWidth<768?document.querySelector('[data-testid="area-picker"] select'):null;
+      const active=picker||strip.querySelector('a[aria-current="page"]');
+      const links=picker?[picker]:Array.from(strip.querySelectorAll('a'));
+      const pathOf=href=>new URL(href,location.origin).pathname;
+      const r=panel.getBoundingClientRect(),bar=(picker||strip).getBoundingClientRect(),a=active.getBoundingClientRect();
       return {allocatedWidth:r.width,h1:document.querySelectorAll("main h1").length,
         overflow:document.documentElement.scrollWidth>innerWidth+1,
-        destinations:links.map(link=>link.pathname),current:active.pathname,
+        destinations:picker?Array.from(picker.options).filter(o=>o.value).map(o=>pathOf(o.value)):links.map(link=>link.pathname),
+        current:picker?pathOf(picker.value):active.pathname,pickers:Array.from(document.querySelectorAll('[data-testid="area-picker"]')).filter(e=>e.getClientRects().length>0).length,
         stripVisible:bar.width>0&&bar.height>0&&bar.left>=0&&bar.right<=innerWidth+1&&a.left>=bar.left-1&&a.right<=bar.right+1,
         minimumHeight:Math.min(...links.map(link=>link.getBoundingClientRect().height)),
         usefulRows:Array.from(document.querySelectorAll('main a[href*="/dashboard/contacts/"]')).filter(e=>{
@@ -292,9 +296,12 @@ try {
     assert.equal(geometry.h1,1,"one main page H1");
     assert.equal(geometry.overflow,false,JSON.stringify(geometry));
     assert.ok(geometry.allocatedWidth>0&&geometry.stripVisible,JSON.stringify(geometry));
+    assert.equal(geometry.pickers,width<768?1:0,"phones get the picker and wider screens the row, never both");
     assert.equal(geometry.current,"/dashboard/portfolio");
     for(const path of ["/dashboard/merchant-applications","/dashboard/statement-review","/dashboard/boarding"])assert.ok(geometry.destinations.includes(path),path);
-    if(theme==="light"&&(width===320||width===1280)){
+    if(width<768){pickerPages=geometry.destinations;assert.ok(pickerPages.includes("/dashboard/document-vault"),"Document vault is in the Merchants picker");}
+    else assert.deepEqual(geometry.destinations.filter((path:string)=>!pickerPages.includes(path)),[],"a phone user can reach every page in the row");
+    if(theme==="light"&&width===1280){
       // Less used pages sit in one named menu so the row always fits. Open it and check the vault is there.
       const trigger=`Array.from(document.querySelectorAll('nav[aria-label="Merchants views"] button')).find(e=>e.innerText.trim()==="More merchant tools")`;
       assert.equal(await b.evaluate(`!!${trigger}`),true,"Merchants row offers its named menu");
@@ -305,6 +312,8 @@ try {
         if(!inMenu)await new Promise(resolve=>setTimeout(resolve,50));
       }
       assert.equal(inMenu,true,"Document vault is in the Merchants menu");
+      const menuPages:string[]=await b.evaluate(`Array.from(document.querySelectorAll('[role="menu"] a')).map(a=>a.pathname)`);
+      assert.deepEqual(menuPages.filter(path=>!pickerPages.includes(path)),[],"a phone user can reach every page in the menu beside the row");
       await b.call("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
       await b.call("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
       for(let attempt=0;attempt<60&&await b.evaluate(`!!document.querySelector('[role="menu"]')`);attempt++)await new Promise(resolve=>setTimeout(resolve,50));
@@ -313,6 +322,18 @@ try {
     rows.push({phase:"Portfolio hydrated browser",theme,width,hydratedMs,geometry,
       timingCondition:"110 eligible disposable merchants; environment Chromium; cold browser HTTP cache; loopback; reduced motion; no production latency claim"});
     await b.screenshot(`portfolio-${theme}-${width}`);
+    if(theme==="light"&&width===390){
+      // Choosing a page in the picker opens it, and the picker then shows that page.
+      const picker=`document.querySelector('[data-testid="area-picker"] select')`;
+      const open=(path:string)=>b.evaluate(`(()=>{const s=${picker};s.value=Array.from(s.options).find(o=>o.value&&new URL(o.value,location.origin).pathname===${JSON.stringify(path)}).value;s.dispatchEvent(new Event("change",{bubbles:true}));})()`);
+      for(const path of [...pickerPages.filter(page=>page!=="/dashboard/portfolio"),"/dashboard/portfolio"]){
+        await open(path);
+        const there=`location.pathname===${JSON.stringify(path)}&&!!${picker}?.value&&new URL(${picker}.value,location.origin).pathname===location.pathname`;
+        for(let attempt=0;attempt<100&&!await b.evaluate(there);attempt++)await new Promise(resolve=>setTimeout(resolve,50));
+        assert.equal(await b.evaluate(there),true,`the phone picker opens ${path}`);
+      }
+      rows.push({phase:"Merchants phone picker opens every page",pages:pickerPages});
+    }
   }
   await b.call("Emulation.setDeviceMetricsOverride",{width:1280,height:1000,deviceScaleFactor:1,mobile:false});
   await runC4TerminalActions(h,b,rows);
