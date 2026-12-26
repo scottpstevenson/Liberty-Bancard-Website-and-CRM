@@ -767,7 +767,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
               {isEmployeeRole && <div className="liberty-search min-w-0">
                 <UniversalSearch key={user?.id} />
               </div>}
-              <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+              <div className={`flex items-center gap-1 sm:gap-2 shrink-0${role === "merchant" ? " ml-auto" : ""}`}>
                 {/* #348 — Online/offline badge */}
                 {!isOnline && (
                   <span

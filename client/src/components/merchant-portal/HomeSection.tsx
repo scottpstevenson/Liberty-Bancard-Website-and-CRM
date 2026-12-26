@@ -5,11 +5,10 @@ import { showSetupChecklist } from "@shared/merchant-progress";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { MerchantProgress } from "@/components/crm/MerchantProgress";
 import { MerchantServiceSummary, PortalConversation } from "@/components/crm/PortalConversation";
 import { NoAccountYet } from "./AccountSection";
 import { AccountStatusBanner } from "./AccountStatusBanner";
-import { RequestList } from "./OnboardingSection";
+import { ProgressCard, RequestList } from "./OnboardingSection";
 import { ProcessingActivity } from "./PaymentsSection";
 import { formatDate } from "./portal-format";
 import { useMerchantService, type PortalSection } from "./portal-nav";
@@ -63,13 +62,15 @@ export function HomeSection({ profile, isLoading, onNavigate }: { profile: Merch
   if (!profile) return profile === null ? <NoAccountYet /> : null;
   const progress = service.data?.progress;
   const live = progress ? !showSetupChecklist(progress) : profile.accountStatus === "active";
-  const note = service.data && (!live || service.data.milestone.milestone || service.data.milestone.equipment || service.data.milestone.tracking);
+  const milestone = service.data?.milestone;
+  // The team card appears once the team wrote something on it. The steps and the list below cover the rest.
+  const note = milestone && [milestone.milestone, milestone.equipment, milestone.tracking, milestone.contactName].some(Boolean);
   return (
     <div className="space-y-4" data-testid="merchant-home" data-live={live}>
       <AccountStatusBanner profile={profile} isLoading={false} />
       {service.isError && <p role="alert" className="text-sm">Your next step could not be loaded. <Button variant="outline" className="ml-2 min-h-11" onClick={() => void service.refetch()}>Try again</Button></p>}
       {live && <><ProcessingActivity /><DepositsAndStatements profile={profile} /></>}
-      {!live && progress && <section className="rounded-lg border bg-card p-4" aria-label="Your progress"><MerchantProgress progress={progress} /></section>}
+      {!live && service.data && <ProgressCard data={service.data} />}
       {note && <MerchantServiceSummary data={service.data!} onNavigate={(tab) => onNavigate(tab as PortalSection)} />}
       {!live && <RequestList dealId={profile.dealId} onNavigate={onNavigate} />}
       <OpenRequests contactId={profile.contactId} onNavigate={onNavigate} />

@@ -5,6 +5,7 @@ import { showSetupChecklist } from "@shared/merchant-progress";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { MerchantProgress } from "@/components/crm/MerchantProgress";
+import type { MerchantServiceData } from "@/components/crm/PortalConversation";
 import { useCrmQuery } from "@/hooks/use-crm-query";
 import { ApplicationStatusCard } from "./ApplicationStatusCard";
 import { formatDate } from "./portal-format";
@@ -21,7 +22,7 @@ export function useMerchantRequests(dealId: number | null | undefined, enabled =
   const requests: Request[] = [
     ...[...(steps.data ?? [])].sort((a, b) => a.stepOrder - b.stepOrder).flatMap((step) => {
       const ask = merchantRequest(step.stepName);
-      return ask ? [{ id: `step-${step.id}`, title: step.stepName, ...ask, done: isStepDone(step), doneAt: step.completedAt, due: null }] : [];
+      return ask ? [{ id: `step-${step.id}`, ...ask, done: isStepDone(step), doneAt: step.completedAt, due: null }] : [];
     }),
     ...(tasks.data ?? []).filter((task) => task.isKycUploadTask).map((task) => ({
       id: `task-${task.id}`, title: task.title, action: "Upload the document under Documents.", upload: true,
@@ -62,6 +63,17 @@ export function RequestList({ dealId, onNavigate }: { dealId: number | null | un
   );
 }
 
+/** The four steps and what is happening now. */
+export function ProgressCard({ data }: { data: MerchantServiceData }) {
+  if (!data.progress) return null;
+  return (
+    <section className="space-y-4 rounded-lg border bg-card p-4" aria-label="Your progress" data-testid="merchant-progress-card">
+      <MerchantProgress progress={data.progress} />
+      <p className="text-sm"><span className="font-medium">{data.nextAction.title}.</span> <span className="text-muted-foreground">{data.nextAction.detail}</span></p>
+    </section>
+  );
+}
+
 export function OnboardingSection({ dealId, onNavigate }: { dealId: number | null | undefined; onNavigate: (section: PortalSection) => void }) {
   const service = useMerchantService();
   const progress = service.data?.progress;
@@ -70,10 +82,7 @@ export function OnboardingSection({ dealId, onNavigate }: { dealId: number | nul
   }
   return (
     <div className="space-y-4" data-testid="onboarding-section">
-      {progress && <section className="space-y-4 rounded-lg border bg-card p-4" aria-label="Your progress">
-        <MerchantProgress progress={progress} />
-        <p className="text-sm"><span className="font-medium">{service.data!.nextAction.title}.</span> <span className="text-muted-foreground">{service.data!.nextAction.detail}</span></p>
-      </section>}
+      {service.data && <ProgressCard data={service.data} />}
       {service.isError && <p role="alert" className="text-sm">Your progress could not be loaded. <Button variant="outline" className="ml-2 min-h-11" onClick={() => void service.refetch()}>Try again</Button></p>}
       <RequestList dealId={dealId} onNavigate={onNavigate} />
       <ApplicationStatusCard />

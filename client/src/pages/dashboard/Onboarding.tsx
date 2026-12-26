@@ -29,7 +29,7 @@ import { mayDiscard } from "@/lib/discard-changes";
 import { FilterButtons } from "@/components/crm/FilterButtons";
 import { MerchantProgress } from "@/components/crm/MerchantProgress";
 import { OnboardingStageBoard, OnboardingStageList, dealProgress, type OnboardingStatus, type OnboardingView } from "@/components/onboarding/OnboardingStages";
-import { showSetupChecklist } from "@shared/merchant-progress";
+import { MERCHANT_STEPS, MERCHANT_STEP_LABEL, showSetupChecklist, type MerchantStepKey } from "@shared/merchant-progress";
 
 const VIEW_KEY = "onboarding_view";
 
@@ -409,11 +409,15 @@ export default function Onboarding() {
   const dealIds=new Set((deals ?? []).map(deal=>deal.id));
   const scopedStatuses=onboardingStatuses?.filter(status=>dealIds.has(status.dealId));
   const statusComplete=!statusError && !!scopedStatuses && scopedStatuses.length===dealIds.size;
-  const avgProgress = statusComplete && scopedStatuses.length>0
-    ? Math.round(scopedStatuses.reduce((sum, s) => sum + s.progress, 0) / scopedStatuses.length)
-    : null;
-  const atRiskDeals = statusComplete ? scopedStatuses.filter(s => s.daysSinceSignup > 7 && s.progress < 50).length : "—";
-  const pendingDocsCount = statusComplete ? scopedStatuses.filter(s => s.docReadiness && s.docReadiness.score < 100).length : "—";
+  // Same four steps as the rows below. Stopped and unknown merchants stay in the total only.
+  const inStep = (step: MerchantStepKey) => (deals ?? []).filter((deal) => {
+    const progress = dealProgress(deal, scopedStatuses?.find((status) => status.dealId === deal.id));
+    return progress.current === step && ["in_progress", "live"].includes(progress.outcome);
+  }).length;
+  const missingDocs = statusComplete ? (deals ?? []).filter((deal) => {
+    const status = scopedStatuses.find((row) => row.dealId === deal.id);
+    return !!status?.docReadiness && status.docReadiness.score < 100 && showSetupChecklist(dealProgress(deal, status));
+  }).length : "—";
 
   if (dealsLoading) {
     return (
@@ -444,9 +448,8 @@ export default function Onboarding() {
 
       <MerchantStatLine label="Onboarding totals" testId="onboarding-summary-stats" items={[
         { label: "in onboarding", value: totalDeals, testId: "text-total-onboarding" },
-        { label: "average progress", value: avgProgress === null ? "—" : `${avgProgress}%`, testId: "text-avg-progress" },
-        { label: "over a week and under half done", value: atRiskDeals, testId: "text-at-risk" },
-        { label: "missing documents", value: pendingDocsCount, testId: "text-pending-docs" },
+        ...MERCHANT_STEPS.map((step) => ({ label: step === "live" ? "live" : `in ${MERCHANT_STEP_LABEL[step]}`, value: inStep(step), testId: `text-step-${step}` })),
+        { label: "missing documents", value: missingDocs, testId: "text-pending-docs" },
       ]} />
 
       {totalDeals > 0 && <>
