@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import type { RequestHandler } from "express";
 import { z } from "zod";
 import { generalInquirySchema } from "../../shared/public-inquiry";
+import { META_VOLUME_LABELS } from "../../shared/meta-lead-note";
 
 export const nativePath = "/api/webhooks/liberty-meta-intake";
 const id = z.string().regex(/^\d{6,24}$/);
@@ -10,15 +11,6 @@ const volumeForms = new Map([
   ["29673961418924563", "PROCESSING"],
   ["1507617477964722", "RESTAURANT"],
   ["1854277899155289", "AUTO_REPAIR"],
-]);
-export const volumeLabels = new Map([
-  ["under_10k", "Under $10,000"],
-  ["10k_to_25k", "$10,000 to under $25,000"],
-  ["25k_to_50k", "$25,000 to under $50,000"],
-  ["50k_to_100k", "$50,000 to under $100,000"],
-  ["100k_plus", "$100,000 or more"],
-  ["not_processing", "I’m not taking cards yet"],
-  ["unsure", "I’m not sure"],
 ]);
 const event = z.object({
   page_id: z.literal("655096924355180"), form_id: id, lead_id: id,
@@ -63,7 +55,7 @@ export const parseNative: RequestHandler = (req,res,next) => {
   const versioned = volumeForms.get(d.form_id);
   const form=versioned ? {name:versioned} : forms.find(f=>f.id===d.form_id);
   const raw = versioned ? d.monthly_card_volume : undefined;
-  const volume = raw && (volumeLabels.get(raw) ?? [...volumeLabels.values()].find(label => label === raw));
+  const volume = raw && (META_VOLUME_LABELS.get(raw) ?? [...META_VOLUME_LABELS.values()].find(label => label === raw));
   if (versioned && !volume) return void res.sendStatus(400);
   if (!form) return void res.sendStatus(403);
   const inquiry=generalInquirySchema.safeParse({

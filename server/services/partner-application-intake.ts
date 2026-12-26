@@ -285,6 +285,9 @@ export function startPartnerApplicationRecovery(): void {
       let teamAlerts: unknown;
       try { teamAlerts = await (await import("./team-intake-alerts")).processTeamIntakeAlerts(); }
       catch (err) { teamAlerts = { error: err instanceof Error ? err.name : "NonError" }; }
+      let metaOwners: unknown;
+      try { metaOwners = await (await import("./meta-lead-reconciliation")).assignUnownedMetaLeadsOnce(); }
+      catch (err) { metaOwners = { error: err instanceof Error ? err.name : "NonError" }; }
       if (process.env.META_LEAD_HISTORY_ENABLED === "true") {
         (await import("./meta-lead-reconciliation")).tickMetaHistory();
       }
@@ -317,7 +320,7 @@ export function startPartnerApplicationRecovery(): void {
       let ghlCalls: unknown;
       try { ghlCalls = await (await import("./ghl-call-followups")).tickGhlCallCapture(); }
       catch (err) { ghlCalls = { error: err instanceof Error ? err.name : "NonError" }; }
-      await storage.setSystemSetting("partner_application_recovery_heartbeat", { at: new Date().toISOString(), outcome: "ok", googleVoice, ghlCalls, reviewOwnership, staffTests, tally, introductions, teamAlerts, bookingConsent, bookingConfirmationSms, bookingCancellations, intervalMs: RECOVERY_INTERVAL_MS });
+      await storage.setSystemSetting("partner_application_recovery_heartbeat", { at: new Date().toISOString(), outcome: "ok", googleVoice, ghlCalls, metaOwners, reviewOwnership, staffTests, tally, introductions, teamAlerts, bookingConsent, bookingConfirmationSms, bookingCancellations, intervalMs: RECOVERY_INTERVAL_MS });
     } catch (err) {
       await storage.setSystemSetting("partner_application_recovery_heartbeat", {
         at: new Date().toISOString(), outcome: "error", errorName: err instanceof Error ? err.name : "NonError", intervalMs: RECOVERY_INTERVAL_MS,
