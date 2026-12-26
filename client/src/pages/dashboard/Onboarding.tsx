@@ -506,17 +506,6 @@ export default function Onboarding() {
                         <span className="text-xs text-muted-foreground">{getDaysLabel(status.daysSinceSignup)} since signup</span>
                       </div>
                       <MerchantProgress progress={dealProgress(selectedDeal, status)} />
-                      {showSetupChecklist(dealProgress(selectedDeal, status)) && <>
-                        <ul className="space-y-1">
-                          {status.milestones.map((m, i) => (
-                            <li key={i} className="flex items-center gap-2 text-sm" data-testid={`milestone-${i}`}>
-                              {m.done ? <CheckCircle2 className="h-4 w-4 shrink-0 text-green-700 dark:text-green-500" aria-hidden="true" /> : <Circle className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
-                              <span>{m.name}<span className="sr-only">, {m.done ? "done" : "not done"}</span></span>
-                            </li>
-                          ))}
-                        </ul>
-                        <p className="rounded-md bg-muted/50 p-2 text-sm">Next: {status.nextStep}</p>
-                      </>}
                     </div>
 
                     {status.docReadiness && showSetupChecklist(dealProgress(selectedDeal, status)) && (

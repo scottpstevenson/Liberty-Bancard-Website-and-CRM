@@ -9,16 +9,16 @@ const BAR: Record<MerchantStepState, string> = {
 
 /**
  * How far a merchant has got, in the same four steps everywhere. Get `progress` from merchantProgress().
- * `compact` shows four short bars and one sentence, for lists and cards.
+ * `compact` shows four short bars and one sentence, for lists and cards. It uses only inline elements, so it can sit inside a button.
  */
 export function MerchantProgress({ progress, compact = false, className, testId = "merchant-progress" }: {
   progress: Progress; compact?: boolean; className?: string; testId?: string;
 }) {
   if (compact) return (
-    <div className={cn("min-w-0 space-y-1.5", className)} data-testid={testId} data-step={progress.current ?? "unknown"} data-outcome={progress.outcome}>
-      <div className="flex gap-1" aria-hidden="true">{progress.steps.map(step => <span key={step.key} className={cn("h-1.5 flex-1 rounded-full", BAR[step.state])} />)}</div>
-      <p className="text-sm">{progress.summary}</p>
-    </div>
+    <span className={cn("block min-w-0 space-y-1.5", className)} data-testid={testId} data-step={progress.current ?? "unknown"} data-outcome={progress.outcome}>
+      <span className="flex gap-1" aria-hidden="true">{progress.steps.map(step => <span key={step.key} className={cn("h-1.5 flex-1 rounded-full", BAR[step.state])} />)}</span>
+      <span className="block text-sm">{progress.summary}</span>
+    </span>
   );
   return (
     <div className={cn("min-w-0 space-y-3", className)} data-testid={testId} data-step={progress.current ?? "unknown"} data-outcome={progress.outcome}>

@@ -9,12 +9,9 @@ export interface OnboardingStatus {
   dealId: number;
   contactId: number | null;
   stage: string;
-  progress: number;
   /** The four shared steps, from every record the server holds. */
   merchantProgress?: Progress | null;
-  milestones: Array<{ name: string; done: boolean }>;
   pendingTasks: number;
-  nextStep: string;
   daysSinceSignup: number;
   /** When the deal moved into this stage. Null when that was before moves were recorded. */
   stageEnteredAt: string | null;
@@ -33,14 +30,24 @@ const inStage = (deals: Deal[], stage: string) => deals.filter((deal) => (deal.s
 /** The server's answer when there is one. The deal alone is the fallback while it loads. */
 export const dealProgress = (deal: Deal, status?: OnboardingStatus) => status?.merchantProgress ?? merchantProgress({ dealStage: deal.stage, boardingStatus: deal.boardingStatus, hasMerchantId: !!deal.mid });
 
+/** What staff do next, from the step the merchant is really on. Approval is Liberty's own, never the processor's. */
+function nextAction(deal: Deal, progress: Progress, missing: string) {
+  if (progress.current === "application") return missing ? "Collect the missing documents" : "Send it to underwriting";
+  if (progress.current === "underwriting") return "Approve or decline the merchant";
+  if (progress.current === "boarding") return deal.stage === "Go-Live Scheduled" ? "Go live" : deal.stage === "Terminal Ordered" ? "Schedule the go-live" : "Order the terminal";
+  return "Check the stage on the deal";
+}
+
 function facts(deal: Deal, status: OnboardingStatus | undefined) {
   const docs = status?.docReadiness;
-  const settingUp = showSetupChecklist(dealProgress(deal, status));
+  const progress = dealProgress(deal, status);
+  const settingUp = showSetupChecklist(progress);
+  const missing = settingUp && docs ? [!docs.statement && "statement", !docs.voidedCheck && "voided check", !docs.id && "ID", !docs.appCompleted && "application"].filter(Boolean).join(", ") : "";
   return {
     settingUp,
-    missing: settingUp && docs ? [!docs.statement && "statement", !docs.voidedCheck && "voided check", !docs.id && "ID", !docs.appCompleted && "application"].filter(Boolean).join(", ") : "",
+    missing,
     age: status?.stageEnteredAt ? formatAge(status.stageEnteredAt) : status ? "Not recorded" : "–",
-    next: !status ? "–" : settingUp ? status.nextStep : "Nothing left to set up",
+    next: !status ? "–" : settingUp ? nextAction(deal, progress, missing) : "Nothing left to set up",
   };
 }
 
