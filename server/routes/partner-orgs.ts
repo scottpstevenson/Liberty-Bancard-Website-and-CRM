@@ -16,7 +16,7 @@ const partnerOrgLoginRateLimit = rateLimit({
 import { storage } from "../storage";
 import { z } from "zod";
 import { insertPartnerOrgSchema, insertPartnerOrgUserSchema } from "@shared/schema";
-import { partnerOrgUsers } from "@shared/schema";
+import { partnerOrgUsers, type PartnerOrgUser } from "@shared/schema";
 import { db } from "../db";
 import { and, eq, sql } from "drizzle-orm";
 import bcrypt from "bcryptjs";
@@ -60,6 +60,45 @@ function authActionHeaders(res: any) {
   res.setHeader("Cache-Control", "no-store"); res.setHeader("Pragma", "no-cache"); res.setHeader("Referrer-Policy", "no-referrer");
 }
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (char) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]!));
+
+/** Emails a one-time link to choose a new password and records whether it was sent. It never throws. */
+async function emailOrgPasswordReset(user: PartnerOrgUser, action: { id: string; token: string }, reason: string) {
+  try {
+    const { sendSmtpEmail, isSmtpConfigured } = await import("../services/smtp-email");
+    if (!isSmtpConfigured()) {
+      await setAuthActionDelivery(action.id, "definite_failure");
+      return;
+    }
+    const { getEmailSignatureHtml } = await import("../services/email-signatures");
+    const replitDomain = process.env.REPLIT_DOMAINS?.split(",")[0]?.trim();
+    const baseUrl = process.env.APP_URL || (replitDomain ? `https://${replitDomain}` : "https://libertybancard.com");
+    const slug = (await storage.getPartnerOrg(user.partnerOrgId))?.slug || "login";
+    const loginUrl = `${baseUrl}/partner-org/${encodeURIComponent(slug)}#action=reset&token=${encodeURIComponent(action.token)}`;
+    const result = await sendSmtpEmail({
+      to: user.email,
+      subject: "Reset your Liberty Bancard Partner Portal password",
+      html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#333;max-width:600px;">
+<p>Hi ${escapeHtml(user.firstName)},</p>
+<p>${escapeHtml(reason)}</p>
+<p><a href="${loginUrl}" style="display:inline-block;background-color:#1e3a5f;color:#ffffff;padding:10px 20px;border-radius:4px;text-decoration:none;font-size:13px;font-weight:bold;">Set New Password &rarr;</a></p>
+${getEmailSignatureHtml("partners")}
+</div>`,
+      category: "partners",
+    });
+    await setAuthActionDelivery(action.id, result.success ? "sent" : "definite_failure");
+  } catch {
+    await setAuthActionDelivery(action.id, "ambiguous").catch(() => {});
+  }
+}
+
+/** "Forgot password" for organization sign-ins: each active sign-in with this email gets its own one-hour link. */
+export async function requestOrgPasswordResets(email: string): Promise<void> {
+  for (const user of await storage.getPartnerOrgUsersByEmail(email.toLowerCase())) {
+    if (user.status !== "active") continue;
+    const action = await issueAuthAction({ purpose: "partner_org_password_reset", subject: { type: "partner_org_user", id: user.id }, ttlMs: 60 * 60 * 1000 });
+    void emailOrgPasswordReset(user, action, "We received a request to reset your Partner Portal password. This link works for 1 hour. If you did not ask for it, you can ignore this email.");
+  }
+}
 
 /** A proposal is addressed by its own id, so the path guard cannot see whose deal or contact it is. Returns false once refused. */
 async function authorizeProposal(req: Request, res: Response, proposal: { dealId: number | null; contactId: number | null }) {
@@ -955,35 +994,7 @@ ${getEmailSignatureHtml("partners")}
         details: { orgId: user.partnerOrgId },
       });
 
-      // Email a one-time password-reset link to the user.
-      (async () => {
-        try {
-          const { sendSmtpEmail, isSmtpConfigured } = await import("../services/smtp-email");
-          if (!isSmtpConfigured()) {
-            await setAuthActionDelivery(action.id, "definite_failure");
-            return;
-          }
-          const { getEmailSignatureHtml } = await import("../services/email-signatures");
-          const replitDomain = process.env.REPLIT_DOMAINS?.split(",")[0]?.trim();
-          const baseUrl = process.env.APP_URL || (replitDomain ? `https://${replitDomain}` : "https://libertybancard.com");
-           const slug = (await storage.getPartnerOrg(user.partnerOrgId))?.slug || "login";
-           const loginUrl = `${baseUrl}/partner-org/${encodeURIComponent(slug)}#action=reset&token=${encodeURIComponent(action.token)}`;
-           const result = await sendSmtpEmail({
-            to: user.email,
-            subject: "Your Liberty Bancard Partner Portal password has been reset",
-            html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#333;max-width:600px;">
-<p>Hi ${escapeHtml(user.firstName)},</p>
-<p>Your Partner Portal password was reset by an administrator. Use this one-time link to choose a new password.</p>
-<p><a href="${loginUrl}" style="display:inline-block;background-color:#1e3a5f;color:#ffffff;padding:10px 20px;border-radius:4px;text-decoration:none;font-size:13px;font-weight:bold;">Set New Password &rarr;</a></p>
-${getEmailSignatureHtml("partners")}
-</div>`,
-            category: "partners",
-          });
-          await setAuthActionDelivery(action.id, result.success ? "sent" : "definite_failure");
-        } catch {
-          await setAuthActionDelivery(action.id, "ambiguous");
-        }
-      })();
+      void emailOrgPasswordReset(user, action, "Your Partner Portal password was reset by an administrator. Use this one-time link to choose a new password.");
 
       res.json({ message: "Password reset link issued." });
     } catch (err: any) {

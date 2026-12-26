@@ -100,24 +100,29 @@ import {
 import { eq, desc, and, lt, isNull, ne, sql, asc, gte, lte, inArray, or, ilike, count } from "drizzle-orm";
   import { type PaginationParams, type PaginatedResult, normalizePagination } from "./_shared";
 
+  /** Organizations with the commission that counts: the connected partner record's, or their own while none is connected. */
+  async function readPartnerOrgs(where?: ReturnType<typeof eq>) {
+    const { partnerOrganizations } = await import("@shared/schema");
+    const rows = await db.select({ org: partnerOrganizations, commissionPercent: partners.commissionPercent }).from(partnerOrganizations)
+      .leftJoin(partners, eq(partners.id, partnerOrganizations.partnerId)).where(where).orderBy(desc(partnerOrganizations.createdAt));
+    return rows.map(({ org, commissionPercent }) => org.partnerId ? { ...org, commissionRate: commissionPercent } : org);
+  }
+
   export class PartnerOrgsStorage {
     async getPartnerOrgs() {
-    const { partnerOrganizations } = await import("@shared/schema");
-    return await db.select().from(partnerOrganizations).orderBy(desc(partnerOrganizations.createdAt));
+    return readPartnerOrgs();
   }
 
 
   async getPartnerOrg(id: number) {
     const { partnerOrganizations } = await import("@shared/schema");
-    const [org] = await db.select().from(partnerOrganizations).where(eq(partnerOrganizations.id, id));
-    return org || null;
+    return (await readPartnerOrgs(eq(partnerOrganizations.id, id)))[0] || null;
   }
 
 
   async getPartnerOrgBySlug(slug: string) {
     const { partnerOrganizations } = await import("@shared/schema");
-    const [org] = await db.select().from(partnerOrganizations).where(eq(partnerOrganizations.slug, slug));
-    return org || null;
+    return (await readPartnerOrgs(eq(partnerOrganizations.slug, slug)))[0] || null;
   }
 
 
@@ -134,7 +139,12 @@ import { eq, desc, and, lt, isNull, ne, sql, asc, gte, lte, inArray, or, ilike, 
       const [before]=await tx.select().from(partnerOrganizations).where(eq(partnerOrganizations.id,id)).for('update');
       if(!before)return null;
       if(before.archivedAt){const {WorkCommandError}=await import('../services/work-item-command');throw new WorkCommandError('Restore the archived organization before editing.',409)}
-      const [org]=await tx.update(partnerOrganizations).set({...updates,updatedAt:new Date()}).where(eq(partnerOrganizations.id,id)).returning();return org;
+      const {commissionRate,...own}=updates;
+      // A connected organization has no commission of its own to edit: the partner record holds it.
+      const [org]=await tx.update(partnerOrganizations).set({...own,...(before.partnerId||commissionRate===undefined?{}:{commissionRate}),updatedAt:new Date()}).where(eq(partnerOrganizations.id,id)).returning();
+      if(!org.partnerId)return org;
+      const [partner]=await tx.select({commissionPercent:partners.commissionPercent}).from(partners).where(eq(partners.id,org.partnerId));
+      return {...org,commissionRate:partner?.commissionPercent??null};
     });
   }
 
@@ -164,6 +174,13 @@ import { eq, desc, and, lt, isNull, ne, sql, asc, gte, lte, inArray, or, ilike, 
     const { partnerOrgUsers } = await import("@shared/schema");
     const [user] = await db.select().from(partnerOrgUsers).where(eq(partnerOrgUsers.email, email));
     return user || null;
+  }
+
+
+  /** Every sign-in with this email: one person can belong to several organizations. */
+  async getPartnerOrgUsersByEmail(email: string) {
+    const { partnerOrgUsers } = await import("@shared/schema");
+    return await db.select().from(partnerOrgUsers).where(eq(partnerOrgUsers.email, email)).orderBy(partnerOrgUsers.id);
   }
 
 

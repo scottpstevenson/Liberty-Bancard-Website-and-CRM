@@ -58,6 +58,7 @@ import { registerResidualsRoutes } from "./routes/residuals";
 import { registerBoardingRoutes } from "./routes/boarding";
 import { registerPushRoutes } from "./routes/push";
 import { registerPartnerOrgsRoutes } from "./routes/partner-orgs";
+import { registerPartnerPortalRoutes } from "./routes/partner-portal";
 import { registerPermissionsAuditRoutes } from "./routes/permissions-audit";
 import { registerCallAssistRoutes } from "./routes/call-assist";
 import { registerContentRoutes } from "./routes/content";
@@ -138,6 +139,7 @@ export async function registerRoutes(
       partnerAllowedExact.has(req.path) ||
       req.path.startsWith("/partner/dashboard/") ||
       req.path.startsWith("/partner-org/") ||
+      req.path.startsWith("/partner-portal/") ||
       req.path.startsWith("/auth");
     if (allowed) return next();
     return res.status(403).json({ message: "Partner accounts do not have CRM access." });
@@ -155,6 +157,7 @@ export async function registerRoutes(
   app.use(crmFactFreshnessMiddleware);
 
   registerPartnerOrgsRoutes(app);
+  registerPartnerPortalRoutes(app);
   registerContactsRoutes(app);
   registerCanonicalEnrichmentRoutes(app);
   registerContactDeletionRoutes(app);

@@ -3290,6 +3290,13 @@
       "when": 1800400330084,
       "tag": "0474_email_check_results",
       "breakpoints": true
+    },
+    {
+      "idx": 471,
+      "version": "7",
+      "when": 1800400330086,
+      "tag": "0476_one_partner_record",
+      "breakpoints": true
     }
   ]
 }

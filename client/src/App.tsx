@@ -104,8 +104,8 @@ const MerchantApplication = lazy(() => import("@/pages/MerchantApplication"));
 const NpsSurvey = lazy(() => import("@/pages/NpsSurvey"));
 const PartnerPortal = lazy(() => import("@/pages/PartnerPortal"));
 const PartnerLogin = lazy(() => import("@/pages/PartnerLogin"));
+const PartnerOrgEntry = lazy(() => import("@/pages/PartnerOrgEntry"));
 const PartnerBrandedPage = lazy(() => import("@/pages/PartnerBrandedPage"));
-const PartnerOrgDashboard = lazy(() => import("@/pages/PartnerOrgDashboard"));
 
 // ─── Content Pages ────────────────────────────────────────────────────────────
 const FreeSmartTerminal = lazy(() => import("@/pages/FreeSmartTerminal"));
@@ -177,8 +177,6 @@ const DocumentVault = lazy(() => import("@/pages/dashboard/DocumentVault"));
 // VirtualTerminal removed — feature decommissioned (#1473)
 const PartnerOrgs = lazy(() => import("@/pages/dashboard/PartnerOrgs"));
 const PartnerRecruitment = lazy(() => import("@/pages/dashboard/PartnerRecruitment"));
-const PartnerReferralPipeline = lazy(() => import("@/pages/dashboard/PartnerReferralPipeline"));
-const PartnerPortalAdmin = lazy(() => import("@/pages/dashboard/PartnerPortalAdmin"));
 const CoBrandedProposals = lazy(() => import("@/pages/dashboard/CoBrandedProposals"));
 const WidgetGenerator = lazy(() => import("@/pages/dashboard/WidgetGenerator"));
 const PartnerEmbedWidget = lazy(() => import("@/pages/PartnerEmbedWidget"));
@@ -258,28 +256,6 @@ function AgentRoute({ component: Component }: { component: React.ComponentType }
       <Component />
     </DashboardLayout>
   );
-}
-
-function PartnerProtectedRoute({ component: Component }: { component: React.ComponentType }) {
-  const { user, isLoading } = useAuth();
-
-  if (isLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
-        <Loader2 className="w-8 h-8 animate-spin text-primary" />
-      </div>
-    );
-  }
-
-  if (!user) {
-    return <Redirect to="/partner-login" />;
-  }
-
-  if ((user as any).role !== "partner" && (user as any).role !== "admin") {
-    return <Redirect to="/dashboard" />;
-  }
-
-  return <Component />;
 }
 
 function ProtectedRoute({ component: Component, allowedRoles }: { component: React.ComponentType; allowedRoles?: string[] }) {
@@ -507,15 +483,11 @@ function Router() {
         <Route path="/partners/bookkeeper" component={PartnerBookkeeper} />
         <Route path="/partners/insurance" component={PartnerInsurance} />
         <Route path="/partners" component={ISOPartnerProgram} />
-        <Route path="/partner-portal">
-          <PartnerProtectedRoute component={PartnerPortal} />
-        </Route>
+        <Route path="/partner-portal" component={PartnerPortal} />
         <Route path="/partner-login" component={PartnerLogin} />
-        <Route path="/dashboard/partner">
-          <PartnerProtectedRoute component={PartnerPortal} />
-        </Route>
+        <Route path="/dashboard/partner" component={PartnerPortal} />
         <Route path="/partner/:slug" component={PartnerBrandedPage} />
-        <Route path="/partner-org/:slug" component={PartnerOrgDashboard} />
+        <Route path="/partner-org/:slug" component={PartnerOrgEntry} />
         <Route path="/blog/:slug" component={BlogPost} />
         <Route path="/blog" component={Blog} />
         <Route path="/authors/:slug" component={AuthorPage} />
@@ -779,10 +751,10 @@ function Router() {
           <ProtectedRoute component={PartnerRecruitment} allowedRoles={["admin","manager"]} />
         </Route>
         <Route path="/dashboard/partner-referral-pipeline">
-          <ProtectedRoute component={PartnerReferralPipeline} allowedRoles={["admin", "manager"]} />
+          <ProtectedRoute component={ReferralProgram} allowedRoles={["admin", "manager"]} />
         </Route>
         <Route path="/dashboard/partner-portal">
-          <ProtectedRoute component={PartnerPortalAdmin} allowedRoles={["admin", "manager"]} />
+          <ProtectedRoute component={ReferralProgram} allowedRoles={["admin", "manager"]} />
         </Route>
         <Route path="/dashboard/partner-orgs">
           <ProtectedRoute component={PartnerOrgs} allowedRoles={["admin"]} />
@@ -1107,6 +1079,7 @@ const NON_MARKETING_PREFIXES = [
   "/activate-rep",
   "/partner-portal",
   "/partner-login",
+  "/partner-org/",
   "/merchant-application",
   "/nps/",
   "/login",

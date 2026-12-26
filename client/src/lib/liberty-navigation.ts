@@ -43,7 +43,7 @@ const insidePages: Array<[address:string,area:string,entry:string|null,name:stri
   ["case-study-intake","Marketing","Content","Case study intake"],
   ["outbound-center?tab=command","Marketing","Sending","Counts"],["blocked-contacts","Marketing","Sending","Blocked contacts"],["outbound-readiness","Marketing","Sending","Outreach readiness"],
   ["outbound-preflight","Marketing","Sending","Sending readiness"],["deliverability-settings","Marketing","Sending","Deliverability settings"],
-  ["partner-orgs","Partners","Partners","Partner organizations"],["partner-referral-pipeline","Partners","Partners","Partner referral pipeline"],["partner-portal","Partners","Partners","Partner portal"],
+  ["partner-orgs","Partners","Partners","Partner organizations"],["partner-referral-pipeline","Partners","Partners",""],["partner-portal","Partners","Partners",""],
   ["onboarding-kickoff","Merchants","Onboarding","New onboarding"],
   ["reporting?tab=movement","Reports","Sales","Opportunity movement"],["reporting?tab=win-loss","Reports","Sales","Win/Loss"],
   ["reporting?tab=outreach-analytics","Reports","Marketing","Outreach"],["sequence-report","Reports","Marketing","Sequence report"],

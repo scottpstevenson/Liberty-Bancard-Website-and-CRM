@@ -402,7 +402,7 @@ export function registerResidualsRoutes(app: Express) {
       // Cache agent and deal/partnerOrg lookups to avoid redundant DB hits per row
       const agentCache = new Map<number, { commissionSplitPercent: number } | null>();
       const dealCache = new Map<number, { partnerOrgId: number | null } | null>();
-      const partnerOrgCache = new Map<number, { commissionRate: number } | null>();
+      const partnerOrgCache = new Map<number, { commissionRate: number | null } | null>();
 
       type ResidualPayload = { row: typeof rows[0]; agentCommission: string; partnerCommission: string | null };
       const residualsToInsert: ResidualPayload[] = [];
@@ -435,12 +435,13 @@ export function registerResidualsRoutes(app: Express) {
             const orgId = dealData.partnerOrgId;
             if (!partnerOrgCache.has(orgId)) {
               const org = await storage.getPartnerOrg(orgId);
-              partnerOrgCache.set(orgId, org ? { commissionRate: org.commissionRate ?? 10 } : null);
+              partnerOrgCache.set(orgId, // A connected partner record without agreed terms has an unknown share, never an assumed one.
+                org ? { commissionRate: org.commissionRate ?? (org.partnerId ? null : 10) } : null);
             }
             const orgData = partnerOrgCache.get(orgId);
-            if (orgData && gross === null) partnerCommission = null;
+            if (orgData && (gross === null || orgData.commissionRate === null)) partnerCommission = null;
             else if (orgData) {
-              const computed = applyPercentToMinor(gross!, orgData.commissionRate);
+              const computed = applyPercentToMinor(gross!, orgData.commissionRate!);
               partnerCommission = minorToCurrency(computed > 0n ? computed : 0n);
             }
           }

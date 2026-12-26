@@ -3,92 +3,32 @@
     "id": "R-001",
     "pattern": "/dashboard/partner",
     "currentTarget": "PartnerPortal",
-    "guard": "PartnerProtectedRoute: partner/admin; outside employee theme",
+    "guard": "PartnerPortal: partner portal session (partner or organization member); outside employee theme",
     "owner": "C4",
     "workspace": "C4 / Merchant Operations / portal boundary",
     "sourceDeclarations": [
-      "<Route path=\"/dashboard/partner\">\n          <PartnerProtectedRoute component={PartnerPortal} />\n        </Route>"
+      "<Route path=\"/dashboard/partner\" component={PartnerPortal} />"
     ],
     "renderOwner": "C4 / Merchant Operations / portal boundary",
-    "actualWrapperKinds": [
-      "PartnerProtectedRoute"
-    ],
+    "actualWrapperKinds": [],
     "component": "PartnerPortal",
     "componentPolicy": {
       "source": "client/src/pages/PartnerPortal.tsx",
       "selectors": [
-        "quickstart",
-        "pipeline",
-        "earnings",
+        "home",
         "merchants",
+        "introductions",
+        "workspace",
+        "proposals",
+        "earnings",
         "collateral",
-        "account"
+        "team",
+        "account",
+        "pipeline",
+        "quickstart"
       ],
       "queryKeys": [],
-      "children": [
-        {
-          "selector": "quickstart",
-          "renderedComponents": [
-            "QuickStartTab"
-          ],
-          "conditionExpressions": []
-        },
-        {
-          "selector": "pipeline",
-          "renderedComponents": [
-            "PartnerPipelineTab"
-          ],
-          "conditionExpressions": []
-        },
-        {
-          "selector": "earnings",
-          "renderedComponents": [
-            "PartnerEarningsTab"
-          ],
-          "conditionExpressions": []
-        },
-        {
-          "selector": "merchants",
-          "renderedComponents": [
-            "Card",
-            "CardHeader",
-            "CardTitle",
-            "CardContent",
-            "Handshake",
-            "Button",
-            "Copy"
-          ],
-          "conditionExpressions": []
-        },
-        {
-          "selector": "collateral",
-          "renderedComponents": [
-            "Card",
-            "CardHeader",
-            "CardTitle",
-            "CardContent",
-            "FileText",
-            "Badge",
-            "ExternalLink",
-            "Button",
-            "Copy",
-            "EmbedCodeCard"
-          ],
-          "conditionExpressions": []
-        },
-        {
-          "selector": "account",
-          "renderedComponents": [
-            "Card",
-            "CardHeader",
-            "CardTitle",
-            "CardContent",
-            "Badge",
-            "Button"
-          ],
-          "conditionExpressions": []
-        }
-      ],
+      "children": [],
       "interpretation": "Source mount conditions are evidence, not an authorization grant; actual wrapper/handler and child tests remain required."
     },
     "wrapperRoles": [
@@ -107,12 +47,17 @@
         "from"
       ],
       "selectors": [
-        "quickstart",
-        "pipeline",
-        "earnings",
+        "home",
         "merchants",
+        "introductions",
+        "workspace",
+        "proposals",
+        "earnings",
         "collateral",
-        "account"
+        "team",
+        "account",
+        "pipeline",
+        "quickstart"
       ],
       "duplicates": "equal-collapse; conflict explicit safe fallback",
       "unknown": "not authority; adopted codecs strip unregistered keys"
@@ -3667,7 +3612,8 @@
         "businessId",
         "dealId",
         "sourceId",
-        "from"
+        "from",
+        "partner"
       ],
       "selectors": [],
       "duplicates": "equal-collapse; conflict explicit safe fallback",
@@ -3685,20 +3631,20 @@
   {
     "id": "R-063",
     "pattern": "/dashboard/partner-referral-pipeline",
-    "currentTarget": "PartnerReferralPipeline",
+    "currentTarget": "ReferralProgram",
     "guard": "ProtectedRoute: admin/manager",
     "owner": "C4",
     "workspace": "C4 / Merchant Operations / partner administration",
     "sourceDeclarations": [
-      "<Route path=\"/dashboard/partner-referral-pipeline\">\n          <ProtectedRoute component={PartnerReferralPipeline} allowedRoles={[\"admin\", \"manager\"]} />\n        </Route>"
+      "<Route path=\"/dashboard/partner-referral-pipeline\">\n          <ProtectedRoute component={ReferralProgram} allowedRoles={[\"admin\", \"manager\"]} />\n        </Route>"
     ],
     "renderOwner": "C4 / Merchant Operations / partner administration",
     "actualWrapperKinds": [
       "ProtectedRoute"
     ],
-    "component": "PartnerReferralPipeline",
+    "component": "ReferralProgram",
     "componentPolicy": {
-      "source": "client/src/pages/dashboard/PartnerReferralPipeline.tsx",
+      "source": "client/src/pages/dashboard/ReferralProgram.tsx",
       "selectors": [],
       "queryKeys": [],
       "children": [],
@@ -3717,7 +3663,8 @@
         "businessId",
         "dealId",
         "sourceId",
-        "from"
+        "from",
+        "partner"
       ],
       "selectors": [],
       "duplicates": "equal-collapse; conflict explicit safe fallback",
@@ -3735,20 +3682,20 @@
   {
     "id": "R-064",
     "pattern": "/dashboard/partner-portal",
-    "currentTarget": "PartnerPortalAdmin",
+    "currentTarget": "ReferralProgram",
     "guard": "ProtectedRoute: admin/manager",
     "owner": "C4",
     "workspace": "C4 / Merchant Operations / partner administration",
     "sourceDeclarations": [
-      "<Route path=\"/dashboard/partner-portal\">\n          <ProtectedRoute component={PartnerPortalAdmin} allowedRoles={[\"admin\", \"manager\"]} />\n        </Route>"
+      "<Route path=\"/dashboard/partner-portal\">\n          <ProtectedRoute component={ReferralProgram} allowedRoles={[\"admin\", \"manager\"]} />\n        </Route>"
     ],
     "renderOwner": "C4 / Merchant Operations / partner administration",
     "actualWrapperKinds": [
       "ProtectedRoute"
     ],
-    "component": "PartnerPortalAdmin",
+    "component": "ReferralProgram",
     "componentPolicy": {
-      "source": "client/src/pages/dashboard/PartnerPortalAdmin.tsx",
+      "source": "client/src/pages/dashboard/ReferralProgram.tsx",
       "selectors": [],
       "queryKeys": [],
       "children": [],
@@ -3767,7 +3714,8 @@
         "businessId",
         "dealId",
         "sourceId",
-        "from"
+        "from",
+        "partner"
       ],
       "selectors": [],
       "duplicates": "equal-collapse; conflict explicit safe fallback",
