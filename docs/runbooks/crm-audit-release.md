@@ -9,6 +9,7 @@ The live database schema is changed by Replit Publish, not by the files in `migr
    - **Waiting without Liberty's approval.** These will not be sent. They appear under Needs attention on Boarding until someone approves the merchant in Underwriting and sends it again.
    - **Approved, but on hold or rejected in the statement check.** A statement check no longer blocks sending, because Underwriting is where a merchant is approved. Confirm each approval is still right.
 5. Publish, then run step 2 again. All three rules should say `present`.
+6. Statements imported before this release have no currency, so Finance shows their amounts without a dollar sign. Once someone has confirmed that a statement is in US dollars, an admin can choose **Record as US dollars** on it in Finance. Nothing needs doing before Publish.
 
 **Adding a rule that was skipped in development.** Clean the duplicates, then run `migrations/0476_statement_and_payout_unique_rules.sql` again. It only adds what is missing.
 

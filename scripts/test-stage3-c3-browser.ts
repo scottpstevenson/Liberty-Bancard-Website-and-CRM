@@ -164,7 +164,9 @@ try{
     }
     // Colors can still be moving to the new theme when no frame was drawn, so finish that before measuring.
     await b.evaluate(`document.getAnimations().forEach(a=>{try{a.finish()}catch{}})`);
-    const rows=await b.evaluate(contrastScript) as any[];
+    let rows=await b.evaluate(contrastScript) as any[];
+    // A row drawn during the change starts its own color change. A real problem is still there a moment later.
+    for(let again=0;again<3&&rows.some(r=>!r.pass);again++){await settle(400);rows=await b.evaluate(contrastScript) as any[];}
     contrast[mode+"-"+page]=rows;
     const failing=rows.filter(r=>!r.pass);
     check(rows.length>5,`contrast was measured on ${rows.length} distinct text styles on ${page} in ${mode} mode`);
