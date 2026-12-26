@@ -9,6 +9,7 @@ import { formatBusinessDateTime } from "@shared/business-time";
 import { plainLabel } from "@/lib/plain-label";
 import { Textarea } from "@/components/ui/textarea";
 import { MobileHeader } from "./mobile-parts";
+import { PersonAvatar } from "@/components/crm/PersonAvatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useMessageDraft } from "@/hooks/use-message-draft";
@@ -28,23 +29,9 @@ import SalesInbox from "../dashboard/SalesInbox";
 const timeAgo = (ts: string | null | undefined) => ts ? `${formatAge(ts).toLowerCase()} ago` : "";
 const CHANNEL_LABEL: Record<string, string> = { all: "All channels", email: "Email", sms: "Text", ghl_chat: "GoHighLevel chat", site: "Website chat", voicemail: "Voicemail", call: "Call" };
 const channelLabel = (channel: string) => CHANNEL_LABEL[channel] ?? plainLabel(channel);
-const SOURCE_STATUS: Record<string, string> = { ok: "Up to date", incomplete: "Partly loaded", failed: "Did not respond", not_configured: "Not connected" };
 
 function stripHtml(html: string): string {
   return plainPreview(html?.replace(/<[^>]*>/g, "") ?? "").trim();
-}
-
-const AVATAR_COLORS = [
-  "bg-blue-500", "bg-purple-500", "bg-green-500", "bg-orange-500",
-  "bg-pink-500", "bg-teal-500", "bg-indigo-500", "bg-red-500",
-];
-function avatarColor(name: string): string {
-  let hash = 0;
-  for (const c of name) hash = (hash * 31 + c.charCodeAt(0)) % AVATAR_COLORS.length;
-  return AVATAR_COLORS[Math.abs(hash)];
-}
-function getInitials(name: string): string {
-  return name.trim().split(" ").map((p) => p[0] || "").slice(0, 2).join("").toUpperCase();
 }
 
 type InboxItem = InboxSourceItem;
@@ -86,8 +73,6 @@ function ThreadView({ item, onBack }: { item: InboxItem; onBack: () => void }) {
     refetchIntervalInBackground:false,
   });
   const name = item.contactName || item.companyName || "Unknown sender";
-  const color = avatarColor(name);
-  const initials = getInitials(name);
 
   return (
     <div className="flex flex-col h-full">
@@ -107,8 +92,8 @@ function ThreadView({ item, onBack }: { item: InboxItem; onBack: () => void }) {
         </section>}
         {isLoading ? (
           <div className="space-y-3" role="status" aria-label="Loading message">
-            <div className="h-24 animate-pulse rounded-2xl bg-muted" />
-            <div className="h-14 animate-pulse rounded-2xl bg-muted" />
+            <div className="h-24 animate-pulse rounded-lg bg-muted" />
+            <div className="h-14 animate-pulse rounded-lg bg-muted" />
           </div>
         ) : isError ? (
           <div className="rounded-xl border p-4 text-sm" role="alert">
@@ -117,17 +102,15 @@ function ThreadView({ item, onBack }: { item: InboxItem; onBack: () => void }) {
             <Button variant="outline" className="mt-3" onClick={() => void refetch()}>Try again</Button>
           </div>
         ) : (
-          <div className="bg-white dark:bg-gray-800 rounded-2xl p-4 border border-gray-100 dark:border-gray-700">
+          <div className="bg-card rounded-lg p-4 border border-border">
             <div className="flex items-center gap-2 mb-3">
-              <div className={`w-8 h-8 rounded-full ${color} flex items-center justify-center shrink-0`}>
-                <span className="text-white text-xs font-semibold">{initials}</span>
-              </div>
+              <PersonAvatar name={name} size="sm" />
               <div className="flex-1 min-w-0">
-                <div className="text-sm font-medium text-gray-900 dark:text-white">{name}</div>
-                <div className="text-xs text-gray-400">{timeAgo(item.receivedAt || item.createdAt)}</div>
+                <div className="text-sm font-medium text-foreground">{name}</div>
+                <div className="text-xs text-muted-foreground">{timeAgo(item.receivedAt || item.createdAt)}</div>
               </div>
             </div>
-            <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap leading-relaxed [overflow-wrap:anywhere]">
+            <p className="text-sm text-foreground whitespace-pre-wrap leading-relaxed [overflow-wrap:anywhere]">
               {body===null ? "The full message was not saved, so only the preview in the list is available." :
                 body || "This message is empty."}
             </p>
@@ -200,7 +183,7 @@ function MobileContactInbox() {
       navigate(buildInboxWorkspaceHref(window.location.href, workspace), { replace: true });
     }
   }, [locationSearch, navigate]);
-  const { data, isLoading, isError, refetch, hasNextPage, fetchNextPage, isFetchingNextPage, isFetchNextPageError } =
+  const { data, isLoading, isError, isFetching, refetch, hasNextPage, fetchNextPage, isFetchingNextPage, isFetchNextPageError } =
     useCrmInfiniteQuery<InboxSourcePage, Error, InfiniteData<InboxSourcePage>, QueryKey, string | null>({
     queryKey: ["/api/inbox/items", { channel, filter, limit: 30 }],
     initialPageParam: null,
@@ -267,6 +250,9 @@ function MobileContactInbox() {
       item={selected.data} onBack={back} />;
   }
 
+  const missing = (lastPage?.sourceStatus ?? []).filter((source) => source.status === "failed").map((source) => plainLabel(source.source));
+  const retry = <Button type="button" variant="outline" className="min-h-11 shrink-0" disabled={isFetching} onClick={() => void refetch()}>{isFetching ? "Trying…" : "Try again"}</Button>;
+
   return (
     <div className="flex flex-col h-full">
       <MobileHeader title="Inbox" action={unreadCount > 0 ? <span className="text-sm text-muted-foreground">{unreadCount}{hasNextPage ? "+" : ""} unread</span> : undefined}>
@@ -293,11 +279,9 @@ function MobileContactInbox() {
           <Link href="/mobile/inbox?view=sent" className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-primary"><Send className="size-4" aria-hidden="true" /> Sent emails</Link>
         </div>}
         {workspace.issues.map((issue, index) => <p key={index} role="status" className="mt-2 text-sm">{issue.reason}</p>)}
-        {degraded && <details className="text-sm">
-          <summary className="flex min-h-11 cursor-pointer items-center" role="status">Some messages could not be loaded</summary>
-          <ul>{lastPage?.sourceStatus.map(source => <li key={source.source}>{plainLabel(source.source)}: {source.truncated && source.status === "ok" ? "Partly loaded" : SOURCE_STATUS[source.status] ?? source.status}</li>)}</ul>
-          <Button variant="outline" className="mt-2" onClick={() => void refetch()}>Try again</Button>
-        </details>}
+        {degraded && filtered.length > 0 && <div className="mt-2 flex items-center justify-between gap-3 text-sm" role="status">
+          <span>Some messages could not be loaded.</span>{retry}
+        </div>}
       </MobileHeader>
 
       <div className="flex-1 overflow-y-auto">
@@ -305,27 +289,24 @@ function MobileContactInbox() {
           <div className="space-y-3 p-4" role="status" aria-label="Loading inbox">
             {[1, 2, 3].map(index => <div key={index} className="h-20 animate-pulse rounded-xl bg-muted" />)}
           </div>
-        ) : isError ? (
-          <div className="mx-4 my-8 rounded-xl border p-4 text-center" role="alert">
-            <AlertTriangle className="mx-auto mb-2 h-6 w-6 text-destructive" />
-            <p className="text-sm">Your inbox could not be loaded.</p>
-            <Button variant="outline" className="mt-3" onClick={() => void refetch()}>Try again</Button>
+        ) : isError || (degraded && filtered.length === 0) ? (
+          <div className="mx-4 my-8 rounded-lg border bg-card p-4 text-center" role="alert" data-testid="inbox-failed">
+            <AlertTriangle className="mx-auto mb-2 h-6 w-6 text-destructive" aria-hidden="true" />
+            <p className="text-sm">{search && items.length > 0 ? "No loaded messages match, and some could not be loaded." : "Your inbox could not be loaded."}</p>
+            {!isError && missing.length > 0 && <p className="mt-1 text-xs text-muted-foreground">Not responding: {missing.join(", ")}.</p>}
+            <div className="mt-3">{retry}</div>
           </div>
-        ) : degraded && filtered.length === 0 ? (
-          <div className="py-12 px-4 text-center text-sm text-muted-foreground">Some messages could not be loaded, so there may be more.</div>
         ) : filtered.length === 0 ? (
           <div className="text-center py-16 px-4">
-            <MessageSquare className="w-12 h-12 mx-auto mb-3 text-gray-300 dark:text-gray-600" />
-            <p className="text-gray-500 dark:text-gray-400 text-sm">
+            <MessageSquare className="w-12 h-12 mx-auto mb-3 text-muted-foreground" />
+            <p className="text-muted-foreground text-sm">
                {search ? hasNextPage ? "No loaded messages match. Load more to search older ones." : "No loaded messages match your search." : filter === "unread" ? "No unread messages." : filter === "needs_reply" ? "Nothing is waiting for a reply." : "Your inbox is empty."}
             </p>
           </div>
         ) : (
-          <div className="bg-white dark:bg-gray-800 divide-y divide-gray-100 dark:divide-gray-700">
+          <div className="bg-card divide-y divide-border">
             {filtered.map((item) => {
               const name = item.contactName || item.companyName || "Unknown sender";
-              const color = avatarColor(name);
-              const initials = getInitials(name);
               const openState = inboxRowOpenState(item);
               return (
                 <button
@@ -336,18 +317,16 @@ function MobileContactInbox() {
                   aria-disabled={!openState.openable}
                   aria-describedby={openState.openable ? undefined : `inbox-unmapped-${item.id}`}
                   onClick={openState.openable ? () => changeWorkspace({ thread: item.id }) : undefined}
-                  className={`flex w-full items-start gap-3 px-4 py-3.5 text-left active:bg-gray-50 dark:active:bg-gray-700 ${
-                    !item.isRead ? "bg-blue-50/50 dark:bg-blue-900/10" : ""
+                  className={`flex w-full items-start gap-3 px-4 py-3.5 text-left active:bg-muted ${
+                    !item.isRead ? "bg-muted/60" : ""
                   } ${openState.openable ? "" : "cursor-not-allowed opacity-80"}`}
                 >
-                  <div className={`w-9 h-9 rounded-full ${color} flex items-center justify-center shrink-0 mt-0.5`}>
-                    <span className="text-white text-xs font-semibold">{initials}</span>
-                  </div>
+                  <PersonAvatar name={name} />
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2">
                       <span className={`text-sm truncate ${!item.isRead
-                        ? "font-semibold text-gray-900 dark:text-white"
-                        : "font-medium text-gray-700 dark:text-gray-300"}`}>
+                        ? "font-semibold text-foreground"
+                        : "font-medium text-foreground"}`}>
                         {name}
                       </span>
                       <span className="text-xs text-muted-foreground shrink-0">
@@ -355,7 +334,7 @@ function MobileContactInbox() {
                       </span>
                     </div>
                     <div className={`text-xs truncate mt-0.5 ${!item.isRead
-                      ? "text-gray-800 dark:text-gray-200" : "text-gray-500 dark:text-gray-400"}`}>
+                      ? "text-foreground" : "text-muted-foreground"}`}>
                       {item.subject || "No subject"}
                     </div>
                     <div className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">

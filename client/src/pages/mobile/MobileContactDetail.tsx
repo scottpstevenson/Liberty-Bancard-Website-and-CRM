@@ -4,7 +4,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
 import { parseLocalEntityId } from "@/lib/crm-destination-state";
 import { queryClient, apiRequest } from "@/lib/queryClient";
-import { useLocation, useParams } from "wouter";
+import { useLocation, useParams, useSearch } from "wouter";
 import { trackPhoneCallClick } from "@/lib/analytics";
 import { EmailLink, PhoneLink, stopped } from "@/components/crm/ReachLinks";
 import { useAuth } from "@/hooks/use-auth";
@@ -14,7 +14,7 @@ import { formatBusinessDateTime } from "@shared/business-time";
 import { plainLabel } from "@/lib/plain-label";
 import { getApiErrorMessage } from "@/lib/ghlTruth";
 import {
-  ChevronLeft, Phone, MessageSquare, Mail, Building, MapPin,
+  Phone, MessageSquare, Mail, Building, MapPin,
   Zap, Loader2, Activity, Edit2,
   DollarSign, Hash, Globe, ListOrdered,
 } from "lucide-react";
@@ -22,12 +22,10 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import MobileQuickLog, { CALL_OUTCOMES, callOutcomeTestId } from "./MobileQuickLog";
-import { ChoiceList, MobileSheet } from "./mobile-parts";
+import { ChoiceList, MobileHeader, MobileSheet } from "./mobile-parts";
+import { PersonAvatar } from "@/components/crm/PersonAvatar";
+import { Badge } from "@/components/ui/badge";
 import { useOwnedToast as useToast } from "@/hooks/use-owned-toast";
-
-function getInitials(first: string, last: string): string {
-  return `${first?.[0] || ""}${last?.[0] || ""}`.toUpperCase() || "?";
-}
 
 // ─── Enroll Sequence Bottom Sheet ────────────────────────────────────────────
 
@@ -157,6 +155,9 @@ function MobileContactRecord() {
   const outbound=useOutboundPauseObservation();
   const params = useParams<{ id: string }>();
   const [, setLocation] = useLocation();
+  // Goes back to the list the person came from.
+  const parent = new URLSearchParams(useSearch()).get("from") === "merchants"
+    ? { label: "My merchants", href: "/mobile/merchants" } : { label: "Contacts", href: "/mobile/contacts" };
   const [quickLogOpen, setQuickLogOpen] = useState(false);
   const [logCallOpen, setLogCallOpen] = useState(false);
   const [enrollOpen, setEnrollOpen] = useState(false);
@@ -240,7 +241,7 @@ function MobileContactRecord() {
   if (isLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center">
-        <Loader2 className="w-6 h-6 animate-spin text-gray-400" />
+        <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
       </div>
     );
   }
@@ -249,20 +250,19 @@ function MobileContactRecord() {
     <p className="flex min-h-11 items-center">{error.message.includes("(404)")?"Contact not found":error.message.includes("(403)")?"You cannot open this contact":"This contact could not be loaded"}</p>
     <div className="flex flex-wrap gap-x-5">
       <button className="min-h-11 underline" onClick={()=>void retryContact()}>Try again</button>
-      <button className="min-h-11 underline" onClick={()=>setLocation("/mobile/contacts")}>Back to contacts</button>
+      <button className="min-h-11 underline" onClick={()=>setLocation(parent.href)}>Back to {parent.label}</button>
     </div>
   </div>;
   if (!contact) {
     return (
-      <div className="p-4 text-center text-gray-500">
+      <div className="p-4 text-center text-muted-foreground">
         <p>Contact not found</p>
-        <button onClick={() => setLocation("/mobile/contacts")} className="min-h-11 text-blue-600 mt-2">Back to contacts</button>
+        <button onClick={() => setLocation(parent.href)} className="min-h-11 mt-2 underline">Back to {parent.label}</button>
       </div>
     );
   }
 
   const name = `${contact.firstName || ""} ${contact.lastName || ""}`.trim() || contact.companyName || "Name not recorded";
-  const initials = getInitials(contact.firstName || "", contact.lastName || "");
   const may = stopped(contact, outbound);
 
   // Count active sequence enrollments
@@ -273,87 +273,46 @@ function MobileContactRecord() {
   return (
     <div className="pb-4">
       <ContactProfileEditor contact={contact} open={editing} onOpenChange={setEditing}/>
-      {/* Header */}
-      <div className="bg-blue-600 px-4 pb-6" style={{ paddingTop: "calc(env(safe-area-inset-top) + 12px)" }}>
-        <div className="flex items-center justify-between mb-4 pr-14">
-          <button
-            data-testid="button-back"
-            onClick={() => setLocation("/mobile/contacts")}
-            className="flex min-h-11 items-center gap-1 text-white active:opacity-70"
-          >
-            <ChevronLeft className="w-5 h-5" />
-            <span className="text-sm">Contacts</span>
-          </button>
-          {(
-            <button
-              data-testid="button-edit-contact"
-              onClick={startEdit}
-              className="flex min-h-11 items-center gap-1.5 bg-white/20 text-white text-sm px-4 rounded-full active:bg-white/30"
-            >
-              <Edit2 className="w-3.5 h-3.5" />
-              Edit
-            </button>
-          )}
-        </div>
-
-        <div className="flex items-center gap-4">
-          <div className="w-16 h-16 bg-white/20 rounded-2xl flex items-center justify-center shrink-0">
-            <span className="text-white text-xl font-bold">{initials}</span>
-          </div>
+      <MobileHeader title="Contact" back={parent.label} onBack={() => setLocation(parent.href)} action={
+        <Button type="button" variant="outline" className="min-h-11" data-testid="button-edit-contact" onClick={startEdit}><Edit2 className="h-4 w-4" aria-hidden="true" />Edit</Button>} />
+      <div className="border-b bg-card px-4 py-4">
+        <div className="flex items-center gap-3">
+          <PersonAvatar name={name} />
           <div className="min-w-0">
-            <h1 className="!text-white text-xl font-bold break-words" data-testid="text-contact-name">{name}</h1>
-            {contact.companyName && (
-              <p className="text-white text-sm flex items-center gap-1">
-                <Building className="w-3 h-3 shrink-0" />
-                <span className="truncate">{contact.companyName}</span>
-              </p>
-            )}
-            <div className="flex items-center gap-1.5 mt-1 flex-wrap">
-              {contact.status && (
-                <span className="inline-block bg-white/20 text-white text-xs px-2 py-0.5 rounded-full">{contact.status}</span>
-              )}
-              {enrollmentError&&<span role="alert" className="text-sm text-white">
-                Email series could not be loaded.
-                <button type="button" className="min-h-11 px-3 underline" onClick={()=>void retryEnrollments()}>
-                  Try again
-                </button>
-              </span>}
-              {!enrollmentError&&activeEnrollmentCount > 0 && (
-                <span
-                  data-testid="chip-active-sequences"
-                  className="inline-flex items-center gap-1 bg-white/20 text-white text-xs px-2 py-0.5 rounded-full"
-                >
-                  <ListOrdered className="w-3 h-3" />
-                  In {activeEnrollmentCount} email series
-                </span>
-              )}
+            <h2 className="break-words text-lg font-semibold" data-testid="text-contact-name">{name}</h2>
+            {contact.companyName && contact.companyName !== name && <p className="flex items-center gap-1.5 text-sm text-muted-foreground"><Building className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /><span className="truncate">{contact.companyName}</span></p>}
+            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+              {contact.status && <Badge variant="outline">{contact.status}</Badge>}
+              {enrollmentError && <span role="alert" className="text-sm">Email series could not be loaded.
+                <button type="button" className="min-h-11 px-3 underline" onClick={() => void retryEnrollments()}>Try again</button></span>}
+              {!enrollmentError && activeEnrollmentCount > 0 && <Badge variant="outline" data-testid="chip-active-sequences">In {activeEnrollmentCount} email series</Badge>}
             </div>
           </div>
         </div>
 
-        {may.reasons.length > 0 && <p className="mt-3 rounded-lg bg-white px-3 py-2 text-sm font-medium text-red-700" data-testid="contact-reach-stops">{may.reasons.join(". ")}</p>}
-        {outbound.blocked && (contact.phone || contact.email) && <p className="mt-3 text-sm text-white" data-testid="contact-pause-reason">Call, text and email are off here. {outbound.reason}</p>}
+        {may.reasons.length > 0 && <p className="mt-3 text-sm font-medium text-destructive" data-testid="contact-reach-stops">{may.reasons.join(". ")}</p>}
+        {outbound.blocked && (contact.phone || contact.email) && <p className="mt-3 text-sm text-muted-foreground" data-testid="contact-pause-reason">Call, text and email are off here. {outbound.reason}</p>}
         {(
           <div className="flex gap-2 mt-4">
             {contact.phone && (
               <a data-testid="link-call-contact" href={may.call.blocked ? undefined : `tel:${contact.phone}`}
                 aria-disabled={may.call.blocked} title={may.call.reason}
                 onClick={event=>{if(may.call.blocked){event.preventDefault();return;}trackPhoneCallClick({ contactId: contact.id, sourcePage: "/mobile/contacts/" + contact.id });}}
-                className="flex-1 min-h-11 aria-disabled:opacity-60 bg-white text-blue-700 rounded-xl flex items-center justify-center gap-2 font-semibold text-sm active:scale-95 transition-transform">
+                className="flex-1 min-h-11 aria-disabled:opacity-60 rounded-lg bg-primary text-primary-foreground flex items-center justify-center gap-2 font-semibold text-sm">
                 <Phone className="w-4 h-4" />Call
               </a>
             )}
             {contact.phone && (
               <a data-testid="link-sms-contact" href={may.text.blocked ? undefined : `sms:${contact.phone}`}
                 aria-disabled={may.text.blocked} title={may.text.reason}
-                className="flex-1 min-h-11 aria-disabled:opacity-60 bg-blue-800 text-white rounded-xl flex items-center justify-center gap-2 font-semibold text-sm active:scale-95 transition-transform">
+                className="flex-1 min-h-11 aria-disabled:opacity-60 rounded-lg border bg-card flex items-center justify-center gap-2 font-semibold text-sm active:bg-muted">
                 <MessageSquare className="w-4 h-4" />Text
               </a>
             )}
             {contact.email && (
               <a data-testid="link-email-contact" href={may.email.blocked ? undefined : `mailto:${contact.email}`}
                 aria-disabled={may.email.blocked} title={may.email.reason}
-                className="flex-1 min-h-11 aria-disabled:opacity-60 bg-blue-800 text-white rounded-xl flex items-center justify-center gap-2 font-semibold text-sm active:scale-95 transition-transform">
+                className="flex-1 min-h-11 aria-disabled:opacity-60 rounded-lg border bg-card flex items-center justify-center gap-2 font-semibold text-sm active:bg-muted">
                 <Mail className="w-4 h-4" />Email
               </a>
             )}
@@ -366,43 +325,43 @@ function MobileContactRecord() {
         {(
           <>
             {/* Contact Info */}
-            <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-4">
-              <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">Contact details</h3>
+            <div className="bg-card rounded-lg border border-border p-4">
+              <h3 className="text-sm font-semibold text-foreground mb-3">Contact details</h3>
               <div className="space-y-2">
                 {contact.phone && (
                   <div className="flex items-center gap-2 text-sm">
-                    <Phone className="w-4 h-4 text-gray-400 shrink-0" />
+                    <Phone className="w-4 h-4 text-muted-foreground shrink-0" />
                     <span data-testid="text-contact-phone"><PhoneLink phone={contact.phone} person={contact} /></span>
                   </div>
                 )}
                 {contact.email && (
                   <div className="flex items-center gap-2 text-sm">
-                    <Mail className="w-4 h-4 text-gray-400 shrink-0" />
+                    <Mail className="w-4 h-4 text-muted-foreground shrink-0" />
                     <span className="min-w-0" data-testid="text-contact-email"><EmailLink email={contact.email} person={contact} /></span>
                   </div>
                 )}
                 {contact.vertical && (
                   <div className="flex items-center gap-2 text-sm">
-                    <Hash className="w-4 h-4 text-gray-400 shrink-0" />
-                    <span className="text-gray-700 dark:text-gray-300">{contact.vertical}</span>
+                    <Hash className="w-4 h-4 text-muted-foreground shrink-0" />
+                    <span className="text-foreground">{contact.vertical}</span>
                   </div>
                 )}
                 {(contact.city || contact.state) && (
                   <div className="flex items-center gap-2 text-sm">
-                    <MapPin className="w-4 h-4 text-gray-400 shrink-0" />
-                    <span className="text-gray-700 dark:text-gray-300">{[contact.city, contact.state].filter(Boolean).join(", ")}</span>
+                    <MapPin className="w-4 h-4 text-muted-foreground shrink-0" />
+                    <span className="text-foreground">{[contact.city, contact.state].filter(Boolean).join(", ")}</span>
                   </div>
                 )}
                 {contact.monthlyVolume && (
                   <div className="flex items-center gap-2 text-sm">
-                    <DollarSign className="w-4 h-4 text-gray-400 shrink-0" />
-                    <span className="text-gray-700 dark:text-gray-300">Monthly volume: {/^[\d.,]+$/.test(String(contact.monthlyVolume)) ? formatMoney(contact.monthlyVolume) : contact.monthlyVolume}</span>
+                    <DollarSign className="w-4 h-4 text-muted-foreground shrink-0" />
+                    <span className="text-foreground">Monthly volume: {/^[\d.,]+$/.test(String(contact.monthlyVolume)) ? formatMoney(contact.monthlyVolume) : contact.monthlyVolume}</span>
                   </div>
                 )}
                 {contact.website && (
                   <div className="flex items-center gap-2 text-sm">
-                    <Globe className="w-4 h-4 text-gray-400 shrink-0" />
-                    <a href={contact.website} target="_blank" rel="noopener noreferrer" className="flex min-h-11 min-w-0 items-center text-blue-700 dark:text-blue-400"><span className="truncate">{contact.website.replace(/^https?:\/\//, "")}</span></a>
+                    <Globe className="w-4 h-4 text-muted-foreground shrink-0" />
+                    <a href={contact.website} target="_blank" rel="noopener noreferrer" className="flex min-h-11 min-w-0 items-center text-primary underline"><span className="truncate">{contact.website.replace(/^https?:\/\//, "")}</span></a>
                   </div>
                 )}
               </div>
@@ -414,19 +373,19 @@ function MobileContactRecord() {
               {dealsError && <p>Deals could not be loaded. <button className="min-h-11 underline" onClick={()=>void retryDeals()}>Try again</button></p>}
             </div>}
             {deals && deals.length > 0 && (
-              <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-4" data-testid="card-deals">
-                <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">Deals ({deals.length})</h3>
+              <div className="bg-card rounded-lg border border-border p-4" data-testid="card-deals">
+                <h3 className="text-sm font-semibold text-foreground mb-3">Deals ({deals.length})</h3>
                 <div className="space-y-2">
                   {deals.slice(0, 5).map((deal: any) => (
                     <div key={deal.id} className="flex items-center justify-between py-1">
                       <div className="min-w-0">
-                        <div className="text-sm font-medium text-gray-800 dark:text-gray-200 truncate">
+                        <div className="text-sm font-medium text-foreground truncate">
                           {deal.name || deal.linkedCompanyName || deal.companyName || name}
                         </div>
-                        <div className="text-xs text-gray-500 dark:text-gray-400">{deal.stage}</div>
+                        <div className="text-xs text-muted-foreground">{deal.stage}</div>
                       </div>
                       {deal.totalVolume && (
-                        <span className="text-xs font-medium text-gray-600 dark:text-gray-400 ml-2 shrink-0">{formatMoney(deal.totalVolume)}</span>
+                        <span className="text-xs font-medium text-muted-foreground ml-2 shrink-0">{formatMoney(deal.totalVolume)}</span>
                       )}
                     </div>
                   ))}
@@ -439,38 +398,32 @@ function MobileContactRecord() {
               <button
                 data-testid="button-log-call"
                 onClick={() => setLogCallOpen(true)}
-                className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl p-4 flex flex-col items-center gap-2 active:scale-95 transition-transform"
+                className="bg-card border border-border rounded-lg p-4 flex flex-col items-center gap-2 active:scale-95 transition-transform"
               >
-                <div className="w-10 h-10 bg-green-100 dark:bg-green-900/30 rounded-xl flex items-center justify-center">
-                  <Phone className="w-5 h-5 text-green-600 dark:text-green-400" />
-                </div>
-                <span className="text-xs font-medium text-gray-700 dark:text-gray-300">Log call</span>
+                <Phone className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span className="text-xs font-medium text-foreground">Log call</span>
               </button>
               <button
                 data-testid="button-quick-log-contact"
                 onClick={() => setQuickLogOpen(true)}
-                className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl p-4 flex flex-col items-center gap-2 active:scale-95 transition-transform"
+                className="bg-card border border-border rounded-lg p-4 flex flex-col items-center gap-2 active:scale-95 transition-transform"
               >
-                <div className="w-10 h-10 bg-blue-100 dark:bg-blue-900/30 rounded-xl flex items-center justify-center">
-                  <Zap className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-                </div>
-                <span className="text-xs font-medium text-gray-700 dark:text-gray-300">Quick log</span>
+                <Zap className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span className="text-xs font-medium text-foreground">Quick log</span>
               </button>
               {seesSeries && <button
                 data-testid="button-enroll-sequence"
                 disabled={may.email.blocked}
                 title={may.email.reason}
                 onClick={() => setEnrollOpen(true)}
-                className="disabled:opacity-60 col-span-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl p-4 flex items-center justify-center gap-3 active:scale-95 transition-transform"
+                className="disabled:opacity-60 col-span-2 bg-card border border-border rounded-lg p-4 flex items-center justify-center gap-3 active:scale-95 transition-transform"
               >
-                <div className="w-10 h-10 bg-purple-100 dark:bg-purple-900/30 rounded-xl flex items-center justify-center shrink-0">
-                  <ListOrdered className="w-5 h-5 text-purple-600 dark:text-purple-400" />
-                </div>
+                <ListOrdered className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
                 <div className="text-left">
-                  <div className="text-xs font-medium text-gray-700 dark:text-gray-300">Add to an email series</div>
+                  <div className="text-xs font-medium text-foreground">Add to an email series</div>
                   {enrollmentError&&<span role="status" className="text-xs">Email series could not be loaded</span>}
                   {!enrollmentError&&activeEnrollmentCount > 0 && (
-                    <div className="text-xs text-purple-600 dark:text-purple-400">
+                    <div className="text-xs text-muted-foreground">
                       Already in {activeEnrollmentCount}
                     </div>
                   )}
@@ -480,21 +433,21 @@ function MobileContactRecord() {
 
             {/* Recent Activity */}
             {(activity || []).length > 0 && (
-              <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-4" data-testid="card-activity">
-                <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">Recent activity</h3>
+              <div className="bg-card rounded-lg border border-border p-4" data-testid="card-activity">
+                <h3 className="text-sm font-semibold text-foreground mb-3">Recent activity</h3>
                 <div className="space-y-3">
                   {(activity || []).slice(0, 5).map((event: any) => (
                     <div key={event.id} className="flex items-start gap-2">
-                      <div className="w-7 h-7 bg-gray-100 dark:bg-gray-700 rounded-full flex items-center justify-center shrink-0 mt-0.5">
-                        {event.type === "call" ? <Phone className="w-3 h-3 text-gray-500" /> : <Activity className="w-3 h-3 text-gray-500" />}
+                      <div className="w-7 h-7 bg-muted rounded-full flex items-center justify-center shrink-0 mt-0.5">
+                        {event.type === "call" ? <Phone className="w-3 h-3 text-muted-foreground" /> : <Activity className="w-3 h-3 text-muted-foreground" />}
                       </div>
                       <div>
-                        <div className="text-xs font-medium text-gray-700 dark:text-gray-300">
+                        <div className="text-xs font-medium text-foreground">
                           {event.type === "call" ? `Call: ${CALL_OUTCOMES.find((o) => o.value === event.details?.outcome)?.label || event.details?.outcome || "logged"}` :
                            event.type === "note" ? "Note added" :
                            plainLabel(event.action, "Activity")}
                         </div>
-                        <div className="text-xs text-gray-500 dark:text-gray-400">{formatBusinessDateTime(event.createdAt)}</div>
+                        <div className="text-xs text-muted-foreground">{formatBusinessDateTime(event.createdAt)}</div>
                       </div>
                     </div>
                   ))}

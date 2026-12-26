@@ -82,8 +82,8 @@ const patterns=declared.filter(p=>p!=="/dashboard/*");
 assert.equal(patterns.length,declared.length-1,"exactly one dashboard fallback");checks++;
 assert.deepEqual(crmRoutes.map(r=>r.pattern).sort(),patterns);checks++;
 assert.deepEqual(crmRoutes.find(r=>r.pattern==="/dashboard/trash")?.wrapperRoles,["admin","manager","agent"]);checks++;
-check(crmRoutes.length===154 && new Set(crmRoutes.map(r=>r.id)).size===154,"complete single-owner registry");
-assert.deepEqual(["C2","C3","C4","C5"].map(owner=>crmRoutes.filter(r=>r.owner===owner).length),[26,25,42,61]);checks++;
+check(crmRoutes.length===155 && new Set(crmRoutes.map(r=>r.id)).size===155,"complete single-owner registry");
+assert.deepEqual(["C2","C3","C4","C5"].map(owner=>crmRoutes.filter(r=>r.owner===owner).length),[27,25,42,61]);checks++;
 assert.equal(crmRoutes.find(r=>r.pattern==="/dashboard/shared")?.guard,"ProtectedRoute: admin/manager/agent");checks++;
 for(const r of crmRoutes) {
   check(r.sourceDeclarations.length>0 && r.outcomes.forbidden && r.futureTarget && r.guard,`contracts ${r.id}`);

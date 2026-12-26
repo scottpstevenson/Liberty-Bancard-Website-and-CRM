@@ -3,6 +3,7 @@ import {HeaderUtilities} from "@/components/crm/HeaderUtilities";
 import {useTouchLayout} from "@/hooks/use-touch-layout";
 import {useTruncationTitle} from "@/hooks/use-truncation-title";
 import { confirmedCount, attentionTitle } from "@/lib/crm-attention";
+import { portalPageName } from "@/components/merchant-portal/portal-nav";
 import { MobileDock } from "@/components/crm/LibertyNavigation";
 import { useCompactNavigation } from "@/hooks/use-compact-navigation";
 import { useDeveloperTools } from "@/hooks/use-developer-tools";
@@ -121,6 +122,7 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { WorkspaceTabs, LibertyNavigation } from "@/components/crm/LibertyNavigation";
 import { PageHeadingOwnerProvider } from "@/components/ui/page-header";
 import { WorkspaceTitle } from "@/components/crm/WorkspaceTitle";
+import { PortalDock, PortalSidebar } from "@/components/merchant-portal/PortalNavigation";
 import { noteRouteChange } from "@/lib/record-origin";
 import { EmployeeCrmProvider } from "@/components/crm/employee-crm-context";
 
@@ -449,10 +451,11 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
     noteRouteChange(user?.id, role, location, layoutSearch ? `${location}?${layoutSearch.replace(/^\?/, "")}` : location);
   }, [location, layoutSearch, user?.id, role]);
 
+  const portalPage = role === "merchant" ? portalPageName(location, layoutSearch) : null;
   // #487 — Update page title with unread count (after counts are declared)
   useEffect(() => {
-    document.title = attentionTitle(notificationsUnreadCount, smsUnreadCount);
-  }, [notificationsUnreadCount, smsUnreadCount]);
+    document.title = attentionTitle(notificationsUnreadCount, smsUnreadCount, portalPage);
+  }, [notificationsUnreadCount, smsUnreadCount, portalPage]);
 
   const badges: Record<string, number | null> = {
     smsUnread: smsUnreadCount,
@@ -686,7 +689,8 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
 
           <SidebarContent>
             {isEmployeeRole ? <LibertyNavigation role={role} sms={smsUnreadCount} overdue={overdueTaskCount} inboxLoading={inboxAttention.isLoading} inboxHref={inboxAttention.data?.href??"/dashboard/comms-hub?channel=all&filter=unread"}/> : (
-              <>
+              // Merchants are kept inside their portal, so the menu holds its sections and nothing that would send them back.
+              role === "merchant" ? <PortalSidebar /> : <>
                 {renderGroup("Your account", merchantOpsItems)}
                 {renderResourcesGroup()}
               </>
@@ -747,7 +751,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
         <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
           <header className="liberty-top min-h-14 shrink-0 bg-background border-b flex flex-wrap items-center justify-between gap-2 sm:gap-4 px-3 py-2 lg:h-14 lg:flex-nowrap sm:px-6 lg:py-0 sticky top-0 z-50">
             <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-              <SidebarTrigger data-testid="button-sidebar-toggle" className="shrink-0" />
+              {!(role === "merchant" && isMobile) && <SidebarTrigger data-testid="button-sidebar-toggle" className="shrink-0" />}
               {isEmployeeRole && <Link href={role==="agent"?"/dashboard/my-day":"/dashboard"} className="liberty-mobile-logo">
                 <img src={logoBlue} alt="Liberty Bancard" className="dark:hidden"/>
                 <img src={logoWhite} alt="Liberty Bancard" className="hidden dark:block"/>
@@ -764,7 +768,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
               {isEmployeeRole && <div className="liberty-search min-w-0">
                 <UniversalSearch key={user?.id} />
               </div>}
-              <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+              <div className={`flex items-center gap-1 sm:gap-2 shrink-0${role === "merchant" ? " ml-auto" : ""}`}>
                 {/* #348 — Online/offline badge */}
                 {!isOnline && (
                   <span
@@ -777,7 +781,8 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
                   </span>
                 )}
                 <GhlNoticeDot notice={ghlNotice} path={location} />
-                <Link
+                {/* Merchants have no notifications page or CRM email: both would only send them back to their portal. */}
+                {role !== "merchant" && <Link
                   href="/dashboard/notifications"
                   className="relative inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring hover:bg-accent hover:text-accent-foreground h-9 w-9"
                   aria-label={notificationsUnreadCount===null ? (notifCountDataFailed ? "Notifications, count unavailable" : "Notifications") : `Notifications (${notificationsUnreadCount} need action)`}
@@ -792,12 +797,12 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
                       {notificationsUnreadCount > 99 ? "99+" : notificationsUnreadCount}
                     </span>
                   )}
-                </Link>
+                </Link>}
                 {isEmployeeRole && <Button variant={aiChatOpen ? "default" : "ghost"} className="liberty-ask-ai min-h-11 gap-2 px-3 max-md:hidden" aria-pressed={aiChatOpen} aria-label={aiChatOpen ? "Close AI Advisor" : "Open AI Advisor"} data-testid="button-ai-assistant-toggle"
                   onClick={() => { setAiChatOpen(open => !open); if (compactHeader) requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-testid=button-internal-chat-close]")?.focus()); }}>
                   <Bot className="h-4 w-4" aria-hidden="true" /><span>Ask AI</span>
                 </Button>}
-                <HeaderUtilities onAskAi={isEmployeeRole ? () => { setAiChatOpen(true); setTimeout(() => document.querySelector<HTMLElement>("[data-testid=button-internal-chat-close]")?.focus(), 100); } : undefined} onCompose={() => setEmailOpen(true)} onHelp={isEmployeeRole ? () => setHelpOpen(true) : undefined} />
+                <HeaderUtilities onAskAi={isEmployeeRole ? () => { setAiChatOpen(true); setTimeout(() => document.querySelector<HTMLElement>("[data-testid=button-internal-chat-close]")?.focus(), 100); } : undefined} onCompose={role !== "merchant" ? () => setEmailOpen(true) : undefined} onHelp={isEmployeeRole ? () => setHelpOpen(true) : undefined} />
                 {isEmployeeRole && <WorkflowHelp role={role} openTour={openTour} open={helpOpen} onOpenChange={setHelpOpen} />}
                 {isEmployeeRole && <CreateMenu />}
               </div>
@@ -821,6 +826,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
             )}
           </div>
           {isEmployeeRole && compactNavigation==="dock" && <MobileDock role={role}/>}
+          {user?.role === "merchant" && isMobile && <PortalDock />}
         </div>
       </div>
     </SidebarProvider>
