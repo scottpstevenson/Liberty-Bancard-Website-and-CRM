@@ -321,7 +321,7 @@ const RAW_SUITE_MANIFEST: SuiteManifestDefinition[] = [
     capability:"deterministic-integration",providerDenial:"guarded disposable PG/Redis/private Chromium; provider attempts denied before egress"},
   {name:"Toast Viewport Frontend Browser",script:"scripts/test-toast-viewport-layout.mjs",
     capability:"deterministic-integration",providerDenial:"Vite/private Chromium loopback fixture; no DB, login or providers"},
-  {name:"Shared CRM Parts And Merchant Steps",script:"scripts/test-shared-crm-parts.tsx",capability:"deterministic-static",
+  {name:"Shared CRM Parts And Merchant Steps",script:"scripts/test-shared-crm-parts.ts",capability:"deterministic-static",
     providerDenial:"pure functions and mounted components; no server, database, network or provider"},
   {name:"System Status And Sending Checks",script:"scripts/test-shared-status-sending.ts",capability:"deterministic-static",
     providerDenial:"pure functions and mounted components; no server, database, network or provider"},

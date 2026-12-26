@@ -64,23 +64,20 @@ try{
   // ── 2. Six views are URL-addressable: click, reload, Back ──
   await b.navigate("/dashboard/lead-ops?tab=canonical&canonicalView=pipeline");
   await b.waitFor(/Enrichment|Progress/);
-  const viewButton=(n:number)=>`nav[aria-label="Enrichment views"] button:nth-child(${n})`;
-  await b.click(viewButton(3));
+  const pickView=(view:string)=>b!.evaluate(`(() => { const s=document.querySelector('[data-testid="select-enrichment-view"]');
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(s,${JSON.stringify(view)}); s.dispatchEvent(new Event("change",{bubbles:true})); })()`);
+  await pickView("records");
   for(let i=0;i<40&&!(await url()).includes("canonicalView=records");i++) await settle();
-  check((await url()).includes("canonicalView=records"),"clicking Records writes canonicalView=records");
-  await until(async()=>Boolean(await b!.evaluate(`(() => {
-    const tab = document.querySelector('${viewButton(6)}');
-    return tab && getComputedStyle(tab).pointerEvents !== "none";
-  })()`)), "Settings and health accepts pointer events after the Records transition");
-  await b.click(viewButton(6));
+  check((await url()).includes("canonicalView=records"),"choosing Records writes canonicalView=records");
+  await pickView("health");
   for(let i=0;i<40&&!(await url()).includes("canonicalView=health");i++) await settle();
-  check((await url()).includes("canonicalView=health"),"clicking Settings and health writes canonicalView=health");
+  check((await url()).includes("canonicalView=health"),"choosing Settings and health writes canonicalView=health");
   await b.evaluate("history.back()");
   for(let i=0;i<40&&!(await url()).includes("canonicalView=records");i++) await settle();
   check((await url()).includes("canonicalView=records"),"Back restores the previous canonical view");
   await b.navigate("/dashboard/lead-ops?tab=canonical&canonicalView=exceptions");
   await b.waitFor(/Needs attention/);
-  check((await b.evaluate(`document.querySelector('nav[aria-label="Enrichment views"] [aria-current="page"]')?.textContent||""`) as string).includes("Needs attention"),"reload selects the same child view");
+  check((await b.evaluate(`document.querySelector('[data-testid="select-enrichment-view"]')?.selectedOptions[0]?.textContent||""`) as string).includes("Needs attention"),"reload selects the same child view");
   await b.navigate("/dashboard/lead-ops?tab=canonical&canonicalView=pipeline&view=records");
   await b.waitFor(/Enrichment|Progress/);
   check(await count('[data-testid="canonical-view-issue"]')===1,"conflicting canonicalView and view report an issue instead of guessing");

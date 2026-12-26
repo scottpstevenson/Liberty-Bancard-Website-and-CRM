@@ -621,7 +621,7 @@ export default function CanonicalEnrichment({ embedded = false }: { embedded?: b
 
           {/* A picker, because the Prospecting areas and their tabs already sit above this page. */}
           <div className="px-4 py-3 sm:px-7" data-testid="canonical-view-rail">
-            <ViewSelect label="Enrichment view" value={activeView} options={views.map(view => ({ value: view.key, label: view.label }))} onChange={value => setActiveView(value as ViewKey)} always />
+            <ViewSelect label="Enrichment view" testId="select-enrichment-view" value={activeView} options={views.map(view => ({ value: view.key, label: view.label }))} onChange={value => setActiveView(value as ViewKey)} always />
           </div>
         </header>
 
