@@ -396,6 +396,17 @@ async function settleAmbiguous(
   return settled ? { settlement: "ambiguous_reconciliation_required" } : { settlement: "stale_claim" };
 }
 
+/** Which processor and program an earlier attempt was sent to, as far as it can still be told. */
+async function startedDispatchIdentity(processorName: string | null): Promise<ProviderOperationIdentity> {
+  let adapter = processorName ?? "default", program: string | null = null;
+  try {
+    adapter = resolveProcessor(processorName).name;
+    program = adapter === "mock" && process.env.NODE_ENV !== "production" ? "traditional"
+      : (await requireConfirmedActivationSnapshot(adapter)).processorProgram ?? null;
+  } catch { /* The processor may have been disconnected since. The outcome is unknown either way. */ }
+  return { adapter, program, operation: "board_merchant" };
+}
+
 async function handleProcessorSubmit(row: BoardingRow): Promise<BoardingSettlement> {
   const dealId = row.dealId;
 
@@ -420,6 +431,18 @@ async function handleProcessorSubmit(row: BoardingRow): Promise<BoardingSettleme
       claim: { id: row.id, attempts: row.attempts },
     });
     return { settlement: reconciled ? "delivered" : "stale_claim" };
+  }
+
+  // S5-14: a previous attempt wrote DISPATCH_STARTED and never settled (crash, takeover or
+  // lost response). The provider may already hold the application, and Payarc dedupe by
+  // header is not certified, so re-sending could create a duplicate. Hold for reconciliation.
+  // This comes before every other check: an approval withdrawn or an application edited since then
+  // would otherwise settle it as "not sent, send it again".
+  if (row.lastError === DISPATCH_STARTED) {
+    const identity = await startedDispatchIdentity(row.processorName);
+    return settleAmbiguous(row, dealId, identity.program,
+      "An earlier attempt began provider dispatch and never settled — outcome unknown. " +
+      "Reconcile via the provider status endpoint before any resubmission.", identity);
   }
 
   // Immutable version-checked linkage: the enqueue route captured the
@@ -673,15 +696,6 @@ async function handleProcessorSubmit(row: BoardingRow): Promise<BoardingSettleme
   if (processor.name === 'payarc') {
     const {readPayarcPreparation}=await import('./payarc-preparation');
     (payload as any).payarcTraditionalPayload=await readPayarcPreparation(application.id);
-  }
-
-  // S5-14: a previous attempt wrote DISPATCH_STARTED and never settled (crash, takeover or
-  // lost response). The provider may already hold the application, and Payarc dedupe by
-  // header is not certified, so re-sending could create a duplicate. Hold for reconciliation.
-  if (row.lastError === DISPATCH_STARTED) {
-    return settleAmbiguous(row, dealId, snapshot.processorProgram,
-      "An earlier attempt began provider dispatch and never settled — outcome unknown. " +
-      "Reconcile via the provider status endpoint before any resubmission.", identity);
   }
 
   // Final-consumption fence, immediately before I/O: in ONE transaction lock the application at the queued revision,

@@ -13,6 +13,7 @@ import { serverError } from "../utils/server-error";
 import { applyPercentToMinor, minorToCurrency, parseCurrencyToMinor } from "../services/money";
 import { readResidualGroupScope, readUncountedLines } from "../services/revenue-read-authority";
 import { registerStatementMid, readStatementMidOwner } from "../services/merchant-mid-service";
+import { countedResidual, earlierOverlaps, isOverlapChoice, lockStatementMonth, overlapQuestion, overlappingStatements, recordOverlapChoice, undecidedStatements } from "../services/statement-overlap";
 import {projectPayoutLedger} from "../services/payout-ledger-projection";
 
 
@@ -139,7 +140,7 @@ export function registerResidualsRoutes(app: Express) {
 
       const [allProfiles, allMerchants, allDeals, allAgentMerchants, allCompanies, registeredMids] = await Promise.all([
         db.select().from(merchantProfiles),
-        db.select().from(merchantResiduals),
+        db.select().from(merchantResiduals).where(countedResidual),
         db.select().from(deals),
         db.select().from(agentMerchants),
         db.select().from(companies),
@@ -375,7 +376,12 @@ export function registerResidualsRoutes(app: Express) {
       const ids = [...new Set(imports.map(i => i.importedBy).filter((v): v is string => !!v))];
       const people = ids.length ? await db.select({ id: users.id, first: users.firstName, last: users.lastName, email: users.email }).from(users).where(inArray(users.id, ids)) : [];
       const nameOf = new Map(people.map(p => [p.id, [p.first, p.last].filter(Boolean).join(" ") || p.email]));
-      res.json(imports.map(i => ({ ...i, importedByName: i.importedBy ? nameOf.get(i.importedBy) ?? (i.importedBy.includes("@") ? i.importedBy : null) : null })));
+      const questions = new Map<number, ReturnType<typeof overlapQuestion>>();
+      for (const id of await undecidedStatements(db)) {
+        const statement = imports.find(i => i.id === id);
+        if (statement) questions.set(id, overlapQuestion(await earlierOverlaps(db, statement)));
+      }
+      res.json(imports.map(i => ({ ...i, overlapQuestion: questions.get(i.id) ?? null, importedByName: i.importedBy ? nameOf.get(i.importedBy) ?? (i.importedBy.includes("@") ? i.importedBy : null) : null })));
     } catch (err: any) {
       serverError(res, err);
     }
@@ -430,19 +436,12 @@ export function registerResidualsRoutes(app: Express) {
       if (importRecord.status === "confirmed") {
         return res.status(400).json({ message: "Import already confirmed" });
       }
+      if (importRecord.status !== "pending") return res.status(400).json({ message: "This statement can no longer be confirmed. Import the file again." });
 
-      // The same account confirmed twice for one month would be added up twice.
-      const { rows: [overlap] } = await db.execute(sql`
-        SELECT count(DISTINCT lower(trim(n.mid)))::int AS accounts
-        FROM residual_import_rows n
-        JOIN merchant_residuals o ON lower(trim(o.merchant_mid)) = lower(trim(n.mid))
-          AND o.month = ${importRecord.month} AND o.import_id <> ${importRecord.id}
-        WHERE n.import_id = ${importRecord.id} AND n.is_matched`);
-      const overlapping = Number(overlap?.accounts ?? 0);
-      if (overlapping && req.body?.countAgain !== true) {
-        return res.status(409).json({ code: "ALREADY_COUNTED", accounts: overlapping,
-          message: `This month already counts ${overlapping} of these merchant accounts from another statement. Confirming would count ${overlapping === 1 ? "it" : "them"} twice.` });
-      }
+      // The same account in two statements of one month is either corrected or extra money. Ask which.
+      const choice = isOverlapChoice(req.body?.overlap) ? req.body.overlap : null;
+      const overlaps = await overlappingStatements(db, importRecord);
+      if (overlaps.length && !choice) return res.status(409).json(overlapQuestion(overlaps));
 
       // ── Compute commissions before entering the lock (reads only, no writes) ──
       const rows = await storage.getResidualImportRows(importRecord.id);
@@ -514,6 +513,7 @@ export function registerResidualsRoutes(app: Express) {
 
       const confirmed = await dbConn.transaction(async (tx) => {
         // Acquire xact-level advisory lock — blocks until no other tx holds it.
+        await tx.execute(lockStatementMonth(importRecord.month));
         await tx.execute(sql`SELECT pg_advisory_xact_lock(${importRecord.id})`);
 
         // Re-verify status inside the lock (catches the race between initial check and lock).
@@ -523,6 +523,10 @@ export function registerResidualsRoutes(app: Express) {
         if ((statusRows[0] as any)?.status === "confirmed") {
           throw Object.assign(new Error("Import already confirmed"), { alreadyConfirmed: true });
         }
+        // Another statement may have been confirmed since the question was asked: then the answer was about something else.
+        const current = await overlappingStatements(tx, importRecord);
+        if (current.map(row => row.id).join() !== overlaps.map(row => row.id).join()) throw Object.assign(new Error("Statements changed"), { overlapsChanged: current });
+        if (current.length) await recordOverlapChoice(tx, importRecord, current, choice!, user.id ?? null);
 
         // Insert residuals idempotently within the transaction.
         // ON CONFLICT DO NOTHING on the (import_id, merchant_mid) partial unique index
@@ -568,11 +572,18 @@ export function registerResidualsRoutes(app: Express) {
         if (err?.alreadyConfirmed) {
           return { __alreadyConfirmed: true } as const;
         }
+        if (err?.overlapsChanged) return { __overlapsChanged: err.overlapsChanged as Awaited<ReturnType<typeof overlappingStatements>> } as const;
         throw err;
       });
 
       if (confirmed && (confirmed as any).__alreadyConfirmed) {
         return res.status(400).json({ message: "Import already confirmed" });
+      }
+
+      if (confirmed && "__overlapsChanged" in confirmed) {
+        const now = (confirmed as { __overlapsChanged: Awaited<ReturnType<typeof overlappingStatements>> }).__overlapsChanged;
+        return now.length ? res.status(409).json(overlapQuestion(now))
+          : res.status(409).json({ code: "STATEMENTS_CHANGED", message: "The statements of this month just changed. Reload the page and confirm again." });
       }
 
       const flaggedRows = rows.filter(r => r.varianceStatus !== "in_range" && r.isMatched);
@@ -642,6 +653,26 @@ export function registerResidualsRoutes(app: Express) {
     } catch (err: any) {
       console.error("[Residuals Confirm]", err);
       if (missingUniqueRule(err)) return res.status(409).json(MISSING_RULE);
+      serverError(res, err);
+    }
+  });
+
+  /** Says what an already confirmed statement does to an earlier one with the same accounts, when nobody was asked at the time. */
+  app.post("/api/residuals/imports/:id/overlap", requireRole("admin", "manager"), async (req, res) => {
+    try {
+      const user = req.user as any, choice = req.body?.overlap;
+      if (!isOverlapChoice(choice)) return res.status(400).json({ message: "Say whether this statement replaces the earlier one or adds to it." });
+      const statement = await storage.getResidualImport(Number(req.params.id));
+      if (!statement) return res.status(404).json({ message: "Not found" });
+      const saved = await db.transaction(async (tx) => {
+        await tx.execute(lockStatementMonth(statement.month));
+        if (!(await undecidedStatements(tx, statement.month)).includes(statement.id)) return false;
+        await recordOverlapChoice(tx, statement, await earlierOverlaps(tx, statement), choice, user.id ?? null);
+        return true;
+      });
+      if (!saved) return res.status(409).json({ message: "Someone has already answered this. Reload the page." });
+      res.json({ overlap: choice });
+    } catch (err: any) {
       serverError(res, err);
     }
   });
@@ -726,6 +757,8 @@ export function registerResidualsRoutes(app: Express) {
       }
       const importRecord = await storage.getResidualImport(Number(req.params.id));
       if (!importRecord) return res.status(404).json({ message: "Not found" });
+      // Deleting it would cut its lines loose from the statement, and they would count again.
+      if (importRecord.status === "replaced") return res.status(409).json({ message: "A replaced statement is kept for reference and is not counted anywhere." });
       await storage.deleteResidualImport(importRecord.id);
       res.status(204).send();
     } catch (err: any) {
@@ -749,7 +782,7 @@ export function registerResidualsRoutes(app: Express) {
 
       const importRecord = await storage.getResidualImport(importId);
       if (!importRecord) return res.status(404).json({ message: "Import not found" });
-      if (importRecord.status === "confirmed") {
+      if (importRecord.status === "confirmed" || importRecord.status === "replaced") {
         return res.status(400).json({ message: "Cannot modify a confirmed import" });
       }
 
@@ -910,6 +943,8 @@ export function registerResidualsRoutes(app: Express) {
       const rows = await storage.generatePayoutsForMonth(month);
       res.status(201).json({ generated: rows.length, rows });
     } catch (err: any) {
+      if (err?.overlapUndecided) return res.status(409).json({ code: "STATEMENT_OVERLAP_UNDECIDED",
+        message: "Two statements of this month have the same merchant accounts. Open Processor statements, find the one marked “Replaces or adds?” and answer it, then create the payouts." });
       console.error("[Payouts Generate]", err);
       if (missingUniqueRule(err)) return res.status(409).json(MISSING_RULE);
       serverError(res, err);

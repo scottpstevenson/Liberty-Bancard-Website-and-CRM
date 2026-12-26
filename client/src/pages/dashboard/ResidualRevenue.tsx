@@ -2,6 +2,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
 import {useUrlParam} from "@/hooks/use-url-param";
 import {useReviewTarget} from "@/hooks/use-review-target";
+import { StatementOverlapDialog, type OverlapChoice, type OverlapQuestion } from "@/components/crm/StatementOverlapDialog";
 import { DetailList, DisclosureRow } from "@/components/crm/DisclosureRow";
 import {FinanceReviewPanel} from "@/components/crm/FinanceReviewPanel";
 import { useState, useMemo, useRef, useEffect } from "react";
@@ -30,6 +31,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
 import { CrmDataState } from "@/components/crm/CrmPresentation";
 import { queryClient, apiRequest } from "@/lib/queryClient";
+import { ApiRequestError } from "@/lib/api-error";
 import { Button } from "@/components/ui/button";
 import { exportToCSV } from "@/lib/export-csv";
 import {residualExportCell} from "@/lib/residual-observation-export";
@@ -117,6 +119,8 @@ interface ResidualImport {
   varianceThresholdPct: number;
   varianceThresholdAmt: number;
   currency?: string | null;
+  /** Set when an earlier statement of the month has the same accounts and nobody has said what this one does to it. */
+  overlapQuestion?: OverlapQuestion | null;
   confirmedAt: string | null;
   confirmedBy: string | null;
   createdAt: string;
@@ -173,6 +177,7 @@ function ImportStatusBadge({ status }: { status: string }) {
   if (status === "confirmed") return <Badge className="text-xs bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400 border-0"><CheckCircle className="w-3 h-3 mr-1" />Confirmed</Badge>;
   if (status === "pending") return <Badge variant="secondary" className="text-xs"><Clock className="w-3 h-3 mr-1" />To check</Badge>;
   if (status === "rejected") return <Badge variant="destructive" className="text-xs"><XCircle className="w-3 h-3 mr-1" />Rejected</Badge>;
+  if (status === "replaced") return <Badge variant="secondary" className="text-xs">Replaced</Badge>;
   return <Badge variant="secondary" className="text-xs">{status}</Badge>;
 }
 
@@ -291,7 +296,7 @@ interface AgentPayout {
 // ---------------------------------------------------------------------------
 // Import History Row — lazy fetches detail when expanded
 // ---------------------------------------------------------------------------
-function ImportHistoryRow({ imp, onReimport, onCurrency }: { imp: ResidualImport; onReimport: (month: string) => void; onCurrency: (imp: ResidualImport) => void }) {
+function ImportHistoryRow({ imp, onReimport, onCurrency, onOverlap }: { imp: ResidualImport; onReimport: (month: string) => void; onCurrency: (imp: ResidualImport) => void; onOverlap: (imp: ResidualImport) => void }) {
   const [expanded, setExpanded] = useState(false);
 
   // #1285/#1445 — Reconciliation: compare CSV row count vs actual DB row count
@@ -332,7 +337,11 @@ function ImportHistoryRow({ imp, onReimport, onCurrency }: { imp: ResidualImport
       title={monthLabel(imp.month)}
       meta={`${imp.fileName} · Uploaded ${formatBusinessDate(imp.createdAt, "date not recorded")}`}
       value={recordedAmount(imp.totalNetResidual, undefined, imp.currency)}
-      valueNote={wrongLineCount ? <span className="font-medium text-amber-700 dark:text-amber-400">Lines missing</span> : imp.status === "confirmed" ? "Confirmed" : imp.status === "pending" ? "To check" : "Rejected"}>
+      valueNote={wrongLineCount ? <span className="font-medium text-amber-700 dark:text-amber-400">Lines missing</span> : imp.overlapQuestion ? <span className="font-medium text-amber-700 dark:text-amber-400">Replaces or adds?</span> : imp.status === "confirmed" ? "Confirmed" : imp.status === "pending" ? "To check" : imp.status === "replaced" ? "Replaced, not counted" : "Rejected"}>
+      {imp.overlapQuestion && <div className="space-y-2" data-testid={`notice-overlap-${imp.id}`}>
+        <p className="text-sm">{imp.overlapQuestion.message} No payouts can be created for {monthLabel(imp.month)} until someone says what this statement is.</p>
+        <Button className="min-h-11" onClick={() => onOverlap(imp)} data-testid={`button-overlap-${imp.id}`}>Say what it is</Button>
+      </div>}
       <DetailList items={[
         ["Gross residual", recordedAmount(imp.totalGrossResidual, undefined, imp.currency)],
         ["Net residual", recordedAmount(imp.totalNetResidual, undefined, imp.currency)],
@@ -346,7 +355,7 @@ function ImportHistoryRow({ imp, onReimport, onCurrency }: { imp: ResidualImport
       ]} />
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" className="min-h-11" onClick={() => onReimport(imp.month)} data-testid={`button-reimport-${imp.id}`}>Import {monthLabel(imp.month)} again</Button>
-        {imp.status !== "rejected" && <Button variant="outline" className="min-h-11" onClick={() => onCurrency(imp)} data-testid={`button-currency-${imp.id}`}>{isUsd(imp.currency) ? "Not in US dollars" : "Record as US dollars"}</Button>}
+        {imp.status !== "rejected" && imp.status !== "replaced" && <Button variant="outline" className="min-h-11" onClick={() => onCurrency(imp)} data-testid={`button-currency-${imp.id}`}>{isUsd(imp.currency) ? "Not in US dollars" : "Record as US dollars"}</Button>}
       </div>
       {detailError ? <CrmDataState state="unavailable" message="The lines in this statement could not be loaded." onRetry={()=>void retryDetail()}/> : detailLoading || !detail ? (
         <Skeleton className="h-16 w-full" />
@@ -503,7 +512,9 @@ export default function ResidualRevenue() {
   const [linkRow, setLinkRow] = useState<ResidualImportRow | null>(null);
   const [dealSearch, setDealSearch] = useState("");
   const [selectedDealId, setSelectedDealId] = useState<number | null>(null);
-  const [asking, setAsking] = useState<{ kind: "confirm" | "again" | "delete" | "upload"; id: number; reason?: string } | null>(null);
+  const [asking, setAsking] = useState<{ kind: "confirm" | "delete" | "upload"; id: number; reason?: string } | null>(null);
+  /** The second-statement question: while confirming, or for a statement confirmed before it was asked. */
+  const [overlap, setOverlap] = useState<{ id: number; confirming: boolean; question: OverlapQuestion } | null>(null);
   // Nothing is chosen for the person, so a currency is only ever recorded on purpose.
   const [uploadCurrency, setUploadCurrency] = useState<"USD" | "unsure" | "">("");
   /** Open while someone chooses statements to record as US dollars. Holds the ones ticked. */
@@ -600,12 +611,12 @@ export default function ResidualRevenue() {
   });
 
   const confirmMutation = useMutation({
-    mutationFn: async ({ id, countAgain }: { id: number; countAgain?: boolean }) => {
-      const res = await apiRequest("POST", `/api/residuals/imports/${id}/confirm`, countAgain ? { countAgain } : {});
+    mutationFn: async ({ id, choice }: { id: number; choice?: OverlapChoice }) => {
+      const res = await apiRequest("POST", `/api/residuals/imports/${id}/confirm`, choice ? { overlap: choice } : {});
       return res.json();
     },
     onSuccess: (confirmed: { uncountedMids?: string[] } | null) => {
-      setAsking(null);
+      setAsking(null); setOverlap(null);
       queryClient.invalidateQueries({ queryKey: ["/api/residuals/imports"] });
       queryClient.invalidateQueries({ queryKey: ["/api/residuals/imports", selectedImportId] });
       queryClient.invalidateQueries({ queryKey: ["/api/merchant-residuals"] });
@@ -617,9 +628,25 @@ export default function ResidualRevenue() {
         : { title: "Statement confirmed", description: "Revenue is counted for each matched merchant and agent." });
     },
     onError: (err: Error, { id }) => {
-      if (/^409:.*ALREADY_COUNTED/s.test(err.message)) return setAsking({ kind: "again", id, reason: plainError(err) });
       setAsking(null);
+      if (err instanceof ApiRequestError && err.code === "ALREADY_COUNTED") {
+        const { statements } = JSON.parse(err.rawBody) as OverlapQuestion;
+        return setOverlap({ id, confirming: true, question: { message: plainError(err), statements } });
+      }
+      setOverlap(null);
       toast({ title: "Statement not confirmed", description: plainError(err), variant: "destructive" });
+    },
+  });
+
+  const overlapMutation = useMutation({
+    mutationFn: async ({ id, choice }: { id: number; choice: OverlapChoice }) => (await apiRequest("POST", `/api/residuals/imports/${id}/overlap`, { overlap: choice })).json(),
+    onSuccess: (_, { choice }) => {
+      toast({ title: choice === "replace" ? "Earlier statement replaced" : "Both statements count", description: "Create the payouts of that month again to bring them up to date." });
+    },
+    onError: (err: Error) => toast({ title: "Not saved", description: plainError(err), variant: "destructive" }),
+    onSettled: () => {
+      setOverlap(null);
+      for (const key of ["/api/residuals/imports", "/api/residuals/uncounted", "/api/merchant-residuals", "/api/revenue/residual-group-scope", "/api/payouts"]) queryClient.invalidateQueries({ queryKey: [key] });
     },
   });
 
@@ -714,7 +741,7 @@ export default function ResidualRevenue() {
   // An empty month shows one message, not a page of empty cards.
   const emptyMonth = !residualsError && !residualsLoading && !hasData && !searchQuery && !groupFilterParentId;
   const currency = summary?.currency;
-  const withoutCurrency = importsError ? [] : (imports??[]).filter(i=>!i.currency&&i.status!=="rejected");
+  const withoutCurrency = importsError ? [] : (imports??[]).filter(i=>!i.currency&&i.status!=="rejected"&&i.status!=="replaced");
   const previousMonth = trend.data?.observationSeries.filter(p=>p.month<observationPeriod).at(-1);
   const reviewedLines = reviewed.data?.rows.length??0;
 
@@ -1394,21 +1421,24 @@ export default function ResidualRevenue() {
                 : !imports?.length ? <p className="py-6 text-sm text-muted-foreground" data-testid="text-no-history">No statements yet. Upload the first one above.</p>
                 : <ul className="divide-y" data-testid="table-history">
                   {imports.map(imp => <ImportHistoryRow key={imp.id} imp={imp} onReimport={month => { setUploadMonth(month); document.getElementById("upload-month")?.focus(); }}
-                    onCurrency={chosen => { if (isUsd(chosen.currency)) setClearingUsd(chosen); else setUsdChoice([chosen.id]); }} />)}
+                    onCurrency={chosen => { if (isUsd(chosen.currency)) setClearingUsd(chosen); else setUsdChoice([chosen.id]); }}
+                    onOverlap={chosen => chosen.overlapQuestion && setOverlap({ id: chosen.id, confirming: false, question: chosen.overlapQuestion })} />)}
                 </ul>}
             </CardContent>
           </Card>
         </TabsContent>
 
       <ConfirmDialog open={!!asking} testId="dialog-statement" onClose={() => setAsking(null)}
-        title={asking?.kind === "delete" ? "Delete this statement?" : asking?.kind === "upload" ? "Upload the same file again?" : asking?.kind === "again" ? "Count these accounts twice?" : "Confirm this statement?"}
+        title={asking?.kind === "delete" ? "Delete this statement?" : asking?.kind === "upload" ? "Upload the same file again?" : "Confirm this statement?"}
         description={asking?.kind === "delete" ? "Its lines are removed and nothing is counted. You can import the file again."
           : asking?.kind === "upload" ? `${asking.reason} Uploading it again can count the same money twice.`
-          : asking?.kind === "again" ? `${asking.reason} Go ahead only if this file has different money from the first one.`
           : `${plural(matchedRows.length, "matched line")} will be counted as revenue for ${monthLabel(selectedImport?.month)}. ${unmatchedRows.length ? `${plural(unmatchedRows.length, "line")} without a match will be left out and cannot be linked afterwards. ` : ""}You cannot undo this.`}
-        confirmLabel={asking?.kind === "delete" ? "Delete statement" : asking?.kind === "upload" ? "Upload again" : asking?.kind === "again" ? "Count them again" : "Confirm statement"}
+        confirmLabel={asking?.kind === "delete" ? "Delete statement" : asking?.kind === "upload" ? "Upload again" : "Confirm statement"}
         destructive={asking?.kind !== "confirm"} busy={confirmMutation.isPending || deleteMutation.isPending || uploadMutation.isPending}
-        onConfirm={() => { if (asking?.kind === "delete") deleteMutation.mutate(asking.id); else if (asking?.kind === "upload") upload(true); else if (asking) confirmMutation.mutate({ id: asking.id, countAgain: asking.kind === "again" }); }} />
+        onConfirm={() => { if (asking?.kind === "delete") deleteMutation.mutate(asking.id); else if (asking?.kind === "upload") upload(true); else if (asking) confirmMutation.mutate({ id: asking.id }); }} />
+
+      <StatementOverlapDialog question={overlap?.question ?? null} busy={confirmMutation.isPending || overlapMutation.isPending} onClose={() => setOverlap(null)}
+        onConfirm={choice => { if (!overlap) return; if (overlap.confirming) confirmMutation.mutate({ id: overlap.id, choice }); else overlapMutation.mutate({ id: overlap.id, choice }); }} />
 
       <ConfirmDialog open={usdChoice !== null} testId="dialog-record-usd" title="Which statements are in US dollars?" onClose={() => setUsdChoice(null)}
         description="Tick only the ones you have checked. Their amounts, payouts and earnings will show a dollar sign. You can take it back in the list of all statements."

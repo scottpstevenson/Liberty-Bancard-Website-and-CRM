@@ -88,7 +88,7 @@ export function NoAccountYet() {
             Your merchant profile hasn't been set up yet. Complete your application to get started with payment processing.
           </p>
         </div>
-        <Link href="/apply">
+        <Link href="/merchant-application">
           <Button data-testid="button-start-application">
             <ArrowRight className="w-4 h-4 mr-2" />
             Complete your application

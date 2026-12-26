@@ -102,6 +102,8 @@ import {
 import { getTableColumns, eq, desc, and, lt, isNull, ne, sql, asc, gte, lte, inArray, or, ilike, count } from "drizzle-orm";
   import { type PaginationParams, type PaginatedResult, normalizePagination } from "./_shared";
 
+import { countedResidual, lockStatementMonth, undecidedStatements } from "../services/statement-overlap";
+
 /** Payouts carry no currency of their own: it is US dollars only when every confirmed statement of that month is. */
 const payoutCurrency = (month: unknown) => sql<string | null>`(SELECT CASE WHEN bool_and(coalesce(ri.currency, '') = 'USD') THEN 'USD' END FROM residual_imports ri WHERE ri.month = ${month} AND ri.status = 'confirmed')`;
 
@@ -143,9 +145,9 @@ const payoutCurrency = (month: unknown) => sql<string | null>`(SELECT CASE WHEN 
 
   async getMerchantResiduals(reportId?: number) {
     if (reportId) {
-      return await db.select().from(merchantResiduals).where(eq(merchantResiduals.reportId, reportId)).orderBy(desc(merchantResiduals.createdAt));
+      return await db.select().from(merchantResiduals).where(and(eq(merchantResiduals.reportId, reportId), countedResidual)).orderBy(desc(merchantResiduals.createdAt));
     }
-    return await db.select().from(merchantResiduals).orderBy(desc(merchantResiduals.createdAt));
+    return await db.select().from(merchantResiduals).where(countedResidual).orderBy(desc(merchantResiduals.createdAt));
   }
 
 
@@ -156,12 +158,12 @@ const payoutCurrency = (month: unknown) => sql<string | null>`(SELECT CASE WHEN 
 
 
   async getMerchantResidualsByDeal(dealId: number) {
-    return await db.select().from(merchantResiduals).where(eq(merchantResiduals.dealId, dealId)).orderBy(desc(merchantResiduals.createdAt));
+    return await db.select().from(merchantResiduals).where(and(eq(merchantResiduals.dealId, dealId), countedResidual)).orderBy(desc(merchantResiduals.createdAt));
   }
 
 
   async getMerchantResidualsByMonth(month: string) {
-    return await db.select().from(merchantResiduals).where(eq(merchantResiduals.month, month)).orderBy(desc(merchantResiduals.createdAt));
+    return await db.select().from(merchantResiduals).where(and(eq(merchantResiduals.month, month), countedResidual)).orderBy(desc(merchantResiduals.createdAt));
   }
 
 
@@ -371,10 +373,12 @@ const payoutCurrency = (month: unknown) => sql<string | null>`(SELECT CASE WHEN 
       // Acquire an exclusive advisory lock for this month's generation.
       // pg_advisory_xact_lock blocks until no other session holds the same key
       // and is released automatically at transaction end.
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('payouts_generate_' || ${month}))`);
+      await tx.execute(lockStatementMonth(month));
 
-      // A month can have several confirmed statements, for example one per processor. Every one counts. When the same
-      // merchant account is in more than one, only its newest line does, so a corrected statement never pays twice.
+      if ((await undecidedStatements(tx, month)).length) throw Object.assign(new Error("Statement overlap undecided"), { overlapUndecided: true });
+
+      // A month can have several confirmed statements, for example one per processor. Every one counts in
+      // full. A corrected statement replaced the earlier one when it was confirmed, so that one is no longer "confirmed".
       const { residualImports: riTable } = await import("@shared/schema");
       const confirmedImports = await tx.select({ id: riTable.id })
         .from(riTable)
@@ -389,15 +393,8 @@ const payoutCurrency = (month: unknown) => sql<string | null>`(SELECT CASE WHEN 
         ? and(eq(merchantResiduals.month, month), inArray(merchantResiduals.importId, confirmedImports.map((row) => row.id)))
         : and(eq(merchantResiduals.month, month), sql`${merchantResiduals.importId} IS NULL`);
 
-      const storedRows = await tx.select().from(merchantResiduals)
+      const residualRows = await tx.select().from(merchantResiduals)
         .where(residualFilter).orderBy(desc(merchantResiduals.importId), desc(merchantResiduals.id));
-      const newestImport = new Map<string, number>();
-      const residualRows = storedRows.filter((row) => {
-        const account = row.merchantMid?.trim().toLowerCase();
-        if (!account || row.importId == null) return true;
-        if (!newestImport.has(account)) newestImport.set(account, row.importId);
-        return newestImport.get(account) === row.importId;
-      });
 
       // Batch-resolve partnerOrgId for every unique dealId in one query.
       const allDealIds = [...new Set(residualRows.map(r => r.dealId).filter((id): id is number => id != null))];
@@ -536,6 +533,19 @@ const payoutCurrency = (month: unknown) => sql<string | null>`(SELECT CASE WHEN 
           const [existingRow] = await tx.select().from(agentPayouts).where(and(...conditions as any));
           // A decided payout is never changed here. Say so when the statements now add up to something else.
           if (existingRow) results.push(existingRow.agentShare === agentShare ? existingRow : { ...existingRow, statementShare: agentShare });
+        }
+      }
+
+      // A replaced statement can leave a payout nothing stands behind any more. One still waiting becomes zero;
+      // a decided one is not changed, only reported with what the statements now give.
+      const { rows: [replaced] } = await tx.execute(sql`SELECT 1 FROM residual_imports WHERE month = ${month} AND status = 'replaced' LIMIT 1`);
+      if (replaced) {
+        const current = new Set(results.map((row) => row.id));
+        for (const row of await tx.select().from(agentPayouts).where(eq(agentPayouts.periodMonth, month))) {
+          if (current.has(row.id)) continue;
+          if (row.status !== "pending") results.push({ ...row, statementShare: "0.00" });
+          else await tx.update(agentPayouts).set({ grossResidual: "0.00", agentShare: "0.00", partnerShare: "0.00", updatedAt: new Date() })
+            .where(and(eq(agentPayouts.id, row.id), eq(agentPayouts.status, "pending")));
         }
       }
 

@@ -1035,12 +1035,13 @@ ${getEmailSignatureHtml("partners")}
       // Fetch all residuals for this partner's deals (last 12 months)
       const { db: earnDb } = await import("../db");
       const { merchantResiduals, deals: dealsTable } = await import("@shared/schema");
-      const { inArray, desc } = await import("drizzle-orm");
+      const { inArray, desc, and } = await import("drizzle-orm");
+      const { countedResidual } = await import("../services/statement-overlap");
 
       const residuals = await earnDb
         .select()
         .from(merchantResiduals)
-        .where(inArray(merchantResiduals.dealId, dealIds))
+        .where(and(inArray(merchantResiduals.dealId, dealIds), countedResidual))
         .orderBy(desc(merchantResiduals.month))
         .limit(200);
 

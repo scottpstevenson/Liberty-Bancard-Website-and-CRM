@@ -143,6 +143,24 @@ try {
   assert.equal((await olive.go("GET", "/api/partner-portal/session")).status, 401);
   assert.equal((await login(mail("olive"))).result.status, 403);
 
+  // A reset link sent before the sign-in was turned off does not bring it back, whether staff turned it off here or not.
+  const { issueAuthAction } = await import("../server/services/auth-actions");
+  const zed = await orgUser(acme, mail("zed")), zedPath = `/api/partner-orgs/${acme}/users/${zed}`;
+  const link = async () => (await issueAuthAction({ purpose: "partner_org_password_reset", subject: { type: "partner_org_user", id: zed }, ttlMs: 60_000 })).token;
+  const use = (token: string) => browser()("POST", "/api/partner-org/auth-action/consume", { token, password: other, purpose: "partner_org_password_reset" });
+  const zedState = async () => (await sql(`SELECT status FROM partner_org_users WHERE id=$1`, [zed]))[0].status;
+  assert.equal((await use(await link())).status, 200, "an active sign-in can still choose a new password");
+  const before = await link();
+  assert.equal((await h.request("admin", "PATCH", zedPath, { status: "inactive" })).status, 200);
+  assert.equal((await use(before)).status, 400); assert.equal(await zedState(), "inactive");
+  assert.equal((await use(await link())).status, 400, "a link that was still open is refused too"); assert.equal(await zedState(), "inactive");
+  assert.equal((await h.request("admin", "POST", `${zedPath}/reset-password`, {})).status, 409);
+  assert.equal((await h.request("admin", "PATCH", zedPath, { status: "active" })).status, 200);
+  assert.equal((await use(before)).status, 400, "turning it on again does not revive an old link");
+  assert.equal((await login(mail("zed"), other)).result.status, 200);
+  await sql(`UPDATE partner_org_users SET status='pending',password_hash=NULL WHERE id=$1`, [zed]);
+  assert.equal((await use(await link())).status, 200, "someone still joining can set a first password"); assert.equal(await zedState(), "active");
+
   // The answer to a forgotten password never says whether the address is known.
   const known = await browser()("POST", "/api/partner-portal/forgot-password", { email: mail("solo") }), unknown = await browser()("POST", "/api/partner-portal/forgot-password", { email: mail("nobody") });
   assert.deepEqual([known.status, known.body], [unknown.status, unknown.body]);

@@ -4562,6 +4562,8 @@ export const residualImports = pgTable("residual_imports", {
   /** "USD" once someone has said so. Null means nobody has recorded it, never a guess. */
   currency: text("currency"),
   fileSha256: text("file_sha256"),
+  /** "replace" or "add": what this statement does to an earlier one of the month with the same accounts. Null means nobody was asked. */
+  overlapChoice: text("overlap_choice"),
   confirmedAt: timestamp("confirmed_at"),
   confirmedBy: text("confirmed_by"),
   createdAt: timestamp("created_at").defaultNow(),

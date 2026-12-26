@@ -50,11 +50,52 @@ SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND indexname IN
  ('merchant_residuals_import_mid_unique', 'agent_payouts_agent_period_no_partner_unique', 'agent_payouts_agent_period_partner_unique') ORDER BY 1;
 ```
 
-## 4. The new columns and table. Run on DEVELOPMENT before Publish and on LIVE after it: 5 each time.
+## 4. The new columns and table. Run on DEVELOPMENT before Publish and on LIVE after it: 6 each time.
 
 ```sql
 SELECT (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public'
-          AND (table_name, column_name) IN (('residual_imports', 'currency'), ('residual_imports', 'file_sha256'),
+          AND (table_name, column_name) IN (('residual_imports', 'currency'), ('residual_imports', 'file_sha256'), ('residual_imports', 'overlap_choice'),
                                             ('partners', 'partner_type_before_merge'), ('partner_organizations', 'partner_id')))
-     + (SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'growth_playbook_entries') AS expect_5;
+     + (SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'growth_playbook_entries') AS expect_6;
+```
+
+## 5. Interrupted sends. BEFORE Publish: expect 0.
+
+```sql
+SELECT count(*) AS expect_0 FROM deal_boarding_outbox WHERE last_error = 'DISPATCH_STARTED' AND status IN ('pending', 'processing', 'failed');
+```
+
+## 6. Merchant logins not linked to exactly one matching merchant. BEFORE Publish, and once more after it.
+
+It shows ids only. `profiles` should be 1 and the three other columns false. `email_differs` alone can be fine, for example when a merchant signs in with a second address.
+
+```sql
+SELECT u.id AS login_id, count(p.id) AS profiles, array_agg(p.id) FILTER (WHERE p.id IS NOT NULL) AS profile_ids,
+       coalesce(bool_or(p.id IS NOT NULL AND p.contact_id IS NULL), false) AS no_contact,
+       coalesce(bool_or(d.id IS NOT NULL AND d.contact_id IS DISTINCT FROM p.contact_id), false) AS deal_has_other_contact,
+       coalesce(bool_or(c.id IS NOT NULL AND lower(btrim(u.email)) IS DISTINCT FROM lower(btrim(c.email))), false) AS email_differs
+  FROM users u LEFT JOIN merchant_profiles p ON p.user_id = u.id
+  LEFT JOIN contacts c ON c.id = p.contact_id LEFT JOIN deals d ON d.id = p.deal_id
+ WHERE u.role = 'merchant'
+ GROUP BY u.id
+HAVING count(p.id) <> 1 OR bool_or(p.contact_id IS NULL)
+    OR bool_or(d.id IS NOT NULL AND d.contact_id IS DISTINCT FROM p.contact_id)
+    OR bool_or(c.id IS NOT NULL AND lower(btrim(u.email)) IS DISTINCT FROM lower(btrim(c.email)))
+ ORDER BY 1;
+```
+
+## 7. Second statements with the same merchant accounts. BEFORE Publish.
+
+Each row is a confirmed statement that shares accounts with an earlier one of its month.
+
+```sql
+SELECT later.month, later.id AS statement_id, array_agg(DISTINCT earlier.id) AS earlier_statement_ids,
+       count(DISTINCT lower(trim(a.merchant_mid))) AS shared_accounts
+  FROM residual_imports later
+  JOIN residual_imports earlier ON earlier.month = later.month AND earlier.status = 'confirmed'
+   AND (coalesce(earlier.confirmed_at, earlier.created_at), earlier.id) < (coalesce(later.confirmed_at, later.created_at), later.id)
+  JOIN merchant_residuals a ON a.import_id = later.id AND nullif(trim(a.merchant_mid), '') IS NOT NULL
+  JOIN merchant_residuals b ON b.import_id = earlier.id AND lower(trim(b.merchant_mid)) = lower(trim(a.merchant_mid))
+ WHERE later.status = 'confirmed'
+ GROUP BY later.month, later.id ORDER BY 1, 2;
 ```

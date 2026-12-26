@@ -63,7 +63,8 @@ export async function readResidualGroupScope(user:RevenueUser,parentId?:number,f
       const residuals=await client.query(`SELECT DISTINCT r.id FROM merchant_residuals r
         JOIN merchant_mids mm ON mm.mid=r.merchant_mid JOIN contacts c ON c.id=mm.contact_id
         LEFT JOIN deals d ON d.id=mm.deal_id
-        WHERE (c.id=$1 OR c.parent_contact_id=$1) AND ${contactPredicate}
+        LEFT JOIN residual_imports ri ON ri.id=r.import_id
+        WHERE (c.id=$1 OR c.parent_contact_id=$1) AND ${contactPredicate} AND ri.status IS DISTINCT FROM 'replaced'
           AND (mm.deal_id IS NULL OR (${dealPredicate})) ORDER BY r.id`,values);
       residualIds=residuals.rows.map(row=>row.id);
     }
@@ -85,6 +86,7 @@ export async function readResidualGroupScope(user:RevenueUser,parentId?:number,f
       LEFT JOIN deals od ON od.id=r.deal_id AND (${capturedDealPredicate})
       LEFT JOIN partner_organizations po ON po.id=od.partner_org_id
       WHERE ${parentId?"(c.id=$1 OR c.parent_contact_id=$1) AND ":""} ${observationContactPredicate}
+        AND ri.status IS DISTINCT FROM 'replaced'
         AND (mm.deal_id IS NULL OR (${observationDealPredicate}))
       ORDER BY r.month DESC,r.id DESC`,observationValues);
     const projection=projectResidualObservations(observations.rows,filter);
@@ -132,7 +134,8 @@ export async function readUncountedLines(executor: { execute(query: SQL): Promis
         WHEN (SELECT d.contact_id FROM deals d WHERE d.id = r.deal_id) IS NULL THEN 'no_contact'
         ELSE 'not_registered' END AS reason
     FROM merchant_residuals r
-    WHERE ${importId === undefined ? sql`true` : sql`r.import_id = ${importId}`} AND NOT EXISTS (
+    WHERE ${importId === undefined ? sql`true` : sql`r.import_id = ${importId}`}
+      AND NOT EXISTS (SELECT 1 FROM residual_imports ri WHERE ri.id = r.import_id AND ri.status = 'replaced') AND NOT EXISTS (
       SELECT 1 FROM merchant_mids m JOIN contacts ON contacts.id = m.contact_id LEFT JOIN deals ON deals.id = m.deal_id
       WHERE m.mid = r.merchant_mid AND ${revenuePredicateSql(manager, "contact", { recordClass: "production" })}
         AND (m.deal_id IS NULL OR (${revenuePredicateSql(manager, "deal")})))

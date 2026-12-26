@@ -18,7 +18,7 @@ import { z } from "zod";
 import { insertPartnerOrgSchema, insertPartnerOrgUserSchema } from "@shared/schema";
 import { partnerOrgUsers, type PartnerOrgUser } from "@shared/schema";
 import { db } from "../db";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { upload } from "./helpers";
 import path from "path";
@@ -52,7 +52,7 @@ import {
   markSucceeded,
   markRecoverableFailed,
 } from "../services/statement-upload-idempotency";
-import { consumeAuthAction, isAuthActionValid, issueAuthAction, setAuthActionDelivery } from "../services/auth-actions";
+import { consumeAuthAction, isAuthActionValid, issueAuthAction, revokeAuthActions, setAuthActionDelivery } from "../services/auth-actions";
 
 function isPartnerOrgAdmin(req: any) {
   return req.session?.partnerOrgUserId && req.session?.partnerOrgId;
@@ -509,12 +509,12 @@ export function registerPartnerOrgsRoutes(app: Express) {
         token, purpose,
         mutate: async (subject, tx) => {
           if (subject.type !== "partner_org_user") return false;
-          const [user] = await tx.select().from(partnerOrgUsers).where(eq(partnerOrgUsers.id, Number(subject.id)));
-          if (!user) return false;
-          await tx.update(partnerOrgUsers).set({
+          // A link sets a password for someone who may sign in or is joining. It never brings back a sign-in that staff turned off.
+          const saved = await tx.update(partnerOrgUsers).set({
             passwordHash, status: "active", sessionVersion: sql`${partnerOrgUsers.sessionVersion} + 1`,
-          }).where(eq(partnerOrgUsers.id, user.id));
-          return true;
+          }).where(and(eq(partnerOrgUsers.id, Number(subject.id)), inArray(partnerOrgUsers.status, ["active", "pending"])))
+            .returning({ id: partnerOrgUsers.id });
+          return saved.length === 1;
         },
       });
       return res.status(consumed.ok && consumed.value ? 200 : 400).json({
@@ -981,6 +981,9 @@ ${getEmailSignatureHtml("partners")}
       if (!user || user.partnerOrgId !== Number(req.params.orgId)) {
         return res.status(404).json({ message: "User not found in this org." });
       }
+      if (user.status !== "active" && user.status !== "pending") {
+        return res.status(409).json({ message: "This sign-in is turned off. Turn it on first, then send the link." });
+      }
 
       const action = await issueAuthAction({
         purpose: "partner_org_password_reset", subject: { type: "partner_org_user", id: user.id }, ttlMs: 60 * 60 * 1000,
@@ -1012,6 +1015,8 @@ ${getEmailSignatureHtml("partners")}
       const { status, role } = req.body;
       const user = await storage.updatePartnerOrgUser(Number(req.params.userId), { status, role });
       if (!user) return res.status(404).json({ message: "Not found." });
+      // Links sent before it was turned off stay dead, also when it is turned on again.
+      if (user.status !== "active" && user.status !== "pending") await revokeAuthActions({ type: "partner_org_user", id: user.id });
       const { passwordHash: _ph, ...safeUser } = user;
       res.json(safeUser);
     } catch (err: any) {
