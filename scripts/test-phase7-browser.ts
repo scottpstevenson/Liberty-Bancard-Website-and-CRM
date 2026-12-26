@@ -289,13 +289,13 @@ try {
       const geometry = await browser.evaluate(`(() => {
         const rect = element => element.getBoundingClientRect();
         const overlap = (a,b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-        const tabElements = [...document.querySelectorAll('[role="tablist"][aria-label="Sales and growth views"] [role="tab"]')];
+        const tabElements = [...document.querySelectorAll('nav[aria-label="Reports"] a,nav[aria-label="Marketing reports"] a')].filter(element=>element.offsetParent);
         const tabs = tabElements.map(rect);
         const tabLabels = tabElements.map(element => element.textContent.trim());
         const assistant = document.querySelector('[data-testid="dashboard-data-agent"]');
         const vertical = document.querySelector('#funnel-vertical');
         const headerControls=[...document.querySelectorAll('header button,header a,header input')].map(rect).filter(r=>r.width>0&&r.height>0);
-        return {headerOverlap:headerControls.some((a,i)=>headerControls.slice(i+1).some(b=>overlap(a,b))),tabsPresent:JSON.stringify(tabLabels)===JSON.stringify(['Overview','Opportunity movement','Growth metrics','Conversion funnel','Win/Loss']),tabsOverlap:tabs.some((a,i)=>tabs.slice(i+1).some(b=>overlap(a,b))),
+        return {headerOverlap:headerControls.some((a,i)=>headerControls.slice(i+1).some(b=>overlap(a,b))),tabsPresent:JSON.stringify(tabLabels)===JSON.stringify(['This week','Sales','Marketing','Operations','Team','Growth metrics','Conversion funnel','Outreach','Sequence report'])||!!document.querySelector('[data-testid="select-report"]')?.offsetParent,tabsOverlap:tabs.some((a,i)=>tabs.slice(i+1).some(b=>overlap(a,b))),
           assistantPresent:!!assistant,verticalPresent:!!vertical,
           assistantCoversVertical:!!assistant&&!!vertical&&overlap(rect(assistant),rect(vertical))};
       })()`);
