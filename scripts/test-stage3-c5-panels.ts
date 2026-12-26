@@ -154,7 +154,7 @@ try{
       check(/IBM Plex/i.test(m.font),`${url} @${width}px uses IBM Plex Sans (${m.font.slice(0,40)})`);
       check(m.imgs===0,`${url} @${width}px has no images without alt`);
       check(m.btnNoName===0,`${url} @${width}px has no unnamed buttons (${m.btnNoName}: ${(m.unnamedWhich||[]).join(' ; ')})`);
-      if(m.minTab!==null&&url.includes("admin-hub"))check(m.minTab>=44||width<768,`${url} tab targets measure ≥44px (${m.minTab})`);
+      if(m.minTab!==null&&url.includes("admin-hub"))check(width<768||m.minTab>=(width<1024?44:36),`${url} tab targets measure ≥44px on a tablet and ≥36px with a mouse (${m.minTab} @${width})`);
     }
   }
   measurements.style=style;

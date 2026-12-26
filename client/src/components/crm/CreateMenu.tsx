@@ -22,7 +22,7 @@ const CREATE: ReadonlyArray<readonly [name: string, href: string]> = [
 export function CreateMenu() {
   const [note, setNote] = useState(false);
   return <><DropdownMenu>
-    <DropdownMenuTrigger asChild><Button className="liberty-create min-h-11 gap-1 px-4 font-semibold" aria-label="New" data-testid="button-create-new"><Plus className="h-4 w-4" aria-hidden="true" /><span>New</span></Button></DropdownMenuTrigger>
+    <DropdownMenuTrigger asChild><Button className="liberty-create min-h-11 gap-1 px-4 font-semibold max-md:w-11 max-md:px-0" aria-label="New" data-testid="button-create-new"><Plus className="h-4 w-4" aria-hidden="true" /><span className="max-md:hidden">New</span></Button></DropdownMenuTrigger>
     <DropdownMenuContent align="end" className="w-52">
       {CREATE.map(([name, href]) => <DropdownMenuItem key={name} asChild className="min-h-11"><Link href={href}>{name}</Link></DropdownMenuItem>)}
       <DropdownMenuItem className="min-h-11" onSelect={() => setNote(true)} data-testid="button-create-note">Note</DropdownMenuItem>

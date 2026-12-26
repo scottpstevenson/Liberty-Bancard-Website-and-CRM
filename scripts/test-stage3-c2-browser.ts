@@ -211,11 +211,11 @@ try{
     await browser.waitFor(/C2 Person 601/);
     await browser.click(`[data-testid="contact-option-${contactId}"]`);await wait();
     assert.equal(await browser.evaluate("new URLSearchParams(location.search).get('contactId')"),String(contactId));
-    await browser.set('[data-testid="input-chat-message"]',"Do not execute provider");
-    await browser.call("Input.dispatchKeyEvent",{type:"keyDown",key:"Enter",code:"Enter",windowsVirtualKeyCode:13});
+    // While AI is off the message box itself is closed, so there is nothing to type and nothing to send.
+    assert.equal(await browser.evaluate("document.querySelector('[data-testid=\"input-chat-message\"]').disabled"),true);
     assert.equal(await browser.evaluate("document.querySelector('[data-testid=\"button-send-message\"]').disabled"),true);
     assert.equal(browser.requests.filter(r=>r.method==="POST" && r.url.endsWith("/api/ai/chat")).length,0);
-    receipts.push({role,control:"Authorized Chat search beyond first 500 + paused Enter/button zero dispatch",outcome:"passed",recordId:contactId});
+    receipts.push({role,control:"Authorized Chat search beyond first 500 + paused message box and button zero dispatch",outcome:"passed",recordId:contactId});
     await browser.navigate(`/dashboard/call-outcome?contactId=${contactId}&dealId=${dealId}`);await wait();await wait();
     await browser.click('[data-testid="select-outcome"]');
     await wait();
