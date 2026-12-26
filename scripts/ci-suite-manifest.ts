@@ -711,6 +711,13 @@ const RAW_SUITE_MANIFEST: SuiteManifestDefinition[] = [
     providerDenial: "disposable PostgreSQL with fatal external-network denial; website reads are injected, no provider operations",
   },
   {
+    name: "SFP interrupted classification batch",
+    script: "scripts/certification/test-sfp-interrupted-window.ts",
+    isolateInfrastructure: true,
+    capability: "deterministic-integration",
+    providerDenial: "disposable PostgreSQL with fatal external-network denial; website reads are injected, no provider operations",
+  },
+  {
     name: "SFP waiting geography lookups",
     script: "scripts/certification/test-sfp-waiting-geography.ts",
     isolateInfrastructure: true,

@@ -3,10 +3,13 @@
  * unresolved verticals are separately retried only through the existing,
  * authorized OpenAI SFP adapter. No contact, enrollment, campaign, or send
  * path is reachable here. */
+import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { db } from "../../db";
 import { CLASSIFIER_VERSION } from "./sfp-vertical-classifier";
-import { runPreCohortClassificationBridge, type PreCohortClassificationBridgeDeps } from "./sfp-classification-bridge";
+import {
+  runPreCohortClassificationBridge, SFP_OPENAI_MODEL, SFP_OPENAI_PROMPT_VERSION, type PreCohortClassificationBridgeDeps,
+} from "./sfp-classification-bridge";
 import { getSfpProviderReadiness } from "./sfp-provider-operations";
 import { resolveGeographyForBusiness } from "./sfp-geography-resolver";
 import { processGeographyRecovery, type GeographyRecoveryDeps } from "./sfp-geography-recovery";
@@ -500,12 +503,19 @@ export async function processSfpFreeClassificationTick(programIdFilter?: string,
     `))[0];
     if (!stillCurrent?.is_active || Number(stillCurrent.policy_version) !== Number(claimed.policy_version) ||
         Number(stillCurrent.taxonomy_version) !== 2) throw new Error("SFP_FREE_CONTINUATION_POLICY_CHANGED");
+    const targetIds = (Array.isArray(stillCurrent.vertical_ids) ? stillCurrent.vertical_ids : []).map(String);
+    // An attempt that stopped partway leaves a shorter list, and a release can change the settings. Both belong in the
+    // key: under the old key the bridge refuses the retry as a mismatched replay, every run, and the pass never moves.
+    // Finished businesses are already out of the window, so a new key repeats no work.
+    const windowKey = createHash("sha256").update(JSON.stringify([
+      windowIds, [...targetIds].sort(), WINDOW_LIMIT, SFP_OPENAI_MODEL, SFP_OPENAI_PROMPT_VERSION,
+    ])).digest("hex").slice(0, 16);
     const bridgeRun = await runPreCohortClassificationBridge({
       programId,
-      idempotencyKey: `sfp-free-continuation:${programId}:policy:${Number(claimed.policy_version)}:pass:${Math.floor(new Date(claimed.started_at).getTime() / 1000)}:${WEBSITE_READ_RUN_TAG}:window:${Number(claimed.high_water_business_id)}-${windowIds[windowIds.length - 1]}`,
+      idempotencyKey: `sfp-free-continuation:${programId}:policy:${Number(claimed.policy_version)}:pass:${Math.floor(new Date(claimed.started_at).getTime() / 1000)}:${WEBSITE_READ_RUN_TAG}:window:${Number(claimed.high_water_business_id)}-${windowIds[windowIds.length - 1]}:${windowKey}`,
       actorId: "system:sfp-free-continuation",
       maxBusinesses: WINDOW_LIMIT,
-      targetIds: (Array.isArray(stillCurrent.vertical_ids) ? stillCurrent.vertical_ids : []).map(String),
+      targetIds,
       policyVersion: Number(claimed.policy_version),
       taxonomyVersion: 2,
       businessIdFilter: windowIds,

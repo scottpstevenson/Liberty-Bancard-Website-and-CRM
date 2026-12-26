@@ -55,8 +55,8 @@ const CALLER = "server/services/cro03/sfp-classification-bridge.ts";
  * classify, never as instructions, matching the CRO03C prompt-injection
  * defense pattern this codebase already uses.
  */
-const SFP_OPENAI_MODEL = AI_MODELS.fast;
-const SFP_OPENAI_PROMPT_VERSION = "sfp-vertical-classification-v3";
+export const SFP_OPENAI_MODEL = AI_MODELS.fast;
+export const SFP_OPENAI_PROMPT_VERSION = "sfp-vertical-classification-v3";
 const SFP_OPENAI_MAX_COMPLETION_TOKENS = 600;
 // Reserve the provider-specific token work-unit ceiling for this bounded
 // prompt/completion. Settlement still records the provider's exact token receipt
@@ -248,6 +248,9 @@ async function defaultOpenAiClassify(input: {
     if (message.startsWith("SFP_PAID_BLOCKED:") || message.startsWith("Unapproved provider caller")) {
       throw new Error(`OPENAI_ESCALATION_NOT_CONFIGURED:${message}`);
     }
+    // Say why, in codes only: the message can carry request text, so it is never logged.
+    const code = (value: unknown) => String(value ?? "none").replace(/[^\w.-]/g, "").slice(0, 60);
+    console.warn(`[SfpOpenAi] call failed status=${code(error?.status)} code=${code(error?.code)} type=${code(error?.type)} name=${code(error?.name)}`);
     throw new SfpOpenAiFailure("call_failed");
   }
 }
