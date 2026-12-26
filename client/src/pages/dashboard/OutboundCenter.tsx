@@ -65,7 +65,7 @@ export default function OutboundCenter() {
         <p role="status" className="rounded-md border bg-muted/40 px-3 py-2 text-sm" data-testid="outbound-selection-issue">{selector.issues[0].reason}</p>
       )}
       <PageHeadingLevel level={2}>
-      <Tabs value={tab} onValueChange={handleTabChange}>
+      <Tabs value={tab} onValueChange={handleTabChange} className="max-md:mt-3!">
         {/* Sequences and Sending have their own place in the Marketing row, so only the campaign pages share these tabs. */}
         {campaignTabs.some(item => item.value === tab) && <PageTabsRow label="Campaign view" value={tab} onChange={handleTabChange} tabs={campaignTabs} />}
 

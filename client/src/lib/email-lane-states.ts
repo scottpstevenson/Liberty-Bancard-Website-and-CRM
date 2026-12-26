@@ -254,6 +254,18 @@ export function laneVerdict(states: readonly LaneState[]): LaneVerdict {
   return { kind: "no_blocker_read", text: "Nothing here is blocking it. This is not permission to send: the outreach pause, release and contact rules still decide." };
 }
 
+/**
+ * What a campaign row says under its name: the next thing to do, never permission to send. A campaign outside the
+ * package in use gets null, because the list says that once above the rows and the opened row gives the reason.
+ */
+export function campaignNextStep(campaign: { status?: string | null; totalSteps?: number | null; hasAudience: boolean }, states: readonly LaneState[]): string | null {
+  if (campaign.status === "completed") return "Finished.";
+  if (campaign.totalSteps === 0) return "Next: write the first message.";
+  if (!campaign.hasAudience) return "Next: choose who it goes to.";
+  if (states.find(s => s.key === "eligibility")?.tone === "blocked") return null;
+  return laneVerdict(states).text;
+}
+
 export type PackageScope = "current" | "historical" | "other";
 
 /** Production/current-package grouping from the catalog authority only; null when the catalog is not read. */

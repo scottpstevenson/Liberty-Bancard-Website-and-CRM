@@ -1,3 +1,4 @@
+import { ViewSelect } from "@/components/crm/ViewSelect";
 import { humanErrorMessage } from "@/lib/api-error";
 import { readDeadline } from "@/lib/read-deadline";
 import {ReadStatus} from "@/components/ui/data-state";
@@ -618,26 +619,10 @@ export default function CanonicalEnrichment({ embedded = false }: { embedded?: b
             </div>
           </div>
 
-          <nav aria-label="Enrichment views" className="flex gap-1 overflow-x-auto px-3 py-1 sm:px-5" data-testid="canonical-view-rail">
-            {views.map((view) => {
-              const selected = activeView === view.key;
-              return (
-                <button
-                  key={view.key}
-                  type="button"
-                  onClick={() => setActiveView(view.key)}
-                  aria-current={selected ? "page" : undefined}
-                  className={`inline-flex min-h-11 shrink-0 items-center rounded-lg px-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                    selected
-                      ? "bg-primary text-primary-foreground"
-                      : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                  }`}
-                >
-                  <span className="block text-sm font-semibold">{view.label}</span>
-                </button>
-              );
-            })}
-          </nav>
+          {/* A picker, because the Prospecting areas and their tabs already sit above this page. */}
+          <div className="px-4 py-3 sm:px-7" data-testid="canonical-view-rail">
+            <ViewSelect label="Enrichment view" value={activeView} options={views.map(view => ({ value: view.key, label: view.label }))} onChange={value => setActiveView(value as ViewKey)} always />
+          </div>
         </header>
 
         {activeView === "backlog" && <CanonicalBacklog isAdmin={isAdmin} />}

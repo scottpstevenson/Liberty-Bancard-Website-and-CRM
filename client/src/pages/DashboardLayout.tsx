@@ -365,6 +365,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
   const [resourcesOpen, setResourcesOpen] = useState(false);
   const [partnersOpen, setPartnersOpen] = useState(false);
   const role = (user?.role as UserRole) || "merchant";
+  const ghlNotice = useGhlNotice(role);
   const isEmployeeCrm = ["admin", "manager", "agent"].includes(role)
     && location.startsWith("/dashboard")
     && !location.startsWith("/dashboard/merchant-portal")

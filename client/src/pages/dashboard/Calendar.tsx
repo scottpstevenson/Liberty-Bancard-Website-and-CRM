@@ -570,7 +570,7 @@ export default function CalendarPage({ embedded = false }: { embedded?: boolean 
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-2">
           <CalendarIcon className="h-6 w-6 text-muted-foreground" />
-          {embedded ? <h2 className="text-lg font-semibold" data-testid="text-calendar-title">Calendar</h2> : <PageTitle className="text-2xl font-bold" data-testid="text-calendar-title">Calendar</PageTitle>}
+          <PageTitle className={embedded ? "text-lg font-semibold" : "text-2xl font-bold"} data-testid="text-calendar-title">Calendar</PageTitle>
           <span className="text-xs text-muted-foreground" data-testid="text-calendar-timezone">
             {(Intl.DateTimeFormat().resolvedOptions().timeZone.split("/").pop() ?? "").replace(/_/g, " ")} time
           </span>

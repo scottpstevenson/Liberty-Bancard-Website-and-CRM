@@ -95,6 +95,7 @@ function StatementUploadForm() {
       <div className="min-h-screen flex items-center justify-center bg-muted/40 p-4">
         <Card className="border-border w-full max-w-md">
           <CardContent className="pt-6">
+            <h1 className="mb-4 text-center text-xl font-semibold">This upload link does not work</h1>
             <Alert variant="destructive">
               <AlertCircle className="h-4 w-4" />
               <AlertDescription data-testid="text-token-error">{tokenError}</AlertDescription>
@@ -131,7 +132,7 @@ function StatementUploadForm() {
     <div className="min-h-screen flex items-center justify-center bg-muted/40 p-4">
       <Card className="border-border w-full max-w-md">
         <CardHeader>
-          <CardTitle className="leading-tight" data-testid="text-upload-title">Upload your processing statement</CardTitle>
+          <h1 className="text-2xl font-semibold leading-tight tracking-tight" data-testid="text-upload-title">Upload your processing statement</h1>
           <CardDescription>
             {tokenInfo?.companyName
               ? `Uploading for ${tokenInfo.companyName}`
