@@ -252,6 +252,46 @@ try {
     .map(uploadedFileCategory), ["Voided Check", "Bank Statement", "Photo ID", "Processing Statement", "Processing Statement", "Application", "Needs type", "Needs type", "Needs type"],
     "a file name decides the type only when it settles it");
 
+  // ── Older Meta leads: the volume they gave, and an owner ──────────────────
+  const metaLead = async (name: string, volume: string | null) => {
+    const lead = await submit(name, {
+      mode: "general_inquiry", businessType: undefined, volumeBand: undefined, currentlyLeasing: undefined, intent: "processing",
+      utmSource: "meta", landingPage: "meta:instant-form/29673961418924563",
+      note: ["Meta Instant Form • PROCESSING", "Business: Retail store", "Payments: In person", "Request: Compare processing costs",
+        ...(volume ? [`Monthly card volume: ${volume}`] : []), "Meta lead 200001 / form 29673961418924563"].join("\n"),
+    });
+    await q("UPDATE inbound_requests SET caller_scope='provider:liberty-meta' WHERE id=$1", [lead.id]);
+    return lead;
+  };
+  const unownedMeta = await metaLead("Harbor Tile", "$10,000 to under $25,000"), noVolume = await metaLead("Bayside Vet", null), invented = await metaLead("Palm Cycles", "$9 trillion");
+  const taken = await metaLead("Gulf Print", "Under $10,000"), dealTaken = await metaLead("Cedar Cafe", "Under $10,000"), closed = await metaLead("Marsh Audio", "Under $10,000");
+  const website = await submit("Plain Website Lead");
+  await q("UPDATE contacts SET assigned_to=$2 WHERE id=$1", [taken.contactId, h.email("agent")]);
+  await q("UPDATE deals SET owner=$2 WHERE id=$1", [dealTaken.dealId, h.email("agent")]);
+  await q("UPDATE deals SET closed_at=now() WHERE id=$1", [closed.dealId]);
+  eq([(await find(unownedMeta.id)).statedVolume, (await find(noVolume.id)).statedVolume, (await find(invented.id)).statedVolume],
+    ["$10,000 to under $25,000", null, null], "a Meta lead shows the volume it gave, and only an answer the form offers");
+  const { assignUnownedMetaLeadsOnce } = await import("../server/services/meta-lead-reconciliation");
+  const owners = async (lead: { id: string; contactId: number; dealId: number }) => { const now = await state(lead); return [now.assigned_to, now.owner]; };
+  eq(await assignUnownedMetaLeadsOnce(), { waiting: "owner_unavailable" }, "without Scott's active account nothing is assigned or recorded");
+  const scott = "scott@libertybancard.com";
+  await q("INSERT INTO users(id,email,role,account_state) VALUES('meta-owner',$1,'admin','active')", [scott]);
+  eq(await assignUnownedMetaLeadsOnce(), { assigned: 3 }, "the three unowned Meta leads get an owner");
+  eq([await owners(unownedMeta), await owners(noVolume), await owners(invented)], [[scott, scott], [scott, scott], [scott, scott]], "on the contact and the deal");
+  eq([await owners(taken), await owners(dealTaken), await owners(closed), await owners(website)],
+    [[h.email("agent"), null], [null, h.email("agent")], [null, null], [null, null]], "somebody else's lead, a closed deal and other website leads are left alone");
+  eq([(await state(unownedMeta)).contact, (await state(unownedMeta)).deal, (await find(unownedMeta.id)).owner], ["unknown", "unknown", scott], "nothing is approved; the lead still waits for review");
+  await q("UPDATE contacts SET record_class='production' WHERE id=$1", [noVolume.contactId]);
+  const listed = async (id: string) => { const found = (await h.request("manager", "GET", `/api/intake-center/submissions?type=forms&view=new&q=${id.replaceAll("-", "")}`)).body.rows[0];
+    return [found.about, found.stated_volume, found.owner, found.deal_waiting]; };
+  eq(await listed(unownedMeta.id), ["Website inquiry form · Meta ads", "$10,000 to under $25,000", scott, false], "Submissions shows the same volume and owner");
+  eq(await listed(noVolume.id), ["Website inquiry form · Meta ads", null, scott, true], "and says when only the deal still waits");
+  eq(await listed(website.id), ["Terminal inquiry form", "$25,000–$99,999", null, false], "a website lead nobody owns stays unassigned");
+  await q("UPDATE contacts SET record_class='unknown' WHERE id=$1", [noVolume.contactId]);
+  eq((await q("SELECT count(*)::int n FROM audit_logs WHERE action='meta_lead_owner_assigned'"))[0].n, 3, "each change is recorded");
+  await q("UPDATE contacts SET assigned_to=NULL WHERE id=$1", [unownedMeta.contactId]);
+  eq([await assignUnownedMetaLeadsOnce(), (await state(unownedMeta)).assigned_to], [{ done: true }, null], "it runs once, so an owner cleared later stays cleared");
+
   // ── Original request card ─────────────────────────────────────────────────
   const original = (role: string, query: string) => h.request(role, "GET", `/api/crm/original-request?${query}`);
   for (const query of [`contactId=${match.contactId}`, `dealId=${match.dealId}`, `companyId=${company.id}`]) {

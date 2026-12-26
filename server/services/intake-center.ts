@@ -50,6 +50,7 @@ function staffAlertKind(kind: IntakeKind, source: IntakeSource) {
 import {STAFF_ALERT_TARGET_SECONDS} from "@shared/staff-alert";
 import {kindsOfType,submissionTypes,type SubmissionPage,type SubmissionRow,type SubmissionType,type SubmissionView} from "@shared/submissions";
 import {requestSourceLabel} from "@shared/new-requests";
+import {submittedRequestIdentity} from "@shared/submitted-request";
 import {staffTestSql} from "@shared/staff-test-label";
 import {formDepartmentSql,type Department} from "@shared/intake-departments";
 const alertKindSql = `CASE r.kind ${intakeKinds.map(kind => `WHEN '${kind}' THEN '${staffAlertKinds[kind]}'`).join(" ")} END`;
@@ -59,7 +60,8 @@ const TRIAGE_CTES = `triage AS (
     COALESCE(request.contact_id,r.contact_id) AS linked_contact_id,contact.record_class AS contact_class,
     request.source_class AS request_class,request.source_category AS request_category,request.lifecycle_state AS request_state,request.id AS inbound_id,
     CASE WHEN review.id IS NOT NULL THEN reviewer.email
-         ELSE COALESCE(t.canonical_assignee, t.assigned_to, request.assigned_to) END AS owner,
+         ELSE COALESCE(t.canonical_assignee, t.assigned_to, request.assigned_to,
+           CASE WHEN request.source_class='sales_request' THEN nullif(btrim(contact.assigned_to),'') END) END AS owner,
     CASE WHEN review.id IS NOT NULL THEN review.metadata->>'reviewDueAt'
          ELSE COALESCE(request.sla_due_at, t.due_date AT TIME ZONE 'UTC')::text END AS due_at,
     CASE WHEN review.metadata->>'reviewDueAt' IS NOT NULL THEN
@@ -173,12 +175,21 @@ export async function listSubmissions(input: { type: SubmissionType; view: Submi
   if (ids.length) for (const row of (await pool.query(ABOUT[kind]!, [ids])).rows) about.set(`${kind}:${row.id}`, row.about);
  }
  const forms = rows.filter(row => row.kind === "forms").map(row => row.id);
- if (forms.length) for (const row of (await pool.query("SELECT id::text,source_type FROM inbound_requests WHERE id::text=ANY($1)", [forms])).rows) about.set(`forms:${row.id}`, requestSourceLabel(row.source_type));
+ /** What a sales lead told us, and whether only its deal still waits: the same facts as the approval list. */
+ const leads = new Map<string, Pick<SubmissionRow, "stated_volume" | "deal_waiting">>();
+ if (forms.length) for (const row of (await pool.query(`SELECT r.id::text,r.source_type,r.source_class,r.attribution_refs,r.submitted_email,c.monthly_volume,
+   c.record_class='production' AND EXISTS(SELECT 1 FROM deals d WHERE d.inbound_request_id=r.id AND d.contact_id=c.id AND d.archived_at IS NULL AND d.record_class='unknown') AS deal_waiting
+   FROM inbound_requests r LEFT JOIN contacts c ON c.id=r.contact_id WHERE r.id::text=ANY($1)`, [forms])).rows) {
+  about.set(`forms:${row.id}`, requestSourceLabel(row.source_type, row.attribution_refs?.attribution?.utmSource));
+  if (row.source_class === "sales_request") leads.set(row.id, { deal_waiting: row.deal_waiting === true,
+   stated_volume: submittedRequestIdentity({ attributionRefs: row.attribution_refs, submittedEmail: row.submitted_email, contact: { monthlyVolume: row.monthly_volume } }).statedVolume });
+ }
  const people = new Map<string, string>((await pool.query("SELECT lower(email) AS email,nullif(btrim(concat_ws(' ',first_name,last_name)),'') AS name FROM users WHERE lower(email)=ANY($1)",
   [[...new Set([...out.owners, ...rows.map(row => row.owner?.trim().toLowerCase()).filter(Boolean)])]])).rows.map(row => [row.email, row.name ?? row.email]));
  const nameOf = (email: string) => people.get(email.trim().toLowerCase()) ?? email;
  const count = (type: SubmissionType) => kindsOfType(type).reduce((sum, kind) => sum + Number(out.counts[kind] ?? 0), 0);
- return { rows: rows.map(row => ({ ...row, owner_name: row.owner ? nameOf(row.owner) : null, about: about.get(`${row.kind}:${row.id}`) ?? null })), total: out.total, page: input.page, pageSize: SUBMISSION_PAGE,
+ return { rows: rows.map(row => ({ ...row, owner_name: row.owner ? nameOf(row.owner) : null, about: about.get(`${row.kind}:${row.id}`) ?? null,
+   stated_volume: null, deal_waiting: false, ...(row.kind === "forms" ? leads.get(row.id) : undefined) })), total: out.total, page: input.page, pageSize: SUBMISSION_PAGE,
   owners: out.owners.map((email: string) => ({ email, name: nameOf(email) })), counts: Object.fromEntries(submissionTypes.map(type => [type, count(type)])) as SubmissionPage["counts"] };
 }
 

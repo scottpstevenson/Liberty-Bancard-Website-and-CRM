@@ -8,6 +8,10 @@ New authenticated Meta submissions project locally after acceptance. Only the ne
 2. Check the request IDs, proposed fields and ownership flags. Matched email counts include already retained evidence. Investigate skipped identities and history warnings separately. Exit 2 signals partial results requiring attention. One provider failure does not prevent independent local corrections.
 3. Only during approved rollout, run the same command with `--apply`. This writes to the CRM only. Repeat preview and inspect the contact timeline, linked deal and open review. Audit entries use `meta_lead_reconciled`. A later bounce updates imported evidence and does not erase historical sent time.
 
+## Older leads without an owner
+
+The intake recovery worker gives unowned Meta leads to Scott once, on the first tick after a release that contains `assignUnownedMetaLeadsOnce`. It fills empty owners only, skips any contact with an open deal that belongs to somebody else, approves nothing and reads no provider. The result is recorded in the `meta_lead_owner_pass` system setting, and each lead gets a `meta_lead_owner_assigned` audit entry.
+
 ## Ongoing history
 
 Enable `META_LEAD_HISTORY_ENABLED=true` on the existing intake recovery worker only after checking the preview. This periodically applies reconciliation across existing and new eligible records. Disable the flag and restart to stop scheduled processing. The manual command is independent of the flag.

@@ -26,7 +26,7 @@ function Hints({ row }: { row: NewRequestRow }) {
     <>
       {row.likelySpam && !row.rejectedReason && <Badge variant="outline" className="shrink-0 border-amber-300 bg-amber-100 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-900/30 dark:text-amber-200" title={row.spamReasons.join(". ")}>Possible spam</Badge>}
       {row.possibleTest && <Badge variant="secondary" className="shrink-0 text-xs">Possible staff test</Badge>}
-      {row.dealOnly && <Badge variant="outline" className="shrink-0 text-xs" title="The contact is already approved. Approving here brings its deal into the Pipeline.">Deal still hidden</Badge>}
+      {row.dealOnly && <Badge variant="outline" className="shrink-0 text-xs" title="The contact is already approved. Approving here brings its deal into the Pipeline.">Deal not in Pipeline yet</Badge>}
       {row.rejectedReason && <Badge variant="secondary" className="shrink-0 text-xs">{NEW_REQUEST_REJECT_LABELS[row.rejectedReason]}</Badge>}
     </>
   );
@@ -66,7 +66,7 @@ function CompactRow({ row, ...actions }: { row: NewRequestRow; canReview: boolea
         </div>
         <p className="break-words text-sm text-muted-foreground md:truncate" title={facts}>{facts}</p>
       </div>
-      <span className="shrink-0 text-sm text-muted-foreground" title={`Received ${formatBusinessDateTime(row.createdAt)}`}>{formatAge(row.createdAt)}</span>
+      <span className="shrink-0 text-sm text-muted-foreground" title={`Received ${formatBusinessDateTime(row.createdAt)}`}>{formatAge(row.createdAt)} ago</span>
       <div className="ml-auto"><RequestActions row={row} rejected={false} {...actions} /></div>
     </li>
   );

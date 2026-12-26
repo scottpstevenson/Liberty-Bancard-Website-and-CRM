@@ -39,6 +39,8 @@ function Row({ row }: { row: SubmissionRow }) {
         <p className="break-words text-muted-foreground">
           {row.kind === "forms" ? row.about ?? submissionKindLabels.forms : submissionKindLabels[row.kind]}{row.about && row.kind !== "forms" && row.name ? ` from ${row.name}` : ""}
         </p>
+        {row.stated_volume && <p className="break-words text-muted-foreground">Card volume: {row.stated_volume}</p>}
+        {row.is_new && row.deal_waiting && <Badge variant="outline" className="mt-1 text-xs" title="The contact is already approved. Approving this request brings its deal into the Pipeline.">Deal not in Pipeline yet</Badge>}
       </div>
       <div className="min-w-0">
         <p>{status(row)}</p>
