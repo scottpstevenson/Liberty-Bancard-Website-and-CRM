@@ -5,7 +5,7 @@ import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
 import QRCode from "qrcode";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { BUSINESS_TIMEZONE, BUSINESS_TIMEZONE_QUERY, formatBusinessDateTime } from "@shared/business-time";
-import { taskSelectionHref } from "@/lib/crm-destination-state";
+import { buildTaskCohortHref, taskSelectionHref } from "@/lib/crm-destination-state";
 import { useAuth } from "@/hooks/use-auth";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -429,7 +429,7 @@ interface MyDayData {
     status: string | null;
     priority: string | null;
   }>;
-  taskQueue?: {limit:number;returned:number;total:number;timezone?:string;asOf?:string;availability:string};
+  taskQueue?: {limit:number;returned:number;total:number;othersTotal?:number;timezone?:string;asOf?:string;availability:string};
   recentActivity: Array<{
     id: number;
     contactId: number | null;
@@ -1029,11 +1029,16 @@ export default function SalesRepHome() {
                     );
                   })}
                   {(data?.taskQueue?.total ?? tasksToday.length) > 8 && (
-                    <Link href="/dashboard/tasks" className="flex min-h-11 items-center px-4 text-sm font-medium text-primary underline underline-offset-4">
+                    <Link href={buildTaskCohortHref("/dashboard/tasks-appointments", { status: "open", due: "all", owner: "mine" })} className="flex min-h-11 items-center px-4 text-sm font-medium text-primary underline underline-offset-4">
                       See all {data?.taskQueue?.total ?? tasksToday.length} tasks due
                     </Link>
                   )}
                 </div>
+              )}
+              {(data?.taskQueue?.othersTotal ?? 0) > 0 && (
+                <Link href={buildTaskCohortHref("/dashboard/tasks-appointments", { status: "open", due: "all" })} className="flex min-h-11 items-center border-t px-4 text-sm text-muted-foreground underline underline-offset-4" data-testid="link-others-tasks">
+                  {plural(data!.taskQueue!.othersTotal!, "more task")} due on your contacts, not assigned to you
+                </Link>
               )}
             </CardContent>
           </Card>

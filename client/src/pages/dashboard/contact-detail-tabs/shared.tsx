@@ -83,6 +83,8 @@ export interface ActivityEvent {
   createdAt: string;
 }
 
+export type FollowUp = { dealId: number; name: string | null; at: string };
+
 export interface ContactDetailData {
   contact: Contact;
   /** Interior arrays are projected only when requested by the active section. */
@@ -114,6 +116,8 @@ export interface ContactDetailData {
   headerDealFacts?: {
     activeDeal?: Pick<Deal, "id" | "stage" | "pipeline" | "nextFollowUp" | "archivedAt"> | null;
     nextFollowUp?: string | null;
+    /** Every open deal with a follow-up date, soonest first. */
+    followUps?: FollowUp[];
   };
   /** The header's next task, read on every section: known (a task or none) or unavailable. Not a task list. */
   headerTaskFacts?: { state: "known"; task: { id: number; title: string } | null } | { state: "unavailable" };

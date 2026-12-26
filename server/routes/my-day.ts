@@ -163,7 +163,8 @@ export function registerMyDayRoutes(app: Express) {
       const myContacts = rawAssignedContacts;
       const dealContactIds = assignedContactIds; // used for recentActivity below
 
-      const taskScope = {actor:user, asOf:today, timezone,
+      // Only the rep's own tasks. Colleagues' tasks on the rep's contacts are counted for a separate link.
+      const taskScope = {actor:user, assignedToActor:true, asOf:today, timezone,
         states:["open","in_progress"] as const, dueBefore:endOfToday};
       const myTasks = await db
         .select({...getTableColumns(tasks),effectiveState:taskStateSql})
@@ -172,6 +173,7 @@ export function registerMyDayRoutes(app: Express) {
         .orderBy(tasks.dueDate, tasks.id)
         .limit(20);
       const metrics = await readTaskMetrics(taskScope);
+      const readable = user.role === "agent" ? (await readTaskMetrics({...taskScope, assignedToActor:false})).rows[0].total : metrics.rows[0].total;
 
       const openDeals = myDeals.filter(
         (d) => d.stage !== "Closed Won" && d.stage !== "Closed Lost"
@@ -277,7 +279,7 @@ export function registerMyDayRoutes(app: Express) {
         closedWonThisMonth: closedWonThisMonth.length,
         tasksToday: myTasks.map(task=>({...task,
           status:authorityStateToLegacyTaskStatus(task.effectiveState as "open" | "in_progress" | "completed" | "cancelled")})),
-        taskQueue: {limit:20, returned:myTasks.length, total:metrics.rows[0].total,
+        taskQueue: {limit:20, returned:myTasks.length, total:metrics.rows[0].total, othersTotal:Math.max(0,readable-metrics.rows[0].total),
           ...metrics.meta, window:"overdue_and_due_before_next_day", dueBefore:endOfToday.toISOString(), availability:"available"},
         recentActivity,
         closedDealsHistory,

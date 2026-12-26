@@ -1441,15 +1441,12 @@ function ContactDetailRecord() {
       ? deals.find(deal => !deal.archivedAt && deal.stage !== "Closed Won" && deal.stage !== "Closed Lost") ?? null
       : undefined;
   const headerActiveDealKnown = hasHeaderActiveDealFact || dealsLoaded;
-  const hasHeaderNextFollowUpFact = !!data.headerDealFacts && Object.prototype.hasOwnProperty.call(data.headerDealFacts, "nextFollowUp");
-  const nextFollowUp = hasHeaderNextFollowUpFact
-    ? data.headerDealFacts?.nextFollowUp ?? null
-    : dealsLoaded
-      ? deals.find(deal => deal.nextFollowUp && !deal.archivedAt)?.nextFollowUp?.toString() ?? null
-      : undefined;
+  // Soonest first. Undefined means the deals could not be read, which is not the same as having no follow-up.
+  const followUps = data.headerDealFacts?.followUps;
+  const nextFollowUp = followUps ? followUps[0]?.at ?? null : undefined;
   const headerNextAction = headerNextActionFor({
     nextFollowUp,
-    activeDealId: activeHeaderDeal?.id ?? null,
+    followUpDealId: followUps?.[0]?.dealId ?? null,
     pendingTask: pendingTasks?.[0] ?? null,
     pendingTasksLoaded: pendingTasks !== undefined,
     taskFacts: data.headerTaskFacts ?? null,
@@ -1850,8 +1847,7 @@ function ContactDetailRecord() {
           <OverviewTab
             contact={contact}
             ownerName={contact.assignedTo ? owner?.name ?? null : "No owner"}
-            nextFollowUp={nextFollowUp}
-            activeDealId={activeHeaderDeal?.id ?? null}
+            followUps={followUps}
             openTasks={pendingTasks}
             notes={notesLoaded ? sortedNotes : undefined}
             dealsCount={dealsLoaded ? deals.length : null}

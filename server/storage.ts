@@ -363,7 +363,6 @@ export interface IStorage {
 
   getCallLogs(contactId?: number): Promise<typeof callLogs.$inferSelect[]>;
   getCallLogsByContactIds(contactIds: number[]): Promise<typeof callLogs.$inferSelect[]>;
-  createCallLog(log: InsertCallLog): Promise<typeof callLogs.$inferSelect>;
 
   getStageAutomationRules(pipeline?: string): Promise<typeof stageAutomationRules.$inferSelect[]>;
   getStageAutomationRule(id: number): Promise<typeof stageAutomationRules.$inferSelect | undefined>;

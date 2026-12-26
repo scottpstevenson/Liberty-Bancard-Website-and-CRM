@@ -49,12 +49,12 @@ eq(consentState({ doNotContact: true, consentEmail: true }, "email").state, "den
 eq(consentState({ emailStatus: "Unsubscribed", consentEmail: true }, "email").state, "denied", "an unsubscribed address is denied for email");
 eq(consentState({ emailStatus: "unsubscribed" }, "sms").state, "not_recorded", "an email unsubscribe does not deny SMS");
 
-eq(headerNextAction({ nextFollowUp: undefined, activeDealId: 9, pendingTask: null, pendingTasksLoaded: false }).text, "Scheduled action unavailable", "an unloaded read is unavailable, not none");
-eq(headerNextAction({ nextFollowUp: null, activeDealId: null, pendingTask: null, pendingTasksLoaded: true }).text, "No next action scheduled", "a loaded empty read says none");
-const task = headerNextAction({ nextFollowUp: null, activeDealId: null, pendingTask: { id: 12, title: "Call back" }, pendingTasksLoaded: true });
+eq(headerNextAction({ nextFollowUp: undefined, followUpDealId: 9, pendingTask: null, pendingTasksLoaded: false }).text, "Scheduled action unavailable", "an unloaded read is unavailable, not none");
+eq(headerNextAction({ nextFollowUp: null, followUpDealId: null, pendingTask: null, pendingTasksLoaded: true }).text, "No next action scheduled", "a loaded empty read says none");
+const task = headerNextAction({ nextFollowUp: null, followUpDealId: null, pendingTask: { id: 12, title: "Call back" }, pendingTasksLoaded: true });
 ok(task.text === "Complete task: Call back" && task.href === "/dashboard/tasks-appointments?tab=tasks&taskId=12", "a pending task links to that exact task");
-eq(headerNextAction({ nextFollowUp: "bogus", activeDealId: 9, pendingTask: null, pendingTasksLoaded: true }).text, "Follow-up date needs review", "an invalid follow-up date is reported");
-eq(headerNextAction({ nextFollowUp: "2026-12-01T15:00:00Z", activeDealId: 9, pendingTask: null, pendingTasksLoaded: true }).href, "/dashboard/pipeline?id=9", "a follow-up links to the active deal");
+eq(headerNextAction({ nextFollowUp: "bogus", followUpDealId: 9, pendingTask: null, pendingTasksLoaded: true }).text, "Follow-up date needs review", "an invalid follow-up date is reported");
+eq(headerNextAction({ nextFollowUp: "2026-12-01T15:00:00Z", followUpDealId: 9, pendingTask: null, pendingTasksLoaded: true }).href, "/dashboard/pipeline?id=9", "a follow-up links to the active deal");
 
 // Documents: lifecycle-aware, display only.
 eq(expectedDocumentsFor({ lifecycleState: "PROSPECT" }).expected, [], "an early lead is asked for nothing");

@@ -153,7 +153,9 @@ export function registerCrmOperationsRoutes(app: Express, deps: { nativeTaskDele
         !["Closed Won","Closed Lost"].includes(deal.stage)).sort((a,b)=>
           new Date(b.updatedAt ?? b.createdAt ?? 0).getTime()-new Date(a.updatedAt ?? a.createdAt ?? 0).getTime() || b.id-a.id);
       const activeDeal=activeDeals[0];
-      const nextFollowUp=activeDeals.find(deal=>deal.nextFollowUp)?.nextFollowUp;
+      // Every dated follow-up, soonest first, so an overdue one is never hidden behind a later one on another deal.
+      const followUps=activeDeals.flatMap(deal=>deal.nextFollowUp?[{dealId:deal.id,name:deal.name,at:deal.nextFollowUp.toISOString()}]:[])
+        .sort((a,b)=>a.at.localeCompare(b.at) || a.dealId-b.dealId);
 
       // Header relationship fact: what the business-link authority has recorded for THIS person. Read-only; a failed read is
       // reported as unavailable rather than as "no business".
@@ -167,7 +169,7 @@ export function registerCrmOperationsRoutes(app: Express, deps: { nativeTaskDele
         loaded:{deals:loadDeals,tickets:loadTickets,tasks:loadTasks,notes:loadNotes},
         headerDealFacts:{activeDeal:activeDeal?{id:activeDeal.id,stage:activeDeal.stage,pipeline:activeDeal.pipeline,
           nextFollowUp:activeDeal.nextFollowUp,archivedAt:activeDeal.archivedAt}:null,
-          nextFollowUp:nextFollowUp?.toISOString()??null},
+          nextFollowUp:followUps[0]?.at??null,followUps},
         headerTaskFacts,
         projection:section??"legacy_full",asOf:asOf.toISOString() });
     } catch (err: any) {

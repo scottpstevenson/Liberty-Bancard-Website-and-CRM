@@ -200,12 +200,12 @@ function rebind(fragment: SQL, values: unknown[]): string {
   return query.sql.replace(/\$(\d+)/g, (_match, index: string) => `$${start + Number(index)}`);
 }
 
-/** One row per contact with a next step, chosen as the list shows it: the dated follow-up on the most recently changed open
+/** One row per contact with a next step, chosen as the list shows it: the earliest dated follow-up on an open
  * deal, else the first open task. One set for the whole list, never one read per contact. */
 function nextStepRows(user: RevenueUser, values: unknown[]): string {
   const deals = rebind(sql`SELECT DISTINCT ON (deals.contact_id) deals.contact_id,deals.next_follow_up AS due FROM deals
     WHERE deals.contact_id IS NOT NULL AND deals.next_follow_up IS NOT NULL AND deals.stage NOT IN ('Closed Won','Closed Lost') AND ${revenuePredicateSql(user, "deal")}
-    ORDER BY deals.contact_id,deals.updated_at DESC NULLS LAST,deals.id DESC`, values);
+    ORDER BY deals.contact_id,deals.next_follow_up,deals.id`, values);
   const tasks = rebind(sql`SELECT DISTINCT ON (tasks.contact_id) tasks.contact_id,tasks.due_date AS due FROM tasks
     WHERE tasks.contact_id IS NOT NULL AND ${taskReadPredicate({ actor: user, asOf: new Date(), timezone: "UTC", states: ["open", "in_progress"] })}
     ORDER BY tasks.contact_id,tasks.due_date ASC NULLS LAST,tasks.id`, values);

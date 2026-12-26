@@ -213,7 +213,7 @@ export function registerTicketsTasksRoutes(app: Express) {
   app.get("/api/tasks/overdue-count", isDashboardUser, async (req, res) => {
     try {
       const now = new Date();
-      const metrics = await readTaskMetrics({ actor: req.user as any, asOf: now, timezone: APP_TIMEZONE });
+      const metrics = await readTaskMetrics({ actor: req.user as any, assignedToActor: (req.user as any)?.role === "agent", asOf: now, timezone: APP_TIMEZONE });
       res.json({ count: Number(metrics.rows[0]?.overdue), meta: metrics.meta });
     } catch (err: any) {
       serverError(res, err);

@@ -22,7 +22,7 @@ const eq = <T>(actual: T, expected: T, message: string) => { assert.deepEqual(ac
 const read = (path: string) => fs.readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
 // ── Pure header rule ────────────────────────────────────────────────────────────────────────────────────────────────
-const base = { nextFollowUp: null, activeDealId: null, pendingTask: null, pendingTasksLoaded: false } as const;
+const base = { nextFollowUp: null, followUpDealId: null, pendingTask: null, pendingTasksLoaded: false } as const;
 const known = { state: "known", task: { id: 41, title: "Call the owner" } } as const;
 // The same facts give the same header whichever section's arrays happen to be loaded.
 for (const loaded of [false, true]) {
@@ -35,7 +35,7 @@ eq(headerNextAction({ ...base, nextFollowUp: null, taskFacts: { state: "unavaila
 eq(headerNextAction({ ...base, nextFollowUp: null, pendingTasksLoaded: true }).text, "No next action scheduled", "without header facts the loaded-rows fallback is unchanged");
 eq(headerNextAction({ ...base, nextFollowUp: null, pendingTask: { id: 5, title: "Legacy" }, pendingTasksLoaded: true }).href, "/dashboard/tasks-appointments?tab=tasks&taskId=5", "the legacy fallback still links the exact task");
 const followUp = "2026-11-12T03:30:00.000Z"; // 10:30 PM EST on Nov 11: the device date and the business date differ in most zones
-eq(headerNextAction({ ...base, nextFollowUp: followUp, activeDealId: 7, taskFacts: known }),
+eq(headerNextAction({ ...base, nextFollowUp: followUp, followUpDealId: 7, taskFacts: known }),
   { text: `Follow up (${dueText(followUp)!.text.replace(/^O/, "o")})`, href: "/dashboard/pipeline?id=7" }, "a follow-up reads in business time and still wins over a task");
 eq(dueText(followUp, new Date("2026-11-12T12:00:00.000Z")), { text: "Overdue 1 day", late: true, exact: "Nov 11, 2026, 10:30 PM EST" }, "lateness counts Eastern calendar days, and the exact Eastern time is kept");
 eq(dueText(followUp, new Date("2026-11-12T03:00:00.000Z"))!.text, "Due today, 10:30 PM", "later the same Eastern day is due today, not tomorrow");

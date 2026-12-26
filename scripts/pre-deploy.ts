@@ -285,6 +285,7 @@ export const MANDATORY_SUITES: Suite[] = [
   {name:"Stage 3 D-R2 Company Search Authority",script:"scripts/test-company-search-authority.ts",timeoutSecs:240,requiresDisposableTestDatabase:true},
   {name:"Stage 3 C5 Resources And Selectors",script:"scripts/test-stage3-c5-resources.ts",timeoutSecs:60},
   {name:"Payarc Traditional workflow",script:"scripts/test-payarc-traditional-workflow.ts",timeoutSecs:180,requiresDisposableTestDatabase:true},
+  {name:"Rep follow-ups, last contact, texts and own tasks",script:"scripts/test-rep-follow-up-work.ts",timeoutSecs:180,requiresDisposableTestDatabase:true},
   {name:"CRM access permissions by role and owner",script:"scripts/test-access-permissions.ts",timeoutSecs:180,requiresDisposableTestDatabase:true},
   {name:"New request review and Pipeline handoff",script:"scripts/test-new-request-review.ts",timeoutSecs:120,requiresDisposableTestDatabase:true},
   {name:"Proposal, goal and unsaved text screens",script:"scripts/test-review-screens.ts",timeoutSecs:60},

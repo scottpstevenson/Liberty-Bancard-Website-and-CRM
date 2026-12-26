@@ -803,7 +803,7 @@ async function lockRequestTask(tx: InboundTx, requestId: string) {
 
 async function requestTaskCopy(request: InboundRequest) {
   return (request.sourceType === "statement_upload" ? await statementReviewCopy(request.id, request.contactId) : inquiryReviewCopy(request))
-    ?? { title: "Follow up inbound sales request", description: `Inbound ${request.sourceType} request (reference ${inboundShortRef(request.id)})` };
+    ?? { title: salesTaskCopy(request).title, description: `${salesTaskCopy(request).description} (reference ${inboundShortRef(request.id)})` };
 }
 
 /**
@@ -861,6 +861,13 @@ export async function completeReviewedApproval(tx: InboundTx, input: {
     slaDueAt: dueDate, lifecycleState, terminalReason: lifecycleState === "failed" ? "REQUIRED_INTERNAL_EFFECT_FAILED" : null, updatedAt: new Date(),
   }).where(eq(inboundRequests.id, request.id));
   return { revision, taskId, lifecycleState };
+}
+
+/** Task copy for a request without its own wording. Someone a colleague typed in is a new contact, not an inbound request. */
+function salesTaskCopy(request: InboundRequest): { title: string; description: string } {
+  return request.sourceCategory === "manual_crm" && request.sourceType === "dashboard"
+    ? { title: "Follow up with a new contact", description: "Added in the CRM by staff" }
+    : { title: "Follow up inbound sales request", description: `Inbound ${request.sourceType} request` };
 }
 
 /** Close a request a reviewer rejected. The request, contact, deal and task all stay readable; open follow-up is cancelled. */
@@ -1115,6 +1122,24 @@ export async function resumeInboundSalesRequestForActor(input: {
 }
 
 /**
+ * Staff added somebody who is already saved. Nothing was added, so there is no sales work to hand over: the claimed
+ * occurrence closes with every effect suppressed, and no task, assignment or owner is written.
+ */
+export const MATCHED_EXISTING_CONTACT = "MATCHED_EXISTING_CONTACT";
+export async function closeMatchedStaffEntry(input: { requestId: string; contactId: number }): Promise<InboundRequest> {
+  return db.transaction(async (tx) => {
+    const [updated] = await tx.update(inboundRequests).set({
+      contactId: input.contactId, lifecycleState: "completed", terminalReason: MATCHED_EXISTING_CONTACT, updatedAt: new Date(),
+    }).where(and(eq(inboundRequests.id, input.requestId), eq(inboundRequests.sourceCategory, "manual_crm"), eq(inboundRequests.sourceType, "dashboard"),
+      inArray(inboundRequests.lifecycleState, ["claimed", "processing"]))).returning();
+    if (!updated) throw new Error("INBOUND_REQUEST_NOT_FOUND");
+    await tx.update(inboundRequestEffects).set({ state: "suppressed", terminalReason: MATCHED_EXISTING_CONTACT, updatedAt: new Date() })
+      .where(eq(inboundRequestEffects.requestId, input.requestId));
+    return updated;
+  });
+}
+
+/**
  * Complete the internal portion of a claimed public occurrence.  This is the
  * only public-adapter handoff that is allowed to create CR-05 work: its command
  * key is request-derived, so two occurrences for one contact remain distinct
@@ -1229,8 +1254,8 @@ export async function orchestrateInboundRequest(input: {
         contactId: assignment.reasonCode==="CONTACT_CLASS_REVIEW_REQUIRED" ? undefined : input.contactId,
         dealId: assignment.reasonCode==="CONTACT_CLASS_REVIEW_REQUIRED" ? undefined : input.dealId ?? undefined,
         title: statementCopy?.title
-          ?? (assignment.reasonCode==="CONTACT_CLASS_REVIEW_REQUIRED" ? "Review retained inbound request" : "Follow up inbound sales request"),
-        description: `${statementCopy?.description ?? `Inbound ${request.sourceType} request`}${!assignment.assignedTo ? ` — Management assignment review: ${assignment.reasonCode}` : ""}`,
+          ?? (assignment.reasonCode==="CONTACT_CLASS_REVIEW_REQUIRED" ? "Review retained inbound request" : salesTaskCopy(request).title),
+        description: `${statementCopy?.description ?? salesTaskCopy(request).description}${!assignment.assignedTo ? ` — Management assignment review: ${assignment.reasonCode}` : ""}`,
         // A request still waiting on class review has no rep owner; its generic review task goes to the recorded
         // default owner (if any). Every other review-required decision leaves the task unassigned.
         assignedTo: assignment.status==="review_required"
@@ -1256,8 +1281,8 @@ export async function orchestrateInboundRequest(input: {
         const owner = assignment.status==="review_required" ? null : assignment.assignedTo;
         const resumed = await tx.update(tasks).set({
           contactId: input.contactId, dealId: input.dealId ?? null,
-          title: statementCopy?.title ?? "Follow up inbound sales request",
-          description: `${statementCopy?.description ?? `Inbound ${request.sourceType} request`}${!assignment.assignedTo ? ` — Management assignment review: ${assignment.reasonCode}` : ""}`,
+          title: statementCopy?.title ?? salesTaskCopy(request).title,
+          description: `${statementCopy?.description ?? salesTaskCopy(request).description}${!assignment.assignedTo ? ` — Management assignment review: ${assignment.reasonCode}` : ""}`,
           // With no elected owner the task keeps whoever already holds it (for example the default review owner).
           ...(owner ? { assignedTo: owner, canonicalAssignee: owner } : {}),
           authorityFence: sql`${tasks.authorityFence} + 1`,

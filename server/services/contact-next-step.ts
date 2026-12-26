@@ -13,7 +13,7 @@ export async function readContactNextSteps(user:RevenueUser,contactIds:readonly 
   const [followUps,openTasks]=await Promise.all([
     db.execute(sql`SELECT DISTINCT ON (deals.contact_id) deals.contact_id AS "contactId",deals.id,deals.next_follow_up AT TIME ZONE 'UTC' AS "followUpAt"
       FROM deals WHERE deals.contact_id IN (${ids}) AND deals.next_follow_up IS NOT NULL AND deals.stage NOT IN ('Closed Won','Closed Lost')
-      AND ${revenuePredicateSql(user,"deal")} ORDER BY deals.contact_id,deals.updated_at DESC NULLS LAST,deals.id DESC`),
+      AND ${revenuePredicateSql(user,"deal")} ORDER BY deals.contact_id,deals.next_follow_up,deals.id`),
     db.execute(sql`SELECT DISTINCT ON (tasks.contact_id) tasks.contact_id AS "contactId",tasks.id,tasks.title,tasks.due_date AT TIME ZONE 'UTC' AS "dueAt"
       FROM tasks WHERE tasks.contact_id IN (${ids}) AND ${taskReadPredicate({actor:user,asOf:new Date(),timezone:"UTC",states:["open","in_progress"]})}
       ORDER BY tasks.contact_id,tasks.due_date ASC NULLS LAST,tasks.id`),

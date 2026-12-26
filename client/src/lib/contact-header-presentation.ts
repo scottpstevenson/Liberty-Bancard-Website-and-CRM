@@ -92,7 +92,8 @@ export type HeaderTaskFacts = { state: "known"; task: HeaderTask | null } | { st
 
 export function headerNextAction(input: {
   nextFollowUp: string | null | undefined;
-  activeDealId: number | null | undefined;
+  /** The deal the follow-up belongs to, which need not be the active one. */
+  followUpDealId: number | null | undefined;
   pendingTask: HeaderTask | null | undefined;
   pendingTasksLoaded: boolean;
   /** Section-independent header task read. When present it decides the task half, so every section shows the same link. */
@@ -102,10 +103,10 @@ export function headerNextAction(input: {
   const pendingTasksLoaded = input.taskFacts ? input.taskFacts.state === "known" : input.pendingTasksLoaded;
   const when = input.nextFollowUp ? new Date(input.nextFollowUp) : null;
   if (when) {
-    if (Number.isNaN(when.getTime())) return { text: "Follow-up date needs review", href: input.activeDealId ? `/dashboard/pipeline?id=${input.activeDealId}` : null };
+    if (Number.isNaN(when.getTime())) return { text: "Follow-up date needs review", href: input.followUpDealId ? `/dashboard/pipeline?id=${input.followUpDealId}` : null };
     // Counted in business days, so the same instant reads the same on every device.
     const due = dueText(when)!;
-    return { text: `Follow up (${due.text.charAt(0).toLowerCase()}${due.text.slice(1)})`, href: input.activeDealId ? `/dashboard/pipeline?id=${input.activeDealId}` : null };
+    return { text: `Follow up (${due.text.charAt(0).toLowerCase()}${due.text.slice(1)})`, href: input.followUpDealId ? `/dashboard/pipeline?id=${input.followUpDealId}` : null };
   }
   if (pendingTask) return { text: `Complete task: ${pendingTask.title}`, href: taskSelectionHref(pendingTask.id) };
   if (input.nextFollowUp === undefined || !pendingTasksLoaded) return { text: "Scheduled action unavailable", href: null };

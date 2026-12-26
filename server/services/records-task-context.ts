@@ -10,7 +10,9 @@ import {WorkCommandError,type WorkActor} from './work-item-command';
 export async function readTaskRelationships(actor:WorkActor,taskId:number){
  return db.transaction(async tx=>{
   const p=await recordsActor(tx,actor);
-  const task=recordRows(await tx.execute(sql`SELECT tasks.id,tasks.contact_id,tasks.deal_id,tasks.source FROM tasks WHERE tasks.id=${taskId} AND ${taskReadPredicate({actor:p,asOf:new Date(),timezone:'UTC',intakeReviewTaskId:taskId})}`))[0];
+  const task=recordRows(await tx.execute(sql`SELECT tasks.id,tasks.contact_id,tasks.deal_id,
+   CASE WHEN tasks.source='inbound_request' AND EXISTS(SELECT 1 FROM inbound_request_work_links l JOIN inbound_requests r ON r.id=l.request_id
+    WHERE l.work_type='task' AND l.task_id=tasks.id AND r.source_category='manual_crm') THEN 'human' ELSE tasks.source END AS source FROM tasks WHERE tasks.id=${taskId} AND ${taskReadPredicate({actor:p,asOf:new Date(),timezone:'UTC',intakeReviewTaskId:taskId})}`))[0];
   if(!task)throw new WorkCommandError('Task unavailable',404);
   const companies=recordRows(await tx.execute(sql`SELECT companies.id,companies.legal_name AS name FROM companies WHERE ${companyPredicate(p)} AND
    (EXISTS(SELECT 1 FROM contact_companies cc WHERE cc.company_id=companies.id AND cc.contact_id=${task.contact_id}) OR

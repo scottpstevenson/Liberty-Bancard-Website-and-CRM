@@ -171,19 +171,21 @@ try{
     {label:"mixed class excluded",state:"open",legacy:"pending",contact:demoContact,due:true,visible:false},
     {label:"other owner excluded",state:"open",legacy:"pending",contact:foreign,due:true,visible:false},
     {label:"unassigned linked work excluded for agent",state:"open",legacy:"pending",contact:unassigned,due:true,visible:false},
+    {label:"unassigned work on an own contact is not the rep's own",state:"open",legacy:"pending",contact:own,due:true,owner:null,visible:false},
+    {label:"a colleague's work on an own contact is not the rep's own",state:"open",legacy:"pending",contact:own,due:true,owner:h.email("other"),visible:false},
     {label:"no due work is not a due queue",state:"open",legacy:"pending",contact:own,due:false,visible:false},
     {label:"canonical in-progress overdue work included",state:"in_progress",legacy:"completed",contact:own,due:true,visible:true},
   ];
   const predicateIds:number[]=[];
   for(const item of predicateCases) {
-    const saved=await h.pool.query(`INSERT INTO tasks(title,status,authority_state,contact_id,due_date,deleted_at)
-      VALUES($1,$2,$3,$4,$5,$6) RETURNING id`,[`C2 predicate ${item.label}`,item.legacy,item.state,item.contact,
-      item.due?new Date(Date.now()-86400000):null,item.deleted?new Date():null]);
+    const saved=await h.pool.query(`INSERT INTO tasks(title,status,authority_state,contact_id,due_date,deleted_at,assigned_to)
+      VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`,[`C2 predicate ${item.label}`,item.legacy,item.state,item.contact,
+      item.due?new Date(Date.now()-86400000):null,item.deleted?new Date():null,item.owner===undefined?h.email("agent"):item.owner]);
     predicateIds.push(saved.rows[0].id);
   }
   const overflowIds:number[]=[];
-  for(let index=0;index<25;index++) overflowIds.push((await h.pool.query(`INSERT INTO tasks(title,status,authority_state,contact_id,due_date)
-    VALUES($1,'pending','open',$2,$3) RETURNING id`,[`C2 queue overflow ${index}`,own,new Date(Date.now()-172800000)])).rows[0].id);
+  for(let index=0;index<25;index++) overflowIds.push((await h.pool.query(`INSERT INTO tasks(title,status,authority_state,contact_id,due_date,assigned_to)
+    VALUES($1,'pending','open',$2,$3,$4) RETURNING id`,[`C2 queue overflow ${index}`,own,new Date(Date.now()-172800000),h.email("agent")])).rows[0].id);
   const queue=await check("agent","GET","/api/my-day?timezone=UTC",undefined,200,"canonical queue population and 20-row cap");
   assert.equal(queue.taskQueue.returned,20);assert.equal(queue.taskQueue.total,27);
   assert.equal(queue.taskQueue.exact,true);

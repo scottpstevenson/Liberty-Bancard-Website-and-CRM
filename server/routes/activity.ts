@@ -17,6 +17,7 @@ import { decideCr06SequenceLifecycle } from "../services/cr06-promotional-lifecy
 import {noteCommandFields,noteEntityKind,commandNote,readContextNotes} from "../services/note-command";
 import {bindWorkActor,WorkCommandError} from "../services/work-item-command";
 import {strictRecordId} from "@shared/work-item-commands";
+import {followUpDue,saveCall} from "../services/call-log-command";
 
 export function registerActivityRoutes(app: Express) {
 
@@ -344,13 +345,18 @@ export function registerActivityRoutes(app: Express) {
         if (!deal) return;
         if (input.contactId != null && deal.contactId !== input.contactId) return res.status(409).json({message:"The selected deal is not linked to this contact"});
       }
-      const log = await storage.createCallLog(input);
+      const followUpOn = req.body.followUpOn ?? null;
+      const due = typeof followUpOn === "string" ? followUpDue(followUpOn) : null;
+      if (followUpOn !== null && (!due || !input.contactId)) return res.status(400).json({message:"Choose a contact and a real follow-up date"});
+      const { log, followUpTask, replayed } = await saveCall({ log: input, actor: req.user as { id: string; email?: string | null }, followUp: due ? { due } : null });
+      if (replayed) return res.json({ ...log, followUpTask });
       await storage.createAuditLog({ action: "call_logged", entityType: "contact", entityId: log.contactId || 0, details: { direction: log.direction, outcome: log.outcome || "", duration: String(log.duration || 0) } });
       if (log.outcome === "Appointment Set" || log.outcome === "Interested") {
         await storage.createNotification({ channel: "internal", title: "Positive Call Outcome", message: `Call with contact #${log.contactId}: ${log.outcome}`, type: "info", metadata: { contactId: log.contactId || undefined, entityType: "contact", entityId: log.contactId || undefined } });
       }
-      res.status(201).json(log);
+      res.status(201).json({ ...log, followUpTask });
     } catch (err) {
+      if (err instanceof WorkCommandError) return res.status(err.status).json({ message: err.message });
       if (err instanceof z.ZodError) return res.status(400).json({ message: err.issues[0].message });
       throw err;
     }
@@ -508,10 +514,13 @@ Respond in this exact JSON format:
         "Closed Lost": "Closed Lost",
       };
 
-      const callLog = await storage.createCallLog({
+      const followUpDay = nextFollowUpDate ? followUpDue(String(nextFollowUpDate)) : null;
+      if (nextFollowUpDate && !followUpDay) return res.status(400).json({ message: "Choose a real follow-up date" });
+      const { log: callLog, followUpTask } = await saveCall({ actor: req.user as { id: string; email?: string | null },
+        followUp: followUpDay ? { due: followUpDay, description: nextSteps || undefined } : null, log: {
+        direction: "outbound",
         contactId: Number(contactId),
         dealId: dealId ? Number(dealId) : undefined,
-        direction: "outbound",
         duration: duration ? Number(duration) : undefined,
         outcome,
         summary: callNotes || undefined,
@@ -519,7 +528,7 @@ Respond in this exact JSON format:
         nextSteps: nextSteps || undefined,
         sentiment: sentiment || undefined,
         metadata: firefliesRecap ? { firefliesRecap: firefliesRecap.slice(0, 5000) } : undefined,
-      });
+      } });
 
       await storage.createAuditLog({
         action: "call_logged",
@@ -532,8 +541,8 @@ Respond in this exact JSON format:
         const newStage = OUTCOME_TO_STAGE[outcome];
         if (newStage) {
           await advanceDealStage(Number(dealId), newStage, "call_log_outcome");
-          if (nextFollowUpDate) {
-            await storage.updateDeal(Number(dealId), { nextFollowUp: new Date(nextFollowUpDate) });
+          if (followUpDay) {
+            await storage.updateDeal(Number(dealId), { nextFollowUp: followUpDay });
           }
         }
       }
@@ -600,17 +609,6 @@ Respond in this exact JSON format:
             smsMessage = `Follow-up SMS failed to send: ${smsErr.message}`;
           }
         }
-      }
-
-      if (nextFollowUpDate) {
-        await storage.createAuthorityTask({
-          contactId: Number(contactId),
-          dealId: dealId ? Number(dealId) : undefined,
-          title: `Follow up: ${outcome} - ${contact.firstName} ${contact.lastName || ""}`.trim(),
-          description: nextSteps || `Follow up after call. Outcome: ${outcome}`,
-          dueDate: new Date(nextFollowUpDate),
-          priority: "normal",
-        });
       }
 
       // Truthful packet-send state — mirrors the smsResult pattern above.
@@ -708,6 +706,7 @@ Respond in this exact JSON format:
       res.json({
         success: true,
         callLogId: callLog.id,
+        followUpTask,
         emailSent,
         smsSent,
         smsResult,
