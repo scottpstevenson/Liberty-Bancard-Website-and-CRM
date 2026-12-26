@@ -4,14 +4,14 @@ import { Link, useLocation, useSearch } from "wouter";
 import { formatBusinessDateTime, plural } from "@shared/crm-format";
 import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
 import { CrmDataState, CrmPageHeader } from "@/components/crm/CrmPresentation";
-import { ViewSelect } from "@/components/crm/ViewSelect";
 import { BUTTON, Field } from "@/components/operator/GoLiveControls";
 import { Empty, Heading, LINK, Loaded, Rows } from "@/components/operator/MonitorPanels";
 import { StatusSummary, TechnicalSection, type StatusItem } from "@/components/operator/StatusSummary";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { PageTabsRow } from "@/components/crm/PageTabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/hooks/use-auth";
 import { useCrmQuery } from "@/hooks/use-crm-query";
@@ -42,8 +42,7 @@ export default function SetupWizard() {
   return <div className="space-y-6" data-testid="setup-wizard">
     <CrmPageHeader title="Setup and tests" description="See what is connected, and try each part with a test contact." titleTestId="text-page-title" />
     <Tabs value={tab} onValueChange={change} className="space-y-6">
-      <ViewSelect label="Setup section" value={tab} options={TABS} onChange={change} testId="select-setup-tab" />
-      <div className="hidden md:block"><TabsList className="h-auto flex-wrap justify-start gap-1" aria-label="Setup sections">{TABS.map(t => <TabsTrigger key={t.value} value={t.value} data-testid={`tab-setup-${t.value}`}>{t.label}</TabsTrigger>)}</TabsList></div>
+      <PageTabsRow label="Setup section" selectTestId="select-setup-tab" value={tab} onChange={change} tabs={TABS.map(t => ({ ...t, testId: `tab-setup-${t.value}` }))} />
       <TabsContent value="connections"><Connections /></TabsContent>
       <TabsContent value="messages"><Messages contact={contact} setContact={setContact} /></TabsContent>
       <TabsContent value="automations"><Automations /></TabsContent>

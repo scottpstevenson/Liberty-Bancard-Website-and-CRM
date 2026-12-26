@@ -2,7 +2,7 @@ import { MerchantProgress } from "@/components/crm/MerchantProgress";
 import { Badge } from "@/components/ui/badge";
 import { getDealCardIdentity } from "@/lib/deal-identity";
 import { formatAge, formatBusinessDate, plural } from "@shared/crm-format";
-import { merchantProgress, showSetupChecklist } from "@shared/merchant-progress";
+import { merchantProgress, showSetupChecklist, type MerchantProgress as Progress } from "@shared/merchant-progress";
 import type { Contact, Deal } from "@shared/schema";
 
 export interface OnboardingStatus {
@@ -10,6 +10,8 @@ export interface OnboardingStatus {
   contactId: number | null;
   stage: string;
   progress: number;
+  /** The four shared steps, from every record the server holds. */
+  merchantProgress?: Progress | null;
   milestones: Array<{ name: string; done: boolean }>;
   pendingTasks: number;
   nextStep: string;
@@ -28,11 +30,12 @@ interface Props {
 }
 const slug = (stage: string) => stage.replace(/[\s()\/]+/g, "-").toLowerCase();
 const inStage = (deals: Deal[], stage: string) => deals.filter((deal) => (deal.stage || "No stage") === stage);
-export const dealProgress = (deal: Deal) => merchantProgress({ dealStage: deal.stage, boardingStatus: deal.boardingStatus, hasMerchantId: !!deal.mid });
+/** The server's answer when there is one. The deal alone is the fallback while it loads. */
+export const dealProgress = (deal: Deal, status?: OnboardingStatus) => status?.merchantProgress ?? merchantProgress({ dealStage: deal.stage, boardingStatus: deal.boardingStatus, hasMerchantId: !!deal.mid });
 
 function facts(deal: Deal, status: OnboardingStatus | undefined) {
   const docs = status?.docReadiness;
-  const settingUp = showSetupChecklist(dealProgress(deal));
+  const settingUp = showSetupChecklist(dealProgress(deal, status));
   return {
     settingUp,
     missing: settingUp && docs ? [!docs.statement && "statement", !docs.voidedCheck && "voided check", !docs.id && "ID", !docs.appCompleted && "application"].filter(Boolean).join(", ") : "",
@@ -109,7 +112,7 @@ export function OnboardingStageBoard({ stages, deals, contacts, statuses, onOpen
                         className="block w-full space-y-1.5 rounded-lg border bg-card p-3 text-left text-sm hover:bg-muted/40">
                         <span className="block font-medium" data-testid={`text-onboarding-contact-${deal.id}`}>{identity.primary}</span>
                         {identity.secondary && <span className="block truncate text-xs text-muted-foreground" data-testid={`text-onboarding-company-${deal.id}`}>{identity.secondary}</span>}
-                        <MerchantProgress progress={dealProgress(deal)} compact testId={`onboarding-progress-${deal.id}`} />
+                        <MerchantProgress progress={dealProgress(deal, status)} compact testId={`onboarding-progress-${deal.id}`} />
                         {status?.stageEnteredAt && <span className="block text-xs text-muted-foreground">In this stage {age.toLowerCase()}</span>}
                         {status && settingUp && <span className="block text-xs">Next: {next}</span>}
                         {missing && <span className="block text-xs text-amber-700 dark:text-amber-400" data-testid={`doc-readiness-${deal.id}`}>Missing {missing}</span>}

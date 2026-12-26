@@ -1,6 +1,7 @@
 import { useLocation, useSearch } from "wouter";
 import { hubTabs, hubTabState, typedTabUrl } from "@/lib/crm-destination-state";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { PageTabsRow } from "@/components/crm/PageTabs";
 import SdrDashboard from "./SdrDashboard";
 import ConversationAI from "./ConversationAI";
 
@@ -18,10 +19,10 @@ export default function SDRHub() {
       <p role="status" className="rounded-md border bg-muted/40 px-3 py-2 text-sm" data-testid="hub-selection-issue">{selector.issues[0].reason}</p>
     )}
     <Tabs value={tab} onValueChange={goTab} className="space-y-4">
-      <TabsList>
-        <TabsTrigger value="sdr" data-testid="tab-sdr-dashboard">Sales assistant</TabsTrigger>
-        <TabsTrigger value="chatbot" data-testid="tab-sdr-chatbot">Website chat settings</TabsTrigger>
-      </TabsList>
+      <PageTabsRow label="Sales assistant section" value={tab} onChange={goTab} tabs={[
+        { value: "sdr", label: "Sales assistant", testId: "tab-sdr-dashboard" },
+        { value: "chatbot", label: "Website chat settings", testId: "tab-sdr-chatbot" },
+      ]} />
       <TabsContent value="sdr"><SdrDashboard /></TabsContent>
       <TabsContent value="chatbot"><ConversationAI /></TabsContent>
     </Tabs>

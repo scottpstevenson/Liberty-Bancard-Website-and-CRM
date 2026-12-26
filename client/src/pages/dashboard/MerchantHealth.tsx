@@ -9,35 +9,15 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { PageTabsRow } from "@/components/crm/PageTabs";
 import { useMutation } from "@tanstack/react-query";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
 import { CrmDataState } from "@/components/crm/CrmPresentation";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import {
-  AlertTriangle,
-  TrendingDown,
-  XCircle,
-  Shield,
-  Wifi,
-  Ban,
-  Loader2,
-  CheckCircle,
-  Activity,
-  Heart,
-  Clock,
-  WifiOff,
-  DollarSign,
-  BarChart3,
-  Brain,
-  Info,
-  ExternalLink,
-  RefreshCw,
-  Filter,
-  Settings,
-} from "lucide-react";
+import { AlertTriangle, TrendingDown, XCircle, Shield, Ban, Loader2, WifiOff, DollarSign, ExternalLink, RefreshCw, Settings } from "lucide-react";
 import type { HealthAlert, MerchantHealthScore, Agent } from "@shared/schema";
 import { PageHeader } from "@/components/crm/CrmPresentation";
 import { MerchantStatLine } from "@/components/crm/MerchantStatLine";
@@ -45,7 +25,6 @@ import { formatBusinessDate, plural } from "@shared/crm-format";
 import { formatBusinessDateTime } from "@shared/business-time";
 import { easternDate } from "@shared/conversion-funnel";
 import { plainError } from "@/lib/report-error";
-import { ViewSelect } from "@/components/crm/ViewSelect";
 
 const ALERT_TYPE_CONFIG: Record<string, { label: string; icon: typeof AlertTriangle }> = {
   volume_decline: { label: "Volume decline", icon: TrendingDown },
@@ -297,13 +276,12 @@ export default function MerchantHealth() {
 
       <Tabs value={activeTab} onValueChange={setActiveTab} data-testid="merchant-health-tabs">
         {healthSelection.issues.length > 0 && <p role="status">That view does not exist, so alerts are shown.</p>}
-        <ViewSelect label="View" value={activeTab} onChange={setActiveTab} options={[{value:"alerts",label:"Alerts"},{value:"churn-risk",label:"Risk of leaving"},{value:"nps",label:"Survey scores"},{value:"signal-settings",label:"Alert limits"}]} />
-        <div className="hidden md:block"><TabsList data-testid="merchant-health-tabs-list">
-          <TabsTrigger value="alerts" data-testid="tab-alerts">Alerts</TabsTrigger>
-          <TabsTrigger value="churn-risk" data-testid="tab-churn-risk">Risk of leaving</TabsTrigger>
-          <TabsTrigger value="nps" data-testid="tab-nps">Survey scores</TabsTrigger>
-          <TabsTrigger value="signal-settings" data-testid="tab-signal-settings">Alert limits</TabsTrigger>
-        </TabsList></div>
+        <PageTabsRow label="View" testId="merchant-health-tabs-list" value={activeTab} onChange={setActiveTab} tabs={[
+          { value: "alerts", label: "Alerts", testId: "tab-alerts" },
+          { value: "churn-risk", label: "Risk of leaving", testId: "tab-churn-risk" },
+          { value: "nps", label: "Survey scores", testId: "tab-nps" },
+          { value: "signal-settings", label: "Alert limits", testId: "tab-signal-settings" },
+        ]} />
 
         {/* ─── Alerts Tab ─── */}
         <TabsContent value="alerts" data-testid="tab-content-alerts" className="mt-4 space-y-4">

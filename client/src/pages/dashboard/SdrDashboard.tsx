@@ -1,5 +1,7 @@
+import { useState } from "react";
 import { PageTitle } from "@/components/ui/page-header";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { PageTabsRow } from "@/components/crm/PageTabs";
 import { SummaryCards } from "./sdr/SummaryCards";
 import { FunnelVisualization } from "./sdr/FunnelVisualization";
 import { StuckLeads } from "./sdr/StuckLeads";
@@ -20,6 +22,7 @@ import { DiscoveryControlsPanel } from "./sdr/DiscoveryControlsPanel";
 import { LeadContactsPanel } from "./sdr/LeadContactsPanel";
 
 export default function SdrDashboard() {
+  const [openTab, setOpenTab] = useState("summary");
   return (
     <div className="space-y-4" data-testid="page-sdr-dashboard">
       <div>
@@ -27,26 +30,26 @@ export default function SdrDashboard() {
         <p className="text-sm text-muted-foreground">What the assistant has found and done. It cannot contact anyone while outreach is paused.</p>
       </div>
 
-      <Tabs defaultValue="summary" data-testid="tabs-sdr">
-        <TabsList className="h-auto flex-wrap justify-start gap-1">
-          <TabsTrigger value="summary" data-testid="tab-sdr-summary">Summary</TabsTrigger>
-          <TabsTrigger value="discovery" data-testid="tab-sdr-discovery">Finding businesses</TabsTrigger>
-          <TabsTrigger value="funnel" data-testid="tab-sdr-funnel">Stages</TabsTrigger>
-          <TabsTrigger value="stuck" data-testid="tab-sdr-stuck">Stuck leads</TabsTrigger>
-          <TabsTrigger value="channels" data-testid="tab-sdr-channels">Sent today</TabsTrigger>
-          <TabsTrigger value="alerts" data-testid="tab-sdr-alerts">Alerts</TabsTrigger>
-          <TabsTrigger value="sms" data-testid="tab-sdr-sms">Texts</TabsTrigger>
-          <TabsTrigger value="enrichment" data-testid="tab-sdr-enrichment">Lookups</TabsTrigger>
-          <TabsTrigger value="voice" data-testid="tab-sdr-voice">AI calls</TabsTrigger>
-          <TabsTrigger value="nightlycontrols" data-testid="tab-sdr-nightlycontrols">Night search</TabsTrigger>
-          <TabsTrigger value="chat" data-testid="tab-sdr-chat">Website chat</TabsTrigger>
-          <TabsTrigger value="processors" data-testid="tab-sdr-processors">Card processors</TabsTrigger>
-          <TabsTrigger value="sources" data-testid="tab-sdr-sources">Lead sources</TabsTrigger>
-          <TabsTrigger value="identity" data-testid="tab-sdr-identity">Inboxes</TabsTrigger>
-          <TabsTrigger value="market" data-testid="tab-sdr-market">Areas</TabsTrigger>
-          <TabsTrigger value="kpi" data-testid="tab-sdr-kpi">Last 7 days</TabsTrigger>
-          <TabsTrigger value="contacts" data-testid="tab-sdr-contacts">People found</TabsTrigger>
-        </TabsList>
+      <Tabs value={openTab} onValueChange={setOpenTab} data-testid="tabs-sdr">
+        <PageTabsRow label="Sales assistant view" value={openTab} onChange={setOpenTab} tabs={[
+          { value: "summary", label: "Summary", testId: "tab-sdr-summary" },
+          { value: "discovery", label: "Finding businesses", testId: "tab-sdr-discovery" },
+          { value: "funnel", label: "Stages", testId: "tab-sdr-funnel" },
+          { value: "stuck", label: "Stuck leads", testId: "tab-sdr-stuck" },
+          { value: "channels", label: "Sent today", testId: "tab-sdr-channels" },
+          { value: "alerts", label: "Alerts", testId: "tab-sdr-alerts" },
+          { value: "sms", label: "Texts", testId: "tab-sdr-sms" },
+          { value: "enrichment", label: "Lookups", testId: "tab-sdr-enrichment" },
+          { value: "voice", label: "AI calls", testId: "tab-sdr-voice" },
+          { value: "nightlycontrols", label: "Night search", testId: "tab-sdr-nightlycontrols" },
+          { value: "chat", label: "Website chat", testId: "tab-sdr-chat" },
+          { value: "processors", label: "Card processors", testId: "tab-sdr-processors" },
+          { value: "sources", label: "Lead sources", testId: "tab-sdr-sources" },
+          { value: "identity", label: "Inboxes", testId: "tab-sdr-identity" },
+          { value: "market", label: "Areas", testId: "tab-sdr-market" },
+          { value: "kpi", label: "Last 7 days", testId: "tab-sdr-kpi" },
+          { value: "contacts", label: "People found", testId: "tab-sdr-contacts" },
+        ]} />
 
         <TabsContent value="summary" className="mt-4">
           <SummaryCards />

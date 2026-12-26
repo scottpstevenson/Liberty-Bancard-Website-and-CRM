@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { db } from "../db";
 import { ONBOARDING_CHECKLIST_ITEM_KEYS, type OnboardingChecklistItemKey } from "@shared/schema";
 import { merchantProgress } from "@shared/merchant-progress";
+import { merchantProgressByDeal } from "./merchant-progress";
 import type { MyMerchant } from "@shared/my-merchants";
 import { ownerEmailSql } from "./owner-email";
 
@@ -31,27 +32,23 @@ export async function stageEnteredDays(dealIds: number[]): Promise<Map<number, D
  */
 export async function readMyMerchants(email: string | null | undefined): Promise<MyMerchant[]> {
   const found = await db.execute(sql`
-    SELECT d.id, d.stage, d.boarding_status, (nullif(btrim(d.mid), '') IS NOT NULL) AS has_mid,
+    SELECT d.id, d.stage,
       CASE WHEN ${ownerEmailSql(sql`c.owner`, email)} THEN c.id END AS contact_id,
       coalesce(nullif(btrim(c.company_name), ''), nullif(btrim(concat_ws(' ', c.first_name, c.last_name)), ''), 'Name not recorded') AS merchant_name,
-      app.status AS application_status, profile.account_status,
       (SELECT jsonb_object_agg(i.item_key, i.status) FROM onboarding_checklist_items i WHERE i.deal_id = d.id) AS checklist
     FROM deals d
     LEFT JOIN contacts c ON c.id = d.contact_id
-    LEFT JOIN LATERAL (SELECT a.status FROM merchant_applications a WHERE a.deal_id = d.id OR a.deal_id = d.sales_deal_id
-      ORDER BY a.updated_at DESC NULLS LAST, a.id DESC LIMIT 1) app ON true
-    LEFT JOIN LATERAL (SELECT p.account_status FROM merchant_profiles p WHERE p.deal_id = d.id OR p.deal_id = d.sales_deal_id
-      ORDER BY p.id DESC LIMIT 1) profile ON true
     WHERE ${ownerEmailSql(sql`d.owner`, email)} AND d.archived_at IS NULL AND d.record_class = 'production'
       AND (d.pipeline = 'onboarding' OR (d.pipeline = 'sales' AND d.stage = 'Closed Won'
         AND NOT EXISTS (SELECT 1 FROM deals child WHERE child.sales_deal_id = d.id AND child.archived_at IS NULL)))
     ORDER BY d.id DESC`);
   const rows = found.rows as any[];
-  const entered = await stageEnteredDays(rows.map((row) => Number(row.id)));
+  const ids = rows.map((row) => Number(row.id));
+  const [entered, steps] = await Promise.all([stageEnteredDays(ids), merchantProgressByDeal(ids)]);
   return rows.map((row) => {
-    const progress = merchantProgress({
-      // A won sale with no onboarding deal yet is waiting at the first step, Application.
-      dealStage: row.stage === "Closed Won" ? "Application Submitted" : row.stage, applicationStatus: row.application_status, boardingStatus: row.boarding_status, hasMerchantId: row.has_mid, accountStatus: row.account_status });
+    const recorded = steps.get(Number(row.id)) ?? merchantProgress({});
+    // A won sale with no onboarding deal yet is waiting at the first step, Application.
+    const progress = row.stage === "Closed Won" && recorded.outcome === "unknown" ? merchantProgress({ dealStage: "Application Submitted" }) : recorded;
     const checklist = row.checklist as Record<string, string> | null;
     const owes = progress.outcome === "in_progress" || progress.outcome === "unknown";
     return {

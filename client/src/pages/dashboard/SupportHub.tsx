@@ -1,6 +1,7 @@
 import { PageHeadingLevel } from "@/components/ui/page-header";
 import { useLocation, useSearch } from "wouter";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { PageTabsRow } from "@/components/crm/PageTabs";
 import Tickets from "./Tickets";
 import RFIs from "./RFIs";
 import ReviewQueue from "./ReviewQueue";
@@ -19,11 +20,11 @@ export default function SupportHub() {
     <PageHeadingLevel level={2}>
     <Tabs value={state.value} onValueChange={goTab} className="min-w-0 space-y-4">
       {state.issues.length > 0 && <p className="rounded-md border-l-2 border-destructive bg-muted px-3 py-2 text-sm" role="status">{state.issues[0].reason}</p>}
-      <TabsList>
-        <TabsTrigger value="tickets" data-testid="tab-support-tickets">Tickets</TabsTrigger>
-        <TabsTrigger value="rfis" data-testid="tab-support-rfis">RFIs</TabsTrigger>
-        <TabsTrigger value="review-queue" data-testid="tab-support-review-queue">Review queue</TabsTrigger>
-      </TabsList>
+      <PageTabsRow label="Support section" value={state.value} onChange={goTab} tabs={[
+        { value: "tickets", label: "Tickets", testId: "tab-support-tickets" },
+        { value: "rfis", label: "RFIs", testId: "tab-support-rfis" },
+        { value: "review-queue", label: "Review queue", testId: "tab-support-review-queue" },
+      ]} />
       <TabsContent value="tickets"><Tickets embedded /></TabsContent>
       <TabsContent value="rfis"><RFIs /></TabsContent>
       <TabsContent value="review-queue"><ReviewQueue /></TabsContent>

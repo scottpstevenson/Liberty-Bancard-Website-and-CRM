@@ -21,11 +21,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { PageTabsRow } from "@/components/crm/PageTabs";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { UserPlus, Users, Target, Download, Calculator, BookOpen, BarChart3, Phone } from "lucide-react";
+import { UserPlus, Users, Target, Download, Phone } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -431,12 +432,12 @@ export default function AgentManagement() {
               <Button variant="outline" onClick={() => setIsQuotaDialogOpen(true)} data-testid="button-add-quota"><Target className="mr-1 h-4 w-4" aria-hidden="true" />Add quota</Button>
       </>} />
       <Tabs value={tab} onValueChange={setTab} className="w-full">
-        <TabsList className="mb-3 h-auto flex-wrap gap-1" data-testid="tabs-agent-management">
-          <TabsTrigger value="team" data-testid="tab-team"><Users className="w-4 h-4 mr-1" />Team</TabsTrigger>
-          <TabsTrigger value="metrics" data-testid="tab-metrics"><BarChart3 className="w-4 h-4 mr-1" />Activity</TabsTrigger>
-          <TabsTrigger value="calculator" data-testid="tab-calculator"><Calculator className="w-4 h-4 mr-1" />Residual calculator</TabsTrigger>
-          {isOwner && <TabsTrigger value="comp-model" data-testid="tab-comp-model"><BookOpen className="w-4 h-4 mr-1" />Agent pay</TabsTrigger>}
-        </TabsList>
+        <PageTabsRow label="Agents section" testId="tabs-agent-management" value={tab} onChange={setTab} tabs={[
+          { value: "team", label: "Team", testId: "tab-team" },
+          { value: "metrics", label: "Activity", testId: "tab-metrics" },
+          { value: "calculator", label: "Residual calculator", testId: "tab-calculator" },
+          ...(isOwner ? [{ value: "comp-model", label: "Agent pay", testId: "tab-comp-model" }] : []),
+        ]} />
 
         {/* ─── TEAM MEMBERS TAB ─── */}
         <TabsContent value="team" className="space-y-4">

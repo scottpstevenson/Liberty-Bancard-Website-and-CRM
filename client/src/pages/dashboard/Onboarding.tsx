@@ -502,8 +502,8 @@ export default function Onboarding() {
                         <h4 className="text-sm font-medium">Progress</h4>
                         <span className="text-xs text-muted-foreground">{getDaysLabel(status.daysSinceSignup)} since signup</span>
                       </div>
-                      <MerchantProgress progress={dealProgress(selectedDeal)} />
-                      {showSetupChecklist(dealProgress(selectedDeal)) && <>
+                      <MerchantProgress progress={dealProgress(selectedDeal, status)} />
+                      {showSetupChecklist(dealProgress(selectedDeal, status)) && <>
                         <ul className="space-y-1">
                           {status.milestones.map((m, i) => (
                             <li key={i} className="flex items-center gap-2 text-sm" data-testid={`milestone-${i}`}>
@@ -516,7 +516,7 @@ export default function Onboarding() {
                       </>}
                     </div>
 
-                    {status.docReadiness && showSetupChecklist(dealProgress(selectedDeal)) && (
+                    {status.docReadiness && showSetupChecklist(dealProgress(selectedDeal, status)) && (
                       <div className="border-t pt-3 space-y-2">
                         <h4 className="text-sm font-medium">Documents ({status.docReadiness.score}%)</h4>
                         <Progress label="Documents received" value={status.docReadiness.score} className="h-1.5" />

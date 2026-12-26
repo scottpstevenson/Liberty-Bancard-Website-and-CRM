@@ -217,10 +217,10 @@ try{
   check(await count('[data-testid="tab-promotion-review"][data-state="active"]')===1,"Forward shows the Promotion Review child as active");
 
   await b.navigate("/dashboard/outbound-center?tab=campaigns&contactId=7&dealId=0x&from=https://evil.test&junk=1#panel");
-  await until(async()=>await count('[data-testid="tab-outbound-sequences"]')>0,"outbound tabs");
+  await until(async()=>await count('[data-testid="tab-outbound-governance"]')>0,"outbound tabs");
   const beforeOutbound=await historyPath();
-  await b.click('[data-testid="tab-outbound-sequences"]');
-  await until(async()=>(await historyPath()).includes("tab=sequences"),"outbound tab selected in the address");
+  await b.click('[data-testid="tab-outbound-governance"]');
+  await until(async()=>(await historyPath()).includes("tab=governance"),"outbound tab selected in the address");
   const afterOutbound=new URL(base()+await historyPath());
   check(afterOutbound.searchParams.get("contactId")==="7","typed contact context survives an outbound tab change");
   check(!afterOutbound.searchParams.has("dealId")&&!afterOutbound.searchParams.has("from")&&!afterOutbound.searchParams.has("junk"),"invalid, external and arbitrary parameters are dropped");
