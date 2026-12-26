@@ -125,7 +125,20 @@ export function CookieConsent({ inline = false }: { inline?: boolean } = {}) {
     };
   }, [floating]);
 
+  // Pages with their own bar at the bottom, and the end of every page, stay clear of this one.
+  useEffect(() => {
+    const root = document.documentElement, bar = box.current;
+    if (!floating || !bar) return;
+    const measure = () => root.style.setProperty("--consent-height", `${bar.offsetHeight}px`);
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(bar);
+    return () => { watch.disconnect(); root.style.removeProperty("--consent-height"); };
+  }, [floating]);
+
   if (!visible || !ready) return null;
+
+  const slim = !showPrefs;
 
   const acceptAll = () => {
     const all = { metaServer: true, necessary: true, analytics: true, marketing: true, functional: true, chatAttribution: true, adsWebsiteMeasurement: true, adsMeasurement: true };
@@ -159,26 +172,26 @@ export function CookieConsent({ inline = false }: { inline?: boolean } = {}) {
   };
 
   return (
-    // On a wide screen the notice sits in the left margin, beside the forms instead of over them.
-    <div ref={box} className={inline && !showPrefs ? "offer-privacy" : `fixed bottom-0 left-0 right-0 z-[9999] p-4 max-sm:p-2 max-sm:pb-[max(0.5rem,env(safe-area-inset-bottom))]${showPrefs ? "" : " lg:right-auto lg:w-[22rem]"}`} data-compact={!showPrefs && !blocked()} data-testid="cookie-consent-banner">
-      <Card className="max-w-2xl mx-auto max-h-[calc(100dvh-2rem)] overflow-y-auto p-4 shadow-lg max-sm:p-3 max-sm:relative lg:relative">
+    // A slim bar along the bottom, so it never stands in front of a price or a form. Preferences open a taller card.
+    <div ref={box} className={slim ? inline ? "offer-privacy" : "fixed inset-x-0 bottom-0 z-[9999] max-h-[70dvh] overflow-y-auto border-t bg-card shadow-lg max-sm:pb-[env(safe-area-inset-bottom)]"
+      : "fixed bottom-0 left-0 right-0 z-[9999] p-4 max-sm:p-2 max-sm:pb-[max(0.5rem,env(safe-area-inset-bottom))]"} data-compact={!showPrefs && !blocked()} data-testid="cookie-consent-banner">
+      <Card className={slim && !inline ? "relative mx-auto max-w-7xl rounded-none border-0 bg-transparent px-4 py-2 pr-12 shadow-none max-sm:px-3" : "relative max-w-2xl mx-auto max-h-[calc(100dvh-2rem)] overflow-y-auto p-4 shadow-lg max-sm:p-3"}>
         <div className="flex items-start gap-3">
-          <Shield className={`w-5 h-5 text-primary mt-0.5 shrink-0 max-sm:hidden${showPrefs ? "" : " lg:hidden"}`} />
-          <div className="flex-1 min-w-0 space-y-3 max-sm:space-y-2">
+          {!slim && <Shield className="mt-0.5 h-5 w-5 shrink-0 text-primary max-sm:hidden" aria-hidden="true" />}
+          <div className={slim && !inline ? "min-w-0 flex-1 gap-x-6 sm:flex sm:items-center" : "flex-1 min-w-0 space-y-3 max-sm:space-y-2"}>
             {blocked() ? (
               <p className="text-sm pr-9">Your browser’s privacy signal is active. Optional tracking is off.</p>
             ) : !showPrefs ? (
               <>
-                <div>
-                  <p className="hidden sm:block text-sm font-medium text-foreground mb-1">Privacy choices</p>
-                  <div className={inline ? "pr-6 text-[13px] leading-[1.4]" : "sm:hidden pr-8 text-xs leading-4"}>
+                <div className="min-w-0 flex-1">
+                  <div className={inline ? "pr-6 text-[13px] leading-[1.4]" : "text-xs leading-4 sm:text-sm sm:leading-5"}>
                     {automatic ? "Google and Meta measure visits and forms unless you opt out." : "Allow Google and Meta to measure visits and forms?"}{" "}Accept All adds chat and Google and Meta data sharing.{" "}
-                    <button type="button" className="underline font-medium min-h-11 min-w-11" aria-expanded={details}
+                    <button type="button" className="relative !min-h-0 font-medium underline after:absolute after:-inset-x-2 after:-inset-y-3" aria-expanded={details}
                       aria-controls="privacy-disclosure" onClick={() => setDetails(!details)}>
                       {details ? "Less" : "Details"}
                     </button>
                   </div>
-                  <p id="privacy-disclosure" className={`text-xs text-muted-foreground leading-relaxed ${details ? "mt-2" : inline ? "hidden" : "hidden sm:block"}`}>
+                  <p id="privacy-disclosure" className={`text-xs text-muted-foreground leading-relaxed ${details ? "mb-2 mt-1" : "hidden"}`}>
                     {automatic
                       ? "Google Analytics, Google Ads and Meta measure visits and form submissions unless you opt out. "
                       : "Allow Google Analytics, Google Ads and Meta to measure visits and form submissions? "}
@@ -188,7 +201,7 @@ export function CookieConsent({ inline = false }: { inline?: boolean } = {}) {
                     <Link href="/cookie-policy" className="underline">Cookie Policy</Link>
                   </p>
                 </div>
-                <div className="flex flex-wrap gap-2 max-sm:grid max-sm:grid-cols-[1fr_1fr_auto] max-sm:gap-1 lg:gap-x-2 lg:gap-y-0">
+                <div className="flex shrink-0 flex-wrap gap-2 max-sm:mt-1.5 max-sm:grid max-sm:grid-cols-[1fr_1fr_auto] max-sm:gap-1">
                   <Button className="min-h-11 max-sm:px-1" size="sm" onClick={acceptAll} data-testid="button-cookie-accept">
                     Accept All
                   </Button>
@@ -244,7 +257,7 @@ export function CookieConsent({ inline = false }: { inline?: boolean } = {}) {
               </>
             )}
           </div>
-          <button onClick={rejectNonEssential} className="max-sm:absolute max-sm:right-0 max-sm:top-0 max-sm:m-0 lg:absolute lg:right-0 lg:top-0 lg:m-0 text-muted-foreground hover:text-foreground -m-2 flex min-h-11 min-w-11 items-center justify-center" aria-label="Close and reject non-essential cookies" data-testid="button-cookie-close">
+          <button onClick={rejectNonEssential} className="absolute right-0 top-0 text-muted-foreground hover:text-foreground flex min-h-11 min-w-11 items-center justify-center" aria-label="Close and reject non-essential cookies" data-testid="button-cookie-close">
             <X className="w-4 h-4" />
           </button>
         </div>

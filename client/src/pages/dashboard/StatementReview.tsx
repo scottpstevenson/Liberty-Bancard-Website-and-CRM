@@ -125,6 +125,13 @@ const planColors: Record<string, string> = {
   tieredReduction: "text-amber-600 dark:text-amber-400",
 };
 
+/** ": Interchange plus" when the customer picked a plan on their proposal. */
+function acceptedPlanName(proposal: unknown): string {
+  const { acceptedPlan, plans } = (proposal ?? {}) as { acceptedPlan?: string; plans?: Array<{ shortName: string; name: string }> };
+  const name = plans?.find((plan) => plan.shortName === acceptedPlan)?.name;
+  return name ? `: ${name}` : "";
+}
+
 export default function StatementReview() {
   const { toast } = useToast();
   const [selectedDealId, setSelectedDealId] = useState<string>("");
@@ -394,7 +401,7 @@ export default function StatementReview() {
                             {deal.proposalStatus === "resent" ? "Sent again, not opened" :
                              deal.proposalStatus === "sent" ? "Sent, not opened" :
                              deal.proposalStatus === "viewed" ? "Opened" :
-                             deal.proposalStatus === "accepted" ? "Accepted" :
+                             deal.proposalStatus === "accepted" ? `Accepted${acceptedPlanName(deal.savingsProposal)}` :
                              "Ready to send"}
                           </Badge>
                         ) : (

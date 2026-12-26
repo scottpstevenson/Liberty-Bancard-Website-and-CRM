@@ -10,7 +10,6 @@ import { useState, useEffect, useLayoutEffect, useRef, Fragment, type MouseEvent
 import { useSearch, useLocation, Link } from "wouter";
 import { taskCohortState, buildTaskCohortHref, buildTaskSelectionHref, isOverdueTask, taskStateFilters } from "@/lib/crm-destination-state";
 import { matchesTaskSearch, taskActionVerb, taskDueText, taskEmptyState, taskPriorityLabel, taskRelatedLinks } from "@/lib/task-presentation";
-import { mayDiscard } from "@/lib/discard-changes";
 import { plainTaskText } from "@shared/task-text";
 import { plural } from "@shared/crm-format";
 import { useOwnerNames } from "@/hooks/use-owner-names";
@@ -18,6 +17,7 @@ import { workOwner, isUnassignedWork, canClaimUnassignedWork, summarizeUnassigne
 import { UnassignedQueueBanner } from "@/components/work/UnassignedQueueBanner";
 import { TaskSourceReviewQueue } from "@/components/work/TaskRecordedRelationships";
 import { TaskPicker } from "@/components/work/TaskPicker";
+import { TaskFormDrawer, taskFormProblem, type TaskFormProblem } from "@/components/work/TaskFormDrawer";
 import { SelectedTaskPanel } from "@/components/work/SelectedTaskPanel";
 import { useAuthorizedSelectedRecord } from "@/hooks/use-authorized-selected-record";
 import { formatBusinessDateTime, businessZoneNote, businessInputToInstant, instantToBusinessInput } from "@shared/business-time";
@@ -29,10 +29,9 @@ import { useToolCapability } from "@/hooks/use-tool-capabilities";
 import { apiRequest, queryClient, protectedScope } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -50,15 +49,8 @@ import type { Task } from "@shared/schema";
 import { isSlaGeneratedTask } from "@/lib/task-source";
 
 const STATUS_OPTIONS = ["pending", "in_progress", "completed", "cancelled"] as const;
-const PRIORITY_OPTIONS = ["low", "normal", "high", "urgent"] as const;
 const EMPTY_TASK = { title: "", description: "", assignedTo: "", dueDate: "", priority: "normal", dealId: "", contactId: "", ticketId: "" };
 const sameFields = (a: Record<string, unknown>, b: Record<string, unknown>) => Object.keys(a).every(key => a[key] === b[key]);
-/** A date typed without its time reads as empty, so the browser is asked before the due date is dropped without a word. */
-/** A name typed into a picker but never picked would save as nobody, so the form stops and points at it. */
-const nameNotPicked = () => Boolean(document.querySelector('[role="dialog"] input[data-unpicked]'));
-const NOT_PICKED = "You typed a name but did not pick one. Choose it from the list, or clear the box.";
-const dueHalfTyped = (testId: string) => Boolean(document.querySelector<HTMLInputElement>(`[data-testid="${testId}"]`)?.validity.badInput);
-const HALF_DUE = "Finish the due date and time, or clear it.";
 /** Rows drawn before "Show more". The whole authorized list is already loaded, so this only limits what is on screen. */
 const TASKS_PER_PAGE = 25;
 
@@ -170,7 +162,7 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
     priority: "normal",
   });
   const editOriginal = useRef(editTaskFields);
-  const [formProblem, setFormProblem] = useState<{ field: "title" | "due" | "picker"; text: string } | null>(null);
+  const [formProblem, setFormProblem] = useState<TaskFormProblem | null>(null);
 
   const handleSourceFilterChange = (value: string) => {
     setFilterSource(value);
@@ -192,8 +184,8 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
   // What the form opened with: a follow-up arrives half filled in, and that alone is nothing to lose.
   const newTaskStart = useRef(EMPTY_TASK);
   const openCreate = (start = EMPTY_TASK) => { newTaskStart.current = start; setNewTask(start); setFormProblem(null); setCreateOpen(true); };
-  const closeCreate = () => { if (mayDiscard(!sameFields(newTask, newTaskStart.current))) { setCreateOpen(false); setNewTask(EMPTY_TASK); setFormProblem(null); } };
-  const closeEdit = () => { if (mayDiscard(!sameFields(editTaskFields, editOriginal.current))) { setEditTaskId(null); setFormProblem(null); } };
+  const closeCreate = () => { setCreateOpen(false); setNewTask(EMPTY_TASK); setFormProblem(null); };
+  const closeEdit = () => { setEditTaskId(null); setFormProblem(null); };
   const actorContext=JSON.stringify(protectedScope(user));
   const commandContext=JSON.stringify([actorContext,filterSource,filterStatus,filterDue,filterOwner,cohort.requestTasks,createOpen,editTaskId,[...selectedTaskIds].sort()]);
   const currentContext=useRef(commandContext);currentContext.current=commandContext;
@@ -399,27 +391,17 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
     });
   };
 
-  // A refused save takes the person to the field that needs fixing, even when it has scrolled out of view.
-  useEffect(() => {
-    if (formProblem) document.querySelector<HTMLElement>(`[role="dialog"] ${formProblem.field === "picker" ? "input[data-unpicked]" : '[aria-invalid="true"]'}`)?.focus();
-  }, [formProblem]);
-
   const handleCreateTask = () => {
-    if (!newTask.title.trim()) return setFormProblem({ field: "title", text: "Give the task a title." });
-    if (dueHalfTyped("input-task-duedate")) return setFormProblem({ field: "due", text: HALF_DUE });
-    if (nameNotPicked()) return setFormProblem({ field: "picker", text: NOT_PICKED });
-    setFormProblem(null);
+    const problem = taskFormProblem(newTask);
+    setFormProblem(problem);
+    if (problem) return;
     const payload: Record<string, unknown> = {
       title: newTask.title.trim(),
       description: newTask.description || undefined,
       assignedTo: newTask.assignedTo || undefined,
       priority: newTask.priority,
     };
-    if (newTask.dueDate) {
-      const due = businessInputToInstant(newTask.dueDate);
-      if (!due) return setFormProblem({ field: "due", text: HALF_DUE });
-      payload.dueDate = due.toISOString();
-    }
+    if (newTask.dueDate) payload.dueDate = businessInputToInstant(newTask.dueDate)!.toISOString();
     if (newTask.dealId) payload.dealId = Number(newTask.dealId);
     if (newTask.contactId) payload.contactId = Number(newTask.contactId);
     if (newTask.ticketId) payload.ticketId = Number(newTask.ticketId);
@@ -444,12 +426,10 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
 
   const handleSaveEditTask = () => {
     if (!editTaskId) return;
-    if (!editTaskFields.title.trim()) return setFormProblem({ field: "title", text: "Give the task a title." });
-    if (dueHalfTyped("input-edit-task-duedate")) return setFormProblem({ field: "due", text: HALF_DUE });
-    if (nameNotPicked()) return setFormProblem({ field: "picker", text: NOT_PICKED });
+    const problem = taskFormProblem(editTaskFields);
+    setFormProblem(problem);
+    if (problem) return;
     const editedDue = editTaskFields.dueDate ? businessInputToInstant(editTaskFields.dueDate) : null;
-    if (editTaskFields.dueDate && !editedDue) return setFormProblem({ field: "due", text: HALF_DUE });
-    setFormProblem(null);
     // Explicitly send null for cleared optional fields so the server can persist the clear.
     const all: Record<string, unknown> = {
       title: editTaskFields.title.trim(),
@@ -493,14 +473,15 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
       onClick={() => setColumnSort({ field, direction: on === "asc" ? "desc" : "asc" })}>{label}<Icon className={`h-3.5 w-3.5 ${on ? "" : "opacity-40"}`} aria-hidden="true" /></button>;
   };
   const ariaSort = (field: string) => taskSorts[0]?.field === field ? (taskSorts[0].direction === "asc" ? "ascending" as const : "descending" as const) : "none" as const;
-  const unsortedTasks = tasks?.filter((t) => {
+  const inThisList = (t: Task) => {
     if (filterStatus === "open" ? (t.status !== "pending" && t.status !== "in_progress") : (filterStatus !== "all" && t.status !== filterStatus)) return false;
-    if (filterDue === "overdue" && !isOverdueTask(t, new Date())) return false;
     if (filterOwner === "mine" && !(workOwner(t) && (workOwner(t)===user?.email || workOwner(t)===user?.id))) return false;
     if (filterOwner === "unassigned" && !isUnassignedWork(t)) return false;
     if (cohort.requestTasks !== "all" && !(requestCohortIds?.has(t.id))) return false;
     return matchesTaskSearch(t, workOwner(t) ? staffName(workOwner(t)!) : "unassigned", searchText);
-  }) || [];
+  };
+  const beforeDue = tasks?.filter(inThisList) ?? [];
+  const unsortedTasks = filterDue === "overdue" ? beforeDue.filter(t => isOverdueTask(t, new Date())) : beforeDue;
   const sortedTasks=sortSavedRows("task",unsortedTasks,{...savedTaskLayout,sorts:taskSorts as typeof savedTaskLayout.sorts},{owner:t=>workOwner(t)?staffName(workOwner(t)!):null});
   // Finished work does not sit above work that is due, unless someone asked for an order of their own.
   const isOpen = (t: Task) => t.status === "pending" || t.status === "in_progress";
@@ -508,7 +489,8 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
   const requestCohortMissing = requestCohortIds ? [...requestCohortIds].filter((id) => !tasks?.some((t) => t.id === id)).length : 0;
   const shownTasks = filteredTasks.slice(0, visibleRows);
   const openTasks = (tasks ?? []).filter(t => t.status === "pending" || t.status === "in_progress");
-  const overdueCount = (tasks ?? []).filter(t => isOverdueTask(t, new Date())).length;
+  // Counted in the list on screen, so the number never includes tasks the owner filter leaves out.
+  const overdueCount = beforeDue.filter(t => isOverdueTask(t, new Date())).length;
   const unassignedSummary = summarizeUnassigned(openTasks, t => isOverdueTask(t, new Date()));
   const canClaim = canClaimUnassignedWork(user?.role);
 
@@ -615,15 +597,15 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
 
   return (
     <div ref={pageRef} tabIndex={-1} className="space-y-3 outline-none" data-testid="tasks-page" data-filter-panel={showFilters?"open":"closed"}>
-      {/* Hidden, not removed, while a task is open: New task and follow-ups share its dialog. */}
+      {/* Hidden, not removed, while a task is open: the tasks list is one click away. */}
       <div className={taskOpen ? "hidden" : undefined}><TasksHeader
         embedded={embedded}
         title="Tasks"
         testId="text-tasks-title"
         count={<>
-          {filteredTasks.length === (tasks?.length ?? 0) ? filteredTasks.length : `${filteredTasks.length} of ${tasks?.length ?? 0}`}
+          {filteredTasks.length}
           {/* The number beside Work in the menu, explained where the two are seen together. */}
-          {overdueCount > 0 && filterDue !== "overdue" && <> · <Link className="underline" href={buildTaskCohortHref(window.location.href, { status: "open", due: "overdue", owner: "all" })} data-testid="link-tasks-overdue">{overdueCount} overdue</Link></>}
+          {overdueCount > 0 && filterDue !== "overdue" && <> · <Link className="underline" href={buildTaskCohortHref(window.location.href, { status: filterStatus === "all" ? "open" : filterStatus as typeof taskStateFilters[number], due: "overdue", owner: filterOwner, requestTasks: cohort.requestTasks })} data-testid="link-tasks-overdue">{overdueCount} overdue</Link></>}
         </>}
         actions={
           <>
@@ -667,92 +649,9 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
               <span className="sm:hidden">{showFilters?"Hide filters":filterOwner==="mine"&&filterStatus==="open"&&filterDue==="all"&&filterSource==="all"?"My open tasks · Filters":"Filters"}</span>
               <span className="hidden sm:inline">Filters{extraFilters ? ` (${extraFilters})` : ""}</span>
             </Button>
-            <Dialog open={createOpen} onOpenChange={(open) => open ? openCreate() : closeCreate()}>
-              <DialogTrigger asChild>
-                <Button data-testid="button-new-task" className="gap-2">
-                  <Plus className="w-4 h-4" />
-                  New task
-                </Button>
-              </DialogTrigger>
-            <DialogContent data-testid="dialog-create-task">
-              <DialogHeader>
-                <DialogTitle>New task</DialogTitle>
-                <DialogDescription>Only the title is required.</DialogDescription>
-              </DialogHeader>
-              <div className="space-y-4 pt-2">
-                <div className="space-y-2">
-                  <Label htmlFor="new-task-title">Title</Label>
-                  <Input
-                    id="new-task-title"
-                    aria-invalid={formProblem?.field === "title" || undefined}
-                    value={newTask.title}
-                    onChange={(e) => setNewTask({ ...newTask, title: e.target.value })}
-                    placeholder="What needs to be done?"
-                    maxLength={500}
-                    data-testid="input-task-title"
-                  />
-                  {createOpen && formProblem?.field === "title" && <p role="alert" className="text-sm text-destructive">{formProblem.text}</p>}
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="new-task-description">Details</Label>
-                  <Textarea
-                    id="new-task-description"
-                    value={newTask.description}
-                    onChange={(e) => setNewTask({ ...newTask, description: e.target.value })}
-                    placeholder="Anything the person doing it should know"
-                    data-testid="input-task-description"
-                  />
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <TaskPicker kind="owner" label="Assigned to" placeholder={user?.role === "agent" ? "You, or type a name" : "Nobody yet. Type a name"} value={newTask.assignedTo} choose={assignedTo=>setNewTask(current=>({...current,assignedTo}))}/>
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="new-task-due">Due (Eastern time)</Label>
-                    <Input
-                      id="new-task-due"
-                      aria-invalid={formProblem?.field === "due" || undefined}
-                      type="datetime-local"
-                      value={newTask.dueDate}
-                      onChange={(e) => setNewTask({ ...newTask, dueDate: e.target.value })}
-                      data-testid="input-task-duedate"
-                    />
-                    {createOpen && formProblem?.field === "due" && <p role="alert" className="text-sm text-destructive">{formProblem.text}</p>}
-                  </div>
-                </div>
-                <div className="space-y-2">
-                  <Label>Priority</Label>
-                  <Select value={newTask.priority} onValueChange={(v) => setNewTask({ ...newTask, priority: v })}>
-                    <SelectTrigger data-testid="select-task-priority">
-                      <span className="sr-only">Task priority</span>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {PRIORITY_OPTIONS.map((p) => (
-                        <SelectItem key={p} value={p}>{taskPriorityLabel(p)}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  {(["deal","contact","ticket"] as const).map(kind=>{
-                    const key = `${kind}Id` as const;
-                    return <TaskPicker key={kind} kind={kind} label={kind[0].toUpperCase()+kind.slice(1)}
-                      value={newTask[key]} choose={id=>setNewTask(current=>({...current,[key]:id}))}/>;
-                  })}
-                </div>
-              </div>
-              {createOpen && formProblem?.field === "picker" && <p role="alert" className="text-sm text-destructive">{formProblem.text}</p>}
-              <DialogFooter>
-                  <Button variant="outline" onClick={closeCreate} data-testid="button-cancel-task">
-                    Cancel
-                  </Button>
-                  <Button onClick={handleCreateTask} disabled={createTaskMutation.isPending} data-testid="button-submit-task">
-                    {createTaskMutation.isPending ? "Creating…" : "Create task"}
-                  </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
+            <Button data-testid="button-new-task" className="gap-2" onClick={() => openCreate()}>
+              <Plus className="w-4 h-4" aria-hidden="true" />New task
+            </Button>
           </>
         }
       /></div>
@@ -863,85 +762,12 @@ export default function Tasks({ embedded = false }: { embedded?: boolean }) {
         </DialogContent>
       </Dialog>
 
-      {/* ── Inline Task Edit Dialog ───────────────────────────────── */}
-      <Dialog open={editTaskId !== null} onOpenChange={(open) => { if (!open) closeEdit(); }}>
-        <DialogContent data-testid="dialog-edit-task" onCloseAutoFocus={returnToRow}>
-          <DialogHeader>
-            <DialogTitle>Edit task</DialogTitle>
-            <DialogDescription>Changes are saved to the task history.</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4 pt-2">
-            <div className="space-y-2">
-              <Label htmlFor="edit-task-title">Title</Label>
-              <Input
-                id="edit-task-title"
-                maxLength={500}
-                aria-invalid={formProblem?.field === "title" || undefined}
-                value={editTaskFields.title}
-                onChange={(e) => setEditTaskFields((p) => ({ ...p, title: e.target.value }))}
-                data-testid="input-edit-task-title"
-              />
-              {editTaskId !== null && formProblem?.field === "title" && <p role="alert" className="text-sm text-destructive">{formProblem.text}</p>}
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="edit-task-description">Details</Label>
-              <Textarea
-                id="edit-task-description"
-                value={editTaskFields.description}
-                onChange={(e) => setEditTaskFields((p) => ({ ...p, description: e.target.value }))}
-                data-testid="input-edit-task-description"
-                rows={3}
-              />
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <TaskPicker kind="owner" label="Assigned to" placeholder="Nobody yet. Type a name" value={editTaskFields.assignedTo} currentName={editTaskFields.assignedTo ? staffName(editTaskFields.assignedTo) : undefined} choose={assignedTo=>setEditTaskFields(p=>({...p,assignedTo}))}/>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="edit-task-due">Due (Eastern time)</Label>
-                <Input
-                  id="edit-task-due"
-                  type="datetime-local"
-                  aria-invalid={formProblem?.field === "due" || undefined}
-                  value={editTaskFields.dueDate}
-                  onChange={(e) => setEditTaskFields((p) => ({ ...p, dueDate: e.target.value }))}
-                  data-testid="input-edit-task-duedate"
-                />
-                {editTaskId !== null && formProblem?.field === "due" && <p role="alert" className="text-sm text-destructive">{formProblem.text}</p>}
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label>Priority</Label>
-              <Select
-                value={editTaskFields.priority}
-                onValueChange={(v) => setEditTaskFields((p) => ({ ...p, priority: v }))}
-              >
-                <SelectTrigger aria-label="Priority" data-testid="select-edit-task-priority">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {PRIORITY_OPTIONS.map((p) => (
-                    <SelectItem key={p} value={p}>{taskPriorityLabel(p)}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-          {editTaskId !== null && formProblem?.field === "picker" && <p role="alert" className="text-sm text-destructive">{formProblem.text}</p>}
-          <DialogFooter>
-              <Button variant="outline" onClick={closeEdit} data-testid="button-cancel-edit-task">
-                Cancel
-              </Button>
-              <Button
-                onClick={handleSaveEditTask}
-                disabled={updateTaskMutation.isPending}
-                data-testid="button-save-edit-task"
-              >
-                {updateTaskMutation.isPending ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Saving…</> : "Save changes"}
-              </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <TaskFormDrawer open={createOpen} onClose={closeCreate} fields={newTask} onChange={change => setNewTask(current => ({ ...current, ...change }))}
+        links={newTask} onLinkChange={change => setNewTask(current => ({ ...current, ...change }))} ownerPlaceholder={user?.role === "agent" ? "You, or type a name" : undefined}
+        problem={formProblem} dirty={!sameFields(newTask, newTaskStart.current)} saving={createTaskMutation.isPending} onSubmit={handleCreateTask} />
+      <TaskFormDrawer editing open={editTaskId !== null} onClose={closeEdit} fields={editTaskFields} onChange={change => setEditTaskFields(current => ({ ...current, ...change }))}
+        ownerName={editTaskFields.assignedTo ? staffName(editTaskFields.assignedTo) : undefined}
+        problem={formProblem} dirty={!sameFields(editTaskFields, editOriginal.current)} saving={updateTaskMutation.isPending} onSubmit={handleSaveEditTask} onCloseAutoFocus={returnToRow} />
 
       {taskOpen ? <SelectedTaskPanel
         selection={selectedTask}

@@ -140,6 +140,7 @@ import { CallLogsTab } from "./contact-detail-tabs/CallLogsTab"; // #460
 import { LogCallSheet } from "./contact-detail-tabs/LogCallSheet"; // #1475
 import { businessInputToInstant } from "@shared/business-time";
 import { contactReach, reachReasons } from "@shared/contact-reach";
+import { taskFormProblem, type TaskFields, type TaskFormProblem } from "@/components/work/TaskFormDrawer";
 import { useOwnerNames } from "@/hooks/use-owner-names";
 import { NextStepsWidget, saveContactTask } from "./contact-detail-tabs/NextStepsWidget"; // #1475
 import CallAssistPanel from "@/components/CallAssistPanel";
@@ -896,6 +897,9 @@ function DocumentAccessHistory({ contactId }: { contactId: number }) {
 /** `/api/contacts/:id/companies` returns the authorized company row with each association. */
 type ContactCompanyRow = ContactCompany & { company?: Pick<Company, "legalName" | "dba"> | null };
 
+/** No owner chosen yet, which is not the same as choosing nobody. */
+const EMPTY_CONTACT_TASK: Omit<TaskFields, "assignedTo"> & { assignedTo: string | null } = { title: "", description: "", assignedTo: null, dueDate: "", priority: "normal" };
+
 export default function ContactDetail() {
   const params = useParams<{ id: string }>();
   useAuth();
@@ -1008,7 +1012,9 @@ function ContactDetailRecord() {
   },[ticketCreation.context]);
 
   const [showTaskDialog, setShowTaskDialog] = useState(false);
-  const [taskForm, setTaskForm] = useState({ title: "", description: "", dueDate: "" });
+  const [taskDraft, setTaskDraft] = useState(EMPTY_CONTACT_TASK);
+  const taskOwnerNames = useOwnerNames();
+  const [taskProblem, setTaskProblem] = useState<TaskFormProblem | null>(null);
   const [taskSaving,setTaskSaving]=useState(false);
   const [taskSaveError,setTaskSaveError]=useState<string|null>(null);
 
@@ -1499,9 +1505,13 @@ function ContactDetailRecord() {
     finally{ticketBusy.current=false;setTicketSaving(false);}
   };
 
+  // The task goes to the contact's owner until someone picks another person.
+  const taskForm: TaskFields = { ...taskDraft, assignedTo: taskDraft.assignedTo ?? contact?.assignedTo ?? "" };
   const createTask = async () => {
     if(taskSaving)return;
-    if (!taskForm.title.trim()) {setTaskSaveError("Task title is required.");return;}
+    const problem=taskFormProblem(taskForm);
+    setTaskProblem(problem);
+    if(problem)return;
     setTaskSaving(true);setTaskSaveError(null);
     try {
       const due = taskForm.dueDate ? businessInputToInstant(taskForm.dueDate) : null;
@@ -1510,11 +1520,13 @@ function ContactDetailRecord() {
         title: taskForm.title.trim(),
         description: taskForm.description || undefined,
         dueDate: due?.toISOString(),
-      },contact?.assignedTo,fields=>noteIntents.payload("task",fields));
+        priority: taskForm.priority,
+        ...(taskDraft.assignedTo ? { assignedTo: taskDraft.assignedTo } : {}),
+      },taskDraft.assignedTo === null ? contact?.assignedTo : null,fields=>noteIntents.payload("task",fields));
       if(!Number.isSafeInteger(saved?.id)||saved.contactId!==contactId)throw new Error("Task confirmation did not match this record.");
       noteIntents.accepted("task");invalidateWorkFacts();
       setShowTaskDialog(false);
-      setTaskForm({ title: "", description: "", dueDate: "" });
+      setTaskDraft(EMPTY_CONTACT_TASK);
       toast({ title: "Task created" });
     } catch(error) {
       setTaskSaveError(requestProblem(error,"The task may not have been saved. Try again; it will not be added twice."));
@@ -2123,11 +2135,14 @@ function ContactDetailRecord() {
           onTicketCloseAutoFocus={restoreFocusOnClose(moreActionsButtonRef)}
           onTaskCloseAutoFocus={restoreFocusOnClose(newTaskActionButtonRef)}
           showTaskDialog={showTaskDialog}
-          setShowTaskDialog={setShowTaskDialog}
+          setShowTaskDialog={open=>{setShowTaskDialog(open);if(!open){setTaskDraft(EMPTY_CONTACT_TASK);setTaskProblem(null);setTaskSaveError(null);}}}
           taskForm={taskForm}
           taskSaving={taskSaving}
           taskSaveError={taskSaveError}
-          setTaskForm={setTaskForm}
+          setTaskForm={change=>{const next=change(taskForm);setTaskDraft(draft=>({...next,assignedTo:next.assignedTo===taskForm.assignedTo?draft.assignedTo:next.assignedTo}));}}
+          taskAbout={[contact.firstName,contact.lastName].filter(Boolean).join(" ")||contact.companyName||undefined}
+          taskOwnerName={taskForm.assignedTo?(taskForm.assignedTo===contact.assignedTo&&owner?.name)||taskOwnerNames(taskForm.assignedTo):undefined}
+          taskProblem={taskProblem}
           createTask={createTask}
           showCompanyDialog={showCompanyDialog}
           setShowCompanyDialog={setShowCompanyDialog}
