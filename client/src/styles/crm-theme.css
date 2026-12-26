@@ -292,6 +292,8 @@
 .crm-theme [role="checkbox"] { min-width: 44px; min-height: 44px; }
 .crm-theme .text-destructive { color: hsl(var(--crm-danger-text)); }
 .crm-theme .bg-destructive { background-color: hsl(var(--crm-danger-surface)); color: hsl(var(--crm-danger-foreground)); }
+/* A message must not cover the Save button of an open side form. */
+@media (min-width: 640px) { body:has([data-record-drawer]) [data-toasts] { right: auto; left: 0; } }
 .crm-theme [toast-close] { display: grid; min-width: 44px; height: 44px; place-items: center; }
 .crm-theme.crm-portal {
   background-color: hsl(var(--popover));

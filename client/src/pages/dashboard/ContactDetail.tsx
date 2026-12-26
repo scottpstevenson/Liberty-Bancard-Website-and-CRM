@@ -933,7 +933,6 @@ function ContactDetailRecord() {
   const contactId = Number(params.id);
   const moreActionsButtonRef = useRef<HTMLButtonElement>(null);
   const primaryActionButtonRef = useRef<HTMLButtonElement>(null);
-  const newTaskActionButtonRef = useRef<HTMLButtonElement>(null);
     const requestedWorkspace = contactWorkspaceState(search);
   // Activity and History are views inside a tab; links still name them the way they did when they were drawers.
   const requestedView: ContactSection = requestedWorkspace.drawer ?? requestedWorkspace.section ?? "overview";
@@ -2133,7 +2132,7 @@ function ContactDetailRecord() {
           retryTicketCreation={retryTicketCreation}
           onDealCloseAutoFocus={restoreFocusOnClose(moreActionsButtonRef)}
           onTicketCloseAutoFocus={restoreFocusOnClose(moreActionsButtonRef)}
-          onTaskCloseAutoFocus={restoreFocusOnClose(newTaskActionButtonRef)}
+          onTaskCloseAutoFocus={restoreFocusOnClose(moreActionsButtonRef)}
           showTaskDialog={showTaskDialog}
           setShowTaskDialog={open=>{setShowTaskDialog(open);if(!open){setTaskDraft(EMPTY_CONTACT_TASK);setTaskProblem(null);setTaskSaveError(null);}}}
           taskForm={taskForm}

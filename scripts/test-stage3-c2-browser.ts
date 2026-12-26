@@ -153,7 +153,7 @@ try{
     receipts.push({role,control:"Contact Back/Forward; Work click preserves context/hash and pushes; exact legacy Inbox channels",outcome:"passed"});
     await browser.navigate("/dashboard/contacts");await browser.waitFor(/Add contact/);
     assert.equal(await browser.evaluate("location.pathname"),"/dashboard/contacts");await wait();
-    await browser.click('[data-testid="button-add-contact"]');await browser.waitFor(/Fields marked \* are required/);await wait();
+    await browser.click('[data-testid="button-add-contact"]');await browser.waitFor(/Enter a name, and a phone number or an email/);await wait();
     await waitForDom("!!document.querySelector('[data-testid=\"input-create-contact-first-name\"]')");
     const newContactFirst=`C2 header creation ${role} ${randomUUID()}`;
     await browser.set('[data-testid="input-create-contact-first-name"]',newContactFirst);
@@ -165,14 +165,14 @@ try{
       await waitForDom("!document.querySelector('[role=dialog]')");
     } finally { browser.acceptDialogs(false); }
     assert.equal((await h.pool.query("SELECT count(*)::int n FROM contacts WHERE first_name=$1",[newContactFirst])).rows[0].n,0);
-    await browser.click('[data-testid="button-add-contact"]');await browser.waitFor(/Fields marked \* are required/);await wait();
+    await browser.click('[data-testid="button-add-contact"]');await browser.waitFor(/Enter a name, and a phone number or an email/);await wait();
     await waitForDom("!!document.querySelector('[data-testid=\"input-create-contact-first-name\"]')");
     await browser.set('[data-testid="input-create-contact-first-name"]',newContactFirst);
     await browser.set('[data-testid="input-create-contact-last-name"]',"Synthetic");
     await browser.click('[role="dialog"] button[type="submit"]');await wait();await wait();
     assert.equal((await h.pool.query("SELECT count(*)::int n FROM contacts WHERE first_name=$1",[newContactFirst])).rows[0].n,0,
       "Retained required-field validation prevents creation");
-    assert.match(await browser.text(),/Enter email\./);
+    assert.match(await browser.text(),/Enter a phone number or an email\./);
     await browser.set('[data-testid="input-create-contact-email"]',`${h.prefix}header-${randomUUID()}@example.test`);
     await browser.set('[data-testid="input-create-contact-phone"]',`+1202555${String(Date.now()%10000).padStart(4,"0")}`);
     await browser.set('[data-testid="input-create-contact-company"]',"C2 synthetic header company");
@@ -217,9 +217,9 @@ try{
     assert.equal(browser.requests.filter(r=>r.method==="POST" && r.url.endsWith("/api/ai/chat")).length,0);
     receipts.push({role,control:"Authorized Chat search beyond first 500 + paused Enter/button zero dispatch",outcome:"passed",recordId:contactId});
     await browser.navigate(`/dashboard/call-outcome?contactId=${contactId}&dealId=${dealId}`);await wait();await wait();
-    await browser.click('[data-testid="select-outcome"]');
-    await wait();
-    await browser.click('[data-testid="select-outcome-connected---needs-proposal"]');
+    await browser.click('[data-testid="call-result-connected"]');
+    await browser.click('[data-testid="call-result-connected-needs-proposal"]');
+    await browser.click('[data-testid="call-more-details"] > summary');await wait();
     assert.equal(await browser.evaluate("document.querySelector('[data-testid=\"button-generate-followups\"]').disabled"),true);
     const logCount=(await h.pool.query("SELECT count(*)::int n FROM call_logs WHERE contact_id=$1",[contactId])).rows[0].n;
     const revisionBefore=(await h.pool.query("SELECT value FROM system_settings WHERE key='crm_fact_cache_revision'")).rows[0]?.value;
@@ -572,19 +572,21 @@ try{
     receipts.push({role,control:"Contact inline note actual UI save/reload",outcome:"passed",recordId:contactId});
     await browser.navigate(`/dashboard/contacts/${contactId}?area=sales-work&section=tasks`);await browser.waitFor(/C2 Person/);await wait();
     const recordTaskTitle=`C2 record task ${role} ${randomUUID()}`;
+    await browser.click('[data-testid="contact-more-actions"]');await wait();
     await browser.click('[data-testid="contact-secondary-new-task"]');await wait();
     await browser.set('[data-testid="input-task-title"]',recordTaskTitle);
     browser.acceptDialogs(true);
     try { await browser.click('[data-testid="button-cancel-task"]');await wait();await waitForDom(`!document.querySelector('[data-testid="input-task-title"]')`); } finally { browser.acceptDialogs(false); }
     assert.equal((await h.pool.query("SELECT count(*)::int n FROM tasks WHERE title=$1",[recordTaskTitle])).rows[0].n,0);
+    await browser.click('[data-testid="contact-more-actions"]');await wait();
     await browser.click('[data-testid="contact-secondary-new-task"]');await wait();
     await browser.set('[data-testid="input-task-title"]',recordTaskTitle);
     const recordLossBefore=h.responseLossCount();h.loseNextSuccessfulResponse("POST","/api/tasks","truncate");
     await browser.click('[data-testid="button-submit-task"]');
-    await waitForDom("!!document.querySelector('[data-testid=\"contact-task-save-error\"]')");
+    await waitForDom("!!document.querySelector('[data-testid=\"task-save-error\"]')");
     assert.equal(h.responseLossCount(),recordLossBefore+1,"Record create confirmation fault actually executed");
     assert.equal((await h.pool.query("SELECT count(*)::int n FROM tasks WHERE title=$1",[recordTaskTitle])).rows[0].n,1);
-    assert.ok(await browser.evaluate("!!document.querySelector('[data-testid=\"contact-task-save-error\"]')"));
+    assert.ok(await browser.evaluate("!!document.querySelector('[data-testid=\"task-save-error\"]')"));
     await browser.click('[data-testid="button-submit-task"]');await browser.waitFor(/Task created/);await wait();
     const recordTask=(await h.pool.query("SELECT * FROM tasks WHERE title=$1",[recordTaskTitle])).rows[0];
     assert.equal(recordTask.contact_id,contactId);
