@@ -1101,7 +1101,8 @@ export function MerchantApplicationsPanel({basePath="/dashboard/merchant-applica
   const statusFilter=statusState.value==="in_progress" ? "draft" : statusState.value;
   const [recordScope, setRecordScope] = useState<"production" | "all">("production");
   const setStatusFilter=(value:string)=>{if(applicationStatuses.includes(value as typeof statusFilter))statusState.setValue(value as typeof statusFilter);};
-  const [search, setSearch] = useState("");
+  // A link from Submissions names the business it wants (?find=).
+  const [search, setSearch] = useState(() => new URLSearchParams(window.location.search).get("find")?.slice(0, 200) ?? "");
   const [selectedApp, setSelectedApp] = useState<MerchantApplication | null>(null);
   const [listPage, setListPage] = useState(0);
   useEffect(() => { setListPage(0); }, [statusFilter, search, recordScope]);
