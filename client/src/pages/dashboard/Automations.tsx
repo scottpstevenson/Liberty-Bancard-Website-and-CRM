@@ -122,7 +122,7 @@ export default function Automations() {
       </DropdownMenu>} />
 
     <div className="flex flex-wrap items-center gap-2" role="search" aria-label="Filter automations">
-      <div className="relative min-w-0 flex-1 basis-56 sm:max-w-xs"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+      <div className="relative min-w-0 flex-1 basis-full sm:basis-56 sm:max-w-xs"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
         <Input type="search" className="min-h-11 pl-9 text-base sm:text-sm" aria-label="Find an automation" placeholder="Find an automation" maxLength={120} value={search} onChange={(e) => setSearch(e.target.value)} data-testid="input-automation-search" /></div>
       <select aria-label="Type" className={`${directorySelectClass} min-w-0 max-sm:flex-1`} value={kind} onChange={(e) => setKind(e.target.value)} data-testid="select-automation-type">
         <option value="all">All types</option>{sources.map((source) => <option key={source.kind} value={source.kind}>{KIND_FILTERS[source.kind]}</option>)}

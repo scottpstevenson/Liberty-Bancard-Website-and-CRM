@@ -62,7 +62,7 @@ function EarningsList({ onRefer }: { onRefer: () => void }) {
   const query = useQuery<Earnings>({ queryKey: ["/api/partner/earnings"], queryFn: ({ signal }) => read<Earnings>("/api/partner/earnings", signal), retry: false });
   const data = query.data;
   const refer = <Button className="min-h-11" onClick={onRefer} data-testid="button-earnings-refer">Refer a business</Button>;
-  if (query.isError && query.error.message === "403") return <div className={`${card} space-y-3 text-sm`}><p>{FIRST_PAYMENT} Monthly amounts are not listed here. Ask your Liberty Bancard representative for a statement.</p>{refer}</div>;
+  if (query.isError && ["401", "403"].includes(query.error.message)) return <div className={`${card} space-y-3 text-sm`}><p>{FIRST_PAYMENT} Monthly amounts are not listed here. Ask your Liberty Bancard representative for a statement.</p>{refer}</div>;
   if (query.isError) return <div role="alert" className={`${card} text-sm`}>Your earnings could not be loaded. <Button variant="outline" className="ml-2 min-h-11" onClick={() => void query.refetch()}>Try again</Button></div>;
   if (!data) return <p role="status" className={`${card} text-sm`}>Loading your earnings…</p>;
   if (!data.months?.length) return <div className={`${card} space-y-3 text-sm`} data-testid="partner-earnings-empty"><p className="font-medium">No earnings yet</p><p>{FIRST_PAYMENT}</p>{refer}</div>;
