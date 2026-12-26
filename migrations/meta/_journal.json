@@ -3306,17 +3306,17 @@
       "breakpoints": true
     },
     {
-      "idx": 471,
-      "version": "7",
-      "when": 1800400330086,
-      "tag": "0476_statement_currency",
-      "breakpoints": true
-    },
-    {
       "idx": 472,
       "version": "7",
       "when": 1800400330087,
-      "tag": "0477_growth_playbook_entries",
+      "tag": "0477_statement_currency",
+      "breakpoints": true
+    },
+    {
+      "idx": 473,
+      "version": "7",
+      "when": 1800400330088,
+      "tag": "0478_growth_playbook_entries",
       "breakpoints": true
     }
   ]
