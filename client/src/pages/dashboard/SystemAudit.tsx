@@ -95,7 +95,7 @@ export default function SystemAuditPage() {
   const [latest, ...earlier] = runs.data ?? [];
   return (
     <CrmPage className="space-y-6">
-      <CrmPageHeader title="Weekly system check" description="Every Monday morning the CRM checks its own parts and lists anything that needs you."
+      <CrmPageHeader title="Weekly check" description="Every Monday morning the CRM checks its own parts and lists anything that needs you."
         secondaryActions={canRun && <Button variant="outline" data-testid="button-run-audit-now" onClick={() => { setProblem(""); setAsking(true); }}>Check now</Button>} />
 
       {runs.isLoading ? <CrmDataState state="loading" message="Loading the last check…" />

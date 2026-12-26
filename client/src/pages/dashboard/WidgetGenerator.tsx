@@ -58,7 +58,7 @@ export default function WidgetGenerator() {
   return (
     <div className="space-y-4">
       <div>
-        <PageTitle className="text-2xl font-bold text-foreground">Widget generator</PageTitle>
+        <PageTitle className="text-2xl font-bold text-foreground">Widgets</PageTitle>
         <p className="mt-1 text-sm text-muted-foreground">
           Make a small savings box for a partner's website. Visitors who use it are sent to Liberty to upload a statement, and the partner gets the credit.
         </p>

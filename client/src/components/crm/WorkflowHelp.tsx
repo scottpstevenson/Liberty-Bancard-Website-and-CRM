@@ -14,13 +14,13 @@ export const workflowGuides = [
     ["Contacts","Check which companies the contact is linked to. If two businesses share an email, ask a manager before you link them."],
     ["Pipeline","Open the deal that is already there and check who owns it before you change it."]]},
   {owner:"Matt",area:"Inbox",title:"Send or log a reply",steps:[
-    ["Conversations","Read the last message, and check that you may contact this person."],
+    ["Inbox","Read the last message, and check that you may contact this person."],
     ["Email","Read the whole thread before you reply. If you are not sure an email went out, ask for help. Do not send it again."],
     ["Log a call","Record how the call went on the right contact. Logging a call sends nothing."],
     ["Tasks","Set the next step. Leave the task open if you are not sure the message arrived."]]},
   {owner:"Matt",area:"Sales",title:"Move an opportunity",steps:[
     ["Pipeline","Find the deal by business or owner, open it and check its stage."],
-    ["Statements","If the deal needs a statement, check that the file opens and its review is finished."],
+    ["Statement Analysis","If the deal needs a statement, check that the file opens and its review is finished."],
     ["Pipeline","Move the deal to its new stage and set the next step."]]},
   {owner:"Matt",area:"Merchants",title:"Onboard a merchant",steps:[
     ["Applications","Match the application to the won deal. Check the owner, legal name and missing documents."],

@@ -238,7 +238,7 @@ const resourcesItems: MenuItem[] = [
 // ─── DEV MODE: ADVANCED TOOLS ──────────────────────────────────────────────────
 // Shown only when admin dev-mode toggle is on. All routes still work when navigated directly.
 const devModeLeadEngineItems: MenuItem[] = [
-  { icon: Bot,        label: "SDR Hub",             href: "/dashboard/sdr-hub",             roles: ["admin", "manager"] },
+  { icon: Bot,        label: "Sales assistant",             href: "/dashboard/sdr-hub",             roles: ["admin", "manager"] },
   { icon: Brain,      label: "Lead command center", href: "/dashboard/lead-command-center", roles: ["admin", "manager"] },
   { icon: Sparkles,   label: "Lead intelligence",   href: "/dashboard/lead-intelligence",   roles: ["admin", "manager"] },
   { icon: CreditCard, label: "Card BIN Lookup",     href: "/dashboard/bin-lookup",          roles: ["admin", "manager", "agent"] },
@@ -248,19 +248,19 @@ const devModeLeadEngineItems: MenuItem[] = [
 ];
 
 const devModeAutomationItems: MenuItem[] = [
-  { icon: BarChart3,      label: "Automation Overview", href: "/dashboard/automation",         roles: ["admin", "manager"] },
-  { icon: Zap,            label: "Workflow automation", href: "/dashboard/workflows",          roles: ["admin", "manager"] },
+  { icon: BarChart3,      label: "AI and chat bot", href: "/dashboard/automation",         roles: ["admin", "manager"] },
+  { icon: Zap,            label: "Workflows", href: "/dashboard/workflows",          roles: ["admin", "manager"] },
   { icon: ListOrdered,    label: "Sequences",           href: "/dashboard/sequences",          roles: ["admin", "manager"] },
   { icon: Megaphone,      label: "Campaigns",           href: "/dashboard/campaigns",          roles: ["admin", "manager"] },
   { icon: FileBarChart,   label: "Sequence report",     href: "/dashboard/sequence-report",    roles: ["admin", "manager"] },
   { icon: GitBranch,      label: "Stage rules",         href: "/dashboard/stage-rules",        roles: ["admin", "manager"] },
-  { icon: Mail,           label: "Outbound Health",     href: "/dashboard/deliverability-hub", roles: ["admin", "manager"] },
+  { icon: Mail,           label: "Sending",     href: "/dashboard/deliverability-hub", roles: ["admin", "manager"] },
   { icon: RocketIcon,     label: "Go-live controls",    href: "/dashboard/activation",         roles: ["admin", "manager"] },
   { icon: FlaskConical,   label: "Setup and tests",        href: "/dashboard/setup-wizard",       roles: ["admin", "manager"] },
-  { icon: ArrowRightLeft, label: "Round robin",         href: "/dashboard/round-robin",        roles: ["admin", "manager"] },
+  { icon: ArrowRightLeft, label: "Lead assignment",         href: "/dashboard/round-robin",        roles: ["admin", "manager"] },
   { icon: Database,       label: "Privacy requests",       href: "/dashboard/data-requests",      roles: ["admin", "manager"] },
   { icon: Activity,       label: "Weekly check",        href: "/dashboard/system-audit",       roles: ["admin", "manager"] },
-  { icon: Monitor,        label: "System Operations",   href: "/dashboard/system-health",      roles: ["admin", "manager"] },
+  { icon: Monitor,        label: "System status",   href: "/dashboard/system-health",      roles: ["admin", "manager"] },
 ];
 
 const devModeGrowthItems: MenuItem[] = [
@@ -275,7 +275,7 @@ const devModeGrowthItems: MenuItem[] = [
 ];
 
 const devModeSystemItems: MenuItem[] = [
-  { icon: Workflow,   label: "GHL integration",  href: "/dashboard/ghl-integration",      roles: ["admin", "manager"] },
+  { icon: Workflow,   label: "GoHighLevel",  href: "/dashboard/ghl-integration",      roles: ["admin", "manager"] },
   { icon: FileText,   label: "Content Hub",      href: "/dashboard/content-hub",          roles: ["admin", "manager"] },
   { icon: UserCog,    label: "Admin Hub",        href: "/dashboard/admin-hub",            roles: ["admin", "manager"] },
   { icon: Database,   label: "Privacy requests",    href: "/dashboard/data-requests",        roles: ["admin", "manager"] },

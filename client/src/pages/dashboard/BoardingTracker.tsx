@@ -133,8 +133,8 @@ export default function BoardingTracker() {
   if (viewState.value === "mid-registry") {
     return (
       <CrmPage className="space-y-4" data-testid="page-mid-registry">
-        <Helmet><title>Merchant IDs | Liberty Bancard</title></Helmet>
-        <PageHeader title="Merchant IDs" />
+        <Helmet><title>Boarding & Activation | Liberty Bancard</title></Helmet>
+        <PageHeader title="Boarding & Activation" />
         {switcher}
         {viewState.issues.map((issue) => <p key={issue.key} role="status" className="text-sm text-destructive">{issue.reason}</p>)}
         <SearchRecordSelection type="mid"/>

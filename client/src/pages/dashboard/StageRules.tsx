@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
+import { useSearch } from "wouter";
 import { Plus, Trash2 } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { plainLabel } from "@/lib/plain-label";
@@ -208,6 +209,17 @@ export default function StageRules() {
     setActions(rule.actions || []);
     setCreateOpen(true);
   }
+
+  // The Automations list opens one rule, or a new one, with ?rule=. It opens once; closing it does not reopen it.
+  const wanted = new URLSearchParams(useSearch()).get("rule"), opened = useRef<string | null>(null);
+  useEffect(() => {
+    if (!wanted || opened.current === wanted) return;
+    const rule = rules?.find((row) => String(row.id) === wanted);
+    if (wanted !== "new" && !rule) return;
+    opened.current = wanted;
+    if (rule) openEdit(rule); else { resetForm(); setCreateOpen(true); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wanted, rules]);
 
   function addAction() {
     setDirty(true);

@@ -31,7 +31,7 @@ export default function LocalArchive(){
   const available=sections.filter(([key])=>staff||key==="work");
   const current=available.find(([key])=>key===(search.get("section")??(search.get("state")==="archive"?"records":"all")))??available[0];
   return <section className="mx-auto max-w-6xl space-y-4 min-w-0">
-    <header className="space-y-2"><PageTitle className="text-2xl font-semibold">Archive and Trash</PageTitle>
+    <header className="space-y-2"><PageTitle className="text-2xl font-semibold">Trash</PageTitle>
       <p className="max-w-3xl text-sm text-muted-foreground">Restoring puts a record back where it was. Emails, texts and reminders that were stopped do not start again.</p>
     </header>
     {staff&&<nav aria-label="Recovery by record type" className="flex flex-wrap gap-2">

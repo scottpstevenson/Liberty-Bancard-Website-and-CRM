@@ -19,10 +19,10 @@ import { WorkspaceTabs } from "./LibertyNavigation";
 
 const journeys:Record<string,string[]> = {
   Sales:["Pipeline"],
-  Marketing:["Campaigns","Sequences","Deliverability","Sequence report"],
+  Marketing:["Campaigns","Sequences","Sending"],
   Operations:["Submissions","Applications","Onboarding","Support Hub"],
-  Finance:["Revenue","Forecast","Terminal ROI","Accounts"],
-  Executive:["Executive","Reporting","Revenue","Pipeline"],
+  Finance:["Revenue","Forecast","Terminal payback","Accounts"],
+  Executive:["This week","Sales","Revenue","Pipeline"],
 };
 function department(q:string){
   const key=new URLSearchParams(q).get("department")||"Sales";

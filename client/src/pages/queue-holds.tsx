@@ -620,7 +620,7 @@ export default function QueueHoldsPage() {
   const queryClient = useQueryClient();
   return (
     <CrmPage className="space-y-4">
-      <CrmPageHeader title="Queue holds" description="Work the CRM is holding back, and what is waiting. This page only shows information: nothing here sends or releases anything."
+      <CrmPageHeader title="Work on hold" description="Work the CRM is holding back, and what is waiting. This page only shows information: nothing here sends or releases anything."
         secondaryActions={<Button variant="outline" onClick={() => void queryClient.invalidateQueries({ queryKey: ["/api/admin/queue-holds"], exact: false })} data-testid="button-refresh-holds"><RefreshCw className="h-4 w-4" aria-hidden="true" />Refresh</Button>} />
       <HeldWorkSummary />
       <TechnicalSection keepMounted testId="technical-queue-holds">

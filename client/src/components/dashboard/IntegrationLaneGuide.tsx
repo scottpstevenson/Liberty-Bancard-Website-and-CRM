@@ -13,7 +13,7 @@ export const INTEGRATION_LANES: ReadonlyArray<{
 }> = [
   { key: "receipt", lane: "Request receipt",
     effect: "A transactional email the CRM sends once per request, using the reviewed wording. It is the only confirmation of a submitted request.",
-    control: "GHL integration → Settings → Request receipts", href: "/dashboard/ghl-integration?tab=settings" },
+    control: "GoHighLevel → Settings → Request receipts", href: "/dashboard/ghl-integration?tab=settings" },
   { key: "internal", lane: "Internal task and notification",
     effect: "Creates the follow-up task and tells the team a request arrived. It sends nothing to the person who asked.",
     control: "Owned by the request intake service; no setting here", href: null },
@@ -25,13 +25,13 @@ export const INTEGRATION_LANES: ReadonlyArray<{
     control: "Sequences and Outreach readiness", href: "/dashboard/outbound-readiness" },
   { key: "export", lane: "GHL contact sync and export",
     effect: "Moves contact records between the CRM and GHL under its own switches. Syncing a contact does not message anyone.",
-    control: "GHL integration → Settings → Sync", href: "/dashboard/ghl-integration?tab=settings" },
+    control: "GoHighLevel → Settings → Sync", href: "/dashboard/ghl-integration?tab=settings" },
   { key: "booking", lane: "Booking",
     effect: "Appointments are scheduled and cancelled locally. A booking handoff workflow, if used, only mirrors an appointment that already exists.",
-    control: "GHL integration → Workflow IDs", href: "/dashboard/ghl-integration?tab=workflow-ids" },
+    control: "GoHighLevel → Workflow IDs", href: "/dashboard/ghl-integration?tab=workflow-ids" },
   { key: "native", lane: "Native GHL workflow installation",
     effect: "Building or publishing a workflow in GHL is a separate, reviewed step. A saved workflow ID alone never starts a message or an enrollment.",
-    control: "GHL integration → Workflow IDs (reference and handoff slots)", href: "/dashboard/ghl-integration?tab=workflow-ids" },
+    control: "GoHighLevel → Workflow IDs (reference and handoff slots)", href: "/dashboard/ghl-integration?tab=workflow-ids" },
 ];
 
 export function IntegrationLaneGuide() {

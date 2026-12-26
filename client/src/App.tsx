@@ -147,6 +147,7 @@ const ReviewComplete = lazy(() => import("@/pages/dashboard/ReviewComplete"));
 const OnboardingKickoff = lazy(() => import("@/pages/dashboard/OnboardingKickoff"));
 const Workflows = lazy(() => import("@/pages/dashboard/Workflows"));
 const CaseStudyIntake = lazy(() => import("@/pages/dashboard/CaseStudyIntake"));
+const Automations = lazy(() => import("@/pages/dashboard/Automations"));
 const Automation = lazy(() => import("@/pages/dashboard/Automation"));
 const ProspectImport = lazy(() => import("@/pages/dashboard/ProspectImport"));
 const ContactDetail = lazy(() => import("@/pages/dashboard/ContactDetail"));
@@ -654,6 +655,9 @@ function Router() {
         </Route>
         <Route path="/dashboard/ghl-workflows">
           <LegacyAlias from="/dashboard/ghl-workflows" />
+        </Route>
+        <Route path="/dashboard/automations">
+          <ProtectedRoute component={Automations} allowedRoles={["admin", "manager"]} />
         </Route>
         <Route path="/dashboard/automation">
           <ProtectedRoute component={Automation} />

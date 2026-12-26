@@ -6,6 +6,7 @@ import { CrmAreaNav, CrmDataState, CrmPage } from "@/components/crm/CrmPresentat
 import { campaignAreas, campaignAreaForTab, campaignAreaTabs, outboundSelectorState, typedTabUrl } from "@/lib/crm-destination-state";
 import { Zap, Megaphone, ListOrdered, LineChart, Users, ShieldCheck, Send } from "lucide-react";
 import { lazy, Suspense } from "react";
+import { resolveWorkspaceIdentity } from "@/lib/workspace-identity";
 import { useAuth } from "@/hooks/use-auth";
 import OutreachCommandPage from "./OutreachCommand";
 import CampaignsPage from "./Campaigns";
@@ -61,7 +62,7 @@ export default function OutboundCenter() {
   return (
     <CrmPage className="space-y-4" data-testid="page-campaigns">
       <div className="flex justify-between flex-wrap items-center gap-2">
-        <PageTitle className="text-2xl font-semibold" data-testid="text-page-title">Campaigns</PageTitle>
+        <PageTitle className="text-2xl font-semibold" data-testid="text-page-title">{resolveWorkspaceIdentity(user?.role ?? "", `/dashboard/outbound-center?tab=${tab}`)?.pageTitle ?? "Campaigns"}</PageTitle>
         <CrmAreaNav label="Marketing area" onSelectArea={href => navigate(href)}
           current={AREA_HREF[area]}
           entries={campaignAreas.map(a => ({ label: AREA_LABEL[a], href: AREA_HREF[a], allowed: true }))}

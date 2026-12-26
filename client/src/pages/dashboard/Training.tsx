@@ -2110,7 +2110,7 @@ export default function Training() {
     <div className="sm:p-6 max-w-7xl mx-auto space-y-4">
       <ResourcesNav current="/dashboard/training" />
       <div>
-        <PageTitle className="text-2xl font-bold" data-testid="text-training-title">Sales training</PageTitle>
+        <PageTitle className="text-2xl font-bold" data-testid="text-training-title">Training</PageTitle>
         <p className="mt-1 text-sm text-muted-foreground">Guides, scripts and practice calls with an AI merchant.</p>
       </div>
 
