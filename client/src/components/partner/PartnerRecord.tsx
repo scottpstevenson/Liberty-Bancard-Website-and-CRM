@@ -14,6 +14,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useCrmQuery } from "@/hooks/use-crm-query";
 import { useToast } from "@/hooks/use-toast";
+import { errorStatus } from "@/lib/api-error";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { plainError } from "@/lib/report-error";
 import { PartnerTermsDialog, type PartnerTerms } from "./PartnerTermsDialog";
@@ -88,7 +89,7 @@ function Referrals({ partnerId }: { partnerId: number }) {
   const amount = (r: PartnerReferral) => Number(r.commissionAmount || r.incentiveAmount || 0);
   return <section className="space-y-1 text-sm">
     <h3 className="font-semibold">Referrals{read.data?.length ? ` (${read.data.length})` : ""}</h3>
-    {read.isError && !read.data ? <p role="alert">Referrals could not be loaded. <button type="button" className="min-h-11 underline" onClick={() => void read.refetch()}>Try again</button></p>
+    {read.isError && !read.data ? errorStatus(read.error) === 403 ? <p role="status">You do not have access to these referrals.</p> : <p role="alert">Referrals could not be loaded. <button type="button" className="min-h-11 underline" onClick={() => void read.refetch()}>Try again</button></p>
       : !read.data ? <p role="status" className="text-muted-foreground">Loading…</p>
       : !read.data.length ? <p className="text-muted-foreground" data-testid="partner-referrals-empty">No referrals yet.</p>
       : <ul className="divide-y">{read.data.map(r => <li key={r.id} className="flex items-start justify-between gap-3 py-2">

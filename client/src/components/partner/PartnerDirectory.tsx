@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { errorStatus } from "@/lib/api-error";
 import { useCrmQuery } from "@/hooks/use-crm-query";
 import { useUrlParam } from "@/hooks/use-url-param";
 import { PartnerRecord, partnerCommission, partnerName, usePartnerOwners, type PartnerRow } from "./PartnerRecord";
@@ -21,7 +22,8 @@ export function PartnerDirectory({ role }: { role?: string }) {
   const { ownerName } = usePartnerOwners();
   const [search, setSearch] = useState(""), [status, setStatus] = useState("all"), [type, setType] = useState("all");
   const [openId, setOpenId] = useUrlParam<number>("partner", 0, raw => /^\d{1,9}$/.test(raw) ? Number(raw) : undefined, { history: "push" });
-  if (query.isError && !query.data) return <CrmDataState state="unavailable" message="Partners could not be loaded." onRetry={() => void query.refetch()} />;
+  if (query.isError && !query.data) return errorStatus(query.error) === 403 ? <CrmDataState state="denied" message="You do not have access to partners. Ask an administrator." />
+    : <CrmDataState state="unavailable" message="Partners could not be loaded." onRetry={() => void query.refetch()} />;
   if (!query.data) return <CrmDataState state="loading" message="Loading partners…" />;
 
   const partners = query.data, term = search.trim().toLowerCase();
