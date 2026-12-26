@@ -273,12 +273,17 @@ try {
     assert.equal(await b.evaluate(visibleRecord),true,"actually visible hydrated business, not shell/offscreen text");
     const hydratedMs=performance.now()-started;
     await b.evaluate(`document.documentElement.classList.toggle("dark",${theme==="dark"})`);
-    // Merchant tools share the Liberty workspace strip at all widths. Check the live navigation,
-    // including its current destination, usable touch targets and contained scrolling.
+    // Merchant tools share the Liberty workspace strip; on phones it is one full-width page picker instead.
+    // Check whichever is shown, including its current destination, usable touch targets and contained scrolling.
     const geometry=await b.evaluate(`(()=>{
       const panel=document.querySelector("main .crm-account-workspace");
       const strip=document.querySelector('nav[aria-label="Merchants views"]');
       const active=strip.querySelector('a[aria-current="page"]');
+      const picker=document.querySelector('[data-testid="area-picker"] select'),p=picker?.getBoundingClientRect();
+      if(p?.width>0)return {allocatedWidth:panel.getBoundingClientRect().width,h1:document.querySelectorAll("main h1").length,
+        overflow:document.documentElement.scrollWidth>innerWidth+1,picker:true,
+        destinations:Array.from(picker.options).map(option=>option.value.split("?")[0]),current:picker.value.split("?")[0],
+        stripVisible:p.height>0&&p.left>=0&&p.right<=innerWidth+1,minimumHeight:p.height,usefulRows:1};
       const links=Array.from(strip.querySelectorAll('a'));
       const r=panel.getBoundingClientRect(),bar=strip.getBoundingClientRect(),a=active.getBoundingClientRect();
       return {allocatedWidth:r.width,h1:document.querySelectorAll("main h1").length,
@@ -294,7 +299,9 @@ try {
     assert.ok(geometry.allocatedWidth>0&&geometry.stripVisible,JSON.stringify(geometry));
     assert.equal(geometry.current,"/dashboard/portfolio");
     for(const path of ["/dashboard/merchant-applications","/dashboard/underwriting","/dashboard/boarding"])assert.ok(geometry.destinations.includes(path),path);
-    if(theme==="light"&&(width===320||width===1280)){
+    assert.equal(!!geometry.picker,width<768,"the page picker replaces the row on phones only");
+    if(geometry.picker)assert.ok(geometry.destinations.includes("/dashboard/document-vault"),"the picker lists the less used pages too");
+    else if(theme==="light"&&width===1280){
       // Less used pages sit in one named menu so the row always fits. Open it and check the vault is there.
       const trigger=`Array.from(document.querySelectorAll('nav[aria-label="Merchants views"] button')).find(e=>e.innerText.trim()==="More merchant tools")`;
       assert.equal(await b.evaluate(`!!${trigger}`),true,"Merchants row offers its named menu");
@@ -341,7 +348,6 @@ try {
   assert.equal(await b.evaluate('document.querySelector(\'[data-testid="text-total-revenue"]\')?.textContent'),"10.10");
   assert.equal(await b.evaluate('!!document.querySelector(\'[data-testid="card-revenue-chart"]\')'),false,"One recorded month is a figure, not a one-bar chart");
   await b.screenshot("financial-observed-scope");
-  await b.click('[data-testid="tab-by-partner"]');
   await b.waitFor(/C4 captured partner organization/);
   const partnerSelector=`[data-testid="row-partner-${capturedPartner.id}"]`;
   assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(partnerSelector)}).textContent.includes("10.10")`),true);

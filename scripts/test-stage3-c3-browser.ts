@@ -178,23 +178,23 @@ try{
   check(await b.evaluate("document.activeElement&&document.activeElement!==document.body&&document.activeElement.matches('a,button,input,select,[tabindex],[role=button],[role=combobox]')"),"Tab moves focus to an interactive control");
   check(b.exceptions.length===0,"no uncaught browser exceptions");
   check(h.externalCalls()===0,"no external provider egress");
-  // ── 7b. Businesses: inventory is rendered first; privileged matching is collapsed and mounts only on open ──
+  // ── 7b. Businesses: only the inventory; privileged matching sits collapsed on Data health and mounts only on open ──
+  const matching='[data-testid="business-admin-context"]';
   for(const [width,height] of [[1280,900],[768,1024],[390,844]] as const) {
     await b.call("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:width<768});
     await b.navigate("/dashboard/lead-ops?tab=businesses");
     await until(async()=>await count('input[placeholder^="Search company"]')>0,`inventory search at ${width}px`);
-    await until(async()=>await count('[data-testid="business-admin-context"]')>0,`admin context at ${width}px`);
-    const geometry=await b.evaluate(`(()=>{const s=document.querySelector('input[placeholder^="Search company"]').getBoundingClientRect();
-      const d=document.querySelector('[data-testid="business-admin-context"]');return {searchTop:s.top+scrollY,contextTop:d.getBoundingClientRect().top+scrollY,
-      open:d.open,mounted:d.querySelectorAll(':scope > div').length};})()`) as any;
-    check(geometry.searchTop<geometry.contextTop,`inventory search renders above privileged matching at ${width}px`);
-    check(geometry.open===false&&geometry.mounted===0,`privileged matching is collapsed and unmounted at ${width}px`);
+    check(await count(matching)===0,`the Businesses list carries no privileged matching at ${width}px`);
+    await b.navigate("/dashboard/data-health");
+    await until(async()=>await count(matching)>0,`matching tool on Data health at ${width}px`);
+    const closed=await b.evaluate(`(()=>{const d=document.querySelector('${matching}');return {open:d.open,mounted:d.querySelectorAll(':scope > div').length};})()`) as any;
+    check(closed.open===false&&closed.mounted===0,`privileged matching is collapsed and unmounted at ${width}px`);
   }
   await b.call("Emulation.setDeviceMetricsOverride",{width:1280,height:900,deviceScaleFactor:1,mobile:false});
-  await b.navigate("/dashboard/lead-ops?tab=businesses");
-  await until(async()=>await count('[data-testid="business-admin-context-summary"]')>0,"disclosure summary");
-  await b.click('[data-testid="business-admin-context-summary"]');
-  await until(async()=>await b!.evaluate(`document.querySelector('[data-testid="business-admin-context"]').querySelectorAll(':scope > div').length`) as number>0,"privileged readers mount after the first open");
+  await b.navigate("/dashboard/data-health");
+  await until(async()=>await count(`${matching} > summary`)>0,"disclosure summary");
+  await b.click(`${matching} > summary`);
+  await until(async()=>await b!.evaluate(`document.querySelector('${matching}').querySelectorAll(':scope > div').length`) as number>0,"privileged readers mount after the first open");
   check(true,"opening the disclosure mounts the privileged readers");
 
   // ── 7c. Typed tab changes: context survives, stale state does not, history is pushed, Back/Forward restore ──
