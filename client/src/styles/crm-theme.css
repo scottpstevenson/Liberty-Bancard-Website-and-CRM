@@ -257,9 +257,6 @@
   background: hsl(var(--muted));
   box-shadow: inset 0 -2px hsl(var(--brand-red));
 }
-.crm-contact-section-nav { overflow-x: auto; padding: 8px 0 12px; }
-.crm-contact-section-nav [role="tablist"] { display: flex; width: max-content; min-width: 100%; flex-wrap: wrap; gap: 4px; }
-.crm-contact-drawer-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 .crm-data-table tbody tr:hover { background: hsl(var(--muted) / .58); }
 .crm-data-table tbody tr:focus-within { background: hsl(var(--accent) / .1); }
 .crm-page [data-testid="comms-hub"] { min-height: min(680px, calc(100dvh - 190px)); height: min(760px, calc(100dvh - 190px)); }
@@ -295,6 +292,8 @@
 .crm-theme [role="checkbox"] { min-width: 44px; min-height: 44px; }
 .crm-theme .text-destructive { color: hsl(var(--crm-danger-text)); }
 .crm-theme .bg-destructive { background-color: hsl(var(--crm-danger-surface)); color: hsl(var(--crm-danger-foreground)); }
+/* A message must not cover the Save button of an open side form. */
+@media (min-width: 640px) { body:has([data-record-drawer]) [data-toasts] { right: auto; left: 0; } }
 .crm-theme [toast-close] { display: grid; min-width: 44px; height: 44px; place-items: center; }
 .crm-theme.crm-portal {
   background-color: hsl(var(--popover));

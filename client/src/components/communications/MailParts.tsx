@@ -14,6 +14,8 @@ export interface MailRow extends MailRowData {
  /** The sender's company, beside the name. */
  org?:string|null;
  href?:string;testId?:string;blocked?:string;
+ /** The same person's other messages, when this line stands for all of them. */
+ earlier?:MailRow[];
 }
 const Dot=({unread}:{unread:boolean})=>unread?<span className="absolute left-1.5 top-[1.15rem] size-2 rounded-full bg-primary" aria-hidden="true"/>:null;
 const Time=({at,unread,className}:{at:string|null;unread:boolean;className?:string})=><time className={cn('shrink-0 text-xs tabular-nums text-muted-foreground',unread&&'font-semibold text-foreground',className)} dateTime={at??undefined} title={mailTimeFull(at)}>{mailTime(at)||'No time'}</time>;
@@ -23,6 +25,7 @@ function Lines({row,wide}:{row:MailRow;wide:boolean}){
  return <span className={cn('block min-w-0',wide&&'md:grid md:grid-cols-[13rem_minmax(0,1fr)_auto] md:items-baseline md:gap-4')}>
   <span className="flex min-w-0 items-baseline gap-2">
    <span className={cn('min-w-0 flex-1 truncate text-[15px] leading-5 md:text-sm',row.unread?'font-semibold':'font-medium')}>{row.unread&&<span className="sr-only">Unread, </span>}{row.sender}{row.org&&row.org!==row.sender&&<span className="font-normal text-muted-foreground"> {row.org}</span>}</span>
+   {(row.ids?.length??0)>1&&<span className="shrink-0 rounded-full bg-muted px-1.5 text-xs leading-5 tabular-nums text-muted-foreground" data-testid="mail-conversation-count">{row.ids!.length}<span className="sr-only"> messages</span></span>}
    <Time at={row.at} unread={row.unread} className={wide?'md:hidden':undefined}/>
   </span>
   <span className={cn('mt-0.5 block min-w-0',wide&&'md:mt-0 md:flex md:items-baseline md:gap-2')}>
@@ -38,11 +41,22 @@ function Row({row,selected,onOpen,wide}:{row:MailRow;selected:boolean;onOpen?:(i
  return <button type="button" className={cn(rowClass(selected),row.blocked&&'cursor-not-allowed hover:bg-transparent')} aria-current={selected?'true':undefined} aria-disabled={row.blocked?true:undefined}
   data-open-state={row.blocked?'unmapped':'openable'} data-testid={row.testId} onClick={row.blocked?undefined:()=>onOpen?.(row.id)}>{body}</button>;
 }
+/** One person's line, and under it a button that lists their other messages so each one can be opened. */
+function PersonLine({row,selected,onOpen,wide}:{row:MailRow;selected:string;onOpen?:(id:string)=>void;wide:boolean}){
+ const earlier=row.earlier??[],[shown,setShown]=useState<boolean|null>(null),open=shown??earlier.some(item=>item.id===selected);
+ const unread=earlier.filter(item=>item.unread).length;
+ return <>
+  <Row row={row} selected={(row.ids??[row.id]).includes(selected)} onOpen={onOpen} wide={wide}/>
+  {earlier.length>0&&<button type="button" aria-expanded={open} className="flex min-h-11 w-full items-center gap-1 px-4 pl-7 text-left text-sm font-medium text-primary hover:bg-muted/50 md:min-h-9" onClick={()=>setShown(!open)} data-testid={`mail-earlier-${row.id}`}>
+   <span>{open?'Hide':'Show'} {plural(earlier.length,'earlier message')}<span className="sr-only"> from {row.sender}</span>{unread>0&&`, ${unread} unread`}</span><ChevronDown className={cn('size-3.5 transition-transform motion-reduce:transition-none',open&&'rotate-180')} aria-hidden="true"/></button>}
+  {open&&earlier.length>0&&<ul className="divide-y border-t bg-muted/30 pl-4" aria-label={`Earlier messages from ${row.sender}`}>{earlier.map(item=><li key={item.id} className="relative"><Row row={item} selected={item.id===selected} onOpen={onOpen} wide={wide}/></li>)}</ul>}
+ </>;
+}
 /** The message list. The same automated alert, repeated on one day, folds into one row that opens to show every message. */
 export function MailList({rows,selected='',onOpen,label,wide=false}:{rows:MailRow[];selected?:string;onOpen?:(id:string)=>void;label:string;wide?:boolean}){
  const [opened,setOpened]=useState<Record<string,boolean>>({});
  return <ul className="divide-y" aria-label={label}>{groupMail(rows).map(entry=>{
-  if(entry.kind==='one')return <li key={entry.row.id} className="relative"><Row row={entry.row} selected={entry.row.id===selected} onOpen={onOpen} wide={wide}/></li>;
+  if(entry.kind==='one')return <li key={entry.row.id} className="relative"><PersonLine row={entry.row} selected={selected} onOpen={onOpen} wide={wide}/></li>;
   const first=entry.rows[0],holds=entry.rows.some(row=>row.id===selected),open=opened[entry.id]??holds;
   return <li key={entry.id} className="relative" data-testid="mail-group">
    <button type="button" aria-expanded={open} className={rowClass(false)} onClick={()=>setOpened(now=>({...now,[entry.id]:!open}))}>

@@ -162,6 +162,8 @@ export function registerCrmOperationsRoutes(app: Express, deps: { nativeTaskDele
       const businessRelationship=await readHeaderBusinessRelationship(contactId);
       // Header next task: read on every projection (not only Overview/Tasks) so the header agrees across sections.
       const headerTaskFacts=await readContactNextTask({actor:req.user as any,asOf,timezone:"UTC"},contactId);
+      const [{open:headerTicketCount}]=await db.select({open:sql<number>`count(*)::int`}).from(tickets)
+        .where(and(eq(tickets.contactId,contactId),sql`crm_work_is_active('ticket',${tickets.id})`,sql`coalesce(${tickets.status},'') NOT IN ('Resolved','Closed')`));
       res.json({ contact, deals: contactDeals, tickets: contactTickets, tasks: contactTasks, notes: contactNotes,
         relationshipFacts:{business:businessRelationship},
         capabilities:{hasOnboarding:rawDeals.some(deal=>deal.pipeline==="onboarding" && !deal.archivedAt),
@@ -169,8 +171,11 @@ export function registerCrmOperationsRoutes(app: Express, deps: { nativeTaskDele
         loaded:{deals:loadDeals,tickets:loadTickets,tasks:loadTasks,notes:loadNotes},
         headerDealFacts:{activeDeal:activeDeal?{id:activeDeal.id,stage:activeDeal.stage,pipeline:activeDeal.pipeline,
           nextFollowUp:activeDeal.nextFollowUp,archivedAt:activeDeal.archivedAt}:null,
-          nextFollowUp:followUps[0]?.at??null,followUps},
+          nextFollowUp:followUps[0]?.at??null,followUps,
+          openDeals:activeDeals.filter(deal=>deal.pipeline!=="onboarding").map(deal=>({id:deal.id,name:deal.name,stage:deal.stage,totalVolume:deal.totalVolume})),
+          onboarding:activeDeals.filter(deal=>deal.pipeline==="onboarding").length},
         headerTaskFacts,
+        headerTicketCount,
         projection:section??"legacy_full",asOf:asOf.toISOString() });
     } catch (err: any) {
       serverError(res, err);

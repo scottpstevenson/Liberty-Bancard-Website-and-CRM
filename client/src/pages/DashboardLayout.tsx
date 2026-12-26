@@ -472,20 +472,22 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
   // #207 — Global keyboard shortcuts
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
+      // Ctrl+N, Cmd+C and the like belong to the browser. Letters typed into any editor or an open form are text.
+      const at = e.target as HTMLElement | null;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || at?.isContentEditable || at?.closest?.('[role="dialog"],[role="menu"],[role="listbox"]')) return;
       // "/" — focus universal search (skip when typing in an input/textarea)
       if (e.key === "/" && !["INPUT", "TEXTAREA", "SELECT"].includes((e.target as HTMLElement)?.tagName ?? "")) {
         e.preventDefault();
-        const searchInput = document.querySelector<HTMLInputElement>('[data-testid="universal-search-input"]');
+        const searchInput = document.querySelector<HTMLInputElement>('[data-testid="input-universal-search"]');
         searchInput?.focus();
       }
       // "n" — open new contact dialog from anywhere (#242)
       if (e.key === "n" && !["INPUT", "TEXTAREA", "SELECT"].includes((e.target as HTMLElement)?.tagName ?? "")) {
         e.preventDefault();
-        const addBtn = document.querySelector<HTMLButtonElement>('[data-testid="button-add-contact-trigger"]');
-        addBtn?.click();
+        setLocation("/dashboard/contacts-leads?tab=people&create=contact");
       }
       // "g c" sequence — go to contacts
-      if (e.key === "g" && !["INPUT", "TEXTAREA"].includes((e.target as HTMLElement)?.tagName ?? "")) {
+      if (e.key === "g" && !["INPUT", "TEXTAREA", "SELECT"].includes((e.target as HTMLElement)?.tagName ?? "")) {
         const next = (e2: KeyboardEvent) => {
           if (e2.key === "c") setLocation("/dashboard/contacts");
           if (e2.key === "p") setLocation("/dashboard/pipeline");

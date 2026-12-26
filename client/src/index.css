@@ -788,6 +788,6 @@ html[data-public-overlay~="conversion"]:not([data-public-chat-active]) chat-widg
   html[data-public-overlay~="field"] [data-testid="cookie-consent-banner"][data-compact="true"] {
     display: none;
   }
-  html[data-public-overlay~="consent"] { scroll-padding-bottom: 10rem; }
-  body:has([data-testid="cookie-consent-banner"]) { padding-bottom: calc(10rem + env(safe-area-inset-bottom)); }
 }
+html[data-public-overlay~="consent"] { scroll-padding-bottom: var(--consent-height, 0px); }
+html[data-public-overlay~="consent"] body { padding-bottom: var(--consent-height, 0px); }

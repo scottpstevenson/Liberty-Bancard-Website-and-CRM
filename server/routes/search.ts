@@ -6,6 +6,7 @@ import { registerLibertyMcp } from "./liberty-mcp";
 import type { Express } from "express";
 import { isAuthenticated, isDashboardUser, requireRole } from "../replit_integrations/auth";
 import { storage } from "../storage";
+import { closeSpellings } from "../services/search-match";
 import { searchWorkspace,workspaceQuery } from "../services/workspace-search";
 import { COMPANY_SEARCH_MAX_LIMIT, searchCompanies } from "../services/company-authority";
 import { searchRequests } from "../services/workspace-search-requests";
@@ -62,13 +63,19 @@ export function registerSearchRoutes(app: Express) {
       const type=only?.data, shown=type?SEE_ALL_LIMIT:QUICK_LIMIT;
       // One more than shown tells the page whether there is more, without counting every match.
       const limit=shown+1, types=type?[type]:searchTypes, wants=(name:SearchType)=>!type||type===name;
-      const [{contacts,deals,tickets,tasks:allTasks,prospects},companies,entities,requests,shares]=await Promise.all([
+      let [{contacts,deals,tickets,tasks:allTasks,prospects},companies,entities,requests,shares]=await Promise.all([
         searchWorkspace(user,{q},true,limit,types),
         wants("company")?searchCompanies(bindWorkActor(user),{q,limit:COMPANY_SEARCH_MAX_LIMIT}):null,
         ["location","conversation","mid"].some(name=>types.includes(name as SearchType))?searchWorkspaceEntities(bindWorkActor(user),rawQuery,undefined,{limit,types}):[],
         wants("request")?searchRequests(user,q,limit):[],
         wants("shared record")?import("./collaboration").then(({searchShares})=>searchShares(bindWorkActor(user),q)):[],
       ]);
+      // Nothing at all: look again for people and deals whose names are one letter away from what was typed.
+      let close=false;
+      if(closeSpellings(q)&&(!type||type==="contact"||type==="deal")&&![contacts,deals,tickets,allTasks,prospects,companies?.items??[],entities,requests,shares].some(found=>found.length)){
+        ({contacts,deals}=await searchWorkspace(user,{q},true,limit,type?[type]:["contact","deal"],true));
+        close=contacts.length+deals.length>0;
+      }
       const results: Array<{ type: string; id: number|string; title: string; subtitle: string; href: string;ownerName?:string|null;lastAction?:{label:string;at:string|null} }> = [];
       const add=(name:SearchType,id:number|string,title:string,preview:ReturnType<typeof searchPreviewFacts>,about:Array<string|null|undefined>,href:string)=>
         results.push({type:name,id,title,...preview,subtitle:[...about,preview.summary].filter(Boolean).join(' · '),href});
@@ -101,7 +108,7 @@ export function registerSearchRoutes(app: Express) {
       if(requests.some(r=>r.reference.toLowerCase()===q.replace(/^#/,"")))named.add("request");
       kept.sort((a,b)=>Number(named.has(b.type))-Number(named.has(a.type)));
       const more=[...counts].filter(([name,n])=>n>shown||(name==="company"&&!!companies?.nextCursor)).map(([name])=>name);
-      res.json({results:kept,more,coverage:{perTypeLimit:shown,note:type
+      res.json({results:kept,more,close,coverage:{perTypeLimit:shown,note:type
         ?more.length?`Showing the best ${shown}. Add a word to narrow the list.`:null
         :"Searches people, companies, deals, requests, leads, saved messages, site chats and work."}});
     } catch (err: any) {

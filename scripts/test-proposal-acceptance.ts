@@ -35,6 +35,14 @@ try {
   assert.equal((await h.request(null, "GET", url(first.token))).body.accepted, true, "reopening the link shows it is accepted");
   assert.equal((await one("SELECT recipient_id FROM notifications WHERE metadata->>'dealId'=$1", [String(first.id)])).recipient_id, h.userId("agent"), "the notice goes to the deal's owner");
 
+  const priced = await deal({ savings_proposal: JSON.stringify({ ...saved, plans: [{ shortName: "flatRate", name: "Flat rate" }, { shortName: "interchangePlus", name: "Interchange plus" }] }) });
+  assert.equal((await h.request(null, "POST", `${url(priced.token)}/accept`, { plan: "somethingElse" })).status, 400, "a plan that was not offered is refused");
+  assert.equal((await state(priced.id)).status, "viewed", "and nothing is saved");
+  assert.equal((await h.request(null, "POST", `${url(priced.token)}/accept`, { plan: "interchangePlus" })).status, 200);
+  assert.equal((await one("SELECT savings_proposal->>'acceptedPlan' AS plan FROM deals WHERE id=$1", [priced.id])).plan, "interchangePlus", "the chosen plan is saved with the proposal");
+  assert.match(JSON.stringify(await one("SELECT title, message FROM notifications WHERE metadata->>'dealId'=$1", [String(priced.id)])), /Interchange plus/, "the owner is told which plan");
+  assert.equal((await h.request(null, "GET", url(priced.token))).body.acceptedPlan, "interchangePlus", "reopening the link shows the plan they chose");
+
   const later = await deal({ stage: "Verbal Commit" });
   await h.request(null, "POST", `${url(later.token)}/accept`);
   assert.deepEqual(await state(later.id), { ...done, stage: "Verbal Commit", moves: 0 }, "a deal already further along keeps its stage");

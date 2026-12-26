@@ -151,6 +151,8 @@ try {
     await browser.waitFor(/C1 Synthetic/);
     assert.equal(await browser.evaluate("document.querySelectorAll('h1').length"),1);
     if(role==="admin"){
+      await browser.click('[data-testid="contact-more-actions"]');
+      await browser.waitFor(/Edit contact/);
       await browser.click('[data-testid="contact-edit-profile"]');
       await browser.waitFor(/Edit contact/i);
       for (let n = 0; n < 100 && !await browser.evaluate('!!document.querySelector("[data-testid=input-edit-firstname]")'); n++) await wait();
@@ -168,7 +170,7 @@ try {
     await browser.evaluate("localStorage.setItem('prefer_desktop','true')");
     if(role==="admin"){
       await browser.click('[data-testid="button-add-contact"]');
-      await browser.waitFor(/Fields marked \* are required/);
+      await browser.waitFor(/Enter a name, and a phone number or an email/);
       // Measure stable targets, not the transient entry zoom animation.
       await browser.evaluate("Promise.all(document.getAnimations().filter(a=>a.effect?.getComputedTiming().iterations!==Infinity).map(a=>a.finished.catch(()=>{})))");
       assert.ok(await browser.evaluate("!!document.querySelector('[role=dialog].crm-theme.crm-portal')"),"employee dialog portal theme");

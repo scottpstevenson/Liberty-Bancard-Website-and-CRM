@@ -44,8 +44,8 @@ try{
   b=await open("admin");
   await b.call("Emulation.setDeviceMetricsOverride",{width:1280,height:900,deviceScaleFactor:1,mobile:false});
   await b.navigate("/dashboard/outbound-center?tab=sequences");
-  await until(async()=>await count(`[data-testid="button-expand-${seq}"]`)>0,"expand button");
-  await b.click(`[data-testid="button-expand-${seq}"]`);
+  await until(async()=>await count(`[data-testid="button-open-sequence-${seq}"]`)>0,"sequence row");
+  await b.click(`[data-testid="button-open-sequence-${seq}"]`);
   await until(async()=>await count(`[data-testid="button-preview-step-${good}"]`)>0,"step preview button");
   await b.click(`[data-testid="button-preview-step-${good}"]`);
   await until(async()=>await count('[data-testid="asset-final-preview"]')>0,"asset final preview");
@@ -59,8 +59,8 @@ try{
   check(!!req&&req.method==="POST"&&req.status===200,"The preview came from the real route with CSRF (200)");
   await b.screenshot("sequence-step-as-sent");
   await b.navigate("/dashboard/outbound-center?tab=sequences");
-  await until(async()=>await count(`[data-testid="button-expand-${seq}"]`)>0,"expand button again");
-  await b.click(`[data-testid="button-expand-${seq}"]`);
+  await until(async()=>await count(`[data-testid="button-open-sequence-${seq}"]`)>0,"sequence row again");
+  await b.click(`[data-testid="button-open-sequence-${seq}"]`);
   await until(async()=>await count(`[data-testid="button-preview-step-${bad}"]`)>0,"blocked step preview button");
   await b.click(`[data-testid="button-preview-step-${bad}"]`);
   await until(async()=>await count('[data-testid="asset-preview-blocked"]')>0,"blocked notice");
@@ -76,7 +76,7 @@ try{
   await until(async()=>await count('[data-testid="dialog-template-editor"]')>0,"template dialog");
   await until(async()=>/Live version 1/.test(await text('[data-testid="badge-live-version"]')),"live version badge");
   check(/Live version 1/.test(await text('[data-testid="badge-live-version"]')),"The editor opens on the stored template and shows its live version");
-  await b.set('[data-testid="input-template-body"]',"<p>Edited {{contact.firstName}} from the browser</p>");
+  await b.set('[data-testid="input-template-body"]',"Edited {{contact.firstName}} from the browser");
   await until(async()=>((await b!.evaluate(`document.querySelector('[data-testid="template-preview"] [data-testid="final-html-frame"]')?.getAttribute("srcdoc")||""`)) as string).includes("Edited Alex"),"preview follows the edit");
   check(true,"The final preview frame re-renders with the edited wording and sample recipient");
   await b.click('[data-testid="button-save-draft"]');

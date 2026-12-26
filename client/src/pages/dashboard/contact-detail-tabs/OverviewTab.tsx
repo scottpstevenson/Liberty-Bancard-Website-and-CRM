@@ -2,25 +2,27 @@ import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Ban, CalendarPlus, Check, Mail, Pencil, Phone } from "lucide-react";
-import type { Contact, Note, Task } from "@shared/schema";
-import { formatBusinessDate, formatBusinessDateTime, formatMoney, formatPhone, plural } from "@shared/crm-format";
+import { AlertTriangle, Ban, Check, Mail, Pencil, Phone } from "lucide-react";
+import type { Contact, Deal, Task } from "@shared/schema";
+import { formatBusinessDate, formatMoney, formatPhone, plural } from "@shared/crm-format";
 import { DueText } from "@/components/crm/DueText";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
-import { useOwnedToast } from "@/hooks/use-owned-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
-import { invalidateWorkFacts, useWorkCommands } from "@/hooks/use-work-commands";
+import type { HomeStep } from "@shared/home-queue";
+import { useNextSteps } from "@/hooks/use-next-steps";
+import { moveLaterLabel } from "@shared/follow-up-at";
 import { humanErrorMessage } from "@/lib/api-error";
 import { consentState } from "@/lib/contact-header-presentation";
 import { contactReach, reachReasons, optOutSource } from "@shared/contact-reach";
 import { taskSelectionHref } from "@/lib/crm-destination-state";
 import { apiRequest } from "@/lib/queryClient";
+import { cn } from "@/lib/utils";
 import { readableCode, recordedEmail, volumeText } from "@/lib/record-text";
-import type { FollowUp } from "./shared";
+import { Chip, type FollowUp } from "./shared";
 
 const card = "rounded-lg border bg-card p-4";
 const link = "inline-flex min-h-11 items-center gap-2 break-all text-blue-700 underline-offset-4 hover:underline dark:text-blue-400 lg:min-h-8";
@@ -41,55 +43,53 @@ const at = (value: Date | string | null | undefined) => { const time = value ? n
 
 /** What to do next for this person: every scheduled deal follow-up and open task, soonest first. */
 function NextSteps({ followUps, tasks, onFollowUp }: { followUps: FollowUp[] | undefined; tasks: OpenTask[] | undefined; onFollowUp?: () => void }) {
-  const commands = useWorkCommands("task"), { toast } = useOwnedToast();
-  const complete = useMutation({
-    mutationFn: async (task: OpenTask) => {
-      const saved = await (await apiRequest("PUT", `/api/tasks/${task.id}`, commands.edit(task, { status: "completed" }))).json();
-      if (saved?.id !== task.id) throw new Error("The task could not be confirmed as done.");
-    },
-    onSuccess: () => { invalidateWorkFacts(); toast({ title: "Task done" }); },
-    onError: (error) => toast({ title: "Task not saved", description: humanErrorMessage(error), variant: "destructive" }),
-  });
+  const change = useNextSteps();
+  const [all, setAll] = useState(false);
   const steps = [
-    ...(followUps ?? []).map(followUp => ({ kind: "follow-up" as const, id: followUp.dealId, due: at(followUp.at), followUp })),
-    ...(tasks ?? []).map(task => ({ kind: "task" as const, id: task.id, due: at(task.dueDate), task })),
+    ...(followUps ?? []).map(followUp => ({ key: `deal-${followUp.dealId}`, id: followUp.dealId, due: at(followUp.at), at: followUp.at as string | Date | null, title: followUp.name ? `Follow up on ${followUp.name}` : "Follow up on their deal",
+      href: `/dashboard/pipeline?id=${followUp.dealId}`, ref: { kind: "follow-up", dealId: followUp.dealId, at: followUp.at } as HomeStep, ready: true })),
+    ...(tasks ?? []).map(task => ({ key: `task-${task.id}`, id: task.id, due: at(task.dueDate), at: task.dueDate as string | Date | null, title: task.title || "Untitled task",
+      href: taskSelectionHref(task.id), ref: { kind: "task", id: task.id, authorityFence: task.authorityFence } as HomeStep, ready: Number.isInteger(task.authorityFence) })),
   ].sort((a, b) => { const left = a.due ?? Infinity, right = b.due ?? Infinity; return left === right ? a.id - b.id : left - right; });
-  const taskStep = (task: OpenTask) => (
-    <li key={task.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3 text-sm" data-testid={`contact-open-task-${task.id}`}>
-      <div className="min-w-0 flex-1 basis-40">
-        <Link href={taskSelectionHref(task.id)} className="break-words font-medium underline-offset-4 hover:underline">{task.title || "Untitled task"}</Link>
-        <p><DueText at={task.dueDate} /></p>
-      </div>
-      <Button size="sm" variant="outline" className="min-h-11 gap-2 lg:min-h-9" disabled={complete.isPending || !Number.isInteger(task.authorityFence)} onClick={() => complete.mutate(task)}
-        aria-label={`Mark done: ${task.title}`} data-testid={`button-contact-task-done-${task.id}`}><Check className="h-4 w-4" aria-hidden="true" />Mark done</Button>
-    </li>
-  );
+  const shown = all ? steps : steps.slice(0, STEPS_SHOWN);
   return (
     <section className="rounded-lg border border-l-4 border-l-primary bg-card p-4" aria-label="Next steps" data-testid="contact-next-steps">
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-base font-semibold">Next steps</h3>
-          {onFollowUp && <Button size="sm" variant="outline" className="min-h-11 gap-2 lg:min-h-9" onClick={onFollowUp} data-testid="button-overview-follow-up"><CalendarPlus className="h-4 w-4" aria-hidden="true" />Schedule follow-up</Button>}
+      <div className="flex min-h-9 flex-wrap items-center justify-between gap-2">
+        <h3 className="text-base font-semibold">{steps.length === 1 ? "Next step" : "Next steps"}</h3>
+        {onFollowUp && <Button size="sm" variant="ghost" className="min-h-11 px-2 text-blue-700 dark:text-blue-400 lg:min-h-9" onClick={onFollowUp} aria-label="Add a follow-up" data-testid="button-overview-follow-up">Add</Button>}
       </div>
       {tasks === undefined ? <p role="alert" className="text-sm">Tasks could not be loaded. Reload the page to try again.</p>
-        : !steps.length ? <p className="py-2 text-sm text-muted-foreground" data-testid="contact-next-steps-empty">Nothing is planned for this contact.{onFollowUp && " Schedule a follow-up so they are not missed."}</p>
+        : !steps.length ? <p className="py-2 text-sm text-muted-foreground" data-testid="contact-next-steps-empty">Nothing is planned for this contact.{onFollowUp && " Add a follow-up so they are not missed."}</p>
         : <ul className="divide-y">
-          {steps.map(step => step.kind === "follow-up" ? <li key={`deal-${step.id}`} className="py-3 text-sm" data-testid="contact-follow-up">
-            <Link href={`/dashboard/pipeline?id=${step.id}`} className="break-words font-medium underline-offset-4 hover:underline">{step.followUp.name ? `Follow up on ${step.followUp.name}` : "Follow up on their deal"}</Link>
-            <p><DueText at={step.followUp.at} /></p>
-          </li> : taskStep(step.task))}
+          {shown.map((step, index) => {
+            // The first step is the one to act on, so it gets the full buttons. The rest stay one line each.
+            const first = index === 0, busy = change.isPending || !step.ready;
+            const done = <Button size="sm" variant="outline" className={cn("min-h-11 gap-2 lg:min-h-9", first && "flex-1 md:flex-none")} disabled={busy} onClick={() => change.mutate({ step: step.ref, change: "done" })} aria-label={`Done: ${step.title}`}
+              data-testid={step.ref.kind === "task" ? `button-contact-task-done-${step.id}` : `button-contact-follow-up-done-${step.id}`}><Check className="h-4 w-4" aria-hidden="true" />Done</Button>;
+            return <li key={step.key} className={cn("py-3 text-sm last:pb-0", !first && "flex items-center justify-between gap-3")} data-testid={step.ref.kind === "task" ? `contact-open-task-${step.id}` : "contact-follow-up"}>
+              <div className="min-w-0"><Link href={step.href} className="break-words text-base font-medium underline-offset-4 hover:underline lg:text-sm">{step.title}</Link>
+                <p><DueText at={step.at} /></p></div>
+              {!first ? done : <div className="mt-2 flex gap-2">{done}
+                <Button size="sm" variant="outline" className="min-h-11 flex-1 md:flex-none lg:min-h-9" disabled={busy} onClick={() => change.mutate({ step: step.ref, change: "tomorrow" })} aria-label={`${moveLaterLabel()}: ${step.title}`} data-testid="button-next-step-later">{moveLaterLabel()}</Button></div>}
+            </li>;
+          })}
         </ul>}
+      {steps.length > STEPS_SHOWN && <Button size="sm" variant="ghost" className="mt-2 min-h-11 px-0 text-blue-700 dark:text-blue-400 hover:bg-transparent hover:underline lg:min-h-9" onClick={() => setAll(!all)} aria-expanded={all}>{all ? "Show fewer" : `Show all ${steps.length}`}</Button>}
     </section>
   );
 }
 
-function LatestNotes({ notes, onAll }: { notes: Note[] | undefined; onAll: () => void }) {
+const STEPS_SHOWN = 4;
+
+function DealsCard({ deals, onboarding, onDeals }: { deals: OpenDeal[] | undefined; onboarding: number; onDeals: () => void }) {
+  const known = (deals ?? []).map(deal => Number.parseFloat(String(deal.totalVolume ?? ""))), total = known.length && known.every(Number.isFinite) ? known.reduce((sum, value) => sum + value, 0) : null;
   return (
-    <OverviewCard title="Latest notes" testId="contact-latest-notes" action={<Button size="sm" variant="outline" className="min-h-11 lg:min-h-9" onClick={onAll}>{notes?.length ? "All notes" : "Add note"}</Button>}>
-      {notes === undefined ? <p role="alert" className="text-sm">Notes could not be loaded.</p> : !notes.length ? <p className="text-sm text-muted-foreground">No notes yet.</p>
-        : <ul className="divide-y text-sm">{notes.slice(0, 3).map(note => <li key={note.id} className="py-3 first:pt-0">
-          <p className="line-clamp-4 max-w-[70ch] whitespace-pre-wrap break-words">{note.content}</p>
-          <p className="mt-1 text-muted-foreground">{formatBusinessDateTime(note.createdAt)}</p>
-        </li>)}</ul>}
+    <OverviewCard title={total ? `Deals, ${formatMoney(total, { cents: false })} a month` : "Deals"} testId="contact-work-summary" action={<Button size="sm" variant="ghost" className="min-h-11 px-2 text-blue-700 dark:text-blue-400 lg:min-h-9" onClick={onDeals}>Open deals</Button>}>
+      {deals === undefined ? <p role="alert" className="text-sm">Deals could not be loaded.</p>
+        : !deals.length ? <p className="text-sm text-muted-foreground" data-testid="text-deal-count">{onboarding ? "No open sales deals. This merchant is in onboarding." : "No open deals."}</p>
+        : <ul className="divide-y text-sm">{deals.map(deal => <li key={deal.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-3 first:pt-0 last:pb-0">
+          <Link href={`/dashboard/pipeline?id=${deal.id}`} className="min-w-0 break-words font-medium underline-offset-4 hover:underline">{deal.name || "Unnamed deal"}</Link><Chip>{deal.stage}</Chip></li>)}</ul>}
+      {!!deals?.length && onboarding > 0 && <p className="border-t pt-3 text-sm text-muted-foreground">Also in onboarding.</p>}
     </OverviewCard>
   );
 }
@@ -216,7 +216,7 @@ function ContactDetails({ contact, ownerName, onEdit }: { contact: Contact; owne
   const reach = contactReach(contact), email = recordedEmail(contact.email), yes = (value: boolean | null | undefined) => value ? "Yes" : null;
   const paidSearch = contact.utmSource?.toLowerCase() === "google" && contact.utmMedium?.toLowerCase() === "cpc";
   const facts: Array<[string, ReactNode]> = [
-    ["Title", contact.title], ["Industry", contact.vertical && readableCode(contact.vertical)], ["Monthly volume", contact.monthlyVolume && volumeText(contact.monthlyVolume)],
+    ["Status", contact.status], ["Relationship", contact.lifecycleState && readableCode(contact.lifecycleState) !== contact.status ? readableCode(contact.lifecycleState) : null], ["Title", contact.title], ["Industry", contact.vertical && readableCode(contact.vertical)], ["Monthly volume", contact.monthlyVolume && volumeText(contact.monthlyVolume)],
     ["Current provider", contact.currentProvider], ["Best way to reach them", contact.preferredChannel && readableCode(contact.preferredChannel)],
     ["Employees", contact.employeeCount], ["Offer discussed", contact.primaryOfferPath && readableCode(contact.primaryOfferPath)], ["Interested in 0% processing", yes(contact.interestedIn0Percent)],
     ["Needs a terminal", yes(contact.needTerminal)], ["Referred by", contact.referralSource], ["Came from", paidSearch ? "Google Ads" : contact.leadSource && readableCode(contact.leadSource)],
@@ -238,52 +238,48 @@ function ContactDetails({ contact, ownerName, onEdit }: { contact: Contact; owne
   );
 }
 
+type OpenDeal = Pick<Deal, "id" | "name" | "stage" | "totalVolume">;
 export type OverviewTabProps = {
-  contact: Contact;
-  ownerName: string | null;
   followUps: FollowUp[] | undefined;
   openTasks: OpenTask[] | undefined;
-  notes: Note[] | undefined;
-  dealsCount: number | null;
-  totalDealVolume: number | null;
-  openTicketsCount: number | null;
-  /** The business card, kept by the page because it owns the linking dialog. */
-  business: ReactNode;
-  /** A suggested action and the original request sit under the next steps. */
+  openDeals: OpenDeal[] | undefined;
+  onboarding: number;
+  /** What was said last, and the note box. */
+  latest: ReactNode;
+  /** Who they are. A phone keeps this under Details. */
+  about?: ReactNode;
+  /** A suggested action sits under the next steps. */
   children?: ReactNode;
   onFollowUp?: () => void;
-  onEdit: () => void;
-  onSection: (section: "deals" | "tickets" | "notes" | "tasks") => void;
+  onDeals: () => void;
 };
 
-export function OverviewTab({ contact, ownerName, followUps, openTasks, notes, dealsCount, totalDealVolume, openTicketsCount, business, children, onFollowUp, onEdit, onSection }: OverviewTabProps) {
-  const row = "flex min-h-11 w-full items-center justify-between gap-4 py-2 text-left hover:underline underline-offset-4";
+/** What to do, what was said, and who they are: three columns on a wide screen, in that order on a phone. */
+export function OverviewTab({ followUps, openTasks, openDeals, onboarding, latest, about, children, onFollowUp, onDeals }: OverviewTabProps) {
   return (
-    <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_360px]">
+    <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)_340px]">
       <div className="min-w-0 space-y-4">
         <NextSteps followUps={followUps} tasks={openTasks} onFollowUp={onFollowUp} />
         {children}
-        <LatestNotes notes={notes} onAll={() => onSection("notes")} />
-        <OverviewCard title="Deals and support" testId="contact-work-summary">
-          <div className="divide-y text-sm">
-            <button type="button" className={row} onClick={() => onSection("deals")}><span>Deals{totalDealVolume !== null && <span className="text-muted-foreground" data-testid="text-total-deal-volume">, {formatMoney(totalDealVolume, { cents: false })} a month</span>}</span><span className="font-medium tabular-nums" data-testid="text-deal-count">{dealsCount ?? "Not available"}</span></button>
-            <button type="button" className={row} onClick={() => onSection("tasks")}><span>Open tasks</span><span className="font-medium tabular-nums" data-testid="text-pending-tasks">{openTasks?.length ?? "Not available"}</span></button>
-            <button type="button" className={row} onClick={() => onSection("tickets")}><span>Open support tickets</span><span className="font-medium tabular-nums" data-testid="text-open-tickets">{openTicketsCount ?? "Not available"}</span></button>
-          </div>
-          <OutreachTotals contact={contact} />
-        </OverviewCard>
+        <div className="hidden md:block"><DealsCard deals={openDeals} onboarding={onboarding} onDeals={onDeals} /></div>
       </div>
-      <aside className="min-w-0 space-y-4">
-        <ContactDetails contact={contact} ownerName={ownerName} onEdit={onEdit} />
-        {business}
-        <SuppressionStatusCard contact={contact} />
-      </aside>
+      <div className="min-w-0 space-y-4">{latest}</div>
+      <div className="md:hidden"><DealsCard deals={openDeals} onboarding={onboarding} onDeals={onDeals} /></div>
+      {about && <aside className="min-w-0 space-y-4 md:col-span-2 md:grid md:grid-cols-2 md:gap-4 md:space-y-0 xl:col-span-1 xl:block xl:space-y-4">{about}</aside>}
     </div>
   );
+}
+
+/** Contact details, their business, and whether we may reach out. */
+export function AboutContact({ contact, ownerName, business, onEdit }: { contact: Contact; ownerName: string | null; business: ReactNode; onEdit: () => void }) {
+  return <>
+    <div className="space-y-4"><ContactDetails contact={contact} ownerName={ownerName} onEdit={onEdit} /><OutreachTotals contact={contact} /></div>
+    <div className="space-y-4">{business}<SuppressionStatusCard contact={contact} /></div>
+  </>;
 }
 
 function OutreachTotals({ contact }: { contact: Contact }) {
   const totals = contact as Contact & { totalCalls?: number | null; totalEmails?: number | null; totalSms?: number | null };
   const parts = [totals.totalCalls != null && plural(totals.totalCalls, "call"), totals.totalEmails != null && plural(totals.totalEmails, "email"), totals.totalSms != null && plural(totals.totalSms, "text")].filter(Boolean);
-  return parts.length ? <p className="border-t pt-3 text-sm text-muted-foreground" data-testid="stat-outreach-summary">So far: {parts.join(", ")}</p> : null;
+  return parts.length ? <p className="px-1 text-sm text-muted-foreground" data-testid="stat-outreach-summary">So far: {parts.join(", ")}</p> : null;
 }

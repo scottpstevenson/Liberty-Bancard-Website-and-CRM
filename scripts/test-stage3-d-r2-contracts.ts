@@ -51,8 +51,8 @@ check(/AbortController/.test(hook) && /generation/i.test(hook), "Picker aborts a
 // UI-01, UI-03, UI-05, UI-06.
 const contact = read("client/src/pages/dashboard/ContactDetail.tsx");
 check(/RetainedContactCore/.test(contact) && /protectedScope\(user\)/.test(contact) && /contact-section-loading/.test(contact), "Contact core is retained only for the same actor and contact");
-const overview=read('client/src/pages/dashboard/Overview.tsx'),priorities=read('client/src/components/crm/DepartmentHome.tsx');
-check(/<PriorityWorkspace\b/.test(overview)&&priorities.includes('/api/home/priorities/summary')&&priorities.includes('home-priority-task-')&&priorities.includes('<th>Next action</th>'), "Home renders the current shared priority worklist and exact task links");
+const overview=read('client/src/pages/dashboard/Overview.tsx'),priorities=read('client/src/components/dashboard/WhatToDoNext.tsx');
+check(/<PriorityWorkspace\b/.test(overview)&&/<WhatToDoNext\b/.test(overview)&&priorities.includes('/api/home/queue')&&priorities.includes('taskSelectionHref(item.step.id)'), "Home renders the current shared priority worklist and exact task links");
 const people = read("client/src/pages/dashboard/Contacts.tsx") + read("client/src/components/crm/ContactListFilters.tsx").replace(/^import .*$/gm, "");
 check(/people-selected-filters/.test(people) && /people-quick-filters/.test(people), "People has selected chips and a filter drawer");
 check(/aria-current/.test(read("client/src/components/crm/LibertyNavigation.tsx")), "Current workspace navigation is announced; mounted grouping is covered by test-pr17-workspace-tabs");

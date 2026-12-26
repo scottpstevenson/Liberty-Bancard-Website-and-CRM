@@ -87,8 +87,7 @@ try {
   assert.equal((await h.pool.query("SELECT count(*)::int n FROM audit_logs WHERE entity_type='contact' AND ((entity_id=$1 AND action='contact_archived') OR (action='recovery_restore' AND details->'ids' @> jsonb_build_array($1::int)))",[contact.id])).rows[0].n,2);
   await browser.navigate(`/dashboard/contacts/${contact.id}`);
   await browser.waitFor(/Browser Retained/);
-  await browser.click('[data-testid="contact-more-actions"]');
-  await browser.click('[data-testid="menu-action-email"]');
+  await browser.click('[data-testid="contact-action-email"]');
   await browser.waitFor(/Saving never sends|No saved draft/);
   await browser.set('[data-testid="input-email-subject"]',"Retained browser draft");
   await browser.set('[data-testid="textarea-email-body"]',"Saved through the existing contextual composer. Not sent.");
@@ -96,8 +95,7 @@ try {
   await browser.waitFor(/Draft saved .*Not sent/);
   await browser.navigate(`/dashboard/contacts/${contact.id}`);
   await browser.waitFor(/Browser Retained/);
-  await browser.click('[data-testid="contact-more-actions"]');
-  await browser.click('[data-testid="menu-action-email"]');
+  await browser.click('[data-testid="contact-action-email"]');
   await browser.waitFor(/Draft saved .*Not sent/);
   assert.equal(await browser.evaluate("document.querySelector('[data-testid=\"input-email-subject\"]').value"),"Retained browser draft");
   assert.match(await browser.evaluate("document.querySelector('[data-testid=\"textarea-email-body\"]').value"),/Saved through the existing/);
@@ -113,8 +111,7 @@ try {
   assert.ok(!/This view is not in the mobile app/.test(await browser.text()));
   await browser.navigate(`/dashboard/contacts/${contact.id}`);
   await browser.waitFor(/Browser Retained/);
-  await browser.click('[data-testid="contact-more-actions"]');
-  await browser.click('[data-testid="menu-action-email"]');
+  await browser.click('[data-testid="contact-action-email"]');
   await browser.waitFor(/Draft saved .*Not sent/);
   assert.equal(await browser.evaluate("document.querySelector('[data-testid=\"input-email-subject\"]').value"),"Retained browser draft");
   assert.equal(await browser.evaluate("document.documentElement.scrollWidth<=innerWidth+1"),true,"phone desktop-view draft has no horizontal overflow");

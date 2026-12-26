@@ -222,7 +222,6 @@ const SharedWork = lazy(() => import("@/components/crm/Collaboration"));
 const LocalArchive = lazy(() => import("@/pages/dashboard/LocalArchive"));
 const AdminHub = lazy(() => import("@/pages/dashboard/AdminHub"));
 const AutomationRegistry = lazy(() => import("@/pages/dashboard/AutomationRegistry"));
-const NbaPriorityPage = lazy(() => import("@/pages/dashboard/NbaPriorityPage"));
 const MerchantRiskHub = lazy(() => import("@/pages/dashboard/MerchantRiskHub"));
 const SequenceReport = lazy(() => import("@/pages/dashboard/SequenceReport"));
 const IdentityCrosswalk = lazy(() => import("@/pages/dashboard/IdentityCrosswalk"));
@@ -333,6 +332,10 @@ function LegacyAlias({ from }: { from: string }) {
   return <Redirect replace to={legacyAliasUrl(from, search, window.location.hash)} />;
 }
 
+/** The recommended actions are part of Home now. Old links and bookmarks still work. */
+function LegacyNextActionRedirect() {
+  return <Redirect replace to="/dashboard" />;
+}
 function LegacyOperatorRedirect() {
   const search = useSearch();
   return <Redirect replace to={operatorAliasUrl(search, window.location.hash)} />;
@@ -978,7 +981,7 @@ function Router() {
           <ProtectedRoute component={AutomationRegistry} allowedRoles={["admin"]} />
         </Route>
         <Route path="/dashboard/nba">
-          <ProtectedRoute component={NbaPriorityPage} allowedRoles={["admin", "manager"]} />
+          <ProtectedRoute component={LegacyNextActionRedirect} />
         </Route>
         <Route path="/dashboard/merchant-risk">
           <ProtectedRoute component={MerchantRiskHub} allowedRoles={["admin", "manager"]} />

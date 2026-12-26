@@ -222,6 +222,7 @@ try {
   const inboxId = (id: number) => `audit:local::email:${id}`;
   const rowSel = (id: number) => `[data-testid="inbox-item-${inboxId(id)}"]`;
   const recordUrl = (id: number) => `/dashboard/contacts/${id}?area=overview&section=overview`;
+  const detailsUrl = (id: number) => `/dashboard/contacts/${id}?section=relationships`;
 
   const asAgent = await open(h.sessions.get("agent")!.cookie);
   await setWidth(asAgent, 1280);
@@ -229,8 +230,8 @@ try {
   // ── A. Contact validation history: success, earlier receipts, stale, moved address, none, failed, denied ──────────────
   await section("validation-history", async () => {
     const openRecord = async (id: number) => {
-      await asAgent.navigate(recordUrl(id));
-      // The history sits inside the record's closed "Data checks and record details" disclosure.
+      await asAgent.navigate(detailsUrl(id));
+      // The history sits under Details, inside the closed "Data checks and record details" disclosure.
       await until(asAgent, "!!document.querySelector('[data-testid=\"contact-context-details-toggle\"]')", `diagnostics disclosure for contact ${id}`, 300);
       await asAgent.settledAt('[data-testid="contact-context-details-toggle"]');
       await asAgent.click('[data-testid="contact-context-details-toggle"]');
@@ -256,7 +257,7 @@ try {
     check(/No validation receipt on record/.test(none) && /legacy value, not a receipt/.test(none), `no receipt: stated plainly and the legacy stored status is not treated as one ("${none}")`);
 
     asAgent.failRead(`/api/contacts/${zbValid}/zerobounce-history`, { exact: true });
-    await asAgent.navigate(recordUrl(zbValid));
+    await asAgent.navigate(detailsUrl(zbValid));
     await until(asAgent, "!!document.querySelector('[data-testid=\"contact-context-details-toggle\"]')", "diagnostics disclosure (failed read)", 300);
     await asAgent.settledAt('[data-testid="contact-context-details-toggle"]');
     await asAgent.click('[data-testid="contact-context-details-toggle"]');
@@ -434,8 +435,9 @@ try {
     check(true,"All conversations loads its synthetic retained and native mailbox messages without source errors");
     await admin.click('nav[aria-label="Communications"] a[href="/dashboard/comms-hub?view=inbox"]');
     await until(admin, `!!document.querySelector('${rowSel(rUnread)}')`, "Inbox populated for administrator", 300);
-    for (const [label, id] of [["mapped unread", rUnread], ["unmapped", rUnmapped], ["foreign-owner", rForeign], ["mapped read", rRead]] as const)
+    for (const [label, id] of [["mapped unread", rUnread], ["unmapped", rUnmapped], ["foreign-owner", rForeign]] as const)
       check(await exists(admin, rowSel(id)), `the administrator's Inbox lists the ${label} message`);
+    check(!(await exists(admin, rowSel(rRead))) && /Inboxmapped/.test(await text(admin, rowSel(rUnread))), "one person has one row, named for them and showing their newest message");
     check(String(await admin.evaluate(`document.querySelector('${rowSel(rUnmapped)}')?.getAttribute('data-open-state')`)) === "openable"
       && /No CRM contact/.test(await text(admin, rowSel(rUnmapped))), "an unlinked email is openable and identifies the missing contact");
     check(String(await admin.evaluate(`document.querySelector('${rowSel(rUnread)}')?.getAttribute('data-open-state')`)) === "openable", "a mapped message is openable");
@@ -502,7 +504,7 @@ try {
     for (const failure of await auditWidths(admin, "Inbox (populated, selected thread)", `/dashboard/comms-hub?thread=${encodeURIComponent(inboxId(rUnread))}`, `!!document.querySelector('[data-testid="comms-hub"]') && !!document.querySelector('[data-testid="card-thread-panel"]')`)) failures.push(failure);
     const zoomed = await open(h.sessions.get("admin")!.cookie, 2);
     for (const [label, url, ready] of [
-      ["Inbox", `/dashboard/comms-hub?view=inbox`, `!!document.querySelector('${rowSel(rUnread)}')`],
+      ["Inbox", `/dashboard/comms-hub?view=inbox`, `!!document.querySelector('${rowSel(rNew)}')`],
       ["Outreach queue", "/dashboard/outreach-queue", `[...document.querySelectorAll('a[href^="/dashboard/contacts/"]')].length>=2`],
     ] as const) {
       await zoomed.navigate(url);
