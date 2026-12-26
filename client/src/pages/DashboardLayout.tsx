@@ -7,7 +7,6 @@ import { MobileDock } from "@/components/crm/LibertyNavigation";
 import { useCompactNavigation } from "@/hooks/use-compact-navigation";
 import { useDeveloperTools } from "@/hooks/use-developer-tools";
 import { isWidePage } from "@/lib/liberty-navigation";
-import { Ellipsis } from "lucide-react";
 import { WorkflowHelp } from "@/components/crm/WorkflowHelp";
 import { apiRequest as readInbox } from "@/lib/queryClient";
 import { ReactNode, useState, useMemo, useEffect } from "react";
@@ -26,9 +25,8 @@ import logoBlue from "@/assets/logo-blue.png";
 import logoWhite from "@/assets/logo-white.png";
 import UniversalSearch from "@/components/UniversalSearch";
 import { InternalSidebarChat } from "@/components/InternalSidebarChat";
-import { DashboardDataAgent, OPEN_DATA_AGENT } from "@/components/DashboardDataAgent";
+import { CreateMenu } from "@/components/crm/CreateMenu";
 import { EmailComposer } from "@/components/EmailComposer";
-import { ThemeToggle } from "@/components/ThemeToggle";
 import { TourProvider } from "@/components/tour/TourProvider";
 import { useTour } from "@/components/tour/TourContext";
 import {
@@ -55,7 +53,6 @@ import {
   Upload,
   Send,
   Mail,
-  ChartColumn,
   PieChart,
   GitBranch,
   Repeat,
@@ -264,7 +261,7 @@ const devModeAutomationItems: MenuItem[] = [
 ];
 
 const devModeGrowthItems: MenuItem[] = [
-  { icon: UserPlus,   label: "Agent management",   href: "/dashboard/agent-management",          roles: ["admin", "manager"] },
+  { icon: UserPlus,   label: "People",   href: "/dashboard/agent-management",          roles: ["admin", "manager"] },
   { icon: Handshake,  label: "Referral program",   href: "/dashboard/referral-program",          roles: ["admin", "manager"] },
   { icon: Link2,      label: "Partner Referrals",  href: "/dashboard/partner-referral-pipeline", roles: ["admin", "manager"] },
   { icon: HeartPulse, label: "Merchant Success",   href: "/dashboard/merchant-success",          roles: ["admin", "manager"] },
@@ -280,7 +277,7 @@ const devModeSystemItems: MenuItem[] = [
   { icon: UserCog,    label: "Admin Hub",        href: "/dashboard/admin-hub",            roles: ["admin", "manager"] },
   { icon: Database,   label: "Privacy requests",    href: "/dashboard/data-requests",        roles: ["admin", "manager"] },
   { icon: Settings,   label: "Integrations",     href: "/dashboard/settings/integrations", roles: ["admin", "manager"] },
-  { icon: UserPlus,   label: "Agent management", href: "/dashboard/agent-management",     roles: ["admin", "manager"] },
+  { icon: UserPlus,   label: "People", href: "/dashboard/agent-management",     roles: ["admin", "manager"] },
 ];
 
 function filterByRole(items: MenuItem[], role: UserRole): MenuItem[] {
@@ -346,6 +343,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
   }, [mobileRedirectHref, setLocation]);
   const [emailOpen, setEmailOpen] = useState(false);
   const [aiChatOpen, setAiChatOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [resourcesOpen, setResourcesOpen] = useState(false);
   const [partnersOpen, setPartnersOpen] = useState(false);
   const role = (user?.role as UserRole) || "merchant";
@@ -639,21 +637,6 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
   );
 
   useEffect(()=>{
-    const close=(event:Event)=>{
-      document.querySelectorAll<HTMLDetailsElement>(".liberty-top details[open]").forEach(panel=>{
-        if(panel.matches(".liberty-utilities") && !window.matchMedia("(max-width: 1023px)").matches)return;
-        if(event instanceof KeyboardEvent){
-          if(event.key!=="Escape") return;
-          panel.querySelector("summary")?.focus();
-        }else if(event.target instanceof Node && panel.contains(event.target))return;
-        panel.open=false;
-      });
-    };
-    document.addEventListener("pointerdown",close);
-    document.addEventListener("keydown",close);
-    return ()=>{document.removeEventListener("pointerdown",close);document.removeEventListener("keydown",close)};
-  },[]);
-  useEffect(()=>{
     const main=document.getElementById("liberty-main");
     if(main && !document.querySelector('[role="dialog"]')){
       main.scrollTop=0;
@@ -793,40 +776,13 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
                     </span>
                   )}
                 </Link>
-                <HeaderUtilities compact={compactHeader} persistent={isEmployeeRole?<DashboardDataAgent/>:null}>
-                {isEmployeeRole && <Button size="icon" variant="ghost" className="liberty-menu-only" onClick={() => window.dispatchEvent(new Event(OPEN_DATA_AGENT))} aria-label="Ask about your data" data-testid="button-menu-data-agent">
-                  <ChartColumn className="w-4 h-4" />
+                {isEmployeeRole && <Button variant={aiChatOpen ? "default" : "ghost"} className="liberty-ask-ai min-h-11 gap-2 px-3" aria-pressed={aiChatOpen} aria-label={aiChatOpen ? "Close AI Advisor" : "Open AI Advisor"} data-testid="button-ai-assistant-toggle"
+                  onClick={() => { setAiChatOpen(open => !open); if (compactHeader) requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-testid=button-internal-chat-close]")?.focus()); }}>
+                  <Bot className="h-4 w-4" aria-hidden="true" /><span>Ask AI</span>
                 </Button>}
-                <ThemeToggle />
-                {["admin", "manager", "agent"].includes(role) && (
-                  <WorkflowHelp role={role} openTour={openTour}/>
-                )}
-                <Button size="icon" variant="ghost" onClick={() => setEmailOpen(true)} aria-label="Compose email" data-testid="button-compose-email">
-                  <Mail className="w-4 h-4" />
-                </Button>
-                {["admin", "manager", "agent"].includes(role) && (
-                  <Button
-                    size="icon"
-                    variant={aiChatOpen ? "default" : "ghost"}
-                    onClick={(event) => { setAiChatOpen(o => !o); if (!compactHeader) return;
-                      // The menu closes, so focus moves to the panel instead of being lost with the hidden button.
-                      event.currentTarget.closest("details")?.removeAttribute("open");
-                      requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-testid=button-internal-chat-close]")?.focus());
-                    }}
-                    aria-label={aiChatOpen ? "Close AI assistant" : "Open AI assistant"}
-                    data-testid="button-ai-assistant-toggle"
-                  >
-                    <Bot className="w-4 h-4" />
-                  </Button>
-                )}
-                </HeaderUtilities>
-                {isEmployeeRole && <details className="relative liberty-create">
-                  <summary className="cursor-pointer list-none rounded-md bg-primary text-primary-foreground px-4 py-2.5 text-sm font-semibold" aria-label="New">+<span> New</span></summary>
-                  <div className="absolute right-0 top-full mt-2 w-52 rounded-lg border bg-popover p-1 shadow-lg">
-                    {([["Task","tasks-appointments?tab=tasks&create=task"],["Contact","contacts-leads?tab=people&create=contact"],["Deal","pipeline?create=deal"]]).map(([name,to])=>
-                      <Link key={name} className="block rounded p-3 text-sm hover:bg-muted" href={"/dashboard/"+to} onClick={e=>e.currentTarget.closest("details")?.removeAttribute("open")}>{name}</Link>)}
-                  </div>
-                </details>}
+                <HeaderUtilities onCompose={() => setEmailOpen(true)} onHelp={isEmployeeRole ? () => setHelpOpen(true) : undefined} />
+                {isEmployeeRole && <WorkflowHelp role={role} openTour={openTour} open={helpOpen} onOpenChange={setHelpOpen} />}
+                {isEmployeeRole && <CreateMenu />}
               </div>
             </div>
           </header>
@@ -843,7 +799,7 @@ function DashboardLayoutInner({ children }: DashboardLayoutProps) {
             {aiChatOpen && (
               <InternalSidebarChat
                 collapsed={false}
-                onToggle={() => { setAiChatOpen(false); if (compactHeader) document.querySelector<HTMLElement>(".liberty-utilities summary")?.focus(); }}
+                onToggle={() => { setAiChatOpen(false); document.querySelector<HTMLElement>("[data-testid=button-ai-assistant-toggle]")?.focus(); }}
               />
             )}
           </div>

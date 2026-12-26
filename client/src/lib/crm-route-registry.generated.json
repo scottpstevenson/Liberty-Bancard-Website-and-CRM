@@ -1786,6 +1786,7 @@
     "entityParameters": [],
     "queryPolicy": {
       "allowed": [
+        "tab",
         "contactId",
         "companyId",
         "businessId",
@@ -1948,6 +1949,7 @@
     "entityParameters": [],
     "queryPolicy": {
       "allowed": [
+        "create",
         "contactId",
         "companyId",
         "businessId",
@@ -2664,6 +2666,7 @@
     "entityParameters": [],
     "queryPolicy": {
       "allowed": [
+        "rule",
         "contactId",
         "companyId",
         "businessId",
@@ -3482,170 +3485,27 @@
   {
     "id": "R-059",
     "pattern": "/dashboard/agent-management",
-    "currentTarget": "AgentManagement",
+    "currentTarget": "People",
     "guard": "ProtectedRoute: authenticated dashboard roles; merchant/partner boundaries",
     "owner": "C5",
     "workspace": "C5 / Administration / operational controls",
     "sourceDeclarations": [
-      "<Route path=\"/dashboard/agent-management\">\n          <ProtectedRoute component={AgentManagement} />\n        </Route>"
+      "<Route path=\"/dashboard/agent-management\">\n          <ProtectedRoute component={People} />\n        </Route>"
     ],
     "renderOwner": "C5 / Administration / operational controls",
     "actualWrapperKinds": [
       "ProtectedRoute"
     ],
-    "component": "AgentManagement",
+    "component": "People",
     "componentPolicy": {
-      "source": "client/src/pages/dashboard/AgentManagement.tsx",
+      "source": "client/src/pages/dashboard/People.tsx",
       "selectors": [
-        "team",
-        "metrics",
-        "calculator",
-        "comp-model"
+        "people",
+        "activity",
+        "pay"
       ],
       "queryKeys": [],
-      "children": [
-        {
-          "selector": "team",
-          "renderedComponents": [
-            "Card",
-            "CardHeader",
-            "CardTitle",
-            "Users",
-            "CardContent",
-            "Skeleton",
-            "Award",
-            "DollarSign",
-            "Search",
-            "Input",
-            "Button",
-            "Download",
-            "Dialog",
-            "DialogTrigger",
-            "Target",
-            "DialogContent",
-            "DialogHeader",
-            "DialogTitle",
-            "Form",
-            "FormField",
-            "FormItem",
-            "FormLabel",
-            "Select",
-            "FormControl",
-            "SelectTrigger",
-            "SelectValue",
-            "SelectContent",
-            "SelectItem",
-            "FormMessage",
-            "UserPlus",
-            "Textarea",
-            "Table",
-            "TableHeader",
-            "TableRow",
-            "TableHead",
-            "TableBody",
-            "TableCell",
-            "TooltipProvider",
-            "Tooltip",
-            "TooltipTrigger",
-            "Badge",
-            "TooltipContent",
-            "ProgressBar",
-            "Eye",
-            "DropdownMenu",
-            "DropdownMenuTrigger",
-            "MoreHorizontal",
-            "DropdownMenuContent",
-            "DropdownMenuItem",
-            "Link2"
-          ],
-          "conditionExpressions": []
-        },
-        {
-          "selector": "calculator",
-          "renderedComponents": [
-            "Card",
-            "CardHeader",
-            "CardTitle",
-            "CardDescription",
-            "CardContent",
-            "Form",
-            "FormField",
-            "FormItem",
-            "FormLabel",
-            "Select",
-            "FormControl",
-            "SelectTrigger",
-            "SelectValue",
-            "SelectContent",
-            "SelectItem",
-            "FormMessage",
-            "Input",
-            "Button",
-            "Download",
-            "Table",
-            "TableHeader",
-            "TableRow",
-            "TableHead",
-            "TableBody",
-            "TableCell"
-          ],
-          "conditionExpressions": []
-        },
-        {
-          "selector": "comp-model",
-          "renderedComponents": [
-            "Card",
-            "CardHeader",
-            "CardTitle",
-            "BookOpen",
-            "CardDescription",
-            "CardContent",
-            "Separator",
-            "Table",
-            "TableHeader",
-            "TableRow",
-            "TableHead",
-            "TableBody",
-            "TableCell",
-            "Info"
-          ],
-          "conditionExpressions": [
-            "isOwner"
-          ]
-        },
-        {
-          "selector": "metrics",
-          "renderedComponents": [
-            "Card",
-            "CardHeader",
-            "CardTitle",
-            "Phone",
-            "CardDescription",
-            "Select",
-            "SelectTrigger",
-            "SelectValue",
-            "SelectContent",
-            "SelectItem",
-            "Input",
-            "CardContent",
-            "Skeleton",
-            "Table",
-            "TableHeader",
-            "TableRow",
-            "TableHead",
-            "TooltipProvider",
-            "Tooltip",
-            "TooltipTrigger",
-            "TooltipContent",
-            "TableBody",
-            "TableCell",
-            "BarChart3",
-            "Badge",
-            "AlertTriangle"
-          ],
-          "conditionExpressions": []
-        }
-      ],
+      "children": [],
       "interpretation": "Source mount conditions are evidence, not an authorization grant; actual wrapper/handler and child tests remain required."
     },
     "wrapperRoles": null,
@@ -3653,6 +3513,10 @@
     "entityParameters": [],
     "queryPolicy": {
       "allowed": [
+        "people_view",
+        "people_status",
+        "people_2fa",
+        "person",
         "contactId",
         "companyId",
         "businessId",
@@ -3661,10 +3525,9 @@
         "from"
       ],
       "selectors": [
-        "team",
-        "metrics",
-        "calculator",
-        "comp-model"
+        "people",
+        "activity",
+        "pay"
       ],
       "duplicates": "equal-collapse; conflict explicit safe fallback",
       "unknown": "not authority; adopted codecs strip unregistered keys"
@@ -6496,6 +6359,7 @@
     "entityParameters": [],
     "queryPolicy": {
       "allowed": [
+        "section",
         "tab",
         "contactId",
         "companyId",
@@ -7291,7 +7155,7 @@
           "selector": "users",
           "renderedComponents": [
             "Child",
-            "UserManagement"
+            "People"
           ],
           "conditionExpressions": [
             "isAdmin"
@@ -7337,7 +7201,7 @@
           "selector": "agents",
           "renderedComponents": [
             "Child",
-            "AgentManagement"
+            "People"
           ],
           "conditionExpressions": [
             "can(\"agents\")"
@@ -7406,6 +7270,10 @@
     "entityParameters": [],
     "queryPolicy": {
       "allowed": [
+        "people_view",
+        "people_status",
+        "people_2fa",
+        "person",
         "tab",
         "area",
         "integrationsView",
@@ -9336,6 +9204,59 @@
     },
     "fragmentPolicy": "registered local anchor matching #[a-z][a-z0-9_-]{0,63}; never external navigation",
     "futureTarget": "/dashboard/finance",
+    "status": "current render retained; future target is NOT activated by this registry",
+    "outcomes": {
+      "invalid": "reason + permitted fallback; no name lookup",
+      "forbidden": "existing wrapper/child denial before mount/request",
+      "conflict": "reason + permitted fallback"
+    }
+  },
+  {
+    "id": "R-154",
+    "pattern": "/dashboard/automations",
+    "currentTarget": "Automations",
+    "guard": "ProtectedRoute: admin/manager",
+    "owner": "C5",
+    "workspace": "C5 / Administration / operational controls",
+    "sourceDeclarations": [
+      "<Route path=\"/dashboard/automations\">\n          <ProtectedRoute component={Automations} allowedRoles={[\"admin\", \"manager\"]} />\n        </Route>"
+    ],
+    "renderOwner": "C5 / Administration / operational controls",
+    "actualWrapperKinds": [
+      "ProtectedRoute"
+    ],
+    "component": "Automations",
+    "componentPolicy": {
+      "source": "client/src/pages/dashboard/Automations.tsx",
+      "selectors": [],
+      "queryKeys": [],
+      "children": [],
+      "interpretation": "Source mount conditions are evidence, not an authorization grant; actual wrapper/handler and child tests remain required."
+    },
+    "wrapperRoles": [
+      "admin",
+      "manager"
+    ],
+    "childCapabilities": {},
+    "entityParameters": [],
+    "queryPolicy": {
+      "allowed": [
+        "type",
+        "state",
+        "q",
+        "contactId",
+        "companyId",
+        "businessId",
+        "dealId",
+        "sourceId",
+        "from"
+      ],
+      "selectors": [],
+      "duplicates": "equal-collapse; conflict explicit safe fallback",
+      "unknown": "not authority; adopted codecs strip unregistered keys"
+    },
+    "fragmentPolicy": "registered local anchor matching #[a-z][a-z0-9_-]{0,63}; never external navigation",
+    "futureTarget": "/dashboard/automations",
     "status": "current render retained; future target is NOT activated by this registry",
     "outcomes": {
       "invalid": "reason + permitted fallback; no name lookup",

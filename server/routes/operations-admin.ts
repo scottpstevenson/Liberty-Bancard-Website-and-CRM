@@ -32,6 +32,8 @@ export function registerOperationsAdmin(app:Express){
     if((await tx.execute(sql`SELECT id FROM users WHERE lower(email)=${email} AND id<>${before.id}`)).rows.length)throw new WorkCommandError("Another login already uses this email.",409);
    }
    await tx.update(users).set({firstName:b.firstName,lastName:b.lastName,email,accountVersion:before.accountVersion+1,updatedAt:new Date(),...(email!==before.email?{authEpoch:before.authEpoch+1,emailVerified:null,trustedDevices:[]}: {})}).where(eq(users.id,before.id));
+   // One person, one name: the linked commission profile follows the login.
+   if(b.firstName!==before.firstName||b.lastName!==before.lastName)await tx.execute(sql`UPDATE agents SET first_name=${b.firstName},last_name=${b.lastName},updated_at=greatest(now(),updated_at+interval '1 millisecond') WHERE user_id=${before.id} AND (first_name,last_name) IS DISTINCT FROM (${b.firstName},${b.lastName})`);
    if(email!==before.email){
     await tx.execute(sql`UPDATE user_sessions SET is_invalidated=true,invalidated_at=now() WHERE user_id=${before.id} AND NOT is_invalidated`);
     await tx.execute(sql`UPDATE auth_actions SET revoked_at=now() WHERE subject_type='user' AND subject_id=${before.id} AND consumed_at IS NULL AND revoked_at IS NULL`);

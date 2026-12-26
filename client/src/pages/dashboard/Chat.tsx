@@ -3,7 +3,7 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import { useSearch, useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Send, Loader2, Bot, User, Briefcase, Headphones, ClipboardCheck, Megaphone, DollarSign, Shield, BarChart3, X, Search } from "lucide-react";
+import { Send, Loader2, Bot, User, Briefcase, Headphones, ClipboardCheck, Megaphone, DollarSign, Shield, BarChart3, X, Search, ChevronRight } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -15,7 +15,7 @@ import { apiRequest, protectedScope } from "@/lib/queryClient";
 import { useAuth } from "@/hooks/use-auth";
 import { useContacts } from "@/hooks/use-contacts";
 import { useContextualContact } from "@/hooks/use-contextual-contact";
-import { useToolCapability } from "@/hooks/use-tool-capabilities";
+import { AiStatusNotice, useAiStatus } from "@/components/crm/AiStatus";
 import { safeParams } from "@/lib/crm-destination-state";
 import { ConfirmDialog } from "@/components/crm/ConfirmDialog";
 import { CrmPage, CrmPageHeader, CrmDataState } from "@/components/crm/CrmPresentation";
@@ -105,7 +105,7 @@ export default function Chat() {
   const search = useSearch();
   const [, setLocation] = useLocation();
   const { user } = useAuth();
-  const capability = useToolCapability("ai");
+  const ai = useAiStatus(), blocked = ai.state !== "on";
   const exactContact = useContextualContact(selectedContactId, "overview");
   const selectedContact = exactContact.data?.contact ?? null;
   const contextKey = JSON.stringify([protectedScope(user), selectedContactId, department, vertical,clearSerial]);
@@ -147,7 +147,7 @@ export default function Chat() {
 
   const handleSend = async (prompt = inputValue) => {
     const text = prompt.trim();
-    if (!text || isLoading || capability.blocked || (selectedContactId && !exactContact.isSuccess)) return;
+    if (!text || isLoading || blocked || (selectedContactId && !exactContact.isSuccess)) return;
     const submittedContext = contextKey;
 
     const userMessage: Message = { role: "user", content: text };
@@ -218,6 +218,10 @@ export default function Chat() {
     <CrmPage className="min-w-0 flex flex-col" data-testid="chat-page">
       <div className="mb-3 space-y-3">
         <CrmPageHeader title="AI Advisor" description="Ask about sales, support, onboarding and more." />
+        <DashboardLink href="/dashboard/training?tab=scripts" className="flex min-h-14 items-center justify-between gap-3 rounded-lg border bg-card px-4 py-2 text-sm hover:bg-muted/50" data-testid="link-call-scripts">
+          <span><span className="block font-medium">Call scripts</span><span className="block text-muted-foreground">Openers, objections and closing lines. They work without AI.</span></span><ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        </DashboardLink>
+        <AiStatusNotice status={ai} testId="chat-capability-reason" />
         <div className="-mx-1 flex gap-2 overflow-x-auto px-1 py-1 sm:flex-wrap sm:overflow-visible" role="group" aria-label="Department">
           {departments.map((dept) => {
             const Icon = dept.icon;
@@ -354,20 +358,16 @@ export default function Chat() {
           )}
         </div>
 
-        {capability.blocked && <p role="status" className="border-b px-4 py-3 text-sm" data-testid="chat-capability-reason">{capability.reason}</p>}
         {department === "sales" && (
           <section className="border-b px-4 py-3" aria-label="Sales call guidance">
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <p className="text-sm font-medium text-foreground">Help during a call</p>
-              <DashboardLink className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline underline-offset-2 sm:min-h-0" href="/dashboard/training?tab=scripts">View all scripts</DashboardLink>
-            </div>
+            <p className="mb-2 text-sm font-medium text-foreground">Ask AI during a call</p>
             <div className="flex flex-wrap gap-2">
               {SALES_CALL_PROMPTS.map(([label, prompt]) => (
                 <Button
                   key={label}
                   variant="outline"
                   size="sm"
-                  disabled={isLoading || capability.blocked || (!!selectedContactId && !exactContact.isSuccess)}
+                  disabled={isLoading || blocked || (!!selectedContactId && !exactContact.isSuccess)}
                   onClick={() => void handleSend(prompt)}
                 >
                   {label}
@@ -396,7 +396,7 @@ export default function Chat() {
                     <Button
                       key={i}
                       variant="outline"
-                      size="sm"
+                      size="sm" disabled={blocked}
                       onClick={() => setInputValue(prompt)}
                       data-testid={`button-suggestion-${i + 1}`}
                     >
@@ -407,26 +407,26 @@ export default function Chat() {
                   <>
                     {department === "sales" && (
                       <>
-                        <Button variant="outline" size="sm" onClick={() => setInputValue("Draft a follow-up email for a merchant who uploaded their statement yesterday")} data-testid="button-suggestion-1">Draft follow-up email</Button>
-                        <Button variant="outline" size="sm" onClick={() => setInputValue("What offer path should I recommend for a restaurant doing $30K monthly volume?")} data-testid="button-suggestion-2">Recommend offer path</Button>
+                        <Button variant="outline" size="sm" disabled={blocked} onClick={() => setInputValue("Draft a follow-up email for a merchant who uploaded their statement yesterday")} data-testid="button-suggestion-1">Draft follow-up email</Button>
+                        <Button variant="outline" size="sm" disabled={blocked} onClick={() => setInputValue("What offer path should I recommend for a restaurant doing $30K monthly volume?")} data-testid="button-suggestion-2">Recommend offer path</Button>
                       </>
                     )}
                     {department === "support" && (
                       <>
-                        <Button variant="outline" size="sm" onClick={() => setInputValue("A merchant says their deposit amount doesn't match. What should I check?")} data-testid="button-suggestion-1">Deposit mismatch help</Button>
-                        <Button variant="outline" size="sm" onClick={() => setInputValue("How should I handle a chargeback dispute for a merchant?")} data-testid="button-suggestion-2">Chargeback guidance</Button>
+                        <Button variant="outline" size="sm" disabled={blocked} onClick={() => setInputValue("A merchant says their deposit amount doesn't match. What should I check?")} data-testid="button-suggestion-1">Deposit mismatch help</Button>
+                        <Button variant="outline" size="sm" disabled={blocked} onClick={() => setInputValue("How should I handle a chargeback dispute for a merchant?")} data-testid="button-suggestion-2">Chargeback guidance</Button>
                       </>
                     )}
                     {department === "onboarding" && (
                       <>
-                        <Button variant="outline" size="sm" onClick={() => setInputValue("Generate a go-live checklist for a new merchant with a Liberty Smart Terminal")} data-testid="button-suggestion-1">Go-live checklist</Button>
-                        <Button variant="outline" size="sm" onClick={() => setInputValue("What documents do I need for underwriting a medical practice?")} data-testid="button-suggestion-2">Underwriting docs</Button>
+                        <Button variant="outline" size="sm" disabled={blocked} onClick={() => setInputValue("Generate a go-live checklist for a new merchant with a Liberty Smart Terminal")} data-testid="button-suggestion-1">Go-live checklist</Button>
+                        <Button variant="outline" size="sm" disabled={blocked} onClick={() => setInputValue("What documents do I need for underwriting a medical practice?")} data-testid="button-suggestion-2">Underwriting docs</Button>
                       </>
                     )}
                     {department === "compliance" && (
                       <>
-                        <Button variant="outline" size="sm" onClick={() => setInputValue("Review this email draft for compliance issues: 'We guarantee you'll save 30% on processing fees immediately.'")} data-testid="button-suggestion-1">Review email copy</Button>
-                        <Button variant="outline" size="sm" onClick={() => setInputValue("What disclaimer language do I need for a surcharge program?")} data-testid="button-suggestion-2">Surcharge disclaimers</Button>
+                        <Button variant="outline" size="sm" disabled={blocked} onClick={() => setInputValue("Review this email draft for compliance issues: 'We guarantee you'll save 30% on processing fees immediately.'")} data-testid="button-suggestion-1">Review email copy</Button>
+                        <Button variant="outline" size="sm" disabled={blocked} onClick={() => setInputValue("What disclaimer language do I need for a surcharge program?")} data-testid="button-suggestion-2">Surcharge disclaimers</Button>
                       </>
                     )}
                   </>
@@ -490,9 +490,9 @@ export default function Chat() {
             aria-label="Message for the advisor"
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
-            placeholder={activeVertical ? `Ask about ${activeVertical.label}` : "Ask a question"}
+            placeholder={ai.state === "off" ? "AI is off" : activeVertical ? `Ask about ${activeVertical.label}` : "Ask a question"}
             onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && handleSend()}
-            disabled={isLoading}
+            disabled={isLoading || blocked}
             className="flex-1"
             data-testid="input-chat-message"
           />
@@ -500,7 +500,7 @@ export default function Chat() {
             onClick={() => void handleSend()}
             size="icon"
             aria-label="Send message"
-            disabled={!inputValue.trim() || isLoading || capability.blocked || (!!selectedContactId && !exactContact.isSuccess)}
+            disabled={!inputValue.trim() || isLoading || blocked || (!!selectedContactId && !exactContact.isSuccess)}
             data-testid="button-send-message"
           >
             <Send className="w-4 h-4" />

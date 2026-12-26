@@ -16,8 +16,6 @@ import { CrmDataState, CrmPage, CrmPageHeader } from "@/components/crm/CrmPresen
 import { FilterButton, FilterChips, NextStep, ownerLabel, sortValue, useOwnerOptions, type NextStepFacts, type SortChoice } from "@/components/crm/ListControls";
 import { Line, RecordTable, type RecordColumn } from "@/components/crm/RecordTable";
 import { RowMenu } from "@/components/crm/RowMenu";
-import { WorkflowHelp } from "@/components/crm/WorkflowHelp";
-import { useTour } from "@/components/tour/TourContext";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
@@ -124,7 +122,7 @@ function download(url: string, name: string) {
 
 /** Contacts tab. Search, filters, order and page live in the address bar, so a link or Back returns to the same list. */
 export default function Contacts() {
-  const [location, setLocation] = useLocation(), search = useSearch(), { user } = useAuth(), { openTour } = useTour(), { toast } = useToast();
+  const [location, setLocation] = useLocation(), search = useSearch(), { user } = useAuth(), { toast } = useToast();
   const isManagerOrAdmin = user?.role === "admin" || user?.role === "manager", assignmentFilterSupported = !!user?.email?.trim();
   const parsedPeople = peopleState(search, isManagerOrAdmin, assignmentFilterSupported), peopleParams = parsedPeople.params;
   const creatingContact = new URLSearchParams(search).get("create") === "contact";
@@ -289,8 +287,7 @@ export default function Contacts() {
 
   return <CrmPage className="space-y-3">
     <CrmPageHeader title={totalContacts === undefined ? "Contacts" : `Contacts (${totalContacts.toLocaleString("en-US")})`} titleTestId="stat-count-all"
-      secondaryActions={<><span className="max-md:hidden"><WorkflowHelp role={user?.role ?? ""} openTour={openTour} /></span>
-        <RowMenu label="More contact actions" testId="contact-list-actions" text="More">
+      secondaryActions={<><RowMenu label="More contact actions" testId="contact-list-actions" text="More">
           {listFilter && <DropdownMenuItem disabled={!totalContacts} onSelect={() => setBulkEdit({ ids: [] })} data-testid="edit-whole-list">Edit everything in this list</DropdownMenuItem>}
           {isManagerOrAdmin && <DropdownMenuItem onSelect={() => { duplicatesOpener.current = rememberOpener(); setDuplicatesOpen(true); }} data-testid="button-find-duplicates">Find duplicates</DropdownMenuItem>}
           <DropdownMenuItem onSelect={() => setViewsOpen((open) => !open)} data-testid="toggle-saved-views">{showViews ? "Hide saved views" : "Saved views"}</DropdownMenuItem>

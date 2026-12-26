@@ -1,7 +1,7 @@
 import { Link, useLocation, useSearch } from "wouter";
-import { HelpCircle, ArrowUpRight } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger, DialogClose } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogClose } from "@/components/ui/dialog";
 import { activeDestination, libertyNavigation } from "@/lib/liberty-navigation";
 
 export const workflowGuides = [
@@ -29,12 +29,11 @@ export const workflowGuides = [
     ["Accounts","Check the merchant account and its boarding status before you mark onboarding finished."]]},
 ];
 
-export function WorkflowHelp({role,openTour}:{role:string;openTour:()=>void}) {
+export function WorkflowHelp({role,openTour,open,onOpenChange}:{role:string;openTour:()=>void;open:boolean;onOpenChange:(open:boolean)=>void}) {
   const [path]=useLocation();
   const current=activeDestination(role,path,useSearch());
   const links=new Map(libertyNavigation(role).flatMap(section=>section.items.map(item=>[item.label,item.href] as const)));
-  return <Dialog>
-    <DialogTrigger asChild><Button size="icon" variant="ghost" aria-label="Workflow guides and tour" title="Workflow guides and tour" data-testid="button-tour-help"><HelpCircle className="h-4 w-4"/></Button></DialogTrigger>
+  return <Dialog open={open} onOpenChange={onOpenChange}>
     <DialogContent className="crm-workflow-help max-h-[85dvh] overflow-y-auto sm:max-w-xl">
       <DialogHeader><DialogTitle>Workflow guides</DialogTitle>
         <DialogDescription>Short steps for common jobs. Each link opens the page.</DialogDescription>

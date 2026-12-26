@@ -160,7 +160,7 @@ const MerchantPortal = lazy(() => import("@/pages/dashboard/MerchantPortal"));
 const IntakeCenter = lazy(() => import("@/pages/dashboard/IntakeCenter"));
 const MerchantApplicationsList = lazy(() => import("@/pages/dashboard/MerchantApplicationsList"));
 const BoardingTracker = lazy(() => import("@/pages/dashboard/BoardingTracker"));
-const AgentManagement = lazy(() => import("@/pages/dashboard/AgentManagement"));
+const People = lazy(() => import("@/pages/dashboard/People"));
 const ReferralProgram = lazy(() => import("@/pages/dashboard/ReferralProgram"));
 const KnowledgeBase = lazy(() => import("@/pages/dashboard/KnowledgeBase"));
 const KnowledgeAdmin = lazy(() => import("@/pages/dashboard/KnowledgeAdmin"));
@@ -764,7 +764,7 @@ function Router() {
           <LegacyAlias from="/dashboard/retention-campaigns" />
         </Route>
         <Route path="/dashboard/agent-management">
-          <ProtectedRoute component={AgentManagement} />
+          <ProtectedRoute component={People} />
         </Route>
         <Route path="/dashboard/my-earnings">
           <ProtectedRoute component={MyEarnings} allowedRoles={["agent"]} />

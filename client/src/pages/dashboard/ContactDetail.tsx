@@ -12,8 +12,6 @@ import {readableCode,recordedEmail} from "@/lib/record-text";
 import {formatBusinessDate,formatBusinessDateTime,formatPhone} from "@shared/crm-format";
 import {useRecoveryStates,retentionLabel} from "@/hooks/use-recovery-states";
 import {companyOrigin} from "@/lib/company-return";
-import { WorkflowHelp } from "@/components/crm/WorkflowHelp";
-import { useTour } from "@/components/tour/TourContext";
 import "@/styles/crm-domain-design.css";
 import { PageTitle } from "@/components/ui/page-header";
 import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
@@ -990,7 +988,6 @@ function ContactDetailRecord() {
   const queryClient = useQueryClient();
   const updateContact = useUpdateContact();
   const { user } = useAuth();
-  const { openTour } = useTour();
   // Validated MID Registry return (path + list state) and requested deal, both carried in the record URL so they survive reload.
   const registryReturn = registryReturnFromSearch(search);
   const requestedDealId = requestedDealIdFromSearch(search);
@@ -1648,7 +1645,6 @@ function ContactDetailRecord() {
   const sectionPicker = <ContactSectionPicker value={activeTab} label={sectionLabel} permitted={workspace.permittedSections} onChange={setActiveTab} />;
   const contactActions = (
               <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto lg:justify-end" data-testid="contact-primary-actions">
-                {!mobileHeader && <WorkflowHelp role={user?.role ?? ""} openTour={openTour} />}
                 {!mobileHeader && <Button className="min-h-11" variant="outline" onClick={startEdit} data-testid="contact-edit-profile"><Edit2 className="mr-1.5 h-4 w-4" /> Edit contact</Button>}
                 <Button ref={primaryActionButtonRef} className="min-h-11" onClick={() => setLogCallOpen(true)} data-testid="contact-primary-action">
                   <Phone className="mr-1.5 h-4 w-4" /> Log call

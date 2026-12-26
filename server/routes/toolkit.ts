@@ -6,6 +6,7 @@ import { serverError, safeMessage } from "../utils/server-error";
 import { getRoundRobinPool, assignNextRep, mutateRoundRobinPool, getEligibleRoundRobinReps } from "../services/round-robin-policy";
 import { resolveWorkAssignee, WorkCommandError } from "../services/work-item-command";
 import { canAccessOwner, denyCrmObject } from "../services/crm-object-access";
+import { isAiPaused } from "../services/ai-audit-logger";
 import { db } from "../db";
 import { contacts } from "@shared/schema";
 import { inArray } from "drizzle-orm";
@@ -45,13 +46,20 @@ export function registerToolkitRoutes(app: Express, readerDependencies?: {
 }) {
   // Read-only presentation of transport restrictions; not an authorization,
   // release approval, provider probe, or replacement for command-side gates.
-  app.get("/api/tools/capabilities", isDashboardUser, (_req, res) => {
+  app.get("/api/tools/capabilities", isDashboardUser, async (_req, res) => {
+    try {
     const denied = process.env.VG_PROVIDER_DENY_MODE === "1";
     const generationConfigured = !!process.env.AI_INTEGRATIONS_OPENAI_API_KEY;
+    const paused = await isAiPaused();
     res.json({
       ai: { blocked: denied, reason: denied
         ? "The AI service is switched off on this copy of the CRM."
         : "Answers come from the AI service. Check them before you use them." },
+      // What a person sees before asking the advisor or starting a practice call. Unlike `ai`, it also knows a pause and a missing account.
+      assistant: { blocked: denied || !generationConfigured || paused, reason: denied
+        ? "The AI service is switched off on this copy of the CRM."
+        : !generationConfigured ? "No AI account is connected." : paused ? "AI is paused for the whole CRM."
+          : "Answers come from the AI service. Check them before you use them." },
       followups: { blocked: denied || !generationConfigured, reason: denied
         ? "The AI service is switched off on this copy of the CRM, so follow-ups cannot be drafted."
         : generationConfigured ? "The AI service writes a draft. Nothing is sent and nobody is added to a sequence."
@@ -61,6 +69,7 @@ export function registerToolkitRoutes(app: Express, readerDependencies?: {
         : "Looks up the card in an outside directory. No payment is taken." },
       asOf: new Date().toISOString(), capability: "transport_observation_only",
     });
+    } catch (err) { serverError(res, err); }
   });
   // === SMS INBOX ===
   // C-01 (#1626): SMS inbox routes are admin/manager only, except that a rep may read one
