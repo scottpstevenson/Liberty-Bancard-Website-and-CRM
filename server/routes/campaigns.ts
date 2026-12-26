@@ -779,15 +779,17 @@ export function registerCampaignsRoutes(app: Express) {
       const seqIds = sequences.map((s: any) => s.id);
       const placeholders = seqIds.map((_: any, i: number) => `$${i + 1}`).join(",");
       const avgResult = await pool.query(
-        `SELECT sequence_id, ROUND(AVG(delay_days)::numeric, 1) AS avg_delay_days
+        `SELECT sequence_id, ROUND(AVG(delay_days)::numeric, 1) AS avg_delay_days, array_agg(DISTINCT action_type) AS step_kinds
          FROM sequence_steps
          WHERE sequence_id IN (${placeholders})
          GROUP BY sequence_id`,
         seqIds,
       ).catch(() => ({ rows: [] as any[] }));
       const avgMap = new Map<number, number>();
+      const kindMap = new Map<number, string[]>();
       for (const row of avgResult.rows) {
         avgMap.set(Number(row.sequence_id), Number(row.avg_delay_days));
+        kindMap.set(Number(row.sequence_id), row.step_kinds ?? []);
       }
       const facts=await readSequenceFacts(pool,seqIds);
       const enriched = sequences.map((s: any) => ({
@@ -795,8 +797,27 @@ export function registerCampaignsRoutes(app: Express) {
         totalSent: facts.get(s.id)?.acceptedAttempts ?? 0,
         runtimeFacts:facts.get(s.id),
         avgDelayDays: avgMap.get(s.id) ?? null,
+        stepKinds: kindMap.get(s.id) ?? [],
       }));
       res.json(enriched);
+    } catch (err: any) {
+      serverError(res, err);
+    }
+  });
+
+  // Which sequences say this in a step. It gives ids only, so the wording itself is still read one sequence at a time.
+  app.get("/api/sequences/step-matches", isAuthenticated, requireRole("admin", "manager"), async (req, res) => {
+    try {
+      const words = String(req.query.q ?? "").trim().slice(0, 100).split(/\s+/).filter(Boolean);
+      if (!words.length) return res.json([]);
+      const readable = (await storage.getFollowUpSequences()).filter(sequence => canMutateOwnedCampaignObject(req, sequence.createdBy)).map(sequence => sequence.id);
+      const found = await pool.query(
+        `SELECT DISTINCT sequence_id FROM sequence_steps
+         WHERE sequence_id = ANY($1::int[])
+           AND NOT EXISTS (SELECT 1 FROM unnest($2::text[]) word
+             WHERE strpos(lower(coalesce(subject,'') || ' ' || regexp_replace(coalesce(body,''), '<[^>]*>', ' ', 'g')), lower(word)) = 0)`,
+        [readable, words]);
+      res.json(found.rows.map((row: { sequence_id: number }) => Number(row.sequence_id)));
     } catch (err: any) {
       serverError(res, err);
     }
