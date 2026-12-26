@@ -1,13 +1,13 @@
 {
   "status": "passed",
-  "fixture": "stage3b-f9b88a02-33f5-41db-b935-04b76799e3a0",
+  "fixture": "stage3b-a9bd5bfc-b3c2-4cc0-980a-836661e49e96",
   "checks": [
     "admin reads the registered route inventory (200)",
-    "inventory exposes admin-only routes to exercise (135)",
+    "inventory exposes admin-only routes to exercise (156)",
     "every admin-only route denies manager (403 from the role guard), agent (403) and unauthenticated (401/403): ",
-    "manager received 403 on all 135 admin-only routes",
-    "agent received 403 on all 135 admin-only routes",
-    "admin+manager reads admit manager and deny agent (89 routes): ",
+    "manager received 403 on all 156 admin-only routes",
+    "agent received 403 on all 156 admin-only routes",
+    "admin+manager reads admit manager and deny agent (93 routes): ",
     "admin is admitted to /api/admin/route-permissions (200)",
     "manager and agent are denied /api/admin/route-permissions (403/403)",
     "admin is admitted to /api/admin/queue-holds (200)",
@@ -30,8 +30,8 @@
     "agent POST /api/admin/ghl/inbound-contact-sync/:runId/execute -> 403 (403)",
     "no external provider egress"
   ],
-  "adminOnlyRoutes": 135,
-  "adminManagerReads": 89,
+  "adminOnlyRoutes": 156,
+  "adminManagerReads": 93,
   "adminReadStatuses": {
     "/api/admin/route-permissions": 200,
     "/api/admin/queue-holds": 200,
@@ -41,9 +41,9 @@
     "/api/sdr/sending-identities": 200
   },
   "summary": {
-    "managerDenied": 135,
-    "agentDenied": 135,
-    "unauthenticated": 135
+    "managerDenied": 156,
+    "agentDenied": 156,
+    "unauthenticated": 156
   },
   "results": [
     {
@@ -229,6 +229,78 @@
     {
       "role": "manager",
       "method": "POST",
+      "path": "/api/admin/contact-business-domain-location/apply",
+      "status": 403
+    },
+    {
+      "role": "agent",
+      "method": "POST",
+      "path": "/api/admin/contact-business-domain-location/apply",
+      "status": 403
+    },
+    {
+      "role": "unauthenticated",
+      "method": "POST",
+      "path": "/api/admin/contact-business-domain-location/apply",
+      "status": 401
+    },
+    {
+      "role": "manager",
+      "method": "GET",
+      "path": "/api/admin/contact-business-domain-location/automation",
+      "status": 403
+    },
+    {
+      "role": "agent",
+      "method": "GET",
+      "path": "/api/admin/contact-business-domain-location/automation",
+      "status": 403
+    },
+    {
+      "role": "unauthenticated",
+      "method": "GET",
+      "path": "/api/admin/contact-business-domain-location/automation",
+      "status": 401
+    },
+    {
+      "role": "manager",
+      "method": "PUT",
+      "path": "/api/admin/contact-business-domain-location/automation",
+      "status": 403
+    },
+    {
+      "role": "agent",
+      "method": "PUT",
+      "path": "/api/admin/contact-business-domain-location/automation",
+      "status": 403
+    },
+    {
+      "role": "unauthenticated",
+      "method": "PUT",
+      "path": "/api/admin/contact-business-domain-location/automation",
+      "status": 401
+    },
+    {
+      "role": "manager",
+      "method": "GET",
+      "path": "/api/admin/contact-business-domain-location/preview",
+      "status": 403
+    },
+    {
+      "role": "agent",
+      "method": "GET",
+      "path": "/api/admin/contact-business-domain-location/preview",
+      "status": 403
+    },
+    {
+      "role": "unauthenticated",
+      "method": "GET",
+      "path": "/api/admin/contact-business-domain-location/preview",
+      "status": 401
+    },
+    {
+      "role": "manager",
+      "method": "POST",
       "path": "/api/admin/contact-business-matches/confirm",
       "status": 403
     },
@@ -697,19 +769,73 @@
     {
       "role": "manager",
       "method": "POST",
-      "path": "/api/admin/data-health/reconcile",
+      "path": "/api/admin/data-health/reconcile/apply",
       "status": 403
     },
     {
       "role": "agent",
       "method": "POST",
-      "path": "/api/admin/data-health/reconcile",
+      "path": "/api/admin/data-health/reconcile/apply",
       "status": 403
     },
     {
       "role": "unauthenticated",
       "method": "POST",
-      "path": "/api/admin/data-health/reconcile",
+      "path": "/api/admin/data-health/reconcile/apply",
+      "status": 401
+    },
+    {
+      "role": "manager",
+      "method": "GET",
+      "path": "/api/admin/data-health/reconcile/operations/:operationId",
+      "status": 403
+    },
+    {
+      "role": "agent",
+      "method": "GET",
+      "path": "/api/admin/data-health/reconcile/operations/:operationId",
+      "status": 403
+    },
+    {
+      "role": "unauthenticated",
+      "method": "GET",
+      "path": "/api/admin/data-health/reconcile/operations/:operationId",
+      "status": 401
+    },
+    {
+      "role": "manager",
+      "method": "GET",
+      "path": "/api/admin/data-health/reconcile/plan",
+      "status": 403
+    },
+    {
+      "role": "agent",
+      "method": "GET",
+      "path": "/api/admin/data-health/reconcile/plan",
+      "status": 403
+    },
+    {
+      "role": "unauthenticated",
+      "method": "GET",
+      "path": "/api/admin/data-health/reconcile/plan",
+      "status": 401
+    },
+    {
+      "role": "manager",
+      "method": "POST",
+      "path": "/api/admin/deals/:id/classify-production",
+      "status": 403
+    },
+    {
+      "role": "agent",
+      "method": "POST",
+      "path": "/api/admin/deals/:id/classify-production",
+      "status": 403
+    },
+    {
+      "role": "unauthenticated",
+      "method": "POST",
+      "path": "/api/admin/deals/:id/classify-production",
       "status": 401
     },
     {
@@ -764,6 +890,42 @@
       "role": "unauthenticated",
       "method": "POST",
       "path": "/api/admin/enrichment/canary",
+      "status": 401
+    },
+    {
+      "role": "manager",
+      "method": "GET",
+      "path": "/api/admin/free-website-email-check",
+      "status": 403
+    },
+    {
+      "role": "agent",
+      "method": "GET",
+      "path": "/api/admin/free-website-email-check",
+      "status": 403
+    },
+    {
+      "role": "unauthenticated",
+      "method": "GET",
+      "path": "/api/admin/free-website-email-check",
+      "status": 401
+    },
+    {
+      "role": "manager",
+      "method": "PUT",
+      "path": "/api/admin/free-website-email-check",
+      "status": 403
+    },
+    {
+      "role": "agent",
+      "method": "PUT",
+      "path": "/api/admin/free-website-email-check",
+      "status": 403
+    },
+    {
+      "role": "unauthenticated",
+      "method": "PUT",
+      "path": "/api/admin/free-website-email-check",
       "status": 401
     },
     {
@@ -1016,6 +1178,60 @@
       "role": "unauthenticated",
       "method": "POST",
       "path": "/api/admin/import-recovery/lock-capture",
+      "status": 401
+    },
+    {
+      "role": "manager",
+      "method": "GET",
+      "path": "/api/admin/imported-company-links/automation",
+      "status": 403
+    },
+    {
+      "role": "agent",
+      "method": "GET",
+      "path": "/api/admin/imported-company-links/automation",
+      "status": 403
+    },
+    {
+      "role": "unauthenticated",
+      "method": "GET",
+      "path": "/api/admin/imported-company-links/automation",
+      "status": 401
+    },
+    {
+      "role": "manager",
+      "method": "PUT",
+      "path": "/api/admin/imported-company-links/automation",
+      "status": 403
+    },
+    {
+      "role": "agent",
+      "method": "PUT",
+      "path": "/api/admin/imported-company-links/automation",
+      "status": 403
+    },
+    {
+      "role": "unauthenticated",
+      "method": "PUT",
+      "path": "/api/admin/imported-company-links/automation",
+      "status": 401
+    },
+    {
+      "role": "manager",
+      "method": "GET",
+      "path": "/api/admin/imported-company-links/preview",
+      "status": 403
+    },
+    {
+      "role": "agent",
+      "method": "GET",
+      "path": "/api/admin/imported-company-links/preview",
+      "status": 403
+    },
+    {
+      "role": "unauthenticated",
+      "method": "GET",
+      "path": "/api/admin/imported-company-links/preview",
       "status": 401
     },
     {
@@ -1399,6 +1615,42 @@
     {
       "role": "manager",
       "method": "GET",
+      "path": "/api/admin/serper/contact-page-stage",
+      "status": 403
+    },
+    {
+      "role": "agent",
+      "method": "GET",
+      "path": "/api/admin/serper/contact-page-stage",
+      "status": 403
+    },
+    {
+      "role": "unauthenticated",
+      "method": "GET",
+      "path": "/api/admin/serper/contact-page-stage",
+      "status": 401
+    },
+    {
+      "role": "manager",
+      "method": "PUT",
+      "path": "/api/admin/serper/contact-page-stage",
+      "status": 403
+    },
+    {
+      "role": "agent",
+      "method": "PUT",
+      "path": "/api/admin/serper/contact-page-stage",
+      "status": 403
+    },
+    {
+      "role": "unauthenticated",
+      "method": "PUT",
+      "path": "/api/admin/serper/contact-page-stage",
+      "status": 401
+    },
+    {
+      "role": "manager",
+      "method": "GET",
       "path": "/api/admin/serper/control",
       "status": 403
     },
@@ -1452,6 +1704,60 @@
     },
     {
       "role": "manager",
+      "method": "GET",
+      "path": "/api/admin/serper/nationwide-lookup",
+      "status": 403
+    },
+    {
+      "role": "agent",
+      "method": "GET",
+      "path": "/api/admin/serper/nationwide-lookup",
+      "status": 403
+    },
+    {
+      "role": "unauthenticated",
+      "method": "GET",
+      "path": "/api/admin/serper/nationwide-lookup",
+      "status": 401
+    },
+    {
+      "role": "manager",
+      "method": "PUT",
+      "path": "/api/admin/serper/nationwide-lookup",
+      "status": 403
+    },
+    {
+      "role": "agent",
+      "method": "PUT",
+      "path": "/api/admin/serper/nationwide-lookup",
+      "status": 403
+    },
+    {
+      "role": "unauthenticated",
+      "method": "PUT",
+      "path": "/api/admin/serper/nationwide-lookup",
+      "status": 401
+    },
+    {
+      "role": "manager",
+      "method": "GET",
+      "path": "/api/admin/serper/nationwide-lookup/count",
+      "status": 403
+    },
+    {
+      "role": "agent",
+      "method": "GET",
+      "path": "/api/admin/serper/nationwide-lookup/count",
+      "status": 403
+    },
+    {
+      "role": "unauthenticated",
+      "method": "GET",
+      "path": "/api/admin/serper/nationwide-lookup/count",
+      "status": 401
+    },
+    {
+      "role": "manager",
       "method": "POST",
       "path": "/api/admin/serper/recovery",
       "status": 403
@@ -1466,6 +1772,42 @@
       "role": "unauthenticated",
       "method": "POST",
       "path": "/api/admin/serper/recovery",
+      "status": 401
+    },
+    {
+      "role": "manager",
+      "method": "GET",
+      "path": "/api/admin/serper/registry-lookup",
+      "status": 403
+    },
+    {
+      "role": "agent",
+      "method": "GET",
+      "path": "/api/admin/serper/registry-lookup",
+      "status": 403
+    },
+    {
+      "role": "unauthenticated",
+      "method": "GET",
+      "path": "/api/admin/serper/registry-lookup",
+      "status": 401
+    },
+    {
+      "role": "manager",
+      "method": "PUT",
+      "path": "/api/admin/serper/registry-lookup",
+      "status": 403
+    },
+    {
+      "role": "agent",
+      "method": "PUT",
+      "path": "/api/admin/serper/registry-lookup",
+      "status": 403
+    },
+    {
+      "role": "unauthenticated",
+      "method": "PUT",
+      "path": "/api/admin/serper/registry-lookup",
       "status": 401
     },
     {
@@ -1862,6 +2204,42 @@
       "role": "unauthenticated",
       "method": "GET",
       "path": "/api/admin/users/:id/sessions",
+      "status": 401
+    },
+    {
+      "role": "manager",
+      "method": "POST",
+      "path": "/api/agents/:id/split-approvals",
+      "status": 403
+    },
+    {
+      "role": "agent",
+      "method": "POST",
+      "path": "/api/agents/:id/split-approvals",
+      "status": 403
+    },
+    {
+      "role": "unauthenticated",
+      "method": "POST",
+      "path": "/api/agents/:id/split-approvals",
+      "status": 401
+    },
+    {
+      "role": "manager",
+      "method": "POST",
+      "path": "/api/agents/:id/split-approvals/:requestId/approve",
+      "status": 403
+    },
+    {
+      "role": "agent",
+      "method": "POST",
+      "path": "/api/agents/:id/split-approvals/:requestId/approve",
+      "status": 403
+    },
+    {
+      "role": "unauthenticated",
+      "method": "POST",
+      "path": "/api/agents/:id/split-approvals/:requestId/approve",
       "status": 401
     },
     {
@@ -2591,6 +2969,20 @@
     {
       "role": "manager",
       "method": "GET",
+      "path": "/api/admin/commercial-classification/review-cohorts",
+      "status": 200,
+      "tier": "admin+manager"
+    },
+    {
+      "role": "agent",
+      "method": "GET",
+      "path": "/api/admin/commercial-classification/review-cohorts",
+      "status": 403,
+      "tier": "admin+manager"
+    },
+    {
+      "role": "manager",
+      "method": "GET",
       "path": "/api/admin/comms-readiness",
       "status": 200,
       "tier": "admin+manager"
@@ -2760,7 +3152,7 @@
       "role": "manager",
       "method": "GET",
       "path": "/api/admin/ghl/pipeline-stages",
-      "status": 500,
+      "status": 200,
       "tier": "admin+manager"
     },
     {
@@ -3243,6 +3635,20 @@
       "role": "agent",
       "method": "GET",
       "path": "/api/admin/worker-heartbeats",
+      "status": 403,
+      "tier": "admin+manager"
+    },
+    {
+      "role": "manager",
+      "method": "GET",
+      "path": "/api/agent-login-options",
+      "status": 200,
+      "tier": "admin+manager"
+    },
+    {
+      "role": "agent",
+      "method": "GET",
+      "path": "/api/agent-login-options",
       "status": 403,
       "tier": "admin+manager"
     },
@@ -3333,6 +3739,20 @@
     {
       "role": "manager",
       "method": "GET",
+      "path": "/api/agents/:id/split-approvals",
+      "status": 400,
+      "tier": "admin+manager"
+    },
+    {
+      "role": "agent",
+      "method": "GET",
+      "path": "/api/agents/:id/split-approvals",
+      "status": 403,
+      "tier": "admin+manager"
+    },
+    {
+      "role": "manager",
+      "method": "GET",
       "path": "/api/agents/readiness",
       "status": 200,
       "tier": "admin+manager"
@@ -3663,6 +4083,20 @@
       "role": "agent",
       "method": "GET",
       "path": "/api/sdr/a-lead-queue",
+      "status": 403,
+      "tier": "admin+manager"
+    },
+    {
+      "role": "manager",
+      "method": "GET",
+      "path": "/api/sdr/event-kind-census",
+      "status": 200,
+      "tier": "admin+manager"
+    },
+    {
+      "role": "agent",
+      "method": "GET",
+      "path": "/api/sdr/event-kind-census",
       "status": 403,
       "tier": "admin+manager"
     },

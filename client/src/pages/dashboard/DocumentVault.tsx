@@ -1,5 +1,8 @@
 import { DocumentViewButton } from "@/components/crm/DocumentViewer";
-import {RecordChangeActions} from "@/components/crm/RecordChangeActions";
+import {RecordChangeActions, RecordChangeDrawer} from "@/components/crm/RecordChangeActions";
+import { RowMenu } from "@/components/crm/RowMenu";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
+import { useAuth } from "@/hooks/use-auth";
 import { useState,useEffect } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {useCrmQuery as useQuery,useCrmActorIdentity} from "@/hooks/use-crm-query";
@@ -18,11 +21,13 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
-  FolderOpen, Search, Download, FileText,
-  FileImage, File, Calendar, User, Building2, ExternalLink,
+  FolderOpen, Search, FileText,
+  FileImage, File, Calendar, User, Building2,
   CheckCircle2, XCircle, Clock, Archive, Package,
 } from "lucide-react";
 import { PageHeader } from "@/components/crm/CrmPresentation";
@@ -77,10 +82,15 @@ export default function DocumentVault() {
   const [search, setSearch] = useState("");
   const [recordScope,setRecordScope]=useState<"production"|"all">("production");
   const [categoryFilter, setCategoryFilter] = useState("all");
-  const [statusFilter, setStatusFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("pending");
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [isBulkDownloading, setIsBulkDownloading] = useState(false);
   const [rejecting, setRejecting] = useState<DocumentWithContact | null>(null);
+  const [changing, setChanging] = useState<DocumentWithContact | null>(null);
+  const [editing, setEditing] = useState<number | null>(null);
+  const [replacing, setReplacing] = useState<{ doc: DocumentWithContact; file: File | null; key: string } | null>(null);
+  const { user } = useAuth();
+  const mayManage = user?.role === "admin" || user?.role === "manager";
   const actorIdentity=useCrmActorIdentity();
   useEffect(()=>{setSelectedIds(new Set());},[actorIdentity]);
   const { data: docs = [], isLoading: docsLoading,isError:docsError,error:docsReadError,refetch:retryDocuments } = useQuery<DocumentWithContact[]>({
@@ -116,12 +126,49 @@ export default function DocumentVault() {
     },
     onSuccess: (_done, { status }) => {
       queryClient.invalidateQueries({ queryKey: ["/api/merchant-documents"] });
-      toast({ title: status === "approved" ? "Document approved" : "Document rejected" });
+      setChanging(null);
+      toast({ title: status === "approved" ? "Document approved" : status === "rejected" ? "Document rejected" : "Document is waiting for review again" });
     },
     onError: (err) => {
       toast({ title: "The document was not changed", description: plainError(err), variant: "destructive" });
     },
   });
+
+  /** The new file goes up first and waits for review. Only then is the old one archived, so a failed upload never loses a file. */
+  const replaceMutation = useMutation({
+    mutationFn: async ({ doc, file, key }: { doc: DocumentWithContact; file: File; key: string }) => {
+      const form = new FormData();
+      form.append("file", file);
+      // The server gives the new file the old one's merchant, type and who can see it.
+      form.append("replacesDocumentId", String(doc.id));
+      const csrfToken = getCsrfToken();
+      const res = await fetch("/api/merchant-documents/upload", { method: "POST", credentials: "include", body: form,
+        headers: { "Idempotency-Key": key, ...(csrfToken ? { "X-CSRF-Token": csrfToken } : {}) } });
+      // 202 means the same upload is still being saved, so the new file is not there yet.
+      if (!res.ok || res.status === 202) throw new Error((await res.json().catch(() => null))?.message || "The new file was not uploaded. The old one is unchanged.");
+      return apiRequest("PATCH", `/api/merchant-documents/${doc.id}/status`, { status: "archived" }).then(() => true, () => false);
+    },
+    onSuccess: (oldArchived) => {
+      setReplacing(null);
+      queryClient.invalidateQueries({ queryKey: ["/api/merchant-documents"] });
+      toast(oldArchived
+        ? { title: "File replaced", description: "The new file is waiting for review. The old one is archived." }
+        : { title: "New file added, old one not archived", description: "Archive the old file from Edit details.", variant: "destructive" });
+    },
+    onError: (err) => toast({ title: "The file was not replaced", description: plainError(err), variant: "destructive" }),
+  });
+
+  async function download(doc: DocumentWithContact) {
+    try {
+      const res = await fetch(`/api/merchant-documents/${doc.id}/access-token`, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to get access token");
+      const { url, available } = await res.json();
+      if (available === false) return void toast({ title: "This file is missing", description: "Ask the merchant to send it again.", variant: "destructive" });
+      window.open(url, "_blank");
+    } catch {
+      toast({ title: "The file could not be opened", description: "Try again in a moment. If it keeps happening, ask for the file to be uploaded again.", variant: "destructive" });
+    }
+  }
 
   const categoryCount: Record<string, number> = {};
   docs.forEach(d => {
@@ -185,7 +232,7 @@ export default function DocumentVault() {
     }
   }
 
-  const filtersOn = !!search || categoryFilter !== "all" || statusFilter !== "all";
+  const filtersOn = !!search || categoryFilter !== "all" || statusFilter !== "pending";
   const total = (n: number) => docsLoading ? "Loading" : docsError ? "Unavailable" : n;
   const waitingOnly = statusFilter === "pending";
 
@@ -255,7 +302,7 @@ export default function DocumentVault() {
           <Button
             variant="outline"
             className="min-h-11"
-            onClick={() => { setSearch(""); setCategoryFilter("all"); setStatusFilter("all"); }}
+            onClick={() => { setSearch(""); setCategoryFilter("all"); setStatusFilter("pending"); }}
             data-testid="button-clear-filters"
           >
             Clear filters
@@ -287,12 +334,14 @@ export default function DocumentVault() {
         <Card>
           <CardContent className="py-16 text-center text-muted-foreground" data-testid="text-no-docs">
             <FolderOpen className="w-12 h-12 mx-auto mb-3 opacity-30" />
-            <p className="font-medium">No documents found</p>
+            <p className="font-medium">{filtersOn || !docs.length ? "No documents found" : "Nothing is waiting for review"}</p>
             <p className="text-sm mt-1">
               {filtersOn
                 ? "Change or clear the filters to see more."
+                : docs.length ? "Every file has a decision."
                 : "A file appears here when a merchant or a colleague uploads it to a merchant record."}
             </p>
+            {!filtersOn && docs.length > 0 && <Button variant="outline" className="mt-4 min-h-11" onClick={() => setStatusFilter("all")} data-testid="button-show-all-docs">Show all {plural(docs.length, "document")}</Button>}
           </CardContent>
         </Card>
       ) : (
@@ -306,7 +355,7 @@ export default function DocumentVault() {
                   aria-label="Select all documents"
                   data-testid="checkbox-select-all"
                 />
-                {filtersOn ? `${filtered.length} of ${plural(docs.length, "document")}` : plural(docs.length, "document")}
+                {filtered.length !== docs.length ? `${filtered.length} of ${plural(docs.length, "document")}` : plural(docs.length, "document")}
               </CardTitle>
               {selectedIds.size > 0 && (
                 <span className="text-sm text-muted-foreground">{selectedIds.size} selected</span>
@@ -371,68 +420,24 @@ export default function DocumentVault() {
                     </div>
 
                     <div className="flex w-full flex-wrap items-center gap-1 lg:w-auto lg:shrink-0 lg:flex-nowrap">
-                      {/* Status actions (admin/manager only — enforced server-side too) */}
-                      {doc.status !== 'approved' && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="min-h-11 px-2 text-sm lg:min-h-9 text-green-700 hover:text-green-800 hover:bg-green-50 dark:text-green-400"
-                          onClick={() => statusMutation.mutate({ id: doc.id, status: 'approved' })}
-                          disabled={statusMutation.isPending}
-                          aria-label={`Approve ${doc.fileName}`}
-                          data-testid={`button-approve-doc-${doc.id}`}
-                        >
-                          <CheckCircle2 className="h-3.5 w-3.5 mr-1" /> Approve
-                        </Button>
-                      )}
-                      {doc.status !== 'rejected' && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="min-h-11 px-2 text-sm lg:min-h-9 text-red-700 hover:text-red-800 hover:bg-red-50 dark:text-red-400"
-                          onClick={() => setRejecting(doc)}
-                          disabled={statusMutation.isPending}
-                          aria-label={`Reject ${doc.fileName}`}
-                          data-testid={`button-reject-doc-${doc.id}`}
-                        >
-                          <XCircle className="h-3.5 w-3.5 mr-1" /> Reject
-                        </Button>
-                      )}
-                      {doc.contactId && (
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-11 w-11 lg:h-9 lg:w-9"
-                          onClick={() => setLocation(`/dashboard/contacts/${doc.contactId}`)}
-                          aria-label={`View merchant record for ${doc.fileName}`}
-                          data-testid={`button-view-merchant-${doc.id}`}
-                        >
-                          <ExternalLink className="h-3.5 w-3.5" />
-                        </Button>
-                      )}
+                      {/* Only a file that is waiting offers a decision. Changing one already made is in the menu. The server checks the role too. */}
+                      {isWaiting(doc) && <>
+                        <Button size="sm" className="min-h-11 lg:min-h-9" onClick={() => statusMutation.mutate({ id: doc.id, status: "approved" })} disabled={statusMutation.isPending}
+                          aria-label={`Approve ${doc.fileName}`} data-testid={`button-approve-doc-${doc.id}`}>Approve</Button>
+                        <Button size="sm" variant="outline" className="min-h-11 lg:min-h-9" onClick={() => setRejecting(doc)} disabled={statusMutation.isPending}
+                          aria-label={`Reject ${doc.fileName}`} data-testid={`button-reject-doc-${doc.id}`}>Reject</Button>
+                      </>}
                       <DocumentViewButton id={doc.id} contactId={doc.contactId} fileName={doc.fileName}/>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-11 w-11 lg:h-9 lg:w-9"
-                        onClick={async () => {
-                          try {
-                            const res = await fetch(`/api/merchant-documents/${doc.id}/access-token`, { credentials: "include" });
-                            if (!res.ok) throw new Error("Failed to get access token");
-                            const { url, available } = await res.json();
-                            if (available === false) return void toast({ title: "This file is missing", description: "Ask the merchant to send it again.", variant: "destructive" });
-                            window.open(url, "_blank");
-                          } catch {
-                            toast({ title: "The file could not be opened", description: "Try again in a moment. If it keeps happening, ask for the file to be uploaded again.", variant: "destructive" });
-                          }
-                        }}
-                        aria-label={`Download ${doc.fileName}`}
-                        data-testid={`button-download-doc-${doc.id}`}
-                      >
-                        <Download className="h-3.5 w-3.5" />
-                      </Button>
-                      <RecordChangeActions kind="document" ids={[doc.id]}/>
-
+                      <RowMenu label={`More actions for ${doc.fileName}`} testId={`button-doc-menu-${doc.id}`}>
+                        <DropdownMenuItem onSelect={() => void download(doc)} data-testid={`button-download-doc-${doc.id}`}>Download</DropdownMenuItem>
+                        {doc.contactId && <DropdownMenuItem onSelect={() => setLocation(`/dashboard/contacts/${doc.contactId}`)} data-testid={`button-view-merchant-${doc.id}`}>Open merchant record</DropdownMenuItem>}
+                        {mayManage && <>
+                          <DropdownMenuSeparator />
+                          {doc.contactId && doc.status !== "archived" && <DropdownMenuItem onSelect={() => setReplacing({ doc, file: null, key: crypto.randomUUID() })} data-testid={`button-replace-doc-${doc.id}`}>Replace file</DropdownMenuItem>}
+                          <DropdownMenuItem onSelect={() => setEditing(doc.id)} data-testid={`button-edit-doc-${doc.id}`}>Edit details</DropdownMenuItem>
+                          {(doc.status === "approved" || doc.status === "rejected") && <DropdownMenuItem onSelect={() => setChanging(doc)} data-testid={`button-change-decision-${doc.id}`}>Change decision</DropdownMenuItem>}
+                        </>}
+                      </RowMenu>
                     </div>
                   </div>
                 );
@@ -454,6 +459,40 @@ export default function DocumentVault() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <Dialog open={!!changing} onOpenChange={open => { if (!open) setChanging(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Change the decision</DialogTitle>
+            <DialogDescription>{changing?.fileName} is {changing?.status === "approved" ? "approved" : "rejected"} now. Rejecting tells the team it must be sent again.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" className="min-h-11" disabled={statusMutation.isPending} onClick={() => changing && statusMutation.mutate({ id: changing.id, status: "pending" })} data-testid="button-decision-waiting">Put back to waiting</Button>
+            {changing?.status === "approved"
+              ? <Button variant="destructive" className="min-h-11" disabled={statusMutation.isPending} onClick={() => statusMutation.mutate({ id: changing.id, status: "rejected" })} data-testid="button-decision-reject">Reject instead</Button>
+              : <Button className="min-h-11" disabled={statusMutation.isPending} onClick={() => changing && statusMutation.mutate({ id: changing.id, status: "approved" })} data-testid="button-decision-approve">Approve instead</Button>}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!replacing} onOpenChange={open => { if (!open && !replaceMutation.isPending) setReplacing(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Replace this file</DialogTitle>
+            <DialogDescription>The new file waits for review under the same merchant and type. {replacing?.doc.fileName} is archived, not deleted.</DialogDescription>
+          </DialogHeader>
+          <Label htmlFor="replacement-file">New file</Label>
+          <Input id="replacement-file" type="file" className="min-h-11" disabled={replaceMutation.isPending}
+            onChange={(event) => { const file = event.target.files?.[0] ?? null; setReplacing((now) => now && { ...now, file, key: crypto.randomUUID() }); }} data-testid="input-replacement-file" />
+          <DialogFooter className="gap-2">
+            <Button variant="outline" className="min-h-11" disabled={replaceMutation.isPending} onClick={() => setReplacing(null)}>Cancel</Button>
+            <Button className="min-h-11" disabled={!replacing?.file || replaceMutation.isPending} data-testid="button-confirm-replace"
+              onClick={() => { if (replacing?.file) replaceMutation.mutate({ doc: replacing.doc, file: replacing.file, key: replacing.key }); }}>{replaceMutation.isPending ? "Uploading…" : "Replace file"}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {editing !== null && <RecordChangeDrawer kind="document" ids={[editing]} open onOpenChange={(open) => { if (!open) setEditing(null); }} />}
     </CrmPage>
   );
 }

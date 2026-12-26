@@ -293,6 +293,7 @@ export const MANDATORY_SUITES: Suite[] = [
   {name:"View-only access, automations that start off, and accurate empty states",script:"scripts/test-audit-wrong-answers.ts",timeoutSecs:180,requiresDisposableTestDatabase:true},
   {name:"Rep follow-ups, last contact, texts and own tasks",script:"scripts/test-rep-follow-up-work.ts",timeoutSecs:180,requiresDisposableTestDatabase:true},
   {name:"CRM access permissions by role and owner",script:"scripts/test-access-permissions.ts",timeoutSecs:180,requiresDisposableTestDatabase:true},
+  {name:"Portal, field rep and Submissions access",script:"scripts/test-portal-and-field-access.ts",timeoutSecs:120,requiresDisposableTestDatabase:true},
   {name:"New request review and Pipeline handoff",script:"scripts/test-new-request-review.ts",timeoutSecs:120,requiresDisposableTestDatabase:true},
   {name:"Customer proposal acceptance",script:"scripts/test-proposal-acceptance.ts",timeoutSecs:120,requiresDisposableTestDatabase:true},
   {name:"Database lookups that take a list",script:"scripts/test-list-lookups.ts",timeoutSecs:120,requiresDisposableTestDatabase:true},

@@ -738,7 +738,7 @@
 }
 @media(max-height:500px) and (orientation:landscape){
   .liberty-top .liberty-search:not(:focus-within){display:none}
-  .liberty-dock{display:none}
+  .liberty-dock:not([data-portal]){display:none}
   .liberty-top{min-height:48px;padding-block:2px}
 }
 @media(prefers-reduced-motion:reduce){

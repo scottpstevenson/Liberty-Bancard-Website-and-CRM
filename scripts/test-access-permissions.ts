@@ -21,6 +21,7 @@ const h = await stage3BHttpFixture(async app => {
   (await import("../server/routes/crm-operations")).registerCrmOperationsRoutes(app);
   (await import("../server/routes/documents")).registerDocumentsRoutes(app);
   (await import("../server/routes/merchants")).registerMerchantsRoutes(app);
+  (await import("../server/routes/chargebacks")).registerChargebacksRoutes(app);
   (await import("../server/routes/integrations")).registerIntegrationsRoutes(app);
   (await import("../server/routes/activation")).registerActivationRoutes(app);
   (await import("../server/routes/search")).registerSearchRoutes(app);
@@ -61,6 +62,36 @@ try {
   assert.ok([404, 409].includes(await status("agent", `/api/contacts/${archived}`)) || (await one("SELECT archived_at FROM contacts WHERE id=$1", [archived])).archived_at, "archived record");
   for (const [role, record, expected] of [["agent", mineDeal, 200], ["agent", theirsDeal, 404], ["agent", blankDeal, 404], ["other", mineDeal, 404], ["manager", blankDeal, 200], ["merchant", mineDeal, 403], ["anonymous", mineDeal, 401]] as const)
     eq(await status(role, `/api/deals/${record}`), expected, `${role} deal ${record}`);
+
+  // Merchant account profiles: managers and administrators only, for a merchant login, one per login and one per merchant.
+  const createProfile = async (role: string, body: Record<string, unknown>) => (await h.request(role, "POST", "/api/merchant-profiles", body)).status;
+  const profileCount = async () => (await one("SELECT count(*)::int AS n FROM merchant_profiles WHERE user_id=$1 OR contact_id=ANY($2)", [h.userId("merchant"), [mine, theirs]])).n;
+  const wanted = { userId: h.userId("merchant"), contactId: theirs };
+  for (const role of ["agent", "other", "merchant", "partner", "affiliate", "anonymous"]) for (const contactId of [mine, theirs])
+    eq(await createProfile(role, { ...wanted, contactId }), role === "anonymous" ? 401 : 403, `${role} cannot create a merchant profile`);
+  eq(await createProfile("manager", { ...wanted, userId: h.userId("agent") }), 400, "only a merchant login is accepted");
+  eq(await profileCount(), 0, "a refused request saves nothing");
+  eq(await createProfile("manager", wanted), 201, "a manager can create one");
+  eq(await createProfile("admin", { ...wanted, contactId: mine }), 409, "the login is not given a second merchant");
+  const spareLogin = `${h.prefix}-spare-merchant`;
+  await h.pool.query("INSERT INTO users(id,email,password_hash,role,auth_provider,email_verified) VALUES($1,$2,'x','merchant','local',NOW())", [spareLogin, `${spareLogin}@example.test`]);
+  eq(await createProfile("admin", { ...wanted, userId: spareLogin }), 409, "the merchant is not given a second login");
+  eq(await profileCount(), 1, "one profile remains");
+  await h.pool.query("DELETE FROM merchant_profiles WHERE user_id=$1", [h.userId("merchant")]);
+
+  // Chargebacks: the full lists are for managers and administrators. A rep reads only the cases of their own contacts.
+  const caseFor = async (contactId: number | null) => Number((await one("INSERT INTO chargebacks(contact_id,transaction_date,amount,card_brand,reason_code,status) VALUES($1,now(),'10.00','Visa','10.4','Received') RETURNING id", [contactId])).id);
+  const mineCase = await caseFor(mine), theirsCase = await caseFor(theirs), looseCase = await caseFor(null);
+  for (const path of ["", "/stats", "/overdue", `?contactId=${theirs}`]) {
+    for (const role of ["agent", "other", "merchant", "partner", "affiliate"]) eq(await status(role, `/api/chargebacks${path}`), 403, `${role} chargebacks${path}`);
+    eq(await status("anonymous", `/api/chargebacks${path}`), 401, `signed out chargebacks${path}`);
+    for (const role of ["manager", "admin"]) eq(await status(role, `/api/chargebacks${path}`), 200, `${role} chargebacks${path}`);
+  }
+  const cases = ((await h.request("manager", "GET", "/api/chargebacks")).body as any[]).map(row => Number(row.id));
+  eq([mineCase, theirsCase, looseCase].every(id => cases.includes(id)), true, "a manager sees every case");
+  eq(((await h.request("agent", "GET", `/api/chargebacks/contact/${mine}`)).body as any[]).map(row => Number(row.id)), [mineCase], "a rep still reads their own contact's cases");
+  eq([await status("agent", `/api/chargebacks/${mineCase}`), await status("agent", `/api/chargebacks/${theirsCase}`), await status("agent", `/api/chargebacks/contact/${theirs}`)], [200, 404, 404], "one case follows its contact");
+  await h.pool.query("DELETE FROM chargebacks WHERE id=ANY($1)", [[mineCase, theirsCase, looseCase]]);
 
   // Lists: the same answer as opening the record.
   const agentContacts = await ids("agent", "/api/contacts?limit=100");

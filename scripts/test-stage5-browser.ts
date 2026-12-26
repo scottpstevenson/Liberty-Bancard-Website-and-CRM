@@ -446,13 +446,15 @@ try {
     await b.call("Emulation.setDeviceMetricsOverride", { width: 390, height: 900, deviceScaleFactor: 1, mobile: false });
     await b.navigate("/merchant-application");
     await until(`!!document.querySelector('[data-testid="input-legal-business-name"]')`, "wizard step 1");
-    await until(`!!document.querySelector('[data-testid="text-step-missing"]')`, "missing-fields guidance");
-    assert.ok(await b.evaluate(`document.querySelector('[data-testid="button-next"]').disabled===true`), "Next is disabled with required fields missing");
+    assert.ok(await b.evaluate(`!document.querySelector('[data-testid="text-step-missing"]') && !document.querySelector('[data-testid="step-business-info"] [aria-invalid="true"]')`), "Nothing is marked before Next is pressed");
+    await next();
+    await until(`!!document.querySelector('[data-testid="text-step-missing"]')`, "missing-fields guidance after Next");
+    assert.ok(await b.evaluate(`!!document.querySelector('[data-testid="step-business-info"]') && document.querySelector('[data-testid="input-ein"]').getAttribute('aria-invalid')==='true' && !document.querySelector('[data-testid="input-dba"]').hasAttribute('aria-invalid')`), "Next stays on the step and marks the required fields themselves");
     await b.click('[data-testid="button-focus-first-missing"]');
     await until(`document.activeElement && document.activeElement.id==='app-input-legal-business-name'`, "focus moved to the first missing field");
     await noOverflow("public wizard 390/dark");
     await b.screenshot("public-wizard-390-dark");
-    checks.push("Public wizard 390px dark: missing-field guidance announced, Next disabled, 'Go to' focuses the first missing field, no horizontal overflow");
+    checks.push("Public wizard 390px dark: nothing marked before Next, then required fields marked, 'Go to' focuses the first missing field, no horizontal overflow");
     // Full journey at desktop light with real pointer/keyboard input.
     await b.evaluate("localStorage.setItem('liberty-theme','light')");
     await b.call("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
