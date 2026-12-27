@@ -1,0 +1,10 @@
+{
+  "tables": "SELECT relname AS t,relkind AS k,relrowsecurity AS r FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind IN ('r','p','v','m','S')",
+  "columns": "SELECT c.relname t,a.attname n,format_type(a.atttypid,a.atttypmod) typ,a.attnotnull nn,md5(coalesce(pg_get_expr(d.adbin,d.adrelid),'')) def FROM pg_class c JOIN pg_attribute a ON c.oid=a.attrelid LEFT JOIN pg_attrdef d ON d.adrelid=c.oid AND d.adnum=a.attnum WHERE c.relnamespace='public'::regnamespace AND c.relkind IN ('r','p','v','m') AND a.attnum>0 AND NOT a.attisdropped",
+  "idx": "SELECT indrelid::regclass::text t,c.relname n,regexp_replace(pg_get_indexdef(i.indexrelid),'^CREATE (UNIQUE )?INDEX [^ ]+ ON ','\\1') d,(indisvalid AND indisready AND indislive) AS ok FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid WHERE c.relnamespace='public'::regnamespace",
+  "cons": "SELECT conrelid::regclass::text t,conname n,pg_get_constraintdef(oid) d,convalidated ok FROM pg_constraint WHERE connamespace='public'::regnamespace",
+  "func": "SELECT proname n,oid::regprocedure::text t,md5(pg_get_functiondef(oid)) d FROM pg_proc WHERE pronamespace='public'::regnamespace AND prokind IN ('f','p')",
+  "trig": "SELECT tgrelid::regclass::text t,tgname n,pg_get_triggerdef(t.oid) d,tgenabled ok FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid WHERE NOT tgisinternal AND c.relnamespace='public'::regnamespace",
+  "types": "SELECT t.typname AS n, string_agg(e.enumlabel,',' ORDER BY e.enumsortorder) AS d FROM pg_type t JOIN pg_enum e ON e.enumtypid=t.oid WHERE t.typnamespace='public'::regnamespace GROUP BY 1 UNION ALL SELECT 'view:'||relname,md5(pg_get_viewdef(oid)) FROM pg_class WHERE relkind IN ('v','m') AND relnamespace='public'::regnamespace UNION ALL SELECT 'policy:'||tablename||'.'||policyname,md5(coalesce(qual,'')||coalesce(with_check,'')) FROM pg_policies WHERE schemaname='public' UNION ALL SELECT 'extension:'||extname,extversion FROM pg_extension",
+  "journal": "SELECT created_at::text AS n,hash AS h FROM drizzle.__drizzle_migrations ORDER BY created_at"
+}

@@ -1,3 +1,4 @@
+import { verifyBuild } from "../server/database-release";
 import { build as esbuild } from "esbuild";
 import { build as viteBuild, loadEnv } from "vite";
 import path from "node:path";
@@ -40,6 +41,7 @@ const allowlist = [
 ];
 
 async function buildAll() {
+  verifyBuild();
   // This is the build-only process; isolated auth/DB runtimes remain in test mode.
   process.env.NODE_ENV = "production";
   await rm("dist", { recursive: true, force: true });

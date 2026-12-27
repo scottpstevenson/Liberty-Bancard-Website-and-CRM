@@ -337,6 +337,12 @@ app.use((req, _res, next) => {
     // partially applied schema.
     await runDrizzleMigrations();
   } else {
+    const { guardRelease } = await import("./database-release");
+    const { pool: releasePool } = await import("./db");
+    await guardRelease(releasePool, message => {
+      console.error("[DatabaseRelease]", message);
+      if (process.env.SENTRY_DSN) Sentry.captureMessage(message, "error");
+    });
     console.log("[DB Migrate] Production startup migrations skipped — schema is managed by Replit Publish.");
     // Publish applies tables/columns/indexes/FKs but not function bodies or triggers. Install the
     // reviewed native objects (idempotent, drift-refusing, never throws) before workers start.

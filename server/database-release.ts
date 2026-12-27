@@ -1,0 +1,75 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import type { Pool, PoolClient } from "pg";
+import sql from "./database-catalog.json";
+import contract from "./database-release.json";
+
+type Row = Record<string,unknown>;
+export const digest = (s: string | Buffer) => createHash("sha256").update(s).digest("hex");
+export function journal() {
+  const { entries } = JSON.parse(readFileSync("migrations/meta/_journal.json","utf8"));
+  return entries.map(({idx,tag,when,version,breakpoints}: any) => {
+    if (!/^[a-zA-Z0-9_-]+$/.test(tag) || !Number.isSafeInteger(when)) throw Error("Invalid migration identity");
+    return {idx,tag,when,version,breakpoints,hash:digest(readFileSync("migrations/"+tag+".sql"))};
+  });
+}
+export function verifyBuild() {
+  if (digest(JSON.stringify(journal())) !== contract.source) throw Error("Database release contract stale: journal or SQL changed");
+}
+export async function readCatalog(c:PoolClient) {
+  const groups:Record<string,string[]> = {};
+  await c.query("SET LOCAL search_path = pg_catalog, public");
+  for (const [kind,query] of Object.entries(sql)) {
+    const rows:Row[] = (await c.query(query)).rows;
+    groups[kind] = rows.flatMap(row => {
+      if (kind==="journal") return [row.n+"/"+row.h];
+      if (kind==="idx" || kind==="cons") {
+        if (row.t==="executive_goals" && row.n==="executive_goals_key_unique") return [];
+        // The current unique index enforces this rule without a separate constraint.
+        if (kind==="cons" && row.t==="promotional_enrollment_jobs" && row.n==="promotional_enrollment_jobs_source_event_id_unique") return [];
+        delete row.n;
+      }
+      return [digest(JSON.stringify(row))];
+    }).sort();
+  }
+  return groups;
+}
+export function compare(groups:Record<string,string[]>) {
+  const errors:string[]=[];
+  for(const [kind,required] of Object.entries(contract.required) as [string,string[]][]) {
+    const seen=new Set(groups[kind]);
+    const count=required.filter(x=>!seen.has(x)).length;
+    if(count) errors.push(kind+" missing or changed="+count);
+  }
+  const ledger=digest(JSON.stringify(groups.journal));
+  if(ledger!==contract.ledger) errors.push("unreconciled migration history");
+  if(errors.length) throw Error("Database release blocked: "+errors.join(", "));
+}
+export async function verifyTarget(pool:Pool) {
+  const c=await pool.connect();
+  let broken=false;
+  try {
+    await c.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    await c.query("SET LOCAL statement_timeout='12s'; SET LOCAL lock_timeout='2s'");
+    compare(await readCatalog(c));
+  } finally {
+    try { await c.query("ROLLBACK"); } catch { broken=true; }
+    c.release(broken);
+    if(broken) throw Error("Database verification transaction failed");
+  }
+}
+export async function guardRelease(pool:Pool, alert:(message:string)=>void) {
+  const check=async()=>{
+    try { await verifyTarget(pool); }
+    catch(e) {
+      const detail=e instanceof Error && e.message.startsWith("Database release blocked:") ? e.message : "Database release verification unavailable";
+      alert(detail); throw Error(detail);
+    }
+  };
+  await check();
+  const monitor=async()=>{
+    try { await check(); } catch { /* already reported; preserve serving process */ }
+    finally { setTimeout(monitor, 15*60_000).unref(); }
+  };
+  setTimeout(monitor, 15*60_000).unref();
+}
