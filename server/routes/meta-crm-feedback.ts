@@ -28,7 +28,7 @@ export function registerMetaFeedbackRoutes(app:Express,pool:Pool,staff:RequestHa
   app.post(path,staff,admin,async(req,res)=>{
     const actor=(req as {user?:{id?:string}}).user?.id;
     if (!actor) return res.sendStatus(403);
-    const body=decision.safeParse(req.body);
+    const body=z.union([decision,z.object({action:z.enum(["grant","revoke","qualify","unqualify"])}).strict()]).safeParse(req.body);
     if (!params.safeParse(req.params.id).success || !body.success) return res.sendStatus(400);
     try {
       const result=await review(pool,params.parse(req.params.id),{actor,...body.data});

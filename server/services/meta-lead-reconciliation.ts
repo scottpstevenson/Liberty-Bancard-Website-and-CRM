@@ -13,12 +13,13 @@ import {
   type Identity,
 } from "./meta-lead-history";
 import { readMetaLeadNote } from "../../shared/meta-lead-note";
+import { automated, decisions } from "./meta-outcomes";
 import { storage } from "../storage";
 
 // The caller scope is set by authenticated middleware. UTM parameters and free text alone are untrusted.
 const eligible = `r.caller_scope='provider:liberty-meta' AND r.source_category='website_form'
  AND r.source_type='general_inquiry' AND r.source_class='sales_request'
- AND r.lifecycle_state IN ('review_required','completed','processing')
+ AND r.lifecycle_state IN ('review_required','completed','processing','accepted')
  AND r.terminal_reason IS DISTINCT FROM 'INBOUND_HANDOFF_RECOVERABLE'
  AND NOT EXISTS (SELECT FROM crm_intake_accountability removed WHERE removed.source_kind='forms'
    AND removed.source_id=r.id::text AND removed.trashed_at IS NOT NULL)
@@ -302,6 +303,36 @@ export async function reconcileMetaLead(
         );
         if (state === "inserted") imported++;
         if (state === "refreshed") refreshed++;
+      }
+      // Persist only a handle to a matched exchange, under the request lock.
+      // Reconciliation must never create a grant or replay pre-grant messages.
+      if (history?.reportingHold && (history.remoteId===row.ghl_contact_id || link)) {
+        // A matched STOP or DND supersedes an earlier exchange, even on a
+        // previously queued retry. Never edit the contact or export to GHL.
+        await tx.query(`INSERT INTO audit_logs(action,actor_type,entity_type,entity_id,entity_key)
+          SELECT 'provider_stop','system','meta_crm_hold',$2,$1
+          WHERE NOT EXISTS (SELECT FROM audit_logs a WHERE a.entity_key=$1 AND a.entity_type='meta_crm_hold')`,[id,row.did]);
+      }
+      if (automated() && row.newest && history?.exchanges?.length && !historyIssue &&
+          history.remoteId===row.ghl_contact_id && !pending.length) {
+        const {grant}=await decisions(tx,id);
+        const match=grant && history.exchanges.find(x=>x.sent>grant.at && x.replied>x.sent &&
+          +x.replied<=Date.now() && Date.now()- +x.replied<7*86400000);
+        if (match) await tx.query(`INSERT INTO audit_logs(action,actor_type,entity_type,entity_id,entity_key,details,created_at)
+          SELECT 'verified_reply','system','meta_crm_exchange',$1,$2::text,
+            jsonb_build_object('grant',$3::int,'remote',$4::text,'claim',r.idempotency_key,'outbound',ce.id,
+              'pair',$5::text,'channel',$8::text,'message',$7::text),$6::timestamptz AT TIME ZONE 'UTC'
+          FROM communication_events ce JOIN inbound_requests r ON r.id=$2::text::uuid AND ce.contact_id=r.contact_id
+          WHERE ce.ghl_message_id=$7 AND ce.provider='ghl' AND ce.channel=$8 AND ce.direction='outbound'
+          AND ce.metadata->>'locationId'=$9 AND ce.metadata->>'source'='meta_lead_history'
+          AND ce.receipt_key IS NOT NULL AND ce.created_at=$10::timestamptz AT TIME ZONE 'UTC'
+          AND NOT EXISTS (SELECT FROM deals d WHERE d.contact_id=r.contact_id AND d.id<>r.deal_id)
+          AND NOT EXISTS (SELECT FROM inbound_requests x WHERE x.contact_id=r.contact_id AND x.id<>r.id)
+          AND ce.status IN ('sent','delivered','opened','clicked') AND ce.sent_by='human'
+          AND NOT EXISTS (SELECT FROM audit_logs a WHERE a.entity_type='meta_crm_exchange' AND a.entity_key=$2
+            AND a.details->>'grant'=$3::int::text AND a.details->>'pair'=$5) LIMIT 1`,
+          [row.did,id,grant.id,history.remoteId,createHash("sha256").update(JSON.stringify([match.outbound,match.inbound])).digest("hex"),
+           match.replied,match.outbound,match.channel,libertyLocation,match.sent]);
       }
       // Recheck the retained status after deduplication. A stale response cannot undo a bounce.
       let touch: Date | null = null;

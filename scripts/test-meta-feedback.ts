@@ -3,13 +3,13 @@ import express from "express";
 import { spawnSync } from "node:child_process";
 import { admitPublishedCrm, crmProtection } from "../server/services/crm-protection";
 import { registerMetaFeedbackRoutes } from "../server/routes/meta-crm-feedback";
-import { dispatchOne, tickMetaFeedback, metaFeedbackReadiness } from "../server/services/meta-crm-feedback";
+import { collectOutcomes, dispatchOne, tickMetaFeedback, metaFeedbackReadiness } from "../server/services/meta-crm-feedback";
 
-export async function exerciseFeedback(id:string,lead:string,secondReviewId:string) {
+export async function exerciseFeedback(id:string,lead:string,secondReviewId:string,autoId:string,revokeId:string) {
   if(process.env.NODE_ENV!=="test" || !process.env.TEST_DATABASE_URL ||
      process.env.DATABASE_URL!==process.env.TEST_DATABASE_URL || !process.env.TEST_DATABASE_URL.includes("/meta_intake_disposable?")) throw Error("Disposable only");
   const {pool}=await import("../server/db");
-  const saved = new Map(["NODE_ENV","BACKGROUND_JOB_PROFILE","INTAKE_MAINTENANCE_ENABLED","VG_PROVIDER_DENY_MODE",
+  const saved = new Map(["META_CRM_AUTOMATION_ENABLED","NODE_ENV","BACKGROUND_JOB_PROFILE","INTAKE_MAINTENANCE_ENABLED","VG_PROVIDER_DENY_MODE",
     "META_CRM_REVIEW_ENABLED","META_CRM_SEND_ENABLED","META_CRM_ACCESS_TOKEN","META_CRM_APPROVED_STAGES",
     "META_CRM_USE_DATASET_TOKEN","META_CAPI_ACCESS_TOKEN","VITE_FB_PIXEL_ID","META_CAPI_ENABLED"]
     .map(key=>[key,process.env[key]] as const));
@@ -169,6 +169,118 @@ export async function exerciseFeedback(id:string,lead:string,secondReviewId:stri
     assert(await dispatchOne(pool,transport));
     assert.equal(events.length,3);
     assert.deepEqual((await pool.query("SELECT state FROM meta_crm_feedback WHERE request_id=$1 ORDER BY state",[secondReviewId])).rows.map(r=>r.state),["blocked","cancelled"]);
+    process.env.META_CRM_AUTOMATION_ENABLED="true";
+    const {approveNewRequest,previewNewRequests}=await import("../server/services/new-request-review");
+    const {saveCall}=await import("../server/services/call-log-command");
+    const actor={id:"meta-reviewer",authEpoch:0,accountVersion:1,email:"scott@libertybancard.com"};
+    const action=(action:string,role="admin")=>fetch(url,{method:"POST",headers:{"Content-Type":"application/json","x-role":role},body:JSON.stringify({action})});
+    url=url.replace(secondReviewId,autoId);
+    assert.equal((await action("grant")).status,409);
+    const preview=await previewNewRequests(actor,[autoId]);
+    const row=preview.items[0].row!;
+    assert.equal(row.canShareMeta,true);
+    const call=(outcome:string)=>saveCall({actor,log:{contactId:row.contactId,outcome}});
+    await call("Connected");
+    const command={ownerEmail:actor.email,metaSharing:true as const,idempotencyKey:crypto.randomUUID()};
+    await pool.query("UPDATE contacts SET do_not_contact=true WHERE id=$1",[row.contactId]);
+    await assert.rejects(approveNewRequest(actor,autoId,command),/ineligible for Meta/);
+    assert.equal((await snapshot()).automation.canRevoke,false);
+    await pool.query("UPDATE contacts SET do_not_contact=false WHERE id=$1",[row.contactId]);
+    await approveNewRequest(actor,autoId,command);
+    await approveNewRequest(actor,autoId,command);
+    const {readOriginalRequests}=await import("../server/services/original-request");
+    assert((await readOriginalRequests(actor,{dealId:row.dealId!})).data[0].metaFeedback);
+    assert.equal((await snapshot()).automation.sharing,true);
+    await call("Left VM");
+    await call("Connected bogus");
+    await tickMetaFeedback(pool,transport);
+    assert.equal(events.length,3);
+    assert.equal((await action("qualify","rep")).status,403);
+    await call("Connected - Interested");
+    assert.equal((await action("qualify")).status,200);
+    assert.equal((await action("qualify")).status,409);
+    await Promise.all([collectOutcomes(pool),collectOutcomes(pool)]);
+    assert.equal((await snapshot()).rows.length,2);
+    // An older automatic job must not starve a later reviewed item.
+    process.env.META_CRM_AUTOMATION_ENABLED="false";
+    const other=(await pool.query("SELECT id FROM inbound_requests WHERE caller_scope='provider:liberty-meta' AND attribution_refs->>'note' LIKE '%Meta lead 200004 / form %'")).rows[0];
+    await pool.query("UPDATE contacts SET record_class='production' WHERE id=(SELECT contact_id FROM inbound_requests WHERE id=$1)",[other.id]);
+    await pool.query("UPDATE deals SET record_class='production' WHERE inbound_request_id=$1",[other.id]);
+    url=url.replace(autoId,other.id);
+    assert.equal((await post()).status,200);
+    const manual:any[]=[];
+    assert(await dispatchOne(pool,async (_url,request)=>{manual.push(JSON.parse(request!.body as string).data[0]);return Response.json({events_received:1});}));
+    assert.deepEqual(manual.map(e=>e.user_data),[{lead_id:"200004"}]);
+    url=url.replace(other.id,autoId);
+    process.env.META_CRM_AUTOMATION_ENABLED="true";
+    await tickMetaFeedback(pool,transport);
+    await tickMetaFeedback(pool,transport);
+    assert.deepEqual(events.slice(3).map(e=>e.event_name).sort(),["Contacted","QualifiedLead"]);
+    assert.equal(events.length,5);
+    for(const e of events.slice(3)) assert.deepEqual(e.user_data,{lead_id:"200002"});
+    url=url.replace(autoId,revokeId);
+    await approveNewRequest(actor,revokeId,{ownerEmail:actor.email,idempotencyKey:crypto.randomUUID()});
+    assert.equal((await action("qualify")).status,200);
+    await tickMetaFeedback(pool,transport);
+    assert.equal((await snapshot()).rows.length,0);
+    assert.equal((await action("grant")).status,200);
+    await tickMetaFeedback(pool,transport);
+    assert.equal((await snapshot()).rows.length,0);
+    assert.equal((await action("unqualify")).status,200);
+    assert.equal((await action("qualify")).status,200);
+    await collectOutcomes(pool);
+    assert.equal((await snapshot()).rows.length,1);
+    assert.equal((await action("revoke")).status,200);
+    assert.equal((await action("grant")).status,200);
+    await tickMetaFeedback(pool,transport);
+    assert.equal(events.length,5);
+    assert.equal((await snapshot()).rows[0].state,"blocked");
+    const {readMetaHistory,libertyLocation}=await import("../server/services/meta-lead-history");
+    const {reconcileMetaLead}=await import("../server/services/meta-lead-reconciliation");
+    const remote="scheduledContact";
+    await pool.query("UPDATE contacts SET ghl_contact_id=$1 WHERE id=(SELECT contact_id FROM inbound_requests WHERE id=$2)",[remote,revokeId]);
+    const sentAt=new Date();
+    await new Promise(r=>setTimeout(r,20));
+    const replyAt=new Date();
+    const outcome=await reconcileMetaLead(revokeId,true,identity=>readMetaHistory(identity,async path=>{
+      const thread={contactId:remote,locationId:libertyLocation,conversationId:"thread"};
+      if(path.startsWith("/contacts/"))return {contact:{id:remote,locationId:libertyLocation,email:identity.email,phone:identity.phone}};
+      if(path.startsWith("/conversations/search"))return {conversations:[{...thread,id:"thread"}]};
+      assert(path.startsWith("/conversations/thread/messages?"));
+      return {messages:{nextPage:false,messages:[
+        {...thread,messageType:"TYPE_SMS",direction:"inbound",from:identity.phone,to:"3055551234",body:"Yes, please call me",dateAdded:replyAt.toISOString(),id:"realReply",status:"received",source:"sms"},
+        {...thread,messageType:"TYPE_SMS",direction:"outbound",to:identity.phone,from:"3055551234",source:"app",userId:"staff",dateAdded:sentAt.toISOString(),id:"staffOut",status:"delivered"}
+      ]}};
+    }));
+    assert.equal(outcome.imported,1,JSON.stringify(outcome));
+    await collectOutcomes(pool);
+    assert.equal((await snapshot()).rows.length,2);
+    process.env.META_CRM_AUTOMATION_ENABLED="false";
+    assert.equal(await dispatchOne(pool,transport),false);
+    assert.equal(events.length,5);
+    process.env.META_CRM_AUTOMATION_ENABLED="true";
+    await tickMetaFeedback(pool,transport);
+    assert.equal(events.length,6);
+    assert.equal(events[5].event_name,"Contacted");
+    assert.equal(events[5].event_time,Math.floor(+replyAt/1000));
+    url=url.replace(revokeId,other.id);
+    assert.equal((await action("grant")).status,200);
+    const {rows:[linked]}=await pool.query("SELECT contact_id,deal_id FROM inbound_requests WHERE id=$1",[other.id]);
+    await pool.query("UPDATE contacts SET ghl_contact_id='holdContact' WHERE id=$1",[linked.contact_id]);
+    await saveCall({actor,log:{contactId:linked.contact_id,dealId:linked.deal_id,outcome:"Connected"}});
+    await collectOutcomes(pool);
+    assert((await snapshot()).rows.some((r:any)=>r.state==="pending"));
+    await reconcileMetaLead(other.id,true,async identity=>readMetaHistory(identity,async path=>{
+      if(path.startsWith("/contacts/"))return {contact:{id:"holdContact",locationId:libertyLocation,email:identity.email,phone:identity.phone,dnd:true}};
+      return {conversations:[]};
+    }));
+    assert.equal((await snapshot()).blocked,"ineligible");
+    await tickMetaFeedback(pool,transport);
+    assert.equal(events.length,6);
+    assert((await snapshot()).rows.some((r:any)=>r.state==="blocked"));
+    console.log("PASS late HighLevel DND stops pending conversion");
+    console.log("PASS verified reply through HighLevel reader, reconciliation, queue and dispatch");
+    console.log("PASS approval, We spoke, qualification, manual fallback, no historical replay, concurrent deduplication and revoke/regrant");
     console.log("PASS native lead → reviewed CRM outcome → deduplicated mock Meta delivery, cancellation and opt-out");
   } finally {
     for (const [key,value] of saved) {

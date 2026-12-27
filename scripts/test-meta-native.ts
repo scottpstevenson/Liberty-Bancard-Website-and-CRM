@@ -48,7 +48,7 @@ async function main() {
       assert.equal((await send({...sample,form_id:v2[0],monthly_card_volume})).status,400);
     }
     await pool.query("INSERT INTO users(id,email,role,account_state) VALUES('meta-reviewer','scott@libertybancard.com','admin','active')");
-    let secondReviewId = "";
+    let secondReviewId = "",autoId="", revokeId="";
     for(let i=1;i<=6;i++){
       const body={...sample,quote_interest:i===4?"Choose a terminal or POS":sample.quote_interest,form_id:v2[i-4]??String(100000+i),monthly_card_volume:codes[i-4],lead_id:String(200000+i),email:"staff"+i+"@example.invalid",business_type:["Retail store","Restaurant or café","Auto repair or service"][(i-1)%3]};
       // Existing location overrides may already point at a current volume form.
@@ -78,8 +78,10 @@ async function main() {
       assert.equal(profile.need_terminal,i===4);
       assert.equal(profile.monthly_volume,i>3?labels[i-4]:null);
       assert.equal(profile.status,"pending");
+      if(i===1)revokeId=receipt.requestReceipt;
+      if(i===2)autoId=receipt.requestReceipt;
       if(i===3)secondReviewId=receipt.requestReceipt;
-      if(i===5)await (await import("./test-meta-feedback")).exerciseFeedback(receipt.requestReceipt,body.lead_id,secondReviewId);
+      if(i===5)await (await import("./test-meta-feedback")).exerciseFeedback(receipt.requestReceipt,body.lead_id,secondReviewId,autoId,revokeId);
       if(i===1)await (await import("./test-meta-history")).exerciseScheduledHistory(receipt.requestReceipt);
       if(i===4)await (await import("./test-meta-history")).exerciseHistory(receipt.requestReceipt);
       if(i>3)assert.ok(refs.note.includes("Monthly card volume: "+labels[i-4]));

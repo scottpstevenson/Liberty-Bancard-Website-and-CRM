@@ -1,3 +1,4 @@
+import { automated, decisions, evidence, recordDecision, type Change } from "./meta-outcomes";
 import { getBackgroundProfile } from "./background-profile";
 import { crmProtection } from "./crm-protection";
 import { createHash } from "node:crypto";
@@ -61,21 +62,21 @@ async function outboundOpen(db: Pool | PoolClient, lock: boolean) {
 
 // Local readiness only. Provider acknowledgement is tracked per event.
 export async function metaFeedbackReadiness(pool: Pool) {
-  return { stages: allowedStages(), ready: scheduledDeliveryEnabled() && await outboundOpen(pool, false) };
+  return { ...(automated() ? {automation:true,lastScan,history:process.env.META_LEAD_HISTORY_ENABLED==="true",linking:process.env.META_LEAD_LINKING_ENABLED==="true"} : {}), stages: allowedStages(), ready: scheduledDeliveryEnabled() && await outboundOpen(pool, false) };
 }
 
 // Bind the immutable form answer to the authenticated provider's claim key.
-async function identity(db: PoolClient, id: string) {
-  const { rows: [row] } = await db.query(`
+export const eligibleMetaSource = `
     SELECT r.attribution_refs refs,r.idempotency_key,r.source_received_at
     FROM inbound_requests r JOIN contacts c ON c.id=r.contact_id
     JOIN deals d ON d.id=r.deal_id AND d.contact_id=c.id AND d.inbound_request_id=r.id
-    WHERE r.id=$1 AND r.caller_scope='provider:liberty-meta'
+    WHERE r.caller_scope='provider:liberty-meta'
     AND r.source_category='website_form' AND r.source_type='general_inquiry'
     AND r.source_class='sales_request' AND r.lifecycle_state IN ('completed','accepted','review_required')
     AND r.terminal_reason IS DISTINCT FROM 'INBOUND_HANDOFF_RECOVERABLE'
-    AND c.record_class='production' AND d.record_class='production'
+    AND d.pipeline='sales' AND c.record_class='production' AND d.record_class='production'
     AND c.archived_at IS NULL AND d.archived_at IS NULL
+    AND NOT EXISTS (SELECT FROM audit_logs a WHERE a.entity_key=r.id::text AND a.entity_type='meta_crm_hold')
     AND c.do_not_contact IS FALSE AND c.do_not_auto_contact IS FALSE
     AND c.opt_out_status='active' AND c.opt_out_date IS NULL
     AND lower(trim(c.email))=lower(trim(r.submitted_email))
@@ -87,7 +88,14 @@ async function identity(db: PoolClient, id: string) {
       AND a.source_id=r.id::text AND a.trashed_at IS NOT NULL)
     AND NOT EXISTS (SELECT FROM inbound_request_work_links w JOIN tasks t ON t.id=w.task_id
       WHERE w.request_id=r.id AND (t.source='staff_test' OR t.deleted_at IS NOT NULL))
-    FOR SHARE OF r,c,d`, [id]);
+    AND r.id=`;
+async function identity(db: PoolClient, id: string) {
+  // Take a fresh READ COMMITTED snapshot after a concurrent hold writer finishes.
+  await db.query("SELECT id FROM inbound_requests WHERE id=$1 FOR SHARE",[id]);
+  const { rows: [row] } = await db.query(eligibleMetaSource+"$1 FOR SHARE OF r,c,d", [id]);
+  return verifiedMetaSource(row);
+}
+export function verifiedMetaSource(row:any) {
   if (!row || !readMetaLeadNote(row.refs) ||
       isStaffTestSubmission({texts:[row.refs.businessName,row.refs.note,row.refs.submittedName,row.refs.name]})) return;
   const lead = /Meta lead (\d{6,24}) \/ form \d{6,24}$/.exec(row.refs.note)?.[1];
@@ -112,11 +120,13 @@ async function transaction<T>(pool: Pool, run: (db: PoolClient) => Promise<T>) {
   } finally { db.release(); }
 }
 
-type Decision = {actor:string; stage:Milestone; cancel:true} |
+type Decision = {actor:string;action:Change;cancel?:never} | {actor:string; stage:Milestone; cancel:true} |
   {actor:string; stage:Milestone; occurred:Date; verified:true; cancel:false};
 
 export function review(pool: Pool, id: string, decision?: Decision) {
   return transaction(pool, async db => {
+    const change = decision && "action" in decision ? decision : undefined;
+    if (change) await db.query("SELECT id FROM inbound_requests WHERE id=$1 FOR UPDATE",[id]);
     if (decision?.cancel) {
       const result = await db.query(`UPDATE meta_crm_feedback SET state='cancelled',
         cancelled_by=$3,cancelled_at=now() WHERE request_id=$1 AND stage=$2
@@ -125,9 +135,15 @@ export function review(pool: Pool, id: string, decision?: Decision) {
     }
     const source = await identity(db,id);
     const stages = allowedStages();
-    if (decision && !decision.cancel) {
+    if (change) {
+      const current=await decisions(db,id);
+      if (change.action !== "revoke" && change.action !== "unqualify" && (!source || !automated() || !stages.length)) return null;
+      if ((change.action==="grant" && current.grant) || (change.action==="qualify" && current.qualification)) return null;
+      if (!await recordDecision(db,id,change.actor,change.action)) return null;
+    }
+    if (decision && !("action" in decision) && !decision.cancel) {
       const {stage, occurred, actor} = decision;
-      if (!source || !stages.includes(stage) || !decision.verified || !actor ||
+      if (!source || !stages.some(allowed=>allowed===stage) || !decision.verified || !actor ||
           !Number.isFinite(+occurred) || occurred < source.received ||
           +occurred > Date.now() || Date.now()- (+occurred) >= 7*86400000) return null;
       const queued = await db.query(`INSERT INTO meta_crm_feedback(request_id,stage,event_id,occurred_at,reviewed_by)
@@ -137,7 +153,10 @@ export function review(pool: Pool, id: string, decision?: Decision) {
     const {rows} = await db.query("SELECT stage,state,occurred_at FROM meta_crm_feedback WHERE request_id=$1 ORDER BY reviewed_at",[id]);
     const blocked = !source ? await feedbackBlock(db,id) : !stages.length ? "no_stages" : undefined;
     const deliveryPaused = !!(source || rows.length) && (!scheduledDeliveryEnabled() || !await outboundOpen(db,false));
-    return {stages:source ? stages : [],rows,blocked,deliveryPaused};
+    const state = (source || blocked) && await decisions(db,id);
+    const automation = state && (automated() || state.permitted || state.qualification) ?
+      {enabled: automated(), sharing:!!state.grant, canRevoke:state.permitted, qualified:!!state.qualification} : undefined;
+    return {automation,stages:source ? stages : [],rows,blocked,deliveryPaused};
   });
 }
 
@@ -150,12 +169,27 @@ export async function dispatchOne(pool: Pool, send = fetch) {
     const {rows:[lock]} = await db.query("SELECT pg_try_advisory_xact_lock(hashtextextended('liberty:meta-crm-dispatch',0)) AS acquired");
     if (!lock.acquired || !await outboundOpen(db,true)) return false;
     const {rows:[job]} = await db.query(`SELECT * FROM meta_crm_feedback WHERE
-      state IN ('pending','retry') AND next_attempt<=now() ORDER BY next_attempt
-      LIMIT 1 FOR UPDATE SKIP LOCKED`);
+      state IN ('pending','retry') AND next_attempt<=now() AND ($1 OR reviewed_by NOT LIKE 'auto:%')
+      ORDER BY next_attempt LIMIT 1 FOR UPDATE SKIP LOCKED`,[automated()]);
     if (!job) return false;
     const source = await identity(db,job.request_id);
+    const auto = job.reviewed_by.startsWith("auto:");
+    if (auto && !automated()) return false;
+    if (auto) {
+      // Pin the approving staff accounts and exact call or message through acknowledgement.
+      await db.query(`SELECT FROM users WHERE id IN (SELECT actor_id FROM audit_logs WHERE
+        entity_type='meta_crm_authorization' AND entity_key=$1) FOR SHARE`,[job.request_id]);
+      const [,kind,key] = /:(call|reply)-(\d+)$/.exec(job.reviewed_by) ?? [];
+      if (kind==="call") await db.query(`SELECT FROM call_logs l JOIN users u ON u.id=l.metadata->>'loggedBy'
+        WHERE l.id=$1 FOR SHARE OF l,u`,[key]);
+      if (kind==="reply") await db.query(`SELECT FROM communication_events ce JOIN audit_logs a
+        ON a.details->>'outbound'=ce.id::text WHERE a.id=$1 AND ce.contact_id=(SELECT contact_id FROM inbound_requests WHERE id=$2)
+        FOR SHARE OF ce`,[key,job.request_id]);
+    }
+    const proof = auto && source ? await evidence(db,job.request_id,job.stage,source.received) : undefined;
     let state = "blocked";
-    if (source && isMilestone(job.stage) && allowedStages().includes(job.stage) &&
+    if ((!auto || (proof?.reference===job.reviewed_by && +proof!.at===+job.occurred_at)) &&
+        source && isMilestone(job.stage) && allowedStages().includes(job.stage) &&
         eventId(source.lead,job.stage) === job.event_id && job.occurred_at >= source.received &&
         +job.occurred_at <= Date.now() && Date.now()-job.occurred_at < 7*86400000) {
       if (!scheduledDeliveryEnabled()) return false;
@@ -182,11 +216,45 @@ export async function dispatchOne(pool: Pool, send = fetch) {
 
 // Reuse the one-minute intake recovery heartbeat. Keep work out of its critical
 // path. A transaction lock also prevents concurrent Graph calls across replicas.
+let cursor = 0;
+let lastScan: string | null = null;
+export async function collectOutcomes(pool: Pool) {
+  if (!automated() || !scheduledDeliveryEnabled()) return;
+  const {rows} = await pool.query(`SELECT a.entity_key AS request,a.id FROM audit_logs a
+    WHERE a.entity_type='meta_crm_authorization' AND a.action='grant' AND a.id>$1
+    AND NOT EXISTS (SELECT FROM audit_logs b WHERE b.entity_type=a.entity_type
+      AND b.entity_key=a.entity_key AND b.action IN ('grant','revoke') AND b.id>a.id)
+    ORDER BY a.id LIMIT 50`,[cursor]);
+  let failed = false;
+  for (const item of rows) {
+    cursor=item.id;
+    try {
+      await transaction(pool,async db=>{
+        await db.query("SET LOCAL statement_timeout='2s'");
+        const source=await identity(db,item.request);
+        if (!source) return;
+        for (const stage of allowedStages()) {
+          const proof=await evidence(db,item.request,stage,source.received);
+          if (!proof) continue;
+          await db.query(`INSERT INTO meta_crm_feedback(request_id,stage,event_id,occurred_at,reviewed_by)
+            VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,
+            [item.request,stage,eventId(source.lead,stage),proof.at,proof.reference]);
+        }
+      });
+    } catch { failed=true; }
+  }
+  if (rows.length<50) cursor=0;
+  if (failed) throw Error("Outcome scan incomplete");
+  lastScan=new Date().toISOString();
+}
+
 let draining = false;
 export async function tickMetaFeedback(pool: Pool, send = fetch) {
   if (draining || !scheduledDeliveryEnabled()) return;
   draining = true;
   try {
+    try { await collectOutcomes(pool); }
+    catch { console.warn("[Meta feedback] Outcome scan incomplete"); }
     for (let i = 0; i < 10 && scheduledDeliveryEnabled(); i++) {
       if (!await dispatchOne(pool, send)) break;
     }

@@ -1,4 +1,5 @@
 /** Only read the Liberty location. No writes, no inferred inbound replies or call attempts. */
+import { conversation, type Exchange } from "./meta-exchange";
 export const libertyLocation = "BbcWy2xmyg4izLjlFfLQ";
 export type Identity = {
   email: string;
@@ -7,6 +8,8 @@ export type Identity = {
   since: Date;
 };
 export type History = {
+  reportingHold?: boolean;
+  exchanges?: Exchange[];
   remoteId: string;
   unresolvedRecipients: number;
   unresolvedStatuses?: number;
@@ -68,6 +71,7 @@ export async function readMetaHistory(
     throw Error("incomplete_search");
   let unresolvedRecipients = 0;
   let unresolvedStatuses = 0;
+  const paired=conversation(identity,remoteId,libertyLocation);
   const messages: History["messages"] = [];
   for (const thread of search.conversations) {
     if (
@@ -90,10 +94,12 @@ export async function readMetaHistory(
       if (!Array.isArray(page?.messages) || typeof page.nextPage !== "boolean")
         throw Error("incomplete_messages");
       const occurrences: any[] = [];
+      const parents=new Map<object,object>();
 
       for (const entry of page.messages) {
         const kind = String(entry.messageType ?? entry.type).toUpperCase().replace(/^(?:TYPE_)?(?:CAMPAIGN_)?/, "");
         if (kind === "SMS" || kind === "CALL") {
+          if (kind==="SMS") paired.observe(entry,"sms",thread.id);
           if (entry.direction === "inbound") continue;
           if (!validId(entry.id) || entry.contactId !== remoteId ||
               entry.locationId !== libertyLocation || entry.conversationId !== thread.id ||
@@ -153,6 +159,7 @@ export async function readMetaHistory(
           const email = result?.emailMessage ?? result;
           if (email?.id !== id || email.threadId !== entry.id)
             throw Error("invalid_email");
+          parents.set(email,entry);
           occurrences.push(email);
         }
       }
@@ -164,6 +171,7 @@ export async function readMetaHistory(
           m.locationId !== libertyLocation
         )
           throw Error("message_mismatch");
+        paired.observe(m,"email",thread.id,parents.get(m));
         if (m.direction === "inbound") continue;
         if (m.direction !== "outbound") throw Error("unknown_direction");
         const at = new Date(m.dateAdded);
@@ -224,7 +232,9 @@ export async function readMetaHistory(
       seen.add(cursor);
     }
   }
-  return { remoteId, messages, unresolvedRecipients, unresolvedStatuses };
+  const reportingHold=!!remote.dnd || paired.stopped();
+  const exchanges = reportingHold ? [] : paired.exchanges();
+  return { remoteId, messages, unresolvedRecipients, unresolvedStatuses, ...(reportingHold ? {reportingHold:true} : {}), ...(exchanges.length ? {exchanges} : {}) };
 }
 
 export async function fetchMetaHistory(identity: Identity) {

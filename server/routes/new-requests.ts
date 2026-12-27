@@ -13,7 +13,7 @@ const positive = z.coerce.number().int().positive().max(2147483647);
 const listQuery = z.object({ limit: z.coerce.number().int().min(1).max(100).default(25), offset: z.coerce.number().int().min(0).max(100000).default(0),
   view: z.enum(["waiting", "rejected"]).default("waiting") });
 const decision = { idempotencyKey: z.string().uuid(), expectedVersion: z.number().int().min(0).nullable().optional() };
-const approveBody = z.object({ ...decision, ownerEmail: z.string().trim().email().max(320),
+const approveBody = z.object({ ...decision, metaSharing: z.literal(true).optional(), ownerEmail: z.string().trim().email().max(320),
   company: z.discriminatedUnion("mode", [
     z.object({ mode: z.literal("none") }).strict(),
     z.object({ mode: z.literal("existing"), companyId: z.number().int().positive().max(2147483647) }).strict(),

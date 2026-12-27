@@ -1,10 +1,11 @@
+import { MetaFeedback } from "@/components/intake/MetaFeedback";
 import { Link } from "wouter";
 import { useCrmQuery } from "@/hooks/use-crm-query";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatBusinessDateTime } from "@shared/crm-format";
 
-type OriginalRequest = { requestId: string; shortRef: string; source: string; receivedAt: string; submittedEmail: string | null; answers: Array<{ label: string; value: string }> };
+type OriginalRequest = { metaFeedback?:boolean; requestId: string; shortRef: string; source: string; receivedAt: string; submittedEmail: string | null; answers: Array<{ label: string; value: string }> };
 
 function RequestAnswers({ request, canOpen }: { request: OriginalRequest; canOpen: boolean }) {
   return (
@@ -18,6 +19,7 @@ function RequestAnswers({ request, canOpen }: { request: OriginalRequest; canOpe
           </div>
         ))}
       </dl>
+      {request.metaFeedback && <MetaFeedback key={request.requestId} id={request.requestId}/>}
       {canOpen && <Link className="inline-flex min-h-11 items-center font-medium underline underline-offset-4 md:min-h-0" href={`/dashboard/intake?tab=forms&reviewKind=forms&reviewId=${request.requestId}`}>Open request {request.shortRef}</Link>}
     </div>
   );

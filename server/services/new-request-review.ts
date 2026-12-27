@@ -18,6 +18,8 @@ import {
   type NewRequestPage, type NewRequestPreview, type NewRequestPreviewPage, type NewRequestRejectReason, type NewRequestRow,
 } from "@shared/new-requests";
 import type { InboundRequest } from "@shared/schema";
+import { eligibleMetaSource, verifiedMetaSource } from "./meta-crm-feedback";
+import { automated } from "./meta-outcomes";
 import { auditChange } from "./audit-change";
 import { applyClassification, classifyReviewedRequestRecord } from "./commercial-classification-authority";
 import { lockCommercialGraphNodes } from "./commercial-graph-locks";
@@ -39,7 +41,7 @@ const LANE_LIMIT = 5000;
 
 /** Requests waiting for a decision (or, for the restore view, rejected ones). Shared by the list, preview and count. */
 function laneRows(filter: { ids?: readonly string[]; rejected?: boolean; owned?: SQL }) {
-  return sql`SELECT r.id::text AS id, r.source_type, r.attribution_refs, r.submitted_email, r.source_received_at, r.terminal_reason,
+  return sql`SELECT r.id::text AS id, r.caller_scope, r.source_type, r.attribution_refs, r.submitted_email, r.source_received_at, r.terminal_reason,
       c.id AS contact_id, c.first_name, c.last_name, c.company_name, c.phone, c.email, c.assigned_to, c.monthly_volume, c.record_class AS contact_class,
       own.id AS deal_id, own.record_class AS deal_class, ${TEST_NAME} AS possible_test,
       (SELECT max(decision_ordinal) FROM inbound_assignment_decisions a WHERE a.request_id=r.id) AS version,
@@ -124,10 +126,12 @@ async function suggestCompanies(tx: RecordsTx, row: NewRequestRow): Promise<Comp
 /** What approving would change, for one request or a reviewed selection. Read-only. */
 export async function previewNewRequests(actor: WorkActor, ids: readonly string[]): Promise<NewRequestPreviewPage> {
   const items = await db.transaction(async (tx) => {
-    await recordsActor(tx, actor, true);
+    const principal = await recordsActor(tx, actor, true);
     const rows = new Map([
       ...recordRows(await tx.execute(laneRows({ ids, rejected: true }))), ...recordRows(await tx.execute(laneRows({ ids }))),
-    ].map((raw) => { const row = toRow(raw); return [row.requestId, row] as const; }));
+    ].map((raw) => { const row = toRow(raw);
+      row.canShareMeta = principal.role === "admin" && automated() && raw.caller_scope === "provider:liberty-meta" && !!row.dealId;
+      return [row.requestId, row] as const; }));
     const out: NewRequestPreview[] = [];
     for (const requestId of ids) {
       const row = rows.get(requestId) ?? null;
@@ -218,10 +222,10 @@ async function linkChosenCompany(tx: RecordsTx, actor: WorkActor, choice: NewReq
 }
 
 export function approveNewRequest(actor: WorkActor, requestId: string, input: {
-  ownerEmail: string; idempotencyKey: string; expectedVersion?: number | null; company?: NewRequestCompanyChoice;
+  ownerEmail: string; metaSharing?: true; idempotencyKey: string; expectedVersion?: number | null; company?: NewRequestCompanyChoice;
 }): Promise<NewRequestDecision> {
   const { idempotencyKey, ...choice } = input;
-  return recordsCommand(actor, idempotencyKey, "new_request_approve", { requestId, ...choice }, async (tx) => {
+  return recordsCommand(actor, idempotencyKey, "new_request_approve", { requestId, ...choice }, async (tx,principal) => {
     const owner = await resolveWorkAssignee(input.ownerEmail, tx);
     const company = input.company ?? { mode: "none" as const };
     const { request, contact, deals } = await lockRequest(tx, requestId, input.expectedVersion, company.mode === "existing" ? company.companyId : undefined);
@@ -267,6 +271,19 @@ export function approveNewRequest(actor: WorkActor, requestId: string, input: {
     }
     const dealId = deals.length ? Number((deals.find((deal) => Number(deal.id) === request.dealId) ?? deals[0]).id) : null;
     const done = await completeReviewedApproval(tx, { request, contactId, dealId, ownerEmail, actorId: actor.id });
+    if (input.metaSharing) {
+      if (principal.role !== "admin" || !automated()) throw new WorkCommandError("Meta permission requires an administrator.",409);
+      const [source] = recordRows(await tx.execute(sql`${sql.raw(eligibleMetaSource)}${requestId}::uuid FOR SHARE OF r,c,d`));
+      if (!verifiedMetaSource(source)) throw new WorkCommandError("This lead is ineligible for Meta. Review contact preferences or approve without sharing.",409);
+      const [grant] = recordRows(await tx.execute(sql`INSERT INTO audit_logs
+        (entity_type,entity_id,entity_key,action,user_id,actor_type,actor_id,details,created_at)
+        SELECT 'meta_crm_authorization',r.deal_id,r.id::text,'grant',${actor.id},'user',${actor.id},
+          jsonb_build_object('contact',r.contact_id,'claim',r.idempotency_key),clock_timestamp() AT TIME ZONE 'UTC'
+        FROM inbound_requests r JOIN deals d ON d.id=r.deal_id AND d.inbound_request_id=r.id AND d.contact_id=r.contact_id
+        WHERE r.id=${requestId}::uuid AND r.contact_id=${contactId} AND r.deal_id=${dealId}
+          AND r.caller_scope='provider:liberty-meta' AND d.pipeline='sales' RETURNING id`));
+      if (!grant) throw new WorkCommandError("Check the linked Meta request and deal before sharing.",409);
+    }
     // The short reference stays readable when the audit log redacts a request ID whose digits resemble a phone number.
     await auditChange({ userId: actor.id, actorType: "user", action: "new_request_approved", entityType: "inbound_request", entityKey: requestId,
       before: { contactClass: contact.record_class, dealClasses: deals.map((deal) => deal.record_class), lifecycleState: request.lifecycleState },

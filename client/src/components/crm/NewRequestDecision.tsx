@@ -101,6 +101,7 @@ export function ApproveRequestsForm({ ids, onDone, onCancel }: { ids: readonly s
   });
   const [chosenOwner, setOwner] = useState<string | null>(null);
   const [ownerName, setOwnerName] = useState<string | undefined>();
+  const [sharing,setSharing] = useState<Record<string,boolean>>({});
   const [choices, setChoices] = useState<Record<string, string>>({});
   const [names, setNames] = useState<Record<string, string>>({});
   const [failures, setFailures] = useState<Record<string, string>>({});
@@ -128,7 +129,7 @@ export function ApproveRequestsForm({ ids, onDone, onCancel }: { ids: readonly s
         : choice === "create" ? (created.has(sameName) ? { mode: "existing", companyId: created.get(sameName)! } : { mode: "create", legalName })
           : { mode: "existing", companyId: Number(choice.split(":")[1]) };
       try {
-        const response = await apiRequest("POST", `${NEW_REQUESTS_PATH}/${item.requestId}/approve`, { ownerEmail: owner, idempotencyKey: commandKey(item.requestId), expectedVersion: item.row!.version, company });
+        const response = await apiRequest("POST", `${NEW_REQUESTS_PATH}/${item.requestId}/approve`, { ownerEmail: owner, ...(item.row?.canShareMeta && sharing[item.requestId] ? {metaSharing:true} : {}), idempotencyKey: commandKey(item.requestId), expectedVersion: item.row!.version, company });
         const decision = await response.json() as NewRequestDecision;
         if (company.mode === "create" && decision.companyId) created.set(sameName, decision.companyId);
         done.add(item.requestId);
@@ -155,6 +156,12 @@ export function ApproveRequestsForm({ ids, onDone, onCancel }: { ids: readonly s
                 : item.blocked ? <p className="text-amber-800 dark:text-amber-300">{item.blocked}</p> : (
                   <>
                     <ul className="list-disc space-y-0.5 pl-5">{item.changes.map((change) => <li key={change}>{change}</li>)}</ul>
+                    {item.row?.canShareMeta && <label className="flex items-start gap-3 border-y py-3">
+                      <input type="checkbox" className="mt-1 size-4 shrink-0" disabled={busy} checked={!!sharing[item.requestId]}
+                        onChange={e=>{const checked=e.target.checked;setSharing(prev=>({...prev,[item.requestId]:checked}));}}/>
+                      <span><strong>Automatically report future outcomes to Meta</strong><br/>
+                        I verified permission to share this lead’s Meta ID, outcome and time when we speak with them or mark the deal qualified. Optional.</span>
+                    </label>}
                     <CompanyPicker item={item} value={choiceOf(item)} newName={nameOf(item)}
                       onChange={(value) => setChoices((current) => ({ ...current, [item.requestId]: value }))}
                       onName={(value) => setNames((current) => ({ ...current, [item.requestId]: value }))} />
