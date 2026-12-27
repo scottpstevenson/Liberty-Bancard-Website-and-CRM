@@ -1,0 +1,1381 @@
+{
+  "source_sha": "d829519de5152505d7eb053397c850cfcf8483e2",
+  "functions": [
+    {
+      "signature": "cr04_forbid_decision_mutation()",
+      "hash": "e838f7d2640980b01aba720446a13d37",
+      "definition": "CREATE OR REPLACE FUNCTION public.cr04_forbid_decision_mutation()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  RAISE EXCEPTION 'CR04_DECISION_IMMUTABLE';\nEND $function$\n",
+      "required": false
+    },
+    {
+      "signature": "cr04_forbid_member_delete()",
+      "hash": "31805d3087c0fde10c9ebcbc2128eec4",
+      "definition": "CREATE OR REPLACE FUNCTION public.cr04_forbid_member_delete()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  RAISE EXCEPTION 'CR04_FROZEN_MEMBER_DELETE_FORBIDDEN';\nEND $function$\n",
+      "required": false
+    },
+    {
+      "signature": "cr04_guard_frozen_member()",
+      "hash": "22a2425523cb1c525e1c2911a50ee82b",
+      "definition": "CREATE OR REPLACE FUNCTION public.cr04_guard_frozen_member()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  IF OLD.run_id <> NEW.run_id OR OLD.ordinal <> NEW.ordinal OR\n     OLD.contact_id <> NEW.contact_id OR OLD.decision_id <> NEW.decision_id OR\n     OLD.dependency_fingerprint <> NEW.dependency_fingerprint OR\n     OLD.included_at <> NEW.included_at THEN\n    RAISE EXCEPTION 'CR04_FROZEN_MEMBER_IMMUTABLE';\n  END IF;\n  IF OLD.removed_at IS NOT NULL AND\n     (NEW.removed_at IS DISTINCT FROM OLD.removed_at OR\n      NEW.removal_reason_code IS DISTINCT FROM OLD.removal_reason_code) THEN\n    RAISE EXCEPTION 'CR04_REMOVAL_IMMUTABLE';\n  END IF;\n  RETURN NEW;\nEND $function$\n",
+      "required": false
+    },
+    {
+      "signature": "cr06_append_gate_revision()",
+      "hash": "3f46275951e1dad69ec8298f2c592d5b",
+      "definition": "CREATE OR REPLACE FUNCTION public.cr06_append_gate_revision()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  INSERT INTO cr06_campaign_gate_revisions\n    (campaign_gate_id,revision,state,actor_id,dependency_snapshot,opened_at,closed_at)\n  VALUES (NEW.id,NEW.revision,NEW.state,NEW.actor_id,NEW.dependency_snapshot,NEW.opened_at,NEW.closed_at)\n  ON CONFLICT (campaign_gate_id,revision) DO NOTHING;\n  RETURN NEW;\nEND $function$\n",
+      "required": false
+    },
+    {
+      "signature": "cr06_bind_delivery_intent_recipient()",
+      "hash": "7886f64a8656da378c64e324f399875f",
+      "definition": "CREATE OR REPLACE FUNCTION public.cr06_bind_delivery_intent_recipient()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nDECLARE enrollment_contact_id INTEGER;\nBEGIN\n  SELECT contact_id INTO enrollment_contact_id\n  FROM cr06_prepared_enrollments\n  WHERE id = NEW.prepared_enrollment_id;\n  IF enrollment_contact_id IS NULL THEN\n    RAISE EXCEPTION 'CR06_DELIVERY_INTENT_RECIPIENT_REQUIRED';\n  END IF;\n  IF NEW.recipient_contact_id IS NOT NULL AND NEW.recipient_contact_id <> enrollment_contact_id THEN\n    RAISE EXCEPTION 'CR06_DELIVERY_INTENT_RECIPIENT_MISMATCH';\n  END IF;\n  NEW.recipient_contact_id := enrollment_contact_id;\n  RETURN NEW;\nEND $function$\n",
+      "required": false
+    },
+    {
+      "signature": "cr06_bind_manual_task_dependencies()",
+      "hash": "3d982bde2d9efa39a820d7ca440a780f",
+      "definition": "CREATE OR REPLACE FUNCTION public.cr06_bind_manual_task_dependencies()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nDECLARE run_snapshot JSONB; run_version INTEGER;\nBEGIN\n  SELECT dependency_snapshot,dependency_version INTO run_snapshot,run_version\n    FROM cr06_preparation_runs WHERE id=NEW.preparation_run_id;\n  IF run_snapshot IS NULL THEN RAISE EXCEPTION 'CR06_MANUAL_TASK_RUN_REQUIRED'; END IF;\n  IF NEW.dependency_snapshot = '{}'::jsonb THEN NEW.dependency_snapshot := run_snapshot; END IF;\n  IF NEW.dependency_snapshot IS DISTINCT FROM run_snapshot OR NEW.dependency_version IS DISTINCT FROM run_version THEN\n    RAISE EXCEPTION 'CR06_MANUAL_TASK_DEPENDENCY_MISMATCH';\n  END IF;\n  RETURN NEW;\nEND $function$\n",
+      "required": false
+    },
+    {
+      "signature": "cr06_forbid_approved_mutation()",
+      "hash": "036cca6bedd969d8a8e3a9ca8d1a647c",
+      "definition": "CREATE OR REPLACE FUNCTION public.cr06_forbid_approved_mutation()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  IF OLD.governance_state = 'approved_inactive' AND (\n    NEW.identity_key IS DISTINCT FROM OLD.identity_key OR\n    NEW.artifact_kind IS DISTINCT FROM OLD.artifact_kind OR\n    NEW.record_class IS DISTINCT FROM OLD.record_class OR\n    NEW.purpose IS DISTINCT FROM OLD.purpose OR\n    NEW.version IS DISTINCT FROM OLD.version OR\n    NEW.document IS DISTINCT FROM OLD.document OR\n    NEW.content_hash IS DISTINCT FROM OLD.content_hash OR\n    NEW.dependency_fingerprint IS DISTINCT FROM OLD.dependency_fingerprint\n  ) THEN\n    RAISE EXCEPTION 'CR06_APPROVED_ARTIFACT_IMMUTABLE';\n  END IF;\n  RETURN NEW;\nEND $function$\n",
+      "required": false
+    },
+    {
+      "signature": "cr06_forbid_history_delete()",
+      "hash": "bc36f0843fb9863a28b2d1f6c887ff47",
+      "definition": "CREATE OR REPLACE FUNCTION public.cr06_forbid_history_delete()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  IF OLD.record_class <> 'test' OR OLD.governance_state <> 'draft' THEN\n    RAISE EXCEPTION 'CR06_HISTORY_DELETE_FORBIDDEN';\n  END IF;\n  IF EXISTS (\n    SELECT 1 FROM cr06_preparation_runs pr\n    JOIN cr06_approval_snapshots aps ON aps.id = pr.approval_id\n    WHERE pr.program_artifact_id = OLD.id OR aps.artifact_id = OLD.id\n  ) OR EXISTS (\n    SELECT 1 FROM cr06_delivery_intents di\n    WHERE di.sequence_artifact_id = OLD.id OR di.content_artifact_id = OLD.id\n  ) OR EXISTS (\n    SELECT 1 FROM cr06_manual_task_intents mi\n    WHERE mi.task_definition_artifact_id = OLD.id\n  ) THEN\n    RAISE EXCEPTION 'CR06_ARTIFACT_HAS_HISTORY';\n  END IF;\n  RETURN OLD;\nEND $function$\n",
+      "required": false
+    },
+    {
+      "signature": "cr06_forbid_immutable_history_mutation()",
+      "hash": "3349ae3d622bfc01ccf53afe8cb015f1",
+      "definition": "CREATE OR REPLACE FUNCTION public.cr06_forbid_immutable_history_mutation()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  RAISE EXCEPTION 'CR06_IMMUTABLE_HISTORY';\nEND $function$\n",
+      "required": false
+    },
+    {
+      "signature": "cr06_forbid_preverified_manifest_insert()",
+      "hash": "a9233129c916412d675d1bcffc499bd2",
+      "definition": "CREATE OR REPLACE FUNCTION public.cr06_forbid_preverified_manifest_insert()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  IF NEW.status='verified' THEN RAISE EXCEPTION 'CR06_VERIFIED_MANIFEST_REQUIRES_TRANSITION'; END IF;\n  RETURN NEW;\nEND $function$\n",
+      "required": false
+    },
+    {
+      "signature": "cr06_guard_artifact_history()",
+      "hash": "874250ffb449ca3cc776fa946eb18cc2",
+      "definition": "CREATE OR REPLACE FUNCTION public.cr06_guard_artifact_history()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nDECLARE parent_kind TEXT;\nBEGIN\n  IF TG_OP = 'DELETE' THEN\n    IF OLD.record_class <> 'test' OR OLD.governance_state <> 'draft' THEN\n      RAISE EXCEPTION 'CR06_HISTORY_DELETE_FORBIDDEN';\n    END IF;\n    RETURN OLD;\n  END IF;\n  IF OLD.governance_state = 'approved_inactive' AND NEW.governance_state NOT IN ('approved_inactive','retired') THEN\n    RAISE EXCEPTION 'CR06_ARTIFACT_STATE_TRANSITION_FORBIDDEN';\n  END IF;\n  IF OLD.governance_state = 'retired' AND NEW.governance_state <> 'retired' THEN\n    RAISE EXCEPTION 'CR06_ARTIFACT_STATE_TRANSITION_FORBIDDEN';\n  END IF;\n  IF OLD.governance_state IN ('approved_inactive','retired') AND (\n    NEW.id IS DISTINCT FROM OLD.id OR\n    NEW.identity_key IS DISTINCT FROM OLD.identity_key OR\n    NEW.artifact_kind IS DISTINCT FROM OLD.artifact_kind OR\n    NEW.record_class IS DISTINCT FROM OLD.record_class OR\n    NEW.purpose IS DISTINCT FROM OLD.purpose OR\n    NEW.version IS DISTINCT FROM OLD.version OR\n    NEW.parent_artifact_id IS DISTINCT FROM OLD.parent_artifact_id OR\n    NEW.document IS DISTINCT FROM OLD.document OR\n    NEW.content_hash IS DISTINCT FROM OLD.content_hash OR\n    NEW.dependency_fingerprint IS DISTINCT FROM OLD.dependency_fingerprint OR\n    NEW.created_by IS DISTINCT FROM OLD.created_by OR\n    NEW.reviewed_by IS DISTINCT FROM OLD.reviewed_by OR\n    NEW.approved_at IS DISTINCT FROM OLD.approved_at OR\n    NEW.created_at IS DISTINCT FROM OLD.created_at\n  ) THEN\n    RAISE EXCEPTION 'CR06_APPROVED_ARTIFACT_IMMUTABLE';\n  END IF;\n  IF NEW.artifact_kind IS DISTINCT FROM OLD.artifact_kind AND EXISTS (\n    SELECT 1 FROM cr06_artifacts child\n    WHERE child.parent_artifact_id=OLD.id AND child.governance_state IN ('approved_inactive','retired')\n  ) THEN\n    RAISE EXCEPTION 'CR06_APPROVED_ARTIFACT_TOPOLOGY_IMMUTABLE';\n  END IF;\n  IF NEW.governance_state = 'approved_inactive' THEN\n    IF NEW.artifact_kind = 'program' AND NEW.parent_artifact_id IS NOT NULL THEN\n      RAISE EXCEPTION 'CR06_APPROVED_ARTIFACT_TOPOLOGY_INVALID';\n    ELSIF NEW.artifact_kind <> 'program' THEN\n      SELECT artifact_kind INTO parent_kind FROM cr06_artifacts WHERE id=NEW.parent_artifact_id;\n      IF parent_kind IS NULL\n        OR (NEW.artifact_kind IN ('sequence_version','manual_task_definition') AND parent_kind <> 'program')\n        OR (NEW.artifact_kind = 'content_version' AND parent_kind <> 'sequence_version') THEN\n        RAISE EXCEPTION 'CR06_APPROVED_ARTIFACT_TOPOLOGY_INVALID';\n      END IF;\n    END IF;\n  END IF;\n  RETURN NEW;\nEND $function$\n",
+      "required": false
+    },
+    {
+      "signature": "cr06_guard_delivery_intent()",
+      "hash": "31bf5da5d8e559980b03a4997dc2bb6e",
+      "definition": "CREATE OR REPLACE FUNCTION public.cr06_guard_delivery_intent()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  IF TG_OP = 'DELETE' THEN RAISE EXCEPTION 'CR06_IMMUTABLE_HISTORY'; END IF;\n  IF NEW.preparation_run_id IS DISTINCT FROM OLD.preparation_run_id OR NEW.prepared_enrollment_id IS DISTINCT FROM OLD.prepared_enrollment_id OR\n     NEW.sequence_artifact_id IS DISTINCT FROM OLD.sequence_artifact_id OR NEW.content_artifact_id IS DISTINCT FROM OLD.content_artifact_id OR\n     NEW.recipient_contact_id IS DISTINCT FROM OLD.recipient_contact_id OR NEW.touch_number IS DISTINCT FROM OLD.touch_number OR\n     NEW.scheduled_for IS DISTINCT FROM OLD.scheduled_for OR NEW.recipient_snapshot IS DISTINCT FROM OLD.recipient_snapshot OR\n     NEW.render_hash IS DISTINCT FROM OLD.render_hash OR NEW.dependency_snapshot IS DISTINCT FROM OLD.dependency_snapshot OR\n     NEW.dependency_version IS DISTINCT FROM OLD.dependency_version OR NEW.created_at IS DISTINCT FROM OLD.created_at OR\n     NEW.provider_attempt_count < OLD.provider_attempt_count OR\n     (NEW.provider_attempt_count IS DISTINCT FROM OLD.provider_attempt_count AND OLD.state NOT IN ('released','attempting')) OR\n     (NEW.released_at IS DISTINCT FROM OLD.released_at AND NOT (\n       OLD.state='held' AND NEW.state='released' AND OLD.released_at IS NULL AND NEW.released_at IS NOT NULL\n     )) OR\n     (NEW.terminal_reason IS DISTINCT FROM OLD.terminal_reason AND NOT (\n       NEW.state='terminal' AND OLD.state IN ('held','released','attempting') AND\n       OLD.terminal_reason IS NULL AND NEW.terminal_reason IS NOT NULL\n     )) OR\n     (NEW.state IS DISTINCT FROM OLD.state AND NOT (\n       (OLD.state='held' AND NEW.state IN ('released','terminal')) OR\n       (OLD.state='released' AND NEW.state IN ('attempting','terminal')) OR\n       (OLD.state='attempting' AND NEW.state='terminal')\n     )) OR (OLD.state='terminal' AND NEW IS DISTINCT FROM OLD) THEN\n    RAISE EXCEPTION 'CR06_DELIVERY_INTENT_MUTATION_FORBIDDEN';\n  END IF;\n  RETURN NEW;\nEND $function$\n",
+      "required": false
+    },
+    {
+      "signature": "cr06_guard_feedback_receipt()",
+      "hash": "797d1e5fa1b318cc983598baf5ff4591",
+      "definition": "CREATE OR REPLACE FUNCTION public.cr06_guard_feedback_receipt()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  IF TG_OP = 'DELETE' THEN RAISE EXCEPTION 'CR06_IMMUTABLE_HISTORY'; END IF;\n  IF NEW.id IS DISTINCT FROM OLD.id OR NEW.delivery_intent_id IS DISTINCT FROM OLD.delivery_intent_id OR\n     NEW.preparation_run_id IS DISTINCT FROM OLD.preparation_run_id OR NEW.contact_id IS DISTINCT FROM OLD.contact_id OR\n     NEW.source IS DISTINCT FROM OLD.source OR NEW.event_key IS DISTINCT FROM OLD.event_key OR\n     NEW.event_type IS DISTINCT FROM OLD.event_type OR NEW.payload IS DISTINCT FROM OLD.payload OR\n     NEW.received_by IS DISTINCT FROM OLD.received_by OR NEW.created_at IS DISTINCT FROM OLD.created_at OR\n     NEW.effect_version IS DISTINCT FROM OLD.effect_version OR OLD.processed_at IS NOT NULL OR NEW.processed_at IS NULL THEN\n    RAISE EXCEPTION 'CR06_FEEDBACK_RECEIPT_IMMUTABLE';\n  END IF;\n  RETURN NEW;\nEND $function$\n",
+      "required": false
+    },
+    {
+      "signature": "cr06_guard_gate_history()",
+      "hash": "d96ba3761e954abbb30413b78fa37e5f",
+      "definition": "CREATE OR REPLACE FUNCTION public.cr06_guard_gate_history()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  IF TG_OP = 'DELETE' THEN RAISE EXCEPTION 'CR06_IMMUTABLE_HISTORY'; END IF;\n  IF NEW.program_artifact_id IS DISTINCT FROM OLD.program_artifact_id OR\n     NEW.cohort_run_id IS DISTINCT FROM OLD.cohort_run_id OR\n     NEW.approval_id IS DISTINCT FROM OLD.approval_id OR\n     NEW.preflight_hash IS DISTINCT FROM OLD.preflight_hash OR\n     NEW.cap IS DISTINCT FROM OLD.cap OR\n     NEW.idempotency_key IS DISTINCT FROM OLD.idempotency_key OR\n     NEW.dependency_snapshot IS DISTINCT FROM OLD.dependency_snapshot OR\n     NEW.expires_at IS DISTINCT FROM OLD.expires_at OR\n     NEW.created_at IS DISTINCT FROM OLD.created_at OR\n     NEW.revision <> OLD.revision + 1 OR\n     NOT ((OLD.state='closed' AND NEW.state='open') OR (OLD.state='open' AND NEW.state='closed')) THEN\n    RAISE EXCEPTION 'CR06_GATE_MUTATION_FORBIDDEN';\n  END IF;\n  RETURN NEW;\nEND $function$\n",
+      "required": false
+    },
+    {
+      "signature": "cr06_guard_held_intent_mutation()",
+      "hash": "2c7e9d3eab3ba3bbecedd410ef397481",
+      "definition": "CREATE OR REPLACE FUNCTION public.cr06_guard_held_intent_mutation()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  IF TG_OP = 'DELETE' AND OLD.state = 'held' THEN\n    RAISE EXCEPTION 'CR06_HELD_INTENT_IMMUTABLE';\n  END IF;\n  IF TG_OP = 'UPDATE' AND OLD.state = 'held' AND (\n    NEW.preparation_run_id IS DISTINCT FROM OLD.preparation_run_id OR\n    NEW.prepared_enrollment_id IS DISTINCT FROM OLD.prepared_enrollment_id OR\n    NEW.sequence_artifact_id IS DISTINCT FROM OLD.sequence_artifact_id OR\n    NEW.content_artifact_id IS DISTINCT FROM OLD.content_artifact_id OR\n    NEW.recipient_contact_id IS DISTINCT FROM OLD.recipient_contact_id OR\n    NEW.touch_number IS DISTINCT FROM OLD.touch_number OR\n    NEW.scheduled_for IS DISTINCT FROM OLD.scheduled_for OR\n    NEW.recipient_snapshot IS DISTINCT FROM OLD.recipient_snapshot OR\n    NEW.render_hash IS DISTINCT FROM OLD.render_hash OR\n    NEW.dependency_snapshot IS DISTINCT FROM OLD.dependency_snapshot OR\n    NEW.dependency_version IS DISTINCT FROM OLD.dependency_version\n  ) THEN\n    RAISE EXCEPTION 'CR06_HELD_INTENT_IMMUTABLE';\n  END IF;\n  RETURN COALESCE(NEW, OLD);\nEND $function$\n",
+      "required": false
+    },
+    {
+      "signature": "cr06_guard_manifest_receipt()",
+      "hash": "c477b52062255b7f3188d3a85a3ee9f6",
+      "definition": "CREATE OR REPLACE FUNCTION public.cr06_guard_manifest_receipt()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  IF OLD.receipt IS NOT NULL AND NEW.receipt IS DISTINCT FROM OLD.receipt THEN\n    RAISE EXCEPTION 'CR06_RECEIPT_IMMUTABLE';\n  END IF;\n  RETURN NEW;\nEND $function$\n",
+      "required": false
+    },
+    {
+      "signature": "cr06_guard_manual_task_intent()",
+      "hash": "b35d5f6d11076c28f778beb1d756847d",
+      "definition": "CREATE OR REPLACE FUNCTION public.cr06_guard_manual_task_intent()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  IF TG_OP = 'DELETE' THEN RAISE EXCEPTION 'CR06_IMMUTABLE_HISTORY'; END IF;\n  IF NEW.preparation_run_id IS DISTINCT FROM OLD.preparation_run_id OR NEW.prepared_enrollment_id IS DISTINCT FROM OLD.prepared_enrollment_id OR\n     NEW.task_definition_artifact_id IS DISTINCT FROM OLD.task_definition_artifact_id OR NEW.trigger_touch_number IS DISTINCT FROM OLD.trigger_touch_number OR\n     NEW.scheduled_after IS DISTINCT FROM OLD.scheduled_after OR NEW.command_key IS DISTINCT FROM OLD.command_key OR\n     NEW.dependency_snapshot IS DISTINCT FROM OLD.dependency_snapshot OR NEW.dependency_version IS DISTINCT FROM OLD.dependency_version OR\n     NEW.created_at IS DISTINCT FROM OLD.created_at OR\n     (NEW.cr05_task_id IS DISTINCT FROM OLD.cr05_task_id AND NOT (\n       OLD.state='eligible' AND NEW.state='created' AND OLD.cr05_task_id IS NULL AND NEW.cr05_task_id IS NOT NULL\n     )) OR\n     (NEW.state IS DISTINCT FROM OLD.state AND NOT (\n       (OLD.state='held' AND NEW.state IN ('eligible','cancelled','terminal')) OR\n       (OLD.state='eligible' AND NEW.state IN ('created','cancelled','terminal')) OR\n       (OLD.state='created' AND NEW.state='terminal')\n     )) THEN RAISE EXCEPTION 'CR06_MANUAL_TASK_INTENT_MUTATION_FORBIDDEN'; END IF;\n  RETURN NEW;\nEND $function$\n",
+      "required": false
+    },
+    {
+      "signature": "cr06_guard_preparation_run()",
+      "hash": "7cf60adf1aadb0b27471866d7154639f",
+      "definition": "CREATE OR REPLACE FUNCTION public.cr06_guard_preparation_run()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  IF TG_OP = 'DELETE' THEN RAISE EXCEPTION 'CR06_IMMUTABLE_HISTORY'; END IF;\n  IF OLD.state='building' AND NEW.state IN ('ready_held','failed','superseded') AND NEW.receipt IS NULL THEN\n    NEW.receipt := jsonb_build_object(\n      'receiptVersion', NEW.receipt_version,\n      'state', NEW.state,\n      'requestedCount', NEW.requested_count,\n      'preparedCount', NEW.prepared_count,\n      'blockedCount', NEW.blocked_count,\n      'deferredCount', NEW.deferred_count,\n      'runHash', NEW.run_hash,\n      'dependencyFingerprint', NEW.dependency_fingerprint,\n      'blockerSummary', NEW.blocker_summary\n    );\n  END IF;\n  IF NEW.idempotency_key IS DISTINCT FROM OLD.idempotency_key OR\n     NEW.program_artifact_id IS DISTINCT FROM OLD.program_artifact_id OR\n     NEW.approval_id IS DISTINCT FROM OLD.approval_id OR\n     NEW.cohort_run_id IS DISTINCT FROM OLD.cohort_run_id OR\n     NEW.dependency_fingerprint IS DISTINCT FROM OLD.dependency_fingerprint OR\n     NEW.dependency_snapshot IS DISTINCT FROM OLD.dependency_snapshot OR\n     NEW.dependency_version IS DISTINCT FROM OLD.dependency_version OR\n     NEW.created_by IS DISTINCT FROM OLD.created_by OR NEW.created_at IS DISTINCT FROM OLD.created_at OR\n     (OLD.state <> 'building' AND NEW IS DISTINCT FROM OLD) OR\n     (NEW.state IS DISTINCT FROM OLD.state AND NOT (OLD.state='building' AND NEW.state IN ('ready_held','failed','superseded'))) OR\n     (OLD.receipt IS NOT NULL AND NEW.receipt IS DISTINCT FROM OLD.receipt) OR\n     NEW.receipt_version IS DISTINCT FROM OLD.receipt_version THEN\n    RAISE EXCEPTION 'CR06_PREPARATION_RUN_MUTATION_FORBIDDEN';\n  END IF;\n  RETURN NEW;\nEND $function$\n",
+      "required": false
+    },
+    {
+      "signature": "cr06_guard_prepared_enrollment()",
+      "hash": "296a1cbf70586251e5bc9cf69e8107c2",
+      "definition": "CREATE OR REPLACE FUNCTION public.cr06_guard_prepared_enrollment()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  IF TG_OP = 'DELETE' THEN RAISE EXCEPTION 'CR06_IMMUTABLE_HISTORY'; END IF;\n  IF NEW.preparation_run_id IS DISTINCT FROM OLD.preparation_run_id OR\n     NEW.cohort_ordinal IS DISTINCT FROM OLD.cohort_ordinal OR NEW.contact_id IS DISTINCT FROM OLD.contact_id OR\n     NEW.contact_generation IS DISTINCT FROM OLD.contact_generation OR NEW.email_token_hash IS DISTINCT FROM OLD.email_token_hash OR\n     NEW.sender_policy_version IS DISTINCT FROM OLD.sender_policy_version OR\n     NEW.dependency_fingerprint IS DISTINCT FROM OLD.dependency_fingerprint OR NEW.evidence_snapshot IS DISTINCT FROM OLD.evidence_snapshot OR\n     NEW.sequence_enrollment_id IS DISTINCT FROM OLD.sequence_enrollment_id OR NEW.created_at IS DISTINCT FROM OLD.created_at OR\n     (NEW.state IS DISTINCT FROM OLD.state AND NOT (OLD.state='ready_held' AND NEW.state IN ('removed','deferred','superseded'))) OR\n     (NEW.manual_task_id IS DISTINCT FROM OLD.manual_task_id AND NOT (OLD.manual_task_id IS NULL AND NEW.manual_task_id IS NOT NULL)) OR\n     (NEW.removal_reason IS DISTINCT FROM OLD.removal_reason AND NOT (\n       OLD.state='ready_held' AND NEW.state IN ('removed','deferred','superseded') AND NEW.removal_reason IS NOT NULL\n     )) THEN\n    RAISE EXCEPTION 'CR06_PREPARED_ENROLLMENT_MUTATION_FORBIDDEN';\n  END IF;\n  RETURN NEW;\nEND $function$\n",
+      "required": false
+    },
+    {
+      "signature": "cr06_guard_scoped_reservation()",
+      "hash": "c80904bd124c16c7311ed709142353af",
+      "definition": "CREATE OR REPLACE FUNCTION public.cr06_guard_scoped_reservation()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  IF TG_OP = 'DELETE' THEN\n    RAISE EXCEPTION 'CR06_RESERVATION_IMMUTABLE';\n  END IF;\n  IF NEW.preparation_run_id IS DISTINCT FROM OLD.preparation_run_id OR\n     NEW.reservation_key IS DISTINCT FROM OLD.reservation_key OR\n     NEW.scope_type IS DISTINCT FROM OLD.scope_type OR\n     NEW.scope_identity IS DISTINCT FROM OLD.scope_identity OR\n     NEW.scope_window IS DISTINCT FROM OLD.scope_window OR\n     NEW.reserved_members IS DISTINCT FROM OLD.reserved_members OR\n     NEW.reserved_member_cap IS DISTINCT FROM OLD.reserved_member_cap OR\n     NEW.effective_cap IS DISTINCT FROM OLD.effective_cap OR\n     NEW.current_usage IS DISTINCT FROM OLD.current_usage OR\n     NEW.send_capacity_units IS DISTINCT FROM OLD.send_capacity_units OR\n     NEW.dependency_snapshot IS DISTINCT FROM OLD.dependency_snapshot OR\n     NEW.receipt IS DISTINCT FROM OLD.receipt OR\n     NEW.receipt_hash IS DISTINCT FROM OLD.receipt_hash OR\n     NEW.expires_at IS DISTINCT FROM OLD.expires_at OR\n     NEW.created_at IS DISTINCT FROM OLD.created_at THEN\n    RAISE EXCEPTION 'CR06_RESERVATION_IMMUTABLE';\n  END IF;\n  IF OLD.reconciliation_receipt IS NOT NULL OR\n     NEW.reconciliation_receipt IS NULL OR\n     NEW.reconciliation_receipt_hash IS NULL OR\n     NEW.reconciliation_actor_id IS NULL OR\n     NEW.reconciliation_as_of IS NULL OR\n     NEW.reconciliation_key IS NULL THEN\n    RAISE EXCEPTION 'CR06_RESERVATION_RECONCILIATION_EVIDENCE_INVALID';\n  END IF;\n  IF NOT (\n    (OLD.state = 'held' AND NEW.state = 'reconciled' AND NEW.reconciled_at = NEW.reconciliation_as_of) OR\n    (OLD.state = 'held' AND NEW.state = 'expired' AND OLD.expires_at <= clock_timestamp() AND NEW.reconciled_at = NEW.reconciliation_as_of) OR\n    (OLD.state = 'held' AND NEW.state = 'superseded' AND NEW.reconciled_at = NEW.reconciliation_as_of)\n  ) THEN\n    RAISE EXCEPTION 'CR06_RESERVATION_TRANSITION_FORBIDDEN';\n  END IF;\n  RETURN NEW;\nEND $function$\n",
+      "required": false
+    },
+    {
+      "signature": "cr06_guard_verified_manifest()",
+      "hash": "9a48b0b48f74b7bf0ec1eb04d1cca41b",
+      "definition": "CREATE OR REPLACE FUNCTION public.cr06_guard_verified_manifest()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  IF TG_OP = 'DELETE' THEN RAISE EXCEPTION 'CR06_IMMUTABLE_HISTORY'; END IF;\n  IF NEW.manifest_version IS DISTINCT FROM OLD.manifest_version OR\n     NEW.manifest_hash IS DISTINCT FROM OLD.manifest_hash OR\n     NEW.program_count IS DISTINCT FROM OLD.program_count OR\n     NEW.sequence_count IS DISTINCT FROM OLD.sequence_count OR\n     NEW.content_count IS DISTINCT FROM OLD.content_count OR\n     NEW.manual_task_count IS DISTINCT FROM OLD.manual_task_count OR\n     NEW.document IS DISTINCT FROM OLD.document OR\n     NEW.created_at IS DISTINCT FROM OLD.created_at OR\n     (OLD.receipt IS NOT NULL AND NEW.receipt IS DISTINCT FROM OLD.receipt) THEN\n    RAISE EXCEPTION 'CR06_MANIFEST_EVIDENCE_IMMUTABLE';\n  END IF;\n  IF OLD.status = 'verified' THEN\n    IF NEW IS DISTINCT FROM OLD THEN RAISE EXCEPTION 'CR06_VERIFIED_MANIFEST_IMMUTABLE'; END IF;\n  ELSIF NEW.status IS DISTINCT FROM OLD.status AND NOT (\n    (OLD.status = 'dry_run' AND NEW.status = 'applying') OR\n    (OLD.status IN ('dry_run','failed') AND NEW.status = 'applying') OR\n    (OLD.status = 'applying' AND NEW.status IN ('verified','failed','rejected'))\n  ) THEN\n    RAISE EXCEPTION 'CR06_MANIFEST_STATE_TRANSITION_FORBIDDEN';\n  END IF;\n  IF OLD.status = 'applying' AND NEW.status = 'verified' AND (\n    NEW.manifest_hash IS NULL OR NEW.document IS NULL OR NEW.receipt IS NULL OR\n    NEW.program_count < 0 OR NEW.sequence_count < 0 OR NEW.content_count < 0 OR NEW.manual_task_count < 0\n  ) THEN RAISE EXCEPTION 'CR06_VERIFIED_MANIFEST_INCOMPLETE'; END IF;\n  RETURN NEW;\nEND $function$\n",
+      "required": false
+    },
+    {
+      "signature": "cr06_validate_approved_artifact_insert()",
+      "hash": "9c60c448300d63b24ea67a44a5130bfa",
+      "definition": "CREATE OR REPLACE FUNCTION public.cr06_validate_approved_artifact_insert()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nDECLARE parent_kind TEXT;\nBEGIN\n  IF NEW.governance_state <> 'approved_inactive' THEN RETURN NEW; END IF;\n  IF NEW.artifact_kind='program' AND NEW.parent_artifact_id IS NOT NULL THEN\n    RAISE EXCEPTION 'CR06_APPROVED_ARTIFACT_TOPOLOGY_INVALID';\n  ELSIF NEW.artifact_kind <> 'program' THEN\n    SELECT artifact_kind INTO parent_kind FROM cr06_artifacts WHERE id=NEW.parent_artifact_id;\n    IF parent_kind IS NULL\n      OR (NEW.artifact_kind IN ('sequence_version','manual_task_definition') AND parent_kind <> 'program')\n      OR (NEW.artifact_kind='content_version' AND parent_kind <> 'sequence_version') THEN\n      RAISE EXCEPTION 'CR06_APPROVED_ARTIFACT_TOPOLOGY_INVALID';\n    END IF;\n  END IF;\n  RETURN NEW;\nEND $function$\n",
+      "required": false
+    },
+    {
+      "signature": "cro02_append_only_guard()",
+      "hash": "4fcfada8d003d86981d745725cd791e8",
+      "definition": "CREATE OR REPLACE FUNCTION public.cro02_append_only_guard()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN RAISE EXCEPTION 'CRO02_IMMUTABLE_%', TG_TABLE_NAME; END $function$\n",
+      "required": false
+    },
+    {
+      "signature": "cro02_bump_graph_membership()",
+      "hash": "9d7e8b88dd99cd2408aa4bf1a24ab3c0",
+      "definition": "CREATE OR REPLACE FUNCTION public.cro02_bump_graph_membership()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nDECLARE edge text; lt text; li integer; rt text; ri integer;\nBEGIN\n  IF TG_TABLE_NAME='contact_business_link_decisions' THEN\n    edge:='contact_business'; lt:='contact'; li:=NEW.contact_id; rt:='business'; ri:=NEW.business_id;\n  ELSIF TG_TABLE_NAME='legacy_company_mapping_decisions' THEN\n    edge:='legacy_company_business'; lt:='company'; li:=NEW.company_id; rt:='business'; ri:=NEW.business_id;\n  ELSIF TG_TABLE_NAME='commercial_relationship_reviews' THEN\n    edge:='relationship'; lt:='contact'; li:=NEW.contact_id; rt:='business'; ri:=NEW.business_id;\n  ELSIF TG_TABLE_NAME='contact_identity_observations' THEN\n    edge:='identity'; lt:='contact'; li:=NEW.contact_id; rt:='contact'; ri:=NEW.contact_id;\n  ELSIF TG_TABLE_NAME='contact_merge_redirects' THEN\n    edge:='contact_redirect'; lt:='contact'; li:=NEW.deprecated_contact_id; rt:='contact'; ri:=NEW.survivor_contact_id;\n  ELSE\n    RAISE EXCEPTION 'CRO02_UNKNOWN_MEMBERSHIP_WRITER';\n  END IF;\n  IF ri IS NULL THEN rt:=lt; ri:=li; END IF;\n  INSERT INTO commercial_membership_revisions\n    (edge_type,left_subject_type,left_subject_id,right_subject_type,right_subject_id,revision,authority_version,updated_at)\n  VALUES(edge,lt,li,rt,ri,1,1,now())\n  ON CONFLICT(edge_type,left_subject_type,left_subject_id,right_subject_type,right_subject_id)\n  DO UPDATE SET revision=commercial_membership_revisions.revision+1,updated_at=now();\n  INSERT INTO commercial_subject_revisions(subject_type,subject_id,revision,authority_version,updated_at)\n    VALUES(lt,li,1,1,now())\n    ON CONFLICT(subject_type,subject_id) DO UPDATE\n      SET revision=commercial_subject_revisions.revision+1,updated_at=now();\n  IF lt<>rt OR li<>ri THEN\n    INSERT INTO commercial_subject_revisions(subject_type,subject_id,revision,authority_version,updated_at)\n      VALUES(rt,ri,1,1,now())\n      ON CONFLICT(subject_type,subject_id) DO UPDATE\n        SET revision=commercial_subject_revisions.revision+1,updated_at=now();\n  END IF;\n  RETURN NEW;\nEND $function$\n",
+      "required": false
+    },
+    {
+      "signature": "cro02_command_immutable_fields_guard()",
+      "hash": "a2162c2854852bc1dc1feb3df23d6962",
+      "definition": "CREATE OR REPLACE FUNCTION public.cro02_command_immutable_fields_guard()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  IF NEW.idempotency_key IS DISTINCT FROM OLD.idempotency_key OR NEW.subject_type IS DISTINCT FROM OLD.subject_type\n     OR NEW.subject_id IS DISTINCT FROM OLD.subject_id OR NEW.target_class IS DISTINCT FROM OLD.target_class\n     OR NEW.requested_by IS DISTINCT FROM OLD.requested_by OR NEW.evidence_fields IS DISTINCT FROM OLD.evidence_fields\n     OR NEW.evidence_refs IS DISTINCT FROM OLD.evidence_refs OR NEW.payload_hash IS DISTINCT FROM OLD.payload_hash\n     OR NEW.preview_dependency_fingerprint IS DISTINCT FROM OLD.preview_dependency_fingerprint\n     OR NEW.purpose_policy_fingerprint IS DISTINCT FROM OLD.purpose_policy_fingerprint\n     OR NEW.policy_version IS DISTINCT FROM OLD.policy_version OR NEW.preview_at IS DISTINCT FROM OLD.preview_at\n     OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN RAISE EXCEPTION 'CRO02_COMMAND_IMMUTABLE_FIELDS'; END IF;\n  RETURN NEW;\nEND $function$\n",
+      "required": false
+    },
+    {
+      "signature": "cro02_contact_business_candidate_append_only()",
+      "hash": "66426e78cb52d41223ff008df70f1168",
+      "definition": "CREATE OR REPLACE FUNCTION public.cro02_contact_business_candidate_append_only()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  RAISE EXCEPTION 'CRO02_IMMUTABLE_CONTACT_BUSINESS_LINK_CANDIDATE';\nEND $function$\n",
+      "required": false
+    },
+    {
+      "signature": "cro02_primary_source_same_contact_guard()",
+      "hash": "dbb922ee7db81cb218af7294909ebf44",
+      "definition": "CREATE OR REPLACE FUNCTION public.cro02_primary_source_same_contact_guard()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  IF NEW.primary_source_event_id IS NOT NULL AND NOT EXISTS (\n    SELECT 1 FROM contact_source_events\n    WHERE id=NEW.primary_source_event_id AND contact_id=NEW.id\n  ) THEN RAISE EXCEPTION 'CRO02_PRIMARY_SOURCE_CONTACT_MISMATCH'; END IF;\n  RETURN NEW;\nEND $function$\n",
+      "required": false
+    },
+    {
+      "signature": "cro02_purpose_policy_immutable_guard()",
+      "hash": "33b31e723a8fc3fd38d65aa12aaf3afd",
+      "definition": "CREATE OR REPLACE FUNCTION public.cro02_purpose_policy_immutable_guard()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  RAISE EXCEPTION 'CRO02_PURPOSE_POLICY_IMMUTABLE';\nEND $function$\n",
+      "required": false
+    },
+    {
+      "signature": "cro02_source_event_immutable_guard()",
+      "hash": "d631a60230a37fdccea6ef6caefd7e9e",
+      "definition": "CREATE OR REPLACE FUNCTION public.cro02_source_event_immutable_guard()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  IF NEW.contact_id IS DISTINCT FROM OLD.contact_id\n     OR NEW.event_key IS DISTINCT FROM OLD.event_key\n     OR NEW.source_category IS DISTINCT FROM OLD.source_category\n     OR NEW.source_type IS DISTINCT FROM OLD.source_type\n     OR NEW.source_external_id IS DISTINCT FROM OLD.source_external_id\n     OR NEW.import_execution_id IS DISTINCT FROM OLD.import_execution_id\n     OR NEW.source_row_number IS DISTINCT FROM OLD.source_row_number\n     OR NEW.row_fingerprint IS DISTINCT FROM OLD.row_fingerprint\n     OR NEW.actor_type IS DISTINCT FROM OLD.actor_type\n     OR NEW.actor_id IS DISTINCT FROM OLD.actor_id\n     OR NEW.metadata IS DISTINCT FROM OLD.metadata\n     OR NEW.first_seen_at IS DISTINCT FROM OLD.first_seen_at\n     OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN\n    RAISE EXCEPTION 'CRO02_SOURCE_EVENT_IMMUTABLE';\n  END IF;\n  IF NEW.last_seen_at < OLD.last_seen_at THEN\n    RAISE EXCEPTION 'CRO02_SOURCE_EVENT_LAST_SEEN_REGRESSION';\n  END IF;\n  RETURN NEW;\nEND $function$\n",
+      "required": false
+    },
+    {
+      "signature": "cro02_supersedable_decision_guard()",
+      "hash": "4ffbdbea28620b56e6bcb398c13b1774",
+      "definition": "CREATE OR REPLACE FUNCTION public.cro02_supersedable_decision_guard()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  IF TG_OP='DELETE' THEN RAISE EXCEPTION 'CRO02_DECISION_IMMUTABLE'; END IF;\n  IF to_jsonb(NEW) - 'superseded_at' IS DISTINCT FROM to_jsonb(OLD) - 'superseded_at'\n     OR OLD.superseded_at IS NOT NULL\n     OR NEW.superseded_at IS NULL\n     OR NEW.superseded_at < OLD.created_at THEN\n    RAISE EXCEPTION 'CRO02_DECISION_IMMUTABLE';\n  END IF;\n  RETURN NEW;\nEND $function$\n",
+      "required": false
+    },
+    {
+      "signature": "cro03_refresh_batch_accounting()",
+      "hash": "edcb4b02135041db78f2f788af6a8214",
+      "definition": "CREATE OR REPLACE FUNCTION public.cro03_refresh_batch_accounting()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nDECLARE batch UUID := COALESCE(NEW.batch_id, OLD.batch_id);\nBEGIN\n  UPDATE cro03_enrichment_batches b\n     SET blocked_count = s.blocked_count,\n         completed_count = s.completed_count,\n         failed_count = s.failed_count,\n         cancelled_count = s.cancelled_count,\n         superseded_count = s.superseded_count,\n         outstanding_count = s.outstanding_count,\n         state = CASE\n           WHEN b.cancel_requested_at IS NOT NULL AND s.outstanding_count = 0 THEN 'cancelled'\n           WHEN s.outstanding_count > 0 AND\n                (s.completed_count + s.failed_count + s.cancelled_count + s.superseded_count) > 0\n             THEN 'running'\n           WHEN s.outstanding_count > 0 THEN b.state\n           WHEN s.completed_count = 0 AND\n                (s.failed_count + s.superseded_count) > 0 THEN 'failed'\n           WHEN s.completed_count > 0 AND\n                (s.failed_count + s.cancelled_count + s.superseded_count) > 0\n             THEN 'partially_completed'\n           ELSE 'completed'\n         END,\n         completed_at = CASE\n           WHEN s.outstanding_count = 0 THEN COALESCE(b.completed_at, NOW())\n           ELSE NULL\n         END,\n         updated_at = NOW()\n    FROM (\n      SELECT batch_id,\n        COUNT(*) FILTER (WHERE state = 'blocked')::int blocked_count,\n        COUNT(*) FILTER (WHERE state = 'completed')::int completed_count,\n        COUNT(*) FILTER (WHERE state = 'failed')::int failed_count,\n        COUNT(*) FILTER (WHERE state = 'cancelled')::int cancelled_count,\n        COUNT(*) FILTER (WHERE state = 'superseded')::int superseded_count,\n        COUNT(*) FILTER (WHERE state IN ('queued','running','waiting'))::int outstanding_count\n      FROM cro03_enrichment_items WHERE batch_id = batch GROUP BY batch_id\n    ) s\n   WHERE b.id = s.batch_id;\n  RETURN NULL;\nEND $function$\n",
+      "required": false
+    },
+    {
+      "signature": "cro03_reject_cancelled_mutation_command()",
+      "hash": "82339631560a3810deefede0ac21febc",
+      "definition": "CREATE OR REPLACE FUNCTION public.cro03_reject_cancelled_mutation_command()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nDECLARE\n  owning_batch_id UUID;\nBEGIN\n  SELECT batch_id INTO owning_batch_id\n    FROM cro03_enrichment_items\n   WHERE id = NEW.item_id;\n\n  PERFORM 1 FROM cro03_enrichment_batches\n   WHERE id = owning_batch_id AND state IN ('queued','running')\n   FOR UPDATE;\n  IF NOT FOUND THEN\n    RAISE EXCEPTION 'CRO03_MUTATION_AUTHORITY_INACTIVE';\n  END IF;\n\n  PERFORM 1 FROM cro03_enrichment_items\n   WHERE id = NEW.item_id\n     AND batch_id = owning_batch_id\n     AND state NOT IN ('blocked','cancelled')\n   FOR UPDATE;\n  IF NOT FOUND THEN\n    RAISE EXCEPTION 'CRO03_MUTATION_AUTHORITY_INACTIVE';\n  END IF;\n  RETURN NEW;\nEND;\n$function$\n",
+      "required": false
+    },
+    {
+      "signature": "cro03_sfp_business_safety_fact_serialization()",
+      "hash": "27b34b9cba2808fdef97df74a0bfe01d",
+      "definition": "CREATE OR REPLACE FUNCTION public.cro03_sfp_business_safety_fact_serialization()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nDECLARE\n  old_business_id INTEGER;\n  new_business_id INTEGER;\n  business_id_to_lock INTEGER;\nBEGIN\n  IF TG_OP <> 'INSERT' THEN old_business_id := OLD.business_id; END IF;\n  IF TG_OP <> 'DELETE' THEN new_business_id := NEW.business_id; END IF;\n\n  FOR business_id_to_lock IN\n    SELECT DISTINCT candidate_id\n      FROM unnest(ARRAY[old_business_id,new_business_id]) AS ids(candidate_id)\n     WHERE candidate_id IS NOT NULL\n     ORDER BY candidate_id\n  LOOP\n    PERFORM pg_advisory_xact_lock(hashtextextended(\n      'sfp-business-safety-v1:' || business_id_to_lock::text, 0\n    ));\n  END LOOP;\n\n  IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;\n  RETURN NEW;\nEND;\n$function$\n",
+      "required": false
+    },
+    {
+      "signature": "cro03_sfp_eligibility_projection_serialization()",
+      "hash": "86571440618b277642cfc00d88393a61",
+      "definition": "CREATE OR REPLACE FUNCTION public.cro03_sfp_eligibility_projection_serialization()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  PERFORM pg_advisory_xact_lock(hashtextextended(\n    'sfp-eligibility-projection-global-v1', 0\n  ));\n  RETURN NULL;\nEND;\n$function$\n",
+      "required": false
+    },
+    {
+      "signature": "cro03_source_subject_guard()",
+      "hash": "b8eae6693bffed4c678a45bdc5df1436",
+      "definition": "CREATE OR REPLACE FUNCTION public.cro03_source_subject_guard()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  -- Allow one-way tombstone: NULL \u2192 non-null (tombstone a subject)\n  IF TG_OP = 'UPDATE'\n     AND OLD.tombstoned_at IS NULL\n     AND NEW.tombstoned_at IS NOT NULL\n     AND OLD.id               = NEW.id\n     AND OLD.subject_type     = NEW.subject_type\n     AND OLD.subject_key      = NEW.subject_key\n     AND OLD.source_system    = NEW.source_system\n     AND OLD.created_at       = NEW.created_at\n  THEN\n    RETURN NEW;  -- permit tombstone\n  END IF;\n\n  -- Allow reactivation: non-null \u2192 NULL (un-tombstone a returning merchant)\n  IF TG_OP = 'UPDATE'\n     AND OLD.tombstoned_at IS NOT NULL\n     AND NEW.tombstoned_at IS NULL\n     AND OLD.id               = NEW.id\n     AND OLD.subject_type     = NEW.subject_type\n     AND OLD.subject_key      = NEW.subject_key\n     AND OLD.source_system    = NEW.source_system\n     AND OLD.created_at       = NEW.created_at\n  THEN\n    RETURN NEW;  -- permit reactivation\n  END IF;\n\n  RAISE EXCEPTION 'CRO03_IMMUTABLE_ROW_GUARD: % on % is not permitted', TG_OP, TG_TABLE_NAME;\nEND $function$\n",
+      "required": false
+    },
+    {
+      "signature": "cro03_validate_receipt_lineage()",
+      "hash": "992c1640fbc284ca879cea8c29d12af2",
+      "definition": "CREATE OR REPLACE FUNCTION public.cro03_validate_receipt_lineage()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  PERFORM 1 FROM cro03_provider_runs run\n  JOIN provider_operations operation ON operation.id=NEW.provider_operation_id\n   WHERE run.id=NEW.provider_run_id\n     AND run.operation_id=NEW.provider_operation_id\n     AND run.provider=NEW.provider\n     AND operation.provider=NEW.provider\n   FOR UPDATE OF run,operation;\n  IF NOT FOUND THEN RAISE EXCEPTION 'CRO03_RECEIPT_RUN_OPERATION_PROVIDER_MISMATCH'; END IF;\n  IF NOT EXISTS (\n    SELECT 1 FROM cro03_provider_ledger ledger\n     WHERE ledger.provider_run_id=NEW.provider_run_id\n       AND ledger.provider_operation_id=NEW.provider_operation_id\n       AND ledger.provider=NEW.provider\n       AND ledger.units=NEW.units AND ledger.amount_micros=NEW.amount_micros\n       AND ((NEW.billing_disposition='outstanding' AND ledger.event_type='reservation'\n             AND ledger.disposition='outstanding')\n         OR (NEW.billing_disposition<>'outstanding' AND ledger.event_type='terminal'\n             AND ledger.disposition=NEW.billing_disposition))\n  ) THEN RAISE EXCEPTION 'CRO03_RECEIPT_LEDGER_LINEAGE_MISMATCH'; END IF;\n  RETURN NEW;\nEND $function$\n",
+      "required": false
+    },
+    {
+      "signature": "cro03a_append_only_guard()",
+      "hash": "360971f23369c01987a995505340ab05",
+      "definition": "CREATE OR REPLACE FUNCTION public.cro03a_append_only_guard()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  RAISE EXCEPTION 'CRO03A_APPEND_ONLY:%', TG_TABLE_NAME;\nEND;\n$function$\n",
+      "required": false
+    },
+    {
+      "signature": "cro03b_append_only_guard()",
+      "hash": "7ef36960fe4464561bde0c04d7fa22c6",
+      "definition": "CREATE OR REPLACE FUNCTION public.cro03b_append_only_guard()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  RAISE EXCEPTION 'CRO03B_APPEND_ONLY';\nEND;\n$function$\n",
+      "required": false
+    },
+    {
+      "signature": "cro03c_stage_input_integrity_guard()",
+      "hash": "19bbfe78a4185c17c79398cdf96a43e6",
+      "definition": "CREATE OR REPLACE FUNCTION public.cro03c_stage_input_integrity_guard()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nDECLARE canonical_hash TEXT;\nDECLARE generation_plan_hash TEXT;\nDECLARE command_plan_hash TEXT;\nBEGIN\n  SELECT payload_hash INTO canonical_hash\n    FROM cro03_source_observations WHERE id=NEW.source_observation_id FOR SHARE;\n  SELECT g.stage_plan_hash,c.stage_plan_hash INTO generation_plan_hash,command_plan_hash\n    FROM cro03c_generations g JOIN cro03c_commands c ON c.id=g.command_id\n   WHERE g.id=NEW.generation_id FOR SHARE OF g,c;\n  IF canonical_hash IS NULL OR canonical_hash <> NEW.source_payload_hash\n     OR generation_plan_hash IS NULL OR generation_plan_hash <> command_plan_hash THEN\n    RAISE EXCEPTION 'CRO03C_STAGE_INPUT_INTEGRITY_MISMATCH';\n  END IF;\n  RETURN NEW;\nEND;\n$function$\n",
+      "required": false
+    },
+    {
+      "signature": "cro03c_stage_input_reference_guard()",
+      "hash": "44dd1a75dffeaa73430eedf1cd1d44e1",
+      "definition": "CREATE OR REPLACE FUNCTION public.cro03c_stage_input_reference_guard()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nDECLARE ref cro03c_stage_input_references%ROWTYPE;\nBEGIN\n  IF NEW.stage_input_reference_id IS NULL THEN RETURN NEW; END IF;\n  SELECT * INTO ref FROM cro03c_stage_input_references WHERE id=NEW.stage_input_reference_id;\n  IF ref.id IS NULL OR ref.generation_id <> NEW.generation_id OR ref.stage_key <> NEW.stage_key\n     OR ref.evidence_hash <> NEW.evidence_hash THEN\n    RAISE EXCEPTION 'CRO03C_STAGE_INPUT_REFERENCE_MISMATCH';\n  END IF;\n  RETURN NEW;\nEND;\n$function$\n",
+      "required": false
+    },
+    {
+      "signature": "cro07_attempts_correlation_immutable()",
+      "hash": "8ae9aca3cd7b4adcb7fdcf07fddc288d",
+      "definition": "CREATE OR REPLACE FUNCTION public.cro07_attempts_correlation_immutable()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  IF NEW.provider_account_id IS DISTINCT FROM OLD.provider_account_id THEN\n    RAISE EXCEPTION 'cro07_attempts.provider_account_id is immutable after insert';\n  END IF;\n  IF NEW.provider_source IS DISTINCT FROM OLD.provider_source THEN\n    RAISE EXCEPTION 'cro07_attempts.provider_source is immutable after insert';\n  END IF;\n  RETURN NEW;\nEND;\n$function$\n",
+      "required": false
+    },
+    {
+      "signature": "cro07_releases_correlation_immutable()",
+      "hash": "7c1caf4ced5a4fda4669814b7b956c73",
+      "definition": "CREATE OR REPLACE FUNCTION public.cro07_releases_correlation_immutable()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  IF NEW.sender_route IS DISTINCT FROM OLD.sender_route THEN\n    RAISE EXCEPTION 'cro07_releases.sender_route is immutable after insert';\n  END IF;\n  IF NEW.provider_source IS DISTINCT FROM OLD.provider_source THEN\n    RAISE EXCEPTION 'cro07_releases.provider_source is immutable after insert';\n  END IF;\n  RETURN NEW;\nEND;\n$function$\n",
+      "required": false
+    },
+    {
+      "signature": "field_visits_append_only()",
+      "hash": "9cf2cb471d741aaf0390eb6a7f9a9fc2",
+      "definition": "CREATE OR REPLACE FUNCTION public.field_visits_append_only()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  RAISE EXCEPTION 'field_visits is append-only: UPDATE and DELETE are not permitted';\nEND; $function$\n",
+      "required": false
+    },
+    {
+      "signature": "guard_sfp_dispatch_receipt_immutable()",
+      "hash": "df81bbe80dde30113d715bd89e900934",
+      "definition": "CREATE OR REPLACE FUNCTION public.guard_sfp_dispatch_receipt_immutable()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  IF OLD.sfp_dispatch_receipt IS NOT NULL AND (\n    NEW.sfp_dispatch_receipt IS DISTINCT FROM OLD.sfp_dispatch_receipt\n    OR NEW.sfp_dispatch_receipt_fingerprint IS DISTINCT FROM OLD.sfp_dispatch_receipt_fingerprint\n  ) THEN\n    RAISE EXCEPTION 'SFP_DISPATCH_RECEIPT_IMMUTABLE';\n  END IF;\n  IF (NEW.sfp_dispatch_receipt IS NULL) <> (NEW.sfp_dispatch_receipt_fingerprint IS NULL) THEN\n    RAISE EXCEPTION 'SFP_DISPATCH_RECEIPT_PAIR_REQUIRED';\n  END IF;\n  RETURN NEW;\nEND;\n$function$\n",
+      "required": false
+    },
+    {
+      "signature": "prevent_call_assist_feedback_mutation()",
+      "hash": "4853ef1d7d54dc7a0bf35e4fbbbe55a1",
+      "definition": "CREATE OR REPLACE FUNCTION public.prevent_call_assist_feedback_mutation()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  RAISE EXCEPTION 'call_assist_feedback is append-only \u2014 UPDATE/DELETE not permitted';\nEND;\n$function$\n",
+      "required": false
+    },
+    {
+      "signature": "prevent_call_assist_session_mutation()",
+      "hash": "7a93ae88afa8848501989b4949e151d2",
+      "definition": "CREATE OR REPLACE FUNCTION public.prevent_call_assist_session_mutation()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  RAISE EXCEPTION 'call_assist_sessions is append-only \u2014 UPDATE/DELETE not permitted';\nEND;\n$function$\n",
+      "required": false
+    },
+    {
+      "signature": "prevent_source_delete_with_revisions()",
+      "hash": "dc532a979f6e3ebd79648be2cd6793ff",
+      "definition": "CREATE OR REPLACE FUNCTION public.prevent_source_delete_with_revisions()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  IF EXISTS (SELECT 1 FROM knowledge_source_revisions WHERE source_id = OLD.id LIMIT 1) THEN\n    RAISE EXCEPTION 'Cannot delete knowledge source % \u2014 use archive instead (has revision history)', OLD.id;\n  END IF;\n  RETURN OLD;\nEND;\n$function$\n",
+      "required": false
+    },
+    {
+      "signature": "provider_budget_period_ledger_immutable()",
+      "hash": "501222be7cd3568a2efd7cf01df93a75",
+      "definition": "CREATE OR REPLACE FUNCTION public.provider_budget_period_ledger_immutable()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  RAISE EXCEPTION 'provider_budget_period_ledger rows are immutable (archive-then-reset only)';\nEND;\n$function$\n",
+      "required": false
+    },
+    {
+      "signature": "sfp_named_email_reviews_append_only()",
+      "hash": "6f7d452fc0d6852e9f1db722a624a980",
+      "definition": "CREATE OR REPLACE FUNCTION public.sfp_named_email_reviews_append_only()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  RAISE EXCEPTION 'sfp_named_email_eligibility_reviews is append-only';\nEND;\n$function$\n",
+      "required": false
+    }
+  ],
+  "dependencies": [
+    {
+      "signature": "cro03_immutable_row_guard()",
+      "hash": "9f10f346276f2d0408b1bf16fd4e9eca",
+      "definition": "CREATE OR REPLACE FUNCTION public.cro03_immutable_row_guard()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n  RAISE EXCEPTION '% is immutable', TG_TABLE_NAME;\nEND;\n$function$\n",
+      "required": true
+    }
+  ],
+  "triggers": [
+    {
+      "t": "call_assist_feedback",
+      "n": "call_assist_feedback_immutable",
+      "d": "CREATE TRIGGER call_assist_feedback_immutable BEFORE DELETE OR UPDATE ON public.call_assist_feedback FOR EACH ROW EXECUTE FUNCTION prevent_call_assist_feedback_mutation()",
+      "ok": "O"
+    },
+    {
+      "t": "call_assist_sessions",
+      "n": "call_assist_sessions_immutable",
+      "d": "CREATE TRIGGER call_assist_sessions_immutable BEFORE DELETE OR UPDATE ON public.call_assist_sessions FOR EACH ROW EXECUTE FUNCTION prevent_call_assist_session_mutation()",
+      "ok": "O"
+    },
+    {
+      "t": "canonical_source_links",
+      "n": "sfp_canonical_source_links_business_safety_serialization_trg",
+      "d": "CREATE TRIGGER sfp_canonical_source_links_business_safety_serialization_trg BEFORE INSERT OR DELETE OR UPDATE ON public.canonical_source_links FOR EACH ROW EXECUTE FUNCTION cro03_sfp_business_safety_fact_serialization()",
+      "ok": "O"
+    },
+    {
+      "t": "commercial_classification_commands",
+      "n": "cro02_command_immutable_fields",
+      "d": "CREATE TRIGGER cro02_command_immutable_fields BEFORE UPDATE ON public.commercial_classification_commands FOR EACH ROW EXECUTE FUNCTION cro02_command_immutable_fields_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "commercial_evidence_references",
+      "n": "cro02_evidence_reference_immutable",
+      "d": "CREATE TRIGGER cro02_evidence_reference_immutable BEFORE DELETE OR UPDATE ON public.commercial_evidence_references FOR EACH ROW EXECUTE FUNCTION cro02_append_only_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "commercial_purpose_policies",
+      "n": "cro02_purpose_policy_immutable",
+      "d": "CREATE TRIGGER cro02_purpose_policy_immutable BEFORE DELETE OR UPDATE ON public.commercial_purpose_policies FOR EACH ROW EXECUTE FUNCTION cro02_purpose_policy_immutable_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "commercial_relationship_candidates",
+      "n": "cro02_relationship_candidate_guard",
+      "d": "CREATE TRIGGER cro02_relationship_candidate_guard BEFORE DELETE OR UPDATE ON public.commercial_relationship_candidates FOR EACH ROW EXECUTE FUNCTION cro02_append_only_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "commercial_relationship_reviews",
+      "n": "cro02_relationship_review_guard",
+      "d": "CREATE TRIGGER cro02_relationship_review_guard BEFORE DELETE OR UPDATE ON public.commercial_relationship_reviews FOR EACH ROW EXECUTE FUNCTION cro02_supersedable_decision_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "commercial_relationship_reviews",
+      "n": "cro02_review_membership_bump",
+      "d": "CREATE TRIGGER cro02_review_membership_bump AFTER INSERT OR UPDATE OF superseded_at ON public.commercial_relationship_reviews FOR EACH ROW EXECUTE FUNCTION cro02_bump_graph_membership()",
+      "ok": "O"
+    },
+    {
+      "t": "commercial_resolution_dependencies",
+      "n": "cro02_dependency_immutable",
+      "d": "CREATE TRIGGER cro02_dependency_immutable BEFORE DELETE OR UPDATE ON public.commercial_resolution_dependencies FOR EACH ROW EXECUTE FUNCTION cro02_append_only_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "commercial_resolution_snapshots",
+      "n": "cro02_snapshot_immutable",
+      "d": "CREATE TRIGGER cro02_snapshot_immutable BEFORE DELETE OR UPDATE ON public.commercial_resolution_snapshots FOR EACH ROW EXECUTE FUNCTION cro02_append_only_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "contact_business_link_candidates",
+      "n": "contact_business_link_candidate_append_only",
+      "d": "CREATE TRIGGER contact_business_link_candidate_append_only BEFORE DELETE OR UPDATE ON public.contact_business_link_candidates FOR EACH ROW EXECUTE FUNCTION cro02_contact_business_candidate_append_only()",
+      "ok": "O"
+    },
+    {
+      "t": "contact_business_link_decisions",
+      "n": "cro02_link_decision_guard",
+      "d": "CREATE TRIGGER cro02_link_decision_guard BEFORE DELETE OR UPDATE ON public.contact_business_link_decisions FOR EACH ROW EXECUTE FUNCTION cro02_supersedable_decision_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "contact_business_link_decisions",
+      "n": "cro02_link_membership_bump",
+      "d": "CREATE TRIGGER cro02_link_membership_bump AFTER INSERT OR UPDATE OF superseded_at ON public.contact_business_link_decisions FOR EACH ROW EXECUTE FUNCTION cro02_bump_graph_membership()",
+      "ok": "O"
+    },
+    {
+      "t": "contact_identity_observations",
+      "n": "cro02_identity_membership_bump",
+      "d": "CREATE TRIGGER cro02_identity_membership_bump AFTER INSERT OR UPDATE OF superseded_at ON public.contact_identity_observations FOR EACH ROW EXECUTE FUNCTION cro02_bump_graph_membership()",
+      "ok": "O"
+    },
+    {
+      "t": "contact_merge_redirects",
+      "n": "cro02_redirect_membership_bump",
+      "d": "CREATE TRIGGER cro02_redirect_membership_bump AFTER INSERT OR UPDATE OF active, retired_at ON public.contact_merge_redirects FOR EACH ROW EXECUTE FUNCTION cro02_bump_graph_membership()",
+      "ok": "O"
+    },
+    {
+      "t": "contact_source_events",
+      "n": "cro02_source_event_immutable",
+      "d": "CREATE TRIGGER cro02_source_event_immutable BEFORE UPDATE ON public.contact_source_events FOR EACH ROW EXECUTE FUNCTION cro02_source_event_immutable_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "contacts",
+      "n": "cro02_primary_source_same_contact",
+      "d": "CREATE CONSTRAINT TRIGGER cro02_primary_source_same_contact AFTER INSERT OR UPDATE OF primary_source_event_id ON public.contacts DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION cro02_primary_source_same_contact_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cr04_channel_decisions",
+      "n": "cr04_decision_delete_guard",
+      "d": "CREATE TRIGGER cr04_decision_delete_guard BEFORE DELETE ON public.cr04_channel_decisions FOR EACH ROW EXECUTE FUNCTION cr04_forbid_decision_mutation()",
+      "ok": "O"
+    },
+    {
+      "t": "cr04_channel_decisions",
+      "n": "cr04_decision_update_guard",
+      "d": "CREATE TRIGGER cr04_decision_update_guard BEFORE UPDATE ON public.cr04_channel_decisions FOR EACH ROW EXECUTE FUNCTION cr04_forbid_decision_mutation()",
+      "ok": "O"
+    },
+    {
+      "t": "cr04_cohort_members",
+      "n": "cr04_frozen_member_delete_guard",
+      "d": "CREATE TRIGGER cr04_frozen_member_delete_guard BEFORE DELETE ON public.cr04_cohort_members FOR EACH ROW EXECUTE FUNCTION cr04_forbid_member_delete()",
+      "ok": "O"
+    },
+    {
+      "t": "cr04_cohort_members",
+      "n": "cr04_frozen_member_guard",
+      "d": "CREATE TRIGGER cr04_frozen_member_guard BEFORE UPDATE ON public.cr04_cohort_members FOR EACH ROW EXECUTE FUNCTION cr04_guard_frozen_member()",
+      "ok": "O"
+    },
+    {
+      "t": "cr06_approval_snapshots",
+      "n": "cr06_approval_snapshot_immutable",
+      "d": "CREATE TRIGGER cr06_approval_snapshot_immutable BEFORE DELETE OR UPDATE ON public.cr06_approval_snapshots FOR EACH ROW EXECUTE FUNCTION cr06_forbid_immutable_history_mutation()",
+      "ok": "O"
+    },
+    {
+      "t": "cr06_artifacts",
+      "n": "cr06_approved_artifact_guard",
+      "d": "CREATE TRIGGER cr06_approved_artifact_guard BEFORE UPDATE ON public.cr06_artifacts FOR EACH ROW EXECUTE FUNCTION cr06_guard_artifact_history()",
+      "ok": "O"
+    },
+    {
+      "t": "cr06_artifacts",
+      "n": "cr06_approved_artifact_insert_guard",
+      "d": "CREATE TRIGGER cr06_approved_artifact_insert_guard BEFORE INSERT ON public.cr06_artifacts FOR EACH ROW EXECUTE FUNCTION cr06_validate_approved_artifact_insert()",
+      "ok": "O"
+    },
+    {
+      "t": "cr06_artifacts",
+      "n": "cr06_artifact_delete_guard",
+      "d": "CREATE TRIGGER cr06_artifact_delete_guard BEFORE DELETE ON public.cr06_artifacts FOR EACH ROW EXECUTE FUNCTION cr06_forbid_history_delete()",
+      "ok": "O"
+    },
+    {
+      "t": "cr06_attribution_events",
+      "n": "cr06_attribution_immutable",
+      "d": "CREATE TRIGGER cr06_attribution_immutable BEFORE DELETE OR UPDATE ON public.cr06_attribution_events FOR EACH ROW EXECUTE FUNCTION cr06_forbid_immutable_history_mutation()",
+      "ok": "O"
+    },
+    {
+      "t": "cr06_campaign_gate_revisions",
+      "n": "cr06_campaign_gate_revision_immutable",
+      "d": "CREATE TRIGGER cr06_campaign_gate_revision_immutable BEFORE DELETE OR UPDATE ON public.cr06_campaign_gate_revisions FOR EACH ROW EXECUTE FUNCTION cr06_forbid_immutable_history_mutation()",
+      "ok": "O"
+    },
+    {
+      "t": "cr06_campaign_gates",
+      "n": "cr06_campaign_gate_guard",
+      "d": "CREATE TRIGGER cr06_campaign_gate_guard BEFORE DELETE OR UPDATE ON public.cr06_campaign_gates FOR EACH ROW EXECUTE FUNCTION cr06_guard_gate_history()",
+      "ok": "O"
+    },
+    {
+      "t": "cr06_campaign_gates",
+      "n": "cr06_campaign_gate_revision_append",
+      "d": "CREATE TRIGGER cr06_campaign_gate_revision_append AFTER INSERT OR UPDATE ON public.cr06_campaign_gates FOR EACH ROW EXECUTE FUNCTION cr06_append_gate_revision()",
+      "ok": "O"
+    },
+    {
+      "t": "cr06_delivery_intents",
+      "n": "cr06_delivery_intent_guard",
+      "d": "CREATE TRIGGER cr06_delivery_intent_guard BEFORE DELETE OR UPDATE ON public.cr06_delivery_intents FOR EACH ROW EXECUTE FUNCTION cr06_guard_delivery_intent()",
+      "ok": "O"
+    },
+    {
+      "t": "cr06_delivery_intents",
+      "n": "cr06_delivery_intent_recipient_bind",
+      "d": "CREATE TRIGGER cr06_delivery_intent_recipient_bind BEFORE INSERT ON public.cr06_delivery_intents FOR EACH ROW EXECUTE FUNCTION cr06_bind_delivery_intent_recipient()",
+      "ok": "O"
+    },
+    {
+      "t": "cr06_feedback_receipts",
+      "n": "cr06_feedback_receipt_immutable",
+      "d": "CREATE TRIGGER cr06_feedback_receipt_immutable BEFORE DELETE OR UPDATE ON public.cr06_feedback_receipts FOR EACH ROW EXECUTE FUNCTION cr06_guard_feedback_receipt()",
+      "ok": "O"
+    },
+    {
+      "t": "cr06_manual_task_intents",
+      "n": "cr06_manual_task_dependency_bind",
+      "d": "CREATE TRIGGER cr06_manual_task_dependency_bind BEFORE INSERT ON public.cr06_manual_task_intents FOR EACH ROW EXECUTE FUNCTION cr06_bind_manual_task_dependencies()",
+      "ok": "O"
+    },
+    {
+      "t": "cr06_manual_task_intents",
+      "n": "cr06_manual_task_intent_guard",
+      "d": "CREATE TRIGGER cr06_manual_task_intent_guard BEFORE DELETE OR UPDATE ON public.cr06_manual_task_intents FOR EACH ROW EXECUTE FUNCTION cr06_guard_manual_task_intent()",
+      "ok": "O"
+    },
+    {
+      "t": "cr06_preparation_reservations",
+      "n": "cr06_scoped_reservation_guard",
+      "d": "CREATE TRIGGER cr06_scoped_reservation_guard BEFORE DELETE OR UPDATE ON public.cr06_preparation_reservations FOR EACH ROW EXECUTE FUNCTION cr06_guard_scoped_reservation()",
+      "ok": "O"
+    },
+    {
+      "t": "cr06_preparation_runs",
+      "n": "cr06_preparation_run_guard",
+      "d": "CREATE TRIGGER cr06_preparation_run_guard BEFORE DELETE OR UPDATE ON public.cr06_preparation_runs FOR EACH ROW EXECUTE FUNCTION cr06_guard_preparation_run()",
+      "ok": "O"
+    },
+    {
+      "t": "cr06_prepared_enrollments",
+      "n": "cr06_prepared_enrollment_guard",
+      "d": "CREATE TRIGGER cr06_prepared_enrollment_guard BEFORE DELETE OR UPDATE ON public.cr06_prepared_enrollments FOR EACH ROW EXECUTE FUNCTION cr06_guard_prepared_enrollment()",
+      "ok": "O"
+    },
+    {
+      "t": "cr06_rollout_manifests",
+      "n": "cr06_preverified_manifest_insert_guard",
+      "d": "CREATE TRIGGER cr06_preverified_manifest_insert_guard BEFORE INSERT ON public.cr06_rollout_manifests FOR EACH ROW EXECUTE FUNCTION cr06_forbid_preverified_manifest_insert()",
+      "ok": "O"
+    },
+    {
+      "t": "cr06_rollout_manifests",
+      "n": "cr06_verified_manifest_guard",
+      "d": "CREATE TRIGGER cr06_verified_manifest_guard BEFORE DELETE OR UPDATE ON public.cr06_rollout_manifests FOR EACH ROW EXECUTE FUNCTION cr06_guard_verified_manifest()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03_batch_memberships",
+      "n": "cro03_membership_immutable",
+      "d": "CREATE TRIGGER cro03_membership_immutable BEFORE DELETE OR UPDATE ON public.cro03_batch_memberships FOR EACH ROW EXECUTE FUNCTION cro03_immutable_row_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03_candidate_dispositions",
+      "n": "cro03_candidate_disposition_immutable",
+      "d": "CREATE TRIGGER cro03_candidate_disposition_immutable BEFORE DELETE OR UPDATE ON public.cro03_candidate_dispositions FOR EACH ROW EXECUTE FUNCTION cro03_immutable_row_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03_candidates",
+      "n": "cro03_candidate_immutable",
+      "d": "CREATE TRIGGER cro03_candidate_immutable BEFORE DELETE OR UPDATE ON public.cro03_candidates FOR EACH ROW EXECUTE FUNCTION cro03_immutable_row_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03_enrichment_items",
+      "n": "cro03_item_accounting_refresh",
+      "d": "CREATE TRIGGER cro03_item_accounting_refresh AFTER INSERT OR DELETE OR UPDATE ON public.cro03_enrichment_items FOR EACH ROW EXECUTE FUNCTION cro03_refresh_batch_accounting()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03_mutation_commands",
+      "n": "cro03_mutation_authority_guard",
+      "d": "CREATE TRIGGER cro03_mutation_authority_guard BEFORE INSERT ON public.cro03_mutation_commands FOR EACH ROW EXECUTE FUNCTION cro03_reject_cancelled_mutation_command()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03_normalized_candidates",
+      "n": "cro03_normalized_candidate_immutable",
+      "d": "CREATE TRIGGER cro03_normalized_candidate_immutable BEFORE DELETE OR UPDATE ON public.cro03_normalized_candidates FOR EACH ROW EXECUTE FUNCTION cro03_immutable_row_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03_receipts",
+      "n": "cro03_receipt_immutable",
+      "d": "CREATE TRIGGER cro03_receipt_immutable BEFORE DELETE OR UPDATE ON public.cro03_receipts FOR EACH ROW EXECUTE FUNCTION cro03_immutable_row_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03_receipts",
+      "n": "cro03_receipt_lineage_guard",
+      "d": "CREATE TRIGGER cro03_receipt_lineage_guard BEFORE INSERT OR UPDATE ON public.cro03_receipts FOR EACH ROW EXECUTE FUNCTION cro03_validate_receipt_lineage()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03_source_occurrences",
+      "n": "cro03a_occurrences_immutable",
+      "d": "CREATE TRIGGER cro03a_occurrences_immutable BEFORE DELETE OR UPDATE ON public.cro03_source_occurrences FOR EACH ROW EXECUTE FUNCTION cro03a_append_only_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03_source_subjects",
+      "n": "cro03_source_subject_immutable",
+      "d": "CREATE TRIGGER cro03_source_subject_immutable BEFORE DELETE OR UPDATE ON public.cro03_source_subjects FOR EACH ROW EXECUTE FUNCTION cro03_source_subject_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03_staging_recipes",
+      "n": "cro03_staging_recipe_immutable",
+      "d": "CREATE TRIGGER cro03_staging_recipe_immutable BEFORE DELETE OR UPDATE ON public.cro03_staging_recipes FOR EACH ROW EXECUTE FUNCTION cro03_immutable_row_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03a_consumption_receipts",
+      "n": "cro03a_consumption_receipts_immutable",
+      "d": "CREATE TRIGGER cro03a_consumption_receipts_immutable BEFORE DELETE OR UPDATE ON public.cro03a_consumption_receipts FOR EACH ROW EXECUTE FUNCTION cro03a_append_only_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03a_handoffs",
+      "n": "cro03a_handoffs_immutable",
+      "d": "CREATE TRIGGER cro03a_handoffs_immutable BEFORE DELETE OR UPDATE ON public.cro03a_handoffs FOR EACH ROW EXECUTE FUNCTION cro03a_append_only_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03a_policy_documents",
+      "n": "cro03a_policy_documents_immutable",
+      "d": "CREATE TRIGGER cro03a_policy_documents_immutable BEFORE DELETE OR UPDATE ON public.cro03a_policy_documents FOR EACH ROW EXECUTE FUNCTION cro03a_append_only_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03a_qualification_decisions",
+      "n": "cro03a_decisions_immutable",
+      "d": "CREATE TRIGGER cro03a_decisions_immutable BEFORE DELETE OR UPDATE ON public.cro03a_qualification_decisions FOR EACH ROW EXECUTE FUNCTION cro03a_append_only_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03b_evidence_observations",
+      "n": "cro03b_evidence_observations_immutable",
+      "d": "CREATE TRIGGER cro03b_evidence_observations_immutable BEFORE DELETE OR UPDATE ON public.cro03b_evidence_observations FOR EACH ROW EXECUTE FUNCTION cro03b_append_only_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03b_field_candidates",
+      "n": "cro03b_field_candidates_immutable",
+      "d": "CREATE TRIGGER cro03b_field_candidates_immutable BEFORE DELETE OR UPDATE ON public.cro03b_field_candidates FOR EACH ROW EXECUTE FUNCTION cro03b_append_only_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03b_field_decisions",
+      "n": "cro03b_field_decisions_immutable",
+      "d": "CREATE TRIGGER cro03b_field_decisions_immutable BEFORE DELETE OR UPDATE ON public.cro03b_field_decisions FOR EACH ROW EXECUTE FUNCTION cro03b_append_only_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03b_legacy_writer_fences",
+      "n": "cro03b_legacy_writer_fences_immutable",
+      "d": "CREATE TRIGGER cro03b_legacy_writer_fences_immutable BEFORE DELETE OR UPDATE ON public.cro03b_legacy_writer_fences FOR EACH ROW EXECUTE FUNCTION cro03b_append_only_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03b_projection_receipts",
+      "n": "cro03b_projection_receipts_immutable",
+      "d": "CREATE TRIGGER cro03b_projection_receipts_immutable BEFORE DELETE OR UPDATE ON public.cro03b_projection_receipts FOR EACH ROW EXECUTE FUNCTION cro03b_append_only_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03b_recipe_definitions",
+      "n": "cro03b_recipe_definitions_immutable",
+      "d": "CREATE TRIGGER cro03b_recipe_definitions_immutable BEFORE DELETE OR UPDATE ON public.cro03b_recipe_definitions FOR EACH ROW EXECUTE FUNCTION cro03b_append_only_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03b_recipe_receipts",
+      "n": "cro03b_recipe_receipts_immutable",
+      "d": "CREATE TRIGGER cro03b_recipe_receipts_immutable BEFORE DELETE OR UPDATE ON public.cro03b_recipe_receipts FOR EACH ROW EXECUTE FUNCTION cro03b_append_only_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03b_stage_attempts",
+      "n": "cro03b_stage_attempts_immutable",
+      "d": "CREATE TRIGGER cro03b_stage_attempts_immutable BEFORE DELETE OR UPDATE ON public.cro03b_stage_attempts FOR EACH ROW EXECUTE FUNCTION cro03b_append_only_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03b_stage_operations",
+      "n": "cro03b_stage_operations_immutable",
+      "d": "CREATE TRIGGER cro03b_stage_operations_immutable BEFORE DELETE OR UPDATE ON public.cro03b_stage_operations FOR EACH ROW EXECUTE FUNCTION cro03b_append_only_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03b_stage_receipts",
+      "n": "cro03b_stage_receipts_immutable",
+      "d": "CREATE TRIGGER cro03b_stage_receipts_immutable BEFORE DELETE OR UPDATE ON public.cro03b_stage_receipts FOR EACH ROW EXECUTE FUNCTION cro03b_append_only_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03c_activation_policies",
+      "n": "cro03c_activation_policy_immutable",
+      "d": "CREATE TRIGGER cro03c_activation_policy_immutable BEFORE DELETE OR UPDATE ON public.cro03c_activation_policies FOR EACH ROW EXECUTE FUNCTION cro03b_append_only_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03c_approval_receipt_revocations",
+      "n": "cro03c_approval_receipt_revocation_immutable",
+      "d": "CREATE TRIGGER cro03c_approval_receipt_revocation_immutable BEFORE DELETE OR UPDATE ON public.cro03c_approval_receipt_revocations FOR EACH ROW EXECUTE FUNCTION cro03b_append_only_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03c_approval_receipts",
+      "n": "cro03c_approval_receipt_immutable",
+      "d": "CREATE TRIGGER cro03c_approval_receipt_immutable BEFORE DELETE OR UPDATE ON public.cro03c_approval_receipts FOR EACH ROW EXECUTE FUNCTION cro03b_append_only_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03c_business_validation_authorizations",
+      "n": "cro03c_biz_val_auth_immutable",
+      "d": "CREATE TRIGGER cro03c_biz_val_auth_immutable BEFORE DELETE OR UPDATE ON public.cro03c_business_validation_authorizations FOR EACH ROW EXECUTE FUNCTION cro03b_append_only_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03c_deployment_inventories",
+      "n": "cro03c_deployment_inventory_immutable",
+      "d": "CREATE TRIGGER cro03c_deployment_inventory_immutable BEFORE DELETE OR UPDATE ON public.cro03c_deployment_inventories FOR EACH ROW EXECUTE FUNCTION cro03b_append_only_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03c_deployment_inventory_revocations",
+      "n": "cro03c_deployment_inventory_revocation_immutable",
+      "d": "CREATE TRIGGER cro03c_deployment_inventory_revocation_immutable BEFORE DELETE OR UPDATE ON public.cro03c_deployment_inventory_revocations FOR EACH ROW EXECUTE FUNCTION cro03b_append_only_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03c_dispatch_checkpoints",
+      "n": "cro03c_dispatch_checkpoint_immutable",
+      "d": "CREATE TRIGGER cro03c_dispatch_checkpoint_immutable BEFORE DELETE OR UPDATE ON public.cro03c_dispatch_checkpoints FOR EACH ROW EXECUTE FUNCTION cro03b_append_only_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03c_forbidden_effects",
+      "n": "cro03c_effect_immutable",
+      "d": "CREATE TRIGGER cro03c_effect_immutable BEFORE DELETE OR UPDATE ON public.cro03c_forbidden_effects FOR EACH ROW EXECUTE FUNCTION cro03b_append_only_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03c_initial_memberships",
+      "n": "cro03c_initial_membership_immutable",
+      "d": "CREATE TRIGGER cro03c_initial_membership_immutable BEFORE DELETE OR UPDATE ON public.cro03c_initial_memberships FOR EACH ROW EXECUTE FUNCTION cro03b_append_only_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03c_initial_subjects",
+      "n": "cro03c_initial_subject_lineage_immutable",
+      "d": "CREATE TRIGGER cro03c_initial_subject_lineage_immutable BEFORE DELETE OR UPDATE OF command_id, run_id, handoff_id, frozen_handoff_hash, source_type, source_system, source_key_hash, source_payload_hash, lineage_state ON public.cro03c_initial_subjects FOR EACH ROW EXECUTE FUNCTION cro03b_append_only_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03c_projection_receipts",
+      "n": "cro03c_projection_receipt_immutable",
+      "d": "CREATE TRIGGER cro03c_projection_receipt_immutable BEFORE DELETE OR UPDATE ON public.cro03c_projection_receipts FOR EACH ROW EXECUTE FUNCTION cro03b_append_only_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03c_receipts",
+      "n": "cro03c_receipt_immutable",
+      "d": "CREATE TRIGGER cro03c_receipt_immutable BEFORE DELETE OR UPDATE ON public.cro03c_receipts FOR EACH ROW EXECUTE FUNCTION cro03b_append_only_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03c_request_hop_receipts",
+      "n": "cro03c_hop_receipt_immutable",
+      "d": "CREATE TRIGGER cro03c_hop_receipt_immutable BEFORE DELETE OR UPDATE ON public.cro03c_request_hop_receipts FOR EACH ROW EXECUTE FUNCTION cro03b_append_only_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03c_runtime_attestations",
+      "n": "cro03c_runtime_attestation_immutable",
+      "d": "CREATE TRIGGER cro03c_runtime_attestation_immutable BEFORE DELETE OR UPDATE ON public.cro03c_runtime_attestations FOR EACH ROW EXECUTE FUNCTION cro03b_append_only_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03c_stage_dispositions",
+      "n": "cro03c_stage_disposition_immutable",
+      "d": "CREATE TRIGGER cro03c_stage_disposition_immutable BEFORE DELETE OR UPDATE ON public.cro03c_stage_dispositions FOR EACH ROW EXECUTE FUNCTION cro03b_append_only_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03c_stage_dispositions",
+      "n": "cro03c_stage_input_reference_guard",
+      "d": "CREATE TRIGGER cro03c_stage_input_reference_guard BEFORE INSERT OR UPDATE ON public.cro03c_stage_dispositions FOR EACH ROW EXECUTE FUNCTION cro03c_stage_input_reference_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03c_stage_input_references",
+      "n": "cro03c_stage_input_integrity_guard",
+      "d": "CREATE TRIGGER cro03c_stage_input_integrity_guard BEFORE INSERT OR UPDATE ON public.cro03c_stage_input_references FOR EACH ROW EXECUTE FUNCTION cro03c_stage_input_integrity_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03c_stage_input_references",
+      "n": "cro03c_stage_input_reference_immutable",
+      "d": "CREATE TRIGGER cro03c_stage_input_reference_immutable BEFORE DELETE OR UPDATE ON public.cro03c_stage_input_references FOR EACH ROW EXECUTE FUNCTION cro03b_append_only_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03c_validation_authorizations",
+      "n": "cro03c_validation_authorization_immutable",
+      "d": "CREATE TRIGGER cro03c_validation_authorization_immutable BEFORE DELETE OR UPDATE ON public.cro03c_validation_authorizations FOR EACH ROW EXECUTE FUNCTION cro03b_append_only_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cro03c_validation_revocations",
+      "n": "cro03c_validation_revocation_immutable",
+      "d": "CREATE TRIGGER cro03c_validation_revocation_immutable BEFORE DELETE OR UPDATE ON public.cro03c_validation_revocations FOR EACH ROW EXECUTE FUNCTION cro03b_append_only_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "cro07_attempts",
+      "n": "cro07_attempts_correlation_immutable_trg",
+      "d": "CREATE TRIGGER cro07_attempts_correlation_immutable_trg BEFORE UPDATE ON public.cro07_attempts FOR EACH ROW EXECUTE FUNCTION cro07_attempts_correlation_immutable()",
+      "ok": "O"
+    },
+    {
+      "t": "cro07_releases",
+      "n": "cro07_releases_correlation_immutable_trg",
+      "d": "CREATE TRIGGER cro07_releases_correlation_immutable_trg BEFORE UPDATE ON public.cro07_releases FOR EACH ROW EXECUTE FUNCTION cro07_releases_correlation_immutable()",
+      "ok": "O"
+    },
+    {
+      "t": "field_visits",
+      "n": "trg_field_visits_no_delete",
+      "d": "CREATE TRIGGER trg_field_visits_no_delete BEFORE DELETE ON public.field_visits FOR EACH ROW EXECUTE FUNCTION field_visits_append_only()",
+      "ok": "O"
+    },
+    {
+      "t": "field_visits",
+      "n": "trg_field_visits_no_update",
+      "d": "CREATE TRIGGER trg_field_visits_no_update BEFORE UPDATE ON public.field_visits FOR EACH ROW EXECUTE FUNCTION field_visits_append_only()",
+      "ok": "O"
+    },
+    {
+      "t": "knowledge_sources",
+      "n": "no_delete_source_with_revisions",
+      "d": "CREATE TRIGGER no_delete_source_with_revisions BEFORE DELETE ON public.knowledge_sources FOR EACH ROW EXECUTE FUNCTION prevent_source_delete_with_revisions()",
+      "ok": "O"
+    },
+    {
+      "t": "legacy_company_mapping_decisions",
+      "n": "cro02_mapping_decision_guard",
+      "d": "CREATE TRIGGER cro02_mapping_decision_guard BEFORE DELETE OR UPDATE ON public.legacy_company_mapping_decisions FOR EACH ROW EXECUTE FUNCTION cro02_supersedable_decision_guard()",
+      "ok": "O"
+    },
+    {
+      "t": "legacy_company_mapping_decisions",
+      "n": "cro02_mapping_membership_bump",
+      "d": "CREATE TRIGGER cro02_mapping_membership_bump AFTER INSERT OR UPDATE OF superseded_at ON public.legacy_company_mapping_decisions FOR EACH ROW EXECUTE FUNCTION cro02_bump_graph_membership()",
+      "ok": "O"
+    },
+    {
+      "t": "provider_budget_period_ledger",
+      "n": "provider_budget_period_ledger_immutable_trg",
+      "d": "CREATE TRIGGER provider_budget_period_ledger_immutable_trg BEFORE DELETE OR UPDATE ON public.provider_budget_period_ledger FOR EACH ROW EXECUTE FUNCTION provider_budget_period_ledger_immutable()",
+      "ok": "O"
+    },
+    {
+      "t": "provider_operations",
+      "n": "provider_operations_dispatch_receipt_immutable_trg",
+      "d": "CREATE TRIGGER provider_operations_dispatch_receipt_immutable_trg BEFORE UPDATE ON public.provider_operations FOR EACH ROW EXECUTE FUNCTION guard_sfp_dispatch_receipt_immutable()",
+      "ok": "O"
+    },
+    {
+      "t": "sdr_merchants",
+      "n": "sfp_sdr_merchants_business_safety_serialization_trg",
+      "d": "CREATE TRIGGER sfp_sdr_merchants_business_safety_serialization_trg BEFORE INSERT OR DELETE OR UPDATE ON public.sdr_merchants FOR EACH ROW EXECUTE FUNCTION cro03_sfp_business_safety_fact_serialization()",
+      "ok": "O"
+    },
+    {
+      "t": "sfp_named_email_eligibility_reviews",
+      "n": "sfp_named_email_reviews_append_only_trg",
+      "d": "CREATE TRIGGER sfp_named_email_reviews_append_only_trg BEFORE DELETE OR UPDATE ON public.sfp_named_email_eligibility_reviews FOR EACH ROW EXECUTE FUNCTION sfp_named_email_reviews_append_only()",
+      "ok": "O"
+    },
+    {
+      "t": "sfp_outreach_eligibility",
+      "n": "sfp_eligibility_projection_serialization_trg",
+      "d": "CREATE TRIGGER sfp_eligibility_projection_serialization_trg BEFORE INSERT OR DELETE OR UPDATE ON public.sfp_outreach_eligibility FOR EACH STATEMENT EXECUTE FUNCTION cro03_sfp_eligibility_projection_serialization()",
+      "ok": "O"
+    }
+  ],
+  "tables": [
+    {
+      "name": "call_assist_feedback",
+      "reference": "465a3d23f621d065dc88f3d3bbfa1de1",
+      "production": "465a3d23f621d065dc88f3d3bbfa1de1"
+    },
+    {
+      "name": "call_assist_sessions",
+      "reference": "8191053183aa2675dd0408d9fd7ad08b",
+      "production": "8191053183aa2675dd0408d9fd7ad08b"
+    },
+    {
+      "name": "canonical_source_links",
+      "reference": "bda12b0cca504be1f44e5a0227280cab",
+      "production": "bda12b0cca504be1f44e5a0227280cab"
+    },
+    {
+      "name": "commercial_classification_commands",
+      "reference": "3fbac3caaa63ea48c19b10c1f5095aeb",
+      "production": "3fbac3caaa63ea48c19b10c1f5095aeb"
+    },
+    {
+      "name": "commercial_evidence_references",
+      "reference": "cd5c51eec7a6778ff43a21c3310fdbe4",
+      "production": "cd5c51eec7a6778ff43a21c3310fdbe4"
+    },
+    {
+      "name": "commercial_membership_revisions",
+      "reference": "08a0266bdf3e27f16e8536fe0d5a9daa",
+      "production": "08a0266bdf3e27f16e8536fe0d5a9daa"
+    },
+    {
+      "name": "commercial_purpose_policies",
+      "reference": "d060c18f04554753245156a92565ca0e",
+      "production": "d060c18f04554753245156a92565ca0e"
+    },
+    {
+      "name": "commercial_relationship_candidates",
+      "reference": "e7de965e7f1559e49ca0489c3b1e994f",
+      "production": "e7de965e7f1559e49ca0489c3b1e994f"
+    },
+    {
+      "name": "commercial_relationship_reviews",
+      "reference": "5c1356cc3a216271655906124262dbdc",
+      "production": "5c1356cc3a216271655906124262dbdc"
+    },
+    {
+      "name": "commercial_resolution_dependencies",
+      "reference": "c4aa155d1221bf6101e3c24daafa76d1",
+      "production": "c4aa155d1221bf6101e3c24daafa76d1"
+    },
+    {
+      "name": "commercial_resolution_snapshots",
+      "reference": "fe452d0302d984a6e9846aa0fa73aa62",
+      "production": "fe452d0302d984a6e9846aa0fa73aa62"
+    },
+    {
+      "name": "commercial_subject_revisions",
+      "reference": "c2cf4c0132679c93a236ff0efe73ba77",
+      "production": "c2cf4c0132679c93a236ff0efe73ba77"
+    },
+    {
+      "name": "contact_business_link_candidates",
+      "reference": "c9afeeb75714d9965a61ae7f14f0aadf",
+      "production": "c9afeeb75714d9965a61ae7f14f0aadf"
+    },
+    {
+      "name": "contact_business_link_decisions",
+      "reference": "86b185ad699e4a53ef2d5f525eb25666",
+      "production": "86b185ad699e4a53ef2d5f525eb25666"
+    },
+    {
+      "name": "contact_identity_observations",
+      "reference": "fb78b025ab1775662361dbc49f5ba1da",
+      "production": "fb78b025ab1775662361dbc49f5ba1da"
+    },
+    {
+      "name": "contact_merge_redirects",
+      "reference": "07231881fa7ce865c8253d5701f1ea44",
+      "production": "07231881fa7ce865c8253d5701f1ea44"
+    },
+    {
+      "name": "contact_source_events",
+      "reference": "0420e637b8cd6286665a0ab41e893f9d",
+      "production": "0420e637b8cd6286665a0ab41e893f9d"
+    },
+    {
+      "name": "contacts",
+      "reference": "337f28f2e4a1c4d03a790fb9e6d95f85",
+      "production": "c1618ad9ce0a9ee7bf96355601996c79"
+    },
+    {
+      "name": "cr04_channel_decisions",
+      "reference": "c53fa4c9ae4a86bdf9590ce2796ce18b",
+      "production": "c53fa4c9ae4a86bdf9590ce2796ce18b"
+    },
+    {
+      "name": "cr04_cohort_members",
+      "reference": "127a8314325284dafc85434b5b0e1d70",
+      "production": "127a8314325284dafc85434b5b0e1d70"
+    },
+    {
+      "name": "cr06_approval_snapshots",
+      "reference": "6f6060d385b65dcf615b4762d0f17c1b",
+      "production": "6f6060d385b65dcf615b4762d0f17c1b"
+    },
+    {
+      "name": "cr06_artifacts",
+      "reference": "2c565e26cc0e59a0cdd82d00db4f50aa",
+      "production": "2c565e26cc0e59a0cdd82d00db4f50aa"
+    },
+    {
+      "name": "cr06_attribution_events",
+      "reference": "506ff2e945434ffd371ce64356f486e0",
+      "production": "506ff2e945434ffd371ce64356f486e0"
+    },
+    {
+      "name": "cr06_campaign_gate_revisions",
+      "reference": "d72aeef081d293ef08637f4d0b2f023c",
+      "production": "d72aeef081d293ef08637f4d0b2f023c"
+    },
+    {
+      "name": "cr06_campaign_gates",
+      "reference": "b377e178d3443b671eee06cb47f2ba21",
+      "production": "b377e178d3443b671eee06cb47f2ba21"
+    },
+    {
+      "name": "cr06_delivery_intents",
+      "reference": "8c2de04652f1a146395b5277072f96f0",
+      "production": "8c2de04652f1a146395b5277072f96f0"
+    },
+    {
+      "name": "cr06_feedback_receipts",
+      "reference": "17a8fdf4a0f64606a55720bca0fe5bfc",
+      "production": "17a8fdf4a0f64606a55720bca0fe5bfc"
+    },
+    {
+      "name": "cr06_manual_task_intents",
+      "reference": "9b437c9a7638fe3dfff81abb23e8161f",
+      "production": "9b437c9a7638fe3dfff81abb23e8161f"
+    },
+    {
+      "name": "cr06_preparation_reservations",
+      "reference": "4b550014657c5335dbd40f26570db695",
+      "production": "4b550014657c5335dbd40f26570db695"
+    },
+    {
+      "name": "cr06_preparation_runs",
+      "reference": "4116e540d2116b070a0756b86db3dea6",
+      "production": "4116e540d2116b070a0756b86db3dea6"
+    },
+    {
+      "name": "cr06_prepared_enrollments",
+      "reference": "eef89bc9a67573f4df6f25072b248bc8",
+      "production": "eef89bc9a67573f4df6f25072b248bc8"
+    },
+    {
+      "name": "cr06_rollout_manifests",
+      "reference": "f73173273f1452c7f3c33c7438c9b209",
+      "production": "f73173273f1452c7f3c33c7438c9b209"
+    },
+    {
+      "name": "cro03_batch_memberships",
+      "reference": "29c52ea2ee089bb7d0fbee2e9c626229",
+      "production": "29c52ea2ee089bb7d0fbee2e9c626229"
+    },
+    {
+      "name": "cro03_candidate_dispositions",
+      "reference": "646141d95aadfbcc1aebe23c82105e9e",
+      "production": "646141d95aadfbcc1aebe23c82105e9e"
+    },
+    {
+      "name": "cro03_candidates",
+      "reference": "ce8fe511ad7862fad6c7bf7b3e30c02f",
+      "production": "ce8fe511ad7862fad6c7bf7b3e30c02f"
+    },
+    {
+      "name": "cro03_enrichment_batches",
+      "reference": "5b1436beb60a89a6d5ae28aeba901ebf",
+      "production": "5b1436beb60a89a6d5ae28aeba901ebf"
+    },
+    {
+      "name": "cro03_enrichment_items",
+      "reference": "3ab25134ea2cf5a2daee3bb44870aca7",
+      "production": "3ab25134ea2cf5a2daee3bb44870aca7"
+    },
+    {
+      "name": "cro03_mutation_commands",
+      "reference": "38daa0466064fccc40feddea169fa377",
+      "production": "38daa0466064fccc40feddea169fa377"
+    },
+    {
+      "name": "cro03_normalized_candidates",
+      "reference": "e1e0847e48867bee6a9420e81565895e",
+      "production": "e1e0847e48867bee6a9420e81565895e"
+    },
+    {
+      "name": "cro03_provider_ledger",
+      "reference": "8e76044959accf1b24f18246568dade9",
+      "production": "8e76044959accf1b24f18246568dade9"
+    },
+    {
+      "name": "cro03_provider_runs",
+      "reference": "5504af4b46de9deace5d7582b944ec0d",
+      "production": "5504af4b46de9deace5d7582b944ec0d"
+    },
+    {
+      "name": "cro03_receipts",
+      "reference": "8dc306ccef47b4d05ec2c7dafb841f91",
+      "production": "8dc306ccef47b4d05ec2c7dafb841f91"
+    },
+    {
+      "name": "cro03_source_observations",
+      "reference": "e7518191c3961f9abe0b46e053f64468",
+      "production": "e7518191c3961f9abe0b46e053f64468"
+    },
+    {
+      "name": "cro03_source_occurrences",
+      "reference": "a9d299f257605969915f95a78af4a3cc",
+      "production": "a9d299f257605969915f95a78af4a3cc"
+    },
+    {
+      "name": "cro03_source_subjects",
+      "reference": "0bfdd1719d590f7405810a75fd30019b",
+      "production": "0bfdd1719d590f7405810a75fd30019b"
+    },
+    {
+      "name": "cro03_staging_recipes",
+      "reference": "4c4d5bad34e41602158059a33be6f6bb",
+      "production": "4c4d5bad34e41602158059a33be6f6bb"
+    },
+    {
+      "name": "cro03a_consumption_receipts",
+      "reference": "556da3be6a4e4862e60329610e428719",
+      "production": "556da3be6a4e4862e60329610e428719"
+    },
+    {
+      "name": "cro03a_handoffs",
+      "reference": "540e4abd97029191abebd700d81be3a8",
+      "production": "540e4abd97029191abebd700d81be3a8"
+    },
+    {
+      "name": "cro03a_policy_documents",
+      "reference": "34c611935723c42e03ee39d4047d4239",
+      "production": "34c611935723c42e03ee39d4047d4239"
+    },
+    {
+      "name": "cro03a_qualification_decisions",
+      "reference": "b3ca0d14813aacac8090d0e2440133c0",
+      "production": "b3ca0d14813aacac8090d0e2440133c0"
+    },
+    {
+      "name": "cro03b_evidence_observations",
+      "reference": "046b2ce2e5d9060afd9a0763775e3bb3",
+      "production": "046b2ce2e5d9060afd9a0763775e3bb3"
+    },
+    {
+      "name": "cro03b_field_candidates",
+      "reference": "5094c54ae78a933cb852774ca2733da5",
+      "production": "5094c54ae78a933cb852774ca2733da5"
+    },
+    {
+      "name": "cro03b_field_decisions",
+      "reference": "4e5492714baef6782360383dde94ad48",
+      "production": "4e5492714baef6782360383dde94ad48"
+    },
+    {
+      "name": "cro03b_legacy_writer_fences",
+      "reference": "0fb0f53f3ebb176bc9d1378992e989d9",
+      "production": "0fb0f53f3ebb176bc9d1378992e989d9"
+    },
+    {
+      "name": "cro03b_projection_receipts",
+      "reference": "221a41033f04b5ed56425f3d12253f24",
+      "production": "221a41033f04b5ed56425f3d12253f24"
+    },
+    {
+      "name": "cro03b_recipe_definitions",
+      "reference": "ff8bddced1ed8e2a09f4bbfdf7325515",
+      "production": "ff8bddced1ed8e2a09f4bbfdf7325515"
+    },
+    {
+      "name": "cro03b_recipe_receipts",
+      "reference": "bf6689066061b215c4cf3ee0b3f11db3",
+      "production": "bf6689066061b215c4cf3ee0b3f11db3"
+    },
+    {
+      "name": "cro03b_stage_attempts",
+      "reference": "cf69dc90c961201ddd90fe65a424bebf",
+      "production": "cf69dc90c961201ddd90fe65a424bebf"
+    },
+    {
+      "name": "cro03b_stage_operations",
+      "reference": "27e246fd38854f6b8bb2fff6c09678a3",
+      "production": "27e246fd38854f6b8bb2fff6c09678a3"
+    },
+    {
+      "name": "cro03b_stage_receipts",
+      "reference": "b8e768df1fa4d2c8a74a17ffd91f2230",
+      "production": "b8e768df1fa4d2c8a74a17ffd91f2230"
+    },
+    {
+      "name": "cro03c_activation_policies",
+      "reference": "8646e3c3016887397994129e3639bd41",
+      "production": "8646e3c3016887397994129e3639bd41"
+    },
+    {
+      "name": "cro03c_approval_receipt_revocations",
+      "reference": "9bb7da2ca5449e5c3e1660e30a6ebc00",
+      "production": "9bb7da2ca5449e5c3e1660e30a6ebc00"
+    },
+    {
+      "name": "cro03c_approval_receipts",
+      "reference": "4d2b9b5f90f23480059aef1b2b89c32d",
+      "production": "4d2b9b5f90f23480059aef1b2b89c32d"
+    },
+    {
+      "name": "cro03c_business_validation_authorizations",
+      "reference": "c07e34044d7fd83ceb44a817203a71cd",
+      "production": "c07e34044d7fd83ceb44a817203a71cd"
+    },
+    {
+      "name": "cro03c_commands",
+      "reference": "881d34c7587f86d54a0f7c7792c9d66a",
+      "production": "881d34c7587f86d54a0f7c7792c9d66a"
+    },
+    {
+      "name": "cro03c_deployment_inventories",
+      "reference": "a291dc31050e07f91eb9c064c45f3037",
+      "production": "a291dc31050e07f91eb9c064c45f3037"
+    },
+    {
+      "name": "cro03c_deployment_inventory_revocations",
+      "reference": "aba7d6e6c8ee62c97a738cbb1d181341",
+      "production": "aba7d6e6c8ee62c97a738cbb1d181341"
+    },
+    {
+      "name": "cro03c_dispatch_checkpoints",
+      "reference": "8d24e1694a0bf154e2f559a6346b5a0d",
+      "production": "8d24e1694a0bf154e2f559a6346b5a0d"
+    },
+    {
+      "name": "cro03c_forbidden_effects",
+      "reference": "22045809d3d89895d8e958e6b0cbbb91",
+      "production": "22045809d3d89895d8e958e6b0cbbb91"
+    },
+    {
+      "name": "cro03c_generations",
+      "reference": "861239b65841e923533510c6f2776925",
+      "production": "861239b65841e923533510c6f2776925"
+    },
+    {
+      "name": "cro03c_initial_memberships",
+      "reference": "15ec1ee1e4ad00f10c4172ebdc94c784",
+      "production": "15ec1ee1e4ad00f10c4172ebdc94c784"
+    },
+    {
+      "name": "cro03c_initial_subjects",
+      "reference": "518051609d55e9a30626a610faf3ec16",
+      "production": "518051609d55e9a30626a610faf3ec16"
+    },
+    {
+      "name": "cro03c_projection_receipts",
+      "reference": "be27563b1c5754d7a11f653edb56e705",
+      "production": "be27563b1c5754d7a11f653edb56e705"
+    },
+    {
+      "name": "cro03c_receipts",
+      "reference": "dfa3e0db543c00e84f4985998e25d04c",
+      "production": "dfa3e0db543c00e84f4985998e25d04c"
+    },
+    {
+      "name": "cro03c_request_hop_receipts",
+      "reference": "3874640a07d262ba33c3758d83356b60",
+      "production": "3874640a07d262ba33c3758d83356b60"
+    },
+    {
+      "name": "cro03c_runtime_attestations",
+      "reference": "5193c839224b43ad43c63cd863eb3f4f",
+      "production": "5193c839224b43ad43c63cd863eb3f4f"
+    },
+    {
+      "name": "cro03c_stage_dispositions",
+      "reference": "4535d3f40325f1735aa75cd6b6c9fe60",
+      "production": "4535d3f40325f1735aa75cd6b6c9fe60"
+    },
+    {
+      "name": "cro03c_stage_input_references",
+      "reference": "671cfeab675d7d17ed4759704771a8c7",
+      "production": "671cfeab675d7d17ed4759704771a8c7"
+    },
+    {
+      "name": "cro03c_validation_authorizations",
+      "reference": "19b0f377e3ae7d44ea5ebde4a7a8b9bd",
+      "production": "19b0f377e3ae7d44ea5ebde4a7a8b9bd"
+    },
+    {
+      "name": "cro03c_validation_revocations",
+      "reference": "7bc28dcdef56c988a147004e1d97caad",
+      "production": "7bc28dcdef56c988a147004e1d97caad"
+    },
+    {
+      "name": "cro07_attempts",
+      "reference": "13319021678af36c705cf3ce4f94788d",
+      "production": "13319021678af36c705cf3ce4f94788d"
+    },
+    {
+      "name": "cro07_releases",
+      "reference": "c0631e21668468f7450f491970ddc613",
+      "production": "c0631e21668468f7450f491970ddc613"
+    },
+    {
+      "name": "field_visits",
+      "reference": "3cf01764606190528316b3f1e2cc9374",
+      "production": "3cf01764606190528316b3f1e2cc9374"
+    },
+    {
+      "name": "knowledge_source_revisions",
+      "reference": "3fff6fc6afd37bf715adf262d23fdea9",
+      "production": "3fff6fc6afd37bf715adf262d23fdea9"
+    },
+    {
+      "name": "knowledge_sources",
+      "reference": "1e8410f43f49f6b1f99c57d07033de32",
+      "production": "1e8410f43f49f6b1f99c57d07033de32"
+    },
+    {
+      "name": "legacy_company_mapping_decisions",
+      "reference": "8ef91d0bd7821f2d280461fe81ade01a",
+      "production": "8ef91d0bd7821f2d280461fe81ade01a"
+    },
+    {
+      "name": "provider_budget_period_ledger",
+      "reference": "cb7253bcedbec772b574b4bd98cb8d72",
+      "production": "cb7253bcedbec772b574b4bd98cb8d72"
+    },
+    {
+      "name": "provider_operations",
+      "reference": "a97cb3d4ab1a87263c3413501946f21e",
+      "production": "a97cb3d4ab1a87263c3413501946f21e"
+    },
+    {
+      "name": "sdr_merchants",
+      "reference": "156eadd373df5047b86932c1d5fd9f08",
+      "production": "156eadd373df5047b86932c1d5fd9f08"
+    },
+    {
+      "name": "sfp_named_email_eligibility_reviews",
+      "reference": "e8444772cbdfa7044fd20c509a930524",
+      "production": "e8444772cbdfa7044fd20c509a930524"
+    },
+    {
+      "name": "sfp_outreach_eligibility",
+      "reference": "d9f174483b8c681c2f5d02fb8a85d884",
+      "production": "d9f174483b8c681c2f5d02fb8a85d884"
+    }
+  ],
+  "indexes": [
+    {
+      "t": "commercial_subject_revisions",
+      "n": "commercial_subject_revisions_pkey",
+      "d": "CREATE UNIQUE INDEX commercial_subject_revisions_pkey ON public.commercial_subject_revisions USING btree (subject_type, subject_id)"
+    },
+    {
+      "t": "commercial_membership_revisions",
+      "n": "commercial_membership_revisions_pkey",
+      "d": "CREATE UNIQUE INDEX commercial_membership_revisions_pkey ON public.commercial_membership_revisions USING btree (edge_type, left_subject_type, left_subject_id, right_subject_type, right_subject_id)"
+    },
+    {
+      "t": "cr06_campaign_gate_revisions",
+      "n": "cr06_campaign_gate_revisions_pkey",
+      "d": "CREATE UNIQUE INDEX cr06_campaign_gate_revisions_pkey ON public.cr06_campaign_gate_revisions USING btree (id)"
+    },
+    {
+      "t": "cr06_campaign_gate_revisions",
+      "n": "cr06_campaign_gate_revision_uidx",
+      "d": "CREATE UNIQUE INDEX cr06_campaign_gate_revision_uidx ON public.cr06_campaign_gate_revisions USING btree (campaign_gate_id, revision)"
+    }
+  ],
+  "provenance": {
+    "missing.json": "249cb6af9a18b5ccc08063419a1c0055fbce63074a2a2a185de38447272d50bd",
+    "func_a.json": "6c7bcf19581aa3d3f419c76c4ff69aa33f046ab2368f00b54baf96b4378ed0ca",
+    "func_a.sql.ref": "c693999d51e9382895ce95fb49946a9546f963ca352c595cab30c0ff8d6156eb",
+    "trig_a.json": "c75ddd28abe7141cc9f9db7855535ac59ea276eb988047a8ea01b096dc5cf864",
+    "trig_a.sql.ref": "f47b0a4929860b9d0408134e7f2ef474bf8deae791196b0f4d413a74a6c2c5be",
+    "columns_a.json": "740f317126df1070f63e9982a5ad608ed336c2d9df10a67aad084ac8eab3ed36",
+    "columns_a.sql.ref": "e6a25abb5c5bb7b79189e064dfaa59fa16dda32a2ce7c9401926ebb3b477dafd",
+    "idx_a.sql.ref": "d71ad2fc4a1c449cc5564c09b5977e4dacd6fb657087077bac9564afc8d62a9a"
+  },
+  "reference_database": "127.0.0.1:55973/liberty_catalog_audit_test (read-only source)"
+}
