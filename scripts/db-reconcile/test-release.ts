@@ -16,6 +16,7 @@ try {
       ['ALTER TABLE public.meta_website_delivery ALTER COLUMN attempts SET DEFAULT 7',/columns missing/],
       ["DELETE FROM public.crm_inbox_backfill_progress WHERE source='site'",/effects missing/],
       ["DELETE FROM public.conversion_evidence_checkpoints WHERE source_type='qualified_reply'",/effects missing/],
+      [`UPDATE public.system_settings SET value=jsonb_set(value,'{currentIntakeSince}','"not-a-date"') WHERE key='ghl_export_policy'`,/effects missing/],
       ["DELETE FROM public.system_settings WHERE key='ghl_export_policy'",/effects missing/],
       ['DROP INDEX public.meta_crm_due',/idx missing/],
       ['UPDATE drizzle.__drizzle_migrations SET hash=repeat(\'a\',64) WHERE id=(select min(id) from drizzle.__drizzle_migrations)',/migration history/],

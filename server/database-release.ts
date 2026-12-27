@@ -16,6 +16,17 @@ export function journal() {
   });
 }
 export function verifyBuild() {
+  if (adoption.review.trim()) {
+    const evidence:Record<string,string>=adoption.evidence;
+    for (const item of census.records) {
+      const bytes=readFileSync('scripts/db-reconcile/evidence/'+item.tag+'.json');
+      const proof=JSON.parse(bytes.toString('utf8'));
+      if(digest(bytes)!==evidence[item.pair] || proof.pair!==item.pair || proof.tag!==item.tag ||
+         proof.catalog!==adoption.catalog || proof.ledger!==adoption.ledger || proof.review!==adoption.review ||
+         proof.result!=='verified' || !proof.observedAt || !proof.postconditions?.length ||
+         (item.data_review && !proof.dataChecks?.length)) throw Error('Incomplete database adoption evidence');
+    }
+  }
   const files=journal();
   const pairs=new Set(files.map((f:any)=>f.when+"/"+f.hash));
   if(new Set(census.records.map(r=>r.pair)).size!==165 || census.records.some(r=>!pairs.has(r.pair))) throw Error("Invalid historical census");
@@ -47,7 +58,8 @@ export async function readCatalog(c:PoolClient) {
     EXISTS(SELECT FROM public.crm_movement_coverage WHERE started_at IS NOT NULL) AS movement_coverage,
     EXISTS(SELECT FROM public.crm_attribution_coverage WHERE started_at IS NOT NULL) AS attribution,
     EXISTS(SELECT FROM public.system_settings WHERE key='ghl_export_policy'
-      AND value->>'currentIntakeSince' IS NOT NULL) AS export_policy,
+      AND value->>'currentIntakeSince' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T'
+      AND isfinite((value->>'currentIntakeSince')::timestamptz)) AS export_policy,
     NOT EXISTS(SELECT FROM public.contacts WHERE email_status='valid' AND email_validation_updated_at IS NULL) AS validation`);
   groups.effects=Object.entries(checks.rows[0]).filter(([,v])=>v===true).map(([key])=>key).sort();
   return groups;

@@ -13,8 +13,10 @@ END $$;
 CREATE TEMP TABLE before_history ON COMMIT DROP AS TABLE drizzle.__drizzle_migrations;
 \ir structures/repair.sql
 \ir native/repair.sql
+\ir current-effects.sql
 \ir structures/repair.sql
 \ir native/repair.sql
+\ir current-effects.sql
 DO $$ BEGIN
  IF EXISTS((TABLE before_history EXCEPT ALL TABLE drizzle.__drizzle_migrations)
     UNION ALL (TABLE drizzle.__drizzle_migrations EXCEPT ALL TABLE before_history)) THEN
