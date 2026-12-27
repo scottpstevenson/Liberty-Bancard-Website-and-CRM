@@ -41,7 +41,7 @@ try {
  } else throw Error("Expected explicit operation mode");
 } catch(e:any) {
  const text=String(e.message);
- const known=text.match(/^(Unreviewed catalog difference|Incomplete catalog evidence|Excessive reader access|Unexpected consent control|Data invariant failed|Incomplete data evidence|Protected cohort|Expected private|GHL_|Unexpected migration history|Database release blocked|Unrecognized history|Expected values|permission denied|role |relation |column |function |syntax error|cannot |invalid |operator does not exist|duplicate key|value too long|connection |connect |unable to verify|certificate|read-only|canceling statement|unrecognized configuration)/i);
+ const known=e.code==='P0001' || text.match(/^(Unreviewed catalog difference|Incomplete catalog evidence|Excessive reader access|Unexpected consent control|Data invariant failed|Incomplete data evidence|Protected cohort|Expected private|GHL_|Unexpected migration history|Database release blocked|Unrecognized history|Expected values|permission denied|role |relation |column |function |syntax error|cannot |invalid |operator does not exist|duplicate key|value too long|connection |connect |unable to verify|certificate|read-only|canceling statement|unrecognized configuration)/i);
  console.log('SAFE error',e.code,known?text.split('\n')[0].slice(0,140):'suppressed',e.position, String(e.stack).split('\n').filter((x:string)=>x.includes('db-reconcile/')).map((x:string)=>x.split('db-reconcile/')[1].slice(0,45)).join(' '));
  process.exitCode=1;
 }finally{await pool.end();}

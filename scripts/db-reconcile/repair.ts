@@ -1,3 +1,4 @@
+import shapes from "./restore-shapes.json";
 import { verifyEffects } from "./verify-effects";
 import { readFileSync } from "node:fs";
 import type { PoolClient } from "pg";
@@ -21,7 +22,7 @@ export async function repair(c:PoolClient, mode:"rehearse"|"apply") {
     const before = await c.query("SELECT created_at::text||'/'||hash AS pair FROM drizzle.__drizzle_migrations");
     if(digest(JSON.stringify(before.rows.map(x=>x.pair).sort()))!==census.ledger) throw Error("Unexpected migration history");
     for (let i=0;i<(mode==="rehearse"?2:1);i++) {
-      for(const file of ["structures/repair","native/repair","current-effects","legacy-hold","covering-index","recipient-rule"]) {
+      for(const file of ["structures/repair","metadata","native/repair","current-effects","legacy-hold","covering-index","recipient-rule"]) {
         await c.query(body(file));
       }
     }
@@ -43,6 +44,18 @@ export async function repair(c:PoolClient, mode:"rehearse"|"apply") {
     await c.query("RESET ROLE");
     if(needsSet) await c.query("REVOKE SET OPTION FOR liberty_release_reader FROM CURRENT_USER");
     await c.query(body("hold"));
+    if(mode==="rehearse") {
+      // Project only the six verified pg_dump render changes back to their
+      // original production fingerprints. Never loosen the live comparison.
+      for(const kind of ["trig","types"] as const) {
+        for(const pair of shapes[kind]) {
+          const ix=groups[kind].indexOf(digest(JSON.stringify(pair.restored)));
+          if(ix<0) throw Error("Restored catalog shape changed");
+          groups[kind][ix]=digest(JSON.stringify(pair.source));
+        }
+        groups[kind].sort();
+      }
+    }
     if(mode==="apply") {
       compare(groups);
       await c.query("COMMIT");

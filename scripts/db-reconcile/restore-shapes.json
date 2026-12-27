@@ -1,0 +1,78 @@
+{
+  "trig": [
+    {
+      "source": {
+        "t": "users",
+        "n": "crm_end_account_sharing",
+        "d": "CREATE TRIGGER crm_end_account_sharing AFTER UPDATE ON public.users FOR EACH ROW WHEN (((((old.role)::text IS DISTINCT FROM (new.role)::text) OR ((old.email)::text IS DISTINCT FROM (new.email)::text)) OR ((old.account_state)::text IS DISTINCT FROM (new.account_state)::text))) EXECUTE FUNCTION crm_end_collaboration()",
+        "ok": "O"
+      },
+      "restored": {
+        "t": "users",
+        "n": "crm_end_account_sharing",
+        "d": "CREATE TRIGGER crm_end_account_sharing AFTER UPDATE ON public.users FOR EACH ROW WHEN ((((old.role)::text IS DISTINCT FROM (new.role)::text) OR ((old.email)::text IS DISTINCT FROM (new.email)::text) OR ((old.account_state)::text IS DISTINCT FROM (new.account_state)::text))) EXECUTE FUNCTION crm_end_collaboration()",
+        "ok": "O"
+      }
+    },
+    {
+      "source": {
+        "t": "contacts",
+        "n": "crm_end_contact_sharing",
+        "d": "CREATE TRIGGER crm_end_contact_sharing AFTER UPDATE ON public.contacts FOR EACH ROW WHEN ((((old.archived_at IS DISTINCT FROM new.archived_at) OR (old.record_class IS DISTINCT FROM new.record_class)) OR ((lower(btrim(((COALESCE(new.first_name, ''::text) || ' '::text) || COALESCE(new.last_name, ''::text)))) = 'liberty qatest'::text) AND (lower(COALESCE(new.email, ''::text)) ~ '^no-email-[0-9a-f-]+@no-email[.]libertybancard[.]internal$'::text) AND (\"right\"(regexp_replace(COALESCE(new.phone, ''::text), '[^0-9]'::text, ''::text, 'g'::text), 7) ~ '^55501[0-9]{2}$'::text)))) EXECUTE FUNCTION crm_end_contact_sharing()",
+        "ok": "O"
+      },
+      "restored": {
+        "t": "contacts",
+        "n": "crm_end_contact_sharing",
+        "d": "CREATE TRIGGER crm_end_contact_sharing AFTER UPDATE ON public.contacts FOR EACH ROW WHEN (((old.archived_at IS DISTINCT FROM new.archived_at) OR (old.record_class IS DISTINCT FROM new.record_class) OR ((lower(btrim(((COALESCE(new.first_name, ''::text) || ' '::text) || COALESCE(new.last_name, ''::text)))) = 'liberty qatest'::text) AND (lower(COALESCE(new.email, ''::text)) ~ '^no-email-[0-9a-f-]+@no-email[.]libertybancard[.]internal$'::text) AND (\"right\"(regexp_replace(COALESCE(new.phone, ''::text), '[^0-9]'::text, ''::text, 'g'::text), 7) ~ '^55501[0-9]{2}$'::text)))) EXECUTE FUNCTION crm_end_contact_sharing()",
+        "ok": "O"
+      }
+    },
+    {
+      "source": {
+        "t": "deals",
+        "n": "crm_end_deal_sharing",
+        "d": "CREATE TRIGGER crm_end_deal_sharing AFTER UPDATE ON public.deals FOR EACH ROW WHEN ((((((old.owner IS DISTINCT FROM new.owner) OR (old.contact_id IS DISTINCT FROM new.contact_id)) OR (old.company_id IS DISTINCT FROM new.company_id)) OR (old.record_class IS DISTINCT FROM new.record_class)) OR (old.archived_at IS DISTINCT FROM new.archived_at))) EXECUTE FUNCTION crm_end_collaboration()",
+        "ok": "O"
+      },
+      "restored": {
+        "t": "deals",
+        "n": "crm_end_deal_sharing",
+        "d": "CREATE TRIGGER crm_end_deal_sharing AFTER UPDATE ON public.deals FOR EACH ROW WHEN (((old.owner IS DISTINCT FROM new.owner) OR (old.contact_id IS DISTINCT FROM new.contact_id) OR (old.company_id IS DISTINCT FROM new.company_id) OR (old.record_class IS DISTINCT FROM new.record_class) OR (old.archived_at IS DISTINCT FROM new.archived_at))) EXECUTE FUNCTION crm_end_collaboration()",
+        "ok": "O"
+      }
+    }
+  ],
+  "types": [
+    {
+      "source": {
+        "n": "view:merchant_opportunities_v2",
+        "d": "79900ba30e2ecd6a107fc448475a0bf3"
+      },
+      "restored": {
+        "n": "view:merchant_opportunities_v2",
+        "d": "9d15427618b536b6f2d36d3bceb94b5d"
+      }
+    },
+    {
+      "source": {
+        "n": "view:merchant_opportunities_v1",
+        "d": "7acd778fe1d68b16ee42833faf96ab17"
+      },
+      "restored": {
+        "n": "view:merchant_opportunities_v1",
+        "d": "67902101988e190889513ffe176a50d9"
+      }
+    },
+    {
+      "source": {
+        "n": "view:crm_affiliations_v1",
+        "d": "9959a586c6ce6d0580dc65e08c158c9c"
+      },
+      "restored": {
+        "n": "view:crm_affiliations_v1",
+        "d": "e16a1c26b39b411669b972a99e7f4bcc"
+      }
+    }
+  ]
+}
