@@ -1,0 +1,92 @@
+{
+ "tag": "0406_sent_email_content",
+ "pair": "1800400330020/b43b80d87257fbc2b8e621f4a008b2f756e1de69b6d6c79f06b2b0c40cae8593",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "outbound_send_log.sent_content",
+   "exact",
+   "0a98a45dc832c3fe8e52eceda1c037f7294a80c8d1f150b07a9da90b7817cd05"
+  ],
+  [
+   "columns",
+   "sfp_seed_sent_emails.content",
+   "exact",
+   "689936474cc1097b7cfc6335a4faa221edbcc4a37eea0edaed43fc09d42f0680"
+  ],
+  [
+   "columns",
+   "sfp_seed_sent_emails.id",
+   "exact",
+   "8e55097516551b9b17d61f602ce3af04513273740b7c5a0fb31cb7347003d500"
+  ],
+  [
+   "columns",
+   "sfp_seed_sent_emails.occurrence_id",
+   "exact",
+   "44282464a093899a40d8fb2837a3a001f0efd7bae3b730a7b50e661672271020"
+  ],
+  [
+   "columns",
+   "sfp_seed_sent_emails.recipient",
+   "exact",
+   "ff2d199a49e668d3e15ba641aff5426a63bd201dc258054ec0bb1f9babf12251"
+  ],
+  [
+   "columns",
+   "sfp_seed_sent_emails.sender",
+   "exact",
+   "25c9c3a6e9e8d93cdaee0059f1a6d6c04dfc4f7c8bed8bc9b727fb9d4378d55c"
+  ],
+  [
+   "columns",
+   "sfp_seed_sent_emails.sent_at",
+   "exact",
+   "b70e769f6b6d93a0dc706d71752bc57e86c8eaef9b850ce2c9e826bb20176773"
+  ],
+  [
+   "columns",
+   "sfp_seed_sent_emails.smtp_receipt",
+   "exact",
+   "cd85df5ec96c344f1f4410e03fb351a206c18a8f2c385a5e0d82b3be65e30b14"
+  ],
+  [
+   "columns",
+   "sfp_seed_sent_emails.step",
+   "exact",
+   "df55546350335bedb8d4a1d6cfd0fb4ecde51364293a934997b07acc7801c31d"
+  ],
+  [
+   "columns",
+   "sfp_seed_sent_emails.subject",
+   "exact",
+   "3a86ef61857b655b6e8ac44a2af7ad2647c8c5210878cfa8f3b8d5aa91c218a8"
+  ],
+  [
+   "cons",
+   "sfp_seed_sent_emails.sfp_seed_sent_emails_occurrence_id_key",
+   "exact",
+   "14e459b0481319253ba3f2ea12afeb92704ddf392031a068f4fd5db5dd0a4448"
+  ],
+  [
+   "cons",
+   "sfp_seed_sent_emails.sfp_seed_sent_emails_pkey",
+   "exact",
+   "453ee4e12f91666d7dba9d3553bc876ac98804f8d227a1870832426d528030b1"
+  ],
+  [
+   "tables",
+   "sfp_seed_sent_emails",
+   "exact",
+   "1f1340d61a40b2b7d9b8cbf7fa2b10183ef56787ed4d6f7345e84d55259c34f0"
+  ]
+ ],
+ "dataChecks": []
+}

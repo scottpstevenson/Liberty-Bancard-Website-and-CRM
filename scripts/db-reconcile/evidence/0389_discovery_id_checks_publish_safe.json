@@ -1,0 +1,80 @@
+{
+ "tag": "0389_discovery_id_checks_publish_safe",
+ "pair": "1800400330003/dc7406a088b7f8bb486c06bb9349bc74262e8d91dfa911b25e362ee2a80216ce",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "cons",
+   "discovery_lane.discovery_lane_check",
+   "exact",
+   "dadc493bb9e46f85a63dcc8447bc29b8c64382a81500b81855bee639091054c2"
+  ],
+  [
+   "cons",
+   "discovery_lane.discovery_lane_id_check",
+   "exact",
+   "92e3cdea7516aa012968e3e6ad9c5123c8e09f117288f03b783cacda3b182508"
+  ],
+  [
+   "cons",
+   "discovery_lane.discovery_lane_pkey",
+   "exact",
+   "0d38020ec294e1da7033d60721c5d51e63e8414432753526995f8f3b05d5ba0f"
+  ],
+  [
+   "cons",
+   "discovery_lane.discovery_lane_run_id_fkey",
+   "exact",
+   "8db442416ac0a14748239d0afcb56c1cc115680a1ebc67e3832b92bf82ab02cb"
+  ],
+  [
+   "cons",
+   "discovery_lane.discovery_lane_run_id_key",
+   "exact",
+   "b9b25cfb68a1f86952d2a9106238ae48bfa0a30a8ecf98a77290ca018ce5bf3d"
+  ],
+  [
+   "cons",
+   "discovery_schedules.discovery_schedules_daily_dispatch_count_check",
+   "exact",
+   "2459e88caf081b0d2956647511c5077518cefcbe4104e82bbf2c10a42610c89c"
+  ],
+  [
+   "cons",
+   "discovery_schedules.discovery_schedules_id_check",
+   "exact",
+   "821c455c17d7ee0c8dd9c855b40e2b05416f7b142baf0c9132c504048f084cfe"
+  ],
+  [
+   "cons",
+   "discovery_schedules.discovery_schedules_monthly_budget_check",
+   "exact",
+   "751efd31866091b527158febeb0dac3e942be001c44f3f8e4b36ce233a6fbd8f"
+  ],
+  [
+   "cons",
+   "discovery_schedules.discovery_schedules_pkey",
+   "exact",
+   "8e099be4813f31831ac6ee945eecd46d2bbd603d0215fd6d829832c9d8a756be"
+  ],
+  [
+   "cons",
+   "discovery_schedules.discovery_schedules_repeat_days_check",
+   "exact",
+   "e98a0c2cae3999034f635bdbdcd2b6e0b866d027ec6c0ae64713703c7b7c937e"
+  ]
+ ],
+ "dataChecks": [
+  {
+   "statement": 1,
+   "sqlSha256": "607dff80e469a98ec767e15ff879ee28b4fbbc4056906d7e639294445ab38239",
+   "method": "Checked final schema and native definitions, including applicable retirements"
+  }
+ ]
+}

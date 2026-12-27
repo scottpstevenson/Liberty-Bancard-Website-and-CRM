@@ -1,0 +1,68 @@
+{
+ "tag": "0400_email_engagement_signals",
+ "pair": "1800400330014/6d41ebf0356429f7f2d15bbe42ffe1b4b01bf44259cb6971b0a32882ddc559d7",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "email_engagement_signals.message_id",
+   "exact",
+   "767b922ffe87f9c050998d3c557337c5d46aa18180e7fc4b2ccb7a245cb306ab"
+  ],
+  [
+   "columns",
+   "email_engagement_signals.observed_at",
+   "exact",
+   "f4188d7f00ae7391b4f62d31760e3fe609b9441ee69012120b7890a57a27290b"
+  ],
+  [
+   "columns",
+   "email_engagement_signals.signal",
+   "exact",
+   "9992ae1c7916c7dc734c7ad5108f341b150379fe5193d80487088c23a4f32c56"
+  ],
+  [
+   "columns",
+   "email_engagement_signals.source",
+   "exact",
+   "650ac727950995b48c7dc1e2c0873ba0423afb77b532e8dab97640f11d9626bf"
+  ],
+  [
+   "cons",
+   "email_engagement_signals.email_engagement_signal_chk",
+   "exact",
+   "aa4e025c100b40e79b653073a8fa3e4ac459bbd7a9450fcec984337b0e52014e"
+  ],
+  [
+   "cons",
+   "email_engagement_signals.email_engagement_signals_pkey",
+   "exact",
+   "5f0de1e751f39a998933c0723b4eae94a3949891f18b5cd0c1b6dd711eff2aea"
+  ],
+  [
+   "cons",
+   "email_engagement_signals.email_engagement_source_chk",
+   "exact",
+   "b4c08a470f9ee40bc198459c2926725a804c450400dfb593ecf8587aa9bce5f2"
+  ],
+  [
+   "idx",
+   "cro07_verified_outcomes.cro07_provider_engagement_exposure_idx",
+   "exact",
+   "d977fa4c49f6caa369f0b252b8a11f26323fc0fa75c2010d90589ab06c2d7ed0"
+  ],
+  [
+   "tables",
+   "email_engagement_signals",
+   "exact",
+   "205757308c1243dbff0d0f9c44cfef1a2068b1b9d0e16fb5412951538adfca2e"
+  ]
+ ],
+ "dataChecks": []
+}

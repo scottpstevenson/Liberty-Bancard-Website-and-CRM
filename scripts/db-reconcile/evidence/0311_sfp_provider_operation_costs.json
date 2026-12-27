@@ -1,0 +1,50 @@
+{
+ "tag": "0311_sfp_provider_operation_costs",
+ "pair": "1800000013600/b53045b686d4d7a529a5813f6eab0c89cc3a21addeb7fbdca82e0944da900f6b",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "provider_operations.settled_cost_micros",
+   "exact",
+   "ccefbf93acccb63f7cf4a2b27a4b1d2a0981eb320412b9ded62ddd53ea866264"
+  ],
+  [
+   "columns",
+   "provider_operations.unit_price_micros",
+   "exact",
+   "5c9efcd977d853129ce01a1120a61378871ec492f3ac844d4af636c603c0b80c"
+  ],
+  [
+   "cons",
+   "provider_operations.provider_operations_settled_cost_nonnegative_chk",
+   "exact",
+   "5fa46efa6581ad70ef4494960d4b2f72c295974b94713713c087733f1c0bc426"
+  ],
+  [
+   "cons",
+   "provider_operations.provider_operations_unit_price_nonnegative_chk",
+   "exact",
+   "80948a4a4be99d3b7b4c0d87bc78e48bc3c16b8edd4b40685eabb6c1c87dc9ef"
+  ],
+  [
+   "idx",
+   "provider_operations.provider_operations_sfp_cost_idx",
+   "exact",
+   "8501460300e515ef427ff3469a1f290221bf8faf23755e059797765988228cb8"
+  ]
+ ],
+ "dataChecks": [
+  {
+   "check": "0311_provider_operation_costs",
+   "negative_prices": 0,
+   "negative_settled_costs": 0
+  }
+ ]
+}

@@ -1,0 +1,56 @@
+{
+ "tag": "0478_growth_playbook_entries",
+ "pair": "1800400330088/d8b21cafe5ff4259d5e5b28ee33e0c2d6744645ce8cec3b4f98328cc28cb3132",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "growth_playbook_entries.key",
+   "exact",
+   "5eab0b68571ec52d1cda7053cf8049920f838b07f8a1556d92db7ea6a525ca80"
+  ],
+  [
+   "columns",
+   "growth_playbook_entries.updated_at",
+   "exact",
+   "62a21824c7536eb65adf060ee00f0f686eab5dcf222ae6ae623abb0131b1367e"
+  ],
+  [
+   "columns",
+   "growth_playbook_entries.updated_by",
+   "exact",
+   "5462fa42f7c2e8869baa23649d260e54f275c999e3f6a07571e4ed6287835c37"
+  ],
+  [
+   "columns",
+   "growth_playbook_entries.value",
+   "exact",
+   "9c48d9234c7f5db4c93adc492e24235286c895b99858fa079ffc3b71f8057a12"
+  ],
+  [
+   "columns",
+   "growth_playbook_entries.version",
+   "exact",
+   "6382231ae5b08dc344f4e76cccfbf62b7671ea184a186c1c90aa723ac64e7b57"
+  ],
+  [
+   "cons",
+   "growth_playbook_entries.growth_playbook_entries_pkey",
+   "exact",
+   "ba32bfefdd2ecb35d192d9f5209961b5a196e4768550190e5c7236e0d82a8395"
+  ],
+  [
+   "tables",
+   "growth_playbook_entries",
+   "exact",
+   "351fb3ee5d54aeea8ab5ed1cfc0b41433ef5495600907a11d3ee33fe79a8831c"
+  ]
+ ],
+ "dataChecks": []
+}

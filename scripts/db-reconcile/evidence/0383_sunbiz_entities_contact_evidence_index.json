@@ -1,0 +1,20 @@
+{
+ "tag": "0383_sunbiz_entities_contact_evidence_index",
+ "pair": "1800400300000/ac9785e7847240d18a5b6287822700613a9cf37e197435b35a31e662fe82240a",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "idx",
+   "sunbiz_entities.sunbiz_entities_contact_evidence_idx",
+   "exact",
+   "7511006305135055ecdb8008728ec568d1d1509c317fcd19940bb9804dca2a3c"
+  ]
+ ],
+ "dataChecks": []
+}

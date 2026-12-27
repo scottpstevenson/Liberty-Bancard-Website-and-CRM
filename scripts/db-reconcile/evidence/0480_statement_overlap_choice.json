@@ -1,0 +1,20 @@
+{
+ "tag": "0480_statement_overlap_choice",
+ "pair": "1800400330090/180bc37fbf8c5d8b63ef9f50a359ad5c0ee9b29bfda0b7d5ae86448f6d491df8",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "residual_imports.overlap_choice",
+   "exact",
+   "edfd3579736422942ef1a08c1649946133a0e7e1b85ea8e0c1aed6524a6a517b"
+  ]
+ ],
+ "dataChecks": []
+}

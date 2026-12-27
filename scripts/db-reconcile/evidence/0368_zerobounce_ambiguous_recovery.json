@@ -1,0 +1,140 @@
+{
+ "tag": "0368_zerobounce_ambiguous_recovery",
+ "pair": "1800400080000/32383ab31e3a4bea5413c86a70d0ab2be914ec7956874d4bb9ace280afd4d47f",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "zerobounce_ambiguous_recoveries.authorization_key",
+   "exact",
+   "e92dd17d77b0d97a41a2d2ac557f56f87b6086e772dc94337a4db524643b0d0f"
+  ],
+  [
+   "columns",
+   "zerobounce_ambiguous_recoveries.authorized_at",
+   "exact",
+   "a8ecd77c02e382d006480652078cb408a82773278587c9b9cc897932b72f0cd7"
+  ],
+  [
+   "columns",
+   "zerobounce_ambiguous_recoveries.authorized_by",
+   "exact",
+   "bb7d52d57ac1c15022e9e6c6a222e47600a8cde2a23b421b805c20668b43edb6"
+  ],
+  [
+   "columns",
+   "zerobounce_ambiguous_recoveries.consumed_at",
+   "exact",
+   "9b2af072e5ca9f371e6f0bced4b9ac2d201f8383578928ad30a045fddb74c4d6"
+  ],
+  [
+   "columns",
+   "zerobounce_ambiguous_recoveries.consumed_claim_token",
+   "exact",
+   "969fb1305dd6151b3416abdb38073e86d82c16f8aa3fba4ed76426bf5785ac56"
+  ],
+  [
+   "columns",
+   "zerobounce_ambiguous_recoveries.cooldown_until",
+   "exact",
+   "84baa7200c608828e77cad23eb70d80d28d2c7ad0da2599b16e142a9e1998049"
+  ],
+  [
+   "columns",
+   "zerobounce_ambiguous_recoveries.email_token_hash",
+   "exact",
+   "894a680f4050ca73d11054c39334e11e2051c02810569ccb18bf95d7f803ad7f"
+  ],
+  [
+   "columns",
+   "zerobounce_ambiguous_recoveries.evidence",
+   "exact",
+   "5a0d2e5cb60fe79f6c627025ec5ded7fdb67706a1b044e677e162ca7fe49ad67"
+  ],
+  [
+   "columns",
+   "zerobounce_ambiguous_recoveries.id",
+   "exact",
+   "88b9f6eb1f3c167c5b7da6129a7b28d23e7aae6e6914f58b3861041f9c8fbc6d"
+  ],
+  [
+   "columns",
+   "zerobounce_ambiguous_recoveries.new_operation_id",
+   "exact",
+   "b309285686e92cb33d675d713361307ef2aa4d3948d93f0585314b93d879e15a"
+  ],
+  [
+   "columns",
+   "zerobounce_ambiguous_recoveries.state",
+   "exact",
+   "92c8849ee09185a66331d53798f6c964d76d23441d58478398de71a1483edf4b"
+  ],
+  [
+   "columns",
+   "zerobounce_ambiguous_recoveries.superseded_operation_ids",
+   "exact",
+   "5f242168472ed1c92682dbd2522bbba5102bde65bfefa425c13cff970ddb3bb2"
+  ],
+  [
+   "cons",
+   "zerobounce_ambiguous_recoveries.zerobounce_ambiguous_recoveries_consumed_check",
+   "exact",
+   "d4ebd142fb04564ce353297f3e30f300100efaf1fbceb6951f7f7230cd534751"
+  ],
+  [
+   "cons",
+   "zerobounce_ambiguous_recoveries.zerobounce_ambiguous_recoveries_email_token_hash_key",
+   "exact",
+   "94ba6189a3fc62b9ae977d2eac29f906347fbc4a3f4f1aac610178a55903f2f7"
+  ],
+  [
+   "cons",
+   "zerobounce_ambiguous_recoveries.zerobounce_ambiguous_recoveries_hash_check",
+   "exact",
+   "9401498149eb9cb597f6e4caa4fc02112a43a4ba235a3d969e71304e6c087f86"
+  ],
+  [
+   "cons",
+   "zerobounce_ambiguous_recoveries.zerobounce_ambiguous_recoveries_new_operation_id_fkey",
+   "exact",
+   "8595bc698fcf45538de506daa1945d44330385523849969a2810c8f9dcb2ac79"
+  ],
+  [
+   "cons",
+   "zerobounce_ambiguous_recoveries.zerobounce_ambiguous_recoveries_ops_check",
+   "exact",
+   "64e943e19d6e7fc6ffa23155e012af274b43f470f82db339764f97da2235a009"
+  ],
+  [
+   "cons",
+   "zerobounce_ambiguous_recoveries.zerobounce_ambiguous_recoveries_pkey",
+   "exact",
+   "3c13fc486348f919b4c83d2bd2fe17ed93de5a5ab5634b206bd5fda0dc804f83"
+  ],
+  [
+   "cons",
+   "zerobounce_ambiguous_recoveries.zerobounce_ambiguous_recoveries_state_check",
+   "exact",
+   "2c94f059666d892b0c7808e3348bb70397ddd1a3212b808592154ba79ce5fd58"
+  ],
+  [
+   "idx",
+   "zerobounce_ambiguous_recoveries.zerobounce_ambiguous_recoveries_authorization_idx",
+   "exact",
+   "fd06d373e12c3bfd69c36453bafa229cbc48b3a58f2e1d60b5153e5dfb2fd27a"
+  ],
+  [
+   "tables",
+   "zerobounce_ambiguous_recoveries",
+   "exact",
+   "88f31ab4eb58d0faa353bfdda7f5a12248c976ac925e9d30ae76ad405e5880ea"
+  ]
+ ],
+ "dataChecks": []
+}

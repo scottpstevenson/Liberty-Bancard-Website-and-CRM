@@ -1,0 +1,38 @@
+{
+ "tag": "0362_first_party_link_attribution",
+ "pair": "1800400029000/ca1cf348a2ef7b0afea95cd253a1ca3af1ccc449149b31b4b8e2d18210278dd2",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "contact_business_first_party_link_evidence.business_site_domain",
+   "exact",
+   "f0542f26b62411bf6ef4e0e709c737c76b69fd7e2fab8bf07acec51dee834197"
+  ],
+  [
+   "columns",
+   "contact_business_first_party_link_evidence.crawl_domain",
+   "exact",
+   "021c1bd197a03605467bfad6b12f680dd4fea11b035518f65be3097ed8bf60b6"
+  ],
+  [
+   "columns",
+   "contact_business_first_party_link_evidence.site_relation",
+   "exact",
+   "97740a53b3510cf8040f60740ef19a191cf995ef0e6b2b6fefc2bd62eb704abe"
+  ],
+  [
+   "func",
+   "enforce_reviewed_contact_business_link().enforce_reviewed_contact_business_link",
+   "exact",
+   "0f25a50ba8371efd034c06a342e54f86950c439f9fdb6ee8ddd5a6191a014de3"
+  ]
+ ],
+ "dataChecks": []
+}

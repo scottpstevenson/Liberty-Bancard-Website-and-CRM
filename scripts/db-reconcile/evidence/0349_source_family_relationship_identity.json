@@ -1,0 +1,26 @@
+{
+ "tag": "0349_source_family_relationship_identity",
+ "pair": "1800300017000/1250f10e8ead103be2a0e56be9d694e11105768eb52b4378cfc18e5e3f23080f",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "func",
+   "crm_automatic_relationship_reasons(integer,integer,uuid,integer).crm_automatic_relationship_reasons",
+   "exact",
+   "74560e5f88eb3421fcd8e5b247e06deb159fdc0646731a6e2374a0066e56c34e"
+  ]
+ ],
+ "dataChecks": [
+  {
+   "statement": 2,
+   "sqlSha256": "e9a2134f8412ccaff7d7d43c0f6f90559a36b01e7de4f63c70da1daa5c710cbf",
+   "method": "Checked final schema and native definitions, including applicable retirements"
+  }
+ ]
+}

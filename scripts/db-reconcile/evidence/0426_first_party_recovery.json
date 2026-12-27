@@ -1,0 +1,104 @@
+{
+ "tag": "0426_first_party_recovery",
+ "pair": "1800400330050/41494e267b3d49b6c9f43ef1605f10006c87a22f5669313f821d422a919c102d",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "crm_communication_native_links.contact_id",
+   "exact",
+   "7cc1ac72e9f27bf33da5bd0cfa6b15fe13644f123aa4adc5bc569d8e9f1116f4"
+  ],
+  [
+   "columns",
+   "crm_communication_native_links.created_at",
+   "exact",
+   "cdd7dbc69965727a17b25f2f26085f169edeba0214dfffb17e8a5ef38b6302e4"
+  ],
+  [
+   "columns",
+   "crm_communication_native_links.native_id",
+   "exact",
+   "19f1035eba2150999437f1d02d74c910fa8e54040b0aefb7f8153b4511a50f5f"
+  ],
+  [
+   "columns",
+   "crm_communication_native_links.native_table",
+   "exact",
+   "43add123985a04e8138ad0c3ec09771a99ab05b13382dc3c045de09996b0a34e"
+  ],
+  [
+   "columns",
+   "crm_communication_native_links.observation_id",
+   "exact",
+   "239ccd31a7185171f5843be11260d1adc1fd11694b8979e7b73ced77bdb87319"
+  ],
+  [
+   "cons",
+   "crm_communication_native_links.crm_communication_native_links_contact_id_fkey",
+   "exact",
+   "86fcb635fcc448c1da6cb5e8a0e4834500da28ee761956916deaa091ad9c3efe"
+  ],
+  [
+   "cons",
+   "crm_communication_native_links.crm_communication_native_links_native_table_check",
+   "exact",
+   "33cc9ac909498631fe4e2fdb065b62075eb2f5b1ad84ce02613773db444e5514"
+  ],
+  [
+   "cons",
+   "crm_communication_native_links.crm_communication_native_links_observation_id_fkey",
+   "exact",
+   "e9f04079b4fb97708ba5fa558b578c92f5bdc8dcd2728ad08bb712ea9882beea"
+  ],
+  [
+   "cons",
+   "crm_communication_native_links.crm_communication_native_links_pkey",
+   "exact",
+   "2c567b434fb23f0dc1c5e58b5f0ffc4616c7891da8d51faa8b9094640282b88d"
+  ],
+  [
+   "func",
+   "crm_capture_first_party_receipt().crm_capture_first_party_receipt",
+   "exact",
+   "946c3d9bb17d8d87f38c5ff0e9d729f06720abb70c165c85d578de66f7b7e0cf"
+  ],
+  [
+   "func",
+   "crm_project_local_receipt(uuid).crm_project_local_receipt",
+   "exact",
+   "ca0d8392b65398901b6792b5bc746ca6a22f0a652b0086c6da7a29a02a556c2f"
+  ],
+  [
+   "tables",
+   "crm_communication_native_links",
+   "exact",
+   "eaf64cf3627117223eb5993d6172f80233d4ded94ffbf359a9ed02f936eb0c54"
+  ],
+  [
+   "trig",
+   "inbound_requests.crm_capture_public_form",
+   "exact",
+   "6f438bae4615e46aca99fb45bd6b483aec5f371fe99499d949d2ee57bf779c76"
+  ],
+  [
+   "trig",
+   "live_chat_messages.crm_capture_site_chat",
+   "exact",
+   "16770be5a6b31b19f44c2ebae2c8fe5519786e652a2336c8de4dbcb92a005b24"
+  ]
+ ],
+ "dataChecks": [
+  {
+   "statement": 3,
+   "sqlSha256": "d8e82fc26257308f81386e93acca28f57804caf33d74a9e9659c04610a7ad0ca",
+   "method": "Checked final schema and native definitions, including applicable retirements"
+  }
+ ]
+}

@@ -1,0 +1,20 @@
+{
+ "tag": "0344_company_creator_authority",
+ "pair": "1800000016800/81ff646c8557212114b1df50c064f0af82124ce71bffd12a5adfa5f702c4b6b2",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "companies.created_by_user_id",
+   "exact",
+   "3ac0be94654b511aa059e444ad0d59f50c6757f779d157201dca759ad1bd3c4c"
+  ]
+ ],
+ "dataChecks": []
+}

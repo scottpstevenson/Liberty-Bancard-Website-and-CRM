@@ -1,0 +1,50 @@
+{
+ "tag": "0390_discovery_monthly_budget",
+ "pair": "1800400330004/c21c7f77d01bfbf36018e6ee1663fc34a532feaa99a2b452afd191754c503d47",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "discovery_runs.budget_month",
+   "exact",
+   "66e6af69da0f8b842d3699ba41ba26d60c8e063b31da698f042e35c51b1b7be2"
+  ],
+  [
+   "columns",
+   "discovery_runs.budget_reserved_micros",
+   "exact",
+   "57b7f66960f01345f72d0cfc864414c20b9e5474ffa8d1ab6e96a3d4059b94cb"
+  ],
+  [
+   "columns",
+   "discovery_schedules.monthly_budget_micros",
+   "exact",
+   "d478d33fe8a85da95994568e5aed7ccaafb5d5cf725abf08044e5677ceb7b148"
+  ],
+  [
+   "cons",
+   "discovery_runs.discovery_runs_budget_check",
+   "exact",
+   "096efeaae77d464d20d7d713aa200512894a5df9c1beacf774ad884688a6771e"
+  ],
+  [
+   "cons",
+   "discovery_schedules.discovery_schedules_monthly_budget_check",
+   "exact",
+   "751efd31866091b527158febeb0dac3e942be001c44f3f8e4b36ce233a6fbd8f"
+  ],
+  [
+   "idx",
+   "discovery_runs.discovery_runs_budget_month_idx",
+   "exact",
+   "8ca0eaacc07ff55c7cb5e2197d3235aac8c9be7a1f0d12666734d27a4b2dcbff"
+  ]
+ ],
+ "dataChecks": []
+}

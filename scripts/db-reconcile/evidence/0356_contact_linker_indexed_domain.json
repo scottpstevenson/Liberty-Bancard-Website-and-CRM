@@ -1,0 +1,20 @@
+{
+ "tag": "0356_contact_linker_indexed_domain",
+ "pair": "1800400023000/2f00bea87c012c21f5fb102f3f007804d766ef9ad3dea44c14df0c05792b9f0f",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "idx",
+   "businesses.canonical_link_business_domain_lookup_idx",
+   "exact",
+   "88222240666b66ade526884af0f3e84cd0e4fe0a8fb1151f03442a271cd85a7d"
+  ]
+ ],
+ "dataChecks": []
+}

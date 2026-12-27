@@ -1,0 +1,155 @@
+{
+ "tag": "0464_agent_split_second_approval",
+ "pair": "1800400330074/94c45d984dde74d0d30685e59b135d135afb84b01b2e35ee3c4239f98e2e1b6d",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "agent_split_approvals.agent_id",
+   "exact",
+   "1a8b0ceb3189126a451c9a79b79ed21327642bb08357ae37f492797bc666d6c1"
+  ],
+  [
+   "columns",
+   "agent_split_approvals.approved_at",
+   "exact",
+   "c8a941e81d2ccc2768d6aa7afbd26574bd4680b6f02543d01653ae9fc5383088"
+  ],
+  [
+   "columns",
+   "agent_split_approvals.approved_by",
+   "exact",
+   "e4babe73662ce7b1b13f94989d59ffa7315697131f6a5a64db65a889f8e7544e"
+  ],
+  [
+   "columns",
+   "agent_split_approvals.consumed_at",
+   "exact",
+   "d93cd2c1c7721278d1b71c31348b284b8981cae797aa33fb389aba596eaf8462"
+  ],
+  [
+   "columns",
+   "agent_split_approvals.expected_updated_at",
+   "exact",
+   "3f6d8e5e004bd7a7dda7217db0ca73600cd23946e65453a3eaa0dc0bf842d455"
+  ],
+  [
+   "columns",
+   "agent_split_approvals.expires_at",
+   "exact",
+   "0f9392c79c046c0386ba2c866dd3596ac8de5f1434c620d581c3326fd4a42afb"
+  ],
+  [
+   "columns",
+   "agent_split_approvals.id",
+   "exact",
+   "a32ce68e86319357bf7df58a4b68045f7e66620c16bac1f56a27d5a6c99c6d70"
+  ],
+  [
+   "columns",
+   "agent_split_approvals.old_percent",
+   "exact",
+   "ae4e1d9a2433fa2dcf045460662fafab4778828f1e4f0ca94407e83a3aa5ae1c"
+  ],
+  [
+   "columns",
+   "agent_split_approvals.proposed_percent",
+   "exact",
+   "fcaf1dc4e955ab756f465a7888a0c458d1a19fb294c1c52862e6a0d183fc26ca"
+  ],
+  [
+   "columns",
+   "agent_split_approvals.requested_at",
+   "exact",
+   "69553cd579c564720fb459a24fcfde73ba7d5b67b37faaa3380386d26d031c35"
+  ],
+  [
+   "columns",
+   "agent_split_approvals.requested_by",
+   "exact",
+   "130c0310bdb6e5ca0769ed9162963286543a4937e4c28460632ab27e4a033626"
+  ],
+  [
+   "columns",
+   "agent_split_approvals.requester_version",
+   "exact",
+   "f9be8c074272ff0d5bae803dc0d33951aeac0a1c5864b2a08d6c5732c42f5d8f"
+  ],
+  [
+   "cons",
+   "agent_split_approvals.agent_split_approvals_agent_id_fkey",
+   "exact",
+   "897349d1963fa90e9c9a002e529b1b1237d446c682948f7df608f9ba63cc5fe1"
+  ],
+  [
+   "cons",
+   "agent_split_approvals.agent_split_approvals_approved_by_fkey",
+   "exact",
+   "45198f4bec23431528f22ccd760489a21114c8716cf98d0f31b1b04857d61c01"
+  ],
+  [
+   "cons",
+   "agent_split_approvals.agent_split_approvals_check",
+   "exact",
+   "3c7836f9ac08e1f02db693d65f9046f69067c92eb79675a9d773a02ef534731d"
+  ],
+  [
+   "cons",
+   "agent_split_approvals.agent_split_approvals_pkey",
+   "exact",
+   "baffcf964e5a2c529fd96cb37ac7876404e0b7b9b1139120b1b35b5d30abddb8"
+  ],
+  [
+   "cons",
+   "agent_split_approvals.agent_split_approvals_proposed_percent_check",
+   "exact",
+   "08b1c3528a7a234c704197327d457c56222276bf3876e0c9bbbb8b141fa03677"
+  ],
+  [
+   "cons",
+   "agent_split_approvals.agent_split_approvals_requested_by_fkey",
+   "exact",
+   "a98618ed0cc7eaf80155c6189206a9cdbe711f2b6b257a8d18bd00cb20b806ba"
+  ],
+  [
+   "func",
+   "enforce_agent_split_approval().enforce_agent_split_approval",
+   "exact",
+   "55260f84b3321d131b5e8f5cc330819a373d0c9048ef307712b245b73c79b6cd"
+  ],
+  [
+   "idx",
+   "agent_split_approvals.agent_split_approvals_agent",
+   "exact",
+   "31c090fb88507628ac07d2164d42d6b778337c816e064a3732f61374fb85a281"
+  ],
+  [
+   "tables",
+   "agent_split_approvals",
+   "exact",
+   "33397f92ec671b9bc19f3d14811d22f5feb8bd33a2a7a40395478e1b7d59fac0"
+  ],
+  [
+   "trig",
+   "agents.agents_split_second_approval",
+   "exact",
+   "f4ee8a9b233f7f506bb55f1007b5df003062cb8ac92f34253ee11112d87c7d49"
+  ]
+ ],
+ "dataChecks": [
+  {
+   "check": "0464_consumed_approval_invariants",
+   "rows": 0,
+   "consumed_without_approval": 0,
+   "self_approved": 0,
+   "consumed_before_approved": 0,
+   "consumed_after_expiry": 0
+  }
+ ]
+}

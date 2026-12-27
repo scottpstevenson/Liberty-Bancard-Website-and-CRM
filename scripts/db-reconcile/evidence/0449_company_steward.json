@@ -1,0 +1,45 @@
+{
+ "tag": "0449_company_steward",
+ "pair": "1800400330063/5cdd6c9a06339b5b7cbe0c1a81cb0550eb20e51a46a7cf4288b6deb7b198c345",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "note": "Current assignments inspected. No inferred reassignment or claim about historical intent.",
+ "postconditions": [
+  [
+   "columns",
+   "companies.steward_user_id",
+   "exact",
+   "56ee7e2ad132b235ca006ddf57e95599d0a81537c96535f432f0f537277078cb"
+  ],
+  [
+   "func",
+   "crm_company_creator_and_steward().crm_company_creator_and_steward",
+   "exact",
+   "e3c6966310431e7d513d82db96f514f5f9ee94b41696faac6178edadc2d1665e"
+  ],
+  [
+   "idx",
+   "companies.companies_steward_idx",
+   "exact",
+   "c96bdb83dabaefc61e29074af13b106a93d8114297f312f38c1404fcd45a4979"
+  ],
+  [
+   "trig",
+   "companies.crm_company_creator_and_steward",
+   "exact",
+   "6a32e2883ea2195c63825a7501900fde03c33e5047dd53799efa9e99283a3368"
+  ]
+ ],
+ "dataChecks": [
+  {
+   "check": "0449_company_steward",
+   "rows": 1232,
+   "null_steward_with_creator_informational": 0
+  }
+ ]
+}

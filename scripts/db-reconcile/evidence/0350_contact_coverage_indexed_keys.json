@@ -1,0 +1,86 @@
+{
+ "tag": "0350_contact_coverage_indexed_keys",
+ "pair": "1800400017000/91306149fe01f4e5bbf8dc33793d4784c3259f6a47e1589e9c615ee4394a62c4",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "idx",
+   "businesses.businesses_coverage_address_key_idx",
+   "exact",
+   "961bbdc8888c5ec7f385c1f44357480bb663eac479525290d87a68378c7736ba"
+  ],
+  [
+   "idx",
+   "businesses.businesses_coverage_count_domain_key_idx",
+   "exact",
+   "bb401bd896f3863e8c5a66291a986f10ef825b5a568c8edbd277d18eba21de9e"
+  ],
+  [
+   "idx",
+   "businesses.businesses_coverage_domain_key_idx",
+   "exact",
+   "6e3e3e69fa21d138f7b4abe32d597a43c0f42a44b9514871c83a5056b13d5967"
+  ],
+  [
+   "idx",
+   "businesses.businesses_coverage_name_key_idx",
+   "exact",
+   "c4adb81cc105793a35c5994c5feed9c8affa3474e6cdbb46a989525bc7f0c993"
+  ],
+  [
+   "idx",
+   "businesses.businesses_coverage_normalized_name_key_idx",
+   "exact",
+   "f9e75d2eb8c77547362c1ae5f650926673d6f4d38a809b751d7eb5df5df0374c"
+  ],
+  [
+   "idx",
+   "businesses.businesses_coverage_phone_key_idx",
+   "exact",
+   "9d6315f26235ebbbfeff098db8a79cef582f9386c25a7acd96d297096e967a93"
+  ],
+  [
+   "idx",
+   "businesses.businesses_coverage_street_key_idx",
+   "exact",
+   "6485d58df6e15fb1a792dfb7b51e3cfef65d5dbdb4261d556bcf3e1d7ab08f38"
+  ],
+  [
+   "idx",
+   "sunbiz_entities.sunbiz_coverage_address_key_idx",
+   "exact",
+   "67c527ba245c812da0ee1282a2ba7957cf41f2707c98460e77e6b4ebfb110677"
+  ],
+  [
+   "idx",
+   "sunbiz_entities.sunbiz_coverage_domain_key_idx",
+   "exact",
+   "c03c7faa18ead35f2d5a019bacec6c7bd959f66b3678ff33313d256ec192d78c"
+  ],
+  [
+   "idx",
+   "sunbiz_entities.sunbiz_coverage_owner_phone_key_idx",
+   "exact",
+   "2781e3e93300936090f424d066c8b1b8f997a76db4927ba531f5c31e67cde008"
+  ],
+  [
+   "idx",
+   "sunbiz_entities.sunbiz_coverage_phone_key_idx",
+   "exact",
+   "cf9993dd35383578beab7de84b75f08f24fe7ce2bd251c2ea7707e48941d69eb"
+  ],
+  [
+   "idx",
+   "sunbiz_entities.sunbiz_coverage_street_key_idx",
+   "exact",
+   "98da2b85e85843968e966afbb0ad3f012900c188fd5dc8bf178aef095aff19fb"
+  ]
+ ],
+ "dataChecks": []
+}

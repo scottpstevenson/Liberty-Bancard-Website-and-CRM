@@ -1,0 +1,86 @@
+{
+ "tag": "0428_gmail_metadata_recovery",
+ "pair": "1800400330053/7d6eb9e33e4731e95839d1381e4965ba3122c360022c724a83912ee12e07e95a",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "crm_gmail_metadata_recovery.account_email",
+   "exact",
+   "bdf301d21f8c5da7d7e1ee0088019d34d4a4e82dc25d53e59f4cfa0d1e320bac"
+  ],
+  [
+   "columns",
+   "crm_gmail_metadata_recovery.anchor_history_id",
+   "exact",
+   "70b1287982a190f6658bbd2a7ae937c09282aa9c560fbd5285933d0c24571836"
+  ],
+  [
+   "columns",
+   "crm_gmail_metadata_recovery.last_error",
+   "exact",
+   "f0dd7acb11de89f598c16bcd6e52302ddb30ec7af0460914c5058c73036870ce"
+  ],
+  [
+   "columns",
+   "crm_gmail_metadata_recovery.page_token",
+   "exact",
+   "da110b4acc8a3bf48ece83ac9ee3b9441bf1c53db7a958fb49dda92202ca7d6a"
+  ],
+  [
+   "columns",
+   "crm_gmail_metadata_recovery.scanned",
+   "exact",
+   "da0a87ab965bb9b7a7f2d714446dc974847a211e731ad5e936c112a8af25d12b"
+  ],
+  [
+   "columns",
+   "crm_gmail_metadata_recovery.state",
+   "exact",
+   "371cb8f2cf0385839ad23db6111782ba707a3f3f7884e36c8160755bb5617ccf"
+  ],
+  [
+   "columns",
+   "crm_gmail_metadata_recovery.updated_at",
+   "exact",
+   "68222db41571ff44bb8b988fc6e493a2fb50b7d56fea53acf63678e0f9f1f892"
+  ],
+  [
+   "columns",
+   "crm_gmail_metadata_recovery.version",
+   "exact",
+   "b7709db6052b3381282545ba5afb3ff2efb8979deef496773dc85a8fa860cbcd"
+  ],
+  [
+   "cons",
+   "crm_gmail_metadata_recovery.crm_gmail_metadata_recovery_account_email_fkey",
+   "exact",
+   "2ded8af9f8e7b0c20bc137afe63a9f047c03f109644baa1442e77ca9d405f2a1"
+  ],
+  [
+   "cons",
+   "crm_gmail_metadata_recovery.crm_gmail_metadata_recovery_pkey",
+   "exact",
+   "828d0be8d441b3101d297669c07505b4ff38155d699d422ea490e71059d0e77e"
+  ],
+  [
+   "cons",
+   "crm_gmail_metadata_recovery.crm_gmail_metadata_recovery_state_check",
+   "exact",
+   "22add14be51ac0ead1a3be7b7bc520a004957df64eb8b285b0f643a4fc346193"
+  ],
+  [
+   "tables",
+   "crm_gmail_metadata_recovery",
+   "exact",
+   "68fded115ab9af03d9afce99ca9749ced7ff58339dd69d4fcdca9ad460ac9bd3"
+  ]
+ ],
+ "dataChecks": []
+}

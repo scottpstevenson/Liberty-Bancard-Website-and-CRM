@@ -1,0 +1,86 @@
+{
+ "tag": "0343_note_commands",
+ "pair": "1800000016700/acdacc623071eead656551439359306c0a16094bdafcee1fe303814fed13856d",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "note_command_receipts.actor_id",
+   "exact",
+   "c0722d239b53e1a549a03c45c8a3c8be441a221faced4193491e710fbde05eff"
+  ],
+  [
+   "columns",
+   "note_command_receipts.command_id",
+   "exact",
+   "fc64b3110d62520280a4d360b938530896708cae744bc078e6697d9d9be31442"
+  ],
+  [
+   "columns",
+   "note_command_receipts.created_at",
+   "exact",
+   "7ce8be701ce14cdc65781861b256ab912b02293fc3de6d2365ec8c7b3af13245"
+  ],
+  [
+   "columns",
+   "note_command_receipts.note_id",
+   "exact",
+   "4f5f72dab4e0f63cb4433d582f3ae26feca18b49ce10158a7ae669bc0397b44b"
+  ],
+  [
+   "columns",
+   "note_command_receipts.payload_hash",
+   "exact",
+   "a3dd5206d0c39b737fb098f387723731643d67983f75c915c286861f0c7ab573"
+  ],
+  [
+   "columns",
+   "note_command_receipts.result",
+   "exact",
+   "d02b4cf2be7185857b99c93c247b1f0ae0d046a2cae4fe92c3320d4ceb3945b4"
+  ],
+  [
+   "columns",
+   "notes.deleted_at",
+   "exact",
+   "03801380b509ef99733f3497f2ae463496556a14a7df4be3eb4a219384cdfa32"
+  ],
+  [
+   "columns",
+   "notes.version",
+   "exact",
+   "bb81e835681509890b560c77930e305eb3f43ad6c3c75c76dff1b556e6fdd633"
+  ],
+  [
+   "cons",
+   "note_command_receipts.note_command_receipts_actor_id_fkey",
+   "exact",
+   "c8f1d222668470c2465dca2b837fabab3db55e2c5fb51784a0215572226193ea"
+  ],
+  [
+   "cons",
+   "note_command_receipts.note_command_receipts_note_id_fkey",
+   "exact",
+   "be0f0bc93aa6fe63222efa6198c8abd6b6bbfede80bf227ebbad2c3f19d9ef93"
+  ],
+  [
+   "cons",
+   "note_command_receipts.note_command_receipts_pkey",
+   "exact",
+   "40934e36280a9b5de6791d2de6fd1203252f810b45303ba7759c4c0bfbd4702f"
+  ],
+  [
+   "tables",
+   "note_command_receipts",
+   "exact",
+   "7e1fe1c4e18b7bef8928cb66f9a2846ba2a087c3e25d4e94b1000211fa9b1e1f"
+  ]
+ ],
+ "dataChecks": []
+}

@@ -1,0 +1,43 @@
+{
+ "tag": "0479_one_partner_record",
+ "pair": "1800400330089/d13993d562393c926a871470c339f95bc13b0276da74863c3236bd7129222d56",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "partner_organizations.partner_id",
+   "exact",
+   "6a8170b0cbd6d9c63a91fd28714f13c3de8e511fc6dfa18906ec895098dc5d0e"
+  ],
+  [
+   "columns",
+   "partners.partner_type_before_merge",
+   "exact",
+   "9a94c9fb56545dd6964db1d30dade8f925e9c3a349e3866085774836f81fbd8c"
+  ],
+  [
+   "idx",
+   "partner_organizations.partner_organizations_partner_id_uidx",
+   "exact",
+   "7ea6e64b748e923dcddb608e2a581df359b03aeb4c2c0809f5bf5e5ee94afe05"
+  ]
+ ],
+ "dataChecks": [
+  {
+   "check": "0479_partner_type_copy",
+   "marker_rows": 1,
+   "version_one": true
+  },
+  {
+   "check": "0479_partner_type_copy_state",
+   "rows": 15,
+   "unsettled_informational": 0
+  }
+ ]
+}

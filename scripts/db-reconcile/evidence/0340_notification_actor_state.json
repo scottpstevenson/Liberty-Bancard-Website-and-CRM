@@ -1,0 +1,62 @@
+{
+ "tag": "0340_notification_actor_state",
+ "pair": "1800000016400/a8aad91b214e2555be637f60f11b18dadc5d36c7d9d3f21694e5e018e5691980",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "notification_actor_states.actor_id",
+   "exact",
+   "8b93c9790d17244b063387675fc6841c0d961ba6b7628f6511bafe18679744ab"
+  ],
+  [
+   "columns",
+   "notification_actor_states.dismissed_at",
+   "exact",
+   "b31a2821631ca8b76c32788cd087282ae5d1a9d39576ba1f5d71ee47153aef5a"
+  ],
+  [
+   "columns",
+   "notification_actor_states.notification_id",
+   "exact",
+   "2ca231a643d1f9bbc6c0aa58b871303c8eba7edc659ef71bcf2cb8f034878fbd"
+  ],
+  [
+   "columns",
+   "notification_actor_states.read_at",
+   "exact",
+   "010a8fc6cd296c5b695baeae2f4e8af544b384e52c983c8769b3ca8c9fd3a461"
+  ],
+  [
+   "cons",
+   "notification_actor_states.notification_actor_states_actor_id_fkey",
+   "exact",
+   "560c9c54b047ea7f202e93028916847469277e8c7b2b461b31d9fe6a9c66b476"
+  ],
+  [
+   "cons",
+   "notification_actor_states.notification_actor_states_notification_id_fkey",
+   "exact",
+   "4e612769dec67bb5737682019e2186315cf271a0e0d6be2368ffa1cf02ced513"
+  ],
+  [
+   "cons",
+   "notification_actor_states.notification_actor_states_pkey",
+   "exact",
+   "4d929a258c460d2f0e90682c94f492a76fa2727719f4d0e898cabe516153f35d"
+  ],
+  [
+   "tables",
+   "notification_actor_states",
+   "exact",
+   "f4a52674a7a0693ac2603eadc2c89a2a18b6caf6566753f092c11b71131c67da"
+  ]
+ ],
+ "dataChecks": []
+}

@@ -1,0 +1,56 @@
+{
+ "tag": "0394_phase8_period_ownership",
+ "pair": "1800400330008/b8f8799c991809432d527173dfb9f36264ae23a9ca0c4c7968341166b8fd190d",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "scheduled_period_receipts.completed_at",
+   "exact",
+   "28d7642696ddbb39077d16c78d72d13730aae7fe2279adc8dfcfe3bed9ef5e4f"
+  ],
+  [
+   "columns",
+   "scheduled_period_receipts.job_key",
+   "exact",
+   "18dd5e0e35a0773d3bd26013a9dd5d3e481c95db0b18b01ed0483f5a38999c16"
+  ],
+  [
+   "columns",
+   "scheduled_period_receipts.period_key",
+   "exact",
+   "5fe1c7e1aee7bfc8a5315ac532a7932c22037d3a86f980382980cee07b2b171c"
+  ],
+  [
+   "columns",
+   "sending_identities.counter_date",
+   "reviewed equivalent",
+   "c83fc88156ed1c2b627991656d55bf80f8ccfe04f3c8725a81b9520a02dd4d95"
+  ],
+  [
+   "cons",
+   "scheduled_period_receipts.scheduled_period_job_check",
+   "exact",
+   "24839248bc01939aa84d69496f97e9bb4c144558d886ae16a4ce8d185a51eba2"
+  ],
+  [
+   "cons",
+   "scheduled_period_receipts.scheduled_period_receipts_pkey",
+   "exact",
+   "78bf4cabac0cd4e92f39364fa240f70d733b58d096888fa31e02775947c7593e"
+  ],
+  [
+   "tables",
+   "scheduled_period_receipts",
+   "exact",
+   "2d117bcdadf116a72e10a5138f500a08e05bade73fe7207e7c93ab51362b95d5"
+  ]
+ ],
+ "dataChecks": []
+}

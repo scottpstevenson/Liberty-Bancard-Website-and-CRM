@@ -1,0 +1,134 @@
+{
+ "tag": "0375_ghl_projection_operations_and_intake_evidence",
+ "pair": "1800400220000/e528e8b6d5b7d22857239d22d205963ff182db0ef090be204550a74fd39d927d",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "note": "Unattempted legacy projections without evidence held. No dispatch performed.",
+ "postconditions": [
+  [
+   "columns",
+   "ghl_projection_operations.claim_token",
+   "exact",
+   "0b8eb963a12ab5e5edde0f845d19664266c713ff5f0a832ab224180280fe6017"
+  ],
+  [
+   "columns",
+   "ghl_projection_operations.contact_id",
+   "exact",
+   "0c2fadc04fc0e7e3de11bbf70debd82ced6c4c6d33cd16c7fc13425fedef5dfc"
+  ],
+  [
+   "columns",
+   "ghl_projection_operations.created_at",
+   "exact",
+   "9dbc8fa41e27d330c164723566c4aa0de82302cb5cc1858d03e80b42880dd0da"
+  ],
+  [
+   "columns",
+   "ghl_projection_operations.generation",
+   "exact",
+   "464c6e46439f10efac85546f5e3d62ea74201fd4a9a02a8a6e889f2b69bc4e10"
+  ],
+  [
+   "columns",
+   "ghl_projection_operations.http_status",
+   "exact",
+   "7cf247101d6a60f7a65e32a2d690836b20a4b0f492426a59e7d2579232150248"
+  ],
+  [
+   "columns",
+   "ghl_projection_operations.id",
+   "exact",
+   "abad62d563931e05fad9742fde8e308087dcfc02b9010a41213f394f1efd0b08"
+  ],
+  [
+   "columns",
+   "ghl_projection_operations.identity",
+   "exact",
+   "3a734855e8b8ff606223b717251f43b27f8260f2990d87a70a04d09111b7b71e"
+  ],
+  [
+   "columns",
+   "ghl_projection_operations.method",
+   "exact",
+   "14885bc319e6253cabb127ddeaa2d5afc3c9356ac6b9409f8325640ec22559bb"
+  ],
+  [
+   "columns",
+   "ghl_projection_operations.operation_class",
+   "exact",
+   "63fda4c617182d2d3217f35b2b4b75f26fce5cab233516fa43e4c3dda90e48c7"
+  ],
+  [
+   "columns",
+   "ghl_projection_operations.projection_id",
+   "exact",
+   "cf76f594e14969eaff8d3f77fd25bbbd68c53ea2c33727cf080843c9f1a59117"
+  ],
+  [
+   "columns",
+   "ghl_projection_operations.settled_at",
+   "exact",
+   "da41a9f86368833467c850433546ca18d90935a2aedd1efcfd0fa1098a6498a8"
+  ],
+  [
+   "columns",
+   "ghl_projection_operations.state",
+   "exact",
+   "5da37540ef4f3f882328a8e47af464354e5a4f192cd141e2d4592d31b962ea4c"
+  ],
+  [
+   "columns",
+   "ghl_provider_event_receipts.effect_applied_at",
+   "exact",
+   "4cc9af3d10d0aaa5b4a054fe4437d39231ba0e829133e082e8363c7c4abd5d96"
+  ],
+  [
+   "columns",
+   "ghl_provider_event_receipts.payload_fingerprint",
+   "exact",
+   "b994e4287cfa948c29a85525411d60a1e4da3a7d0f5e2a38b17897449a10bc0b"
+  ],
+  [
+   "cons",
+   "ghl_projection_operations.ghl_projection_operations_pkey",
+   "exact",
+   "b53035beb20a6cd296528acf7596477770b9669a8e7fd14835f1a7376535bc51"
+  ],
+  [
+   "cons",
+   "ghl_projection_operations.ghl_projection_operations_state_chk",
+   "exact",
+   "8f1117b476dc120945d83186b146581cd8f43ef28bf4733c73e877da414c09f5"
+  ],
+  [
+   "idx",
+   "ghl_projection_operations.ghl_projection_operations_contact_idx",
+   "exact",
+   "718d68ef144f087f94828164665563436252262b2704c5b2e19b139785e48fb8"
+  ],
+  [
+   "idx",
+   "ghl_projection_operations.ghl_projection_operations_projection_idx",
+   "exact",
+   "f560377c4599a1243b32cec636b1646fc09e05c3b22fa3a815680f4344aa583d"
+  ],
+  [
+   "tables",
+   "ghl_projection_operations",
+   "exact",
+   "9faa32e64ba434b64197cd2b1e1b6108f2c1766ec7e913b97c473032168390cc"
+  ]
+ ],
+ "dataChecks": [
+  {
+   "check": "0375_legacy_current_intake_without_evidence",
+   "candidates": 0
+  }
+ ]
+}

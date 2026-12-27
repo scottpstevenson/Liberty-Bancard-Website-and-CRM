@@ -1,0 +1,110 @@
+{
+ "tag": "0359_email_prefilter",
+ "pair": "1800400026000/e3e4a41bcace433f1f8efcba5d1b38355a01e46d73c7043b87eb9987071390c0",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "contact_email_prefilter.checked_at",
+   "exact",
+   "aab80f89b92b63320b83fd83ae36037b0f556ac7bbb4aef28c5c35de5dca3ca7"
+  ],
+  [
+   "columns",
+   "contact_email_prefilter.contact_id",
+   "exact",
+   "161396c5577cdd87c429c23fe55c90ec804c06026de5a5879c8603216a383d24"
+  ],
+  [
+   "columns",
+   "contact_email_prefilter.domain",
+   "exact",
+   "15c6932c44edb27db01232b45776e27660f449a5c029fa54cc6264806ec64881"
+  ],
+  [
+   "columns",
+   "contact_email_prefilter.email_token_hash",
+   "exact",
+   "8bfad7f4977c26bc49d41fbff234308c12bfaaf7263e106453974c191d5111b9"
+  ],
+  [
+   "columns",
+   "contact_email_prefilter.status",
+   "exact",
+   "d45b47132b083eb135519897d4ffd1552bc7b8b872f02a1c979673eef440ac20"
+  ],
+  [
+   "columns",
+   "email_domain_checks.checked_at",
+   "exact",
+   "3064cb9554b1a0af7d6e170072a85a031441eb595d4a69abed94426f306b0cdb"
+  ],
+  [
+   "columns",
+   "email_domain_checks.detail",
+   "exact",
+   "193f57daa4faa9f79478382a6b64ff98c352768c81849e48e9d09ce036de98f9"
+  ],
+  [
+   "columns",
+   "email_domain_checks.domain",
+   "exact",
+   "d1da33c197dd587883f6575387cc6cae8114893dcd63b20597406febb14f92a6"
+  ],
+  [
+   "columns",
+   "email_domain_checks.mx_host_count",
+   "exact",
+   "f1e43163a72049daf2ddeadd0b30963801b2d11ac81c5b0a53725dcacacce918"
+  ],
+  [
+   "columns",
+   "email_domain_checks.status",
+   "exact",
+   "67d1665f374c4183f95cf344f8f930a97cdea08860bd032e2acfffefab8f392d"
+  ],
+  [
+   "cons",
+   "contact_email_prefilter.contact_email_prefilter_contact_id_fkey",
+   "exact",
+   "68d899c22a971271ac142baaceaa9d768b3dccb1d090b5fe7c263b97eedc68a4"
+  ],
+  [
+   "cons",
+   "contact_email_prefilter.contact_email_prefilter_pkey",
+   "exact",
+   "6852af3cb53cf648dcaceebc813543e1188d15be60e357436d21e1efade380bf"
+  ],
+  [
+   "cons",
+   "email_domain_checks.email_domain_checks_pkey",
+   "exact",
+   "a4c6cdfab6171f20201fd1df0fdc66e28e9d246a426db5467f6b7397af506445"
+  ],
+  [
+   "idx",
+   "contact_email_prefilter.contact_email_prefilter_status_idx",
+   "exact",
+   "f09ed5f66e131ccc19520335a0110f82ba5a84e5074a9986372f9377a1acd089"
+  ],
+  [
+   "tables",
+   "contact_email_prefilter",
+   "exact",
+   "e918f0b28d0818bb544343af61d98eb3d95e4d94f47915061cd26b2057dc9bc1"
+  ],
+  [
+   "tables",
+   "email_domain_checks",
+   "exact",
+   "b495e2d9248383036da9266710595510a0dc1b36eb2c1e8321d68928f6ad9eb7"
+  ]
+ ],
+ "dataChecks": []
+}

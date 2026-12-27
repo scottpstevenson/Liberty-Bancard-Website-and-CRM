@@ -1,0 +1,86 @@
+{
+ "tag": "0463_bulk_review_jobs",
+ "pair": "1800400330073/0b2e297bd642c28bf56f75fe83bdf446921156a6e378bc1bf520066b61529cdf",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "crm_bulk_review_jobs.actor_id",
+   "exact",
+   "e71cfe860bb74da45ff4a25b9b582f20bd4a1475aadf5acf47588c3a30d27805"
+  ],
+  [
+   "columns",
+   "crm_bulk_review_jobs.command_id",
+   "exact",
+   "7904d745a4d6afc7b4a5700e9936f4585c1c644153bf3e7032baf1ad133ddda1"
+  ],
+  [
+   "columns",
+   "crm_bulk_review_jobs.next_row",
+   "exact",
+   "85433e5c6bf46213af62b42d8fb8b4457126f38af56c49dbd10009b1708e676c"
+  ],
+  [
+   "columns",
+   "crm_bulk_review_jobs.results",
+   "exact",
+   "f5f30b6613cae240cf48f7649d890d1e74b1699e0e1c2a8c2bbb09bf6b802583"
+  ],
+  [
+   "columns",
+   "crm_bulk_review_jobs.run_id",
+   "exact",
+   "3e833b01ea0cab1b2f3365eb01c03f898b3d764110c1b800a1d6819265e1c26a"
+  ],
+  [
+   "columns",
+   "crm_bulk_review_jobs.state",
+   "exact",
+   "3ac852c2c24c15b98597702a060538863cc50b79292f0cfd8c86ecead93dfb67"
+  ],
+  [
+   "columns",
+   "crm_bulk_review_jobs.updated_at",
+   "exact",
+   "f7cadd11f1131cc4939c320a3ef3530fb591cde045372eeae9bd8c13a459c125"
+  ],
+  [
+   "cons",
+   "crm_bulk_review_jobs.crm_bulk_review_jobs_actor_id_command_id_key",
+   "exact",
+   "52d085a4a5fbe9c07e5e7275487bcbdd012a9b0434a8e71ee61b61d91550bfa4"
+  ],
+  [
+   "cons",
+   "crm_bulk_review_jobs.crm_bulk_review_jobs_next_row_check",
+   "exact",
+   "2d98674653fc6688bc8e8c9f33d8eaf78c99b717d6035bee0aeca4aba9c6bbd2"
+  ],
+  [
+   "cons",
+   "crm_bulk_review_jobs.crm_bulk_review_jobs_pkey",
+   "exact",
+   "d1692fd4be18e9a82405f366165f46202efa255c823aa9fe9b4783eb5536d525"
+  ],
+  [
+   "cons",
+   "crm_bulk_review_jobs.crm_bulk_review_jobs_state_check",
+   "exact",
+   "089d4534f4c5432374b567b591cc73f4c30b224cfa62e1467eda811f71ebcfc5"
+  ],
+  [
+   "tables",
+   "crm_bulk_review_jobs",
+   "exact",
+   "4f9ff73865cccbd6432641264f60a92b68cc26f75909faff30497fe19bf4cc54"
+  ]
+ ],
+ "dataChecks": []
+}

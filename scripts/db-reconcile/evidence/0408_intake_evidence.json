@@ -1,0 +1,110 @@
+{
+ "tag": "0408_intake_evidence",
+ "pair": "1800400330022/d1e7dc5023193a49422f274cf1604a0b6d5030472a490d042b97a4aa24a34ded",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "intake_evidence.dns_at",
+   "exact",
+   "dd1344a11c4d8862be42ed695ae8e76ce580740c4f6439b5aab0ac46868dc8a5"
+  ],
+  [
+   "columns",
+   "intake_evidence.domain",
+   "exact",
+   "04186201109f2c7679440a1d770d9bfe33ac549ff50a911e70a13910feddae6d"
+  ],
+  [
+   "columns",
+   "intake_evidence.facts",
+   "exact",
+   "83c7d88a7659d170f1d0f62bfe29d619951905f17303db7dfe57a500faba1996"
+  ],
+  [
+   "columns",
+   "intake_evidence.hosts",
+   "exact",
+   "fd618855c4b7c96cd3f856494d2f2bf4ff413b3f7acef6aad1e8ef202f630e19"
+  ],
+  [
+   "columns",
+   "intake_evidence.network_token",
+   "exact",
+   "892f2d3d9e785a48f0406a775cc46d550b5d7113a644197b426acf0e5a7e68bc"
+  ],
+  [
+   "columns",
+   "intake_evidence.receipt",
+   "exact",
+   "3965a44867cd33ce188fe7eae148631b603eb82e122390df1faf9426a50a6722"
+  ],
+  [
+   "columns",
+   "intake_evidence.received_at",
+   "exact",
+   "76d70eabe245a3568dada002f6c9ccf879a0fb9990cff2a97fde4e1995bbfbcf"
+  ],
+  [
+   "columns",
+   "intake_evidence.reviewed_at",
+   "exact",
+   "003f366b9fba3db5037555d988ae0a4b830258a3edafbd04e036fb8e2772f926"
+  ],
+  [
+   "columns",
+   "intake_evidence.reviewed_by",
+   "exact",
+   "7ab2b0522068b28bec82d119b4e5d7efea01e5ff7048f79531efc3ccdbf9bd6c"
+  ],
+  [
+   "columns",
+   "intake_evidence.session_token",
+   "exact",
+   "c31c183b1b1e4da6e9a1348f3e612014b7a196766205016a6b203bda99540f7e"
+  ],
+  [
+   "columns",
+   "intake_evidence.wording_token",
+   "exact",
+   "5454628251708732646be4d294cc896e0ee4d637aa5ba95ca94d563d5b135494"
+  ],
+  [
+   "cons",
+   "intake_evidence.intake_evidence_check",
+   "exact",
+   "081e5e8953cd349b38f2ccf7f68119ef7706ca2eaa33e6f9c7b4a56e60a96570"
+  ],
+  [
+   "cons",
+   "intake_evidence.intake_evidence_pkey",
+   "exact",
+   "c94b7634cb281a83e7a5639cbd770ce845bb3fc5f40d897e097fa26823de0f81"
+  ],
+  [
+   "idx",
+   "intake_evidence.intake_evidence_dns_idx",
+   "exact",
+   "dfaa228ae790f0628a7002b170a00073252e8adb8f6737d1b1bba9815f722b31"
+  ],
+  [
+   "idx",
+   "intake_evidence.intake_evidence_received_idx",
+   "exact",
+   "8bf67e3a36dc2db2cf26072692b5840153adea92267eb8f867366cad4e59a0d4"
+  ],
+  [
+   "tables",
+   "intake_evidence",
+   "exact",
+   "c3210f4a2d815b53bf333c361eee1a0d9bdbe7fd8547ed1a14132079a9c28c73"
+  ]
+ ],
+ "dataChecks": []
+}

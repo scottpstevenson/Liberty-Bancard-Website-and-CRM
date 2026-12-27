@@ -1,0 +1,45 @@
+{
+ "tag": "0476_statement_and_payout_unique_rules",
+ "pair": "1800400330086/d692ce895ed9a4e7100e4658cb9093401d80ba9bf8e20014938a229c5a61a047",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "idx",
+   "agent_payouts.agent_payouts_agent_period_no_partner_unique",
+   "exact",
+   "7c846e55a6a885818988733008488f9d03c3ab0737017625e14dec9141399621"
+  ],
+  [
+   "idx",
+   "agent_payouts.agent_payouts_agent_period_partner_unique",
+   "exact",
+   "625915863d0d3c9fa56ce756a69a14193d75a29500499e4efc437ec49f63b3d8"
+  ],
+  [
+   "idx",
+   "merchant_residuals.merchant_residuals_import_mid_unique",
+   "exact",
+   "2911b9a858e48b9dda67dd067c32486389b10270a24113a08ca1e4bd52eaa107"
+  ]
+ ],
+ "dataChecks": [
+  {
+   "check": "0476_statement_duplicate_groups",
+   "groups": 0
+  },
+  {
+   "check": "0476_payout_duplicate_groups_no_partner",
+   "groups": 0
+  },
+  {
+   "check": "0476_payout_duplicate_groups_partner",
+   "groups": 0
+  }
+ ]
+}

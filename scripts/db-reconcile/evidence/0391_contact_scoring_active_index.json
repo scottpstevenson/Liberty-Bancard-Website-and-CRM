@@ -1,0 +1,20 @@
+{
+ "tag": "0391_contact_scoring_active_index",
+ "pair": "1800400330005/54c23ae87ff107e0f959324c593df843f8b5bce0b794536273dde46bdd7bf735",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "idx",
+   "contact_lead_scoring_jobs.contact_lead_scoring_jobs_active_unique_idx",
+   "exact",
+   "6c0f0248a235eece936a3508af93124ff9450426510ef81589a1ce3a9a3697a5"
+  ]
+ ],
+ "dataChecks": []
+}

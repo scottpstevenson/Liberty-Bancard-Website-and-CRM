@@ -1,0 +1,32 @@
+{
+ "tag": "0425_native_projection_completion",
+ "pair": "1800400330049/0d3e655f95a78e5cc1e4ebcd465deecd6b24e57f17507e9147b1223eb1bcc610",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "func",
+   "crm_capture_native_communication().crm_capture_native_communication",
+   "exact",
+   "c10a9197c3d8fa6407c492d4f48aad1fc152ca424ea44bbfe5b877ca0746a5da"
+  ],
+  [
+   "idx",
+   "crm_communication_receipts.crm_comm_canonical_event",
+   "exact",
+   "de35ee421f531d24abee2c858710f58ac175044bea24edd8ab18dd8ec2d76a5d"
+  ],
+  [
+   "trig",
+   "communication_events.crm_capture_communication_event",
+   "exact",
+   "bf43d50ccb9b4d1821b744dd7708804b8224e3e5db4de5611c6dcac80f77a33b"
+  ]
+ ],
+ "dataChecks": []
+}

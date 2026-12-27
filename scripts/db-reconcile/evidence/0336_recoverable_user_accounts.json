@@ -1,0 +1,50 @@
+{
+ "tag": "0336_recoverable_user_accounts",
+ "pair": "1800000016000/8d30e602af39d43d6671fd48e7b70c3b59f2d025bc459c7af9de1d0de2cb5f6a",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "auth_actions.issued_auth_epoch",
+   "exact",
+   "49f38e916159fed1600d419a915fd309cff424e9d94293bdd7830c5d8ed6250e"
+  ],
+  [
+   "columns",
+   "users.account_state",
+   "exact",
+   "10feb86539aba0b54e0144fff1f3d36810d5bba2fd3df864423fc5792edc0eb8"
+  ],
+  [
+   "columns",
+   "users.account_version",
+   "exact",
+   "2929a4b065e052ce1d5badf1aa1015f52f8b1529e347c7f02e87cbfd67452f56"
+  ],
+  [
+   "columns",
+   "users.auth_epoch",
+   "exact",
+   "e58e0b78ace1adfab644c48ee3f9b3d86330addb805ce3999612f9136f4d1d31"
+  ],
+  [
+   "cons",
+   "users.users_account_fence_positive",
+   "exact",
+   "e4ca1803643b3adde833fc1cc67fb3633569c4dade637f744e15ef77a0eeb5bd"
+  ],
+  [
+   "cons",
+   "users.users_account_state_supported",
+   "reviewed equivalent",
+   "71b4688c6023ff9125eb23e51ba9d82ddd2e55eb731491c4b0b47da0a249b4c5"
+  ]
+ ],
+ "dataChecks": []
+}

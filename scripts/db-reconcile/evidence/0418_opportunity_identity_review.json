@@ -1,0 +1,140 @@
+{
+ "tag": "0418_opportunity_identity_review",
+ "pair": "1800400330032/425bf561d9ee8b4e6398128fd687ec1350f3b225ae89db818b67c05db902f82f",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "crm_merchant_handoff_reviews.account_evidence_ref",
+   "exact",
+   "cb0b8e00d8c2c043ae9893510f1390f0da7e263e804551330d10c8c3a14fa188"
+  ],
+  [
+   "columns",
+   "crm_merchant_handoff_reviews.agent_disposition",
+   "exact",
+   "ccb8f0f3fc06aa29efac5286a31a35a986982cfbd1cd45429186c8194742086c"
+  ],
+  [
+   "columns",
+   "crm_merchant_handoff_reviews.assigned_agent_id",
+   "exact",
+   "8a84b32dd06489abb3edc671e1ef35718e9aafbfdcbd50edab4ac083248c7775"
+  ],
+  [
+   "columns",
+   "crm_merchant_handoff_reviews.company_id",
+   "exact",
+   "19f5031edcbfe7a7137ba71adf6f3cbfeebb9c102910535ae66ab4efba5fb440"
+  ],
+  [
+   "columns",
+   "crm_merchant_handoff_reviews.deal_id",
+   "exact",
+   "852b50c1843cc7165e0a0e3ea4f3887e6df9ba9957683c1418055f3597a6a0d4"
+  ],
+  [
+   "columns",
+   "crm_merchant_handoff_reviews.deal_version_snapshot",
+   "exact",
+   "64cb5527d6224f8a01256ccfd937839485acc3aaf489bc5aab8eba30ac7a5053"
+  ],
+  [
+   "columns",
+   "crm_merchant_handoff_reviews.location_business_id",
+   "exact",
+   "db33a20ec4c0f44942bc05f1aca24aa15f0ae8e22603c42ab531af5baa14dfbb"
+  ],
+  [
+   "columns",
+   "crm_merchant_handoff_reviews.owner_id",
+   "exact",
+   "eba49db6e7b690c1eeda03beb7540c3c99410b4587d23e678be4a461409bec3a"
+  ],
+  [
+   "columns",
+   "crm_merchant_handoff_reviews.reviewed_at",
+   "exact",
+   "30a6867bd3b1d2d712d4442bfc5b1cb14fde681b5f630519106ce96afb69119f"
+  ],
+  [
+   "columns",
+   "crm_merchant_handoff_reviews.reviewed_by",
+   "exact",
+   "1bcf9029521f4853b540221c37ba9788f9672985eb2067d848a581324f8d93b2"
+  ],
+  [
+   "columns",
+   "crm_merchant_handoff_reviews.version",
+   "exact",
+   "8f4c3fecfa5d55f7e1dfd61452cab9875e1d22b1dee0fa6e3d13d9d63203715c"
+  ],
+  [
+   "columns",
+   "deals.opportunity_type",
+   "exact",
+   "4f27ab958d7ae3fe66d28dd94ce632db033c166fa04296b22912848bd4611c27"
+  ],
+  [
+   "cons",
+   "crm_merchant_handoff_reviews.crm_merchant_handoff_reviews_agent_disposition_check",
+   "exact",
+   "1cc28a69a29a9f9bd038dab1892390230eeb11d30e115f2fb84a990cbf2a4b67"
+  ],
+  [
+   "cons",
+   "crm_merchant_handoff_reviews.crm_merchant_handoff_reviews_assigned_agent_id_fkey",
+   "exact",
+   "ffe108848d61d6525835726fd2ccfd14074b378f2e00905c438fe39eea2c979d"
+  ],
+  [
+   "cons",
+   "crm_merchant_handoff_reviews.crm_merchant_handoff_reviews_company_id_fkey",
+   "exact",
+   "51d3fd081ef1acda002e52fe439d36eff11c6fa3e710418aca24f168d200517c"
+  ],
+  [
+   "cons",
+   "crm_merchant_handoff_reviews.crm_merchant_handoff_reviews_deal_id_fkey",
+   "exact",
+   "1d70a1b412bdb889e4cd8e82e977ad9ba12b8d70e053a981e78212eab0f1028c"
+  ],
+  [
+   "cons",
+   "crm_merchant_handoff_reviews.crm_merchant_handoff_reviews_location_business_id_fkey",
+   "exact",
+   "8c2955de2edf95b8be3cfce871948a9f79eb21b53a86acbee0d09954876c3e25"
+  ],
+  [
+   "cons",
+   "crm_merchant_handoff_reviews.crm_merchant_handoff_reviews_owner_id_fkey",
+   "exact",
+   "fcd299c0fde655b420d7957ec80ce04079c52c82954fcaa6ab2a9b129a9353a7"
+  ],
+  [
+   "cons",
+   "crm_merchant_handoff_reviews.crm_merchant_handoff_reviews_pkey",
+   "exact",
+   "13d16d4697adea26f9732d5baf619105bcf06d62e009fc43cecbff1015ce38b1"
+  ],
+  [
+   "cons",
+   "crm_merchant_handoff_reviews.crm_merchant_handoff_reviews_reviewed_by_fkey",
+   "exact",
+   "6de13a8d009c448aa5170a9572a3fa1096f835b6b8c73e53b8fd9f89922bb0f6"
+  ],
+  [
+   "tables",
+   "crm_merchant_handoff_reviews",
+   "exact",
+   "70a7719b47b212be1bd397c13d076b76b0c06b147aa57712294ec2019b9305eb"
+  ]
+ ],
+ "dataChecks": []
+}

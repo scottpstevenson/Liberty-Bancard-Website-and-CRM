@@ -1,0 +1,150 @@
+{
+ "tag": "0454_stored_inbox",
+ "pair": "1800400330067/c0bbf4e834fd0723ccc57e2ed52b56f6024a12f36f628aa6a491b2e523ed05d9",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "crm_inbox_backfill_progress.last_id",
+   "exact",
+   "c301e7069f25238dfd4b31a7c5f64955d85b9c3ae52ff42b5ab3d663c2a03fff"
+  ],
+  [
+   "columns",
+   "crm_inbox_backfill_progress.source",
+   "exact",
+   "b6e710014fa9c01872489031770500922046710ad146e98b996a5a3dcea1e62e"
+  ],
+  [
+   "columns",
+   "crm_inbox_backfill_progress.updated_at",
+   "exact",
+   "54933364e400efc3b3e348776e756abdafd1dbc99794161e6272fd81c3ec7182"
+  ],
+  [
+   "columns",
+   "inbox_items.source_projection",
+   "exact",
+   "04712339e7ebb555e9aab33e70a438d772e4f9a73c1431229a8c8f694b540abd"
+  ],
+  [
+   "cons",
+   "crm_inbox_backfill_progress.crm_inbox_backfill_progress_pkey",
+   "exact",
+   "f3179d6d53104365e705b764c32d0e4e6f564d8c21c7e094ab2dce1c44a85394"
+  ],
+  [
+   "func",
+   "crm_store_inbox_audit(audit_logs).crm_store_inbox_audit",
+   "exact",
+   "1e4991368467e0e6c198513e5f5d729b698636b3e0b26ae507fa2cfe5e67728a"
+  ],
+  [
+   "func",
+   "crm_store_inbox_chat(live_chats).crm_store_inbox_chat",
+   "exact",
+   "8cb78300d51ace63cb68beb0a082473c6baae4eb1bde418188ca94586d90dde5"
+  ],
+  [
+   "func",
+   "crm_store_inbox_chat_trigger().crm_store_inbox_chat_trigger",
+   "exact",
+   "6bff059e8eff380e6f2123f19a9f0acc8924e214ffa429e5bcb4b27cdbf783a6"
+  ],
+  [
+   "func",
+   "crm_store_inbox_event(communication_events).crm_store_inbox_event",
+   "exact",
+   "d716df5a4c35318e02395be6a0ee889452645fdee52f66057c37b6dfd5a3b872"
+  ],
+  [
+   "func",
+   "crm_store_inbox_trigger().crm_store_inbox_trigger",
+   "exact",
+   "0a272ab85b62925c5f8dd36e6b0d353969bd80e4a7c417ba8c8b1afadf7e049f"
+  ],
+  [
+   "idx",
+   "communication_events.inbox_reply_thread_idx",
+   "exact",
+   "24c24997ec007d8fc77a0457070e216555defcccc2b6d2cc1cd45c04adca1f55"
+  ],
+  [
+   "idx",
+   "contacts.inbox_contact_scope_idx",
+   "exact",
+   "8b26bf6f94b285e20770a3521a310e8c4a3e5fde6471f4911738ff4e0a05f3b2"
+  ],
+  [
+   "idx",
+   "inbox_items.inbox_stored_all_page_idx",
+   "exact",
+   "e8b5e06d64191772bdffb7c7891fce052f660bc78ad6c149dc019006241ee083"
+  ],
+  [
+   "idx",
+   "inbox_items.inbox_stored_owner_page_idx",
+   "exact",
+   "907673e9efd3a5e12daeacf1ba3ae19602aaa4b75cbc6f9e828b2e6aec5cba46"
+  ],
+  [
+   "idx",
+   "inbox_items.inbox_stored_page_idx",
+   "exact",
+   "544f4a46db6fa4fcd5f5c55f4e2cccc1be78f46a4b4f361990d2070bac7da963"
+  ],
+  [
+   "idx",
+   "inbox_items.inbox_stored_search_idx",
+   "exact",
+   "51420255ce86745b71cfab38eb86cb116ead76a6a2fe860a5414795833aea798"
+  ],
+  [
+   "tables",
+   "crm_inbox_backfill_progress",
+   "exact",
+   "b2b9d08c1d45a57f6f8479d2937a7c95c7fe11822d769216093f2d87a4583795"
+  ],
+  [
+   "trig",
+   "audit_logs.crm_store_inbox_audit",
+   "exact",
+   "4e91414436dbbfa21707fffbbb38fda4de9741ef4714bd1c4085ddc499a145b7"
+  ],
+  [
+   "trig",
+   "communication_events.crm_store_inbox_canonical",
+   "exact",
+   "2ff6f9c7e096fe467092be09e428d93102769581e3b39a270a51380fd022bacf"
+  ],
+  [
+   "trig",
+   "live_chat_messages.crm_store_inbox_chat_message",
+   "exact",
+   "dbfe4eec259c4c80bcd810588aea79060ccc984d603a7e3df70f7df6caf6c4e1"
+  ]
+ ],
+ "dataChecks": [
+  {
+   "check": "0454_inbox_backfill_progress",
+   "expected": 3,
+   "present": 3,
+   "missing": 0,
+   "negative_cursor": 0
+  },
+  {
+   "check": "0454_canonical_history_pending",
+   "events_before_newest_cursor": 0
+  },
+  {
+   "check": "0454_audit_history_pending",
+   "events_before_newest_cursor": 0
+  }
+ ]
+}

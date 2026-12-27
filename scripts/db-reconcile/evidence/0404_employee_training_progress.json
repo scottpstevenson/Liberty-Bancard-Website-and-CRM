@@ -1,0 +1,92 @@
+{
+ "tag": "0404_employee_training_progress",
+ "pair": "1800400330018/476de6dff3fcc34b599e6e1670e7786a8fd7b0e7c88f6b58bad792b3049fe068",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "employee_training_progress.assigned_at",
+   "exact",
+   "f2b600ad078e8f79287ae710cdf93be14fe536088a211c5a2c55ef1d997fe19e"
+  ],
+  [
+   "columns",
+   "employee_training_progress.assigned_by",
+   "exact",
+   "dd5abff2e3c38e1d1b3cadf51875faa6befdb441788f153b93a85df8b5a54712"
+  ],
+  [
+   "columns",
+   "employee_training_progress.completed_at",
+   "exact",
+   "c965af45c0b400385b7bcdbf6c4b542af1566ee0e7ef1e1151abe1001d73e6ec"
+  ],
+  [
+   "columns",
+   "employee_training_progress.due_on",
+   "exact",
+   "591b6b4b7d88c82e922c7e6b37c9301694f842fa787dd2e929d0183ad7e2fe95"
+  ],
+  [
+   "columns",
+   "employee_training_progress.guide_id",
+   "exact",
+   "60bf6fcae414d7ea34647da7f47297f63bb478a3b01b65ddcd195b94d8403649"
+  ],
+  [
+   "columns",
+   "employee_training_progress.signed_off_at",
+   "exact",
+   "ed82dd6938b0e10f1126de7f55340a58bd77746fd24b161460be0facf07e2193"
+  ],
+  [
+   "columns",
+   "employee_training_progress.signed_off_by",
+   "exact",
+   "71a1cff68f21da4159bbbab3827f03edefffd7a4480411075039d21411b5b148"
+  ],
+  [
+   "columns",
+   "employee_training_progress.user_id",
+   "exact",
+   "0ded8057a3d55be1d44092d3bf87f1d58a469396303c04fdbf82823e1ad8f54f"
+  ],
+  [
+   "cons",
+   "employee_training_progress.employee_training_progress_guide_chk",
+   "exact",
+   "251603076e0bf3649e5ca257c350838c196bf40070aba149fcdbcc98c682c8f0"
+  ],
+  [
+   "cons",
+   "employee_training_progress.employee_training_progress_pkey",
+   "exact",
+   "d437533d1e3ee7c379154f80bf0528063be84212e0c935d1267b7b9a4e9a6cd4"
+  ],
+  [
+   "cons",
+   "employee_training_progress.employee_training_progress_signoff_chk",
+   "exact",
+   "a53a76f72be8805da6089c99caf39ce2964c5b673b03a807ffcddb16f23773bb"
+  ],
+  [
+   "cons",
+   "employee_training_progress.employee_training_progress_user_id_fkey",
+   "exact",
+   "4de4b625dd06ebf287c01c193677803f32aa102ce6b46c8e7819b7c507d38423"
+  ],
+  [
+   "tables",
+   "employee_training_progress",
+   "exact",
+   "76bb0144ea4981b5545bffbc4164f2269acc2ea10577e8f29da019f147c3afb7"
+  ]
+ ],
+ "dataChecks": []
+}

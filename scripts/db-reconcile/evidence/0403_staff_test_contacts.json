@@ -1,0 +1,20 @@
+{
+ "tag": "0403_staff_test_contacts",
+ "pair": "1800400330017/204e8fefabe9ecd17d5ae008a87d324cb9ba7f7e005e9719c034edb7e66d63a8",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "cons",
+   "staff_test_records.staff_test_records_kind_check",
+   "exact",
+   "3fadf5b5b67e684c0564bce693a16cf468296d36e03dbbeb72de7db750e52723"
+  ]
+ ],
+ "dataChecks": []
+}

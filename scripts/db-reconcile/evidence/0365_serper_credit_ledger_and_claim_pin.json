@@ -1,0 +1,110 @@
+{
+ "tag": "0365_serper_credit_ledger_and_claim_pin",
+ "pair": "1800400050000/53f6c0e9b6e80cd8cbce25ef998e0534f3f88894033191985986874d1cd13fb6",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "sfp_serper_credit_ledger.allowance_key",
+   "exact",
+   "aeaf3036bae379ba9449565b6240fc3cbda0416a91850dbede46487ba1cb03b3"
+  ],
+  [
+   "columns",
+   "sfp_serper_credit_ledger.created_at",
+   "exact",
+   "da2239faa7ef5f180ef87ebbdeb1b6f6451ba75cff0255d6d998cb84cb3c14c4"
+  ],
+  [
+   "columns",
+   "sfp_serper_credit_ledger.endpoint",
+   "exact",
+   "145b9ed5d500260d80dd657bdf0cadec8d480cec1f74769de707f751d2a41569"
+  ],
+  [
+   "columns",
+   "sfp_serper_credit_ledger.id",
+   "exact",
+   "c292837633acc0f72c514f4075d362a2297e8a75fb7f74b599ea3c838707f0a0"
+  ],
+  [
+   "columns",
+   "sfp_serper_credit_ledger.reserved_credits",
+   "exact",
+   "a0bc0e12aeb8d35f7e4353a603aefe5c7c60a6faba5a6398d71c1d5daf6e09d3"
+  ],
+  [
+   "columns",
+   "sfp_serper_credit_ledger.run_token",
+   "exact",
+   "ea211991197ce7ad23ff7654fecbb89d861da0c3816faca51d1d214d9740ff6c"
+  ],
+  [
+   "columns",
+   "sfp_serper_credit_ledger.settled_at",
+   "exact",
+   "a404b40995359b3cc602be2e5e0316521efa72454b5132d9d9ec05b511dc96b1"
+  ],
+  [
+   "columns",
+   "sfp_serper_credit_ledger.settled_credits",
+   "exact",
+   "258a499da2a8a9fa305d69ff07771e53586ec545032845e7b94aca96bc5fa8b1"
+  ],
+  [
+   "columns",
+   "sfp_serper_credit_ledger.state",
+   "exact",
+   "42fb2bd84a4616752c29e3428e37c77fe35169adbeb7b321260bdcf046fa543f"
+  ],
+  [
+   "columns",
+   "sfp_serper_lookup_memory.claim_input_fingerprint",
+   "exact",
+   "5d52c8c135898938d2a00be117bc6ff56a97aa36c51d476c7f702aa6cbe68a48"
+  ],
+  [
+   "cons",
+   "sfp_serper_credit_ledger.sfp_serper_credit_ledger_pkey",
+   "exact",
+   "ae04ef63fc52d4084007c1fee559c52d450efc54b1dccc131471325cdd51a371"
+  ],
+  [
+   "cons",
+   "sfp_serper_credit_ledger.sfp_serper_credit_ledger_reserved_chk",
+   "exact",
+   "1c96323e0e04f90eee02579d692c280d6fbc9af4de92d397a63bd84d67f3115e"
+  ],
+  [
+   "cons",
+   "sfp_serper_credit_ledger.sfp_serper_credit_ledger_settled_chk",
+   "exact",
+   "510679c8834a76f7b3f40cbd02b7f663640f49911b923c6a231f9b9339181416"
+  ],
+  [
+   "cons",
+   "sfp_serper_credit_ledger.sfp_serper_credit_ledger_state_chk",
+   "exact",
+   "d0a5bb8161ab7df1ba453d85a352f867239abe5a275c3d74b73635e8f40d97f0"
+  ],
+  [
+   "idx",
+   "sfp_serper_credit_ledger.sfp_serper_credit_ledger_window_idx",
+   "exact",
+   "a2db973a68e21a92ec3d18d12b6c7fd3f5608738857eb411782a9703a4f367bc"
+  ],
+  [
+   "tables",
+   "sfp_serper_credit_ledger",
+   "exact",
+   "8d6ef00a4ec7a6c9f507c6ddd8eb6565b33ecd851738fabc1bad870b25edfc21"
+  ]
+ ],
+ "dataChecks": []
+}

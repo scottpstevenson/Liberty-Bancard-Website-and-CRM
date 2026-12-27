@@ -1,0 +1,41 @@
+{
+ "tag": "0353_contact_readiness_timestamp_parity",
+ "pair": "1800400020000/e194c404dde17fad6612591c07223675e19ec90d3d90b03d5d0e7c0bf83701e0",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "note": "Both readiness columns have time zones. Original UTC interpretation cannot be established.",
+ "postconditions": [
+  [
+   "columns",
+   "contacts.last_meaningful_contact_mutation_at",
+   "exact",
+   "36809dc11d57f4a6abe12de09646caed36968fe55ffa34541c4b0de43cb9e515"
+  ],
+  [
+   "columns",
+   "contacts.readiness_updated_at",
+   "exact",
+   "83644c7c9c81573bfa7e3546f031ab97b9960a83826eeb2800621d6a10676370"
+  ]
+ ],
+ "dataChecks": [
+  {
+   "check": "0353_readiness_timestamp_types",
+   "columns": [
+    {
+     "name": "last_meaningful_contact_mutation_at",
+     "type": "timestamp with time zone"
+    },
+    {
+     "name": "readiness_updated_at",
+     "type": "timestamp with time zone"
+    }
+   ]
+  }
+ ]
+}

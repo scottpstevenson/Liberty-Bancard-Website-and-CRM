@@ -1,0 +1,20 @@
+{
+ "tag": "0367_sfp_admission_tier_policy_accepted_constraint",
+ "pair": "1800400070000/6c04776a09b7d32cdc11cfceac2acf351a9f0345e0a77a668208d0f6d3295168",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "cons",
+   "sfp_classification_evidence.sfp_classification_evidence_admission_tier_v2_chk",
+   "exact",
+   "7960f81173bc14636f5547da70af5aa376c1f48c2c1549d226d980ce606e268b"
+  ]
+ ],
+ "dataChecks": []
+}

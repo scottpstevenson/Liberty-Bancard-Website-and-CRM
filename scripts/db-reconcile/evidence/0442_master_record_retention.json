@@ -1,0 +1,122 @@
+{
+ "tag": "0442_master_record_retention",
+ "pair": "1800400330056/b864639845a81c4b49fc99c81eca81f949cf40ea1621faf9bfb3546d0b82f223",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "crm_master_record_retention.changed_at",
+   "exact",
+   "3edf2de435b34c0f2d756629b45a39809efe83921046eaa086e31aed73656ef8"
+  ],
+  [
+   "columns",
+   "crm_master_record_retention.changed_by",
+   "exact",
+   "82cf8ae3148082b071e297c024a79b9e566480ea8ceda4c53f2df4baf564a706"
+  ],
+  [
+   "columns",
+   "crm_master_record_retention.kind",
+   "exact",
+   "038863e19a22897369261c14e8c49a15adbb75c1673f8c8c99825be69861905f"
+  ],
+  [
+   "columns",
+   "crm_master_record_retention.reason",
+   "exact",
+   "383687ccdabb85e570d2e509f31908def4b8a9981df85e73879deb7406bd378c"
+  ],
+  [
+   "columns",
+   "crm_master_record_retention.record_id",
+   "exact",
+   "f0ee675df3ce8e8d5115f8f94c03ebffe0be96a699f0e30121c5d8130da430a1"
+  ],
+  [
+   "columns",
+   "crm_master_record_retention.restore_state",
+   "exact",
+   "1cb25680c89ceb72e464ffcb6d8f44c0665bd52579d75ceb30e0b0e449e61a72"
+  ],
+  [
+   "columns",
+   "crm_master_record_retention.state",
+   "exact",
+   "3dd04581f6aed9607f0a30ccb1efe8d6c9be585b8ac8e5b6952822f500c10cf2"
+  ],
+  [
+   "columns",
+   "crm_master_record_retention.version",
+   "exact",
+   "e853ab3f7cc2799c44e8c42083a5e9aebff73bc321e3f3adb8868aec5b54ae89"
+  ],
+  [
+   "cons",
+   "crm_master_record_retention.crm_master_record_retention_changed_by_fkey",
+   "exact",
+   "af1f7859b5e5290ec5c2527b2859890c9703e85cfdf6448280fbfcb8b66cd75f"
+  ],
+  [
+   "cons",
+   "crm_master_record_retention.crm_master_record_retention_kind_check",
+   "exact",
+   "7fba36902a273a504709e0912181223c51d0baa452ac718c86a38ea357b7f71c"
+  ],
+  [
+   "cons",
+   "crm_master_record_retention.crm_master_record_retention_pkey",
+   "exact",
+   "ebedbc4e73c2e49820a1dd2d028ae8c99775fd7a971501f91008375a5cddd306"
+  ],
+  [
+   "cons",
+   "crm_master_record_retention.crm_master_record_retention_reason_check",
+   "exact",
+   "feca10349f541c3c76ef58c8751144ae95e773be690c4b841132b1855be6ca7b"
+  ],
+  [
+   "cons",
+   "crm_master_record_retention.crm_master_record_retention_record_id_check",
+   "exact",
+   "8982d202949b815b10633311fd9faf096853d14261aa2e1f6f46b6300caba961"
+  ],
+  [
+   "cons",
+   "crm_master_record_retention.crm_master_record_retention_restore_state_check",
+   "exact",
+   "1eeb736b2a3152b51d796d8f20eccc492295a1a7020debd60782f43f5508882b"
+  ],
+  [
+   "cons",
+   "crm_master_record_retention.crm_master_record_retention_state_check",
+   "exact",
+   "9c8e3d163e5aff28fb6e37d899e91651e4256fec4a7abe36b9a7a09abfdc296a"
+  ],
+  [
+   "cons",
+   "crm_master_record_retention.crm_master_record_retention_version_check",
+   "exact",
+   "90847a4919b90854113d4618f01820444699f2d5be1205958d0418a6210cb2fa"
+  ],
+  [
+   "idx",
+   "crm_master_record_retention.crm_master_retention_archive",
+   "exact",
+   "6969cccc09995d9e67c02e841f1eb63367dc0f8bcf41978a102323ff2aa38047"
+  ],
+  [
+   "tables",
+   "crm_master_record_retention",
+   "exact",
+   "40245c7e1870d9358caa8d95d32b39d580934f7c8a7916f97ceeaaf9140c0d83"
+  ]
+ ],
+ "dataChecks": []
+}

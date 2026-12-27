@@ -1,0 +1,62 @@
+{
+ "tag": "0342_contact_lifecycle_receipts",
+ "pair": "1800000016600/59d239f29af097785ab3c358b188e49c2c043cabde2deb802b89f283a1f5cac1",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "contact_lifecycle_receipts.actor_id",
+   "exact",
+   "ee68ca827b13d5002f862cca18d7e5daa745d9b2654390758e63dfc0e96c5cb3"
+  ],
+  [
+   "columns",
+   "contact_lifecycle_receipts.command_id",
+   "exact",
+   "2390ed6350163e98df9e6566a5c625da427c15fc8ee5b5de59cc9b3f9758841c"
+  ],
+  [
+   "columns",
+   "contact_lifecycle_receipts.created_at",
+   "exact",
+   "56686b5f91e920ac108e0b23c2ecbce9cad023e9c3f7b98f8097cb20b7e41faf"
+  ],
+  [
+   "columns",
+   "contact_lifecycle_receipts.payload_hash",
+   "exact",
+   "2e8c9d1cdb2ab9d0dba6214f9f79fd72d4d3e9472866a52899cf7c8b466e2d24"
+  ],
+  [
+   "columns",
+   "contact_lifecycle_receipts.result",
+   "exact",
+   "480c1bdf5e97e56f7614e8eb36e899bf658382f32a5130d7c168cbd89c5ac4e1"
+  ],
+  [
+   "cons",
+   "contact_lifecycle_receipts.contact_lifecycle_receipts_actor_id_fkey",
+   "exact",
+   "11274a5dd4de915e2743650d9ce559a836a8993d9b0ba2e3d500a921909e96ed"
+  ],
+  [
+   "cons",
+   "contact_lifecycle_receipts.contact_lifecycle_receipts_pkey",
+   "exact",
+   "74a4b8ccd61151b960b7a0838817789cc9c328852e9a219d1a84bff435c16e2c"
+  ],
+  [
+   "tables",
+   "contact_lifecycle_receipts",
+   "exact",
+   "1a36c39f40f0c1e2b1e95612eb04127b2f9c25308c0e69dc08b83dca21a00ce0"
+  ]
+ ],
+ "dataChecks": []
+}

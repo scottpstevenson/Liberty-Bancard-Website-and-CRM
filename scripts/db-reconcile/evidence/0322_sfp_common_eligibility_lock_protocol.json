@@ -1,0 +1,56 @@
+{
+ "tag": "0322_sfp_common_eligibility_lock_protocol",
+ "pair": "1800000014600/421c092463d667b7a95c04237b4219e3b95f5eadb065a1f1658ecc593c57f746",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "func",
+   "cro03_sfp_business_safety_fact_serialization().cro03_sfp_business_safety_fact_serialization",
+   "exact",
+   "8f3472e5e5436fc6c45a6416dd0f4ce7556aae2298681ea526d625ecff5e6106"
+  ],
+  [
+   "func",
+   "cro03_sfp_contact_address_commit_serialization().cro03_sfp_contact_address_commit_serialization",
+   "exact",
+   "cc02243d2021078ad7b61d0d94d096b058885b3dd45ef926e10a0b0ef4748237"
+  ],
+  [
+   "func",
+   "cro03_sfp_eligibility_projection_serialization().cro03_sfp_eligibility_projection_serialization",
+   "exact",
+   "8937fac81b97e2233609eaa776973cebf45a8c176cf3ae77c38d171a14af3bfb"
+  ],
+  [
+   "trig",
+   "canonical_source_links.sfp_canonical_source_links_business_safety_serialization_trg",
+   "exact",
+   "0c92e972536448222c0657b5cdc7d6bbc4eaf4fea6e1f5c3d25a243cf694b3a8"
+  ],
+  [
+   "trig",
+   "contacts.cro03_sfp_contact_address_commit_serialization_trg",
+   "exact",
+   "a6d26b893cfacd5680e033ab32b2aff5c5009e7597af06ee198a078bf259d681"
+  ],
+  [
+   "trig",
+   "sdr_merchants.sfp_sdr_merchants_business_safety_serialization_trg",
+   "exact",
+   "98c4783e19d6ddb8754e58457bf1c2b0e5edebf2bbe323ecb959db6205b2e7f3"
+  ],
+  [
+   "trig",
+   "sfp_outreach_eligibility.sfp_eligibility_projection_serialization_trg",
+   "exact",
+   "90b7c7587689c2d31f68cf5091febab8746d1c1583685fc41faa322e97f2d969"
+  ]
+ ],
+ "dataChecks": []
+}

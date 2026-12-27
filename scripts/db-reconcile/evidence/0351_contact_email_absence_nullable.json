@@ -1,0 +1,20 @@
+{
+ "tag": "0351_contact_email_absence_nullable",
+ "pair": "1800400018000/90793b6aa84e3f37a483b35a79f3257ab0b1c7041db1968b500fefddbcc8e002",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "contacts.email",
+   "exact",
+   "1b62f8c6bfba642585011d5b0da280152f24ecee344a4d41909cb28e89b0a440"
+  ]
+ ],
+ "dataChecks": []
+}

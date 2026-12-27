@@ -1,0 +1,116 @@
+{
+ "tag": "0433_operations_admin",
+ "pair": "1800400330040/359f585a505dfe196cf5dbd896b64cd673515f105d12e0ef55549746200ec7b9",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "crm_operations_receipts.actor_id",
+   "exact",
+   "10b172d3a0b6610a6eb813427a923e707ae9c402874d3c1960d4b7eb4a6c1818"
+  ],
+  [
+   "columns",
+   "crm_operations_receipts.command_id",
+   "exact",
+   "8d5ababbd9c464dd40ecd6a44f6485f113e445af32eb5f218b7db04520bd4303"
+  ],
+  [
+   "columns",
+   "crm_operations_receipts.created_at",
+   "exact",
+   "aea698343292d1b87578e50198751558163449b4237d92cbe7a5683e1a062102"
+  ],
+  [
+   "columns",
+   "crm_operations_receipts.fingerprint",
+   "exact",
+   "3a20f76c0761ac4c0f15a046506cea02904fdd035451f172e8105995c24e7371"
+  ],
+  [
+   "columns",
+   "crm_operations_receipts.receipt",
+   "exact",
+   "cf25c9ca69409195db144831a0cac59bade354b0dd1912de94b2331e70b4713b"
+  ],
+  [
+   "columns",
+   "crm_staff_directory.is_test",
+   "exact",
+   "c973a839f7db7e0bd9aeca79ce7bc9e0eb073d924a75587840584855e710fb42"
+  ],
+  [
+   "columns",
+   "crm_staff_directory.team",
+   "exact",
+   "d34647fcb6350315e33b405f67fc6690b66bb0e4ebe1987818311cc0d40a796d"
+  ],
+  [
+   "columns",
+   "crm_staff_directory.updated_at",
+   "exact",
+   "1e70c94ef68d260ac7e083d826bacab70217287345d4dfd3230ed1f43c0943e8"
+  ],
+  [
+   "columns",
+   "crm_staff_directory.updated_by",
+   "exact",
+   "c8677f92a895d91f3755452407a1c3324571d93db452ed0e06bd6bd72508f204"
+  ],
+  [
+   "columns",
+   "crm_staff_directory.user_id",
+   "exact",
+   "e4f4a5a0bdfab74ccc31255ea7ea5652bebeff815073d201b67546708cdd317c"
+  ],
+  [
+   "cons",
+   "crm_operations_receipts.crm_operations_receipts_actor_id_fkey",
+   "exact",
+   "9c2fedc59f4bc99a268459d73f497a2c3a23364cd37c8a568f9c6c1f8f667246"
+  ],
+  [
+   "cons",
+   "crm_operations_receipts.crm_operations_receipts_pkey",
+   "exact",
+   "dca413dbf72c0f0f2a470d837a72455b6e8d1b9f94b48fb305ef678157b11d4f"
+  ],
+  [
+   "cons",
+   "crm_staff_directory.crm_staff_directory_pkey",
+   "exact",
+   "95954c9100a2fe515e02c69bfbfd9d37dc5addcaf6e91e53b8618f8be02ff75c"
+  ],
+  [
+   "cons",
+   "crm_staff_directory.crm_staff_directory_updated_by_fkey",
+   "exact",
+   "b35bd3e6d15ab717cc0da74c60f09405f6f6e352c0dbff45c1eac80ddd938733"
+  ],
+  [
+   "cons",
+   "crm_staff_directory.crm_staff_directory_user_id_fkey",
+   "exact",
+   "64a5bb3a7f02acd7830f350d90a9333cfdbe03f12356e40bf85b71f277077e34"
+  ],
+  [
+   "tables",
+   "crm_operations_receipts",
+   "exact",
+   "12fb3ea132b78a930a34690ea0e64945b9c50d09bec46301a7c27101b85a018a"
+  ],
+  [
+   "tables",
+   "crm_staff_directory",
+   "exact",
+   "0694cf0de590e98baf6b1c159c7dc98d7a8706b770540927dadeb11ea90ae730"
+  ]
+ ],
+ "dataChecks": []
+}

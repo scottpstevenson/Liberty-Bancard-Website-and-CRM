@@ -1,0 +1,26 @@
+{
+ "tag": "0470_contact_company_lookup",
+ "pair": "1800400330080/4aa821ebeb776219f41645a4a61b1cddcc87a87c4c53e82583a830f6677bb2c3",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "idx",
+   "contacts.contacts_company_email_host_idx",
+   "exact",
+   "2514ac0d33a544872001cc0b0a78aa780a06ac934af3a455ebbd1fdf9c9829b2"
+  ],
+  [
+   "idx",
+   "contacts.contacts_company_website_idx",
+   "exact",
+   "953623b8fd3cd74a36aa5d732e112add47d05180a875d45457ee804ddd65c040"
+  ]
+ ],
+ "dataChecks": []
+}

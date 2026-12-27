@@ -1,0 +1,58 @@
+{
+ "tag": "0381_stage5_condition_chase_versioning",
+ "pair": "1800400280000/be9278f5aa074b5b5d22804aa40ec0c904bddead5ffcfe3758e8e4e276cdd477",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "note": "Current labels checked. Original sent versions cannot be reconstructed.",
+ "postconditions": [
+  [
+   "columns",
+   "underwriting_condition_chases.next_check_at",
+   "exact",
+   "2633a45c663886a0f56ff752eaf50698216c216d151a87ecf5bc7cf7d150719f"
+  ],
+  [
+   "columns",
+   "underwriting_condition_chases.obligation_version",
+   "exact",
+   "2e04ff9c6025a29ed1b6b2e73921ee890b47f466794c25fde533bf64ff7322cc"
+  ],
+  [
+   "columns",
+   "underwriting_condition_chases.recipient_version",
+   "exact",
+   "88441716137fcecde9aff67640489701a15984cdb4c0e069a98e0fea98cac165"
+  ],
+  [
+   "columns",
+   "underwriting_condition_chases.sent_obligation_version",
+   "exact",
+   "061dd2432a7d14ebf7196c6e13dce60e1cc9d2b5f9eb277a1cb94a01f8f64783"
+  ],
+  [
+   "columns",
+   "underwriting_condition_chases.sent_recipient_version",
+   "exact",
+   "594f69c4072ef5f8aa88f750d3ca75c58510e5677c2aa99f9a74ee3f1f6ff32c"
+  ],
+  [
+   "idx",
+   "underwriting_condition_chases.idx_uw_condition_chases_owed_next",
+   "exact",
+   "3f9b41460d17fa68860c1acf227132a1e6530024637c07d45b28c0c2c4c4bd56"
+  ]
+ ],
+ "dataChecks": [
+  {
+   "check": "0381_sent_chase_version_labels",
+   "rows": 0,
+   "unversioned_sent": 0,
+   "version_mismatch_informational": 0
+  }
+ ]
+}

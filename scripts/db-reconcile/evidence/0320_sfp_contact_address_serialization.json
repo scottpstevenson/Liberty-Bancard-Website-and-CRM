@@ -1,0 +1,26 @@
+{
+ "tag": "0320_sfp_contact_address_serialization",
+ "pair": "1800000014300/a2877f2afd54dce2be3a47f45b6c6b3cb2ccea08f6692d8c6d37c96223ff45fe",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "func",
+   "cro03_sfp_contact_address_commit_serialization().cro03_sfp_contact_address_commit_serialization",
+   "exact",
+   "cc02243d2021078ad7b61d0d94d096b058885b3dd45ef926e10a0b0ef4748237"
+  ],
+  [
+   "trig",
+   "contacts.cro03_sfp_contact_address_commit_serialization_trg",
+   "exact",
+   "a6d26b893cfacd5680e033ab32b2aff5c5009e7597af06ee198a078bf259d681"
+  ]
+ ],
+ "dataChecks": []
+}

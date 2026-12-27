@@ -1,0 +1,50 @@
+{
+ "tag": "0437_service_reply_documents",
+ "pair": "1800400330046/d9307ea2b37ce4f0e4b8c2b4b689e7660bb941fe9b00009e35ffb0c7d64f1489",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "crm_service_reply_documents.document_id",
+   "exact",
+   "63bf594d1bc58df0df9c58bc8f887941c894267e83610c236feac65c15271ffa"
+  ],
+  [
+   "columns",
+   "crm_service_reply_documents.reply_id",
+   "exact",
+   "7396434497f402940e0f280a3d4ac1ab1ec96d30dac0aeb7ee29f6004a6ddcb8"
+  ],
+  [
+   "cons",
+   "crm_service_reply_documents.crm_service_reply_documents_document_id_fkey",
+   "exact",
+   "ad710d5bbf0522bd73b26c6c792649fb5844608d5693f57f29b2761f97a858a9"
+  ],
+  [
+   "cons",
+   "crm_service_reply_documents.crm_service_reply_documents_pkey",
+   "exact",
+   "515d450cae6882c4df2f05d60eb6a73998df83e40fe07078cf012fc1643c88c7"
+  ],
+  [
+   "cons",
+   "crm_service_reply_documents.crm_service_reply_documents_reply_id_fkey",
+   "exact",
+   "c0f4f9423009f1ca44ad140b8367e18084555231a8c08b33c07b9c3aa4f4af9c"
+  ],
+  [
+   "tables",
+   "crm_service_reply_documents",
+   "exact",
+   "14962a7d0891cceb4bfdf5d48ade1456b547ecc5db43110c988a2e63b510f25d"
+  ]
+ ],
+ "dataChecks": []
+}

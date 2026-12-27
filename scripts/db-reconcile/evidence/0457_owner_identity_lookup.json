@@ -1,0 +1,26 @@
+{
+ "tag": "0457_owner_identity_lookup",
+ "pair": "1800400330069/8cd2d8ced46154c325117acb41d46566d091aa648309d4f1a88ca477a1898a3b",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "idx",
+   "contacts.contacts_owner_identity_idx",
+   "exact",
+   "91fd075a8aa7048102ba0a434efa4b7ddde4159caa0a3e4ff4c8fed063c9d0fc"
+  ],
+  [
+   "idx",
+   "deals.deals_owner_identity_idx",
+   "exact",
+   "ac35a329472037bca7f1420ffd6ad703cf6082b1b529caeeeb709f519e967363"
+  ]
+ ],
+ "dataChecks": []
+}

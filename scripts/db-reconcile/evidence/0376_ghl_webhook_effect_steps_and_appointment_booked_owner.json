@@ -1,0 +1,121 @@
+{
+ "tag": "0376_ghl_webhook_effect_steps_and_appointment_booked_owner",
+ "pair": "1800400230000/2362316d81ae26f7af7933260cad81ce884c172600ac9911a44c16b9c706a3e6",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "ghl_appointment_state.booked_effect_receipt_id",
+   "exact",
+   "7a172c09dde7ff044375affda9603cb329a5947bb9d674b7bb62ac9cfc7e6fd3"
+  ],
+  [
+   "columns",
+   "ghl_provider_event_receipts.collision_count",
+   "exact",
+   "f5c8b1a1bc57bc677caccf92601a5fdc1fc336e3ed837584678d967f205cc68b"
+  ],
+  [
+   "columns",
+   "ghl_provider_event_receipts.last_collision_at",
+   "exact",
+   "6245ff1ce51ca5f5b0766b23cf493fd5f11a001b6992ce2eddfeb5123e1b42f0"
+  ],
+  [
+   "columns",
+   "ghl_provider_event_receipts.last_collision_fingerprint",
+   "exact",
+   "122259585fbed56e15714589e91ed8ca2cac48f417a37207ab18a3e37671a6e0"
+  ],
+  [
+   "columns",
+   "ghl_webhook_effect_steps.attempt_count",
+   "exact",
+   "e07ee4b5def6d8ed76f72e4740dde30b6501adc828d594304dbbadd0feb8a367"
+  ],
+  [
+   "columns",
+   "ghl_webhook_effect_steps.completed_at",
+   "exact",
+   "316421070e4870a3e060607e88ed73a0aca787daebe8f19e254ae1e628ee2eab"
+  ],
+  [
+   "columns",
+   "ghl_webhook_effect_steps.lease_expires_at",
+   "exact",
+   "75ba4c7dad4807aad157188cc5cbf8406f9c86b05dfc69140ec4a3a7bcd21fae"
+  ],
+  [
+   "columns",
+   "ghl_webhook_effect_steps.receipt_id",
+   "exact",
+   "9d4c7e29d7df894c1fe5994931276ad719a1d33a7928d852e014fcae30c95930"
+  ],
+  [
+   "columns",
+   "ghl_webhook_effect_steps.result",
+   "exact",
+   "d8523b64c22dcb7f13c486aa4adef96c9caa0bc52df7651b728db6f81e8cca8e"
+  ],
+  [
+   "columns",
+   "ghl_webhook_effect_steps.started_at",
+   "exact",
+   "0c3190fe729102465d50067b8c35a0230da574b2bc8e64186ea44a466ea5f9ee"
+  ],
+  [
+   "columns",
+   "ghl_webhook_effect_steps.state",
+   "exact",
+   "b91468237c13355047d0fd01856742918c5588aad542cad88100cdd80d38ce87"
+  ],
+  [
+   "columns",
+   "ghl_webhook_effect_steps.step_key",
+   "exact",
+   "ee8e28c52d4c7d5cc426f2d7ad393860353779cfe6720f921bccd79d1b3319f7"
+  ],
+  [
+   "columns",
+   "ghl_webhook_effect_steps.step_token",
+   "exact",
+   "494b926a130654a95b9cc0d2078ffc45f954cf6ac8e5e0f0c4ffee4e78e16d38"
+  ],
+  [
+   "cons",
+   "ghl_webhook_effect_steps.ghl_webhook_effect_steps_pk",
+   "exact",
+   "1f826d1ba220526056bbdc758f1774273994447d8b7d88ad04bd9ad982ad5541"
+  ],
+  [
+   "cons",
+   "ghl_webhook_effect_steps.ghl_webhook_effect_steps_receipt_id_fkey",
+   "exact",
+   "f16de5459a5060b8ea7ff2c36e3a65d4522a4e5ca31768624ff4c592060e5449"
+  ],
+  [
+   "cons",
+   "ghl_webhook_effect_steps.ghl_webhook_effect_steps_state_chk",
+   "exact",
+   "018c37262593f98d742a4d63c8f34b73b3a15a67b2d8f4f9d02f5ba60a578c33"
+  ],
+  [
+   "tables",
+   "ghl_webhook_effect_steps",
+   "exact",
+   "f47b11770ad644d243436046d75acefde51e16af8f54a09644c5ab9ac0f73a24"
+  ]
+ ],
+ "dataChecks": [
+  {
+   "check": "0376_booked_effect_receipt",
+   "candidates": 0
+  }
+ ]
+}

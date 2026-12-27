@@ -1,0 +1,20 @@
+{
+ "tag": "0328_sfp_recipient_association_pins",
+ "pair": "1800000015200/b376aa24d100cdf6645502d80c301bbcde804f8411262fa4546ed8e43f1114bb",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "sfp_outreach_eligibility.recipient_association_pins",
+   "exact",
+   "57a8e9e3921c68d974a0267fc72a44837136dd3010733cc69163feea1da46d65"
+  ]
+ ],
+ "dataChecks": []
+}

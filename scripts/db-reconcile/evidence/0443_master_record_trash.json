@@ -1,0 +1,38 @@
+{
+ "tag": "0443_master_record_trash",
+ "pair": "1800400330057/77ae9e37c365bccb96e4100a3779e228f01105e2b610ef25cea273966c519692",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "crm_master_record_retention.restore_state",
+   "exact",
+   "1cb25680c89ceb72e464ffcb6d8f44c0665bd52579d75ceb30e0b0e449e61a72"
+  ],
+  [
+   "cons",
+   "crm_master_record_retention.crm_master_record_retention_restore_state_check",
+   "exact",
+   "1eeb736b2a3152b51d796d8f20eccc492295a1a7020debd60782f43f5508882b"
+  ],
+  [
+   "cons",
+   "crm_master_record_retention.crm_master_record_retention_state_check",
+   "exact",
+   "9c8e3d163e5aff28fb6e37d899e91651e4256fec4a7abe36b9a7a09abfdc296a"
+  ],
+  [
+   "idx",
+   "crm_master_record_retention.crm_master_retention_trash",
+   "exact",
+   "84c92acdf690445ba646cb18d787de9593f3ab1ed7e0fa1649177cc105715887"
+  ]
+ ],
+ "dataChecks": []
+}

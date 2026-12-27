@@ -1,0 +1,120 @@
+{
+ "tag": "0309_sfp_verified_contact_source",
+ "pair": "1800000013400/9aa3ff3555b12ec5ae91a2fbe27675ca97e5d2367141a03100b63f57e9fa2469",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "sfp_campaign_staging_intents.contact_business_link_decision_id",
+   "exact",
+   "b47275c01f1ceceee4cce1c09c2d8645db066acf34e48a314f277779f0bb6663"
+  ],
+  [
+   "columns",
+   "sfp_campaign_staging_intents.contact_business_link_revision",
+   "exact",
+   "87c1e7b4056821e143b2d2b9395ad66bcfd065eb3cdb74b1ba4277188b95e718"
+  ],
+  [
+   "columns",
+   "sfp_campaign_staging_intents.contact_id",
+   "exact",
+   "bd7eef487ea1433af8c2308d15220e87f312c444cab59a04dbe3be6bd12033a9"
+  ],
+  [
+   "columns",
+   "sfp_campaign_staging_intents.normalized_value_hash",
+   "exact",
+   "14b264f84286a18f1abcbf11e4dca13909bd43e870621c2a1b96f30776d29ffa"
+  ],
+  [
+   "columns",
+   "sfp_campaign_staging_intents.normalized_value_hash_version",
+   "exact",
+   "44a007f47557533b31a6f4c5eb94fa05fbf9fef2f746449cda0d6394ce9cd90d"
+  ],
+  [
+   "columns",
+   "sfp_outreach_eligibility.contact_business_link_decision_id",
+   "exact",
+   "e67540fa3add602bf820fec904f2ee1b15183187518842c198b3dd37743121cf"
+  ],
+  [
+   "columns",
+   "sfp_outreach_eligibility.contact_business_link_revision",
+   "exact",
+   "8433debe9232b39a86d27b176445ab149700f7d8375b5467eb81de9d465b69d0"
+  ],
+  [
+   "columns",
+   "sfp_outreach_eligibility.normalized_value_hash_version",
+   "exact",
+   "e27d6a89405b6ad8fc6b5b5f85bc27344a5904240d1de05a5f0d1fd81acd75c4"
+  ],
+  [
+   "cons",
+   "sfp_campaign_staging_intents.sfp_campaign_staging_intents_source_ref_one_of_chk",
+   "exact",
+   "cd22700f84fc542b8c74c00c47f4253ec3c946b8b9138ac7979508776283823c"
+  ],
+  [
+   "cons",
+   "sfp_outreach_eligibility.sfp_outreach_eligibility_contact_id_fkey",
+   "exact",
+   "5d2006042020b910a2b52f9b17324eb5dc06f1697f327df459f9c3ef5b574a5e"
+  ],
+  [
+   "cons",
+   "sfp_outreach_eligibility.sfp_outreach_eligibility_source_ref_one_of_chk",
+   "exact",
+   "d84cc36c8881715fe53fd9bccd3413258c5912e4a4d7b7044362b06597bf1117"
+  ],
+  [
+   "idx",
+   "sfp_campaign_staging_intents.sfp_campaign_staging_intents_contact_idx",
+   "exact",
+   "8d29340000b5d70b36088c0fb407d742457037592383b90fc8d529be1e202931"
+  ],
+  [
+   "idx",
+   "sfp_campaign_staging_intents.sfp_campaign_staging_intents_link_decision_idx",
+   "exact",
+   "f5c3a35d2954fb5bc8fade9c3da2878adb2b73c347efbf7e87943ba77e6638f1"
+  ],
+  [
+   "idx",
+   "sfp_outreach_eligibility.sfp_outreach_eligibility_contact_idx",
+   "exact",
+   "8906c3185e3e14950e4126776c71f6c24a3e039104b450b9ef252272a55d1841"
+  ],
+  [
+   "idx",
+   "sfp_outreach_eligibility.sfp_outreach_eligibility_link_decision_idx",
+   "exact",
+   "3814c16b50ac013f466fc28e69ccc2a116d8aa5beebe8e65bff550a0e17b65ff"
+  ]
+ ],
+ "dataChecks": [
+  {
+   "check": "0309_verified_contact_source",
+   "rows": 6499,
+   "typed_contact_incomplete": 0,
+   "legacy_contact_hash_candidates": 0
+  },
+  {
+   "check": "0309_verified_contact_source_staging",
+   "rows": 72,
+   "typed_contact_incomplete": 0
+  },
+  {
+   "check": "0309_exact_backfill_predicate",
+   "candidates": 0
+  }
+ ]
+}

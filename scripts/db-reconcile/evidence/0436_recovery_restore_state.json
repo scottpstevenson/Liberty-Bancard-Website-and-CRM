@@ -1,0 +1,38 @@
+{
+ "tag": "0436_recovery_restore_state",
+ "pair": "1800400330045/8f7faa2578f28e78be8c123adfe28038392358fc1c7bf4551638d3f9e3bbe074",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "func",
+   "crm_clear_restored_recovery_state().crm_clear_restored_recovery_state",
+   "exact",
+   "25a6336e2a2807453043b0c50b59ba7748bd5da11db2894eef5cff1f0dc32957"
+  ],
+  [
+   "trig",
+   "contacts.crm_clear_restored_contact_state",
+   "exact",
+   "1f8289b07a09df02fb85cbc057ec07a7b5983a5fad08afe5c5c57398614b060c"
+  ],
+  [
+   "trig",
+   "deals.crm_clear_restored_deal_state",
+   "exact",
+   "d3bff2f1b65fb445876b9b49210a49d5d031c39ebc85a2800472d257a46c63d1"
+  ]
+ ],
+ "dataChecks": [
+  {
+   "check": "0436_restored_recovery_markers",
+   "contact_candidates": 0,
+   "deal_candidates": 0
+  }
+ ]
+}

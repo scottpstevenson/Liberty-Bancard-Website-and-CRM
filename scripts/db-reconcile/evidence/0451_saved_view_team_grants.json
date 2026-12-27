@@ -1,0 +1,80 @@
+{
+ "tag": "0451_saved_view_team_grants",
+ "pair": "1800400330064/ed28dc1e68b30c76aeede5ee8e1e715427cd8f86d79e91a24480108a26f41265",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "crm_saved_view_team_grants.granted_at",
+   "exact",
+   "03fc7f061e322bc4857810d591fd9d029337b2d08c39645a1f118ce076224dca"
+  ],
+  [
+   "columns",
+   "crm_saved_view_team_grants.granted_by",
+   "exact",
+   "0da19aba56d57c4bb0044171342644daf5a015cfbadf14053c73f071bd1c6cf4"
+  ],
+  [
+   "columns",
+   "crm_saved_view_team_grants.revoked_at",
+   "exact",
+   "c247f998dfa14eed6b655a27cea7bc822d30403e9aeb02bda816c2b1027e67b9"
+  ],
+  [
+   "columns",
+   "crm_saved_view_team_grants.team",
+   "exact",
+   "313784f8350354b56093c2fa7c6cda637d33ce527b27805310606ba9b479077a"
+  ],
+  [
+   "columns",
+   "crm_saved_view_team_grants.view_id",
+   "exact",
+   "dfe44622f03e487ab9a8b77cabf76e077c56914d47e3f18e9876730bbdd47f2a"
+  ],
+  [
+   "cons",
+   "crm_saved_view_team_grants.crm_saved_view_team_grants_granted_by_fkey",
+   "exact",
+   "3f2732bc524c9acc4fc93b85850d4c3d005e923dc0f3d2011331e4188476b4e9"
+  ],
+  [
+   "cons",
+   "crm_saved_view_team_grants.crm_saved_view_team_grants_pkey",
+   "exact",
+   "2fb32474c1c2b2d82a9b5ae24d99cbce5247558c3f65995b6c4e7ff61e1bc484"
+  ],
+  [
+   "cons",
+   "crm_saved_view_team_grants.crm_saved_view_team_grants_team_check",
+   "exact",
+   "f6a7009ec1fda4b156f21fb8d46a7c17c511a83abaee577365dc8cdd7c5e5296"
+  ],
+  [
+   "cons",
+   "crm_saved_view_team_grants.crm_saved_view_team_grants_view_id_fkey",
+   "exact",
+   "e7c47f05a8fd872822cccc307bd11de0d5a212433ea3ba4e8e4d3d0b7a7cd0e9"
+  ],
+  [
+   "idx",
+   "crm_saved_view_team_grants.crm_saved_view_team_live",
+   "exact",
+   "d295f7b7afbafebc67d9a29ed11bbc693011ef7d51b7d387fb2b39742210756a"
+  ],
+  [
+   "tables",
+   "crm_saved_view_team_grants",
+   "exact",
+   "2175b86c1faf915dfb33711fbf1de2b5978da0c852ffceaf118eabdb9d0cfe48"
+  ]
+ ],
+ "dataChecks": []
+}

@@ -1,0 +1,140 @@
+{
+ "tag": "0373_partner_approval_deliveries",
+ "pair": "1800400200000/2f268c454266f69fe9d646f01212360e08fb17ca2303d78f047c7cdf559667c6",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "partner_approval_deliveries.attempts",
+   "exact",
+   "aaf95487a2a393201c5e669c6ca064ad7e250933b5534740e00bc02cac7f62fc"
+  ],
+  [
+   "columns",
+   "partner_approval_deliveries.auth_action_id",
+   "exact",
+   "7f16f6942329c60031d0d7d2771f5e08bfc072856c0546f9930196f50b4a0dfc"
+  ],
+  [
+   "columns",
+   "partner_approval_deliveries.created_at",
+   "exact",
+   "ff89e426197a18102a63b202396bb499edc4fb58fddc38beea7a2246e3b64f41"
+  ],
+  [
+   "columns",
+   "partner_approval_deliveries.dispatch_started_at",
+   "exact",
+   "32bb98674885c294599a6a74007477a82722905fb738e6c5196ff3224f12032f"
+  ],
+  [
+   "columns",
+   "partner_approval_deliveries.generation",
+   "exact",
+   "763b42e6068e5963766ba23351f06ab2c1bd754db7e6450c312ddeac552d496f"
+  ],
+  [
+   "columns",
+   "partner_approval_deliveries.id",
+   "exact",
+   "7aa602ebbb8010dc4c8a82da40abd6da14a761cdf56ab0a557ba072aefd25b6a"
+  ],
+  [
+   "columns",
+   "partner_approval_deliveries.kind",
+   "exact",
+   "3e961b24e3f2e32106194da73706bf0423d686fd5b53ee2980ad75705539a5f0"
+  ],
+  [
+   "columns",
+   "partner_approval_deliveries.locked_at",
+   "exact",
+   "a96194ecb810876cf806fa05f14893cc3578e3381d584eaf4eb34cbf8bc636d0"
+  ],
+  [
+   "columns",
+   "partner_approval_deliveries.next_attempt_at",
+   "exact",
+   "cb302ead32cfa1b582d8658fd719442fb9946576fbd9b3c68ad5fc4c4272792f"
+  ],
+  [
+   "columns",
+   "partner_approval_deliveries.partner_id",
+   "exact",
+   "d6ca4b4152261f1574a1d8bfb9c4bc31b474eae619e63086ca547294275725aa"
+  ],
+  [
+   "columns",
+   "partner_approval_deliveries.state",
+   "exact",
+   "97ab9f29d201723d5d75d0eb60afcc80f7dba5cccaac04fa52ab3fadcb75c612"
+  ],
+  [
+   "columns",
+   "partner_approval_deliveries.terminal_reason",
+   "exact",
+   "c76d4343766b3de73ce8bfc6a8de21e6f9db5f0695413134190aaba078b2089d"
+  ],
+  [
+   "columns",
+   "partner_approval_deliveries.updated_at",
+   "exact",
+   "bf2c70ced4f3e46ace7889eb7500cba317617dffb75c29bac967d5bcad68c43c"
+  ],
+  [
+   "columns",
+   "partner_approval_deliveries.wait_reason",
+   "exact",
+   "9cc46fd2359cd58860c52ef722cf6c08672c3588f5ae2c9c3b8dc27eb6689df4"
+  ],
+  [
+   "cons",
+   "partner_approval_deliveries.partner_approval_deliveries_kind_chk",
+   "exact",
+   "695d7d1de3939f9e6f76ea68373d90712ff4394c60d49757e36a20cea9809e02"
+  ],
+  [
+   "cons",
+   "partner_approval_deliveries.partner_approval_deliveries_partner_id_fkey",
+   "exact",
+   "bb6b7da0aa40ee275074ec7d48c39bd621a8912462ba86a61af6adc36e1f12b1"
+  ],
+  [
+   "cons",
+   "partner_approval_deliveries.partner_approval_deliveries_pkey",
+   "exact",
+   "9b41e6c13957d23b8f667589d781b21981d3e9712293186177d02f5c8ae69f9f"
+  ],
+  [
+   "cons",
+   "partner_approval_deliveries.partner_approval_deliveries_state_chk",
+   "exact",
+   "5ccbfc62b4abc9358e2e588c0699e9ee3fc662f1c8c1394502c1efad3415026b"
+  ],
+  [
+   "idx",
+   "partner_approval_deliveries.partner_approval_deliveries_due_idx",
+   "exact",
+   "48ffa2589808190670822e7db43c9e3c198821a79ec0f959da3d3afe08b38596"
+  ],
+  [
+   "idx",
+   "partner_approval_deliveries.partner_approval_deliveries_partner_generation_uidx",
+   "exact",
+   "1dac1cac79c54be8b79b5d5a9d51995e3a58b0c7da6c0984530b63ca63f8113b"
+  ],
+  [
+   "tables",
+   "partner_approval_deliveries",
+   "exact",
+   "2a841b6455067188541ed496abd3126dff12b8b472a19a5219beff51ebed2eb5"
+  ]
+ ],
+ "dataChecks": []
+}

@@ -1,0 +1,32 @@
+{
+ "tag": "0448_partner_org_archive",
+ "pair": "1800400330062/63b408f5f178c42ad8a63e365b47f7c9d96f7b607fc2f2bffc56cfdb4ed0dbf1",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "partner_organizations.archive_prior_status",
+   "exact",
+   "dc11bef5c0603145d309b65287ed6aad5f6df9e222955a22e26ec12130b99bdc"
+  ],
+  [
+   "columns",
+   "partner_organizations.archive_version",
+   "exact",
+   "9111c2c315eb5e053ef699214185b682d2eec7e3e3e35bb7a2c4b013666c57b0"
+  ],
+  [
+   "columns",
+   "partner_organizations.archived_at",
+   "exact",
+   "c3c619c695acdb0ef923b7ddbacc42774e635f3c3f0e0b935f879fd6cab56c64"
+  ]
+ ],
+ "dataChecks": []
+}

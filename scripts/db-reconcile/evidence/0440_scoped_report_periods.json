@@ -1,0 +1,74 @@
+{
+ "tag": "0440_scoped_report_periods",
+ "pair": "1800400330044/8d06d280ba7d8e8b0d5398cbe26a40f41ff3a10167754721eba21d3470d391a3",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "crm_report_periods.closing",
+   "exact",
+   "84e63a32ee1ba5121fe63d5226deb22805f29fb6ea01576c34f1de2bff5f5b79"
+  ],
+  [
+   "columns",
+   "crm_report_periods.generated_at",
+   "exact",
+   "34b901668ca8d59f94391cfe2cdc44e49e71d805c1810b0b14b2f77babb7ce2e"
+  ],
+  [
+   "columns",
+   "crm_report_periods.opening",
+   "exact",
+   "baf3170c7f9d1927838de881e3ca8c5ac0c9f5fd4f23fc946380c39ab431cdcc"
+  ],
+  [
+   "columns",
+   "crm_report_periods.request_id",
+   "exact",
+   "0f0e8b72a53cbbb4d444f12c55bdcd5b6904fae996b4e6b76c68955054122b09"
+  ],
+  [
+   "columns",
+   "crm_report_requests.paused_at",
+   "exact",
+   "5e95f08daa5643f73a8cab7a730f1b35352e141ef941def8c4cbfee416cafb8a"
+  ],
+  [
+   "cons",
+   "crm_report_periods.crm_report_periods_check",
+   "exact",
+   "1e7b8f9903ca558725589ba8e58d7776d5a080656653b2bf747f8140cdbe66e4"
+  ],
+  [
+   "cons",
+   "crm_report_periods.crm_report_periods_pkey",
+   "exact",
+   "feea575012dc47d0e3aaa010a3f81bebfa11ed27a8b7b4282541031ad26ada04"
+  ],
+  [
+   "cons",
+   "crm_report_periods.crm_report_periods_request_id_fkey",
+   "exact",
+   "5f526ba45d21b82284ef1f5c24e42cfd91b8806c462c6d3fda54e23fa8f92e2c"
+  ],
+  [
+   "idx",
+   "crm_report_requests.crm_report_owner",
+   "exact",
+   "0e7f8f908f7db1129da242700dde484f39d35dee422cd6009ce181e5f5d8ec72"
+  ],
+  [
+   "tables",
+   "crm_report_periods",
+   "exact",
+   "fc308e3e9d3f38ae7081ee3b103a04a264e18a550558402421582c53a885f6cb"
+  ]
+ ],
+ "dataChecks": []
+}

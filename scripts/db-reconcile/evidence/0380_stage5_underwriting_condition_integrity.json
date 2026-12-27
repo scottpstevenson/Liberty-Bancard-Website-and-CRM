@@ -1,0 +1,243 @@
+{
+ "tag": "0380_stage5_underwriting_condition_integrity",
+ "pair": "1800400270000/4bd357cbecd42404cb02bfcd4a83b3c7df8e7d04361c075101e4657d2689b29f",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "note": "Actor types and current rows checked. No actor erasure replayed. Prior actors unknown.",
+ "postconditions": [
+  [
+   "columns",
+   "underwriting_condition_chases.attempts",
+   "exact",
+   "e50e8921748554763114ea51b5d8c1cb668380142e0d3eb199ec162fd13ae39f"
+  ],
+  [
+   "columns",
+   "underwriting_condition_chases.channel",
+   "exact",
+   "2f53cdfbac43871f98de6f74b6565754e5daba490c3abb68e27ab0a7eb256123"
+  ],
+  [
+   "columns",
+   "underwriting_condition_chases.created_at",
+   "exact",
+   "a5849762af1cf0112b6fa6f18f872a40c4f67c7a4f48a7ef178fc152a63a28d2"
+  ],
+  [
+   "columns",
+   "underwriting_condition_chases.deal_id",
+   "exact",
+   "60bced86d0d635fe462d6c88376000846a2999c9dd18efb16538cedcacb9e1bf"
+  ],
+  [
+   "columns",
+   "underwriting_condition_chases.id",
+   "exact",
+   "e7594dd819c21ba1a02503f2840344be3fa74e569674e4d306cd44a5162b1f2b"
+  ],
+  [
+   "columns",
+   "underwriting_condition_chases.last_attempt_at",
+   "exact",
+   "2740a53452bb1150ef094ef23ee5ed821f1eb36c1da25020c976649703620f63"
+  ],
+  [
+   "columns",
+   "underwriting_condition_chases.last_reason",
+   "exact",
+   "44bb10449300ea62c632507473e1ea20ec553d059d907f7c182676b9eef1e66f"
+  ],
+  [
+   "columns",
+   "underwriting_condition_chases.next_check_at",
+   "exact",
+   "2633a45c663886a0f56ff752eaf50698216c216d151a87ecf5bc7cf7d150719f"
+  ],
+  [
+   "columns",
+   "underwriting_condition_chases.obligation_version",
+   "exact",
+   "2e04ff9c6025a29ed1b6b2e73921ee890b47f466794c25fde533bf64ff7322cc"
+  ],
+  [
+   "columns",
+   "underwriting_condition_chases.recipient_email",
+   "exact",
+   "4b39cf5c88c661d15a15137e0ee3d4d06233965bad42b0134fd9c4f41af1a2ff"
+  ],
+  [
+   "columns",
+   "underwriting_condition_chases.recipient_name",
+   "exact",
+   "9d087ef4140e7dab331eb0bef49cc1a84bd16b40b0b6f911d72c1b55860da682"
+  ],
+  [
+   "columns",
+   "underwriting_condition_chases.recipient_version",
+   "exact",
+   "88441716137fcecde9aff67640489701a15984cdb4c0e069a98e0fea98cac165"
+  ],
+  [
+   "columns",
+   "underwriting_condition_chases.sent_at",
+   "exact",
+   "7df5340a4130395de9fade6c6190e149404722b8b942d50d1072b0beec63e655"
+  ],
+  [
+   "columns",
+   "underwriting_condition_chases.sent_obligation_version",
+   "exact",
+   "061dd2432a7d14ebf7196c6e13dce60e1cc9d2b5f9eb277a1cb94a01f8f64783"
+  ],
+  [
+   "columns",
+   "underwriting_condition_chases.sent_recipient_version",
+   "exact",
+   "594f69c4072ef5f8aa88f750d3ca75c58510e5677c2aa99f9a74ee3f1f6ff32c"
+  ],
+  [
+   "columns",
+   "underwriting_condition_chases.status",
+   "exact",
+   "3b0bf56411f7e3d429985968239f9cf3fa0882f8359db1b014ad86d91939dc48"
+  ],
+  [
+   "columns",
+   "underwriting_condition_chases.updated_at",
+   "exact",
+   "2162c370fa2a4bc9852cb01d4a1c39fcd258345d3dc7b7207873e8e7a23e4143"
+  ],
+  [
+   "columns",
+   "underwriting_conditions.automation_key",
+   "exact",
+   "f4d90ad41f33f68549130a4fe30aed720649b1f74363f5859652ee09cfbd8903"
+  ],
+  [
+   "columns",
+   "underwriting_conditions.created_by",
+   "exact",
+   "307a36b9af636d9cdad5334d2245aebf8c1142495760e99d9cd85e7c1906c1c7"
+  ],
+  [
+   "columns",
+   "underwriting_conditions.reversal_reason",
+   "exact",
+   "479089b41204d19926399212fe274ccc509c4273a932b7fdb5a3a5718c4c4168"
+  ],
+  [
+   "columns",
+   "underwriting_conditions.reversed_at",
+   "exact",
+   "a7248ec7bf5cf3b9595b61dc82418d42e01417b4505e85566701ab6c2b355671"
+  ],
+  [
+   "columns",
+   "underwriting_conditions.reversed_by",
+   "exact",
+   "776fc6ad8807940a8b997bcc3dbfec8eeb3e78599329e9a001d4846955408036"
+  ],
+  [
+   "columns",
+   "underwriting_conditions.superseded_at",
+   "exact",
+   "cb9693aaed8a3b8daa9f7582f0bca4e6649131908bfdc052946f88c6b1ea0e45"
+  ],
+  [
+   "columns",
+   "underwriting_conditions.superseded_by",
+   "exact",
+   "90f3b69988180daee8e8c4917fcbd70dbcab54cf078020f52173f43a1cab0a88"
+  ],
+  [
+   "columns",
+   "underwriting_conditions.superseded_reason",
+   "exact",
+   "213f17c64539390bf998282a1ebd2dcb1b0ba6b6cca92f4ca4f57fd24c98d08a"
+  ],
+  [
+   "columns",
+   "underwriting_conditions.updated_by",
+   "exact",
+   "1d24e132e03dbbc77eccfc7968b868b92eeb8911a567cd82f4757b1ddab57c25"
+  ],
+  [
+   "columns",
+   "underwriting_conditions.waived_by",
+   "exact",
+   "90acc88b8dc3308d36c41a05946b8ed4ea7afdee982a8474a58501b33c141ec6"
+  ],
+  [
+   "cons",
+   "underwriting_condition_chases.chk_uw_condition_chases_status",
+   "exact",
+   "32ee3b93aec8db5b2add5f41387105d2907471870071ef5ad2de210254422730"
+  ],
+  [
+   "cons",
+   "underwriting_condition_chases.underwriting_condition_chases_deal_id_fkey",
+   "exact",
+   "36c851a0840584550655f1118fd25e4b8059cfd614c7cfe43dfeddff7096d393"
+  ],
+  [
+   "cons",
+   "underwriting_condition_chases.underwriting_condition_chases_pkey",
+   "exact",
+   "092aaeecb5e5ce1dfe70ef75870148d624eca37d149e46faba3ae4a8368d03e4"
+  ],
+  [
+   "cons",
+   "underwriting_condition_chases.uq_uw_condition_chases_deal_channel",
+   "exact",
+   "cf4d93f171e37824a0597e5db82d3f4ca5e862e6d9b45015172b6f26e5d6d974"
+  ],
+  [
+   "idx",
+   "underwriting_conditions.uq_uw_conditions_automation_key",
+   "exact",
+   "16408f797bb114112b51deb30557a0ecbb9c10966c3fe870d6854e83504d7579"
+  ],
+  [
+   "tables",
+   "underwriting_condition_chases",
+   "exact",
+   "089be85fb698dc433479807d13f0463e5c950ab00f1c0c222e70d424b19b0285"
+  ]
+ ],
+ "dataChecks": [
+  {
+   "check": "0380_actor_columns",
+   "columns": [
+    {
+     "type": "character varying",
+     "column": "created_by"
+    },
+    {
+     "type": "character varying",
+     "column": "updated_by"
+    }
+   ]
+  },
+  {
+   "check": "0380_actor_values",
+   "rows": 0,
+   "created_by_nonnull": 0,
+   "updated_by_nonnull": 0,
+   "created_by_not_current_user": 0,
+   "updated_by_not_current_user": 0
+  },
+  {
+   "check": "0380_standard_condition_identity",
+   "unkeyed_groups": 0
+  },
+  {
+   "check": "0380_automation_key_duplicates",
+   "groups": 0
+  }
+ ]
+}

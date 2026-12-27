@@ -1,0 +1,50 @@
+{
+ "tag": "0332_sfp_program_discovery_scope",
+ "pair": "1800000015600/cddce01292b6381c5cd935996dc3477252078df9c91f8f8f4f8300295961f6ac",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "sfp_provider_retrieval_tasks.cohort_run_id",
+   "exact",
+   "1973c74f7c234bfd7404e7bfe290089d3e49ce137b6f84c96ea433006a4817ee"
+  ],
+  [
+   "columns",
+   "sfp_stage_runs.cohort_run_id",
+   "exact",
+   "23596f22e56fa950c07bc3882a2816bb751a817c20a7154baa2a6083f1d36798"
+  ],
+  [
+   "columns",
+   "sfp_stage_runs.program_id",
+   "exact",
+   "c6ac4a5d2e672374816f4d6ef05f47b269c4f77e038f9aeb83261b588c87361d"
+  ],
+  [
+   "columns",
+   "sfp_stage_runs.selection_snapshot",
+   "exact",
+   "a32cfecf0f7dce25e72fd8fb1d853d5e3242b389d479ffb6d87e31294d77b887"
+  ],
+  [
+   "cons",
+   "sfp_stage_runs.sfp_stage_runs_parent_scope_chk",
+   "exact",
+   "f5b3ec252bf1b563be7bf0a3eaef398241d8a16740f6c4e622971a4bce0b69b4"
+  ],
+  [
+   "idx",
+   "sfp_stage_runs.sfp_stage_runs_program_stage_idx",
+   "exact",
+   "7a2e60feabc43d1ab28dfb8a73cb02543b3633458a181035783eab1d7bba6e46"
+  ]
+ ],
+ "dataChecks": []
+}

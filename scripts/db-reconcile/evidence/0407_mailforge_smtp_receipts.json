@@ -1,0 +1,26 @@
+{
+ "tag": "0407_mailforge_smtp_receipts",
+ "pair": "1800400330021/326e2ec51c87137a3064566b76e139e1e151656f17cb95ceb59444ec9aa46229",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "outbound_send_log.smtp_receipt",
+   "exact",
+   "ca6361d99ec309d67ef2888eaea9b53659f3c67ae7a5e8ab542e37e244317b54"
+  ],
+  [
+   "columns",
+   "sfp_seed_sent_emails.smtp_receipt",
+   "exact",
+   "cd85df5ec96c344f1f4410e03fb351a206c18a8f2c385a5e0d82b3be65e30b14"
+  ]
+ ],
+ "dataChecks": []
+}

@@ -1,0 +1,110 @@
+{
+ "tag": "0396_intake_operations",
+ "pair": "1800400330010/0a7ccd454c8592ecb1bb932c7df6a5689becda92d339b79531b2db409315039a",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "intake_operations.created_at",
+   "exact",
+   "406e95c5d8b9962d34933d36984cd6ac6cf009ed1e1c1ea908b874a01eaabddb"
+  ],
+  [
+   "columns",
+   "intake_operations.notification_id",
+   "exact",
+   "419961f869b18d169e821f84b14d6fb19494c28840fca5d1ad2522f49f3873b1"
+  ],
+  [
+   "columns",
+   "intake_operations.ready",
+   "exact",
+   "e58c518d04746779a0b10db71a3de0dea71cb23338fd08ae7f33b4144ac962a9"
+  ],
+  [
+   "columns",
+   "intake_operations.request_id",
+   "exact",
+   "988679059804106d6449846dd12e482638bb51a9e27f65b21ad7e2ff002b1c9f"
+  ],
+  [
+   "columns",
+   "intake_operations.source_id",
+   "exact",
+   "5a23675d999b920dc48766c299cb5465bd81f3328884f9b594274456774ed78a"
+  ],
+  [
+   "columns",
+   "intake_operations.source_kind",
+   "exact",
+   "3ac1fd94e422f986ba8322b3b13c3055e8cbb0cbdc0fc72086779ab5bb73cb86"
+  ],
+  [
+   "columns",
+   "intake_operations.task_id",
+   "exact",
+   "a6bbc6a48a365719b20fe2bec278c7b83f265cd2f1df29da8546a9416f72979a"
+  ],
+  [
+   "columns",
+   "intake_operations.updated_at",
+   "exact",
+   "022dbb889f865ff346712b5e0decbfaebff3f2b209efa1f17fb235cd4343913f"
+  ],
+  [
+   "cons",
+   "intake_operations.intake_operations_notification_id_fkey",
+   "exact",
+   "890fc139352968eb54776f4e962db91a3a36257f2a997acf9519aa5f2f312a4d"
+  ],
+  [
+   "cons",
+   "intake_operations.intake_operations_pkey",
+   "exact",
+   "e15aabfae849b5f5e99f76bbec30617ccbfc89e890450b83f1587c1ffe161597"
+  ],
+  [
+   "cons",
+   "intake_operations.intake_operations_request_id_fkey",
+   "exact",
+   "41e9e54b8292e915f6ab94dab90e0c9da6b16e8492857f2ee3d498095e0bcc69"
+  ],
+  [
+   "cons",
+   "intake_operations.intake_operations_source_kind_check",
+   "exact",
+   "9b2e3ab10452937db4ad97b672a67c478e7a3232b8193c991c26e0d7dd5411f0"
+  ],
+  [
+   "cons",
+   "intake_operations.intake_operations_task_id_fkey",
+   "exact",
+   "44fab282d331cf703bdd30b0e81f68cb5c58daf4a312114d8136cdf666030f4b"
+  ],
+  [
+   "cons",
+   "team_intake_alerts.team_intake_alert_event_check",
+   "exact",
+   "3773191d724ba52fb61e35bfc17097e12f81fdd24db81fdf00330ef6ba40176b"
+  ],
+  [
+   "cons",
+   "team_intake_alerts.team_intake_alert_source_check",
+   "exact",
+   "ac19145854185e362dc0c0c97ffb8ac5a89ae531b43e29dae7150c3bb2fdaa0a"
+  ],
+  [
+   "tables",
+   "intake_operations",
+   "exact",
+   "8ebbe0c39e60f98f0e43dcad2fc9e80a5397631b462bed7aef806c6c161aa60d"
+  ]
+ ],
+ "dataChecks": []
+}

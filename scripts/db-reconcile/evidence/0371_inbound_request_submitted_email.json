@@ -1,0 +1,20 @@
+{
+ "tag": "0371_inbound_request_submitted_email",
+ "pair": "1800400180000/ec7bb0f2fa582be75aa25fe80b7a227832755a12dfaeb569257d656e212033e9",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "inbound_requests.submitted_email",
+   "exact",
+   "67f80bdfa895141d52c531730cba8d967b9f6f3e6776b9782d7bad18dc3b3477"
+  ]
+ ],
+ "dataChecks": []
+}

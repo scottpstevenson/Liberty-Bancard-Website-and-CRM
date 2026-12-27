@@ -1,0 +1,38 @@
+{
+ "tag": "0469_recent_list_lookups",
+ "pair": "1800400330079/9c74812ca8e37a3714df0676c797a780ad3f863827d384505dabd59c1bd0cbd2",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "idx",
+   "businesses.businesses_canonical_recent_idx",
+   "exact",
+   "9d8ba6da1a9fadaf58643a006ce991b0d005bdaafb29509679ad7c6661cef143"
+  ],
+  [
+   "idx",
+   "ghl_activity_log.ghl_activity_log_contact_created_at_idx",
+   "exact",
+   "433d60f3c9c1a16df196a040da372da7fd1e09e01d7e624a8a5ded492ff4eab8"
+  ],
+  [
+   "idx",
+   "ghl_activity_log.ghl_activity_log_created_at_idx",
+   "exact",
+   "4d836a6a6277b28a355302dd357df0d09e7e6a905f8fe62c83911ab43cb523fb"
+  ],
+  [
+   "idx",
+   "sunbiz_entities.sunbiz_entities_priority_order_idx",
+   "exact",
+   "6f2c6776f6f2c75bb14f11236a0b10fcc66aec5bd27b9251a4f3758bae5412db"
+  ]
+ ],
+ "dataChecks": []
+}

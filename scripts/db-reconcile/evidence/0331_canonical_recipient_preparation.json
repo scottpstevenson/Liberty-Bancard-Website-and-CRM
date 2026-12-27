@@ -1,0 +1,74 @@
+{
+ "tag": "0331_canonical_recipient_preparation",
+ "pair": "1800000015500/e25deba32c8b3b1883210b0a37773799d435324c1624cc714383f16acf42f5fe",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "cr04_enrollment_intents.business_id",
+   "exact",
+   "d351c8505848baa5c5922d258faa750e3262a3edce90c7e0ca061eb2999e67e6"
+  ],
+  [
+   "columns",
+   "cr04_enrollment_intents.normalized_email_hash",
+   "exact",
+   "4a994c60bf54801be255d24200ff55f25e9d48fe7e92134e90dafca510a8ffed"
+  ],
+  [
+   "columns",
+   "cr04_enrollment_intents.preparation_snapshot",
+   "exact",
+   "13959debe30eaf32cf5999262c754381915762cfa019ca6cb66fe2c3bc6bfcac"
+  ],
+  [
+   "columns",
+   "cr04_enrollment_intents.preparation_state",
+   "exact",
+   "281b50bf2768bddd094f09504ea9e33debff29b2ade649b34ebd2dcc9c05d856"
+  ],
+  [
+   "columns",
+   "cr04_enrollment_intents.program_id",
+   "exact",
+   "a5305deecd7c403d991d3168673df28e17f82187fec2cc625231516cbdd2dec7"
+  ],
+  [
+   "cons",
+   "cr04_enrollment_intents.canonical_preparation_scope_chk",
+   "exact",
+   "85887c1bbd122c763b607937e101c1839070de98d108df5ec94ab6188bc257ea"
+  ],
+  [
+   "func",
+   "crm_enforce_canonical_preparation_capacity().crm_enforce_canonical_preparation_capacity",
+   "exact",
+   "19316c986a625df797fda1481b877a9f0b276ceb5a77e7797587c80b7f102678"
+  ],
+  [
+   "idx",
+   "cr04_enrollment_intents.canonical_preparation_business_program_idx",
+   "exact",
+   "6728480637e5458aaa7e0954ff69932e4ef5f6082deab49e0ec3abf05b1d9b28"
+  ],
+  [
+   "idx",
+   "cr04_enrollment_intents.canonical_preparation_sequence_address_idx",
+   "exact",
+   "71ba6478075c4823c3824653f2c4a4db14086705ac06c646eafc1dcf80e8b1da"
+  ],
+  [
+   "trig",
+   "cr04_enrollment_intents.canonical_preparation_capacity",
+   "exact",
+   "f9653ee5cb7da7c7d2a8c478934fddb2e02698f5e0f0efe5603391c08dd906f5"
+  ]
+ ],
+ "dataChecks": []
+}

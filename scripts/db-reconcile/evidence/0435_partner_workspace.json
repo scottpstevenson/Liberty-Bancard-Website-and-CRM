@@ -1,0 +1,104 @@
+{
+ "tag": "0435_partner_workspace",
+ "pair": "1800400330042/c619e8f779a0b7d0c2b41d9be4b40d53e695c695e4d8ab64e9c24a32014a945a",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "crm_partner_workspace_links.company_id",
+   "exact",
+   "fdd3172137f060098e194711d3a734823551527e8dfe00dd4d063cad783a6677"
+  ],
+  [
+   "columns",
+   "crm_partner_workspace_links.linked_at",
+   "exact",
+   "a2d601b7b70e98af7d05bf606cd6778978b4df89b5accf14ae8f1aca6546fb16"
+  ],
+  [
+   "columns",
+   "crm_partner_workspace_links.linked_by",
+   "exact",
+   "683f33cb1dcec86ce5009fa6e38ce2e67b8a08da5b37b86d18bca79c7cadb6d0"
+  ],
+  [
+   "columns",
+   "crm_partner_workspace_links.org_id",
+   "exact",
+   "fc2dec8ce0bf0a59c23ebc9e8bacd12acec7850e1c874ad229c6cf351064b074"
+  ],
+  [
+   "columns",
+   "crm_partner_workspace_links.partner_id",
+   "exact",
+   "9afb2a671aac35c6e19e6e245639d1b8122213c8cd90ae52d90a5d14db0b315b"
+  ],
+  [
+   "columns",
+   "crm_partner_workspace_links.portal_visible",
+   "exact",
+   "36847345ffb93009bf8e22cad453088bb5c32d91a7b9a989f9cccebe1ab4e07c"
+  ],
+  [
+   "columns",
+   "crm_partner_workspace_links.version",
+   "exact",
+   "cbd8b93827263f89833209ba6c867a8bbd1c050b297c8b743dedcf1c0df6eca9"
+  ],
+  [
+   "cons",
+   "crm_partner_workspace_links.crm_partner_workspace_links_company_id_fkey",
+   "exact",
+   "4dc59d78cb396a6fb29380ce40b15e6274cccf2599ebb4d3ea9cd31cac88fbaa"
+  ],
+  [
+   "cons",
+   "crm_partner_workspace_links.crm_partner_workspace_links_linked_by_fkey",
+   "exact",
+   "2677669e73859389a377722ca0c350989175e2789fdcb65e176e3508c4bfbfba"
+  ],
+  [
+   "cons",
+   "crm_partner_workspace_links.crm_partner_workspace_links_org_id_fkey",
+   "exact",
+   "3032de03ca2e6ffba004790d9950cf9b6bba5d87bf429fa1811d5bae5f30fbc0"
+  ],
+  [
+   "cons",
+   "crm_partner_workspace_links.crm_partner_workspace_links_partner_id_fkey",
+   "exact",
+   "030feaf2604aad3a63fa3ea244690d66b96f0fa125619b33777abd7b4a47dc13"
+  ],
+  [
+   "cons",
+   "crm_partner_workspace_links.crm_partner_workspace_links_partner_id_key",
+   "exact",
+   "97acf8dc542b1c48c46f243868ad5cee8db26bea6291c1cafac1e302c0b0c8e0"
+  ],
+  [
+   "cons",
+   "crm_partner_workspace_links.crm_partner_workspace_links_pkey",
+   "exact",
+   "d96d46ef156c2a7bfd8c0262bd41970d5456d0dbb2eb4533b746583e1c060c2d"
+  ],
+  [
+   "cons",
+   "crm_partner_workspace_links.crm_partner_workspace_links_version_check",
+   "exact",
+   "1a9db4b237fbb6f37687b5408e3d9812659e1989b9564f4168ff51939e82261e"
+  ],
+  [
+   "tables",
+   "crm_partner_workspace_links",
+   "exact",
+   "eb944981faaa4e4a5afabbe1d2efa19000b2ffcd15959c34a9ee321836de04d9"
+  ]
+ ],
+ "dataChecks": []
+}

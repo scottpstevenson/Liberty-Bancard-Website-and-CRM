@@ -1,0 +1,70 @@
+{
+ "tag": "0321_sfp_exact_dispatch_receipts",
+ "pair": "1800000014500/34a3157d6621becbf200f4afceb658be0a1c98dfaf6f2a94d50816359407d53f",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "note": "Numeric types verified. Pre-conversion precision is unknown.",
+ "postconditions": [
+  [
+   "columns",
+   "provider_operations.provider_usage_quantity",
+   "exact",
+   "a9fe8bd7f7c336a4fdb844829231626828563769a60e806d5b37584885db9321"
+  ],
+  [
+   "columns",
+   "provider_operations.sfp_dispatch_receipt",
+   "exact",
+   "84a14390848471258cf4c23f98f2c440480a6839f43d3abe56017034b96d335c"
+  ],
+  [
+   "columns",
+   "provider_operations.sfp_dispatch_receipt_fingerprint",
+   "exact",
+   "f45581e00c0ef7045609904b48c8885c3ff5c8e7090ceff411d2d54f70d06a3c"
+  ],
+  [
+   "columns",
+   "sfp_provider_usage_reconciliations.usage_quantity",
+   "exact",
+   "bb0889ebd38b7e70ac152164897576af405c30c8e7af66339bb9e259d706f85b"
+  ],
+  [
+   "cons",
+   "provider_operations.provider_operations_dispatch_receipt_contract_chk",
+   "exact",
+   "fd7a5a6cb23bf91197f004d8aa1fdfc8bcb3e03dd35e755acfadcb116309a131"
+  ],
+  [
+   "func",
+   "guard_sfp_dispatch_receipt_immutable().guard_sfp_dispatch_receipt_immutable",
+   "exact",
+   "6250459bb66482d01f71b50bc5d14e5ad271c0e2e48a6cd07e6302aff0be6caf"
+  ],
+  [
+   "trig",
+   "provider_operations.provider_operations_dispatch_receipt_immutable_trg",
+   "exact",
+   "9433bbbece50141b6198b1bee2d19dca7dfc38d915f39309b6981ef8b668f38b"
+  ]
+ ],
+ "dataChecks": [
+  {
+   "check": "0321_numeric_usage",
+   "table": "provider_operations",
+   "column": "provider_usage_quantity",
+   "type": "numeric"
+  },
+  {
+   "check": "0321_numeric_usage",
+   "table": "sfp_provider_usage_reconciliations",
+   "column": "usage_quantity",
+   "type": "numeric"
+  }
+ ]
+}

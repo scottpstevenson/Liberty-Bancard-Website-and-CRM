@@ -1,0 +1,86 @@
+{
+ "tag": "0345_sequence_retirement",
+ "pair": "1800000016900/361be5a4442ef189a08e4e4211e397cd070b3375208541c31148996c6a30b9fc",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "follow_up_sequences.retired_at",
+   "exact",
+   "afd2193f8128431bb8a4e1d94f16be85eeb42dc0c03ced419e7851375af327d8"
+  ],
+  [
+   "columns",
+   "follow_up_sequences.version",
+   "exact",
+   "c72fe279715f7779100d22b5e5fea145a49b527ca56e9d753e2ba292105141c3"
+  ],
+  [
+   "columns",
+   "sequence_command_receipts.actor_id",
+   "exact",
+   "71dc4ecc00ed366689b50980c14a18dd0ce7c9b2846c238f79b0e03c42ae1eda"
+  ],
+  [
+   "columns",
+   "sequence_command_receipts.command_id",
+   "exact",
+   "35827c79b247685394989ab72ef5d967cdc21684373bd0f7f04c449c1412771f"
+  ],
+  [
+   "columns",
+   "sequence_command_receipts.created_at",
+   "exact",
+   "399d23be9a63b69f47d849df62449fce9e38cd98589fd64d1840900feb3e6be5"
+  ],
+  [
+   "columns",
+   "sequence_command_receipts.payload_hash",
+   "exact",
+   "d1359c7f39e9f9d49b0d1a38c881e5a0b2176f9b2f2e182b3037ccca1cdbdb17"
+  ],
+  [
+   "columns",
+   "sequence_command_receipts.result",
+   "exact",
+   "9e15e43e493551c3aba590520b806f71c7bcd007d2509e82305fc77e6411ac46"
+  ],
+  [
+   "columns",
+   "sequence_command_receipts.sequence_id",
+   "exact",
+   "587504f119a4561d08a5c1bc039c622fd117a8a01f0b9b1e7fd26b5861c48b6d"
+  ],
+  [
+   "cons",
+   "sequence_command_receipts.sequence_command_receipts_actor_id_fkey",
+   "exact",
+   "d1bba01a1ef6be77ce3865b74877ee58d80158b3bd9d4c534c8c22a170bdab30"
+  ],
+  [
+   "cons",
+   "sequence_command_receipts.sequence_command_receipts_pkey",
+   "exact",
+   "9de8524285f0d1cc3e95641601d184b186864601982e3e47c6e06ee414d4e5a9"
+  ],
+  [
+   "cons",
+   "sequence_command_receipts.sequence_command_receipts_sequence_id_fkey",
+   "exact",
+   "41b2cb12ef6c8f3541394af3dd4a2db575bf76f68ac0f78ffc43f76548bf8272"
+  ],
+  [
+   "tables",
+   "sequence_command_receipts",
+   "exact",
+   "3434c283f7f2e704bfa3b7edeb32c6d8259eabd6d2172cfdd2f5d08e807dc69a"
+  ]
+ ],
+ "dataChecks": []
+}

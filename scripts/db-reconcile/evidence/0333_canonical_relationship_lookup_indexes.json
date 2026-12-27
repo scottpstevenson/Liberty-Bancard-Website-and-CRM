@@ -1,0 +1,32 @@
+{
+ "tag": "0333_canonical_relationship_lookup_indexes",
+ "pair": "1800000015700/254da6479636ad6bc6531b970d0b3786bbe5b9183ecb235cbb5658e86dc032c8",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "idx",
+   "businesses.canonical_link_business_name_lookup_idx",
+   "exact",
+   "999e26b947c56347435aa70948ec00d8bf4e4e2d75ec5cc5d125131983c147c2"
+  ],
+  [
+   "idx",
+   "sunbiz_entities.canonical_link_registry_dba_lookup_idx",
+   "exact",
+   "eaa7a993717450f769deabcadb507138b99082f34df8f84642ee90ad067d67a4"
+  ],
+  [
+   "idx",
+   "sunbiz_entities.canonical_link_registry_name_lookup_idx",
+   "exact",
+   "61323a828e76cf87120875665e202d049d97f18c1ca04ab47631ddb35a4f03b4"
+  ]
+ ],
+ "dataChecks": []
+}

@@ -1,0 +1,38 @@
+{
+ "tag": "0446_intake_trash",
+ "pair": "1800400330060/ae2c84759f2d10b242dcb07a99adfe9900574178e0b0926bb16ba48530b49b9a",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "crm_intake_accountability.trashed_at",
+   "exact",
+   "3550634c232cfb23f0dd4ed35fb577c64ea19208d1884c7035550be7f42c893d"
+  ],
+  [
+   "columns",
+   "crm_intake_accountability.trashed_by",
+   "exact",
+   "68920137d15db7e4b3cc4750fccee611e4c99a58676bd845ff5eff43ef5a3e33"
+  ],
+  [
+   "cons",
+   "crm_intake_accountability.crm_closed_intake_trash",
+   "exact",
+   "e79a0d6e81c7b4f70e754fc9b393fa2393a990fb6df13fffeed2fd3e3c4ac837"
+  ],
+  [
+   "idx",
+   "crm_intake_accountability.crm_intake_trash_recent",
+   "exact",
+   "3bd1c9b1f1d9a2d817b4ba33c51f025068b3a68a1c793b63303cb6a2e519f039"
+  ]
+ ],
+ "dataChecks": []
+}

@@ -1,0 +1,32 @@
+{
+ "tag": "0335_workflow_recovery_fence",
+ "pair": "1800000015900/b6b8d34a6bf2f71171883486a9349eb24db95e223e62d6b8039a8d25ac6d8c2b",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "workflows.retired_at",
+   "exact",
+   "c7b331113bc7ae28d3d3767cb410859ed410d87be5f566731b2417206fa593f0"
+  ],
+  [
+   "columns",
+   "workflows.version",
+   "exact",
+   "de17f3167e4724855dc85ace05e0834931a49115ae401407ef6a1f5d80260f52"
+  ],
+  [
+   "cons",
+   "workflows.workflows_version_positive",
+   "exact",
+   "125dedf0e41a962ea2a3b1d30b07baebd0f0e690f726fca14b3c4f49956ab6f1"
+  ]
+ ],
+ "dataChecks": []
+}

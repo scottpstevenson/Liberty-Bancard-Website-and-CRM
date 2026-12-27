@@ -1,0 +1,116 @@
+{
+ "tag": "0421_campaign_future_revisions",
+ "pair": "1800400330035/36866d4de39d739ef79ae5534321a2fa1641bd3b8068c37b80e13091b546144e",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "crm_campaign_future_revisions.actor_id",
+   "exact",
+   "6ccc552e570205c5224c598fd1bd4f5512a57a71ee5b03d8181f718dff0e3215"
+  ],
+  [
+   "columns",
+   "crm_campaign_future_revisions.campaign_id",
+   "exact",
+   "8700a73c67042fc67ca8b6202805bfbc151f3e6387ed94adc5994729c67b2f30"
+  ],
+  [
+   "columns",
+   "crm_campaign_future_revisions.command_id",
+   "exact",
+   "99acaa170b4a1e892a87ad54d87d06ec191141dfce051410bf3f10a8fe12dedb"
+  ],
+  [
+   "columns",
+   "crm_campaign_future_revisions.created_at",
+   "exact",
+   "90dbfaf4aae358e832419249b91d74cb9760b516895eac14e691f8522e515c8c"
+  ],
+  [
+   "columns",
+   "crm_campaign_future_revisions.id",
+   "exact",
+   "d74aaa7a7ec3a346567717667fb895fa96b8ad86edb79a5a0a8111ec4710005b"
+  ],
+  [
+   "columns",
+   "crm_campaign_future_revisions.package_version_id",
+   "exact",
+   "2f76ab372eaab15968d61fa3d8ada973efd46dc5cfde60a2b20d10a25cd5b88d"
+  ],
+  [
+   "columns",
+   "crm_campaign_future_revisions.parent_version_id",
+   "exact",
+   "af98223d815327d26db61c74ed5dff12e55b5d70b27f2bbe0c2cfe6ad1a3317c"
+  ],
+  [
+   "columns",
+   "crm_campaign_future_revisions.payload_hash",
+   "exact",
+   "0fb7a6d4791e9930ff49ce0b29fa8271f89db70f6300036d37e9c8607d71a2a7"
+  ],
+  [
+   "columns",
+   "crm_campaign_future_revisions.sequence_id",
+   "exact",
+   "633b9e18072cc58c0a281d4d83a1c926df2f256444b5a8be269e9052e8b82721"
+  ],
+  [
+   "columns",
+   "crm_campaign_future_revisions.setup",
+   "exact",
+   "d9889122e87451edbaf1e2c996f63df8d286a1715f51f23c2b1b06530c4a6766"
+  ],
+  [
+   "cons",
+   "crm_campaign_future_revisions.crm_campaign_future_revisions_actor_id_command_id_key",
+   "exact",
+   "97d3d96e677f85e0275705847c98c3379292c8ad2f87521ba38775f382f9f425"
+  ],
+  [
+   "cons",
+   "crm_campaign_future_revisions.crm_campaign_future_revisions_campaign_id_fkey",
+   "exact",
+   "2ccc9091f41091b8b39e527286caaa208a82d6541395b9a76cdc90b4fe314bec"
+  ],
+  [
+   "cons",
+   "crm_campaign_future_revisions.crm_campaign_future_revisions_package_version_id_fkey",
+   "exact",
+   "2fd44e2263afa2e0281f0f97a7712d0b635d94238ecebf8eaee1f49411f8a688"
+  ],
+  [
+   "cons",
+   "crm_campaign_future_revisions.crm_campaign_future_revisions_parent_version_id_fkey",
+   "exact",
+   "42c55fc5b3cdc1331b05b7219c6e660d92dcb0ba7123965d6213431cb7e84ec9"
+  ],
+  [
+   "cons",
+   "crm_campaign_future_revisions.crm_campaign_future_revisions_pkey",
+   "exact",
+   "ec6359f050234f09dbe76c60beff9db308aa6e2990c547a3c63161819cab13ed"
+  ],
+  [
+   "cons",
+   "crm_campaign_future_revisions.crm_campaign_future_revisions_sequence_id_fkey",
+   "exact",
+   "a6d68993d0f86c7ca55c78e0ebfa447666fb83a8bfd511f140e7d59bc7bcfdea"
+  ],
+  [
+   "tables",
+   "crm_campaign_future_revisions",
+   "exact",
+   "389d576cc8b5cba444e908b4e83e9e299dd1b6807af9f85f753b23d9aec44fab"
+  ]
+ ],
+ "dataChecks": []
+}

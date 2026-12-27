@@ -1,0 +1,26 @@
+{
+ "tag": "0453_quarantined_native_capture",
+ "pair": "1800400330066/c02b45bdaa08b3a5189a2d01e5022b4dc3ade0110410646ce42e0d4ff5e106e2",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "func",
+   "crm_capture_native_communication().crm_capture_native_communication",
+   "exact",
+   "c10a9197c3d8fa6407c492d4f48aad1fc152ca424ea44bbfe5b877ca0746a5da"
+  ],
+  [
+   "func",
+   "crm_quarantine_native_receipt(text,text,text,text,jsonb).crm_quarantine_native_receipt",
+   "exact",
+   "b1cba57363c44f6e5e1222d06949dad56f916441c68580c63e37fbbda90a8dc1"
+  ]
+ ],
+ "dataChecks": []
+}

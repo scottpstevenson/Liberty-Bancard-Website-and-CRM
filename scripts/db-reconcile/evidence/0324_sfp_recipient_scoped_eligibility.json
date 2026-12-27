@@ -1,0 +1,33 @@
+{
+ "tag": "0324_sfp_recipient_scoped_eligibility",
+ "pair": "1800000014800/027209da82485fbf587fc44a230d54d1a5b79b2b536ed449c1e88be082127cd7",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "note": "Both recipient protections verified and conflicting unfiltered business uniqueness absent.",
+ "postconditions": [
+  [
+   "idx",
+   "sfp_outreach_eligibility.sfp_outreach_run_business_recipient_policy_uidx",
+   "exact",
+   "e36bc5d92bba0f530d9278366590fd28dcb225d37074cdd9b48d056aadc6d3c1"
+  ],
+  [
+   "idx",
+   "sfp_outreach_eligibility.sfp_outreach_run_business_unresolved_policy_uidx",
+   "exact",
+   "ef7431033d5d4f148bc3d9f4d3fc760067170f8db3840836b00314d91d4a310e"
+  ]
+ ],
+ "dataChecks": [
+  {
+   "statement": 4,
+   "sqlSha256": "cf7ee3bf97fc8630d0f9cfac0de619828c30363af8ded26f1aec47fe188fca94",
+   "method": "Checked final schema and native definitions, including applicable retirements"
+  }
+ ]
+}

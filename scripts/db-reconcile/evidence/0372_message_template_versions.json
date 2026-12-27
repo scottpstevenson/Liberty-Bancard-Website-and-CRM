@@ -1,0 +1,128 @@
+{
+ "tag": "0372_message_template_versions",
+ "pair": "1800400190000/aab95f4e82808973bc6c094e85a46dcfb1c9ce9b5b7589911efdc5cd617c5523",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "message_template_versions.author_id",
+   "exact",
+   "a5b65dfd9ae7990577fe35613968a65c864d755be9e3925539e46c3c09083ff2"
+  ],
+  [
+   "columns",
+   "message_template_versions.base_version",
+   "exact",
+   "2483c388b992f38573bd0a54a37d4a323b2948343398252554cdc40e099671ec"
+  ],
+  [
+   "columns",
+   "message_template_versions.body",
+   "exact",
+   "d1bd24fe33716b10f205fee9626141196fd2efe1a9101074d508aa9aba537b8a"
+  ],
+  [
+   "columns",
+   "message_template_versions.created_at",
+   "exact",
+   "f03ec7e01d6418cf9221dd72e8caa615379ab1af00b924fc9b903eb59df49bed"
+  ],
+  [
+   "columns",
+   "message_template_versions.id",
+   "exact",
+   "fd4c5fed7d25e936cdb7a197241ce5f660562bd1766d5f160046ac4fe10d699f"
+  ],
+  [
+   "columns",
+   "message_template_versions.published_at",
+   "exact",
+   "5615cbed6532cdb1e2147269c6ab7afe87efbfa517d1d7dfc6a8ac6f7b7896fb"
+  ],
+  [
+   "columns",
+   "message_template_versions.published_by",
+   "exact",
+   "66756574a74cb1ca2c615dbf25f0546e786138c776ae8357441b5406e44c6d69"
+  ],
+  [
+   "columns",
+   "message_template_versions.state",
+   "exact",
+   "5ec32bfb8181f9a0bce876cd8abadc20a5774261aea43a96db5e0a401407b888"
+  ],
+  [
+   "columns",
+   "message_template_versions.subject",
+   "exact",
+   "4370a70883408f1a55cbabb6761c1d9b57eefb399d84bab91df9105747e5ee39"
+  ],
+  [
+   "columns",
+   "message_template_versions.template_id",
+   "exact",
+   "e0d0062025928f11ccfd1e16412f39d10ef49f10e5f1f689a9a459960a69c303"
+  ],
+  [
+   "columns",
+   "message_template_versions.updated_at",
+   "exact",
+   "0b91518a4326ea54dbff42dda86a7cba5140498c157bdb324f99adda5563d6f0"
+  ],
+  [
+   "columns",
+   "message_template_versions.version",
+   "exact",
+   "311c4d93a58cddcc556c658dc38ed4b8db7ca657771eb7f443c80ef53ffd0e9c"
+  ],
+  [
+   "columns",
+   "message_templates.content_version",
+   "exact",
+   "69f0544d6288d7510501a04991d8c99c43b42b3f0612c1308c64d09efb28e8f3"
+  ],
+  [
+   "cons",
+   "message_template_versions.message_template_versions_pkey",
+   "exact",
+   "667fe82865fc10e3abaa93721c1ea58fafe8823c1b0ed9ec179563c6d8fe84a9"
+  ],
+  [
+   "cons",
+   "message_template_versions.message_template_versions_state_chk",
+   "exact",
+   "b8aa20c0c9140ce5f0c2c12abd13299e85befe3f0bb69115b52b1195ee87faff"
+  ],
+  [
+   "cons",
+   "message_template_versions.message_template_versions_template_id_fkey",
+   "exact",
+   "4e21c53bae339487925076821b5ee4987aee1ab6a8f3e20aa9f4f75f8115404c"
+  ],
+  [
+   "idx",
+   "message_template_versions.message_template_versions_draft_uidx",
+   "exact",
+   "707b103bca9bde02e6fdd0492d717d95fd3d91e86cb61718766fe16a1301301a"
+  ],
+  [
+   "idx",
+   "message_template_versions.message_template_versions_published_uidx",
+   "exact",
+   "4f595daa75f9549be4c57ad082cbf0527f0e27fedb2336eeb1b4c2d59320a7a5"
+  ],
+  [
+   "tables",
+   "message_template_versions",
+   "exact",
+   "3f5ed9548456a8a255826e35d42308a2d4d57580892fa833f44a833f49d53ebd"
+  ]
+ ],
+ "dataChecks": []
+}

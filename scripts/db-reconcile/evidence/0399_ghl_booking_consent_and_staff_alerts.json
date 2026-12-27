@@ -1,0 +1,140 @@
+{
+ "tag": "0399_ghl_booking_consent_and_staff_alerts",
+ "pair": "1800400330013/d6c7534ed80139b136a3d21e409e4e0bbe3c5fdde4318ce5a77feb5bf4281857",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "ghl_booking_sms_consent_checks.appointment_id",
+   "exact",
+   "96ee59589dbb30d5e3313f4c87d73ab2e5b32139732d9b401fd63227064d3f7b"
+  ],
+  [
+   "columns",
+   "ghl_booking_sms_consent_checks.booking_created_at",
+   "exact",
+   "17d4cd8e043f23a479088b999b68c3423fae931eae3abf6e62ab3892a2b78c35"
+  ],
+  [
+   "columns",
+   "ghl_booking_sms_consent_checks.booking_start_time",
+   "exact",
+   "d43f4fcc2b26af0e060a407b69f30ae7508f57c745114b971a41603fd159244b"
+  ],
+  [
+   "columns",
+   "ghl_booking_sms_consent_checks.consent_event_id",
+   "exact",
+   "99a3c1a5c0a04351b109159ff350abcfbaaa4dbac80ee3a879f96d6f89cc46a0"
+  ],
+  [
+   "columns",
+   "ghl_booking_sms_consent_checks.next_check_at",
+   "exact",
+   "ed0871d9418f822deedd1cdac38903151b72a1591b228e541666d3552fe66126"
+  ],
+  [
+   "columns",
+   "ghl_booking_sms_consent_checks.reason",
+   "exact",
+   "237d4e6c129378371f28aa01af978e156e57d28da1dba4d2850dbf3e36cc733f"
+  ],
+  [
+   "columns",
+   "ghl_booking_sms_consent_checks.request_id",
+   "exact",
+   "72cd16c6417c1539e55db5524fb44a8b05c4b30921eea68eba6a7f43e98fa54e"
+  ],
+  [
+   "columns",
+   "ghl_booking_sms_consent_checks.state",
+   "exact",
+   "4f682eb56519377be74da340e54d58c58e2be4d4aece7aecab9c14bde0cc0a87"
+  ],
+  [
+   "columns",
+   "ghl_booking_sms_consent_checks.submission_id",
+   "exact",
+   "9e0a09b2e23de1c80dcaeef702e88cf938c3b0e8c23690a7013c5f3b981fe06b"
+  ],
+  [
+   "columns",
+   "ghl_booking_sms_consent_checks.updated_at",
+   "exact",
+   "9b211449cb0b549282ed2b2ee6246db7545c5b73aaab3fb9c52fa221b879068f"
+  ],
+  [
+   "cons",
+   "ghl_booking_sms_consent_checks.ghl_booking_sms_consent_checks_appointment_id_fkey",
+   "exact",
+   "0c38e88d10ac8b1eec359d9d3b7245d853e6514e87cb180ffae5e20fbeff3762"
+  ],
+  [
+   "cons",
+   "ghl_booking_sms_consent_checks.ghl_booking_sms_consent_checks_consent_event_id_fkey",
+   "exact",
+   "31ae768dcd860c078f36a26a3011081f30f048d50ff9bd5162d9eb73de37e14e"
+  ],
+  [
+   "cons",
+   "ghl_booking_sms_consent_checks.ghl_booking_sms_consent_checks_pkey",
+   "exact",
+   "10333aa1877a2d33548832efb73d219a027635d6714f1be2c23633ad5d1dae5c"
+  ],
+  [
+   "cons",
+   "ghl_booking_sms_consent_checks.ghl_booking_sms_consent_checks_request_id_fkey",
+   "exact",
+   "827316551a92525609096cbb84e4d865c120e8b8b452b490734927bd47b366e3"
+  ],
+  [
+   "cons",
+   "ghl_booking_sms_consent_checks.ghl_booking_sms_consent_checks_request_id_key",
+   "exact",
+   "b25065b1dbcf584ec78702a99877661955acc558fb3f0e5a8c39f5eb5362bbdb"
+  ],
+  [
+   "cons",
+   "ghl_booking_sms_consent_checks.ghl_booking_sms_consent_checks_state_check",
+   "exact",
+   "3f2f7d06c54d92f9cc149c63f4775bd469a01ba48e6ab6d276e3209740ce5334"
+  ],
+  [
+   "cons",
+   "ghl_booking_sms_consent_checks.ghl_booking_sms_consent_checks_submission_id_key",
+   "exact",
+   "de0d22417820f0276e46d1625280e6c3db86e88d29c28cd870e7391f9aa38bbe"
+  ],
+  [
+   "cons",
+   "team_intake_alerts.team_intake_alert_event_check",
+   "exact",
+   "3773191d724ba52fb61e35bfc17097e12f81fdd24db81fdf00330ef6ba40176b"
+  ],
+  [
+   "cons",
+   "team_intake_alerts.team_intake_alert_source_check",
+   "exact",
+   "ac19145854185e362dc0c0c97ffb8ac5a89ae531b43e29dae7150c3bb2fdaa0a"
+  ],
+  [
+   "idx",
+   "ghl_booking_sms_consent_checks.ghl_booking_sms_consent_due_idx",
+   "exact",
+   "53183c1c199a94c16ad09540570e4823d7d0d1f6982450ce11df65e516e56fb8"
+  ],
+  [
+   "tables",
+   "ghl_booking_sms_consent_checks",
+   "exact",
+   "5952f3e4073f97a5c591d98396160b1eb789b409a31bcf676255a3e87634e49a"
+  ]
+ ],
+ "dataChecks": []
+}

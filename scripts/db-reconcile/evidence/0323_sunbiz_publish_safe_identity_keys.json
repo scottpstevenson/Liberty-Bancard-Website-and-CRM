@@ -1,0 +1,38 @@
+{
+ "tag": "0323_sunbiz_publish_safe_identity_keys",
+ "pair": "1800000014700/8144219e2607ede52f3bf0ee7ab1d2231a968beeca7bd0719201b23331b9cdc7",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "sunbiz_entities.contact_identity_dba_key",
+   "exact",
+   "af2e45772ebe8ba1c8bfa0cafb341a8d91786c5ddf05166b557c34fadb41610f"
+  ],
+  [
+   "columns",
+   "sunbiz_entities.contact_identity_name_key",
+   "exact",
+   "d1c3310263403f026ab0fc95236c33e7b31d43f3dddaaba1f4c8366f7bec544b"
+  ],
+  [
+   "idx",
+   "sunbiz_entities.sunbiz_entities_contact_identity_dba_key_idx",
+   "exact",
+   "1f3bf8bc168da8a094123f65e0f94c38c73cbe9fb11a18f572c171ac7a9d38e2"
+  ],
+  [
+   "idx",
+   "sunbiz_entities.sunbiz_entities_contact_identity_name_key_idx",
+   "exact",
+   "2b834273c1ffa43ce5ae17bb3e0b5a804e3d30aeec348c8878394787435c205f"
+  ]
+ ],
+ "dataChecks": []
+}

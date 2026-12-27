@@ -1,0 +1,50 @@
+{
+ "tag": "0341_contact_privacy_lifecycle",
+ "pair": "1800000016500/f16a1ece2088e0ee1cc360e9c6dccfec01594a4b0f565780b88ef0b401c21c12",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "contacts.lifecycle_version",
+   "exact",
+   "5eda7818011646aab5e8280b5cb9b7502f3b5608e98cebfca27512f7566c8287"
+  ],
+  [
+   "columns",
+   "data_delete_requests.execution_state",
+   "exact",
+   "b01cc73ab875523a00fdba6e35da93153aec77d5a23f4f40722202040883a804"
+  ],
+  [
+   "columns",
+   "data_delete_requests.retention_reason",
+   "exact",
+   "9ca66cd236b3c3449bf081c0f379f3b3c3ca2d4f06275c167e610119a42a13d6"
+  ],
+  [
+   "columns",
+   "data_delete_requests.review_evidence",
+   "exact",
+   "9d42b8f90519bcb7c15f0591ee20dc787fd543e0a5d8837e5a297192c9798f3f"
+  ],
+  [
+   "columns",
+   "data_delete_requests.subject_contact_id",
+   "exact",
+   "4d26ec364348c0ed372e1750a35182ca382e4b5d750693844253bd3cf4781e27"
+  ],
+  [
+   "columns",
+   "data_delete_requests.version",
+   "exact",
+   "0b1c3f7d980b194b1d5b9fb41d0255bcc6e6cc4eec9307654c9b795761485156"
+  ]
+ ],
+ "dataChecks": []
+}

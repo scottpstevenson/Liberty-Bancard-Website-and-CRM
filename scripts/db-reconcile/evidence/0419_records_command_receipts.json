@@ -1,0 +1,74 @@
+{
+ "tag": "0419_records_command_receipts",
+ "pair": "1800400330033/91ab2b970c2809eaa2d7241d0c9092a9959f080c1754fb4a54ea310bbcfab783",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "crm_records_commands.actor_id",
+   "exact",
+   "544686eeaa511e0688e32d4ecee238899f69e2bfab64ad4efadff394214acdd5"
+  ],
+  [
+   "columns",
+   "crm_records_commands.command_id",
+   "exact",
+   "464341109d4896abf1d090547bb06ef186bba22c95034322e6bcdc3e55453853"
+  ],
+  [
+   "columns",
+   "crm_records_commands.created_at",
+   "exact",
+   "6a24d2aef2e6e3f90f2181881c0e4635e4f19a4c2c004b2df905bf5f2cf20bf1"
+  ],
+  [
+   "columns",
+   "crm_records_commands.fingerprint",
+   "exact",
+   "4b5392d1d17a74f8296daf0bef26f33e91e176b3204f0e2d1b3adec3607aafbd"
+  ],
+  [
+   "columns",
+   "crm_records_commands.kind",
+   "exact",
+   "007334d0a5492c82f69f6197a199e4ff7f88e427bd0842782a2f4ab8ae49b2c7"
+  ],
+  [
+   "columns",
+   "crm_records_commands.receipt",
+   "exact",
+   "6e37eef7d85bf6590af988eaa0282b64010f813c87d5b2b02c6f09bed51cc1ee"
+  ],
+  [
+   "cons",
+   "crm_records_commands.crm_records_commands_actor_id_fkey",
+   "exact",
+   "12db3eb38a81571bc8b03e1958f1c72ac551431ccb36fdaba833287c45549804"
+  ],
+  [
+   "cons",
+   "crm_records_commands.crm_records_commands_pkey",
+   "exact",
+   "046f37405d207cf924fba2be89945d67bf5cacefe38f13fdb0e7a18ebb894178"
+  ],
+  [
+   "idx",
+   "crm_records_commands.crm_records_commands_kind",
+   "exact",
+   "e1642dc2382a0275b5a598ea371db6904413dbef7131e4bf2f8efd5383e5238f"
+  ],
+  [
+   "tables",
+   "crm_records_commands",
+   "exact",
+   "9df63a51f285a8f43d281b76885251a3c72a4fc8ae65a22d5165b679f4cc1c28"
+  ]
+ ],
+ "dataChecks": []
+}

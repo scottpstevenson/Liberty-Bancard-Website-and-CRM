@@ -1,0 +1,128 @@
+{
+ "tag": "0483_meta_crm_feedback",
+ "pair": "1800400330092/cd2b5995cda14ed582c9f786106769b5c76c38b8f6d907049b7b94dce491f59f",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "meta_crm_feedback.attempts",
+   "exact",
+   "f59134625403539b3dda9b360052edd2293b3aeae11511d0d53d63e7c0b85718"
+  ],
+  [
+   "columns",
+   "meta_crm_feedback.cancelled_at",
+   "exact",
+   "65721744525a5153e1da5d94746bafb84b90f2dd438a1e489238055b98d6947b"
+  ],
+  [
+   "columns",
+   "meta_crm_feedback.cancelled_by",
+   "exact",
+   "4313704bd51397d679118dd38e828c2590816b605687fb87c6c79a62060ed99b"
+  ],
+  [
+   "columns",
+   "meta_crm_feedback.event_id",
+   "exact",
+   "6c13cc1e993e91c0d5802e7e0eb1ef885f8702774789c20b9d57ea10b5fc9680"
+  ],
+  [
+   "columns",
+   "meta_crm_feedback.next_attempt",
+   "exact",
+   "dc20f77fae9f02ab73be96a89fd1e6887444864dfdc2607f9c1a0bdd4242b319"
+  ],
+  [
+   "columns",
+   "meta_crm_feedback.occurred_at",
+   "exact",
+   "2029c34add5472feea5b75966853c9db34ad62d6c0097ac3cde2f221a6a050ea"
+  ],
+  [
+   "columns",
+   "meta_crm_feedback.request_id",
+   "exact",
+   "78b65dc8eddf29af4e1e76d3f9af03b8f53b2d1106bae77d85fa553220ef85ab"
+  ],
+  [
+   "columns",
+   "meta_crm_feedback.reviewed_at",
+   "exact",
+   "1d402fc5ebc130109bbad2bf287cff22b4f7408a68802d4da9afe642c76c48dd"
+  ],
+  [
+   "columns",
+   "meta_crm_feedback.reviewed_by",
+   "exact",
+   "bf136d9624f28019a30bbf0dc8a18430c57e2138d5c71a067920e1067a4a9afa"
+  ],
+  [
+   "columns",
+   "meta_crm_feedback.sent_at",
+   "exact",
+   "ae16cd407c3112f9765c9aebdcc2762ae7cb1af33fbc4aabe3a15178f20f33ce"
+  ],
+  [
+   "columns",
+   "meta_crm_feedback.stage",
+   "exact",
+   "5d9ef9e1ac566390f0de548bc4fe8e788aa0cbf3b4cce497f9828d99db0383bf"
+  ],
+  [
+   "columns",
+   "meta_crm_feedback.state",
+   "exact",
+   "df2e5939ed7f86ef4236d2d7d5f314b40fd808dd637ee68d0ae2831b5e6f2995"
+  ],
+  [
+   "cons",
+   "meta_crm_feedback.meta_crm_feedback_event_id_key",
+   "exact",
+   "8b9bda097a3b2a9acff22560980a5681b52d815e7dcdddf3ad07028fdead8ca1"
+  ],
+  [
+   "cons",
+   "meta_crm_feedback.meta_crm_feedback_pkey",
+   "exact",
+   "40395268191fbe5c2c95863da1e54f312631355ccab0f751488aec6291e718ee"
+  ],
+  [
+   "cons",
+   "meta_crm_feedback.meta_crm_feedback_request_id_fkey",
+   "exact",
+   "143d4e40c904c0a9511cd1ba4183e79b741bac47c762be7cd7052a5df4d22946"
+  ],
+  [
+   "cons",
+   "meta_crm_feedback.meta_crm_feedback_stage_check",
+   "exact",
+   "18b6097db3383e5ca8e314a8a281219c213a07fbca5c50108546818c5835c5b7"
+  ],
+  [
+   "cons",
+   "meta_crm_feedback.meta_crm_feedback_state_check",
+   "exact",
+   "44175fdaa422d7cb75f801844df08aa16d1a34bc1ec5841412790d1bdf486100"
+  ],
+  [
+   "idx",
+   "meta_crm_feedback.meta_crm_due",
+   "exact",
+   "3e5035058688e7dde4100a91bb553a7607b7084f5541cb86379eb3a16c8049f2"
+  ],
+  [
+   "tables",
+   "meta_crm_feedback",
+   "exact",
+   "49490845dc4555c215cb9eb01feb8fc626844f8c02e1b613becde5b77e8d4fbd"
+  ]
+ ],
+ "dataChecks": []
+}

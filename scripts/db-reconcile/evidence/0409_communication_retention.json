@@ -1,0 +1,32 @@
+{
+ "tag": "0409_communication_retention",
+ "pair": "1800400330023/2013b17748a57512d7ae91ab429226ca8855b74734eb70e3f7a63cc0ebb7c2ed",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "communication_events.receipt_key",
+   "exact",
+   "ea2defc72582282daa8c1307db6ceb50dc8da51dfa6296f7a52f34f3f73e9825"
+  ],
+  [
+   "cons",
+   "communication_events.communication_events_contact_id_fkey",
+   "exact",
+   "23cc916bfb03f69030e31909b7b342da148e6c17ca7d346f9ff57a9af30703ef"
+  ],
+  [
+   "idx",
+   "communication_events.comm_receipt_key_uidx",
+   "exact",
+   "25d9e6f79efa6730d8fbee16a06c828b104946d0a4a543783a03b9dab5d71a32"
+  ]
+ ],
+ "dataChecks": []
+}

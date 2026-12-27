@@ -1,0 +1,74 @@
+{
+ "tag": "0377_ghl_workflow_handoff_dispatches",
+ "pair": "1800400240000/8228e84df26830672374739822fa75a6ef889054ad7e75d17d8f0bff64b4b538",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "ghl_workflow_handoff_dispatches.attempt_count",
+   "exact",
+   "04101c7320c0bb4340aac7f4c0d90d4cc9912f6ed44980f7bb6b0b25cb6656fa"
+  ],
+  [
+   "columns",
+   "ghl_workflow_handoff_dispatches.ghl_contact_id",
+   "exact",
+   "63a44dce7eac5da8c77839854195afcbaa1cccfbfa230f03091a5714d6f1ea7e"
+  ],
+  [
+   "columns",
+   "ghl_workflow_handoff_dispatches.idempotency_key",
+   "exact",
+   "8443d59e1be7ee792b52901b514611cb68ee82db752b805e36167c8e81cb4e8f"
+  ],
+  [
+   "columns",
+   "ghl_workflow_handoff_dispatches.settled_at",
+   "exact",
+   "e02648af3cf238dbf7c94f45b869cee344856365b1ed10b3640ad0951dd090c8"
+  ],
+  [
+   "columns",
+   "ghl_workflow_handoff_dispatches.started_at",
+   "exact",
+   "c7db4f45d1c9bc9f96f86472ec81b524f79c8492e84b8364fe607808d1de333a"
+  ],
+  [
+   "columns",
+   "ghl_workflow_handoff_dispatches.state",
+   "exact",
+   "be35b507378841ffba5861db6577ef8ce8ebc30d150107642cbd7379b19e2b50"
+  ],
+  [
+   "columns",
+   "ghl_workflow_handoff_dispatches.workflow_key",
+   "exact",
+   "0a9769b8bc301ad54d4d8cd80a5a1a1670765b0d21def2dc8dab7ac584708887"
+  ],
+  [
+   "cons",
+   "ghl_workflow_handoff_dispatches.ghl_workflow_handoff_dispatches_pkey",
+   "exact",
+   "366a37e661290b4781e107cb9109da6473107baf261f39f8652e57bee35498d4"
+  ],
+  [
+   "cons",
+   "ghl_workflow_handoff_dispatches.ghl_workflow_handoff_dispatches_state_chk",
+   "exact",
+   "01cd818030346e7040208d40631ecac3b08604089daa9206862513728d99c373"
+  ],
+  [
+   "tables",
+   "ghl_workflow_handoff_dispatches",
+   "exact",
+   "8e3c7c6164d671dcc6301e82472f0ea13b1204af3773a948de3f8e513cef7453"
+  ]
+ ],
+ "dataChecks": []
+}

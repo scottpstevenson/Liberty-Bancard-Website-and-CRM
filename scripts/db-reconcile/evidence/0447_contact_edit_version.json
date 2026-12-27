@@ -1,0 +1,32 @@
+{
+ "tag": "0447_contact_edit_version",
+ "pair": "1800400330061/b8bed3685d0d5483dd5caa53e6697ddfaede8b919364facad2c0639efd1c6462",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "contacts.edit_version",
+   "exact",
+   "46bf565a099a9ad42d834272809edf1c862c0f7bebde7301e31571206a1b406f"
+  ],
+  [
+   "func",
+   "crm_contact_edit_version().crm_contact_edit_version",
+   "exact",
+   "f1e8e66d04a4e2236576f90eee0d43713bcb9cad856160d12c60f5c2ff6d9db0"
+  ],
+  [
+   "trig",
+   "contacts.crm_contact_edit_version",
+   "exact",
+   "7447adba1625fc23a467c2e345d09077fe440d7fbb6a4a5df94bcdd9d5e94fb7"
+  ]
+ ],
+ "dataChecks": []
+}

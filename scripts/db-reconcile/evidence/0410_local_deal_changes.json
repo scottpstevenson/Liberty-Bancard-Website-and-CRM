@@ -1,0 +1,62 @@
+{
+ "tag": "0410_local_deal_changes",
+ "pair": "1800400330024/f689a4c2fdf85db343500d8f5e335c8006098844bfcb60bd12b15ce8331ceaf8",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "crm_deal_changes.actor_id",
+   "exact",
+   "1688799980ba28ad5121234647cec57e58a081f9ee7eee4d9e3dee48a2a072bb"
+  ],
+  [
+   "columns",
+   "crm_deal_changes.changed_at",
+   "exact",
+   "60a3b14ba84ee331ac26de91f29e5e8c26a44434e8924247c29a9d855492f45e"
+  ],
+  [
+   "columns",
+   "crm_deal_changes.command_id",
+   "exact",
+   "94fe9c5cd11642f203bf7cf0e7a836119fafaab462d71edfcdd36997c7ae2e89"
+  ],
+  [
+   "columns",
+   "crm_deal_changes.operation",
+   "exact",
+   "df65f7f955c8e919cd5c19324db889fcf8c5121c232c9838d3c34eb091ba3253"
+  ],
+  [
+   "columns",
+   "crm_deal_changes.selection",
+   "exact",
+   "e1d88ec362aa34ffc5c318858d6e395c474197751c375e66ca86807158486597"
+  ],
+  [
+   "cons",
+   "crm_deal_changes.crm_deal_changes_operation_check",
+   "exact",
+   "115d1f586a06af2d8939fac2e0f68c3e2c8dfe678e502d3cbe276eb2dddc07ee"
+  ],
+  [
+   "cons",
+   "crm_deal_changes.crm_deal_changes_pkey",
+   "exact",
+   "c764b72a764a3086566871b9a11c411c223369da54a5b4b9ecdb36d5f7cab704"
+  ],
+  [
+   "tables",
+   "crm_deal_changes",
+   "exact",
+   "23a08f926e2d1376b12d53d289277b5b02bb77536f61b679bee12cda28668164"
+  ]
+ ],
+ "dataChecks": []
+}

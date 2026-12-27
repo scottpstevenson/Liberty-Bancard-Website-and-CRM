@@ -1,0 +1,92 @@
+{
+ "tag": "0339_inbox_work_commands",
+ "pair": "1800000016300/d4099b2772797e044b4a78a2f4c2bf1e88bcb83db27f35f1735aaf3e5ea5326d",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "inbox_action_receipts.actor_id",
+   "exact",
+   "0358f5948b35299e4427cb5454e7659af39cb5f02e1a610ebbff72083161a7b6"
+  ],
+  [
+   "columns",
+   "inbox_action_receipts.command_id",
+   "exact",
+   "20339215dfd079c1c114d091992665da12167a7778bd5f414e2aa2be80a8e43c"
+  ],
+  [
+   "columns",
+   "inbox_action_receipts.created_at",
+   "exact",
+   "490136478aca459f0929b95bfc7939cf550b1010b773e175892b82a4ea3b1f46"
+  ],
+  [
+   "columns",
+   "inbox_action_receipts.id",
+   "exact",
+   "85c725ae4815e8479f04352bbeff756a2574cf16e79bc25315fe421048fbb4aa"
+  ],
+  [
+   "columns",
+   "inbox_action_receipts.item_id",
+   "exact",
+   "38508fa412398ae46f44d5fe79541084bdba027396e5cdf9e8ee818bc01c8b4d"
+  ],
+  [
+   "columns",
+   "inbox_action_receipts.payload_hash",
+   "exact",
+   "8c7f2b187e770cb32adaa8747acb1323f94c99735f369aad53c4e6eaf6a46e90"
+  ],
+  [
+   "columns",
+   "inbox_action_receipts.result",
+   "exact",
+   "8b2d35a1227fe9d2d99cea9e0e86aefcbce6b7bc50cc82b47448d0fbf0cc3bd0"
+  ],
+  [
+   "columns",
+   "inbox_items.version",
+   "exact",
+   "ec9929d61ccb972901de25dfad81416a12b0da90c792ef491e34a77f1fbfb697"
+  ],
+  [
+   "cons",
+   "inbox_action_receipts.inbox_action_receipts_actor_id_fkey",
+   "exact",
+   "660bd3216f319814dfe8ef345da93e7194eef497af0a7ac7ad955456eba8603c"
+  ],
+  [
+   "cons",
+   "inbox_action_receipts.inbox_action_receipts_item_id_fkey",
+   "exact",
+   "4d80ad9b909aa94f38d6fb703eabe088e4045f11564d73108128c2d3c9058fe0"
+  ],
+  [
+   "cons",
+   "inbox_action_receipts.inbox_action_receipts_pkey",
+   "exact",
+   "5728f540a23fedb3a4b284b846c176fd02fed125943369c81138c0fbb8a76a02"
+  ],
+  [
+   "idx",
+   "inbox_action_receipts.inbox_action_receipts_actor_command_uidx",
+   "exact",
+   "701727f3b6b6128fddc57f54c2581568f19fd214c7cfc50dd49d0b97de7a6765"
+  ],
+  [
+   "tables",
+   "inbox_action_receipts",
+   "exact",
+   "73e183fb1bdac4704d482dd7fa57dfbf81b6546971c450c1c8620978912cd4ae"
+  ]
+ ],
+ "dataChecks": []
+}

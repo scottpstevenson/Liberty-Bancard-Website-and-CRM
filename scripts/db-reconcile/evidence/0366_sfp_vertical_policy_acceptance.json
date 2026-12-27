@@ -1,0 +1,50 @@
+{
+ "tag": "0366_sfp_vertical_policy_acceptance",
+ "pair": "1800400060000/5a42f57ecf9da3c63a305bbb917481601fb3bfcab8bb2f4106bbd4e5b64d3f8d",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "sfp_classification_evidence.acceptance_basis",
+   "exact",
+   "a52b428d2a6967997c0c03912436d16fcec8bf70336c42f3ed8053ea6841fa60"
+  ],
+  [
+   "columns",
+   "sfp_classification_evidence.acceptance_facts",
+   "exact",
+   "9822b1c68d0665ec64282e0bb95eb77b291817fa09eb83dc2f51a7b2d8900d27"
+  ],
+  [
+   "columns",
+   "sfp_classification_evidence.acceptance_policy_version",
+   "exact",
+   "916f84d3747a44008a43ee996332ff275c48b167b99580134b9f35d3eb255811"
+  ],
+  [
+   "columns",
+   "sfp_classification_evidence.input_fingerprint",
+   "exact",
+   "b856f2618aa1a281d321054683c9fdfa20b6954968e87d07f2fbcc140e8b3168"
+  ],
+  [
+   "columns",
+   "sfp_classification_evidence.website_content_hash",
+   "exact",
+   "88135cc63771d0ed3d14afdacf51964c8c30a7beeb61cf463b7c3b255570bbba"
+  ],
+  [
+   "cons",
+   "sfp_classification_evidence.sfp_classification_evidence_policy_acceptance_chk",
+   "exact",
+   "d2c88af38c56f0f524cb70b4f7a37c83b18cf1b9b8b500b80bb6f4c300892aa0"
+  ]
+ ],
+ "dataChecks": []
+}

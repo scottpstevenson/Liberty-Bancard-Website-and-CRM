@@ -1,0 +1,26 @@
+{
+ "tag": "0337_work_command_identity_indexes",
+ "pair": "1800000016100/5a443975c594cbc8684805080fe5ea61a695416b17fbd57131f8f49ca8603d65",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "idx",
+   "task_authority_events.task_authority_events_command_idx",
+   "exact",
+   "323df6ef67ea7943b7539b5dc69dc776f384413343ecc58175f293d40d4303ed"
+  ],
+  [
+   "idx",
+   "ticket_authority_events.ticket_authority_events_command_idx",
+   "exact",
+   "1c694d099dc4b7670b10cfab383a3e899d11f7c2392859f807de12f491fcabfc"
+  ]
+ ],
+ "dataChecks": []
+}

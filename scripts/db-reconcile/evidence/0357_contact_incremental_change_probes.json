@@ -1,0 +1,44 @@
+{
+ "tag": "0357_contact_incremental_change_probes",
+ "pair": "1800400024000/8817c63f848520b9cd4e16aa5e6dd0513a45b5c2f087f82ab4a1800fd33821b8",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "idx",
+   "businesses.contact_change_business_domain_idx",
+   "exact",
+   "b63e221548664678702989b53f0b5313ced02287281078c059437d7fe51cc733"
+  ],
+  [
+   "idx",
+   "businesses.contact_change_business_name_idx",
+   "exact",
+   "12019e7f210e65f58890d26d3d1bfec8472b55d35a8268c4a9d67f3903b361d6"
+  ],
+  [
+   "idx",
+   "canonical_source_links.contact_change_source_key_idx",
+   "exact",
+   "6bb3d3f6af15395a1ff7b8cd278ce90cac6af05b80428e1522f9e38c3fd4830a"
+  ],
+  [
+   "idx",
+   "sunbiz_entities.contact_change_registry_dba_idx",
+   "exact",
+   "d31ff72d7d969c45e74397355dc24b5358778df78bbf3c971442750486b5a11d"
+  ],
+  [
+   "idx",
+   "sunbiz_entities.contact_change_registry_name_idx",
+   "exact",
+   "4b9fd1edc3ec592b699c1ba1f2bacdf09394803dcf552e056b34c3a59d210064"
+  ]
+ ],
+ "dataChecks": []
+}

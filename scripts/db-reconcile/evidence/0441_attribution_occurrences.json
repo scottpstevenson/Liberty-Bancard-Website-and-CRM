@@ -1,0 +1,238 @@
+{
+ "tag": "0441_attribution_occurrences",
+ "pair": "1800400330054/8f8e440d57b11b669cb51bec7d780950cc4d05b6118cbd97026aee822eb8f086",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "note": "Current coverage boundary checked. Historical attribution completeness not attested.",
+ "postconditions": [
+  [
+   "columns",
+   "crm_attribution_coverage.singleton",
+   "exact",
+   "03e1b3abb31d4bb4e0a36fd55ce06504344a2bcd8ffc8f0d781afd1196ab7ce2"
+  ],
+  [
+   "columns",
+   "crm_attribution_coverage.started_at",
+   "exact",
+   "4e322ca8fa62834c88e2f9892d9720a1eb203a4dbf54e2f7f256662de3b00307"
+  ],
+  [
+   "columns",
+   "crm_attribution_occurrences.deal_id",
+   "exact",
+   "5d488b26dd451bb4b6dd223c3374e1054ddf08e074f04b553dcaf9d60d32037a"
+  ],
+  [
+   "columns",
+   "crm_attribution_occurrences.details",
+   "exact",
+   "bca5b4517498afb279a5a8ad425dc5193cb314d041fd52cc0bbf2e2b7564eff0"
+  ],
+  [
+   "columns",
+   "crm_attribution_occurrences.id",
+   "exact",
+   "dcb66f4fb77fd894d9487cf1ac640767870c21285613168aa5794c4d7e6d55d2"
+  ],
+  [
+   "columns",
+   "crm_attribution_occurrences.inquiry_id",
+   "exact",
+   "00db1664f1a47f076d0720422588909dde0572d24285700d532c540d012a5749"
+  ],
+  [
+   "columns",
+   "crm_attribution_occurrences.occurred_at",
+   "exact",
+   "5051dc180cfc44c3e29bdc96d08890a6625db8cdcf1ff1069e92611d2bf88553"
+  ],
+  [
+   "columns",
+   "crm_attribution_occurrences.recorded_at",
+   "exact",
+   "7b7cc4ede0297ffa20567f88f81193956bc0ab1bc290d77fc71bf0a6587b3ac3"
+  ],
+  [
+   "columns",
+   "crm_attribution_occurrences.replaces_id",
+   "exact",
+   "dde5e76db5d5826fc0fbfefd3ad693d77589b07103c5e64843cef27e1db7e2d9"
+  ],
+  [
+   "columns",
+   "crm_attribution_occurrences.revision",
+   "exact",
+   "c77dce79198f14c13e180fe07600c7c42f6e5bc7390675ba9bc708d07cb9e5e5"
+  ],
+  [
+   "columns",
+   "crm_attribution_occurrences.source_id",
+   "exact",
+   "29a87fed523edf9c7472ea28ec6b1077f5b32de0bfeccbc812fd442425b114d1"
+  ],
+  [
+   "columns",
+   "crm_attribution_occurrences.source_kind",
+   "exact",
+   "6cd1163b784de4234fdc01ea3bd52079083b498361187932542b3cf90fab2b9a"
+  ],
+  [
+   "columns",
+   "crm_attribution_occurrences.stage",
+   "exact",
+   "1fde816ffe222662acd8a0f45fa84bc39f1f29ccee34052e0e02818995de19ae"
+  ],
+  [
+   "columns",
+   "crm_attribution_occurrences.time_basis",
+   "exact",
+   "3283f16481e953a8ee0eb29a3138e777963f1565d01cec97b5e174b62f2974ff"
+  ],
+  [
+   "columns",
+   "crm_attribution_occurrences.valid",
+   "exact",
+   "6483c4fa5a9c0756f3073b6c47384bfbbd7d3902d8522b6e248837bce680a0ab"
+  ],
+  [
+   "cons",
+   "crm_attribution_coverage.crm_attribution_coverage_pkey",
+   "exact",
+   "46c285426c929cd920ddf4bdc188046cecd6d4521678b10384d98bce73b0a8ae"
+  ],
+  [
+   "cons",
+   "crm_attribution_coverage.crm_attribution_coverage_singleton_check",
+   "exact",
+   "4ecff313ddf8f84e5cbb4d2b03d6c362ba539c80fe057a76d6679a52c43695dc"
+  ],
+  [
+   "cons",
+   "crm_attribution_occurrences.crm_attribution_occurrences_pkey",
+   "exact",
+   "11ad5b6ae2655da64ab01105a322dde6bb50359afbe5829b4b56c03e3b4e2ef4"
+  ],
+  [
+   "cons",
+   "crm_attribution_occurrences.crm_attribution_occurrences_replaces_id_fkey",
+   "exact",
+   "3ae565cc3cacf753cef74efafbab4f14a31de6bccf6880eddbb66fcae58445aa"
+  ],
+  [
+   "cons",
+   "crm_attribution_occurrences.crm_attribution_occurrences_replaces_id_key",
+   "exact",
+   "873a2887a2b1a386ae09a157ac978cdf8bc3ffafb20dc3310baf15c1214d58ae"
+  ],
+  [
+   "cons",
+   "crm_attribution_occurrences.crm_attribution_occurrences_source_kind_source_id_stage_rev_key",
+   "exact",
+   "d35173ace0d54d35cfd62e00184aa1274e0dc2048a6e37782f74e312e3d9e5c6"
+  ],
+  [
+   "cons",
+   "crm_attribution_occurrences.crm_attribution_occurrences_stage_check",
+   "exact",
+   "d701efc213679fe4df6f4b5d6cc81dda548552e01401f500c49180581845067d"
+  ],
+  [
+   "cons",
+   "crm_attribution_occurrences.crm_attribution_occurrences_time_basis_check",
+   "exact",
+   "d736c94a540dccfe5999a74bb8674b5ea9bfc28e4533c710efcb5f4a54fa6b54"
+  ],
+  [
+   "func",
+   "crm_append_attribution_occurrence(text,text,text,integer,uuid,timestamp with time zone,text,boolean,jsonb).crm_append_attribution_occurrence",
+   "exact",
+   "1bedc3f597dbb5367aae76ea544ae4fe4cb9cf9bc9a4411ee7aaaf23e419fb97"
+  ],
+  [
+   "func",
+   "crm_capture_attribution_occurrence().crm_capture_attribution_occurrence",
+   "exact",
+   "26d1e8452721030d4e01417022a0ad2d232c69841fe2ebace585cedef533d413"
+  ],
+  [
+   "idx",
+   "crm_attribution_occurrences.crm_attribution_occurrence_scope",
+   "exact",
+   "22196959284a129f9acceead12abf1e8001d3ed752849dd2175804923d6f500c"
+  ],
+  [
+   "tables",
+   "crm_attribution_coverage",
+   "exact",
+   "f862d62dca2bb9ea7cded197721f530f47d16b24db134b8ccaae5c1bf57697c3"
+  ],
+  [
+   "tables",
+   "crm_attribution_occurrences",
+   "exact",
+   "2fb59c677b922ff786fb4d337ecd189f6989f11d12e2feb3a99e131317b5c5fe"
+  ],
+  [
+   "trig",
+   "crm_attribution_coverage.crm_keep_attribution_coverage",
+   "exact",
+   "5d1da589405431f3d8bbd3f98a973ae21908d872de92e7eff860411c196c66de"
+  ],
+  [
+   "trig",
+   "crm_attribution_occurrences.crm_keep_attribution_occurrence",
+   "exact",
+   "d6d73a3da0c49ac826db352fc32686d28b8353eb07773924c6a8cc3221077483"
+  ],
+  [
+   "trig",
+   "crm_finance_reviews.crm_capture_residual_review",
+   "exact",
+   "d58c104147f19db858792b61adda20d2b28f8bc0052dd38c0cd789e0d75f046c"
+  ],
+  [
+   "trig",
+   "deals.crm_capture_deal_occurrence",
+   "exact",
+   "dced218aba20d9242a9aadd67ea3d947a04a6a119bc9c3d2dc53f952ecf3914b"
+  ],
+  [
+   "trig",
+   "inbound_requests.crm_capture_inquiry",
+   "exact",
+   "8b5d77b619cba6306e7dc976971233ef09d668ad2203b923b5f121c6d4171f57"
+  ],
+  [
+   "trig",
+   "merchant_applications.crm_capture_application",
+   "exact",
+   "2f98bfbcad3feccb9ec20b0c4e92da505a7d02ad6183f59ef1e412a161fa6f21"
+  ],
+  [
+   "trig",
+   "merchant_mids.crm_capture_live_merchant",
+   "exact",
+   "5de4b2a8e07baf2f2a946b02792e6da74782a691a5899410d53450608483b8b6"
+  ]
+ ],
+ "dataChecks": [
+  {
+   "check": "0441_attribution_coverage",
+   "rows": 1,
+   "has_boundary": true
+  },
+  {
+   "check": "0441_attribution_evidence_invariants",
+   "rows": 33,
+   "invalid_revision": 0,
+   "source_time_missing": 0,
+   "self_replacement": 0
+  }
+ ]
+}

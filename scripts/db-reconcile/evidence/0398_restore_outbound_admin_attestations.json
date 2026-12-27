@@ -1,0 +1,38 @@
+{
+ "tag": "0398_restore_outbound_admin_attestations",
+ "pair": "1800400330012/c2653aecd0649fc163a0126ceabb83f83e47025faf147817df7bc64816ee0b12",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "outbound_admin_attestations.attestation_type",
+   "exact",
+   "4eb414c305713f4e7b3a62c13d2f4a12f28e46978427b79e36ab526954edaa7f"
+  ],
+  [
+   "columns",
+   "outbound_admin_attestations.gate_version",
+   "exact",
+   "dd4c3c03ed313849df6e8fe567333d312f40ea1e5f120c505f18c07572510912"
+  ],
+  [
+   "idx",
+   "outbound_admin_attestations.outbound_attestations_gate_key_idx",
+   "exact",
+   "aeeb6772acbd3a8f27addb6475a173816d0fcf3db6eaabd378d4c654dadf200d"
+  ],
+  [
+   "idx",
+   "outbound_admin_attestations.outbound_attestations_gate_version_idx",
+   "exact",
+   "5cd7e0efed9c071b0fd719554b1e939e561043349b9aea90e29de8e82feaca35"
+  ]
+ ],
+ "dataChecks": []
+}

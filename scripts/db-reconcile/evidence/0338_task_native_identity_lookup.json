@@ -1,0 +1,20 @@
+{
+ "tag": "0338_task_native_identity_lookup",
+ "pair": "1800000016200/6f8a7fe717e270e2b80752731d2d455aefa5e1a8efc5bdaa8dff786bba000e70",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "idx",
+   "tasks.tasks_native_contact_identity_idx",
+   "exact",
+   "877e3eb300d2716428a4707eb0dc85c45163d593c807af8fb51e618c4ed7cf5b"
+  ]
+ ],
+ "dataChecks": []
+}

@@ -1,0 +1,80 @@
+{
+ "tag": "0452_nonblocking_draft_child_claims",
+ "pair": "1800400330065/f00be02dbb8943549b2709ab81132a4c2c457a5d205d8db2b96e5a399891b8d8",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "func",
+   "crm_guard_draft_trash_child().crm_guard_draft_trash_child",
+   "exact",
+   "64bef81aaf7ecaef189ff0eb796ae1e07718d50b2dad0308ce69b928416b9bab"
+  ],
+  [
+   "trig",
+   "campaign_approvals.crm_campaign_trash_approvals",
+   "exact",
+   "aed6fc4d614d1214dab047d77c709b3e0c42010065575a34ca1571d8a701ca02"
+  ],
+  [
+   "trig",
+   "campaign_previews.crm_campaign_trash_previews",
+   "exact",
+   "d77c6637fe6c2f6349bcab256d72d5492ea4465149ff96f448d4176eb61e956a"
+  ],
+  [
+   "trig",
+   "campaign_queue_items.crm_campaign_trash_queue_items",
+   "exact",
+   "626284a643fa1a2ecc84a6e5ada7ae17327a05320785336f918d692294020655"
+  ],
+  [
+   "trig",
+   "campaign_queue_runs.crm_campaign_trash_queues",
+   "exact",
+   "9f5e75a747f3d2b373feeab9549ab640371d52490ced1d3c60c62cf01ac99a78"
+  ],
+  [
+   "trig",
+   "campaign_steps.crm_campaign_trash_steps",
+   "exact",
+   "61b59bb9b7b4b1f38e339544da2dca7534ca8b1f530d7a721711f5b5123a730c"
+  ],
+  [
+   "trig",
+   "outbound_messages.crm_campaign_trash_messages",
+   "exact",
+   "01ce3cc4c2932e1e837166b2185f4c23995ac17e61683e877204f22f75756069"
+  ],
+  [
+   "trig",
+   "outbound_send_log.crm_sequence_trash_claims",
+   "exact",
+   "0d986005b6b8ce73852c33d5f21fca281c3258d8c349131e0060eaa302fd8fb1"
+  ],
+  [
+   "trig",
+   "post_enrichment_enrollment_intents.crm_sequence_trash_intakes",
+   "exact",
+   "b31d23a18aca58c439c070717086c883a62f8725bd9ecb7d222b64e7ef2fff51"
+  ],
+  [
+   "trig",
+   "sequence_enrollments.crm_sequence_trash_members",
+   "exact",
+   "d53feab5cdd6e2b64776795b95271a329b9ddf17b5173ecd6f6aed7edd9b5e26"
+  ],
+  [
+   "trig",
+   "sequence_steps.crm_sequence_trash_steps",
+   "exact",
+   "2cf421a3e20fb791086dac1ad8fc27be2c45555bdd0371fe7024298cd8cc803d"
+  ]
+ ],
+ "dataChecks": []
+}

@@ -1,0 +1,50 @@
+{
+ "tag": "0325_crm_evidence_relationship_authority",
+ "pair": "1800000014900/51670bda2ec7efad4a9c4cd0c8fc639979708c379a3e6655631addff30329957",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "contact_business_system_link_evidence.source_entity_id",
+   "exact",
+   "03d653313334c274ac788fa7f3165e1ce2d1adf219a00941527e47d4e037faa5"
+  ],
+  [
+   "func",
+   "crm_automatic_relationship_reasons(integer,integer,uuid,integer).crm_automatic_relationship_reasons",
+   "exact",
+   "74560e5f88eb3421fcd8e5b247e06deb159fdc0646731a6e2374a0066e56c34e"
+  ],
+  [
+   "func",
+   "crm_identity_domain(text).crm_identity_domain",
+   "exact",
+   "eb9dd3cd274398b605950aa58a2ccd1448ec48bfb939b9f827766900836d27aa"
+  ],
+  [
+   "func",
+   "crm_identity_name(text).crm_identity_name",
+   "exact",
+   "564e4533adc3e57620b7a1834e221d9c4a57e6793f5494f39498b1bfaaa00054"
+  ],
+  [
+   "func",
+   "enforce_reviewed_contact_business_link().enforce_reviewed_contact_business_link",
+   "exact",
+   "0f25a50ba8371efd034c06a342e54f86950c439f9fdb6ee8ddd5a6191a014de3"
+  ]
+ ],
+ "dataChecks": [
+  {
+   "statement": 5,
+   "sqlSha256": "5cfe0a89d903976570314421dd8f953e86c151130e71cd3cf72e4a6185d4c52a",
+   "method": "Checked final schema and native definitions, including applicable retirements"
+  }
+ ]
+}

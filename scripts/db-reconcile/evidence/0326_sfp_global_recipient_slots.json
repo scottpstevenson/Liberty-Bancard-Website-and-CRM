@@ -1,0 +1,110 @@
+{
+ "tag": "0326_sfp_global_recipient_slots",
+ "pair": "1800000015000/976b5c0006bcd33410005e06a9fbdbb6bd57a8261d6cb3037148ea9f8bd06776",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "sfp_global_recipient_slots.business_id",
+   "exact",
+   "97104b94239faeded22b975981d2f8b890021b355936639d77e27697a4026f8e"
+  ],
+  [
+   "columns",
+   "sfp_global_recipient_slots.created_at",
+   "exact",
+   "b9ee5357f55231ee88a5e140dec11604b96bdd97de4e81be7ce90a3398594eb1"
+  ],
+  [
+   "columns",
+   "sfp_global_recipient_slots.id",
+   "exact",
+   "c2e79e746b8f256a2fcc4dc30e5d7a8ce81cda3795f4895b020252ed27dcf41c"
+  ],
+  [
+   "columns",
+   "sfp_global_recipient_slots.recipient_identity_hash",
+   "exact",
+   "41a3e77bc452880c03259bdcc4dc48cddfc632462830719d2aef27d3faa532af"
+  ],
+  [
+   "columns",
+   "sfp_global_recipient_slots.slot",
+   "exact",
+   "e90136fa8427082a801928cae5bc93daad4b93f06d8c807465f8de11ea0f4aed"
+  ],
+  [
+   "columns",
+   "sfp_recipient_address_commitments.global_slot_id",
+   "exact",
+   "1830fdc0abfa11df7289617861bb2eaa182a517eaa7d4e54e5162541c5e1d707"
+  ],
+  [
+   "cons",
+   "sfp_global_recipient_slots.sfp_global_recipient_slots_business_id_fkey",
+   "exact",
+   "3cef1a5d149b29bbbdcb974bf3d4ec375ee7d42125882807a10baeb8b6f6e714"
+  ],
+  [
+   "cons",
+   "sfp_global_recipient_slots.sfp_global_recipient_slots_pkey",
+   "exact",
+   "711665bf25165c98e800b628cf32cf91b196ef72760f120c56491e1322dfc9ba"
+  ],
+  [
+   "cons",
+   "sfp_global_recipient_slots.sfp_global_recipient_slots_slot_check",
+   "exact",
+   "807ce31749d70991b761c1df040b35e21687d4329ba83d629e21867dbd4fc02e"
+  ],
+  [
+   "cons",
+   "sfp_global_recipient_slots.sfp_global_slot_address_unique",
+   "exact",
+   "09cf371aff18fb463e0ddc2df0169906ffdd11efec99b635b6eeaa608269b753"
+  ],
+  [
+   "cons",
+   "sfp_global_recipient_slots.sfp_global_slot_business_number_unique",
+   "exact",
+   "3d5d7d0e692df31a3affce4c82c29ddc48ceb3a5226e51a2470527e2dabef94a"
+  ],
+  [
+   "cons",
+   "sfp_global_recipient_slots.sfp_global_slot_subject_unique",
+   "exact",
+   "158a36a13ba1ea31ff259b4edc0a701f6b959761669420598a4bdbd8d7d358f3"
+  ],
+  [
+   "cons",
+   "sfp_recipient_address_commitments.sfp_recipient_global_slot_subject_fk",
+   "exact",
+   "f10ce2daf8fa22121d5725101e4bc133be6d042a8812fd80ad2796081acae108"
+  ],
+  [
+   "func",
+   "crm_enforce_global_recipient_capacity().crm_enforce_global_recipient_capacity",
+   "exact",
+   "701cdbc6bbd4bd4805f836b2455b30ee53e85aa89c4de4603b95963559f8f394"
+  ],
+  [
+   "tables",
+   "sfp_global_recipient_slots",
+   "exact",
+   "ea29c91eb64bbb8162117130599662d690980f076d31a6e3b6b1ce21eb0c6913"
+  ],
+  [
+   "trig",
+   "sfp_recipient_address_commitments.sfp_global_recipient_capacity_contract",
+   "exact",
+   "fdd2179733473e396492a0da54f6b4c34b50d7038c7ea0fb84022c39d4c17fd8"
+  ]
+ ],
+ "dataChecks": []
+}

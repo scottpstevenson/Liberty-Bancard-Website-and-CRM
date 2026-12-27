@@ -1,0 +1,32 @@
+{
+ "tag": "0412_company_edit_versions",
+ "pair": "1800400330026/23e89064078b613fe89a423cf585163ab74dc51d3182355de0a942ffcdb19cd1",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "companies.edit_version",
+   "exact",
+   "a976417d35c7ad3642114ed6be6e7fb299926799bb95f389f79ccb1329238bc8"
+  ],
+  [
+   "func",
+   "crm_bump_company_version().crm_bump_company_version",
+   "exact",
+   "40089adccdfd86da423405c17406b6e726811bc28f1ef745e39fcf1a2ab9e5c6"
+  ],
+  [
+   "trig",
+   "companies.crm_company_edit_version",
+   "exact",
+   "055ce6033380888fc10e8ec0f05b92af88c2748c528657eec82e16584cc27dfe"
+  ]
+ ],
+ "dataChecks": []
+}

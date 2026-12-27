@@ -1,0 +1,50 @@
+{
+ "tag": "0327_crm_effective_vertical_projection",
+ "pair": "1800000015100/ec9d327ce37f1a048ed1efd5f96a5fd89182e9292c11460639d522fb19ff4844",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "businesses.effective_vertical_id",
+   "exact",
+   "bef67dacbb6fef922b284720bf81813c0c2b2858fdc98756e8bc11dbd9e391e5"
+  ],
+  [
+   "columns",
+   "businesses.effective_vertical_status",
+   "exact",
+   "c96607403619ec2e7f83da81981c184e0e14d41fd21bcd66dee9de8445cb1150"
+  ],
+  [
+   "columns",
+   "contacts.effective_vertical_id",
+   "exact",
+   "915ff865c708a3fa5d593c2c6c56b2881462017af13a0f1cd7dbc7c4bd70c0db"
+  ],
+  [
+   "columns",
+   "contacts.effective_vertical_status",
+   "exact",
+   "6dafa4b911a8838bad383bcc06548b72279c871ba573a6e65e8cbe4a4d5b202b"
+  ],
+  [
+   "idx",
+   "businesses.businesses_effective_vertical_idx",
+   "exact",
+   "869a5f2596ccbf763b76fb13359810a559c43c38db1ec02653bad4f802680dd5"
+  ],
+  [
+   "idx",
+   "contacts.contacts_effective_vertical_idx",
+   "exact",
+   "973b145fab2a6518008e18cde2273708ae1aedc18484fe9212603e8ae0fb8050"
+  ]
+ ],
+ "dataChecks": []
+}

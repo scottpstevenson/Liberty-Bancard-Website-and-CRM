@@ -1,0 +1,146 @@
+{
+ "tag": "0363_serper_lookup_memory",
+ "pair": "1800400030000/7ad3bb067ef116a91aca0d64e7135893f51aa4b921701bfbfde7af926dfd3a75",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "serper_lookup_attempts.reported_credits",
+   "exact",
+   "8e9aa3c69be277c463ee63c3a25f5c1d3c78880b6c1a1ac58e4c85f5b79c276c"
+  ],
+  [
+   "columns",
+   "serper_lookup_attempts.rule_version",
+   "exact",
+   "269bbcd68e762fbe4676a8a10d57054df1a76990359d08d7979de538c084de9b"
+  ],
+  [
+   "columns",
+   "sfp_serper_lookup_memory.business_id",
+   "exact",
+   "9286fcd12788452a5ad11245e59199b8eae943e1512b42c56444dae3ab7c8dcf"
+  ],
+  [
+   "columns",
+   "sfp_serper_lookup_memory.claim_expires_at",
+   "exact",
+   "82626e5a0412104cf9695b8a3a20fa4d1980041991ea6ebdc6fd3065d3cb3407"
+  ],
+  [
+   "columns",
+   "sfp_serper_lookup_memory.claim_input_fingerprint",
+   "exact",
+   "5d52c8c135898938d2a00be117bc6ff56a97aa36c51d476c7f702aa6cbe68a48"
+  ],
+  [
+   "columns",
+   "sfp_serper_lookup_memory.claim_token",
+   "exact",
+   "8a4d4f1ad5572b7391cd0131276d0bd062161c6688152bd862017f455151c082"
+  ],
+  [
+   "columns",
+   "sfp_serper_lookup_memory.expires_at",
+   "exact",
+   "163233bcfdf79981d9db2c7ef9f8839fb50b67d0e722e20c26047c3571dabeca"
+  ],
+  [
+   "columns",
+   "sfp_serper_lookup_memory.input_fingerprint",
+   "exact",
+   "4fd331954605edeb8ebc43dedbacddcc1d17be298fe4491e158ed2fdac0beedf"
+  ],
+  [
+   "columns",
+   "sfp_serper_lookup_memory.observed_at",
+   "exact",
+   "51521484731dc9db6794760994543b73992a64bfbad7bca784f6413e9f1461a2"
+  ],
+  [
+   "columns",
+   "sfp_serper_lookup_memory.outcome_class",
+   "exact",
+   "0600b6bb4d99f48cddc1c883fbf6f2d2fbb325fcf06d6d26429fe06c2b87e19e"
+  ],
+  [
+   "columns",
+   "sfp_serper_lookup_memory.purpose",
+   "exact",
+   "e583a45eb7beeb9d7e7c23eab905555d7fa62ab0f906a43817553948df43404a"
+  ],
+  [
+   "columns",
+   "sfp_serper_lookup_memory.reason_summary",
+   "exact",
+   "605330a064cac02bc418012ee78087a9b76bdd9be999fe10dead04879606ed56"
+  ],
+  [
+   "columns",
+   "sfp_serper_lookup_memory.requested_evidence",
+   "exact",
+   "154f41eafe3c66278356f1f83c6e2715d381279a448e642369dc3aa4173e9e8f"
+  ],
+  [
+   "columns",
+   "sfp_serper_lookup_memory.requests_used",
+   "exact",
+   "756bc2ece1acec669572c6431e83d22782f4ba9fae3cccb2c22bff76ca40fca2"
+  ],
+  [
+   "columns",
+   "sfp_serper_lookup_memory.rule_version",
+   "exact",
+   "f66ebf8da6fd2cdb37a5b0bb82d61402619b38c6010e059dc893876debea6b7c"
+  ],
+  [
+   "columns",
+   "sfp_serper_lookup_memory.updated_at",
+   "exact",
+   "3ad65d8d7b731b0a249e6e5d72629ddaa40a0c21a3ef690c6cc0a971da346153"
+  ],
+  [
+   "cons",
+   "sfp_serper_lookup_memory.sfp_serper_lookup_memory_business_id_fkey",
+   "exact",
+   "fecd1eeb77a56412b61add6a54194519b963484215f39bc926832978e9c027c9"
+  ],
+  [
+   "cons",
+   "sfp_serper_lookup_memory.sfp_serper_lookup_memory_outcome_chk",
+   "exact",
+   "4c683fce7697bccddc7ae7ed85fbe315f4fab019a5316809ebbb69d5a873eb4e"
+  ],
+  [
+   "cons",
+   "sfp_serper_lookup_memory.sfp_serper_lookup_memory_pkey",
+   "exact",
+   "1bbd33228b60f45312d70d354e87bdf2cdba514854b04423590b382fe341b391"
+  ],
+  [
+   "cons",
+   "sfp_serper_lookup_memory.sfp_serper_lookup_memory_recorded_chk",
+   "exact",
+   "806026c1e76c6b275050fd081ed6ebb519e0fb31101e16248c28ec3c9bd94cb4"
+  ],
+  [
+   "idx",
+   "sfp_serper_lookup_memory.sfp_serper_lookup_memory_expiry_idx",
+   "exact",
+   "15eb1f9a715e2662f9a78d2e7f897607cd38806e9af74e5c18b48944f9567a86"
+  ],
+  [
+   "tables",
+   "sfp_serper_lookup_memory",
+   "exact",
+   "31189bd7995de3d4bc03f03c63027c9ea8a2da5f52a74653298136ae4979a734"
+  ]
+ ],
+ "dataChecks": []
+}

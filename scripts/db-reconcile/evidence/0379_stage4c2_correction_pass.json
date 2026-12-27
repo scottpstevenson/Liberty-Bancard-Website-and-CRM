@@ -1,0 +1,32 @@
+{
+ "tag": "0379_stage4c2_correction_pass",
+ "pair": "1800400260000/6e346397dd886d4042869e6b125b246a0bd26285aa4133e2a1cdc4c266e5bb31",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "followup_effect_receipts.attempt_count",
+   "exact",
+   "8800532b19d3d6e7e9a3e9bafe484b0517cc7b288192947c1c53108f3e44b308"
+  ],
+  [
+   "columns",
+   "followup_effect_receipts.request_fingerprint",
+   "exact",
+   "3161c6d0ee2c69b8a54bbc797d1deb5cd26fe89c71e1c80ab462c59a7c902db9"
+  ],
+  [
+   "columns",
+   "workflow_runs.input_context",
+   "exact",
+   "71ef934c4286c956de81e0b5642c77f5a3917baceb109987041d8b6afaaff1fa"
+  ]
+ ],
+ "dataChecks": []
+}

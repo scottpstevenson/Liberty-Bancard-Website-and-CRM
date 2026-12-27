@@ -1,0 +1,44 @@
+{
+ "tag": "0427_reviewed_exact_audience",
+ "pair": "1800400330052/5affb53f9b730412ca8e43b0d26443c3e1356c35c11c09a2326c9c4f429e876d",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "crm_campaign_revision_reviews.audience_bindings",
+   "exact",
+   "632c111feffce327fe8dcd2f48be9abdaefe9c5ffbb48f8bc7695e85ca81e7f2"
+  ],
+  [
+   "columns",
+   "crm_campaign_revision_reviews.audience_hash",
+   "exact",
+   "f6809f435d6dc2a031a87d679fc6d63d187ee4541253901dbb39a74fa7f40471"
+  ],
+  [
+   "columns",
+   "crm_campaign_revision_reviews.audience_size",
+   "exact",
+   "012c01faea3dd5ccbec55cfcaa0e38498d8b2541b5eb6d9dcfa4af6d3fb25643"
+  ],
+  [
+   "func",
+   "crm_preserve_reviewed_audience().crm_preserve_reviewed_audience",
+   "exact",
+   "261da5939d158a9c4de62c363851b23fb0e5e632f78ed1216577b5d1af51cf05"
+  ],
+  [
+   "trig",
+   "campaign_preview_members.crm_preserve_reviewed_audience",
+   "exact",
+   "e248d356e9c1d0b3b12d8a821ccc4d924be0dd2792a7c61a68b75f907cfb3801"
+  ]
+ ],
+ "dataChecks": []
+}

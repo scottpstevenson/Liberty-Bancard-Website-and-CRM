@@ -1,0 +1,146 @@
+{
+ "tag": "0378_stage4c2_appointment_followup_authority",
+ "pair": "1800400250000/67b11776e833d3828a5b53e3ca6588979c17405b20913e0bda45cf052ed2054a",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "followup_effect_receipts.attempt_count",
+   "exact",
+   "8800532b19d3d6e7e9a3e9bafe484b0517cc7b288192947c1c53108f3e44b308"
+  ],
+  [
+   "columns",
+   "followup_effect_receipts.channel",
+   "exact",
+   "a4a1f227b6e59674f6316f13a4f3931cae0979a2970df8fe002860a46eaaef05"
+  ],
+  [
+   "columns",
+   "followup_effect_receipts.created_at",
+   "exact",
+   "c1fd1a291df98cad5b1af56fb132565c29a8340ff67d793e8a998c39f4ff9a67"
+  ],
+  [
+   "columns",
+   "followup_effect_receipts.detail",
+   "exact",
+   "383721733c684b3c23a46e561d3c596be02e1d536c597f54e0dbea8ab2557183"
+  ],
+  [
+   "columns",
+   "followup_effect_receipts.effect_key",
+   "exact",
+   "ad814dee089fcfd757d8db62dac9c48d4b0fb7deb0f0ec190aa0431e8a4f641b"
+  ],
+  [
+   "columns",
+   "followup_effect_receipts.owner_id",
+   "exact",
+   "3d818b84a97e799867caea4db89bd92ccc3106cecba1c7fd388d05051bbff32f"
+  ],
+  [
+   "columns",
+   "followup_effect_receipts.owner_kind",
+   "exact",
+   "648a16ee1c4dac6fdce02030203a47e829bc2df2fbed6078b29ef43f4cee1ec0"
+  ],
+  [
+   "columns",
+   "followup_effect_receipts.request_fingerprint",
+   "exact",
+   "3161c6d0ee2c69b8a54bbc797d1deb5cd26fe89c71e1c80ab462c59a7c902db9"
+  ],
+  [
+   "columns",
+   "followup_effect_receipts.settled_at",
+   "exact",
+   "6482ddd0fb3c74b458efc28ea942ddb32bb7a3cc0820af4e45dfdad972ebcc44"
+  ],
+  [
+   "columns",
+   "followup_effect_receipts.state",
+   "exact",
+   "dc1a70bb6d66d8abcdea6fbf0b78a9359b3b1b257d5793822c7b85d111a2b8fc"
+  ],
+  [
+   "columns",
+   "workflow_runs.input_pin",
+   "exact",
+   "a9d81e0f313c9a9622d177879e6aef3e6955a7f086efe3ff25378b7b145bd803"
+  ],
+  [
+   "columns",
+   "workflow_runs.lease_expires_at",
+   "exact",
+   "e50d53aeb4cce415ea295af7aded573bfb9369e2f7cac6ca2a32da406ecca1af"
+  ],
+  [
+   "columns",
+   "workflow_runs.lease_token",
+   "exact",
+   "f204ccaefafd32face485e231b77bf39281378e627010ee88d624c76e766ab7e"
+  ],
+  [
+   "columns",
+   "workflow_runs.occurrence_key",
+   "exact",
+   "7a91c1204376d4396a0a832b6b3be27caddeba305bf0b5ced7da70b5d0d67072"
+  ],
+  [
+   "cons",
+   "followup_effect_receipts.followup_effect_receipts_pkey",
+   "exact",
+   "b82b54c2356eb5f29ed290e9639d88d84889b1af8605bedb0d546da0fa4bc74d"
+  ],
+  [
+   "cons",
+   "followup_effect_receipts.followup_effect_receipts_state_chk",
+   "exact",
+   "b83e503f4cd7e6efb53f905810bd9424ff24dca97bec0aa8866b3fd6d1622e5b"
+  ],
+  [
+   "cons",
+   "ghl_appointment_state.ghl_appointment_state_status_chk",
+   "exact",
+   "b5f2cbbbfeb5d478eb2dee1cc00effad269061a0a032d552df9417eb66d59f60"
+  ],
+  [
+   "idx",
+   "followup_effect_receipts.followup_effect_receipts_owner_idx",
+   "exact",
+   "6af55cace09d15bf07e1978dff964113ecddad5c21c1bd22d75a466b289578b8"
+  ],
+  [
+   "idx",
+   "ghl_appointment_state.ghl_appointment_state_open_idx",
+   "exact",
+   "f2f3d8dbc17f61197c3c1a25484ba21a00b147187a63864c57c35f44659cb954"
+  ],
+  [
+   "idx",
+   "workflow_runs.workflow_runs_due_idx",
+   "exact",
+   "1e7778d8fa94f52f40c7cd9179e1fb6fadd36cc87b25f28ee7c8b088153247c9"
+  ],
+  [
+   "idx",
+   "workflow_runs.workflow_runs_occurrence_uidx",
+   "exact",
+   "4c8748f27e7e0c26e928cf179fddc9970b39b02f0565034bd48f258716ace76e"
+  ],
+  [
+   "tables",
+   "followup_effect_receipts",
+   "exact",
+   "f85fbbc61a4300ef2f5a134e894373e582f18027fa26402e8145ae5abf243c52"
+  ]
+ ],
+ "dataChecks": []
+}

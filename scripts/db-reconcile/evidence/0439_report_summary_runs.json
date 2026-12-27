@@ -1,0 +1,92 @@
+{
+ "tag": "0439_report_summary_runs",
+ "pair": "1800400330051/b4c73c6cf266113dda6d957030c5b8aa89a84daede42019ced01cce2f8d94586",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "crm_report_runs.account_version",
+   "exact",
+   "11915d07d4c8db19a522495135f12e3635c2fa62774f99c0d886366d9283abb1"
+  ],
+  [
+   "columns",
+   "crm_report_runs.created_at",
+   "exact",
+   "b805ad90aadbb9d1035a554f2e59f079e9d5af04cacbe47b11d5117234c33152"
+  ],
+  [
+   "columns",
+   "crm_report_runs.id",
+   "exact",
+   "2ab4e11e4fd591caac5623d64f743c57a286006d2b5256758ed7347fd6e2accc"
+  ],
+  [
+   "columns",
+   "crm_report_runs.report",
+   "exact",
+   "9c0fd601d443b388c3340e9b885b4b8620e2d6f3504241bcb39c4054c35c61cb"
+  ],
+  [
+   "columns",
+   "crm_report_runs.request_id",
+   "exact",
+   "b6512927af6575661cfd28192e97b145f4b9df3e6d37464757393420ba84c968"
+  ],
+  [
+   "columns",
+   "crm_report_runs.scheduled_for",
+   "exact",
+   "543c2c0aa1613b8b00c437e8b676f6a6140928078f87983df933a97348b23545"
+  ],
+  [
+   "columns",
+   "crm_report_runs.user_id",
+   "exact",
+   "339e49cd7e8bacab86656a0b9addb134d834e9a2408f262caa746cce3e2104cb"
+  ],
+  [
+   "cons",
+   "crm_report_runs.crm_report_runs_pkey",
+   "exact",
+   "608ce8a44112ff03f547b6d725605eeb14daf2c6cedadef3d1e76def2e92329d"
+  ],
+  [
+   "cons",
+   "crm_report_runs.crm_report_runs_request_id_fkey",
+   "exact",
+   "01fca621e7b641de6aeffbac213fc164a3ddf0fb081e98d39bc62c54bad7d3af"
+  ],
+  [
+   "cons",
+   "crm_report_runs.crm_report_runs_request_id_scheduled_for_key",
+   "exact",
+   "4850159b666a6a3d0b577049b8e344b783377d52c3ab1155299f8ec728891f6a"
+  ],
+  [
+   "cons",
+   "crm_report_runs.crm_report_runs_user_id_fkey",
+   "exact",
+   "a454aaafc695bcc4318f19ee25ce98274683976f2c790e2867c97603490552b6"
+  ],
+  [
+   "tables",
+   "crm_report_runs",
+   "exact",
+   "746f32ab1f032e5d20de3b7d54356b175bb4ee7200c820acf99cad53c4cf5ce3"
+  ],
+  [
+   "trig",
+   "crm_report_runs.crm_keep_report_run",
+   "exact",
+   "623c636a46ca0de0bffccd617a12b1458d159fa99764fdfac5fa9cde0c260a6e"
+  ]
+ ],
+ "dataChecks": []
+}

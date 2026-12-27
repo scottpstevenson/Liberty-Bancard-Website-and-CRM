@@ -1,0 +1,116 @@
+{
+ "tag": "0330_canonical_address_validation",
+ "pair": "1800000015400/ebd6e34275ab95c16dd6510ff1badcf4a4996d0e36febe60fd45497d030f6cf1",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "canonical_address_validation_claims.claim_token",
+   "exact",
+   "38733db2f3b63bb7dcc8ad32e3556bdca15a63e69bf9d17bf33598ea3ae1db5e"
+  ],
+  [
+   "columns",
+   "canonical_address_validation_claims.dispatched_at",
+   "exact",
+   "dcedb5e049559a559b638c936264d288133a6948403ec5071bc5dca7ddac1e88"
+  ],
+  [
+   "columns",
+   "canonical_address_validation_claims.email_token_hash",
+   "exact",
+   "7a02135fec1ab4d67ed15a1a431ea586104083963c7e2896d3265f51cd81ac63"
+  ],
+  [
+   "columns",
+   "canonical_address_validation_claims.lease_expires_at",
+   "exact",
+   "0d6bb6843fb12b6a2d461ec90ca152bf34def3f64e3a080b2f002cf581d3b2e1"
+  ],
+  [
+   "columns",
+   "canonical_address_validation_claims.normalization_version",
+   "exact",
+   "2ae92105ede4f7393f04edb124453d7f2cc3127cf64c20790f982fb5a88a46d8"
+  ],
+  [
+   "columns",
+   "canonical_address_validation_claims.operation_id",
+   "exact",
+   "f7afead37659e571d9b95ea5e8efe49e1f8ccb6ae6d419e7811f5cb6b0604c7e"
+  ],
+  [
+   "columns",
+   "canonical_address_validation_claims.updated_at",
+   "exact",
+   "1cdb867ed92c6451cf87bad1ba85431dcfca3d1a04cae662d20783f12dcb5264"
+  ],
+  [
+   "cons",
+   "canonical_address_validation_claims.canonical_address_validation_claims_dispatch_check",
+   "exact",
+   "25ec3de654544e892e50eba6de9e10d275c6a26bcf102a0456f99c39e6762861"
+  ],
+  [
+   "cons",
+   "canonical_address_validation_claims.canonical_address_validation_claims_hash_check",
+   "exact",
+   "bdb9192166664c4bb955556dcc8830e8290ebc06efa9b85008ae86cc894e9864"
+  ],
+  [
+   "cons",
+   "canonical_address_validation_claims.canonical_address_validation_claims_lease_check",
+   "exact",
+   "84c77731ebfc9bcbe7c3bfa404325c8814db8397a71fca535cc8d2c5680142e5"
+  ],
+  [
+   "cons",
+   "canonical_address_validation_claims.canonical_address_validation_claims_operation_id_fkey",
+   "exact",
+   "612d4136557b0688a5115d31bb4175b73dd3cc3db226ab65aa9539f746853a05"
+  ],
+  [
+   "cons",
+   "canonical_address_validation_claims.canonical_address_validation_claims_pkey",
+   "exact",
+   "4ed6172af5ca236ecbe8c698185eb68027ec5a0d63f1f89e7e8513587609292d"
+  ],
+  [
+   "cons",
+   "canonical_address_validation_claims.canonical_address_validation_claims_version_check",
+   "exact",
+   "02b1307f1c30a99da48b20c2f0bc99b9ea69f4d926e6b6cf7fa0e7318183a02d"
+  ],
+  [
+   "func",
+   "enforce_reviewed_contact_business_link().enforce_reviewed_contact_business_link",
+   "exact",
+   "0f25a50ba8371efd034c06a342e54f86950c439f9fdb6ee8ddd5a6191a014de3"
+  ],
+  [
+   "idx",
+   "provider_observations.canonical_address_receipt_lookup_idx",
+   "exact",
+   "08e19049a5e4a8d7100d1a76ae40a45c8d4cf180d525ba8a58d7cd2a2450d72e"
+  ],
+  [
+   "tables",
+   "canonical_address_validation_claims",
+   "exact",
+   "45553a57733a1b3c36280f8f99ac6a3c1d560fe9b1886f105e39c6e8f59b3b67"
+  ]
+ ],
+ "dataChecks": [
+  {
+   "statement": 3,
+   "sqlSha256": "acc3a14b2a7c6b249d0c7131c6bd1116c5799aa23d0feeb94c528071e14e6e03",
+   "method": "Checked final schema and native definitions, including applicable retirements"
+  }
+ ]
+}

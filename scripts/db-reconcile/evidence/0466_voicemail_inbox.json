@@ -1,0 +1,37 @@
+{
+ "tag": "0466_voicemail_inbox",
+ "pair": "1800400330076/fcdaba55f109ad72459b284a22e05b772225ae6ef39e9d2b8d0c686ae094ef10",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "func",
+   "crm_store_inbox_voicemail(communication_events).crm_store_inbox_voicemail",
+   "exact",
+   "2ab11c34ff0a0a40e465e3f9fa73f7f4443f45bc9e851eb9aa90a1bf31474b1f"
+  ],
+  [
+   "func",
+   "crm_store_inbox_voicemail_trigger().crm_store_inbox_voicemail_trigger",
+   "exact",
+   "a41c1c1630af8dd17401beedc245473dd778e7329faa1816a3e23dee9ccfa371"
+  ],
+  [
+   "trig",
+   "communication_events.crm_store_inbox_voicemail",
+   "exact",
+   "c21d23f936a3814be3135f9db07b63f673fc85ee974e026fa010e86b76db0081"
+  ]
+ ],
+ "dataChecks": [
+  {
+   "check": "0466_unprojected_voicemail",
+   "candidates": 0
+  }
+ ]
+}

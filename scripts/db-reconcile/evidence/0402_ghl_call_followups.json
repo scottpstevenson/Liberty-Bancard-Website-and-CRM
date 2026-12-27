@@ -1,0 +1,32 @@
+{
+ "tag": "0402_ghl_call_followups",
+ "pair": "1800400330016/433c3d9323092231a0ec16b06f0f3672073bd16dad7cd9a2cbcca5246b2d62af",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "voice_call_events.duration_seconds",
+   "exact",
+   "ab3c200361636a6e4de3ee85fb210381c84954df42f5a619a9d5573f9c8caec8"
+  ],
+  [
+   "columns",
+   "voice_call_events.provider_status",
+   "exact",
+   "06cc31f1f89a7deb0c53c75abacd0253314149a98cf9e85b83d5951fb680c80e"
+  ],
+  [
+   "cons",
+   "voice_call_events.voice_call_events_provider_check",
+   "exact",
+   "c172553ee463e345723b1010a5d2969c77fdffc782adc8de11c916375a05353e"
+  ]
+ ],
+ "dataChecks": []
+}

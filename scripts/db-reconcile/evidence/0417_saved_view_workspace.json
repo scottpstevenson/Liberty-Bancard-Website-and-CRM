@@ -1,0 +1,98 @@
+{
+ "tag": "0417_saved_view_workspace",
+ "pair": "1800400330031/8a8717bfa9efcde5d2c3bcc05ba1380030b60fd94d7172af0a669fdbdea04903",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "crm_saved_view_grants.created_at",
+   "exact",
+   "c123e1d0c82baa63378b7557eb2367810efc047ae57fd43878d6e0a7fdae9645"
+  ],
+  [
+   "columns",
+   "crm_saved_view_grants.granted_by",
+   "exact",
+   "03628efd618757dfcf06c642cf8573939d8e070e1cb2b209394b47baeaa721d4"
+  ],
+  [
+   "columns",
+   "crm_saved_view_grants.member_id",
+   "exact",
+   "d6836251adc912dd89b64c1bc6871008c1131cade2120e5389b207653734cf81"
+  ],
+  [
+   "columns",
+   "crm_saved_view_grants.revoked_at",
+   "exact",
+   "a0b8bfe141cb05b00505a4ba6688950dababf68205bf7ea84dc594d1e1d172f2"
+  ],
+  [
+   "columns",
+   "crm_saved_view_grants.view_id",
+   "exact",
+   "cded204627d7f6886f8ea8213bf8b3dce09b86db327351f8907bb14dead5f186"
+  ],
+  [
+   "columns",
+   "saved_filters.archived_at",
+   "exact",
+   "aaa2bb0c43632604676ed12dac4bf948377b7bf018027e5087bd1fe25ba5404d"
+  ],
+  [
+   "columns",
+   "saved_filters.layout",
+   "exact",
+   "7f828fbb20ff04d9b2241ac2ce3256059ce5048803cc957fc9f710eaba1a9a67"
+  ],
+  [
+   "columns",
+   "saved_filters.pinned",
+   "exact",
+   "b1c0e27cfee8581b1ea7c2b088f32424fa31560ebc8c340b103e5c86a67dd5ec"
+  ],
+  [
+   "columns",
+   "saved_filters.version",
+   "exact",
+   "ab0245d89482cac6364d7e5cb5a89a78aed1cf4c2c079d80cc4845955b1fc76d"
+  ],
+  [
+   "cons",
+   "crm_saved_view_grants.crm_saved_view_grants_granted_by_fkey",
+   "exact",
+   "b46fd5d8b0440b41bf35f6f7573f04122cf07900efed6b4a6682fa796aa335f2"
+  ],
+  [
+   "cons",
+   "crm_saved_view_grants.crm_saved_view_grants_member_id_fkey",
+   "exact",
+   "0093060cfd008412f7c1f20dfd5d50bd1515572c1b6039b2d0661cdf2c691399"
+  ],
+  [
+   "cons",
+   "crm_saved_view_grants.crm_saved_view_grants_pkey",
+   "exact",
+   "d90faef6dc9a7dc2132af9ef33841f941856dc18f5bc81a5edb7103189e712f4"
+  ],
+  [
+   "cons",
+   "crm_saved_view_grants.crm_saved_view_grants_view_id_fkey",
+   "exact",
+   "78263e987f44ab756c940da34b86d2ec453f5de70d383948c1ef0e58b3b4dd11"
+  ],
+  [
+   "tables",
+   "crm_saved_view_grants",
+   "exact",
+   "a3daa94ac4b9ba4cedecd757bac9fc4a93780bf01d78a4939b7753b9dd5c5b95"
+  ]
+ ],
+ "dataChecks": []
+}

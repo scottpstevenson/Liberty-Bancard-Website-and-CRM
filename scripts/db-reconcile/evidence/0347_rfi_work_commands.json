@@ -1,0 +1,92 @@
+{
+ "tag": "0347_rfi_work_commands",
+ "pair": "1800100017000/4fec56e32e817e1c006946161ee4753168d5bd3972f5abc5c615bf9db8249d0c",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "rfi_command_receipts.actor_id",
+   "exact",
+   "e74ddf3cc53c68c68e1858bbb213bf98b3a9f267cb2e691da76bc96ff6fc7d12"
+  ],
+  [
+   "columns",
+   "rfi_command_receipts.command_id",
+   "exact",
+   "08b9979dd8996df569b3aba939229c98ff22aa5346a09210ae15586188fe24cc"
+  ],
+  [
+   "columns",
+   "rfi_command_receipts.created_at",
+   "exact",
+   "aa7c8fc89a451a53f103e02b7671fc2b1470821f8b125a34cb8cef99ec964ae9"
+  ],
+  [
+   "columns",
+   "rfi_command_receipts.operation",
+   "exact",
+   "a897a1d4763c94fa7791464ddcd8dec89e4ebf865fd7d4508fa7c71aa225d21e"
+  ],
+  [
+   "columns",
+   "rfi_command_receipts.payload_hash",
+   "exact",
+   "d125c7a4b5483983bbc4ca1cc6f954be4a0ba5a15c7b41637228cdca91b7cd3a"
+  ],
+  [
+   "columns",
+   "rfi_command_receipts.result",
+   "exact",
+   "b93dc9df29d6711f02fb4bafb276fece16f7bccac2ea3fe5dc16435573a7c7fd"
+  ],
+  [
+   "columns",
+   "rfi_command_receipts.rfi_id",
+   "exact",
+   "31f36212c0e0c5d291d9ea5ba72dbad8d4a92af7d7084f5a882901d01cfb0ec7"
+  ],
+  [
+   "columns",
+   "rfis.authority_fence",
+   "exact",
+   "1628fc588a828f2a581ccef2b7306ac46676fd3f9d74c34235f95a7461c2cf4c"
+  ],
+  [
+   "cons",
+   "rfi_command_receipts.rfi_command_receipts_actor_id_fkey",
+   "exact",
+   "35c1ef40a5336df5891ec0c5de50b5a8376cf66d35e85af99b7daeda130ff752"
+  ],
+  [
+   "cons",
+   "rfi_command_receipts.rfi_command_receipts_operation_check",
+   "exact",
+   "c8d6efff3da1662339a1ea948d8479d537a4f5132703291b81c958e2f7fa4468"
+  ],
+  [
+   "cons",
+   "rfi_command_receipts.rfi_command_receipts_pkey",
+   "exact",
+   "b128238a4d553eb24b5b23b4fac7721294feb44bdff6a44f959ba91dbac0bf0b"
+  ],
+  [
+   "cons",
+   "rfi_command_receipts.rfi_command_receipts_rfi_id_fkey",
+   "exact",
+   "d8c42c2dfc56e070a69d2d0e17647dc8b0920045c41f35d35a0c30d56094da46"
+  ],
+  [
+   "tables",
+   "rfi_command_receipts",
+   "exact",
+   "114bf913cefe18e1abd1cfe0db9262851ce16f344edda934cafc0b347a52a019"
+  ]
+ ],
+ "dataChecks": []
+}

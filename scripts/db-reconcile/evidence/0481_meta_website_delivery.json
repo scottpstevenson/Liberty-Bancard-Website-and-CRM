@@ -1,0 +1,86 @@
+{
+ "tag": "0481_meta_website_delivery",
+ "pair": "1800400330091/8a14f586fd6dd08069fa75f14f6a3d13cab32cfce98fa356bf450248f8f99e45",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "meta_website_delivery.attempts",
+   "exact",
+   "434bf15c27091d0cc068a2402e6fabd8ab153a1b6770bebb8001a3971ddbcb11"
+  ],
+  [
+   "columns",
+   "meta_website_delivery.delivered_at",
+   "exact",
+   "b1e77e1a777f426d2d8b2fa6f6399b391a5f6e2b9dedca591cf9a4b03c5a7e6a"
+  ],
+  [
+   "columns",
+   "meta_website_delivery.event_id",
+   "exact",
+   "f648e634b1e0f38331ff63000c6800c89d3f7b9fc71b124559290e620f84c45c"
+  ],
+  [
+   "columns",
+   "meta_website_delivery.event_name",
+   "exact",
+   "148f3bb532224b9b0ad7a9e8eebf3f743dcc87cc7da38a7457df5149604ada46"
+  ],
+  [
+   "columns",
+   "meta_website_delivery.first_attempt",
+   "exact",
+   "b71f191e297e68bb841ec234d0eb1365d41e11ca564c29cf664ab8e38ae85651"
+  ],
+  [
+   "columns",
+   "meta_website_delivery.last_result",
+   "exact",
+   "d2493a31ca8c3007683f3a546429681b5296fbbabeb86f1b806882d064a27923"
+  ],
+  [
+   "columns",
+   "meta_website_delivery.lease_token",
+   "exact",
+   "ebc333da74cab88727842defe94033344761ec05ab9dee71d7fd81fc2fd6e1d4"
+  ],
+  [
+   "columns",
+   "meta_website_delivery.lease_until",
+   "exact",
+   "ed94279207c25640efdd5867c30a747a166bab732ab70d57a4c08918a39d1d6a"
+  ],
+  [
+   "cons",
+   "meta_website_delivery.meta_website_delivery_event_name_check",
+   "exact",
+   "abdc8cfcd7791acd4de4feb504b80d91ce2080430023af8081fcd3b58a1f541b"
+  ],
+  [
+   "cons",
+   "meta_website_delivery.meta_website_delivery_pkey",
+   "exact",
+   "0b707384337e3d1804f7f1720547a3ccccb38cf17dee98636ee76d48788c676b"
+  ],
+  [
+   "idx",
+   "meta_website_delivery.meta_website_delivery_created",
+   "exact",
+   "75c9434fd5030cd0f0e8825a740d178107a79e9816017ac19228d660e86c6a35"
+  ],
+  [
+   "tables",
+   "meta_website_delivery",
+   "exact",
+   "eb5d1136770a45acc654f2701ac5892f8ac82ed078d1fa31612f2d16343bb83b"
+  ]
+ ],
+ "dataChecks": []
+}

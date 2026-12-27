@@ -1,0 +1,80 @@
+{
+ "tag": "0329_crm_native_contract_repair",
+ "pair": "1800000015300/6213c5ac119d9cca2ec5128b2f84b3f3e18ca79b24a01735e45ab649d27d4242",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "cons",
+   "contact_business_link_decisions.contact_business_link_decisions_system_evidence_id_fkey",
+   "exact",
+   "3f57305a19d0aebe4c9ed879694ca28e7aa17c66a1656c8ab1ef7224930aac53"
+  ],
+  [
+   "cons",
+   "contact_business_system_link_evidence.contact_business_system_link_evidence_business_id_fkey",
+   "exact",
+   "fd45c912b3f632425954dde00e606b8472f8618fc8ad73fed32e811e7df3022b"
+  ],
+  [
+   "cons",
+   "contact_business_system_link_evidence.contact_business_system_link_evidence_contact_id_fkey",
+   "exact",
+   "f23d6c4a0c3533d23656c86648d44f9037c5c4530cf1cf50ae7ef0361639502a"
+  ],
+  [
+   "cons",
+   "contact_business_system_link_evidence.contact_business_system_link_evidence_source_entity_id_fkey",
+   "exact",
+   "ba0729ad3afee58f9a6a8322d5874ae1adf07f6ef62ec23ba04cd421fa16f95d"
+  ],
+  [
+   "cons",
+   "contact_business_system_link_evidence.contact_business_system_link_evidence_source_link_id_fkey",
+   "exact",
+   "cd1d0f1d47796e76d7dbc666cffb8107813c9348b82faf711087f440bbd189e8"
+  ],
+  [
+   "cons",
+   "sfp_campaign_staging_intents.sfp_campaign_staging_intents_source_ref_one_of_chk",
+   "exact",
+   "cd22700f84fc542b8c74c00c47f4253ec3c946b8b9138ac7979508776283823c"
+  ],
+  [
+   "cons",
+   "sfp_outreach_eligibility.sfp_outreach_eligibility_source_ref_one_of_chk",
+   "exact",
+   "d84cc36c8881715fe53fd9bccd3413258c5912e4a4d7b7044362b06597bf1117"
+  ],
+  [
+   "func",
+   "crm_automatic_relationship_reasons(integer,integer,uuid,integer).crm_automatic_relationship_reasons",
+   "exact",
+   "74560e5f88eb3421fcd8e5b247e06deb159fdc0646731a6e2374a0066e56c34e"
+  ],
+  [
+   "func",
+   "crm_identity_domain(text).crm_identity_domain",
+   "exact",
+   "eb9dd3cd274398b605950aa58a2ccd1448ec48bfb939b9f827766900836d27aa"
+  ],
+  [
+   "func",
+   "crm_identity_name(text).crm_identity_name",
+   "exact",
+   "564e4533adc3e57620b7a1834e221d9c4a57e6793f5494f39498b1bfaaa00054"
+  ]
+ ],
+ "dataChecks": [
+  {
+   "statement": 1,
+   "sqlSha256": "630bf32b777a2cf8b53c9a8b1a0e40064ddc4f76855b30203677fa9e948daeee",
+   "method": "Checked final schema and native definitions, including applicable retirements"
+  }
+ ]
+}

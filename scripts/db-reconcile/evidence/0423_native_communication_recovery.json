@@ -1,0 +1,56 @@
+{
+ "tag": "0423_native_communication_recovery",
+ "pair": "1800400330043/76a78e74db89012e6edf7737a51981dace53367d24d8ac83d14e1388bc253e17",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "func",
+   "crm_capture_native_communication().crm_capture_native_communication",
+   "exact",
+   "c10a9197c3d8fa6407c492d4f48aad1fc152ca424ea44bbfe5b877ca0746a5da"
+  ],
+  [
+   "func",
+   "crm_project_local_receipt(uuid).crm_project_local_receipt",
+   "exact",
+   "ca0d8392b65398901b6792b5bc746ca6a22f0a652b0086c6da7a29a02a556c2f"
+  ],
+  [
+   "idx",
+   "crm_communication_receipts.crm_comm_receipt_native_message",
+   "exact",
+   "bc1127efc07b6a269f170a32696daaa672308f65a9f0b93ff214274ce0b3f895"
+  ],
+  [
+   "trig",
+   "communication_events.crm_capture_communication_event",
+   "exact",
+   "bf43d50ccb9b4d1821b744dd7708804b8224e3e5db4de5611c6dcac80f77a33b"
+  ],
+  [
+   "trig",
+   "ghl_provider_event_receipts.crm_capture_ghl_receipt",
+   "exact",
+   "da8d6ad9a9b119af1940748f3b0003d5ce55d3938a8f95106448c7dda258cb9d"
+  ],
+  [
+   "trig",
+   "website_inbound_evidence.crm_capture_gmail_evidence",
+   "exact",
+   "7610f1ff1bbb5ad4dc3eff465b2a41fbad6c85f693e7184b36bbdac0da9097a6"
+  ]
+ ],
+ "dataChecks": [
+  {
+   "statement": 6,
+   "sqlSha256": "f28cea42e3f7a5f32d803e72f7a14a7735b493ac79fdf7302f2f9f12af30ae5e",
+   "method": "Checked final schema and native definitions, including applicable retirements"
+  }
+ ]
+}

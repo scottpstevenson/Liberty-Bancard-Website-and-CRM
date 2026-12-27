@@ -1,0 +1,26 @@
+{
+ "tag": "0438_partner_summary_visibility",
+ "pair": "1800400330047/8a4ac1659310021946f1fde6084105c53701e258dbf1f2fbdfdeb7ca6e5da263",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "columns",
+   "crm_partner_workspace_links.portal_visible",
+   "exact",
+   "36847345ffb93009bf8e22cad453088bb5c32d91a7b9a989f9cccebe1ab4e07c"
+  ],
+  [
+   "columns",
+   "crm_partner_workspace_links.version",
+   "exact",
+   "cbd8b93827263f89833209ba6c867a8bbd1c050b297c8b743dedcf1c0df6eca9"
+  ]
+ ],
+ "dataChecks": []
+}

@@ -1,0 +1,32 @@
+{
+ "tag": "0475_waiting_geography_indexes",
+ "pair": "1800400330085/a025d40d6403579609c085324dc770b19e886e7608bcd9c9442e657d21b48a50",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "idx",
+   "business_locations.business_locations_business_idx",
+   "exact",
+   "78ecf3c76b1a9531cfb1b4bbd4e2d9dea2b6f00e92c67bdfba9c4d2f68b0165f"
+  ],
+  [
+   "idx",
+   "contacts.idx_contacts_business_id",
+   "exact",
+   "94eccf6a9d0d386867401075ea9c7d47b9c3cb3e2087a97a0f19c5bbf5ba4008"
+  ],
+  [
+   "idx",
+   "sfp_classification_items.sfp_classification_items_waiting_idx",
+   "exact",
+   "24fdc38226067aca59a504cf5572719a7df707ecc6d2f48e73f3973256645efc"
+  ]
+ ],
+ "dataChecks": []
+}

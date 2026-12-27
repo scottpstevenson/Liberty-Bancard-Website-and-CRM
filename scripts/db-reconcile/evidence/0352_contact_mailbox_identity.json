@@ -1,0 +1,20 @@
+{
+ "tag": "0352_contact_mailbox_identity",
+ "pair": "1800400019000/2ef13331c32e46febb46c8050158a8058549e663fe6483a518fefec8ecd7c8d1",
+ "review": "independent-review-dc6b4b59",
+ "catalog": "71871a907c2d7c82bad97c5b28afffa40885353f24b271f9c148c38225907864",
+ "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+ "scope": "Restored current state after rollback-only repair rehearsal. No assertion of historical execution.",
+ "result": "verified",
+ "observedAt": "2026-12-27T16:31:09.303Z",
+ "backup": "fbd71971863489998c3559bccafcebbeead2341e96f9f88b56806bdc31ca59b2",
+ "postconditions": [
+  [
+   "idx",
+   "contacts.contacts_active_email_idx",
+   "exact",
+   "c3d193d1acdba8dd324682be91aa245532462d4869a30a45727472c96037a7ff"
+  ]
+ ],
+ "dataChecks": []
+}
