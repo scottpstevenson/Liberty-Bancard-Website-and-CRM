@@ -21,7 +21,7 @@ const event = z.object({
 }).strict();
 // Standard HighLevel Webhook sends a contact envelope plus the mapped fields.
 // Only forward the explicit form answers. Never inherit contact-level consent.
-function normalizeWebhook(body: any): unknown {
+function normalizeWebhook(body: any, mapped: Map<string, string>): unknown {
   if (!body?.customData) return body;
   const fields = body.customData;
   if (fields.location_id !== "BbcWy2xmyg4izLjlFfLQ" ||
@@ -32,7 +32,7 @@ function normalizeWebhook(body: any): unknown {
     company_name: fields.company_name, business_type: fields.business_type,
     payment_channel: fields.payment_channel, quote_interest: fields.quote_interest,
     // A returning contact may retain an answer from a different form.
-    monthly_card_volume: volumeForms.has(fields.form_id) ? fields.monthly_card_volume || undefined : undefined,
+    monthly_card_volume: mapped.has(fields.form_id) ? fields.monthly_card_volume || undefined : undefined,
     ad_id: fields.ad_id || undefined, campaign_id: fields.campaign_id || undefined,
   };
 }
@@ -49,10 +49,32 @@ export const parseNative: RequestHandler = (req,res,next) => {
     return void res.sendStatus(503);
   if (!timingSafeEqual(digest(req.get("Authorization")||""),digest("Bearer "+key)))
     return void res.sendStatus(401);
-  const parsed=event.safeParse(normalizeWebhook(req.body));
+  // Only explicitly verified forms can use this mapping. Never accept an arbitrary ID
+  // or read a stale volume field from an older, non-volume form.
+  const mapped = new Map(volumeForms);
+  if (process.env.LIBERTY_META_EXTRA_FORMS) {
+    try {
+      const extra = z.array(z.object({
+        id, family: z.enum(["PROCESSING", "RESTAURANT", "AUTO_REPAIR", "FREE_TERMINAL"]),
+      }).strict()).max(100).parse(JSON.parse(process.env.LIBERTY_META_EXTRA_FORMS));
+      for (const item of extra) {
+        if (mapped.has(item.id) || forms.some(f => f.id === item.id)) throw Error("duplicate_form");
+        mapped.set(item.id, item.family);
+      }
+    } catch {
+      console.warn("[Meta intake] Invalid additional form configuration");
+      return void res.sendStatus(503);
+    }
+  }
+  res.once("finish", () => {
+    if (res.statusCode >= 400) console.warn("[Meta intake] Authenticated submission rejected", {
+      status: res.statusCode, formId: parsed.success ? parsed.data.form_id : undefined,
+    });
+  });
+  const parsed=event.safeParse(normalizeWebhook(req.body, mapped));
   if (!parsed.success) return void res.sendStatus(400);
   const d=parsed.data;
-  const versioned = volumeForms.get(d.form_id);
+  const versioned = mapped.get(d.form_id);
   const form=versioned ? {name:versioned} : forms.find(f=>f.id===d.form_id);
   const raw = versioned ? d.monthly_card_volume : undefined;
   const volume = raw && (META_VOLUME_LABELS.get(raw) ?? [...META_VOLUME_LABELS.values()].find(label => label === raw));

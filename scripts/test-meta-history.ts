@@ -113,6 +113,21 @@ export async function exerciseHistory(id: string) {
   const first = await profile();
   const preview = await reconcileMetaLead(id, false, reader);
   assert.equal(preview.matchedEmails, 1);
+  assert.equal(preview.highLevelLink, "would_link");
+  const { listSubmissions } = await import("../server/services/intake-center");
+  const attention = async () => (await listSubmissions({type:"forms",view:"attention",page:1,includePrivacy:true})).rows.find(row => row.id === id);
+  assert.equal((await attention())?.meta_issue, "unlinked");
+  await pool.query("INSERT INTO staff_test_records(source_kind,source_id,reason,marked_by) VALUES ('forms',$1,'fixture','reviewer')",[id]);
+  assert.ok((await reconcileMetaLead(id,true,async () => { throw Error("staff reader must not run"); })).skip);
+  assert.equal(await attention(),undefined);
+  await pool.query("DELETE FROM staff_test_records WHERE source_kind='forms' AND source_id=$1",[id]);
+  await pool.query("UPDATE inbound_requests SET attribution_refs=attribution_refs || jsonb_build_object('submittedName','LIBERTY INTERNAL QA') WHERE id=$1",[id]);
+  assert.ok((await reconcileMetaLead(id,false,reader)).skip);
+  await pool.query("UPDATE inbound_requests SET attribution_refs=$2 WHERE id=$1",[id,r.attribution_refs]);
+  const other = (await pool.query("SELECT id FROM contacts WHERE id<>$1 LIMIT 1",[cid])).rows[0];
+  await pool.query("UPDATE contacts SET ghl_contact_id=$2 WHERE id=$1",[other.id,remote]);
+  assert.equal((await reconcileMetaLead(id,false,reader)).historyIssue,"conflicting_link");
+  await pool.query("UPDATE contacts SET ghl_contact_id=NULL WHERE id=$1",[other.id]);
   assert.equal(preview.historyIssue, "recipient_review");
   assert.ok(
     (await metaBatch(null, 25, false)).results.some((x) => x.id === id),
@@ -170,6 +185,11 @@ export async function exerciseHistory(id: string) {
   assert.deepEqual(await task(), original);
   const attempt = await reconcileMetaLead(id, true, reader);
   assert.equal(attempt.imported, 0);
+  assert.equal(attempt.highLevelLink, "link_disabled");
+  assert.equal((await profile()).ghl_contact_id, null);
+  assert.equal((await reconcileMetaLead(id,true,reader,true)).highLevelLink,"linked");
+  assert.equal((await profile()).ghl_contact_id,remote);
+  assert.ok(!(await attention())?.meta_issue);
   assert.equal(attempt.reviewUpdated, true);
   assert.equal((await profile()).last_contacted_at, first.last_contacted_at);
   assert.match((await task()).description, /Delivery unconfirmed/);
@@ -232,6 +252,36 @@ export async function exerciseHistory(id: string) {
     (await profile()).last_contacted_at,
     updated.last_contacted_at,
   );
+  const phoneReader = (identity: Identity) => readMetaHistory(identity, async path => {
+    if (path.startsWith("/contacts/search")) return { contact: { id:remote,locationId,email:identity.email,phone:identity.phone } };
+    if (path.startsWith("/conversations/search")) return {conversations:[{id:"thread",contactId:remote,locationId}]};
+    const phoneEvent = {...msg, altId:undefined, to:identity.phone, meta:undefined};
+    return {messages:{nextPage:false,messages:[
+      {...phoneEvent,id:"sms1",messageType:"TYPE_CAMPAIGN_SMS",status:"delivered"},
+      {...phoneEvent,id:"call1",messageType:"TYPE_CALL",meta:{call:{status:"no-answer"}}},
+      {...phoneEvent,id:"call2",messageType:"TYPE_CALL",status:"completed"},
+      {...phoneEvent,id:"skipphone",messageType:"TYPE_SMS",to:"5555555555"},
+      {...phoneEvent,id:"inbound",messageType:"TYPE_CALL",direction:"inbound"},
+      {...phoneEvent,id:"unknown",messageType:99},
+      {...phoneEvent,id:"missing",messageType:"TYPE_SMS",to:undefined},
+    ]}};
+  });
+  assert.equal((await phoneReader({email:r.submitted_email,phone:"3055550142",ghlId:remote,since:r.source_received_at})).unresolvedRecipients,3);
+  const phonePlan = await reconcileMetaLead(id,false,phoneReader);
+  assert.equal(phonePlan.matchedCalls,2);
+  assert.equal(phonePlan.matchedSms,1);
+  assert.equal(phonePlan.historyIssue,"recipient_review");
+  assert.equal(phonePlan.highLevelLink,"existing");
+  assert.equal((await reconcileMetaLead(id,true,phoneReader)).imported,3);
+  assert.equal((await reconcileMetaLead(id,true,phoneReader)).imported,0);
+  const phoneEvents = (await pool.query("SELECT channel,status,metadata->>'disposition' AS disposition FROM communication_events WHERE contact_id=$1 AND provider='ghl' AND channel IN ('call','sms') ORDER BY ghl_message_id",[cid])).rows;
+  assert.deepEqual(phoneEvents,[
+    {channel:"call",status:"failed",disposition:"no-answer"},
+    {channel:"call",status:"sent",disposition:"completed"},
+    {channel:"sms",status:"delivered",disposition:"delivered"},
+  ]);
+  const touched = (await profile()).last_contacted_at;
+  assert.equal((await task()).status, original.status);
   msg.altId = "conflict";
   await pool.query(
     "INSERT INTO communication_events(contact_id,direction,channel,provider,external_message_id) SELECT id,'outbound','email','ghl','conflict' FROM contacts WHERE id<>$1 LIMIT 1",
@@ -242,7 +292,7 @@ export async function exerciseHistory(id: string) {
   assert.equal(conflict.imported, 0);
   assert.deepEqual(
     (await profile()).last_contacted_at,
-    updated.last_contacted_at,
+    touched,
   );
   await pool.query(
     "UPDATE contacts SET monthly_volume='Verified' ,assigned_to='other@example.invalid' WHERE id=$1",

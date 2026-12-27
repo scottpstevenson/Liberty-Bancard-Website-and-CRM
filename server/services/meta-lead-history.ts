@@ -11,6 +11,8 @@ export type History = {
   unresolvedRecipients: number;
   messages: {
     id: string;
+    channel: "email" | "sms" | "call";
+    disposition?: string;
     aliases: string[];
     at: Date;
     status: string;
@@ -88,12 +90,42 @@ export async function readMetaHistory(
       const occurrences: any[] = [];
 
       for (const entry of page.messages) {
-        if (
-          !/^(?:TYPE_)?(?:CAMPAIGN_)?EMAIL$/i.test(
-            String(entry.messageType ?? entry.type),
-          )
-        )
+        const kind = String(entry.messageType ?? entry.type).toUpperCase().replace(/^(?:TYPE_)?(?:CAMPAIGN_)?/, "");
+        if (kind === "SMS" || kind === "CALL") {
+          if (entry.direction === "inbound") continue;
+          if (!validId(entry.id) || entry.contactId !== remoteId ||
+              entry.locationId !== libertyLocation || entry.conversationId !== thread.id ||
+              entry.direction !== "outbound") throw Error("message_mismatch");
+          const at = new Date(entry.dateAdded);
+          if (!Number.isFinite(+at) || +at > Date.now() + 60000) throw Error("invalid_time");
+          if (at < identity.since) continue;
+          // A conversation is not recipient evidence. Require the actual destination.
+          const target = entry.to ?? entry.meta?.call?.to ?? entry.meta?.sms?.to;
+          if (typeof target !== "string" || !/^\+?[0-9(). -]+$/.test(target) ||
+              phoneKey(target) !== identity.phone) {
+            unresolvedRecipients++;
+            continue;
+          }
+          const disposition = String(kind === "CALL"
+            ? entry.meta?.call?.status ?? entry.meta?.callStatus ?? entry.status
+            : entry.status).toLowerCase();
+          const failed = ["failed", "undelivered", "busy", "no-answer", "canceled", "cancelled"].includes(disposition);
+          const status = failed ? "failed" : kind === "CALL"
+            ? (disposition === "completed" ? "sent" : null)
+            : (["sent", "delivered"].includes(disposition) ? disposition : null);
+          if (!status) { unresolvedRecipients++; continue; }
+          messages.push({
+            id: entry.id, channel: kind === "CALL" ? "call" : "sms", disposition,
+            aliases: [entry.altId].filter(validId), at, status,
+            human: !!entry.userId && entry.source !== "workflow",
+          });
           continue;
+        }
+        if (kind !== "EMAIL") {
+          // A numeric or new provider type has no safe channel mapping here.
+          if (entry.direction === "outbound") unresolvedRecipients++;
+          continue;
+        }
         const ids = entry.meta?.email?.messageIds;
         if (ids == null) {
           occurrences.push({ ...entry, singleSent: false });
@@ -170,6 +202,7 @@ export async function readMetaHistory(
         const aliases = [m.altId].filter(validId);
         messages.push({
           id: m.id,
+          channel: "email",
           aliases,
           at,
           status:

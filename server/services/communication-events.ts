@@ -317,32 +317,35 @@ export async function recordOutboundSendInTx(
 }
 
 /** Historical evidence only. Never enqueue sends, stop automation or infer consent. Caller locks the contact. */
-export async function retainMetaOutboundEmail(
+export async function retainMetaOutboundActivity(
   tx: import("pg").PoolClient, contactId: number, locationId: string,
   message: import("./meta-lead-history").History["messages"][number],
 ) {
-  const receipt = communicationReceipt({ contactId, provider: "ghl", channel: "email",
+  const receipt = communicationReceipt({ contactId, provider: "ghl", channel: message.channel,
     direction: "outbound", ghlMessageId: message.id, metadata: { locationId } });
   const result = await tx.query(`
     INSERT INTO communication_events
       (contact_id, direction, channel, provider, subject, status, sent_by, ghl_message_id,
        external_message_id, metadata, created_at, receipt_key)
-    SELECT $1, 'outbound', 'email', 'ghl', 'HighLevel email', $2, $3, $4, $4,
+    SELECT $1, 'outbound', $9, 'ghl', $10, $2, $3, $4, $4,
       $5::jsonb, $6::timestamptz AT TIME ZONE 'UTC', $7
     WHERE NOT EXISTS (SELECT FROM communication_events WHERE provider='ghl'
       AND (external_message_id=ANY($8::text[]) OR ghl_message_id=ANY($8::text[]) OR metadata->'metaAliases' ?| $8::text[]))
     ON CONFLICT (receipt_key) DO NOTHING RETURNING id`,
     [contactId, message.status, message.human ? "human" : "automation", message.id,
-     JSON.stringify({locationId, source:"meta_lead_history",metaAliases:message.aliases}), message.at, receipt, [message.id,...message.aliases]]);
+     JSON.stringify({locationId, source:"meta_lead_history",metaAliases:message.aliases,disposition:message.disposition}),
+     message.at, receipt, [message.id,...message.aliases], message.channel,
+     message.channel === "call" ? "HighLevel call attempt" : message.channel === "sms" ? "HighLevel SMS" : "HighLevel email"]);
   if (result.rowCount) return "inserted";
   // Only refine rows produced by this importer, never replace local send data or regress a terminal failure.
   const changed = await tx.query(`
-    UPDATE communication_events SET status=$2, updated_at=now()
+    UPDATE communication_events SET status=$2, updated_at=now(),
+      metadata=metadata || jsonb_strip_nulls(jsonb_build_object('disposition',$5::text))
     WHERE (receipt_key=$1 OR ghl_message_id=ANY($3::text[]) OR metadata->'metaAliases' ?| $3::text[])
       AND contact_id=$4 AND provider='ghl' AND metadata->>'source'='meta_lead_history'
       AND status NOT IN ('failed','bounced')
       AND array_position(ARRAY['sent','delivered','opened','clicked','failed','bounced'],status)
         < array_position(ARRAY['sent','delivered','opened','clicked','failed','bounced'],$2::text)`,
-    [receipt,message.status,[message.id,...message.aliases],contactId]);
+    [receipt,message.status,[message.id,...message.aliases],contactId,message.disposition]);
   return changed.rowCount ? "refreshed" : "unchanged";
 }

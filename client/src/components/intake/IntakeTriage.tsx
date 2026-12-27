@@ -21,6 +21,7 @@ type TriageRow = {
   receipt_state: string | null;
   staff_alert_state: string | null;
   staff_alert_waiting?: boolean | null;
+  meta_issue?: "intake" | "unlinked" | null;
   task_id: number | null;
 };
 const views = [
@@ -87,6 +88,7 @@ export function IntakeTriage({ kind }: { kind: IntakeKind }) {
                   <p className="text-muted-foreground">{Number.isFinite(due) ? `Due ${deadlineFormat.format(due)}` : "No due date"}</p>
                   {row.response_due_at&&<p className="text-muted-foreground">Response target {deadlineFormat.format(Date.parse(row.response_due_at))}</p>}
                   {row.response_overdue&&<Badge variant="destructive">Response overdue</Badge>}
+                  {row.meta_issue && <p className="text-destructive">{row.meta_issue === "intake" ? "Meta intake incomplete" : "HighLevel contact not linked"}</p>}
                   {missed && <Badge variant="destructive" className="mt-1">Deadline missed</Badge>}
                 </div>
                 <details className="text-muted-foreground" open={row.staff_alert_waiting || ["failed", "uncertain"].includes(row.staff_alert_state ?? "") || undefined}>

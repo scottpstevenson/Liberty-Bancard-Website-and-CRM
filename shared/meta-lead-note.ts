@@ -9,7 +9,7 @@ export const META_VOLUME_LABELS = new Map([
   ["unsure", "I’m not sure"],
 ]);
 
-const META_LEAD_NOTE = /^Meta Instant Form • (?:PROCESSING|RESTAURANT|AUTO_REPAIR)\nBusiness: [^\n]+\nPayments: [^\n]+\nRequest: ([^\n]+)\n(?:Monthly card volume: ([^\n]+)\n)?Meta lead (\d+) \/ form (\d+)$/;
+const META_LEAD_NOTE = /^Meta Instant Form • (?:PROCESSING|RESTAURANT|AUTO_REPAIR|FREE_TERMINAL)\nBusiness: [^\n]+\nPayments: [^\n]+\nRequest: ([^\n]+)\n(?:Monthly card volume: ([^\n]+)\n)?Meta lead (\d+) \/ form (\d+)$/;
 
 /**
  * The answers a Meta lead gave, read back from the message its intake wrote (server/routes/meta-native.ts). Null for any
