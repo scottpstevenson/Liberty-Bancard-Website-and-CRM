@@ -32,7 +32,8 @@ try {
       assert.equal(await check(),false);
       await c.query(`INSERT INTO system_settings(key,value) VALUES ('ghlSyncControl','{"enabled":false,"permissionsEnabled":true}') ON CONFLICT(key) DO UPDATE SET value=excluded.value`);
       await c.query(`UPDATE system_settings SET value=value || '{"existingPopulation":{"enabled":false}}'::jsonb WHERE key='ghl_export_policy'`);
-      assert.equal(await check(),false);
+      assert.equal(await check(),true); // consent may resume while contact exports remain off
+      assert.equal((await readCatalog(c)).effects.includes('protected_queue'),false);
       await c.query(`UPDATE system_settings SET value='{"enabled":false,"permissionsEnabled":false}' WHERE key='ghlSyncControl'`);
       assert.equal(await check(),true);
       await assert.rejects(c.query(readFileSync('scripts/db-reconcile/hold.sql','utf8')),/backlog changed/);
