@@ -15,7 +15,7 @@ export async function preflight() {
   if (createHash("sha256").update(identity).digest("hex")!==pin) throw Error("Release target identity mismatch");
   const pool=new pg.Pool({connectionString:url,ssl:{rejectUnauthorized:true},max:1,connectionTimeoutMillis:5000,
     options:"-c default_transaction_read_only=on -c statement_timeout=12000"});
-  try {await verifyTarget(pool);} finally {await pool.end();}
+  try {await verifyTarget(pool,true);} finally {await pool.end();}
 }
 preflight().then(()=>console.log("[DatabaseRelease] Candidate preflight passed")).catch(error=>{
   console.error("[DatabaseRelease] ALERT release blocked",error instanceof Error && /^(Database release blocked:|Missing dedicated|Release target identity|Database release contract stale)/.test(error.message)?error.message:"verification incomplete");

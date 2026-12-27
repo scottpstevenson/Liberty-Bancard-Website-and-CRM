@@ -14,7 +14,7 @@ DO $$ BEGIN
  IF (SELECT count(*) FROM contacts WHERE last_name='Migration' AND email_status='unvalidated')<>12
  OR NOT EXISTS(SELECT FROM contacts WHERE last_name='Dated' AND email_status='valid')
  OR NOT EXISTS(SELECT FROM conversion_evidence_checkpoints WHERE source_type='inbound_request' AND status='partial')
- OR NOT EXISTS(SELECT FROM system_settings WHERE key='ghl_export_policy' AND value->>'currentIntakeSince'='2026-10-23T04:00:00Z')
+ OR NOT EXISTS(SELECT FROM system_settings WHERE key='ghl_export_policy' AND value #> '{existingPopulation,enabled}'='false'::jsonb AND value->>'currentIntakeSince'='2026-10-23T04:00:00Z')
  THEN RAISE EXCEPTION 'Data postcondition failed'; END IF;
 END $$;
 ROLLBACK;

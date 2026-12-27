@@ -8,7 +8,7 @@ const c=await pool.connect();
 try {
   await c.query('BEGIN READ ONLY');
   const {journal:actual,...required}=await readCatalog(c);
-  if(required.effects.length!==7) throw Error("Reference missing required data effects");
+  if(required.effects.length!==8) throw Error("Reference missing required data effects");
   const files=journal();
   const expected=files.map((f:any)=>f.when+'/'+f.hash).sort();
   // The runner deduplicates identical 0020/0023 SQL and logs guarded 0054 separately.

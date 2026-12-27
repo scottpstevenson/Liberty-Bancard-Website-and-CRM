@@ -10,6 +10,8 @@ DO $$ BEGIN
     RAISE EXCEPTION 'Expected disposable rehearsal target';
   END IF;
 END $$;
+-- The disposable fresh-reference fixture contains the seed that production lacks.
+DELETE FROM public.system_settings WHERE key='ghl_export_policy';
 CREATE TEMP TABLE before_history ON COMMIT DROP AS TABLE drizzle.__drizzle_migrations;
 \ir structures/repair.sql
 \ir native/repair.sql

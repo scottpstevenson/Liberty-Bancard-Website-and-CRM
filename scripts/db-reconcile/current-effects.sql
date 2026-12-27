@@ -18,14 +18,15 @@ BEGIN
     WHERE email_status='valid' AND email_validation_updated_at IS NULL;
   IF EXISTS (SELECT FROM public.contacts WHERE email_status='valid' AND email_validation_updated_at IS NULL)
     THEN RAISE EXCEPTION 'Undated validations remain'; END IF;
-  -- Persist the existing runtime defaults only. Never replace a configured policy.
+  -- Exclude existing contacts from export. Never replace a configured policy.
   INSERT INTO public.system_settings(key,value,updated_at)
-  VALUES ('ghl_export_policy','{"version":1,"currentIntakeSince":"2026-10-23T04:00:00Z","legacyPhases":{"deals":false,"tasks":false,"companies":false}}'::jsonb,now())
+  VALUES ('ghl_export_policy','{"version":1,"existingPopulation":{"enabled":false},"currentIntakeSince":"2026-10-23T04:00:00Z","legacyPhases":{"deals":false,"tasks":false,"companies":false}}'::jsonb,now())
   ON CONFLICT(key) DO NOTHING;
   IF NOT EXISTS(SELECT FROM public.system_settings WHERE key='ghl_export_policy'
+      AND value @> '{"existingPopulation":{"enabled":false}}'::jsonb
       AND value->>'currentIntakeSince' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T'
       AND isfinite((value->>'currentIntakeSince')::timestamptz))
-    THEN RAISE EXCEPTION 'Invalid HighLevel cutoff'; END IF;
+    THEN RAISE EXCEPTION 'Unsafe HighLevel policy or invalid cutoff'; END IF;
   INSERT INTO public.conversion_evidence_checkpoints(source_type,status,reason) VALUES
  ('inbound_request','partial','New canonical accepted sales requests only; historical reconciliation not run'),
  ('statement_request','partial','New durable requests only; historical reconciliation not run'),

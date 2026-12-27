@@ -32,7 +32,7 @@ export function verifyBuild() {
   if(new Set(census.records.map(r=>r.pair)).size!==165 || census.records.some(r=>!pairs.has(r.pair))) throw Error("Invalid historical census");
   if (digest(JSON.stringify(files)) !== contract.source) throw Error("Database release contract stale: journal or SQL changed");
 }
-export async function readCatalog(c:PoolClient) {
+export async function readCatalog(c:PoolClient, reader=false) {
   const groups:Record<string,string[]> = {};
   await c.query("SET LOCAL search_path = pg_catalog, public");
   for (const [kind,query] of Object.entries(sql)) {
@@ -48,7 +48,7 @@ export async function readCatalog(c:PoolClient) {
       return [digest(JSON.stringify(row))];
     }).sort();
   }
-  const checks = await c.query(`SELECT
+  const checks = await c.query(reader ? 'SELECT * FROM liberty_release.effects' : `SELECT
     (SELECT count(DISTINCT source) FROM public.crm_inbox_backfill_progress
       WHERE source IN ('canonical','audit','site') AND last_id >= 0)=3 AS inbox,
     (SELECT count(DISTINCT source_type) FROM public.conversion_evidence_checkpoints
@@ -60,6 +60,14 @@ export async function readCatalog(c:PoolClient) {
     EXISTS(SELECT FROM public.system_settings WHERE key='ghl_export_policy'
       AND value->>'currentIntakeSince' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T'
       AND isfinite((value->>'currentIntakeSince')::timestamptz)) AS export_policy,
+    (NOT EXISTS(SELECT FROM public.contact_provider_projections WHERE provider='ghl' AND state IN ('pending','retry','processing'))
+      OR (EXISTS(SELECT FROM public.system_settings WHERE key='ghlSyncControl'
+          AND value @> '{"enabled":false,"permissionsEnabled":false}'::jsonb
+          AND NOT coalesce((value->>'transitioning')::boolean,false))
+        AND EXISTS(SELECT FROM public.system_settings WHERE key='ghl_export_policy'
+          AND value @> '{"existingPopulation":{"enabled":false}}'::jsonb)
+        AND NOT EXISTS(SELECT FROM public.contact_provider_projections WHERE provider='ghl' AND state='processing')
+        AND NOT EXISTS(SELECT FROM public.outbound_inflight_sends WHERE granted_epoch<0 AND expires_at>now()))) AS export_hold,
     NOT EXISTS(SELECT FROM public.contacts WHERE email_status='valid' AND email_validation_updated_at IS NULL) AS validation`);
   groups.effects=Object.entries(checks.rows[0]).filter(([,v])=>v===true).map(([key])=>key).sort();
   return groups;
@@ -89,13 +97,20 @@ export function compare(groups:Record<string,string[]>) {
   if(ledger!==contract.ledger) errors.push("unreconciled migration history");
   if(errors.length) throw Error("Database release blocked: "+errors.join(", "));
 }
-export async function verifyTarget(pool:Pool) {
+export async function verifyTarget(pool:Pool, reader=false) {
   const c=await pool.connect();
   let broken=false;
   try {
     await c.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
     await c.query("SET LOCAL statement_timeout='12s'; SET LOCAL lock_timeout='2s'");
-    compare(await readCatalog(c));
+    if(reader) {
+      const r=await c.query(`SELECT current_user='liberty_release_reader'
+        AND NOT has_table_privilege(current_user,'public.contacts','SELECT,INSERT,UPDATE,DELETE')
+        AND NOT has_table_privilege(current_user,'public.system_settings','SELECT,INSERT,UPDATE,DELETE')
+        AND NOT has_schema_privilege(current_user,'public','CREATE') AS limited`);
+      if(r.rows[0]?.limited!==true) throw Error('Invalid reader authority');
+    }
+    compare(await readCatalog(c,reader));
   } finally {
     try { await c.query("ROLLBACK"); } catch { broken=true; }
     c.release(broken);

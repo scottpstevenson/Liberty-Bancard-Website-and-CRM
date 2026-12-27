@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import pg from 'pg';
+import {readFileSync} from 'node:fs';
 import {verifyBuild, verifyTarget, readCatalog, compare, guardRelease} from '../../server/database-release';
 const url = new URL(process.env.TEST_DATABASE_URL!);
 assert.equal(url.hostname,'127.0.0.1');
@@ -11,6 +12,31 @@ try {
   await verifyTarget(pool);
   const c=await pool.connect();
   try {
+    await c.query('BEGIN');
+    try {
+      await c.query(readFileSync('scripts/db-reconcile/reader.sql','utf8'));
+      await c.query('SET LOCAL ROLE liberty_release_reader');
+      const limited=await readCatalog(c,true);
+      compare(limited);
+      for(const table of ['contacts','system_settings','contact_provider_projections','drizzle.__drizzle_migrations']) {
+        const privileges=await c.query("SELECT has_table_privilege(current_user,$1,'SELECT,DELETE,INSERT,UPDATE,TRUNCATE') AS broad",[table]);
+        assert.equal(privileges.rows[0].broad,false);
+      }
+      await assert.rejects(c.query('SELECT * FROM public.contacts LIMIT 1'), /permission denied/);
+    } finally { await c.query('ROLLBACK'); }
+    await c.query('BEGIN');
+    try {
+      await c.query("INSERT INTO contacts(id,first_name,last_name,phone) VALUES(-7421,'Synthetic','Hold','5551111')");
+      await c.query("INSERT INTO contact_provider_projections(contact_id,projection_key,provider,state) VALUES(-7421,'synthetic-hold','ghl','pending')");
+      const check=async()=> (await readCatalog(c)).effects.includes('export_hold');
+      assert.equal(await check(),false);
+      await c.query(`INSERT INTO system_settings(key,value) VALUES ('ghlSyncControl','{"enabled":false,"permissionsEnabled":true}') ON CONFLICT(key) DO UPDATE SET value=excluded.value`);
+      await c.query(`UPDATE system_settings SET value=value || '{"existingPopulation":{"enabled":false}}'::jsonb WHERE key='ghl_export_policy'`);
+      assert.equal(await check(),false);
+      await c.query(`UPDATE system_settings SET value='{"enabled":false,"permissionsEnabled":false}' WHERE key='ghlSyncControl'`);
+      assert.equal(await check(),true);
+      await assert.rejects(c.query(readFileSync('scripts/db-reconcile/hold.sql','utf8')),/backlog changed/);
+    } finally { await c.query('ROLLBACK'); }
     for(const [change,reason] of [
       ['ALTER TABLE public.contact_source_events DISABLE TRIGGER cro02_source_event_immutable',/trig missing/],
       ['ALTER TABLE public.meta_website_delivery ALTER COLUMN attempts SET DEFAULT 7',/columns missing/],
