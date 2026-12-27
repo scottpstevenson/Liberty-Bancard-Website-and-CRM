@@ -18,6 +18,16 @@ try {
   assert.equal((await client.query("SELECT current_database() AS name")).rows[0].name,url.pathname.slice(1));
   assert.equal((await client.query("SELECT count(*)::int AS n FROM contacts")).rows[0].n,0);
   assert.equal(await run(),"already_current");
+  // Reproduce a pre-fix Publish where the wrapper and all guards exist,
+  // but its renamed dependency was omitted. Preserve the existing wrapper.
+  const wrapper = async () => (await client.query(
+    "SELECT 'public.crm_project_local_receipt(uuid)'::regprocedure::oid AS oid"
+  )).rows[0].oid;
+  const original = await wrapper();
+  await client.query("DROP FUNCTION public.crm_project_canonical_receipt(uuid)");
+  assert.equal(await run(),"installed");
+  assert.equal(await wrapper(),original);
+  assert.equal(await run(),"already_current");
   await client.query("BEGIN");
   for(const t of catalog.triggers) await client.query(`DROP TRIGGER ${t.name} ON public.${t.relation}`);
   for(const f of catalog.functions) {

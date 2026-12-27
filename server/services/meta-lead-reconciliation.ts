@@ -420,7 +420,7 @@ export function tickMetaHistory() {
   )
     return;
   running = true;
-  void metaBatch(after, 8, true, fetchMetaHistory, process.env.META_LEAD_LINKING_ENABLED === "true")
+  return metaBatch(after, 8, true, fetchMetaHistory, process.env.META_LEAD_LINKING_ENABLED === "true")
     .then((batch) => {
       after = batch.cursor;
       if (

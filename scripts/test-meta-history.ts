@@ -281,6 +281,17 @@ export async function exerciseHistory(id: string) {
     {channel:"sms",status:"delivered",disposition:"delivered"},
   ]);
   const touched = (await profile()).last_contacted_at;
+  const {rows:[call]}=await pool.query(`SELECT r.id,a.version,o.state FROM crm_communication_receipts r
+    JOIN crm_communication_accounts a ON a.source=r.source AND a.account_id=r.account_id
+    JOIN crm_communication_outbox o ON o.receipt_id=r.id
+    WHERE r.source='call' AND r.account_id=$1 AND r.provider_message_id='call2'`,[locationId]);
+  assert.equal(call.state,"applied");
+  await pool.query("INSERT INTO crm_communication_upkeep_policy(source,account_id,enabled,field) VALUES('call',$1,true,'last_contacted_at')",[locationId]);
+  const {applyCommunicationUpkeep}=await import("../server/services/communications/upkeep");
+  const outcome=await applyCommunicationUpkeep(pool,{commandId:crypto.randomUUID(),receiptId:call.id,expectedSourceVersion:call.version,dryRun:false});
+  assert.equal(outcome.status,"review");
+  assert.ok("reason" in outcome && outcome.reason==="CALL_ATTEMPT_ONLY");
+  assert.deepEqual((await profile()).last_contacted_at,touched);
   assert.equal((await task()).status, original.status);
   msg.altId = "conflict";
   await pool.query(
@@ -310,4 +321,65 @@ export async function exerciseHistory(id: string) {
     "UPDATE inbound_requests SET caller_scope='provider:liberty-meta' WHERE id=$1",
     [id],
   );
+}
+
+// Exercise the real scheduler entry point, provider adapter and PostgreSQL
+// triggers together. Replace only HTTP, and reject all non-read requests.
+export async function exerciseScheduledHistory(id: string) {
+  const { tickMetaHistory } = await import("../server/services/meta-lead-reconciliation");
+  const { rows: [contact] } = await pool.query(
+    "SELECT c.* FROM contacts c JOIN inbound_requests r ON c.id=r.contact_id WHERE r.id=$1", [id]);
+  const original = globalThis.fetch;
+  const keys = ["GHL_PRIVATE_INTEGRATION_TOKEN","GHL_LOCATION_ID","META_LEAD_HISTORY_ENABLED","META_LEAD_LINKING_ENABLED"];
+  const prior = keys.map(key => process.env[key]);
+  const calls: string[] = [];
+  const remote = "scheduledContact";
+  try {
+    Object.assign(process.env,{GHL_PRIVATE_INTEGRATION_TOKEN:"fixture", GHL_LOCATION_ID:locationId,
+      META_LEAD_HISTORY_ENABLED:"false", META_LEAD_LINKING_ENABLED:"false"});
+    globalThis.fetch = async (input, init) => {
+      const url = new URL(String(input));
+      calls.push((init?.method ?? "GET")+" "+url.pathname);
+      assert.equal(url.origin,"https://services.leadconnectorhq.com");
+      assert.equal(init?.method,"GET");
+      if (url.pathname === "/contacts/search/duplicate") {
+        if (url.searchParams.get("email") !== contact.email) return Response.json({});
+        return Response.json({contact:{id:remote,locationId,email:contact.email,phone:contact.phone}});
+      }
+      if (url.pathname === "/conversations/search")
+        return Response.json({conversations:[{id:"scheduledThread",contactId:remote,locationId}]});
+      assert.equal(url.pathname,"/conversations/scheduledThread/messages");
+      return Response.json({messages:{nextPage:false,messages:[{id:"scheduledEmail",contactId:remote,
+        locationId,conversationId:"scheduledThread",messageType:"TYPE_EMAIL",status:"opened",
+        direction:"outbound",dateAdded:new Date().toISOString(),meta:{email:{to:[contact.email]}}}]}});
+    };
+    assert.equal(tickMetaHistory(),undefined);
+    assert.equal(calls.length,0);
+    process.env.META_LEAD_HISTORY_ENABLED="true";
+    const tick=tickMetaHistory();
+    assert.ok(tick);
+    assert.equal(tickMetaHistory(),undefined);
+    await tick;
+    assert.ok(calls.length>=3 && calls.every(call=>call.startsWith("GET ")));
+    const { rows } = await pool.query(`SELECT e.status,o.state,c.ghl_contact_id,t.authority_state,
+        c.last_contacted_at=e.created_at AS touched
+      FROM communication_events e JOIN contacts c ON c.id=e.contact_id
+      JOIN crm_communication_identity_links l ON l.canonical_event_id=e.id
+      JOIN crm_communication_receipts r ON r.id=l.observation_id
+      JOIN crm_communication_outbox o ON o.receipt_id=r.id
+      JOIN inbound_request_work_links w ON w.request_id=$2 JOIN tasks t ON t.id=w.task_id
+      WHERE e.contact_id=$1 AND e.ghl_message_id='scheduledEmail' AND r.source='ghl'
+        AND r.account_id=$3 AND o.applied_at IS NOT NULL`,[contact.id,id,locationId]);
+    assert.deepEqual(rows,[{status:"opened",state:"applied",ghl_contact_id:null,authority_state:"open",touched:true}]);
+    const outbox = "SELECT o.* FROM crm_communication_outbox o JOIN crm_communication_receipts r ON r.id=o.receipt_id WHERE r.provider_message_id='scheduledEmail'";
+    const job=(await pool.query(outbox)).rows[0];
+    await pool.query("UPDATE crm_communication_outbox SET state='pending',applied_at=NULL WHERE receipt_id=$1",[job.receipt_id]);
+    assert.equal((await reconcileMetaLead(id,true,(await import("../server/services/meta-lead-history")).fetchMetaHistory)).imported,0);
+    assert.equal((await pool.query("SELECT id FROM communication_events WHERE ghl_message_id='scheduledEmail'")).rowCount,1);
+    assert.equal((await pool.query(outbox)).rows[0].state,"applied");
+    console.log("PASS automatic HighLevel history, projection, contact timeline, review state and replay");
+  } finally {
+    globalThis.fetch=original;
+    keys.forEach((key,i)=>{if(prior[i]===undefined)delete process.env[key];else process.env[key]=prior[i]});
+  }
 }

@@ -20,11 +20,14 @@ export async function applyCommunicationUpkeep(pool:Pool,raw:unknown,existingTx?
   await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended($1,0))`,[`upkeep:${input.commandId}`]);
   const {rows:[prior]}=await tx.query(`SELECT * FROM crm_communication_upkeep_receipts WHERE command_id=$1`,[input.commandId]);
   if(prior){if(prior.receipt_id!==input.receiptId || prior.source_version!==input.expectedSourceVersion)throw new CommunicationError(409,'COMMAND_PAYLOAD_CONFLICT');return {status:prior.state,replayed:true,providerEffects:0};}
-  const {rows:[fact]}=await tx.query(`SELECT e.contact_id,r.occurred_at,r.kind,r.direction,e.direction AS canonical_direction,e.channel,e.status
+  const {rows:[fact]}=await tx.query(`SELECT e.contact_id,r.occurred_at,r.kind,r.direction,e.direction AS canonical_direction,e.channel,e.status,e.metadata->>'source' AS origin
     FROM crm_communication_receipts r JOIN crm_communication_identity_links l ON l.observation_id=r.id
     JOIN communication_events e ON e.id=l.canonical_event_id WHERE r.id=$1`,[input.receiptId]);
   if(!fact || fact.direction!==fact.canonical_direction || fact.kind!=='message' || !['email','sms','chat','call','voicemail','portal','rvm'].includes(fact.channel))
     return {status:'review',reason:'CANONICAL_CUSTOMER_MESSAGE_REQUIRED',providerEffects:0};
+  // A completed HighLevel call can be voicemail, not verified contact.
+  if(fact.channel==='call' && fact.origin==='meta_lead_history')
+    return {status:'review',reason:'CALL_ATTEMPT_ONLY',providerEffects:0};
   if(fact.direction==='outbound' && !['sent','accepted','delivered'].includes(fact.status))
     return {status:'review',reason:'ACCEPTANCE_NOT_OBSERVED',providerEffects:0};
   const {rows:[contact]}=await tx.query(`SELECT id,last_contacted_at AT TIME ZONE 'UTC' AS last_contacted_at,last_contact_channel,updated_at AT TIME ZONE 'UTC' AS updated_at,xmin::text AS row_version FROM contacts
