@@ -2,13 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <script>
-      if (location.pathname === "/upload-statement" && /^#sfp=[A-Za-z0-9_-]{24}$/.test(location.hash)) {
-        const ref = location.hash.slice(5);
-        history.replaceState(history.state, "", location.pathname + location.search);
-        Object.defineProperty(window, "__sfpStatement", {value:ref,configurable:true});
-      }
-    </script>
+    <script src="/sfp-statement.js"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="robots" content="index, follow" />
     <meta name="description" content="Liberty Bancard offers transparent payment processing with 0% processing programs, competitive interchange-plus rates, and dedicated support for businesses of all sizes." />

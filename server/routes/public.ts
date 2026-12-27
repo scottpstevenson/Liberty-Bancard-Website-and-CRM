@@ -2066,6 +2066,14 @@ Current Provider: ${contact.currentProvider || "Unknown"}`
     }
     res.sendStatus(204);
   });
+  app.get("/sfp-statement.js",(_req,res)=>res.type("application/javascript").send(`
+      if (location.pathname === "/upload-statement" && /^#sfp=[A-Za-z0-9_-]{24}$/.test(location.hash)) {
+        const ref = location.hash.slice(5);
+        history.replaceState(history.state, "", location.pathname + location.search);
+        Object.defineProperty(window, "__sfpStatement", {value:ref,configurable:true});
+      }
+  `));
+
   app.get("/sfp-booking.js",(_req,res)=>res.type("application/javascript").send(`
     (async()=>{
       const ref=location.hash.slice(5);
