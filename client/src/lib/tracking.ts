@@ -191,6 +191,9 @@ function loadAndInitializeMetaPixel() {
     n.version = "2.0";
     n.queue = [] as any[];
   }
+  // The router owns PageViews. The SDK's history hook has no Liberty event ID
+  // and would also observe navigation outside the public route allowlist.
+  Object.assign(f.fbq!, { disablePushState: true });
   if (!metaScriptInjected) {
     metaScriptInjected = true;
     const script = document.createElement("script");
@@ -402,10 +405,12 @@ function pairedMeta(name: "PageView" | "Lead", props = {}, ticket?: string) {
   const path = window.location.pathname;
   if (blocked() || window.location.hash || !marketingConsent || !metaContextAllowed()) return;
   if (!canDeliverMeta(path) || (name === "Lead" && !ticket) || !window.crypto?.randomUUID) {
+    if (name === "PageView") return window.fbq?.("trackSingle", FB_PIXEL_ID, name, cleanProperties(props));
     return fbqEvent("track", name, props);
   }
   const id = ticket?.split(".")[0] ?? window.crypto.randomUUID();
-  window.fbq!("track", name, cleanProperties(props), { eventID: id });
+  if (name === "PageView") window.fbq!("trackSingle", FB_PIXEL_ID, name, cleanProperties(props), { eventID: id });
+  else window.fbq!("track", name, cleanProperties(props), { eventID: id });
   enqueueMetaDelivery({name,path,id,ticket,version:getStoredCookieConsent().preferences.version},canDeliverMeta);
 }
 

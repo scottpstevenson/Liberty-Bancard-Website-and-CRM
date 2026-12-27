@@ -138,7 +138,7 @@ console.log(`LAUNCH_READINESS_CONTRACTS_PASS ${checks}`);
   browser.window.location.pathname = '/upload-statement'; api.trackPageView();
   api.applyConsentPreferences({ analytics: true, marketing: true });
   check(api.chatPageAllowed(), 'Allowlisted chat retains its own separate permission gate');
-  check(!meta.some(v => v[0] === 'track' || v[0] === 'trackCustom'), 'Statement visit stays out of the Meta Pixel');
+  check(!meta.some(v => v[0] === 'track' || v[0] === 'trackSingle' || v[0] === 'trackCustom'), 'Statement visit stays out of the Meta Pixel');
   const beforeLead = vendor.filter(v => v[1] === 'generate_lead').length;
   api.trackConversion('statement_upload', 9999, 'saved-receipt'); api.compatibilityConversion('statement_upload', { receipt: 'saved-receipt' });
   check(vendor.filter(v => v[1] === 'generate_lead').length === beforeLead + 1, 'One saved statement receipt yields one lead across both callers');
@@ -146,7 +146,7 @@ console.log(`LAUNCH_READINESS_CONTRACTS_PASS ${checks}`);
   check(!meta.some(v => v[1] === 'Lead'), 'A saved statement must not become a browser-only Meta lead');
   browser.window.location.pathname = '/payment-processing';
   api.applyConsentPreferences({ analytics:true,marketing:true });
-  check(meta.filter(v=>v[1]==='PageView').length===1,'Public Pixel resumes on payment processing');
+  check(meta.filter(v=>v[0]==='trackSingle' && v[1]==='123456789' && v[2]==='PageView').length===1,'Public Pixel resumes on payment processing');
   for (const path of ['/statement-upload/opaque','/thanks/application','/merchant-application','/upload-statement','/thanks-statement','/dashboard/contacts/1']) {
     browser.document.referrer = 'https://libertybancard.com'+path;
     const prior = meta.length;
@@ -158,7 +158,7 @@ console.log(`LAUNCH_READINESS_CONTRACTS_PASS ${checks}`);
     browser.window.location.pathname = path;
     api.applyConsentPreferences({ analytics:true,marketing:true });
     api.trackConversion(type,undefined,'another-'+type);
-    check(meta.filter(v=>v[1]==='PageView').length===1 && !meta.some(v=>v[1]==='Lead'), 'Active Pixel stays off '+path);
+    check(meta.filter(v=>v[0]==='trackSingle' && v[1]==='123456789' && v[2]==='PageView').length===1 && !meta.some(v=>v[1]==='Lead'), 'Active Pixel stays off '+path);
   }
   api.trackCalendarBooking('footer');
   check(vendor.some(v => v[1] === 'booking_cta_click') && !vendor.some(v => v[1] === 'appointment_booked' || v[1] === 'calendar_booking') && !meta.some(v => v[1] === 'Schedule'), 'Opening scheduler records intent, never a confirmed appointment');

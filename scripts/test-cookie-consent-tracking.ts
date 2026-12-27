@@ -109,7 +109,7 @@ async function runTests() {
     tracking.applyConsentPreferences({ analytics: false, marketing: true });
     tracking.applyConsentPreferences({ analytics: true, marketing: true });
     assert(fbqCalls.filter((args) => args[0] === "init").length === 1, "Repeated marketing grants initialize Meta Pixel only once");
-    assert(fbqCalls.filter((args) => args[0] === "track" && args[1] === "PageView").length === 1, "Repeated marketing grants fire one Meta PageView");
+    assert(fbqCalls.filter((args) => args[0] === "trackSingle" && args[1] === "123456789" && args[2] === "PageView").length === 1, "Repeated marketing grants fire one Meta PageView");
   }
 
   {

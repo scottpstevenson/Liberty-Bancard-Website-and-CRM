@@ -36,7 +36,8 @@ for(const test of ['grant','automatic','legacy','blocked','withdraw','unsafe','n
  if(test==='grant'){
  assert.equal(posted.length,2);
  for(const p of posted){
- assert.equal(pixel.find(a=>a[1]===p.name)[3].eventID,p.id);
+ if(p.name==='PageView')assert.deepEqual(pixel.find(a=>a[0]==='trackSingle').slice(0,3),['trackSingle','1569730127713593','PageView']);
+ assert.equal(p.name==='PageView'?pixel.find(a=>a[0]==='trackSingle')[4].eventID:pixel.find(a=>a[1]===p.name)[3].eventID,p.id);
  assert.equal(await post({...p,consent:false}),403);
  assert.equal(await post(p,{'sec-gpc':'1'}),403);
  assert.equal(await post({...p,path:'/login'}),400);
@@ -47,6 +48,39 @@ for(const test of ['grant','automatic','legacy','blocked','withdraw','unsafe','n
  }else assert.equal(posted.length,0,test);
  w.close();
 }
+// The SDK inspects disablePushState as it loads. A second router effect
+// for the same URL must not create another copy on either channel.
+const nav=new JSDOM('<script></script>',{url:'https://libertybancard.com/payment-processing',runScripts:'outside-only'}).window;
+const serverViews=[];
+const insert=nav.Node.prototype.insertBefore;
+let optOutAtLoad;
+nav.Node.prototype.insertBefore=function(child,ref){
+ if(child.src?.includes('fbevents.js'))optOutAtLoad=nav.fbq.disablePushState;
+ return insert.call(this,child,ref);
+};
+nav.fetch=async(url,o)=>{if(url==='/api/public/meta-events')serverViews.push(JSON.parse(o.body));return {ok:true}};
+nav.eval(code);
+nav.t.applyVisitorMode('opt-in');
+nav.document.cookie='_fbp=fb.1.1760000000000.123456';
+nav.t.saveCookieConsent('custom',{necessary:true,marketing:true,analytics:false,functional:false,metaServer:true});
+assert.equal(optOutAtLoad,true);
+const route=()=>{nav.t.trackPageView();nav.t.trackPageView()};
+route();
+nav.history.pushState({},'','/free-smart-terminal');route();
+nav.history.replaceState({},'','/estimate');route();
+for(const action of ['back','forward']){
+ const moved=new Promise(resolve=>nav.addEventListener('popstate',resolve,{once:true}));
+ nav.history[action]();await moved;route();
+}
+for(let n=0;n<30&&serverViews.length<5;n++)await new Promise(r=>setTimeout(r,100));
+nav.history.pushState({},'','/dashboard/contacts/123');route();
+const browserViews=nav.fbq.queue.filter(a=>a[0]==='trackSingle'||a[0]==='track');
+assert.equal(browserViews.length,5);
+assert.ok(browserViews.every(a=>a[0]==='trackSingle'&&a[1]==='1569730127713593'&&a[2]==='PageView'));
+assert.equal(new Set(browserViews.map(a=>a[4].eventID)).size,5);
+assert.deepEqual(serverViews.map(v=>v.id).sort(),Array.from(browserViews,a=>a[4].eventID).sort());
+nav.close();
+console.log('PASS consent, push, replace, back, forward, repeat and private route with five paired IDs');
 // React's initial route effect runs before the asynchronous permission check.
 const first=new JSDOM('<script></script>',{url:'https://libertybancard.com/estimate',runScripts:'outside-only'}).window;
 first.fbq=()=>{};

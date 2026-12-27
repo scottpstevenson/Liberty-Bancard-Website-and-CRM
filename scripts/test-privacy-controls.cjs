@@ -40,12 +40,13 @@ const code = req("esbuild").buildSync({
     w.Date.now = () => Date.parse("2026-12-19T20:00:00Z");
     w.history.replaceState({ keep: 1 }, "", w.location.href);
     const views = [];
-    w.fbq = (_, event) => { if (event === "PageView") views.push(w.location.href); };
+    w.fbq = (method, event, singleEvent) => { if ((method === "trackSingle" ? singleEvent : event) === "PageView") views.push(w.location.href); };
     const diagnostics = [];
     w.fetch = async (url, opts) => {
       if (url === "/landing-check") diagnostics.push(opts);
       return { ok: true, json: async () => ({ mode }) };
     };
+    w.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
     w.eval(code);
     await new Promise(r => setTimeout(r, 150));
     if (query.includes("paid_social") || query.includes("fbclid=")) {
@@ -80,6 +81,7 @@ const code = req("esbuild").buildSync({
       ok: mode !== "error",
       json: async () => ({ mode }),
     });
+    w.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
     w.eval(code);
     await new Promise((r) => setTimeout(r, 140));
     const buttons = () => [...w.document.querySelectorAll("button")];
