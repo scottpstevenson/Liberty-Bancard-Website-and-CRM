@@ -1,4 +1,4 @@
-import { quoteTicket } from "../services/meta-capi";
+import { websiteMeasurement } from "../services/meta-website-intake";
 /**
  * W-C public inquiry modes on /api/public/get-started.
  *
@@ -281,7 +281,7 @@ export async function runInquiryIntake(req: any, res: any, mode: InquiryMode, de
 
     res.status(201).json({
       ...(accepted as object),
-      ...(mode === "general_inquiry" || frozen.terminalIndustry || frozen.offer?.id === "free-terminal" ? quoteTicket(accepted) : {}),
+      ...(req.path === "/api/public/get-started" ? await websiteMeasurement(accepted) : {}),
       reference: inboundShortRef(submissionId),
       inquiry: { mode, offerId: frozen.offer?.id ?? null, offerVersion: frozen.offer?.version ?? null },
     });

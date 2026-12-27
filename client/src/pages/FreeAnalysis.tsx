@@ -1,3 +1,4 @@
+import { readAnalysisMeasurement } from "@/lib/analysis-measurement";
 import { useState, useEffect, useRef } from "react";
 import { Link } from "wouter";
 import { SEO } from "@/components/SEO";
@@ -310,7 +311,7 @@ export default function FreeAnalysis() {
       const storedRef = refCode || localStorage.getItem("lb_ref_code") || (cookieRef ? decodeURIComponent(cookieRef) : undefined) || undefined;
       const storedPromo = promoCode || localStorage.getItem("lb_promo_code") || undefined;
       const utmParams = getStoredUTMParams();
-      const consentState = await readEmailConsentState(await apiRequest(
+      const savedResponse = apiRequest(
         "POST",
         "/api/public/free-analysis",
         {
@@ -334,7 +335,9 @@ export default function FreeAnalysis() {
           gclid: utmParams.gclid,
         },
         { "Idempotency-Key": submissionIdempotencyKey.current },
-      ));
+      );
+      const saved = await readAnalysisMeasurement((await savedResponse).clone());
+      const consentState = await readEmailConsentState(await savedResponse);
       // The request is saved at this point. The email-updates choice is reported from the server's recorded fact only.
       const consentNotice = emailConsentNotice(consentState, emailMarketing);
       if (consentNotice) toast({ title: "Request saved", description: consentNotice });
@@ -343,7 +346,7 @@ export default function FreeAnalysis() {
       // No financial value is sent: the quiz computes none.
       trackQuizComplete();
       trackFormSubmission("free_analysis_quiz");
-      trackConversion("free_analysis_quiz", undefined, submissionIdempotencyKey.current ?? undefined);
+      if ((await savedResponse).status === 201) trackConversion("free_analysis_quiz", undefined, submissionIdempotencyKey.current ?? undefined, saved?.ticket, !saved);
     } catch (error: any) {
       setSubmitError(getFormErrorMessage(error));
     } finally {

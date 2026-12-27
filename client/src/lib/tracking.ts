@@ -1,3 +1,5 @@
+import { metaConsentVersion, metaWebPaths, originalMetaPaths } from "@shared/meta-web-events";
+import { clearMetaDelivery, enqueueMetaDelivery, resumeMetaDelivery } from "./meta-delivery";
 import { markLanding, watchPixel } from "./landing-check";
 import { awaitingPolicy } from "./measurement-mode";
 import { blocked, defaultMeasurement, setMode, type Mode } from "./measurement-mode";
@@ -33,6 +35,7 @@ export type TrackingConsentPreferences = {
   analytics: boolean;
   marketing: boolean;
   metaServer?: boolean;
+  version?: string;
   adsWebsiteMeasurement?: boolean;
 };
 export type CookieConsentPreferences = TrackingConsentPreferences & {
@@ -97,6 +100,7 @@ function safeMetaParams(params: URLSearchParams) {
   return [...params].every(([key, value]) =>
     (/^utm_(source|medium|campaign|content|term)$/.test(key) && !!safeCampaignValue(value)) ||
     (/^(gclid|fbclid|msclkid)$/.test(key) && /^[a-zA-Z0-9_-]{1,500}$/.test(value)) ||
+    (key === "offer" && value === "free-terminal" && window.location.pathname === "/get-started") ||
     (/^(terminal|interest0)$/.test(key) && value === "yes")) &&
     !/@|%40|(?:email|phone|token|secret)=/i.test(document.referrer || "");
 }
@@ -222,6 +226,7 @@ export function getStoredCookieConsent(): { level: string | null; preferences: C
         necessary: true,
         analytics: parsed.analytics === true,
         marketing: parsed.marketing === true,
+        version: parsed.version === metaConsentVersion ? metaConsentVersion : undefined,
         metaServer: parsed.marketing === true && parsed.metaServer === true,
         functional: parsed.functional === true,
         chatAttribution: parsed.chatAttribution === true && parsed.functional === true && parsed.marketing === true,
@@ -269,7 +274,7 @@ export function saveCookieConsent(level: string, preferences: CookieConsentPrefe
   else retryAdsMeasurementRevocation();
   try {
     const record = {
-      version: "2026-12-18.1", recordedAt: new Date().toISOString(), level,
+      version: metaConsentVersion, recordedAt: new Date().toISOString(), level,
       necessary: true, analytics: preferences.analytics === true,
       functional: preferences.functional === true, marketing: preferences.marketing === true,
       metaServer: preferences.marketing === true && preferences.metaServer === true,
@@ -341,6 +346,8 @@ export function applyConsentPreferences(preferences: TrackingConsentPreferences)
     }
   }
   loadAndInitializeMetaPixel();
+  if (blocked() || (!awaitingPolicy() && (!marketingConsent || !preferences.metaServer))) clearMetaDelivery();
+  else if (metaInitialized && metaContextAllowed()) resumeMetaDelivery(canDeliverMeta);
   emitPageView();
   if (typeof window !== "undefined" && typeof CustomEvent !== "undefined") window.dispatchEvent?.(new CustomEvent("lb:consent-changed"));
 }
@@ -370,32 +377,23 @@ function gtagEvent(...args: any[]) {
   }
 }
 
+function canDeliverMeta(path: string) {
+  const stored = getStoredCookieConsent().preferences;
+  return import.meta.env?.VITE_META_CAPI_ENABLED === "true" && FB_PIXEL_ID === "1569730127713593" &&
+    window.location.origin === "https://libertybancard.com" && marketingConsent && !blocked() && !defaultMeasurement() &&
+    stored.metaServer === true && metaContextAllowed() && !window.location.hash && metaInitialized && !!window.fbq &&
+    metaWebPaths.has(path) && (originalMetaPaths.has(path) || stored.version === metaConsentVersion);
+}
+
 function pairedMeta(name: "PageView" | "Lead", props = {}, ticket?: string) {
   const path = window.location.pathname;
-  const stored = getStoredCookieConsent();
-  if (import.meta.env?.VITE_META_CAPI_ENABLED !== "true" || FB_PIXEL_ID !== "1569730127713593" ||
-      !marketingConsent || blocked() || defaultMeasurement() || !stored.preferences.metaServer ||
-      !metaContextAllowed() || window.location.hash || !metaInitialized || !window.fbq ||
-      !["/payment-processing", "/free-smart-terminal", "/restaurant-payment-review", "/offers/auto-repair", "/offers/restaurants"].includes(path) ||
-      (name === "Lead" && !ticket) || !window.crypto?.randomUUID) {
+  if (blocked() || window.location.hash || !marketingConsent || !metaContextAllowed()) return;
+  if (!canDeliverMeta(path) || (name === "Lead" && !ticket) || !window.crypto?.randomUUID) {
     return fbqEvent("track", name, props);
   }
   const id = ticket?.split(".")[0] ?? window.crypto.randomUUID();
-  window.fbq("track", name, cleanProperties(props), { eventID: id });
-  // Give the Pixel time to create its browser cookie. Recheck permission before sharing.
-  const send = () => {
-    if (blocked() || !marketingConsent || !getStoredCookieConsent().preferences.metaServer ||
-        window.location.pathname !== path || !metaContextAllowed() || window.location.hash) return;
-    const fbp = document.cookie.match(/(?:^|; *)_fbp=(fb\.\d\.\d{13}\.\d{1,20})(?:;|$)/)?.[1];
-    const fbc = document.cookie.match(/(?:^|; *)_fbc=(fb\.\d\.\d{13}\.[A-Za-z0-9_-]{1,500})(?:;|$)/)?.[1];
-    if (!fbp) return;
-    // CSRF_EXEMPT: PUBLIC_FLOW - anonymous consented measurement without session cookies.
-    void fetch("/api/public/meta-events", { method: "POST", credentials: "omit", referrerPolicy: "origin",
-      keepalive: true, headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, path, consent: true, id, ticket, fbp, fbc }) }).catch(() => {});
-  };
-  if (name === "PageView") window.setTimeout(send, 800);
-  else send();
+  window.fbq!("track", name, cleanProperties(props), { eventID: id });
+  enqueueMetaDelivery({name,path,id,ticket,version:getStoredCookieConsent().preferences.version},canDeliverMeta);
 }
 
 function fbqEvent(...args: any[]) {
@@ -409,6 +407,7 @@ export function trackPageView(_path?: string) {
   applyConsentPreferences({
     analytics: analyticsConsent,
     marketing: marketingConsent,
+    metaServer: getStoredCookieConsent().preferences.metaServer,
     adsWebsiteMeasurement: websiteAdsConsent,
   });
 }
@@ -416,7 +415,7 @@ export function trackPageView(_path?: string) {
 /** One conversion owner. The receipt is used locally for replay suppression, never included in event payloads. */
 const conversionOccurrences = new Set<string>();
 const LEAD_FORMS = new Set(["general_inquiry_submission", "terminal_inquiry_submission", "get_started_submission", "free_analysis_quiz", "estimate_request", "statement_upload", "merchant_application"]);
-export function trackConversion(type: string, value?: number, receipt?: string, ticket?: string): void {
+export function trackConversion(type: string, value?: number, receipt?: string, ticket?: string, suppressMeta = false): void {
   if (typeof window === "undefined" || !currentContext() || (!analyticsConsent && !marketingConsent)) return;
   const occurrence = receipt ? `${type}:${receipt}` : null;
   if (occurrence && conversionOccurrences.has(occurrence)) return;
@@ -435,7 +434,7 @@ export function trackConversion(type: string, value?: number, receipt?: string, 
     ensureGtag();
     window.gtag?.("event", "conversion", { send_to: ADS_DESTINATION, ...gaEventContext(), page_referrer: safeReferrer(document.referrer || "") });
   }
-  if (isLead && FB_PIXEL_ID && marketingConsent) pairedMeta("Lead", { content_name: type }, ticket);
+  if (isLead && !suppressMeta && FB_PIXEL_ID && marketingConsent) pairedMeta("Lead", {}, ticket);
 }
 
 export function hasAnalyticsConsent(): boolean { return !defaultMeasurement() && analyticsConsent && !!currentContext(); }

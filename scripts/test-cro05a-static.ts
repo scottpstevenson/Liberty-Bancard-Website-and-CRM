@@ -177,7 +177,7 @@ check("free analysis owns authority before mutation and returns opaque persisted
   assert.match(route, /const submissionId = inboundClaim\.request\.id/);
   assert.match(route, /const request = await orchestrateInboundRequest\(\{/);
   // The saved response may also carry the truthful email-consent state (recorded / not_recorded / unavailable) and nothing else.
-  assert.match(route, /res\.status\(201\)\.json\(\{ requestReceipt: request\.id, status: request\.lifecycleState(?:, \.\.\.\(freeAnalysisEmailConsentState \? \{ emailConsent: freeAnalysisEmailConsentState \} : \{\}\))? \}\)/);
+  assert.match(route, /res\.status\(201\)\.json\(\{ requestReceipt: request\.id, status: request\.lifecycleState, \.\.\.await websiteMeasurement\(\{ success: true, status: request\.lifecycleState, requestReceipt: request\.id \}\)(?:, \.\.\.\(freeAnalysisEmailConsentState \? \{ emailConsent: freeAnalysisEmailConsentState \} : \{\}\))? \}\)/);
   assert.match(route, /requestReceipt: inboundClaim\.request\.id,\s*status: inboundClaim\.request\.lifecycleState/);
   assert.doesNotMatch(route, /status:\s*"(?:accepted|processing|review_required)"/);
   assert.doesNotMatch(route, /res\.status\(201\)\.json\(\{[\s\S]{0,250}\b(?:contactId|dealId|submissionId|estimatedSavings|recommendedProgram|recommendedTerminal)\b/);
@@ -202,14 +202,15 @@ check("free analysis browser retries reuse one key and treat receipts as opaque"
     1,
     "free analysis must generate a key once per mounted submission, not per request attempt",
   );
-  // The page never reads the body itself. The only consumer is readEmailConsentState, which returns one of three
-  // consent states and never the receipt or any other field.
+  // Both response readers leave the receipt opaque.
   assert.doesNotMatch(
     submit,
     /(?:const|let|var)\s+\w+\s*=\s*await apiRequest|\.json\(\)|\.text\(\)/,
     "free analysis must not consume or expose the opaque receipt response",
   );
-  assert.match(submit, /await readEmailConsentState\(await apiRequest\(/, "the response is consumed only through the consent-state reader");
+  assert.match(submit, /await readEmailConsentState\(await savedResponse\)/);
+  assert.match(submit, /await readAnalysisMeasurement\(\(await savedResponse\).clone\(\)\)/);
+  assert.doesNotMatch(source("client/src/lib/analysis-measurement.ts"), /requestReceipt|return data[; ]/);
   const reader = source("client/src/components/EmailMarketingCheckbox.tsx");
   assert.match(reader, /export async function readEmailConsentState[\s\S]*?return value === "recorded" \|\| value === "not_recorded" \|\| value === "unavailable" \? value : undefined/);
   assert.doesNotMatch(reader, /requestReceipt/, "the consent-state reader never touches the receipt");

@@ -5,8 +5,9 @@ const build=(contents,platform='browser')=>require('esbuild').buildSync({
  tsconfig:'tsconfig.json',define:{'import.meta.env':JSON.stringify({VITE_META_CAPI_ENABLED:'true',VITE_FB_PIXEL_ID:'1569730127713593'})}
 }).outputFiles[0].text;
 const api={};
-new Function('module','require',build('export * from "./server/services/meta-capi"','node'))(api,require);
-const {quoteTicket,metaEvent}=api.exports;
+new Function('module','require',build('export * from "./server/services/meta-capi"; export * from "./scripts/meta-web-fixture"','node'))(api,require);
+const {quoteTicket,createMetaEvent,fixtureLedger}=api.exports;
+const metaEvent=createMetaEvent(fixtureLedger());
 Object.assign(process.env,{META_CAPI_ENABLED:'true',META_CAPI_ACCESS_TOKEN:'fixture',VITE_FB_PIXEL_ID:'1569730127713593'});
 const accepted={success:true,status:'accepted'};
 const ticket=quoteTicket(accepted).metaLeadTicket;
@@ -46,5 +47,39 @@ for(const test of ['grant','automatic','legacy','blocked','withdraw','unsafe','n
  }else assert.equal(posted.length,0,test);
  w.close();
 }
+// React's initial route effect runs before the asynchronous permission check.
+const first=new JSDOM('<script></script>',{url:'https://libertybancard.com/estimate',runScripts:'outside-only'}).window;
+first.fbq=()=>{};
+first.eval(code);
+first.t.applyVisitorMode('opt-in');
+first.t.saveCookieConsent('custom',{necessary:true,marketing:true,analytics:false,functional:false,metaServer:true});
+first.t.trackConversion('estimate_request',undefined,'retry-me',ticket);
+const session=first.sessionStorage.getItem('lb_meta_web_pending');
+assert.ok(session.includes(ticket) && !session.includes('retry-me'));
+const prefs=first.localStorage.getItem('lb_cookie_prefs');
+first.close();
+const rest=new JSDOM('<script></script>',{url:'https://libertybancard.com/estimate',runScripts:'outside-only'}).window;
+rest.localStorage.setItem('lb_cookie_consent','custom');
+rest.localStorage.setItem('lb_cookie_prefs',prefs);
+rest.sessionStorage.setItem('lb_meta_web_pending',session);
+const retried=[],seen=[];
+rest.fbq=(...a)=>seen.push(a);
+rest.fetch=async(url,o)=>{
+ const body=JSON.parse(o.body);
+ if(body.name==='Lead') retried.push(body.id);
+ return {ok:body.name!=='Lead'||retried.length>1,status:502};
+};
+rest.eval(code);
+rest.t.trackPageView();
+assert.equal(rest.sessionStorage.getItem('lb_meta_web_pending'),session);
+rest.t.applyVisitorMode('opt-in');
+rest.t.trackConversion('estimate_request',undefined,'held',undefined,true);
+rest.document.cookie='_fbp=fb.1.1760000000000.123456';
+for (let i=0;i<70 && retried.length<2;i++) await new Promise(r=>setTimeout(r,100));
+assert.deepEqual(retried,[ticket.split('.')[0],ticket.split('.')[0]]);
+assert.equal(seen.filter(a=>a[1]==='Lead').length,0);
+assert.equal(rest.sessionStorage.getItem('lb_meta_web_pending'),null);
+rest.close();
+console.log('PASS startup restoration, late cookie, HTTP retry, stable ID and held Lead');
 console.log('PASS paired events, grant, automatic, legacy, blocked, withdrawal, unsafe query, missing cookie, replay and rejected tickets');
 })().catch(e=>{console.error(e);process.exit(1)});

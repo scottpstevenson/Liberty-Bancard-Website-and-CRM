@@ -87,7 +87,7 @@ export function TerminalInquiryForm({ offer, industry, landing = false }: { land
       // Conversion fires only after a confirmed save, never for a pending, unreadable or failed response, and once per saved request.
       if (outcome.fresh !== false) {
         trackFormSubmission("terminal_inquiry_submission");
-        trackConversion("terminal_inquiry_submission", undefined, outcome.receipt, (industry || offer === "free-terminal") && !outcome.pendingReview ? outcome.metaLeadTicket : undefined);
+        trackConversion("terminal_inquiry_submission", undefined, outcome.receipt, outcome.metaLeadTicket, outcome.pendingReview || !outcome.metaLeadEligible);
       }
     } else if (outcome.kind === "rejected") {
       if (outcome.fieldErrors) {
