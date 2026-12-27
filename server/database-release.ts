@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import type { Pool, PoolClient } from "pg";
 import sql from "./database-catalog.json";
 import contract from "./database-release.json";
+import adoption from "./database-adoption.json";
+import census from "../scripts/db-reconcile/census.json";
 
 type Row = Record<string,unknown>;
 export const digest = (s: string | Buffer) => createHash("sha256").update(s).digest("hex");
@@ -14,7 +16,10 @@ export function journal() {
   });
 }
 export function verifyBuild() {
-  if (digest(JSON.stringify(journal())) !== contract.source) throw Error("Database release contract stale: journal or SQL changed");
+  const files=journal();
+  const pairs=new Set(files.map((f:any)=>f.when+"/"+f.hash));
+  if(new Set(census.records.map(r=>r.pair)).size!==165 || census.records.some(r=>!pairs.has(r.pair))) throw Error("Invalid historical census");
+  if (digest(JSON.stringify(files)) !== contract.source) throw Error("Database release contract stale: journal or SQL changed");
 }
 export async function readCatalog(c:PoolClient) {
   const groups:Record<string,string[]> = {};
@@ -47,7 +52,21 @@ export async function readCatalog(c:PoolClient) {
   groups.effects=Object.entries(checks.rows[0]).filter(([,v])=>v===true).map(([key])=>key).sort();
   return groups;
 }
+// A separately reviewed deployment may attest equivalence without fabricating Drizzle rows.
+// Bind evidence to exact source, full target catalog and the multiset of retained ledger rows.
+function adopted(groups:Record<string,string[]>) {
+  const {journal:rows,effects,...catalog}=groups;
+  const ledger=digest(JSON.stringify(rows));
+  if (!adoption.review.trim() || adoption.source!==contract.source ||
+      adoption.ledger!==census.ledger || ledger!==census.ledger ||
+      adoption.catalog!==digest(JSON.stringify(catalog))) return false;
+  const proofs:Record<string,string>=adoption.evidence;
+  return census.records.length===165 && Object.keys(proofs).length===165 &&
+    census.records.every(r=>/^[0-9a-f]{64}$/.test(proofs[r.pair]??"")) &&
+    contract.required.effects.every(effect=>effects.includes(effect));
+}
 export function compare(groups:Record<string,string[]>) {
+  if(adopted(groups)) return;
   const errors:string[]=[];
   for(const [kind,required] of Object.entries(contract.required) as [string,string[]][]) {
     const seen=new Set(groups[kind]);
