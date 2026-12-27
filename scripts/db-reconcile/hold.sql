@@ -13,7 +13,7 @@ BEGIN
     THEN RAISE EXCEPTION 'GHL writes not demonstrably disabled and drained'; END IF;
   SELECT count(*),md5(string_agg(id::text,',' ORDER BY id)),sum(dispatch_count)
     INTO queue_count,queue_hash,attempts FROM public.contact_provider_projections
-    WHERE provider='ghl' AND state IN ('pending','retry');
+    WHERE provider='ghl' AND state IN ('pending','retry') AND created_at<=timestamp '2026-12-27 15:40:19.009151';
   IF (WITH cohort AS MATERIALIZED (
       SELECT id,contact_id,dispatch_count,state FROM public.contact_provider_projections
       WHERE provider='ghl' AND state IN ('pending','retry')
@@ -25,4 +25,18 @@ BEGIN
         FROM public.ghl_projection_operations o JOIN cohort p ON p.id=o.projection_id)
     FROM cohort) IS NOT TRUE OR queue_count<>153071 OR queue_hash IS DISTINCT FROM '8f394c58580b5c5a903f4d4b751603c0'
     OR attempts IS DISTINCT FROM 39 THEN RAISE EXCEPTION 'GHL backlog changed; review required'; END IF;
+  -- Two new profile updates arrived after the backup snapshot. No new
+  -- operation, counter, or unrelated row is allowed into the repair window.
+  IF EXISTS (SELECT FROM public.contact_provider_projections WHERE provider='ghl'
+       AND state IN ('pending','retry') AND created_at IS NULL)
+    OR (SELECT CASE WHEN inet_server_addr() IS NULL AND current_database() ~ '^restored_[a-f0-9]{20}$' AND count(*)=0
+               THEN false ELSE count(*)<>2 OR
+         md5(string_agg(concat_ws('/',p.id,p.contact_id,p.dispatch_count,p.state),',' ORDER BY p.id))
+           IS DISTINCT FROM '8b1ddb7d25113037b312365635e1d9a3'
+         OR count(*) FILTER(WHERE p.source_kind='profile_update' AND p.state='pending'
+            AND p.export_disposition='current_intake' AND p.dispatch_count=0
+            AND NOT EXISTS(SELECT FROM public.ghl_projection_operations o WHERE o.projection_id=p.id))<>2 END
+       FROM public.contact_provider_projections p
+       WHERE p.provider='ghl' AND p.created_at>timestamp '2026-12-27 15:40:19.009151')
+    THEN RAISE EXCEPTION 'Additional GHL projections changed; review required'; END IF;
 END $hold$;
