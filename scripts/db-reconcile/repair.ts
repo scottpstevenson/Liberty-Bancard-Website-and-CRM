@@ -15,8 +15,6 @@ export async function repair(c:PoolClient, mode:"rehearse"|"apply") {
     const target=(await c.query("SELECT inet_server_addr() IS NULL AND current_database() ~ '^restored_[a-f0-9]{20}$' AS local")).rows[0];
     if (mode==="rehearse") {
       if (!target.local) throw Error("Rehearsal requires private restored database");
-      // Simulate the application pause only on an isolated socket, always rolled back.
-      await c.query("UPDATE public.system_settings SET value=jsonb_set(value,'{permissionsEnabled}','false') WHERE key='ghlSyncControl' AND value @> '{\"enabled\":false,\"permissionsEnabled\":true}'");
     }
     await c.query(body("hold"));
     await c.query("LOCK TABLE drizzle.__drizzle_migrations IN SHARE MODE");
@@ -32,6 +30,9 @@ export async function repair(c:PoolClient, mode:"rehearse"|"apply") {
     const groups=await readCatalog(c);
     if (!groups.effects.includes("protected_queue") || digest(JSON.stringify(groups.journal))!==census.ledger)
       throw Error("Protected cohort or history changed");
+    // PostgreSQL 16 gives a nonsuperuser creator ADMIN but not SET.
+    const needsSet=!(await c.query("SELECT pg_has_role(current_user,'liberty_release_reader','SET') AS permitted")).rows[0].permitted;
+    if(needsSet) await c.query("GRANT liberty_release_reader TO CURRENT_USER WITH SET TRUE, INHERIT FALSE");
     await c.query("SET LOCAL ROLE liberty_release_reader");
     const limited=await readCatalog(c,true);
     const authority=await c.query(`SELECT has_schema_privilege(current_user,'public','CREATE') OR
@@ -40,6 +41,7 @@ export async function repair(c:PoolClient, mode:"rehearse"|"apply") {
     if(authority.rows[0].broad!==false || JSON.stringify(limited)!==JSON.stringify(groups))
       throw Error("Excessive reader access or mismatched reader results");
     await c.query("RESET ROLE");
+    if(needsSet) await c.query("REVOKE SET OPTION FOR liberty_release_reader FROM CURRENT_USER");
     await c.query(body("hold"));
     if(mode==="apply") {
       compare(groups);

@@ -221,12 +221,28 @@ export async function verifyLocalClusterIdentity(cluster: LocalCluster, database
   await withLocalClient(target, async client => { await client.query("SELECT 1"); });
 }
 
-export async function restoreVerifiedBackup(target: LocalDatabase, dump: string, receipt: BackupReceipt): Promise<void> {
+export async function restoreVerifiedBackup(target: LocalDatabase, dump: string, receipt: BackupReceipt, options?: { expectedAttverCount: number }): Promise<void> {
   await assertAuthorizedLocalTarget(target);
   const env = buildLocalRehearsalEnvironment({ PGHOST: target.host, PGPORT: String(target.port), PGDATABASE: target.database, PGUSER: localRole() });
   // PGHOST is injected only for this local libpq subprocess after the general
   // allowlist is built; it is a launcher-owned Unix-socket path, never input.
   env.PGHOST = target.host; env.PGPORT = String(target.port); env.PGDATABASE = target.database; env.PGUSER = localRole();
+  if (receipt.dumpFormat==="custom" && options) {
+    // The hosted server emits provider-specific column version metadata that
+    // stock PostgreSQL rejects. Only strip the exact pre-data statements.
+    // All data and post-data sections go directly through pg_restore.
+    const pre=spawnSync("pg_restore",["--no-owner","--section=pre-data","--file=-",dump],
+      {env, encoding:"utf8",maxBuffer:32*1024*1024});
+    if(pre.status!==0) throw Error("Failed to extract archive schema");
+    let count=0;
+    const portable=pre.stdout.replace(/^ALTER TABLE ONLY [A-Za-z0-9_.]+ ALTER COLUMN [A-Za-z0-9_]+ SET \(pg_attver=[0-9]+\);$/gm,()=>{count++;return "";});
+    if(count!==options.expectedAttverCount || portable.includes("pg_attver")) throw Error("Unexpected hosted column metadata");
+    const result=spawnSync("psql",["-Xqw","-v","ON_ERROR_STOP=1","-d",target.database],{env,input:portable,encoding:"utf8"});
+    if(result.status!==0) throw Error("Restore pre-data failed: "+result.stderr?.slice(0,250));
+    for(const section of ["data","post-data"])
+      await command("pg_restore",["--no-owner","--exit-on-error","--section="+section,"-d",target.database,dump],env);
+    return;
+  }
   if (receipt.dumpFormat === "custom") return command("pg_restore", ["--no-owner", "--exit-on-error", "-d", target.database, dump], env);
   await new Promise<void>((resolve, reject) => {
     const gzip = spawn("gzip", ["-cd", dump], { env, stdio: ["ignore", "pipe", "pipe"] });
