@@ -31,6 +31,13 @@ const validId = (id: unknown): id is string =>
   typeof id === "string" && /^[\w-]{1,128}$/.test(id);
 type Read = (path: string) => Promise<any>;
 
+export function highLevelReportingHold(person: any): boolean {
+  return !!person.dnd || !!person.isDnd || Object.entries(person.dndSettings ?? {}).some(
+    ([channel, settings]) => ["email","sms"].includes(channel.toLowerCase()) &&
+      String((settings as {status?:unknown})?.status).toLowerCase() !== "inactive"
+  );
+}
+
 export async function readMetaHistory(
   identity: Identity,
   read: Read,
@@ -232,7 +239,7 @@ export async function readMetaHistory(
       seen.add(cursor);
     }
   }
-  const reportingHold=!!remote.dnd || paired.stopped();
+  const reportingHold=highLevelReportingHold(remote) || paired.stopped();
   const exchanges = reportingHold ? [] : paired.exchanges();
   return { remoteId, messages, unresolvedRecipients, unresolvedStatuses, ...(reportingHold ? {reportingHold:true} : {}), ...(exchanges.length ? {exchanges} : {}) };
 }

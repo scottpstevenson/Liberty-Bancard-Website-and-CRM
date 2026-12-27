@@ -400,7 +400,7 @@ export async function authorizeUse(params: {
  */
 async function applyClassificationWithPolicy(
   command: ClassificationCommand,
-  authorizationPolicy: "independent_reviewer" | "admin_direct_deal" | "reviewed_inbound_request" | "verified_sunbiz_bootstrap" | "verified_import_link" | "verified_first_party_link" | "staff_entered_contact" = "independent_reviewer",
+  authorizationPolicy: "independent_reviewer" | "admin_direct_deal" | "reviewed_inbound_request" | "verified_meta_intake" | "verified_sunbiz_bootstrap" | "verified_import_link" | "verified_first_party_link" | "staff_entered_contact" = "independent_reviewer",
   reviewedRequestId?: string,
   staffSourceEventId?: number,
 ): Promise<{ eventId: number; applied: boolean; duplicate: boolean }> {
@@ -501,6 +501,19 @@ async function applyClassificationWithPolicy(
 
     // Lock and verify the real root only after the global event-key reservation.
     const priorClass = await getCurrentClassInTransaction(tx, command.subjectType, command.subjectId);
+    if (authorizationPolicy === "verified_meta_intake") {
+      if (priorClass!=="unknown" || command.actorId!=="system:verified-meta-intake" ||
+          command.targetClass!=="production" || !command.transaction || !reviewedRequestId ||
+          !["contact","deal"].includes(command.subjectType)) throw Error("META_CLASS_POLICY");
+      const [link]=rows(await tx.execute(sql`SELECT 1 FROM inbound_requests r
+        JOIN deals d ON d.id=r.deal_id AND d.inbound_request_id=r.id AND d.contact_id=r.contact_id
+        WHERE r.id=${reviewedRequestId}::uuid AND r.caller_scope='provider:liberty-meta'
+        AND r.source_category='website_form' AND r.source_type='general_inquiry'
+        AND r.source_class='sales_request' AND r.lifecycle_state='review_required'
+        AND d.pipeline='sales' AND d.archived_at IS NULL AND d.closed_at IS NULL AND d.stage='New Lead'
+        AND (CASE WHEN ${command.subjectType}::text='deal' THEN d.id ELSE r.contact_id END)=${command.subjectId}`));
+      if (!link) throw Error("META_CLASS_LINK");
+    }
     if (authorizationPolicy === "reviewed_inbound_request") {
       // An explicit test, demo or synthetic decision is never overturned here, and neither is a record of another request.
       if (priorClass !== "unknown") throw new Error("REVIEWED_REQUEST_CLASS_ALREADY_DECIDED");
@@ -579,6 +592,17 @@ async function applyClassificationWithPolicy(
  * Public human-reviewed classification path. Automated source initialization
  * uses its own narrowly scoped database-evidence policy below.
  */
+export async function classifyVerifiedMetaRecord(transaction: import("./records-command").RecordsTx,
+    requestId:string, subjectType:"contact"|"deal", subjectId:number) {
+  const key=crypto.createHash("sha256").update(requestId).digest("hex");
+  return applyClassificationWithPolicy({
+    subjectType, subjectId, transaction, targetClass:"production",
+    eventNamespace:"verified-meta-intake", eventKey:key+":"+subjectType+":"+subjectId,
+    evidenceFields:{review_source:"authenticated_meta_form",approval_basis:"exact_highlevel_email_and_phone",
+      evidence_reference:key}, actorId:"system:verified-meta-intake",
+  },"verified_meta_intake",requestId);
+}
+
 export async function applyClassification(
   command: ClassificationCommand
 ): Promise<{ eventId: number; applied: boolean; duplicate: boolean }> {

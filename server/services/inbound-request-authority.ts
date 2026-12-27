@@ -777,17 +777,17 @@ async function completeInternalEffects(requestId: string, effectKeys: readonly s
 const REVIEWED_EFFECTS = ["assignment", "sales_work", "sales_sla"] as const;
 
 async function recordReviewDecision(tx: InboundTx, request: InboundRequest, input: {
-  status: "assigned" | "review_required"; assignedTo: string | null; reasonCode: string; actorId: string;
+  status: "assigned" | "review_required"; assignedTo: string | null; reasonCode: string; actorId: string; automatic?: boolean;
 }): Promise<number> {
   const [row] = await tx.select({ next: sql<number>`coalesce(max(${inboundAssignmentDecisions.decisionOrdinal}), -1) + 1` })
     .from(inboundAssignmentDecisions).where(eq(inboundAssignmentDecisions.requestId, request.id));
   const ordinal = Number(row?.next ?? 0);
   await tx.insert(inboundAssignmentDecisions).values({
     requestId: request.id, decisionOrdinal: ordinal, status: input.status, assignedTo: input.assignedTo,
-    reasonCode: input.reasonCode, policyVersion: "reviewed-request", policyHash: readAssignmentPolicy().hash, territory: null,
-    capacitySnapshot: { mode: "reviewer_choice", reps: [] },
-    serviceHoursSnapshot: { mode: "not_enforced", configured: false, reason: "Reviewer choice" },
-    actorType: "user", actorId: input.actorId, priorAssignee: request.assignedTo, fence: ordinal,
+    reasonCode: input.reasonCode, policyVersion: input.automatic ? "verified-meta-v1" : "reviewed-request", policyHash: readAssignmentPolicy().hash, territory: null,
+    capacitySnapshot: { mode: input.automatic ? "verified_meta" : "reviewer_choice", reps: [] },
+    serviceHoursSnapshot: { mode: "not_enforced", configured: false, reason: input.automatic ? "Verified Meta intake" : "Reviewer choice" },
+    actorType: input.automatic ? "system" : "user", actorId: input.actorId, priorAssignee: request.assignedTo, fence: ordinal,
   });
   return ordinal;
 }
@@ -815,13 +815,15 @@ export async function completeReviewedApproval(tx: InboundTx, input: {
   request: InboundRequest; contactId: number; dealId: number | null; ownerEmail: string; actorId: string;
 }): Promise<{ revision: number; taskId: number | null; lifecycleState: string }> {
   const { request } = input;
-  const revision = await recordReviewDecision(tx, request, { status: "assigned", assignedTo: input.ownerEmail,
+  const automatic = input.actorId==="system:verified-meta-intake";
+  const revision = await recordReviewDecision(tx, request, { status: "assigned", automatic, assignedTo: input.ownerEmail,
     reasonCode: REVIEW_APPROVED_ASSIGNMENT, actorId: input.actorId });
   const dueDate = request.slaDueAt ?? inboundSlaDueAt("sales_request", request.sourceReceivedAt);
   const copy = await requestTaskCopy(request);
   const linked = await lockRequestTask(tx, request.id);
   let taskId = linked?.id ?? null;
   if (!linked) {
+    if (automatic) throw Error("META_MISSING_FOLLOW_UP");
     const created = await storage.createAuthorityTask({
       contactId: input.contactId, dealId: input.dealId ?? undefined, ...copy, assignedTo: input.ownerEmail, dueDate: dueDate ?? undefined,
       status: "pending", priority: "normal", source: "inbound_request", automationKey: `inbound-sales:${request.id}`,
@@ -835,9 +837,10 @@ export async function completeReviewedApproval(tx: InboundTx, input: {
     }
     const rejectedTask = linked.terminalReason?.startsWith(REVIEW_REJECTED_PREFIX) ?? false;
     const open = !linked.completedAt && !["completed", "cancelled", "canceled"].includes(linked.status ?? "pending");
+    if (automatic && rejectedTask) throw Error("META_PREVIOUS_REJECTION");
     if (open || rejectedTask) {
       const [updated] = await tx.update(tasks).set({
-        contactId: input.contactId, dealId: input.dealId, ...copy, assignedTo: input.ownerEmail, canonicalAssignee: input.ownerEmail,
+        contactId: input.contactId, dealId: input.dealId, ...(automatic ? {} : copy), assignedTo: input.ownerEmail, canonicalAssignee: input.ownerEmail,
         dueDate: linked.dueDate ?? dueDate, ...(rejectedTask ? { status: "pending", authorityState: "open" as const, terminalReason: null } : {}),
         authorityFence: sql`${tasks.authorityFence} + 1`,
       }).where(eq(tasks.id, linked.id)).returning({ fence: tasks.authorityFence, state: tasks.authorityState });
@@ -846,12 +849,18 @@ export async function completeReviewedApproval(tx: InboundTx, input: {
         producer: "inbound_request", commandKey: `inbound:${request.id}:task`, fence: updated.fence, fromState: linked.authorityState,
         toState: updated.state, payload: { requestId: request.id, contactId: input.contactId, dealId: input.dealId, assignedTo: input.ownerEmail },
       });
-      await auditChange({ actorType: "user", userId: input.actorId, action: "task_updated", entityType: "task", entityId: linked.id,
+      await auditChange({ ...(automatic ? {actorType:"system" as const,actorId:input.actorId} : {actorType:"user" as const,userId:input.actorId}), action: "task_updated", entityType: "task", entityId: linked.id,
         before: { contactId: linked.contactId, status: linked.status }, after: { contactId: input.contactId, dealId: input.dealId, assignedTo: input.ownerEmail } }, tx);
     }
   }
-  // A rejected request suppressed these; approving it again is the one way they resume.
-  await tx.update(inboundRequestEffects).set({ state: "sent", terminalReason: "INTERNAL_AUTHORITY_COMPLETED", updatedAt: new Date() })
+  if (automatic) {
+    const updated = await tx.update(inboundRequestEffects).set({
+      state:"sent", terminalReason:"INTERNAL_AUTHORITY_COMPLETED", updatedAt:new Date(),
+    }).where(and(eq(inboundRequestEffects.requestId, request.id), eq(inboundRequestEffects.effectKey,"assignment"),
+      eq(inboundRequestEffects.externalSideEffect,false), eq(inboundRequestEffects.state,"held"),
+      eq(inboundRequestEffects.terminalReason,"CONTACT_CLASS_REVIEW_REQUIRED"))).returning({key:inboundRequestEffects.effectKey});
+    if (updated.length!==1) throw Error("META_ASSIGNMENT_CHANGED");
+  } else await tx.update(inboundRequestEffects).set({ state: "sent", terminalReason: "INTERNAL_AUTHORITY_COMPLETED", updatedAt: new Date() })
     .where(and(eq(inboundRequestEffects.requestId, request.id), inArray(inboundRequestEffects.effectKey, [...REVIEWED_EFFECTS]),
       sql`(${inboundRequestEffects.state} IN ('held','ready','attempting') OR (${inboundRequestEffects.state}='suppressed' AND ${inboundRequestEffects.terminalReason} LIKE ${`${REVIEW_REJECTED_PREFIX}%`}))`));
   const effects = await tx.select({ state: inboundRequestEffects.state }).from(inboundRequestEffects).where(and(

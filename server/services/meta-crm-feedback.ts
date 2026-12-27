@@ -65,6 +65,19 @@ export async function metaFeedbackReadiness(pool: Pool) {
   return { ...(automated() ? {automation:true,lastScan,history:process.env.META_LEAD_HISTORY_ENABLED==="true",linking:process.env.META_LEAD_LINKING_ENABLED==="true"} : {}), stages: allowedStages(), ready: scheduledDeliveryEnabled() && await outboundOpen(pool, false) };
 }
 
+// Shared exclusion only. An absence of restrictions is never permission to report.
+export const metaContactClear = `
+    c.do_not_contact IS FALSE AND c.do_not_auto_contact IS FALSE
+    AND c.opt_out_status='active' AND c.opt_out_date IS NULL
+    AND c.consent_tier IS DISTINCT FROM 'opted_out' AND c.opted_out_email IS NOT TRUE
+    AND coalesce(c.email_status,'') NOT IN ('opted_out','unsubscribed')
+    AND coalesce(c.sms_status,'') NOT IN ('opted_out','unsubscribed','blocked')
+    AND NOT EXISTS (SELECT FROM consent_subjects cs
+      WHERE cs.subject_type='contact' AND cs.subject_record_id=c.id AND
+        (EXISTS(SELECT FROM consent_subject_global_suppressions gs WHERE gs.subject_id=cs.id AND gs.is_suppressed)
+         OR EXISTS(SELECT FROM consent_subject_channel_states ch WHERE ch.subject_id=cs.id
+           AND ch.permission_state IN ('withdrawn','suppressed'))))`;
+
 // Bind the immutable form answer to the authenticated provider's claim key.
 export const eligibleMetaSource = `
     SELECT r.attribution_refs refs,r.idempotency_key,r.source_received_at
@@ -77,8 +90,7 @@ export const eligibleMetaSource = `
     AND d.pipeline='sales' AND c.record_class='production' AND d.record_class='production'
     AND c.archived_at IS NULL AND d.archived_at IS NULL
     AND NOT EXISTS (SELECT FROM audit_logs a WHERE a.entity_key=r.id::text AND a.entity_type='meta_crm_hold')
-    AND c.do_not_contact IS FALSE AND c.do_not_auto_contact IS FALSE
-    AND c.opt_out_status='active' AND c.opt_out_date IS NULL
+    AND ${metaContactClear}
     AND lower(trim(c.email))=lower(trim(r.submitted_email))
     AND lower(trim(c.email)) NOT LIKE '%@libertybancard.com'
     AND NOT EXISTS (SELECT FROM staff_test_records s WHERE

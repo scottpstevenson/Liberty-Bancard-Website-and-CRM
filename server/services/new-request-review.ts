@@ -7,7 +7,7 @@
  * authority, the chosen owner is written to the contact, deal and request together, and the existing follow-up task is
  * handed to that owner. Rejecting closes the request, stops its website follow-up and deletes nothing. Neither sends, enrolls or
  * syncs anything itself. An approved contact is a real contact, so the separate website follow-up lane may later consider it under
- * its own rules (open lane, consent, pause, approved wording). No record is ever decided without a named reviewer.
+ * its own rules (open lane, consent, pause, approved wording). Manual decisions require a named reviewer. The separate verified Meta policy records a system decision.
  */
 import { sql, type SQL } from "drizzle-orm";
 import { db } from "../db";
@@ -87,6 +87,13 @@ function toRow(raw: any): NewRequestRow {
 }
 
 /** Real leads first (newest first); probable spam after them, and records that look like staff tests last. */
+export async function automaticReviewScreen(tx: RecordsTx, requestId: string) {
+  const [raw]=recordRows(await tx.execute(laneRows({ids:[requestId]})));
+  if (!raw) return false;
+  const row=toRow(raw);
+  return !row.likelySpam && !row.possibleTest && !row.rejectedReason && !!row.dealId;
+}
+
 const laneOrder = (row: NewRequestRow) => (row.possibleTest ? 2 : row.likelySpam ? 1 : 0);
 
 export async function listNewRequests(actor: WorkActor, input: { limit: number; offset: number; rejected?: boolean }): Promise<NewRequestPage> {
@@ -156,7 +163,7 @@ type LockedDeal = { id: number; record_class: string; owner: string | null; comp
 const isTestClass = (value: string) => value !== "unknown" && value !== "production";
 
 /** Locks the request with its contact and own deals, and re-proves every link. Shared by both decisions. */
-async function lockRequest(tx: RecordsTx, requestId: string, expectedVersion: number | null | undefined, extraCompanyId?: number) {
+export async function lockRequest(tx: RecordsTx, requestId: string, expectedVersion: number | null | undefined, extraCompanyId?: number) {
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${requestId}))`);
   const raw = recordRows(await tx.execute(sql`SELECT r.*, (SELECT max(decision_ordinal) FROM inbound_assignment_decisions a WHERE a.request_id=r.id) AS version
     FROM inbound_requests r WHERE r.id=${requestId}::uuid AND ${LANE_SOURCES} AND ${outsideRequestTrash(sql`r.id`)} FOR UPDATE OF r`))[0];

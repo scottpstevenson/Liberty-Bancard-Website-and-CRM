@@ -104,6 +104,7 @@ async function main() {
     assert.equal((await import("../shared/meta-lead-note")).readMetaLeadNote(refs)?.volume,"$100,000 or more");
     assert.equal((await (await send(extra)).json()).requestReceipt,requestReceipt);
     for(const table of ["contacts","deals","inbound_requests","inbound_request_work_links"])assert.equal((await pool.query("select count(*)::int n from "+table)).rows[0].n,7);
+    await (await import("./test-verified-meta-approval")).exerciseVerifiedApproval(send,extra);
   } finally {
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     await pool.end();

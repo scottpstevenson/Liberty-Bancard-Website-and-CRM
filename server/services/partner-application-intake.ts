@@ -291,6 +291,14 @@ export function startPartnerApplicationRecovery(): void {
       if (process.env.META_LEAD_HISTORY_ENABLED === "true") {
         (await import("./meta-lead-reconciliation")).tickMetaHistory();
       }
+      let metaApproval: unknown;
+      if (process.env.META_VERIFIED_INTAKE_ENABLED==="true") {
+        try {
+          const approval=await import("./verified-meta-approval");
+          void approval.tickVerifiedMetaApproval();
+          metaApproval=approval.metaApprovalStatus();
+        } catch { metaApproval={enabled:false,error:"approval_unavailable"}; }
+      }
       let metaFeedback: unknown;
       if (process.env.META_CRM_SEND_ENABLED === "true") {
         try {
@@ -331,7 +339,7 @@ export function startPartnerApplicationRecovery(): void {
       let ghlCalls: unknown;
       try { ghlCalls = await (await import("./ghl-call-followups")).tickGhlCallCapture(); }
       catch (err) { ghlCalls = { error: err instanceof Error ? err.name : "NonError" }; }
-      await storage.setSystemSetting("partner_application_recovery_heartbeat", { at: new Date().toISOString(), outcome: "ok", googleVoice, ghlCalls, metaOwners, metaFeedback, reviewOwnership, staffTests, tally, introductions, teamAlerts, bookingConsent, bookingConfirmationSms, bookingCancellations, intervalMs: RECOVERY_INTERVAL_MS });
+      await storage.setSystemSetting("partner_application_recovery_heartbeat", { at: new Date().toISOString(), outcome: "ok", googleVoice, ghlCalls, metaOwners, metaApproval, metaFeedback, reviewOwnership, staffTests, tally, introductions, teamAlerts, bookingConsent, bookingConfirmationSms, bookingCancellations, intervalMs: RECOVERY_INTERVAL_MS });
     } catch (err) {
       await storage.setSystemSetting("partner_application_recovery_heartbeat", {
         at: new Date().toISOString(), outcome: "error", errorName: err instanceof Error ? err.name : "NonError", intervalMs: RECOVERY_INTERVAL_MS,
