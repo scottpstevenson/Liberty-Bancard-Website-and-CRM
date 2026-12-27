@@ -12,14 +12,22 @@ const eventId = (lead: string, stage: Milestone) =>
 
 export function allowedStages() {
   if (process.env.META_CRM_REVIEW_ENABLED !== "true") return [];
-  return (process.env.META_CRM_APPROVED_STAGES ?? "").split(",").filter(isMilestone);
+  return (process.env.META_CRM_APPROVED_STAGES ?? "").split(",").filter(isMilestone)
+    .filter(stage => stage === "Contacted" || stage === "QualifiedLead");
+}
+
+// Reuse the server credential only for the explicitly opted-in Liberty dataset.
+function crmToken() {
+  if (process.env.META_CRM_USE_DATASET_TOKEN !== "true") return process.env.META_CRM_ACCESS_TOKEN?.trim();
+  if (process.env.META_CAPI_ENABLED !== "true" || process.env.VITE_FB_PIXEL_ID !== "1569730127713593") return;
+  return process.env.META_CAPI_ACCESS_TOKEN?.trim();
 }
 
 function deliveryEnabled() {
   const protection = crmProtection();
   return process.env.NODE_ENV === "production" && process.env.VG_PROVIDER_DENY_MODE !== "1" &&
     protection.state === "verified" && !protection.jobsHeld &&
-    process.env.META_CRM_SEND_ENABLED === "true" && !!process.env.META_CRM_ACCESS_TOKEN?.trim() &&
+    process.env.META_CRM_SEND_ENABLED === "true" && !!crmToken() &&
     allowedStages().length > 0;
 }
 
@@ -44,11 +52,16 @@ export async function feedbackBlock(db: Pool | PoolClient, id: string) {
 
 // Lock the authoritative singleton through Graph acknowledgement. A concurrent pause
 // cannot commit between the final check and the send. Missing state never permits a send.
-async function outboundOpen(db: PoolClient, lock: boolean) {
+async function outboundOpen(db: Pool | PoolClient, lock: boolean) {
   const {rows} = await db.query(lock
     ? "SELECT state FROM outbound_pause_control FOR SHARE"
     : "SELECT state FROM outbound_pause_control");
   return rows.length === 1 && rows[0].state === "unpaused";
+}
+
+// Local readiness only. Provider acknowledgement is tracked per event.
+export async function metaFeedbackReadiness(pool: Pool) {
+  return { stages: allowedStages(), ready: scheduledDeliveryEnabled() && await outboundOpen(pool, false) };
 }
 
 // Bind the immutable form answer to the authenticated provider's claim key.
@@ -130,7 +143,7 @@ export function review(pool: Pool, id: string, decision?: Decision) {
 
 // One short transaction per attempt. A crash after acceptance reuses the same event ID.
 export async function dispatchOne(pool: Pool, send = fetch) {
-  const token = process.env.META_CRM_ACCESS_TOKEN;
+  const token = crmToken();
   if (!token || !scheduledDeliveryEnabled()) return false;
   return transaction(pool, async db => {
     await db.query("SET LOCAL lock_timeout = '1500ms'");

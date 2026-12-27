@@ -291,9 +291,16 @@ export function startPartnerApplicationRecovery(): void {
       if (process.env.META_LEAD_HISTORY_ENABLED === "true") {
         (await import("./meta-lead-reconciliation")).tickMetaHistory();
       }
+      let metaFeedback: unknown;
       if (process.env.META_CRM_SEND_ENABLED === "true") {
-        void import("./meta-crm-feedback").then(m => m.tickMetaFeedback(pool))
-          .catch(() => console.warn("[Meta feedback] Worker unavailable"));
+        try {
+          const feedback = await import("./meta-crm-feedback");
+          metaFeedback = await feedback.metaFeedbackReadiness(pool);
+          void feedback.tickMetaFeedback(pool).catch(() => console.warn("[Meta feedback] Worker unavailable"));
+        } catch {
+          metaFeedback = { ready: false };
+          console.warn("[Meta feedback] Readiness unavailable");
+        }
       }
       let bookingConsent: unknown;
       if (Date.now() >= nextCancellationSweepAt) {
@@ -324,7 +331,7 @@ export function startPartnerApplicationRecovery(): void {
       let ghlCalls: unknown;
       try { ghlCalls = await (await import("./ghl-call-followups")).tickGhlCallCapture(); }
       catch (err) { ghlCalls = { error: err instanceof Error ? err.name : "NonError" }; }
-      await storage.setSystemSetting("partner_application_recovery_heartbeat", { at: new Date().toISOString(), outcome: "ok", googleVoice, ghlCalls, metaOwners, reviewOwnership, staffTests, tally, introductions, teamAlerts, bookingConsent, bookingConfirmationSms, bookingCancellations, intervalMs: RECOVERY_INTERVAL_MS });
+      await storage.setSystemSetting("partner_application_recovery_heartbeat", { at: new Date().toISOString(), outcome: "ok", googleVoice, ghlCalls, metaOwners, metaFeedback, reviewOwnership, staffTests, tally, introductions, teamAlerts, bookingConsent, bookingConfirmationSms, bookingCancellations, intervalMs: RECOVERY_INTERVAL_MS });
     } catch (err) {
       await storage.setSystemSetting("partner_application_recovery_heartbeat", {
         at: new Date().toISOString(), outcome: "error", errorName: err instanceof Error ? err.name : "NonError", intervalMs: RECOVERY_INTERVAL_MS,
