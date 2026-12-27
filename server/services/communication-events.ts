@@ -336,6 +336,23 @@ export async function retainMetaOutboundActivity(
      JSON.stringify({locationId, source:"meta_lead_history",metaAliases:message.aliases,disposition:message.disposition}),
      message.at, receipt, [message.id,...message.aliases], message.channel,
      message.channel === "call" ? "HighLevel call attempt" : message.channel === "sms" ? "HighLevel SMS" : "HighLevel email"]);
+  // 0453 projects the receipt synchronously. On insert or exact replay, only
+  // acknowledge our own linked observation. Optional field upkeep runs later.
+  await tx.query(`
+    UPDATE crm_communication_outbox o SET state='applied',applied_at=now(),last_error=NULL
+    FROM crm_communication_receipts r
+    JOIN crm_communication_identity_links l ON l.observation_id=r.id
+    JOIN communication_events e ON e.id=l.canonical_event_id
+    JOIN crm_communication_accounts a ON a.source=r.source AND a.account_id=r.account_id
+    WHERE o.receipt_id=r.id AND o.state='pending' AND o.attempts=0 AND o.next_attempt_at<=now()
+      AND a.state='active' AND r.account_id=$1 AND r.source=$2
+      AND r.direction='outbound' AND r.provider_message_id=$3
+      AND r.provider_event_id='canonical:'||e.id::text AND r.payload->>'canonicalEventId'=e.id::text
+      AND e.receipt_key=$4 AND e.contact_id=$5 AND e.channel=$6 AND e.ghl_message_id=$3
+      AND e.provider='ghl' AND e.direction='outbound'
+      AND e.metadata->>'source'='meta_lead_history' AND e.metadata->>'locationId'=$1`,
+    [locationId, message.channel === "call" ? "call" : "ghl", message.id, receipt, contactId, message.channel],
+  );
   if (result.rowCount) return "inserted";
   // Only refine rows produced by this importer, never replace local send data or regress a terminal failure.
   const changed = await tx.query(`

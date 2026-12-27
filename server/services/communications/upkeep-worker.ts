@@ -23,6 +23,7 @@ export async function runCommunicationUpkeepTick(pool:Pool,limit=50){
   LEFT JOIN crm_communication_identity_links l ON l.observation_id=r.id
   LEFT JOIN communication_events e ON e.id=l.canonical_event_id LEFT JOIN contacts c ON c.id=e.contact_id
   WHERE r.kind='message'
+   AND (e.channel='call' AND e.metadata->>'source'='meta_lead_history') IS NOT TRUE
    AND NOT EXISTS(SELECT 1 FROM crm_communication_upkeep_receipts u WHERE u.receipt_id=r.id)
    AND NOT EXISTS(SELECT 1 FROM crm_communication_reviews v WHERE v.source=r.source AND v.account_id=r.account_id
     AND v.kind='field_conflict' AND v.record_key='upkeep:'||r.id::text AND v.state='open')

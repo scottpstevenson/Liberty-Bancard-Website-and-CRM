@@ -11,9 +11,14 @@ const migrations = readdirSync("migrations").filter(f=>/^04\d\d_.*\.sql$/.test(f
 const source = migrations.map(f=>readFileSync("migrations/"+f,"utf8")).join("\n");
 const names = (pattern:RegExp) => [...new Set(Array.from(source.matchAll(pattern),m=>m[1]))];
 const routines = names(/^\s*CREATE (?:OR REPLACE )?FUNCTION (\w+)\(/gmi);
+// 0426 preserves 0423's original projector under a new name, then creates
+// a wrapper under the old name. Publish needs both final definitions.
+const renamed = names(/^\s*ALTER FUNCTION \w+\([^)]*\)\s+RENAME TO (\w+);/gmi);
+assert.deepEqual(renamed, ["crm_project_canonical_receipt"]);
+routines.push(...renamed);
 const guards = names(/^\s*CREATE TRIGGER (\w+)\s/gmi);
 const tables = names(/^\s*CREATE TABLE (?:IF NOT EXISTS )?(\w+)/gmi);
-assert.equal(routines.length,35);
+assert.equal(routines.length,36);
 assert.equal(guards.length,59);
 const db = new pg.Client({connectionString:url.href});
 await db.connect();

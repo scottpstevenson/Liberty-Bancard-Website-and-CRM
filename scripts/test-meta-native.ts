@@ -78,6 +78,7 @@ async function main() {
       assert.equal(profile.monthly_volume,i>3?labels[i-4]:null);
       assert.equal(profile.status,"pending");
       if(i===5)await (await import("./test-meta-feedback")).exerciseFeedback(receipt.requestReceipt,body.lead_id);
+      if(i===1)await (await import("./test-meta-history")).exerciseScheduledHistory(receipt.requestReceipt);
       if(i===4)await (await import("./test-meta-history")).exerciseHistory(receipt.requestReceipt);
       if(i>3)assert.ok(refs.note.includes("Monthly card volume: "+labels[i-4]));
       else assert.ok(!refs.note.includes("Monthly card volume:"));
