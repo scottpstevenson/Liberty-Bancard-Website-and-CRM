@@ -22,7 +22,7 @@ export async function repair(c:PoolClient, mode:"rehearse"|"apply") {
     const before = await c.query("SELECT created_at::text||'/'||hash AS pair FROM drizzle.__drizzle_migrations");
     if(digest(JSON.stringify(before.rows.map(x=>x.pair).sort()))!==census.ledger) throw Error("Unexpected migration history");
     for (let i=0;i<(mode==="rehearse"?2:1);i++) {
-      for(const file of ["structures/repair","metadata","native/repair","current-effects","legacy-hold","covering-index","recipient-rule"]) {
+      for(const file of ["structures/repair","metadata","native/repair","current-effects","legacy-hold","covering-index","recipient-rule","analytics-index"]) {
         await c.query(body(file));
       }
     }
