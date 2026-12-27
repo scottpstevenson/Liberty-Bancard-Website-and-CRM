@@ -61,35 +61,19 @@ export interface BackupResult {
  * decodes percent-encoded spaces (%20) in the `options` query parameter —
  * it treats `+` as a literal plus sign, yielding "+statement_timeout" which
  * PostgreSQL rejects with "unrecognized configuration parameter".
- * We therefore build the options value manually using %20 for the space.
+ * Serialize the complete value first: libpq rejects a second raw "=" in
+ * a query parameter. Convert form spaces to %20 after encoding literal "+".
  */
-function buildDumpUrl(rawUrl: string): string {
-  try {
-    const u = new URL(rawUrl);
-    if (!u.searchParams.has("connect_timeout")) {
-      u.searchParams.set("connect_timeout", "30");
-    }
-    if (!u.searchParams.has("sslmode")) {
-      u.searchParams.set("sslmode", "require");
-    }
-    // Set options without URLSearchParams to avoid + encoding for spaces.
-    // libpq requires %20 (percent-encoding) for spaces inside the options value.
-    const existingOptions = u.searchParams.get("options") ?? "";
-    if (!existingOptions.includes("statement_timeout")) {
-      // Build the value with %20 instead of letting URLSearchParams use +
-      const newOptions = [existingOptions, "-c statement_timeout=0"]
-        .filter(Boolean)
-        .join(" ");
-      // Remove the existing options param and manually append with %20 encoding
-      u.searchParams.delete("options");
-      const base = u.toString();
-      const separator = base.includes("?") ? "&" : "?";
-      return base + separator + "options=" + newOptions.replace(/ /g, "%20");
-    }
-    return u.toString();
-  } catch {
-    return rawUrl;
+export function buildDumpUrl(rawUrl: string): string {
+  const u = new URL(rawUrl);
+  if (!u.searchParams.has("connect_timeout")) u.searchParams.set("connect_timeout", "30");
+  if (!u.searchParams.has("sslmode")) u.searchParams.set("sslmode", "require");
+  const existing = u.searchParams.get("options") ?? "";
+  if (!existing.includes("statement_timeout")) {
+    u.searchParams.set("options", [existing, "-c statement_timeout=0"].filter(Boolean).join(" "));
   }
+  u.search = u.searchParams.toString().replace(/\+/g, "%20");
+  return u.toString();
 }
 
 /**
@@ -112,7 +96,11 @@ export function runPgDumpStreaming(
   timeoutMs = BACKUP_TIMEOUT_MS,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
-    const connUrl = buildDumpUrl(rawDbUrl);
+    const target = new URL(buildDumpUrl(rawDbUrl));
+    const password = target.searchParams.get("password") ?? decodeURIComponent(target.password);
+    target.password = "";
+    target.searchParams.delete("password");
+    const connUrl = target.toString().replace(/\+/g, "%20");
 
     // Two-gate tracking
     let pgDumpExitedOk = false;
@@ -145,9 +133,10 @@ export function runPgDumpStreaming(
     // --no-password so pg_dump never hangs waiting for a password prompt
     const pgDump = spawn("pg_dump", ["--no-password", connUrl], {
       stdio: ["ignore", "pipe", "pipe"],
+      env: { ...process.env, ...(password ? { PGPASSWORD: password } : {}) },
     });
     const gzip = createGzip({ level: 6 });
-    const outStream = fs.createWriteStream(outFile);
+    const outStream = fs.createWriteStream(outFile, { mode: 0o600 });
 
     let stderr = "";
     pgDump.stderr.on("data", (chunk: Buffer) => {
