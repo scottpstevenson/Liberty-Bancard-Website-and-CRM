@@ -37,7 +37,10 @@ async function main() {
     assert.equal((await send({...sample,pewcConsent:true})).status,400);
     const v2=["29673961418924563","1507617477964722","1854277899155289"];
     process.env.LIBERTY_META_FORM_PROCESSING=v2[0];
-    assert.equal((await send(sample)).status,503);
+    assert.equal((await send(sample)).status,403); // replaced legacy ID is no longer allowed
+    assert.equal((await send({...sample,form_id:v2[0]})).status,400); // volume still required
+    process.env.LIBERTY_META_FORM_PROCESSING="100002";
+    assert.equal((await send(sample)).status,503); // duplicate legacy IDs remain invalid
     process.env.LIBERTY_META_FORM_PROCESSING="100001";
     const codes=["under_10k","50k_to_100k","unsure"];
     const labels=["Under $10,000","$50,000 to under $100,000","I’m not sure"];
@@ -47,7 +50,11 @@ async function main() {
     await pool.query("INSERT INTO users(id,email,role,account_state) VALUES('meta-reviewer','scott@libertybancard.com','admin','active')");
     for(let i=1;i<=6;i++){
       const body={...sample,quote_interest:i===4?"Choose a terminal or POS":sample.quote_interest,form_id:v2[i-4]??String(100000+i),monthly_card_volume:codes[i-4],lead_id:String(200000+i),email:"staff"+i+"@example.invalid",business_type:["Retail store","Restaurant or café","Auto repair or service"][(i-1)%3]};
-      const r=await send(body);const receipt=await r.json();
+      // Existing location overrides may already point at a current volume form.
+      if(i===4) process.env.LIBERTY_META_FORM_PROCESSING=v2[0];
+      const r=await send(body);
+      if(i===4) process.env.LIBERTY_META_FORM_PROCESSING="100001";
+      const receipt=await r.json();
       assert.equal(r.status,201,JSON.stringify(receipt));
       const replay=await send(body);assert.equal((await replay.json()).requestReceipt,receipt.requestReceipt);
       const location_id = "BbcWy2xmyg4izLjlFfLQ";

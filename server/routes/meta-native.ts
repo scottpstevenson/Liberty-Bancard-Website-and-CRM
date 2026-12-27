@@ -45,7 +45,7 @@ export const parseNative: RequestHandler = (req,res,next) => {
   const forms = ["PROCESSING","RESTAURANT","AUTO_REPAIR"].map(name => ({
     name, id: process.env["LIBERTY_META_FORM_"+name] ?? formIds[name]
   }));
-  if (!key || key.length<32 || forms.some(f=>!id.safeParse(f.id).success || volumeForms.has(f.id)) || new Set(forms.map(f=>f.id)).size!==3)
+  if (!key || key.length<32 || forms.some(f=>!id.safeParse(f.id).success) || new Set(forms.map(f=>f.id)).size!==3)
     return void res.sendStatus(503);
   if (!timingSafeEqual(digest(req.get("Authorization")||""),digest("Bearer "+key)))
     return void res.sendStatus(401);
