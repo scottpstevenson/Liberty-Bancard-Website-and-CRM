@@ -9,6 +9,7 @@
 import { pool } from "../db";
 import { randomUUID } from "node:crypto";
 import {directMessage,mailboxReport} from "./sfp-direct";
+import {staffWindow} from "./sfp-staff-window";
 import {claimSfpSlot} from "./sfp-delivery";
 import { withSfpFirstEmailLinks, SFP_FIRST_EMAIL_CTA_REVISION, sfpLaunchRenderContext, renderSfpLaunchSubject, renderSfpLaunchBodyHtml } from "./sfp-launch-render";
 import {
@@ -308,7 +309,7 @@ export async function executeSeedSend(input: { workerOnce?: boolean; packageKey:
       const reserved=await client.query(`INSERT INTO system_settings(key,value,updated_at)
         VALUES($1,to_jsonb($2::text),now()) ON CONFLICT DO NOTHING RETURNING key`,
         ["sfp_direct_staff_1226:"+auth.mailboxHash,occurrenceId]);
-      if(!reserved.rowCount || !await claimSfpSlot(client,"sales@meetlibertybancard.com"))
+      if(!reserved.rowCount || (!await claimSfpSlot(client,"sales@meetlibertybancard.com") && !await staffWindow(client,auth.mailboxHash)))
         throw new SeedTestError("STAFF_ALREADY_SENT_OR_WAIT",409);
       const row = await client.query(`INSERT INTO sequence_enrollments(sequence_id,status,current_step,next_action_at,metadata)
         SELECT $1,'staff_once',0,NULL,$2::jsonb WHERE NOT EXISTS (SELECT 1 FROM contacts WHERE lower(trim(email))=$3)
