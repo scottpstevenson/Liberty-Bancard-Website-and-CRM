@@ -11,7 +11,9 @@ export async function withCanonicalSmtpIdentity<T>(key:string,send:()=>Promise<T
   WHERE l.idempotency_key=$1 AND l.channel='email_smtp' AND l.status='dispatching' AND e.status='active'
    AND e.current_step=l.step_order-1 AND e.metadata ? 'canonicalRelease'`,[key]);
  if(!l?.contact_id||!l.from_address)throw new CanonicalSmtpIdentityError('CANONICAL_SMTP_IDENTITY_NOT_OWNED');
- return context.run({key,contactId:l.contact_id,recipient:l.to_address,sender:l.from_address,messageId:deriveRfcMessageId(key)},send);
+ // Use the sending domain: Mailforge delivery reports are matched on it.
+ const messageId=deriveRfcMessageId(key,l.from_address.slice(l.from_address.lastIndexOf('@')+1).toLowerCase());
+ return context.run({key,contactId:l.contact_id,recipient:l.to_address,sender:l.from_address,messageId},send);
 }
 /** Recheck immediately before the provider I/O; a sibling send or payload may
  * not borrow the capability, even if it supplies similarly named properties. */

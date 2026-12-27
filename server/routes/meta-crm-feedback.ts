@@ -11,7 +11,7 @@ const decision = z.discriminatedUnion("cancel",[
   z.object({stage,cancel:z.literal(false),verified:z.literal(true),occurred:z.string().datetime().transform(s=>new Date(s))}).strict(),
 ]);
 
-export function mountFeedback(app:Express,pool:Pool,staff:RequestHandler,admin:RequestHandler) {
+export function registerMetaFeedbackRoutes(app:Express,pool:Pool,staff:RequestHandler,admin:RequestHandler) {
   const path="/api/admin/meta-feedback/:id";
   app.get(path,staff,admin,async(req,res)=>{
     res.setHeader("Cache-Control","no-store");

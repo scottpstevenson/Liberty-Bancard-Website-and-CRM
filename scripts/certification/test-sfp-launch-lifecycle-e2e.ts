@@ -94,6 +94,8 @@ async function verifyTrackedSequenceReceipt(email: Captured, recipient: Rec) {
     assert.ok(receipt.sent_content.html.includes(url), "Saved first-touch HTML matches the tracking URLs sent over SMTP");
   }
 
+  // Sent Emails shows messages only to an active CRM user.
+  await pool.query("INSERT INTO users(id,email,role) VALUES('sfp-tracking-cert','sfp-tracking-cert@fixture.invalid','admin') ON CONFLICT DO NOTHING");
   const app = express();
   app.use((req, _res, next) => {
     Object.assign(req, { isAuthenticated: () => true, user: { id: "sfp-tracking-cert", role: "admin" } });

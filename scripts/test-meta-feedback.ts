@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import express from "express";
-import { mountFeedback } from "../server/routes/meta-crm-feedback";
+import { registerMetaFeedbackRoutes } from "../server/routes/meta-crm-feedback";
 import { dispatchOne } from "../server/services/meta-crm-feedback";
 
 export async function exerciseFeedback(id:string,lead:string) {
@@ -9,7 +9,7 @@ export async function exerciseFeedback(id:string,lead:string) {
   const {pool}=await import("../server/db");
   const app=express();
   app.use(express.json());
-  mountFeedback(app,pool,(req,_res,next)=>{Object.assign(req,{user:{id:"meta-reviewer"}});next();},
+  registerMetaFeedbackRoutes(app,pool,(req,_res,next)=>{Object.assign(req,{user:{id:"meta-reviewer"}});next();},
     (req,res,next)=>req.header("x-role")==="admin"?next():void res.sendStatus(403));
   const server=app.listen(0,"127.0.0.1");
   try {

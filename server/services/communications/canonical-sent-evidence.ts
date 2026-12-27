@@ -3,6 +3,7 @@ import {drizzle} from 'drizzle-orm/node-postgres';
 import {recordOutboundSendInTx} from '../communication-events';
 /** Native reader only, not an HTTP approval: consume a durably captured outbound
  * Sent observation whose stable RFC ID matches one claimed canonical attempt.
+ * IDs use the sending domain; older attempts used libertybancard.com.
  * Records provider acceptance, not inbox delivery, and leaves the uncertain
  * journey held for the existing explicit hold-resolution authority. */
 export async function reconcileCanonicalSentEvidence(receiptId:string){
@@ -17,7 +18,8 @@ export async function reconcileCanonicalSentEvidence(receiptId:string){
    JOIN sequence_enrollments e ON e.id=l.sequence_enrollment_id AND e.contact_id=l.contact_id
    WHERE l.channel='email_smtp' AND lower(l.from_address)=lower($1) AND e.metadata ? 'canonicalRelease'
     AND l.status IN ('dispatching','sent','delivered','bounced','complained')
-    AND '<lbw.'||substr(encode(sha256(convert_to('rfc-message-id:'||l.idempotency_key,'UTF8')),'hex'),1,32)||'@libertybancard.com>'=$2
+    AND $2 IN (SELECT '<lbw.'||substr(encode(sha256(convert_to('rfc-message-id:'||l.idempotency_key,'UTF8')),'hex'),1,32)||'@'||domain||'>'
+     FROM unnest(ARRAY[lower(split_part(l.from_address,'@',2)),'libertybancard.com']) domain)
    FOR UPDATE OF l`,[r.account_id,rfc]);
   if(matches.length!==1){await tx.query('ROLLBACK');return {state:'unmatched' as const};}
   const l=matches[0];

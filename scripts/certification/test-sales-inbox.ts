@@ -60,7 +60,8 @@ ImapFlow.prototype.download = async () => ({ meta: {}, content: Readable.from(["
 ImapFlow.prototype.close = () => {};
 nodemailer.createTransport = ((options: any) => {
   assert.equal(options.host, "core.thecentralunity.com");
-  assert.equal(options.secure, true);
+  assert.equal(options.port, 587, "The saved 465 setting still uses required STARTTLS");
+  assert.equal(options.requireTLS, true);
   assert.equal(options.auth.user, account);
   return {
     sendMail: async (envelope: typeof wire[number]) => {
@@ -150,7 +151,7 @@ try {
   assert.equal((await call(replyContent, "manager")).status, 404);
   assert.deepEqual((await call(replyContent, "admin")).data, {
     content: { html: wire[0].html, text: wire[0].text },
-    smtpReceipt: { route: { host: "core.thecentralunity.com", port: 465, tls: "implicit TLS" }, response: "250 2.0.0 Ok: queued as 4kSalesReply", queueId: "4kSalesReply" },
+    smtpReceipt: { route: { host: "core.thecentralunity.com", port: 587, tls: "STARTTLS" }, response: "250 2.0.0 Ok: queued as 4kSalesReply", queueId: "4kSalesReply" },
   });
   const pixel = wire[0].html.match(/src="([^"]+\/email-engagement\/open\/[^"]+)"/)?.[1];
   const click = wire[0].html.match(/href="([^"]+\/email-engagement\/click\/[^"]+)"/)?.[1];
@@ -259,7 +260,7 @@ try {
   assert.ok(bounced.data.items[0].bouncedAt);
   assert.deepEqual((await call(`/api/inbox/sent-email/${sentForward.data.receiptId}/content`, "admin")).data, {
     content: { html: wire[1].html, text: wire[1].text },
-    smtpReceipt: { route: { host: "core.thecentralunity.com", port: 465, tls: "implicit TLS" }, response: "250 2.0.0 Accepted", queueId: null },
+    smtpReceipt: { route: { host: "core.thecentralunity.com", port: 587, tls: "STARTTLS" }, response: "250 2.0.0 Accepted", queueId: null },
   }, "A later bounce preserves the original message and acceptance response even without a queue ID");
   assert.equal((await call("/api/inbox/sent-email?search=statement", "manager")).data.items.length, 0);
 

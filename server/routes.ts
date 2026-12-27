@@ -1,4 +1,4 @@
-import {mountFeedback} from "./routes/meta-crm-feedback";
+import {registerMetaFeedbackRoutes} from "./routes/meta-crm-feedback";
 import {pool} from "./db";
 import {isDashboardUser, requireRole} from "./replit_integrations/auth";
 import {registerIntakeCenterRoutes} from "./routes/intake-center";
@@ -189,7 +189,7 @@ export async function registerRoutes(
   registerMerchantsRoutes(app);
   registerMerchantPaymentsRoutes(app);
   registerAdminRoutes(app);
-  mountFeedback(app,pool,isDashboardUser,requireRole("admin"));
+  registerMetaFeedbackRoutes(app,pool,isDashboardUser,requireRole("admin"));
   registerPartnersRoutes(app);
   registerPartnerProgramRoutes(app);
   registerCrmOperationsRoutes(app);
