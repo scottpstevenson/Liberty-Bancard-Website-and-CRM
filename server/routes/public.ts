@@ -784,6 +784,13 @@ Current Provider: ${contact.currentProvider || "Unknown"}`
       ownedInboundRequestId = null;
       acceptedInboundResponse = inboundResponse;
 
+      const sfpRef=req.get("X-Liberty-Statement-Ref");
+      if(sfpRef && measurementPolicy(req)!=="blocked"){
+        try {
+          const {confirmReference}=await import("../services/sfp-direct");
+          await confirmReference(evidencePool,sfpRef,contact.id,email,String(submissionId));
+        } catch { console.warn("[SFP] statement attribution unavailable"); }
+      }
       // Fire-and-forget side effects — owner execution only (replays returned early above).
       // NOTE: statement_review enrollment is owned by enrollInInboundConfirmation inside
       // runStatementUploadChain (Step 9). Do NOT enroll here a second time.
@@ -2049,8 +2056,33 @@ Current Provider: ${contact.currentProvider || "Unknown"}`
   app.get("/unsubscribe", handleUnsubscribe);
   app.post("/unsubscribe", handleUnsubscribe);
 
-  // First-party booking adapter. Delegates to the single validated sales-booking resolver, ignores every query
-  // parameter (no `next`/redirect target can be supplied) and shows an explicit unavailable state instead of a 404.
+  // Only pass bounded campaign fields. The redirect destination is always selected by the server.
+  app.post("/api/public/sfp-booking",publicLeadRateLimit,async(req,res)=>{
+    if (measurementPolicy(req)!=="blocked" && req.get("sec-fetch-site")==="same-origin" && req.get("X-SFP-Consent")==="marketing") {
+      try {
+        const {bookingHandoff}=await import("../services/sfp-direct");
+        await bookingHandoff(evidencePool,req.get("X-Liberty-Booking-Ref")||"");
+      } catch { console.warn("[SFP] booking attribution unavailable"); }
+    }
+    res.sendStatus(204);
+  });
+  app.get("/sfp-booking.js",(_req,res)=>res.type("application/javascript").send(`
+    (async()=>{
+      const ref=location.hash.slice(5);
+      history.replaceState(null,"",location.pathname+location.search);
+      const next=new URL(document.getElementById("schedule").href);
+      try {
+        if(navigator.doNotTrack!=="1" && !navigator.globalPrivacyControl &&
+          ["all","custom"].includes(localStorage.getItem("lb_cookie_consent")) &&
+          JSON.parse(localStorage.getItem("lb_cookie_prefs")||"{}").marketing===true){
+          const query=new URLSearchParams(location.search);
+          for(const name of ["utm_source","utm_medium","utm_campaign"]) next.searchParams.set(name,query.get(name));
+          if(/^[a-zA-Z0-9_-]{24}$/.test(ref)) await fetch("/api/public/sfp-booking",{method:"POST",headers:{"X-SFP-Consent":"marketing","X-Liberty-Booking-Ref":ref},signal:AbortSignal.timeout(2000)});
+        }
+      } catch {}
+      location.replace(next.href);
+    })();
+  `));
   app.get("/book", async (_req, res) => {
     const { resolveSalesBooking } = await import("../services/message-cta-contract");
     const target = resolveSalesBooking(process.env);
@@ -2061,6 +2093,12 @@ Current Provider: ${contact.currentProvider || "Unknown"}`
         "<meta name=\"robots\" content=\"noindex\"><title>Booking unavailable | Liberty Bancard</title></head><body style=\"font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;\">" +
         "<h1>Online booking is unavailable right now</h1><p>Reply to the email you received, or call 786-375-9726, and we will find a time.</p></body></html>",
       );
+    }
+    const q=_req.query;
+    if(q.utm_source==="sfp" && q.utm_medium==="email" && typeof q.utm_campaign==="string" && /^[a-z0-9_-]{1,75}$/.test(q.utm_campaign)){
+      const url=target.widgetUrl.replaceAll("&","&amp;").replaceAll('"',"&quot;").replaceAll("<","&lt;");
+      res.set("Referrer-Policy","no-referrer");
+      return res.type("html").send(`<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>Liberty Bancard | Book a call</title></head><body><a id="schedule" href="${url}">Continue to Liberty Bancard scheduling</a><script src="/sfp-booking.js"></script></body></html>`);
     }
     return res.redirect(302, target.widgetUrl);
   });

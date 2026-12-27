@@ -222,6 +222,8 @@ async function main(): Promise<void> {
         env.REDIS_URL = redis.url;
         env.TEST_REDIS_PREFIX = redis.prefix;
       }
+      if(certification.name==="sfp-seed-test" && process.env.SFP_CERT_STAFF_MAILBOX)
+        env.SFP_CERT_STAFF_MAILBOX=process.env.SFP_CERT_STAFF_MAILBOX;
       exitCode = await run("npx", ["tsx", certification.script], env);
       if (exitCode !== 0) break;
     }

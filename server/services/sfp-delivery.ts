@@ -1,3 +1,4 @@
+import {gap} from "./sfp-direct";
 import type { Pool, PoolClient } from "pg";
 
 export const SFP_GAP_MINUTES = 50;
@@ -36,7 +37,7 @@ export async function claimSfpSlot(db: Store, mailbox: string): Promise<boolean>
     ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=now()
     WHERE NOT (system_settings.value ? 'hold')
       AND (system_settings.value->>'nextAt')::timestamptz <= now()
-    RETURNING key`, [key(mailbox), SFP_GAP_MINUTES]);
+    RETURNING key`, [key(mailbox), gap()]);
   return r.rowCount === 1;
 }
 

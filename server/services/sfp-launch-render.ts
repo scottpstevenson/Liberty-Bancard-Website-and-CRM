@@ -7,7 +7,7 @@ import { resolveSfpColdSenderPolicy } from "./sender-policy";
 import { FIRST_PARTY_BOOK_URL, SECURE_UPLOAD_URL } from "./message-cta-contract";
 import { SFP_LAUNCH_ALLOWED_HOSTS, SFP_LAUNCH_PHONE, applySfpLaunchPresentation } from "./cro03/sfp-launch-presentation";
 
-export const SFP_FIRST_EMAIL_CTA_REVISION = "booking-and-statement-review-v1";
+export const SFP_FIRST_EMAIL_CTA_REVISION = "direct-text-utm-1226-v2";
 
 /** A release pins this wording for its first email without editing the shared sequence. */
 export function withSfpFirstEmailLinks(body: string | null | undefined, stepOrder: number | null, revision: unknown) {

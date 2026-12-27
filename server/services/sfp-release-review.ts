@@ -133,7 +133,7 @@ export async function readReleaseReviewMessage(input: {
          FROM sequence_steps WHERE sequence_id = $1 ORDER BY step_order, id`, [row.sequence_id]);
   let elapsedHours = 0;
   const steps = current.rows.map((s) => {
-    elapsedHours += (s.delay_days ?? 0) * 24 + (s.delay_hours ?? 0);
+    elapsedHours += Math.max(s.step_order>1 ? 168 : 0, (s.delay_days ?? 0) * 24 + (s.delay_hours ?? 0));
     return { stepOrder: s.step_order, day: elapsedHours / 24 };
   });
   const step = current.rows.find(s => s.step_order === stepOrder);

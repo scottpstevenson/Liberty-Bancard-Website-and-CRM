@@ -13,6 +13,7 @@ const root = "/api/canonical-enrichment/seed-test";
 const testUnavailable = "The sending controls are changing or unavailable. Refresh the test status before continuing.";
 
 interface TestStatus {
+  report?: {active_prospects:number;attempts:number;accepted:number;bounced:number;replies:number;unconfirmed:number;conversions:number;grade:string;next_at:string|null;sender_cap:number;account_cap:number;paused:boolean;warmup:number|null};
   authorization: { mailbox: string } | null;
   blockedBecause: string | null;
   outboundPause: { reasonCode: string; seedLease: { eligible: boolean } };
@@ -179,6 +180,7 @@ export function SfpStaffEmailTest() {
         {status.data && <p className="text-sm">Mailforge configuration · {status.data.mailforgeRoute
           ? `${status.data.mailforgeRoute.host}:${status.data.mailforgeRoute.port} · ${status.data.mailforgeRoute.tls} · login matches sender`
           : "Route unavailable"}</p>}
+        {status.data?.report && <MailboxHealth data={status.data.report} />}
         {status.data?.deliveryRedirectActive && <p role="alert" className="text-sm">A delivery redirect is active. This test is blocked.</p>}
         {status.data && !status.data.outboundPause.seedLease.eligible && <p role="alert" className="text-sm">{testUnavailable}</p>}
         <form className="space-y-3" onSubmit={event => {
@@ -228,7 +230,7 @@ export function SfpStaffEmailTest() {
             <EmailPreviewContent subject={preview.subject} body={preview.html} showComplianceNotice={false} />
             <p className="text-xs text-muted-foreground">{preview.packageKey.startsWith("staff.") ?
                 "One message only. No open or click tracking, enrollment or follow-up. Check the receiving folder separately." :
-                "Sending adds click tracking only (no open pixel), the compliance footer and a staff-only unsubscribe link. Test activity stays separate from prospect metrics."}</p>
+                "Plain text with direct campaign links, a compliance footer and a staff-only unsubscribe link. No open or click tracking. No follow-up."}</p>
             {preview.unresolvedPlaceholders.length > 0 && <p role="alert" className="text-sm text-destructive">This template has unresolved fields. Choose another template.</p>}
             <div className="flex flex-wrap gap-2">
               <Button disabled={busy || !canSend || Boolean(lastAttempt) || send.isError}
@@ -267,4 +269,14 @@ export function SfpStaffEmailTest() {
       </CardContent>
     </Card>
   );
+}
+
+function MailboxHealth({data:r}:{data:NonNullable<TestStatus["report"]>}) {
+  return <section aria-label="Mailforge sender health" className="rounded-lg border p-3 text-sm space-y-1">
+    <strong>Prospect email · {r.grade} · {r.paused===true?"Paused":"Check pause state"}</strong>
+    <p>Active released prospects {r.active_prospects} · Daily caps · Account {r.account_cap ?? "unknown"} · Sender {r.sender_cap ?? "unknown"} · External volume {r.warmup ?? "unverified"}</p>
+    <p>{r.attempts} recorded attempts · {r.conversions} attributed conversions overall</p>
+    <p>Latest {r.accepted} SMTP acceptances · {r.bounced} bounces · {r.replies} with replies · {r.unconfirmed} unconfirmed</p>
+    <p>Next mailbox slot · {r.next_at ? new Date(r.next_at).toLocaleString() : "No prior reservation"}</p>
+  </section>;
 }

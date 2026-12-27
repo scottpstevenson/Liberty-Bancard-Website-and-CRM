@@ -546,7 +546,7 @@ async function _sendSmtpEmailInner(params: {
       from: finalFromHeader,
       to: effectiveTo,
       subject: effectiveSubject,
-      html: params.html,
+      ...(useSfpColdTransport ? {} : {html:params.html}),
       text: params.text,
       ...(replyToAddress ? { replyTo: replyToAddress } : {}),
       ...(messageId?{messageId}:{}),

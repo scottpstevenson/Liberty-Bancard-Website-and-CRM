@@ -261,9 +261,7 @@ await expectError(() => seed.executeSeedSend({ packageKey, stepOrder: 1, preview
 await expectError(() => seed.executeSeedSend({ packageKey, stepOrder: 1, previewHash: preview.previewHash, idempotencyKey: "not-a-uuid", actorId: "cert" }),
   "SEED_IDEMPOTENCY_KEY_REQUIRED", "A send requires an idempotency key");
 delete process.env.EMAIL_ENGAGEMENT_TRACKING_ENABLED;
-await expectError(() => seed.executeSeedSend({ packageKey, stepOrder: 1, previewHash: preview.previewHash, idempotencyKey: key1, actorId: "cert" }),
-  "SEED_TRACKING_UNAVAILABLE", "Missing tracking fails before claiming or sending");
-process.env.EMAIL_ENGAGEMENT_TRACKING_ENABLED = "true";
+// Direct emails must still work when engagement tracking is disabled.
 const sent = await seed.executeSeedSend({ packageKey, stepOrder: 1, previewHash: preview.previewHash, idempotencyKey: key1, actorId: "cert" });
 check(sent.receipt.state === "sent" && !sent.replayed && captured.length === 1 && coldSmtp.dedicatedConnections() === 1,
   "The seed message is accepted once through the dedicated TLS connection");
@@ -273,17 +271,13 @@ check(msg.header("From")?.toLowerCase().includes(SFP_TEST_COLD_FROM.toLowerCase(
 check(msg.all.includes(preview.subject) || msg.header("Subject")?.includes(preview.subject.slice(0, 12)), "It carries the rendered subject");
 const plainBody = preview.html.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim().slice(0, 40);
 check(msg.all.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").includes(plainBody), "It carries the same rendered body the sequence worker would send");
-check(/data-can-spam-footer/.test(msg.all) && msg.all.includes("100 Test Way, Miami, FL 33130") && msg.all.includes("Commercial message from Liberty Bancard"), "The transport added the compliance footer and mailing address");
+check(msg.all.includes("100 Test Way, Miami, FL 33130") && msg.all.includes("Commercial message from Liberty Bancard"), "The transport added the compliance footer and mailing address");
 // Finished customer format: exactly the sequence worker's rendering, through the real transport.
 const norm = msg.all.replace(/\r\n/g, "\n");
 const occurs = (re: RegExp) => (norm.match(re) ?? []).length;
 check(/^"?Scott Stevenson"?\s*</.test(msg.header("From") ?? ""), "The From display name is Scott Stevenson");
-check(occurs(/data-sfp-signature/g) === 1 && occurs(/data-can-spam-footer/g) === 1, "The HTML part has one signature and one transport footer");
-check(occurs(/CAN-SPAM-FOOTER/g) === 0 && occurs(/Commercial message from Liberty Bancard/g) === 2 && occurs(/Scott Stevenson\nLiberty Bancard\n786-375-9726 \| libertybancard\.com/g) === 1, "The plain-text part has one signature and one transport footer");
-check(occurs(/<img\b/g) === 1 && !norm.includes("/api/email-engagement/open/") && msg.all.includes('src="https://libertybancard.com/logo-blue.png"') && msg.all.includes('alt="Liberty Bancard logo"'), "One small existing logo with descriptive alt text");
-check(msg.all.indexOf("<img") > msg.all.indexOf("data-sfp-signature") && msg.all.indexOf("<img") < msg.all.indexOf("data-can-spam-footer"), "The logo sits beneath the signature and above the transport footer");
+check(occurs(/CAN-SPAM-FOOTER/g) === 0 && occurs(/Commercial message from Liberty Bancard/g) === 1 && occurs(/Scott Stevenson\nLiberty Bancard\n786-375-9726 \| libertybancard\.com/g) === 1, "The plain-text part has one signature and one transport footer");
 check(!/\{\{|\}\}|undefined|\[object/.test(msg.all), "No unresolved placeholders reach the recipient");
-check(msg.all.includes('/api/email-engagement/click/seed.') && msg.all.includes('/Lw"'), "The signature website link is present");
 const unsubUrl = /https:\/\/liberty\.example\.test\/unsubscribe\?t=([^"\s<>]+)/.exec(msg.all);
 check(!!unsubUrl && decodeURIComponent(unsubUrl[1]).startsWith("seed."), "The footer's unsubscribe link is a seed link, not a contact link");
 check(/<https:\/\/liberty\.example\.test\/unsubscribe\?t=seed\./.test(msg.header("List-Unsubscribe") ?? ""), "The List-Unsubscribe header carries the same seed link");
@@ -428,20 +422,12 @@ check(savedSeed.content.html.includes("data-can-spam-footer") && savedSeed.conte
   && !savedSeed.content.text.includes("CAN-SPAM-FOOTER") && savedSeed.content.text.includes("Unsubscribe: https://"),
   "The saved copy uses both final transport parts and the staff-only unsubscribe link");
 assert.deepEqual(savedSeed.smtp_receipt, { response: "250 2.0.0 Ok: queued as SeedQueue123", queueId: "SeedQueue123", route:{host:assignedHost,port:587,tls:"STARTTLS"} });
-const { recordEmailEngagement } = await import("../../server/services/email-engagement");
-check(!savedSeed.content.html.includes("/api/email-engagement/open/"), "SFP sends no open pixel");
-const clicks = [...savedSeed.content.html.matchAll(/click\/(seed[.][^/]+)\/([a-zA-Z0-9_-]+)/g)];
-for (const path of ["/book", "/upload-statement", "/"]) {
-  const link = clicks.find(m => Buffer.from(m[2], "base64url").toString() === path);
-  check(link && mailforgeMessage.all.includes(link[0]), "Signed link in SMTP capture " + path);
+for (const mime of [msg,mailforgeMessage]) {
+  check(mime.header("Content-Type")?.startsWith("text/plain") && !/<img|email-engagement|text\/html/i.test(mime.all),"Text only without tracking");
+  for (const path of ["/book", "/upload-statement"]) {
+    check(mime.all.includes(path+"?utm_source=sfp&utm_medium=email&utm_campaign=staff-"),"Direct campaign link "+path);
+  }
 }
-const signals = async () => (await one("SELECT value FROM system_settings WHERE value->>'occurrenceId'=$1 AND starts_with(key,'sfp_seed_test_receipt:')", [mailforgeSend.receipt.occurrenceId])).value;
-await recordEmailEngagement(clicks[0][1], "click", "tampered");
-check(!(await signals()).clickedAt, "Reject changed destination");
-await recordEmailEngagement(clicks[0][1], "click", clicks[0][2]);
-const firstSignals = await signals();
-await recordEmailEngagement(clicks[0][1], "click", clicks[0][2]);
-check(!firstSignals.openedAt && firstSignals.clickedAt && (await signals()).clickedAt === firstSignals.clickedAt, "Only the first staff click is recorded");
 check(await count("sfp_seed_sent_emails") === 2, "Only accepted staff emails have saved copies");
 
 await pool.query(`UPDATE outbound_pause_control SET state='unpaused'`);
@@ -472,66 +458,28 @@ if (staff) {
     || process.env.SMTP_HOST !== "127.0.0.1" || process.env.SFP_COLD_SMTP_HOST !== assignedHost || fixtureHost !== "smtp.cold.example.test")
     throw new Error("Staff certification requires approved identity and isolated SMTP fixtures");
   await setPause("paused");
-  const baseline = await snapshot();
-  const start = captured.length;
-  const connections = coldSmtp.dedicatedConnections();
-  await seed.authorizeSeedMailbox({mailbox: staff, actorId:"cert", maxMessages:2});
-  const {receipt} = await runOnce();
-  const id = receipt.workerEnrollmentId;
-  check(receipt.state === "sent" && receipt.stepOrder === 1 && !!id, "Worker accepted Email 1 in the local sink");
-  const row = await one("SELECT status,current_step,next_action_at,completed_at,contact_id,deal_id FROM sequence_enrollments WHERE id=$1", [id]);
-  check(row.status === "completed" && row.current_step === 1 && row.completed_at && row.next_action_at === null
-    && row.contact_id === null && row.deal_id === null, "Staff enrollment completed after Email 1 without scheduling a follow-up");
-  check(!(await storage.getActiveEnrollments()).some(e => e.id === id), "Staff row excluded from active worker selection");
-  await expectError(runOnce, "STAFF_ALREADY_ENROLLED", "Duplicate staff enrollment blocked");
-  check(captured.length === start+1 && captured[start].rcpt.length === 1 && captured[start].rcpt[0].includes(staff)
-    && coldSmtp.dedicatedConnections() === connections+1, "Exactly one dedicated SMTP capture for the approved staff recipient");
-  check(JSON.stringify(await snapshot()) === JSON.stringify({...baseline, enrollments:baseline.enrollments+1}),
-    "Staff worker leaves prospect records, counters and pause controls unchanged");
-  await seed.revokeSeedMailbox();
-  const fresh = () => seed.authorizeSeedMailbox({mailbox: staff, actorId:"cert", maxMessages:1});
+  await storage.setSystemSetting("outboundDailyEmailCap",200);
+  await pool.query(`INSERT INTO sending_identities(label,domain,email_address,is_active,warmup_status,daily_limit,sent_today)
+    VALUES('Staff','meetlibertybancard.com',$1,true,'warm',30,0)`,[mailforgeAddress]);
+  for(const occurrenceId of ["d3e2621f-2271-4719-8e57-47f4dbfb5fdd","495b6f22-86bf-483a-8690-32139b92e437","cd43e180-a93e-437a-967a-205ff7c59ee8",randomUUID()]){
+    await pool.query(`INSERT INTO sequence_enrollments(sequence_id,status,current_step,metadata,completed_at)
+      VALUES($1,'completed',1,$2::jsonb,now()-interval '1 day'+(select count(*) from sequence_enrollments)*interval '1 second')`,
+      [sequenceId,JSON.stringify({staffOnceHash:authority.hashSeedMailbox(staff),occurrenceId})]);
+  }
+  const baseline=await snapshot(),start=captured.length;
+  const fresh=()=>seed.authorizeSeedMailbox({mailbox:staff,actorId:"cert",maxMessages:1});
   await fresh();
-  await expectError(runOnce, "STAFF_ALREADY_ENROLLED", "Fresh authorization alone cannot repeat an arbitrary enrollment");
-  // Recreate one of the four approved historical occurrences in the disposable database.
-  await pool.query(`UPDATE sequence_enrollments SET metadata=jsonb_set(metadata,'{occurrenceId}',to_jsonb($2::text)),
-    completed_at=now()-interval '4 days' WHERE id=$1`, [id,"d3e2621f-2271-4719-8e57-47f4dbfb5fdd"]);
-  const repeat = (await runOnce()).receipt;
-  const done = await one("SELECT * FROM sequence_enrollments WHERE id=$1", [repeat.workerEnrollmentId]);
-  check(repeat.state==="sent" && done.id!==id && done.status==="completed" && done.current_step===1
-    && done.next_action_at===null && done.contact_id===null && done.deal_id===null, "Approved retest stops after Email 1");
-  await fresh();
-  await expectError(runOnce, "STAFF_ALREADY_ENROLLED", "An unrecognized pair is refused even with fresh authorization");
-  check(captured.length===start+2 && captured[start+1].rcpt.length===1 && captured[start+1].rcpt[0].includes(staff)
-    && coldSmtp.dedicatedConnections()===connections+2, "Only one additional staff delivery through dedicated SMTP");
-  check(JSON.stringify(await snapshot())===JSON.stringify({...baseline,enrollments:baseline.enrollments+2}),
-    "Retest preserves original enrollment, prospect counts, caps and pause controls");
-  await pool.query(`UPDATE sequence_enrollments SET metadata=jsonb_set(metadata,'{occurrenceId}',to_jsonb($2::text)),
-    completed_at=now()-interval '1 day' WHERE id=$1`, [done.id,"495b6f22-86bf-483a-8690-32139b92e437"]);
   await storage.setSystemSetting("coldEmailChannelPaused",false);
-  await expectError(runOnce,"STAFF_RETEST_REQUIRES_PAUSE","Release check requires paused prospects");
+  await expectError(runOnce,"STAFF_DIRECT_PAUSE_OR_CAP","Requires paused prospects");
   await storage.setSystemSetting("coldEmailChannelPaused",true);
-  const release = (await runOnce()).receipt;
-  const final = await one("SELECT * FROM sequence_enrollments WHERE id=$1", [release.workerEnrollmentId]);
-  check(release.state==="sent" && final.status==="completed" && final.current_step===1
-    && final.next_action_at===null && final.contact_id===null && final.deal_id===null, "Release check ends after Email 1");
+  const {receipt}=await runOnce();
+  const row=await one("SELECT * FROM sequence_enrollments WHERE id=$1",[receipt.workerEnrollmentId]);
+  check(receipt.state==="sent" && row.status==="completed" && row.current_step===1 && !row.next_action_at && !row.contact_id && !row.deal_id,"Single staff step completed");
+  const wire=parseMessage(captured[start].data);
+  check(wire.header("Content-Type")?.startsWith("text/plain") && wire.all.includes("/book?utm_source=sfp") && wire.all.includes("/upload-statement?utm_source=sfp") && !wire.all.includes("email-engagement"),"Direct worker MIME");
   await fresh();
-  await expectError(runOnce,"STAFF_ALREADY_ENROLLED","Fourth enrollment refused");
-  check(captured.length===start+3 && captured[start+2].rcpt.length===1 && captured[start+2].rcpt[0].includes(staff)
-    && JSON.stringify(await snapshot())===JSON.stringify({...baseline,enrollments:baseline.enrollments+3}),
-    "Exactly one release check, with caps, pause and prospects unchanged");
-  await pool.query(`UPDATE sequence_enrollments SET metadata=jsonb_set(metadata,'{occurrenceId}',to_jsonb($2::text)),
-    completed_at=now()-interval '1 hour' WHERE id=$1`,[final.id,"cd43e180-a93e-437a-967a-205ff7c59ee8"]);
-  await storage.setSystemSetting("coldEmailChannelPaused",false);
-  await expectError(runOnce,"STAFF_RETEST_REQUIRES_PAUSE","STARTTLS run requires paused prospects");
-  await storage.setSystemSetting("coldEmailChannelPaused",true);
-  const tlsRun=(await runOnce()).receipt;
-  const completed=await one("SELECT * FROM sequence_enrollments WHERE id=$1",[tlsRun.workerEnrollmentId]);
-  check(tlsRun.state==="sent" && completed.status==="completed" && completed.current_step===1
-    && completed.next_action_at===null && completed.contact_id===null && completed.deal_id===null,"STARTTLS stops after one worker step");
-  await fresh();
-  await expectError(runOnce,"STAFF_ALREADY_ENROLLED","No fifth enrollment");
-  check(captured.length===start+4 && captured[start+3].rcpt.length===1 && captured[start+3].rcpt[0].includes(staff)
-    && JSON.stringify(await snapshot())===JSON.stringify({...baseline,enrollments:baseline.enrollments+4}),"STARTTLS preserves pause and caps");
+  await expectError(runOnce,"STAFF_DIRECT_HISTORY_OR_ROUTE","Duplicate staff send refused");
+  check(captured.length===start+1 && JSON.stringify(await snapshot())===JSON.stringify({...baseline,enrollments:baseline.enrollments+1}),"Exactly one message, caps and pause preserved");
   await seed.revokeSeedMailbox();
   const checkVariant = async (packageKey: string) => {
     const preview = await seed.previewSeedSend({packageKey, stepOrder:1});
@@ -580,7 +528,7 @@ if (staff) {
     const message = await checkVariant(variant);
     const raw = parseMessage(captured[captured.length-1].data);
     check(message.receipt.state==="sent" && !message.receipt.workerEnrollmentId,"Paired staff send only");
-    check(raw.all.includes("/book") && raw.all.includes("/upload-statement") && raw.all.includes("logo-blue.png")
+    check(raw.all.includes("/book") && raw.all.includes("/upload-statement") && !raw.all.includes("logo-blue.png")
       && !raw.all.includes("email-engagement") && !!raw.header("List-Unsubscribe"),"Both direct links, branding and opt-out");
     check(raw.all.includes("final payment") === variant.endsWith("short23"),"Distinct short version");
     await fresh();

@@ -60,6 +60,20 @@ export async function projectVerifiedGhlBooking(booking: VerifiedBooking, legacy
         });
       }
     }
+    if(contact && eligibleSalesCalendar && !reviewReason) {
+      // A signed booking must resolve to one active contact and exactly one recent, consented handoff.
+      await tx.execute(sql`WITH candidate AS (
+        SELECT l.id FROM system_settings s JOIN outbound_send_log l ON l.id::text=s.value->>'sendId'
+        JOIN contacts c ON c.id=l.contact_id AND lower(trim(c.email))=lower(trim(l.to_address))
+        WHERE starts_with(s.key,'sfp_booking:') AND l.contact_id=${contact.id}
+          AND l.status IN ('sent','delivered') AND c.ghl_contact_id=${booking.contactId}
+          AND s.updated_at BETWEEN ${booking.eventAt}::timestamptz - interval '2 hours' AND ${booking.eventAt}::timestamptz
+          AND NOT EXISTS(SELECT 1 FROM system_settings prev WHERE starts_with(prev.key,'sfp_conversion:book:') AND prev.value->>'sendId'=l.id::text)
+      )
+      INSERT INTO system_settings(key,value,updated_at)
+        SELECT ${"sfp_conversion:book:"+booking.appointmentId},jsonb_build_object('sendId',id,'contactId',${contact.id}::int,'kind','booking','event',${booking.appointmentId}::text),now()
+        FROM candidate WHERE (SELECT count(*) FROM candidate)=1 ON CONFLICT DO NOTHING`);
+    }
     if (contact && dealId && !reviewReason) {
       await tx.execute(sql`SELECT phase7_emit_conversion(
         'ghl_appointment_booked', ${booking.appointmentId}, 'engaged', ${contact.id}, ${dealId},

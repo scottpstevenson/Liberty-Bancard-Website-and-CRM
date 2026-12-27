@@ -384,6 +384,15 @@ export function sendStatementUpload(formData: FormData, key: string, onProgress:
     const xhr = new XMLHttpRequest();
     xhr.withCredentials = true;
     xhr.open("POST", "/api/public/statement-upload");
+    try {
+      const ref=(window as Window & {__sfpStatement?:string}).__sfpStatement;
+      if (location.pathname==="/upload-statement" && ref && /^[\w-]{24}$/.test(ref)
+        && !navigator.doNotTrack?.startsWith("1") && !(navigator as Navigator & {globalPrivacyControl?:boolean}).globalPrivacyControl
+        && ["all","custom"].includes(localStorage.getItem("lb_cookie_consent") || "")
+        && JSON.parse(localStorage.getItem("lb_cookie_prefs") || "{}").marketing===true) {
+        xhr.setRequestHeader("X-Liberty-Statement-Ref",ref);
+      }
+    } catch { /* Upload remains available without attribution. */ }
     for (const [name, value] of Object.entries({ ...intakeVisitHeaders(reportedSource), ...formHeaders })) xhr.setRequestHeader(name, value);
     xhr.setRequestHeader("Idempotency-Key", key);
     xhr.upload.addEventListener("progress", (event) => {

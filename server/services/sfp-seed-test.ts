@@ -8,7 +8,8 @@
  */
 import { pool } from "../db";
 import { randomUUID } from "node:crypto";
-import { addEmailEngagement } from "./email-engagement";
+import {directMessage,mailboxReport} from "./sfp-direct";
+import {claimSfpSlot} from "./sfp-delivery";
 import { withSfpFirstEmailLinks, SFP_FIRST_EMAIL_CTA_REVISION, sfpLaunchRenderContext, renderSfpLaunchSubject, renderSfpLaunchBodyHtml } from "./sfp-launch-render";
 import {
   SEED_AUTHORIZATION_KEY, SEED_MAX_AUTHORIZATION_HOURS, SEED_MAX_MESSAGES, seedReceiptKey, normalizeSeedMailbox, hashSeedMailbox,
@@ -96,6 +97,7 @@ export async function readSeedStatus() {
     .map(r => ({ idempotencyKey: String(r.key).slice("sfp_seed_test_receipt:".length), ...(r.value as SeedReceipt) }));
   return {
     authorization: auth, blockedBecause: seedAuthorizationProblem(auth),
+    report: await mailboxReport(pool,"sales@meetlibertybancard.com"),
     outboundPause: pause,
     mailforgeRoute: (await import("./smtp-email")).verifiedMailforgeRoute(),
     deliveryRedirectActive: Boolean(process.env.EMAIL_OVERRIDE_TO?.trim()),
@@ -132,13 +134,6 @@ export async function revokeSeedMailbox(): Promise<{ revoked: boolean }> {
 }
 
 // Only these completed December 17 occurrences are eligible for one fresh staff run.
-// Keep the original enrollment in place. The separate Dec 22 release check requires both exact historical IDs.
-const retestOrigins = new Set([
-  "d3e2621f-2271-4719-8e57-47f4dbfb5fdd",
-  "a28287b2-98b6-4623-a5f2-4a5c5ca5e487",
-  "1d43882b-0f85-43e0-8bb7-6f8f3e52c516",
-  "952c51e1-1575-4fee-9dde-fbb09915b262",
-]);
 // Each pair belongs to one allowlisted mailbox. A third row consumes this release check.
 const releaseChecks = new Map([
   ["952c51e1-1575-4fee-9dde-fbb09915b262", "6f52e76e-37f6-4b65-98f5-4652d5c6169d"],
@@ -146,14 +141,16 @@ const releaseChecks = new Map([
   ["a28287b2-98b6-4623-a5f2-4a5c5ca5e487", "88849a50-0c2e-47fc-8af8-0d46d9700d5c"],
   ["d3e2621f-2271-4719-8e57-47f4dbfb5fdd", "495b6f22-86bf-483a-8690-32139b92e437"],
 ]);
-// The fourth and final slot requires the exact completed December 22 run as well.
+// Retain the December 22 history when checking eligibility for a fresh direct send.
 const startTlsChecks = new Map([
   ["6f52e76e-37f6-4b65-98f5-4652d5c6169d","0dd54a5e-f707-4b69-95d6-362aa86147a0"],
   ["12fb75c1-b4f3-42e2-bce4-cb017601ad2a","cfb6ca5a-9835-45bc-8d1b-99656e647db6"],
   ["88849a50-0c2e-47fc-8af8-0d46d9700d5c","a4aaceb9-e251-4aae-8dd0-d309ab27d6d9"],
   ["495b6f22-86bf-483a-8690-32139b92e437","cd43e180-a93e-437a-967a-205ff7c59ee8"],
 ]);
+const corporateHash="6996ac60eb3c27c896256ded8d8591ff9b846e37e9af6da048993635304fe606";
 const onceHashes = new Set([
+  corporateHash,
   "02ffed9df08826e480a22245630f915e66a68db0a47dc378f17de7516ae4e0fc",
   "627b3bacc831e27e0a30ce7a2ced34a9e80ed52499fb614a5cbdf7789fcfbf97",
   "bf32c352d15783d7a5120ded3a2f49e96a2041d26fc3ba75c3c8f81ce38c0fe3",
@@ -167,14 +164,14 @@ export function permitsStaffEnrollment(mailbox: string) {
 const pairedKeys = new Set(["staff.mailforge.direct23", "staff.mailforge.short23"]);
 const diagnosticKeys = new Set([...pairedKeys, "staff.mailforge.neutral", "staff.mailforge.direct", "staff.sendgrid.neutral"]);
 async function diagnosticGuard(auth: SeedAuthorization) {
-  if (!permitsStaffEnrollment(auth.mailbox) || auth.mailboxHash !== hashSeedMailbox(auth.mailbox))
+  if (auth.mailboxHash === corporateHash || !permitsStaffEnrollment(auth.mailbox) || auth.mailboxHash !== hashSeedMailbox(auth.mailbox))
     throw new SeedTestError("STAFF_DIAGNOSTIC_MAILBOX_DENIED", 403);
   const result = await pool.query(`SELECT 1 FROM system_settings WHERE key='coldEmailChannelPaused'
     AND value='true'::jsonb AND NOT EXISTS (SELECT 1 FROM contacts WHERE lower(trim(email))=$1)`, [auth.mailbox]);
   if (!result.rowCount) throw new SeedTestError("STAFF_DIAGNOSTIC_REQUIRES_PAUSE_AND_NONCONTACT");
 }
 
-async function buildSeedMessage(packageKey: string, stepOrder: number, auth: SeedAuthorization): Promise<{
+async function buildSeedMessage(packageKey: string, stepOrder: number, auth: SeedAuthorization, legacyDiagnostic=false): Promise<{
   sequenceId: number; workerEligible: boolean; packageKey: string; contentHash: string; stepOrder: number;
   subject: string; html: string; fromAddress: string; unresolvedPlaceholders: string[]; previewHash: string;
 }> {
@@ -182,7 +179,7 @@ async function buildSeedMessage(packageKey: string, stepOrder: number, auth: See
   if (diagnosticKeys.has(packageKey)) {
     await diagnosticGuard(auth);
     if (stepOrder !== 1) throw new SeedTestError("STAFF_DIAGNOSTIC_STEP");
-    const original = await buildSeedMessage(oncePackage, 1, auth);
+    const original = await buildSeedMessage(oncePackage, 1, auth, true);
     if (original.fromAddress.toLowerCase() !== "sales@meetlibertybancard.com")
       throw new SeedTestError("STAFF_DIAGNOSTIC_IDENTITY");
     const paired = pairedKeys.has(packageKey);
@@ -216,7 +213,8 @@ async function buildSeedMessage(packageKey: string, stepOrder: number, auth: See
   if (!step) throw new SeedTestError("SEED_STEP_NOT_FOUND", 404);
   const ctx = sfpLaunchRenderContext(SEED_PREVIEW_RECIPIENT);
   const subject = renderSfpLaunchSubject(step.subject, ctx);
-  const html = renderSfpLaunchBodyHtml(withSfpFirstEmailLinks(step.body, stepOrder, SFP_FIRST_EMAIL_CTA_REVISION), ctx);
+  const originalHtml = renderSfpLaunchBodyHtml(withSfpFirstEmailLinks(step.body, stepOrder, SFP_FIRST_EMAIL_CTA_REVISION), ctx);
+  const html = legacyDiagnostic ? originalHtml : directMessage(originalHtml, packageKey, auth.nonce, true).html;
   const unresolved = [...new Set([...(subject.match(PLACEHOLDER) ?? []), ...(html.match(PLACEHOLDER) ?? [])])];
   const previewHash = sha256(JSON.stringify({ m: auth.mailboxHash, n: auth.nonce, p: pkg.package_key, c: pkg.content_hash,
     s: Number(step.step_order), subject, html, from: ctx.agentEmail }));
@@ -267,16 +265,11 @@ export async function executeSeedSend(input: { workerOnce?: boolean; packageKey:
   if (!lease.eligible) throw new SeedTestError("SEED_PAUSE_STATE_UNAVAILABLE", 409, `Seed lease unavailable: ${lease.reasonCode}`);
 
   const occurrenceId = randomUUID();
-  const id = Buffer.from(occurrenceId.replaceAll("-", ""), "hex").toString("base64url");
   const diagnostic = diagnosticKeys.has(message.packageKey);
-  const { html } = diagnostic ? message : addEmailEngagement({ html: message.html }, { source: "seed", id }, { trackOpens: false });
-  if (!diagnostic && (!html.includes("/api/email-engagement/click/seed." + id + ".") || html.includes("/api/email-engagement/open/"))) {
-    throw new SeedTestError("SEED_TRACKING_UNAVAILABLE", 409);
-  }
-  if (!diagnostic && message.stepOrder === 1 && !["/book", "/upload-statement"].every(path =>
-    html.includes("/" + Buffer.from(path).toString("base64url") + '"'))) {
-    throw new SeedTestError("SEED_TRACKED_LINK_MISSING", 409);
-  }
+  const html=message.html;
+  if (!diagnostic && permitsStaffEnrollment(auth.mailbox) && (!input.workerOnce || !message.workerEligible ||
+      !["book","upload-statement"].every(path=>html.includes("https://libertybancard.com/"+path+"?utm_source=sfp"))))
+    throw new SeedTestError("STAFF_DIRECT_WORKER_REQUIRED",409);
   const receipt: SeedReceipt = {
     state: "claimed", mailboxHash: auth.mailboxHash, occurrenceId, requestFingerprint, packageKey: message.packageKey,
     stepOrder: message.stepOrder, subjectHash: sha256(message.subject), bodyHash: sha256(html),
@@ -299,25 +292,24 @@ export async function executeSeedSend(input: { workerOnce?: boolean; packageKey:
       const prior = await client.query(`SELECT metadata->>'occurrenceId' AS occurrence,
           (status='completed' AND current_step=1 AND next_action_at IS NULL AND completed_at < $2::timestamptz
            AND contact_id IS NULL AND deal_id IS NULL AND sequence_id=$3) AS eligible
-        FROM sequence_enrollments WHERE metadata->>'staffOnceHash'=$1 ORDER BY completed_at, id LIMIT 4`,
+        FROM sequence_enrollments WHERE metadata->>'staffOnceHash'=$1 ORDER BY completed_at, id LIMIT 5`,
         [auth.mailboxHash, live.authorizedAt, message.sequenceId]);
       const previous = prior.rows[0];
-      const originalRetest = prior.rows.length === 1 && retestOrigins.has(previous.occurrence);
-      const releaseRetest = prior.rows.length === 2 && releaseChecks.has(previous.occurrence)
-        && releaseChecks.get(previous.occurrence) === prior.rows[1].occurrence;
-      const startTlsRetest = prior.rows.length === 3 && releaseChecks.has(previous.occurrence)
-        && releaseChecks.get(previous.occurrence) === prior.rows[1].occurrence
-        && startTlsChecks.get(prior.rows[1].occurrence) === prior.rows[2].occurrence
-        && (await import("./smtp-email")).verifiedMailforgeRoute()?.port === 587;
-      if (previous && !((originalRetest || releaseRetest || startTlsRetest) && prior.rows.every(r => r.eligible)
-        && live.maxMessages === 1 && live.sentCount === 0)) {
-        throw new SeedTestError("STAFF_ALREADY_ENROLLED", 409);
-      }
-      if (releaseRetest || startTlsRetest) {
-        const paused = await client.query(`SELECT 1 FROM system_settings
-          WHERE key='coldEmailChannelPaused' AND value='true'::jsonb FOR SHARE`);
-        if (!paused.rowCount) throw new SeedTestError("STAFF_RETEST_REQUIRES_PAUSE", 409);
-      }
+      const expected = auth.mailboxHash===corporateHash ? prior.rows.length===0 :
+        prior.rows.length===4 && releaseChecks.get(previous.occurrence)===prior.rows[1].occurrence
+        && startTlsChecks.get(prior.rows[1].occurrence)===prior.rows[2].occurrence;
+      if(!expected || !prior.rows.every(r=>r.eligible) || live.maxMessages!==1 || live.sentCount!==0 ||
+        (await import("./smtp-email")).verifiedMailforgeRoute()?.port!==587)
+        throw new SeedTestError("STAFF_DIRECT_HISTORY_OR_ROUTE",409);
+      const paused=await client.query(`SELECT 1 FROM system_settings WHERE key='coldEmailChannelPaused' AND value='true'::jsonb FOR SHARE`);
+      const health=await mailboxReport(client,"sales@meetlibertybancard.com");
+      if(!paused.rowCount || health.active_prospects!==0 || Number(health.account_cap)!==200 || health.sender_cap!==30)
+        throw new SeedTestError("STAFF_DIRECT_PAUSE_OR_CAP",409);
+      const reserved=await client.query(`INSERT INTO system_settings(key,value,updated_at)
+        VALUES($1,to_jsonb($2::text),now()) ON CONFLICT DO NOTHING RETURNING key`,
+        ["sfp_direct_staff_1226:"+auth.mailboxHash,occurrenceId]);
+      if(!reserved.rowCount || !await claimSfpSlot(client,"sales@meetlibertybancard.com"))
+        throw new SeedTestError("STAFF_ALREADY_SENT_OR_WAIT",409);
       const row = await client.query(`INSERT INTO sequence_enrollments(sequence_id,status,current_step,next_action_at,metadata)
         SELECT $1,'staff_once',0,NULL,$2::jsonb WHERE NOT EXISTS (SELECT 1 FROM contacts WHERE lower(trim(email))=$3)
         RETURNING id`, [message.sequenceId, JSON.stringify({staffOnceHash: auth.mailboxHash, occurrenceId}), auth.mailbox]);

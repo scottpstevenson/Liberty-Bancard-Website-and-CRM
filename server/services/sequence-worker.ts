@@ -1,5 +1,6 @@
 import {withCanonicalSmtpIdentity,CanonicalSmtpIdentityError} from './communications/canonical-smtp-identity';
 import { pool as deliveryPool } from "../db";
+import { directMessage, mailboxReport, registerReferences } from "./sfp-direct";
 import { applySfpFailure, claimSfpSlot, sfpSlotAvailable, sfpRetryMinutes, type SfpFailure } from "./sfp-delivery";
 import {
   HIGHLEVEL_CONTACT_REQUIRED_REASON, evaluateCanonicalAuthority, reconcileCanonicalReleases, settleCanonicalEnrollment, holdCanonicalEnrollment,
@@ -17,7 +18,7 @@ import { getEmailSignatureHtml, isColdOutreachSequence } from "./email-signature
 import type { SignatureType } from "./sender-policy";
 import { sanitizeFirstName } from "./contact-name-utils";
 import { resolvePolicy, NON_COLD_GMAIL_SENDER_CATEGORY, isSfpSalesAddress } from "./sender-policy";
-import { sfpLaunchRenderContext, renderSfpLaunchSubject, renderSfpLaunchBodyHtml, withSfpFirstEmailLinks } from "./sfp-launch-render";
+import { SFP_FIRST_EMAIL_CTA_REVISION as directRevision, sfpLaunchRenderContext, renderSfpLaunchSubject, renderSfpLaunchBodyHtml, withSfpFirstEmailLinks } from "./sfp-launch-render";
 import { SFP_LAUNCH_SEQUENCE_FAMILY_PREFIX } from "./cro03/sfp-launch-content";
 import { hashEmailToken } from "./provider-readiness-control";
 import { getOrCreateSequenceAbAssignment, recordSequenceAbDelivery, resolvePhase7StepExperiment, bindPhase7Dispatch } from "./sequence-ab-authority";
@@ -381,10 +382,8 @@ export async function processSequenceEnrollments(
       const ctx = sfpLaunchRenderContext(SEED_PREVIEW_RECIPIENT);
       if (!step || ctx.agentEmail.toLowerCase()!=="sales@meetlibertybancard.com") return refused;
       const {SFP_FIRST_EMAIL_CTA_REVISION} = await import("./sfp-launch-render");
-      const {addEmailEngagement} = await import("./email-engagement");
       const body = renderSfpLaunchBodyHtml(withSfpFirstEmailLinks(step.body,step.stepOrder,SFP_FIRST_EMAIL_CTA_REVISION),ctx);
-      const id = Buffer.from(capability.occurrenceId.replaceAll("-", ""), "hex").toString("base64url");
-      const tracked = addEmailEngagement({html:body},{source:"seed",id},{trackOpens:false});
+      const tracked = directMessage(body,oncePackage,auth.nonce,true);
       delivery = await sequenceTransport(true)({to:auth.mailbox, subject:renderSfpLaunchSubject(step.subject,ctx),
         html:tracked.html,category:"cold_outreach",unsubscribeMailto:ctx.agentEmail,seedTest:capability});
       return delivery;
@@ -1579,6 +1578,14 @@ export async function processSequenceEnrollments(
               let senderReservation: CapacityReservation | null = null;
               const canonicalCapacityPath = sfpLaunchStep && canonicalReleaseAdmitted && useSmtpForThisStep;
               const mailbox = canonicalCapacityPath ? sfpContext.agentEmail.trim().toLowerCase() : "";
+              if (sfpLaunchStep) {
+                if (!canonicalCapacityPath || phase7Experiment || canonicalAuthority.firstEmailCtaRevision!==directRevision) continue;
+                const health=await mailboxReport(deliveryPool,mailbox);
+                if(health.grade==="hold" || !health.capacityVerified) continue;
+                const prior=await deliveryPool.query(`SELECT 1 FROM outbound_send_log WHERE sequence_enrollment_id=$1
+                  AND sent_at>now()-interval '7 days' AND status IN ('sent','delivered','bounced','complained') LIMIT 1`,[enrollment.id]);
+                if(prior.rowCount) continue;
+              }
               if (canonicalCapacityPath && (pacedMailboxes.has(mailbox) || !await sfpSlotAvailable(deliveryPool, mailbox))) {
                 pacedMailboxes.add(mailbox);
                 continue;
@@ -1812,7 +1819,8 @@ export async function processSequenceEnrollments(
                 return false;
               };
 
-              const trackedEmailBody = () => testRedirectTo || phase7Experiment ? emailBody :
+              const direct = sfpLaunchStep ? directMessage(emailBody, String(sequence.sequenceFamily), String(emailSendClaimId.attemptId)) : null;
+              const trackedEmailBody = () => direct ? direct.html : testRedirectTo || phase7Experiment ? emailBody :
                 addEmailEngagement({ html: emailBody }, { source: "sequence", id: emailSendClaimId.attemptId },
                   { trackOpens: !(sfpLaunchStep || canonicalReleaseAdmitted) }).html;
               try {
@@ -1873,6 +1881,7 @@ export async function processSequenceEnrollments(
                     // Check once per mailbox per tick. A busy clock leaves the same step due,
                     // releases its quota and never advances it or contacts the provider.
                     pacedMailboxes.add(mailbox);
+                    if (direct) await registerReferences(deliveryPool,direct.refs,emailSendClaimId.attemptId);
                     if (!await claimSfpSlot(deliveryPool, mailbox)) {
                       await releaseColdCapReservation();
                       await reopenUnsentAttempt({ idempotencyKey: emailIdemKey, failureReason: "SFP_MAILBOX_WAIT" });
@@ -2474,7 +2483,7 @@ export async function processSequenceEnrollments(
             await completeNoResponseEnrollment(enrollment, sequence, nextStepIndex);
           } else {
             const delayMs = ((nextStep.delayDays || 0) * 86400000) + ((nextStep.delayHours || 0) * 3600000);
-            const nextActionAt = new Date(Date.now() + Math.max(delayMs, 60000));
+            const nextActionAt = new Date(Date.now() + Math.max(delayMs, canonicalJourney ? 7*86400000 : 60000));
 
             await storage.updateSequenceEnrollment(enrollment.id, {
               currentStep: nextStepIndex,

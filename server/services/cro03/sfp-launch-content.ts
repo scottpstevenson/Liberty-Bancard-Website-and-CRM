@@ -1,7 +1,7 @@
 /**
  * Launch content for the five current South Florida (v2) SFP packages.
  *
- * Three email touches per vertical (relative delays 0, 3, 5 days = day 0/3/8),
+ * Three email touches per vertical (relative delays 0, 7, 7 days = day 0/7/14),
  * adapted from existing library content and recorded step-by-step in a
  * source-to-launch map. Source rows are never edited: adapted text is written
  * only into the package's own campaign/sequence steps, and a NEW immutable
@@ -36,7 +36,7 @@ export const SFP_SECURE_UPLOAD_URL = "https://libertybancard.com/upload-statemen
 export { SFP_LAUNCH_ALLOWED_HOSTS };
 export const SFP_LAUNCH_CONTENT_VERSION = "sfp-launch-content-2026-10-19.2";
 export const SFP_LAUNCH_SEQUENCE_FAMILY_PREFIX = "sfp-v2-cold-";
-export const SFP_LAUNCH_STEP_DELAYS_DAYS = [0, 3, 5] as const;
+export const SFP_LAUNCH_STEP_DELAYS_DAYS = [0, 7, 7] as const;
 
 
 interface VerticalSource {
@@ -107,7 +107,7 @@ export function buildLaunchStepDrafts(packageKey: SfpPackageKeyV2): LaunchStepDr
   return [
     {
       stepOrder: 1, touch: "intro", subject: v.subject, delayDays: SFP_LAUNCH_STEP_DELAYS_DAYS[0], cta: "reply",
-      body: `Hi {{firstName}},\n\n${v.opener}\n\nThe review separates network costs, processor markup and fixed fees. There’s no obligation to switch, and we’ll tell you if your current pricing is already competitive.\n\nWould you be interested in a free statement review? A quick reply is all I need to get started.`,
+      body: `Hi {{firstName}},\n\n${v.opener}\n\nI can break down one statement for {{companyName}} and show which fees go to the card networks and which go to your processor. If your pricing is already competitive, I’ll tell you.\n\nWould you be interested in a free statement review? A quick reply is all I need to get started.`,
       sourceCampaignName: v.verticalSource.campaignName,
       sourceCampaignStepOrders: v.verticalSource.stepOrders,
       reason: `${v.reasonOpener} Statement-review core from SDR-01 step 1; reply-first intro (the secure upload page moved to the follow-ups; no statement-forwarding instruction); removed “10 minutes”/“true effective rate” promises.`,

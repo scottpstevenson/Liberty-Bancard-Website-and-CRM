@@ -24,9 +24,10 @@ try {
   const remaining = async () => Number((await pool.query(`SELECT extract(epoch FROM
     (value->>'nextAt')::timestamptz-now()) AS seconds FROM system_settings WHERE key=$1`,
     ["sfp_delivery_clock:"+box])).rows[0].seconds);
-  assert(Math.abs(await remaining()-3000)<10);
+  const initial=await remaining();
+  assert(initial>=2990 && initial<=3600);
   await applySfpFailure(pool,box,"recipient",1,42);
-  assert(Math.abs(await remaining()-3000)<10);
+  assert(Math.abs(await remaining()-initial)<10);
   await applySfpFailure(pool,box,"temporary",3,42);
   await applySfpFailure(pool,box,"temporary",1,42);
   assert(Math.abs(await remaining()-14400)<10);

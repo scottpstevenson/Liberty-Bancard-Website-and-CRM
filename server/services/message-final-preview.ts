@@ -55,8 +55,8 @@ async function composeSmtpFinal(subject: string, bodyHtml: string, name: "sfp_sm
       sender: { mode: "sender_policy", address: policy.from, name: policy.displayName, note: "From comes from the cold-outreach sender policy." },
       replyTo: { mode: "sender_policy", address: policy.replyTo, note: "Reply-To comes from the cold-outreach sender policy." },
       transport: {
-        name, payloadFields: ["from", "to", "subject", "html", "text", "replyTo", "headers"], textTransmitted: true,
-        note: "SMTP carries an HTML part and a plain-text part, with signed List-Unsubscribe and one-click headers.",
+        name, payloadFields: name==="sfp_smtp" ? ["from","to","subject","text","replyTo","headers"] : ["from", "to", "subject", "html", "text", "replyTo", "headers"], textTransmitted: true,
+        note: name==="sfp_smtp" ? "Plain text with direct links and unsubscribe headers. Campaign and recipient references shown here are samples." : "SMTP carries an HTML part and a plain-text part, with signed List-Unsubscribe and one-click headers.",
       },
       logoCount: facts.logoCount, signaturePresent: facts.signatureCount > 0, signatureCount: facts.signatureCount, footerCount: facts.footerCount,
       footer, note,
@@ -110,7 +110,7 @@ export async function previewSfpStepForRecipient(
   const ctx = sfpLaunchRenderContext(recipient);
   try {
     return await composeSmtpFinal(
-      renderSfpLaunchSubject(subject, ctx), renderSfpLaunchBodyHtml(body, ctx),
+      renderSfpLaunchSubject(subject, ctx), (await import("./sfp-direct")).directMessage(renderSfpLaunchBodyHtml(body, ctx),"sample","preview").html,
       "sfp_smtp", complianceLoader, undefined, personalized,
     );
   } catch (err) {

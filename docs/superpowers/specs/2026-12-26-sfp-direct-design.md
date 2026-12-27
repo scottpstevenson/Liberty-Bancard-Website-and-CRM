@@ -1,0 +1,15 @@
+# Liberty SFP direct email and conversion attribution
+
+## Scope and release
+Start from GitHub main c1579952 in an isolated checkout. Check for newer main, unpublished Replit work and schema drift before release. Keep prospect outreach paused and both limits at 200 account and 30 sender. No provider change, purchases, paid lookups, warmup changes, new prospect enrollment or replay of previous sends. Preserve other mail types and historical receipts.
+
+## Message and safeguards
+Use plain text only, a Liberty text signature, relevant industry and business context, a clear offer, direct booking and statement links, address and opt-out. No remote images, open pixel or click redirects. Check rendered text for placeholders, invalid destinations and misleading claims. Preserve approval and content fingerprint checks. Use days 0, 7 and 14 for new sequences with a seven-day minimum between actual touches. Preserve previously approved content and hold incompatible releases. Keep the 50-minute mailbox floor with randomized 0–10 additional minutes, without catch-up bursts. Retain SMTP 587 mandatory STARTTLS, no fallback, existing validation, suppression, reply and uncertain-send holds.
+
+Report per-mailbox counts of attempts, acceptances, confirmed bounces and replies, with unconfirmed delivery separate. Warn at 2% and block further prospect sends at 5% confirmed bounces over the last 100 accepted prospect messages per mailbox, excluding staff and warmup. Count each message once. Show external warmup as unknown unless verified. Require verified combined capacity before any future restart. Leave prospect outreach paused throughout.
+
+## Conversion evidence
+Direct Liberty URLs use campaign UTMs and opaque, expiring per-send references scoped to their destination. Never include recipient details or raw CRM IDs. Keep references out of analytics and application logs. Respect consent and keep existing booking destination checks. Carry only permitted attribution through booking and statement intake. Associate confirmed events idempotently with the originating receipt after identity verification. A visit, forwarded link or unverified match cannot credit an individual. Preserve unattributed conversions when evidence is missing. Distinguish staff activity. Check actual booking provider field support before claiming end-to-end attribution.
+
+## Verification
+Use focused fixtures for MIME, URLs, consent, booking and upload callbacks, duplication, suppression, bounce thresholds, concurrency, timing and single-use staff access. Compare live pause, limits and sender before and after publication. Use the same worker with one fresh authorization per previously requested Gmail, Workspace, Outlook, Kelly Tractor and iCloud address. Space all five by the real mailbox clock, approximately 3h20–4h from first to last. No follow-ups or ambiguous retries. Check receipts, bounces and accessible folders separately. Stop on unsafe state or unexpected drift. Do not create live bookings or upload financial documents.
