@@ -99,6 +99,12 @@ export function SfpStaffEmailTest() {
     stepOrder: step.stepOrder,
   }))) ?? [];
   if (catalog.data) {
+    if (Date.now()<Date.parse("2026-12-28T05:00:00Z")) {
+      ["Maintenance control","Full without offers linked","Short with links","Production with links"].forEach((name,i)=>{
+        const packageKey="staff.mailforge.1227"+"abcd"[i];
+        options.push({value:packageKey+":1", label:"Staff "+ "ABCD"[i]+" · "+name,packageKey,stepOrder:1});
+      });
+    }
     for (const [packageKey,label] of [
       ["staff.mailforge.neutral","Mailforge · Neutral staff check"],
       ["staff.mailforge.direct","Mailforge · Trades Email 1 without tracking"],

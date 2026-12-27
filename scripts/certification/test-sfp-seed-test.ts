@@ -535,6 +535,24 @@ if (staff) {
     await expectError(()=>checkVariant(variant),"STAFF_DIAGNOSTIC_ALREADY_ATTEMPTED","No replay of paired test");
   }
   check(captured.length===offset+5 && JSON.stringify(before)===JSON.stringify(await snapshot()),"No additional sends or enrollment changes");
+  const {comparisons,openComparison}=await import("../../server/services/sfp-comparison");
+  if(openComparison()){
+    await pool.query(`UPDATE system_settings SET value=jsonb_build_object('nextAt',now()-interval '1 minute') WHERE starts_with(key,'sfp_delivery_clock:')`);
+    for (const [i,key] of comparisons.entries()) {
+      await fresh();
+      const sent = await checkVariant(key);
+      check(sent.receipt.state==="sent" && !sent.receipt.workerEnrollmentId,"One staff receipt without an enrollment");
+      const sample=parseMessage(captured.at(-1)!.data);
+      check(sample.all.includes("/book?utm_source=sfp")===(i>=2) && sample.all.includes("/upload-statement?utm_source=sfp")===(i>=2),"Paired CTA selection");
+      check(Boolean(sample.header("List-Unsubscribe"))===(i!==0),"Commercial unsubscribe preserved");
+      await fresh();
+      await expectError(()=>checkVariant(key),"COMPARISON_PAUSE_CAP_OR_CLOCK","Spacing enforced");
+      await pool.query(`UPDATE system_settings SET value=value||jsonb_build_object('finishedAt',now()-interval '2 minutes')
+        WHERE starts_with(key,'sfp_seed_test_receipt:') AND value->>'packageKey'=$1`,[key]);
+      await expectError(()=>checkVariant(key),"STAFF_DIAGNOSTIC_ALREADY_ATTEMPTED","One comparison per recipient and variant");
+    }
+    check(captured.length===offset+9 && JSON.stringify(before)===JSON.stringify(await snapshot()),"Comparison preserves enrollments and caps");
+  }
   await seed.revokeSeedMailbox();
 } else console.log("SKIP positive staff worker check without SFP_CERT_STAFF_MAILBOX");
 localMailer.createTransport=fixtureTransport;

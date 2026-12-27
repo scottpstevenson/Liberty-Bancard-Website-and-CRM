@@ -6,6 +6,7 @@
  * operator-approved step because the transport's commercial boundary refuses marketing sends to anything but a
  * production recipient with a current business link.
  */
+import { comparisons, comparisonCopy, openComparison, admitComparison } from "./sfp-comparison";
 import { pool } from "../db";
 import { randomUUID } from "node:crypto";
 import {directMessage,mailboxReport} from "./sfp-direct";
@@ -163,9 +164,9 @@ export function permitsStaffEnrollment(mailbox: string) {
 }
 
 const pairedKeys = new Set(["staff.mailforge.direct23", "staff.mailforge.short23"]);
-const diagnosticKeys = new Set([...pairedKeys, "staff.mailforge.neutral", "staff.mailforge.direct", "staff.sendgrid.neutral"]);
-async function diagnosticGuard(auth: SeedAuthorization) {
-  if (auth.mailboxHash === corporateHash || !permitsStaffEnrollment(auth.mailbox) || auth.mailboxHash !== hashSeedMailbox(auth.mailbox))
+const diagnosticKeys = new Set([...comparisons, ...pairedKeys, "staff.mailforge.neutral", "staff.mailforge.direct", "staff.sendgrid.neutral"]);
+async function diagnosticGuard(auth: SeedAuthorization, comparison:boolean) {
+  if ((!comparison && auth.mailboxHash === corporateHash) || !permitsStaffEnrollment(auth.mailbox) || auth.mailboxHash !== hashSeedMailbox(auth.mailbox))
     throw new SeedTestError("STAFF_DIAGNOSTIC_MAILBOX_DENIED", 403);
   const result = await pool.query(`SELECT 1 FROM system_settings WHERE key='coldEmailChannelPaused'
     AND value='true'::jsonb AND NOT EXISTS (SELECT 1 FROM contacts WHERE lower(trim(email))=$1)`, [auth.mailbox]);
@@ -178,11 +179,19 @@ async function buildSeedMessage(packageKey: string, stepOrder: number, auth: See
 }> {
   if (typeof packageKey !== "string" || !Number.isInteger(stepOrder) || stepOrder < 1) throw new SeedTestError("SEED_MESSAGE_SELECTION_INVALID", 400);
   if (diagnosticKeys.has(packageKey)) {
-    await diagnosticGuard(auth);
+    const comparison = comparisons.includes(packageKey);
+    await diagnosticGuard(auth, comparison);
     if (stepOrder !== 1) throw new SeedTestError("STAFF_DIAGNOSTIC_STEP");
     const original = await buildSeedMessage(oncePackage, 1, auth, true);
     if (original.fromAddress.toLowerCase() !== "sales@meetlibertybancard.com")
       throw new SeedTestError("STAFF_DIAGNOSTIC_IDENTITY");
+    if (comparison) {
+      if (!openComparison() || (await import("./smtp-email")).verifiedMailforgeRoute()?.port !== 587 ||
+          process.env.EMAIL_OVERRIDE_TO?.trim()) throw new SeedTestError("COMPARISON_UNAVAILABLE",409);
+      const copy = comparisonCopy(packageKey,original,auth.nonce,SEED_PREVIEW_RECIPIENT,oncePackage);
+      return {...original,...copy,workerEligible:false,packageKey,
+        previewHash:sha256(JSON.stringify([original.previewHash,packageKey,copy]))};
+    }
     const paired = pairedKeys.has(packageKey);
     if (paired && !(await import("./smtp-email")).verifiedMailforgeRoute())
       throw new SeedTestError("STAFF_ROUTE_UNAVAILABLE");
@@ -318,6 +327,13 @@ export async function executeSeedSend(input: { workerOnce?: boolean; packageKey:
       receipt.workerEnrollmentId = row.rows[0].id;
     }
     if (diagnostic) {
+      if (comparisons.includes(message.packageKey)) {
+        const health=await mailboxReport(client,message.fromAddress);
+        if (live.maxMessages!==1 || live.sentCount!==0 || String(health.paused)!=="true" ||
+            health.active_prospects!==0 || Number(health.account_cap)!==200 || health.sender_cap!==30 ||
+            health.grade==="hold" || !(await admitComparison(client,message.fromAddress)))
+          throw new SeedTestError("COMPARISON_PAUSE_CAP_OR_CLOCK",409);
+      }
       // Durable per-variant reservation survives reauthorization, timeouts and process restarts.
       const slot = await client.query(`INSERT INTO system_settings(key,value,updated_at)
         VALUES($1,jsonb_build_object('occurrenceId',$2::text),now()) ON CONFLICT(key) DO NOTHING RETURNING id`,

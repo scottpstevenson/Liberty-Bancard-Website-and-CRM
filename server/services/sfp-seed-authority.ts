@@ -105,11 +105,13 @@ export async function verifySeedTransportCapability(
         ["staff_placement_v1:" + receipt.mailboxHash + ":" + receipt.packageKey, receipt.occurrenceId, recipient]);
       if (!bound.rowCount || !permitsStaffEnrollment(recipient) || receipt.stepOrder !== 1)
         return { ok:false, error:"STAFF_DIAGNOSTIC_GUARD" };
-      if (receipt.packageKey === "staff.mailforge.neutral" || receipt.packageKey === "staff.sendgrid.neutral") {
+      const { comparisons, openComparison } = await import("./sfp-comparison");
+      if (comparisons.includes(receipt.packageKey) && !openComparison()) return {ok:false,error:"COMPARISON_EXPIRED"};
+      if (receipt.packageKey === comparisons[0] || receipt.packageKey === "staff.mailforge.neutral" || receipt.packageKey === "staff.sendgrid.neutral") {
         return { ok:true, neutral:receipt.packageKey === "staff.sendgrid.neutral" ? "sendgrid" : "mailforge",
           complianceLoader: async () => ({ok:false, error:"STAFF_NEUTRAL_ONLY"}) };
       }
-      if (!(["staff.mailforge.direct","staff.mailforge.direct23","staff.mailforge.short23"].includes(receipt.packageKey))) return {ok:false,error:"STAFF_DIAGNOSTIC_UNKNOWN"};
+      if (!([...comparisons,"staff.mailforge.direct","staff.mailforge.direct23","staff.mailforge.short23"].includes(receipt.packageKey))) return {ok:false,error:"STAFF_DIAGNOSTIC_UNKNOWN"};
     }
     const { getCommercialComplianceConfig } = await import("./can-spam-footer");
     const { generateSeedUnsubscribeToken } = await import("./unsubscribe-token");
