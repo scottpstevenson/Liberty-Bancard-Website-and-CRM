@@ -162,6 +162,6 @@ GROUP BY e.tag,e.created_at,e.hash ORDER BY e.created_at,e.tag;
                  'Aggregate checks: '+(', '.join(e['aggregate_check_ids']) or 'catalog contracts; no dedicated data aggregate')+'.',
                  'Data review: '+e['data_assessment']+'.', '']
         for d in e['data_effects']:text += [f"Statement {d['statement']} — {d['kind']}. Historical replay is not authorized.",'```sql',d['sql']+';','```','']
-    (OUT/'individual-review.md').write_text('\n'.join(text)+'\n')
+    (OUT/'individual-review.md').write_text('\n'.join(line.rstrip() for line in text).rstrip()+'\n')
     print(json.dumps({k:manifest[k] for k in ['journal_count','production_log_rows','exact_pairs','missing_count','extra_count']}));print('Data/block/conversion entries:',sum(bool(e['data_effects']) for e in entries))
 if __name__=='__main__':main()

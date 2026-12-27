@@ -551,7 +551,7 @@ BEGIN
       JOIN pg_proc p ON p.proname=expected.function_name
         AND p.pronamespace='public'::regnamespace
     ) AS relationship_evaluator
-  
+
   ) checked;
   IF NOT coalesce(guard_row.immutable_evidence_trigger AND guard_row.evidence_table AND guard_row.evidence_column
       AND guard_row.evidence_foreign_keys AND guard_row.sfp_contact_checks,FALSE) THEN
@@ -804,7 +804,7 @@ $reviewed_0325$;
       JOIN pg_proc p ON p.proname=expected.function_name
         AND p.pronamespace='public'::regnamespace
     ) AS relationship_evaluator
-  
+
   ) checked;
   IF NOT coalesce(guard_row.installed AND guard_row.immutable_evidence_trigger AND guard_row.evidence_table
       AND guard_row.evidence_column AND guard_row.evidence_foreign_keys AND guard_row.sfp_contact_checks
@@ -3415,4 +3415,3 @@ Journal index 477; timestamp 1800400330092; SHA-256 `cd2b5995cda14ed582c9f786106
 Final-reference contracts against the supplied production census: {"absent": 19}.
 Aggregate checks: catalog contracts; no dedicated data aggregate.
 Data review: no_top_level_dml_or_anonymous_block_detected; DDL_defaults_generated_columns_and_runtime_bodies_remain_separate.
-

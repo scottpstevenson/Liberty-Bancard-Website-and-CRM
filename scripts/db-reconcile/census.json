@@ -1,0 +1,1380 @@
+{
+  "ledger": "ae880e97b8c534007de4921c6bf6ccfcf37cd157db5cbd4f6d20ce466ed4f622",
+  "records": [
+    {
+      "tag": "0309_sfp_verified_contact_source",
+      "pair": "1800000013400/9aa3ff3555b12ec5ae91a2fbe27675ca97e5d2367141a03100b63f57e9fa2469",
+      "status": "data_review",
+      "checks": 15,
+      "differences": [],
+      "data_review": true
+    },
+    {
+      "tag": "0310_sfp_named_email_eligibility_review",
+      "pair": "1800000013500/389c0129413296015b32031df9e2743c61afa864d5a16cbcfd99cd278a1d79d3",
+      "status": "catalog_difference",
+      "checks": 34,
+      "differences": [
+        "func:sfp_named_email_reviews_append_only().sfp_named_email_reviews_append_only",
+        "trig:sfp_named_email_eligibility_reviews.sfp_named_email_reviews_append_only_trg"
+      ],
+      "data_review": false
+    },
+    {
+      "tag": "0311_sfp_provider_operation_costs",
+      "pair": "1800000013600/b53045b686d4d7a529a5813f6eab0c89cc3a21addeb7fbdca82e0944da900f6b",
+      "status": "data_review",
+      "checks": 5,
+      "differences": [],
+      "data_review": true
+    },
+    {
+      "tag": "0312_contact_business_system_links",
+      "pair": "1800000013700/2ad3368b98a06a849bea990ee117059bb6452e889a1087a10f937245016a2fee",
+      "status": "catalog_match",
+      "checks": 23,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0313_sfp_runtime_and_billing",
+      "pair": "1800000013800/8d761b6b94ea804a9fc089beed30594d2bb90346bf999048974222004afaec39",
+      "status": "catalog_match",
+      "checks": 66,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0314_sfp_verified_recipient_link_commitments",
+      "pair": "1800000013900/1086b507553d470df5e673b53ef11abc1ce343c3ae6efd605b268eadc92a574d",
+      "status": "catalog_match",
+      "checks": 106,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0316_sfp_source_retrieval_indexes",
+      "pair": "1800000014000/97b9a64a319c24bac7fd4321296150a5e15913836fbd835ec344dac4129b162c",
+      "status": "catalog_match",
+      "checks": 2,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0317_sfp_provider_retrieval_tasks",
+      "pair": "1800000014100/464c92796c176de38fe68d77f3283814faa8a6aa0c4b59ed690d59e096e7756f",
+      "status": "catalog_match",
+      "checks": 56,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0318_sfp_ready_held_consumer",
+      "pair": "1800000014200/37c96cdde9d63b212a8fb3e5b09badfe12a18a2331a3e1de9394955c9069e644",
+      "status": "catalog_match",
+      "checks": 29,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0320_sfp_contact_address_serialization",
+      "pair": "1800000014300/a2877f2afd54dce2be3a47f45b6c6b3cb2ccea08f6692d8c6d37c96223ff45fe",
+      "status": "catalog_match",
+      "checks": 2,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0319_sfp_runtime_release_selector",
+      "pair": "1800000014400/e9cc37ced3fa346e37f50bf0d94e818d066f9d20b1db0f4f75d4a033185ec802",
+      "status": "catalog_match",
+      "checks": 43,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0321_sfp_exact_dispatch_receipts",
+      "pair": "1800000014500/34a3157d6621becbf200f4afceb658be0a1c98dfaf6f2a94d50816359407d53f",
+      "status": "catalog_difference",
+      "checks": 7,
+      "differences": [
+        "func:guard_sfp_dispatch_receipt_immutable().guard_sfp_dispatch_receipt_immutable",
+        "trig:provider_operations.provider_operations_dispatch_receipt_immutable_trg"
+      ],
+      "data_review": true
+    },
+    {
+      "tag": "0322_sfp_common_eligibility_lock_protocol",
+      "pair": "1800000014600/421c092463d667b7a95c04237b4219e3b95f5eadb065a1f1658ecc593c57f746",
+      "status": "catalog_difference",
+      "checks": 7,
+      "differences": [
+        "func:cro03_sfp_business_safety_fact_serialization().cro03_sfp_business_safety_fact_serialization",
+        "func:cro03_sfp_eligibility_projection_serialization().cro03_sfp_eligibility_projection_serialization",
+        "trig:sdr_merchants.sfp_sdr_merchants_business_safety_serialization_trg",
+        "trig:canonical_source_links.sfp_canonical_source_links_business_safety_serialization_trg",
+        "trig:sfp_outreach_eligibility.sfp_eligibility_projection_serialization_trg"
+      ],
+      "data_review": false
+    },
+    {
+      "tag": "0323_sunbiz_publish_safe_identity_keys",
+      "pair": "1800000014700/8144219e2607ede52f3bf0ee7ab1d2231a968beeca7bd0719201b23331b9cdc7",
+      "status": "catalog_match",
+      "checks": 4,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0324_sfp_recipient_scoped_eligibility",
+      "pair": "1800000014800/027209da82485fbf587fc44a230d54d1a5b79b2b536ed449c1e88be082127cd7",
+      "status": "data_review",
+      "checks": 2,
+      "differences": [],
+      "data_review": true
+    },
+    {
+      "tag": "0325_crm_evidence_relationship_authority",
+      "pair": "1800000014900/51670bda2ec7efad4a9c4cd0c8fc639979708c379a3e6655631addff30329957",
+      "status": "data_review",
+      "checks": 5,
+      "differences": [],
+      "data_review": true
+    },
+    {
+      "tag": "0326_sfp_global_recipient_slots",
+      "pair": "1800000015000/976b5c0006bcd33410005e06a9fbdbb6bd57a8261d6cb3037148ea9f8bd06776",
+      "status": "catalog_match",
+      "checks": 16,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0327_crm_effective_vertical_projection",
+      "pair": "1800000015100/ec9d327ce37f1a048ed1efd5f96a5fd89182e9292c11460639d522fb19ff4844",
+      "status": "catalog_match",
+      "checks": 6,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0328_sfp_recipient_association_pins",
+      "pair": "1800000015200/b376aa24d100cdf6645502d80c301bbcde804f8411262fa4546ed8e43f1114bb",
+      "status": "catalog_match",
+      "checks": 1,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0329_crm_native_contract_repair",
+      "pair": "1800000015300/6213c5ac119d9cca2ec5128b2f84b3f3e18ca79b24a01735e45ab649d27d4242",
+      "status": "data_review",
+      "checks": 10,
+      "differences": [],
+      "data_review": true
+    },
+    {
+      "tag": "0330_canonical_address_validation",
+      "pair": "1800000015400/ebd6e34275ab95c16dd6510ff1badcf4a4996d0e36febe60fd45497d030f6cf1",
+      "status": "data_review",
+      "checks": 16,
+      "differences": [],
+      "data_review": true
+    },
+    {
+      "tag": "0331_canonical_recipient_preparation",
+      "pair": "1800000015500/e25deba32c8b3b1883210b0a37773799d435324c1624cc714383f16acf42f5fe",
+      "status": "catalog_match",
+      "checks": 10,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0332_sfp_program_discovery_scope",
+      "pair": "1800000015600/cddce01292b6381c5cd935996dc3477252078df9c91f8f8f4f8300295961f6ac",
+      "status": "catalog_match",
+      "checks": 6,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0333_canonical_relationship_lookup_indexes",
+      "pair": "1800000015700/254da6479636ad6bc6531b970d0b3786bbe5b9183ecb235cbb5658e86dc032c8",
+      "status": "catalog_match",
+      "checks": 3,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0334_rep_message_drafts",
+      "pair": "1800000015800/2f608e16860559c731c39a291096fab28e7d578bd2f6ce44f3e4c2203866f25f",
+      "status": "catalog_match",
+      "checks": 24,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0335_workflow_recovery_fence",
+      "pair": "1800000015900/b6b8d34a6bf2f71171883486a9349eb24db95e223e62d6b8039a8d25ac6d8c2b",
+      "status": "catalog_match",
+      "checks": 3,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0336_recoverable_user_accounts",
+      "pair": "1800000016000/8d30e602af39d43d6671fd48e7b70c3b59f2d025bc459c7af9de1d0de2cb5f6a",
+      "status": "catalog_difference",
+      "checks": 6,
+      "differences": [
+        "cons:users.users_account_state_supported"
+      ],
+      "data_review": false
+    },
+    {
+      "tag": "0337_work_command_identity_indexes",
+      "pair": "1800000016100/5a443975c594cbc8684805080fe5ea61a695416b17fbd57131f8f49ca8603d65",
+      "status": "catalog_match",
+      "checks": 2,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0338_task_native_identity_lookup",
+      "pair": "1800000016200/6f8a7fe717e270e2b80752731d2d455aefa5e1a8efc5bdaa8dff786bba000e70",
+      "status": "catalog_match",
+      "checks": 1,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0339_inbox_work_commands",
+      "pair": "1800000016300/d4099b2772797e044b4a78a2f4c2bf1e88bcb83db27f35f1735aaf3e5ea5326d",
+      "status": "catalog_match",
+      "checks": 13,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0340_notification_actor_state",
+      "pair": "1800000016400/a8aad91b214e2555be637f60f11b18dadc5d36c7d9d3f21694e5e018e5691980",
+      "status": "catalog_match",
+      "checks": 8,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0341_contact_privacy_lifecycle",
+      "pair": "1800000016500/f16a1ece2088e0ee1cc360e9c6dccfec01594a4b0f565780b88ef0b401c21c12",
+      "status": "catalog_match",
+      "checks": 6,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0342_contact_lifecycle_receipts",
+      "pair": "1800000016600/59d239f29af097785ab3c358b188e49c2c043cabde2deb802b89f283a1f5cac1",
+      "status": "catalog_match",
+      "checks": 8,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0343_note_commands",
+      "pair": "1800000016700/acdacc623071eead656551439359306c0a16094bdafcee1fe303814fed13856d",
+      "status": "catalog_match",
+      "checks": 12,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0344_company_creator_authority",
+      "pair": "1800000016800/81ff646c8557212114b1df50c064f0af82124ce71bffd12a5adfa5f702c4b6b2",
+      "status": "catalog_match",
+      "checks": 1,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0345_sequence_retirement",
+      "pair": "1800000016900/361be5a4442ef189a08e4e4211e397cd070b3375208541c31148996c6a30b9fc",
+      "status": "catalog_match",
+      "checks": 12,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0346_rep_invite_purpose",
+      "pair": "1800000017000/8917c4a59ddf9cf5584cf8600b4ac80040b0d0584dc0d2cd8fedf3778f35d344",
+      "status": "catalog_difference",
+      "checks": 1,
+      "differences": [
+        "cons:auth_actions.auth_actions_purpose_check"
+      ],
+      "data_review": false
+    },
+    {
+      "tag": "0347_rfi_work_commands",
+      "pair": "1800100017000/4fec56e32e817e1c006946161ee4753168d5bd3972f5abc5c615bf9db8249d0c",
+      "status": "catalog_match",
+      "checks": 13,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0348_import_identity_bridge_contract",
+      "pair": "1800200017000/5c9655e7d76918a29fd4c573ef2b9043c9df5c0a0b43a1a82ad4641cbc8e1edc",
+      "status": "data_review",
+      "checks": 1,
+      "differences": [],
+      "data_review": true
+    },
+    {
+      "tag": "0349_source_family_relationship_identity",
+      "pair": "1800300017000/1250f10e8ead103be2a0e56be9d694e11105768eb52b4378cfc18e5e3f23080f",
+      "status": "data_review",
+      "checks": 1,
+      "differences": [],
+      "data_review": true
+    },
+    {
+      "tag": "0350_contact_coverage_indexed_keys",
+      "pair": "1800400017000/91306149fe01f4e5bbf8dc33793d4784c3259f6a47e1589e9c615ee4394a62c4",
+      "status": "catalog_match",
+      "checks": 12,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0351_contact_email_absence_nullable",
+      "pair": "1800400018000/90793b6aa84e3f37a483b35a79f3257ab0b1c7041db1968b500fefddbcc8e002",
+      "status": "catalog_match",
+      "checks": 1,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0352_contact_mailbox_identity",
+      "pair": "1800400019000/2ef13331c32e46febb46c8050158a8058549e663fe6483a518fefec8ecd7c8d1",
+      "status": "catalog_match",
+      "checks": 1,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0353_contact_readiness_timestamp_parity",
+      "pair": "1800400020000/e194c404dde17fad6612591c07223675e19ec90d3d90b03d5d0e7c0bf83701e0",
+      "status": "data_review",
+      "checks": 2,
+      "differences": [],
+      "data_review": true
+    },
+    {
+      "tag": "0354_contact_coverage_single_rewrite",
+      "pair": "1800400021000/a02aaa2cd733f8f64e0d177c8ed86f25ebfc76e77b86415a8de15265579644b6",
+      "status": "data_review",
+      "checks": 14,
+      "differences": [],
+      "data_review": true
+    },
+    {
+      "tag": "0355_business_shared_domain_identity",
+      "pair": "1800400022000/f1b5625d2a810ede2d55a104abbb05e342d95a705b028976b69e22861068417e",
+      "status": "data_review",
+      "checks": 1,
+      "differences": [],
+      "data_review": true
+    },
+    {
+      "tag": "0356_contact_linker_indexed_domain",
+      "pair": "1800400023000/2f00bea87c012c21f5fb102f3f007804d766ef9ad3dea44c14df0c05792b9f0f",
+      "status": "catalog_match",
+      "checks": 1,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0357_contact_incremental_change_probes",
+      "pair": "1800400024000/8817c63f848520b9cd4e16aa5e6dd0513a45b5c2f087f82ab4a1800fd33821b8",
+      "status": "catalog_match",
+      "checks": 5,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0358_retained_sunbiz_contact_chain",
+      "pair": "1800400025000/0cc5948908ec78629dc0c3ba286f0cd3c326583f5ec0ac9adf32ab3cbabd9fe1",
+      "status": "catalog_match",
+      "checks": 2,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0359_email_prefilter",
+      "pair": "1800400026000/e3e4a41bcace433f1f8efcba5d1b38355a01e46d73c7043b87eb9987071390c0",
+      "status": "catalog_match",
+      "checks": 16,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0360_downgrade_undated_valid_email_status",
+      "pair": "1800400027000/18090952407439d73fa6d68b52d057104307a1118db6280b3da710fa66db9ce7",
+      "status": "no_final_contract",
+      "checks": 0,
+      "differences": [],
+      "data_review": true
+    },
+    {
+      "tag": "0361_first_party_staged_email_links",
+      "pair": "1800400028000/5345b9957070841b67fd1fde39f327386adbedc9fdd6662a4180e26d9ecf83e5",
+      "status": "catalog_match",
+      "checks": 49,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0362_first_party_link_attribution",
+      "pair": "1800400029000/ca1cf348a2ef7b0afea95cd253a1ca3af1ccc449149b31b4b8e2d18210278dd2",
+      "status": "catalog_match",
+      "checks": 4,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0363_serper_lookup_memory",
+      "pair": "1800400030000/7ad3bb067ef116a91aca0d64e7135893f51aa4b921701bfbfde7af926dfd3a75",
+      "status": "catalog_match",
+      "checks": 22,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0364_contact_link_dispositions",
+      "pair": "1800400040000/4e0a74ed5988458c71e9d892c3b6bbbba11261d6ef317fc710f5a6cd1007bebc",
+      "status": "catalog_match",
+      "checks": 38,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0365_serper_credit_ledger_and_claim_pin",
+      "pair": "1800400050000/53f6c0e9b6e80cd8cbce25ef998e0534f3f88894033191985986874d1cd13fb6",
+      "status": "catalog_match",
+      "checks": 16,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0366_sfp_vertical_policy_acceptance",
+      "pair": "1800400060000/5a42f57ecf9da3c63a305bbb917481601fb3bfcab8bb2f4106bbd4e5b64d3f8d",
+      "status": "catalog_match",
+      "checks": 6,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0367_sfp_admission_tier_policy_accepted_constraint",
+      "pair": "1800400070000/6c04776a09b7d32cdc11cfceac2acf351a9f0345e0a77a668208d0f6d3295168",
+      "status": "catalog_match",
+      "checks": 1,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0368_zerobounce_ambiguous_recovery",
+      "pair": "1800400080000/32383ab31e3a4bea5413c86a70d0ab2be914ec7956874d4bb9ace280afd4d47f",
+      "status": "catalog_match",
+      "checks": 21,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0369_serper_contact_page_lookups",
+      "pair": "1800400160000/7e255ee270a3edc04f2b76da2562b19b5cae30d6a364ea47c7004ef8005f3657",
+      "status": "catalog_match",
+      "checks": 34,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0370_inbound_acknowledgements",
+      "pair": "1800400170000/ad0613c281f644862ab6399a74bbfa4afce8285a639a1b99fef2743cacba4770",
+      "status": "catalog_match",
+      "checks": 30,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0371_inbound_request_submitted_email",
+      "pair": "1800400180000/ec7bb0f2fa582be75aa25fe80b7a227832755a12dfaeb569257d656e212033e9",
+      "status": "catalog_match",
+      "checks": 1,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0372_message_template_versions",
+      "pair": "1800400190000/aab95f4e82808973bc6c094e85a46dcfb1c9ce9b5b7589911efdc5cd617c5523",
+      "status": "catalog_match",
+      "checks": 19,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0373_partner_approval_deliveries",
+      "pair": "1800400200000/2f268c454266f69fe9d646f01212360e08fb17ca2303d78f047c7cdf559667c6",
+      "status": "catalog_match",
+      "checks": 21,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0374_ghl_projection_generation_authority",
+      "pair": "1800400210000/31bcdee45ed3438af2229a8fcc0c3b81722812009b22c6498ec54d6728682722",
+      "status": "data_review",
+      "checks": 65,
+      "differences": [],
+      "data_review": true
+    },
+    {
+      "tag": "0375_ghl_projection_operations_and_intake_evidence",
+      "pair": "1800400220000/e528e8b6d5b7d22857239d22d205963ff182db0ef090be204550a74fd39d927d",
+      "status": "data_review",
+      "checks": 19,
+      "differences": [],
+      "data_review": true
+    },
+    {
+      "tag": "0376_ghl_webhook_effect_steps_and_appointment_booked_owner",
+      "pair": "1800400230000/2362316d81ae26f7af7933260cad81ce884c172600ac9911a44c16b9c706a3e6",
+      "status": "data_review",
+      "checks": 17,
+      "differences": [],
+      "data_review": true
+    },
+    {
+      "tag": "0377_ghl_workflow_handoff_dispatches",
+      "pair": "1800400240000/8228e84df26830672374739822fa75a6ef889054ad7e75d17d8f0bff64b4b538",
+      "status": "catalog_match",
+      "checks": 10,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0378_stage4c2_appointment_followup_authority",
+      "pair": "1800400250000/67b11776e833d3828a5b53e3ca6588979c17405b20913e0bda45cf052ed2054a",
+      "status": "catalog_match",
+      "checks": 22,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0379_stage4c2_correction_pass",
+      "pair": "1800400260000/6e346397dd886d4042869e6b125b246a0bd26285aa4133e2a1cdc4c266e5bb31",
+      "status": "catalog_match",
+      "checks": 3,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0380_stage5_underwriting_condition_integrity",
+      "pair": "1800400270000/4bd357cbecd42404cb02bfcd4a83b3c7df8e7d04361c075101e4657d2689b29f",
+      "status": "data_review",
+      "checks": 33,
+      "differences": [],
+      "data_review": true
+    },
+    {
+      "tag": "0381_stage5_condition_chase_versioning",
+      "pair": "1800400280000/be9278f5aa074b5b5d22804aa40ec0c904bddead5ffcfe3758e8e4e276cdd477",
+      "status": "data_review",
+      "checks": 6,
+      "differences": [],
+      "data_review": true
+    },
+    {
+      "tag": "0382_website_email_lifecycle",
+      "pair": "1800400290000/90d7ca871b92b23540d164c97e3b280f3a82ff3425f944aa625e71fac2a4d408",
+      "status": "data_review",
+      "checks": 164,
+      "differences": [],
+      "data_review": true
+    },
+    {
+      "tag": "0383_sunbiz_entities_contact_evidence_index",
+      "pair": "1800400300000/ac9785e7847240d18a5b6287822700613a9cf37e197435b35a31e662fe82240a",
+      "status": "catalog_match",
+      "checks": 1,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0384_partner_applications_introductions_policy",
+      "pair": "1800400310000/6a7181ebe4d6a37a07d5e420d223de429cffae13327a4f61b1c7741425c71adf",
+      "status": "catalog_match",
+      "checks": 103,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0385_partner_review_decisions_and_introduction_completion",
+      "pair": "1800400320000/cf8258bc38d6712f63d5509cc81a6e3786677c9aa26fee748d5a82a08c306cf3",
+      "status": "data_review",
+      "checks": 31,
+      "differences": [],
+      "data_review": true
+    },
+    {
+      "tag": "0386_partner_introduction_checks_validated",
+      "pair": "1800400330000/736ee93c62092d216f7f9366ac200b2d953537c8d051bc06fee16a021e6ef999",
+      "status": "data_review",
+      "checks": 2,
+      "differences": [],
+      "data_review": true
+    },
+    {
+      "tag": "0387_phase7_conversion_integrity",
+      "pair": "1800400330001/096acf2daf105cc62a49b444a777cd885de8b8a5338cab7b5ed73a868fef0321",
+      "status": "data_review",
+      "checks": 211,
+      "differences": [],
+      "data_review": true
+    },
+    {
+      "tag": "0388_scheduled_outscraper_discovery",
+      "pair": "1800400330002/9f29e9dddc8efc2bac31e939f3aba9dc25f3210af4b7ea0dd91d458143fd04f1",
+      "status": "catalog_match",
+      "checks": 128,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0389_discovery_id_checks_publish_safe",
+      "pair": "1800400330003/dc7406a088b7f8bb486c06bb9349bc74262e8d91dfa911b25e362ee2a80216ce",
+      "status": "data_review",
+      "checks": 10,
+      "differences": [],
+      "data_review": true
+    },
+    {
+      "tag": "0390_discovery_monthly_budget",
+      "pair": "1800400330004/c21c7f77d01bfbf36018e6ee1663fc34a532feaa99a2b452afd191754c503d47",
+      "status": "catalog_match",
+      "checks": 6,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0391_contact_scoring_active_index",
+      "pair": "1800400330005/54c23ae87ff107e0f959324c593df843f8b5bce0b794536273dde46bdd7bf735",
+      "status": "catalog_match",
+      "checks": 1,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0392_crm_outscraper_monthly_budget",
+      "pair": "1800400330006/750bba39d853b2a5f64d89cc4fe21f419be16e8823e05bd5e00ebb024e0b90eb",
+      "status": "catalog_match",
+      "checks": 62,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0393_team_intake_email_alerts",
+      "pair": "1800400330007/45010ab3afac69d35fa89cccc8bd170418520c4c45ea4005d17384def34bf1e2",
+      "status": "catalog_match",
+      "checks": 30,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0394_phase8_period_ownership",
+      "pair": "1800400330008/b8f8799c991809432d527173dfb9f36264ae23a9ca0c4c7968341166b8fd190d",
+      "status": "catalog_difference",
+      "checks": 7,
+      "differences": [
+        "columns:sending_identities.counter_date"
+      ],
+      "data_review": false
+    },
+    {
+      "tag": "0395_google_offline_conversions",
+      "pair": "1800400330009/7753f90b8071992950af89a9608a4f242ed31e4a25f1b85a12a85951ca95ba08",
+      "status": "catalog_match",
+      "checks": 58,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0396_intake_operations",
+      "pair": "1800400330010/0a7ccd454c8592ecb1bb932c7df6a5689becda92d339b79531b2db409315039a",
+      "status": "catalog_match",
+      "checks": 16,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0397_payarc_traditional",
+      "pair": "1800400330011/1e4ebd10f30e8b3355e34946984e058f0de814248e23fed64e6746bf9725fb0f",
+      "status": "catalog_match",
+      "checks": 52,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0398_restore_outbound_admin_attestations",
+      "pair": "1800400330012/c2653aecd0649fc163a0126ceabb83f83e47025faf147817df7bc64816ee0b12",
+      "status": "catalog_match",
+      "checks": 4,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0399_ghl_booking_consent_and_staff_alerts",
+      "pair": "1800400330013/d6c7534ed80139b136a3d21e409e4e0bbe3c5fdde4318ce5a77feb5bf4281857",
+      "status": "catalog_match",
+      "checks": 21,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0400_email_engagement_signals",
+      "pair": "1800400330014/6d41ebf0356429f7f2d15bbe42ffe1b4b01bf44259cb6971b0a32882ddc559d7",
+      "status": "catalog_match",
+      "checks": 9,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0401_staff_test_records_and_voice_calls",
+      "pair": "1800400330015/bc1afa4c0db1c95389f0bd9c166512a30cf2d2d72347c3d018807bc90cbd7d8d",
+      "status": "catalog_match",
+      "checks": 31,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0402_ghl_call_followups",
+      "pair": "1800400330016/433c3d9323092231a0ec16b06f0f3672073bd16dad7cd9a2cbcca5246b2d62af",
+      "status": "catalog_match",
+      "checks": 3,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0403_staff_test_contacts",
+      "pair": "1800400330017/204e8fefabe9ecd17d5ae008a87d324cb9ba7f7e005e9719c034edb7e66d63a8",
+      "status": "catalog_match",
+      "checks": 1,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0404_employee_training_progress",
+      "pair": "1800400330018/476de6dff3fcc34b599e6e1670e7786a8fd7b0e7c88f6b58bad792b3049fe068",
+      "status": "catalog_match",
+      "checks": 13,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0405_reconcile_voice_and_staff_test_schema",
+      "pair": "1800400330019/619c0df9525940e777d33d09c36a8b37f38fb2d3559dbf233b8c420d2ca18e07",
+      "status": "data_review",
+      "checks": 31,
+      "differences": [],
+      "data_review": true
+    },
+    {
+      "tag": "0406_sent_email_content",
+      "pair": "1800400330020/b43b80d87257fbc2b8e621f4a008b2f756e1de69b6d6c79f06b2b0c40cae8593",
+      "status": "catalog_match",
+      "checks": 13,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0407_mailforge_smtp_receipts",
+      "pair": "1800400330021/326e2ec51c87137a3064566b76e139e1e151656f17cb95ceb59444ec9aa46229",
+      "status": "catalog_match",
+      "checks": 2,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0408_intake_evidence",
+      "pair": "1800400330022/d1e7dc5023193a49422f274cf1604a0b6d5030472a490d042b97a4aa24a34ded",
+      "status": "catalog_match",
+      "checks": 16,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0409_communication_retention",
+      "pair": "1800400330023/2013b17748a57512d7ae91ab429226ca8855b74734eb70e3f7a63cc0ebb7c2ed",
+      "status": "catalog_match",
+      "checks": 3,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0410_local_deal_changes",
+      "pair": "1800400330024/f689a4c2fdf85db343500d8f5e335c8006098844bfcb60bd12b15ce8331ceaf8",
+      "status": "catalog_match",
+      "checks": 8,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0411_record_collaboration",
+      "pair": "1800400330025/e9849a5988db3706953b24a1b9b7f72d4b0a2f7c063c13af756ceba671c367f6",
+      "status": "catalog_match",
+      "checks": 66,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0412_company_edit_versions",
+      "pair": "1800400330026/23e89064078b613fe89a423cf585163ab74dc51d3182355de0a942ffcdb19cd1",
+      "status": "catalog_match",
+      "checks": 3,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0413_reviewed_business_company_links",
+      "pair": "1800400330027/009774a37d6fa7bebd739eabf6bf4cd08cd7dce8e2405c2b688b8ee3d6f7d5d2",
+      "status": "catalog_match",
+      "checks": 25,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0414_company_relationship_review",
+      "pair": "1800400330028/d95a7c8a2c5fee95d11d605a397fe04937472fc6fb174063a0267bf3accf740c",
+      "status": "catalog_match",
+      "checks": 41,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0415_work_ownership_review_requests",
+      "pair": "1800400330029/f02a9403e2ea6a50055d8fce1d2bd618c95a5e4ef20221961905fd96b38d43e5",
+      "status": "catalog_match",
+      "checks": 26,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0416_intake_accountability",
+      "pair": "1800400330030/4bc1c7fc870f066c9289cc381c771dd5b128fcfd7548e848809a3e41b1167d46",
+      "status": "catalog_match",
+      "checks": 24,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0417_saved_view_workspace",
+      "pair": "1800400330031/8a8717bfa9efcde5d2c3bcc05ba1380030b60fd94d7172af0a669fdbdea04903",
+      "status": "catalog_match",
+      "checks": 14,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0418_opportunity_identity_review",
+      "pair": "1800400330032/425bf561d9ee8b4e6398128fd687ec1350f3b225ae89db818b67c05db902f82f",
+      "status": "catalog_match",
+      "checks": 21,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0419_records_command_receipts",
+      "pair": "1800400330033/91ab2b970c2809eaa2d7241d0c9092a9959f080c1754fb4a54ea310bbcfab783",
+      "status": "catalog_match",
+      "checks": 10,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0420_communications_recovery",
+      "pair": "1800400330034/f6a1d9f629758120d912f2b8dfe060904f8a38c226fa02b959b176b2e42900f4",
+      "status": "catalog_match",
+      "checks": 94,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0421_campaign_future_revisions",
+      "pair": "1800400330035/36866d4de39d739ef79ae5534321a2fa1641bd3b8068c37b80e13091b546144e",
+      "status": "catalog_match",
+      "checks": 17,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0422_communication_upkeep",
+      "pair": "1800400330036/1e0fd2598f354f365ba45d2643975d1be35e4b1e8195dd94f12f13ea9db6f0e6",
+      "status": "catalog_match",
+      "checks": 23,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0430_operations_service",
+      "pair": "1800400330037/7cb013cd93f6e43a9476463676937d1eac271d676fec46511b5d647a31354f05",
+      "status": "catalog_match",
+      "checks": 38,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0431_department_movement",
+      "pair": "1800400330038/fffab315e01c2fcb4d229cc50116a55cfed9788a65b5b575b8a1d86a85d1e1dc",
+      "status": "data_review",
+      "checks": 42,
+      "differences": [],
+      "data_review": true
+    },
+    {
+      "tag": "0432_finance_review",
+      "pair": "1800400330039/11760e8877df7469b002990b84d2537341296237072b70be32ecf86645afdb47",
+      "status": "catalog_match",
+      "checks": 56,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0433_operations_admin",
+      "pair": "1800400330040/359f585a505dfe196cf5dbd896b64cd673515f105d12e0ef55549746200ec7b9",
+      "status": "catalog_match",
+      "checks": 17,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0434_operations_recovery",
+      "pair": "1800400330041/8ba630086b6308e39ddfd52ea0e0c4523d8a8c1ca1f4c4633e62274b5300cf4c",
+      "status": "catalog_match",
+      "checks": 24,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0435_partner_workspace",
+      "pair": "1800400330042/c619e8f779a0b7d0c2b41d9be4b40d53e695c695e4d8ab64e9c24a32014a945a",
+      "status": "catalog_match",
+      "checks": 15,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0423_native_communication_recovery",
+      "pair": "1800400330043/76a78e74db89012e6edf7737a51981dace53367d24d8ac83d14e1388bc253e17",
+      "status": "data_review",
+      "checks": 6,
+      "differences": [],
+      "data_review": true
+    },
+    {
+      "tag": "0440_scoped_report_periods",
+      "pair": "1800400330044/8d06d280ba7d8e8b0d5398cbe26a40f41ff3a10167754721eba21d3470d391a3",
+      "status": "catalog_match",
+      "checks": 10,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0436_recovery_restore_state",
+      "pair": "1800400330045/8f7faa2578f28e78be8c123adfe28038392358fc1c7bf4551638d3f9e3bbe074",
+      "status": "catalog_match",
+      "checks": 3,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0437_service_reply_documents",
+      "pair": "1800400330046/d9307ea2b37ce4f0e4b8c2b4b689e7660bb941fe9b00009e35ffb0c7d64f1489",
+      "status": "catalog_match",
+      "checks": 6,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0438_partner_summary_visibility",
+      "pair": "1800400330047/8a4ac1659310021946f1fde6084105c53701e258dbf1f2fbdfdeb7ca6e5da263",
+      "status": "catalog_match",
+      "checks": 2,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0424_future_revision_review",
+      "pair": "1800400330048/b2dac404dc6ec2000ec1472fca0cea1cdc36623bab46b5c09db10dce9bb5d24b",
+      "status": "catalog_match",
+      "checks": 23,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0425_native_projection_completion",
+      "pair": "1800400330049/0d3e655f95a78e5cc1e4ebcd465deecd6b24e57f17507e9147b1223eb1bcc610",
+      "status": "catalog_match",
+      "checks": 3,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0426_first_party_recovery",
+      "pair": "1800400330050/41494e267b3d49b6c9f43ef1605f10006c87a22f5669313f821d422a919c102d",
+      "status": "data_review",
+      "checks": 14,
+      "differences": [],
+      "data_review": true
+    },
+    {
+      "tag": "0439_report_summary_runs",
+      "pair": "1800400330051/b4c73c6cf266113dda6d957030c5b8aa89a84daede42019ced01cce2f8d94586",
+      "status": "catalog_match",
+      "checks": 13,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0427_reviewed_exact_audience",
+      "pair": "1800400330052/5affb53f9b730412ca8e43b0d26443c3e1356c35c11c09a2326c9c4f429e876d",
+      "status": "catalog_match",
+      "checks": 5,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0428_gmail_metadata_recovery",
+      "pair": "1800400330053/7d6eb9e33e4731e95839d1381e4965ba3122c360022c724a83912ee12e07e95a",
+      "status": "catalog_match",
+      "checks": 12,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0441_attribution_occurrences",
+      "pair": "1800400330054/8f8e440d57b11b669cb51bec7d780950cc4d05b6118cbd97026aee822eb8f086",
+      "status": "data_review",
+      "checks": 35,
+      "differences": [],
+      "data_review": true
+    },
+    {
+      "tag": "0429_exact_future_adoption",
+      "pair": "1800400330055/452e1e1bfb87e3f5bbb8dea20217693c68a691148ff61e579923afcb23fdc13c",
+      "status": "catalog_match",
+      "checks": 17,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0442_master_record_retention",
+      "pair": "1800400330056/b864639845a81c4b49fc99c81eca81f949cf40ea1621faf9bfb3546d0b82f223",
+      "status": "catalog_match",
+      "checks": 18,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0443_master_record_trash",
+      "pair": "1800400330057/77ae9e37c365bccb96e4100a3779e228f01105e2b610ef25cea273966c519692",
+      "status": "catalog_match",
+      "checks": 4,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0444_work_local_trash",
+      "pair": "1800400330058/f3e42b90a15420b09f4469c8068b66839f6f8cf960391ab753277a22c2fd52a0",
+      "status": "catalog_match",
+      "checks": 31,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0445_local_draft_trash",
+      "pair": "1800400330059/ec05cd95a2fd2e524903a7917ee898aaa2403150aecf9ab495935c5ba1de3c08",
+      "status": "catalog_match",
+      "checks": 45,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0446_intake_trash",
+      "pair": "1800400330060/ae2c84759f2d10b242dcb07a99adfe9900574178e0b0926bb16ba48530b49b9a",
+      "status": "catalog_match",
+      "checks": 4,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0447_contact_edit_version",
+      "pair": "1800400330061/b8bed3685d0d5483dd5caa53e6697ddfaede8b919364facad2c0639efd1c6462",
+      "status": "catalog_match",
+      "checks": 3,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0448_partner_org_archive",
+      "pair": "1800400330062/63b408f5f178c42ad8a63e365b47f7c9d96f7b607fc2f2bffc56cfdb4ed0dbf1",
+      "status": "catalog_match",
+      "checks": 3,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0449_company_steward",
+      "pair": "1800400330063/5cdd6c9a06339b5b7cbe0c1a81cb0550eb20e51a46a7cf4288b6deb7b198c345",
+      "status": "data_review",
+      "checks": 4,
+      "differences": [],
+      "data_review": true
+    },
+    {
+      "tag": "0451_saved_view_team_grants",
+      "pair": "1800400330064/ed28dc1e68b30c76aeede5ee8e1e715427cd8f86d79e91a24480108a26f41265",
+      "status": "catalog_match",
+      "checks": 11,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0452_nonblocking_draft_child_claims",
+      "pair": "1800400330065/f00be02dbb8943549b2709ab81132a4c2c457a5d205d8db2b96e5a399891b8d8",
+      "status": "catalog_match",
+      "checks": 11,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0453_quarantined_native_capture",
+      "pair": "1800400330066/c02b45bdaa08b3a5189a2d01e5022b4dc3ade0110410646ce42e0d4ff5e106e2",
+      "status": "catalog_match",
+      "checks": 2,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0454_stored_inbox",
+      "pair": "1800400330067/c0bbf4e834fd0723ccc57e2ed52b56f6024a12f36f628aa6a491b2e523ed05d9",
+      "status": "data_review",
+      "checks": 20,
+      "differences": [],
+      "data_review": true
+    },
+    {
+      "tag": "0455_message_visibility_lookup",
+      "pair": "1800400330068/e62591065ec3a9a9383e346a259335516fcfa98f538ab43ca8991125ae10acc4",
+      "status": "catalog_match",
+      "checks": 1,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0457_owner_identity_lookup",
+      "pair": "1800400330069/8cd2d8ced46154c325117acb41d46566d091aa648309d4f1a88ca477a1898a3b",
+      "status": "catalog_match",
+      "checks": 2,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0458_pipeline_page_processing",
+      "pair": "1800400330070/70b1625fd7868a8ef01d2a6d00f30992259792391cfb7a9d300a9985ceb2d9fc",
+      "status": "catalog_difference",
+      "checks": 1,
+      "differences": [
+        "idx:mid_daily_stats.mid_stats_deal_mid_date_idx"
+      ],
+      "data_review": false
+    },
+    {
+      "tag": "0459_movement_period_lookup",
+      "pair": "1800400330071/91368ce268c7c03f686571873c3c4015f9a4e106fdd9702ef1ac20676bfe5eed",
+      "status": "catalog_match",
+      "checks": 1,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0462_governed_deletion",
+      "pair": "1800400330072/73657a74673008129b06e65fe3d530a4969f2c955769a36c7f795c31283d112b",
+      "status": "catalog_match",
+      "checks": 25,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0463_bulk_review_jobs",
+      "pair": "1800400330073/0b2e297bd642c28bf56f75fe83bdf446921156a6e378bc1bf520066b61529cdf",
+      "status": "catalog_match",
+      "checks": 12,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0464_agent_split_second_approval",
+      "pair": "1800400330074/94c45d984dde74d0d30685e59b135d135afb84b01b2e35ee3c4239f98e2e1b6d",
+      "status": "catalog_match",
+      "checks": 22,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0466_voicemail_inbox",
+      "pair": "1800400330076/fcdaba55f109ad72459b284a22e05b772225ae6ef39e9d2b8d0c686ae094ef10",
+      "status": "catalog_match",
+      "checks": 3,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0469_recent_list_lookups",
+      "pair": "1800400330079/9c74812ca8e37a3714df0676c797a780ad3f863827d384505dabd59c1bd0cbd2",
+      "status": "catalog_difference",
+      "checks": 4,
+      "differences": [
+        "idx:sunbiz_entities.sunbiz_entities_priority_order_idx"
+      ],
+      "data_review": false
+    },
+    {
+      "tag": "0470_contact_company_lookup",
+      "pair": "1800400330080/4aa821ebeb776219f41645a4a61b1cddcc87a87c4c53e82583a830f6677bb2c3",
+      "status": "catalog_match",
+      "checks": 2,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0472_business_industry",
+      "pair": "1800400330082/ed47df4169a54ece432d7e8691326184344f6ceaa42f3fc06b8aeada67d62302",
+      "status": "catalog_match",
+      "checks": 61,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0473_website_email_checks",
+      "pair": "1800400330083/3132a434be2cfe5fbe39edd1cea5949fffbf3bfc9ff36bcc75c8b32697ce90f1",
+      "status": "catalog_match",
+      "checks": 31,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0474_email_check_results",
+      "pair": "1800400330084/814002ac9a751332b9b28db1846b57a443f6d2e63cb629269b029e00fd8b3e45",
+      "status": "catalog_match",
+      "checks": 29,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0475_waiting_geography_indexes",
+      "pair": "1800400330085/a025d40d6403579609c085324dc770b19e886e7608bcd9c9442e657d21b48a50",
+      "status": "catalog_match",
+      "checks": 3,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0476_statement_and_payout_unique_rules",
+      "pair": "1800400330086/d692ce895ed9a4e7100e4658cb9093401d80ba9bf8e20014938a229c5a61a047",
+      "status": "data_review",
+      "checks": 3,
+      "differences": [],
+      "data_review": true
+    },
+    {
+      "tag": "0477_statement_currency",
+      "pair": "1800400330087/d348ae8f7e9c44ad4fd0190cdf126de84d591abc7c949bbdeca10dc57f1b9d71",
+      "status": "catalog_match",
+      "checks": 2,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0478_growth_playbook_entries",
+      "pair": "1800400330088/d8b21cafe5ff4259d5e5b28ee33e0c2d6744645ce8cec3b4f98328cc28cb3132",
+      "status": "catalog_match",
+      "checks": 7,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0479_one_partner_record",
+      "pair": "1800400330089/d13993d562393c926a871470c339f95bc13b0276da74863c3236bd7129222d56",
+      "status": "catalog_match",
+      "checks": 3,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0480_statement_overlap_choice",
+      "pair": "1800400330090/180bc37fbf8c5d8b63ef9f50a359ad5c0ee9b29bfda0b7d5ae86448f6d491df8",
+      "status": "catalog_match",
+      "checks": 1,
+      "differences": [],
+      "data_review": false
+    },
+    {
+      "tag": "0481_meta_website_delivery",
+      "pair": "1800400330091/8a14f586fd6dd08069fa75f14f6a3d13cab32cfce98fa356bf450248f8f99e45",
+      "status": "catalog_difference",
+      "checks": 12,
+      "differences": [
+        "tables:meta_website_delivery",
+        "columns:meta_website_delivery.event_name",
+        "columns:meta_website_delivery.event_id",
+        "columns:meta_website_delivery.lease_token",
+        "columns:meta_website_delivery.lease_until",
+        "columns:meta_website_delivery.delivered_at",
+        "columns:meta_website_delivery.first_attempt",
+        "columns:meta_website_delivery.attempts",
+        "columns:meta_website_delivery.last_result",
+        "idx:meta_website_delivery.meta_website_delivery_created",
+        "cons:meta_website_delivery.meta_website_delivery_event_name_check",
+        "cons:meta_website_delivery.meta_website_delivery_pkey"
+      ],
+      "data_review": false
+    },
+    {
+      "tag": "0483_meta_crm_feedback",
+      "pair": "1800400330092/cd2b5995cda14ed582c9f786106769b5c76c38b8f6d907049b7b94dce491f59f",
+      "status": "catalog_difference",
+      "checks": 19,
+      "differences": [
+        "tables:meta_crm_feedback",
+        "columns:meta_crm_feedback.request_id",
+        "columns:meta_crm_feedback.stage",
+        "columns:meta_crm_feedback.event_id",
+        "columns:meta_crm_feedback.occurred_at",
+        "columns:meta_crm_feedback.reviewed_by",
+        "columns:meta_crm_feedback.sent_at",
+        "columns:meta_crm_feedback.cancelled_by",
+        "columns:meta_crm_feedback.cancelled_at",
+        "columns:meta_crm_feedback.reviewed_at",
+        "columns:meta_crm_feedback.state",
+        "columns:meta_crm_feedback.attempts",
+        "columns:meta_crm_feedback.next_attempt",
+        "idx:meta_crm_feedback.meta_crm_due",
+        "cons:meta_crm_feedback.meta_crm_feedback_stage_check",
+        "cons:meta_crm_feedback.meta_crm_feedback_state_check",
+        "cons:meta_crm_feedback.meta_crm_feedback_pkey",
+        "cons:meta_crm_feedback.meta_crm_feedback_event_id_key",
+        "cons:meta_crm_feedback.meta_crm_feedback_request_id_fkey"
+      ],
+      "data_review": false
+    }
+  ]
+}

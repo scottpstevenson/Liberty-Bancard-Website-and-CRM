@@ -32,6 +32,19 @@ export async function readCatalog(c:PoolClient) {
       return [digest(JSON.stringify(row))];
     }).sort();
   }
+  const checks = await c.query(`SELECT
+    (SELECT count(DISTINCT source) FROM public.crm_inbox_backfill_progress
+      WHERE source IN ('canonical','audit','site') AND last_id >= 0)=3 AS inbox,
+    (SELECT count(DISTINCT source_type) FROM public.conversion_evidence_checkpoints
+      WHERE source_type IN ('inbound_request','statement_request','statement_upload','proposal_send',
+        'merchant_application','deal_transition','phase7_feedback','qualified_reply'))=8 AS conversion,
+    EXISTS(SELECT FROM public.crm_movement_baseline_progress WHERE last_id<=high_water) AS movement,
+    EXISTS(SELECT FROM public.crm_movement_coverage WHERE started_at IS NOT NULL) AS movement_coverage,
+    EXISTS(SELECT FROM public.crm_attribution_coverage WHERE started_at IS NOT NULL) AS attribution,
+    EXISTS(SELECT FROM public.system_settings WHERE key='ghl_export_policy'
+      AND value->>'currentIntakeSince' IS NOT NULL) AS export_policy,
+    NOT EXISTS(SELECT FROM public.contacts WHERE email_status='valid' AND email_validation_updated_at IS NULL) AS validation`);
+  groups.effects=Object.entries(checks.rows[0]).filter(([,v])=>v===true).map(([key])=>key).sort();
   return groups;
 }
 export function compare(groups:Record<string,string[]>) {

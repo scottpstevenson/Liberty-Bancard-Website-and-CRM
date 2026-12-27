@@ -13158,6 +13158,15 @@
   "types": [
    "8fe3a4e1d3255a4ae26fc2c846880de0f3a6a930615d70823aa8eec3bc01c22a",
    "cc458955fb6ccc51bf6e716869cad7eba14b556827d73f33e4bc68e96cdd378b"
+  ],
+  "effects": [
+   "attribution",
+   "conversion",
+   "export_policy",
+   "inbox",
+   "movement",
+   "movement_coverage",
+   "validation"
   ]
  }
 }
