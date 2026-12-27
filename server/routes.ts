@@ -1,3 +1,6 @@
+import {registerMetaFeedbackRoutes} from "./routes/meta-crm-feedback";
+import {pool} from "./db";
+import {isDashboardUser, requireRole} from "./replit_integrations/auth";
 import {registerIntakeCenterRoutes} from "./routes/intake-center";
 import {registerScheduledDiscoveryRoutes} from "./routes/scheduled-discovery";
 import type { Express } from "express";
@@ -186,6 +189,7 @@ export async function registerRoutes(
   registerMerchantsRoutes(app);
   registerMerchantPaymentsRoutes(app);
   registerAdminRoutes(app);
+  registerMetaFeedbackRoutes(app,pool,isDashboardUser,requireRole("admin"));
   registerPartnersRoutes(app);
   registerPartnerProgramRoutes(app);
   registerCrmOperationsRoutes(app);
