@@ -104,11 +104,24 @@ function safeMetaParams(params: URLSearchParams) {
     (/^(terminal|interest0)$/.test(key) && value === "yes")) &&
     !/@|%40|(?:email|phone|token|secret)=/i.test(document.referrer || "");
 }
-function metaContextAllowed() {
+function safePublicContext() {
   return !!currentContext() && safeMetaParams(new URLSearchParams(window.location.search));
 }
+const privateMetaPath = /^\/(?:upload-statement|statement-upload|merchant-application|thanks-statement|thanks-application|thanks\/application|dashboard)(?:\/|$)/i;
+function metaContextAllowed() {
+  // The SDK can read both the current URL and the previous document, even
+  // when our event contains no parameters. Keep chat consent independent.
+  if (!safePublicContext() || privateMetaPath.test(window.location.pathname)) return false;
+  if (!document.referrer) return true;
+  try {
+    const previous = new URL(document.referrer);
+    return !privateMetaPath.test(decodeURIComponent(previous.pathname));
+  } catch {
+    return false;
+  }
+}
 export function chatPageAllowed() {
-  return !blocked() && metaContextAllowed() && !window.location.hash && (!cleanedShareUrl || cleanedShareUrl !== window.location.href);
+  return !blocked() && safePublicContext() && !window.location.hash && (!cleanedShareUrl || cleanedShareUrl !== window.location.href);
 }
 function cleanProperties(input: Record<string, unknown> = {}) {
   const out: Record<string, unknown> = {};
@@ -434,7 +447,8 @@ export function trackConversion(type: string, value?: number, receipt?: string, 
     ensureGtag();
     window.gtag?.("event", "conversion", { send_to: ADS_DESTINATION, ...gaEventContext(), page_referrer: safeReferrer(document.referrer || "") });
   }
-  if (isLead && !suppressMeta && FB_PIXEL_ID && marketingConsent) pairedMeta("Lead", {}, ticket);
+  if (isLead && !suppressMeta && FB_PIXEL_ID && marketingConsent &&
+      type !== "statement_upload" && type !== "merchant_application") pairedMeta("Lead", {}, ticket);
 }
 
 export function hasAnalyticsConsent(): boolean { return !defaultMeasurement() && analyticsConsent && !!currentContext(); }
@@ -535,12 +549,6 @@ export function trackStatementUploadStarted(params?: { page?: string; ctaLocatio
       cta_location: params?.ctaLocation,
     });
   }
-  if (FB_PIXEL_ID) {
-    fbqEvent("trackCustom", "StatementUploadStarted", {
-      page: params?.page,
-      cta_location: params?.ctaLocation,
-    });
-  }
 }
 
 export function trackStatementUploadFailed(params?: { page?: string; errorMessage?: string }) {
@@ -548,12 +556,6 @@ export function trackStatementUploadFailed(params?: { page?: string; errorMessag
     gtagEvent("event", "statement_upload_failed", {
       event_category: "engagement",
       event_label: "statement_upload_failed",
-      page: params?.page,
-      error_message: params?.errorMessage,
-    });
-  }
-  if (FB_PIXEL_ID) {
-    fbqEvent("trackCustom", "StatementUploadFailed", {
       page: params?.page,
       error_message: params?.errorMessage,
     });
@@ -603,9 +605,6 @@ export function trackStatementUploadCtaClick(params?: CtaTrackParams) {
       event_label: "statement_upload_cta_click",
       ...params,
     });
-  }
-  if (FB_PIXEL_ID) {
-    fbqEvent("trackCustom", "StatementUploadCtaClick", params);
   }
 }
 
@@ -671,11 +670,6 @@ export function trackMerchantApplication() {
     gtagEvent("event", "merchant_application", {
       event_category: "conversion",
       event_label: "merchant_application",
-    });
-  }
-  if (FB_PIXEL_ID) {
-    fbqEvent("trackCustom", "MerchantApplicationRecorded", {
-      content_name: "merchant_application",
     });
   }
 }
@@ -753,12 +747,6 @@ export function trackStatementUploadCompleted(params?: { page?: string; ctaLocat
       cta_location: params?.ctaLocation,
     });
   }
-  if (FB_PIXEL_ID) {
-    fbqEvent("trackCustom", "StatementUploadCompleted", {
-      content_name: "statement_upload_completed",
-      page: params?.page,
-    });
-  }
 }
 
 /** Completion is recorded without any amount, volume, rate or industry. */
@@ -792,5 +780,4 @@ export function trackThankYouPageView(formId: string) {
 export function trackFormAbandoned(formId: string) {
   if (!/^[a-z0-9_-]{1,64}$/.test(formId)) return;
   if (GA_ID) gtagEvent("event", "form_abandoned", { form_id: formId, event_category: "engagement" });
-  if (FB_PIXEL_ID) fbqEvent("trackCustom", "FormAbandoned", { form_id: formId });
 }

@@ -9,6 +9,7 @@ export type Identity = {
 export type History = {
   remoteId: string;
   unresolvedRecipients: number;
+  unresolvedStatuses?: number;
   messages: {
     id: string;
     channel: "email" | "sms" | "call";
@@ -66,6 +67,7 @@ export async function readMetaHistory(
   )
     throw Error("incomplete_search");
   let unresolvedRecipients = 0;
+  let unresolvedStatuses = 0;
   const messages: History["messages"] = [];
   for (const thread of search.conversations) {
     if (
@@ -121,6 +123,9 @@ export async function readMetaHistory(
           });
           continue;
         }
+        // HighLevel adds an activity when an appointment changes. The activity
+        // itself has no recipient and is not a call, SMS or email attempt.
+        if (kind === "ACTIVITY_APPOINTMENT") continue;
         if (kind !== "EMAIL") {
           // A numeric or new provider type has no safe channel mapping here.
           if (entry.direction === "outbound") unresolvedRecipients++;
@@ -128,7 +133,7 @@ export async function readMetaHistory(
         }
         const ids = entry.meta?.email?.messageIds;
         if (ids == null) {
-          occurrences.push({ ...entry, singleSent: false });
+          occurrences.push(entry);
           continue;
         }
         if (
@@ -142,17 +147,13 @@ export async function readMetaHistory(
           !ids.every(validId)
         )
           throw Error("invalid_thread");
-        // A thread status cannot be attributed to a particular email in a multi-message conversation.
-        const singleSent =
-          ids.length === 1 &&
-          entry.direction === "outbound" &&
-          entry.status === "sent";
+        // Always use the status of the individual occurrence, even on a sent thread.
         for (const id of new Set(ids)) {
           const result = await read("/conversations/messages/email/" + id);
           const email = result?.emailMessage ?? result;
           if (email?.id !== id || email.threadId !== entry.id)
             throw Error("invalid_email");
-          occurrences.push({ ...email, singleSent });
+          occurrences.push(email);
         }
       }
       for (const m of occurrences) {
@@ -186,8 +187,8 @@ export async function readMetaHistory(
         }
         const status = String(m.status).toLowerCase();
         if (
-          !(status === "pending" && m.singleSent) &&
           ![
+            "pending",
             "sent",
             "delivered",
             "read",
@@ -197,8 +198,10 @@ export async function readMetaHistory(
             "bounced",
             "undelivered",
           ].includes(status)
-        )
+        ) {
+          unresolvedStatuses++;
           continue;
+        }
         const aliases = [m.altId].filter(validId);
         messages.push({
           id: m.id,
@@ -221,7 +224,7 @@ export async function readMetaHistory(
       seen.add(cursor);
     }
   }
-  return { remoteId, messages, unresolvedRecipients };
+  return { remoteId, messages, unresolvedRecipients, unresolvedStatuses };
 }
 
 export async function fetchMetaHistory(identity: Identity) {

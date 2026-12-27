@@ -7,20 +7,33 @@ const {window:w}=dom;
 const {outputFiles}=await build({
   stdin:{resolveDir:process.cwd(),loader:"tsx",contents:`
     import {createRoot} from "react-dom/client";
-    import {QueryClient,QueryClientProvider} from "@tanstack/react-query";
+    import {QueryClientProvider} from "@tanstack/react-query";
+    import {queryClient} from "@/lib/queryClient";
+    import {refreshRequestLists} from "./client/src/components/crm/NewRequestDecision";
+    window.refreshRequestLists=refreshRequestLists;
     import {MetaFeedback} from "./client/src/components/intake/MetaFeedback";
     const root=createRoot(document.querySelector("main"));
-    root.render(<QueryClientProvider client={new QueryClient()}><MetaFeedback id="request"/></QueryClientProvider>);
+    root.render(<QueryClientProvider client={queryClient}><MetaFeedback id="request"/></QueryClientProvider>);
     window.unmount=()=>root.unmount();
   `},jsx:"automatic",bundle:true,write:false,platform:"browser",
   plugins:[{name:"mock-boundaries",setup(b){
     b.onResolve({filter:/^@\/(hooks\/use-crm-query|lib\/queryClient)$/},({path})=>({path,namespace:"mock"}));
-    b.onLoad({filter:/.*/,namespace:"mock"},()=>({contents:`
-      export function useCrmQuery(){return {data:{stages:["Contacted","QualifiedLead"],rows:[]},refetch:()=>{}}}
-      export async function apiRequest(...args){window.calls.push(args)}
+    b.onLoad({filter:/.*/,namespace:"mock"},()=>({resolveDir:process.cwd(),contents:`
+      import {QueryClient,useQuery} from "@tanstack/react-query";
+      export const queryClient = new QueryClient();
+      export function useCrmQuery(options){
+        window.interval = options.refetchInterval;
+        return useQuery({...options,queryFn:async()=>window.snapshot});
+      }
+      export async function apiRequest(...args){
+        window.calls.push(args);
+        window.snapshot={stages:["Contacted","QualifiedLead"],rows:[{stage:"QualifiedLead",state:"pending"}]};
+      }
+      export function parseApiRequestError(){return null;}
     `}));
   }}],
 });
+w.snapshot={stages:[],rows:[],blocked:"approval_required"};
 w.calls=[];
 w.eval(new TextDecoder().decode(outputFiles[0].contents));
 const find=s=>w.document.querySelector(s);
@@ -28,7 +41,12 @@ async function until(check) {
   for(let i=0;i<100;i++){if(check())return;await new Promise(r=>setTimeout(r,10));}
   assert.fail("Missing UI transition");
 }
+await until(()=>find('[role="status"]')?.textContent.includes("need approval"));
+assert.equal(find("select"),null);
+w.snapshot={stages:["Contacted","QualifiedLead"],rows:[],deliveryPaused:true};
+await w.refreshRequestLists();
 await until(()=>find("select"));
+assert(find('[role="status"]').textContent.includes("paused"));
 const choose=value=>{
   find("select").value=value;
   find("select").dispatchEvent(new w.Event("change",{bubbles:true}));
@@ -51,6 +69,13 @@ find("button").click();
 await until(()=>w.calls.length===1);
 assert.deepEqual(JSON.parse(JSON.stringify(w.calls[0])),["POST","/api/admin/meta-feedback/request",
   {stage:"QualifiedLead",occurred:new Date(local).toISOString(),verified:true,cancel:false}]);
+await until(()=>find("main").textContent.includes("pending"));
+assert.equal(w.interval({state:{data:w.snapshot}}),15_000);
+w.snapshot={...w.snapshot,rows:[{stage:"QualifiedLead",state:"sent"}]};
+await w.refreshRequestLists();
+await until(()=>find("main").textContent.includes("sent"));
+assert.equal(w.interval({state:{data:w.snapshot}}),false);
+assert.equal(w.calls.length,1);
 w.unmount();
 w.close();
-console.log("PASS explicit CRM review, changing stage clears attestation, one queue request");
+console.log("PASS approval refresh, paused status, explicit CRM review, attestation reset, one queue request and terminal polling stop");

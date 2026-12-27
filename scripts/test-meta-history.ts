@@ -92,7 +92,7 @@ export async function exerciseHistory(id: string) {
         messages: {
           messages: [
             { ...msg, id: "incoming", direction: "inbound" },
-            { ...msg, id: "draft", status: "pending" },
+            { ...msg, id: "draft", status: "draft" },
             { ...msg, id: "before", dateAdded: "2020-01-01T00:00:00Z" },
             {
               ...msg,
@@ -113,6 +113,36 @@ export async function exerciseHistory(id: string) {
   const first = await profile();
   const preview = await reconcileMetaLead(id, false, reader);
   assert.equal(preview.matchedEmails, 1);
+  assert.equal(preview.unresolvedStatuses, 1);
+  // A standalone pending occurrence is not a sent attempt. Unknown statuses
+  // are reviewable without becoming contact activity.
+  const standalone = (status: string | undefined) => (identity: Identity) =>
+    readMetaHistory(identity, async path => {
+      if (path.startsWith("/contacts/")) return {contact:{id:remote,locationId,email:identity.email,phone:identity.phone}};
+      if (path.startsWith("/conversations/search")) return {conversations:[{id:"thread",contactId:remote,locationId}]};
+      return {messages:{messages:[{...msg,status}],nextPage:false}};
+    });
+  for (const status of [undefined,"queued"]) {
+    const unknown = await reconcileMetaLead(id,false,standalone(status));
+    assert.equal(unknown.historyIssue,"status_review");
+    assert.equal(unknown.matchedEmails,0);
+    assert.equal(unknown.wouldAnnotateReview,false);
+  }
+  const appointmentOnly = await readMetaHistory({email:r.submitted_email,phone:"3035550112",since:new Date(0),ghlId:null}, async path => {
+    if (path.startsWith("/contacts/")) return {contact:{id:remote,locationId,email:r.submitted_email,phone:"3035550112"}};
+    if (path.startsWith("/conversations/search")) return {conversations:[{id:"thread",contactId:remote,locationId}]};
+    return {messages:{messages:[
+      {messageType:"TYPE_ACTIVITY_APPOINTMENT",direction:"outbound"},
+      {type:"TYPE_ACTIVITY_APPOINTMENT",direction:"outbound"},
+      {type:"activity_appointment",direction:"outbound"},
+    ],nextPage:false}};
+  });
+  assert.equal(appointmentOnly.unresolvedRecipients,0);
+  assert.equal(appointmentOnly.messages.length,0);
+  const unconfirmed = await reconcileMetaLead(id,false,standalone("pending"));
+  assert.equal(unconfirmed.pendingAttempts?.length,1);
+  assert.equal(unconfirmed.matchedEmails,0);
+  assert.equal(unconfirmed.wouldAnnotateReview,true);
   assert.equal(preview.highLevelLink, "would_link");
   const { listSubmissions } = await import("../server/services/intake-center");
   const attention = async () => (await listSubmissions({type:"forms",view:"attention",page:1,includePrivacy:true})).rows.find(row => row.id === id);
@@ -172,7 +202,7 @@ export async function exerciseHistory(id: string) {
   msg.status = "pending";
   assert.equal(
     (await reconcileMetaLead(id, false, reader)).pendingAttempts?.length,
-    0,
+    1,
   );
   single = true;
   const plan = await reconcileMetaLead(id, false, reader);
@@ -247,11 +277,61 @@ export async function exerciseHistory(id: string) {
   msg.status = "sent";
   msg.id = "msg2";
   msg.dateAdded = new Date(Date.now() + 1000).toISOString();
-  assert.equal((await reconcileMetaLead(id, true, reader)).imported, 0);
+  const reusedAlias = await reconcileMetaLead(id, true, reader);
+  assert.equal(reusedAlias.imported, 0);
+  assert.equal(reusedAlias.historyIssue, "message_identity_conflict");
   assert.deepEqual(
     (await profile()).last_contacted_at,
     updated.last_contacted_at,
   );
+  const activity = (messageId: string, status: string, aliases: string[] = []) => ({
+    id:messageId, channel:"email" as const, aliases, at:new Date(), status, human:true,
+  });
+  const batch = (...messages: ReturnType<typeof activity>[]) =>
+    async () => ({ remoteId: remote, unresolvedRecipients: 0, messages });
+  const replay = batch(activity("msg1","bounced",["laterAlias"]));
+  assert.equal((await reconcileMetaLead(id,true,replay)).refreshed,1);
+  assert.equal((await reconcileMetaLead(id,true,replay)).refreshed,0);
+  assert.equal((await reconcileMetaLead(id,true,batch(activity("msg1","pending",["pendingAlias"])))).refreshed,1);
+  const retained = await pool.query(
+    "SELECT status, metadata->'metaAliases' AS aliases FROM communication_events WHERE contact_id=$1 AND ghl_message_id='msg1'",[cid]);
+  assert.deepEqual(retained.rows,[{status:"bounced",aliases:["alt1","laterAlias","pendingAlias"]}]);
+  for (const alias of ["laterAlias","pendingAlias"]) {
+    const collision = await reconcileMetaLead(id,true,batch(activity("otherEmail","sent",[alias])));
+    assert.equal(collision.historyIssue,"message_identity_conflict");
+    assert.equal(collision.imported,0);
+  }
+  const repeated = activity("repeated", "opened");
+  assert.equal((await reconcileMetaLead(id,false,batch(repeated,repeated))).matchedEmails,1);
+  assert.equal((await reconcileMetaLead(id,false,batch(repeated,{...repeated,status:"failed"}))).historyIssue,
+    "message_identity_conflict");
+  const duplicate = await reconcileMetaLead(id,true,batch(
+    activity("distinct1","opened",["sameAlias"]),activity("distinct2","sent",["sameAlias"])));
+  assert.equal(duplicate.historyIssue,"message_identity_conflict");
+  assert.equal(duplicate.imported,0);
+  await pool.query(
+    `INSERT INTO communication_events(contact_id,direction,channel,provider,external_message_id)
+      VALUES ($1,'outbound','email','ghl','oldId1'),($1,'outbound','email','ghl','oldId2')`,[cid]);
+  const ambiguous = await reconcileMetaLead(id,true,batch(activity("oldId1","opened",["oldId2"])));
+  assert.equal(ambiguous.historyIssue,"message_identity_conflict");
+  assert.equal(ambiguous.imported,0);
+  await pool.query(
+    `INSERT INTO communication_events(contact_id,direction,channel,provider,ghl_message_id,external_message_id,status)
+      VALUES ($1,'outbound','email','ghl','manualPrimary','manualExternal','sent')`,[cid]);
+  for (const alias of ["oldId2","manualExternal","manualPrimary"]) {
+    const other = await reconcileMetaLead(id,true,batch(activity("otherEmail","opened",[alias])));
+    assert.equal(other.historyIssue,"message_identity_conflict");
+    assert.equal(other.imported,0);
+    assert.equal(other.refreshed,0);
+  }
+  const exactManual = await reconcileMetaLead(id,true,batch(activity("manualPrimary","failed",["manualExternal"])));
+  assert.equal(exactManual.historyIssue,undefined);
+  assert.equal(exactManual.refreshed,0);
+  assert.equal((await pool.query("SELECT status FROM communication_events WHERE ghl_message_id='manualPrimary'")).rows[0].status,"sent");
+  const pendingReader = batch(activity("unsettled","pending"), activity("unsettled2","pending"));
+  assert.equal((await reconcileMetaLead(id,true,pendingReader)).reviewUpdated,true);
+  assert.equal((await reconcileMetaLead(id,true,pendingReader)).reviewUpdated,false);
+  assert.match((await task()).description,/Delivery unconfirmed/);
   const phoneReader = (identity: Identity) => readMetaHistory(identity, async path => {
     if (path.startsWith("/contacts/search")) return { contact: { id:remote,locationId,email:identity.email,phone:identity.phone } };
     if (path.startsWith("/conversations/search")) return {conversations:[{id:"thread",contactId:remote,locationId}]};
@@ -274,6 +354,14 @@ export async function exerciseHistory(id: string) {
   assert.equal(phonePlan.highLevelLink,"existing");
   assert.equal((await reconcileMetaLead(id,true,phoneReader)).imported,3);
   assert.equal((await reconcileMetaLead(id,true,phoneReader)).imported,0);
+  assert.match((await task()).description,/Delivery unconfirmed/);
+  await reconcileMetaLead(id,true,batch(activity("unrelated","failed")));
+  assert.match((await task()).description,/Delivery unconfirmed/);
+  await reconcileMetaLead(id,true,batch(activity("unsettled","bounced")));
+  assert.match((await task()).description,/Delivery unconfirmed/);
+  await reconcileMetaLead(id,true,batch(activity("unsettled2","failed")));
+  assert.doesNotMatch((await task()).description,/Delivery unconfirmed/);
+  assert.equal((await task()).status, original.status);
   const phoneEvents = (await pool.query("SELECT channel,status,metadata->>'disposition' AS disposition FROM communication_events WHERE contact_id=$1 AND provider='ghl' AND channel IN ('call','sms') ORDER BY ghl_message_id",[cid])).rows;
   assert.deepEqual(phoneEvents,[
     {channel:"call",status:"failed",disposition:"no-answer"},
@@ -293,6 +381,11 @@ export async function exerciseHistory(id: string) {
   assert.ok("reason" in outcome && outcome.reason==="CALL_ATTEMPT_ONLY");
   assert.deepEqual((await profile()).last_contacted_at,touched);
   assert.equal((await task()).status, original.status);
+  const warning = "HighLevel email attempt: thread marked sent, individual email pending. Delivery unconfirmed. Check HighLevel before following up.";
+  await pool.query("UPDATE tasks SET description=$1 WHERE id=$2",[warning,original.id]);
+  await reconcileMetaLead(id,true,phoneReader);
+  await reconcileMetaLead(id,true,batch(activity("legacyOther","failed")));
+  assert.equal((await task()).description,warning,"legacy warnings have no identity and cannot be auto-resolved");
   msg.altId = "conflict";
   await pool.query(
     "INSERT INTO communication_events(contact_id,direction,channel,provider,external_message_id) SELECT id,'outbound','email','ghl','conflict' FROM contacts WHERE id<>$1 LIMIT 1",

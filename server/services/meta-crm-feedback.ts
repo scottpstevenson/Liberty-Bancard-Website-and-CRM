@@ -1,3 +1,5 @@
+import { getBackgroundProfile } from "./background-profile";
+import { crmProtection } from "./crm-protection";
 import { createHash } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { isMilestone, type Milestone } from "../../shared/meta-feedback";
@@ -11,6 +13,42 @@ const eventId = (lead: string, stage: Milestone) =>
 export function allowedStages() {
   if (process.env.META_CRM_REVIEW_ENABLED !== "true") return [];
   return (process.env.META_CRM_APPROVED_STAGES ?? "").split(",").filter(isMilestone);
+}
+
+function deliveryEnabled() {
+  const protection = crmProtection();
+  return process.env.NODE_ENV === "production" && process.env.VG_PROVIDER_DENY_MODE !== "1" &&
+    protection.state === "verified" && !protection.jobsHeld &&
+    process.env.META_CRM_SEND_ENABLED === "true" && !!process.env.META_CRM_ACCESS_TOKEN?.trim() &&
+    allowedStages().length > 0;
+}
+
+function scheduledDeliveryEnabled() {
+  if (!deliveryEnabled()) return false;
+  const profile = getBackgroundProfile();
+  return profile === "full" || profile === "core" ||
+    (profile === "selective" && process.env.INTAKE_MAINTENANCE_ENABLED === "true");
+}
+
+// The diagnostic cannot confer eligibility. Only the full identity check below can do that.
+export async function feedbackBlock(db: Pool | PoolClient, id: string) {
+  const {rows:[row]} = await db.query(`SELECT c.record_class AS contact, d.record_class AS deal
+    FROM inbound_requests r LEFT JOIN contacts c ON c.id=r.contact_id LEFT JOIN deals d ON d.id=r.deal_id
+    WHERE r.id=$1 AND r.caller_scope='provider:liberty-meta' AND r.source_category='website_form'
+    AND r.source_type='general_inquiry' AND r.source_class='sales_request'`,[id]);
+  if (!row) return undefined;
+  if (process.env.META_CRM_REVIEW_ENABLED !== "true") return "review_disabled";
+  if (row.contact === "unknown" || row.deal === "unknown") return "approval_required";
+  return "ineligible";
+}
+
+// Lock the authoritative singleton through Graph acknowledgement. A concurrent pause
+// cannot commit between the final check and the send. Missing state never permits a send.
+async function outboundOpen(db: PoolClient, lock: boolean) {
+  const {rows} = await db.query(lock
+    ? "SELECT state FROM outbound_pause_control FOR SHARE"
+    : "SELECT state FROM outbound_pause_control");
+  return rows.length === 1 && rows[0].state === "unpaused";
 }
 
 // Bind the immutable form answer to the authenticated provider's claim key.
@@ -84,15 +122,20 @@ export function review(pool: Pool, id: string, decision?: Decision) {
       if (!queued.rowCount) return null;
     }
     const {rows} = await db.query("SELECT stage,state,occurred_at FROM meta_crm_feedback WHERE request_id=$1 ORDER BY reviewed_at",[id]);
-    return {stages:source ? stages : [],rows};
+    const blocked = !source ? await feedbackBlock(db,id) : !stages.length ? "no_stages" : undefined;
+    const deliveryPaused = !!(source || rows.length) && (!scheduledDeliveryEnabled() || !await outboundOpen(db,false));
+    return {stages:source ? stages : [],rows,blocked,deliveryPaused};
   });
 }
 
 // One short transaction per attempt. A crash after acceptance reuses the same event ID.
 export async function dispatchOne(pool: Pool, send = fetch) {
   const token = process.env.META_CRM_ACCESS_TOKEN;
-  if (!token || process.env.META_CRM_SEND_ENABLED !== "true" || !allowedStages().length) return false;
+  if (!token || !scheduledDeliveryEnabled()) return false;
   return transaction(pool, async db => {
+    await db.query("SET LOCAL lock_timeout = '1500ms'");
+    const {rows:[lock]} = await db.query("SELECT pg_try_advisory_xact_lock(hashtextextended('liberty:meta-crm-dispatch',0)) AS acquired");
+    if (!lock.acquired || !await outboundOpen(db,true)) return false;
     const {rows:[job]} = await db.query(`SELECT * FROM meta_crm_feedback WHERE
       state IN ('pending','retry') AND next_attempt<=now() ORDER BY next_attempt
       LIMIT 1 FOR UPDATE SKIP LOCKED`);
@@ -102,6 +145,7 @@ export async function dispatchOne(pool: Pool, send = fetch) {
     if (source && isMilestone(job.stage) && allowedStages().includes(job.stage) &&
         eventId(source.lead,job.stage) === job.event_id && job.occurred_at >= source.received &&
         +job.occurred_at <= Date.now() && Date.now()-job.occurred_at < 7*86400000) {
+      if (!scheduledDeliveryEnabled()) return false;
       const event = {event_name:job.stage,event_id:job.event_id,
         event_time:Math.floor(+job.occurred_at/1000),action_source:"system_generated",
         user_data:{lead_id:source.lead},custom_data:{event_source:"crm",lead_event_source:"Liberty CRM"}};
@@ -121,4 +165,21 @@ export async function dispatchOne(pool: Pool, send = fetch) {
       sent_at=CASE WHEN $2='sent' THEN now() END WHERE event_id=$1`,[job.event_id,state]);
     return true;
   });
+}
+
+// Reuse the one-minute intake recovery heartbeat. Keep work out of its critical
+// path. A transaction lock also prevents concurrent Graph calls across replicas.
+let draining = false;
+export async function tickMetaFeedback(pool: Pool, send = fetch) {
+  if (draining || !scheduledDeliveryEnabled()) return;
+  draining = true;
+  try {
+    for (let i = 0; i < 10 && scheduledDeliveryEnabled(); i++) {
+      if (!await dispatchOne(pool, send)) break;
+    }
+  } catch {
+    console.warn("[Meta feedback] Dispatch unavailable");
+  } finally {
+    draining = false;
+  }
 }

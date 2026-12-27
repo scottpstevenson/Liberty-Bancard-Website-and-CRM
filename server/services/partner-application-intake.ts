@@ -9,7 +9,7 @@
  */
 import { crmChangesBlocked } from "./crm-protection";
 import { and, asc, eq, inArray, lt, or, sql } from "drizzle-orm";
-import { db } from "../db";
+import { db, pool } from "../db";
 import { inboundRequests, notifications } from "@shared/schema";
 import { storage } from "../storage";
 import { createContactLocalFirst, upsertContactSourceEvent } from "./contact-writer";
@@ -290,6 +290,10 @@ export function startPartnerApplicationRecovery(): void {
       catch (err) { metaOwners = { error: err instanceof Error ? err.name : "NonError" }; }
       if (process.env.META_LEAD_HISTORY_ENABLED === "true") {
         (await import("./meta-lead-reconciliation")).tickMetaHistory();
+      }
+      if (process.env.META_CRM_SEND_ENABLED === "true") {
+        void import("./meta-crm-feedback").then(m => m.tickMetaFeedback(pool))
+          .catch(() => console.warn("[Meta feedback] Worker unavailable"));
       }
       let bookingConsent: unknown;
       if (Date.now() >= nextCancellationSweepAt) {

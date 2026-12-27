@@ -1,9 +1,4 @@
-import {pool} from "../server/db";
-import {dispatchOne} from "../server/services/meta-crm-feedback";
-
-async function drain() {
-  let processed=0;
-  while(processed<25 && await dispatchOne(pool)) processed++;
-  console.log({processed});
-}
-drain().catch(()=>{console.error("CRM feedback worker unavailable");process.exitCode=1;}).finally(()=>pool.end());
+// A standalone process cannot inherit the server's verified database admission.
+// Keep the former command fail-closed for any existing operator schedules.
+console.error("Standalone Meta CRM dispatch is disabled. Use the verified application’s intake worker.");
+process.exitCode = 1;

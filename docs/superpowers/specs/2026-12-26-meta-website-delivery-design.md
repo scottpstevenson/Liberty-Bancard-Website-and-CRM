@@ -2,7 +2,7 @@
 
 ## Scope
 
-One browser event and one direct server event may share a name and ID. Meta-hosted CAPI is a separate provider. An Instant Form never becomes a website Lead. Review holds, staff tests, unreadable eligibility, failed submissions, replays and native requests cannot authorize a website quote Lead. Eligibility is checked at fresh save. Sensitive statement and merchant application experiences are outside the server allowlist.
+One browser event and one direct server event may share a name and ID. Meta-hosted CAPI is a separate provider. An Instant Form never becomes a website Lead. Review holds, staff tests, unreadable eligibility, failed submissions, replays and native requests cannot authorize a website quote Lead. Eligibility is checked at fresh save. The Pixel and direct sender exclude statement uploads and merchant application flows. The browser also withholds measurement after sensitive referring documents, including CRM records. Statement activity and abandoned forms stay out of Meta diagnostics.
 
 Use the shared exact route list. The five existing routes keep their current consent requirement. About/contact, get started, estimate and free analysis require the updated choice version as well as Marketing and Meta server measurement. Retain the privacy signals and domain-only source URL. No click or browser identifier is invented, and no form values are sent through the server.
 

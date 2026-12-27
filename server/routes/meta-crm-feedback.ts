@@ -2,7 +2,7 @@ import type { Express, RequestHandler } from "express";
 import type { Pool } from "pg";
 import { z } from "zod";
 import { isMilestone } from "../../shared/meta-feedback";
-import { review } from "../services/meta-crm-feedback";
+import { feedbackBlock, review } from "../services/meta-crm-feedback";
 
 const params = z.string().uuid();
 const stage = z.custom<import("../../shared/meta-feedback").Milestone>(isMilestone);
@@ -16,8 +16,13 @@ export function registerMetaFeedbackRoutes(app:Express,pool:Pool,staff:RequestHa
   app.get(path,staff,admin,async(req,res)=>{
     res.setHeader("Cache-Control","no-store");
     if (!params.safeParse(req.params.id).success) return res.sendStatus(400);
-    if (process.env.META_CRM_REVIEW_ENABLED!=="true") return res.json({stages:[],rows:[]});
-    try { res.json(await review(pool,params.parse(req.params.id))); }
+    try {
+      const id=params.parse(req.params.id);
+      if (process.env.META_CRM_REVIEW_ENABLED!=="true") {
+        return res.json({stages:[],rows:[],blocked:await feedbackBlock(pool,id)});
+      }
+      res.json(await review(pool,id));
+    }
     catch {res.sendStatus(503);}
   });
   app.post(path,staff,admin,async(req,res)=>{

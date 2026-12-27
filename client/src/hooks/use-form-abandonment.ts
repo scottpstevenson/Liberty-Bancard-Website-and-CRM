@@ -30,7 +30,7 @@ function fireAbandonmentEvent(formId: string): void {
 /**
  * Wave 8 — Form Abandonment Hook
  *
- * Fires "form_abandoned" to GA4/fbq (client-side only — no server ingestion)
+ * Fires "form_abandoned" to GA4 (client-side only — no server ingestion)
  * when the user navigates away or hides the tab while the form is dirty
  * and has not been submitted.
  *
@@ -41,7 +41,7 @@ function fireAbandonmentEvent(formId: string): void {
  * - Fires at most once per formId per session
  * - Never fires on submitted forms (caller must set isDirty=false on submit)
  * - Reads no field values
- * - Degrades safely if beacon/gtag/fbq are unavailable
+ * - Degrades safely if beacon or gtag is unavailable
  */
 export function useFormAbandonment(formId: string, isDirty: boolean): void {
   const [location] = useLocation();

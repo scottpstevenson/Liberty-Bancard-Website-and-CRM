@@ -5,10 +5,25 @@ import { useCrmQuery } from "@/hooks/use-crm-query";
 import { apiRequest } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
 
-type Snapshot = { stages: Milestone[]; rows: {stage:Milestone; state:string}[] };
+const blockedMessages = {
+  review_disabled: "Meta outcome reporting is off. Nothing will be sent.",
+  approval_required: "The contact and deal need approval before you can report an outcome. Approving the lead does not send a conversion.",
+  ineligible: "This submission is not eligible for reporting. Check the original lead, linked records and contact preferences.",
+  no_stages: "No outcomes are enabled for this Meta account.",
+};
+type Snapshot = {
+  stages: Milestone[];
+  rows: {stage:Milestone; state:string}[];
+  blocked?: keyof typeof blockedMessages;
+  deliveryPaused?: boolean;
+};
+const pending = (row: Snapshot["rows"][number]) => row.state === "pending" || row.state === "retry";
 export function MetaFeedback({id}:{id:string}) {
   const path = "/api/admin/meta-feedback/"+encodeURIComponent(id);
-  const query = useCrmQuery<Snapshot>({queryKey:[path],retry:false,staleTime:0});
+  const query = useCrmQuery<Snapshot>({
+    queryKey:[path], retry:false, staleTime:0,
+    refetchInterval: query => query.state.data?.rows.some(pending) ? 15_000 : false,
+  });
   const [stage,setStage]=useState<Milestone|"">("");
   const [time,setTime]=useState("");
   const [verified,setVerified]=useState(false);
@@ -18,14 +33,17 @@ export function MetaFeedback({id}:{id:string}) {
   });
   if(query.isError) return <p role="alert">Meta reporting unavailable. <button type="button" onClick={()=>void query.refetch()}>Retry</button></p>;
   if(!query.data) return null;
-  const {rows,stages}=query.data;
-  if(!rows.length && !stages.length) return null;
+  const {rows,stages,blocked,deliveryPaused}=query.data;
+  if(!rows.length && !stages.length && !blocked) return null;
   const options=stages.filter(s=>!rows.some(r=>r.stage===s));
   return <section className="space-y-3 text-sm" aria-label="Meta reporting">
     <h3 className="font-semibold">Meta reporting</h3>
+    {blocked && <p className="text-muted-foreground" role="status">{blockedMessages[blocked]}</p>}
+    {deliveryPaused && (options.length > 0 || rows.some(pending)) &&
+      <p role="status">Automatic delivery is paused. Queued outcomes can be sent when delivery resumes, within seven days of the outcome.</p>}
     {rows.map(r=><div className="flex items-center justify-between gap-2 flex-wrap" key={r.stage}>
       <span>{milestones[r.stage]} · {r.state}</span>
-      {["pending","retry"].includes(r.state)&&<Button type="button" variant="outline" disabled={update.isPending} onClick={()=>update.mutate({stage:r.stage,cancel:true})}>Cancel report</Button>}
+      {pending(r)&&<Button type="button" variant="outline" disabled={update.isPending} onClick={()=>update.mutate({stage:r.stage,cancel:true})}>Cancel report</Button>}
     </div>)}
     {options.length>0 && <>
       <label className="block">Verified outcome
@@ -34,7 +52,7 @@ export function MetaFeedback({id}:{id:string}) {
           {options.map(s=><option key={s} value={s}>{milestones[s]}</option>)}
         </select>
       </label>
-      {stage && <>
+      {stage && options.includes(stage) && <>
         <label className="block">When it happened (local time, past seven days)
           <input type="datetime-local" className="block w-full min-w-0 rounded-md border bg-background p-2" value={time} onChange={e=>{setTime(e.target.value);setVerified(false);}}/>
         </label>

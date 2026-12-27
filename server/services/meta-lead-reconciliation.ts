@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { pool } from "../db";
 import { sanitizeAuditPayload } from "./audit-sanitizer";
 import { isStaffTestSubmission, COMPANY_MAILBOX_DOMAIN } from "../../shared/staff-test-label";
@@ -170,8 +171,9 @@ export async function reconcileMetaLead(
       !row.terminal_edited;
     const contactOwner = active && free(row.assigned_to),
       dealOwner = active && free(row.owner);
+    if (history?.unresolvedStatuses) historyIssue = "status_review";
     if (history?.unresolvedRecipients) historyIssue = "recipient_review";
-    const messages = [...(history?.messages ?? [])];
+    let messages = history?.messages ?? [];
     if (messages.length) {
       const ids = [
         ...new Set(messages.flatMap((m) => [m.id, ...m.aliases])),
@@ -183,26 +185,46 @@ export async function reconcileMetaLead(
             ["meta-history:" + key],
           );
       const channels = new Map<string, string>();
+      const owners = new Map<string, string>();
+      const individuals = new Map<string, History["messages"][number]>();
       let mixed = false;
       for (const message of messages) {
+        // Overlapping pages may repeat a message. Count an exact observation
+        // once. Let a later poll settle conflicting observations.
+        const prior = individuals.get(message.id);
+        if (prior && (prior.status !== message.status || +prior.at !== +message.at ||
+          prior.human !== message.human || prior.disposition !== message.disposition)) mixed = true;
+        individuals.set(message.id, prior
+          ? { ...prior, aliases: [...new Set([...prior.aliases, ...message.aliases])] }
+          : message);
         for (const key of [message.id, ...message.aliases]) {
           if (channels.has(key) && channels.get(key) !== message.channel) mixed = true;
+          if (owners.has(key) && owners.get(key) !== message.id) mixed = true;
+          owners.set(key, message.id);
           channels.set(key, message.channel);
         }
       }
       const conflict = await tx.query(
-        `SELECT FROM communication_events ce
-        JOIN unnest($1::text[],$4::text[]) AS m(key,kind)
-          ON ce.external_message_id=m.key OR ce.ghl_message_id=m.key OR ce.metadata->'metaAliases' ? m.key
-        WHERE ce.provider='ghl'
-        AND (contact_id IS DISTINCT FROM $2 OR direction<>'outbound' OR channel<>m.kind
-          OR coalesce(metadata->>'locationId',$3)<>$3) LIMIT 1`,
-        [ids, row.cid, libertyLocation, ids.map(key => channels.get(key))],
+        `WITH matches AS (
+          SELECT ce.id, m.provider_id, ce.contact_id, ce.direction, ce.channel, m.kind,
+            ce.metadata, ce.ghl_message_id, ce.external_message_id
+          FROM communication_events ce
+          JOIN unnest($1::text[],$4::text[],$5::text[]) AS m(key,kind,provider_id)
+            ON ce.external_message_id=m.key OR ce.ghl_message_id=m.key OR ce.metadata->'metaAliases' ? m.key
+          WHERE ce.provider='ghl'
+        )
+        SELECT FROM matches
+        WHERE contact_id IS DISTINCT FROM $2 OR direction<>'outbound' OR channel<>kind
+          OR coalesce(metadata->>'locationId',$3)<>$3
+          OR coalesce(nullif(trim(ghl_message_id),''),trim(external_message_id)) IS DISTINCT FROM provider_id
+        UNION ALL SELECT FROM matches GROUP BY provider_id HAVING count(DISTINCT id)>1
+        UNION ALL SELECT FROM matches GROUP BY id HAVING count(DISTINCT provider_id)>1 LIMIT 1`,
+        [ids, row.cid, libertyLocation, ids.map(key => channels.get(key)), ids.map(key => owners.get(key))],
       );
       if (mixed || conflict.rowCount) {
-        messages.length = 0;
+        messages = [];
         historyIssue = "message_identity_conflict";
-      }
+      } else messages = [...individuals.values()];
     }
     const canLink = !!history && !row.ghl_contact_id?.trim() && historyIssue !== "message_identity_conflict";
     const link = canLink && allowLink;
@@ -225,31 +247,53 @@ export async function reconcileMetaLead(
     }
     // Pending is not an allowed communication_events status. Keep evidence on the open
     // review only until HighLevel supplies an individual disposition.
-    const pendingNote =
+    const legacyPending =
       "HighLevel email attempt: thread marked sent, individual email pending. Delivery unconfirmed. Check HighLevel before following up.";
+    const pendingNote =
+      "HighLevel email pending. Delivery unconfirmed. Check HighLevel before following up.";
     const resolvedNote =
       "HighLevel email activity recorded. Check the contact timeline before reaching out. Check the current review status.";
-    const marker = pending.length ? pendingNote : confirmed.some(m => m.channel === "email")
-      ? resolvedNote : "HighLevel outreach activity recorded. Check the timeline for delivery and call outcomes before following up.";
-    const reviewWhere = `WHERE w.request_id=$1 AND w.task_id=t.id AND t.command_key='inbound:'||w.request_id::text||':task'
-          AND crm_work_is_active('task',t.id) AND t.deleted_at IS NULL AND t.completed_at IS NULL AND t.authority_state IN ('open','in_progress')
-          AND coalesce(t.status,'pending') NOT IN ('completed','cancelled','canceled')
-          AND strpos(coalesce(t.description,''),$2)=0`;
-    const hasEvidence = !!(pending.length || confirmed.length);
-    const wouldAnnotateReview =
-      !apply &&
-      hasEvidence &&
-      !!(
-        await tx.query(
-          `SELECT FROM tasks t,inbound_request_work_links w ${reviewWhere} LIMIT 1`,
-          [id, marker],
-        )
-      ).rowCount;
+    const outreachNote =
+      "HighLevel outreach activity recorded. Check the timeline for delivery and call outcomes before following up.";
+    // Keep opaque individual email keys on the task event. Provider pages can omit a
+    // previously seen email. A different email, SMS or call cannot resolve it.
+    const emailKey = (messageId: string) => createHash("sha256")
+      .update(JSON.stringify([libertyLocation, history?.remoteId, messageId])).digest("hex");
+    const review = pending.length || confirmed.length ? (await tx.query(
+      `SELECT t.id,t.description,(
+         SELECT e.payload->'pendingEmailKeys' FROM task_authority_events e
+         WHERE e.task_id=t.id AND e.producer='inbound_request' AND e.event_type='outreach_observed'
+           AND e.payload->>'requestId'=$1::text
+         ORDER BY e.fence DESC LIMIT 1
+       ) AS prior_keys
+       FROM tasks t JOIN inbound_request_work_links w ON w.task_id=t.id
+       WHERE w.request_id=$1::uuid AND t.command_key='inbound:'||w.request_id::text||':task'
+         AND crm_work_is_active('task',t.id) AND t.deleted_at IS NULL AND t.completed_at IS NULL
+         AND t.authority_state IN ('open','in_progress')
+         AND coalesce(t.status,'pending') NOT IN ('completed','cancelled','canceled')
+       ${apply ? "FOR UPDATE OF t" : ""}`, [id],
+    )).rows[0] : undefined;
+    const description: string = review?.description ?? "";
+    const priorKeys: string[] = Array.isArray(review?.prior_keys) ? review.prior_keys : [];
+    const remaining = new Set(priorKeys);
+    for (const m of confirmed) if (m.channel === "email") remaining.delete(emailKey(m.id));
+    for (const m of pending) remaining.add(emailKey(m.id));
+    const pendingEmailKeys = [...remaining].sort();
+    const hasEmail = confirmed.some(m => m.channel === "email");
+    // Previous versions wrote warnings without IDs. Never imply those were resolved.
+    const legacyWarning = description.includes(legacyPending);
+    const marker = remaining.size ? pendingNote : hasEmail ? resolvedNote : outreachNote;
+    const replace = remaining.size ? resolvedNote : hasEmail && priorKeys.length ? pendingNote : "";
+    const nextDescription = legacyWarning || description.includes(marker) ? description
+      : replace && description.includes(replace) ? description.replace(replace, marker)
+      : [description, marker].filter(Boolean).join("\n");
+    const wouldAnnotateReview = !!review && (description !== nextDescription ||
+      JSON.stringify(priorKeys) !== JSON.stringify(pendingEmailKeys));
     let imported = 0,
       refreshed = 0,
       reviewUpdated = false;
     if (apply) {
-      for (const message of confirmed) {
+      for (const message of messages) {
         const state = await retainMetaOutboundActivity(
           tx,
           row.cid,
@@ -297,12 +341,11 @@ export async function reconcileMetaLead(
           [row.did, scott],
         );
       // Only annotate the exact management task. Do not expose message content, approve, reassign or complete it.
-      if (hasEvidence) {
+      if (wouldAnnotateReview) {
         const changed = await tx.query(
-          `UPDATE tasks t SET description=CASE WHEN strpos(coalesce(t.description,''),$3)>0 THEN replace(t.description,$3,$2) ELSE concat_ws(E'\\n',nullif(t.description,''),$2::text) END,
-          authority_fence=authority_fence+1 FROM inbound_request_work_links w
-          ${reviewWhere} RETURNING t.id,t.command_key,t.authority_fence,t.authority_state`,
-          [id, marker, pending.length ? resolvedNote : pendingNote],
+          `UPDATE tasks SET description=$2,authority_fence=authority_fence+1 WHERE id=$1
+           RETURNING id,command_key,authority_fence,authority_state`,
+          [review.id, nextDescription],
         );
         for (const task of changed.rows)
           await tx.query(
@@ -315,7 +358,7 @@ export async function reconcileMetaLead(
               task.command_key,
               task.authority_fence,
               task.authority_state,
-              { requestId: id, pendingCount: pending.length },
+              { requestId: id, pendingCount: pendingEmailKeys.length, pendingEmailKeys },
             ],
           );
         reviewUpdated = !!changed.rowCount;
@@ -367,6 +410,7 @@ export async function reconcileMetaLead(
       matchedCalls: confirmed.filter(m => m.channel === "call").length,
       wouldAnnotateReview: apply ? reviewUpdated : wouldAnnotateReview,
       pendingAttempts: pending.map((m) => m.at),
+      unresolvedStatuses: history?.unresolvedStatuses ?? 0,
       identitySource: source.requiresProvider
         ? "highlevel_verified"
         : "submitted_phone",

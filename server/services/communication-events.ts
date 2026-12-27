@@ -323,6 +323,23 @@ export async function retainMetaOutboundActivity(
 ) {
   const receipt = communicationReceipt({ contactId, provider: "ghl", channel: message.channel,
     direction: "outbound", ghlMessageId: message.id, metadata: { locationId } });
+  // A later exact replay can supply a new alias even if its status is stale.
+  // Reserve it for this provider ID without upgrading its disposition.
+  const aliasesAdded = message.aliases.length > 0 && !!(await tx.query(`
+    UPDATE communication_events SET updated_at=now(),
+      metadata=jsonb_set(metadata,'{metaAliases}',to_jsonb(ARRAY(
+        SELECT DISTINCT alias FROM (
+          SELECT jsonb_array_elements_text(metadata->'metaAliases') AS alias
+          UNION ALL SELECT unnest($3::text[])
+        ) AS aliases ORDER BY alias
+      )))
+    WHERE receipt_key=$1 AND ghl_message_id=$2 AND contact_id=$4
+      AND channel=$5 AND direction='outbound' AND provider='ghl'
+      AND metadata->>'source'='meta_lead_history' AND metadata->>'locationId'=$6
+      AND NOT (coalesce(metadata->'metaAliases','[]'::jsonb) @> to_jsonb($3::text[]))`,
+    [receipt,message.id,message.aliases,contactId,message.channel,locationId])).rowCount;
+  // Pending evidence belongs only on the review. It cannot create an event.
+  if (message.status === "pending") return aliasesAdded ? "refreshed" : "unchanged";
   const result = await tx.query(`
     INSERT INTO communication_events
       (contact_id, direction, channel, provider, subject, status, sent_by, ghl_message_id,
@@ -358,11 +375,12 @@ export async function retainMetaOutboundActivity(
   const changed = await tx.query(`
     UPDATE communication_events SET status=$2, updated_at=now(),
       metadata=metadata || jsonb_strip_nulls(jsonb_build_object('disposition',$5::text))
-    WHERE (receipt_key=$1 OR ghl_message_id=ANY($3::text[]) OR metadata->'metaAliases' ?| $3::text[])
-      AND contact_id=$4 AND provider='ghl' AND metadata->>'source'='meta_lead_history'
+    WHERE receipt_key=$1 AND ghl_message_id=$3 AND contact_id=$4
+      AND channel=$6 AND direction='outbound' AND provider='ghl'
+      AND metadata->>'source'='meta_lead_history' AND metadata->>'locationId'=$7
       AND status NOT IN ('failed','bounced')
       AND array_position(ARRAY['sent','delivered','opened','clicked','failed','bounced'],status)
         < array_position(ARRAY['sent','delivered','opened','clicked','failed','bounced'],$2::text)`,
-    [receipt,message.status,[message.id,...message.aliases],contactId,message.disposition]);
-  return changed.rowCount ? "refreshed" : "unchanged";
+    [receipt,message.status,message.id,contactId,message.disposition,message.channel,locationId]);
+  return changed.rowCount || aliasesAdded ? "refreshed" : "unchanged";
 }

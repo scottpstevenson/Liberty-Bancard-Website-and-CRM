@@ -13,7 +13,7 @@ import {
 
 export const NEW_REQUESTS_PATH = "/api/crm/new-requests";
 const STAFF_PAGE = 25;
-const AFFECTED = [NEW_REQUESTS_PATH, "/api/deals", "/api/contacts", "/api/companies", "/api/lead-ops/inbound-requests", "/api/intake-center", "/api/crm/original-request", "/api/tasks"];
+const AFFECTED = [NEW_REQUESTS_PATH, "/api/admin/meta-feedback/", "/api/deals", "/api/contacts", "/api/companies", "/api/lead-ops/inbound-requests", "/api/intake-center", "/api/crm/original-request", "/api/tasks"];
 const MATCH_LABEL: Record<CompanySuggestion["match"], string> = { linked: "already linked", name: "same name", website: "same website" };
 const selectClass = "block min-h-11 w-full rounded-md border bg-background px-3 text-base md:min-h-9 md:text-sm";
 

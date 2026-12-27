@@ -16,7 +16,7 @@ The intake recovery worker gives unowned Meta leads to Scott once, on the first 
 
 Enable `META_LEAD_HISTORY_ENABLED=true` on the existing intake recovery worker only after checking the preview. This periodically applies reconciliation across existing and new eligible records. Disable the flag and restart to stop scheduled processing. The manual command is independent of the flag.
 
-Only matching outbound email metadata is retained. Missing or ambiguous recipient evidence requires review. A sent message does not prove delivery, response or a personal conversation. No messages are sent and consent is unchanged.
+The importer retains outbound email, SMS and call metadata only when the destination matches. Appointment changes do not count as outreach. Missing or ambiguous recipient evidence requires review. If different messages share an ID or alias, the importer flags the conflict and skips that lead’s message batch. An alternate ID alone cannot override a different primary message ID. Exact replays can add an alternate ID to an importer-owned event without changing the outcome. A sent message does not prove delivery, response or a personal conversation. No messages are sent and consent is unchanged.
 
 Use `TZ=UTC npx tsx scripts/run-meta-native.ts` for disposable PostgreSQL tests with simulated HighLevel responses.
 
@@ -24,4 +24,6 @@ Use `TZ=UTC npx tsx scripts/run-meta-native.ts` for disposable PostgreSQL tests 
 
 Older authenticated submissions with a true phoneProvided flag but no submittedPhone require a live Liberty HighLevel match on the original email and current normalized ten-digit phone. A conflicting stored link, duplicate CRM identity, missing provider result or explicit phone mismatch prevents this fallback. Local-only runs skip those legacy submissions. Original submissions are never rewritten.
 
-A sent outbound thread with exactly one matching pending outbound email adds an unconfirmed-attempt note to an eligible open review. The preview reports pendingAttempts and wouldAnnotateReview. No successful email event or last-contact date is recorded from pending evidence. A subsequent individual status replaces the provisional note. Already retained outcomes take precedence over stale pending responses.
+A matched outbound email marked pending adds a delivery warning to its open review, whether the email stands alone or belongs to a thread. The preview lists these observations under `pendingAttempts` and shows `wouldAnnotateReview`. A thread marked sent cannot confirm an individual email. Pending emails never create timeline events or advance the last-contact date. Missing or unknown email statuses are counted in `unresolvedStatuses` for review.
+
+The warning remains until each tracked email has an individual outcome, including a failure or bounce. An unrelated email, SMS, call, or missing page cannot clear it. Already retained outcomes take precedence over stale pending responses. Older warnings without individual message IDs require manual review in HighLevel.
