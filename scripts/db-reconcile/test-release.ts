@@ -38,6 +38,20 @@ try {
       assert.equal(await check(),true);
       await assert.rejects(c.query(readFileSync('scripts/db-reconcile/hold.sql','utf8')),/backlog changed/);
     } finally { await c.query('ROLLBACK'); }
+    await c.query('BEGIN');
+    try {
+      await c.query("ALTER TABLE sfp_outreach_eligibility ADD CONSTRAINT sfp_outreach_eligibility_cohort_run_id_business_id_policy_v_key UNIQUE(cohort_run_id,business_id,policy_version)");
+      await assert.rejects(readCatalog(c),/obsolete recipient constraint/);
+      for(let i=0;i<2;i++) await c.query(readFileSync("scripts/db-reconcile/recipient-rule.sql","utf8"));
+      compare(await readCatalog(c));
+      await c.query("DROP INDEX sfp_outreach_run_business_unresolved_policy_uidx");
+      await assert.rejects(c.query(readFileSync("scripts/db-reconcile/recipient-rule.sql","utf8")),/Recipient protections missing/);
+    } finally { await c.query('ROLLBACK'); }
+    await c.query('BEGIN');
+    try {
+      await c.query("CREATE UNIQUE INDEX businesses_website_domain_unique_idx ON businesses(website_domain) WHERE website_domain IS NOT NULL");
+      await assert.rejects(readCatalog(c),/obsolete shared domain constraint/);
+    } finally { await c.query('ROLLBACK'); }
     for(const [change,reason] of [
       ['ALTER TABLE public.contact_source_events DISABLE TRIGGER cro02_source_event_immutable',/trig missing/],
       ['ALTER TABLE public.meta_website_delivery ALTER COLUMN attempts SET DEFAULT 7',/columns missing/],

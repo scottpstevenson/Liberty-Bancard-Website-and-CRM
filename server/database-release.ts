@@ -39,6 +39,10 @@ export async function readCatalog(c:PoolClient, reader=false) {
     const rows:Row[] = (await c.query(query)).rows;
     groups[kind] = rows.flatMap(row => {
       if (kind==="journal") return [row.n+"/"+row.h];
+      if(kind==="idx" && row.t==="businesses" && /^UNIQUE (?:public\.)?businesses USING btree \(website_domain\)/.test(String(row.d)))
+        throw Error("Database release blocked: obsolete shared domain constraint");
+      if(kind==="idx" && row.t==="sfp_outreach_eligibility" && /^UNIQUE (?:public\.)?sfp_outreach_eligibility USING btree \(cohort_run_id, business_id, policy_version\)(?: INCLUDE .*)?$/.test(String(row.d)))
+        throw Error("Database release blocked: obsolete recipient constraint");
       if (kind==="idx" || kind==="cons") {
         if (row.t==="executive_goals" && row.n==="executive_goals_key_unique") return [];
         // The current unique index enforces this rule without a separate constraint.

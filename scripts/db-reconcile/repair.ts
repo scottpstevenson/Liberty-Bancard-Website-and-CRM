@@ -1,3 +1,4 @@
+import { verifyEffects } from "./verify-effects";
 import { readFileSync } from "node:fs";
 import type { PoolClient } from "pg";
 import { compare, digest, readCatalog, verifyBuild } from "../../server/database-release";
@@ -22,11 +23,12 @@ export async function repair(c:PoolClient, mode:"rehearse"|"apply") {
     const before = await c.query("SELECT created_at::text||'/'||hash AS pair FROM drizzle.__drizzle_migrations");
     if(digest(JSON.stringify(before.rows.map(x=>x.pair).sort()))!==census.ledger) throw Error("Unexpected migration history");
     for (let i=0;i<(mode==="rehearse"?2:1);i++) {
-      for(const file of ["structures/repair","native/repair","current-effects","legacy-hold","covering-index"]) {
+      for(const file of ["structures/repair","native/repair","current-effects","legacy-hold","covering-index","recipient-rule"]) {
         await c.query(body(file));
       }
     }
     await c.query(body("reader"));
+    const evidence=await verifyEffects(c);
     const groups=await readCatalog(c);
     if (!groups.effects.includes("protected_queue") || digest(JSON.stringify(groups.journal))!==census.ledger)
       throw Error("Protected cohort or history changed");
@@ -45,7 +47,7 @@ export async function repair(c:PoolClient, mode:"rehearse"|"apply") {
     } else {
       await c.query("ROLLBACK");
     }
-    return groups;
+    return {groups,evidence};
   } catch(e) {
     await c.query("ROLLBACK").catch(()=>{});
     throw e;
