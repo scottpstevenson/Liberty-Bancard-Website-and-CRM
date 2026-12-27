@@ -136,7 +136,7 @@ try{
   console.log(companion?'PASS paired suppression: blocked recipient has zero attempts and a recorded DNC reason; the second qualified released recipient is accepted once.':'PASS adopted cold '+scenario+': real released recipient is refused before any fake provider attempt');
  }else{
   assert.equal(local.read().accepted.length,1,JSON.stringify(observations));
-  const accepted=local.read().accepted[0],rfc=(await import('../../server/services/website-email-contracts')).deriveRfcMessageId(observations.attempts[0].idempotency_key);
+  const accepted=local.read().accepted[0],rfc=(await import('../../server/services/website-email-contracts')).deriveRfcMessageId(observations.attempts[0].idempotency_key,'meetlibertybancard.com');
   assert.equal(accepted.messageId,rfc,'provider Message-ID is the owned server derivation');
   if(scenario==='uncertain'){
    assert.equal(observations.attempts[0].status,'dispatching');assert.equal(observations.membership.status,'paused');assert.equal(observations.membership.current_step,0);assert.equal(observations.membership.metadata.canonicalRelease.hold,'UNCERTAIN_DELIVERY');

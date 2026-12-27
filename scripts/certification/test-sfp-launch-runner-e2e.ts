@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import net from "node:net";
 import { randomUUID } from "node:crypto";
-import { startSfpColdSmtpFixture } from "./sfp-cold-smtp-fixture";
+import { MAILFORGE_SALES_ADDRESS, startSfpColdSmtpFixture } from "./sfp-cold-smtp-fixture";
 import type { ReaderDeps, ReaderGmail } from "../../server/services/gmail-mailbox-reader";
 import { assertDisposableTestInfrastructure } from "../test-infrastructure-guard";
 import { applyCertificationProviderDenyBoundary,
@@ -49,8 +49,8 @@ await new Promise<void>((r) => smtp.listen(0, "127.0.0.1", () => r()));
 const smtpPort = (smtp.address() as net.AddressInfo).port;
 process.env.SMTP_HOST = "127.0.0.1"; process.env.SMTP_PORT = String(smtpPort);
 process.env.SMTP_USER = "cert"; process.env.SMTP_PASS = "cert";
-const coldSmtp = await startSfpColdSmtpFixture(smtp);
-const SFP_SALES_ADDRESS = "sales@meetlibertybancard.com";
+const coldSmtp = await startSfpColdSmtpFixture(smtp, { mailforge: true });
+const SFP_SALES_ADDRESS = MAILFORGE_SALES_ADDRESS;
 const SHARED_GMAIL_ACCOUNT = "scott@libertybancard.com";
 process.env.SFP_COLD_SMTP_FROM = SFP_SALES_ADDRESS;
 delete process.env.SFP_COLD_REPLY_GMAIL_ACCOUNT;
@@ -261,7 +261,7 @@ try {
   e = await enrollment();
   check(captured.length === 1 && coldSmtp.dedicatedConnections() === beforeSuccess + 1, "Released step 1 is delivered once through the dedicated TLS connection");
   const m1 = captured[0].data;
-  check(/^From: .*sales@meetlibertybancard\.com/mi.test(m1) && /^Reply-To: .*sales@meetlibertybancard\.com/mi.test(m1), "Sales From and Reply-To are independent of the SMTP login");
+  check(/^From: .*sales@meetlibertybancard\.com/mi.test(m1) && /^Reply-To: .*sales@meetlibertybancard\.com/mi.test(m1), "From and Reply-To are the Sales address");
   check(/List-Unsubscribe:\s*<https:\/\/liberty\.example\.test\/unsubscribe\?t=/i.test(m1) && /List-Unsubscribe-Post: List-Unsubscribe=One-Click/i.test(m1), "Signed List-Unsubscribe and one-click headers are present");
   const decoded = m1.replace(/=\r\n/g, "").replace(/=3D/g, "=");
   check(!decoded.includes("CAN-SPAM-FOOTER") && !decoded.includes("/email-engagement/open/") &&
@@ -391,6 +391,17 @@ try {
   await pool.query("UPDATE sending_identities SET is_active=false WHERE id=$1", [selected.id]);
   const disabled = await capacity.reserveSenderCapacity(new Date(Date.now() + 86_400_000));
   check(!disabled.ok && disabled.reason === "SENDER_UNUSABLE", "Account-cap-only configuration preserves sender eligibility");
+  // Mailforge delivery reports add "-alert" to the Message-ID domain. They must still match the email we sent.
+  const { recordSfpMailforgeBounce } = await import("../../server/services/sfp-sales-reply");
+  const { finalDsnFailures } = await import("../../server/services/sfp-imap-message");
+  const [failure] = finalDsnFailures(
+    Buffer.from(`Reporting-MTA: dns; fixture.test\r\n\r\nFinal-Recipient: rfc822;${email}\r\nAction: failed\r\nStatus: 5.1.1`),
+    Buffer.from(m1.replace(/^(Message-ID: <[^>]+)>/mi, "$1-alert>")));
+  const bounce = { ...failure, receivedAt: new Date(Date.now() + 1000) };
+  check(bounce.messageId.endsWith("@meetlibertybancard.com-alert>"), "The Message-ID uses the sending domain");
+  check(await recordSfpMailforgeBounce(bounce) === "applied", "A Mailforge delivery report is matched to the email it is about");
+  check((await one("SELECT status FROM outbound_send_log WHERE sequence_enrollment_id=$1 AND step_order=1", [enrollmentId])).status === "bounced",
+    "The bounced email is marked as bounced");
   check(getBlockedCertificationNetworkAttemptCount() === 0, "No provider or external network call was attempted");
   console.log(`PASS SFP launch runner end-to-end (${checks} checks)`);
 } finally {

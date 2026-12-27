@@ -62,7 +62,7 @@ try {
   const contactId = Number((await pool.query(`INSERT INTO contacts
     (first_name,last_name,email,phone,company_name,record_class,title)
     VALUES('Named','Owner',$1,'',$2,'production','Owner') RETURNING id`,
-  [`${prefix}@gmail.com`, `${prefix} Dental LLC`])).rows[0].id);
+  [`${prefix}@gmail.com`, `${prefix} Dental`])).rows[0].id);
   await pool.query(`INSERT INTO contact_source_events
     (contact_id,event_key,source_category,source_type,source_external_id,actor_type,actor_id,metadata)
     VALUES($1,$2,'import','google_maps_outscraper',$2,'system',$3,$4)`,
@@ -125,7 +125,9 @@ try {
   // connection detects the cycle first, so PostgreSQL aborts that transaction.
   const peer=await pool.connect();
   const lockA=`${prefix}:deadlock:a`,lockB=`${prefix}:deadlock:b`;
-  let attempts=0,peerCompletion:Promise<unknown>=Promise.resolve();
+  // The guard runs at the start and again before commit, so count transactions, not guard calls.
+  const guards=new Map<unknown,number>();
+  let peerCompletion:Promise<unknown>=Promise.resolve();
   try {
     await peer.query("BEGIN");
     await peer.query("SET LOCAL deadlock_timeout='10s'");
@@ -134,9 +136,9 @@ try {
     const recovered=await prepareCanonicalRecipient({
       contactId,sequenceId,programId,actor,source:"canonical_native_deadlock_recovery",
       beforeWrite:async tx=>{
-        attempts++;
+        guards.set(tx,(guards.get(tx)??0)+1);
         await lockCurrentSfpRuntimeOwner(tx);
-        if (attempts!==1) return;
+        if (guards.size!==1) return;
         await tx.execute(sql`SET LOCAL deadlock_timeout='100ms'`);
         await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockA},0))`);
         await tx.execute(sql`UPDATE sequence_enrollments SET metadata=metadata||
@@ -148,7 +150,8 @@ try {
       },
     });
     await peerCompletion;
-    check(attempts===2,"Real native PostgreSQL deadlock retries exactly once with fresh owner guards");
+    check(JSON.stringify([...guards.values()])==="[1,2]",
+      "Real native PostgreSQL deadlock retries exactly once, and the retry runs both owner guards");
     check(recovered.preparationState==="ready_held" && recovered.enrollmentId===pending.enrollmentId,
       "Recovered native preparation reuses the same actual paused membership");
     check(!(await pool.query("SELECT metadata FROM sequence_enrollments WHERE id=$1",
@@ -205,7 +208,9 @@ try {
   const {materializeCanonicalProviderImportRow}=await import("../../server/services/canonical-provider-import");
   const retainedEmail=(await pool.query("SELECT email FROM contacts WHERE id=$1",[contactId])).rows[0].email;
   const importRows=[
-    {name:`${prefix} Dental`,place_id:placeId,category:"Dental",city:"Miami",state:"FL",zip:"33130",email_1:retainedEmail},
+    // A shared mailbox alone never proves the same person, so this row also carries the retained contact's name and company.
+    {name:`${prefix} Dental`,place_id:placeId,category:"Dental",city:"Miami",state:"FL",zip:"33130",email_1:retainedEmail,
+      email_1_first_name:"Named",email_1_last_name:"Owner"},
     {name:`${prefix} New Dental`,place_id:`${prefix}_new_place`,category:"Dental",city:"Miami",state:"FL",zip:"33130",
       email_1:`${prefix}.new-owner@gmail.com`},
   ];
@@ -267,6 +272,8 @@ try {
    check(operatingStatus.automaticProgress.preparation.priority?.scanned!>0,
      "Operating status exposes separate priority transitions without fabricating population coverage");
   await pool.query("UPDATE contacts SET do_not_contact=TRUE WHERE id=$1",[contactId]);
+  // The first pass finishes the scan already under way; the next one starts again from the first contact.
+  await processCanonicalRecipientPreparationTick();
   await processCanonicalRecipientPreparationTick();
   check((await pool.query("SELECT status FROM sequence_enrollments WHERE id=$1",[pending.enrollmentId])).rows[0].status==="cancelled",
     "Batch retrieval preserves fenced retirement of genuine suppressed memberships");
