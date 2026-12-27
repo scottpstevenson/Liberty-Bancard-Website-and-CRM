@@ -1,0 +1,333 @@
+{
+  "target": "127.0.0.1:55973/liberty_history_test",
+  "source_template": "liberty_catalog_audit_test (read-only source; CREATE DATABASE ... TEMPLATE only)",
+  "production_access": false,
+  "verify_sql_exit_code": 0,
+  "read_only_context": {
+    "check": "context",
+    "database": "liberty_history_test",
+    "read_only": "on",
+    "snapshot_at": "2026-12-27T15:44:36.368788+00:00",
+    "server_version": "16.15 (Homebrew)"
+  },
+  "local_contract_counts": {
+    "exact_reference": 3220
+  },
+  "local_ledger_matching_rows": {
+    "1": 477,
+    "0": 1
+  },
+  "local_ledger_pair_differences": [
+    {
+      "check": "journal_pair",
+      "tag": "0023_multi_location_fk",
+      "created_at": 1780800000000,
+      "hash": "96092dcaac4af54742146dbba5ee9f4de778706893f9553401afeb0ad0e9612f",
+      "matching_rows": 0
+    }
+  ],
+  "local_extra_ledger_rows": [
+    {
+      "check": "extra_ledger_row",
+      "created_at": 1784700000000,
+      "hash": "ee2713fa04b589e8b9bc2ae76abda8e49bb886dfb46da1733e287c0c379f859b",
+      "disposition": "retain; investigate provenance; never delete to match a count"
+    }
+  ],
+  "local_data_aggregates": [
+    {
+      "check": "0309_verified_contact_source",
+      "rows": 0,
+      "typed_contact_incomplete": 0,
+      "legacy_contact_hash_candidates": 0
+    },
+    {
+      "check": "0309_verified_contact_source_staging",
+      "rows": 0,
+      "typed_contact_incomplete": 0
+    },
+    {
+      "check": "0309_exact_backfill_predicate",
+      "candidates": 0
+    },
+    {
+      "check": "0311_provider_operation_costs",
+      "negative_prices": 0,
+      "negative_settled_costs": 0
+    },
+    {
+      "check": "0321_numeric_usage",
+      "table": "provider_operations",
+      "column": "provider_usage_quantity",
+      "type": "numeric"
+    },
+    {
+      "check": "0321_numeric_usage",
+      "table": "sfp_provider_usage_reconciliations",
+      "column": "usage_quantity",
+      "type": "numeric"
+    },
+    {
+      "check": "0353_readiness_timestamp_types",
+      "columns": [
+        {
+          "name": "last_meaningful_contact_mutation_at",
+          "type": "timestamp with time zone"
+        },
+        {
+          "name": "readiness_updated_at",
+          "type": "timestamp with time zone"
+        }
+      ]
+    },
+    {
+      "check": "0354_generated_coverage",
+      "table": "businesses",
+      "generated_columns": 1,
+      "retired_helper_columns": 0
+    },
+    {
+      "check": "0354_generated_coverage",
+      "table": "sunbiz_entities",
+      "generated_columns": 1,
+      "retired_helper_columns": 0
+    },
+    {
+      "check": "0360_undated_valid_email",
+      "candidates": 0
+    },
+    {
+      "check": "0374_export_policy",
+      "present": true,
+      "has_version_1": true,
+      "cutoff_parseable_shape": true
+    },
+    {
+      "check": "0374_projection_classification",
+      "rows": 0,
+      "unclassified": 0,
+      "legacy_open_without_authority": 0,
+      "superseded_without_survivor": 0
+    },
+    {
+      "check": "0374_open_projection_duplicates",
+      "groups": 0
+    },
+    {
+      "check": "0375_legacy_current_intake_without_evidence",
+      "candidates": 0
+    },
+    {
+      "check": "0376_booked_effect_receipt",
+      "candidates": 0
+    },
+    {
+      "check": "0380_actor_columns",
+      "columns": [
+        {
+          "type": "character varying",
+          "column": "created_by"
+        },
+        {
+          "type": "character varying",
+          "column": "updated_by"
+        }
+      ]
+    },
+    {
+      "check": "0380_actor_values",
+      "rows": 0,
+      "created_by_nonnull": 0,
+      "updated_by_nonnull": 0,
+      "created_by_not_current_user": 0,
+      "updated_by_not_current_user": 0
+    },
+    {
+      "check": "0380_standard_condition_identity",
+      "unkeyed_groups": 0
+    },
+    {
+      "check": "0380_automation_key_duplicates",
+      "groups": 0
+    },
+    {
+      "check": "0381_sent_chase_version_labels",
+      "rows": 0,
+      "unversioned_sent": 0,
+      "version_mismatch_informational": 0
+    },
+    {
+      "check": "0385_introduction_checkpoint_candidates",
+      "contact_backfill_candidates": 0,
+      "complete_transition_candidates": 0,
+      "complete_with_missing_checkpoint": 0
+    },
+    {
+      "check": "0386_introduction_constraints",
+      "rows": 2,
+      "validated": 2
+    },
+    {
+      "check": "0387_checkpoint_seeds",
+      "expected": 8,
+      "present": 8,
+      "missing": 0,
+      "partial": 6,
+      "unavailable": 2
+    },
+    {
+      "check": "0387_checkpoint_content",
+      "source": "inbound_request",
+      "status": "partial",
+      "reason_present": true
+    },
+    {
+      "check": "0387_checkpoint_content",
+      "source": "statement_request",
+      "status": "partial",
+      "reason_present": true
+    },
+    {
+      "check": "0387_checkpoint_content",
+      "source": "statement_upload",
+      "status": "partial",
+      "reason_present": true
+    },
+    {
+      "check": "0387_checkpoint_content",
+      "source": "proposal_send",
+      "status": "partial",
+      "reason_present": true
+    },
+    {
+      "check": "0387_checkpoint_content",
+      "source": "merchant_application",
+      "status": "partial",
+      "reason_present": true
+    },
+    {
+      "check": "0387_checkpoint_content",
+      "source": "deal_transition",
+      "status": "partial",
+      "reason_present": true
+    },
+    {
+      "check": "0387_checkpoint_content",
+      "source": "phase7_feedback",
+      "status": "unavailable",
+      "reason_present": true
+    },
+    {
+      "check": "0387_checkpoint_content",
+      "source": "qualified_reply",
+      "status": "unavailable",
+      "reason_present": true
+    },
+    {
+      "check": "0411_collaboration_current_state",
+      "rows": 0,
+      "invalid_subject": 0,
+      "invalid_operations": 0,
+      "active_on_archived_deal": 0
+    },
+    {
+      "check": "0411_delegation_invariants",
+      "invalid_rows": 0
+    },
+    {
+      "check": "0431_movement_checkpoint",
+      "rows": 1,
+      "complete": true,
+      "cursor_above_high_water": 0,
+      "negative_cursor": 0
+    },
+    {
+      "check": "0431_movement_coverage",
+      "rows": 1,
+      "has_boundary": true
+    },
+    {
+      "check": "0431_uncovered_baseline_deals",
+      "candidates": 0
+    },
+    {
+      "check": "0431_duplicate_baselines",
+      "groups": 0
+    },
+    {
+      "check": "0436_restored_recovery_markers",
+      "contact_candidates": 0,
+      "deal_candidates": 0
+    },
+    {
+      "check": "0441_attribution_coverage",
+      "rows": 1,
+      "has_boundary": true
+    },
+    {
+      "check": "0441_attribution_evidence_invariants",
+      "rows": 0,
+      "invalid_revision": 0,
+      "source_time_missing": 0,
+      "self_replacement": 0
+    },
+    {
+      "check": "0449_company_steward",
+      "rows": 0,
+      "null_steward_with_creator_informational": 0
+    },
+    {
+      "check": "0454_inbox_backfill_progress",
+      "expected": 3,
+      "present": 3,
+      "missing": 0,
+      "negative_cursor": 0
+    },
+    {
+      "check": "0454_canonical_history_pending",
+      "events_after_cursor": 0
+    },
+    {
+      "check": "0454_audit_history_pending",
+      "events_after_cursor": 0
+    },
+    {
+      "check": "0464_consumed_approval_invariants",
+      "rows": 0,
+      "consumed_without_approval": 0,
+      "self_approved": 0,
+      "consumed_before_approved": 0,
+      "consumed_after_expiry": 0
+    },
+    {
+      "check": "0466_unprojected_voicemail",
+      "candidates": 0
+    },
+    {
+      "check": "0476_statement_duplicate_groups",
+      "groups": 0
+    },
+    {
+      "check": "0476_payout_duplicate_groups_no_partner",
+      "groups": 0
+    },
+    {
+      "check": "0476_payout_duplicate_groups_partner",
+      "groups": 0
+    },
+    {
+      "check": "0479_partner_type_copy",
+      "marker_rows": 0,
+      "version_one": null
+    },
+    {
+      "check": "0479_partner_type_copy_state",
+      "rows": 0,
+      "unsettled_informational": 0
+    }
+  ],
+  "repair_guard_expected_refusal": true,
+  "historical_missing_pairs_unresolved": 165,
+  "extra_rows_unsafe_or_unexplained_source_bytes": 0,
+  "caveat": "Empty disposable operational tables do not prove production backfills, runtime behavior, or historical execution. One local pair is omitted by hash-deduplicated baselining; verify reports it without altering history."
+}

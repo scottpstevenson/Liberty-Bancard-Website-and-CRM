@@ -1,0 +1,10 @@
+{
+  "database": "liberty_history_test",
+  "positive_probes": [
+    "0360 undated valid contact",
+    "0387 missing checkpoint seed",
+    "0454 missing inbox progress seed"
+  ],
+  "rollback_all_aggregate_results_unchanged": true,
+  "limitation": "Synthetic disposable data only; no production execution inference. Sequence values can advance on rolled-back inserts."
+}
