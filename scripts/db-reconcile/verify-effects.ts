@@ -1,3 +1,5 @@
+import fields from "./metrics.json";
+import {isDeepStrictEqual} from "node:util";
 import type { PoolClient } from "pg";
 import {readFileSync} from "node:fs";
 import {digest} from "../../server/database-release";
@@ -11,14 +13,30 @@ const reviewed:Record<string,string>={
   "sending_identities.counter_date":"c83fc88156ed1c2b627991656d55bf80f8ccfe04f3c8725a81b9520a02dd4d95",
 };
 export function checkData(rows:any[]) {
+  if(rows.length!==51) throw Error("Missing aggregate evidence");
+  const expectedFields:Record<string,string[]>=fields;
+  const identities=(check:string,keys:string[],expected:string[])=>{
+    const seen=rows.filter(r=>r.check===check).map(r=>keys.map(k=>r[k]).join(".")).sort();
+    if(!isDeepStrictEqual(seen,expected.sort())) throw Error("Missing identity "+check);
+  };
+  identities("0321_numeric_usage",["table","column"],["sfp_provider_usage_reconciliations.usage_quantity","provider_operations.provider_usage_quantity"]);
+  identities("0354_generated_coverage",["table"],["businesses","sunbiz_entities"]);
+  identities("0387_checkpoint_content",["source"],["inbound_request","statement_request","statement_upload","proposal_send","merchant_application","deal_transition","phase7_feedback","qualified_reply"]);
   const counts=new Map<string,number>();
   for(const row of rows) {
     const id=row.check;
+    if(!Object.hasOwn(expectedFields,id) || !isDeepStrictEqual(Object.keys(row).sort(),expectedFields[id]))
+      throw Error("Missing evidence fields "+id);
+    if("rows" in row && (!Number.isSafeInteger(row.rows) || row.rows<0)) throw Error("Invalid aggregate size "+id);
+    if(id==="0454_inbox_backfill_progress" && row.expected!==3) throw Error("Invalid inbox checkpoints");
     counts.set(id,(counts.get(id)??0)+1);
     const requireCheck=(ok:boolean)=>{if(!ok) throw Error("Data invariant failed "+id);};
     for (const [field,v] of Object.entries(row)) {
       if(["check","rows","table","column","source","expected","partial","unavailable","reason","status"].includes(field)) continue;
       if(field==="columns") {
+        const times=id==="0353_readiness_timestamp_types";
+        requireCheck(Array.isArray(v) && isDeepStrictEqual(v.map(x=>x[times?"name":"column"]).sort(),
+          times?["last_meaningful_contact_mutation_at","readiness_updated_at"]:["created_by","updated_by"]));
         requireCheck(Array.isArray(v)&&v.length===2 && v.every(x=>x.type===(id.startsWith("0353")?"timestamp with time zone":"character varying")));
       } else if(field==="type") requireCheck(v==="numeric");
       else if(field==="validated") requireCheck(v===2 && row.rows===2);
@@ -43,11 +61,25 @@ export async function verifyEffects(c:PoolClient) {
   };
   const checks=await collect("catalog-contracts");
   const data=await collect("data-checks");
-  const unique=new Set(checks.map(r=>JSON.stringify([r.tag,r.kind,r.key])));
-  if(checks.length!==3220 || unique.size!==3220) throw Error("Incomplete catalog evidence");
-  for(const r of checks) {
-    if(r.status!=="exact_reference" && (!r.actual || reviewed[r.key]!==digest(JSON.stringify(r.actual)))) throw Error("Unreviewed catalog difference "+r.key);
-  }
+  validateContracts(checks);
   checkData(data);
   return { checks,data };
+}
+
+export function validateContracts(checks:any[]) {
+  const identity=(r:any)=>JSON.stringify([r.tag,r.kind,r.key]);
+  const contracts=JSON.parse(readFileSync(dir+"contracts.json","utf8"));
+  const expected=new Map<string,unknown>(contracts.map((r:any)=>[identity(r),r.expected]));
+  if(checks.length!==3220 || expected.size!==3220) throw Error("Incomplete catalog evidence");
+  for(const r of checks) {
+    const id=identity(r);
+    if(r.check!=="final_reference_contract" || !expected.has(id) ||
+        !isDeepStrictEqual(expected.get(id),r.expected) || !r.actual ||
+        !(r.status==="exact_reference" && isDeepStrictEqual(r.actual,r.expected) ||
+          r.status==="different_requires_review" && Object.hasOwn(reviewed,r.key) &&
+          reviewed[r.key]===digest(JSON.stringify(r.actual))))
+      throw Error("Unreviewed catalog difference "+r.key);
+    expected.delete(id);
+  }
+  if(expected.size) throw Error("Missing catalog evidence");
 }

@@ -1,0 +1,220 @@
+{
+  "0309_exact_backfill_predicate": [
+    "candidates",
+    "check"
+  ],
+  "0309_verified_contact_source": [
+    "check",
+    "legacy_contact_hash_candidates",
+    "rows",
+    "typed_contact_incomplete"
+  ],
+  "0309_verified_contact_source_staging": [
+    "check",
+    "rows",
+    "typed_contact_incomplete"
+  ],
+  "0311_provider_operation_costs": [
+    "check",
+    "negative_prices",
+    "negative_settled_costs"
+  ],
+  "0321_numeric_usage": [
+    "check",
+    "column",
+    "table",
+    "type"
+  ],
+  "0353_readiness_timestamp_types": [
+    "check",
+    "columns"
+  ],
+  "0354_generated_coverage": [
+    "check",
+    "generated_columns",
+    "retired_helper_columns",
+    "table"
+  ],
+  "0360_undated_valid_email": [
+    "candidates",
+    "check"
+  ],
+  "0374_export_policy": [
+    "check",
+    "cutoff_parseable_shape",
+    "has_version_1",
+    "present"
+  ],
+  "0374_open_projection_duplicates": [
+    "check",
+    "groups"
+  ],
+  "0374_projection_classification": [
+    "check",
+    "legacy_open_without_authority",
+    "rows",
+    "superseded_without_survivor",
+    "unclassified"
+  ],
+  "0375_legacy_current_intake_without_evidence": [
+    "candidates",
+    "check"
+  ],
+  "0376_booked_effect_receipt": [
+    "candidates",
+    "check"
+  ],
+  "0380_actor_columns": [
+    "check",
+    "columns"
+  ],
+  "0380_actor_values": [
+    "check",
+    "created_by_nonnull",
+    "created_by_not_current_user",
+    "rows",
+    "updated_by_nonnull",
+    "updated_by_not_current_user"
+  ],
+  "0380_automation_key_duplicates": [
+    "check",
+    "groups"
+  ],
+  "0380_standard_condition_identity": [
+    "check",
+    "unkeyed_groups"
+  ],
+  "0381_sent_chase_version_labels": [
+    "check",
+    "rows",
+    "unversioned_sent",
+    "version_mismatch_informational"
+  ],
+  "0385_introduction_checkpoint_candidates": [
+    "check",
+    "complete_transition_candidates",
+    "complete_with_missing_checkpoint",
+    "contact_backfill_candidates"
+  ],
+  "0386_introduction_constraints": [
+    "check",
+    "rows",
+    "validated"
+  ],
+  "0387_checkpoint_content": [
+    "check",
+    "reason_present",
+    "source",
+    "status"
+  ],
+  "0387_checkpoint_seeds": [
+    "check",
+    "expected",
+    "missing",
+    "partial",
+    "present",
+    "unavailable"
+  ],
+  "0411_collaboration_current_state": [
+    "active_on_archived_deal",
+    "check",
+    "invalid_operations",
+    "invalid_subject",
+    "rows"
+  ],
+  "0411_delegation_invariants": [
+    "check",
+    "invalid_rows"
+  ],
+  "0431_duplicate_baselines": [
+    "check",
+    "groups"
+  ],
+  "0431_movement_checkpoint": [
+    "check",
+    "complete",
+    "cursor_above_high_water",
+    "negative_cursor",
+    "rows"
+  ],
+  "0431_movement_coverage": [
+    "check",
+    "has_boundary",
+    "rows"
+  ],
+  "0431_uncovered_baseline_deals": [
+    "candidates",
+    "check"
+  ],
+  "0436_restored_recovery_markers": [
+    "check",
+    "contact_candidates",
+    "deal_candidates"
+  ],
+  "0441_attribution_coverage": [
+    "check",
+    "has_boundary",
+    "rows"
+  ],
+  "0441_attribution_evidence_invariants": [
+    "check",
+    "invalid_revision",
+    "rows",
+    "self_replacement",
+    "source_time_missing"
+  ],
+  "0449_company_steward": [
+    "check",
+    "null_steward_with_creator_informational",
+    "rows"
+  ],
+  "0454_audit_history_pending": [
+    "check",
+    "events_before_newest_cursor"
+  ],
+  "0454_canonical_history_pending": [
+    "check",
+    "events_before_newest_cursor"
+  ],
+  "0454_inbox_backfill_progress": [
+    "check",
+    "expected",
+    "missing",
+    "negative_cursor",
+    "present"
+  ],
+  "0464_consumed_approval_invariants": [
+    "check",
+    "consumed_after_expiry",
+    "consumed_before_approved",
+    "consumed_without_approval",
+    "rows",
+    "self_approved"
+  ],
+  "0466_unprojected_voicemail": [
+    "candidates",
+    "check"
+  ],
+  "0476_payout_duplicate_groups_no_partner": [
+    "check",
+    "groups"
+  ],
+  "0476_payout_duplicate_groups_partner": [
+    "check",
+    "groups"
+  ],
+  "0476_statement_duplicate_groups": [
+    "check",
+    "groups"
+  ],
+  "0479_partner_type_copy": [
+    "check",
+    "marker_rows",
+    "version_one"
+  ],
+  "0479_partner_type_copy_state": [
+    "check",
+    "rows",
+    "unsettled_informational"
+  ]
+}

@@ -2,7 +2,7 @@ import {readFileSync,mkdirSync,writeFileSync} from "node:fs";
 import {digest,verifyBuild} from "../../server/database-release";
 import source from "../../server/database-release.json";
 import census from "./census.json";
-import {checkData} from "./verify-effects";
+import {checkData,validateContracts} from "./verify-effects";
 import assert from "node:assert/strict";
 const manifest=JSON.parse(readFileSync("scripts/db-reconcile/history/manifest.json","utf8")).entries;
 const special:Record<string,string>={
@@ -28,7 +28,7 @@ const {data,checks}=proof.evidence;
 assert.equal(proof.ledger,census.ledger);
 assert.equal(digest(JSON.stringify(journal)),census.ledger);
 assert.equal(digest(JSON.stringify(catalog)),proof.catalog);
-assert.equal(checks.length,3220);
+validateContracts(checks);
 assert.equal(data.length,51);
 checkData(data);
 assert.match(proof.backup,/^[0-9a-f]{64}$/);
