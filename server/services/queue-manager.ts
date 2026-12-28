@@ -115,6 +115,7 @@ const SLA_CHECKS_REPEAT_EVERY_MS = IS_DEV
 export const QUEUE_CONFIGS: QueueConfig[] = [
   // Same queue identity as PR 18. Failures require a manual refresh; no automatic retry.
   {name:QUEUE_NAMES.CRM_DIRECTORY_REFRESH,concurrency:1,attempts:1,backoffDelay:0,repeatEveryMs:30*60_000,jobName:"tick"},
+  {name:QUEUE_NAMES.CRM_CONTACT_HISTORY,concurrency:1,attempts:1,backoffDelay:30_000,repeatEveryMs:60_000,jobName:"tick"},
   {name:QUEUE_NAMES.CRM_LOCAL_UPKEEP,concurrency:1,attempts:3,backoffDelay:30_000,repeatEveryMs:60_000,jobName:"tick"},
   {name:QUEUE_NAMES.CRM_DEADLINE_CHECKS,concurrency:1,attempts:2,backoffDelay:30_000,repeatEveryMs:5*60_000,jobName:"tick"},
   // The function itself keeps one refresh at a time and skips when the saved scores are under 6 hours old.
@@ -3060,6 +3061,13 @@ export class QueueManager {
           const {refreshSavedDirectory}=await import("./communications/directory-refresh");
           const {pool}=await import("../db");
           await refreshSavedDirectory(pool);break;
+        }
+        case QUEUE_NAMES.CRM_CONTACT_HISTORY: {
+          const { runHistoryTick } = await import("./communications/history-worker");
+          const { pool } = await import("../db");
+          const result = await runHistoryTick(pool, true);
+          if (result.failures.length) throw Error("History check failed for " + result.failures.join(", "));
+          break;
         }
         case QUEUE_NAMES.CRM_LOCAL_UPKEEP: {
           const {runCommunicationUpkeepTick}=await import("./communications/upkeep-worker");

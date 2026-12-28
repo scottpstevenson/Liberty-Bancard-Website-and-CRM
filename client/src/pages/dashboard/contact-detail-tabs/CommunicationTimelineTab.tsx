@@ -1,3 +1,4 @@
+import { SCOTT_GMAIL_URL, GMAIL_MESSAGE_ID } from "@shared/scott-gmail";
 /**
  * CommunicationTimelineTab — Task #1413
  * Unified inbound + outbound communication history for a contact.
@@ -22,7 +23,7 @@ import { Chip, durationText, EmptyPanel, intentLabel, LoadProblem, Panel, Sectio
 interface CommEvent {
   visibility?:'Team'|'Restricted';
   review?: { references:string[]; taskId:number|null };
-  id: number;
+  id: number | string;
   contactId: number | null;
   dealId: number | null;
   direction: string;          // 'inbound' | 'outbound'
@@ -76,7 +77,7 @@ function result(event: CommEvent): [string, Tone] | null {
 }
 function title(event: CommEvent): string {
   const outbound = event.direction === "outbound", kind = CHANNEL[event.channel];
-  if (outbound && ["failed", "skipped", "bounced"].includes(event.status)) return event.channel === "sms" ? "Text" : event.channel === "email" ? "Email" : words(event.channel) ?? "Message";
+  if (outbound && (event.metadata?.history === true && !["sent", "delivered", "read", "opened", "clicked"].includes(event.status) || ["failed", "skipped", "bounced"].includes(event.status))) return event.channel === "sms" ? "Text" : event.channel === "email" ? "Email" : words(event.channel) ?? "Message";
   return kind ? (outbound ? kind.sent : kind.received) : `${words(event.channel) ?? "Message"} ${outbound ? "sent" : "received"}`;
 }
 
@@ -123,9 +124,16 @@ function EventRow({ event }: { event: CommEvent }) {
           <p className="font-medium" data-testid={`comm-event-direction-${event.id}`}>{title(event)}</p>
           {outcome && <Chip tone={outcome[1]} testId={`comm-event-status-${event.id}`}>{outcome[0]}</Chip>}
           {event.intentClassification && <Chip testId={`comm-event-intent-${event.id}`}>{intentLabel(event.intentClassification)}</Chip>}
-          {event.visibility === "Restricted" && <Chip testId={`comm-event-channel-${event.id}`}>Private email</Chip>}
+          {event.visibility === "Restricted" && <Chip testId={`comm-event-channel-${event.id}`}>{event.channel === "email" ? "Private email" : "Private activity"}</Chip>}
         </div>
         {event.subject && <p className="break-words" data-testid={`comm-event-subject-${event.id}`}>{event.subject}</p>}
+        {event.metadata?.history === true && (
+          <div className="text-xs text-muted-foreground">
+            {event.provider === "gmail" && typeof event.metadata.threadId === "string" && GMAIL_MESSAGE_ID.test(event.metadata.threadId)
+              ? <a className="font-medium underline underline-offset-2" target="_blank" rel="noopener noreferrer" href={SCOTT_GMAIL_URL + "#all/" + event.metadata.threadId}>Open in Gmail</a>
+              : event.provider === "gmail" ? "Gmail" : "HighLevel"}
+          </div>
+        )}
         {event.body && <p className="line-clamp-3 max-w-[75ch] whitespace-pre-line break-words" data-testid={`comm-event-body-${event.id}`}>{event.body}</p>}
         {(typeof callStatus === "string" || (typeof callDuration === "number" && Number.isFinite(callDuration))) && <p>{[typeof callStatus === "string" ? words(callStatus) : null, typeof callDuration === "number" && Number.isFinite(callDuration) ? durationText(callDuration) : null].filter(Boolean).join(", ")}</p>}
         <p className="text-muted-foreground">

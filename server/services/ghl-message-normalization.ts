@@ -1,4 +1,65 @@
-import { htmlToPlainText } from "./gmail-mime";
+import { htmlToPlainText, parseMailbox } from "./gmail-mime";
+
+type EmailHeaders = { senderName?: string; senderAddress?: string; subject?: string };
+const header = (value: unknown, limit: number) => typeof value === "string" && !/[\r\n\0]/.test(value)
+  ? value.trim().slice(0, limit) || undefined : undefined;
+
+function headerValues(raw: Record<string, any>, name: string): unknown[] {
+  const values: unknown[] = [];
+  for (const headers of [raw.headers, raw.meta?.email?.headers]) {
+    if (!headers || typeof headers !== "object") continue;
+    if (Array.isArray(headers)) {
+      for (const field of headers) if (typeof field?.name === "string" && field.name.toLowerCase() === name) values.push(field.value);
+    } else {
+      for (const [key, value] of Object.entries(headers)) if (key.toLowerCase() === name) values.push(value);
+    }
+  }
+  return values;
+}
+
+/** A missing envelope permits a provider-ID match. An invalid, multiple or conflicting From never does. */
+export function ghlEmailSender(raw: Record<string, any>): Pick<EmailHeaders, "senderName" | "senderAddress"> | null {
+  const email = raw.meta?.email;
+  const fromHeaders = headerValues(raw, "from");
+  // Duplicate RFC fields are invalid, even if they spell the same address. A provider's flattened
+  // fields may mirror a single header, but every representation must point to the same mailbox.
+  if (fromHeaders.length > 1 || fromHeaders.some(value => value == null)) return null;
+  const sources = [raw.from, raw.emailFrom, raw.fromEmail, email?.from, email?.fromEmail, email?.emailFrom, ...fromHeaders];
+  let senderName: string | undefined, senderAddress: string | undefined;
+  for (const from of sources) {
+    if (from == null) continue;
+    const one = Array.isArray(from) ? (from.length === 1 ? from[0] : null) : from;
+    if (one?.email != null && one?.address != null && (typeof one.email !== "string" ||
+        typeof one.address !== "string" || one.email.trim().toLowerCase() !== one.address.trim().toLowerCase())) return null;
+    const value = typeof one === "string" ? one : one?.email ?? one?.address;
+    if (typeof value !== "string" || value.length > 512 || /[\r\n\0]/.test(value)) return null;
+    const display = value.includes("<") ? value.slice(0, value.lastIndexOf("<")).trim() : "";
+    if (/[,;]/.test(display) && !/^"[^"]*"$/.test(display)) return null;
+    const mailbox = parseMailbox(value);
+    if (!mailbox || mailbox.address.length > 254 || /[<>@]/.test(mailbox.name ?? "")) return null;
+    if (senderAddress && senderAddress.toLowerCase() !== mailbox.address.toLowerCase()) return null;
+    const name = header(mailbox.name ?? one?.name ?? raw.fromName ?? email?.fromName, 254);
+    if (name && !/[<>@]/.test(name)) senderName ??= name;
+    senderAddress = mailbox.address;
+  }
+  return { ...(senderName ? {senderName} : {}), ...(senderAddress ? {senderAddress} : {}) };
+}
+
+/** Only the envelope can identify a sender. A recipient, quoted reply, body or contact lookup never supplies From. */
+export function ghlEmailHeaders(raw: Record<string, any>): EmailHeaders {
+  const subjects = headerValues(raw, "subject");
+  const subject = subjects.length > 1 ? undefined : header(raw.subject ?? raw.meta?.email?.subject ?? subjects[0], 512);
+  return { ...ghlEmailSender(raw), ...(subject && !/^\(?no subject\)?$/i.test(subject) ? {subject} : {}) };
+}
+
+/** The retained Inbox trigger stores From as one string. Split it on reads as well as supporting newer typed fields. */
+export function storedInboxHeaders(projection: Record<string, any> | null | undefined) {
+  const sender = header(projection?.sender, 512);
+  const mailbox = sender && sender.includes("@") ? ghlEmailHeaders({ from: sender }) : {};
+  const senderAddress = header(projection?.senderAddress, 254) ?? mailbox.senderAddress ?? null;
+  const senderName = mailbox.senderName ?? (mailbox.senderAddress ? null : sender) ?? senderAddress;
+  return { senderName, senderAddress, subject: header(projection?.subject, 512) ?? null };
+}
 
 /** Official HighLevel message contract (search is a conversation projection,
  * not an occurrence). Identity is provider/location/message, never channel,
@@ -6,7 +67,7 @@ import { htmlToPlainText } from "./gmail-mime";
 export type NormalizedGhlMessage = {
   id:string; providerMessageId:string; ghlConversationId:string;
   channel:"email"|"sms"|"ghl_chat"|"voicemail"; direction:"inbound";
-  receivedAt:string; body:string; subject?:string; voicemailUrl?:string|null;
+  receivedAt:string; body:string; subject?:string; senderName?:string; senderAddress?:string; voicemailUrl?:string|null;
   voicemailDuration?:number|null; transcript?:string|null;
 };
 export function normalizeGhlMessage(locationId:string, raw:any): NormalizedGhlMessage | null {
@@ -27,7 +88,7 @@ export function normalizeGhlMessage(locationId:string, raw:any): NormalizedGhlMe
   return {id:`ghl:${encodeURIComponent(locationId)}::message:${encodeURIComponent(raw.id)}`,
     providerMessageId:raw.id,ghlConversationId:raw.conversationId,channel,direction:"inbound",
     receivedAt:new Date(raw.dateAdded).toISOString(),body:typeof raw.body==="string"?raw.body.slice(0,2000):"",
-    ...(channel==="email" && typeof raw.subject==="string"?{subject:raw.subject.slice(0,512)}:{}),
+    ...(channel==="email" ? ghlEmailHeaders(raw) : {}),
     ...(channel==="voicemail"?{voicemailUrl:raw.voicemailUrl ?? raw.meta?.voicemailUrl ?? null,
       voicemailDuration:typeof raw.meta?.callDuration==="number"?raw.meta.callDuration:null,
       transcript:typeof raw.transcript==="string"?raw.transcript:null}:{})};

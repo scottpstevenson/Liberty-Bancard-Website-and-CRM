@@ -812,6 +812,17 @@ export const LOGICAL_JOB_MANIFEST: readonly ManifestEntry[] = [
     releaseController: null,
   },
   {
+    logicalKey: "crm-contact-history",
+    physicalQueue: QUEUE_NAMES.CRM_CONTACT_HISTORY,
+    jobNamePattern: "tick",
+    handler: "Read mailbox changes, recover reply evidence and reconcile contact history",
+    owner: "communications/history-worker.runHistoryTick",
+    effect: "infrastructure",
+    canRunWhileGlobalOutboundPaused: true,
+    backlogSource: "bullmq",
+    releaseController: null,
+  },
+  {
     logicalKey: "crm-local-upkeep",
     physicalQueue: QUEUE_NAMES.CRM_LOCAL_UPKEEP,
     jobNamePattern: "tick",

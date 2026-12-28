@@ -21,7 +21,7 @@ import { buildInboxWorkspaceHref, inboxWorkspaceState, inboxChannels } from "@/l
 import { protectedContextToken } from "@/lib/queryClient";
 import { decodeInboxSourceItem, decodeInboxSourcePage, inboxRowOpenState, type InboxSourceItem, type InboxSourcePage } from "@/lib/inbox-source";
 import { CrmDataState } from "@/components/crm/CrmPresentation";
-import { plainPreview } from "@/lib/mail-format";
+import { inboxSubject, plainPreview } from "@/lib/mail-format";
 import { INBOX_FEED_REFRESH_MS, inboxFeedRefreshInterval, inboxForegroundRefresh, selectedFeedStamp } from "@/lib/inbox-refresh";
 import SentEmail from "../dashboard/SentEmail";
 import SalesInbox from "../dashboard/SalesInbox";
@@ -72,12 +72,12 @@ function ThreadView({ item, onBack }: { item: InboxItem; onBack: () => void }) {
     refetchOnWindowFocus:true,
     refetchIntervalInBackground:false,
   });
-  const name = item.contactName || item.companyName || "Unknown sender";
+  const name = item.senderName || item.senderAddress || item.contactName || item.companyName || "Sender unavailable";
 
   return (
     <div className="flex flex-col h-full">
-      <MobileHeader title={name} back="Inbox" onBack={onBack}>
-        <p className="line-clamp-2 text-sm text-muted-foreground">{item.subject || "No subject"}</p>
+      <MobileHeader title={fullItem?.senderName || fullItem?.senderAddress || name} back="Inbox" onBack={onBack}>
+        <p className="line-clamp-2 text-sm text-muted-foreground">{item.channel === "email" ? inboxSubject(fullItem?.subject ?? item.subject) : item.subject || channelLabel(item.channel)}</p>
       </MobileHeader>
 
       <div className="flex-1 overflow-y-auto px-4 py-4">
@@ -216,7 +216,7 @@ function MobileContactInbox() {
   const unreadCount = items.filter((i) => i.isRead === false).length;
   // Refetch the open conversation once when the feed's view of its contact changes (new reply, read state), not on a timer.
   // The conversation view keeps its own draft state, so a refetch never discards typing.
-  const feedStamp = selectedFeedStamp(items, selected.data?.contactId);
+  const feedStamp = JSON.stringify([selectedFeedStamp(items, selected.data?.contactId), items.find(item => item.id === workspace.thread)?.version]);
   const lastFeedStamp = useRef<string | null>(null);
   useEffect(() => {
     if (!workspace.thread || !selected.data) { lastFeedStamp.current = null; return; }
@@ -228,6 +228,8 @@ function MobileContactInbox() {
     const q = search.toLowerCase();
     return (
       item.contactName?.toLowerCase().includes(q) ||
+      item.senderName?.toLowerCase().includes(q) ||
+      item.senderAddress?.toLowerCase().includes(q) ||
       item.subject?.toLowerCase().includes(q) ||
       item.preview?.toLowerCase().includes(q)
       || item.companyName?.toLowerCase().includes(q)
@@ -306,7 +308,7 @@ function MobileContactInbox() {
         ) : (
           <div className="bg-card divide-y divide-border">
             {filtered.map((item) => {
-              const name = item.contactName || item.companyName || "Unknown sender";
+              const name = item.senderName || item.senderAddress || item.contactName || item.companyName || "Sender unavailable";
               const openState = inboxRowOpenState(item);
               return (
                 <button
@@ -335,7 +337,7 @@ function MobileContactInbox() {
                     </div>
                     <div className={`text-xs truncate mt-0.5 ${!item.isRead
                       ? "text-foreground" : "text-muted-foreground"}`}>
-                      {item.subject || "No subject"}
+                      {item.channel === "email" ? inboxSubject(item.subject) : item.subject || channelLabel(item.channel)}
                     </div>
                     <div className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
                       {item.channel && <span className="shrink-0">{channelLabel(item.channel)}</span>}

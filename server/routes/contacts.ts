@@ -2078,7 +2078,11 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       const work=["admin","manager"].includes((req.user as any)?.role)
         ? await timelineWork(contactId,events.map(e=>e.id)) : new Map();
       res.setHeader("Cache-Control","private, no-store");
-      res.json({ events:events.map(e=>({...e,visibility:e.provider==='gmail'||(e.metadata as any)?.visibility==='Restricted'?'Restricted':'Team',review:work.get(e.id)})), total: events.length, contactId });
+      const {privateHistory}=await import("../services/communications/contact-mail-history");
+      const history=await privateHistory(pool,contactId,(req.user as any).id,limit);
+      const canonical=events.map(e=>({...e,visibility:e.provider==='gmail'||(e.metadata as any)?.visibility==='Restricted'?'Restricted':'Team',review:work.get(e.id)}));
+      const combined=[...canonical,...history].sort((a,b)=>Number(new Date(b.createdAt))-Number(new Date(a.createdAt))).slice(0,limit);
+      res.json({events:combined,total:combined.length,contactId});
     } catch (err: any) {
       serverError(res, err);
     }
@@ -2529,46 +2533,66 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       if (isNaN(contactId)) return res.status(400).json({ message: "Invalid contact ID" });
       if (!await authorizeContactAccess(req, res, contactId)) return;
 
-      const { db } = await import("../db");
-      const { sql } = await import("drizzle-orm");
+      // A HighLevel event can become canonical during a refresh. Use the same
+      // snapshot for alias suppression, imported receipts and the sent ledger.
+      const reader=await pool.connect();
+      try {
+        await reader.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+        const result = await reader.query(`
+          SELECT
+            l.id,
+            s.name            AS sequence_name,
+            l.step_order,
+            l.channel,
+            l.from_address,
+            l.to_address,
+            l.subject,
+            l.status,
+            l.failure_reason,
+            l.sent_at,
+            l.failed_at,
+            l.created_at
+          FROM outbound_send_log l
+          LEFT JOIN follow_up_sequences s ON s.id = l.sequence_id
+          WHERE l.contact_id = $1
+          ORDER BY l.created_at DESC
+          LIMIT 200
+        `,[contactId]);
 
-      const result = await db.execute(sql`
-        SELECT
-          l.id,
-          s.name            AS sequence_name,
-          l.step_order,
-          l.channel,
-          l.from_address,
-          l.to_address,
-          l.subject,
-          l.status,
-          l.failure_reason,
-          l.sent_at,
-          l.failed_at,
-          l.created_at
-        FROM outbound_send_log l
-        LEFT JOIN follow_up_sequences s ON s.id = l.sequence_id
-        WHERE l.contact_id = ${contactId}
-        ORDER BY l.created_at DESC
-        LIMIT 200
-      `);
+        const rows = (result.rows as any[]).map(r => ({
+          id:            r.id,
+          sequenceName:  r.sequence_name ?? null,
+          stepOrder:     r.step_order != null ? Number(r.step_order) : null,
+          channel:       r.channel,
+          fromAddress:   r.from_address ?? null,
+          toAddress:     r.to_address,
+          subject:       r.subject ?? null,
+          status:        r.status,
+          failureReason: r.failure_reason ?? null,
+          sentAt:        r.sent_at ? new Date(r.sent_at).toISOString() : null,
+          failedAt:      r.failed_at ? new Date(r.failed_at).toISOString() : null,
+          createdAt:     new Date(r.created_at).toISOString(),
+        }));
 
-      const rows = (result.rows as any[]).map(r => ({
-        id:            r.id,
-        sequenceName:  r.sequence_name ?? null,
-        stepOrder:     r.step_order != null ? Number(r.step_order) : null,
-        channel:       r.channel,
-        fromAddress:   r.from_address ?? null,
-        toAddress:     r.to_address,
-        subject:       r.subject ?? null,
-        status:        r.status,
-        failureReason: r.failure_reason ?? null,
-        sentAt:        r.sent_at ? new Date(r.sent_at).toISOString() : null,
-        failedAt:      r.failed_at ? new Date(r.failed_at).toISOString() : null,
-        createdAt:     new Date(r.created_at).toISOString(),
-      }));
-
-      res.json(rows);
+        const {privateHistory,retainedHighLevelDeliveries}=await import("../services/communications/contact-mail-history");
+        const actorId=(req.user as any).id;
+        const history=await privateHistory(reader,contactId,actorId,200,true);
+        const retained=await retainedHighLevelDeliveries(reader,contactId,actorId);
+        const imported=history.map(item=>({
+          id:item.id,channel:item.channel,subject:item.subject,status:item.status,
+          source:item.provider==="gmail"?"Gmail":"HighLevel",visibility:"Restricted",
+          toAddress:item.recipient??null,createdAt:item.createdAt,
+          sentAt:["sent","delivered","read","opened","clicked"].includes(item.status)?item.createdAt:null
+        }));
+        await reader.query("COMMIT");
+        res.setHeader("Cache-Control","private, no-store");
+        res.json([...rows,...retained,...imported].sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt)).slice(0,200));
+      } catch(error) {
+        await reader.query("ROLLBACK");
+        throw error;
+      } finally {
+        reader.release();
+      }
     } catch (err: any) {
       serverError(res, err);
     }

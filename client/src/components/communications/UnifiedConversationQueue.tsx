@@ -9,7 +9,7 @@ import { apiRequest,parseApiRequestError } from '@/lib/queryClient';
 import { queueMailboxParams,decodeQueuePage,mergeQueuePages,queueReadState,type QueueMailbox,type QueuePage,type QueueRow } from '@/lib/communication-queue';
 import { SCOTT_GMAIL_ADDRESS } from '@shared/scott-gmail';
 import { plural } from '@shared/crm-format';
-import { oneLinePerPerson,mailPreview,mailSender,mailSubject } from '@/lib/mail-format';
+import { oneLinePerPerson,mailPreview,mailSender,mailSubject,inboxSubject } from '@/lib/mail-format';
 import { MailList,MailTag,type MailRow } from './MailParts';
 import { RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -19,8 +19,8 @@ const channelWords:Record<string,string>={email:'Email',sms:'SMS',ghl_chat:'Web 
 const placeWords=(row:QueueRow)=>row.mailbox==='gmail'?'Gmail':row.mailbox==='sales'?'Sales':channelWords[row.channel]??'Message';
 function queueRow(row:QueueRow):MailRow{
   const sender=mailSender(row.sender),email=row.channel==='email';
-  return {id:row.key,href:row.href,sender:sender.name,org:row.company,at:row.receivedAt,unread:row.unread===true,automated:sender.automated,person:row.contactId?`contact:${row.contactId}`:null,
-    subject:email?mailSubject(row.subject):row.subject||channelWords[row.channel]||'Message',
+  return {id:row.key,href:row.href,sender:row.mailbox==='crm'?row.sender:sender.name,org:row.company,at:row.receivedAt,unread:row.unread===true,automated:sender.automated,person:row.contactId?`contact:${row.contactId}`:null,
+    subject:email?(row.mailbox==='crm'?inboxSubject(row.subject):mailSubject(row.subject)):row.subject||channelWords[row.channel]||'Message',
     preview:email?mailPreview(row.subject,row.preview,sender.automated):row.preview||(row.channel==='voicemail'?'No transcript was saved':''),
     tag:email||row.subject?<MailTag>{placeWords(row)}</MailTag>:null};
 }

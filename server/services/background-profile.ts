@@ -71,6 +71,8 @@ export type BackgroundProfile = "off" | "core" | "full" | "selective" | "ghl-syn
  * This mapping is the authoritative source for selective-mode queue selection.
  */
 export const WORKER_CAPABILITY_GROUPS = {
+  /** Dedicated communication readers. No sender queues. */
+  "crm-contact-history": ["crm-contact-history"],
   /** Deterministic local projections only; no source ingestion, providers, sends or matching. */
   "crm-local-upkeep": ["crm-local-upkeep"],
   /** Counts missed deadlines and waiting workflow steps, then saves two status rows. Creates no task or notification and

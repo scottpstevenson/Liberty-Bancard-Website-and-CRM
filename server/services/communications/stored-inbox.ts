@@ -3,16 +3,42 @@ import {PgDialect} from 'drizzle-orm/pg-core';
 import {communicationVisibilityPredicate} from './message-visibility';
 import {createHash,createHmac,timingSafeEqual} from 'node:crypto';
 import {z} from 'zod';
-import type {Pool} from 'pg';
+import type {Pool,PoolClient} from 'pg';
 import {inboxHistory,historyKeyForSource} from './stored-inbox-sync';
 import {parseWorklistQuery,crmInboxSources} from '../../../shared/inbox-worklist';
 import {WorkCommandError,type WorkActor} from '../work-item-command';
+import {storedInboxHeaders} from '../ghl-message-normalization';
 import {ownerEmailText} from '../owner-email';
 const digest=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const channelSource=`coalesce(i.source_projection->>'source',CASE i.source_item_type WHEN 'site' THEN 'live_chat' WHEN 'sms' THEN 'ghl_sms' WHEN 'ghl_chat' THEN 'ghl_chat' WHEN 'voicemail' THEN 'ghl_voicemail' ELSE CASE WHEN i.source_namespace='audit:local' THEN 'email_audit' ELSE 'ghl_email' END END)`;
 const newestType={email_audit:'email',ghl_email:'email',ghl_sms:'sms',ghl_chat:'ghl_chat',ghl_voicemail:'voicemail',live_chat:'site'} as const;
 const secret=()=>{if(!process.env.SESSION_SECRET)throw Error('Inbox cursor authority unavailable');return process.env.SESSION_SECRET};
 const sign=(body:string)=>createHmac('sha256',secret()).update(body).digest('base64url');
+/** Older Sales reply observations kept a snippet without the email subject. Resolve the exact audit
+ * and canonical event together, for this authorized page only. Nothing is copied into team-visible storage. */
+export async function readAuditSubjects(db: Pool | PoolClient, actorId: string, itemIds: number[]) {
+  const subjects = new Map<number, string>();
+  if (!itemIds.length) return subjects;
+  const visible = new PgDialect().sqlToQuery(communicationVisibilityPredicate(sql`e`, sql.raw("$2"))).sql;
+  const {rows} = await db.query(`SELECT i.id, coalesce(nullif(trim(a.details->>'subject'),''), e.subject) AS subject
+    FROM inbox_items i JOIN users p ON p.id=$2
+    JOIN audit_logs a ON a.id=substring(i.source_item_id FROM '^email:([1-9][0-9]{0,9})$')::bigint
+    JOIN communication_events e ON e.id=substring(a.details->>'communicationEventId' FROM '^([1-9][0-9]{0,9})$')::bigint
+    JOIN contacts c ON c.id=i.contact_id AND c.archived_at IS NULL
+    WHERE i.id=ANY($1::int[]) AND i.source_namespace='audit:local' AND i.source_item_type='email'
+      AND a.entity_type='contact' AND a.entity_id=i.contact_id AND e.contact_id=i.contact_id
+      AND a.action IN ('email_inbound','inbound_email_received','inbound_message_processed')
+      AND a.details->>'channel'='email' AND e.channel='email' AND e.direction='inbound'
+      AND (p.role<>'agent' OR ${ownerEmailText("c.assigned_to","p.email")})
+      AND (p.role='admin' OR (coalesce(a.details->>'visibility','Team')<>'Restricted'
+        AND e.automation_stop_reason IS DISTINCT FROM 'sfp_sales_reply'))
+      AND ${visible}`, [itemIds, actorId]);
+  for (const row of rows) {
+    const subject = storedInboxHeaders({subject:row.subject}).subject;
+    if (subject) subjects.set(row.id, subject);
+  }
+  return subjects;
+}
 export async function readStoredInbox(pool:Pool,actor:WorkActor,raw:Record<string,unknown>,countOnly=false){
  const q=z.object({channel:z.enum(['all','email','sms','ghl_chat','voicemail','site']).default('all'),filter:z.enum(['all','unread','needs_reply']).default('all'),q:z.string().trim().max(160).default(''),limit:z.coerce.number().int().min(1).max(200).default(50),cursor:z.string().max(4096).optional()}).parse(Object.fromEntries(['channel','filter','q','limit','cursor'].filter(k=>raw[k]!==undefined).map(k=>[k,raw[k]])));
  // A site row is updated in place on each visitor reply. Page sessions by
@@ -62,12 +88,17 @@ export async function readStoredInbox(pool:Pool,actor:WorkActor,raw:Record<strin
  LEFT JOIN LATERAL(SELECT e.created_at,e.direction FROM communication_events e WHERE ${visible('e')} AND e.contact_id=i.contact_id AND i.provider_conversation_id IS NOT NULL AND e.metadata->>'nativeThreadId'=i.provider_conversation_id AND coalesce(e.metadata->>'nativeAccountId',e.metadata->>'providerAccountId',e.metadata->>'locationId','')=coalesce(i.source_projection->>'accountId','') AND (e.direction='inbound' OR e.status IN('sent','delivered','opened','clicked','replied')) ORDER BY e.created_at DESC,e.id DESC LIMIT 1) r ON true
  ORDER BY ${order}`,params);
  const page=rows.slice(0,q.limit),last=page.at(-1);let nextCursor=null;if(rows.length>q.limit&&last){const body=Buffer.from(JSON.stringify({query:queryKey,actor:actorKey,id:last.id,time:last.received.toISOString()})).toString('base64url');nextCursor=body+'.'+sign(body)}
+ const auditSubjects=await readAuditSubjects(client,p.id,page.filter(r=>r.source_namespace==='audit:local'&&!r.source_projection?.subject).map(r=>r.id));
  const {rows:health}=await client.query("SELECT source,max(last_read_at) AS observed FROM crm_communication_accounts GROUP BY source");
  const history=await inboxHistory(client);
  const {rows:[newest]}=await client.query(`SELECT ${crmInboxSources.map(source=>`(SELECT coalesce(i.source_received_at,i.created_at AT TIME ZONE 'UTC') FROM inbox_items i WHERE i.source_item_type='${newestType[source]}' AND ${channelSource}='${source}' ORDER BY coalesce(i.source_received_at,i.created_at AT TIME ZONE 'UTC') DESC,i.id DESC LIMIT 1) AS ${source}`).join(',')}`);
  const shown=crmInboxSources.filter(s=>work.source==='all'||s===work.source),loaded=shown.every(source=>history[historyKeyForSource(source)].state==='done');
  await client.query('COMMIT');
- return {items:page.map(r=>({id:(r.source_namespace??'legacy')+'::'+r.source_item_id,contactId:r.authorized_contact_id??null,contactName:[r.first_name,r.last_name].filter(Boolean).join(' ')||r.source_projection?.sender||'Unlinked sender',companyName:r.company_name??'',channel:r.source_item_type,direction:'inbound',detailAccess:r.authorized_contact_id?'authorized_read':r.source_item_type==='email'&&r.source_namespace==='audit:local'?'unlinked_email_read':r.source_item_type==='site'?undefined:'unmapped_contact',body:r.source_item_type==='site'?'':r.source_body??'',preview:(r.source_body??'').slice(0,180),subject:r.source_projection?.subject??'',durationSeconds:Number(r.source_projection?.durationSeconds)||null,hasRecording:r.source_projection?.hasRecording===true,receivedAt:r.received.toISOString(),isRead:r.status!=='new'||r.source_projection?.isRead===true,intentLabel:null,confidence:null,ghlConversationId:r.provider_conversation_id,liveChatSessionId:r.source_item_type==='site'?r.source_projection?.liveChatSessionId:undefined,liveChatStatus:r.source_item_type==='site'?r.source_projection?.liveChatStatus:undefined,work:{ownerId:r.owner_id,department:r.department},deal:r.visible_deal_id?{id:r.visible_deal_id,name:r.deal_name}:null,lastReply:r.last_reply_at?{at:r.last_reply_at.toISOString(),direction:r.last_reply_direction}:null,visibility:r.source_projection?.visibility==='Restricted'?'Restricted':'Team',senderIdentity:r.source_projection?.accountId??null,version:r.version,unknownSender:r.authorized_contact_id===null?r.source_projection?.unknownSender??'unlinked':null})),knownFilteredCount:totals.count,hasMoreKnown:!!nextCursor,totalIsExact:true,complete:!nextCursor&&loaded,historyComplete:loaded,partial:false,resultScope:'retained_local_messages',sourceScope:'retained_local_messages',nextCursor,sourceStatus:shown.map(source=>{const h=history[historyKeyForSource(source)];
+ return {items:page.map(r=>{
+  const headers=storedInboxHeaders(r.source_projection);
+  const contactName=[r.first_name,r.last_name].filter(Boolean).join(' ').trim()||headers.senderName||r.company_name||
+    (r.source==='ghl_email'?'HighLevel sender unavailable':'Sender unavailable');
+  return {id:(r.source_namespace??'legacy')+'::'+r.source_item_id,contactId:r.authorized_contact_id??null,contactName,senderName:headers.senderName,senderAddress:headers.senderAddress,companyName:r.company_name??'',channel:r.source_item_type,direction:'inbound',detailAccess:r.authorized_contact_id?'authorized_read':r.source_item_type==='email'&&r.source_namespace==='audit:local'?'unlinked_email_read':r.source_item_type==='site'?undefined:'unmapped_contact',body:r.source_item_type==='site'?'':r.source_body??'',preview:(r.source_body??'').slice(0,180),subject:headers.subject??auditSubjects.get(r.id)??'',durationSeconds:Number(r.source_projection?.durationSeconds)||null,hasRecording:r.source_projection?.hasRecording===true,receivedAt:r.received.toISOString(),isRead:r.status!=='new'||r.source_projection?.isRead===true,intentLabel:null,confidence:null,ghlConversationId:r.provider_conversation_id,liveChatSessionId:r.source_item_type==='site'?r.source_projection?.liveChatSessionId:undefined,liveChatStatus:r.source_item_type==='site'?r.source_projection?.liveChatStatus:undefined,work:{ownerId:r.owner_id,department:r.department},deal:r.visible_deal_id?{id:r.visible_deal_id,name:r.deal_name}:null,lastReply:r.last_reply_at?{at:r.last_reply_at.toISOString(),direction:r.last_reply_direction}:null,visibility:r.source_projection?.visibility==='Restricted'?'Restricted':'Team',senderIdentity:r.source_projection?.accountId??null,version:r.version,unknownSender:r.authorized_contact_id===null?r.source_projection?.unknownSender??'unlinked':null};}),knownFilteredCount:totals.count,hasMoreKnown:!!nextCursor,totalIsExact:true,complete:!nextCursor&&loaded,historyComplete:loaded,partial:false,resultScope:'retained_local_messages',sourceScope:'retained_local_messages',nextCursor,sourceStatus:shown.map(source=>{const h=history[historyKeyForSource(source)];
   // Until its older messages are copied a source is incomplete, whatever its live connection says.
   return {source,status:h.state==='done'?'ok':'incomplete',fetched:page.filter(r=>r.source===source).length,truncated:!!nextCursor,
    history:{state:h.state,percent:h.percent,checkedAt:h.checkedAt},newestMessageAt:newest[source]?.toISOString()??null,

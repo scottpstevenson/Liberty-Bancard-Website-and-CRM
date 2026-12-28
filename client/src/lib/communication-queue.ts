@@ -14,7 +14,7 @@ export function readSource(raw:z.infer<typeof sourceState>):QueueSource{
 }
 const reply=z.object({at:z.string(),direction:z.string()});
 const deal=z.object({id:z.number(),name:z.string()});
-const crmRow=z.object({id:z.string().min(1),contactId:z.number().nullable().optional(),channel:z.string(),contactName:z.string(),companyName:z.string().optional(),
+const crmRow=z.object({id:z.string().min(1),contactId:z.number().nullable().optional(),channel:z.string(),contactName:z.string(),senderName:z.string().nullable().optional(),senderAddress:z.string().nullable().optional(),companyName:z.string().optional(),
   receivedAt:z.string(),isRead:z.boolean().nullable(),subject:z.string().optional(),preview:z.string().optional(),deal:deal.nullable().optional(),lastReply:reply.nullable().optional(),visibility:z.enum(['Team','Restricted']).optional()});
 const nativeRow=z.object({id:z.string().min(1),from:z.string().nullable(),fromName:z.string().nullable().optional(),subject:z.string(),receivedAt:z.string().nullable(),
   unread:z.boolean(),snippet:z.string().optional(),context:z.object({company:z.string().nullable().optional(),dealId:z.number().nullable().optional(),lastReplyAt:z.string().nullable().optional(),lastReplyDirection:z.string().nullable().optional()}).nullable().optional()});
@@ -24,7 +24,7 @@ export function decodeQueuePage(mailbox:QueueMailbox,body:unknown):QueuePage{
       sourceStatus:z.array(sourceState)}).parse(body);
     const sources=page.sourceStatus.map(readSource);
     return {items:page.items.map(row=>({key:JSON.stringify([mailbox,row.id]),nativeId:row.id,mailbox,contactId:row.contactId??null,channel:row.channel,
-      subject:row.subject??'',sender:row.contactName,company:row.companyName??null,receivedAt:row.receivedAt,
+      subject:row.subject??'',sender:row.senderName||row.senderAddress||row.contactName,company:row.companyName??null,receivedAt:row.receivedAt,
       unread:row.isRead===null?null:!row.isRead,preview:row.preview??'',deal:row.deal??null,lastReply:row.lastReply??null,visibility:row.visibility??'Team',
       href:'/dashboard/comms-hub?'+new URLSearchParams({thread:row.id,channel:'all',filter:'all'})})),
       next:page.nextCursor,complete:page.complete,failures:sources.filter(s=>s.state==='unavailable'||s.state==='not_connected').map(s=>s.source),sources,lastSyncAt:oldestCheckpoint(page.sourceStatus.map(s=>s.lastSyncAt??null))};

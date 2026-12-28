@@ -6,6 +6,8 @@ export const inboxSourceItemSchema = z.object({
   id: z.string().min(1).max(512),
   contactId: z.number().int().positive().nullable(),
   contactName: z.string().nullable(),
+  senderName: z.string().nullable().optional(),
+  senderAddress: z.string().nullable().optional(),
   companyName: z.string().nullable().optional(),
   channel: messageChannel,
   subject: z.string().nullable().optional(),

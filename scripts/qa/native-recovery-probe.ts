@@ -8,7 +8,7 @@ export async function nativeRecoveryRestartProbe(h:Awaited<ReturnType<typeof sta
  await h.pool.query("INSERT INTO gmail_mailbox_reader_state(account_email,state,history_cursor,last_error,phase7_history_complete) VALUES($1,'needs_resync','expired','HISTORY_CURSOR_EXPIRED',false)",[account]);
  const actor=await one('SELECT id,auth_epoch AS "authEpoch",account_version AS "accountVersion" FROM users WHERE id=$1',[h.userId('admin')]);
  const pages:Array<string|undefined>=[];
- const fake={users:{getProfile:async()=>({data:{historyId:'200'}}),messages:{
+ const fake={users:{getProfile:async()=>({data:{historyId:'200',emailAddress:account}}),messages:{
   list:async(args:any)=>{pages.push(args.pageToken);return {data:args.pageToken?{messages:[{id:'qa-old-2'}]}:{messages:[{id:'qa-old-1'}],nextPageToken:'page-two'}};},
   get:async(args:any)=>{assert.equal(args.format,'metadata');if(args.id==='qa-old-2')throw Error('Independent metadata outage');return {data:{id:args.id,threadId:args.id+'-thread',internalDate:String(Date.now()),payload:{headers:[{name:'From',value:'unmatched@example.test'},{name:'Message-ID',value:'<'+args.id+'@example.test>'},{name:'Subject',value:'Independent metadata scan'}]}}};},
  },history:{list:async(args:any)=>{

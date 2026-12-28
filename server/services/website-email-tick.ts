@@ -39,7 +39,7 @@ export async function runWebsiteEmailTick(
   const capability = await (deps.capabilityCheck ?? defaultCapabilityCheck)();
   if (!capability.selected || !capability.workerActive) throw new WebsiteEmailCapabilityInactiveError(capability);
   const salesPoll = pollSalesImapOnce().catch((error) => ({ error: errorName(error) }));
-  const mailbox = await pollMailboxOnce().catch((error) => ({ error: errorName(error) }));
+  const mailbox = await pollMailboxOnce({ coalesceRecent: true }).catch((error) => ({ error: errorName(error) }));
   const admission = await processWebsiteLifecycleIntents().catch((error) => ({ error: errorName(error) }));
   const warm = await processWebsiteWarmEnrollments().catch((error) => ({ error: errorName(error) }));
   return { admission, mailbox, warm, salesMailbox: await salesPoll };

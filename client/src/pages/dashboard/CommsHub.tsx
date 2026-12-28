@@ -35,7 +35,7 @@ import { InboxRecordPanel, UnknownSenderPanel } from "@/components/communication
 import { MailboxReadStatus, type MailboxStatus } from "@/components/communications/MailboxReadStatus";
 import { InboxPanes, inboxPage, inboxTools, RecordSheet } from "@/components/communications/InboxPanes";
 import { MailList, MailTag, MessageHeading, messageText, MessageToolbar, NothingOpen, type MailRow } from "@/components/communications/MailParts";
-import { mailPreview, mailSender, mailSubject, mailTimeFull, splitQuoted } from "@/lib/mail-format";
+import { mailPreview, mailSender, inboxSubject, mailTimeFull, splitQuoted } from "@/lib/mail-format";
 import { conversationFilterParams, encodeConversationFilter, type ConversationFilter } from "@/lib/conversation-source-filter";
 import { inboxSourceLabel, inboxSourceLabels } from "@/lib/inbox-source-labels";
 import { readSource } from "@/lib/communication-queue";
@@ -142,9 +142,9 @@ function inboxRow(item: InboxItem): MailRow {
   const said = item.preview || item.body, channel = CHANNEL_META[item.channel] ?? CHANNEL_META.email;
   const openable = inboxRowOpenState(item).openable;
   return {
-    id: item.id, sender: item.contactName || sender.name, org: item.companyName, at: item.receivedAt, unread: item.isRead === false, automated: sender.automated,
+    id: item.id, sender: item.senderName || item.contactName || sender.name, org: item.companyName, at: item.receivedAt, unread: item.isRead === false, automated: sender.automated,
     person: item.contactId ? `contact:${item.contactId}` : null,
-    subject: item.channel === "email" ? mailSubject(item.subject) : item.channel === "voicemail" && item.durationSeconds ? `Voicemail, ${formatDuration(item.durationSeconds)}` : channel.label,
+    subject: item.channel === "email" ? inboxSubject(item.subject) : item.channel === "voicemail" && item.durationSeconds ? `Voicemail, ${formatDuration(item.durationSeconds)}` : channel.label,
     preview: item.channel === "email" ? mailPreview(item.subject ?? "", said, sender.automated) : said || (item.channel === "voicemail" ? "No transcript was saved" : ""),
     tag: isUnlinked(item) ? <MailTag>No CRM contact</MailTag> : intent ? <MailTag tone={intent.tone}>{intent.label}</MailTag> : null,
     testId: `inbox-item-${item.id}`, blocked: openable ? undefined : "Not linked to a contact. Cannot be opened here.",
@@ -264,7 +264,8 @@ function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) 
   const canReply = !!item.contactId && item.channel !== "voicemail";
 
   const intent = item.intentLabel ? INTENT_META[item.intentLabel] : null;
-  const sender = { ...mailSender(item.senderAddress ?? null, item.contactName), name: item.contactName };
+  const from = item.senderName || item.contactName;
+  const sender = { ...mailSender(item.senderAddress ?? null, from), name: from };
   const others = (threadData?.timeline ?? []).filter(event => event.body !== item.body);
   const parts = splitQuoted(item.body);
 
@@ -275,7 +276,7 @@ function ThreadPanel({ item, onBack }: { item: InboxItem; onBack: () => void }) 
         {(item.contactId || isUnlinked(item)) && <RecordSheet label={item.contactId ? "Contact" : "Link sender"} title={item.contactName}><RecordAside item={item} /></RecordSheet>}
       </MessageToolbar>
       <div className="relative min-h-0 flex-1 overflow-y-auto px-4 py-4 md:px-6 md:py-5">
-        <MessageHeading subject={item.channel === "email" ? mailSubject(item.subject) : channel.label} sender={sender} at={item.receivedAt}>
+        <MessageHeading subject={item.channel === "email" ? inboxSubject(item.subject) : channel.label} sender={sender} at={item.receivedAt}>
           <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground empty:hidden">
             {item.companyName && <span>{item.companyName}</span>}
             {item.phone && <span>{formatPhone(item.phone)}</span>}
@@ -636,6 +637,8 @@ function ContactInbox() {
     return (
       (item.contactName || "").toLowerCase().includes(q) ||
       (item.companyName || "").toLowerCase().includes(q) ||
+      (item.senderName || "").toLowerCase().includes(q) ||
+      (item.senderAddress || "").toLowerCase().includes(q) ||
       (item.body || "").toLowerCase().includes(q) ||
       (item.subject || "").toLowerCase().includes(q) ||
       (item.preview || "").toLowerCase().includes(q) ||
@@ -661,7 +664,7 @@ function ContactInbox() {
   // supply its current contact, channel, body or source identity.
   const selected: InboxItem | null = source ? {
     ...loaded, id: source.id, contactId: source.contactId,
-    contactName: isUnlinked(source) ? text(source.senderName) ?? (loaded?.detailAccess === source.detailAccess ? loaded?.contactName : undefined) ?? "Unknown sender"
+    contactName: isUnlinked(source) ? text(source.senderName) ?? source.contactName ?? "Sender unavailable"
       : source.contactName || "Name not recorded",
     companyName: source.companyName || "", channel: source.channel,
     body: source.body ?? "", direction: "inbound", receivedAt: source.receivedAt || "",
@@ -676,7 +679,7 @@ function ContactInbox() {
   const showPanel = !!workspace.thread;
   // Refresh the open conversation once when the feed's view of its contact changes (new reply, read state) instead of on a
   // second timer. The conversation panel owns its draft, so refetching never clears typing or moves the selection.
-  const feedStamp = selectedFeedStamp(allItems, selected?.contactId);
+  const feedStamp = JSON.stringify([selectedFeedStamp(allItems, selected?.contactId), loaded?.version]);
   const lastFeedStamp = useRef<string | null>(null);
   useEffect(() => {
     if (!workspace.thread || !selected) { lastFeedStamp.current = null; return; }

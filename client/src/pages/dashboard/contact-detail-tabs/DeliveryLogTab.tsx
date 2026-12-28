@@ -4,12 +4,13 @@ import { useCrmQuery as useQuery } from "@/hooks/use-crm-query";
 import { Chip, EmptyPanel, LoadProblem, Panel, SectionLoading, words, type Tone } from "./shared";
 
 interface DeliveryLogRow {
-  id: number;
+  id: number | string;
+  source?: string;
   sequenceName: string | null;
   stepOrder: number | null;
   channel: string;
   fromAddress: string | null;
-  toAddress: string;
+  toAddress: string | null;
   subject: string | null;
   status: string;
   failureReason: string | null;
@@ -49,10 +50,11 @@ export function DeliveryLogTab({ contactId }: { contactId: number }) {
               <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="min-w-0 break-words font-medium" data-testid={`delivery-subject-${row.id}`}>{row.subject || (text ? "Text message" : "Email with no subject")}</p>
+                  {row.source && <Chip>Private · {row.source}</Chip>}
                   <Chip tone={tone} testId={`delivery-status-${row.status}`}>{label}</Chip>
                 </div>
                 {row.failureReason && <p className="break-words text-destructive" data-testid={`delivery-failure-${row.id}`}>{words(row.failureReason)}</p>}
-                <p className="break-words text-muted-foreground"><span data-testid={`delivery-channel-${row.id}`}>{text ? "Text" : "Email"}</span> to <span data-testid={`delivery-to-${row.id}`}>{row.toAddress}</span>{row.fromAddress && <> from <span data-testid={`delivery-from-${row.id}`}>{row.fromAddress}</span></>}</p>
+                <p className="break-words text-muted-foreground"><span data-testid={`delivery-channel-${row.id}`}>{text ? "Text" : "Email"}</span>{row.toAddress && <> to <span data-testid={`delivery-to-${row.id}`}>{row.toAddress}</span></>}{row.fromAddress && <> from <span data-testid={`delivery-from-${row.id}`}>{row.fromAddress}</span></>}</p>
                 <p className="text-muted-foreground"><span data-testid={`delivery-ts-${row.id}`}>{formatBusinessDateTime(row.sentAt ?? row.failedAt ?? row.createdAt)}</span>
                   {(row.sequenceName || row.stepOrder != null) && <span data-testid={`delivery-sequence-${row.id}`}>, {row.stepOrder != null ? `step ${row.stepOrder} of ` : "part of "}{row.sequenceName ?? "a follow-up series"}</span>}</p>
               </div>

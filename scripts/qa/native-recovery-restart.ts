@@ -8,7 +8,7 @@ const [account,id,version]=process.argv.slice(2);assert.ok(account?.endsWith('@e
 const {pool}=await import('../../server/db');
 try{
  const u=(await pool.query('SELECT id,auth_epoch AS "authEpoch",account_version AS "accountVersion" FROM users WHERE id=$1',[id])).rows[0];assert.ok(u);
- const fake={users:{getProfile:async()=>({data:{historyId:'200'}}),messages:{
+ const fake={users:{getProfile:async()=>({data:{historyId:'200',emailAddress:account}}),messages:{
   list:async(args:any)=>{assert.equal(args.pageToken,'page-two');return {data:{messages:[{id:'qa-old-2'}]}};},
   get:async(args:any)=>{assert.equal(args.id,'qa-old-2');assert.equal(args.format,'metadata');return {data:{id:args.id,threadId:'qa-thread-2',internalDate:String(Date.now()),payload:{headers:[{name:'From',value:'unmatched@example.test'},{name:'Message-ID',value:'<qa-old-2@example.test>'},{name:'Subject',value:'Recovered metadata'}]}}};},
  }}};

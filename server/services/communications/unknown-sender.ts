@@ -4,6 +4,7 @@ import {parseInboxSourceIdentity} from '../../storage/inbox';
 import {canonicalInboundMessageIdentity} from '../ghl-inbound-effects';
 import {auditChange} from '../audit-change';
 import {WorkCommandError,type WorkActor} from '../work-item-command';
+import {ghlEmailHeaders} from '../ghl-message-normalization';
 import {isOptOutMessage} from './opt-out-text';
 /**
  * Messages from a sender the CRM cannot match to one live contact. They are kept as unlinked Inbox items that only
@@ -19,8 +20,9 @@ export async function storeUnknownSenderMessage(input:{payload:Record<string,any
  const identity=canonicalInboundMessageIdentity(payload),received=new Date(payload.dateAdded??payload.timestamp??Date.now());
  const from=typeof payload.from==='object'?payload.from?.email??payload.from?.phone:payload.from;
  const name=text(payload.contactName)??text(payload.fullName)??text([payload.firstName,payload.lastName].filter(v=>typeof v==='string').join(' '));
- const address=text(from)??text(channel==='email'?payload.email:payload.phone);
- const projection={source:`ghl_${channel}`,provider:'ghl',accountId:locationId,subject:text(payload.subject,512),sender:name??address,senderAddress:address,
+ const email=channel==='email'?ghlEmailHeaders(payload):null;
+ const address=email?email.senderAddress??null:text(from)??text(payload.phone);
+ const projection={source:`ghl_${channel}`,provider:'ghl',accountId:locationId,subject:email?email.subject??null:text(payload.subject,512),sender:email?.senderName??name??address,senderAddress:address,
   unknownSender:input.state as Unmatched,providerContactId:text(payload.contactId),...(channel==='voicemail'?{durationSeconds:Number(payload.duration)||null,hasRecording:!!payload.mediaUrl}:{}),visibility:'Team',observedAt:new Date().toISOString()};
  const result=await db.execute(sql`INSERT INTO inbox_items(source_namespace,source_item_id,source_item_type,provider_conversation_id,source_body,source_received_at,source_projection)
   VALUES(${`ghl:${encodeURIComponent(locationId)}`},${`message:${identity.key.startsWith('msg:')?encodeURIComponent(identity.key.slice(4)):identity.key}`},${channel},${text(payload.conversationId)},

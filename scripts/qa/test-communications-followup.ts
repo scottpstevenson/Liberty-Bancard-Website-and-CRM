@@ -25,7 +25,7 @@ try{
  const actor={id:u.id,authEpoch:u.auth_epoch,accountVersion:u.account_version};
  let fail=true;const pages:Array<string|undefined>=[],gets:string[]=[];
  const fake={users:{
-  getProfile:async()=>({data:{historyId:'200'}}),
+  getProfile:async()=>({data:{historyId:'200',emailAddress:account}}),
   messages:{
    list:async(args:any)=>{
     pages.push(args.pageToken);assert.equal(args.includeSpamTrash,true);
@@ -150,7 +150,7 @@ try{
  assert.equal(facts.unknown,0,JSON.stringify(facts));assert.equal(facts.eligibleNow,1,JSON.stringify(facts));assert.equal(facts.heldNow,1,JSON.stringify(facts));
  const afterReads=await one("SELECT (SELECT count(*) FROM website_email_send_receipts) receipts,(SELECT count(*) FROM provider_observations) observations,(SELECT count(*) FROM outbound_send_counters) counters");assert.deepEqual(afterReads,beforeReads);
  console.log('PASS LB-UX-16: real frozen warm-lane read policy observes one eligible and one newly suppressed member; zero receipt, provider-observation or counter writes.');
- const run=await warm.processWebsiteWarmEnrollments({deps:{sendGmail:(async p=>local.send(p,true)) as any}});
+ const run=await warm.processWebsiteWarmEnrollments({deps:{sendGmail:(async (p: Parameters<typeof local.send>[0])=>local.send(p,true)) as any}});
  assert.equal(run.uncertain,1,JSON.stringify(run));assert.equal(local.read().accepted.length,1);assert.equal(local.read().accepted[0].to,uncertain.email);
  assert.equal(Number((await one('SELECT count(*) n FROM website_email_send_receipts WHERE contact_id=$1',[blocked.id])).n),0);
  const receipt=await one('SELECT * FROM website_email_send_receipts WHERE contact_id=$1',[uncertain.id]);assert.equal(receipt.outcome,'uncertain');

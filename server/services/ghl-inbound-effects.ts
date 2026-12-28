@@ -1,3 +1,4 @@
+import { ghlEmailHeaders } from "./ghl-message-normalization";
 import { ghlPayloadFingerprint } from "./ghl-webhook-receipts";
 
 /**
@@ -60,19 +61,24 @@ export async function recordCanonicalInboundMessageEventOnce(input: InboundCanon
     effectKey: `ghl_inbound:${input.contactId}:${identity.key}:${effect}`,
     ownerKind: "ghl_inbound_message", ownerId: `${input.contactId}:${identity.key}`, channel: effect,
   }, async (tx) => {
+    // Both signed webhook routes converge here. Keep From on the canonical observation so the existing
+    // Inbox trigger can retain it. Do not change the receipt, contact or communication status.
+    const headers = input.channel === "email" && input.status === "received" && input.payload && typeof input.payload === "object"
+      ? ghlEmailHeaders(input.payload as Record<string, unknown>) : undefined;
+    const from = headers?.senderName ? `${headers.senderName} <${headers.senderAddress}>` : headers?.senderAddress;
     await recordInboundEventInTx(tx, {
       contactId: input.contactId,
       dealId: input.dealId ?? null,
       channel: input.channel,
       occurredAt: input.occurredAt,
       provider: input.provider ?? "ghl",
-      subject: input.subject ?? null,
+      subject: headers?.subject ?? input.subject ?? null,
       body: input.body ?? null,
       status: input.status ?? "received",
       ghlMessageId: input.ghlMessageId ?? null,
       automationStopped: input.automationStopped,
       automationStopReason: input.automationStopReason,
-      metadata: input.metadata,
+      metadata: from ? { from, ...input.metadata } : input.metadata,
     });
   });
   return outcome === "replay" ? "replay" : "applied";

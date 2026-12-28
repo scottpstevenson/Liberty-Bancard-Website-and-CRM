@@ -68,6 +68,12 @@ export function mailPreview(subject: string, body: string | null | undefined, au
 /** Our own alerts begin with the company name, which the sender column already says. */
 export const mailSubject = (subject: string | null | undefined) => (subject ?? "").replace(/^liberty bancard:\s*/i, "").trim() || "(No subject)";
 
+/** CRM Inbox only. Keep this display label out of saved subjects and reply drafts. */
+export function inboxSubject(subject: string | null | undefined) {
+  const value = subject?.trim();
+  return !value || /^\(?no subject\)?$/i.test(value) ? "Email · Subject unavailable" : value;
+}
+
 export interface MailRowData { id: string; sender: string; subject: string; preview: string; at: string | null; unread: boolean; automated?: boolean;
   /** Whose conversation this message belongs to. Messages without one stay on their own line. */ person?: string | null; /** Every message this line stands for, newest first. */ ids?: string[] }
 export type MailEntry<T extends MailRowData> = { kind: "one"; row: T } | { kind: "group"; id: string; rows: T[]; unread: number };

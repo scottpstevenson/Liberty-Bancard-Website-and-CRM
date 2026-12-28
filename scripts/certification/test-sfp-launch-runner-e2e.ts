@@ -199,18 +199,20 @@ try {
       AND details->>'reason'='SFP_SALES_REPLY_READER_UNAVAILABLE'`, [contact.id])).c) === 1,
     "Sales SMTP defers until the configured reply reader is active");
   process.env.SFP_COLD_REPLY_GMAIL_ACCOUNT = SHARED_GMAIL_ACCOUNT;
+  await pool.query(`INSERT INTO users (id,email,role,auth_provider,email_verified)
+    VALUES ($1,$2,'admin','local',now()) ON CONFLICT (email) DO NOTHING`, [randomUUID(), SHARED_GMAIL_ACCOUNT]);
   await storage.setSystemSetting("gmail_oauth_email", SHARED_GMAIL_ACCOUNT);
   let gmailReplyHeaders: { name: string; value: string }[] = [];
   let historyId = 1000;
   let gmailMessageId = "cert-gmail-reply";
   const gmail: ReaderGmail = { users: {
-    getProfile: async () => ({ data: { historyId: String(historyId) } }),
+    getProfile: async () => ({ data: { emailAddress: SHARED_GMAIL_ACCOUNT, historyId: String(historyId) } }),
     history: { list: async () => {
       const id = String(++historyId);
       return { data: { historyId: id, history: [{ id, messagesAdded: [{ message: { id: gmailMessageId } }] }] } };
     } },
     messages: { get: async () => ({ data: {
-      threadId: "cert-gmail-thread", labelIds: ["INBOX"], internalDate: String(Date.now()),
+      id: gmailMessageId, threadId: "cert-gmail-thread", labelIds: ["INBOX"], internalDate: String(Date.now()),
       payload: { headers: gmailReplyHeaders },
     } }) },
   } };

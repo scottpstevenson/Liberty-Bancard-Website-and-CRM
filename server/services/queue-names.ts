@@ -1,6 +1,7 @@
 /** Pure physical queue identity contract. Keep runtime initialization out. */
 export const QUEUE_NAMES = {
   CRM_DIRECTORY_REFRESH: "crm-directory-refresh",
+  CRM_CONTACT_HISTORY: "crm-contact-history",
   CRM_LOCAL_UPKEEP: "crm-local-upkeep",
   // Local reads plus two status rows. Never the sending `sla-checks` worker.
   CRM_DEADLINE_CHECKS: "crm-deadline-checks",

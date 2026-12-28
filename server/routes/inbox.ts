@@ -1,5 +1,5 @@
 import {assertInboxVisibility,communicationVisibility} from '../services/communications/message-visibility';
-import {readStoredInbox} from '../services/communications/stored-inbox';
+import {readStoredInbox,readAuditSubjects} from '../services/communications/stored-inbox';
 import {readInboxRecord} from '../services/communications/inbox-record';
 import {linkUnknownSender,readInboxProjection,unlinkedDetailAccess} from '../services/communications/unknown-sender';
 import {bindWorkActor,WorkCommandError} from '../services/work-item-command';
@@ -24,7 +24,7 @@ import { serverError, safeMessage } from "../utils/server-error";
 import { authorizeContactAccess, authorizeInboxItemAccess, authorizeLiveChatAccess, canAccessOwner, denyCrmObject } from "../services/crm-object-access";
 import { getInboxItem, getInboxAccessMetadata, rememberInboxSourceItem } from "../storage/inbox";
 import { applyConsentCommand } from "../services/consent-authority";
-import { normalizeGhlMessage, readGhlConversationEmail } from "../services/ghl-message-normalization";
+import { storedInboxHeaders } from "../services/ghl-message-normalization";
 import { getPauseState } from "../services/outbound-pause-authority";
 import { FIRST_PARTY_BOOK_URL, resolveSalesBooking } from "../services/message-cta-contract";
 
@@ -326,12 +326,13 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
           ? unlinkedInboxAccess(sourceId, observed.sourceItemType, providerConfig()?.locationId) : undefined;
         if (observed && access) {
           const extra = await readInboxProjection(sourceId);
+          const headers = storedInboxHeaders(extra?.projection);
           res.setHeader("Cache-Control", "no-store");
           return res.json({
-            id: sourceId, contactId: null, contactName: "Unlinked sender", companyName: null,
-            senderName: extra?.projection?.sender ?? null, senderAddress: extra?.projection?.senderAddress ?? null, version: extra?.version ?? null,
+            id: sourceId, contactId: null, contactName: headers.senderName ?? (sourceId.startsWith("ghl:") && observed.sourceItemType === "email" ? "HighLevel sender unavailable" : "Sender unavailable"), companyName: null,
+            ...headers, version: extra?.version ?? null,
             channel: observed.sourceItemType, detailAccess: access, body: observed.sourceBody,
-            subject: extra?.projection?.subject ?? null, preview: null, isRead: null, receivedAt: observed.sourceReceivedAt,
+            preview: null, isRead: null, receivedAt: observed.sourceReceivedAt,
             createdAt: observed.createdAt, updatedAt: observed.updatedAt,
           });
         }
@@ -342,6 +343,13 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
         return res.status(422).json({ message: "Stored message channel is unavailable; no reply channel is inferred." });
       }
       const contact = resolved.contact;
+      const extra = await readInboxProjection(sourceId);
+      const headers = storedInboxHeaders(extra?.projection);
+      if (!headers.subject && resolved.item.sourceNamespace === "audit:local" && resolved.channel === "email") {
+        const {pool} = await import("../db");
+        const subjects = await readAuditSubjects(pool, (req.user as any).id, [resolved.item.id]);
+        headers.subject = subjects.get(resolved.item.id) ?? null;
+      }
       const name = [contact.firstName, contact.lastName].filter(Boolean).join(" ").trim()
         || contact.companyName || contact.email || contact.phone || "Unidentified contact";
       res.setHeader("Cache-Control", "no-store");
@@ -350,7 +358,7 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
         contactName: name, companyName: contact.companyName ?? null,
         channel: resolved.channel, body: resolved.body ?? null,
         ghlConversationId: resolved.providerConversationId ?? undefined,
-        subject: null, preview: null,
+        ...headers, version: extra?.version ?? null, preview: null,
         // The durable observation does not establish a current unread count.
         isRead: null, receivedAt: resolved.item.sourceReceivedAt,
         createdAt: resolved.item.createdAt, updatedAt: resolved.item.updatedAt,
