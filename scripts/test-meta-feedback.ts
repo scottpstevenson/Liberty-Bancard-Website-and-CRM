@@ -39,6 +39,11 @@ export async function exerciseFeedback(id:string,lead:string,secondReviewId:stri
       const who={lead,form,received:r.source_received_at,email:r.submitted_email,phone:r.attribution_refs.submittedPhone};
       assert.equal(permissionReceipt(who,raw,reg)?.checked,checked);
       assert.equal(permissionReceipt(who,{...raw,custom_disclaimer_responses:[{checkbox_key:reg.key,is_checked:false}]},reg)?.checked,false);
+      for(const [answer,expected] of [["1",true],["",false],[" 1",undefined],["0",undefined],
+          ["false",undefined],[1,undefined],[0,undefined],[null,undefined],[undefined,undefined]] as const) {
+        const data={...raw,custom_disclaimer_responses:[{checkbox_key:reg.key,is_checked:answer}]};
+        assert.equal(permissionReceipt(who,data,reg)?.checked,expected);
+      }
       for(const patch of [{page_id:"666666"},{id:"999999"},{form_id:"999999"},{created_time:"2000-01-01"},{field_data:[]},
           {custom_disclaimer_responses:[]},{custom_disclaimer_responses:[...raw.custom_disclaimer_responses,...raw.custom_disclaimer_responses]},
           {custom_disclaimer_responses:[{checkbox_key:"other",is_checked:true}]},

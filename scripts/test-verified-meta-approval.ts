@@ -111,7 +111,7 @@ export async function exerciseVerifiedApproval(send:(body:object)=>Promise<Respo
       seen.push(i);
       return Response.json({id,form_id:copies[i],created_time:new Date(+requests[i].source_received_at-1000).toISOString(),
         field_data:[{name:"phone_number",values:[people[i].phone]},{name:"email",values:[people[i].email]}],
-        custom_disclaimer_responses:[{checkbox_key:key,is_checked:i!==1}]});
+        custom_disclaimer_responses:[{checkbox_key:key,is_checked:i===1?"":"1"}]});
     };
     await scanPermissions(pool,read);
     await scanPermissions(pool,read);

@@ -9,9 +9,13 @@ const config = z.array(z.object({
   form:digits, key:z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/),
   from:z.string().datetime(), version:z.literal(version),
 }).strict()).max(50);
+// Meta's Retrieving Leads example uses "1" and "" for custom disclaimer
+// answers. Accept only explicit encodings, never JavaScript truthiness.
+const checkedAnswer = z.union([z.boolean(), z.literal("1"), z.literal("")])
+  .transform(answer => answer === true || answer === "1");
 const response = z.object({
   id:digits, form_id:digits, page_id:z.literal(page).optional(), created_time:z.string(),
-  custom_disclaimer_responses:z.array(z.object({checkbox_key:z.string(),is_checked:z.boolean()})),
+  custom_disclaimer_responses:z.array(z.object({checkbox_key:z.string(),is_checked:checkedAnswer})),
   field_data:z.array(z.object({name:z.string(),values:z.array(z.string())})),
 });
 type Registration = z.infer<typeof config>[number];
