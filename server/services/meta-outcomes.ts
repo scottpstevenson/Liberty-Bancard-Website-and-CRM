@@ -1,3 +1,4 @@
+import { validReceipt } from "./meta-form-permission";
 import type { PoolClient } from "pg";
 import type { Milestone } from "../../shared/meta-feedback";
 import { libertyLocation } from "./meta-lead-history";
@@ -5,7 +6,7 @@ import { SPOKE_RESULTS } from "../../shared/call-outcomes";
 
 export const automated = () => process.env.META_CRM_AUTOMATION_ENABLED === "true" &&
   process.env.META_CRM_REVIEW_ENABLED === "true";
-export type Change = "grant" | "revoke" | "qualify" | "unqualify";
+export type Change = "revoke" | "qualify" | "disqualify" | "working" | "unqualify";
 
 // The inbound request row serializes decisions against the final delivery check.
 // Use a reserved, append-only audit stream. Never infer consent from acceptance.
@@ -21,17 +22,23 @@ export async function recordDecision(db: PoolClient, id: string, actor: string, 
 
 export async function decisions(db: PoolClient, id: string) {
   const {rows} = await db.query(`WITH latest AS (
-      SELECT DISTINCT ON (action IN ('grant','revoke')) * FROM audit_logs
+      SELECT DISTINCT ON (action IN ('grant','revoke','decline')) * FROM audit_logs
       WHERE entity_type='meta_crm_authorization' AND entity_key=$1::uuid::text
-      ORDER BY action IN ('grant','revoke'), id DESC
+      ORDER BY action IN ('grant','revoke','decline'), id DESC
     )
     SELECT a.id,a.action,a.created_at AT TIME ZONE 'UTC' AS at,
+      r.attribution_refs->>'note' AS note,r.source_received_at AS received,a.details->'receipt' AS receipt,
+      (a.actor_type='system' AND a.actor_id='system:meta-form-permission' AND a.user_id IS NULL
+       AND a.entity_id=r.deal_id AND a.details-'receipt'=jsonb_build_object('contact',r.contact_id,'claim',r.idempotency_key)
+       AND r.lifecycle_state IN ('accepted','completed')) AS bound,
       (a.actor_type='user' AND a.actor_id=u.id AND a.entity_id=r.deal_id
       AND a.details=jsonb_build_object('contact',r.contact_id,'claim',r.idempotency_key)) AS valid
     FROM latest a JOIN inbound_requests r ON r.id=$1
     LEFT JOIN users u ON a.user_id=u.id AND u.role='admin' AND u.account_state='active'`,[id]);
-  return {grant:rows.find(x=>x.action==="grant" && x.valid),
+  return {grant:rows.find(x=>x.action==="grant" && x.bound && validReceipt(x.receipt,x.note,x.received)),
           permitted:rows.some(x=>x.action==="grant"),
+          stopped:rows.some(x=>x.action==="revoke" || x.action==="decline"),
+          disqualified:rows.some(x=>x.action==="disqualify"),
           qualification:rows.find(x=>x.action==="qualify" && x.valid)};
 }
 
@@ -41,8 +48,8 @@ const spoke = ["Connected", ...SPOKE_RESULTS.map(x=>x.value), "Connected - Send 
 // every attempt, including after a revoke followed by an unrelated new grant.
 export async function evidence(db: PoolClient, id: string, stage: Milestone, received: Date) {
   if (!automated()) return;
-  const {grant,qualification} = await decisions(db,id);
-  if (!grant || +grant.at < +received) return;
+  const {grant,qualification,disqualified} = await decisions(db,id);
+  if (disqualified || !grant || +grant.at < +received) return;
   let proof;
   if (stage === "QualifiedLead" && qualification && qualification.id > grant.id) {
     proof = {at:qualification.at,key:"qualified-"+qualification.id};

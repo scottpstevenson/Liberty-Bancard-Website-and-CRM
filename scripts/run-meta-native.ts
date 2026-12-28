@@ -20,7 +20,7 @@ async function main() {
     try { await admin.query('CREATE DATABASE "meta_intake_disposable"'); } finally { await admin.end(); }
     const url = `postgresql:///meta_intake_disposable?host=${encodeURIComponent(cluster.socket.realpath)}&port=${cluster.port}`;
     const env: NodeJS.ProcessEnv = {
-      ...process.env, SESSION_SECRET: crypto.randomUUID(), LIBERTY_META_INTAKE_KEY: undefined, BACKGROUND_JOB_PROFILE: "off",
+      ...process.env, SESSION_SECRET: crypto.randomUUID(), LIBERTY_META_INTAKE_KEY: undefined, META_CRM_LEADS_READ_TOKEN:undefined, META_CRM_PERMISSION_FORMS:undefined, BACKGROUND_JOB_PROFILE: "off",
       PGHOST: undefined, PGPORT: undefined, PGDATABASE: undefined, PGUSER: role, PGPASSWORD: undefined, PGSERVICE: undefined,
       DATABASE_URL: url, TEST_DATABASE_URL: url, NODE_ENV: "test",
       GHL_TRANSPORT_FAILFAST: "true", EMAIL_TRANSPORT_FAILFAST: "true", SMS_TRANSPORT_FAILFAST: "true",

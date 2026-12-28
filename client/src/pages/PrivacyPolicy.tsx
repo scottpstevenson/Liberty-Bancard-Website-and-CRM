@@ -16,7 +16,7 @@ export default function PrivacyPolicy() {
             Privacy Policy
           </h1>
           <p className="text-sm text-muted-foreground mb-10" data-testid="text-privacy-updated">
-            Last updated: December 18, 2026
+            Last updated: December 27, 2026
           </p>
 
           <div className="space-y-8 text-muted-foreground leading-relaxed">
@@ -99,6 +99,14 @@ export default function PrivacyPolicy() {
               <p className="mt-3">
                 We do not share mobile information with third parties or affiliates for marketing or promotional purposes. Text messaging opt-in data and consent are excluded from the data-sharing practices below. Our messaging service providers may process that information on our behalf to deliver and support the Liberty Bancard SMS program.
               </p>
+            </section>
+
+            <section id="meta-lead-privacy" className="scroll-mt-24 space-y-3" data-testid="section-meta-lead-privacy">
+              <h2 className="font-display text-xl font-semibold text-foreground">Facebook and Instagram quote requests</h2>
+              <p>When you request a quote through a Meta form, we use your answers to respond and assess your needs. You can request a quote without agreeing to advertising measurement.</p>
+              <p>If you opt in on the form, we may tell Meta when we have a two-way conversation or confirm your interest in payment processing. This helps us measure and improve our ads. We share your Meta lead ID, the outcome and its time, an event ID and a label identifying Liberty’s CRM as the source.</p>
+              <p>We keep a record of your choice. These updates exclude your name, email, phone number, processing volume, other financial details, conversation content and application documents. This choice is separate from website cookies and permission to call, text or email you.</p>
+              <p>To stop future updates, email <a className="underline" href="mailto:privacy@libertybancard.com?subject=Stop%20Meta%20reporting">privacy@libertybancard.com</a> and mention your Meta quote request. Please leave out financial details. Withdrawing permission does not affect your quote or undo reports already sent.</p>
             </section>
 
             <section data-testid="section-privacy-share">

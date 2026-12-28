@@ -1,14 +1,19 @@
-import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
+import { Check, CircleDashed, LockKeyhole, Radio, X } from "lucide-react";
 import { milestones, type Milestone } from "@shared/meta-feedback";
 import { useCrmQuery } from "@/hooks/use-crm-query";
 import { apiRequest } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
 
+const choices = [
+  {action:"working", label:"Still Working", Icon:CircleDashed},
+  {action:"qualify", label:"Qualified", Icon:Check},
+  {action:"disqualify", label:"Disqualified", Icon:X},
+] as const;
 const blockedMessages = {
-  review_disabled: "Meta outcome reporting is off. Nothing will be sent.",
-  approval_required: "The contact and deal need approval before you can report an outcome. Approving the lead does not send a conversion.",
-  ineligible: "This submission is not eligible for reporting. Check the original lead, linked records and contact preferences.",
+  review_disabled: "Meta reporting is off.",
+  approval_required: "The contact and deal need approval before you can classify this lead.",
+  ineligible: "Check the linked records and contact preferences. Reporting is on hold.",
   no_stages: "No outcomes are enabled for this Meta account.",
 };
 type Snapshot = {
@@ -16,70 +21,77 @@ type Snapshot = {
   rows: {stage:Milestone; state:string}[];
   blocked?: keyof typeof blockedMessages;
   deliveryPaused?: boolean;
-  automation?: {enabled:boolean;sharing:boolean;canRevoke:boolean;qualified:boolean};
+  automation?: {
+    enabled:boolean; sharing:boolean; canRevoke:boolean; stopped:boolean; canClassify:boolean;
+    quality:typeof choices[number]["action"]; volume:string|null; permissionAt?:string;
+  };
 };
 const pending = (row: Snapshot["rows"][number]) => row.state === "pending" || row.state === "retry";
+
 export function MetaFeedback({id}:{id:string}) {
   const path = "/api/admin/meta-feedback/"+encodeURIComponent(id);
   const query = useCrmQuery<Snapshot>({
     queryKey:[path], retry:false, staleTime:0,
-    refetchInterval: query => query.state.data?.rows.some(pending) || query.state.data?.automation?.sharing ? 15_000 : false,
+    refetchInterval: q => q.state.data?.rows.some(pending) || q.state.data?.automation?.sharing ? 15_000 : q.state.data?.automation?.canRevoke ? 60_000 : false,
   });
-  const [stage,setStage]=useState<Milestone|"">("");
-  const [time,setTime]=useState("");
-  const [verified,setVerified]=useState(false);
   const update=useMutation({
     mutationFn:(body:object)=>apiRequest("POST",path,body),
-    onSuccess:()=>{setStage("");setTime("");setVerified(false);void query.refetch();},
+    onSuccess:async()=>{await query.refetch();},
   });
-  if(query.isError) return <p role="alert">Meta reporting unavailable. <button type="button" onClick={()=>void query.refetch()}>Retry</button></p>;
+  if(query.isError) return <p role="alert">Lead quality unavailable. <button type="button" onClick={()=>void query.refetch()}>Retry</button></p>;
   if(!query.data) return null;
-  const {rows,stages,blocked,deliveryPaused,automation}=query.data;
+  const {rows,stages,blocked,deliveryPaused,automation:a}=query.data;
   if(!rows.length && !stages.length && !blocked) return null;
-  const options=stages.filter(s=>!rows.some(r=>r.stage===s));
-  return <section className="space-y-3 text-sm" aria-label="Meta reporting">
-    <h3 className="font-semibold">Meta reporting</h3>
-    {blocked && <p className="text-muted-foreground" role="status">{blockedMessages[blocked]}</p>}
-    {deliveryPaused && (options.length > 0 || rows.some(pending)) &&
-      <p role="status">Automatic delivery is paused. Queued outcomes can be sent when delivery resumes, within seven days of the outcome.</p>}
-    {automation && (automation.canRevoke || automation.qualified || stages.length>0) && <div className="space-y-2 rounded-md border p-3">
-      <p className="font-medium">Automatic reporting {automation.enabled && automation.sharing && !blocked ? (deliveryPaused ? "paused" : "on") : "off"}</p>
-      {automation.enabled && !!stages.length && <p>Report future “We spoke” calls, verified replies and sales qualification once per outcome. Only the Meta lead ID, milestone and time are shared.</p>}
-      <div className="flex flex-wrap gap-2">
-        {automation.canRevoke ? <Button type="button" variant="outline" disabled={update.isPending}
-          onClick={()=>update.mutate({action:"revoke"})}>Stop automatic reporting</Button> :
-          automation.enabled && !!stages.length && <Button type="button" variant="outline" className="h-auto min-h-11 whitespace-normal"
-            disabled={update.isPending} onClick={()=>update.mutate({action:"grant"})}>I verified permission · Enable reporting</Button>}
-        {automation.qualified ? <Button type="button" variant="outline" disabled={update.isPending}
-          onClick={()=>update.mutate({action:"unqualify"})}>Qualified · Undo</Button> :
-          automation.enabled && !!stages.length && <Button type="button" disabled={update.isPending}
-            onClick={()=>update.mutate({action:"qualify"})}>Mark qualified</Button>}
+  const sharing=a?.sharing && a.enabled && !blocked && !deliveryPaused && a.quality!=="disqualify";
+  const StatusIcon=sharing ? Radio : LockKeyhole;
+  return <section className="min-w-0 overflow-hidden rounded-xl border bg-card text-sm text-card-foreground" aria-label="Lead quality">
+    {a?.canClassify && <div className="space-y-3 p-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h3 className="text-base font-semibold tracking-tight">Lead quality</h3>
+        {a.volume && <p className="text-xs text-muted-foreground">Monthly card volume · <span className="font-medium text-foreground">{a.volume}</span></p>}
       </div>
-      {automation.qualified && <p role="status">Deal marked qualified. Undo cannot recall a sent report.</p>}
-      {!automation.sharing && !!stages.length && <p>Qualification stays in Liberty while automatic reporting is off.</p>}
+      <div role="group" aria-label="Sales assessment" className="grid gap-1 rounded-lg bg-muted p-1 [grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr))]">
+        {choices.map(({action,label,Icon})=>{
+          const selected=action===a.quality;
+          return <Button key={action} type="button" variant={selected?"default":"ghost"}
+            className="h-auto min-h-11 min-w-0 gap-1.5 whitespace-normal px-2 py-2 text-[13px] leading-tight"
+            aria-pressed={selected} disabled={update.isPending}
+            onClick={()=>{if(!selected)update.mutate({action});}}>
+            <Icon aria-hidden className="size-4 shrink-0"/>{label}
+          </Button>;
+        })}
+      </div>
+      <p className="text-xs leading-relaxed text-muted-foreground" role="status">
+        {update.isPending ? "Saving…" : a.quality==="qualify" ? "Qualified for sales follow-up." :
+          a.quality==="disqualify" ? "Disqualified. Further reporting is on hold." :
+          "Choose Qualified when a real business is interested in processing."}
+        {rows.some(r=>r.state==="sent") && " Changing quality cannot recall a sent report."}
+      </p>
     </div>}
-    {rows.map(r=><div className="flex items-center justify-between gap-2 flex-wrap" key={r.stage}>
-      <span>{milestones[r.stage]} · {r.state}
-        {["cancelled","blocked","failed"].includes(r.state) && " · No further reports for this outcome"}
-      </span>
-      {pending(r)&&<Button type="button" variant="outline" disabled={update.isPending} onClick={()=>update.mutate({stage:r.stage,cancel:true})}>Cancel report</Button>}
-    </div>)}
-    {options.length>0 && <details open={!automation?.sharing} className="space-y-2">
-      <summary className="cursor-pointer font-medium">Report an outcome manually</summary>
-      <label className="block">Verified outcome
-        <select className="block w-full rounded-md border bg-background p-2" value={stage} onChange={e=>{setStage(e.target.value as Milestone);setVerified(false);setTime("");}}>
-          <option value="">Choose an outcome</option>
-          {options.map(s=><option key={s} value={s}>{milestones[s]}</option>)}
-        </select>
-      </label>
-      {stage && options.includes(stage) && <>
-        <label className="block">When it happened (local time, past seven days)
-          <input type="datetime-local" className="block w-full min-w-0 rounded-md border bg-background p-2" value={time} onChange={e=>{setTime(e.target.value);setVerified(false);}}/>
-        </label>
-        <label className="block"><input type="checkbox" checked={verified} onChange={e=>setVerified(e.target.checked)}/> I verified this outcome and permission to share the Meta lead ID, outcome and time with Meta.</label>
-        <Button type="button" disabled={!verified||!time||update.isPending||!Number.isFinite(Date.parse(time))||Date.parse(time)>Date.now()||Date.now()-Date.parse(time)>=7*86400000} onClick={()=>update.mutate({stage,occurred:new Date(time).toISOString(),verified,cancel:false})}>Queue for Meta</Button>
-      </>}
-    </details>}
-    {update.isError&&<p role="alert">Update failed. Refresh and check permission, lead status and the seven-day reporting window.</p>}
+    <div className="space-y-2 border-t bg-muted/30 px-4 py-3 text-xs leading-relaxed text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 className="flex items-center gap-2 font-medium text-foreground"><StatusIcon className="size-4" aria-hidden/>
+          {sharing ? "Meta reporting on" : a?.sharing ? "Meta reporting paused" : "Private to Liberty"}
+        </h4>
+
+      </div>
+      {blocked ? <p role="status">{blockedMessages[blocked]}</p> : !a?.sharing ?
+        <p>{a?.stopped ? "Reporting blocked." : "No active reporting permission."} Lead quality stays in Liberty.</p> :
+        <p>Form opt-in recorded{a.permissionAt ? " "+new Date(a.permissionAt).toLocaleDateString("en-US") : ""}. {sharing ?
+          "Only verified conversations and qualifications are reported. Card volume stays private." :
+          "No updates will be sent while paused."}</p>}
+      {a?.canRevoke && <details>
+        <summary className="cursor-pointer py-2 font-medium text-foreground">Privacy controls</summary>
+        <p className="mb-2">If this person opts out, permanently block further reports for this request. Their quote is unaffected.</p>
+        <Button type="button" variant="outline" className="min-h-11 text-xs" disabled={update.isPending}
+          onClick={()=>update.mutate({action:"revoke"})}>{a.sharing ? "Stop reporting" : "Block future reporting"}</Button>
+      </details>}
+      {rows.map(r=><div className="flex flex-wrap items-center justify-between gap-2" key={r.stage}>
+        <span>{milestones[r.stage]} · {r.state==="sent" ? "Received by Meta" : r.state}</span>
+        {pending(r)&&<Button type="button" variant="outline" className="min-h-11 text-xs" disabled={update.isPending}
+          onClick={()=>update.mutate({stage:r.stage,cancel:true})}>Cancel report</Button>}
+      </div>)}
+      {update.isError&&<p role="alert" className="text-destructive">Couldn’t save this change. <button type="button" className="underline" onClick={()=>void query.refetch()}>Refresh lead</button></p>}
+    </div>
   </section>;
 }

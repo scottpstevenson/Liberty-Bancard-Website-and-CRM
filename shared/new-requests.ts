@@ -23,7 +23,6 @@ export function requestSourceLabel(sourceType: string, utmSource?: string | null
 }
 
 export interface NewRequestRow {
-  canShareMeta?: boolean;
   requestId: string;
   shortRef: string;
   contactId: number;

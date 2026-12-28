@@ -1,0 +1,7 @@
+# Liberty lead quality and permission
+
+The approved layout keeps reporting on the privacy step of the existing Meta quote form. The original contact step and quote remain available without advertising permission. A notice explains the purpose, recipient, limited event fields and withdrawal channel. No old lead inherits permission. Only a verified, affirmative lead-specific response may authorize automatic reporting. A provider receipt must belong to the configured page, immutable form version, lead and matching request. An unverifiable response leaves the quote in Liberty. Existing revocations take precedence.
+
+The submission and linked deal share one admin control for Still Working, Qualified and Disqualified. Keep the original volume answer internal. Persist each decision against the original request, deal, contact and decision maker. A status change cannot create consent. Reporting is secondary, with source, withdrawal and delivery state. A human can withdraw permission even if reporting is paused.
+
+Recheck identity, restrictions, current decision and evidence at each send. Report only a verified conversation or positive sales qualification that follows permission. No merchant activation, backdated conversions, campaign changes or HighLevel exports. Preserve the live release guard. Check cancellation, retries, opt-outs, old forms, mismatches, responsive layouts and payload minimization in isolation. Verify production totals and distinguish a provider acknowledgment from a matched conversion in Events Manager.

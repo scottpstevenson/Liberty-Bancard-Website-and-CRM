@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import express from "express";
+import { scanPermissions, permissionReceipt } from "../server/services/meta-form-permission";
 import { spawnSync } from "node:child_process";
 import { admitPublishedCrm, crmProtection } from "../server/services/crm-protection";
 import { registerMetaFeedbackRoutes } from "../server/routes/meta-crm-feedback";
@@ -9,7 +10,7 @@ export async function exerciseFeedback(id:string,lead:string,secondReviewId:stri
   if(process.env.NODE_ENV!=="test" || !process.env.TEST_DATABASE_URL ||
      process.env.DATABASE_URL!==process.env.TEST_DATABASE_URL || !process.env.TEST_DATABASE_URL.includes("/meta_intake_disposable?")) throw Error("Disposable only");
   const {pool}=await import("../server/db");
-  const saved = new Map(["META_CRM_AUTOMATION_ENABLED","NODE_ENV","BACKGROUND_JOB_PROFILE","INTAKE_MAINTENANCE_ENABLED","VG_PROVIDER_DENY_MODE",
+  const saved = new Map(["META_CRM_PERMISSION_FORMS","META_CRM_LEADS_READ_TOKEN","META_CRM_AUTOMATION_ENABLED","NODE_ENV","BACKGROUND_JOB_PROFILE","INTAKE_MAINTENANCE_ENABLED","VG_PROVIDER_DENY_MODE",
     "META_CRM_REVIEW_ENABLED","META_CRM_SEND_ENABLED","META_CRM_ACCESS_TOKEN","META_CRM_APPROVED_STAGES",
     "META_CRM_USE_DATASET_TOKEN","META_CAPI_ACCESS_TOKEN","VITE_FB_PIXEL_ID","META_CAPI_ENABLED"]
     .map(key=>[key,process.env[key]] as const));
@@ -23,39 +24,69 @@ export async function exerciseFeedback(id:string,lead:string,secondReviewId:stri
     const address=server.address();
     assert(address && typeof address!=="string");
     let url="http://127.0.0.1:"+address.port+"/api/admin/meta-feedback/"+id;
+    delete process.env.META_CRM_LEADS_READ_TOKEN;
+    delete process.env.META_CRM_PERMISSION_FORMS;
+    const action=(action:string,role="admin")=>fetch(url,{method:"POST",headers:{"Content-Type":"application/json","x-role":role},body:JSON.stringify({action})});
+    const {saveCall}=await import("../server/services/call-log-command");
+    const actor={id:"meta-reviewer",authEpoch:0,accountVersion:1,email:"scott@libertybancard.com"};
+    const fixtureGrant=async (target:string,checked=true)=>{
+      const {rows:[r]}=await pool.query("SELECT * FROM inbound_requests WHERE id=$1",[target]);
+      const [,lead,form]=/Meta lead (\d+) \/ form (\d+)$/.exec(r.attribution_refs.note)!;
+      const reg={form,key:"optional_1",from:new Date(+r.source_received_at-60000).toISOString(),version:"liberty-meta-measurement-v1" as const};
+      const raw={id:lead,form_id:form,created_time:new Date(+r.source_received_at-1000).toISOString(),
+        field_data:[{name:"email",values:[r.submitted_email]},{name:"phone_number",values:[r.attribution_refs.submittedPhone]}],
+        custom_disclaimer_responses:[{checkbox_key:reg.key,is_checked:checked}]};
+      const who={lead,form,received:r.source_received_at,email:r.submitted_email,phone:r.attribution_refs.submittedPhone};
+      assert.equal(permissionReceipt(who,raw,reg)?.checked,checked);
+      assert.equal(permissionReceipt(who,{...raw,custom_disclaimer_responses:[{checkbox_key:reg.key,is_checked:false}]},reg)?.checked,false);
+      for(const patch of [{page_id:"666666"},{id:"999999"},{form_id:"999999"},{created_time:"2000-01-01"},{field_data:[]},
+          {custom_disclaimer_responses:[]},{custom_disclaimer_responses:[...raw.custom_disclaimer_responses,...raw.custom_disclaimer_responses]},
+          {custom_disclaimer_responses:[{checkbox_key:"other",is_checked:true}]},
+          {custom_disclaimer_responses:[{checkbox_key:reg.key,is_checked:"true"}]}])
+        assert.equal(permissionReceipt(who,{...raw,...patch},reg),undefined);
+      const regs=JSON.parse(process.env.META_CRM_PERMISSION_FORMS || "[]");
+      process.env.META_CRM_PERMISSION_FORMS=JSON.stringify([...regs,reg]);
+      process.env.META_CRM_LEADS_READ_TOKEN="fixture-read";
+      await pool.query("UPDATE inbound_requests SET lifecycle_state='accepted' WHERE id=$1",[target]);
+      const read:typeof fetch=async (uri,init)=>{
+        if(new URL(String(uri)).pathname==="/v25.0/655096924355180/leadgen_forms")
+          return Response.json({data:[{id:form,status:"ACTIVE",created_time:reg.from}]});
+        assert.equal(new URL(String(uri)).pathname,"/v25.0/"+lead);
+        assert.equal(init?.method,"GET");
+        return Response.json(raw);
+      };
+      await Promise.all([scanPermissions(pool,read),scanPermissions(pool,read)]);
+      delete process.env.META_CRM_LEADS_READ_TOKEN;
+      const receipts=await pool.query("SELECT action FROM audit_logs WHERE entity_type='meta_crm_authorization' AND entity_key=$1 AND action IN ('grant','decline')",[target]);
+      assert.deepEqual(receipts.rows,[{action:checked?"grant":"decline"}]);
+    };
     const post=(patch:object={},role="admin")=>fetch(url,{method:"POST",headers:{"Content-Type":"application/json","x-role":role},
       body:JSON.stringify({stage:"QualifiedLead",cancel:false,verified:true,occurred:new Date().toISOString(),...patch})});
     const snapshot=async()=> (await fetch(url,{headers:{"x-role":"admin"}})).json();
     delete process.env.META_CRM_USE_DATASET_TOKEN;
     process.env.META_CRM_REVIEW_ENABLED="false";
     assert.equal((await snapshot()).blocked,"review_disabled");
-    assert.equal((await post()).status,409);
-    assert.equal((await post({},"rep")).status,403);
+    assert.equal((await post()).status,400);
+    assert.equal((await action("qualify","rep")).status,403);
     Object.assign(process.env,{META_CRM_REVIEW_ENABLED:"true",META_CRM_SEND_ENABLED:"false",META_CRM_ACCESS_TOKEN:"fixture",
-      META_CRM_APPROVED_STAGES:"QualifiedLead,Contacted,ConvertedLead,Invalid"});
+      META_CRM_APPROVED_STAGES:"QualifiedLead,Contacted,ConvertedLead,Invalid",META_CRM_AUTOMATION_ENABLED:"true"});
     await pool.query("UPDATE contacts SET record_class='unknown' WHERE id=(SELECT contact_id FROM inbound_requests WHERE id=$1)",[id]);
-    assert.equal((await post()).status,409);
+    assert.equal((await action("qualify")).status,409);
     assert.equal((await snapshot()).blocked,"approval_required");
     await pool.query("UPDATE contacts SET record_class='production' WHERE id=(SELECT contact_id FROM inbound_requests WHERE id=$1)",[id]);
-    await pool.query("UPDATE deals SET record_class='unknown' WHERE inbound_request_id=$1",[id]);
-    assert.equal((await post()).status,409);
-    assert.equal((await snapshot()).blocked,"approval_required");
     await pool.query("UPDATE deals SET record_class='production' WHERE inbound_request_id=$1",[id]);
-    const eligible = await snapshot();
-    assert.deepEqual(eligible.rows,[]);
-    assert.equal(eligible.blocked,undefined);
-    assert.equal(eligible.deliveryPaused,true);
-    assert.deepEqual(eligible.stages,["QualifiedLead","Contacted"]);
-    const original=(await pool.query("SELECT attribution_refs FROM inbound_requests WHERE id=$1",[id])).rows[0].attribution_refs;
-    await pool.query("UPDATE inbound_requests SET attribution_refs=$2 WHERE id=$1",[id,{...original,submittedName:"Internal QA"}]);
-    assert.equal((await post()).status,409);
-    await pool.query("UPDATE inbound_requests SET attribution_refs=$2 WHERE id=$1",[id,original]);
-    assert.equal((await post({verified:false})).status,400);
-    assert.equal((await post({stage:"Approved"})).status,409);
-    assert.equal((await post({occurred:new Date(0).toISOString()})).status,409);
+    assert.equal((await action("grant")).status,400);
     assert.equal((await post({volume:"do not send"})).status,400);
-    assert.equal((await post()).status,200);
-    assert.equal((await post()).status,409);
+    assert.equal((await action("disqualify")).status,200);
+    assert.equal((await snapshot()).automation.quality,"disqualify");
+    assert.equal((await action("working")).status,200);
+    assert.equal((await snapshot()).automation.quality,"working");
+    assert.equal((await snapshot()).automation.sharing,false);
+    await fixtureGrant(id);
+    assert.equal((await snapshot()).automation.sharing,true);
+    assert.equal((await action("qualify")).status,200);
+    const ref=await pool.query("SELECT id FROM audit_logs WHERE entity_type='meta_crm_authorization' AND entity_key=$1 AND action='qualify'",[id]);
+    assert.equal(ref.rowCount,1);
     const events:any[]=[];
     const transport:typeof fetch=async(_url,init)=>{
       assert.equal(new Headers(init?.headers).get("authorization"),"Bearer dataset-fixture");
@@ -86,7 +117,7 @@ export async function exerciseFeedback(id:string,lead:string,secondReviewId:stri
     assert.equal(await dispatchOne(pool,transport),false);
     await tickMetaFeedback(pool,transport);
     assert.equal(events.length,0);
-    assert.equal((await snapshot()).rows[0].state,"pending");
+    assert.equal((await snapshot()).rows.length,0);
     const admit = async () => {
       const client = await pool.connect();
       try { assert.equal((await admitPublishedCrm(client)).state,"verified"); }
@@ -99,7 +130,7 @@ export async function exerciseFeedback(id:string,lead:string,secondReviewId:stri
     await tickMetaFeedback(pool,transport);
     assert.equal(await dispatchOne(pool,transport),false);
     assert.equal(events.length,0);
-    assert.equal((await snapshot()).rows[0].state,"pending");
+    assert.equal((await snapshot()).rows.length,0);
     await admit();
     for (const [key,value] of [["BACKGROUND_JOB_PROFILE","off"],["INTAKE_MAINTENANCE_ENABLED","false"],["META_CRM_SEND_ENABLED","false"],["META_CRM_REVIEW_ENABLED","false"],
         ["META_CRM_APPROVED_STAGES","Invalid"],["META_CRM_ACCESS_TOKEN",""],["VG_PROVIDER_DENY_MODE","1"]]) {
@@ -130,9 +161,9 @@ export async function exerciseFeedback(id:string,lead:string,secondReviewId:stri
       assert.equal(await dispatchOne(pool,transport),false);
       process.env[key]=old;
     }
-    assert.deepEqual(await metaFeedbackReadiness(pool),{ready:true,stages:["QualifiedLead","Contacted"]});
+    assert.equal((await metaFeedbackReadiness(pool)).ready,true);
     assert.deepEqual((await snapshot()).stages,["QualifiedLead","Contacted"]);
-    assert.equal((await post({stage:"ConvertedLead"})).status,409);
+    assert.equal((await post({stage:"ConvertedLead"})).status,400);
     const otherDispatcher = await pool.connect();
     try {
       await otherDispatcher.query("BEGIN");
@@ -153,7 +184,11 @@ export async function exerciseFeedback(id:string,lead:string,secondReviewId:stri
     assert.equal((await snapshot()).rows[0].state,"sent");
     assert.deepEqual(events[0],events[1]);
     assert.equal(await dispatchOne(pool,transport),false);
-    assert.equal((await post({stage:"Contacted"})).status,200);
+    const linkedCall=async(request:string)=>{
+      const {rows:[row]}=await pool.query("SELECT contact_id,deal_id FROM inbound_requests WHERE id=$1",[request]);
+      await saveCall({actor,log:{contactId:row.contact_id,dealId:row.deal_id,outcome:"Connected"}});
+    };
+    await linkedCall(id);
     await tickMetaFeedback(pool,transport);
     assert.deepEqual(events.map(e=>e.event_name),["QualifiedLead","QualifiedLead","Contacted"]);
     assert.notEqual(events[0].event_id,events[2].event_id);
@@ -161,33 +196,30 @@ export async function exerciseFeedback(id:string,lead:string,secondReviewId:stri
     url=url.replace(id,secondReviewId);
     await pool.query("UPDATE contacts SET record_class='production' WHERE id=(SELECT contact_id FROM inbound_requests WHERE id=$1)",[secondReviewId]);
     await pool.query("UPDATE deals SET record_class='production' WHERE inbound_request_id=$1",[secondReviewId]);
-    assert.equal((await post({stage:"Contacted"})).status,200);
+    await fixtureGrant(secondReviewId);
+    await linkedCall(secondReviewId);
+    assert.equal((await action("qualify")).status,200);
+    await collectOutcomes(pool);
     assert.equal((await fetch(url,{method:"POST",headers:{"Content-Type":"application/json","x-role":"admin"},
       body:JSON.stringify({stage:"Contacted",cancel:true})})).status,200);
-    assert.equal((await post()).status,200);
     await pool.query("UPDATE contacts SET do_not_contact=true WHERE id=(SELECT contact_id FROM inbound_requests WHERE id=$1)",[secondReviewId]);
     assert(await dispatchOne(pool,transport));
     assert.equal(events.length,3);
     assert.deepEqual((await pool.query("SELECT state FROM meta_crm_feedback WHERE request_id=$1 ORDER BY state",[secondReviewId])).rows.map(r=>r.state),["blocked","cancelled"]);
     process.env.META_CRM_AUTOMATION_ENABLED="true";
     const {approveNewRequest,previewNewRequests}=await import("../server/services/new-request-review");
-    const {saveCall}=await import("../server/services/call-log-command");
-    const actor={id:"meta-reviewer",authEpoch:0,accountVersion:1,email:"scott@libertybancard.com"};
-    const action=(action:string,role="admin")=>fetch(url,{method:"POST",headers:{"Content-Type":"application/json","x-role":role},body:JSON.stringify({action})});
     url=url.replace(secondReviewId,autoId);
-    assert.equal((await action("grant")).status,409);
+    assert.equal((await action("grant")).status,400);
     const preview=await previewNewRequests(actor,[autoId]);
     const row=preview.items[0].row!;
-    assert.equal(row.canShareMeta,true);
+    assert(!("canShareMeta" in row));
     const call=(outcome:string)=>saveCall({actor,log:{contactId:row.contactId,outcome}});
     await call("Connected");
-    const command={ownerEmail:actor.email,metaSharing:true as const,idempotencyKey:crypto.randomUUID()};
-    await pool.query("UPDATE contacts SET do_not_contact=true WHERE id=$1",[row.contactId]);
-    await assert.rejects(approveNewRequest(actor,autoId,command),/ineligible for Meta/);
-    assert.equal((await snapshot()).automation.canRevoke,false);
-    await pool.query("UPDATE contacts SET do_not_contact=false WHERE id=$1",[row.contactId]);
+    const command={ownerEmail:actor.email,idempotencyKey:crypto.randomUUID()};
     await approveNewRequest(actor,autoId,command);
     await approveNewRequest(actor,autoId,command);
+    assert.equal((await snapshot()).automation.sharing,false);
+    await fixtureGrant(autoId);
     const {readOriginalRequests}=await import("../server/services/original-request");
     assert((await readOriginalRequests(actor,{dealId:row.dealId!})).data[0].metaFeedback);
     assert.equal((await snapshot()).automation.sharing,true);
@@ -201,17 +233,9 @@ export async function exerciseFeedback(id:string,lead:string,secondReviewId:stri
     assert.equal((await action("qualify")).status,409);
     await Promise.all([collectOutcomes(pool),collectOutcomes(pool)]);
     assert.equal((await snapshot()).rows.length,2);
-    // An older automatic job must not starve a later reviewed item.
+    // A disabled worker must leave both automatic jobs alone.
     process.env.META_CRM_AUTOMATION_ENABLED="false";
-    const other=(await pool.query("SELECT id FROM inbound_requests WHERE caller_scope='provider:liberty-meta' AND attribution_refs->>'note' LIKE '%Meta lead 200004 / form %'")).rows[0];
-    await pool.query("UPDATE contacts SET record_class='production' WHERE id=(SELECT contact_id FROM inbound_requests WHERE id=$1)",[other.id]);
-    await pool.query("UPDATE deals SET record_class='production' WHERE inbound_request_id=$1",[other.id]);
-    url=url.replace(autoId,other.id);
-    assert.equal((await post()).status,200);
-    const manual:any[]=[];
-    assert(await dispatchOne(pool,async (_url,request)=>{manual.push(JSON.parse(request!.body as string).data[0]);return Response.json({events_received:1});}));
-    assert.deepEqual(manual.map(e=>e.user_data),[{lead_id:"200004"}]);
-    url=url.replace(other.id,autoId);
+    assert.equal(await dispatchOne(pool,transport),false);
     process.env.META_CRM_AUTOMATION_ENABLED="true";
     await tickMetaFeedback(pool,transport);
     await tickMetaFeedback(pool,transport);
@@ -223,20 +247,20 @@ export async function exerciseFeedback(id:string,lead:string,secondReviewId:stri
     assert.equal((await action("qualify")).status,200);
     await tickMetaFeedback(pool,transport);
     assert.equal((await snapshot()).rows.length,0);
-    assert.equal((await action("grant")).status,200);
+    await fixtureGrant(revokeId);
     await tickMetaFeedback(pool,transport);
     assert.equal((await snapshot()).rows.length,0);
     assert.equal((await action("unqualify")).status,200);
     assert.equal((await action("qualify")).status,200);
     await collectOutcomes(pool);
     assert.equal((await snapshot()).rows.length,1);
-    assert.equal((await action("revoke")).status,200);
-    assert.equal((await action("grant")).status,200);
+    assert.equal((await action("disqualify")).status,200);
     await tickMetaFeedback(pool,transport);
     assert.equal(events.length,5);
     assert.equal((await snapshot()).rows[0].state,"blocked");
     const {readMetaHistory,libertyLocation}=await import("../server/services/meta-lead-history");
     const {reconcileMetaLead}=await import("../server/services/meta-lead-reconciliation");
+    assert.equal((await action("working")).status,200);
     const remote="scheduledContact";
     await pool.query("UPDATE contacts SET ghl_contact_id=$1 WHERE id=(SELECT contact_id FROM inbound_requests WHERE id=$2)",[remote,revokeId]);
     const sentAt=new Date();
@@ -263,8 +287,16 @@ export async function exerciseFeedback(id:string,lead:string,secondReviewId:stri
     assert.equal(events.length,6);
     assert.equal(events[5].event_name,"Contacted");
     assert.equal(events[5].event_time,Math.floor(+replyAt/1000));
+    assert.equal((await action("revoke")).status,200);
+    assert.equal((await action("grant")).status,400);
+    assert.equal((await snapshot()).automation.sharing,false);
+    const other=(await pool.query("SELECT id FROM inbound_requests WHERE caller_scope='provider:liberty-meta' AND attribution_refs->>'note' LIKE '%Meta lead 200004 / form %'")).rows[0];
+    await pool.query("UPDATE contacts SET record_class='production' WHERE id=(SELECT contact_id FROM inbound_requests WHERE id=$1)",[other.id]);
+    await pool.query("UPDATE deals SET record_class='production' WHERE inbound_request_id=$1",[other.id]);
     url=url.replace(revokeId,other.id);
-    assert.equal((await action("grant")).status,200);
+    // The legacy history test intentionally removed this synthetic phone.
+    await pool.query("UPDATE inbound_requests SET attribution_refs=attribution_refs || jsonb_build_object('submittedPhone','+13055550142') WHERE id=$1",[other.id]);
+    await fixtureGrant(other.id);
     const {rows:[linked]}=await pool.query("SELECT contact_id,deal_id FROM inbound_requests WHERE id=$1",[other.id]);
     await pool.query("UPDATE contacts SET ghl_contact_id='holdContact' WHERE id=$1",[linked.contact_id]);
     await saveCall({actor,log:{contactId:linked.contact_id,dealId:linked.deal_id,outcome:"Connected"}});
@@ -275,12 +307,23 @@ export async function exerciseFeedback(id:string,lead:string,secondReviewId:stri
       return {conversations:[]};
     }));
     assert.equal((await snapshot()).blocked,"ineligible");
+    assert.equal((await action("disqualify")).status,200);
+    assert.equal((await snapshot()).automation.quality,"disqualify");
     await tickMetaFeedback(pool,transport);
     assert.equal(events.length,6);
     assert((await snapshot()).rows.some((r:any)=>r.state==="blocked"));
+    // A withdrawal stays reachable even during a hold, before any receipt,
+    // and with the review switch disabled. It cannot release a pending job.
+    process.env.META_CRM_REVIEW_ENABLED="false";
+    assert.equal((await action("revoke")).status,200);
+    assert.equal((await snapshot()).automation.stopped,true);
+    assert.equal((await action("revoke")).status,409);
+    url=url.replace(other.id,secondReviewId);
+    assert.equal((await action("revoke")).status,200);
+    assert.equal((await snapshot()).automation.sharing,false);
     console.log("PASS late HighLevel DND stops pending conversion");
     console.log("PASS verified reply through HighLevel reader, reconciliation, queue and dispatch");
-    console.log("PASS approval, We spoke, qualification, manual fallback, no historical replay, concurrent deduplication and revoke/regrant");
+    console.log("PASS approval, We spoke, qualification, permission receipts, no historical replay, deduplication, disqualification and revocation");
     console.log("PASS native lead → reviewed CRM outcome → deduplicated mock Meta delivery, cancellation and opt-out");
   } finally {
     for (const [key,value] of saved) {

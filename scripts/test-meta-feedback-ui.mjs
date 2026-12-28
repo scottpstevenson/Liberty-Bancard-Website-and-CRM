@@ -27,7 +27,8 @@ const {outputFiles}=await build({
       }
       export async function apiRequest(...args){
         window.calls.push(args);
-        window.snapshot={stages:["Contacted","QualifiedLead"],rows:[{stage:"QualifiedLead",state:"pending"}]};
+        const action=args[2].action;
+        window.snapshot={...window.snapshot,automation:{...window.snapshot.automation,...(action==="revoke"?{canRevoke:false,stopped:true,sharing:false}:{quality:action})}};
       }
       export function parseApiRequestError(){return null;}
     `}));
@@ -43,48 +44,35 @@ async function until(check) {
 }
 await until(()=>find('[role="status"]')?.textContent.includes("need approval"));
 assert.equal(find("select"),null);
-w.snapshot={stages:["Contacted","QualifiedLead"],rows:[],deliveryPaused:true};
-await w.refreshRequestLists();
-await until(()=>find("select"));
-assert(find('[role="status"]').textContent.includes("paused"));
-const choose=value=>{
-  find("select").value=value;
-  find("select").dispatchEvent(new w.Event("change",{bubbles:true}));
-};
-choose("Contacted");
-await until(()=>find("input"));
-assert(find("button").disabled);
-find('[type="checkbox"]').click();
-choose("QualifiedLead");
-await until(()=>!find('[type="checkbox"]').checked);
-const time=find('[type="datetime-local"]');
-const moment=new Date(Date.now()-600000);
-const local=new Date(+moment-moment.getTimezoneOffset()*60000).toISOString().slice(0,16);
-Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype,"value").set.call(time,local);
-time.dispatchEvent(new w.Event("input",{bubbles:true}));
-find('[type="checkbox"]').click();
-await until(()=>!find("button").disabled);
-assert.equal(w.calls.length,0);
-find("button").click();
-await until(()=>w.calls.length===1);
-assert.deepEqual(JSON.parse(JSON.stringify(w.calls[0])),["POST","/api/admin/meta-feedback/request",
-  {stage:"QualifiedLead",occurred:new Date(local).toISOString(),verified:true,cancel:false}]);
-await until(()=>find("main").textContent.includes("pending"));
-assert.equal(w.interval({state:{data:w.snapshot}}),15_000);
-w.snapshot={...w.snapshot,rows:[{stage:"QualifiedLead",state:"sent"}]};
-await w.refreshRequestLists();
-await until(()=>find("main").textContent.includes("sent"));
-assert.equal(w.interval({state:{data:w.snapshot}}),false);
-assert.equal(w.calls.length,1);
-w.snapshot={stages:["Contacted","QualifiedLead"],rows:[],automation:{enabled:true,sharing:true,qualified:false,canRevoke:true}};
-await w.refreshRequestLists();
 const button=text=>[...w.document.querySelectorAll("button")].find(x=>x.textContent===text);
-await until(()=>button("Mark qualified"));
-assert(button("Stop automatic reporting"));
-assert.equal(find("details").open,false);
-button("Mark qualified").click();
-await until(()=>w.calls.length===2);
-assert.deepEqual(JSON.parse(JSON.stringify(w.calls[1])),["POST","/api/admin/meta-feedback/request",{action:"qualify"}]);
+w.snapshot={stages:["Contacted","QualifiedLead"],rows:[],automation:{enabled:true,canClassify:true,quality:"working",volume:"Under $10,000",sharing:false,canRevoke:true}};
+await w.refreshRequestLists();
+await until(()=>button("Qualified"));
+assert.equal(find("select"),null);
+assert.equal(find("input"),null);
+assert(find("main").textContent.includes("Under $10,000"));
+assert(button("Block future reporting"));
+assert.equal(button("Still Working").getAttribute("aria-pressed"),"true");
+for(const [label,action] of [["Qualified","qualify"],["Disqualified","disqualify"],["Still Working","working"]]){
+  button(label).click();
+  await until(()=>button(label).getAttribute("aria-pressed")==="true"&&!button(label).disabled);
+  assert.deepEqual(JSON.parse(JSON.stringify(w.calls.at(-1))),["POST","/api/admin/meta-feedback/request",{action}]);
+  assert(find("main").textContent.includes("Private to Liberty"));
+}
+assert.equal(w.calls.length,3);
+w.snapshot={...w.snapshot,automation:{...w.snapshot.automation,sharing:true},rows:[{stage:"Contacted",state:"pending"}]};
+await w.refreshRequestLists();
+await until(()=>button("Stop reporting"));
+assert.equal(w.interval({state:{data:w.snapshot}}),15_000);
+assert(button("Cancel report"));
+button("Stop reporting").click();
+await until(()=>find("main").textContent.includes("Reporting blocked"));
+assert.equal(w.calls.at(-1)[2].action,"revoke");
+w.snapshot={...w.snapshot,rows:[{stage:"Contacted",state:"sent"}]};
+await w.refreshRequestLists();
+await until(()=>find("main").textContent.includes("Received by Meta"));
+assert.equal(w.interval({state:{data:w.snapshot}}),false);
+assert.equal(w.calls.length,4);
 w.unmount();
 w.close();
-console.log("PASS approval refresh, paused status, explicit CRM review, attestation reset, one queue request and terminal polling stop");
+console.log("PASS shared quality control, private classification, volume, revoke and delivery status");
