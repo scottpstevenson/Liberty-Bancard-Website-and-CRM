@@ -1,0 +1,5 @@
+# Development schema and Replit publication
+
+Liberty's verified production schema is the reference for this development repair. Reconcile the reviewed differences in a bounded transaction on the identified Replit development database. Rehearse from a schema-only archive with no customer rows. Preserve both migration histories and do not copy customer data. Reject unknown drift, conflicting data, invalid indexes or changed HighLevel counters. Check the postconditions before commit and repeat read-only comparisons afterward.
+
+Replit can propose schema changes before it builds the application. Disable its automatic migration feature in the committed configuration. Check the parsed configuration and the release commands independently in CI and at build time. Retain the existing read-only production preflight, startup check, HighLevel hold and drift monitor. A future production migration requires a separately reviewed operation and a corresponding release contract. No production schema change or application publication is part of this repair.
