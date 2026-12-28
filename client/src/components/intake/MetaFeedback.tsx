@@ -45,16 +45,16 @@ export function MetaFeedback({id}:{id:string}) {
   const sharing=a?.sharing && a.enabled && !blocked && !deliveryPaused && a.quality!=="disqualify";
   const StatusIcon=sharing ? Radio : LockKeyhole;
   return <section className="min-w-0 overflow-hidden rounded-xl border bg-card text-sm text-card-foreground" aria-label="Lead quality">
-    {a?.canClassify && <div className="space-y-3 p-4">
+    {a?.canClassify && <div className="@container/quality space-y-3 p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 className="text-base font-semibold tracking-tight">Lead quality</h3>
         {a.volume && <p className="text-xs text-muted-foreground">Monthly card volume · <span className="font-medium text-foreground">{a.volume}</span></p>}
       </div>
-      <div role="group" aria-label="Sales assessment" className="grid gap-1 rounded-lg bg-muted p-1 [grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr))]">
+      <div role="group" aria-label="Sales assessment" className="grid grid-cols-1 gap-1 rounded-lg bg-muted p-1 @min-[19rem]/quality:grid-cols-3">
         {choices.map(({action,label,Icon})=>{
           const selected=action===a.quality;
           return <Button key={action} type="button" variant={selected?"default":"ghost"}
-            className="h-auto min-h-11 min-w-0 gap-1.5 whitespace-normal px-2 py-2 text-[13px] leading-tight"
+            className="h-auto min-h-11 min-w-0 gap-1.5 whitespace-normal px-1 py-2 text-[13px] leading-tight @min-[19rem]/quality:flex-col @min-[24rem]/quality:flex-row"
             aria-pressed={selected} disabled={update.isPending}
             onClick={()=>{if(!selected)update.mutate({action});}}>
             <Icon aria-hidden className="size-4 shrink-0"/>{label}

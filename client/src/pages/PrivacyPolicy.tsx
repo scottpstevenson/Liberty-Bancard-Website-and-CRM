@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { SEO } from "@/components/SEO";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
@@ -6,6 +7,11 @@ import { trackPhoneCallClick } from "@/lib/analytics";
 import { Link } from "wouter";
 
 export default function PrivacyPolicy() {
+  useEffect(() => {
+    if (window.location.hash !== "#meta-lead-privacy") return;
+    const frame = requestAnimationFrame(() => document.getElementById("meta-lead-privacy")?.scrollIntoView());
+    return () => cancelAnimationFrame(frame);
+  }, []);
   return (
     <div className="min-h-screen flex flex-col font-body overflow-x-hidden">
       <SEO title="Privacy Policy | Liberty Bancard" description="Liberty Bancard privacy policy. How we collect, use, and protect your information under GDPR, CCPA, and international data protection laws." path="/privacy-policy" />
@@ -15,10 +21,13 @@ export default function PrivacyPolicy() {
           <h1 className="public-h1 public-h1--page font-display font-bold text-foreground mb-2" data-testid="text-privacy-heading">
             Privacy Policy
           </h1>
-          <p className="text-sm text-muted-foreground mb-10" data-testid="text-privacy-updated">
+          <p className="text-sm text-muted-foreground mb-3" data-testid="text-privacy-updated">
             Last updated: December 27, 2026
           </p>
 
+          <a className="mb-7 inline-flex min-h-11 items-center text-sm font-medium text-primary underline underline-offset-4" href="#meta-lead-privacy">
+            How we use Facebook and Instagram quote requests
+          </a>
           <div className="space-y-8 text-muted-foreground leading-relaxed">
             <section data-testid="section-privacy-intro">
               <p>

@@ -11,6 +11,10 @@ const volumeForms = new Map([
   ["29673961418924563", "PROCESSING"],
   ["1507617477964722", "RESTAURANT"],
   ["1854277899155289", "AUTO_REPAIR"],
+  // Restricted Volume v3 copies. Accepting a quote never authorizes reporting.
+  ["1729818542126332", "PROCESSING"],
+  ["1198197553075280", "RESTAURANT"],
+  ["1539659908061209", "AUTO_REPAIR"],
 ]);
 const event = z.object({
   page_id: z.literal("655096924355180"), form_id: id, lead_id: id,

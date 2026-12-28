@@ -11,8 +11,9 @@ export async function exerciseVerifiedApproval(send:(body:object)=>Promise<Respo
   const ids:string[]=[];
   const people=Array.from({length:18},(_,i)=>({id:"remote"+i,locationId:libertyLocation,
     email:"buyer"+i+"@harbor.example.org",phone:"+13055550"+(200+i),dnd:i===11}));
+  const copies=["1729818542126332","1198197553075280","1539659908061209"];
   for(const [i,person] of people.entries()){
-    const res=await send({...extra,lead_id:String(800000+i),email:person.email,phone_number:person.phone,
+    const res=await send({...extra,...(i<3?{form_id:copies[i]}:{}),lead_id:String(800000+i),email:person.email,phone_number:person.phone,
       company_name:"Harbor Bakery",full_name:"Alex Green"});
     assert.equal(res.status,201);
     ids.push((await res.json()).requestReceipt);
@@ -81,6 +82,47 @@ export async function exerciseVerifiedApproval(send:(body:object)=>Promise<Respo
     assert.equal(writes,0);
     assert.deepEqual(await snapshot(),before);
     console.log("PASS automatic approval for 10 verified leads, 8 exceptions, replay, task and permission preservation, GET only");
+
+    const {review}=await import("../server/services/meta-crm-feedback");
+    const {scanPermissions}=await import("../server/services/meta-form-permission");
+    const {rows:requests}=await pool.query(`SELECT source_received_at,attribution_refs FROM inbound_requests
+      WHERE id=ANY($1::uuid[]) ORDER BY array_position($1::uuid[],id)`,[ids.slice(0,3)]);
+    for(const [i,request] of requests.entries()){
+      assert.equal(request.attribution_refs.attribution.landingPage,"meta:instant-form/"+copies[i]);
+      assert.ok(request.attribution_refs.note.startsWith("Meta Instant Form • "+["PROCESSING","RESTAURANT","AUTO_REPAIR"][i]+"\n"));
+      assert.ok(request.attribution_refs.note.includes("Monthly card volume: $100,000 or more"));
+      assert.equal((await review(pool,ids[i]))?.automation?.sharing,false);
+    }
+    // A request to stop sent before the page read wins even over a later affirmative response.
+    assert.equal((await review(pool,ids[0],{actor:"meta-reviewer",action:"revoke"}))?.automation?.stopped,true);
+    const key="liberty_meta_measurement_v1";
+    const from=new Date(+requests[0].source_received_at-60000).toISOString();
+    process.env.META_CRM_PERMISSION_FORMS=JSON.stringify(copies.map(form=>({form,key,from,version:"liberty-meta-measurement-v1"})));
+    process.env.META_CRM_LEADS_READ_TOKEN="fixture";
+    const seen:number[]=[];
+    const read:typeof fetch=async(uri,init)=>{
+      const url=new URL(String(uri));
+      assert.equal(url.origin,"https://graph.facebook.com");
+      assert.equal(init?.method,"GET");
+      if(url.pathname==="/v25.0/655096924355180/leadgen_forms")
+        return Response.json({data:copies.map(id=>({id,created_time:from,status:"ACTIVE"}))});
+      const id=url.pathname.split("/").pop()!;
+      const i=Number(id)-800000;
+      seen.push(i);
+      return Response.json({id,form_id:copies[i],created_time:new Date(+requests[i].source_received_at-1000).toISOString(),
+        field_data:[{name:"phone_number",values:[people[i].phone]},{name:"email",values:[people[i].email]}],
+        custom_disclaimer_responses:[{checkbox_key:key,is_checked:i!==1}]});
+    };
+    await scanPermissions(pool,read);
+    await scanPermissions(pool,read);
+    assert.deepEqual(seen.sort(),[1,2]);
+    const result=await pool.query(`SELECT action FROM audit_logs WHERE entity_type='meta_crm_authorization'
+      AND entity_key=ANY($1::text[]) ORDER BY array_position($1::text[],entity_key)`,[ids.slice(0,3)]);
+    assert.deepEqual(result.rows.map(r=>r.action),["revoke","decline","grant"]);
+    assert.equal((await review(pool,ids[1]))?.automation?.sharing,false);
+    assert.equal((await review(pool,ids[2]))?.automation?.sharing,true);
+    assert.equal((await snapshot())[0].events,before[0].events);
+    console.log("PASS all three restricted quote mappings, preemptive withdrawal, decline, opt-in and replay");
   }finally{
     globalThis.fetch=fetch;
     for(const key of Object.keys(process.env)) if(!(key in saved)) delete process.env[key];
