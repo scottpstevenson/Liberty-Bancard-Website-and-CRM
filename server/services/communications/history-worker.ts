@@ -3,7 +3,9 @@ import {syncHistoryPage} from "./contact-mail-history";
 import {repairGhlInboxEmails} from "./ghl-inbox-repair";
 import {runGmailReplyMonitorTick} from "./gmail-reply-monitor";
 
-export const lanes=["monitor","gmail","ghl","ghl-address","inbox"] as const;
+import {projectMailboxEvidence} from "./gmail-evidence";
+
+export const lanes=["monitor","gmail","ghl","ghl-address","inbox","gmail-evidence"] as const;
 type Lane=typeof lanes[number];
 
 // Fail independently. A provider outage must not hold the other reader back.
@@ -22,6 +24,8 @@ export async function runHistoryTick(pool:Pool,apply=false,selected:readonly Lan
         const monitor=await runGmailReplyMonitorTick();
         results.monitor=monitor;
         if(["unavailable","error","closed"].includes(monitor.status))failures.push(lane);
+      }else if(lane==="gmail-evidence"){
+        results[lane]=await projectMailboxEvidence(pool,apply);
       }else if(lane==="inbox"){
         const inbox=await repairGhlInboxEmails(pool,{apply});
         results.inbox=inbox;

@@ -7,7 +7,7 @@ const lane=args.find(a=>a.startsWith("--source="))?.slice(9);
 const pages=Number(args.find(a=>a.startsWith("--pages="))?.slice(8)??1);
 if(new Set(args.map(a=>a.split("=")[0])).size!==args.length || args.some(s=>s!=="--apply"&&!/^--(source|pages)=/.test(s)) ||
    !Number.isSafeInteger(pages)||pages<1||pages>10000||(!apply && pages>1)||
-   (lane!==undefined&&!lanes.some(l=>l===lane)))throw Error("Expected [--apply] [--source=gmail|ghl|ghl-address|inbox|monitor] [--pages=1..10000]");
+   (lane!==undefined&&!lanes.some(l=>l===lane)))throw Error("Expected [--apply] [--source=gmail|ghl|ghl-address|inbox|monitor|gmail-evidence] [--pages=1..10000]");
 let pending=lanes.filter(l=>!lane||l===lane);
 try {
   for(let i=0;i<pages&&pending.length;i++){

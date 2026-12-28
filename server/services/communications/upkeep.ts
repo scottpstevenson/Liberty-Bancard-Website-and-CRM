@@ -20,6 +20,9 @@ export async function applyCommunicationUpkeep(pool:Pool,raw:unknown,existingTx?
   await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended($1,0))`,[`upkeep:${input.commandId}`]);
   const {rows:[prior]}=await tx.query(`SELECT * FROM crm_communication_upkeep_receipts WHERE command_id=$1`,[input.commandId]);
   if(prior){if(prior.receipt_id!==input.receiptId || prior.source_version!==input.expectedSourceVersion)throw new CommunicationError(409,'COMMAND_PAYLOAD_CONFLICT');return {status:prior.state,replayed:true,providerEffects:0};}
+  if(scope.source==='gmail' && (await tx.query(`SELECT 1 FROM crm_communication_audit
+    WHERE action='gmail_evidence_retained' AND source='gmail' AND account_id=$1 AND command_id=$2`,[scope.account_id,input.receiptId])).rowCount)
+    return {status:'unchanged',reason:'EVIDENCE_ONLY',providerEffects:0};
   const {rows:[fact]}=await tx.query(`SELECT e.contact_id,r.occurred_at,r.kind,r.direction,e.direction AS canonical_direction,e.channel,e.status,e.metadata->>'source' AS origin
     FROM crm_communication_receipts r JOIN crm_communication_identity_links l ON l.observation_id=r.id
     JOIN communication_events e ON e.id=l.canonical_event_id WHERE r.id=$1`,[input.receiptId]);
