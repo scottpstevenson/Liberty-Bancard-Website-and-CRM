@@ -343,7 +343,7 @@ app.use((req, _res, next) => {
       console.error("[DatabaseRelease]", message);
       if (process.env.SENTRY_DSN) Sentry.captureMessage(message, "error");
     });
-    console.log("[DB Migrate] Production startup migrations skipped — schema is managed by Replit Publish.");
+    console.log("[DB Migrate] Production startup migrations skipped — verified schema, code-only publish.");
     // Publish applies tables/columns/indexes/FKs but not function bodies or triggers. Install the
     // reviewed native objects (idempotent, drift-refusing, never throws) before workers start.
     const { shouldReconcileNativeObjects, reconcileNativeObjects } = await import("./native-objects/reconciler");

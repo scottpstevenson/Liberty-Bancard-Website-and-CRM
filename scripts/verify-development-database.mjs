@@ -1,5 +1,5 @@
 import pg from 'pg';
-if(process.env.NODE_ENV==='production'||process.env.REPLIT_DEPLOYMENT==='1')throw Error('Post-merge migration is development-only; production schema is Publish-owned');
+if(process.env.NODE_ENV==='production'||process.env.REPLIT_DEPLOYMENT==='1')throw Error('Post-merge migration is development-only; production requires a separately reviewed database change');
 const client=new pg.Client({connectionString:process.env.DATABASE_URL});
 try{
  await client.connect();

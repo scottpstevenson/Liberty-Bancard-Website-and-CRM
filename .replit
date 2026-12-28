@@ -15,6 +15,10 @@ run = ["bash", "-c", "RELEASE_SHA=$(cat dist/RELEASE_SHA 2>/dev/null || echo uns
 build = ["bash", "scripts/build-locked.sh"]
 ignorePorts = false
 
+# Production changes require reviewed SQL. Replit compares schemas before the build runs.
+[deployment.database]
+replitManagedMigrations = false
+
 [workflows]
 runButton = "Project"
 

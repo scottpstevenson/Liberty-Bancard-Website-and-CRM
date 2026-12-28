@@ -1,5 +1,5 @@
 /**
- * Replit Publish owns production schema reconciliation. Application startup
+ * Production uses separately reviewed database changes. Application startup
  * migrations are limited to non-production environments so a published schema
  * cannot be replayed from an older production Drizzle journal.
  */

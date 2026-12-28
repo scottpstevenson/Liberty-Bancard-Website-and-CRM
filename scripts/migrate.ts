@@ -1,7 +1,8 @@
 /**
  * scripts/migrate.ts
  *
- * Standalone migration runner for production deploys.
+ * Standalone migration runner for development and isolated rehearsals.
+ * Replit production publishes are code-only. Do not run against production.
  *
  * Usage:
  *   npx tsx scripts/migrate.ts

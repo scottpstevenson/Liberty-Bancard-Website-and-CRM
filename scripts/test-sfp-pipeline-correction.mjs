@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /** Dependency-free structural regression suite for the SFP enrichment path. */
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
@@ -161,10 +162,11 @@ test("durable SFP schema exists in migration and Drizzle schema", () => {
   has(files.migration, "master_leads_sfp_business_email_uidx");
   has(files.schema, "master_leads_sfp_business_email_uidx");
 });
-test("production schema is managed by Publish instead of replaying startup migrations", () => {
+test("Replit publishes code only and verifies production schema instead of replaying migrations", () => {
   has(files.packageJson, '"db:migrate": "tsx scripts/migrate.ts"');
   has(files.index, "shouldRunStartupMigrations(process.env.NODE_ENV)");
-  has(files.index, "Production startup migrations skipped — schema is managed by Replit Publish.");
+  execFileSync("python3", ["-I", "-B", "scripts/db-reconcile/check-publish.py", "--test"], { stdio: "inherit" });
+  has(files.index, "Production startup migrations skipped — verified schema, code-only publish.");
   has(files.startupMigrationPolicy, 'return nodeEnv !== "production"');
   lacks(files.replit, "npm run db:migrate && RELEASE_SHA=");
 });
