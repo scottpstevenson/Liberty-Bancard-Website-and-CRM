@@ -1,7 +1,7 @@
 import type { Pool } from "pg";
 import { z } from "zod";
 
-const page = "655096924355180";
+import { createFormCheck, libertyPage as page } from "./meta-direct-form";
 const version = "liberty-meta-measurement-v1";
 const actor = "system:meta-form-permission";
 const digits = z.string().regex(/^\d{6,24}$/);
@@ -15,7 +15,7 @@ const checkedAnswer = z.union([z.boolean(), z.literal("1"), z.literal("")])
   .transform(answer => answer === true || answer === "1");
 const response = z.object({
   id:digits, form_id:digits, page_id:z.literal(page).optional(), created_time:z.string(),
-  custom_disclaimer_responses:z.array(z.object({checkbox_key:z.string(),is_checked:checkedAnswer})),
+  custom_disclaimer_responses:z.tuple([z.object({checkbox_key:z.string(),is_checked:checkedAnswer})]),
   field_data:z.array(z.object({name:z.string(),values:z.array(z.string())})),
 });
 type Registration = z.infer<typeof config>[number];
@@ -45,10 +45,10 @@ export function permissionReceipt(target:Target, data:unknown, registration:Regi
   const phone=normalizedPhone(target.phone);
   if(!target.email || field("email").toLowerCase()!==target.email.trim().toLowerCase() ||
     !/^\d{10}$/.test(phone) || normalizedPhone(field("phone_number"))!==phone) return;
-  const answers=row.custom_disclaimer_responses.filter(x=>x.checkbox_key===registration.key);
-  if(answers.length!==1) return;
+  const [answer]=row.custom_disclaimer_responses;
+  if(answer.checkbox_key!==registration.key) return;
   return {page,form:row.form_id,lead:row.id,version,key:registration.key,
-    from:registration.from,submitted:new Date(created).toISOString(),checked:answers[0].is_checked};
+    from:registration.from,submitted:new Date(created).toISOString(),checked:answer.is_checked};
 }
 
 export function validReceipt(proof:any, note:unknown, received:Date) {
@@ -69,8 +69,6 @@ export const permissionStatus=()=>({
   configured:!!process.env.META_CRM_LEADS_READ_TOKEN?.trim() && forms().length>0,
   registered:forms().length,lastRead,
 });
-const eligibleForm = z.object({id:digits,created_time:z.string(),status:z.literal("ACTIVE")});
-const membership = z.object({data:z.array(z.unknown())});
 export async function scanPermissions(pool:Pool, read:typeof fetch=fetch) {
   const token=process.env.META_CRM_LEADS_READ_TOKEN?.trim();
   const registry=forms();
@@ -89,7 +87,7 @@ export async function scanPermissions(pool:Pool, read:typeof fetch=fetch) {
       AND a.entity_key=r.id::text AND a.action IN ('grant','revoke','decline'))`;
   const now=Date.now();
   for(const [id,until] of deferred) if(now>=until) deferred.delete(id);
-  let owned:Set<string>|undefined;
+  const checkForm=createFormCheck(token,read);
   const options={method:"GET",headers:{Authorization:"Bearer "+token},redirect:"error" as const};
   for(const {id} of rows) {
     cursor=id;
@@ -100,20 +98,7 @@ export async function scanPermissions(pool:Pool, read:typeof fetch=fetch) {
     const registration=registry.find(f=>row.refs.attribution.landingPage==="meta:instant-form/"+f.form);
     if(!registration || +source.received<Date.parse(registration.from)) continue;
     deferred.set(id,now+30*60*1000);
-    if(!owned) {
-      const list=await read("https://graph.facebook.com/v25.0/"+page+"/leadgen_forms?fields=id,status,created_time&limit=100",
-        {...options,signal:AbortSignal.timeout(3500)});
-      if(!list.ok) throw Error("Meta page verification failed");
-      const data=membership.parse(await list.json()).data;
-      owned=new Set(data.flatMap(item=>{
-        const form=eligibleForm.safeParse(item);
-        if(!form.success) return [];
-        const created=Date.parse(form.data.created_time);
-        const entry=registry.find(f=>f.form===form.data.id);
-        return entry && created>=Date.parse("2026-12-27T05:00:00Z") && created<=Date.parse(entry.from) ? [form.data.id] : [];
-      }));
-    }
-    if(!owned.has(registration.form)) continue;
+    if(await checkForm(registration)!=="verified") continue;
     const res=await read("https://graph.facebook.com/v25.0/"+source.lead+
       "?fields=id,form_id,created_time,custom_disclaimer_responses,field_data",{
         ...options,signal:AbortSignal.timeout(3500)});

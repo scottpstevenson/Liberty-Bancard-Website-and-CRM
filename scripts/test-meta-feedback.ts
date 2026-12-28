@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { assertGraphRead, formFixture } from "./meta-form-fixture";
 import express from "express";
 import { scanPermissions, permissionReceipt } from "../server/services/meta-form-permission";
 import { spawnSync } from "node:child_process";
@@ -53,14 +54,19 @@ export async function exerciseFeedback(id:string,lead:string,secondReviewId:stri
       process.env.META_CRM_PERMISSION_FORMS=JSON.stringify([...regs,reg]);
       process.env.META_CRM_LEADS_READ_TOKEN="fixture-read";
       await pool.query("UPDATE inbound_requests SET lifecycle_state='accepted' WHERE id=$1",[target]);
-      const read:typeof fetch=async (uri,init)=>{
-        if(new URL(String(uri)).pathname==="/v25.0/655096924355180/leadgen_forms")
-          return Response.json({data:[{id:form,status:"ACTIVE",created_time:reg.from}]});
-        assert.equal(new URL(String(uri)).pathname,"/v25.0/"+lead);
-        assert.equal(init?.method,"GET");
-        return Response.json(raw);
+      const scan=async()=>{
+        const seen:string[]=[];
+        await scanPermissions(pool,async(uri,init)=>{
+          const id=assertGraphRead(uri,init,"fixture-read",[form]);
+          seen.push(id);
+          if(id===form) return Response.json(formFixture(form,reg.from,reg.key));
+          assert.equal(id,lead);
+          return Response.json(raw);
+        });
+        // A concurrent scan may skip the claim once the other has claimed it.
+        if(seen.length) assert.deepEqual(seen,[form,lead]);
       };
-      await Promise.all([scanPermissions(pool,read),scanPermissions(pool,read)]);
+      await Promise.all([scan(),scan()]);
       delete process.env.META_CRM_LEADS_READ_TOKEN;
       const receipts=await pool.query("SELECT action FROM audit_logs WHERE entity_type='meta_crm_authorization' AND entity_key=$1 AND action IN ('grant','decline')",[target]);
       assert.deepEqual(receipts.rows,[{action:checked?"grant":"decline"}]);

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { assertGraphRead, formFixture } from "./meta-form-fixture";
 import { libertyLocation } from "../server/services/meta-lead-history";
 
 export async function exerciseVerifiedApproval(send:(body:object)=>Promise<Response>, extra:object) {
@@ -93,21 +94,21 @@ export async function exerciseVerifiedApproval(send:(body:object)=>Promise<Respo
       assert.ok(request.attribution_refs.note.includes("Monthly card volume: $100,000 or more"));
       assert.equal((await review(pool,ids[i]))?.automation?.sharing,false);
     }
-    // A request to stop sent before the page read wins even over a later affirmative response.
+    // A request to stop sent before the form read wins even over a later affirmative response.
     assert.equal((await review(pool,ids[0],{actor:"meta-reviewer",action:"revoke"}))?.automation?.stopped,true);
     const key="liberty_meta_measurement_v1";
     const from=new Date(+requests[0].source_received_at-60000).toISOString();
     process.env.META_CRM_PERMISSION_FORMS=JSON.stringify(copies.map(form=>({form,key,from,version:"liberty-meta-measurement-v1"})));
     process.env.META_CRM_LEADS_READ_TOKEN="fixture";
-    const seen:number[]=[];
+    const seenForms:string[]=[],seen:number[]=[];
     const read:typeof fetch=async(uri,init)=>{
-      const url=new URL(String(uri));
-      assert.equal(url.origin,"https://graph.facebook.com");
-      assert.equal(init?.method,"GET");
-      if(url.pathname==="/v25.0/655096924355180/leadgen_forms")
-        return Response.json({data:copies.map(id=>({id,created_time:from,status:"ACTIVE"}))});
-      const id=url.pathname.split("/").pop()!;
+      const id=assertGraphRead(uri,init,"fixture",copies);
+      if(copies.includes(id)){
+        seenForms.push(id);
+        return Response.json(formFixture(id,from,key));
+      }
       const i=Number(id)-800000;
+      assert.ok(seenForms.includes(copies[i]));
       seen.push(i);
       return Response.json({id,form_id:copies[i],created_time:new Date(+requests[i].source_received_at-1000).toISOString(),
         field_data:[{name:"phone_number",values:[people[i].phone]},{name:"email",values:[people[i].email]}],
@@ -115,6 +116,7 @@ export async function exerciseVerifiedApproval(send:(body:object)=>Promise<Respo
     };
     await scanPermissions(pool,read);
     await scanPermissions(pool,read);
+    assert.deepEqual(seenForms.sort(),copies.slice(1).sort());
     assert.deepEqual(seen.sort(),[1,2]);
     const result=await pool.query(`SELECT action FROM audit_logs WHERE entity_type='meta_crm_authorization'
       AND entity_key=ANY($1::text[]) ORDER BY array_position($1::text[],entity_key)`,[ids.slice(0,3)]);
