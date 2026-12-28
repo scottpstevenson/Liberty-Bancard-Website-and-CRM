@@ -174,7 +174,7 @@ export async function listSubmissions(input: { type: SubmissionType; view: Submi
    (SELECT coalesce(json_object_agg(kind,n),'{}') FROM (SELECT kind,count(*)::int n FROM owned GROUP BY kind) c) AS counts,
    (SELECT coalesce(json_agg(owner ORDER BY owner),'[]') FROM (SELECT DISTINCT lower(btrim(owner)) AS owner FROM seen WHERE nullif(btrim(owner),'') IS NOT NULL) o) AS owners,
    (SELECT coalesce(json_agg(p),'[]') FROM (SELECT id,kind,name,status,received_at,owner,due_at,overdue,response_overdue,delivery AS email_problem,meta_issue,task_id,linked_contact_id AS contact_id,is_new
-     FROM listed ORDER BY (overdue OR response_overdue) DESC, received_at DESC NULLS LAST, kind, id LIMIT ${SUBMISSION_PAGE} OFFSET $5) p) AS rows
+     FROM listed ORDER BY ${input.view === "recent" ? "" : "(overdue OR response_overdue) DESC,"} received_at DESC NULLS LAST, kind, id LIMIT ${SUBMISSION_PAGE} OFFSET $5) p) AS rows
  `, [input.includePrivacy, input.q ?? "", input.owner ?? "", kindsOfType(input.type), (input.page - 1) * SUBMISSION_PAGE]);
  const rows = out.rows as SubmissionRow[];
  const about = new Map<string, string>();

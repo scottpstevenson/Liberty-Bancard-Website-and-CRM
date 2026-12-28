@@ -109,7 +109,7 @@ try {
   const all = await get("manager", PATH);
   eq(all.status, 200, `a manager reads submissions ${JSON.stringify(all.body).slice(0, 200)}`);
   ok(has(all.body, "merchants", application.id) && has(all.body, "referrals", referral.id) && has(all.body, "merchant_referrals", merchantReferral.id), "every kind is in one list");
-  eq(all.body.rows.some((row: any) => row.name === mine.name), false, "a decided application is not new");
+  eq(all.body.rows.some((row: any) => row.name === mine.name), true, "the default includes decided applications");
   eq(/PRIVATE|owner_ssn/.test(JSON.stringify(all.body)), false, "no identity details in the list");
   const merchants = (await get("manager", `${PATH}?type=merchants`)).body;
   ok(merchants.rows.length > 0 && merchants.rows.every((row: any) => row.kind === "merchants"), "Type keeps only that type");
@@ -124,7 +124,8 @@ try {
   eq((await get("manager", `${PATH}?view=secret`)).status, 400, "an unknown view is refused");
   eq([has((await get("admin", `${PATH}?view=recent&type=forms`)).body, "forms", privacy), has((await get("manager", `${PATH}?view=recent&type=forms`)).body, "forms", privacy)], [true, false], "privacy requests are listed for administrators only");
   await q("UPDATE merchant_applications SET status='approved' WHERE id=$1", [application.id]);
-  eq(has((await get("manager", `${PATH}?type=merchants`)).body, "merchants", application.id), false, "a decision takes it off the new list");
+  ok(has((await get("manager", `${PATH}?type=merchants`)).body, "merchants", application.id), "a decision keeps the submission in Everything");
+  eq(has((await get("manager", `${PATH}?type=merchants&view=new`)).body, "merchants", application.id), false, "a decision takes it off the review list");
 
   // ── Waiting count and merchant steps ──────────────────────────────────────
   const now = Date.parse("2026-12-20T12:00:00Z"), boardingSubmittedAt = "2026-12-01T12:00:00Z";

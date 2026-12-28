@@ -292,6 +292,17 @@ try {
   await q("UPDATE contacts SET assigned_to=NULL WHERE id=$1", [unownedMeta.contactId]);
   eq([await assignUnownedMetaLeadsOnce(), (await state(unownedMeta)).assigned_to], [{ done: true }, null], "it runs once, so an owner cleared later stays cleared");
 
+  // Everything keeps accepted Meta leads above older overdue requests.
+  const olderRequest = await submit("Submission Order Bakery");
+  await q("UPDATE inbound_requests SET sla_due_at=now()-interval '1 day' WHERE id=$1", [olderRequest.id]);
+  const newer = await metaLead("Submission Order Market", "Under $10,000");
+  eq((await approve("manager", newer.id, { ownerEmail: h.email("manager") })).status, 200, "accept a recent Meta submission");
+  const ordered = async (suffix: string) => (await h.request("manager", "GET",
+    "/api/intake-center/submissions?q=Submission%20Order" + suffix)).body.rows.map((r: any) => r.id);
+  eq(await ordered(""), [newer.id, olderRequest.id], "default is newest first across accepted and pending submissions");
+  eq(await ordered("&view=new"), [olderRequest.id], "explicit review queue excludes accepted leads");
+  eq(await ordered("&view=overdue"), [olderRequest.id], "older request is overdue");
+
   // ── Original request card ─────────────────────────────────────────────────
   const original = (role: string, query: string) => h.request(role, "GET", `/api/crm/original-request?${query}`);
   for (const query of [`contactId=${match.contactId}`, `dealId=${match.dealId}`, `companyId=${company.id}`]) {

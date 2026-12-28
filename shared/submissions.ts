@@ -17,10 +17,11 @@ export const kindsOfType = (type: SubmissionType): readonly SubmissionKind[] =>
   type === "all" ? submissionKinds : type === "referrals" ? ["referrals", "merchant_referrals"] : [type];
 
 /** What the list shows. "new" is everything still waiting on us; the rest are the follow-up views people already link to. */
-export const submissionViews = ["new", "attention", "overdue", "due_today", "response_overdue", "delivery", "recent", "tests"] as const;
+export const defaultSubmissionView = "recent";
+export const submissionViews = [defaultSubmissionView, "new", "attention", "overdue", "due_today", "response_overdue", "delivery", "tests"] as const;
 export type SubmissionView = typeof submissionViews[number];
 export const submissionViewLabels: Record<SubmissionView, string> = {
-  new: "New", attention: "Needs attention", overdue: "Overdue", due_today: "Due today", response_overdue: "Reply overdue",
+  new: "Awaiting review or reply", attention: "Needs attention", overdue: "Overdue", due_today: "Due today", response_overdue: "Reply overdue",
   delivery: "Email problems", recent: "Everything", tests: "Staff tests",
 };
 

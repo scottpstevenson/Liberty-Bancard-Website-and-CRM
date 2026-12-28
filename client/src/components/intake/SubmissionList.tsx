@@ -16,7 +16,7 @@ import { plainLabel } from "@/lib/plain-label";
 import { apiRequest } from "@/lib/queryClient";
 import { formatBusinessDate, formatBusinessDateTime, plural } from "@shared/crm-format";
 import {
-  submissionHome, submissionKindLabels, submissionTypeLabels, submissionTypes, submissionViewLabels, submissionViews,
+  defaultSubmissionView, submissionHome, submissionKindLabels, submissionTypeLabels, submissionTypes, submissionViewLabels, submissionViews,
   type SubmissionPage, type SubmissionRow, type SubmissionType, type SubmissionView,
 } from "@shared/submissions";
 import { IntakeRecordActions } from "./IntakeRecordActions";
@@ -65,11 +65,11 @@ function Row({ row }: { row: SubmissionRow }) {
   );
 }
 
-/** Everything that has come in, in one list. A decided item leaves "New" and keeps a link to where it lives now. */
+/** Everything that has come in, in one list. A decided item leaves the review queue and keeps a link to where it lives now. */
 export function SubmissionList() {
   const { user } = useAuth();
   const [type, setType] = useUrlParam<SubmissionType>("tab", "all", oneOf(submissionTypes), REPLACE);
-  const [view, setView] = useUrlParam<SubmissionView>("intakeQueue", "new", oneOf(submissionViews), REPLACE);
+  const [view, setView] = useUrlParam<SubmissionView>("intakeQueue", defaultSubmissionView, oneOf(submissionViews), REPLACE);
   const [owner, setOwner] = useUrlParam<string>("owner", "", (raw) => raw.length <= 200 ? raw : undefined, REPLACE);
   const [page, setPage] = useUrlParam<number>("submissionPage", 1, (raw) => /^[1-9]\d{0,4}$/.test(raw) ? Number(raw) : undefined, REPLACE);
   const [typed, setTyped] = useState("");
@@ -82,7 +82,7 @@ export function SubmissionList() {
     queryFn: async ({ signal }) => (await apiRequest("GET", `/api/intake-center/submissions?${params}`, undefined, undefined, signal)).json(),
   });
   const data = list.data;
-  const filtered = type !== "all" || view !== "new" || !!owner || !!q;
+  const filtered = type !== "all" || view !== defaultSubmissionView || !!owner || !!q;
   const overdue = view === "overdue";
   const me = user?.email?.toLowerCase();
   const owners = data?.owners ?? [];
@@ -107,19 +107,18 @@ export function SubmissionList() {
         <select aria-label="Show" className={selectClass} value={view} onChange={(event) => change(() => setView(event.target.value as SubmissionView))} data-testid="select-submission-view">
           {submissionViews.map((value) => <option key={value} value={value}>{submissionViewLabels[value]}</option>)}
         </select>
-        <Button type="button" variant={overdue ? "default" : "outline"} aria-pressed={overdue} className="min-h-11 md:min-h-9" onClick={() => change(() => setView(overdue ? "new" : "overdue"))} data-testid="button-submission-overdue">Overdue</Button>
-        {filtered && <Button type="button" variant="ghost" className="col-span-2 min-h-11 md:min-h-9" onClick={() => change(() => { setTyped(""); setType("all"); setView("new"); setOwner(""); })} data-testid="button-submission-clear">Clear filters</Button>}
+        <Button type="button" variant={overdue ? "default" : "outline"} aria-pressed={overdue} className="min-h-11 md:min-h-9" onClick={() => change(() => setView(overdue ? defaultSubmissionView : "overdue"))} data-testid="button-submission-overdue">Overdue</Button>
+        {filtered && <Button type="button" variant="ghost" className="col-span-2 min-h-11 md:min-h-9" onClick={() => change(() => { setTyped(""); setType("all"); setView(defaultSubmissionView); setOwner(""); })} data-testid="button-submission-clear">Clear filters</Button>}
       </div>
 
       {list.isError ? <CrmDataState state="unavailable" message="Submissions could not be loaded. This does not mean there are none." onRetry={() => void list.refetch()} />
         : !data ? <div className="space-y-2" role="status" aria-label="Loading submissions">{[1, 2, 3, 4].map((n) => <Skeleton key={n} className="h-16" />)}</div>
           : <>
-            <p className="text-sm text-muted-foreground" role="status">{plural(data.total, "submission")}{view === "new" && !filtered ? " waiting for a decision or a reply" : ""}</p>
+            <p className="text-sm text-muted-foreground" role="status">{plural(data.total, "submission")}{view === "new" ? " waiting for a decision or a reply" : ""}</p>
             {data.rows.length === 0 ? (
               <div className="rounded-lg border bg-card px-4 py-12 text-center text-sm" data-testid="submissions-empty">
-                <p className="font-medium">{filtered ? "Nothing matches these filters" : "Nothing new is waiting"}</p>
-                <p className="mt-1 text-muted-foreground">{filtered ? "Change or clear a filter to see more." : "New website requests, applications and referrals show here as they arrive."}</p>
-                {!filtered && <Button variant="outline" className="mt-4 min-h-11" onClick={() => change(() => setView("recent"))}>Show everything</Button>}
+                <p className="font-medium">{filtered ? "Nothing matches these filters" : "No submissions yet"}</p>
+                <p className="mt-1 text-muted-foreground">{filtered ? "Change or clear a filter to see more." : "Submissions from Meta ads, website forms, applications and referrals will appear here."}</p>
               </div>
             ) : <ul className="divide-y rounded-lg border bg-card" data-testid="submission-list">{data.rows.map((row) => <Row key={`${row.kind}:${row.id}`} row={row} />)}</ul>}
             {(page > 1 || data.total > data.pageSize) && (
