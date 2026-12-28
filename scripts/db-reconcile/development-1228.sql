@@ -156,7 +156,7 @@ DROP VIEW pg_temp.guard_state,pg_temp.dev_catalog;
     COMMIT;
   \else
     ROLLBACK;
-    \echo 'Incorrect confirmation. Rolled back.'
+    DO $$ BEGIN RAISE EXCEPTION 'Incorrect confirmation. Rolled back.'; END $$;
   \endif
 \else
   ROLLBACK;

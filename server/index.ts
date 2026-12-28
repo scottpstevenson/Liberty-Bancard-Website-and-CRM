@@ -344,7 +344,7 @@ app.use((req, _res, next) => {
       if (process.env.SENTRY_DSN) Sentry.captureMessage(message, "error");
     });
     console.log("[DB Migrate] Production startup migrations skipped — verified schema, code-only publish.");
-    // Publish applies tables/columns/indexes/FKs but not function bodies or triggers. Install the
+    // Production publication leaves the database alone. Verify the
     // reviewed native objects (idempotent, drift-refusing, never throws) before workers start.
     const { shouldReconcileNativeObjects, reconcileNativeObjects } = await import("./native-objects/reconciler");
     if (shouldReconcileNativeObjects(process.env.NODE_ENV)) await reconcileNativeObjects();
@@ -389,7 +389,7 @@ app.use((req, _res, next) => {
   assertCro02ShadowOnly();
   // Task #1750: single cross-cutting authority for every production-required
   // seed/backfill row a migration bakes in as an imperative INSERT/UPDATE.
-  // Production is provisioned by Replit Publish schema sync, not the Drizzle
+  // Production does not replay historical seed inserts through the Drizzle
   // migration runner, so a table can exist with zero of its seed rows. Every
   // target here is insert-only and fails closed (throws, blocking startup)
   // on any conflict with canonical content.
