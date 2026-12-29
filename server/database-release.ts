@@ -120,7 +120,7 @@ export function releaseStage(groups:Groups, steps:Step[], base=productionBase) {
     stage++;
   }
   if (!validAdoption() || digest(JSON.stringify(rows)) !== base.ledger)
-    throw Error("Database release blocked: unexpected production history");
+    throw Error("Database release blocked: unexpected production migration history");
   if (catalogHash(groups) !== (stage ? steps[stage-1].after : base.catalog))
     throw Error("Database release blocked: unexpected production schema");
   if (!["protected_queue",...contract.required.effects].every(effect=>groups.effects.includes(effect)))
@@ -150,15 +150,13 @@ export function verifyProduction(groups:Groups, allowPending=false) {
 }
 // The canonical reference is for offline historical tooling only.
 export function compare(groups:Groups) {
-  if (digest(JSON.stringify(groups.journal))===adoption.ledger || publishPlan.length) return void verifyProduction(groups);
+  if (digest(JSON.stringify(groups.journal))!==contract.ledger) return void verifyProduction(groups);
   const errors:string[]=[];
   for(const [kind,required] of Object.entries(contract.required) as [string,string[]][]) {
     const seen=new Set(groups[kind]);
     const count=required.filter(x=>!seen.has(x)).length;
     if(count) errors.push(kind+" missing or changed="+count);
   }
-  const ledger=digest(JSON.stringify(groups.journal));
-  if(ledger!==contract.ledger) errors.push("unreconciled migration history");
   if(errors.length) throw Error("Database release blocked: "+errors.join(", "));
 }
 export async function verifyTarget(pool:Pool, reader=false, mode:"reference"|"preflight"|"final"="reference") {
