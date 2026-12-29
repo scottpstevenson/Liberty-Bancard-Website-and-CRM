@@ -162,11 +162,14 @@ test("durable SFP schema exists in migration and Drizzle schema", () => {
   has(files.migration, "master_leads_sfp_business_email_uidx");
   has(files.schema, "master_leads_sfp_business_email_uidx");
 });
-test("Replit publishes code only and verifies production schema instead of replaying migrations", () => {
+test("Replit applies reviewed migrations and verifies production before starting workers", () => {
   has(files.packageJson, '"db:migrate": "tsx scripts/migrate.ts"');
   has(files.index, "shouldRunStartupMigrations(process.env.NODE_ENV)");
   execFileSync("python3", ["-I", "-B", "scripts/db-reconcile/check-publish.py", "--test"], { stdio: "inherit" });
-  has(files.index, "Production startup migrations skipped — verified schema, code-only publish.");
+  has(files.index, "await migratePublishedDatabase(alertRelease);");
+  has(files.index, "await guardRelease(releasePool, alertRelease);");
+  assert.ok(files.index.indexOf("await migratePublishedDatabase(") < files.index.indexOf("await guardRelease("));
+  assert.ok(files.index.indexOf("await guardRelease(") < files.index.indexOf("await reconcileNativeObjects("));
   has(files.startupMigrationPolicy, 'return nodeEnv !== "production"');
   lacks(files.replit, "npm run db:migrate && RELEASE_SHA=");
 });

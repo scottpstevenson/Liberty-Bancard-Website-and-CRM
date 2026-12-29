@@ -339,13 +339,14 @@ app.use((req, _res, next) => {
   } else {
     const { guardRelease } = await import("./database-release");
     const { pool: releasePool } = await import("./db");
-    await guardRelease(releasePool, message => {
+    const { migratePublishedDatabase } = await import("./publish-migrations");
+    const alertRelease = (message:string) => {
       console.error("[DatabaseRelease]", message);
       if (process.env.SENTRY_DSN) Sentry.captureMessage(message, "error");
-    });
-    console.log("[DB Migrate] Production startup migrations skipped — verified schema, code-only publish.");
-    // Production publication leaves the database alone. Verify the
-    // reviewed native objects (idempotent, drift-refusing, never throws) before workers start.
+    };
+    const applied = await migratePublishedDatabase(alertRelease);
+    await guardRelease(releasePool, alertRelease);
+    console.log("[DB Migrate] Production schema verified. Reviewed migrations applied:", applied);
     const { shouldReconcileNativeObjects, reconcileNativeObjects } = await import("./native-objects/reconciler");
     if (shouldReconcileNativeObjects(process.env.NODE_ENV)) await reconcileNativeObjects();
     else console.log("[NativeObjects] Reconciliation disabled by NATIVE_OBJECT_RECONCILE=off.");

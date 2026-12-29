@@ -1,5 +1,6 @@
-import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { checkPlan, digest, frozenCount, publishPlan, type Step, type JournalFile } from "./publish-plan";
+export {digest} from "./publish-plan";
+import { readFileSync, readdirSync } from "node:fs";
 import type { Pool, PoolClient } from "pg";
 import sql from "./database-catalog.json";
 import contract from "./database-release.json";
@@ -7,7 +8,6 @@ import adoption from "./database-adoption.json";
 import census from "../scripts/db-reconcile/census.json";
 
 type Row = Record<string,unknown>;
-export const digest = (s: string | Buffer) => createHash("sha256").update(s).digest("hex");
 export function journal() {
   const { entries } = JSON.parse(readFileSync("migrations/meta/_journal.json","utf8"));
   return entries.map(({idx,tag,when,version,breakpoints}: any) => {
@@ -28,11 +28,15 @@ export function verifyBuild() {
     }
   }
   const files=journal();
+  const expected = new Set(files.map((file:JournalFile)=>file.tag+".sql"));
+  if (readdirSync("migrations").some(name=>name.endsWith(".sql") && !expected.has(name)))
+    throw Error("Unreviewed migration outside journal");
   const pairs=new Set(files.map((f:any)=>f.when+"/"+f.hash));
   if(new Set(census.records.map(r=>r.pair)).size!==165 || census.records.some(r=>!pairs.has(r.pair))) throw Error("Invalid historical census");
-  if (digest(JSON.stringify(files)) !== contract.source) throw Error("Database release contract stale: journal or SQL changed");
+  if (!adoption.review.trim() || adoption.source !== contract.source || digest(JSON.stringify(files.slice(0,frozenCount))) !== contract.source) throw Error("Database release contract stale: journal or SQL changed");
+  checkPlan(publishPlan,files);
 }
-export async function readCatalog(c:PoolClient, reader=false) {
+export async function readStructure(c:Pick<PoolClient,"query">) {
   const groups:Record<string,string[]> = {};
   await c.query("SET LOCAL search_path = pg_catalog, public");
   for (const [kind,query] of Object.entries(sql)) {
@@ -52,6 +56,10 @@ export async function readCatalog(c:PoolClient, reader=false) {
       return [digest(JSON.stringify(row))];
     }).sort();
   }
+  return groups;
+}
+export async function readCatalog(c:PoolClient, reader=false) {
+  const groups = await readStructure(c);
   const checks = await c.query(reader ? 'SELECT * FROM liberty_release.effects' : `SELECT
     (SELECT count(DISTINCT source) FROM public.crm_inbox_backfill_progress
       WHERE source IN ('canonical','audit','site') AND last_id >= 0)=3 AS inbox,
@@ -88,19 +96,61 @@ export async function readCatalog(c:PoolClient, reader=false) {
 }
 // A separately reviewed deployment may attest equivalence without fabricating Drizzle rows.
 // Bind evidence to exact source, full target catalog and the multiset of retained ledger rows.
-function adopted(groups:Record<string,string[]>) {
-  const {journal:rows,effects,...catalog}=groups;
-  const ledger=digest(JSON.stringify(rows));
-  if (!adoption.review.trim() || adoption.source!==contract.source ||
-      adoption.ledger!==census.ledger || ledger!==census.ledger ||
-      adoption.catalog!==digest(JSON.stringify(catalog))) return false;
-  const proofs:Record<string,string>=adoption.evidence;
-  return effects.includes("protected_queue") && census.records.length===165 && Object.keys(proofs).length===165 &&
-    census.records.every(r=>/^[0-9a-f]{64}$/.test(proofs[r.pair]??"")) &&
-    contract.required.effects.every(effect=>effects.includes(effect));
+type Groups = Record<string,string[]>;
+export function catalogHash({journal, effects, ...catalog}:Groups) {
+  return digest(JSON.stringify(catalog));
 }
-export function compare(groups:Record<string,string[]>) {
-  if(adopted(groups)) return;
+export const productionBase = {ledger: adoption.ledger, catalog: adoption.catalog};
+function validAdoption() {
+  const proofs:Record<string,string>=adoption.evidence;
+  return adoption.review.trim() && adoption.source===contract.source && adoption.ledger===census.ledger &&
+    census.records.length===165 && Object.keys(proofs).length===165 &&
+    census.records.every(r=>/^[0-9a-f]{64}$/.test(proofs[r.pair]??""));
+}
+
+// Remove a contiguous prefix only. Leftovers include holes, changed pairs, duplicates
+// and missing legacy rows. All of those invalidate the adopted multiset.
+export function releaseStage(groups:Groups, steps:Step[], base=productionBase) {
+  const rows = [...groups.journal];
+  let stage = 0;
+  for (const step of steps) {
+    const found = rows.indexOf(step.when+"/"+step.hash);
+    if (found < 0) break;
+    rows.splice(found,1);
+    stage++;
+  }
+  if (!validAdoption() || digest(JSON.stringify(rows)) !== base.ledger)
+    throw Error("Database release blocked: unexpected production history");
+  if (catalogHash(groups) !== (stage ? steps[stage-1].after : base.catalog))
+    throw Error("Database release blocked: unexpected production schema");
+  if (!["protected_queue",...contract.required.effects].every(effect=>groups.effects.includes(effect)))
+    throw Error("Database release blocked: required data or HighLevel protections changed");
+  return stage;
+}
+// Legacy catalog hashes intentionally normalize index names. New indexes also
+// need a stable name so later migrations can address the reviewed object.
+export async function checkIndexNames(c:PoolClient, applied:Step[]) {
+  const wanted = applied.flatMap(step=>step.operations).filter(op=>op.kind==="index");
+  if (!wanted.length) return;
+  const {rows} = await c.query(`SELECT i.relname AS name,t.relname AS target,
+      ARRAY(SELECT a.attname::text FROM unnest(x.indkey) WITH ORDINALITY AS k(num,pos)
+        JOIN pg_attribute a ON a.attrelid=t.oid AND a.attnum=k.num ORDER BY k.pos) AS columns
+    FROM pg_index x JOIN pg_class i ON i.oid=x.indexrelid JOIN pg_class t ON t.oid=x.indrelid
+    WHERE i.relnamespace='public'::regnamespace AND i.relname=ANY($1::text[])
+      AND x.indisvalid AND x.indisready AND x.indislive AND NOT x.indisunique
+      AND x.indpred IS NULL AND x.indexprs IS NULL`, [wanted.map(op=>op.name)]);
+  if (wanted.some(op=>!rows.some(r=>r.name===op.name && r.target===op.table &&
+      JSON.stringify(r.columns)===JSON.stringify(op.columns))))
+    throw Error("Database release blocked: reviewed index missing or changed");
+}
+export function verifyProduction(groups:Groups, allowPending=false) {
+  const applied = releaseStage(groups,publishPlan);
+  if (!allowPending && applied !== publishPlan.length) throw Error("Database release blocked: migrations pending");
+  return publishPlan.length-applied;
+}
+// The canonical reference is for offline historical tooling only.
+export function compare(groups:Groups) {
+  if (digest(JSON.stringify(groups.journal))===adoption.ledger || publishPlan.length) return void verifyProduction(groups);
   const errors:string[]=[];
   for(const [kind,required] of Object.entries(contract.required) as [string,string[]][]) {
     const seen=new Set(groups[kind]);
@@ -111,7 +161,7 @@ export function compare(groups:Record<string,string[]>) {
   if(ledger!==contract.ledger) errors.push("unreconciled migration history");
   if(errors.length) throw Error("Database release blocked: "+errors.join(", "));
 }
-export async function verifyTarget(pool:Pool, reader=false) {
+export async function verifyTarget(pool:Pool, reader=false, mode:"reference"|"preflight"|"final"="reference") {
   const c=await pool.connect();
   let broken=false;
   try {
@@ -124,7 +174,11 @@ export async function verifyTarget(pool:Pool, reader=false) {
         AND NOT has_schema_privilege(current_user,'public','CREATE') AS limited`);
       if(r.rows[0]?.limited!==true) throw Error('Invalid reader authority');
     }
-    compare(await readCatalog(c,reader));
+    const groups = await readCatalog(c,reader);
+    if (mode === "reference") { compare(groups); return 0; }
+    const pending = verifyProduction(groups,mode==="preflight");
+    await checkIndexNames(c,publishPlan.slice(0,publishPlan.length-pending));
+    return pending;
   } finally {
     try { await c.query("ROLLBACK"); } catch { broken=true; }
     c.release(broken);
@@ -133,7 +187,7 @@ export async function verifyTarget(pool:Pool, reader=false) {
 }
 export async function guardRelease(pool:Pool, alert:(message:string)=>void) {
   const check=async()=>{
-    try { await verifyTarget(pool); }
+    try { await verifyTarget(pool,false,"final"); }
     catch(e) {
       const detail=e instanceof Error && e.message.startsWith("Database release blocked:") ? e.message : "Database release verification unavailable";
       alert(detail); throw Error(detail);

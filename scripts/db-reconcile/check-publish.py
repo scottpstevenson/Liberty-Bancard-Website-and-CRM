@@ -70,4 +70,4 @@ if __name__ == "__main__":
             regressions(*inputs)
     except (ValueError, AttributeError) as error:
         sys.exit(f"[DatabaseRelease] ALERT publication blocked: {error}")
-    print("[DatabaseRelease] Code-only Replit deployment verified")
+    print("[DatabaseRelease] Replit schema promotion disabled and locked build verified")

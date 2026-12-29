@@ -1,8 +1,4 @@
-/**
- * Production uses separately reviewed database changes. Application startup
- * migrations are limited to non-production environments so a published schema
- * cannot be replayed from an older production Drizzle journal.
- */
+/** Legacy Drizzle replay is development-only. Production uses the reviewed publish plan. */
 export function shouldRunStartupMigrations(nodeEnv: string | undefined): boolean {
   return nodeEnv !== "production";
 }

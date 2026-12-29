@@ -66,8 +66,8 @@ try {
     && !shouldReconcileNativeObjects("development", {}) && !shouldReconcileNativeObjects("test", {}),
     "Reconciliation runs only in production and honors the emergency kill switch");
   const indexSource = fs.readFileSync("server/index.ts", "utf8");
-  check(/Production startup migrations skipped[\s\S]{0,800}reconcileNativeObjects\(\)/.test(indexSource),
-    "Production startup invokes the reconciler right after the Publish-managed schema notice, before workers");
+  check(/await migratePublishedDatabase\(alertRelease\);[\s\S]{0,200}await guardRelease\([\s\S]{0,800}reconcileNativeObjects\(\)/.test(indexSource),
+    "Production startup invokes the reconciler after reviewed migrations and final schema verification, before workers");
 
   // ── The managed-production routine, byte-exact ──────────────────────────────
   // Fixture = prosrc read from the production catalog (read-only query; function source, no data). Its md5 is

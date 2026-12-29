@@ -1,3 +1,4 @@
+import { verifyPublishSource } from "../scripts/db-reconcile/publish-source";
 import { verifyBuild } from "../server/database-release";
 import { build as esbuild } from "esbuild";
 import { build as viteBuild, loadEnv } from "vite";
@@ -65,6 +66,7 @@ async function buildAll() {
   ];
   const externals = allDeps.filter((dep) => !allowlist.includes(dep));
 
+  if (process.env.REPL_ID) verifyPublishSource();
   await esbuild({
     entryPoints: ["server/index.ts"],
     platform: "node",
