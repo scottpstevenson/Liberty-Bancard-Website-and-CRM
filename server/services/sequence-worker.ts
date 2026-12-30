@@ -329,11 +329,14 @@ async function handleDeniedDispatchAuthorization(
   const replyHandling = await applyReplyDecision(enrollment, sequence, currentStep);
   if (replyHandling === "stopped") return;
   await defaultSequenceWorkerDb.update(sequenceEnrollmentsTable).set({
-    nextActionAt: new Date(Date.now() + REPLY_DECISION_RETRY_MS),
+    nextActionAt: authorization.outcome === "MARKETING_LIMIT"
+      ? authorization.nextEligibleAt : new Date(Date.now() + REPLY_DECISION_RETRY_MS),
     metadata: {
       ...((enrollment.metadata as Record<string, unknown> | null) ?? {}),
       deferral: {
-        reason: authorization.outcome === "UNAVAILABLE"
+        reason: authorization.outcome === "MARKETING_LIMIT"
+          ? "marketing_limit"
+          : authorization.outcome === "UNAVAILABLE"
           ? "dispatch_authorization_unavailable"
           : "dispatch_not_authorized",
         currentStep,
@@ -1809,6 +1812,7 @@ export async function processSequenceEnrollments(
                   expectedCurrentStep: enrollment.currentStep ?? 0,
                   contactId: enrollment.contactId!,
                   enrolledAt: new Date(enrollment.createdAt!),
+                  marketing: cr06Purpose === "promotional",
                 });
                 if (authorization.outcome === "AUTHORIZED") {
                   emailDispatchAuthorized = true;
@@ -2172,6 +2176,7 @@ export async function processSequenceEnrollments(
                 expectedCurrentStep: enrollment.currentStep ?? 0,
                 contactId: enrollment.contactId!,
                 enrolledAt: new Date(enrollment.createdAt!),
+                marketing: cr06Purpose === "promotional",
               });
               if (authorization.outcome === "AUTHORIZED") {
                 smsDispatchAuthorized = true;

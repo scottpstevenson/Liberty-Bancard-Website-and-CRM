@@ -15,7 +15,9 @@
 
 import { db, pool } from "../db";
 import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { randomUUID } from "node:crypto";
+import { checkMarketingTouchInTx } from "./marketing-touch-limit";
 import { communicationContactLockKey } from "./communication-contact-lock";
 
 export type SendChannel = "email_gmail" | "email_ghl" | "email_smtp" | "sms_ghl";
@@ -212,6 +214,7 @@ export async function openSendAttempt(params: {
 export type DispatchAuthorization =
   | { outcome: "AUTHORIZED"; attemptId: number }
   | { outcome: "NOT_AUTHORIZED" }
+  | { outcome: "MARKETING_LIMIT"; nextEligibleAt: Date }
   | { outcome: "UNAVAILABLE" };
 
 /**
@@ -227,6 +230,8 @@ export async function authorizeSequenceDispatch(params: {
   expectedCurrentStep: number;
   contactId: number;
   enrolledAt: Date;
+  /** Promotional steps share one per-person limit with every other marketing sender. */
+  marketing: boolean;
 }): Promise<DispatchAuthorization> {
   const client = await pool.connect().catch(() => null);
   if (!client) return { outcome: "UNAVAILABLE" };
@@ -241,6 +246,13 @@ export async function authorizeSequenceDispatch(params: {
       JOIN cro07_experiments e ON e.id=a.experiment_id WHERE b.outbound_log_id=$1 FOR SHARE OF e`,[params.attemptId]);
     if(experimentBinding.rows.some(e=>e.state!=="collecting"||e.design_hash!==e.assigned_hash||new Date(e.collection_ends_at).getTime()<=Date.now())) {
       await client.query("ROLLBACK");return {outcome:"NOT_AUTHORIZED"};
+    }
+    if (params.marketing) {
+      const limit = await checkMarketingTouchInTx(drizzle(client), { contactId: params.contactId, exceptKey: params.idempotencyKey });
+      if (!limit.allowed) {
+        await client.query("ROLLBACK");
+        return { outcome: "MARKETING_LIMIT", nextEligibleAt: limit.nextEligibleAt };
+      }
     }
     const result = await client.query<{ id: number }>(`
       UPDATE outbound_send_log AS send_attempt
