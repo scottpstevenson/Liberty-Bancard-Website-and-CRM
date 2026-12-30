@@ -23,20 +23,22 @@ for (const bad of [undefined, null, "x", { enabled: "yes" }, { enabled: true }, 
 }
 eq(parseLeadFollowupSettings(JSON.stringify(S)).enabled, true, "a complete saved setting is read back");
 
-// ── Staffed clock: weekdays 8:00-5:30 New York, across weekends and daylight saving
+// ── Staffed clock: weekdays 8:00-5:00 New York, across weekends and daylight saving
 ok(isStaffedTime(at("2026-12-30T13:00:00Z"), S), "Wed 8:00 AM New York is staffed");
 ok(!isStaffedTime(at("2026-12-30T12:59:00Z"), S), "Wed 7:59 AM is not");
-ok(isStaffedTime(at("2026-12-30T22:29:00Z"), S), "Wed 5:29 PM is staffed");
-ok(!isStaffedTime(at("2026-12-30T22:30:00Z"), S), "Wed 5:30 PM is not");
+ok(isStaffedTime(at("2026-12-30T21:59:00Z"), S), "Wed 4:59 PM is staffed");
+ok(!isStaffedTime(at("2026-12-30T22:00:00Z"), S), "Wed 5:00 PM is not");
+const half = { ...S, staffedEndHour: 17.5 };
+ok(isStaffedTime(at("2026-12-30T22:29:00Z"), half) && !isStaffedTime(at("2026-12-30T22:30:00Z"), half), "a half-hour end time works");
 ok(!isStaffedTime(at("2027-01-02T16:00:00Z"), S), "Saturday is not");
 ok(!isStaffedTime(at("2026-12-25T16:00:00Z"), S), "Christmas is not");
 ok(isStaffedTime(at("2026-07-01T12:00:00Z"), S), "8:00 AM in summer is an hour earlier in UTC");
 eq(addStaffedMinutes(at("2026-12-30T15:00:00Z"), 15, S).toISOString(), "2026-12-30T15:15:00.000Z", "15 minutes inside the day");
-eq(addStaffedMinutes(at("2026-12-30T22:20:00Z"), 15, S).toISOString(), "2026-12-31T13:05:00.000Z", "5:20 PM runs over to 8:05 AM next day");
+eq(addStaffedMinutes(at("2026-12-30T21:50:00Z"), 15, S).toISOString(), "2026-12-31T13:05:00.000Z", "4:50 PM runs over to 8:05 AM next day");
 eq(addStaffedMinutes(at("2027-01-08T23:00:00Z"), 15, S).toISOString(), "2027-01-11T13:15:00.000Z", "Friday evening waits for Monday 8:15 AM");
 const typed = { ...LEAD_FOLLOWUP_DEFAULTS, enabledAt: undefined };
 delete (typed as { enabledAt?: unknown }).enabledAt;
-ok(leadFollowupInputSchema.safeParse(typed).success, "5:30 PM can be saved");
+ok(leadFollowupInputSchema.safeParse({ ...typed, staffedEndHour: 17.5 }).success, "5:30 PM can be saved");
 ok(!leadFollowupInputSchema.safeParse({ ...typed, staffedEndHour: 17.25 }).success, "a quarter hour is refused");
 
 // ── Text hours use the recipient's own clock; an unknown one must be safe coast to coast

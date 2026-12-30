@@ -43,7 +43,7 @@ export type LeadFollowupSettings = LeadFollowupInput & { enabledAt: string | nul
 
 export const LEAD_FOLLOWUP_DEFAULTS: LeadFollowupSettings = Object.freeze({
   enabled: false, textsEnabled: false, senderFirstName: "Scott", staffedDays: [1, 2, 3, 4, 5], staffedStartHour: 8,
-  staffedEndHour: 17.5, responseMinutes: 15, backupUserId: null, enabledAt: null,
+  staffedEndHour: 17, responseMinutes: 15, backupUserId: null, enabledAt: null,
 });
 
 /** Anything incomplete or unreadable is "off"; a damaged setting can never start sending. */
