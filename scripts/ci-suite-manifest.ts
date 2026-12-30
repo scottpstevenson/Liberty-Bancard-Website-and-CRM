@@ -381,6 +381,8 @@ const RAW_SUITE_MANIFEST: SuiteManifestDefinition[] = [
     providerDenial:"Private disposable DB/Redis; actual empty-profile UI login, real handlers; all non-loopback browser/server fetch denied"},
   {name:"Staff Security Controls",script:"scripts/test-staff-security-controls.ts",capability:"deterministic-integration",
     providerDenial:"Guarded disposable DB and Redis; fake security mail; real sessions and handlers; zero external calls"},
+  {name:"Communications Timeline And Scorecard",script:"scripts/test-communications-timeline.ts",capability:"deterministic-integration",
+    providerDenial:"Guarded disposable DB and Redis; real handlers and sessions; zero external calls"},
   {name:"Marketing Touch Limit",script:"scripts/test-marketing-touch-limit.ts",capability:"deterministic-integration",
     providerDenial:"Guarded disposable DB; reservations only, no transport is imported"},
   {name:"Stage 3 B Fake Auth Continuations",script:"scripts/test-stage3-b-auth-continuations.ts",capability:"deterministic-integration",

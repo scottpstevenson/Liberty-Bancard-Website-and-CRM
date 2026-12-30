@@ -1783,6 +1783,22 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
     }
   });
 
+  app.get("/api/companies/:id/communication-timeline", isDashboardUser, async (req, res) => {
+    const {bindWorkActor,WorkCommandError}=await import("../services/work-item-command");
+    try {
+      const {readCompanyTimeline}=await import("../services/communications/timeline");
+      const {timelineFilterSchema}=await import("@shared/communication-timeline");
+      const {strictRecordId}=await import("@shared/work-item-commands");
+      const filter=timelineFilterSchema.parse(req.query);
+      const events=await readCompanyTimeline(bindWorkActor(req.user),strictRecordId.parse(req.params.id),filter,filter.limit);
+      res.set("Cache-Control","private, no-store").json({events,total:events.length});
+    } catch (err: any) {
+      if(err instanceof z.ZodError) return res.status(400).json({message:"Invalid company or filter"});
+      if(err instanceof WorkCommandError) return res.status(err.status).json({message:err.message});
+      serverError(res, err);
+    }
+  });
+
   app.put("/api/companies/:id", isDashboardUser, async (req, res) => {
     try {
       const {updateOwnedCompany}=await import("../services/company-authority");
@@ -2069,19 +2085,17 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
       if (!contact) return res.status(404).json({ message: "Contact not found" });
 
       if(!await authorizeContactAccess(req,res,contactId)) return;
-      const limit = Math.max(1,Math.min(Number.parseInt(String(req.query.limit),10)||50,200));
+      const { timelineFilterSchema } = await import("@shared/communication-timeline");
+      const filter = timelineFilterSchema.safeParse(req.query);
+      if (!filter.success) return res.status(400).json({ message: "Invalid filter" });
 
-      const { getContactCommunicationEvents } = await import("../services/communication-events");
-      const events = await getContactCommunicationEvents(contactId, limit, (req.user as any).id);
-
+      const { readContactTimeline } = await import("../services/communications/timeline");
+      const rows = await readContactTimeline(contactId, (req.user as any).id, filter.data, filter.data.limit);
       const {timelineWork}=await import("../services/communications/timeline-work");
       const work=["admin","manager"].includes((req.user as any)?.role)
-        ? await timelineWork(contactId,events.map(e=>e.id)) : new Map();
+        ? await timelineWork(contactId,rows.flatMap(e=>typeof e.id==='number'?[e.id]:[])) : new Map();
       res.setHeader("Cache-Control","private, no-store");
-      const {privateHistory}=await import("../services/communications/contact-mail-history");
-      const history=await privateHistory(pool,contactId,(req.user as any).id,limit);
-      const canonical=events.map(e=>({...e,visibility:e.provider==='gmail'||(e.metadata as any)?.visibility==='Restricted'?'Restricted':'Team',review:work.get(e.id)}));
-      const combined=[...canonical,...history].sort((a,b)=>Number(new Date(b.createdAt))-Number(new Date(a.createdAt))).slice(0,limit);
+      const combined=rows.map(e=>({...e,review:typeof e.id==='number'?work.get(e.id):undefined}));
       res.json({events:combined,total:combined.length,contactId});
     } catch (err: any) {
       serverError(res, err);
@@ -2117,6 +2131,7 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
           subject: subject || null,
           body: body || null,
           status: (status || "sent") as any,
+          actorUserId: (req as any).user?.id,
           metadata: { loggedManually: true, loggedByUserId: (req as any).user?.id },
         });
       } else {
@@ -3030,6 +3045,8 @@ export function registerContactsRoutes(app: Express, creationDependencies: Parti
 
       const { channelOrchestrator } = await import("../services/transports/index");
       const result = await channelOrchestrator.sendEmail({ contactId, subject, body });
+      const { recordSend } = await import("../services/communications/send-record");
+      await recordSend({ user: req.user as any, contactId, channel: "email", subject, body, source: "staff_email", result });
 
       if (!result.success) {
         console.error("[Contacts] GHL email send failed:", result.error);

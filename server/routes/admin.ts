@@ -5445,7 +5445,7 @@ export function registerAdminRoutes(app: Express) {
   // Returns pipeline health metrics for the Speed-to-Lead dashboard widget.
   // Fields:
   //   leadsCreatedToday         — contacts created since midnight UTC
-  //   medianMinutesToFirstNba   — median(nba.generated_at - contact.created_at) for today's leads
+  //   medianMinutesToFirstReply — usual time from a sales request to the first reply from a person, last 30 days
   //   overdueHighScoreCount     — contacts with next_sla_due_at < NOW() and score >= threshold
   //   overdueLeads              — top 25 overdue leads (details for the table)
   //   stalledLeadsCount         — high-score contacts (last 24h) with no NBA row yet
@@ -5625,22 +5625,9 @@ export function registerAdminRoutes(app: Express) {
       );
       const leadsCreatedToday = parseInt(todayCountResult.rows[0]?.count ?? "0", 10);
 
-      // Median minutes from contact creation to first NBA generation (today's leads only)
-      const medianResult = await pgPool.query<{ median_mins: string | null }>(
-        `SELECT PERCENTILE_CONT(0.5) WITHIN GROUP (
-           ORDER BY EXTRACT(EPOCH FROM (n.generated_at - c.created_at)) / 60
-         ) AS median_mins
-         FROM contact_nba n
-         JOIN contacts c ON c.id = n.contact_id
-         WHERE c.created_at >= CURRENT_DATE
-           AND c.archived_at IS NULL
-           AND n.generated_at IS NOT NULL`,
-      );
-      const medianMinutesToFirstNba =
-        medianResult.rows[0]?.median_mins !== null &&
-        medianResult.rows[0]?.median_mins !== undefined
-          ? Math.round(parseFloat(medianResult.rows[0].median_mins))
-          : null;
+      // Same definition as the Reports scorecard: a person's reply, not the CRM working out a next step.
+      const { readLeadScorecard } = await import("../services/lead-scorecard");
+      const medianMinutesToFirstReply = (await readLeadScorecard(30)).steps.find(step => step.key === "replied")?.medianMinutes ?? null;
 
       // Overdue high-score leads (next_sla_due_at < NOW())
       const overdueResult = await pgPool.query<{
@@ -5690,7 +5677,7 @@ export function registerAdminRoutes(app: Express) {
 
       res.json({
         leadsCreatedToday,
-        medianMinutesToFirstNba,
+        medianMinutesToFirstReply,
         overdueHighScoreCount,
         overdueLeads,
         stalledLeadsCount,

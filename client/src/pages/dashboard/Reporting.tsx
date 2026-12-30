@@ -1,3 +1,4 @@
+import { LeadScorecard } from "@/components/crm/LeadScorecard";
 import {ClosedOutcomeReview} from '@/components/crm/ClosedOutcomeReview';
 import {formatBusinessDateTime} from "@shared/business-time";
 import type {MetricContract} from "@shared/metric-contract";
@@ -150,6 +151,7 @@ export default function Reporting() {
 
   return (
     <div className="space-y-5" data-testid="reporting-page">
+      <LeadScorecard />
       <div className="grid grid-cols-2 gap-3 md:gap-6 lg:grid-cols-4">
         <Card data-testid="card-kpi-winrate">
           <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">

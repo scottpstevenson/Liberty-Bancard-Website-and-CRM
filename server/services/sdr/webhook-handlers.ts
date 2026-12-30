@@ -845,6 +845,9 @@ export async function handleEmailBounce(rawPayload: unknown): Promise<void> {
     });
   }
 
+  const { applyDeliveryResult } = await import("../communications/delivery-result");
+  await applyDeliveryResult({ messageId: ghlMessageId, status: "bounced" });
+
   // Strict canonical event: one per provider message across replays, committed with its effect receipt.
   const { recordCanonicalInboundMessageEventOnce } = await import("../ghl-inbound-effects");
   await recordCanonicalInboundMessageEventOnce({

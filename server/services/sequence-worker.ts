@@ -1768,6 +1768,7 @@ export async function processSequenceEnrollments(
               }
               let failureKind: SfpFailure | undefined;
               let emailDispatchAuthorized = false;
+              let ghlEmailMessageId: string | undefined;
               let canonicalSmtpOutcome: "unsent" | "uncertain" | null = null;
               const authorizeClaimedEmailDispatch = async (): Promise<boolean> => {
                 if (phase7Experiment) await bindPhase7Dispatch({enrollmentId:enrollment.id,stepId:step.id,idempotencyKey:emailIdemKey,subject:interpolatedSubject,body:emailBody});
@@ -1966,6 +1967,7 @@ export async function processSequenceEnrollments(
                       );
                     }
                     await markSendSent({ idempotencyKey: emailIdemKey, providerMessageId: orchEmailResult.messageId, fromAddress: fromEmail });
+                    ghlEmailMessageId = orchEmailResult.messageId;
                   }
                 }
                 stepExecuted = true;
@@ -1979,6 +1981,7 @@ export async function processSequenceEnrollments(
                     // Label the transport that actually carried the message; historical rows are not relabeled.
                     provider: useGmailForThisStep ? "gmail" : (useSmtpForThisStep || testRedirectTo) ? "smtp" : "ghl",
                     subject: deliverySubject,
+                    ...(ghlEmailMessageId ? { ghlMessageId: ghlEmailMessageId } : {}),
                     ...(receipt?.providerMessageId&&receipt.fromAddress?{externalMessageId:receipt.providerMessageId,metadata:{providerAccountId:receipt.fromAddress,nativeAccountId:receipt.fromAddress,nativeMessageId:receipt.providerMessageId,sfp:{sendId:receipt.id,enrollmentId:enrollment.id}}}:{}),
                     sequenceId: sequence.id,
                     sequenceStepId: step.id,
@@ -2208,6 +2211,7 @@ export async function processSequenceEnrollments(
                     contactId: enrollment.contactId!,
                     channel: "sms",
                     provider: "ghl",
+                    ghlMessageId: orchSmsResult.messageId,
                     body: interpolate(bodyToSend),
                     sequenceId: sequence.id,
                     sequenceStepId: step.id,
