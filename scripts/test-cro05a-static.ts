@@ -80,10 +80,22 @@ const publicContinuationCommands = new Set([
 ]);
 // Consent-gated measurement is neither contact intake nor a chat continuation.
 // Its real HTTP privacy/receipt/replay contract is test-public-measurement-boundary.
-const publicMeasurementCommands=new Map([['/api/public/meta-events','public.ts']]);
+const publicMeasurementCommands=new Map([['/api/public/meta-events','public.ts'],['/api/public/sfp-booking','public.ts']]);
 const measurement=source('server/services/meta-capi.ts');
 assert.match(publicRoutes,/app\.post\("\/api\/public\/meta-events", metaLimit\([^;]+metaEvent\)/);
 assert.doesNotMatch(measurement,/writeContact|processExistingPublicFormSubmission|inbound_requests|sequence_enrollments/,'Measurement may not silently become an intake/enrollment writer');
+
+// The booking click takes no visitor details and always answers 204. It needs same-origin, marketing consent and an
+// unexpired reference from an email we sent, and may only note that the link was used.
+const bookingClick=publicRoutes.slice(publicRoutes.indexOf('app.post("/api/public/sfp-booking"'),publicRoutes.indexOf('app.get("/sfp-statement.js"'));
+assert.match(bookingClick,/^app\.post\("\/api\/public\/sfp-booking",publicLeadRateLimit,/);
+assert.match(bookingClick,/measurementPolicy\(req\)!=="blocked" && req\.get\("sec-fetch-site"\)==="same-origin" && req\.get\("X-SFP-Consent"\)==="marketing"/);
+assert.doesNotMatch(bookingClick,/req\.(?:body|query|params)|writeContact|acceptInbound|claimInboundRequest|storage\./);
+const sfpDirect=source('server/services/sfp-direct.ts');
+const bookingNote=sfpDirect.slice(sfpDirect.indexOf('export async function bookingHandoff'),sfpDirect.indexOf('export async function mailboxReport'));
+assert.match(bookingNote,/if\(!\/\^\[\\w-\]\{24\}\$\/\.test\(token\)\) return;/);
+assert.match(bookingNote,/'expires'\)::timestamptz>now\(\)/);
+assert.deepEqual(bookingNote.match(/INSERT INTO \w+|UPDATE \w+ SET|DELETE FROM \w+/g),['INSERT INTO system_settings'],'A booking click may only write its own note');
 
 check("every public POST route is enumerated and every intake is authority-owned", () => {
   const discovered = new Set(publicPostRoutes.map(entry => entry.route));

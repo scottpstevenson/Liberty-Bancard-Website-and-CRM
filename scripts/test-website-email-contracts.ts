@@ -576,8 +576,9 @@ check("only production selects the reply worker and the website send lane still 
   const sharedProfile = config.match(/^\[userenv\.shared\]\n[^[]*?^BACKGROUND_JOB_PROFILE = "(selective:[^"]+)"$/m)?.[1];
   const productionProfile = config.match(/^\[userenv\.production\]\n[^[]*?^BACKGROUND_JOB_PROFILE = "(selective:[^"]+)"$/m)?.[1];
   assert.ok(sharedProfile);
-  assert.doesNotMatch(sharedProfile, /(?:^|[:,])(?:outreach|website-email|canonical-sequences|deal-stage-effects|processor-boarding)(?:,|$)/);
-  assert.equal(productionProfile, `${sharedProfile},website-email,canonical-sequences,deal-stage-effects,processor-boarding`);
+  assert.doesNotMatch(sharedProfile, /(?:^|[:,])(?:outreach|crm-contact-history|website-email|canonical-sequences|deal-stage-effects|processor-boarding)(?:,|$)/);
+  // crm-contact-history reads the real mailbox and CRM inbox and sends nothing, so only production selects it.
+  assert.equal(productionProfile, `${sharedProfile},crm-contact-history,website-email,canonical-sequences,deal-stage-effects,processor-boarding`);
   // Processor boarding is a separate reviewed capability, not permission to
   // select it in shared/dev or to widen the website lane's closed defaults.
   const previous=process.env.BACKGROUND_JOB_PROFILE;
