@@ -4,7 +4,7 @@ import type { User } from "@shared/models/auth";
 import { transitionProtectedActor, actorIdentity, currentProtectedIdentity, subscribeProtectedIdentity } from "@/lib/queryClient";
 import { useSyncExternalStore } from "react";
 
-type SafeUser = Omit<User, "passwordHash" | "totpSecret">;
+type SafeUser = Omit<User, "passwordHash" | "totpSecret"> & { twoFactorSetupRequired?: boolean };
 
 async function fetchUser({ signal }: { signal: AbortSignal }): Promise<SafeUser | null> {
   const response = await fetch("/api/auth/user", {

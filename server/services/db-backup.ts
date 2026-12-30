@@ -33,7 +33,8 @@
  * available as a manual trigger from the Operator Dashboard.
  */
 import { spawn } from "child_process";
-import { createGzip } from "zlib";
+import { createGunzip, createGzip } from "zlib";
+import { createInterface } from "readline";
 import fs from "fs";
 import path from "path";
 
@@ -172,6 +173,38 @@ export function runPgDumpStreaming(
   });
 }
 
+export interface DumpContents { tables: number; users: number; contacts: number }
+
+/**
+ * Reads a finished dump back and proves it is whole: it decompresses, carries
+ * pg_dump's own closing line, and holds the CRM's core tables with rows in them.
+ * Exit code 0 alone let near-empty files count as backups.
+ */
+export async function verifyDump(file: string): Promise<DumpContents> {
+  const gunzip = createGunzip();
+  const source = fs.createReadStream(file);
+  source.on("error", error => gunzip.destroy(error));
+  const found: DumpContents = { tables: 0, users: -1, contacts: -1 };
+  let copying: "users" | "contacts" | "other" | null = null;
+  let complete = false;
+  for await (const line of createInterface({ input: source.pipe(gunzip), crlfDelay: Infinity })) {
+    if (copying) {
+      if (line === "\\.") copying = null;
+      else if (copying !== "other") found[copying]++;
+      continue;
+    }
+    const table = /^COPY public\.("?)(\w+)\1 /.exec(line)?.[2];
+    if (table) {
+      found.tables++;
+      copying = table === "users" || table === "contacts" ? table : "other";
+      if (copying !== "other") found[copying] = 0;
+    } else if (line.startsWith("-- PostgreSQL database dump complete")) complete = true;
+  }
+  if (!complete) throw new Error("The backup file is cut short: its closing line is missing");
+  if (found.users < 1 || found.contacts < 1) throw new Error(`The backup file is missing CRM data (${found.tables} tables, ${Math.max(found.users, 0)} users, ${Math.max(found.contacts, 0)} contacts)`);
+  return found;
+}
+
 // ── Safe fire-and-forget helpers ─────────────────────────────────────────────
 //
 // Audit log, alert-feed, and Slack writes are best-effort side effects.
@@ -227,6 +260,7 @@ export async function runDatabaseBackup(triggeredBy = "scheduled"): Promise<Back
   let result: BackupResult;
   try {
     await runPgDumpStreaming(process.env.DATABASE_URL, outFile);
+    const contents = await verifyDump(outFile);
     const { size } = fs.statSync(outFile);
     const durationMs = Date.now() - startMs;
     const sizeMb = (size / 1024 / 1024).toFixed(1);
@@ -240,6 +274,7 @@ export async function runDatabaseBackup(triggeredBy = "scheduled"): Promise<Back
       filePath: path.basename(outFile),
       sizeBytes: size,
       durationMs,
+      ...contents,
     });
     fireSafeAlert(
       "info",

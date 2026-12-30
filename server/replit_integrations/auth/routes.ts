@@ -5,6 +5,7 @@ import { users } from "../../../shared/models/auth";
 import { and, eq, isNull } from "drizzle-orm";
 import { authStorage } from "./storage";
 import { isAuthenticated } from "./replitAuth";
+import { mustSetUpTwoFactor } from "../../middleware/two-factor-gate";
 
 export function registerAuthRoutes(app: Express): void {
   app.get("/api/auth/user", isAuthenticated, async (req: any, res) => {
@@ -17,7 +18,7 @@ export function registerAuthRoutes(app: Express): void {
       if (!user) {
         return res.status(401).json({ message: "User not found" });
       }
-      res.json(publicUser(user));
+      res.json({ ...publicUser(user), twoFactorSetupRequired: await mustSetUpTwoFactor(user) });
     } catch (error) {
       console.error("Error fetching user:", error);
       res.status(500).json({ message: "Failed to fetch user" });

@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { TwoFactorEnroll } from "@/components/auth/TwoFactorEnroll";
 import { PageTitle } from "@/components/ui/page-header";
 import { CrmDataState } from "@/components/crm/CrmPresentation";
 import { useToast } from "@/hooks/use-toast";
@@ -25,51 +26,15 @@ interface TotpStatus {
 export default function SecuritySettings() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const [enrollStep, setEnrollStep] = useState<"idle" | "scan" | "verify" | "done">("idle");
-  const [qrDataUrl, setQrDataUrl] = useState("");
-  const [secret, setSecret] = useState("");
-  const [totpCode, setTotpCode] = useState("");
-  const [backupCodes, setBackupCodes] = useState<string[]>([]);
+  const [enrolling, setEnrolling] = useState(false);
   const [disableDialogOpen, setDisableDialogOpen] = useState(false);
   const [disablePassword, setDisablePassword] = useState("");
-  const [copiedSecret, setCopiedSecret] = useState(false);
   const [regenDialogOpen, setRegenDialogOpen] = useState(false);
   const [regenPassword, setRegenPassword] = useState("");
   const [regenCodes, setRegenCodes] = useState<string[]>([]);
 
   const { data: status, isLoading, isError, refetch } = useQuery<TotpStatus>({
     queryKey: ["/api/auth/totp/status"],
-  });
-
-  const enrollMutation = useMutation({
-    mutationFn: async () => {
-      const res = await apiRequest("POST", "/api/auth/totp/enroll");
-      return res.json();
-    },
-    onSuccess: (data) => {
-      setQrDataUrl(data.qrDataUrl);
-      setSecret(data.secret);
-      setEnrollStep("scan");
-    },
-    onError: (err: Error) => {
-      toast({ title: "Setup could not start", description: requestProblem(err, "Nothing was changed. Try again."), variant: "destructive" });
-    },
-  });
-
-  const confirmMutation = useMutation({
-    mutationFn: async (code: string) => {
-      const res = await apiRequest("POST", "/api/auth/totp/confirm", { code });
-      return res.json();
-    },
-    onSuccess: (data) => {
-      setBackupCodes(data.backupCodes);
-      setEnrollStep("done");
-      queryClient.invalidateQueries({ queryKey: ["/api/auth/totp/status"] });
-      toast({ title: "Two-factor authentication is on" });
-    },
-    onError: (err: Error) => {
-      toast({ title: "Code not accepted", description: requestProblem(err, "Enter the newest code from your app, then try again."), variant: "destructive" });
-    },
   });
 
   const disableMutation = useMutation({
@@ -123,16 +88,6 @@ export default function SecuritySettings() {
     catch { toast({ title: "Could not copy", description: "Select the text and copy it by hand.", variant: "destructive" }); return false; }
   };
 
-  const copySecret = async () => {
-    if (!await copyText(secret)) return;
-    setCopiedSecret(true);
-    setTimeout(() => setCopiedSecret(false), 2000);
-  };
-
-  const copyBackupCodes = async () => {
-    if (await copyText(backupCodes.join("\n"))) toast({ title: "Backup codes copied" });
-  };
-
   if (isLoading) {
     return (
       <div role="status" aria-label="Loading security settings" className="flex items-center justify-center py-12">
@@ -173,101 +128,9 @@ export default function SecuritySettings() {
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
-          {!status?.enabled && enrollStep === "idle" && (
-            <div className="space-y-4">
-              <p className="text-sm text-muted-foreground">
-                You need an authenticator app on your phone, such as Google Authenticator or Authy.
-              </p>
-              <Button onClick={() => enrollMutation.mutate()} disabled={enrollMutation.isPending} data-testid="button-enable-2fa">
-                {enrollMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Smartphone className="w-4 h-4 mr-2" />}
-                Set up authenticator app
-              </Button>
-            </div>
-          )}
+          {(!status.enabled || enrolling) && <TwoFactorEnroll onStart={() => setEnrolling(true)} onStop={() => setEnrolling(false)} />}
 
-          {enrollStep === "scan" && (
-            <div className="space-y-4">
-              <Alert>
-                <Smartphone className="w-4 h-4" />
-                <AlertDescription>
-                  Scan this QR code with your authenticator app, then enter the 6-digit code below to confirm setup.
-                </AlertDescription>
-              </Alert>
-              <div className="flex flex-col items-center gap-4">
-                {qrDataUrl && (
-                  <img src={qrDataUrl} alt="QR code for your authenticator app" className="w-48 h-48 rounded-lg border" data-testid="img-qr-code" />
-                )}
-                <div className="w-full space-y-2">
-                  <Label>Can't scan? Enter this key in the app:</Label>
-                  <div className="flex gap-2">
-                    <Input
-                      value={secret}
-                      readOnly
-                      className="min-h-11 font-mono text-base sm:text-sm"
-                      data-testid="input-totp-secret"
-                    />
-                    <Button variant="outline" size="icon" aria-label="Copy secret" onClick={copySecret} data-testid="button-copy-secret">
-                      {copiedSecret ? <CheckCircle2 className="w-4 h-4 text-green-500" /> : <Copy className="w-4 h-4" />}
-                    </Button>
-                  </div>
-                </div>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="totp-code">6-digit code</Label>
-                <div className="flex gap-2">
-                  <Input
-                    id="totp-code"
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    value={totpCode}
-                    onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                    maxLength={6}
-                    className="font-mono text-lg tracking-widest max-w-[160px]"
-                    data-testid="input-totp-code"
-                  />
-                  <Button
-                    onClick={() => confirmMutation.mutate(totpCode)}
-                    disabled={totpCode.length !== 6 || confirmMutation.isPending}
-                    data-testid="button-verify-totp"
-                  >
-                    {confirmMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
-                    Turn on
-                  </Button>
-                </div>
-              </div>
-              <Button variant="ghost" onClick={() => setEnrollStep("idle")} data-testid="button-cancel-2fa-setup">
-                Cancel
-              </Button>
-            </div>
-          )}
-
-          {enrollStep === "done" && backupCodes.length > 0 && (
-            <div className="space-y-4">
-              <Alert className="border-amber-200 bg-amber-50 dark:bg-amber-950/20">
-                <AlertTriangle className="w-4 h-4 text-amber-600" />
-                <AlertDescription className="text-amber-800 dark:text-amber-300">
-                  <strong>Save your backup codes now.</strong> They will not be shown again. Each one signs you in once if you lose your phone.
-                </AlertDescription>
-              </Alert>
-              <div className="bg-muted rounded-lg p-4 font-mono text-sm space-y-1" data-testid="div-backup-codes">
-                {backupCodes.map((code, i) => (
-                  <div key={i} className="text-center" data-testid={`text-backup-code-${i}`}>{code}</div>
-                ))}
-              </div>
-              <div className="flex gap-2">
-                <Button variant="outline" onClick={copyBackupCodes} data-testid="button-copy-backup-codes">
-                  <Copy className="w-4 h-4 mr-2" />
-                  Copy codes
-                </Button>
-                <Button onClick={() => { setEnrollStep("idle"); setBackupCodes([]); }} data-testid="button-done-2fa">
-                  <CheckCircle2 className="w-4 h-4 mr-2" />
-                  Done
-                </Button>
-              </div>
-            </div>
-          )}
-
-          {status?.enabled && enrollStep === "idle" && (
+          {status.enabled && !enrolling && (
             <div className="space-y-4">
               <div className="flex items-center justify-between text-sm">
                 <span className="text-muted-foreground">Backup codes remaining</span>

@@ -40,6 +40,24 @@ export const partnerLoginRateLimit = rateLimit({
   legacyHeaders: false,
   message: { message: "Too many login attempts, please try again later." },
 });
+const referralMoney = z.string().trim().regex(/^\d{1,9}(\.\d{1,2})?$/, "Enter an amount such as 250 or 250.00").nullable();
+const referralText = (max: number) => z.string().trim().max(max).nullable();
+/** Only named fields can change. The partner a referral belongs to is fixed once it is recorded. */
+export const referralUpdateSchema = z.object({
+  contactId: z.number().int().positive().nullable(),
+  dealId: z.number().int().positive().nullable(),
+  referredName: referralText(200),
+  referredEmail: z.string().trim().email().max(254).nullable(),
+  referredPhone: referralText(40),
+  referredCompany: referralText(200),
+  status: z.enum(["pending", "contacted", "qualified", "converted", "lost", "paid"]),
+  incentiveType: z.enum(["commission", "flat_fee", "bonus"]),
+  incentiveAmount: referralMoney,
+  commissionAmount: referralMoney,
+  paidAt: z.coerce.date().nullable(),
+  convertedAt: z.coerce.date().nullable(),
+  notes: referralText(4000),
+}).partial().strict().refine(value => Object.keys(value).length > 0, "Nothing to change");
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (char) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]!));
 function authActionHeaders(res: any) {
   res.setHeader("Cache-Control", "no-store"); res.setHeader("Pragma", "no-cache"); res.setHeader("Referrer-Policy", "no-referrer");
@@ -800,7 +818,8 @@ ${getEmailSignatureHtml("partners")}
 
   app.post("/api/referrals", isDashboardUser, async (req, res) => {
     try {
-      const input = insertReferralSchema.parse(req.body);
+      // Outcome and money fields are decided later, by an administrator, through the update below.
+      const input = insertReferralSchema.omit({ status: true, commissionAmount: true, paidAt: true, convertedAt: true }).parse(req.body);
       if (input.referredEmail && isGhlConfigured() && !(await requireGhlRouteMutationAllowed(res))) return;
       const referral = await storage.createReferral(input);
       res.status(201).json(referral);
@@ -817,16 +836,15 @@ ${getEmailSignatureHtml("partners")}
     }
   });
 
-  app.patch("/api/referrals/:id", isDashboardUser, async (req, res) => {
+  app.patch("/api/referrals/:id", requireRole("admin"), async (req, res) => {
     try {
-      const referralDateSchema = z.object({
-        paidAt: z.coerce.date().optional().nullable(),
-        convertedAt: z.coerce.date().optional().nullable(),
-      }).passthrough();
-      const body = referralDateSchema.parse(req.body);
-      const updated = await storage.updateReferral(Number(req.params.id), body);
-      if (!updated) return res.status(404).json({ message: "Not found" });
-      res.json(updated);
+      const id = Number(req.params.id);
+      if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ message: "Invalid referral id" });
+      const updates = referralUpdateSchema.parse(req.body);
+      const result = await storage.updateReferral(id, updates, req.user as { id: string; email: string | null });
+      if (result === "own_referral") return res.status(403).json({ message: "This referral belongs to your own partner record, so another administrator has to change it." });
+      if (!result) return res.status(404).json({ message: "Not found" });
+      res.json(result);
     } catch (err: any) {
       if (err instanceof z.ZodError) return res.status(400).json({ message: err.issues[0].message, field: err.issues[0].path.join(".") });
       if (err instanceof DateValidationError) return res.status(400).json({ message: err.message, field: err.field });

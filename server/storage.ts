@@ -496,7 +496,7 @@ export interface IStorage {
   getMerchantOnboardingStages(dealId: number): Promise<typeof import("@shared/schema").merchantOnboardingStages.$inferSelect[]>;
   initializeMerchantOnboardingStages(dealId: number): Promise<typeof import("@shared/schema").merchantOnboardingStages.$inferSelect[]>;
   upsertMerchantOnboardingStage(dealId: number, stageKey: string, updates: Record<string, any>): Promise<typeof import("@shared/schema").merchantOnboardingStages.$inferSelect>;
-  updateReferral(id: number, updates: Partial<InsertReferral>): Promise<Referral | undefined>;
+  updateReferral(id: number, updates: Partial<InsertReferral>, actor: { id: string; email: string | null } | null): Promise<Referral | "own_referral" | undefined>;
 
   getCommissionTiers(): Promise<CommissionTier[]>;
   createCommissionTier(tier: InsertCommissionTier, auditCtx?: { userId?: string | null; actorType?: string; actorId?: string | null }): Promise<CommissionTier>;
