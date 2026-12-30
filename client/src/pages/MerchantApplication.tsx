@@ -16,6 +16,8 @@ import { buildPublicApplicationPayload, finalizeAttributionExtras } from "@share
 import {
   clearSubmissionTuple, guardedLocalDraft, intentKeyForDraft, readDraftCredentials, readIntent, writeDraftCredentials,
 } from "@/lib/merchant-application-intent";
+import { ApplicationDocuments } from "@/components/applications/ApplicationDocuments";
+import { isStaffTestSubmission } from "@shared/staff-test-label";
 import { trackMerchantApplication } from "@/lib/tracking";
 import { trackConversion, trackPhoneCallClick } from "@/lib/analytics";
 import { useToast } from "@/hooks/use-toast";
@@ -50,6 +52,10 @@ import { Link, useLocation, useSearch } from "wouter";
 const csrfHeader = (): Record<string, string> => { const t = getCsrfToken(); return t ? { "X-CSRF-Token": t } : {}; };
 
 const DRAFT_KEY = "merchant_app_draft";
+/** The code from a partner's link, if this browser arrived through one. The server decides whether it earns credit. */
+const partnerCode = (): { referralCode?: string } => {
+  try { const code = localStorage.getItem("lb_ref_code"); return code ? { referralCode: code.slice(0, 200) } : {}; } catch { return {}; }
+};
 
 const TOTAL_STEPS = merchantApplicationSteps.length;
 /** Shows a plain number as money on the review step; anything else is shown as typed. */
@@ -365,7 +371,7 @@ export default function MerchantApplication() {
       const res = await fetch("/api/merchant-applications/draft", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...csrfHeader() },
-        body: JSON.stringify({ legalBusinessName: name, businessEmail: email, ownerEmail, vertical }),
+        body: JSON.stringify({ legalBusinessName: name, businessEmail: email, ownerEmail, vertical, ...partnerCode() }),
       });
       if (res.ok) {
         const { id, draftToken } = await res.json();
@@ -556,13 +562,13 @@ export default function MerchantApplication() {
         return;
       }
       if (!res.ok) throw new Error("check_failed");
-      const body: { saved: boolean; ack?: { id: number }; esignCapability?: string } = await res.json();
+      const body: { saved: boolean; ack?: { id: number }; esignCapability?: string; documentLink?: string } = await res.json();
       if (!body.saved || !body.ack) {
         setIntentCheck({ state: "none", message: "The server has no saved submission for this draft yet. You can review and submit." });
         setPendingIntent(false);
         return;
       }
-      await completeSubmission({ id: body.ack.id, esignCapability: body.esignCapability });
+      await completeSubmission({ id: body.ack.id, esignCapability: body.esignCapability, documentLink: body.documentLink });
     } catch {
       setIntentCheck({ state: "error", message: "We could not check right now. Your details are safe; try again in a moment." });
     }
@@ -790,7 +796,7 @@ export default function MerchantApplication() {
         terminalNeeded, terminalType, terminalQuantity, ecommerceNeeded, preferredProgram,
         reviewConfirmed, pewcConsent, pewcDisclosureVersion: PEWC_DISCLOSURE_VERSION,
       },
-      finalizeAttributionExtras(getStoredUTMParams() as Record<string, unknown>),
+      { ...finalizeAttributionExtras(getStoredUTMParams() as Record<string, unknown>), ...partnerCode() },
     );
 
   const handleSubmit = async () => {
@@ -831,6 +837,7 @@ export default function MerchantApplication() {
             legalBusinessName: legalBusinessName || undefined,
             businessEmail: businessEmail || undefined,
             ownerEmail: ownerEmail || undefined,
+            ...partnerCode(),
           }),
         });
         if (!draftRes.ok) {
@@ -872,7 +879,7 @@ export default function MerchantApplication() {
         }
         throw new Error(err.message || "Submission failed");
       }
-      const data: { id: number; esignCapability?: string } = await finalRes.json();
+      const data: { id: number; esignCapability?: string; documentLink?: string } = await finalRes.json();
       await completeSubmission(data);
     } catch (error: any) {
       toast({
@@ -886,10 +893,11 @@ export default function MerchantApplication() {
   };
 
   // Post-acknowledgement flow shared by a fresh submit and "Check saved submission".
-  const completeSubmission = async (data: { id: number; esignCapability?: string }) => {
+  const completeSubmission = async (data: { id: number; esignCapability?: string; documentLink?: string }) => {
       trackMerchantApplication();
       trackConversion("merchant_application", {
         receipt: `merchant-application:${data.id}`,
+        notCountable: isStaffTestSubmission({ texts: [legalBusinessName] }),
       });
       setApplicationId(data.id);
 
@@ -935,6 +943,7 @@ export default function MerchantApplication() {
           // Capability persisted in sessionStorage only (never localStorage),
           // for immediate e-sign follow-up on the confirmation page.
           ...(esignCapability ? { esignCapability } : {}),
+          ...(data.documentLink ? { documentLink: data.documentLink } : {}),
         }));
       } catch {}
       setLocation("/thanks/application");
@@ -1156,7 +1165,7 @@ export default function MerchantApplication() {
                     : serverSaveState === "failed"
                     ? "Saved on this device only. We could not reach the server; we will retry when you continue."
                     : serverSaveState === "saved" && savedRevision === revisionKey
-                      ? "Draft saved"
+                      ? "Draft saved for 30 days on this device"
                       : serverSaveState === "saved"
                         ? "Saved on this device. Recent changes reach the server when you continue."
                         : "Saved on this device"}
@@ -1794,6 +1803,13 @@ export default function MerchantApplication() {
                       {renderSummaryRow("E-commerce", ecommerceNeeded, "summary-ecommerce")}
                       {renderSummaryRow("Preferred Program", preferredProgram, "summary-program")}
                     </div>
+
+                    {serverDraftId && serverDraftToken && (
+                      <div>
+                        <h3 className="text-sm font-semibold text-foreground mb-2 border-b pb-1">Documents (you can also add these after you submit)</h3>
+                        <ApplicationDocuments proof={{ applicationId: serverDraftId, draftToken: serverDraftToken }} />
+                      </div>
+                    )}
 
                     <div className="bg-muted/50 rounded-md p-4 space-y-3">
                       <p className="text-xs text-muted-foreground leading-relaxed" data-testid="text-compliance-disclaimer">

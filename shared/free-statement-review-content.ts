@@ -88,18 +88,31 @@ export const FSR_META = {
     "Upload your merchant processing statement for a free, no-obligation review of your fees, category by category.",
 } as const;
 
-const FSR_HERO_LINES = ["Know where", "your processing", "fees go."] as const;
+const FSR_HERO_LINES = ["Find out what", "you’re really paying", "to accept cards."] as const;
 export const FSR_HERO = {
   badge: "STATEMENT REVIEW",
   heading: FSR_HERO_LINES.join(" "),
   headingLines: FSR_HERO_LINES,
-  sub: "Send us a recent processing statement. We’ll explain the charges and help you compare your current costs with an actual Liberty proposal.",
-  button: "Get my statement review",
+  sub: "Upload a recent merchant processing statement for a free, no-obligation review. We’ll help you understand the total cost, which fees are fixed or variable, and what an alternative could look like for your business.",
+  button: "Upload my statement securely",
+  talk: { label: "I’d rather talk first", href: "https://libertybancard.com/book" },
   support: "Understand the full cost before you change processors.",
   effectiveCostTitle: "See your effective cost",
   effectiveCostNote: claimText("review.effective-cost.definition"),
   chips: ["Free", "No obligation", "Secure upload", "No processor login"],
   uploadNote: "Encrypted upload. How documents are handled is explained below.",
+} as const;
+
+export const FSR_LOOK_AT = {
+  heading: "What we look at",
+  items: ["Interchange and network fees", "Processor markup", "Monthly and equipment charges", "Funding and contract terms"],
+} as const;
+
+/** The arithmetic only. It is never presented as a customer's result or as a price. */
+export const FSR_EXAMPLE = {
+  heading: "How the math works",
+  text: "$3,000 in processing charges ÷ $100,000 in card sales = a 3% effective rate.",
+  note: "This is an illustration, not a quote or a promise of savings.",
 } as const;
 
 /** LB-SR-02 — what the review gives you. Four short rows; the sample worksheet carries headings and dashes only. */
@@ -130,17 +143,20 @@ export const FSR_PROCESS = {
 /** LB-SR-04 — the statement intake form. */
 export const FSR_FORM = {
   heading: "Start your statement review.",
-  intro: "Share your statement and the details we need to contact you.",
+  intro: "Upload only through this secure form. Please do not send statements or banking information by email or text.",
   fileLabel: "Recent processing statement",
   helper: "Need help or don’t have a statement?",
   helperLink: "Discuss your business with us.",
   helperHref: "/about-contact",
-  submit: "Request my review",
+  submit: "Upload my statement securely",
   pending: "Sending your request…",
-  success: "We’ve received your review request. Our team will review the information and contact you using the details you provided.",
+  success: "Thanks for sending your statement. We’ll review it and contact you at the number or email you provided. If you booked a call, we’ll confirm your appointment separately.",
   failure: "We couldn’t send your request. Please try again. If the problem continues, contact Liberty Bancard.",
   requiredError: "Please complete this field.",
   emailError: "Enter a valid email address.",
+  /** Optional answers. They travel in the request's existing provider and notes fields. */
+  salesRanges: ["Under $10,000", "$10,000 to $50,000", "$50,000 to $100,000", "$100,000 to $250,000", "Over $250,000", "I’m not sure"],
+  callTimes: ["Morning", "Afternoon", "Evening"],
 } as const;
 
 /** LB-SR-05 — three questions, all answers visible to assistive technology and no turnaround or confidentiality claim. */

@@ -1,6 +1,7 @@
 import { storage } from "../storage";
 import { db } from "../db";
-import { merchantApplications } from "@shared/schema";
+import { merchantApplications, ONBOARDING_CHECKLIST_ITEM_LABELS, type OnboardingChecklistItemKey } from "@shared/schema";
+import { DOCUMENT_SAFETY_NOTE } from "@shared/merchant-upload";
 import { lt, and, or, eq, sql } from "drizzle-orm";
 import { decideCr06SequenceLifecycle } from "./cr06-promotional-lifecycle-decision";
 
@@ -98,9 +99,9 @@ export async function runOnboardingReminderTick(): Promise<{ processed: number; 
             contact.companyName ||
             [contact.firstName, contact.lastName].filter(Boolean).join(" ") ||
             "Merchant";
-          const pendingItems = stalePendingItems.map(i => `<li>${i.itemKey}</li>`).join("");
+          const pendingItems = stalePendingItems.map(i => `<li>${ONBOARDING_CHECKLIST_ITEM_LABELS[i.itemKey as OnboardingChecklistItemKey] ?? i.itemKey.replace(/_/g, " ")}</li>`).join("");
           const reminderSubject = `Action Required: ${stalePendingItems.length} Onboarding Item${stalePendingItems.length > 1 ? "s" : ""} Pending`;
-          const reminderBody = `<p>Hi ${contactName},</p><p>Your Liberty Bancard onboarding has ${stalePendingItems.length} item${stalePendingItems.length > 1 ? "s" : ""} that still need${stalePendingItems.length === 1 ? "s" : ""} attention:</p><ul>${pendingItems}</ul><p>Please complete these items so we can finish activating your account. Reply to this email or contact your account manager if you need help.</p>`;
+          const reminderBody = `<p>Hi ${contactName},</p><p>Your Liberty Bancard onboarding has ${stalePendingItems.length} item${stalePendingItems.length > 1 ? "s" : ""} that still need${stalePendingItems.length === 1 ? "s" : ""} attention:</p><ul>${pendingItems}</ul><p>Please complete these items so we can finish activating your account. Add documents in your merchant portal, or ask us for a secure upload link.</p><p>${DOCUMENT_SAFETY_NOTE} You can reply with questions.</p>`;
           // channelOrchestrator.sendEmail() resolves (never rejects) for both
           // success and failure; we must inspect result.success explicitly.
           let orchResult: { success: boolean; skipReason?: string; error?: string } = { success: false };

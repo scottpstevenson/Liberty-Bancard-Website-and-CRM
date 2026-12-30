@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Link } from "wouter";
 import { CheckCircle, FileCheck, Phone, Mail, Calendar, User } from "lucide-react";
+import { ApplicationDocuments, proofFromLink, type ApplicationDocumentProof } from "@/components/applications/ApplicationDocuments";
 import { trackCalendarBooking, trackThankYouPageView } from "@/lib/tracking";
 import { trackPhoneCallClick } from "@/lib/analytics";
 import { CALENDAR_URL } from "@/lib/constants";
@@ -16,6 +17,7 @@ export default function ThanksApplication() {
   const [contactEmail, setContactEmail] = useState<string | null>(null);
   const [businessName, setBusinessName] = useState<string | null>(null);
   const [ownerName, setOwnerName] = useState<string | null>(null);
+  const [documentProof, setDocumentProof] = useState<ApplicationDocumentProof | null>(null);
 
   useEffect(() => {
     trackThankYouPageView("merchant_application");
@@ -28,6 +30,7 @@ export default function ThanksApplication() {
         setContactEmail(data.email || null);
         setBusinessName(data.businessName || null);
         setOwnerName(data.ownerName || null);
+        setDocumentProof(proofFromLink(String(data.documentLink || "")));
       }
     } catch {
     }
@@ -160,6 +163,15 @@ export default function ThanksApplication() {
                   <Button size="sm" data-testid="link-thanks-application-start" asChild>
                     <Link href="/merchant-application">Go to the application</Link>
                   </Button>
+                </CardContent>
+              </Card>
+            )}
+
+            {hasReceipt && documentProof && (
+              <Card data-testid="card-application-documents">
+                <CardContent className="p-6 sm:p-8">
+                  <h2 className="text-xl font-display font-bold text-foreground mb-4">Add your documents</h2>
+                  <ApplicationDocuments proof={documentProof} onUnavailable={() => setDocumentProof(null)} />
                 </CardContent>
               </Card>
             )}

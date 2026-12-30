@@ -65,24 +65,24 @@ export function ExitIntentPopup() {
             Before You Go...
           </h2>
           <p className="text-muted-foreground mb-2 leading-relaxed" data-testid="text-exit-body">
-            Get a free, line-item breakdown of your processing statement. No obligation. You keep the analysis even if you don't switch.
+            Get a free, line-item breakdown of your processing statement. No obligation. No need to switch.
           </p>
           <p className="text-sm text-muted-foreground mb-6">
-            Most merchants have never seen their true effective rate. Your statement tells the story.
+            Your effective rate is your total fees divided by your card sales. Your statement shows both.
           </p>
 
           <div className="space-y-3 mb-6">
             <div className="flex items-center gap-2 text-sm text-foreground">
               <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
-              <span>Free review - no contract required</span>
+              <span>Free review. No obligation to switch.</span>
             </div>
             <div className="flex items-center gap-2 text-sm text-foreground">
               <Upload className="w-4 h-4 text-emerald-500 shrink-0" />
-              <span>Takes 30 seconds to upload</span>
+              <span>Secure upload form</span>
             </div>
             <div className="flex items-center gap-2 text-sm text-foreground">
               <FileText className="w-4 h-4 text-emerald-500 shrink-0" />
-              <span>Same-day results during business hours</span>
+              <span>Reviewed by a person</span>
             </div>
           </div>
 
@@ -99,7 +99,7 @@ export function ExitIntentPopup() {
             className="mt-3 text-xs text-muted-foreground"
             data-testid="button-exit-no-thanks"
           >
-            No thanks, I'll keep guessing
+            No thanks
           </Button>
           <p className="text-[10px] text-muted-foreground mt-4">
             Eligibility, underwriting, card brand rules, and applicable laws apply.

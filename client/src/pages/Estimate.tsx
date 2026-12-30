@@ -29,6 +29,7 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
+import { ESTIMATE_COPY, effectiveRate, type EffectiveRate } from "@shared/effective-rate";
 import { useToast } from "@/hooks/use-toast";
 import { usePublicIntake } from "@/hooks/use-public-intake";
 import { SavedIntakeConfirmation } from "@/components/intake/SavedIntakeConfirmation";
@@ -64,6 +65,25 @@ const verticals = [
   "Other",
 ];
 
+function RateResult({ result }: { result: EffectiveRate }) {
+  return (
+    <div className="rounded-md border border-border bg-muted/50 p-4" aria-live="polite" data-testid="estimate-result">
+      {result.kind === "rate" ? (
+        <>
+          <p className="text-sm text-muted-foreground">Your effective rate</p>
+          <p className="text-3xl font-bold text-foreground" data-testid="text-estimate-rate">{result.percent}</p>
+          <p className="mt-1 text-sm text-foreground" data-testid="text-estimate-math">{result.fees} in fees ÷ {result.sales} in card sales = {result.percent}</p>
+        </>
+      ) : (
+        <p className="text-sm font-medium text-foreground" data-testid="text-estimate-prompt">
+          {result.kind === "check" ? "Check the two numbers. Card sales should be much larger than the fees, and both should cover the same month." : ESTIMATE_COPY.formula}
+        </p>
+      )}
+      <p className="mt-2 text-xs text-muted-foreground">{ESTIMATE_COPY.assumptions} {ESTIMATE_COPY.terms}</p>
+    </div>
+  );
+}
+
 export default function Estimate() {
   const [, setLocation] = useLocation();
   const { toast } = useToast();
@@ -88,6 +108,7 @@ export default function Estimate() {
 
   const [submitError, setSubmitError] = useState<string | null>(null);
   const intake = usePublicIntake("estimate", "/api/public/estimate");
+  const rate = effectiveRate(form.watch("monthlyVolume") ?? "", form.watch("totalFees") ?? "");
 
   const buildPayload = (data: EstimateFormData) => {
     const refCode = localStorage.getItem("lb_ref_code") || undefined;
@@ -145,13 +166,13 @@ export default function Estimate() {
               className="public-h1 public-h1--page reveal font-display font-bold text-white mb-6"
               data-testid="text-estimate-heading"
             >
-              Get a Fast <span className="text-sky-400">Effective Rate</span> Estimate
+              {ESTIMATE_COPY.h1}
             </h1>
             <p
               className="reveal reveal-delay-1 text-lg text-white/70 leading-relaxed mb-6"
               data-testid="text-estimate-subheadline"
             >
-              Share monthly volume and total fees. We'll estimate your effective rate and recommend next steps. For a definitive comparison, upload a statement anytime.
+              {ESTIMATE_COPY.intro}
             </p>
             <Link
               href="/upload-statement"
@@ -168,7 +189,7 @@ export default function Estimate() {
             <Card data-testid="card-estimate-form">
               <CardHeader>
                 <CardTitle data-testid="text-estimate-form-title">
-                  Get My Estimate
+                  Your effective rate
                 </CardTitle>
               </CardHeader>
               <CardContent>
@@ -177,7 +198,7 @@ export default function Estimate() {
                     receipt={intake.state.receipt}
                     pendingReview={intake.state.pendingReview}
                     testIdPrefix="estimate"
-                    startLabel="Request another estimate"
+                    startLabel="Start another rate review"
                     onStartNew={() => { form.reset(); setSubmitError(null); intake.acknowledgeSaved(); }}
                   />
                 ) : (
@@ -187,6 +208,54 @@ export default function Estimate() {
                     className="space-y-6"
                     data-testid="form-estimate"
                   >
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <FormField
+                        control={form.control}
+                        name="monthlyVolume"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Card sales for one month ($)</FormLabel>
+                            <FormControl>
+                              <Input
+                                type="number"
+                                inputMode="decimal"
+                                min="0"
+                                step="any"
+                                placeholder="e.g. 18000"
+                                data-testid="input-monthly-volume"
+                                {...field}
+                              />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+
+                      <FormField
+                        control={form.control}
+                        name="totalFees"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Total fees for that month ($)</FormLabel>
+                            <FormControl>
+                              <Input
+                                type="number"
+                                inputMode="decimal"
+                                min="0"
+                                step="any"
+                                placeholder="e.g. 450"
+                                data-testid="input-total-fees"
+                                {...field}
+                              />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                    </div>
+
+                    <RateResult result={rate} />
+
                     <FormField
                       control={form.control}
                       name="contactName"
@@ -291,46 +360,6 @@ export default function Estimate() {
                       )}
                     />
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      <FormField
-                        control={form.control}
-                        name="monthlyVolume"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>Monthly Processing Volume ($)</FormLabel>
-                            <FormControl>
-                              <Input
-                                type="number"
-                                placeholder="e.g. 18000"
-                                data-testid="input-monthly-volume"
-                                {...field}
-                              />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-
-                      <FormField
-                        control={form.control}
-                        name="totalFees"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>Total Processing Fees ($)</FormLabel>
-                            <FormControl>
-                              <Input
-                                type="number"
-                                placeholder="e.g. 450"
-                                data-testid="input-total-fees"
-                                {...field}
-                              />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                    </div>
-
                     <FormField
                       control={form.control}
                       name="currentProvider"
@@ -410,7 +439,7 @@ export default function Estimate() {
                           Submitting...
                         </>
                       ) : (
-                        "Get My Estimate"
+                        ESTIMATE_COPY.submit
                       )}
                     </Button>
                   </form>

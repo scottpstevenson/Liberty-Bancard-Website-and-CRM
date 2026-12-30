@@ -74,7 +74,7 @@ export const PUBLIC_FOOTER_GROUPS: PublicFooterGroup[] = [
       { label: "Compare processors", href: "/compare-rates" },
       { label: "FAQs", href: "/faq" },
       { label: "Help center", href: "/help" },
-      { label: "Case studies", href: "/case-studies" },
+      { label: "How we review your processing costs", href: "/case-studies" },
       { label: "Areas we serve", href: "/areas-served" },
     ],
     viewAll: { label: "View all resources", href: "/learn" },
@@ -85,6 +85,7 @@ export const PUBLIC_FOOTER_GROUPS: PublicFooterGroup[] = [
     links: [
       { label: "Why Liberty", href: "/why-liberty-bancard" },
       { label: "About & contact", href: "/about-contact" },
+      { label: "Start my secure application", href: "/merchant-application" },
       { label: "Support", href: "/support" },
       { label: "Partner program", href: "/partners" },
       { label: "Account sign in", href: "/login" },

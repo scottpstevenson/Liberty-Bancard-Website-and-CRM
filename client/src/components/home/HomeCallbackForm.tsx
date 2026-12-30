@@ -6,6 +6,8 @@ import { PewcCheckbox } from "@/components/PewcCheckbox";
 import { PublicIntakeNotice, IntakeReceipt } from "@/components/PublicIntakeNotice";
 import { usePublicIntake } from "@/hooks/use-public-intake";
 import { useToast } from "@/hooks/use-toast";
+import { trackConversion } from "@/lib/tracking";
+import { getStoredUTMParams } from "@/lib/utm";
 import { PHONE_NUMBER } from "@/lib/constants";
 
 /**
@@ -28,8 +30,11 @@ export function HomeCallbackForm() {
   const handleCallbackSubmit = async () => {
     if (!cbName.trim() || !cbPhone.trim()) return;
     const outcome = await callbackIntake.submit({
-      name: cbName, phone: cbPhone, bestTime: cbBestTime, pewcConsent: cbPewcConsent,
+      name: cbName, phone: cbPhone, bestTime: cbBestTime, pewcConsent: cbPewcConsent, ...getStoredUTMParams(),
     });
+    if (outcome.kind === "saved" && outcome.fresh !== false) {
+      trackConversion("callback_request", undefined, outcome.receipt, outcome.metaLeadTicket, outcome.pendingReview || !outcome.metaLeadEligible);
+    }
     if (outcome.kind === "rejected") {
       toast({ title: "Something went wrong", description: outcome.message || `Please try again or call us at ${PHONE_NUMBER}.`, variant: "destructive" });
     }

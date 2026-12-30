@@ -5,7 +5,7 @@
 
 import { claimText } from "./public-claims";
 import { PUBLIC_NAV_CTA } from "./public-navigation";
-import { PUBLIC_CONTACT_CHANNELS } from "./public-contact-content";
+import { APPLICATION_HANDOFF, PUBLIC_CONTACT_CHANNELS } from "./public-contact-content";
 import { PAYMENT_PROCESSING_PATH } from "./public-overview-pages";
 
 export const HOME_SOLUTIONS_ANCHOR = "solutions";
@@ -23,22 +23,22 @@ export const HOME_HERO_IMAGE = {
 } as const;
 
 export const HOME_HERO = {
-  eyebrow: "PAYMENTS FOR YOUR BUSINESS",
+  eyebrow: "Merchant services built around your business.",
   /** Two thoughts; the first is set in navy and the second in blue. One h1, never split into two headings. */
-  headingFirst: "Know what you\u2019re paying.",
-  headingSecond: "See your options.",
-  heading: "Know what you\u2019re paying. See your options.",
-  body: "Understand your processing costs, compare payment options, and get personal guidance for your business.",
+  headingFirst: "Better payments. Better service.",
+  headingSecond: "A better way to do business.",
+  heading: "Better payments. Better service. A better way to do business.",
+  body: "Stop guessing what it costs to accept credit cards. Liberty Bancard helps established businesses compare their processing costs, choose the right payment equipment and get real support when it matters.",
   primary: { label: "Get a free statement review", href: "/upload-statement#statement-review-form" },
-  /** The existing general inquiry (Equipment / A new business). It needs no statement and no query prefill. */
-  secondary: { label: "Find the right payment setup", href: "/about-contact#inquiry" },
+  /** The booking page. It leaves this site, so it is always a plain link, never a client-side route. */
+  secondary: { label: "Talk to someone about your business", href: PUBLIC_CONTACT_CHANNELS.booking.href },
   /** Desktop only: omitted from the phone layout in both emitters. Wording is read from claim records. */
   desktopHelper: claimText("offer.review.hero-helper", "home"),
   desktopQualification: claimText("offer.review.hero-qualification", "home"),
 } as const;
 
 export interface HomeSolutionCard {
-  id: "processing" | "equipment" | "integrations";
+  id: "processing" | "equipment" | "support";
   title: string;
   body: string;
   linkLabel: string;
@@ -50,24 +50,24 @@ export const HOME_SOLUTIONS = {
   cards: [
     {
       id: "processing",
-      title: "Processing options",
-      body: "Understand the pricing structure, requirements and payment methods relevant to your business.",
+      title: "Understand every fee",
+      body: "Compare interchange, network assessments, processor markup and monthly costs.",
       linkLabel: "Explore processing options",
       href: PAYMENT_PROCESSING_PATH,
     },
     {
       id: "equipment",
-      title: "Terminal equipment",
-      body: "Review equipment choices around your checkout and business requirements.",
+      title: "Keep the right equipment",
+      body: "We\u2019ll check what can stay and what needs replacing.",
       linkLabel: "Explore terminal options",
       href: "/shop",
     },
     {
-      id: "integrations",
-      title: "Integrations",
-      body: "Discuss your existing systems and the compatibility details that need to be checked.",
-      linkLabel: "Explore integrations",
-      href: "/integrations",
+      id: "support",
+      title: "Get help when it matters",
+      body: "Talk to a real person about setup, funding or a payment issue.",
+      linkLabel: "Get support",
+      href: "/support",
     },
   ] as readonly HomeSolutionCard[],
 } as const;
@@ -221,12 +221,13 @@ export const HOME_PROCESS = {
   heading: "From a first conversation to clear next steps.",
   links: [
     { label: "Start a statement review", href: "/upload-statement" },
-    { label: "No statement handy? Run the 60-second rate check", href: "/estimate" },
+    { label: "No statement handy? Work out your effective rate", href: "/estimate" },
   ],
   steps: [
-    { title: "Tell us about your business", body: "Share how you take payments and what you want to improve, or send a statement." },
-    { title: "We review the details", body: claimText("review.process.summary", "home") },
-    { title: "Talk through your options", body: claimText("timing.staged-process", "home") },
+    { title: "Review", body: "Send a recent statement, or tell us how you take payments and what you want to improve." },
+    { title: "Compare", body: claimText("review.process.summary", "home") },
+    { title: "Set up", body: claimText("timing.staged-process", "home") },
+    { title: "Support", body: "Talk to a real person about setup, funding or a payment issue." },
   ],
 } as const;
 
@@ -253,8 +254,8 @@ export const HOME_FAQ = {
     },
     {
       question: "What if I don't have my statement handy?",
-      answer: "Talk to us about your business first, or use the rate check to enter your own numbers. A complete review needs your statement.",
-      link: { label: "Open the rate check", href: "/estimate" },
+      answer: "Talk to us about your business first, or enter your own numbers to see your effective rate. A complete review needs your statement.",
+      link: { label: "Work out your effective rate", href: "/estimate" },
     },
     {
       question: "I use Square or Stripe. Can you still help?",
@@ -273,12 +274,13 @@ export const HOME_FAQ = {
 export const HOME_FINAL = {
   eyebrow: "Contact Liberty",
   heading: "Talk to Liberty about your payments.",
-  body: "Tell us how your business takes payments and what you want to improve. Choose the way that suits you.",
+  body: "Let\u2019s look at how you\u2019re taking payments today and see whether Liberty is a better fit. No obligation to switch.",
   disclosure: "Eligibility, underwriting, card brand rules, and applicable laws apply.",
   actions: [
     { id: "talk", label: PUBLIC_NAV_CTA.label, href: PUBLIC_NAV_CTA.href },
     { id: "review", label: "Review my statement", href: "/upload-statement" },
   ],
+  application: APPLICATION_HANDOFF,
   channels: [
     { id: "phone", label: PUBLIC_CONTACT_CHANNELS.phone.label, href: PUBLIC_CONTACT_CHANNELS.phone.href },
     { id: "email", label: PUBLIC_CONTACT_CHANNELS.email.label, href: PUBLIC_CONTACT_CHANNELS.email.href },

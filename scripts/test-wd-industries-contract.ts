@@ -187,8 +187,8 @@ passes("titles, H1s and descriptions are unique across the 14 pages", () => {
   }
 });
 
-passes("the healthcare H1 keeps its established wording", () => {
-  ensure(getIndustryContent("healthcare-payment-processing")?.heroTitle === "Payment Processing for Healthcare Providers", "healthcare H1 changed");
+passes("the healthcare H1 carries the supplied wording", () => {
+  ensure(getIndustryContent("healthcare-payment-processing")?.heroTitle === "Simplify the way your practice takes payments.", "healthcare H1 changed");
 });
 
 // ── Server documents ─────────────────────────────────────────────────────────
@@ -244,7 +244,7 @@ passes("unknown slugs and prototype names produce no document", () => {
 
 passes("the server route 404s an unknown slug and no longer falls through for listed ones", () => {
   const routes = read("server/routes/ssr-routes.ts");
-ensure(/function sendPublicNotFound[\s\S]*?res\.status\(404\)[\s\S]*?res\.send\(getPublicNotFoundHtml\(\)\)/.test(routes), "shared missing-page owner returns a branded HTTP 404");
+ensure(/function sendPublicNotFound[\s\S]*?res\.status\(404\)[\s\S]*?res\.send\(getPublicNotFoundHtml\(\)\)/.test(read("server/ssr/not-found.ts")), "shared missing-page owner returns a branded HTTP 404");
   const at = routes.indexOf('app.get("/industries/:slug"');
   ensure(at > 0, "route missing");
   const body = routes.slice(at, at + 600);

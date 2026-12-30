@@ -87,8 +87,8 @@ export const parseNative: RequestHandler = (req,res,next) => {
   const inquiry=generalInquirySchema.safeParse({
     mode:"general_inquiry", name:d.full_name, businessName:d.company_name, email:d.email.toLowerCase(),
     phone:d.phone_number, pewcConsent:false, intent:/terminal|\bpos\b/i.test(d.quote_interest)?"equipment":"processing",
-    utmSource:"meta",utmMedium:"paid_social",utmCampaign:d.campaign_id||"fl_native_quotes",
-    utmContent:d.ad_id||form.name.toLowerCase(),landingPage:"meta:instant-form/"+d.form_id,
+    utmSource:"meta",utmMedium:"paid_social",utmCampaign:d.campaign_id||"UNKNOWN",
+    utmContent:d.ad_id||"UNKNOWN",landingPage:"meta:instant-form/"+d.form_id,
     note:["Meta Instant Form • "+form.name,"Business: "+d.business_type,"Payments: "+d.payment_channel,
       "Request: "+d.quote_interest,...(volume ? ["Monthly card volume: "+volume] : []),"Meta lead "+d.lead_id+" / form "+d.form_id].join("\n")
   });

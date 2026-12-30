@@ -22,8 +22,10 @@ import {
   FSR_FUNDING_NOTE,
   FSR_DISCLOSURE,
   FSR_FAQ,
+  FSR_EXAMPLE,
   FSR_FORM,
   FSR_HERO,
+  FSR_LOOK_AT,
   FSR_META,
   FSR_NEXT_NOTE,
   FSR_PROCESS,
@@ -45,7 +47,9 @@ import "@/styles/statement-review.css";
 import {
   trackStatementUploadCompleted,
   trackFormSubmission,
+  trackBookingCtaClick,
 } from "@/lib/tracking";
+import { buildAttributedBookingUrl } from "@/lib/utm";
 import { PHONE_TEL, PHONE_NUMBER } from "@/lib/constants";
 import { trackConversion, trackPhoneCallClick } from "@/lib/analytics";
 import {
@@ -87,9 +91,29 @@ const STATEMENT_FORM_ANCHORS = [
   "upload-form",
 ] as const;
 
+const NO_EXTRA = { sales: "", provider: "", callTime: "" };
+
+function OptionalChoice({ id, label, value, options, onChange, testId }: {
+  id: string; label: string; value: string; options: readonly string[]; onChange: (value: string) => void; testId: string;
+}) {
+  return (
+    <div>
+      <label htmlFor={id} className="mb-1.5 block text-sm font-medium text-gray-800">
+        {label} (optional)
+      </label>
+      <select id={id} value={value} onChange={(event) => onChange(event.target.value)} data-testid={testId}
+        className="public-form-field h-11 w-full rounded-md border border-gray-300 bg-white px-3 text-base text-gray-900 md:text-sm">
+        <option value="">Choose one</option>
+        {options.map((option) => <option key={option} value={option}>{option}</option>)}
+      </select>
+    </div>
+  );
+}
+
 export default function UploadStatement() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [person, setPerson] = useState({ ...EMPTY_PERSON });
+  const [extra, setExtra] = useState(NO_EXTRA);
   const [errors, setErrors] = useState<InquiryErrors>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -120,7 +144,7 @@ export default function UploadStatement() {
       ctaLocation: "form",
     });
     trackFormSubmission("statement_upload");
-    trackConversion("statement_upload", { receipt: current.receipt });
+    trackConversion("statement_upload", { receipt: current.receipt, notCountable: !current.countable });
   }, [intake.state]);
 
   // Compatible entry points: `?terminal=yes` and `?interest0=yes` carry context into the review request. They are never
@@ -246,11 +270,17 @@ export default function UploadStatement() {
       ctaLocation: "form",
     });
     const phone = person.phone.trim();
+    const notes = [
+      extra.sales && `Monthly card sales: ${extra.sales}.`,
+      extra.callTime && `Good time to call: ${extra.callTime}.`,
+    ].filter(Boolean).join(" ");
     const fields: Record<string, string> = {
       businessName: person.businessName.trim(),
       contactName: person.name.trim(),
       email: person.email.trim(),
       ...(phone ? { mobile: phone } : {}),
+      ...(extra.provider.trim() ? { currentProvider: extra.provider.trim() } : {}),
+      ...(notes ? { notes } : {}),
       ...(preInterest0 ? { interestedIn0Percent: "true" } : {}),
       ...(preTerminal ? { needTerminal: "true" } : {}),
       ...(person.pewcConsent && phone ? { pewcConsent: "true" } : {}),
@@ -278,7 +308,7 @@ export default function UploadStatement() {
 
   const unresolvedMessage = (reason: string): string => {
     if (reason === "restored")
-      return "A previous request in this browser session was not confirmed, and it may have been saved. Choose the same statement and press Request my review again to finish it. It will not create a duplicate. Prefer to check first? Call us at 786-375-9726.";
+      return "A previous request in this browser session was not confirmed, and it may have been saved. Choose the same statement and press Upload my statement securely again to finish it. It will not create a duplicate. Prefer to check first? Call us at 786-375-9726.";
     if (reason === "different_request_pending")
       return "An earlier request from this session was not confirmed, and it may have been saved. Your changed details or file were not sent. Check the earlier request, call us at 786-375-9726, or start a new request on purpose.";
     if (reason === "mismatch")
@@ -286,8 +316,8 @@ export default function UploadStatement() {
     if (reason === "rate_limited")
       return "Too many submissions — please wait a few minutes and try again.";
     if (reason === "network")
-      return "We couldn't confirm your request. Check your connection and press Request my review again. It will not create a duplicate.";
-    return "We couldn't confirm that your statement was saved. Press Request my review again to finish it (it will not create a duplicate), or call us at 786-375-9726.";
+      return "We couldn't confirm your request. Check your connection and press Upload my statement securely again. It will not create a duplicate.";
+    return "We couldn't confirm that your statement was saved. Press Upload my statement securely again to finish it (it will not create a duplicate), or call us at 786-375-9726.";
   };
 
   const rejectedMessage = (): string | null => {
@@ -364,24 +394,28 @@ export default function UploadStatement() {
                   {FSR_HERO.button}
                   <ArrowUpRight size={19} aria-hidden="true" />
                 </a>
-                <span>Free. No obligation to switch.</span>
+                <a
+                  href={buildAttributedBookingUrl(FSR_HERO.talk.href, { ctaLocation: "statement_hero" })}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline underline-offset-4"
+                  data-testid="link-hero-talk-first"
+                  onClick={() => trackBookingCtaClick({ page: "/upload-statement", ctaLabel: FSR_HERO.talk.label, ctaLocation: "statement_hero" })}
+                >
+                  {FSR_HERO.talk.label}
+                </a>
               </div>
               <div
                 className="statement-fee-map"
                 data-testid="statement-fee-map"
-                aria-label="The four fee categories your review explains"
+                aria-label={FSR_LOOK_AT.heading}
               >
                 <div className="statement-fee-map-heading">
                   <Layers3 size={18} aria-hidden="true" />
-                  <span>Every charge, put in context.</span>
+                  <span>{FSR_LOOK_AT.heading}</span>
                 </div>
                 <ol>
-                  {[
-                    "Interchange",
-                    "Network fees",
-                    "Processor charges",
-                    "Equipment & gateway",
-                  ].map((label, i) => (
+                  {FSR_LOOK_AT.items.map((label, i) => (
                     <li key={label}>
                       <span>0{i + 1}</span>
                       {label}
@@ -467,6 +501,7 @@ export default function UploadStatement() {
                       onClick={() => {
                         removeFile();
                         setPerson({ ...EMPTY_PERSON });
+                        setExtra(NO_EXTRA);
                         setErrors({});
                         intake.dismiss();
                       }}
@@ -504,7 +539,7 @@ export default function UploadStatement() {
                       <InquiryTextField
                         prefix={PREFIX}
                         name="businessName"
-                        label="Business name"
+                        label="Your business name"
                         required
                         value={person.businessName}
                         testId="input-business-name"
@@ -530,7 +565,7 @@ export default function UploadStatement() {
                       <InquiryTextField
                         prefix={PREFIX}
                         name="email"
-                        label="Email"
+                        label="Business email"
                         required
                         type="email"
                         value={person.email}
@@ -543,7 +578,7 @@ export default function UploadStatement() {
                       <InquiryTextField
                         prefix={PREFIX}
                         name="mobile"
-                        label="Phone"
+                        label="Best number to call"
                         optional
                         type="tel"
                         value={person.phone}
@@ -553,6 +588,21 @@ export default function UploadStatement() {
                         autoComplete="tel"
                         maxLength={40}
                       />
+                      <OptionalChoice id="statement-sales" label="Monthly card sales range" value={extra.sales} options={FSR_FORM.salesRanges}
+                        onChange={(sales) => setExtra({ ...extra, sales })} testId="select-monthly-sales" />
+                      <InquiryTextField
+                        prefix={PREFIX}
+                        name="currentProvider"
+                        label="Current payment provider"
+                        optional
+                        value={extra.provider}
+                        testId="input-current-provider"
+                        onChange={(provider) => setExtra({ ...extra, provider })}
+                        error={errors.currentProvider}
+                        maxLength={120}
+                      />
+                      <OptionalChoice id="statement-call-time" label="When is a good time to call?" value={extra.callTime} options={FSR_FORM.callTimes}
+                        onChange={(callTime) => setExtra({ ...extra, callTime })} testId="select-call-time" />
                     </div>
 
                     {/* Statement file: a visible Choose file button over a real file input, never drag-and-drop only. */}
@@ -870,6 +920,9 @@ export default function UploadStatement() {
           </div>
           <p className="statement-container statement-method-note">
             {FSR_WHAT_IT_IS.outro}
+          </p>
+          <p className="statement-container statement-method-note" data-testid="block-fsr-example">
+            <strong>{FSR_EXAMPLE.heading}:</strong> {FSR_EXAMPLE.text} {FSR_EXAMPLE.note}
           </p>
         </section>
 

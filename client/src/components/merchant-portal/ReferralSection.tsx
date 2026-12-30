@@ -235,7 +235,7 @@ export function ReferralTab({ profile }: { profile: MerchantProfile | null | und
                     size="sm"
                     className="gap-2 justify-start"
                     onClick={() => {
-                      const text = encodeURIComponent(`I've been saving on payment processing fees with Liberty Bancard. They do a free statement review — no pressure. Check it out: ${referralLink}`);
+                      const text = encodeURIComponent(`I use Liberty Bancard and may earn a credit if you sign up. They review card processing statements for free: ${referralLink}`);
                       window.open(`https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(referralLink)}&summary=${text}`, "_blank", "noopener,noreferrer,width=600,height=600");
                     }}
                     data-testid="button-share-linkedin-merchant"
@@ -248,7 +248,7 @@ export function ReferralTab({ profile }: { profile: MerchantProfile | null | und
                     size="sm"
                     className="gap-2 justify-start"
                     onClick={() => {
-                      const body = `Hey! I save on payment processing fees through Liberty Bancard. They do a free review — ${referralLink}`;
+                      const body = `I use Liberty Bancard and may earn a credit if you sign up. They review card processing statements for free: ${referralLink}`;
                       window.open(`sms:?body=${encodeURIComponent(body)}`, "_self");
                     }}
                     data-testid="button-share-sms-merchant"

@@ -1,6 +1,8 @@
 import express, { type Express } from "express";
 import fs from "fs";
 import path from "path";
+import { isClientRoute } from "../shared/client-routes";
+import { sendPublicNotFound } from "./ssr/not-found";
 
 export function serveStatic(app: Express) {
   const distPath = path.resolve(__dirname, "public");
@@ -23,7 +25,8 @@ export function serveStatic(app: Express) {
   app.use(express.static(distPath, { index: false }));
 
   // index.html — never cache so users always get the latest shell
-  app.use("/{*path}", (_req, res) => {
+  app.use("/{*path}", (req, res) => {
+    if (!isClientRoute(req.baseUrl + req.path)) return sendPublicNotFound(res);
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
     res.sendFile(path.resolve(distPath, "index.html"));
   });

@@ -35,13 +35,13 @@ import { authorizeContactAccess, authorizeDealAccess } from "../services/crm-obj
 import { authorizeGhlRouteMutation, requireGhlRouteMutationAllowed } from "./ghl-mutation-pause";
 
 /** Reads the file's first bytes. The type a browser claims is never trusted. */
-function evidenceFileType(bytes: Buffer): string | null {
+export function evidenceFileType(bytes: Buffer): string | null {
   const head = bytes.subarray(0, 8).toString("hex");
   return head.startsWith("25504446") ? "application/pdf" : head.startsWith("ffd8ff") ? "image/jpeg" : head === "89504e470d0a1a0a" ? "image/png" : null;
 }
 
 /** One upload the portal accepts, with an answer the merchant can act on when the file is too big or the wrong kind. */
-const merchantFile = (kinds: string): RequestHandler => (req, res, next) => {
+export const merchantFile = (kinds: string): RequestHandler => (req, res, next) => {
   upload.single("file")(req, res, (err: any) => {
     if (err?.code === "LIMIT_FILE_SIZE") return res.status(400).json({ message: `This file is too large. Choose one of ${MAX_UPLOAD_MB} MB or less.` });
     if (err) return res.status(400).json({ message: `This kind of file cannot be used. Choose a ${kinds}.` });

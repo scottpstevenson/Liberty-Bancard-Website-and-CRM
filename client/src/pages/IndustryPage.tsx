@@ -161,7 +161,7 @@ export default function IndustryPage() {
                   <Button size="lg" variant="outline" className="public-cta gap-2" asChild>
                     <a href={INDUSTRY_SECONDARY_ACTION.href} data-testid="link-industry-hero-inquiry">
                       <MessageSquare className="w-4 h-4" />
-                      {INDUSTRY_SECONDARY_ACTION.label}
+                      {industry.inquiryLabel ?? INDUSTRY_SECONDARY_ACTION.label}
                     </a>
                   </Button>
                   <Button size="lg" variant="ghost" className="public-cta gap-2" asChild>
@@ -271,7 +271,7 @@ export default function IndustryPage() {
               <Button size="lg" variant="outline" className="public-cta gap-2 bg-transparent border-white/30 text-white hover:bg-white/10" asChild>
                 <a href={INDUSTRY_SECONDARY_ACTION.href} data-testid="link-cta-inquiry">
                   <MessageSquare className="w-4 h-4" />
-                  {INDUSTRY_SECONDARY_ACTION.label}
+                  {industry.inquiryLabel ?? INDUSTRY_SECONDARY_ACTION.label}
                 </a>
               </Button>
             </div>

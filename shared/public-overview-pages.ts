@@ -182,9 +182,9 @@ export const PRICING_AND_PROGRAMS_PAGE: OverviewPage = {
     "See what makes up card processing costs and how cash discount, surcharging and interchange-plus programs differ. Fit depends on your state and card mix.",
   keywords: "processing fees explained, interchange plus pricing, cash discount program, credit card surcharging, effective cost",
   breadcrumbLabel: "Pricing & programs",
-  h1: "Understand your processing options and costs.",
+  h1: "Know the complete cost of your card payments.",
   intro:
-    "Processing costs have several parts, and programs differ in how those costs reach your customers and your statement. This page explains the pieces and where to confirm what applies to your business.",
+    "A low advertised rate doesn’t always mean a lower monthly bill. Compare interchange, network fees, processor markup, equipment and other charges using the same volume and card mix.",
   sections: [
     {
       id: "costs",
@@ -242,8 +242,8 @@ export const PRICING_AND_PROGRAMS_PAGE: OverviewPage = {
   ],
   closing: {
     heading: "Talk through your options",
-    body: "Bring your statement or your questions. We'll discuss which options may fit and which costs can remain.",
-    primary: REVIEW_LINK,
+    body: "Your actual pricing and funding terms depend on approval, card mix, volume and the written agreement.",
+    primary: { label: "Request my cost comparison", href: "/upload-statement#statement-review-form" },
     secondary: TALK_LINK,
   },
 };

@@ -226,6 +226,7 @@ export async function registerRoutes(
     "/thanks-call",
     "/thanks-support",
     "/thanks/application",
+    "/application-documents",
     "/nps/",
     "/proposal/",
     "/savings/",

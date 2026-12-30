@@ -296,7 +296,7 @@ passes("invalid and prototype-name keys produce no document", () => {
 
 passes("the server routes answer an invalid key with 404, not the app shell", () => {
   const routes = read("server/routes/ssr-routes.ts");
-ensure(/function sendPublicNotFound[\s\S]*?res\.status\(404\)[\s\S]*?res\.send\(getPublicNotFoundHtml\(\)\)/.test(routes), "shared missing-page owner returns a branded HTTP 404");
+ensure(/function sendPublicNotFound[\s\S]*?res\.status\(404\)[\s\S]*?res\.send\(getPublicNotFoundHtml\(\)\)/.test(read("server/ssr/not-found.ts")), "shared missing-page owner returns a branded HTTP 404");
   for (const handler of ["getLocationHtml(req.params.city, req.params.industry)", "getCityHubHtml(req.params.city)"]) {
     const at = routes.indexOf(handler);
     ensure(at > 0, `route for ${handler} not found`);

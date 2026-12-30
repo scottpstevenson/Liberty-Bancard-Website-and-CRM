@@ -218,6 +218,7 @@ ${HOME_FAQ.items.map((item) => `          <div class="ssr-faq-item">
           <div class="ssr-cta-buttons">
 ${HOME_FINAL.actions.map((action, i) => `            <a href="${action.href}" class="${i === 0 ? "ssr-btn-primary" : "ssr-btn-outline"}">${esc(action.label)}</a>`).join("\n")}
           </div>
+          <p>${esc(HOME_FINAL.application.heading)} ${esc(HOME_FINAL.application.body)} <a href="${HOME_FINAL.application.href}" style="color:inherit;text-decoration:underline;">${esc(HOME_FINAL.application.label)}</a></p>
           <ul class="ssr-final-channels">
 ${HOME_FINAL.channels.map((channel) => `            <li><a href="${esc(channel.href)}">${esc(channel.label)}</a></li>`).join("\n")}
           </ul>

@@ -80,7 +80,7 @@ export type StatementUploadState =
   | { phase: "uploading"; percent: number }
   /** Every byte was sent; waiting for the server to say what it recorded. No steps are implied. */
   | { phase: "confirming" }
-  | { phase: "saved"; receipt: string; reference: string; processing: "queued" | "deferred"; restored: boolean; fresh: boolean }
+  | { phase: "saved"; receipt: string; reference: string; processing: "queued" | "deferred"; restored: boolean; fresh: boolean; countable?: boolean }
   | { phase: "unresolved"; receipt: string | null; reason: string; restored: boolean }
   | { phase: "rejected"; code: StatementRejection; message: string };
 
@@ -113,7 +113,7 @@ export function usePublicStatementUpload() {
 
   const apply = useCallback((outcome: StatementOutcome): StatementOutcome => {
     if (outcome.kind === "saved") {
-      setState({ phase: "saved", receipt: outcome.receipt, reference: outcome.reference, processing: outcome.processing, restored: false, fresh: claimStatementAnalytics(outcome.receipt) });
+      setState({ phase: "saved", receipt: outcome.receipt, reference: outcome.reference, processing: outcome.processing, restored: false, fresh: claimStatementAnalytics(outcome.receipt), countable: outcome.countable });
     } else if (outcome.kind === "unresolved") {
       setState({ phase: "unresolved", receipt: outcome.receipt, reason: outcome.reason, restored: false });
     } else {

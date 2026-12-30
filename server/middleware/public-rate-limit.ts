@@ -38,6 +38,18 @@ export const publicLeadRateLimit = rateLimit({
   },
 });
 
+/**
+ * An applicant saving, reopening and adding files to a draft they already hold a token for. One application makes far
+ * more than ten requests, so the lead limiter would stop an honest applicant part-way.
+ */
+export const applicationDraftRateLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 90,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: "Too many requests. Wait a few minutes and try again." },
+});
+
 export const merchantAuthRateLimit = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 5,

@@ -87,7 +87,7 @@ export const PUBLIC_NAV_GROUPS: readonly PublicNavGroup[] = [
       { label: "Blog", href: "/blog", description: "Articles on fees, statements and equipment" },
       { label: "Compare processors", href: "/compare-rates", description: "Published pricing, with the source and date checked" },
       { label: "FAQs", href: "/faq", description: "Answers to common processing questions" },
-      { label: "Case studies", href: "/case-studies", description: "How other merchants approached a change" },
+      { label: "How we review your processing costs", href: "/case-studies", description: "What a statement review looks at" },
       { label: "Tools", href: "/savings-calculator", description: "Calculators for your own numbers" },
       { label: "Help", href: "/help", description: "Help center for common questions and setup" },
     ],
@@ -105,6 +105,7 @@ export const PUBLIC_NAV_GROUPS: readonly PublicNavGroup[] = [
     links: [
       { label: "Why Liberty", href: "/why-liberty-bancard" },
       { label: "About & contact", href: "/about-contact" },
+      { label: "Start my secure application", href: "/merchant-application" },
       { label: "Partner program", href: "/partners" },
     ],
   },

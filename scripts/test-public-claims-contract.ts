@@ -308,6 +308,10 @@ const RETIRED_PATTERNS: readonly RetiredPattern[] = [
   { id: "authorize-two-vendors", re: /two vendors|two billing relationships|requires a separate payment processor/i },
   { id: "single-gateway-billing", re: /one billing relationship|single provider for processing and gateway|no separate gateway layer/i },
   { id: "debit-ambiguous", re: /debit cards? (are|is) treated differently|credit, debit and prepaid cards are treated differently/i },
+  { id: "merchant-count", re: /trusted by [\d,]+|\b[\d,]{3,}\+? (merchants|businesses)\b/i },
+  { id: "reply-time-promise", re: /\b(within|in) (an hour|(\d+|one|two|a few) (business )?hours?)\b/i },
+  { id: "found-savings", re: /found (you |us |me )?(real |significant )?savings/i },
+  { id: "referral-hundred", re: /\$100 (per|for (each|every)) (referral|business|merchant)/i },
   { id: "internal-margin", re: /liberty margin|auto-approve|mgr approval|rep discretion/i },
 ];
 
@@ -394,7 +398,38 @@ const CONSUMER_SOURCES: readonly string[] = [
   "client/src/pages/WhyLiberty.tsx",
   "client/src/pages/SavingsCalculator.tsx",
   "client/src/pages/FreeAnalysisGuaranteed.tsx",
+  "client/src/pages/ThanksEstimate.tsx",
+  "client/src/pages/ThanksCall.tsx",
+  "client/src/pages/ThanksApplication.tsx",
+  "client/src/pages/ApplicationDocumentsPage.tsx",
+  "client/src/pages/Estimate.tsx",
+  "client/src/pages/SavingsPage.tsx",
+  "client/src/components/applications/ApplicationDocuments.tsx",
+  "client/src/components/ExitIntentPopup.tsx",
+  "client/src/components/merchant-portal/GuideSection.tsx",
+  "client/src/components/merchant-portal/ReferralSection.tsx",
+  "shared/effective-rate.ts",
 ];
+
+/** Files that write messages to merchants. None may ask for a document, bank detail or ID by email or text. */
+const MESSAGE_SOURCES: readonly string[] = [
+  "server/data/seeds/workflows.json",
+  "server/services/underwriting-checklist-service.ts",
+  "server/services/onboarding-reminder.ts",
+  "server/services/merchant-welcome.ts",
+];
+const DOCUMENTS_BY_REPLY: readonly RegExp[] = [
+  /\brepl(y|ying)\b[^.!?<]{0,60}\b(with|attach\w*)\b[^.!?<]{0,60}\b(documents?|statements?|check|licen[cs]e|id|photos?|files?|copy|copies)\b/i,
+  /\b(email|text|send) (us |me |over )?(your |a |the |any )?(photo of |copy of )?(\w+ )?(voided check|statements?|driver'?s licen[cs]e|photo id|bank letter|documents?)\b[^.!?<]{0,40}\b(to|by|via|here|back|reply)\b/i,
+];
+function asksForDocumentsByReply(source: string): string | null {
+  for (const sentence of source.replace(/\\n/g, " ").split(/[.!?<>\n]/)) {
+    // "Please do not send documents by email" is the wording we want.
+    if (/\b(do not|don.t|never)\b/i.test(sentence)) continue;
+    if (DOCUMENTS_BY_REPLY.some((re) => re.test(sentence))) return sentence.trim();
+  }
+  return null;
+}
 
 /**
  * Per-site allowlist. Each entry names a file, the pattern id and the exact
@@ -603,6 +638,17 @@ function FOOTER_DISCLAIMER_LINES(): string[] {
 function FOOTER_COMPLIANCE_LINES(): string[] {
   return Array.isArray(FOOTER_COMPLIANCE) ? (FOOTER_COMPLIANCE as readonly string[]).map(String) : [String(FOOTER_COMPLIANCE)];
 }
+
+family("documents-by-reply", () => {
+  const clean = (file: string, source: string): void => {
+    const hit = asksForDocumentsByReply(stripComments(source));
+    ensure(hit === null, `${file} asks for documents by email or text: «${hit}»`);
+  };
+  for (const file of MESSAGE_SOURCES) passes(`${file} never asks for documents by reply`, () => clean(file, read(file)));
+  negative("a text asking for documents by reply", () => clean("fixture", "Reply here with your voided check and photo ID."));
+  negative("an email asking for a statement by email", () => clean("fixture", "Email us your latest statement to get started by Friday."));
+  negative("reply with the documents attached", () => clean("fixture", "You can reply to this email with the documents."));
+});
 
 family("inventory-scan", () => {
   for (const file of CONSUMER_SOURCES) {

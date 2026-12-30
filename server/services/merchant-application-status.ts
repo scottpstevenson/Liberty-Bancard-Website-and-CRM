@@ -65,9 +65,9 @@ function buildApprovalEmail(firstName: string, businessName: string): string {
 
   <p>Here's what happens next:</p>
   <ol>
-    <li>You'll receive your merchant account details and MID shortly.</li>
+    <li>We will send your merchant account details when the account is set up.</li>
     <li>If you ordered a terminal, we'll ship it and walk you through setup.</li>
-    <li>Your dedicated onboarding contact will reach out within one business day to coordinate go-live and your first batch.</li>
+    <li>Your onboarding contact will reach out to plan go-live and your first batch.</li>
   </ol>
 
   <p>If you have any questions in the meantime, just reply to this email or call 954-266-8214.</p>

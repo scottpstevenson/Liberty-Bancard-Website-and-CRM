@@ -172,6 +172,37 @@ async function runTests() {
   const invalidLanding = eventLocation(invalid.gtagCalls, "page_view");
   assert(invalidLanding && !invalidLanding.has("utm_campaign") && !invalidLanding.has("utm_content") && !invalidLanding.has("gclid"), "The Google Ads exception excludes other numeric UTMs and malformed click IDs");
 
+  // Normal ad links must not stop Meta. Links that could carry a person's details, and private pages, still must.
+  const metaViews = async (name: string, path: string) => {
+    const run = await loadTracking("meta-" + name, path);
+    run.tracking.applyConsentPreferences({ analytics: true, marketing: true });
+    return run.fbqCalls.filter((args) => args[2] === "PageView").length;
+  };
+  for (const [name, path] of [
+    ["inquiry-anchor", "/about-contact#inquiry"],
+    ["meta-ids", "/get-started?utm_source=facebook&utm_medium=paid_social&utm_campaign=120210000000000123&utm_content=120210000000000456&utm_id=120210000000000123&fbclid=Abc_123"],
+    ["google-ids", "/get-started?utm_source=google&utm_medium=cpc&utm_campaign=1234567890&gad_source=1&gad_campaignid=1234567890&gbraid=Abc_123&wbraid=Abc_123"],
+  ]) assert(await metaViews(name, path) === 1, `Meta counts the page on ${name}`);
+  for (const [name, path] of [
+    ["token-hash", "/about-contact#token=abc"],
+    ["digits-hash", "/about-contact#a1b2c3"],
+    ["phone-as-campaign", "/get-started?utm_source=facebook&utm_campaign=13055550142"],
+    ["unknown-parameter", "/get-started?utm_source=facebook&note=hello"],
+    ["statement-page", "/upload-statement"],
+    ["application-page", "/merchant-application"],
+    ["application-documents", "/application-documents"],
+  ]) assert(await metaViews(name, path) === 0, `Meta stays off on ${name}`);
+
+  const count = await loadTracking("countable", "/about-contact#inquiry");
+  count.tracking.applyConsentPreferences({ analytics: true, marketing: true, adsWebsiteMeasurement: true });
+  const fired = () => [count.gtagCalls.filter(x=>x[1]==="generate_lead").length, count.gtagCalls.filter(x=>x[1]==="conversion").length, count.fbqCalls.filter(x=>x[1]==="Lead").length].join();
+  for (const type of ["general_inquiry_submission", "callback_request", "statement_upload"]) count.tracking.trackConversion(type, undefined, "held-" + type, undefined, true);
+  assert(fired() === "0,0,0", "A staff test or a request awaiting review counts nowhere");
+  count.tracking.trackConversion("callback_request", undefined, "callback-1");
+  assert(fired() === "1,1,1", "A callback request counts once in GA4, Google Ads and Meta");
+  count.tracking.trackConversion("statement_upload", undefined, "statement-1");
+  assert(fired() === "2,2,1", "A statement counts for Google and never for Meta");
+
   const fl = await loadTracking("florida", "/payment-processing?gclid=Fixture_123");
   const mode = fl.tracking.applyVisitorMode("opt-out");
   assert(mode.automatic && !mode.level && !mode.preferences.adsMeasurement, "Florida default leaves offline sharing off and saves no grant");

@@ -5,6 +5,8 @@ import viteConfig from "../vite.config";
 import fs from "fs";
 import path from "path";
 import { nanoid } from "nanoid";
+import { isClientRoute } from "../shared/client-routes";
+import { sendPublicNotFound } from "./ssr/not-found";
 
 const viteLogger = createLogger();
 
@@ -33,6 +35,7 @@ export async function setupVite(server: Server, app: Express) {
 
   app.use("/{*path}", async (req, res, next) => {
     const url = req.originalUrl;
+    if (!isClientRoute(url.split("?")[0])) return sendPublicNotFound(res);
 
     try {
       const clientTemplate = path.resolve(

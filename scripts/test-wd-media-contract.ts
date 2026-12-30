@@ -293,11 +293,11 @@ const homeText = (html: string): string => decode(html.replace(/<script[\s\S]*?<
 
 const assertHomeHero = (html: string): void => {
   const text = homeText(html);
-  ensure(HOME_HERO.eyebrow === "PAYMENTS FOR YOUR BUSINESS", "eyebrow changed");
-  ensure(HOME_HERO.heading === "Know what you\u2019re paying. See your options.", "heading changed");
-  ensure(HOME_HERO.body === "Understand your processing costs, compare payment options, and get personal guidance for your business.", "hero body changed");
+  ensure(HOME_HERO.eyebrow === "Merchant services built around your business.", "eyebrow changed");
+  ensure(HOME_HERO.heading === "Better payments. Better service. A better way to do business.", "heading changed");
+  ensure(HOME_HERO.body === "Stop guessing what it costs to accept credit cards. Liberty Bancard helps established businesses compare their processing costs, choose the right payment equipment and get real support when it matters.", "hero body changed");
   ensure(HOME_HERO.primary.label === "Get a free statement review" && HOME_HERO.primary.href === "/upload-statement#statement-review-form", "primary action changed");
-  ensure(HOME_HERO.secondary.label === "Find the right payment setup" && HOME_HERO.secondary.href === "/about-contact#inquiry", "secondary action changed");
+  ensure(HOME_HERO.secondary.label === "Talk to someone about your business" && HOME_HERO.secondary.href === "https://libertybancard.com/book", "secondary action changed");
   ensure(HOME_HERO.desktopHelper === "Free review. No obligation to switch.", "desktop helper changed");
   ensure(HOME_HERO.desktopQualification === "Pricing, equipment and eligibility are confirmed during review.", "desktop qualification changed");
   for (const piece of [HOME_HERO.eyebrow, HOME_HERO.headingFirst, HOME_HERO.headingSecond, HOME_HERO.body, HOME_HERO.primary.label, HOME_HERO.secondary.label, HOME_HERO.desktopHelper, HOME_HERO.desktopQualification]) {

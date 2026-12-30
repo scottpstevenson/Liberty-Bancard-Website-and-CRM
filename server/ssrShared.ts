@@ -416,7 +416,7 @@ export function ssrHtmlShell({
     .ssr-hero--home .ssr-hero-inner { display: grid; grid-template-columns: 1fr; gap: 1.5rem; }
     .ssr-hero--home h1 { max-width: 20ch; font-family: 'IBM Plex Sans', system-ui, sans-serif; }
     .ssr-h1-first { color: #071D57; }
-    .ssr-h1-second { color: #1650b5; }
+    .ssr-h1-second { display: block; color: #1650b5; }
     .ssr-hero--home .ssr-hero-subtitle { margin-bottom: 1.5rem; }
     .ssr-hero--home .ssr-hero-buttons { flex-direction: column; gap: 0.75rem; max-width: 28rem; }
     .ssr-hero--home .ssr-hero-buttons a { justify-content: center; width: 100%; max-width: 100%; text-align: center; }
