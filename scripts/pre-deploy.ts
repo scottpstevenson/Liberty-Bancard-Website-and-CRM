@@ -2135,6 +2135,7 @@ async function main() {
     "server/services/merchant-portal-invite.ts",
     "server/services/merchant-welcome.ts",        // Onboarding welcome (triggered by rep action)
     "server/services/team-intake-alerts.ts",      // Fixed Scott-only durable lease; canonical SMTP revalidates purpose, claim and pause epoch; certified while paused.
+    "server/services/lead-followup.ts",           // Replies to a request the person made; off by default. Every email goes through authorizeLeadFollowupSend, which rechecks the claim, step and pause epoch; certified while paused.
     "server/services/partner-notifications.ts",   // Partner alerts (transactional)
     "server/services/partner-welcome.ts",
     "server/services/nps-email.ts",               // NPS survey (lifecycle, not cold outreach)
