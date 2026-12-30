@@ -105,22 +105,6 @@ async function main() {
     assert.equal((await (await send(extra)).json()).requestReceipt,requestReceipt);
     for(const table of ["contacts","deals","inbound_requests","inbound_request_work_links"])assert.equal((await pool.query("select count(*)::int n from "+table)).rows[0].n,7);
     await (await import("./test-verified-meta-approval")).exerciseVerifiedApproval(send,extra);
-    // Text permission: only the exact yes, and only from a form registered as asking for it.
-    const texts=async(leadId:string,text_permission:string|undefined)=>{
-      const {requestReceipt:id}=await (await send({...extra,lead_id:leadId,email:"text"+leadId+"@example.invalid",text_permission})).json();
-      return (await pool.query("SELECT consented,channel,consented_phone,source,details FROM consent_audit_logs WHERE event_key=$1",["meta_text:"+id])).rows;
-    };
-    const yes="Yes, text me at the number I provide";
-    delete process.env.LIBERTY_META_TEXT_FORMS;
-    assert.equal((await texts("910001",yes)).length,0,"a form not registered as asking is ignored");
-    process.env.LIBERTY_META_TEXT_FORMS="123456, 900000";
-    assert.equal((await texts("910002",undefined)).length,0,"no answer is not permission");
-    assert.equal((await texts("910003","No, phone or email only")).length,0,"no is not permission");
-    const [granted,...more]=await texts("910004",yes);
-    assert.equal(more.length,0);
-    assert.deepEqual([granted.consented,granted.channel,granted.source,String(granted.consented_phone).replace(/\D/g,"").slice(-10)],[true,"sms","meta_instant_form","3055550142"]);
-    assert.equal((await texts("910004",yes)).length,1,"a replay adds nothing");
-    console.log("PASS Meta text permission");
   } finally {
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     await pool.end();

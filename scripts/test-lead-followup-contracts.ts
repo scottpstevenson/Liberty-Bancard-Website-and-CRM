@@ -6,7 +6,7 @@ import {
   parseLeadFollowupSettings, safeBusinessName, safeFirstName, stepMessage, stopReason, textWindowOpen,
   leadFollowupInputSchema, type LeadFacts, type LeadMessageInput,
 } from "../shared/lead-followup";
-import { META_TEXT_NO, META_TEXT_QUESTION, META_TEXT_YES, isMetaTextYes } from "../shared/meta-text-permission";
+import { META_TEXT_NOTICE, metaTextAnswer, metaTextCheckboxKey } from "../shared/meta-text-permission";
 
 let checks = 0;
 const ok = (v: unknown, m: string) => { assert.ok(v, m); checks++; };
@@ -196,8 +196,24 @@ const alert = { kind: "reply" as const, name: "Maria", businessName: null, minut
 ok(alertMessage({ ...alert, to: "owner", hasBackup: false }).body.includes("you'll get one reminder"), "with no backup, the owner is told a reminder follows");
 ok(alertMessage({ ...alert, to: "owner", hasBackup: true }).body.includes("the backup person is told"), "with a backup, the owner is told that");
 
-// ── Text permission from a Facebook or Instagram form: only the exact yes
-for (const yes of [META_TEXT_YES, "yes,_text_me_at_the_number_i_provide", " YES, text me at the number I provide "]) eq(isMetaTextYes(yes), true, `counts as yes: ${yes}`);
-for (const no of [META_TEXT_NO, "no,_phone_or_email_only", "yes", "Yes, you can text me", "true", "", null, undefined, true]) eq(isMetaTextYes(no), false, `is not permission: ${no}`);
-for (const part of ["Liberty Bancard", "automated", "either way", "Reply STOP"]) ok(META_TEXT_QUESTION.includes(part), `the question says: ${part}`);
+// ── The "text me" checkbox on a Facebook or Instagram form: only a plain tick by this person on our exact form
+const box = { key: "text_me", text: META_TEXT_NOTICE.checkbox, is_required: false, is_checked_by_default: false };
+const metaForm = (patch: object = {}, notice: object = {}, b: object = {}) => ({ id: "100001", page_id: "7", status: "ACTIVE",
+  legal_content: { custom_disclaimer: { title: META_TEXT_NOTICE.title, body: { text: META_TEXT_NOTICE.body }, checkboxes: [{ ...box, ...b }], ...notice } }, ...patch });
+eq(metaTextCheckboxKey(metaForm(), "100001", "7"), "text_me", "our exact checkbox is recognized");
+for (const bad of [null, {}, metaForm({ id: "2" }), metaForm({ page_id: "8" }), metaForm({ status: "ARCHIVED" }), metaForm({ legal_content: undefined }), metaForm({}, { title: "Other" }),
+  metaForm({}, { body: { text: "Other" } }), metaForm({}, { checkboxes: [] }), metaForm({}, { checkboxes: [box, box] }), metaForm({}, {}, { is_required: true }),
+  metaForm({}, {}, { is_checked_by_default: true }), metaForm({}, {}, { text: "I agree" }), metaForm({}, {}, { key: "" })]) {
+  eq(metaTextCheckboxKey(bad, "100001", "7"), null, `not our checkbox: ${JSON.stringify(bad)?.slice(0, 80)}`);
+}
+const got = at("2026-12-30T15:00:05Z"), want = { leadId: "200001", formId: "100001", key: "text_me", phone: "(305) 555-0177", received: got };
+const reply = (is_checked: unknown, patch: object = {}) => ({ id: "200001", form_id: "100001", created_time: "2026-12-30T15:00:00+0000", custom_disclaimer_responses: [{ checkbox_key: "text_me", is_checked }],
+  field_data: [{ name: "phone_number", values: ["+13055550177"] }], ...patch });
+for (const v of ["1", true]) eq(metaTextAnswer(reply(v), want), { answer: "yes", at: at("2026-12-30T15:00:00Z") }, `ticked: ${v}`);
+for (const v of ["", false]) eq((metaTextAnswer(reply(v), want) as { answer: string }).answer, "no", `not ticked: ${JSON.stringify(v)}`);
+for (const bad of [null, reply("true"), reply(1), reply(null), reply("1", { id: "9" }), reply("1", { form_id: "9" }), reply("1", { custom_disclaimer_responses: [] }), reply("1", { custom_disclaimer_responses: undefined }),
+  reply("1", { custom_disclaimer_responses: [{ checkbox_key: "other", is_checked: "1" }] }), reply("1", { field_data: [{ name: "phone_number", values: ["+13055550178"] }] }), reply("1", { field_data: [] }),
+  reply("1", { created_time: "2026-12-28T15:00:00+0000" }), reply("1", { created_time: "x" })]) {
+  eq(metaTextAnswer(bad, want), "unclear", `never a yes: ${JSON.stringify(bad)?.slice(0, 90)}`);
+}
 console.log(`${checks} lead follow-up checks passed`);

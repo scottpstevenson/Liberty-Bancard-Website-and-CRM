@@ -24,6 +24,7 @@ import { runFollowupEffect, type EffectSendResult } from "./followup-effects";
 import { inboundStaffTestEvidence, outsideRequestTrash } from "./inbound-request-summary";
 import { REVIEW_FALLBACK_OWNER_EMAIL, reviewerState } from "./inbound-review-policy";
 import { resolveDefaultOwnerEmail } from "./inbound-default-owner";
+import { readMetaTextPermissions } from "./meta-text-permission";
 import { extractAddresses, type MailboxClassification } from "./website-email-contracts";
 
 export const LEAD_FOLLOWUP_ALERT_KIND = "lead_followup_alert";
@@ -112,7 +113,7 @@ export async function readLeads(settings: LeadFollowupSettings, opts: { requestI
       EXISTS (SELECT 1 FROM consent_audit_logs p WHERE p.contact_id=c.id AND p.consented AND p.consent_type='express_written'
           AND right(regexp_replace(coalesce(p.consented_phone,''),'\\D','','g'),10)=right(regexp_replace(coalesce(c.phone,''),'\\D','','g'),10)
           AND length(regexp_replace(coalesce(c.phone,''),'\\D','','g'))>=10)
-        -- A Facebook or Instagram form that asks for text permission, answered yes on this very request.
+        -- The "text me" checkbox on a Facebook or Instagram form, ticked on this very request.
         OR EXISTS (SELECT 1 FROM consent_audit_logs p WHERE p.contact_id=c.id AND p.consented AND p.channel='sms' AND p.source='meta_instant_form'
           AND p.event_key='meta_text:'||r.id::text AND length(regexp_replace(coalesce(c.phone,''),'\\D','','g'))>=10
           AND right(regexp_replace(coalesce(p.consented_phone,''),'\\D','','g'),10)=right(regexp_replace(c.phone,'\\D','','g'),10))
@@ -281,11 +282,13 @@ export interface LeadFollowupDeps {
   now: () => Date;
   sendEmail: EmailSend;
   sendText: typeof import("./lead-followup-sms").sendLeadText;
+  readMeta: typeof fetch;
 }
 const defaults: LeadFollowupDeps = {
   now: () => new Date(),
   sendEmail: async (p) => (await import("./smtp-email")).sendSmtpEmail(p as never),
   sendText: async (...a) => (await import("./lead-followup-sms")).sendLeadText(...a),
+  readMeta: (...a) => fetch(...a),
 };
 
 /** A definite "not sent" may be tried again with fresh wording; anything else keeps its original fingerprint. */
@@ -386,11 +389,17 @@ export async function runLeadFollowupPass(overrides: Partial<LeadFollowupDeps> =
   await pool.query(`UPDATE followup_effect_receipts SET state='unknown', detail='attempt_interrupted', settled_at=now()
     WHERE owner_kind IN ($1,$2) AND state='started' AND created_at<now()-interval '10 minutes'`, [LEAD_FOLLOWUP_OWNER_KIND, LEAD_FOLLOWUP_ALERT_KIND]);
   const now = deps.now();
+  // Saved before the leads are read, so a fresh yes counts in this pass.
+  let waitingOnMeta = new Set<string>();
+  if (settings.textsEnabled) {
+    try { waitingOnMeta = await readMetaTextPermissions(now, deps.readMeta); } catch { tally.errors++; }
+  }
   for (const lead of await readLeads(settings, { now, days: ALERT_DAYS })) {
     try { tally.alerts += await raiseAlerts(lead, now, settings, deps); } catch { tally.errors++; }
     try {
       if (lead.coolingUntil > now.getTime()) continue;
       const d = nextStep(lead.facts, now, settings, lead.timeZone);
+      if (d.kind !== "stop" && d.step === "text1" && !lead.facts.canText && waitingOnMeta.has(lead.requestId)) continue;
       if (d.kind === "skip") { await skipStep(lead, d); tally.skipped++; }
       if (d.kind === "send" && (await sendStep(lead, d, settings, deps)) === "accepted") tally.sent++;
     } catch { tally.errors++; }

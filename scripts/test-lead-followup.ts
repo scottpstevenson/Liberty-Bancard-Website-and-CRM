@@ -271,7 +271,7 @@ try {
   eq((await read(metaLead.requestId)).facts.canText, false, "a Meta lead has no text permission recorded");
   const { recordMetaTextPermission } = await import("../server/services/meta-text-permission");
   const yes = await makeLead(0, { source: "general_inquiry", phone: "+13055550177" });
-  const grant = { contactId: yes.contactId, requestId: yes.requestId, phone: "(305) 555-0177", formId: "100001", leadId: "200009" };
+  const grant = { contactId: yes.contactId, requestId: yes.requestId, phone: "(305) 555-0177", formId: "100001", leadId: "200009", at: new Date() };
   await recordMetaTextPermission(grant); await recordMetaTextPermission(grant);
   eq((await q(`SELECT count(*)::int n FROM consent_audit_logs WHERE event_key=$1`, [`meta_text:${yes.requestId}`]))[0].n, 1, "a repeated yes is kept once");
   eq((await read(yes.requestId)).facts.canText, true, "a Meta lead who said yes can be texted");
@@ -279,6 +279,46 @@ try {
   eq((await read(yes.requestId)).facts.canText, false, "but not at a different number");
   await q(`UPDATE contacts SET phone='+13055550177', sms_status='opted_out' WHERE id=$1`, [yes.contactId]);
   eq((await read(yes.requestId)).facts.canText, false, "and not after STOP");
+
+  // The checkbox, read from Meta during a real pass (fake Meta, fake texting).
+  await cleanup();
+  const { META_TEXT_NOTICE } = await import("../shared/meta-text-permission");
+  const metaTexter = async (leadId: string, phone: string) => {
+    const l = await makeLead(0.001, { source: "general_inquiry", phone });
+    await q(`UPDATE inbound_requests SET caller_scope='provider:liberty-meta', attribution_refs=$2 WHERE id=$1`, [l.requestId,
+      JSON.stringify({ ...refs, submittedPhone: phone, note: refs.note.replace("200001", leadId) })]);
+    return l;
+  };
+  const ticked = await metaTexter("210001", "+13055550181"), unticked = await metaTexter("210002", "+13055550182"), down = await metaTexter("210003", "+13055550183");
+  const calls: string[] = [];
+  const tickedAt = new Date(Date.now() - 100_000).toISOString().replace(/\.\d+Z$/, "+0000");
+  const fakeMeta = (async (url: unknown, init?: RequestInit) => {
+    const path = new URL(String(url)).pathname.split("/").pop()!;
+    calls.push(path);
+    eq(init?.method, "GET", "Meta is only ever read");
+    if (path === "210003") return new Response("{}", { status: 500 });
+    return Response.json(path === "100001"
+      ? { id: path, page_id: "655096924355180", status: "ACTIVE", legal_content: { custom_disclaimer: { title: META_TEXT_NOTICE.title, body: { text: META_TEXT_NOTICE.body },
+        checkboxes: [{ key: "text_me", text: META_TEXT_NOTICE.checkbox, is_required: false, is_checked_by_default: false }] } } }
+      : { id: path, form_id: "100001", created_time: tickedAt, custom_disclaimer_responses: [{ checkbox_key: "text_me", is_checked: path === "210001" ? "1" : "" }],
+        field_data: [{ name: "phone_number", values: [`+1305555018${path.slice(-1)}`] }] });
+  }) as typeof fetch;
+  const textOn = { ...input, textsEnabled: true, enabledAt: ago(40).toISOString() };
+  await storage.setSystemSetting(shared.LEAD_FOLLOWUP_SETTINGS_KEY, textOn);
+  await lead.runLeadFollowupPass({ readMeta: fakeMeta });
+  eq(calls.length, 0, "with no form listed, Meta is not asked");
+  for (const l of [ticked, unticked, down]) await q(`DELETE FROM followup_effect_receipts WHERE owner_id=$1`, [l.requestId]);
+  process.env.LIBERTY_META_TEXT_FORMS = "100001"; process.env.META_CRM_LEADS_READ_TOKEN = "fixture";
+  await lead.runLeadFollowupPass({ readMeta: fakeMeta });
+  const allowed = async (l: { requestId: string }) => (await read(l.requestId)).facts.canText;
+  eq([await allowed(ticked), await allowed(unticked), await allowed(down)], [true, false, false], "only the ticked box gives permission");
+  eq((await receipts(down.requestId)).length, 0, "while Meta cannot be read, the first text waits instead of being dropped");
+  eq((await receipts(unticked.requestId)).map((r) => r.detail), ["skipped:no_channel"], "an unticked box means no text");
+  const asked = calls.length;
+  await lead.runLeadFollowupPass({ readMeta: fakeMeta });
+  eq(calls.slice(asked), ["210003"], "known answers are not asked for again");
+  delete process.env.LIBERTY_META_TEXT_FORMS; delete process.env.META_CRM_LEADS_READ_TOKEN;
+  await storage.setSystemSetting(shared.LEAD_FOLLOWUP_SETTINGS_KEY, { ...input, enabledAt: ago(40).toISOString() });
   const f = await makeLead(0, { source: "free_analysis" });
   const [{ phone }] = await q(`SELECT phone FROM contacts WHERE id=$1`, [f.contactId]);
   await q(`UPDATE inbound_requests SET attribution_refs=$2 WHERE id=$1`, [f.requestId, JSON.stringify({ phone })]);
