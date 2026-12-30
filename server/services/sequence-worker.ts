@@ -1178,6 +1178,19 @@ export async function processSequenceEnrollments(
               continue;
             }
 
+            // Education emails go only to people who said yes, and never across a booked call or an open case.
+            const { requiresEmailOptIn, educationHold } = await import("./education-sequence");
+            if (requiresEmailOptIn(sequence)) {
+              const hold = await educationHold(contact.id);
+              if (hold) {
+                await storage.updateSequenceEnrollment(enrollment.id, hold.stop ? { status: "paused" } : { nextActionAt: new Date(Date.now() + 86_400_000) });
+                await storage.createAuditLog({ action: "sequence_education_held", entityType: "contact", entityId: contact.id, actorType: "system",
+                  details: { enrollmentId: enrollment.id, sequenceId: sequence.id, reason: hold.reason, stopped: hold.stop } });
+                processed++;
+                continue;
+              }
+            }
+
             // ── Communication arbitration: rep-touch / auto-send cooldown ────
             // Runs after hard compliance blocks (above) but before the send.
             // Skips transactional/operations steps — only cold/sales sequences.

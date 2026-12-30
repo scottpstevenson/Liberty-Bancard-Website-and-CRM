@@ -20,6 +20,7 @@ import { registerDocumentsRoutes } from "./routes/documents";
 import { registerNotificationsRoutes } from "./routes/notifications";
 import { registerMessageDraftRoutes } from "./routes/message-drafts";
 import { registerPublicRoutes } from "./routes/public";
+import { registerEmailPreferencesRoutes } from "./routes/email-preferences";
 import { registerWorkflowsRoutes } from "./routes/workflows";
 import { registerAiRoutes } from "./routes/ai";
 import { registerIntegrationsRoutes } from "./routes/integrations";
@@ -174,6 +175,7 @@ export async function registerRoutes(
   registerNotificationsRoutes(app);
   registerMessageDraftRoutes(app);
   registerPublicRoutes(app);
+  registerEmailPreferencesRoutes(app);
   registerWorkflowsRoutes(app);
   registerAiRoutes(app);
   registerIntegrationsRoutes(app);
