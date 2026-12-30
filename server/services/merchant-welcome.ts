@@ -6,6 +6,7 @@ import { storage } from "../storage";
 import type { Contact, Deal, MerchantProfile } from "@shared/schema";
 import { decideCr06SequenceLifecycle } from "./cr06-promotional-lifecycle-decision";
 import { MERCHANT_PORTAL_PATH } from "@shared/merchant-access";
+import { DOCUMENT_SAFETY_NOTE } from "@shared/merchant-upload";
 
 const APPLICATION_SEQUENCE_NAME = "3. Fast Approval — Application Completion";
 
@@ -32,7 +33,7 @@ function buildMerchantWelcomeEmail(firstName: string, companyName: string): stri
     <li>Voided check or bank letter</li>
     <li>Government-issued photo ID</li>
   </ul>
-  <p>Use your authenticated merchant portal or ask your representative for a secure document-upload link. Do not email bank documents or identity documents as attachments.</p>
+  <p>Add these inside your application or your merchant portal, or ask us for a secure upload link. ${DOCUMENT_SAFETY_NOTE}</p>
 
   <p><strong>What happens next:</strong></p>
   <ol>

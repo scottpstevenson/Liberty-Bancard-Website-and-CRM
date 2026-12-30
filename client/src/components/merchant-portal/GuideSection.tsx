@@ -32,21 +32,21 @@ export function GuideSection() {
       title: "Security and compliance",
       color: "text-purple-600 dark:text-purple-400",
       bg: "bg-purple-100 dark:bg-purple-900",
-      content: "Your data is protected with bank-level encryption. We never store full card numbers or sensitive authentication data. Our platform is designed to support PCI DSS compliance, and we'll guide you through a simple self-assessment to make sure your business stays compliant.\n\nAll communications are logged for your protection, and you can request copies of any documents or data at any time.",
+      content: "We never store full card numbers or sensitive authentication data. Our platform is designed to support PCI DSS compliance, and we'll guide you through a simple self-assessment to make sure your business stays compliant.\n\nAll communications are logged for your protection, and you can request copies of any documents or data at any time.",
     },
     {
       icon: Zap,
       title: "Getting the most from your account",
       color: "text-orange-600 dark:text-orange-400",
       bg: "bg-orange-100 dark:bg-orange-900",
-      content: "• See where your setup stands under Onboarding.\n• Upload your processing statement early, so your savings review can start.\n• Send a request under Support when something is not working. Our team responds within 4 business hours.\n• Ask about our Cash Discount and Surcharging programs — they can eliminate processing costs entirely for qualifying merchants.\n• Refer other business owners through our referral program and earn bonuses.",
+      content: "• See where your setup stands under Onboarding.\n• Upload your processing statement early, so your review can start.\n• Send a request under Support when something is not working.\n• Ask whether a Cash Discount or Surcharging program fits your business and state.\n• Refer other business owners through our referral program.",
     },
     {
       icon: Star,
-      title: "Why merchants choose Liberty Bancard",
+      title: "What Liberty Bancard offers",
       color: "text-emerald-600 dark:text-emerald-400",
       bg: "bg-emerald-100 dark:bg-emerald-900",
-      content: "• Free statement review with transparent savings analysis — no obligation.\n• Multiple program options: Cash Discount, Interchange Plus, and Tiered Reduction.\n• Dedicated account manager for ongoing support.\n• Next-day funding available for qualifying merchants.\n• No long-term contracts or hidden fees — we earn your business every month.\n• 24/7 terminal support and rapid equipment replacement.",
+      content: "• A statement review that shows what you pay now.\n• Program options to compare: Cash Discount, Interchange Plus and Tiered.\n• A Liberty Bancard contact for questions about your account.\n• Fees, terms and funding times are set in your written agreement.",
     },
   ];
 

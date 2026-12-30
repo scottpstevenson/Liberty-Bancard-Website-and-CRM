@@ -9,7 +9,7 @@ import { useToast } from "@/hooks/use-toast";
 import { CALC_PATH } from "@shared/public-cost-calculator";
 import {
   Loader2, CheckCircle, ArrowRight, UploadCloud, Calculator,
-  FileText, Star, DollarSign, ArrowLeft,
+  FileText, ArrowLeft,
 } from "lucide-react";
 
 interface OrgBranding {
@@ -147,7 +147,7 @@ export default function PartnerBrandedPage() {
   return (
     <div className="min-h-screen bg-gray-50">
       <SEO
-        title={`${org.name} — Free Merchant Savings Analysis`}
+        title={`${org.name} — Free Statement Review`}
         description={`Get a free, no-obligation statement review through ${org.name}, powered by Liberty Bancard. Your costs depend on your statement and card mix.`}
         path={`/partner/${slug}`}
         noindex={true}
@@ -204,7 +204,7 @@ export default function PartnerBrandedPage() {
                 {org.name}
               </div>
               <h1 className="text-3xl sm:text-5xl font-bold text-gray-900 mb-5 leading-tight">
-                Stop Overpaying on<br />Credit Card Processing
+                See what you pay<br />to accept cards
               </h1>
               <p className="text-base sm:text-xl text-gray-600 max-w-2xl mx-auto mb-8">
                 Get a free, no-obligation review of your processing statement. What you could save depends on your current pricing and card mix, which only your statement shows.
@@ -216,7 +216,7 @@ export default function PartnerBrandedPage() {
                   onClick={() => setView("get-started")}
                   data-testid="button-hero-get-started"
                 >
-                  Get my free analysis <ArrowRight className="w-4 h-4" />
+                  Get my free review <ArrowRight className="w-4 h-4" />
                 </button>
                 <button
                   className="inline-flex items-center justify-center gap-2 rounded-md border-2 border-gray-300 px-7 py-3 font-semibold text-gray-700 hover:border-gray-400 transition-all text-base"
@@ -233,14 +233,6 @@ export default function PartnerBrandedPage() {
                   <UploadCloud className="w-4 h-4" /> Upload a statement
                 </button>
               </div>
-            </div>
-
-            {/* Social proof */}
-            <div className="flex justify-center gap-1 mb-10">
-              {[...Array(5)].map((_, i) => (
-                <Star key={i} className="w-5 h-5 fill-yellow-400 text-yellow-400" />
-              ))}
-              <span className="text-sm text-gray-600 ml-2">Trusted by 2,000+ merchants nationwide</span>
             </div>
 
             {/* Feature cards */}
@@ -277,7 +269,7 @@ export default function PartnerBrandedPage() {
               className="rounded-2xl p-8 text-center text-white"
               style={{ backgroundColor: primaryColor }}
             >
-              <h2 className="text-2xl font-bold mb-3">Ready to see your savings?</h2>
+              <h2 className="text-2xl font-bold mb-3">Ready to see what you pay?</h2>
               <p className="mb-6 opacity-90">It takes a few minutes and there is no obligation.</p>
               <button
                 className="bg-white font-semibold px-7 py-3 rounded-md hover:bg-gray-50 transition-all"
@@ -285,7 +277,7 @@ export default function PartnerBrandedPage() {
                 onClick={() => setView("get-started")}
                 data-testid="button-cta-get-started"
               >
-                Start my free analysis
+                Start my free review
               </button>
             </div>
           </>
@@ -347,7 +339,7 @@ export default function PartnerBrandedPage() {
                 >
                   <FileText className="w-6 h-6" style={{ color: primaryColor }} />
                 </div>
-                <h2 className="text-2xl font-bold text-gray-900 mb-1">Get your free analysis</h2>
+                <h2 className="text-2xl font-bold text-gray-900 mb-1">Get your free review</h2>
                 <p className="text-gray-600 text-sm mb-6">Tell us how to reach you and we will review what you pay now.</p>
 
                 <div className="space-y-4">
@@ -422,7 +414,7 @@ export default function PartnerBrandedPage() {
                     disabled={submitting}
                     data-testid="button-submit-form"
                   >
-                    {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <>Get my free analysis <ArrowRight className="w-4 h-4" /></>}
+                    {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <>Get my free review <ArrowRight className="w-4 h-4" /></>}
                   </button>
                   <p className="text-xs text-center text-gray-600">No obligation. Our team will contact you.</p>
                 </div>
@@ -502,7 +494,7 @@ export default function PartnerBrandedPage() {
                     </div>
                   )}
 
-                  <p className="text-xs text-center text-gray-600">We treat your statement as confidential.</p>
+                  <p className="text-xs text-center text-gray-600">Please do not send statements or bank details by email or text.</p>
                 </div>
               </CardContent>
             </Card>

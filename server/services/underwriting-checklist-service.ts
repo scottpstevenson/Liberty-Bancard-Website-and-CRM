@@ -9,6 +9,8 @@ import { db } from "../db";
 import { storage } from "../storage";
 import { tasks, underwritingConditions } from "@shared/schema";
 import { eq, and, sql } from "drizzle-orm";
+import { DOCUMENT_SAFETY_NOTE } from "@shared/merchant-upload";
+import { documentUrlForDeal } from "./merchant-application-documents";
 
 /** Add N business days (Mon–Fri) to a start date. */
 function addBusinessDays(start: Date, days: number): Date {
@@ -380,7 +382,8 @@ export async function retryOwedConditionChases(
       // applies the canonical contact/commercial authority instead of treating the message as contact-less.
       const chaseContactId = typeof current?.contact_id === "number" ? current.contact_id : undefined;
       const send = deps.sendEmail ?? (async (m) => (await import("./smtp-email")).sendSmtpEmail({ ...m, contactId: chaseContactId, commercialPurpose: "transactional_response" } as any));
-      const outcome = (await send(buildChaseEmail(recipientEmail, recipientName, open))) as { success?: boolean; outcome?: string; error?: string } | undefined | null;
+      const uploadUrl = await documentUrlForDeal(row.deal_id).catch(() => null);
+      const outcome = (await send(buildChaseEmail(recipientEmail, recipientName, open, uploadUrl))) as { success?: boolean; outcome?: string; error?: string } | undefined | null;
       if (outcome && outcome.success === true && outcome.outcome === "sent") {
         await settle("sent", null);
         result.sent++;
@@ -405,7 +408,7 @@ export async function retryOwedConditionChases(
 
 const escapeHtml = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string));
 
-export function buildChaseEmail(email: string, name: string | null, conditions: Array<{ conditionType: string; description: string }>) {
+export function buildChaseEmail(email: string, name: string | null, conditions: Array<{ conditionType: string; description: string }>, uploadUrl: string | null = null) {
   const greeting = name ? `Hi ${escapeHtml(name.split(" ")[0])}` : "Hello";
   const itemsHtml = conditions
     .map((c, i) => `<li style="margin-bottom:6px"><strong>${i + 1}. ${escapeHtml(c.conditionType.replace(/_/g, " "))}</strong><br/>${escapeHtml(c.description)}</li>`)
@@ -417,7 +420,10 @@ export function buildChaseEmail(email: string, name: string | null, conditions: 
       <p>${greeting},</p>
       <p>Thank you for your merchant application. To advance through underwriting we need the following documents:</p>
       <ol>${itemsHtml}</ol>
-      <p>Please submit these as soon as possible. Reply to this email or contact your representative if you have questions.</p>
+      ${uploadUrl
+        ? `<p><a href="${escapeHtml(uploadUrl)}">Add your documents securely</a>. This link is for your application only and works for 14 days.</p>`
+        : "<p>Reply to this email or call us and we will send you a secure upload link.</p>"}
+      <p>${DOCUMENT_SAFETY_NOTE} You can reply with questions.</p>
       <p>Best regards,<br/>Liberty Bancard Underwriting Team</p>
     `,
     category: "onboarding",

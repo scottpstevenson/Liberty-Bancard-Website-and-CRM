@@ -31,6 +31,7 @@ import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { db } from "../db";
 import { merchantApplications, merchantApplicationProtectedOutbox, contacts, companies, deals } from "@shared/schema";
 import { auditChange } from "./audit-change";
+import { cleanPartnerCode } from "./application-partner-credit";
 import {
   processProtectedData,
   fingerprint,
@@ -44,7 +45,8 @@ export { ProtectedDataValidationError };
 
 // ── Constants ───────────────────────────────────────────────────────────────
 
-export const DRAFT_TOKEN_TTL_MS = 24 * 60 * 60 * 1000; // 24h
+/** Counted from the last time the applicant opened or saved the draft, not from when it was started. */
+export const DRAFT_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export const ESIGN_CAPABILITY_TTL_MS = 30 * 60 * 1000; // 30 min
 
 // Fields that are protected PII/financial. Never route-facing, never in projections.
@@ -132,6 +134,7 @@ export const draftCreateDto = z
     businessEmail: z.string().max(300).optional(),
     ownerEmail: z.string().max(300).optional(),
     vertical: z.string().max(120).optional(),
+    referralCode: z.string().max(200).optional(),
   })
   .strict();
 
@@ -563,6 +566,7 @@ export async function createDraft(body: unknown): Promise<{ id: number; draftTok
         businessEmail: parsed.businessEmail ?? null,
         ownerEmail: parsed.ownerEmail ?? null,
         vertical: parsed.vertical ?? null,
+        referralCode: cleanPartnerCode(parsed.referralCode),
         draftTokenHash: tokenHash,
         draftTokenExpiresAt: expiresAt,
         stateVersion: 0,
@@ -586,7 +590,7 @@ export async function createDraft(body: unknown): Promise<{ id: number; draftTok
 
 // ── Prefill drafts (S5-02) ──────────────────────────────────────────────────
 // A CRM-generated application link IS a server draft: opaque hashed capability token,
-// 24h expiry, revocation, server-side contact/deal binding, survives restarts. The link
+// expiry, revocation, server-side contact/deal binding, survives restarts. The link
 // carries only `<draftId>.<token>`; the contact/deal binding never leaves the server and
 // finalization lands on the bound row, so the application → intended deal link is kept.
 const PREFILL_FIELDS = [
@@ -669,6 +673,10 @@ export async function readPrefillDraft(composite: string): Promise<{ draftId: nu
 export async function getDraftForToken(appId: number, token: string): Promise<Record<string, unknown>> {
   const [row] = await db.select().from(merchantApplications).where(eq(merchantApplications.id, appId)).limit(1);
   if (!row || !verifyDraftToken(token, row as any)) throw new NotFoundError();
+  if (AUTOSAVE_ELIGIBLE_STATUSES.has(String(row.status))) {
+    await db.update(merchantApplications).set({ draftTokenExpiresAt: new Date(Date.now() + DRAFT_TOKEN_TTL_MS) })
+      .where(and(eq(merchantApplications.id, appId), isNull(merchantApplications.draftTokenRevokedAt)));
+  }
   return toAutosaveDto(row as any);
 }
 
@@ -685,6 +693,7 @@ export async function autosaveDraft(appId: number, token: string, body: unknown)
     const updates = extractNonSensitive(parsed);
     updates.status = "in_progress";
     updates.updatedAt = new Date();
+    updates.draftTokenExpiresAt = new Date(Date.now() + DRAFT_TOKEN_TTL_MS);
 
     const expectedVersion = row.stateVersion ?? 0;
     const res = await tx
@@ -699,7 +708,7 @@ export async function autosaveDraft(appId: number, token: string, body: unknown)
       action: "merchant_application_autosaved",
       entityType: "merchant_application",
       entityId: appId,
-      details: { fields: Object.keys(updates).filter(k => k !== "updatedAt"), stateVersion: expectedVersion + 1 },
+      details: { fields: Object.keys(updates).filter(k => k !== "updatedAt" && k !== "draftTokenExpiresAt"), stateVersion: expectedVersion + 1 },
     }, tx);
   });
 }
@@ -916,6 +925,10 @@ export async function finalizeApplication(params: {
     }
 
     const nonSensitive = extractNonSensitive(parsed);
+    // The first partner link wins the field. A different later one goes to a person with it, never over it.
+    const firstCode = cleanPartnerCode(row.referralCode);
+    const submittedCode = cleanPartnerCode(parsed.referralCode);
+    nonSensitive.referralCode = firstCode ?? submittedCode;
     const protectedUpdate = buildProtectedUpdate(appId, {
       ein: parsed.ein, ownerDob: parsed.ownerDob, ownerSsn: parsed.ownerSsn,
       bankRoutingNumber: parsed.bankRoutingNumber, bankAccountNumber: parsed.bankAccountNumber,
@@ -992,6 +1005,9 @@ export async function finalizeApplication(params: {
       ownerPhone: parsed.ownerPhone,
       vertical: parsed.vertical,
     });
+    if (firstCode ?? submittedCode) {
+      outboxRows.push({ applicationId: appId, eventType: "partner_credit", idempotencyKey: `partner_credit:${appId}:${idempotencyKey}`, payload: { laterCode: submittedCode } } as any);
+    }
     await enqueueOutboxBatch(tx, outboxRows);
 
     return { ack, esignCapability, replayed: false };

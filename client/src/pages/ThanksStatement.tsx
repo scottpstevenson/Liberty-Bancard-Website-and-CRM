@@ -5,7 +5,7 @@ import { Footer } from "@/components/Footer";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Link } from "wouter";
-import { Calendar, Calculator, BarChart3, Send, CheckCircle, Clock, Phone, Users, ArrowRight, ShieldCheck, Star, MapPin, UtensilsCrossed, Store, Copy, MessageSquare, Gift } from "lucide-react";
+import { Calendar, Calculator, BarChart3, Send, CheckCircle, Phone, Users, ArrowRight, ShieldCheck, Copy, MessageSquare, Gift } from "lucide-react";
 import { trackCalendarBooking, trackThankYouPageView } from "@/lib/tracking";
 import { trackPhoneCallClick } from "@/lib/analytics";
 import { CALENDAR_URL } from "@/lib/constants";
@@ -55,8 +55,8 @@ function ReferralShareSection() {
   const handleLinkedIn = () => {
     const summary = encodeURIComponent(
       isPersonalized
-        ? "I help businesses lower their merchant processing fees through Liberty Bancard. Use my link for a free statement review — no pressure: "
-        : "Just got a free analysis of my merchant processing fees from Liberty Bancard — they found real savings without any pressure. If your business accepts cards, worth a look: "
+        ? "I refer businesses to Liberty Bancard, and I may be paid if you sign up. They review card processing statements for free. Here is my link: "
+        : "Liberty Bancard reviews card processing statements for free and explains the fees. If your business accepts cards, here is the link: "
     );
     const url = `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(shareUrl)}&summary=${summary}${encodeURIComponent(shareUrl)}`;
     window.open(url, "_blank", "noopener,noreferrer,width=600,height=600");
@@ -64,8 +64,8 @@ function ReferralShareSection() {
 
   const handleSms = () => {
     const msg = isPersonalized
-      ? `Hey! I help businesses save on payment processing. Here's my referral link for a free review — ${shareUrl}`
-      : `Hey! I just had my merchant statement reviewed for free by Liberty Bancard. They found savings right away. No pressure, totally free. Check it out: ${shareUrl}`;
+      ? `I refer businesses to Liberty Bancard, and I may be paid if you sign up. They review card processing statements for free: ${shareUrl}`
+      : `Liberty Bancard reviews card processing statements for free and explains the fees. Here is the link: ${shareUrl}`;
     window.open(`sms:?body=${encodeURIComponent(msg)}`, "_self");
   };
 
@@ -81,8 +81,8 @@ function ReferralShareSection() {
           </h2>
           <p className="text-muted-foreground max-w-md mx-auto">
             {isPersonalized
-              ? "Share your personal referral link and earn $100 for every merchant who activates."
-              : "Share this free review with any business owner who accepts cards. They'll thank you — and you could earn $100 per referral."}
+              ? "Share your personal referral link. Any referral payment is set by your written referral agreement."
+              : "Share the free statement review with a business owner who accepts cards."}
           </p>
         </div>
 
@@ -138,14 +138,14 @@ function ReferralShareSection() {
                   <Gift className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                   <div>
                     <p className="text-sm font-semibold text-amber-800 dark:text-amber-200">
-                      Earn $100 per referral
+                      Want to refer businesses regularly?
                     </p>
                     <p className="text-xs text-amber-700 dark:text-amber-300 mt-0.5">
-                      Create a free referral account and get paid when the merchants you refer activate.
+                      Apply to be a referral partner. Any payment is set by a written agreement.
                     </p>
                     <Button size="sm" variant="outline" className="mt-3 gap-1.5 border-amber-400 text-amber-800 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/30" asChild>
-                      <Link href="/affiliate" data-testid="link-create-affiliate-account">
-                        Create Your Free Referral Account
+                      <Link href="/partners/referrals" data-testid="link-create-affiliate-account">
+                        See how referrals work
                         <ArrowRight className="w-3.5 h-3.5" />
                       </Link>
                     </Button>
@@ -158,7 +158,7 @@ function ReferralShareSection() {
               <div className="border-t border-border pt-5">
                 <div className="flex items-center gap-2 text-sm text-emerald-600 dark:text-emerald-400 font-medium">
                   <CheckCircle className="w-4 h-4 shrink-0" />
-                  Your referral link is active. Every conversion earns you commission.
+                  This is your referral link.
                 </div>
               </div>
             )}
@@ -174,7 +174,7 @@ export default function ThanksStatement() {
 
   return (
     <div className="min-h-screen flex flex-col font-body overflow-x-hidden">
-      <SEO title="Statement Received" description="We received your processing statement. Liberty Bancard will deliver your free line-by-line analysis during business hours." path="/thanks-statement" noindex />
+      <SEO title="Statement Received" description="We received your processing statement. A person at Liberty Bancard will review it and contact you." path="/thanks-statement" noindex />
       <Navbar />
       <main className="flex-grow public-main-offset">
         <section className="bg-primary text-primary-foreground py-16" data-testid="section-thanks-statement-hero">
@@ -183,10 +183,10 @@ export default function ThanksStatement() {
               <CheckCircle className="w-8 h-8" />
             </div>
             <h1 className="text-3xl md:text-4xl font-display font-bold mb-4" data-testid="text-thanks-statement-heading">
-              Statement Received. Your Review Has Started.
+              Thanks for sending your statement.
             </h1>
             <p className="text-lg text-primary-foreground/80 mb-8 leading-relaxed max-w-xl mx-auto" data-testid="text-thanks-statement-subheadline">
-              We received your statement. Our team reviews it and follows up with what we found and your options.
+              We’ll review it and contact you at the number or email you provided. If you booked a call, we’ll confirm your appointment separately.
             </p>
             <div className="flex flex-col sm:flex-row gap-4 justify-center flex-wrap">
               <Button size="lg" variant="secondary" className="gap-2" asChild>
@@ -210,15 +210,15 @@ export default function ThanksStatement() {
             <h2 className="text-2xl font-display font-bold text-foreground mb-2 text-center" data-testid="text-what-happens-next">
               What Happens Next
             </h2>
-            <p className="text-center text-sm text-muted-foreground mb-8">Here's our process - no guesswork, no surprises.</p>
+            <p className="text-center text-sm text-muted-foreground mb-8">Here is how a review works.</p>
             <div className="relative">
               <div className="hidden md:block absolute top-6 left-0 right-0 h-0.5 bg-border" />
               <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
                 {[
-                  { icon: Calculator, step: "Step 1", title: "We Calculate Your Rate", desc: "Your true effective rate - total fees divided by total volume.", time: "Happening now", active: true },
-                  { icon: BarChart3, step: "Step 2", title: "We Find Cost Drivers", desc: "Card mix, downgrades, monthly add-ons, batch fees, PCI charges.", time: "Within hours", active: false },
-                  { icon: Send, step: "Step 3", title: "You Get Clear Options", desc: "2-3 paths forward with real math. No vague promises.", time: "Same day", active: false },
-                  { icon: Phone, step: "Step 4", title: "Quick Walkthrough Call", desc: "A call to review findings and answer questions.", time: "When you're ready", active: false },
+                  { icon: Calculator, step: "Step 1", title: "We work out your rate", desc: "Your effective rate is total fees divided by total card volume.", active: true },
+                  { icon: BarChart3, step: "Step 2", title: "We group your fees", desc: "Interchange, network fees, processor markup and monthly charges.", active: false },
+                  { icon: Send, step: "Step 3", title: "We explain your options", desc: "We tell you what we found and what an alternative could look like.", active: false },
+                  { icon: Phone, step: "Step 4", title: "You decide", desc: "Ask questions on a call if you want one. There is no obligation to switch.", active: false },
                 ].map((item, i) => (
                   <Card key={i} className={item.active ? "border-primary/50 shadow-md" : ""} data-testid={`card-next-step-${i + 1}`}>
                     <CardContent className="p-5">
@@ -229,67 +229,11 @@ export default function ThanksStatement() {
                       </div>
                       <div className="text-xs font-medium text-primary mb-1">{item.step}</div>
                       <h3 className="font-semibold text-foreground text-sm mb-1">{item.title}</h3>
-                      <p className="text-xs text-muted-foreground mb-2">{item.desc}</p>
-                      <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                        <Clock className="w-3 h-3" />
-                        {item.time}
-                      </div>
+                      <p className="text-xs text-muted-foreground">{item.desc}</p>
                     </CardContent>
                   </Card>
                 ))}
               </div>
-            </div>
-          </div>
-        </section>
-
-        <section className="bg-muted/30 py-16" data-testid="section-thanks-statement-testimonials">
-          <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
-            <h2 className="text-2xl font-display font-bold text-foreground mb-6 text-center" data-testid="text-testimonials-heading">
-              What Other Merchants Say
-            </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Card data-testid="card-testimonial-1">
-                <CardContent className="p-5">
-                  <div className="flex items-center gap-1 mb-2">
-                    {[1,2,3,4,5].map(i => <Star key={i} className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />)}
-                  </div>
-                  <p className="text-sm text-foreground italic leading-relaxed mb-3">
-                    "We had no idea we were overpaying by $400/month until Liberty reviewed our statement. The switch took 2 days and we've saved over $5,000 this year."
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
-                      <UtensilsCrossed className="w-4 h-4 text-primary" />
-                    </div>
-                    <div>
-                      <p className="text-xs font-semibold text-foreground">Marco T.</p>
-                      <p className="text-xs text-muted-foreground flex items-center gap-1">
-                        <MapPin className="w-3 h-3" /> Restaurant Owner, Fort Lauderdale
-                      </p>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-              <Card data-testid="card-testimonial-2">
-                <CardContent className="p-5">
-                  <div className="flex items-center gap-1 mb-2">
-                    {[1,2,3,4,5].map(i => <Star key={i} className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />)}
-                  </div>
-                  <p className="text-sm text-foreground italic leading-relaxed mb-3">
-                    "I was skeptical, but the quiz showed I was paying 3.4% effective rate. Liberty got me to 2.1%. That's $800/month back in my pocket."
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
-                      <Store className="w-4 h-4 text-primary" />
-                    </div>
-                    <div>
-                      <p className="text-xs font-semibold text-foreground">Jennifer R.</p>
-                      <p className="text-xs text-muted-foreground flex items-center gap-1">
-                        <MapPin className="w-3 h-3" /> Retail Store Owner, Miami
-                      </p>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
             </div>
           </div>
         </section>
@@ -305,8 +249,8 @@ export default function ThanksStatement() {
                   <Link href="/0-percent-processing" className="flex items-start gap-3">
                     <ShieldCheck className="w-8 h-8 text-primary shrink-0" />
                     <div>
-                      <h3 className="font-semibold text-foreground text-sm mb-1">Learn About 0% Programs</h3>
-                      <p className="text-xs text-muted-foreground">See if a compliant fee-offset program could work for your business.</p>
+                      <h3 className="font-semibold text-foreground text-sm mb-1">Learn about cash discount and surcharging</h3>
+                      <p className="text-xs text-muted-foreground">See how the two programs differ and what they do not cover.</p>
                     </div>
                   </Link>
                 </CardContent>

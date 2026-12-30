@@ -351,7 +351,7 @@ export function registerPartnerOrgsRoutes(app: Express) {
         res.setHeader("X-Request-Id", claim.command.id);
         res.setHeader("X-Idempotency-Replay", "true");
         return res.status(200).json(
-          stored ?? { message: "Statement received! We'll prepare your savings analysis within 24 hours." }
+          stored ?? { message: "Statement received! We'll review it and contact you." }
         );
       }
 
@@ -468,7 +468,7 @@ export function registerPartnerOrgsRoutes(app: Express) {
       }
 
       const responseBody: Record<string, unknown> = {
-        message: "Statement received! We'll prepare your savings analysis within 24 hours.",
+        message: "Statement received! We'll review it and contact you.",
         ...(commsAvailable ? {} : { warning: "Statement saved. Confirmation email may be delayed — communications not yet configured." }),
       };
 

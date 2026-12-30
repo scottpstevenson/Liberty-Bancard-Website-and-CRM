@@ -227,6 +227,15 @@ export function ApplicationDetailView({
     }
   };
 
+  const copyDocumentLink = useMutation({
+    mutationFn: async () => {
+      const { url } = await (await apiRequest("POST", `/api/merchant-applications/${application.id}/document-link`)).json() as { url: string };
+      await navigator.clipboard.writeText(url);
+    },
+    onSuccess: () => toast({ title: "Upload link copied", description: "Send it to the applicant yourself. It works for 14 days and only adds files to this application." }),
+    onError: (error) => toast({ title: "The link was not copied", description: plainError(error), variant: "destructive" }),
+  });
+
   const { data: allProfiles } = useQuery<MerchantProfile[]>({
     queryKey: ["/api/merchant-profiles"],
     enabled: application.status === "approved",
@@ -1053,6 +1062,11 @@ export function ApplicationDetailView({
           <div className="flex items-center gap-2 text-sm font-semibold text-foreground border-b pb-1">
             <Paperclip className="w-4 h-4 text-primary" />
             Documents
+            {!["declined", "withdrawn"].includes(application.status ?? "") && (
+              <Button variant="outline" size="sm" className="ml-auto" onClick={() => copyDocumentLink.mutate()} disabled={copyDocumentLink.isPending} data-testid="button-copy-document-link">
+                Copy upload link
+              </Button>
+            )}
           </div>
           {!application.contactId ? (
             <p className="text-sm text-muted-foreground" data-testid="text-documents-no-contact">

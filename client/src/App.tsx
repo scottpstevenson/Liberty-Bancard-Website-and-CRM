@@ -94,6 +94,7 @@ const ThanksStatement = lazy(() => import("@/pages/ThanksStatement"));
 const ThanksEstimate = lazy(() => import("@/pages/ThanksEstimate"));
 const ThanksCall = lazy(() => import("@/pages/ThanksCall"));
 const ThanksSupport = lazy(() => import("@/pages/ThanksSupport"));
+const ApplicationDocumentsPage = lazy(() => import("@/pages/ApplicationDocumentsPage"));
 const ThanksApplication = lazy(() => import("@/pages/ThanksApplication"));
 const ProposalViewer = lazy(() => import("@/pages/ProposalViewer"));
 const CoBrandedProposalViewer = lazy(() => import("@/pages/CoBrandedProposalViewer"));
@@ -462,6 +463,7 @@ function Router() {
         <Route path="/thanks-estimate" component={ThanksEstimate} />
         <Route path="/thanks-call" component={ThanksCall} />
         <Route path="/thanks-support" component={ThanksSupport} />
+        <Route path="/application-documents" component={ApplicationDocumentsPage} />
         <Route path="/thanks/application" component={ThanksApplication} />
         {/* /thanks-application is 301-redirected server-side to /thanks/application (Task #178) */}
         <Route path="/merchant-application" component={MerchantApplication} />
@@ -1090,6 +1092,7 @@ const NON_MARKETING_PREFIXES = [
   "/partner-login",
   "/partner-org/",
   "/merchant-application",
+  "/application-documents",
   "/nps/",
   "/login",
   "/forgot-password",
