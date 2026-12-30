@@ -865,7 +865,8 @@ async function checkDocumentReadiness() {
               body: `<p>Hi ${contact.firstName},</p>
 <p>We're making great progress on your processing setup! To keep things moving, we just need a few more items:</p>
 <ul>${missing.map(m => `<li>${m.charAt(0).toUpperCase() + m.slice(1)}</li>`).join("")}</ul>
-<p>You can reply to this email with the documents or give us a call and we'll walk you through it.</p>${getEmailSignatureHtml("accounts")}`,
+<p>Add documents inside your application or your merchant portal, or ask us for a secure upload link.</p>
+<p>Please do not send documents, bank details or ID by email or text. You can reply with questions, or give us a call and we'll walk you through it.</p>${getEmailSignatureHtml("accounts")}`,
               fromEmail: "accounts@libertybancard.com",
               fromName: "Your Liberty Bancard Account Team",
             });

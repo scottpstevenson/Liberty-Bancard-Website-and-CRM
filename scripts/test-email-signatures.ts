@@ -229,7 +229,7 @@ console.log("\n── Section 10: Call-site surface checks ───────
   const docNudgeBody =
     `<p>Hi Jane,</p><p>We're making great progress on your processing setup!</p>` +
     `<ul><li>Processing statement</li></ul>` +
-    `<p>You can reply to this email with the documents or give us a call and we'll walk you through it.</p>` +
+    `<p>Add documents inside your application or your merchant portal, or ask us for a secure upload link.</p>` +
     getEmailSignatureHtml("accounts");
 
   assertContains("sla doc-nudge: accounts sig injected (name)", docNudgeBody, "Liberty Bancard Account Management");
