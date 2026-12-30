@@ -2,7 +2,7 @@
 /** Lead follow-up: wording, clock and schedule rules. Pure: no database, queue, network or provider. */
 import assert from "node:assert/strict";
 import {
-  LEAD_FOLLOWUP_DEFAULTS, LEAD_FOLLOWUP_STEPS, addStaffedMinutes, alertsDue, firstEmail, isStaffedTime, leadInterest, nextStep,
+  LEAD_FOLLOWUP_DEFAULTS, LEAD_FOLLOWUP_STEPS, addStaffedMinutes, alertsDue, firstEmail, isStaffedTime, leadAnswers, leadInterest, nextStep,
   parseLeadFollowupSettings, safeBusinessName, safeFirstName, stepMessage, stopReason, textWindowOpen,
   type LeadFacts, type LeadMessageInput,
 } from "../shared/lead-followup";
@@ -71,6 +71,15 @@ for (const sourceType of types) for (const intent of [null, "processing", "equip
     }
   }
 }
+for (const meta of [true, false]) for (const wants of ["costs", "equipment", null] as const) for (const takesPayments of ["in person", "in person and online", null] as const)
+  for (const monthlyVolume of ["$100,000 or more", null]) for (const provider of ["Square", null]) for (const notTakingCards of [true, false]) for (const sourceType of ["estimate_form", "general_inquiry"]) {
+    const i = input({ sourceType, answers: { meta, wants, takesPayments, monthlyVolume, provider, notTakingCards } });
+    const mail = firstEmail(i), label = JSON.stringify(i.answers); all.push([label, `${mail.subject}\n${mail.body}`]);
+    for (const step of LEAD_FOLLOWUP_STEPS) for (const channel of step.channels) {
+      const m = stepMessage(step.key, channel, i); all.push([`${label}/${step.key}`, `${m.subject ?? ""}\n${m.body}`]);
+      if (channel === "sms") ok(m.body.length <= 306 && /^[\x20-\x7e]*$/.test(m.body), `${label} ${step.key} text length and characters`);
+    }
+  }
 for (const [label, text] of all) {
   ok(!/\{\{|undefined|null|\[object| {2}|\.\.(?!\.)/.test(text), `${label}: no leftovers in wording`);
   ok(!/guarantee|lowest|approved|save \d|\d+%|within \d+ (minutes|hours)|free of charge/i.test(text), `${label}: no promise`);
@@ -82,6 +91,35 @@ ok(!/upload/i.test(stepMessage("day3", "email", input({ sourceType: "statement_u
 ok(/libertybancard\.com\/upload-statement/.test(stepMessage("day3", "email", input()).body), "others get the secure upload link");
 eq(leadInterest(input({ sourceType: "general_inquiry", intent: "equipment" })), "equipment", "stated interest decides the wording");
 ok(firstEmail(input({ firstName: null })).body.startsWith("Hi there,"), "missing name falls back");
+
+// ── Form answers are used, never asked for again
+const metaRefs = (o: { family?: string; pays?: string; wants?: string; volume?: string | null } = {}) => ({ schema: "wc-inquiry-v1", mode: "general_inquiry",
+  attribution: { landingPage: "meta:instant-form/100001" },
+  note: [`Meta Instant Form • ${o.family ?? "PROCESSING"}`, "Business: Retail store", `Payments: ${o.pays ?? "In person"}`, `Request: ${o.wants ?? "Compare my costs"}`,
+    ...(o.volume === null ? [] : [`Monthly card volume: ${o.volume ?? "$25,000 to under $50,000"}`]), "Meta lead 200001 / form 100001"].join("\n") });
+const metaLead = (o: Parameters<typeof metaRefs>[0] = {}) => input({ intent: "processing", answers: leadAnswers({}, metaRefs(o)) });
+eq(leadAnswers({}, metaRefs()), { meta: true, wants: "costs", takesPayments: "in person", monthlyVolume: "$25,000 to $50,000", notTakingCards: false, provider: null }, "Meta answers are read");
+const quote = firstEmail(metaLead());
+eq(quote.subject, "Your card processing quote", "a Meta quote request gets the quote email");
+ok(quote.body.includes("our form on Facebook or Instagram") && quote.body.includes("You mentioned that you take payments in person and process $25,000 to $50,000 a month in card sales."), "it repeats what they told us");
+ok(!/how do you take payments/i.test(quote.body), "it does not ask what they already answered");
+eq(leadInterest(metaLead({ wants: "Choose a terminal or POS" })), "equipment", "a Meta terminal request is about equipment");
+eq(leadInterest(metaLead({ family: "FREE_TERMINAL" })), "equipment", "the terminal form is about equipment");
+eq(leadInterest(metaLead({ volume: "I’m not taking cards yet" })), "not_taking_cards", "not taking cards yet gets its own email");
+ok(!/current fees|statement/i.test(firstEmail(metaLead({ volume: "I’m not taking cards yet" })).body), "nobody without cards is asked for fees or a statement");
+ok(!/statement|terminal/i.test(stepMessage("day3", "email", metaLead({ volume: "I’m not taking cards yet" })).body), "nor in the follow-ups");
+ok(!/in person or online/.test(stepMessage("day6", "sms", metaLead()).body), "the day 6 text does not ask again");
+eq(leadAnswers({}, metaRefs({ pays: "Something else entirely" })).takesPayments, null, "an answer we do not recognize is not repeated");
+eq(leadAnswers({}, { ...metaRefs(), attribution: { landingPage: "/contact" } }).meta, false, "a website note cannot pose as a Meta lead");
+for (const [raw, out] of [["25000", "about $25,000"], ["$15k-$50k", "$15k to $50k"], ["Under $5k", "under $5k"], ["$150k+", "$150k or more"], ["150k-plus", "$150k or more"], ["under-5k", "under $5k"],
+  ["$10,001 - $25,000", "$10,001 to $25,000"], ["lots", null], ["$5", null], ["visit evil.com", null]] as const) {
+  eq(leadAnswers({ statedMonthlyVolume: raw }, null).monthlyVolume, out, `volume wording: ${raw}`);
+}
+eq(leadAnswers({ volumeBand: "25000_99999" }, null).monthlyVolume, "$25,000 to $99,999", "website volume choice is read");
+eq(leadAnswers({ volumeBand: "not_processing_yet" }, null).notTakingCards, true, "website: not processing yet");
+eq(leadAnswers({ currentProvider: "square" }, null).provider, "Square", "provider is tidied");
+for (const p of ["Other", "None", "Not sure", "visit evil.com"]) eq(leadAnswers({ currentProvider: p }, null).provider, null, `provider left out: ${p}`);
+ok(/use Square now/.test(firstEmail(input({ sourceType: "estimate_form", answers: leadAnswers({ currentProvider: "square" }, null) })).body), "website answers are used too");
 
 // ── What stops the series
 const facts = (over: Partial<LeadFacts> = {}): LeadFacts => ({

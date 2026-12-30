@@ -244,14 +244,33 @@ try {
   eq((await call("admin", "PUT", "", { ...input, staffedStartHour: 18, staffedEndHour: 9 })).status, 400, "impossible hours are refused");
   eq((await call("admin", "PUT", "", { ...input, enabled: false })).body.settings.enabled, false, "an admin can turn it off");
   const words = (await call("manager", "GET", "/preview")).body;
-  ok(words.firstEmails.length === 6 && words.followUps.length === 7, "every message can be read before it is used");
+  ok(words.firstEmails.length === 10 && words.followUps.length === 7, "every message can be read before it is used");
   eq((await call("admin", "POST", `/${u.requestId}/stop`)).status, 200, "one lead can be stopped");
   eq((await call("admin", "POST", "/not-an-id/stop")).status, 404, "an unknown lead is refused");
   web.close();
   await storage.setSystemSetting(shared.LEAD_FOLLOWUP_SETTINGS_KEY, { ...input, enabledAt: ago(40).toISOString() });
 
+  // A Facebook or Instagram lead, stored the way its intake stores it, and the text box on the free analysis form.
+  const refs = { schema: "wc-inquiry-v1", mode: "general_inquiry", intent: "processing", attribution: { landingPage: "meta:instant-form/100001" },
+    note: "Meta Instant Form • PROCESSING\nBusiness: Retail store\nPayments: Online\nRequest: Compare my costs\nMonthly card volume: $10,000 to under $25,000\nMeta lead 200001 / form 100001" };
+  const metaLead = await makeLead(0, { source: "general_inquiry" });
+  await q(`UPDATE inbound_requests SET attribution_refs=$2 WHERE id=$1`, [metaLead.requestId, JSON.stringify(refs)]);
+  const nowSettings = await lead.getLeadFollowupSettings();
+  const on = { ...nowSettings, enabled: true, enabledAt: ago(30).toISOString() };
+  const read = async (requestId: string) => (await lead.readLeads(on, { requestId, now: new Date() }))[0];
+  eq((await read(metaLead.requestId)).message.answers, { meta: true, wants: "costs", takesPayments: "online", monthlyVolume: "$10,000 to $25,000", notTakingCards: false, provider: null }, "a Meta lead is included, with its answers");
+  eq((await read(metaLead.requestId)).facts.canText, false, "a Meta lead has no text permission recorded");
+  const f = await makeLead(0, { source: "free_analysis" });
+  const [{ phone }] = await q(`SELECT phone FROM contacts WHERE id=$1`, [f.contactId]);
+  await q(`UPDATE inbound_requests SET attribution_refs=$2 WHERE id=$1`, [f.requestId, JSON.stringify({ phone })]);
+  eq((await read(f.requestId)).facts.canText, false, "free analysis without the box ticked is not texted");
+  await q(`INSERT INTO consent_audit_logs(contact_id,channel,action,consented,consent_type,source,event_key) VALUES($1,'sms','opt_in',true,'general_optin','free_analysis_quiz',$2)`, [f.contactId, `free_analysis:${f.requestId}:sms`]);
+  eq((await read(f.requestId)).facts.canText, true, "free analysis with the box ticked can be texted");
+  await q(`UPDATE contacts SET phone='+13055550999' WHERE id=$1`, [f.contactId]);
+  eq((await read(f.requestId)).facts.canText, false, "but not at a different number");
+
   const status = await lead.readLeadFollowupStatus();
-  ok(status.ready.repliesRead && status.ready.postalAddress && status.ready.backup && status.leads.length === 1, "status is readable");
+  ok(status.ready.repliesRead && status.ready.postalAddress && status.ready.backup && status.leads.length === 3, "status is readable");
   console.log(`${checks} lead follow-up database checks passed`);
   process.exit(0);
 } catch (error) {

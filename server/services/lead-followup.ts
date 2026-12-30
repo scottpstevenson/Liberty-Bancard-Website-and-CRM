@@ -13,7 +13,7 @@ import { sql } from "drizzle-orm";
 import { safeSubmittedIntakeContext } from "@shared/intake-safe-summary";
 import {
   LEAD_FOLLOWUP_OWNER_KIND, LEAD_FOLLOWUP_SETTINGS_KEY, LEAD_FOLLOWUP_SOURCES, LEAD_FOLLOWUP_STEPS, alertMessage, alertsDue,
-  firstEmail, isLeadFollowupSource, nextStep, parseLeadFollowupSettings, stepMessage,
+  firstEmail, isLeadFollowupSource, leadAnswers, nextStep, parseLeadFollowupSettings, stepMessage,
   type LeadChannel, type LeadDecision, type LeadFacts, type LeadFollowupInput, type LeadFollowupSettings, type LeadMessage,
   type LeadMessageInput, type LeadStepKey,
 } from "@shared/lead-followup";
@@ -111,7 +111,11 @@ export async function readLeads(settings: LeadFollowupSettings, opts: { requestI
         OR EXISTS (SELECT 1 FROM sequence_enrollments q WHERE q.contact_id=c.id AND q.status='active')) AS other_lane,
       EXISTS (SELECT 1 FROM consent_audit_logs p WHERE p.contact_id=c.id AND p.consented AND p.consent_type='express_written'
           AND right(regexp_replace(coalesce(p.consented_phone,''),'\\D','','g'),10)=right(regexp_replace(coalesce(c.phone,''),'\\D','','g'),10)
-          AND length(regexp_replace(coalesce(c.phone,''),'\\D','','g'))>=10) AS text_permission,
+          AND length(regexp_replace(coalesce(c.phone,''),'\\D','','g'))>=10)
+        -- The free analysis form has its own "calls and texts" box. It covers the number typed on that same form.
+        OR EXISTS (SELECT 1 FROM consent_audit_logs p WHERE p.contact_id=c.id AND p.consented AND p.channel='sms' AND p.source='free_analysis_quiz'
+          AND p.event_key='free_analysis:'||r.id::text||':sms' AND length(regexp_replace(coalesce(c.phone,''),'\\D','','g'))>=10
+          AND right(regexp_replace(coalesce(r.attribution_refs->>'phone',''),'\\D','','g'),10)=right(regexp_replace(c.phone,'\\D','','g'),10)) AS text_permission,
       (SELECT max(at) FROM (SELECT e.created_at AT TIME ZONE 'UTC' AS at FROM communication_events e WHERE e.contact_id=c.id AND e.direction='outbound'
           AND e.sent_by<>'automation' AND e.status IN ('sent','delivered','opened','clicked') AND e.created_at AT TIME ZONE 'UTC'>r.source_received_at
         UNION ALL SELECT f.created_at FROM followup_effect_receipts f WHERE f.owner_kind=${LEAD_FOLLOWUP_OWNER_KIND} AND f.owner_id=r.id::text AND f.channel IN ('staff_reply','answered')
@@ -181,6 +185,7 @@ export async function readLeads(settings: LeadFollowupSettings, opts: { requestI
       message: {
         sourceType: row.source_type, intent: context.intent ?? null, firstName: row.first_name, businessName: row.company_name ?? context.businessName ?? null,
         statementReceived: row.source_type === "statement_upload" && row.statement_received, senderFirstName: settings.senderFirstName,
+        answers: leadAnswers(context, row.attribution_refs),
       },
     };
   });
@@ -220,7 +225,7 @@ export async function personalFirstEmail(i: {
     || i.sourceReceivedAt.getTime() < Date.parse(settings.enabledAt)) return null;
   const context = safeSubmittedIntakeContext(i.attributionRefs);
   const m = firstEmail({ sourceType: i.sourceType, intent: context.intent ?? null, firstName: i.firstName,
-    businessName: i.businessName ?? context.businessName ?? null, statementReceived: i.statementReceived, senderFirstName: settings.senderFirstName });
+    businessName: i.businessName ?? context.businessName ?? null, statementReceived: i.statementReceived, senderFirstName: settings.senderFirstName, answers: leadAnswers(context, i.attributionRefs) });
   return { subject: m.subject, html: letterHtml(m.body), text: m.body, version: LEAD_FIRST_EMAIL_VERSION };
 }
 

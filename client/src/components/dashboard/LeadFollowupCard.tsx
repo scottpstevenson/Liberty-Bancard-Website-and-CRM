@@ -83,7 +83,7 @@ export function LeadFollowupCard({ canControl }: { canControl: boolean }) {
       </CardHeader>
       <CardContent className="space-y-4">
         <p className="text-sm text-muted-foreground">
-          New website leads get a personal first email, then a few short follow-ups over two weeks. It stops when they reply, book or apply, and tells the backup person if nobody answers them.
+          New website, Facebook and Instagram leads get a personal first email, then a few short follow-ups over two weeks. It stops when they reply, book or apply, and tells the backup person if nobody answers them.
         </p>
         {status.isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : !data || !form ? (
           <p role="alert" className="text-sm text-destructive">Lead follow-up could not be loaded. Refresh the page to try again.</p>

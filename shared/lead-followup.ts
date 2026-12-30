@@ -1,12 +1,13 @@
 /**
  * Lead follow-up: every rule and every word, with no database, clock or network of its own.
  *
- * A person asks for something on the website. They get one personal email straight away, one text if they agreed to
+ * A person asks for something on the website or in a form inside Facebook or Instagram. They get one personal email straight away, one text if they agreed to
  * texts, then a few short follow-ups over two weeks. The series ends as soon as they answer, book, apply or opt out, or
  * a colleague takes over. A reply that nobody answers within the staffed deadline goes to the backup person.
  */
 import { z } from "zod";
 import { BUSINESS_TIMEZONE } from "./business-time";
+import { INQUIRY_VOLUME_BANDS } from "./public-inquiry";
 
 export const LEAD_FOLLOWUP_SETTINGS_KEY = "lead_followup_settings";
 export const LEAD_FOLLOWUP_OWNER_KIND = "lead_followup";
@@ -152,13 +153,66 @@ export interface LeadMessageInput {
   businessName: string | null;
   statementReceived: boolean;
   senderFirstName: string;
+  /** What the person told us on the form. A message never asks for something that is already here. */
+  answers?: LeadAnswers;
 }
-export type LeadInterest = "callback" | "statement" | "costs" | "equipment" | "software" | "new_business" | "general";
+export type LeadInterest = "callback" | "statement" | "costs" | "equipment" | "software" | "new_business" | "not_taking_cards" | "general";
 export interface LeadMessage { subject?: string; body: string }
 
-export function leadInterest(i: Pick<LeadMessageInput, "sourceType" | "intent" | "statementReceived">): LeadInterest {
+export interface LeadAnswers {
+  /** The lead came through a form inside Facebook or Instagram, not through our website. */
+  meta: boolean;
+  wants: "costs" | "equipment" | null;
+  /** Ready to follow "take payments". */
+  takesPayments: "in person" | "online" | "in person and online" | null;
+  /** Ready to stand before "a month". */
+  monthlyVolume: string | null;
+  notTakingCards: boolean;
+  provider: string | null;
+}
+export const NO_ANSWERS: LeadAnswers = { meta: false, wants: null, takesPayments: null, monthlyVolume: null, notTakingCards: false, provider: null };
+
+const META_NOTE = /^Meta Instant Form • (\w+)\nBusiness: [^\n]+\nPayments: ([^\n]+)\nRequest: ([^\n]+)\n(?:Monthly card volume: ([^\n]+)\n)?Meta lead \d+ \/ form (\d+)$/;
+const NOT_TAKING = /^(not[_ ]processing([_ ]yet)?|i.?m not taking cards yet)$/i;
+
+/** Only recognized amounts are repeated back. Anything else a stranger typed is left out. */
+function volumePhrase(raw: string | undefined): string | null {
+  const v = (raw ?? "").trim().replace(/–/g, "-").replace(/^under-/i, "under ").replace(/-plus$/i, "+");
+  if (/^\d{3,8}$/.test(v)) return `about $${Number(v).toLocaleString("en-US")}`;
+  const m = /^(under )?\$?([\d,]{1,9}k?)(?:\s*(?:-|to under|to)\s*\$?([\d,]{1,9}k?))?(\+| or more)?$/i.exec(v);
+  if (!m || (!m[1] && !m[3] && !m[4])) return null;
+  if (m[1]) return `under $${m[2]}`;
+  return m[3] ? `$${m[2]} to $${m[3]}` : `$${m[2]} or more`;
+}
+
+function paymentPhrase(raw: string): LeadAnswers["takesPayments"] {
+  const online = /online|website|e-?commerce/i.test(raw), inPerson = /in.?person|counter|in.?store|on.?site/i.test(raw);
+  if (/\bboth\b/i.test(raw) || (online && inPerson)) return "in person and online";
+  return online ? "online" : inPerson ? "in person" : null;
+}
+
+/** Reads the answers kept with the request (`context` is the safe copy from intake-safe-summary). */
+export function leadAnswers(context: Record<string, string>, attributionRefs: unknown): LeadAnswers {
+  const refs = attributionRefs as { note?: unknown; attribution?: { landingPage?: unknown } | null } | null | undefined;
+  const meta = META_NOTE.exec(String(refs?.note ?? ""));
+  if (meta && refs?.attribution?.landingPage === `meta:instant-form/${meta[5]}`) {
+    const [, family, payments, request, volume] = meta;
+    return { meta: true, wants: family === "FREE_TERMINAL" || /terminal|\bpos\b|equipment/i.test(request) ? "equipment" : "costs",
+      takesPayments: paymentPhrase(payments), monthlyVolume: volumePhrase(volume), notTakingCards: NOT_TAKING.test(volume ?? ""), provider: null };
+  }
+  const volume = context.volumeBand ? INQUIRY_VOLUME_BANDS.find((b) => b.code === context.volumeBand)?.label : context.statedMonthlyVolume;
+  const provider = safeBusinessName(context.currentProvider);
+  const goal = context.goal ?? "";
+  return { meta: false, wants: /terminal/i.test(goal) ? "equipment" : /fees|flat-rate|deposit|0%/i.test(goal) ? "costs" : null, takesPayments: null,
+    monthlyVolume: volumePhrase(volume), notTakingCards: NOT_TAKING.test(context.volumeBand ?? "") || /^no$/i.test(context.acceptingCards ?? ""),
+    provider: provider && !/^(other|not sure|unsure|i don.?t know|not[ _-]|no\b)/i.test(provider) ? provider[0].toUpperCase() + provider.slice(1) : null };
+}
+
+export function leadInterest(i: Pick<LeadMessageInput, "sourceType" | "intent" | "statementReceived" | "answers">): LeadInterest {
   if (i.sourceType === "callback_form") return "callback";
   if (i.sourceType === "statement_upload" && i.statementReceived) return "statement";
+  if (i.answers?.notTakingCards && i.answers.wants !== "equipment" && i.intent !== "new_business") return "not_taking_cards";
+  if (i.answers?.wants) return i.answers.wants;
   if (["estimate_form", "free_analysis", "statement_upload"].includes(i.sourceType)) return "costs";
   if (i.sourceType === "equipment_inquiry" || i.intent === "equipment") return "equipment";
   if (i.sourceType === "integration_request") return "software";
@@ -171,6 +225,7 @@ function parts(i: LeadMessageInput) {
   return {
     hi: `Hi ${first ?? "there"}`, forBusiness: `for ${business ?? "your business"}`, atBusiness: `at ${business ?? "your business"}`,
     signed: `${i.senderFirstName}\nLiberty Bancard`,
+    a: i.answers ?? NO_ANSWERS,
     // "it's" keeps the text ASCII, so it stays a normal-length message.
     textIntro: `Hi ${first ?? "there"}, it's ${i.senderFirstName} with Liberty Bancard.`,
   };
@@ -180,6 +235,14 @@ function parts(i: LeadMessageInput) {
 export function firstEmail(i: LeadMessageInput): Required<LeadMessage> {
   const p = parts(i);
   const book = `If it's easier, pick a time here: ${BOOKING_URL}`;
+  const { a } = p;
+  const thanks = a.meta ? "Thanks for filling out our form on Facebook or Instagram" : "Thanks for asking";
+  const facts = [
+    ...(a.takesPayments ? [`take payments ${a.takesPayments}`] : []), ...(a.monthlyVolume ? [`process ${a.monthlyVolume} a month in card sales`] : []),
+    ...(a.provider ? [`use ${a.provider} now`] : []),
+  ];
+  const told = facts.length ? `You mentioned that you ${facts.length > 1 ? `${facts.slice(0, -1).join(", ")} and ${facts.at(-1)}` : facts[0]}. ` : "";
+  const known = !!told;
   const copy: Record<LeadInterest, { subject: string; lines: string[] }> = {
     callback: { subject: "Your call with Liberty Bancard", lines: [
       `Thanks for asking us to call about payments ${p.forBusiness}. We'll use the number you gave us.`,
@@ -188,12 +251,20 @@ export function firstEmail(i: LeadMessageInput): Required<LeadMessage> {
       `Thanks for sending your statement ${p.forBusiness}. It came through fine.`,
       "I'll go through it to see what you're paying now and what an alternative would look like. Then I'll walk you through it, so you can decide if a change makes sense.",
       `When's a good time for a quick call? ${book}`] },
-    costs: { subject: "What you're paying to take cards", lines: [
-      `Thanks for asking us to look at card processing costs ${p.forBusiness}. I can go through your current fees and show you what an alternative would look like.`,
-      `How do you take payments today, and when's a good time for a quick call? Just reply here. ${book}`] },
+    costs: { subject: a.meta ? "Your card processing quote" : "What you're paying to take cards", lines: [
+      a.meta ? `${thanks} and asking for a card processing quote ${p.forBusiness}.` : `Thanks for asking us to look at card processing costs ${p.forBusiness}.`,
+      `${told}I can go through your current fees and show you what an alternative would look like.`,
+      ...(known ? [`The quickest way to get real numbers is a recent processing statement. You can upload one securely here: ${STATEMENT_UPLOAD_URL}`] : []),
+      `${a.takesPayments || a.provider ? "When's a good time for a quick call?" : a.monthlyVolume ? "Who handles your card payments now, and when's a good time for a quick call?"
+        : "How do you take payments today, and when's a good time for a quick call?"} Just reply here. ${book}`] },
+    not_taking_cards: { subject: "Getting set up to take cards", lines: [
+      `${thanks} about taking cards ${p.atBusiness}.`,
+      "You mentioned that you're not taking cards yet. I can help you get set up without paying for things you don't need.",
+      `When would you like to start${a.takesPayments ? "" : ", and will you take payments in person, online or both"}? Just reply here. ${book}`] },
     equipment: { subject: "Finding the right card terminal", lines: [
-      `Thanks for asking about equipment ${p.forBusiness}. I can help you work out which setup fits how your customers pay.`,
-      `What are you using now, and do you mostly take payments at a counter, on the go or online? Just reply here. ${book}`] },
+      `${thanks} about ${a.meta ? "a card terminal" : "equipment"} ${p.forBusiness}.`,
+      `${told}I can help you work out which setup fits how your customers pay.`,
+      `${a.provider ? "What don't you like about your setup today" : "What are you using now"}${a.takesPayments ? "" : ", and do you mostly take payments at a counter, on the go or online"}? Just reply here. ${book}`] },
     software: { subject: "Connecting payments to your software", lines: [
       `Thanks for asking about connecting payments to the software you use ${p.atBusiness}. I'll check what works with it and what your options are.`,
       `When's a good time for a quick call? Just reply here. ${book}`] },
@@ -201,7 +272,7 @@ export function firstEmail(i: LeadMessageInput): Required<LeadMessage> {
       `Congratulations on the new business. I can help you get payments set up ${p.forBusiness} without paying for things you don't need.`,
       `When do you plan to open, and will you take payments in person, online or both? Just reply here. ${book}`] },
     general: { subject: "A quick call about your payments", lines: [
-      `Thanks for reaching out about payments ${p.forBusiness}. I'd like to learn how you take payments today and see what we can do for you.`,
+      `Thanks for reaching out about payments ${p.forBusiness}. ${told}I'd like to learn ${known ? "more about your setup" : "how you take payments today"} and see what we can do for you.`,
       `When's a good time for a quick call? Just reply here. ${book}`] },
   };
   const c = copy[leadInterest(i)];
@@ -224,6 +295,7 @@ const TEXT_TOPIC: Record<LeadInterest, string> = {
   callback: "Thanks for asking us to call.", statement: "Thanks for sending your statement.",
   costs: "Thanks for asking about your card processing costs.", equipment: "Thanks for asking about a card terminal.",
   software: "Thanks for asking about connecting payments to your software.", new_business: "Thanks for asking about payments for your new business.",
+  not_taking_cards: "Thanks for asking about taking cards.",
   general: "Thanks for reaching out about payments.",
 };
 
@@ -231,21 +303,27 @@ export function stepMessage(step: LeadStepKey, channel: LeadChannel, i: LeadMess
   const p = parts(i);
   const text = (line: string): LeadMessage => ({ body: `${p.textIntro} ${line} ${STOP}` });
   const email = (subject: string, ...lines: string[]): LeadMessage => ({ subject, body: [`${p.hi},`, ...lines, `Thanks,\n${p.signed}`].join("\n\n") });
-  if (step === "text1") return text(`${TEXT_TOPIC[leadInterest(i)]} What's a good time to talk?`);
+  if (step === "text1") return text(`${p.a.meta && leadInterest(i) === "costs" ? "Thanks for asking for a card processing quote." : TEXT_TOPIC[leadInterest(i)]} What's a good time to talk?`);
   if (step === "day1") {
     return channel === "sms" ? text("Would morning or afternoon be better for a short call?")
       : email("Morning or afternoon?", `I'd be happy to look at how you take payments ${p.atBusiness}. Would morning or afternoon work better for a short call?`,
         `You can reply here or pick a time: ${BOOKING_URL}`);
   }
   if (step === "day3") {
+    if (leadInterest(i) === "not_taking_cards" || leadInterest(i) === "new_business") {
+      return email("When would you like to start?", `Do you have a date in mind to start taking cards ${p.atBusiness}?`,
+        "Tell me roughly when, and I'll let you know what you'd need and how long it takes to set up.");
+    }
+    const ask = p.a.provider ? `Are you still using ${p.a.provider} ${p.atBusiness}?` : `What system or terminal are you using ${p.atBusiness} today?`;
     return i.statementReceived
-      ? email("What are you using to take cards?", `What system or terminal are you using ${p.atBusiness} today? It helps me see what would carry over if you changed anything.`,
+      ? email("What are you using to take cards?", `${ask} It helps me see what would carry over if you changed anything.`,
         "A one-line reply is plenty.")
-      : email("What are you using to take cards?", `What system or terminal are you using ${p.atBusiness} today?`,
+      : email("What are you using to take cards?", ask,
         `If you'd like a second opinion on your costs, you can upload a recent statement securely here: ${STATEMENT_UPLOAD_URL}`,
         "Or we can just talk it through first. Which works better for you?");
   }
-  if (step === "day6") return text("Do you mostly take payments in person or online? I can help narrow down your options.");
+  if (step === "day6") return text(p.a.takesPayments ? "Are you still looking at options for taking cards? I can help narrow them down."
+    : `${["not_taking_cards", "new_business"].includes(leadInterest(i)) ? "Will" : "Do"} you mostly take payments in person or online? I can help narrow down your options.`);
   if (step === "day10") {
     return email("Still thinking it over?", "If you're still considering a change, I'm happy to go through the numbers with you.",
       "If now isn't the right time, just tell me when is better.");
