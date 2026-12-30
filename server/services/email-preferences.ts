@@ -4,6 +4,7 @@ import { db } from "../db";
 import { consentAuditLogs, contacts } from "@shared/schema";
 import { applyConsentCommand } from "./consent-authority";
 import { generateUnsubscribeToken } from "./unsubscribe-token";
+import { EMAIL_TIPS_ACTION } from "./email-tips-notice";
 
 /**
  * The email choice a person makes for themselves, later than the form they first filled in. It uses the same signed
@@ -19,21 +20,24 @@ const DISCLOSURE_HASH = crypto.createHash("sha256").update(PREFERENCE_DISCLOSURE
 
 export type EmailPreference = "on" | "off" | "blocked" | "unknown_contact";
 
-/** `blocked` is a stop this page may not lift: do-not-contact, or a stop recorded by other means. */
+/** `on` is a yes, or a quote form that told them about the tips. `blocked` is a stop this page may not lift: do-not-contact, or a stop recorded by other means. */
 export async function readEmailPreference(contactId: number): Promise<EmailPreference> {
   const { pool } = await import("../db");
   const { rows: [row] } = await pool.query(`
     SELECT c.do_not_contact IS TRUE OR c.opt_out_status='opted_out' OR c.unsubscribe_status='unsubscribed' OR c.complaint_status='reported'
         OR EXISTS (SELECT 1 FROM consent_subject_global_suppressions g WHERE g.subject_id=s.id AND g.is_suppressed) AS stopped,
       c.opted_out_email IS TRUE OR c.email_status IN ('opted_out','unsubscribed') AS refused,
-      p.permission_state AS permission
+      p.permission_state AS permission,
+      EXISTS (SELECT 1 FROM audit_logs a WHERE a.entity_type='contact' AND a.entity_id=c.id AND a.action=$2) AS told
     FROM contacts c
     LEFT JOIN consent_subjects s ON s.subject_type='contact' AND s.subject_record_id=c.id
     LEFT JOIN consent_subject_channel_states p ON p.subject_id=s.id AND p.channel='email' AND p.purpose='outreach'
-    WHERE c.id=$1`, [contactId]);
+    WHERE c.id=$1`, [contactId, EMAIL_TIPS_ACTION]);
   if (!row) return "unknown_contact";
   if (row.stopped || row.permission === "suppressed" || (row.refused && !row.permission)) return "blocked";
-  return row.permission === "permitted" && !row.refused ? "on" : "off";
+  if (row.refused) return "off";
+  // Any answer the person gave decides. Without one, a quote form that said we would send tips is enough.
+  return row.permission === "permitted" || ((!row.permission || row.permission === "unknown") && row.told) ? "on" : "off";
 }
 
 /** Records a yes from the person holding the signed link. Repeating it changes nothing. */

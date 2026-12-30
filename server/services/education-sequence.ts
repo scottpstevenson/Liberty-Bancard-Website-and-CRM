@@ -55,7 +55,7 @@ export async function loadEducationDrafts(actor: { id: string; email?: string | 
     if (existing) return { id: Number(existing.id), created: false };
     const [sequence] = await tx.insert(followUpSequences).values({
       name: "Education emails (10, draft)",
-      description: "Ten short emails over six weeks for people who said yes to marketing emails. Paused, with nobody in it.",
+      description: "Ten short emails over six weeks for people whose quote form said we would send tips, or who asked for them. Paused, with nobody in it.",
       triggerType: "manual", status: "paused", totalSteps: EDUCATION_EMAILS.length, createdBy: actor.email ?? actor.id,
       channelsAllowed: ["email"],
       triggerConfig: { program: EDUCATION_PROGRAM, category: "nurture", vertical: "all", communicationPurpose: "promotional", requiresEmailOptIn: true },

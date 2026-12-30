@@ -42,6 +42,7 @@ import { resolvePublicInboundSource, runInquiryIntake } from "./public-inquiry";
 import { runSupportIntake } from "./public-support";
 import { publicLeadRateLimit } from "../middleware/public-rate-limit";
 import { recordPewcDecision } from "../services/consent-evidence";
+import { recordEmailTipsNotice } from "../services/email-tips-notice";
 import { recordWebsiteEmailConsent, validateWebsiteEmailConsent } from "../services/website-email-consent";
 import { applyConsentCommand } from "../services/consent-authority";
 // StatementChainTracker removed — not exported from statement-upload-chain
@@ -196,6 +197,7 @@ export function registerPublicRoutes(app: Express) {
       try { await (await import('../services/google-offline-conversions')).captureOfflineAttribution(requestId,refs.contactId,req.body??{}); }
       catch { console.error('[Google offline] Accepted-intake attribution capture unavailable'); }
     }
+    if (refs.contactId) await recordEmailTipsNotice({ contactId: refs.contactId, requestId, body: req.body, fromMeta: req.path === nativePath });
     const request = await orchestrateInboundRequest({ requestId, ...refs });
     if (refs.contactId && req.path !== nativePath && !req.inboundRecovery) await capture(evidencePool, req, requestId);
     return { success: true, requestReceipt: request.id, status: request.lifecycleState };
@@ -897,6 +899,7 @@ Current Provider: ${contact.currentProvider || "Unknown"}`
         pewcConsent: z.boolean().optional(),
         emailMarketingOptIn: z.boolean().optional(),
         emailDisclosureId: z.string().max(80).optional(),
+        emailNoticeId: z.string().max(80).optional(),
         referralCode: z.string().max(120).optional(),
         utmSource: z.string().max(200).optional(),
         utmMedium: z.string().max(200).optional(),
@@ -1120,6 +1123,7 @@ Current Provider: ${contact.currentProvider || "Unknown"}`
         pewcConsent: z.boolean().optional(),
         emailMarketingOptIn: z.boolean().optional(),
         emailDisclosureId: z.string().max(80).optional(),
+        emailNoticeId: z.string().max(80).optional(),
         referralCode: z.string().max(120).optional(),
         promoCode: z.string().max(120).optional(),
         utmSource: z.string().max(200).optional(),

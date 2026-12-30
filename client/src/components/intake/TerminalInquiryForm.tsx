@@ -1,3 +1,5 @@
+import { EmailTipsNotice } from "@/components/EmailTipsNotice";
+import { emailTipsPayload } from "@shared/email-tips-notice";
 import { useState } from "react";
 import { CheckCircle } from "lucide-react";
 import { Link } from "wouter";
@@ -60,6 +62,7 @@ export function TerminalInquiryForm({ offer, industry, landing = false }: { land
     businessType,
     volumeBand,
     ...(industry ? { terminalIndustry: industry, acceptingCards } : { currentlyLeasing }),
+    ...emailTipsPayload,
     ...inquiryAttribution(),
   });
 
@@ -174,10 +177,11 @@ export function TerminalInquiryForm({ offer, industry, landing = false }: { land
         <p className="mb-1 font-medium text-foreground">Before you send this</p>
         <p>{FST_EQUIPMENT_TERMS_DISCLOSURE}</p>
         <p className="mt-2">These answers are intake bands for our team’s review. They are not approval thresholds, and sending this does not apply for or guarantee equipment.</p>
-        <p className="mt-2">We use your details to respond to this inquiry. See our <a href="/privacy-policy" className="underline">Privacy Policy</a>.</p></>}
+        </>}
       </div>
 
       </>}
+      <EmailTipsNotice />
       <PublicIntakeNotice
         state={intake.state}
         testIdPrefix="terminal-intake"

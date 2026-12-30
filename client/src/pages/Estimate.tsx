@@ -13,7 +13,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { PewcCheckbox } from "@/components/PewcCheckbox";
-import { EmailMarketingCheckbox, emailConsentNotice, emailConsentPayload } from "@/components/EmailMarketingCheckbox";
+import { EmailTipsNotice } from "@/components/EmailTipsNotice";
+import { emailTipsPayload } from "@shared/email-tips-notice";
 import {
   Select,
   SelectContent,
@@ -30,7 +31,6 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { ESTIMATE_COPY, effectiveRate, type EffectiveRate } from "@shared/effective-rate";
-import { useToast } from "@/hooks/use-toast";
 import { usePublicIntake } from "@/hooks/use-public-intake";
 import { SavedIntakeConfirmation } from "@/components/intake/SavedIntakeConfirmation";
 import { PublicIntakeNotice } from "@/components/PublicIntakeNotice";
@@ -51,7 +51,6 @@ const estimateSchema = z.object({
   currentProvider: z.string().optional(),
   notes: z.string().optional(),
   pewcConsent: z.boolean().optional().default(false),
-  emailMarketing: z.boolean().optional().default(false),
 });
 
 type EstimateFormData = z.infer<typeof estimateSchema>;
@@ -86,7 +85,6 @@ function RateResult({ result }: { result: EffectiveRate }) {
 
 export default function Estimate() {
   const [, setLocation] = useLocation();
-  const { toast } = useToast();
   const containerRef = useScrollReveal();
 
   const form = useForm<z.input<typeof estimateSchema>, unknown, EstimateFormData>({
@@ -102,7 +100,6 @@ export default function Estimate() {
       currentProvider: "",
       notes: "",
       pewcConsent: false,
-      emailMarketing: false,
     },
   });
 
@@ -123,7 +120,7 @@ export default function Estimate() {
       currentProvider: data.currentProvider || undefined,
       notes: data.notes || undefined,
       pewcConsent: data.pewcConsent ?? false,
-      ...emailConsentPayload("estimate_form", data.emailMarketing === true),
+      ...emailTipsPayload,
       referralCode: refCode,
       ...getStoredUTMParams(),
     };
@@ -137,8 +134,6 @@ export default function Estimate() {
     if (outcome.kind === "saved") {
       // Recorded once per saved request: a replay of the same confirmed request is not a second conversion.
       if (outcome.fresh !== false) {
-        const consentNotice = emailConsentNotice(outcome.emailConsent, data.emailMarketing === true);
-        if (consentNotice) toast({ title: "Request saved", description: consentNotice });
         trackEstimateRequest();
         trackFormSubmission("estimate_request");
         trackConversionV2("estimate_request", undefined, outcome.receipt, outcome.metaLeadTicket, outcome.pendingReview || !outcome.metaLeadEligible);
@@ -403,11 +398,7 @@ export default function Estimate() {
                       onCheckedChange={(val) => form.setValue("pewcConsent", val)}
                     />
 
-                    <EmailMarketingCheckbox
-                      surface="estimate_form"
-                      checked={form.watch("emailMarketing") ?? false}
-                      onCheckedChange={(val) => form.setValue("emailMarketing", val)}
-                    />
+                    <EmailTipsNotice />
 
                     {submitError && (
                       <div className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 px-4 py-3" data-testid="alert-submit-error" role="alert">

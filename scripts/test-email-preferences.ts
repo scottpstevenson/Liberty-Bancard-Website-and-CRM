@@ -47,6 +47,34 @@ try {
   assert.equal(await readEmailPreference(id), "on"); assert.equal((await events()).length, 3);
   assert.equal((await sql("SELECT consent_tier FROM contacts WHERE id=$1", [id]))[0].consent_tier, "cold_no_consent");
 
+  // A quote form that said "we'll send tips" is enough. A form without the line is not, and stopping wins over a later form.
+  const { EMAIL_TIPS_NOTICE, META_EMAIL_TIPS_NOTICE } = await import("../shared/email-tips-notice");
+  const { recordEmailTipsNotice, emailTipsNoticeFor } = await import("../server/services/email-tips-notice");
+  const quote = async (name: string, line: unknown) => {
+    const email = `${name}-${tag}@example.test`.toLowerCase(), key = randomUUID();
+    const send = () => h.originalFetch(`${h.base}/api/public/estimate`, { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": key }, body: JSON.stringify({
+      contactName: `${name} Fixture`, businessName: "Fixture Cafe", email, phone: "8135550101", vertical: "Retail", monthlyVolume: "50000", totalFees: "1500", ...(line ? { emailNoticeId: line } : {}) }) });
+    const first = await send(); assert.ok(first.status < 300, `estimate ${first.status} ${await first.text()}`); await send();
+    return (await sql("SELECT id FROM contacts WHERE lower(email)=$1", [email]))[0].id as number;
+  };
+  const shown = (contactId: number) => sql("SELECT details FROM audit_logs WHERE entity_type='contact' AND entity_id=$1 AND action='email_tips_notice_shown'", [contactId]);
+  const told = await quote("Cal", EMAIL_TIPS_NOTICE.id), notTold = await quote("Dee", null), wrong = await quote("Eli", "made_up@9");
+  assert.equal((await shown(told)).length, 1, "kept once, even when the form is sent twice"); assert.equal((await shown(told))[0].details.noticeWording, EMAIL_TIPS_NOTICE.text);
+  assert.equal(await readEmailPreference(told), "on"); assert.equal(await educationHold(told), null);
+  assert.equal((await sql("SELECT count(*)::int AS n FROM consent_audit_logs WHERE contact_id=$1 AND channel='email' AND consented", [told]))[0].n, 0, "being told is never recorded as a yes");
+  for (const other of [notTold, wrong]) { assert.equal(await readEmailPreference(other), "off"); assert.equal((await educationHold(other))?.reason, "no_opt_in"); }
+  await visit("POST", `/unsubscribe?t=${encodeURIComponent(generateUnsubscribeToken(told))}`, { confirm: "yes" });
+  assert.equal(await readEmailPreference(told), "off");
+  await quote("Cal", EMAIL_TIPS_NOTICE.id); assert.equal((await shown(told)).length, 2); assert.equal(await readEmailPreference(told), "off", "a later form never undoes an unsubscribe");
+
+  // A Meta form counts only when it is on our list, and never on a website visitor's say-so.
+  const metaForm = { landingPage: "meta:instant-form/100001", emailNoticeId: EMAIL_TIPS_NOTICE.id };
+  assert.equal(emailTipsNoticeFor(metaForm, true), null); process.env.LIBERTY_META_TIPS_FORMS = "100001, 100002";
+  assert.equal(emailTipsNoticeFor(metaForm, true)?.id, META_EMAIL_TIPS_NOTICE.id); assert.equal(emailTipsNoticeFor({ landingPage: "meta:instant-form/100003" }, true), null);
+  assert.equal(emailTipsNoticeFor({ landingPage: metaForm.landingPage }, false), null);
+  await recordEmailTipsNotice({ contactId: notTold, requestId: randomUUID(), body: metaForm, fromMeta: true }); assert.equal(await readEmailPreference(notTold), "on");
+  await sql("UPDATE contacts SET do_not_contact=true WHERE id=$1", [notTold]); assert.equal(await readEmailPreference(notTold), "blocked");
+
   // A do-not-contact mark is not something this page can lift.
   const stopped = await person("Ben"); await sql("UPDATE contacts SET do_not_contact=true WHERE id=$1", [stopped]);
   await visit("POST", `/email-preferences?t=${encodeURIComponent(generateUnsubscribeToken(stopped))}`, { tips: "yes" });

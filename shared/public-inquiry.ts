@@ -106,6 +106,8 @@ const person = {
   phone: optionalPhone,
   /** SMS/PEWC permission. Only meaningful with a real phone number; consent-true without one is a field error. */
   pewcConsent: z.boolean().optional(),
+  /** Which emailing line the form showed. Only an id the server knows counts. */
+  emailNoticeId: z.string().max(80).optional(),
 };
 
 export const TERMINAL_INDUSTRIES = { "auto-repair": "Automotive", restaurants: "Restaurant" } as const;

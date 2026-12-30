@@ -8,10 +8,10 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
-import { EmailMarketingCheckbox, emailConsentNotice, emailConsentPayload, readEmailConsentState } from "@/components/EmailMarketingCheckbox";
+import { EmailTipsNotice } from "@/components/EmailTipsNotice";
+import { emailTipsPayload } from "@shared/email-tips-notice";
 import { apiRequest } from "@/lib/queryClient";
 import { getStoredUTMParams } from "@/lib/utm";
-import { useToast } from "@/hooks/use-toast";
 import { trackQuizStart, trackQuizStep, trackQuizComplete, trackConversion, trackFormSubmission } from "@/lib/tracking";
 import { trackPhoneCallClick } from "@/lib/analytics";
 import { CALENDAR_URL, PHONE_TEL, PHONE_NUMBER } from "@/lib/constants";
@@ -196,7 +196,6 @@ export default function FreeAnalysis() {
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [consent, setConsent] = useState(false);
-  const [emailMarketing, setEmailMarketing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [requestSaved, setRequestSaved] = useState(false);
@@ -206,7 +205,6 @@ export default function FreeAnalysis() {
   const [affiliateName, setAffiliateName] = useState<string | null>(null);
   const [affiliateCompany, setAffiliateCompany] = useState<string | null>(null);
   const submissionIdempotencyKey = useRef<string | null>(null);
-  const { toast } = useToast();
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -324,7 +322,7 @@ export default function FreeAnalysis() {
           email,
           phone,
           consentSms: consent,
-          ...emailConsentPayload("free_analysis", emailMarketing),
+          ...emailTipsPayload,
           referralCode: storedRef,
           promoCode: storedPromo,
           utmSource: utmParams.utmSource,
@@ -337,10 +335,6 @@ export default function FreeAnalysis() {
         { "Idempotency-Key": submissionIdempotencyKey.current },
       );
       const saved = await readAnalysisMeasurement((await savedResponse).clone());
-      const consentState = await readEmailConsentState(await savedResponse);
-      // The request is saved at this point. The email-updates choice is reported from the server's recorded fact only.
-      const consentNotice = emailConsentNotice(consentState, emailMarketing);
-      if (consentNotice) toast({ title: "Request saved", description: consentNotice });
       setSubmitted(true);
       setRequestSaved(true);
       // No financial value is sent: the quiz computes none.
@@ -781,11 +775,7 @@ export default function FreeAnalysis() {
                       <Link href="/sms-terms" className="underline">SMS Terms</Link>.
                     </label>
                   </div>
-                  <EmailMarketingCheckbox
-                    surface="free_analysis"
-                    checked={emailMarketing}
-                    onCheckedChange={setEmailMarketing}
-                  />
+                  <EmailTipsNotice />
                 </div>
               )}
 

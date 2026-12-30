@@ -1178,7 +1178,7 @@ export async function processSequenceEnrollments(
               continue;
             }
 
-            // Education emails go only to people who said yes, and never across a booked call or an open case.
+            // Education emails go only to people who asked for tips or were told about them on a quote form, and never across a booked call or an open case.
             const { requiresEmailOptIn, educationHold } = await import("./education-sequence");
             if (requiresEmailOptIn(sequence)) {
               const hold = await educationHold(contact.id);

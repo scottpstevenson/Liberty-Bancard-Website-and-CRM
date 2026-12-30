@@ -9,12 +9,12 @@ import GetStartedTerminal, { readTerminalIntent } from "./GetStartedTerminal";
 import { PublicHero } from "@/components/public/PublicHero";
 import { Input } from "@/components/ui/input";
 import { PewcCheckbox } from "@/components/PewcCheckbox";
-import { EmailMarketingCheckbox, emailConsentNotice, emailConsentPayload } from "@/components/EmailMarketingCheckbox";
+import { EmailTipsNotice } from "@/components/EmailTipsNotice";
+import { emailTipsPayload } from "@shared/email-tips-notice";
 import { usePublicIntake } from "@/hooks/use-public-intake";
 import { SavedIntakeConfirmation } from "@/components/intake/SavedIntakeConfirmation";
 import { PublicIntakeNotice } from "@/components/PublicIntakeNotice";
 import { getStoredUTMParams } from "@/lib/utm";
-import { useToast } from "@/hooks/use-toast";
 import { trackConversion, trackQuizStart, trackQuizComplete, trackFormSubmission } from "@/lib/tracking";
 import { trackPhoneCallClick } from "@/lib/analytics";
 import { useScrollReveal } from "@/hooks/use-scroll-reveal";
@@ -156,11 +156,9 @@ function GetStartedQuiz() {
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [pewcConsent, setPewcConsent] = useState(false);
-  const [emailMarketing, setEmailMarketing] = useState(false);
   const [promoCode, setPromoCode] = useState("");
   const [submitted, setSubmitted] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const { toast } = useToast();
   const resultsRef = useScrollReveal();
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
 
@@ -207,7 +205,7 @@ function GetStartedQuiz() {
     email,
     phone,
     pewcConsent: pewcConsent,
-    ...emailConsentPayload("get_started_form", emailMarketing),
+    ...emailTipsPayload,
     referralCode: localStorage.getItem("lb_ref_code") || undefined,
     promoCode: promoCode || undefined,
     ...getStoredUTMParams(),
@@ -222,8 +220,6 @@ function GetStartedQuiz() {
     if (outcome.kind === "saved") {
       // Recorded once per saved request: a replay of the same confirmed request is not a second conversion.
       if (outcome.fresh !== false) {
-        const consentNotice = emailConsentNotice(outcome.emailConsent, emailMarketing);
-        if (consentNotice) toast({ title: "Request saved", description: consentNotice });
         trackQuizComplete();
         trackFormSubmission("get_started_submission");
         trackConversion("get_started_submission", undefined, outcome.receipt, outcome.metaLeadTicket, outcome.pendingReview || !outcome.metaLeadEligible);
@@ -674,11 +670,7 @@ function GetStartedQuiz() {
                         checked={pewcConsent}
                         onCheckedChange={setPewcConsent}
                       />
-                      <EmailMarketingCheckbox
-                        surface="get_started_form"
-                        checked={emailMarketing}
-                        onCheckedChange={setEmailMarketing}
-                      />
+                      <EmailTipsNotice />
                     </div>
                   </div>
                 )}

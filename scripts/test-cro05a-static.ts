@@ -202,13 +202,12 @@ check("free analysis browser retries reuse one key and treat receipts as opaque"
     1,
     "free analysis must generate a key once per mounted submission, not per request attempt",
   );
-  // Both response readers leave the receipt opaque.
+  // The response reader leaves the receipt opaque.
   assert.doesNotMatch(
     submit,
     /(?:const|let|var)\s+\w+\s*=\s*await apiRequest|\.json\(\)|\.text\(\)/,
     "free analysis must not consume or expose the opaque receipt response",
   );
-  assert.match(submit, /await readEmailConsentState\(await savedResponse\)/);
   assert.match(submit, /await readAnalysisMeasurement\(\(await savedResponse\).clone\(\)\)/);
   assert.doesNotMatch(source("client/src/lib/analysis-measurement.ts"), /requestReceipt|return data[; ]/);
   const reader = source("client/src/components/EmailMarketingCheckbox.tsx");
