@@ -50,6 +50,7 @@ import { registerMyDayRoutes } from "./routes/my-day";
 import { registerMyMerchantsRoutes } from "./routes/my-merchants";
 import { registerLiveChatRoutes } from "./routes/live-chat";
 import { registerInboundAcknowledgementRoutes } from "./routes/inbound-acknowledgements";
+import { registerLeadFollowupRoutes } from "./routes/lead-followup";
 import { registerWebsiteEmailRoutes } from "./routes/website-email";
 import { registerChargebacksRoutes } from "./routes/chargebacks";
 import { registerToolkitRoutes } from "./routes/toolkit";
@@ -255,6 +256,7 @@ export async function registerRoutes(
   registerMyMerchantsRoutes(app);
   registerLiveChatRoutes(app);
   registerInboundAcknowledgementRoutes(app);
+  registerLeadFollowupRoutes(app);
   registerIntakeCenterRoutes(app);
   registerWebsiteEmailRoutes(app);
   registerChargebacksRoutes(app);

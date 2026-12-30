@@ -256,6 +256,8 @@ const RAW_SUITE_MANIFEST: SuiteManifestDefinition[] = [
   {name:"DB Transaction BEGIN Failure Releases Client",script:"scripts/test-db-transaction-begin-release.ts",
     isolateInfrastructure:true,
     capability:"deterministic-integration",providerDenial:"faulted stub client on the real pool.connect path plus transaction configuration on guarded disposable PostgreSQL; no provider is called"},
+  {name:"Lead follow-up on a disposable database",script:"scripts/test-lead-followup.ts",
+    isolateInfrastructure:true,capability:"deterministic-integration",providerDenial:"pre-import disposable DB guard; provider credentials removed; email goes only to a loopback listener in the test"},
   {name:"Stage 3 D-V Mailbox Protocol and Stats Parity",script:"scripts/test-stage3-d-v-mailbox-and-stats.ts",
     isolateInfrastructure:true,
     capability:"deterministic-integration",providerDenial:"real handlers and transactions on a disposable migrated database; provider egress denied by the fixture"},
@@ -1558,6 +1560,12 @@ const RAW_SUITE_MANIFEST: SuiteManifestDefinition[] = [
     script: "scripts/test-website-email-contracts.ts",
     capability: "deterministic-static",
     providerDenial: "pure functions and source assertions only; no database, queue, network, or provider transport",
+  },
+  {
+    name: "Lead follow-up wording and timing contract",
+    script: "scripts/test-lead-followup-contracts.ts",
+    capability: "deterministic-static",
+    providerDenial: "pure functions only; no database, queue, network, or provider transport",
   },
   {
     name: "CRO-05A DB-bound Lifecycle Decision Contract",

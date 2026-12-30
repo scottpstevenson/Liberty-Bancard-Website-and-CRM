@@ -306,6 +306,9 @@ export async function applyReaderMetadata(account:string,msg:Awaited<ReturnType<
  const meta:MessageMeta={providerMessageId:id,threadId:msg.data.threadId??null,labelIds,
   receivedAt:timestamp>0 && Number.isFinite(new Date(timestamp).getTime())?new Date(timestamp):null,
   headers:headersFrom(msg.data.payload?.headers,labelIds)};
+ // A lead who answers, or a colleague who answers them, ends that lead's automatic follow-ups.
+ const {noteLeadMail,mailRecipients}=await import('./lead-followup');
+ await noteLeadMail({messageId:id,rfcId:meta.headers.messageId,at:meta.receivedAt,to:mailRecipients(msg.data.payload?.headers),classification:classifyMailboxMessage(meta.headers)});
 // Spam and Trash may still warrant a conservative suppression. Never let
 // them qualify a campaign response or create a canonical private message.
 if (labelIds.some(label => label === "SPAM" || label === "TRASH")) return applyMailboxMessage(account, meta, now);

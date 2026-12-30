@@ -329,6 +329,10 @@ export async function prepareAcknowledgement(effectId: string): Promise<AckRow |
       requestId: inboundRequests.id,
       sourceClass: inboundRequests.sourceClass,
       sourceType: inboundRequests.sourceType,
+      sourceCategory: inboundRequests.sourceCategory,
+      sourceReceivedAt: inboundRequests.sourceReceivedAt,
+      attributionRefs: inboundRequests.attributionRefs,
+      protectedObjectRef: inboundRequests.protectedObjectRef,
       contactId: inboundRequests.contactId,
       submittedEmail: inboundRequests.submittedEmail,
     })
@@ -343,11 +347,13 @@ export async function prepareAcknowledgement(effectId: string): Promise<AckRow |
   const email = row.submittedEmail?.trim().toLowerCase() || null;
   const contactless = isContactless(row.sourceClass);
   let firstName: string | null = null;
+  let businessName: string | null = null;
   let currentEmail: string | null = null;
   if (row.contactId && !contactless) {
-    const [c] = await db.select({ email: contacts.email, firstName: contacts.firstName }).from(contacts).where(eq(contacts.id, row.contactId)).limit(1);
+    const [c] = await db.select({ email: contacts.email, firstName: contacts.firstName, companyName: contacts.companyName }).from(contacts).where(eq(contacts.id, row.contactId)).limit(1);
     currentEmail = c?.email?.trim().toLowerCase() || null;
     firstName = c?.firstName ?? null;
+    businessName = c?.companyName ?? null;
   }
   const templateKey = `ack.${row.sourceClass}`;
   const unusable = contactless
@@ -363,11 +369,15 @@ export async function prepareAcknowledgement(effectId: string): Promise<AckRow |
     }).onConflictDoNothing().returning();
     return created ?? (await db.select().from(inboundAcknowledgements).where(eq(inboundAcknowledgements.effectId, effectId)).limit(1))[0] ?? null;
   }
-  const content = await buildAckContent({ sourceClass: row.sourceClass, sourceType: row.sourceType, requestId: row.requestId, firstName });
+  // With lead follow-up switched on, a new lead gets a personal first email here instead of the plain receipt.
+  const { personalFirstEmail } = await import("./lead-followup");
+  const personal = contactless ? null : await personalFirstEmail({ ...row, firstName, businessName, statementReceived: !!row.protectedObjectRef });
+  const content = personal ? { ...personal, templateKey }
+    : await buildAckContent({ sourceClass: row.sourceClass, sourceType: row.sourceType, requestId: row.requestId, firstName });
   const [created] = await db.insert(inboundAcknowledgements).values({
     effectId, requestId: row.requestId, sourceClass: row.sourceClass,
     recipientEmail: email, recipientContactId: contactless ? null : row.contactId,
-    templateKey: content.templateKey, presentationVersion: ACK_PRESENTATION_VERSION,
+    templateKey: content.templateKey, presentationVersion: personal?.version ?? ACK_PRESENTATION_VERSION,
     subject: content.subject, htmlBody: content.html, textBody: content.text,
     contentHash: ackContentHash({ to: email, subject: content.subject, html: content.html, text: content.text }),
     state: "prepared",
@@ -532,6 +542,8 @@ export async function dispatchAcknowledgement(effectId: string, deps?: { send?: 
   }
 
   const send: SendFn = deps?.send ?? (async (p) => (await import("./smtp-email")).sendSmtpEmail(p as any));
+  const leadFollowup = await import("./lead-followup");
+  const personalSettings = ack.presentationVersion === leadFollowup.LEAD_FIRST_EMAIL_VERSION ? await leadFollowup.getLeadFollowupSettings() : null;
   let result: Awaited<ReturnType<SendFn>>;
   try {
     result = await send({
@@ -543,6 +555,7 @@ export async function dispatchAcknowledgement(effectId: string, deps?: { send?: 
       inboundRequestId: ack.requestId,
       intendedRecipientContactId: contactless ? undefined : ack.recipientContactId,
       inboundAck: { effectId, attemptToken: token },
+      ...(personalSettings ? { senderName: `${personalSettings.senderFirstName} at Liberty Bancard` } : {}),
     });
   } catch {
     // Exception after the attempt began: the transport may or may not have transmitted. Never auto-retry.
@@ -556,6 +569,9 @@ export async function dispatchAcknowledgement(effectId: string, deps?: { send?: 
     await db.update(inboundRequestEffects)
       .set({ state: "sent", providerReceipt: result.messageId ?? null, terminalReason: null, updatedAt: new Date() })
       .where(eq(inboundRequestEffects.id, effectId));
+    if (personalSettings && ack.recipientContactId) {
+      await leadFollowup.noteSent(ack.recipientContactId, "email1", "email", { subject: ack.subject!, body: ack.textBody ?? "" }, result.messageId, ack.requestId);
+    }
     return { state: "accepted", messageId: result.messageId };
   }
   if (result.outcome === "uncertain") {

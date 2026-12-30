@@ -44,7 +44,8 @@ export type AuthorizationReasonCode =
   | "exception_registered"
   | "seed_lease"
   | "ack_lease"
-  | "staff_intake_lease";
+  | "staff_intake_lease"
+  | "lead_followup_lease";
 
 export interface AuthorizedSendDecision {
   allowed: boolean;
@@ -432,6 +433,25 @@ export async function authorizeInboundAckSend(
     return deny("db_error", epoch, source, "ACK_AUTHORITY_UNAVAILABLE");
   }
   return { allowed: true, epoch, reasonCode: state === "paused" ? "ack_lease" : "allowed", stateSource: source, grantedAt };
+}
+
+/**
+ * Lead follow-up lease: one message to a person who asked us to contact them, or its staff alert. Granted only when stored
+ * records prove that this exact message is claimed and still due. It never unpauses anything else.
+ */
+export async function authorizeLeadFollowupSend(
+  message: Parameters<typeof import("./lead-followup").verifyLeadFollowupEmail>[0],
+  claim: { effectKey: string },
+): Promise<AuthorizedSendDecision & { error?: string }> {
+  const grantedAt = new Date();
+  try {
+    const { state, epoch, source } = await getPauseState();
+    if (source !== "database" || state === "activating") {
+      return { allowed: false, epoch, reasonCode: source !== "database" ? "safe_default" : "activating", stateSource: source, grantedAt };
+    }
+    const verdict = await (await import("./lead-followup")).verifyLeadFollowupEmail(message, claim);
+    return { allowed: verdict.ok, epoch, reasonCode: verdict.ok ? "lead_followup_lease" : "global_paused", stateSource: source, grantedAt, ...(verdict.ok ? {} : { error: verdict.error }) };
+  } catch { return { allowed: false, epoch: 0n, reasonCode: "db_error", stateSource: "safe_default", grantedAt }; }
 }
 
 /** Final recheck before provider I/O for a seed lease: same epoch, still database-sourced, not activating. */

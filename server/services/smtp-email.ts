@@ -242,6 +242,10 @@ async function sendSmtpEmailCore(params: {
    * capability is open. Cannot be combined with a seed or marketing purpose.
    */
   inboundAck?: { effectId: string; attemptToken: string };
+  /** Lead follow-up owner only; checked against its stored claim at the pause boundary. */
+  leadFollowup?: { effectKey: string };
+  /** Name shown beside the address. Honored only for a lead email. */
+  senderName?: string;
   /** Fixed-recipient staff intake owner only; verified against its durable claim at the pause boundary. */
   teamIntakeAlert?: import("./team-intake-alerts").TeamIntakeClaim;
   phase7Attempt?: { idempotencyKey: string };
@@ -318,7 +322,7 @@ async function sendSmtpEmailCore(params: {
   // Every SMTP send must clear the canonical pause authority BEFORE any
   // network I/O. This is the final enforcement boundary.
   try {
-    const { authorize, recheckEpoch, authorizeSeedSend, authorizeInboundAckSend, authorizeTeamIntakeAlertSend, recheckSeedLeaseEpoch } = await import("./outbound-pause-authority");
+    const { authorize, recheckEpoch, authorizeSeedSend, authorizeInboundAckSend, authorizeTeamIntakeAlertSend, authorizeLeadFollowupSend, recheckSeedLeaseEpoch } = await import("./outbound-pause-authority");
     const { registerInflight, deregisterInflight } = await import("./outbound-control-service");
     // An operator seed message asks the authority for a per-message seed lease (see outbound-pause-authority.ts). Every
     // other caller gets the ordinary decision, which a paused system always refuses.
@@ -333,13 +337,18 @@ async function sendSmtpEmailCore(params: {
     if (params.inboundAck && process.env.EMAIL_OVERRIDE_TO?.trim()) {
       return { success: false, error: "ACK_DELIVERY_OVERRIDE_ACTIVE", outcome: "unsent" };
     }
+    if (params.leadFollowup && (params.seedTest || params.inboundAck || params.teamIntakeAlert || params.phase7Attempt || isCommercial)) {
+      return { success: false, error: "LEAD_FOLLOWUP_PURPOSE_MISMATCH", outcome: "unsent" };
+    }
     const seedDecision = params.seedTest
       ? await authorizeSeedSend({ ...params, ...params.seedTest, receiptKey: params.seedTest.receiptKey })
       : params.inboundAck
         ? await authorizeInboundAckSend(params, params.inboundAck)
         : params.teamIntakeAlert
           ? await authorizeTeamIntakeAlertSend(params, params.teamIntakeAlert)
-          : null;
+          : params.leadFollowup
+            ? await authorizeLeadFollowupSend(params, params.leadFollowup)
+            : null;
     const decision = seedDecision ?? await authorize({});
     if (seedDecision && !seedDecision.allowed) {
       return { success: false, error: seedDecision.error ?? `Outbound paused: ${seedDecision.reasonCode}`, outcome: "unsent" };
@@ -364,6 +373,12 @@ async function sendSmtpEmailCore(params: {
         // binding are verified again, not only the global pause epoch. This never lifts or relaxes the pause.
         const { verifyAckTransportCapability } = await import("./inbound-acknowledgement");
         const final = await verifyAckTransportCapability(params, params.inboundAck);
+        if (!final.ok) return { success: false, error: final.error, outcome: "unsent" };
+      }
+      if (params.leadFollowup) {
+        // Same last look for a lead follow-up: a reply, booking, opt-out or the off switch may have just landed.
+        const { verifyLeadFollowupEmail } = await import("./lead-followup");
+        const final = await verifyLeadFollowupEmail(params, params.leadFollowup);
         if (!final.ok) return { success: false, error: final.error, outcome: "unsent" };
       }
       if (params.teamIntakeAlert) {
@@ -433,6 +448,10 @@ async function _sendSmtpEmailInner(params: {
   contactId?: number;
   commercialPurpose?: "marketing_outreach" | "transactional_response";
   inboundAck?: { effectId: string; attemptToken: string };
+  /** Lead follow-up owner only; checked against its stored claim at the pause boundary. */
+  leadFollowup?: { effectKey: string };
+  /** Name shown beside the address. Honored only for a lead email. */
+  senderName?: string;
   phase7Attempt?: { idempotencyKey: string };
   salesInbox?: SalesInboxEnvelope;
 }, complianceConfig: Awaited<ReturnType<typeof getCommercialComplianceConfig>> | undefined, useSfpColdTransport: boolean): Promise<SmtpSendResult> {
@@ -445,6 +464,7 @@ async function _sendSmtpEmailInner(params: {
     fromAddress = policy.from;
     replyToAddress = policy.replyTo;
     if (params.category === "cold_outreach" || params.salesInbox) displayName = policy.displayName;
+    else if ((params.leadFollowup || params.inboundAck) && params.senderName) displayName = params.senderName.replace(/[\r\n]/g, " ");
   } else {
     // Legacy path — warn and fall back
     console.warn(
@@ -518,6 +538,7 @@ async function _sendSmtpEmailInner(params: {
   if (overrideTo && params.salesInbox) {
     return { success: false, error: "SALES_INBOX_DELIVERY_OVERRIDE_ACTIVE", outcome: "unsent" };
   }
+  if (overrideTo && params.leadFollowup) return { success: false, error: "LEAD_FOLLOWUP_DELIVERY_OVERRIDE_ACTIVE", outcome: "unsent" };
   if (overrideTo && (params.inboundAck || params.teamIntakeAlert)) {
     // Defense in depth: the gate above already refuses; the recipient checked by the acknowledgement authority must
     // be the recipient the provider receives.
