@@ -2,10 +2,11 @@
 /** Lead follow-up: wording, clock and schedule rules. Pure: no database, queue, network or provider. */
 import assert from "node:assert/strict";
 import {
-  LEAD_FOLLOWUP_DEFAULTS, LEAD_FOLLOWUP_STEPS, addStaffedMinutes, alertsDue, firstEmail, isStaffedTime, leadAnswers, leadInterest, nextStep,
+  LEAD_FOLLOWUP_DEFAULTS, LEAD_FOLLOWUP_STEPS, addStaffedMinutes, alertMessage, alertsDue, firstEmail, isStaffedTime, leadAnswers, leadInterest, nextStep,
   parseLeadFollowupSettings, safeBusinessName, safeFirstName, stepMessage, stopReason, textWindowOpen,
-  type LeadFacts, type LeadMessageInput,
+  leadFollowupInputSchema, type LeadFacts, type LeadMessageInput,
 } from "../shared/lead-followup";
+import { META_TEXT_NO, META_TEXT_QUESTION, META_TEXT_YES, isMetaTextYes } from "../shared/meta-text-permission";
 
 let checks = 0;
 const ok = (v: unknown, m: string) => { assert.ok(v, m); checks++; };
@@ -22,23 +23,30 @@ for (const bad of [undefined, null, "x", { enabled: "yes" }, { enabled: true }, 
 }
 eq(parseLeadFollowupSettings(JSON.stringify(S)).enabled, true, "a complete saved setting is read back");
 
-// ── Staffed clock: weekdays 9-5 New York, across weekends and daylight saving
-ok(isStaffedTime(at("2026-12-30T14:00:00Z"), S), "Wed 9:00 AM New York is staffed");
-ok(!isStaffedTime(at("2026-12-30T13:59:00Z"), S), "Wed 8:59 AM is not");
-ok(!isStaffedTime(at("2026-12-30T22:00:00Z"), S), "Wed 5:00 PM is not");
+// ── Staffed clock: weekdays 8:00-5:30 New York, across weekends and daylight saving
+ok(isStaffedTime(at("2026-12-30T13:00:00Z"), S), "Wed 8:00 AM New York is staffed");
+ok(!isStaffedTime(at("2026-12-30T12:59:00Z"), S), "Wed 7:59 AM is not");
+ok(isStaffedTime(at("2026-12-30T22:29:00Z"), S), "Wed 5:29 PM is staffed");
+ok(!isStaffedTime(at("2026-12-30T22:30:00Z"), S), "Wed 5:30 PM is not");
 ok(!isStaffedTime(at("2027-01-02T16:00:00Z"), S), "Saturday is not");
 ok(!isStaffedTime(at("2026-12-25T16:00:00Z"), S), "Christmas is not");
-ok(isStaffedTime(at("2026-07-01T13:00:00Z"), S), "9:00 AM in summer is an hour earlier in UTC");
+ok(isStaffedTime(at("2026-07-01T12:00:00Z"), S), "8:00 AM in summer is an hour earlier in UTC");
 eq(addStaffedMinutes(at("2026-12-30T15:00:00Z"), 15, S).toISOString(), "2026-12-30T15:15:00.000Z", "15 minutes inside the day");
-eq(addStaffedMinutes(at("2026-12-30T21:50:00Z"), 15, S).toISOString(), "2026-12-31T14:05:00.000Z", "4:50 PM runs over to 9:05 AM next day");
-eq(addStaffedMinutes(at("2027-01-08T23:00:00Z"), 15, S).toISOString(), "2027-01-11T14:15:00.000Z", "Friday evening waits for Monday 9:15 AM");
+eq(addStaffedMinutes(at("2026-12-30T22:20:00Z"), 15, S).toISOString(), "2026-12-31T13:05:00.000Z", "5:20 PM runs over to 8:05 AM next day");
+eq(addStaffedMinutes(at("2027-01-08T23:00:00Z"), 15, S).toISOString(), "2027-01-11T13:15:00.000Z", "Friday evening waits for Monday 8:15 AM");
+const typed = { ...LEAD_FOLLOWUP_DEFAULTS, enabledAt: undefined };
+delete (typed as { enabledAt?: unknown }).enabledAt;
+ok(leadFollowupInputSchema.safeParse(typed).success, "5:30 PM can be saved");
+ok(!leadFollowupInputSchema.safeParse({ ...typed, staffedEndHour: 17.25 }).success, "a quarter hour is refused");
 
 // ── Text hours use the recipient's own clock; an unknown one must be safe coast to coast
 ok(textWindowOpen(at("2026-12-30T14:30:00Z"), "America/New_York"), "9:30 AM in New York");
 ok(!textWindowOpen(at("2026-12-30T14:30:00Z"), "America/Los_Angeles"), "6:30 AM in Los Angeles is refused");
 ok(!textWindowOpen(at("2026-12-30T14:30:00Z"), null), "unknown zone waits until the West Coast is open");
 ok(textWindowOpen(at("2026-12-30T18:00:00Z"), null), "unknown zone: 1 PM New York / 10 AM Los Angeles");
-ok(!textWindowOpen(at("2026-12-30T22:30:00Z"), null), "unknown zone: after 5 PM New York is refused");
+ok(textWindowOpen(at("2026-12-30T22:29:00Z"), "America/New_York"), "5:29 PM in New York");
+ok(!textWindowOpen(at("2026-12-31T01:00:00Z"), null), "unknown zone: 8 PM New York is refused");
+ok(!textWindowOpen(at("2026-12-27T18:00:00Z"), "America/New_York"), "no texts on Sunday");
 ok(!textWindowOpen(at("2026-12-30T18:00:00Z"), "Not/AZone"), "an unreadable zone never opens the window");
 
 // ── Names typed by strangers cannot turn our email into someone else's message
@@ -174,4 +182,12 @@ eq(alertsDue({ needAt: need, answered: false, now: at("2026-12-30T15:15:00Z"), s
 eq(alertsDue({ needAt: need, answered: true, now: at("2026-12-30T16:00:00Z"), settings: S }), [], "an answered lead alerts nobody");
 eq(alertsDue({ needAt: at("2027-01-09T16:00:00Z"), answered: false, now: at("2027-01-10T16:00:00Z"), settings: S }), ["owner"], "weekend time does not count");
 eq(alertsDue({ needAt: at("2026-11-01T16:00:00Z"), answered: false, now: need, settings: S }), [], "nothing from before it was switched on");
+const alert = { kind: "reply" as const, name: "Maria", businessName: null, minutes: 15, link: "x" };
+ok(alertMessage({ ...alert, to: "owner", hasBackup: false }).body.includes("you'll get one reminder"), "with no backup, the owner is told a reminder follows");
+ok(alertMessage({ ...alert, to: "owner", hasBackup: true }).body.includes("the backup person is told"), "with a backup, the owner is told that");
+
+// ── Text permission from a Facebook or Instagram form: only the exact yes
+for (const yes of [META_TEXT_YES, "yes,_you_can_text_me", " YES, you can text me "]) eq(isMetaTextYes(yes), true, `counts as yes: ${yes}`);
+for (const no of [META_TEXT_NO, "no,_please_don't_text_me", "yes", "true", "", null, undefined, true]) eq(isMetaTextYes(no), false, `is not permission: ${no}`);
+for (const part of ["Liberty Bancard", "automated", "Not required", "Reply STOP"]) ok(META_TEXT_QUESTION.includes(part), `the question says: ${part}`);
 console.log(`${checks} lead follow-up checks passed`);

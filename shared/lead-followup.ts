@@ -3,7 +3,8 @@
  *
  * A person asks for something on the website or in a form inside Facebook or Instagram. They get one personal email straight away, one text if they agreed to
  * texts, then a few short follow-ups over two weeks. The series ends as soon as they answer, book, apply or opt out, or
- * a colleague takes over. A reply that nobody answers within the staffed deadline goes to the backup person.
+ * a colleague takes over. A reply that nobody answers within the staffed deadline goes to the backup person,
+ * or is repeated to the owner when there is no backup.
  */
 import { z } from "zod";
 import { BUSINESS_TIMEZONE } from "./business-time";
@@ -25,13 +26,15 @@ export const isLeadFollowupSource = (category: string, type: string) => LEAD_FOL
 
 // ── Settings ─────────────────────────────────────────────────────────────────
 
+const HALF_HOURS = "Choose a time on the hour or half hour.";
 export const leadFollowupInputSchema = z.object({
   enabled: z.boolean(),
   textsEnabled: z.boolean(),
   senderFirstName: z.string().trim().regex(/^[A-Za-z][A-Za-z' -]{0,29}$/, "Enter the first name that signs these messages."),
   staffedDays: z.array(z.number().int().min(0).max(6)).min(1, "Choose at least one working day.").max(7),
-  staffedStartHour: z.number().int().min(0).max(23),
-  staffedEndHour: z.number().int().min(1).max(24),
+  /** New York hours. 17.5 is 5:30 PM. */
+  staffedStartHour: z.number().min(0).max(23.5).multipleOf(0.5, HALF_HOURS),
+  staffedEndHour: z.number().min(0.5).max(24).multipleOf(0.5, HALF_HOURS),
   responseMinutes: z.number().int().min(5).max(480),
   backupUserId: z.string().trim().min(1).nullable(),
 }).strict().refine((s) => s.staffedEndHour > s.staffedStartHour, "The day must end after it starts.");
@@ -39,8 +42,8 @@ export type LeadFollowupInput = z.infer<typeof leadFollowupInputSchema>;
 export type LeadFollowupSettings = LeadFollowupInput & { enabledAt: string | null };
 
 export const LEAD_FOLLOWUP_DEFAULTS: LeadFollowupSettings = Object.freeze({
-  enabled: false, textsEnabled: false, senderFirstName: "Scott", staffedDays: [1, 2, 3, 4, 5], staffedStartHour: 9,
-  staffedEndHour: 17, responseMinutes: 15, backupUserId: null, enabledAt: null,
+  enabled: false, textsEnabled: false, senderFirstName: "Scott", staffedDays: [1, 2, 3, 4, 5], staffedStartHour: 8,
+  staffedEndHour: 17.5, responseMinutes: 15, backupUserId: null, enabledAt: null,
 });
 
 /** Anything incomplete or unreadable is "off"; a damaged setting can never start sending. */
@@ -61,12 +64,12 @@ const zoneFormats = new Map<string, Intl.DateTimeFormat>();
 function wall(at: Date, timeZone: string): { day: string; weekday: number; hour: number } {
   let format = zoneFormats.get(timeZone);
   if (!format) {
-    format = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23" });
+    format = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
     zoneFormats.set(timeZone, format);
   }
   const p = Object.fromEntries(format.formatToParts(at).map((x) => [x.type, x.value]));
   const day = `${p.year}-${p.month}-${p.day}`;
-  return { day, weekday: new Date(`${day}T12:00:00Z`).getUTCDay(), hour: Number(p.hour) };
+  return { day, weekday: new Date(`${day}T12:00:00Z`).getUTCDay(), hour: Number(p.hour) + Number(p.minute) / 60 };
 }
 
 const iso = (y: number, m: number, d: number) => new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10);
@@ -93,11 +96,11 @@ export function isStaffedTime(at: Date, s: StaffedHours): boolean {
 
 /** The instant after `minutes` of staffed time. Closed hours, weekends and holidays do not count. */
 export function addStaffedMinutes(from: Date, minutes: number, s: StaffedHours): Date {
-  const MIN = 60_000, HOUR = 60 * MIN;
+  const MIN = 60_000, HALF_HOUR = 30 * MIN;
   let t = from.getTime(), left = minutes * MIN;
-  // Zone offsets used here are whole hours, so staffed state only changes on an hour boundary.
-  for (let guard = 0; guard < 24 * 60; guard++) {
-    const boundary = (Math.floor(t / HOUR) + 1) * HOUR;
+  // Hours are set in half hours and New York is a whole number of hours from UTC, so nothing changes between boundaries.
+  for (let guard = 0; guard < 48 * 60; guard++) {
+    const boundary = (Math.floor(t / HALF_HOUR) + 1) * HALF_HOUR;
     if (isStaffedTime(new Date(t), s)) {
       if (t + left <= boundary) return new Date(t + left);
       left -= boundary - t;
@@ -107,12 +110,15 @@ export function addStaffedMinutes(from: Date, minutes: number, s: StaffedHours):
   return new Date(8.64e15); // No staffed time in 60 days: never due.
 }
 
-/** Texts: weekdays 9-5 on the recipient's clock. With no known zone, only hours that are fine on both coasts. */
+/**
+ * Texts also need a reasonable hour where the person is: 8 AM to 8 PM on their clock, never on Sunday or a holiday. With no
+ * known zone, only hours that are fine on both coasts.
+ */
 export function textWindowOpen(at: Date, timeZone: string | null): boolean {
   try {
     return (timeZone ? [timeZone] : ["America/New_York", "America/Los_Angeles"]).every((zone) => {
       const w = wall(at, zone);
-      return w.weekday >= 1 && w.weekday <= 5 && w.hour >= 9 && w.hour < 17 && !isUsHoliday(w.day);
+      return w.weekday !== 0 && w.hour >= 8 && w.hour < 20 && !isUsHoliday(w.day);
     });
   } catch { return false; }
 }
@@ -395,17 +401,17 @@ export function nextStep(f: LeadFacts, now: Date, s: LeadFollowupSettings, timeZ
   return { kind: "send", step: step.key, channel };
 }
 
-/** Who should have been told by now that a person is waiting for an answer. */
+/** Who should have been told by now that a person is waiting. With no backup person, the owner gets the second message too. */
 export function alertsDue(i: { needAt: Date; answered: boolean; now: Date; settings: LeadFollowupSettings }): Array<"owner" | "backup"> {
   const { settings: s } = i;
   if (!s.enabled || !s.enabledAt || i.answered || i.needAt.getTime() < Date.parse(s.enabledAt) || i.now < i.needAt) return [];
   return i.now >= addStaffedMinutes(i.needAt, s.responseMinutes, s) ? ["owner", "backup"] : ["owner"];
 }
 
-export function alertMessage(i: { to: "owner" | "backup"; kind: "reply" | "call_request"; name: string | null; businessName: string | null; minutes: number; link: string }): Required<LeadMessage> {
+export function alertMessage(i: { to: "owner" | "backup"; kind: "reply" | "call_request"; name: string | null; businessName: string | null; minutes: number; link: string; hasBackup: boolean }): Required<LeadMessage> {
   const who = [safeFirstName(i.name) ?? "A website lead", safeBusinessName(i.businessName) ? `from ${safeBusinessName(i.businessName)}` : ""].filter(Boolean).join(" ");
   const what = i.kind === "reply" ? "replied" : "asked for a call";
   return i.to === "owner"
-    ? { subject: `${who} ${what}`, body: `${who} ${what} and is waiting for you. Automatic follow-ups have stopped.\n\nIf nobody answers within ${i.minutes} working minutes, the backup person is told.\n\nOpen the contact: ${i.link}` }
+    ? { subject: `${who} ${what}`, body: `${who} ${what} and is waiting for you. Automatic follow-ups have stopped.\n\nIf nobody answers within ${i.minutes} working minutes, ${i.hasBackup ? "the backup person is told" : "you'll get one reminder"}.\n\nOpen the contact: ${i.link}` }
     : { subject: `Not answered yet: ${who} ${what}`, body: `${who} ${what} more than ${i.minutes} working minutes ago and nobody has answered yet.\n\nPlease call or reply now.\n\nOpen the contact: ${i.link}` };
 }

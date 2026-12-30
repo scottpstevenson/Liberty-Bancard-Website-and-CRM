@@ -3,6 +3,7 @@ import type { RequestHandler } from "express";
 import { z } from "zod";
 import { generalInquirySchema } from "../../shared/public-inquiry";
 import { META_VOLUME_LABELS } from "../../shared/meta-lead-note";
+import { isMetaTextYes } from "../../shared/meta-text-permission";
 
 export const nativePath = "/api/webhooks/liberty-meta-intake";
 const id = z.string().regex(/^\d{6,24}$/);
@@ -21,8 +22,13 @@ const event = z.object({
   full_name: answer, email: answer, phone_number: answer, company_name: answer,
   business_type: answer, payment_channel: answer, quote_interest: answer,
   monthly_card_volume: answer.optional(),
-  ad_id: id.optional(), campaign_id: id.optional(),
+  ad_id: id.optional(), campaign_id: id.optional(), text_permission: z.string().trim().max(120).optional(),
 }).strict();
+/**
+ * Forms that ask META_TEXT_QUESTION as a required question, from LIBERTY_META_TEXT_FORMS (form ids separated by commas). An
+ * answer from any other form is ignored: HighLevel keeps answers on the contact, so it could be left over from another form.
+ */
+const asksForTexts = (formId: unknown) => (process.env.LIBERTY_META_TEXT_FORMS ?? "").split(",").map(s => s.trim()).includes(String(formId));
 // Standard HighLevel Webhook sends a contact envelope plus the mapped fields.
 // Only forward the explicit form answers. Never inherit contact-level consent.
 function normalizeWebhook(body: any, mapped: Map<string, string>): unknown {
@@ -38,6 +44,7 @@ function normalizeWebhook(body: any, mapped: Map<string, string>): unknown {
     // A returning contact may retain an answer from a different form.
     monthly_card_volume: mapped.has(fields.form_id) ? fields.monthly_card_volume || undefined : undefined,
     ad_id: fields.ad_id || undefined, campaign_id: fields.campaign_id || undefined,
+    text_permission: asksForTexts(fields.form_id) ? fields.text_permission || undefined : undefined,
   };
 }
 const formIds: Record<string,string> = {
@@ -98,5 +105,7 @@ export const parseNative: RequestHandler = (req,res,next) => {
   b[6]=(b[6]&15)|64; b[8]=(b[8]&63)|128;
   req.headers["idempotency-key"]=b.toString("hex").replace(/^(.{8})(.{4})(.{4})(.{4})(.+)$/,"$1-$2-$3-$4-$5");
   req.body=inquiry.data;
+  // Set here only, never read from the request body. A missing or different answer is simply not permission.
+  (req as any).metaTextPermission = asksForTexts(d.form_id) && isMetaTextYes(d.text_permission) ? {formId:d.form_id,leadId:d.lead_id} : null;
   next();
 };

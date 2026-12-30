@@ -112,6 +112,10 @@ export async function readLeads(settings: LeadFollowupSettings, opts: { requestI
       EXISTS (SELECT 1 FROM consent_audit_logs p WHERE p.contact_id=c.id AND p.consented AND p.consent_type='express_written'
           AND right(regexp_replace(coalesce(p.consented_phone,''),'\\D','','g'),10)=right(regexp_replace(coalesce(c.phone,''),'\\D','','g'),10)
           AND length(regexp_replace(coalesce(c.phone,''),'\\D','','g'))>=10)
+        -- A Facebook or Instagram form that asks for text permission, answered yes on this very request.
+        OR EXISTS (SELECT 1 FROM consent_audit_logs p WHERE p.contact_id=c.id AND p.consented AND p.channel='sms' AND p.source='meta_instant_form'
+          AND p.event_key='meta_text:'||r.id::text AND length(regexp_replace(coalesce(c.phone,''),'\\D','','g'))>=10
+          AND right(regexp_replace(coalesce(p.consented_phone,''),'\\D','','g'),10)=right(regexp_replace(c.phone,'\\D','','g'),10))
         -- The free analysis form has its own "calls and texts" box. It covers the number typed on that same form.
         OR EXISTS (SELECT 1 FROM consent_audit_logs p WHERE p.contact_id=c.id AND p.consented AND p.channel='sms' AND p.source='free_analysis_quiz'
           AND p.event_key='free_analysis:'||r.id::text||':sms' AND length(regexp_replace(coalesce(c.phone,''),'\\D','','g'))>=10
@@ -358,13 +362,14 @@ async function raiseAlerts(lead: LeadRecord, now: Date, settings: LeadFollowupSe
     // A new form, call or text already emails the owner through the existing staff alerts.
     if (to === "owner" && (lead.waitingKind === "call_request" || lead.waitingChannel === "sms" || lead.waitingChannel === "call" || lead.waitingChannel === "voicemail")) continue;
     const ownerEmail = await activeStaffEmail({ email: lead.assignedTo }) ?? await resolveDefaultOwnerEmail() ?? REVIEW_FALLBACK_OWNER_EMAIL;
-    const email = to === "owner" ? ownerEmail : await activeStaffEmail({ id: settings.backupUserId });
-    if (!email || (to === "backup" && email.toLowerCase() === ownerEmail.toLowerCase())) continue;
+    // With no usable backup, the second message is a reminder to the owner.
+    const backupEmail = await activeStaffEmail({ id: settings.backupUserId });
+    const email = to === "backup" && backupEmail ? backupEmail : ownerEmail;
     const effectKey = `lead_followup_alert:${lead.requestId}:${since.getTime()}:${to}`;
     const prior = (await pool.query(`SELECT state, attempt_count, settled_at FROM followup_effect_receipts WHERE effect_key=$1`, [effectKey])).rows[0];
     if (prior && (prior.state !== "refused" || prior.attempt_count >= MAX_ATTEMPTS || now.getTime() - +new Date(prior.settled_at) < 60_000 * prior.attempt_count)) continue;
     const m = alertMessage({ to, kind: lead.waitingKind, name: [lead.message.firstName, lead.lastName].filter(Boolean).join(" "), businessName: lead.message.businessName,
-      minutes: settings.responseMinutes, link: `${APP_URL}/dashboard/contacts/${lead.contactId}` });
+      minutes: settings.responseMinutes, hasBackup: !!backupEmail && backupEmail.toLowerCase() !== ownerEmail.toLowerCase(), link: `${APP_URL}/dashboard/contacts/${lead.contactId}` });
     const out = await deliver(effectKey, LEAD_FOLLOWUP_ALERT_KIND, lead.requestId, { to: email, subject: m.subject, html: letterHtml(m.body), text: m.body, category: "internal_ops" }, {}, deps);
     if (out.state === "accepted" && !out.replay) sent++;
   }

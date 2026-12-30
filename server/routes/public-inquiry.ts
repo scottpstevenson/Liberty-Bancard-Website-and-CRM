@@ -21,6 +21,7 @@ import { writeContact } from "../services/contact-writer";
 import { processExistingPublicFormSubmission } from "../services/public-form-submission";
 import { buildPublicContactPayload } from "../services/public-form-payload";
 import { recordPewcDecision } from "../services/consent-evidence";
+import { recordMetaTextPermission } from "../services/meta-text-permission";
 import { resolveReferralAttribution } from "../services/attribution";
 import { recordAnalyticsEvent } from "../services/analytics-events";
 import { FORM_SUBMITTED, DEAL_CREATED } from "@shared/analytics-events";
@@ -210,6 +211,12 @@ export async function runInquiryIntake(req: any, res: any, mode: InquiryMode, de
         eventKey: `${sourceType}:${submissionId}`,
         details: { formType: sourceType, submissionId, consentedPhone: phone },
       });
+    }
+
+    // A Facebook or Instagram form that asked for text permission and got a yes. It covers texts only, to the number on that form.
+    const metaTexts = req.metaTextPermission as { formId: string; leadId: string } | null | undefined;
+    if (metaTexts && phone && req.path === "/api/webhooks/liberty-meta-intake") {
+      await recordMetaTextPermission({ contactId: contact.id, requestId: submissionId, phone, ...metaTexts });
     }
 
     const offerPath = mode === "equipment_inquiry" ? "Terminal Needed" : "Not Sure";

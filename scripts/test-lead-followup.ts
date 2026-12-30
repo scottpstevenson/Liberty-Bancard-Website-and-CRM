@@ -185,6 +185,15 @@ try {
   ok(alerts.includes("To: scott@libertybancard.com") && alerts.includes("To: backup@example.test"), "both staff emails arrived");
   eq((await lead.runLeadFollowupPass()).alerts, 0, "alerts are not repeated");
   await cleanup();
+  await storage.setSystemSetting(shared.LEAD_FOLLOWUP_SETTINGS_KEY, { ...input, backupUserId: null, enabledAt: ago(40).toISOString() });
+  const alone = await makeLead(1.1);
+  await lead.noteLeadMail({ ...reply, messageId: "reply-alone", classification: classify({ from: alone.email }) });
+  const mark = mail.length;
+  eq((await lead.runLeadFollowupPass()).alerts, 2, "with no backup, the owner is told and then reminded");
+  eq((mail.slice(mark).join("\n").match(/^To: scott@libertybancard\.com/gm) ?? []).length, 2, "both went to the owner");
+  eq((await lead.runLeadFollowupPass()).alerts, 0, "one reminder only");
+  await storage.setSystemSetting(shared.LEAD_FOLLOWUP_SETTINGS_KEY, { ...input, enabledAt: ago(40).toISOString() });
+  await cleanup();
   const soon = await makeLead(1.1);
   await lead.noteLeadMail({ ...reply, messageId: "reply2", at: new Date(), classification: classify({ from: soon.email }) });
   eq((await lead.runLeadFollowupPass()).alerts, 1, "only the owner at first");
@@ -260,6 +269,16 @@ try {
   const read = async (requestId: string) => (await lead.readLeads(on, { requestId, now: new Date() }))[0];
   eq((await read(metaLead.requestId)).message.answers, { meta: true, wants: "costs", takesPayments: "online", monthlyVolume: "$10,000 to $25,000", notTakingCards: false, provider: null }, "a Meta lead is included, with its answers");
   eq((await read(metaLead.requestId)).facts.canText, false, "a Meta lead has no text permission recorded");
+  const { recordMetaTextPermission } = await import("../server/services/meta-text-permission");
+  const yes = await makeLead(0, { source: "general_inquiry", phone: "+13055550177" });
+  const grant = { contactId: yes.contactId, requestId: yes.requestId, phone: "(305) 555-0177", formId: "100001", leadId: "200009" };
+  await recordMetaTextPermission(grant); await recordMetaTextPermission(grant);
+  eq((await q(`SELECT count(*)::int n FROM consent_audit_logs WHERE event_key=$1`, [`meta_text:${yes.requestId}`]))[0].n, 1, "a repeated yes is kept once");
+  eq((await read(yes.requestId)).facts.canText, true, "a Meta lead who said yes can be texted");
+  await q(`UPDATE contacts SET phone='+13055550178' WHERE id=$1`, [yes.contactId]);
+  eq((await read(yes.requestId)).facts.canText, false, "but not at a different number");
+  await q(`UPDATE contacts SET phone='+13055550177', sms_status='opted_out' WHERE id=$1`, [yes.contactId]);
+  eq((await read(yes.requestId)).facts.canText, false, "and not after STOP");
   const f = await makeLead(0, { source: "free_analysis" });
   const [{ phone }] = await q(`SELECT phone FROM contacts WHERE id=$1`, [f.contactId]);
   await q(`UPDATE inbound_requests SET attribution_refs=$2 WHERE id=$1`, [f.requestId, JSON.stringify({ phone })]);
@@ -270,7 +289,7 @@ try {
   eq((await read(f.requestId)).facts.canText, false, "but not at a different number");
 
   const status = await lead.readLeadFollowupStatus();
-  ok(status.ready.repliesRead && status.ready.postalAddress && status.ready.backup && status.leads.length === 3, "status is readable");
+  ok(status.ready.repliesRead && status.ready.postalAddress && status.ready.backup && status.leads.length === 4, "status is readable");
   console.log(`${checks} lead follow-up database checks passed`);
   process.exit(0);
 } catch (error) {

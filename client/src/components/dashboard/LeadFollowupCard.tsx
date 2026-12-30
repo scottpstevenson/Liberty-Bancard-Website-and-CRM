@@ -33,6 +33,9 @@ const STOPPED: Record<string, string> = {
   staff_replied: "Stopped: someone answered them", stopped_by_staff: "Stopped by staff", deal_moved_on: "Stopped: the deal moved on",
   blocked: "Stopped: do not contact", other_series: "Stopped: other follow-up is running", finished: "Finished",
 };
+/** 17.5 is 5:30 PM, shown as 17:30 to the time field. */
+const clock = (h: number) => `${String(Math.floor(h) % 24).padStart(2, "0")}:${String(Math.round((h % 1) * 60)).padStart(2, "0")}`;
+const hours = (value: string) => Number(value.slice(0, 2)) + Number(value.slice(3, 5)) / 60;
 const describe = (n: LeadDecision) => n.kind === "stop" ? STOPPED[n.reason] ?? "Stopped"
   : n.kind === "wait" && n.reason === "reply_check" ? "Waiting: replies are not being read"
   : n.kind === "wait" && n.reason === "first_email" ? "Waiting for the first email" : "Running";
@@ -69,7 +72,6 @@ export function LeadFollowupCard({ canControl }: { canControl: boolean }) {
     !data.ready.postalAddress && "Add the company mailing address. Follow-up emails need it.",
     form?.textsEnabled && data.ready.texting === "not_connected" && "Connect GoHighLevel before texts can go out.",
     form?.textsEnabled && data.ready.texting === "carrier_approval_required" && "Record the carrier approval for texting before texts can go out.",
-    !data.ready.backup && "Choose a backup person.",
   ].filter((x): x is string => !!x) : [];
 
   return (
@@ -83,7 +85,7 @@ export function LeadFollowupCard({ canControl }: { canControl: boolean }) {
       </CardHeader>
       <CardContent className="space-y-4">
         <p className="text-sm text-muted-foreground">
-          New website, Facebook and Instagram leads get a personal first email, then a few short follow-ups over two weeks. It stops when they reply, book or apply, and tells the backup person if nobody answers them.
+          New website, Facebook and Instagram leads get a personal first email, then a few short follow-ups over two weeks. It stops when they reply, book or apply, and sends a reminder if nobody answers them.
         </p>
         {status.isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : !data || !form ? (
           <p role="alert" className="text-sm text-destructive">Lead follow-up could not be loaded. Refresh the page to try again.</p>
@@ -99,7 +101,7 @@ export function LeadFollowupCard({ canControl }: { canControl: boolean }) {
               <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); save.mutate(form); }}>
                 <fieldset className="space-y-1">
                   <legend className="sr-only">What is sent</legend>
-                  <div className="flex min-h-11 items-center gap-2"><Checkbox id="lf-on" checked={form.enabled} onCheckedChange={(v) => set({ enabled: v === true })} data-testid="checkbox-lead-followup" /><Label htmlFor="lf-on">Follow up with new website leads</Label></div>
+                  <div className="flex min-h-11 items-center gap-2"><Checkbox id="lf-on" checked={form.enabled} onCheckedChange={(v) => set({ enabled: v === true })} data-testid="checkbox-lead-followup" /><Label htmlFor="lf-on">Follow up with new website and Meta leads</Label></div>
                   <div className="flex min-h-11 items-center gap-2"><Checkbox id="lf-text" checked={form.textsEnabled} onCheckedChange={(v) => set({ textsEnabled: v === true })} /><Label htmlFor="lf-text">Also text leads who agreed to texts</Label></div>
                 </fieldset>
                 <fieldset>
@@ -109,13 +111,13 @@ export function LeadFollowupCard({ canControl }: { canControl: boolean }) {
                   ))}</div>
                 </fieldset>
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="space-y-1"><Label htmlFor="lf-start">Start hour, New York (0 to 23)</Label><Input id="lf-start" type="number" min={0} max={23} value={form.staffedStartHour} onChange={(e) => set({ staffedStartHour: Number(e.target.value) })} /></div>
-                  <div className="space-y-1"><Label htmlFor="lf-end">End hour, New York (1 to 24)</Label><Input id="lf-end" type="number" min={1} max={24} value={form.staffedEndHour} onChange={(e) => set({ staffedEndHour: Number(e.target.value) })} /></div>
-                  <div className="space-y-1"><Label htmlFor="lf-min">Minutes before the backup is told</Label><Input id="lf-min" type="number" min={5} max={240} value={form.responseMinutes} onChange={(e) => set({ responseMinutes: Number(e.target.value) })} /></div>
+                  <div className="space-y-1"><Label htmlFor="lf-start">Start time, New York</Label><Input id="lf-start" type="time" step={1800} required value={clock(form.staffedStartHour)} onChange={(e) => e.target.value && set({ staffedStartHour: hours(e.target.value) })} /></div>
+                  <div className="space-y-1"><Label htmlFor="lf-end">End time, New York</Label><Input id="lf-end" type="time" step={1800} required value={clock(form.staffedEndHour)} onChange={(e) => e.target.value && set({ staffedEndHour: hours(e.target.value) || 24 })} /></div>
+                  <div className="space-y-1"><Label htmlFor="lf-min">Minutes before a reminder</Label><Input id="lf-min" type="number" min={5} max={240} value={form.responseMinutes} onChange={(e) => set({ responseMinutes: Number(e.target.value) })} /></div>
                   <div className="space-y-1"><Label htmlFor="lf-name">First name on the messages</Label><Input id="lf-name" value={form.senderFirstName} maxLength={40} onChange={(e) => set({ senderFirstName: e.target.value })} /></div>
-                  <div className="space-y-1"><Label htmlFor="lf-backup">Backup person</Label>
+                  <div className="space-y-1"><Label htmlFor="lf-backup">Backup person (optional)</Label>
                     <select id="lf-backup" className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm" value={form.backupUserId ?? ""} onChange={(e) => set({ backupUserId: e.target.value || null })}>
-                      <option value="">Nobody yet</option>
+                      <option value="">None, remind the owner</option>
                       {(staff.data ?? []).map((s) => <option key={s.id} value={s.id}>{s.name.trim() || s.email}</option>)}
                     </select>
                   </div>
