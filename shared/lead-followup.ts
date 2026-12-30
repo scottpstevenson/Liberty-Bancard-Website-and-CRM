@@ -204,7 +204,7 @@ export function leadAnswers(context: Record<string, string>, attributionRefs: un
   if (meta && refs?.attribution?.landingPage === `meta:instant-form/${meta[5]}`) {
     const [, family, payments, request, volume] = meta;
     return { meta: true, wants: family === "FREE_TERMINAL" || /terminal|\bpos\b|equipment/i.test(request) ? "equipment" : "costs",
-      takesPayments: paymentPhrase(payments), monthlyVolume: volumePhrase(volume), notTakingCards: NOT_TAKING.test(volume ?? ""), provider: null };
+      takesPayments: paymentPhrase(payments), monthlyVolume: volumePhrase(volume), notTakingCards: NOT_TAKING.test(volume ?? "") || (/^i.?m getting started$/i.test(payments.trim()) && !volumePhrase(volume)), provider: null };
   }
   const volume = context.volumeBand ? INQUIRY_VOLUME_BANDS.find((b) => b.code === context.volumeBand)?.label : context.statedMonthlyVolume;
   const provider = safeBusinessName(context.currentProvider);
@@ -270,7 +270,7 @@ export function firstEmail(i: LeadMessageInput): Required<LeadMessage> {
     equipment: { subject: "Finding the right card terminal", lines: [
       `${thanks} about ${a.meta ? "a card terminal" : "equipment"} ${p.forBusiness}.`,
       `${told}I can help you work out which setup fits how your customers pay.`,
-      `${a.provider ? "What don't you like about your setup today" : "What are you using now"}${a.takesPayments ? "" : ", and do you mostly take payments at a counter, on the go or online"}? Just reply here. ${book}`] },
+      `${a.provider ? "What don't you like about your setup today" : a.notTakingCards ? "When do you want to start taking cards" : "What are you using now"}${a.takesPayments ? "" : ", and do you mostly take payments at a counter, on the go or online"}? Just reply here. ${book}`] },
     software: { subject: "Connecting payments to your software", lines: [
       `Thanks for asking about connecting payments to the software you use ${p.atBusiness}. I'll check what works with it and what your options are.`,
       `When's a good time for a quick call? Just reply here. ${book}`] },

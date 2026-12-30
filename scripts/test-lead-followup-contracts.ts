@@ -117,6 +117,14 @@ eq(leadInterest(metaLead({ volume: "I’m not taking cards yet" })), "not_taking
 ok(!/current fees|statement/i.test(firstEmail(metaLead({ volume: "I’m not taking cards yet" })).body), "nobody without cards is asked for fees or a statement");
 ok(!/statement|terminal/i.test(stepMessage("day3", "email", metaLead({ volume: "I’m not taking cards yet" })).body), "nor in the follow-ups");
 ok(!/in person or online/.test(stepMessage("day6", "sms", metaLead()).body), "the day 6 text does not ask again");
+// The live forms' own payment answers, read Dec 30, 2026.
+for (const [pays, out] of [["In person", "in person"], ["Online or by invoice", "online"], ["Both in person and online", "in person and online"], ["I’m getting started", null]] as const) {
+  eq(leadAnswers({}, metaRefs({ pays })).takesPayments, out, `live payment answer: ${pays}`);
+}
+const starting = metaRefs({ pays: "I’m getting started", volume: "I’m not sure" });
+eq(leadAnswers({}, starting).notTakingCards, true, "getting started means not taking cards yet");
+ok(!/take payments today|using now/.test(firstEmail(input({ intent: "processing", answers: leadAnswers({}, starting) })).body), "someone just starting is not asked what they use today");
+ok(!/using now/.test(firstEmail(input({ intent: "equipment", answers: leadAnswers({}, metaRefs({ pays: "I’m getting started", volume: "I’m not sure", wants: "Choose a terminal or POS" })) })).body), "nor when they asked for a terminal");
 eq(leadAnswers({}, metaRefs({ pays: "Something else entirely" })).takesPayments, null, "an answer we do not recognize is not repeated");
 eq(leadAnswers({}, { ...metaRefs(), attribution: { landingPage: "/contact" } }).meta, false, "a website note cannot pose as a Meta lead");
 for (const [raw, out] of [["25000", "about $25,000"], ["$15k-$50k", "$15k to $50k"], ["Under $5k", "under $5k"], ["$150k+", "$150k or more"], ["150k-plus", "$150k or more"], ["under-5k", "under $5k"],
@@ -187,7 +195,7 @@ ok(alertMessage({ ...alert, to: "owner", hasBackup: false }).body.includes("you'
 ok(alertMessage({ ...alert, to: "owner", hasBackup: true }).body.includes("the backup person is told"), "with a backup, the owner is told that");
 
 // ── Text permission from a Facebook or Instagram form: only the exact yes
-for (const yes of [META_TEXT_YES, "yes,_you_can_text_me", " YES, you can text me "]) eq(isMetaTextYes(yes), true, `counts as yes: ${yes}`);
-for (const no of [META_TEXT_NO, "no,_please_don't_text_me", "yes", "true", "", null, undefined, true]) eq(isMetaTextYes(no), false, `is not permission: ${no}`);
-for (const part of ["Liberty Bancard", "automated", "Not required", "Reply STOP"]) ok(META_TEXT_QUESTION.includes(part), `the question says: ${part}`);
+for (const yes of [META_TEXT_YES, "yes,_text_me_at_the_number_i_provide", " YES, text me at the number I provide "]) eq(isMetaTextYes(yes), true, `counts as yes: ${yes}`);
+for (const no of [META_TEXT_NO, "no,_phone_or_email_only", "yes", "Yes, you can text me", "true", "", null, undefined, true]) eq(isMetaTextYes(no), false, `is not permission: ${no}`);
+for (const part of ["Liberty Bancard", "automated", "either way", "Reply STOP"]) ok(META_TEXT_QUESTION.includes(part), `the question says: ${part}`);
 console.log(`${checks} lead follow-up checks passed`);
