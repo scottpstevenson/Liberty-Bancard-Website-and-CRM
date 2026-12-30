@@ -103,7 +103,7 @@ export async function notifyPartnerMerchantWentLive(deal: DealContext): Promise<
         await storage.updateReferral(referral.id, {
           status: "converted",
           convertedAt: new Date(),
-        } as any);
+        }, null);
       }
 
       // Audit log

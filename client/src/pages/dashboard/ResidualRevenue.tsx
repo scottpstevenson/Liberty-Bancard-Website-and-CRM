@@ -1636,7 +1636,7 @@ export function PayoutsTab({defaultMonth,waiting=false}:{defaultMonth?:string;wa
     onError: (err: Error) => { setPaying(null); toast({ title: "Payout not marked paid", description: plainError(err), variant: "destructive" }); },
   });
 
-  const isAdmin = useAuth().user?.role === "admin";
+  const viewer = useAuth().user, isAdmin = viewer?.role === "admin";
   const [paying, setPaying] = useState<AgentPayout | null>(null);
   const byPeriod=(payoutRead?.groups??[]).map(group=>[group.period,{
     rows:payouts.filter(row=>group.rowIds.includes(row.id)),totalAgent:group.totalAgent,totalGross:group.totalGross,currency:group.currency,
@@ -1758,7 +1758,8 @@ export function PayoutsTab({defaultMonth,waiting=false}:{defaultMonth?:string;wa
                           </TableCell>
                           <TableCell>
                             <div className="flex gap-1">
-                              {payout.status === "pending" && (
+                              {payout.status !== "paid" && payout.agentUserId === viewer?.id && <span className="text-xs text-muted-foreground">Yours. Someone else must {payout.status === "approved" ? "mark it paid" : "approve it"}.</span>}
+                              {payout.status === "pending" && payout.agentUserId !== viewer?.id && (
                                 <Button
                                   size="sm"
                                   variant="outline"
@@ -1770,7 +1771,7 @@ export function PayoutsTab({defaultMonth,waiting=false}:{defaultMonth?:string;wa
                                   Approve
                                 </Button>
                               )}
-                              {(payout.status === "approved") && (
+                              {payout.status === "approved" && payout.agentUserId !== viewer?.id && (
                                 <Button
                                   size="sm"
                                   className="min-h-9 text-xs"

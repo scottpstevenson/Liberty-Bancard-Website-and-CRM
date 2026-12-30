@@ -362,6 +362,15 @@ export default function Sequences() {
     void openEditDialog(saved);
   };
 
+  const loadEducation = useMutation({
+    mutationFn: async () => (await apiRequest("POST", "/api/sequences/education-drafts")).json(),
+    onSuccess: async (result: { id: number }) => {
+      await queryClient.invalidateQueries({ queryKey: ["/api/sequences"] });
+      setOpenId(result.id);
+      toast({ title: "Ten draft emails added", description: "The sequence is paused and nobody is in it." });
+    },
+    onError: (err: Error) => toast({ title: "Drafts not added", description: humanErrorMessage(err), variant: "destructive" }),
+  });
   const deleteMutation = useMutation({
     mutationFn: async (id: number) => {
       const sequence=sequencesRaw?.find((row:any)=>row.id===id);
@@ -791,9 +800,14 @@ export default function Sequences() {
         <div>
           <h2 className="text-xl font-bold" data-testid="text-page-heading">Sequences</h2>
         </div>
-        <Button onClick={openCreateDialog} className="gap-2" data-testid="button-create-sequence">
-          <Plus className="w-4 h-4" /> New sequence
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {user?.role === "admin" && !sequences.some((seq) => seq.triggerConfig?.program === "education_v1") && <Button variant="outline" onClick={() => loadEducation.mutate()} disabled={loadEducation.isPending} data-testid="button-load-education">
+            {loadEducation.isPending ? "Adding…" : "Add education drafts"}
+          </Button>}
+          <Button onClick={openCreateDialog} className="gap-2" data-testid="button-create-sequence">
+            <Plus className="w-4 h-4" /> New sequence
+          </Button>
+        </div>
       </div>
 
       {outreachOff && <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-100" data-testid="text-sequences-paused">

@@ -9,8 +9,21 @@ import {
   readConversionFunnel,
   exportConversionFunnel,
 } from "../services/conversion-funnel";
+import { readLeadScorecard } from "../services/lead-scorecard";
+import { scorecardQuerySchema } from "../../shared/lead-scorecard";
+import { serverError } from "../utils/server-error";
 import { reconcilePhase7ConversionEvidence } from "../services/phase7-evidence-reconciliation";
 export function registerConversionFunnelRoutes(app: Express) {
+  app.get("/api/analytics/lead-scorecard", requireRole("admin", "manager"), async (req, res) => {
+    const query = scorecardQuerySchema.safeParse(req.query);
+    if (!query.success) return res.status(400).json({ message: "Choose 30, 90 or 365 days." });
+    try {
+      res.set("Cache-Control", "private, no-store");
+      res.json(await readLeadScorecard(query.data.days));
+    } catch (error) {
+      serverError(res, error, "lead_scorecard");
+    }
+  });
   app.post("/api/analytics/conversion-cohort/reconcile", requireRole("admin"), async (_req, res) => {
     try {
       res.set("Cache-Control", "private, no-store");

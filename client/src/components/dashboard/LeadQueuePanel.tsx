@@ -3,7 +3,7 @@
  *
  * Shows:
  *   • Leads created today
- *   • Median minutes from lead creation to first NBA computation
+ *   • Usual time to the first reply from a person, last 30 days
  *   • High-score leads whose SLA timer is overdue (no human touch yet)
  *
  * Fetches from GET /api/admin/lead-queue-stats (admin/manager only).
@@ -31,7 +31,7 @@ interface OverdueLead {
 
 interface LeadQueueStats {
   leadsCreatedToday: number;
-  medianMinutesToFirstNba: number | null;
+  medianMinutesToFirstReply: number | null;
   overdueHighScoreCount: number;
   overdueLeads: OverdueLead[];
   stalledLeadsCount: number;
@@ -85,7 +85,7 @@ export function LeadQueuePanel() {
         <div>
           <h2 className="text-lg font-semibold">Speed to lead</h2>
           <p className="text-sm text-muted-foreground">
-            How fast new leads get their first action
+            How fast new leads hear from a person
           </p>
         </div>
         <Button
@@ -125,13 +125,13 @@ export function LeadQueuePanel() {
               icon={Users}
             />
             <StatCard
-              title="Usual time to first action"
+              title="Usual time to first reply"
               value={
-                data.medianMinutesToFirstNba !== null
-                  ? formatDurationMinutes(data.medianMinutesToFirstNba)
+                data.medianMinutesToFirstReply !== null
+                  ? formatDurationMinutes(data.medianMinutesToFirstReply)
                   : "Not recorded"
               }
-              sub="From when the contact was added"
+              sub="Leads from the last 30 days"
               icon={Clock}
             />
             <StatCard

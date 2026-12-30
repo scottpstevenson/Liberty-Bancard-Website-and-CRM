@@ -355,7 +355,7 @@ async function checkDbBackup(): Promise<CheckResult> {
       const result = await db.execute(sql`
         SELECT MAX(created_at) AS last_backup
         FROM audit_logs
-        WHERE action = 'db_backup_completed'
+        WHERE action IN ('db_backup_success', 'db_backup_completed')
           AND created_at > NOW() - INTERVAL '28 hours'
       `);
       const row = result.rows[0] as any;

@@ -956,6 +956,15 @@ export function registerCampaignsRoutes(app: Express) {
     }
   });
 
+  // Loads the ten education emails for review. Paused, nobody enrolled, and only ever one copy.
+  app.post("/api/sequences/education-drafts", isDashboardUser, requireRole("admin"), async (req: any, res) => {
+    try {
+      const { loadEducationDrafts } = await import("../services/education-sequence");
+      const result = await loadEducationDrafts(req.user);
+      res.status(result.created ? 201 : 200).json(result);
+    } catch (err: any) { serverError(res, err); }
+  });
+
   app.post("/api/sequences", isDashboardUser, requireRole("admin", "manager"), async (req, res) => {
     try {
       const {commandId,expectedActorId,expectedAccountVersion,...rest}=req.body ?? {};

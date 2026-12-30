@@ -1985,7 +1985,7 @@ Current Provider: ${contact.currentProvider || "Unknown"}`
         "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><title>Unsubscribed</title></head><body style='font-family:Arial,sans-serif;max-width:600px;margin:60px auto;padding:0 16px;text-align:center;'>" +
         "<h2 style='color:#333;'>You have been unsubscribed.</h2>" +
         "<p style='color:#666;'>You will no longer receive marketing emails from Liberty Bancard.</p>" +
-        "<p style='color:#999;font-size:12px;'>If you unsubscribed by mistake or have questions, reply to any email we sent you.</p>" +
+        "<p style='color:#666;font-size:14px;'>Unsubscribed by mistake? " + `<a href='/email-preferences?t=${encodeURIComponent(token)}' style='color:#0a1f5c;'>Change your email choices</a>, or reply to any email we sent you.</p>` +
         "</body></html>";
 
       const contact = await storage.getContact(contactId);

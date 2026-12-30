@@ -9,6 +9,7 @@ import { HelmetProvider } from 'react-helmet-async';
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider } from "@/components/ThemeProvider";
+import { RequiredTwoFactorSetup, useRequiredTwoFactorSetup } from "@/components/auth/RequiredTwoFactorSetup";
 import { useAuth } from "@/hooks/use-auth";
 import { Loader2 } from "lucide-react";
 import { StickyMobileCTA } from "@/components/StickyMobileCTA";
@@ -229,6 +230,7 @@ const CanonicalEnrichment = lazy(() => import("@/pages/dashboard/CanonicalEnrich
 
 function AgentRoute({ component: Component }: { component: React.ComponentType }) {
   const { user, isLoading } = useAuth();
+  const setUpTwoFactor = useRequiredTwoFactorSetup(user);
   const [, setLocation] = useLocation();
 
   useEffect(() => {
@@ -239,6 +241,8 @@ function AgentRoute({ component: Component }: { component: React.ComponentType }
       setLocation("/dashboard");
     }
   }, [isLoading, user, setLocation]);
+
+  if (setUpTwoFactor) return <RequiredTwoFactorSetup />;
 
   if (isLoading) {
     return (
@@ -259,6 +263,7 @@ function AgentRoute({ component: Component }: { component: React.ComponentType }
 
 function ProtectedRoute({ component: Component, allowedRoles }: { component: React.ComponentType; allowedRoles?: string[] }) {
   const { user, isLoading } = useAuth();
+  const setUpTwoFactor = useRequiredTwoFactorSetup(user);
   const [location, setLocation] = useLocation();
 
   useEffect(() => {
@@ -266,6 +271,8 @@ function ProtectedRoute({ component: Component, allowedRoles }: { component: Rea
       setLocation("/dashboard/my-day");
     }
   }, [isLoading, user, location, setLocation]);
+
+  if (setUpTwoFactor) return <RequiredTwoFactorSetup />;
 
   if (isLoading) {
     return (

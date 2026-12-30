@@ -235,6 +235,14 @@ export function registerSalesInboxRoutes(app: Express, readDependencies?:SalesMa
       } catch {
         return awaitingConfirmation();
       }
+      if (contact) {
+        const { recordOutboundSend } = await import("../services/communication-events");
+        await recordOutboundSend({
+          contactId: contact.id, channel: "email", provider: "smtp", subject, body: input.body, actorUserId: actor.id,
+          externalMessageId: result.messageId ?? wireId,
+          metadata: { source: "sales_inbox", providerAccountId: message.account, nativeMessageId: wireId },
+        }).catch(() => {});
+      }
       await storage.createAuditLog({
         action: input.action === "reply" ? "sales_inbox_reply_sent" : "sales_inbox_forward_sent",
         entityType: "outbound_send", entityId: receiptId, actorType: "user", actorId: actor.id,

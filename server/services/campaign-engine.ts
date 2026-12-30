@@ -15,7 +15,8 @@ import { hashEmailToken } from "./provider-readiness-control";
 import { db } from "../db";
 import { campaignPreviews, campaignPreviewMembers, campaignQueueItems, campaignQueueRuns, outboundMessages, contacts } from "@shared/schema";
 import { addEmailEngagement } from "./email-engagement";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
+import { checkMarketingTouchInTx } from "./marketing-touch-limit";
 import {
   CR04_POLICY_VERSION,
   evaluateCr04ChannelQualification,
@@ -1252,7 +1253,7 @@ export async function processSendQueue(maxToSend?: number): Promise<{ sent: numb
       // status-update leaves the row in `sending` (not `queued`).  A future
       // tick will not re-pick it up; the stale-cleanup in processSendQueue
       // will surface it as `failed` after 5 minutes instead.
-      const claimed = await storage.claimOutboundMessageForSending(msg.id);
+      const claimed = await claimWithinMarketingLimit(msg.id, prospect.contactId);
       if (!claimed) continue;
 
       // Global pause check — upgraded to OutboundPauseAuthority + coordinator (#1532)
@@ -1324,6 +1325,20 @@ export async function processSendQueue(maxToSend?: number): Promise<{ sent: numb
 
 // Contact-mode send: called from processSendQueue when msg.contactId is set.
 // Returns "sent" | "failed" | "skipped".
+/** Claims the queued message only when this person is under the shared marketing limit; otherwise it waits in the queue. */
+async function claimWithinMarketingLimit(messageId: number, contactId: number): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const limit = await checkMarketingTouchInTx(tx, { contactId, exceptKey: `campaign:${messageId}` });
+    const [row] = await tx.update(outboundMessages)
+      .set(limit.allowed ? { status: "sending", sendingAt: new Date() }
+        : { scheduledFor: limit.nextEligibleAt, error: `marketing_limit: ${limit.reason}` })
+      .where(and(eq(outboundMessages.id, messageId), eq(outboundMessages.status, "queued"),
+        or(isNull(outboundMessages.scheduledFor), lte(outboundMessages.scheduledFor, new Date()))))
+      .returning({ id: outboundMessages.id });
+    return limit.allowed && !!row;
+  });
+}
+
 async function sendContactCampaignMessage(
   msg: Awaited<ReturnType<typeof storage.getQueuedMessages>>[number],
   storedSig: EmailSignature
@@ -1463,7 +1478,7 @@ async function sendContactCampaignMessage(
   // status-update leaves the row in `sending` (not `queued`).  A future
   // tick will not re-pick it up; the stale-cleanup in processSendQueue
   // will surface it as `failed` after 5 minutes instead.
-  const claimed = await storage.claimOutboundMessageForSending(msg.id);
+  const claimed = await claimWithinMarketingLimit(msg.id, contact.id);
   if (!claimed) return "skipped";
 
   // Global pause check — upgraded to OutboundPauseAuthority + coordinator (#1532)

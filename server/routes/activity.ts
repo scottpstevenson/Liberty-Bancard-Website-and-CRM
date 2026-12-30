@@ -580,6 +580,8 @@ Respond in this exact JSON format:
             body: emailBody,
             category: "call_followup",
           });
+          const { recordSend } = await import("../services/communications/send-record");
+          await recordSend({ user: req.user as any, contactId: Number(contactId), dealId, channel: "email", subject: emailSubject || "Following up on our call", body: emailBody, source: "call_follow_up", result });
           emailSent = result?.success === true;
         } catch (emailErr: any) {
           console.log("[Call Follow-Up] Email send error:", emailErr.message);
@@ -610,6 +612,8 @@ Respond in this exact JSON format:
               dealId: dealId ? Number(dealId) : undefined,
               body: smsBody,
             });
+            const { recordSend } = await import("../services/communications/send-record");
+            await recordSend({ user: req.user as any, contactId: Number(contactId), dealId, channel: "sms", body: smsBody, source: "call_follow_up", result });
             if (result?.success === true) {
               smsSent = true;
               smsResult = "sent";

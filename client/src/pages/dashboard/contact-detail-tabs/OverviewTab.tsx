@@ -133,6 +133,15 @@ function SuppressionStatusCard({ contact }: { contact: Contact }) {
     if (target) { moveTo.current = null; target.focus(); }
   });
 
+  const [link, setLink] = useState<string | null>(null);
+  const copyLink = useMutation({
+    mutationFn: async () => (await (await apiRequest("POST", `/api/contacts/${contact.id}/email-preferences-link`)).json()).url as string,
+    onSuccess: async (url) => {
+      try { await navigator.clipboard.writeText(url); toast({ title: "Link copied", description: "Send it only to this person. They choose, not you." }); }
+      catch { setLink(url); }
+    },
+    onError: (err: any) => toast({ title: "Link not copied", description: humanErrorMessage(err, "Try again."), variant: "destructive" }),
+  });
   const markDnc = useMutation({
     mutationFn: () => apiRequest("POST", `/api/contacts/${contact.id}/mark-dnc`, { reason: dncReason, source: "manual_crm" }),
     onSuccess: () => {
@@ -168,6 +177,10 @@ function SuppressionStatusCard({ contact }: { contact: Contact }) {
         <Fact label="Agreed to email" testId="overview-consent-email">{answer("email")}</Fact>
         <Fact label="Agreed to texts" testId="overview-consent-sms">{answer("sms")}</Fact>
       </dl>
+      {contact.email && !isLoading && !s?.doNotContact && answer("email") !== "Yes" && <>
+        <Button size="sm" variant="outline" className="mr-2 mt-3 min-h-11 lg:min-h-9" disabled={copyLink.isPending} onClick={() => copyLink.mutate()} data-testid="btn-copy-email-choices">Copy email choices link</Button>
+        {link && <Input readOnly aria-label="Email choices link" className="mt-2" value={link} onFocus={e => e.target.select()} />}
+      </>}
       {!isLoading && !s?.doNotContact && (showDncForm ? (
         <div className="mt-3 space-y-2">
           <Label htmlFor="dnc-reason" className="text-sm">What did they say? This is kept as proof of the request.</Label>

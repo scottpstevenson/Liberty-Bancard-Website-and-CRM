@@ -329,11 +329,14 @@ async function handleDeniedDispatchAuthorization(
   const replyHandling = await applyReplyDecision(enrollment, sequence, currentStep);
   if (replyHandling === "stopped") return;
   await defaultSequenceWorkerDb.update(sequenceEnrollmentsTable).set({
-    nextActionAt: new Date(Date.now() + REPLY_DECISION_RETRY_MS),
+    nextActionAt: authorization.outcome === "MARKETING_LIMIT"
+      ? authorization.nextEligibleAt : new Date(Date.now() + REPLY_DECISION_RETRY_MS),
     metadata: {
       ...((enrollment.metadata as Record<string, unknown> | null) ?? {}),
       deferral: {
-        reason: authorization.outcome === "UNAVAILABLE"
+        reason: authorization.outcome === "MARKETING_LIMIT"
+          ? "marketing_limit"
+          : authorization.outcome === "UNAVAILABLE"
           ? "dispatch_authorization_unavailable"
           : "dispatch_not_authorized",
         currentStep,
@@ -1175,6 +1178,19 @@ export async function processSequenceEnrollments(
               continue;
             }
 
+            // Education emails go only to people who said yes, and never across a booked call or an open case.
+            const { requiresEmailOptIn, educationHold } = await import("./education-sequence");
+            if (requiresEmailOptIn(sequence)) {
+              const hold = await educationHold(contact.id);
+              if (hold) {
+                await storage.updateSequenceEnrollment(enrollment.id, hold.stop ? { status: "paused" } : { nextActionAt: new Date(Date.now() + 86_400_000) });
+                await storage.createAuditLog({ action: "sequence_education_held", entityType: "contact", entityId: contact.id, actorType: "system",
+                  details: { enrollmentId: enrollment.id, sequenceId: sequence.id, reason: hold.reason, stopped: hold.stop } });
+                processed++;
+                continue;
+              }
+            }
+
             // ── Communication arbitration: rep-touch / auto-send cooldown ────
             // Runs after hard compliance blocks (above) but before the send.
             // Skips transactional/operations steps — only cold/sales sequences.
@@ -1765,6 +1781,7 @@ export async function processSequenceEnrollments(
               }
               let failureKind: SfpFailure | undefined;
               let emailDispatchAuthorized = false;
+              let ghlEmailMessageId: string | undefined;
               let canonicalSmtpOutcome: "unsent" | "uncertain" | null = null;
               const authorizeClaimedEmailDispatch = async (): Promise<boolean> => {
                 if (phase7Experiment) await bindPhase7Dispatch({enrollmentId:enrollment.id,stepId:step.id,idempotencyKey:emailIdemKey,subject:interpolatedSubject,body:emailBody});
@@ -1809,6 +1826,7 @@ export async function processSequenceEnrollments(
                   expectedCurrentStep: enrollment.currentStep ?? 0,
                   contactId: enrollment.contactId!,
                   enrolledAt: new Date(enrollment.createdAt!),
+                  marketing: cr06Purpose === "promotional",
                 });
                 if (authorization.outcome === "AUTHORIZED") {
                   emailDispatchAuthorized = true;
@@ -1962,6 +1980,7 @@ export async function processSequenceEnrollments(
                       );
                     }
                     await markSendSent({ idempotencyKey: emailIdemKey, providerMessageId: orchEmailResult.messageId, fromAddress: fromEmail });
+                    ghlEmailMessageId = orchEmailResult.messageId;
                   }
                 }
                 stepExecuted = true;
@@ -1975,6 +1994,7 @@ export async function processSequenceEnrollments(
                     // Label the transport that actually carried the message; historical rows are not relabeled.
                     provider: useGmailForThisStep ? "gmail" : (useSmtpForThisStep || testRedirectTo) ? "smtp" : "ghl",
                     subject: deliverySubject,
+                    ...(ghlEmailMessageId ? { ghlMessageId: ghlEmailMessageId } : {}),
                     ...(receipt?.providerMessageId&&receipt.fromAddress?{externalMessageId:receipt.providerMessageId,metadata:{providerAccountId:receipt.fromAddress,nativeAccountId:receipt.fromAddress,nativeMessageId:receipt.providerMessageId,sfp:{sendId:receipt.id,enrollmentId:enrollment.id}}}:{}),
                     sequenceId: sequence.id,
                     sequenceStepId: step.id,
@@ -2172,6 +2192,7 @@ export async function processSequenceEnrollments(
                 expectedCurrentStep: enrollment.currentStep ?? 0,
                 contactId: enrollment.contactId!,
                 enrolledAt: new Date(enrollment.createdAt!),
+                marketing: cr06Purpose === "promotional",
               });
               if (authorization.outcome === "AUTHORIZED") {
                 smsDispatchAuthorized = true;
@@ -2203,6 +2224,7 @@ export async function processSequenceEnrollments(
                     contactId: enrollment.contactId!,
                     channel: "sms",
                     provider: "ghl",
+                    ghlMessageId: orchSmsResult.messageId,
                     body: interpolate(bodyToSend),
                     sequenceId: sequence.id,
                     sequenceStepId: step.id,
