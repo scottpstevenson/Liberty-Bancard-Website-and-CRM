@@ -120,7 +120,7 @@ check(namedSwitch(pipelineSource,'switch-show-archived-deals','Include archived 
 check(/href=\{`mailto:\$\{partner\.email\}`\}>\{partner\.email\}</.test(read("client/src/components/partner/PartnerRecord.tsx")), "Partner email link reads as the address itself");
 check(/aria-label=\{`Archive source /.test(read("client/src/pages/dashboard/KnowledgeAdmin.tsx")), "Knowledge source archive icon button has an accessible name");
 const ssr = read("server/routes/ssr-routes.ts");
-check(/function sendPublicNotFound[\s\S]*?res\.status\(404\)[\s\S]*?res\.send\(getPublicNotFoundHtml\(\)\)/.test(ssr), "shared missing-page owner returns a branded HTTP 404");
+check(/import \{ sendPublicNotFound \} from "\.\.\/ssr\/not-found"/.test(ssr) && /function sendPublicNotFound[\s\S]*?res\.status\(404\)[\s\S]*?res\.send\(getPublicNotFoundHtml\(\)\)/.test(read("server/ssr/not-found.ts")), "shared missing-page owner returns a branded HTTP 404");
 check(/if \(getCompareHtml\(slug\)\) xml \+= `[^`]*\/compare\//.test(ssr), "Compare sitemap lists only comparison pages that exist (no sitemap URL answers 404)");
 {
   // W-D: all 14 listed industries have server content (shared/public-industry-content.ts), so no listed page may

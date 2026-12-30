@@ -441,6 +441,14 @@ const CALL_SITE_ALLOWLIST: Array<{
     reason: "Savings analysis result SMTP fallback — triggered by specific contact's savings analysis request when GHL is not configured. Reviewed and approved.",
     reviewDate: "2026-06-26",
   },
+  {
+    file: "server/services/lead-followup.ts",
+    lineContains: "sendSmtpEmail(p as never)",
+    channel: "email",
+    category: "pipeline_gated",
+    reason: "Lead follow-up email to someone who filled in a form, and alerts to active staff. Off until an admin turns it on. verifyLeadFollowupEmail re-checks recipient, content, opt-out, replies, bookings, hours and the off switch from stored records at the SMTP boundary; follow-ups carry the postal address and unsubscribe link and share the marketing limit. Proved by test-lead-followup.",
+    reviewDate: "2026-12-30",
+  },
   // ── Campaign engine send — pipeline_gated (evaluateContactability at top of function) ────
   {
     file: "server/services/campaign-engine.ts",
