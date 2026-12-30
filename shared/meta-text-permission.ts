@@ -5,9 +5,9 @@
  */
 export const META_TEXT_NOTICE = {
   version: "meta-text-checkbox-v1",
-  title: "Want updates by text?",
-  body: "If you check this box, Liberty Bancard can send you automated texts about your quote and our services. Message frequency varies. Msg & data rates may apply. Reply STOP to opt out, HELP for help. You can request a quote either way.",
-  checkbox: "Text me about my quote.",
+  title: "Text updates",
+  body: "Optional automated texts from Liberty Bancard about your quote. Msg frequency varies. Msg & data rates may apply. Reply STOP to opt out, HELP for help.",
+  checkbox: "Text me about my quote",
 } as const;
 
 const tidy = (v: unknown) => (typeof v === "string" ? v.trim().replace(/\s+/g, " ") : null);
