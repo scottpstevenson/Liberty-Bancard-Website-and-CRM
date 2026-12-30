@@ -24,6 +24,7 @@ import { runFollowupEffect, type EffectSendResult } from "./followup-effects";
 import { inboundStaffTestEvidence, outsideRequestTrash } from "./inbound-request-summary";
 import { REVIEW_FALLBACK_OWNER_EMAIL, reviewerState } from "./inbound-review-policy";
 import { resolveDefaultOwnerEmail } from "./inbound-default-owner";
+import { reserveMarketingTouch, settleMarketingTouch } from "./marketing-touch-limit";
 import { readMetaTextPermissions } from "./meta-text-permission";
 import { extractAddresses, type MailboxClassification } from "./website-email-contracts";
 
@@ -309,7 +310,30 @@ async function deliver(effectKey: string, ownerKind: string, ownerId: string, en
   return { ...outcome, messageId };
 }
 
+/**
+ * Every follow-up after the first answer shares one limit with campaigns and sequences: one a day, three in seven days.
+ * Over the limit it waits for a later pass. An uncertain send keeps its place, so it still counts.
+ */
 async function sendStep(lead: LeadRecord, d: Extract<LeadDecision, { kind: "send" }>, settings: LeadFollowupSettings, deps: LeadFollowupDeps) {
+  if (d.step === "text1") return (await dispatchStep(lead, d, settings, deps)).state;
+  const key = stepEffectKey(lead.requestId, d.step, d.channel);
+  const touch = await reserveMarketingTouch({ contactId: lead.contactId, channel: d.channel, key, now: deps.now(),
+    to: (d.channel === "email" ? lead.submittedEmail : lead.phone) ?? "", subject: stepMessage(d.step, d.channel, lead.message).subject });
+  if (!touch.allowed) return "deferred";
+  try {
+    const { state, messageId } = await dispatchStep(lead, d, settings, deps);
+    if (state === "accepted") await settleMarketingTouch(key, "sent", { providerMessageId: messageId });
+    else if (state === "refused") await settleMarketingTouch(key, "not_sent");
+    return state;
+  } catch (error) {
+    // Failing before the message was handed over leaves no open receipt, so the place in the limit is given back.
+    const open = await pool.query(`SELECT 1 FROM followup_effect_receipts WHERE effect_key=$1 AND state<>'refused'`, [key]);
+    if (!open.rowCount) await settleMarketingTouch(key, "not_sent");
+    throw error;
+  }
+}
+
+async function dispatchStep(lead: LeadRecord, d: Extract<LeadDecision, { kind: "send" }>, settings: LeadFollowupSettings, deps: LeadFollowupDeps) {
   const m = stepMessage(d.step, d.channel, lead.message);
   const effectKey = stepEffectKey(lead.requestId, d.step, d.channel);
   let state: string, messageId: string | undefined;
@@ -335,7 +359,7 @@ async function sendStep(lead: LeadRecord, d: Extract<LeadDecision, { kind: "send
     state = out.replay ? "replay" : out.state; messageId = out.state === "accepted" ? out.detail : undefined;
   }
   if (state === "accepted") await noteSent(lead.contactId, d.step, d.channel, m, messageId, lead.requestId);
-  return state;
+  return { state, messageId };
 }
 
 /** Puts the message on the contact's timeline. */

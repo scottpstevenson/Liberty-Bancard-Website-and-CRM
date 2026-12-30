@@ -130,6 +130,23 @@ try {
   eq((await lead.runLeadFollowupPass()).sent, 0, "a second pass never repeats it");
   eq((await q("SELECT count(*)::int c FROM communication_events WHERE contact_id=$1 AND direction='outbound' AND sent_by='automation'", [a.contactId]))[0].c, 1, "it is on the timeline once");
 
+  const touch = async (contactId: number) => (await q("SELECT status FROM outbound_send_log WHERE contact_id=$1 AND idempotency_key LIKE 'mkt:lead_followup:%'", [contactId])).map((r) => r.status);
+  eq(await touch(a.contactId), ["sent"], "it counts once toward the shared marketing limit");
+
+  // ── One marketing message a day, shared with campaigns and sequences ──────
+  const { reserveMarketingTouch, settleMarketingTouch } = await import("../server/services/marketing-touch-limit");
+  const busy = await makeLead(1.1);
+  await settle(busy.requestId, "text1");
+  eq((await reserveMarketingTouch({ contactId: busy.contactId, channel: "email", key: "other-sender:1", to: busy.email })).allowed, true, "another sender goes first");
+  await settleMarketingTouch("other-sender:1", "sent");
+  const held = await lead.runLeadFollowupPass();
+  eq([held.sent, held.errors, mail.length], [0, 0, 1], "the follow-up waits when the person already got a marketing message today");
+  eq((await receipts(busy.requestId)).length, 1, "waiting uses up no step");
+  await q("DELETE FROM outbound_send_log WHERE contact_id=$1", [busy.contactId]);
+  await lead.runLeadFollowupPass({ sendEmail: async () => ({ success: false, error: "refused before sending" }) });
+  eq(await touch(busy.contactId), ["pending"], "an email that was definitely not sent gives its place back");
+  await cleanup();
+
   // ── The lease refuses anything else ───────────────────────────────────────
   const outsider = await sendSmtpEmail({ to: "someone@example.test", subject: "x", html: "<p>x</p>", text: "x", category: "support", contactId: a.contactId, commercialPurpose: "transactional_response",
     inboundRequestId: a.requestId, intendedRecipientContactId: a.contactId, leadFollowup: { effectKey: lead.stepEffectKey(a.requestId, "day3", "email") } } as never);
@@ -226,6 +243,7 @@ try {
   const lost = async () => { tries++; return { success: false, outcome: "uncertain", error: "socket closed" }; };
   await lead.runLeadFollowupPass({ sendEmail: lost }); await lead.runLeadFollowupPass({ sendEmail: lost });
   eq(tries, 1, "an uncertain email is never sent again");
+  eq(await touch(u.contactId), ["dispatching"], "and still counts toward the limit");
 
   // ── Who may see and change it ─────────────────────────────────────────────
   const { default: express } = await import("express");
