@@ -239,7 +239,7 @@ export type StatementRejection = "file_required" | "file_too_large" | "file_type
 export type StatementUnresolvedReason = "unreadable" | "network" | "server" | "in_progress" | "rate_limited" | "failed" | "mismatch" | "different_request_pending";
 
 export type StatementOutcome =
-  | { kind: "saved"; receipt: string; reference: string; processing: "queued" | "deferred" }
+  | { kind: "saved"; receipt: string; reference: string; processing: "queued" | "deferred"; countable?: boolean }
   | { kind: "unresolved"; receipt: string | null; reason: StatementUnresolvedReason }
   | { kind: "rejected"; code: StatementRejection; message: string; fieldErrors?: Record<string, string> };
 
@@ -282,7 +282,7 @@ export function classifyStatementResponse(status: number, bodyText: string): Sta
     const processing = body.statementProcessing === "deferred" ? "deferred" : body.statementProcessing === "queued" ? "queued" : null;
     // A 2xx that does not say what happened to the file is not proof the file was received.
     if (!reference || !processing) return { kind: "unresolved", receipt, reason: "unreadable" };
-    return { kind: "saved", receipt, reference, processing };
+    return { kind: "saved", receipt, reference, processing, countable: body.leadEligible === true };
   }
   const serverCode = typeof body?.error === "string" ? body.error : null;
   // A key conflict proves an earlier occurrence exists under this key. It is not permission to forget the key.

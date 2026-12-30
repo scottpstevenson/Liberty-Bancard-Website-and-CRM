@@ -25,6 +25,7 @@ import { normalizePhoneE164 } from "../services/sdr/dedupe";
 import { retainStatementAndTryEnqueue } from "../services/statement-command-worker";
 import { inspectStatementFile, STATEMENT_MAX_BYTES } from "../services/statement-upload-file";
 import { STATEMENT_UPLOAD_LIMITS } from "../../shared/statement-upload-limits";
+import { campaignLinkValue, publicTrackingContext } from "../../shared/public-tracking-context";
 import { ensureStatementOccurrenceNotification, inboundReviewLink } from "../services/statement-review-notification";
 import { parseStatementFields, computeStatementFingerprintV2 } from "../services/public-statement-fields";
 import {
@@ -343,7 +344,7 @@ Current Provider: ${contact.currentProvider || "Unknown"}`
         const savingsEst = Math.round(currentMonthlyFees * 0.25);
         proposalData = {
           subject: `Your Statement Review Is Underway — ${meta.businessName || "Your Business"}`,
-          body: `Hi ${merchantName},\n\nThank you for uploading your processing statement. Our team is reviewing it now.\n\nBased on your industry and estimated volume ($${volume.toLocaleString()}/month), merchants like you typically save $${savingsEst}-$${savingsEst * 2}/month by switching to transparent interchange-plus pricing.\n\nWe'll have your full line-by-line breakdown ready within one business day. In the meantime, feel free to call or text us at 954-266-8214 with any questions.\n\nBest,\nLiberty Bancard Team\n\nDisclaimer: This is a preliminary estimate. Actual savings depend on full statement review. Eligibility, underwriting, card brand rules, and applicable laws apply.`,
+          body: `Hi ${merchantName},\n\nThank you for uploading your processing statement. Our team is reviewing it now.\n\nWe will compare what you pay now with the options available to your business, then contact you with what we found. You can call or text us at 954-266-8214 with any questions.\n\nBest,\nLiberty Bancard Team\n\nAny savings depend on the full statement review. Eligibility, underwriting, card brand rules, and applicable laws apply.`,
           estimatedSavingsRange: `$${savingsEst}-$${savingsEst * 2}/month`,
           recommendedProgram: "Interchange Plus",
         };
@@ -778,6 +779,8 @@ Current Provider: ${contact.currentProvider || "Unknown"}`
         status: deferred ? "review_required" : accepted.status,
         reference: inboundShortRef(submissionId),
         statementProcessing: deferred ? "deferred" : "queued",
+        // Counts as an ad conversion only when it is not a staff test or awaiting review. No Meta ticket: Meta stays off this page.
+        leadEligible: !deferred && (await websiteMeasurement(accepted)).metaLeadEligible === true,
       };
       // Required inbound orchestration is now durable. Optional route-local
       // records below cannot rewrite the canonical request lifecycle.
@@ -1578,7 +1581,7 @@ Current Provider: ${contact.currentProvider || "Unknown"}`
       };
       const accepted = await acceptInbound(req, { contactId: contact.id, dealId: deal.id });
       runPostAcceptEffects();
-      res.status(201).json(accepted);
+      res.status(201).json({ ...accepted, ...await websiteMeasurement(accepted) });
     } catch (err: any) {
       await respondInboundFailure(req, res, err);
     }
@@ -2108,7 +2111,18 @@ Current Provider: ${contact.currentProvider || "Unknown"}`
       res.set("Referrer-Policy","no-referrer");
       return res.type("html").send(`<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>Liberty Bancard | Book a call</title></head><body><a id="schedule" href="${url}">Continue to Liberty Bancard scheduling</a><script src="/sfp-booking.js"></script></body></html>`);
     }
-    return res.redirect(302, target.widgetUrl);
+    // Keep where the visitor came from. Only known campaign fields with a safe shape are passed on, never anything else.
+    const next=new URL(target.widgetUrl);
+    const text=(key:string)=>typeof q[key]==="string" ? q[key] as string : "";
+    for(const key of ["utm_source","utm_medium","utm_campaign","utm_content","utm_term"]){
+      const value=campaignLinkValue(key,text(key),text("utm_source"),text("utm_medium"));
+      if(value) next.searchParams.set(key,value);
+    }
+    for(const key of ["gclid","gbraid","wbraid"]) if(/^[A-Za-z0-9_-]{1,500}$/.test(text(key))) next.searchParams.set(key,text(key));
+    if(/^btk_[a-z0-9_]{1,40}$/.test(text("btk"))) next.searchParams.set("btk",text("btk"));
+    if(/^[a-z0-9_-]{1,60}$/i.test(text("cta_loc"))) next.searchParams.set("cta_loc",text("cta_loc"));
+    if(publicTrackingContext(text("landing_page"))) next.searchParams.set("landing_page",text("landing_page"));
+    return res.redirect(302, next.href);
   });
 
 }

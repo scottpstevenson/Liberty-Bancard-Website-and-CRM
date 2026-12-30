@@ -4,7 +4,7 @@ import { markLanding, watchPixel } from "./landing-check";
 import { awaitingPolicy } from "./measurement-mode";
 import { blocked, defaultMeasurement, setMode, type Mode } from "./measurement-mode";
 import { revokeAdsMeasurement, retryAdsMeasurementRevocation } from "./ads-measurement-consent";
-import { publicTrackingContext, safeReferrer, safeCampaignValue } from "@shared/public-tracking-context";
+import { campaignLinkValue, isPlainAnchor, publicTrackingContext, safeReferrer } from "@shared/public-tracking-context";
 import { LIBERTY_LEGACY_GA4_MEASUREMENT_ID, LIBERTY_TRACKING } from "@shared/liberty-tracking-config";
 
 declare global {
@@ -98,8 +98,10 @@ function cleanMetaShareLink() {
 
 function safeMetaParams(params: URLSearchParams) {
   return [...params].every(([key, value]) =>
-    (/^utm_(source|medium|campaign|content|term)$/.test(key) && !!safeCampaignValue(value)) ||
-    (/^(gclid|fbclid|msclkid)$/.test(key) && /^[a-zA-Z0-9_-]{1,500}$/.test(value)) ||
+    (/^utm_(source|medium|campaign|content|term|id)$/.test(key) && !!campaignLinkValue(key, value, params.get("utm_source"), params.get("utm_medium"))) ||
+    (/^(gclid|gbraid|wbraid|fbclid|msclkid)$/.test(key) && /^[a-zA-Z0-9_-]{1,500}$/.test(value)) ||
+    // Google adds these two to its own ad links.
+    (key === "gad_source" && /^[0-9]{1,2}$/.test(value)) || (key === "gad_campaignid" && /^[0-9]{1,24}$/.test(value)) ||
     (key === "offer" && value === "free-terminal" && window.location.pathname === "/get-started") ||
     (/^(terminal|interest0)$/.test(key) && value === "yes")) &&
     !/@|%40|(?:email|phone|token|secret)=/i.test(document.referrer || "");
@@ -397,13 +399,13 @@ function canDeliverMeta(path: string) {
   const stored = getStoredCookieConsent().preferences;
   return import.meta.env?.VITE_META_CAPI_ENABLED === "true" && FB_PIXEL_ID === "1569730127713593" &&
     window.location.origin === "https://libertybancard.com" && marketingConsent && !blocked() && !defaultMeasurement() &&
-    stored.metaServer === true && metaContextAllowed() && !window.location.hash && metaInitialized && !!window.fbq &&
+    stored.metaServer === true && metaContextAllowed() && isPlainAnchor(window.location.hash) && metaInitialized && !!window.fbq &&
     metaWebPaths.has(path) && (originalMetaPaths.has(path) || stored.version === metaConsentVersion);
 }
 
 function pairedMeta(name: "PageView" | "Lead", props = {}, ticket?: string) {
   const path = window.location.pathname;
-  if (blocked() || window.location.hash || !marketingConsent || !metaContextAllowed()) return;
+  if (blocked() || !isPlainAnchor(window.location.hash) || !marketingConsent || !metaContextAllowed()) return;
   if (!canDeliverMeta(path) || (name === "Lead" && !ticket) || !window.crypto?.randomUUID) {
     if (name === "PageView") return window.fbq?.("trackSingle", FB_PIXEL_ID, name, cleanProperties(props));
     return fbqEvent("track", name, props);
@@ -432,8 +434,9 @@ export function trackPageView(_path?: string) {
 
 /** One conversion owner. The receipt is used locally for replay suppression, never included in event payloads. */
 const conversionOccurrences = new Set<string>();
-const LEAD_FORMS = new Set(["general_inquiry_submission", "terminal_inquiry_submission", "get_started_submission", "free_analysis_quiz", "estimate_request", "statement_upload", "merchant_application"]);
-export function trackConversion(type: string, value?: number, receipt?: string, ticket?: string, suppressMeta = false): void {
+const LEAD_FORMS = new Set(["general_inquiry_submission", "terminal_inquiry_submission", "get_started_submission", "free_analysis_quiz", "estimate_request", "statement_upload", "merchant_application", "callback_request"]);
+/** `notCountable` is a staff test, or a request a person still has to review. No ad platform or lead count hears about it. */
+export function trackConversion(type: string, value?: number, receipt?: string, ticket?: string, notCountable = false): void {
   if (typeof window === "undefined" || !currentContext() || (!analyticsConsent && !marketingConsent)) return;
   const occurrence = receipt ? `${type}:${receipt}` : null;
   if (occurrence && conversionOccurrences.has(occurrence)) return;
@@ -443,7 +446,7 @@ export function trackConversion(type: string, value?: number, receipt?: string, 
     if (conversionOccurrences.size > 1000) conversionOccurrences.delete(conversionOccurrences.values().next().value!);
   }
   const isLead = LEAD_FORMS.has(type);
-  if (isLead && !receipt) return;
+  if (isLead && (!receipt || notCountable)) return;
   if (GA_ID && analyticsConsent) gtagEvent("event", isLead ? "generate_lead" : "form_submission", {
     form_name: type, event_category: "conversion", journey_stage: "lead", outcome: "accepted",
   });
@@ -452,7 +455,7 @@ export function trackConversion(type: string, value?: number, receipt?: string, 
     ensureGtag();
     window.gtag?.("event", "conversion", { send_to: ADS_DESTINATION, ...gaEventContext(), page_referrer: safeReferrer(document.referrer || "") });
   }
-  if (isLead && !suppressMeta && FB_PIXEL_ID && marketingConsent &&
+  if (isLead && FB_PIXEL_ID && marketingConsent &&
       type !== "statement_upload" && type !== "merchant_application") pairedMeta("Lead", {}, ticket);
 }
 

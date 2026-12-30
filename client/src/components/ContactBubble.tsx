@@ -6,6 +6,8 @@ import { Phone, X, MessageCircle, Loader2, CheckCircle } from "lucide-react";
 import { usePublicIntake } from "@/hooks/use-public-intake";
 import { PublicIntakeNotice, IntakeReceipt } from "@/components/PublicIntakeNotice";
 import { useToast } from "@/hooks/use-toast";
+import { trackConversion } from "@/lib/tracking";
+import { getStoredUTMParams } from "@/lib/utm";
 import { trackPhoneCallClick } from "@/lib/analytics";
 
 export function ContactBubble() {
@@ -25,7 +27,10 @@ export function ContactBubble() {
   const handleSubmit = async () => {
     if (!name.trim() || !phone.trim()) return;
     // Only a confirmed save shows success; a recoverable (202), unreadable or failed response keeps the same intent/key.
-    const outcome = await intake.submit({ name, phone, bestTime: "ASAP" });
+    const outcome = await intake.submit({ name, phone, bestTime: "ASAP", ...getStoredUTMParams() });
+    if (outcome.kind === "saved" && outcome.fresh !== false) {
+      trackConversion("callback_request", undefined, outcome.receipt, outcome.metaLeadTicket, outcome.pendingReview || !outcome.metaLeadEligible);
+    }
     if (outcome.kind === "rejected") {
       toast({ title: "Something went wrong", description: "Please try calling us at 786-375-9726.", variant: "destructive" });
     }
