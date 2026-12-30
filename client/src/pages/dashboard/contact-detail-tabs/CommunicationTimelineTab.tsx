@@ -110,8 +110,8 @@ function EventRow({ event, named }: { event: TimelineItem; named: boolean }) {
           {event.intentClassification && <Chip testId={`comm-event-intent-${event.id}`}>{intentLabel(event.intentClassification)}</Chip>}
           {event.visibility === "Restricted" && <Chip testId={`comm-event-channel-${event.id}`}>{event.channel === "email" ? "Private email" : "Private activity"}</Chip>}
         </div>
-        {named && event.contactId && <Link href={`/dashboard/contacts/${event.contactId}?section=comm-timeline`} className={`inline-block py-3 -my-3 ${textLink}`}>{event.contactName ?? "Contact without a name"}</Link>}
-        {startTime && <p>{formatBusinessDateTime(startTime)}</p>}
+        {named && event.contactId && <Link href={`/dashboard/contacts/${event.contactId}?section=comm-timeline`} className={`inline-block py-3 -my-3 !px-0 ${textLink}`}>{event.contactName ?? "Contact without a name"}</Link>}
+        {startTime && <p>For {formatBusinessDateTime(startTime)}</p>}
         {event.subject && <p className="break-words" data-testid={`comm-event-subject-${event.id}`}>{event.subject}</p>}
         {event.metadata?.history === true && (
           <div className="text-xs text-muted-foreground">
@@ -124,7 +124,7 @@ function EventRow({ event, named }: { event: TimelineItem; named: boolean }) {
         {long && <button type="button" className={`min-h-11 lg:min-h-9 ${textLink}`} aria-expanded={whole} onClick={() => setWhole(!whole)}>{whole ? "Show less" : "Show all"}</button>}
         {(typeof callStatus === "string" || (typeof callDuration === "number" && Number.isFinite(callDuration))) && <p>{[typeof callStatus === "string" ? words(callStatus) : null, typeof callDuration === "number" && Number.isFinite(callDuration) ? durationText(callDuration) : null].filter(Boolean).join(", ")}</p>}
         <p className="text-muted-foreground">
-          <span data-testid={`comm-event-ts-${event.id}`}>{formatBusinessDateTime(event.createdAt)}</span>
+          <span data-testid={`comm-event-ts-${event.id}`}>{startTime ? "Recorded " : ""}{formatBusinessDateTime(event.createdAt)}</span>
           {by && <span data-testid={`comm-event-sent-by-${event.id}`}>, {by}</span>}
         </p>
         {event.automationStopped && <p className="font-medium text-amber-800 dark:text-amber-300" data-testid={`comm-event-auto-stopped-${event.id}`}>Automatic messages stopped{event.automationStopReason ? `: ${stopReason(event.automationStopReason)}` : ""}</p>}

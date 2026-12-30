@@ -28,13 +28,13 @@ export function LeadScorecard() {
           : <>
             <p className="mb-2" data-testid="lead-scorecard-total"><span className="text-2xl font-bold tabular-nums">{data.leads.toLocaleString("en-US")}</span> {data.leads === 1 ? "lead" : "leads"}</p>
             <table className="w-full">
-              <thead><tr className="border-b text-left text-muted-foreground"><th scope="col" className="py-2 font-normal">Step</th><th scope="col" className="py-2 text-right font-normal">Leads</th><th scope="col" className="py-2 pl-4 text-right font-normal">Usual time</th></tr></thead>
+              <thead><tr className="border-b text-left text-muted-foreground"><th scope="col" className="px-3 py-2 font-normal">Step</th><th scope="col" className="px-3 py-2 text-right font-normal">Leads</th><th scope="col" className="px-3 py-2 text-right font-normal">Usual time</th></tr></thead>
               <tbody className="divide-y">{data.steps.map(step => (
                 <tr key={step.key} data-testid={`scorecard-${step.key}`}>
-                  <th scope="row" className="py-2.5 pr-2 text-left font-medium">{SCORECARD_STEPS[step.key]}</th>
-                  {step.count === null ? <td colSpan={2} className="py-2.5 text-right text-muted-foreground">Not recorded</td> : <>
-                    <td className="py-2.5 text-right font-semibold tabular-nums">{step.count.toLocaleString("en-US")}</td>
-                    <td className="py-2.5 pl-4 text-right text-muted-foreground">{step.medianMinutes !== null ? formatDurationMinutes(step.medianMinutes) : step.count ? "Date not recorded" : ""}</td></>}
+                  <th scope="row" className="!bg-transparent px-3 py-2.5 text-left font-medium">{SCORECARD_STEPS[step.key]}</th>
+                  {step.count === null ? <><td className="px-3 py-2.5 text-right text-muted-foreground">Not recorded</td><td /></> : <>
+                    <td className="px-3 py-2.5 text-right font-semibold tabular-nums">{step.count.toLocaleString("en-US")}</td>
+                    <td className="px-3 py-2.5 text-right text-muted-foreground">{step.medianMinutes !== null ? formatDurationMinutes(step.medianMinutes) : step.count ? "Date not recorded" : ""}</td></>}
                 </tr>))}</tbody>
             </table>
             {data.appointmentsWithoutResult > 0 && <p className="mt-3">{plural(data.appointmentsWithoutResult, "lead")} had a call time pass with no result marked in the calendar.</p>}

@@ -39,7 +39,7 @@ export function CompanyWorkspaceFacets({companyId,children}:{companyId:number;ch
  const href=(row:Row)=>row.kind==='contact'?`/dashboard/contacts/${row.id}`:row.kind==='deal'?`/dashboard/pipeline?id=${row.id}`:row.kind==='ticket'?`/dashboard/support-hub?tab=tickets&id=${row.id}`:row.kind==='account'?`/dashboard/boarding?view=mid-registry&midRecord=${row.id}`:null;
  const detail=(row:Row)=>row.occurredAt?formatBusinessDateTime(row.occurredAt):row.subtitle&&linkedRecordFacts(row.subtitle);
  return <section className="min-w-0 space-y-4" data-testid="company-facets">
- <PageTabs label="Company sections" value={facet} tabs={Object.entries(labels).filter(([value])=>manages||!managerLists.has(value)).map(([value,label])=>({value,label,testId:`company-facet-${value}`}))} onChange={value=>move({facet:value,facetOffset:null})} panelClassName="space-y-4">
+ <PageTabs most={9} label="Company sections" value={facet} tabs={Object.entries(labels).filter(([value])=>manages||!managerLists.has(value)).map(([value,label])=>({value,label,testId:`company-facet-${value}`}))} onChange={value=>move({facet:value,facetOffset:null})} panelClassName="space-y-4">
  {operationsTask&&/^[1-9]\d{0,9}$/.test(operationsTask)&&<OperationsTaskContext key={operationsTask} taskId={Number(operationsTask)} companyId={companyId}/>}
  {facet==='communications'?<CommunicationTimeline of="companies" id={companyId}/>:!name?children(<Button variant="outline" className="min-h-11 w-full" onClick={()=>setRelationships(true)} data-testid="company-relationship-drawer">Locations and related companies</Button>)
   :<DataState query={shown} source="Company records" scope="This company" isEmpty={()=>false} testId="company-facets">
