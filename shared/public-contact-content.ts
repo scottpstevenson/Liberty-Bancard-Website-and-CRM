@@ -45,6 +45,14 @@ export const PUBLIC_CONTACT_CHANNELS = {
   booking: { label: ABOUT_CONTACT_BOOKING_LABEL, href: "https://libertybancard.com/book" },
 } as const;
 
+/** For a business that is ready to apply. The application itself takes the documents; nothing is asked for by email or text. */
+export const APPLICATION_HANDOFF = {
+  heading: "Ready to get started?",
+  body: "Complete your secure application and upload any required documents in the application itself. We\u2019ll help if you run into a question.",
+  label: "Start my secure application",
+  href: "/merchant-application",
+} as const;
+
 /** Stable contact entry. The anchor id is part of the public contract; do not rename it. */
 export const ABOUT_CONTACT_INQUIRY = {
   id: "inquiry",

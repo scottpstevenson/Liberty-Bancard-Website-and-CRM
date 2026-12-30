@@ -1034,7 +1034,7 @@ passes("unknown dynamic public URLs answer with a real 404 through one helper, n
   const route = read("server/routes/ssr-routes.ts");
   ensure(!/status\(404\)\.end\(\)/.test(route), 'a route still sends status(404).end()');
   ensure(!/notFoundHtml\s*\(/.test(route), "the old reflected-path notFoundHtml helper is still present");
-  const helper = route.slice(route.indexOf("function sendPublicNotFound"), route.indexOf("const baseUrl"));
+  const helper = read("server/ssr/not-found.ts");
   ensure(/res\.status\(404\)/.test(helper) && /no-store/.test(helper) && /noindex/.test(helper), "the helper does not send 404 + no-store + noindex");
   ensure(!/req\.|path/.test(helper.replace(/Express|isn't/g, "")), "the helper reads the request path");
   for (const marker of ['"/industries/:slug"', '"/compare/:competitor"', '"/alternatives/:competitor"', '"/switch-from/:competitor"']) {

@@ -1,3 +1,4 @@
+import { ESTIMATE_COPY } from "@shared/effective-rate";
 import { ssrHtmlShell } from "../ssrShared";
 import { getOverviewPageHtml } from "./overview-pages";
 import { publicProofFor } from "../data/public-proof-register";
@@ -86,6 +87,8 @@ import {
   FSR_WHO_QUALIFIES,
   FSR_META,
   FSR_HERO,
+  FSR_LOOK_AT,
+  FSR_EXAMPLE,
   FSR_DELIVERABLE,
   FSR_PROCESS,
   FSR_FAQ,
@@ -190,6 +193,11 @@ export function getUploadStatementHtml(): string {
 
   <section class="ssr-section ssr-section-muted">
     <div class="ssr-section-inner">
+      <h2 class="ssr-section-heading">${FSR_LOOK_AT.heading}</h2>
+      <ul>
+        ${FSR_LOOK_AT.items.map((item) => `<li>${item}</li>`).join("\n        ")}
+      </ul>
+      <p class="ssr-card-text"><strong>${FSR_EXAMPLE.heading}:</strong> ${FSR_EXAMPLE.text} ${FSR_EXAMPLE.note}</p>
       <h2 class="ssr-section-heading">${FSR_DELIVERABLE.heading}</h2>
       <ol>
         ${FSR_DELIVERABLE.rows.map((row) => `<li>${row}</li>`).join("\n        ")}
@@ -373,10 +381,10 @@ export function getEstimateHtml(): string {
     <div class="ssr-hero-inner">
       <div class="ssr-breadcrumb"><a href="/">Home</a><span>/</span><span>Get an Estimate</span></div>
       <div class="ssr-hero-badge">Effective rate estimate</div>
-      <h1>Get a Fast Effective Rate Estimate</h1>
-      <p class="ssr-hero-subtitle">Share monthly volume and total fees. We'll estimate your effective rate and recommend next steps. For a definitive comparison, upload a statement anytime.</p>
+      <h1>${ESTIMATE_COPY.h1}</h1>
+      <p class="ssr-hero-subtitle">${ESTIMATE_COPY.intro}</p>
       <div class="ssr-hero-buttons">
-        <a href="/estimate#tool" class="ssr-btn-primary">Request my estimate</a>
+        <a href="/estimate#tool" class="ssr-btn-primary">Work out my rate</a>
         <a href="/upload-statement" class="ssr-btn-outline">Upload a statement instead</a>
       </div>
     </div>
@@ -386,8 +394,8 @@ export function getEstimateHtml(): string {
     <div class="ssr-section-inner">
       <h2 class="ssr-section-heading">What is an effective rate?</h2>
       <div class="ssr-card">
-        <div class="ssr-card-title">Effective rate = total fees &divide; total volume</div>
-        <div class="ssr-card-text">Example: $450 in fees on $18,000 of card volume is a 2.5% effective rate. The arithmetic is only an example; your own statement shows your figures.</div>
+        <div class="ssr-card-title">${ESTIMATE_COPY.formula}</div>
+        <div class="ssr-card-text">${ESTIMATE_COPY.example} ${ESTIMATE_COPY.assumptions} ${ESTIMATE_COPY.terms}</div>
       </div>
       <p class="ssr-section-subheading">${claimText("review.effective-cost.definition")}</p>
     </div>

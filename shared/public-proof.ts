@@ -20,7 +20,7 @@
 // endpoint all read the same projection.
 
 import { claimText } from "./public-claims";
-import { FSR_DELIVERABLE } from "./free-statement-review-content";
+import { FSR_DELIVERABLE, FSR_EXAMPLE } from "./free-statement-review-content";
 import { ABOUT_CONTACT_PATH } from "./public-contact-content";
 import type { OverviewItem, OverviewLink, OverviewPage, OverviewSection } from "./public-overview-pages";
 
@@ -168,6 +168,12 @@ const DELIVERABLE_CARD: OverviewItem = {
   points: FSR_DELIVERABLE.rows,
 };
 
+const EXAMPLE_CARD: OverviewItem = {
+  badge: "Illustrative",
+  title: FSR_EXAMPLE.heading,
+  body: `${FSR_EXAMPLE.text} ${FSR_EXAMPLE.note}`,
+};
+
 const QUESTIONS_CARD: OverviewItem = {
   title: "Questions to ask any processor",
   body: "These apply to any provider, including us.",
@@ -215,12 +221,12 @@ interface ProofPageDefinition {
 const PROOF_PAGE_DEFINITIONS: Record<ProofSurface, ProofPageDefinition> = {
   "case-studies": {
     path: "/case-studies",
-    shortTitle: "Case Studies: Understand Your Processing Costs",
+    shortTitle: "How We Review Your Processing Costs",
     description:
       "We are not publishing customer results right now. See what a statement review covers and the questions to ask any processor before you switch.",
     keywords: "payment processing statement review, effective cost, questions to ask a payment processor, merchant services comparison",
-    breadcrumbLabel: "Case studies",
-    h1: PROOF_FALLBACK_HEADING,
+    breadcrumbLabel: "How we review your processing costs",
+    h1: "See how we compare payment costs.",
     intro:
       "We are not publishing customer results on this page right now. What you can see today is what a review of your own statement covers, and the questions worth asking any processor.",
     itemsHeading: "Reviewed results",
@@ -257,7 +263,7 @@ export function proofOverviewPage(surface: ProofSurface, items: readonly PublicP
     id: "review-and-questions",
     heading: surface === "testimonials" ? PROOF_FALLBACK_HEADING : "Before you decide",
     layout: "cards",
-    items: [DELIVERABLE_CARD, QUESTIONS_CARD],
+    items: surface === "case-studies" ? [DELIVERABLE_CARD, EXAMPLE_CARD, QUESTIONS_CARD] : [DELIVERABLE_CARD, QUESTIONS_CARD],
   });
   return {
     path: def.path,

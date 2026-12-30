@@ -89,10 +89,11 @@ export const SEO_ROUTE_DEFAULTS: Record<string, SeoRouteDefault> = {
   "/reset-password": { title: "Set a New Password", description: "Set a new password for your Liberty Bancard account.", noindex: true },
   "/verify-email": { title: "Verify Your Email", description: "Verify your Liberty Bancard email address.", noindex: true },
   // Thank-you — noindex
-  "/thanks-statement": { title: "Statement Received", description: "We received your statement and will follow up shortly.", noindex: true },
-  "/thanks-estimate": { title: "Estimate Received", description: "We received your estimate request and will follow up shortly.", noindex: true },
-  "/thanks-call": { title: "Call Request Received", description: "We received your callback request and will reach out shortly.", noindex: true },
-  "/thanks-support": { title: "Support Request Received", description: "We received your support request and will respond shortly.", noindex: true },
+  "/thanks-statement": { title: "Statement Received", description: "We received your statement and will contact you with the next step.", noindex: true },
+  "/thanks-estimate": { title: "Estimate Received", description: "We received your numbers and will contact you with the next step.", noindex: true },
+  "/thanks-call": { title: "Call Request Received", description: "We received your callback request.", noindex: true },
+  "/thanks-support": { title: "Support Request Received", description: "We received your support request.", noindex: true },
+  "/application-documents": { title: "Add Your Documents", description: "Securely add documents to your Liberty Bancard merchant application.", noindex: true },
   "/thanks/application": { title: "Application Received", description: "We received your merchant application. Next steps inside.", noindex: true },
   // Compliance / legal
   "/privacy-policy": { title: "Privacy Policy | Liberty Bancard", description: "How Liberty Bancard collects, uses, and protects merchant and visitor data under GDPR, CCPA, and applicable data protection laws.", inSitemap: true },

@@ -150,7 +150,7 @@ export default function FreeSmartTerminal() {
                 {FST_FEATURES_INTRO}
               </p>
             </div>
-            <div className="reveal grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+            <div className="reveal grid grid-cols-1 sm:grid-cols-3 gap-6">
               {FST_FEATURES.map((feature, i) => {
                 const Icon = featureIcons[i % featureIcons.length];
                 return (

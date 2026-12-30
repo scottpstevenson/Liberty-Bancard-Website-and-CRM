@@ -12,6 +12,7 @@ import { GeneralInquiryForm } from "@/components/intake/GeneralInquiryForm";
 import {
   ABOUT_CONTACT_HERO,
   ABOUT_CONTACT_INQUIRY,
+  APPLICATION_HANDOFF,
   ABOUT_CONTACT_INTENTS,
   ABOUT_CONTACT_META,
   ABOUT_CONTACT_PATH,
@@ -94,6 +95,10 @@ export default function AboutContact() {
               </a>
             </Button>
           </div>
+          <p className="public-body mt-6 max-w-2xl" data-testid="text-contact-application">
+            <strong>{APPLICATION_HANDOFF.heading}</strong> {APPLICATION_HANDOFF.body}{" "}
+            <Link href={APPLICATION_HANDOFF.href} className="font-semibold text-primary underline underline-offset-4 hover:no-underline" data-testid="link-contact-application">{APPLICATION_HANDOFF.label}</Link>
+          </p>
           <div className="mt-8 max-w-2xl">
             <GeneralInquiryForm />
           </div>

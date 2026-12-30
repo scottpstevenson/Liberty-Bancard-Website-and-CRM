@@ -7,7 +7,7 @@ import { trackStatementUploadCtaClick } from "@/lib/tracking";
 import { SampleReviewCard } from "./SampleReviewCard";
 
 /**
- * Process worksheet: three plain steps beside the illustrative review layout (a worksheet with dashes,
+ * The switch in four stages (Review, Compare, Set up, Support) beside the illustrative review layout (a worksheet with dashes,
  * never a result). Step wording comes from shared/public-home-content.ts, which reads claim records for
  * the review and timing statements, so the server-rendered Home shows the same steps.
  */

@@ -1,13 +1,14 @@
-import { Link } from "wouter";
 import { ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PublicImage } from "@/components/public/PublicImage";
+import { trackBookingCtaClick } from "@/lib/tracking";
+import { buildAttributedBookingUrl } from "@/lib/utm";
 import { HOME_HERO, HOME_HERO_IMAGE } from "@shared/public-home-content";
 
 /**
  * Section 1: evergreen hero. Eyebrow, one headline (first thought navy, second blue), one sentence on
- * what Liberty helps with, and two full-width actions on phones: a free statement review and the general
- * payment-setup inquiry. The merchant photo follows the actions on phones (4:3 crop) and is inset at
+ * what Liberty helps with, and two full-width actions on phones: a free statement review and booking a
+ * call. The merchant photo follows the actions on phones (4:3 crop) and is inset at
  * roughly half the hero width from lg (full 3:2 frame). It is the page's only eager image and its frame
  * owns the aspect ratio at each breakpoint, so nothing shifts when it loads. The two helper lines under
  * the actions appear from md only. The two actions sit in a wrapping row from lg, so when the copy column is
@@ -25,7 +26,7 @@ export function HomeHero() {
             <p className="public-eyebrow public-eyebrow--brand mb-3" data-testid="text-hero-badge">{HOME_HERO.eyebrow}</p>
             <h1 className="public-h1 font-body mb-4 max-w-[20ch] lg:max-w-[16ch]" data-testid="text-hero-heading">
               <span className="text-[hsl(var(--liberty-navy))]">{HOME_HERO.headingFirst}</span>{" "}
-              <span className="text-[hsl(var(--public-blue-ink))]">{HOME_HERO.headingSecond}</span>
+              <span className="block text-[hsl(var(--public-blue-ink))]">{HOME_HERO.headingSecond}</span>
             </h1>
             <p className="public-body public-secondary mb-6 max-w-xl lg:text-lg" data-testid="text-hero-subheadline">
               {HOME_HERO.body}
@@ -38,7 +39,10 @@ export function HomeHero() {
                 </a>
               </Button>
               <Button asChild size="lg" variant="outline" className="public-cta w-full max-w-full gap-2 whitespace-normal border-border text-center lg:w-auto" data-testid="link-hero-talk">
-                <Link href={HOME_HERO.secondary.href}>{HOME_HERO.secondary.label}</Link>
+                <a href={buildAttributedBookingUrl(HOME_HERO.secondary.href, { ctaLocation: "hero" })} target="_blank" rel="noopener noreferrer"
+                  onClick={() => trackBookingCtaClick({ page: "/", ctaLabel: HOME_HERO.secondary.label, ctaLocation: "hero" })}>
+                  {HOME_HERO.secondary.label}
+                </a>
               </Button>
             </div>
             <p className="public-small mt-4 hidden font-semibold text-foreground md:block" data-testid="text-hero-helper">
