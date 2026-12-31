@@ -1,5 +1,15 @@
+import type { Response } from "express";
 import { PUBLIC_NOT_FOUND } from "../../shared/public-not-found";
 import { ssrHtmlShell } from "../ssrShared";
+
+/** Answers with the branded page and a real 404 status. The requested address is never echoed. */
+export function sendPublicNotFound(res: Response): void {
+  res.status(404);
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("X-Robots-Tag", "noindex, follow");
+  res.send(getPublicNotFoundHtml());
+}
 
 function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");

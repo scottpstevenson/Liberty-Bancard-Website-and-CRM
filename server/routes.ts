@@ -20,6 +20,7 @@ import { registerDocumentsRoutes } from "./routes/documents";
 import { registerNotificationsRoutes } from "./routes/notifications";
 import { registerMessageDraftRoutes } from "./routes/message-drafts";
 import { registerPublicRoutes } from "./routes/public";
+import { registerEmailPreferencesRoutes } from "./routes/email-preferences";
 import { registerWorkflowsRoutes } from "./routes/workflows";
 import { registerAiRoutes } from "./routes/ai";
 import { registerIntegrationsRoutes } from "./routes/integrations";
@@ -50,6 +51,7 @@ import { registerMyDayRoutes } from "./routes/my-day";
 import { registerMyMerchantsRoutes } from "./routes/my-merchants";
 import { registerLiveChatRoutes } from "./routes/live-chat";
 import { registerInboundAcknowledgementRoutes } from "./routes/inbound-acknowledgements";
+import { registerLeadFollowupRoutes } from "./routes/lead-followup";
 import { registerWebsiteEmailRoutes } from "./routes/website-email";
 import { registerChargebacksRoutes } from "./routes/chargebacks";
 import { registerToolkitRoutes } from "./routes/toolkit";
@@ -174,6 +176,7 @@ export async function registerRoutes(
   registerNotificationsRoutes(app);
   registerMessageDraftRoutes(app);
   registerPublicRoutes(app);
+  registerEmailPreferencesRoutes(app);
   registerWorkflowsRoutes(app);
   registerAiRoutes(app);
   registerIntegrationsRoutes(app);
@@ -225,6 +228,7 @@ export async function registerRoutes(
     "/thanks-call",
     "/thanks-support",
     "/thanks/application",
+    "/application-documents",
     "/nps/",
     "/proposal/",
     "/savings/",
@@ -255,6 +259,7 @@ export async function registerRoutes(
   registerMyMerchantsRoutes(app);
   registerLiveChatRoutes(app);
   registerInboundAcknowledgementRoutes(app);
+  registerLeadFollowupRoutes(app);
   registerIntakeCenterRoutes(app);
   registerWebsiteEmailRoutes(app);
   registerChargebacksRoutes(app);

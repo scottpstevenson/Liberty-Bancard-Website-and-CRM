@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { META_CHOICES, metaChoiceKeys } from "@shared/meta-text-permission";
 
 export const libertyPage = "655096924355180";
 const earliest = Date.parse("2026-12-27T05:00:00Z");
@@ -19,6 +20,14 @@ const disclosure = z.object({
     text: wording("I agree to these updates being shared with Meta."),
   })]),
 });
+/** Forms with only the ad reporting box, and forms that also have the texts box. */
+export const permissionVersions = ["liberty-meta-measurement-v1", META_CHOICES.version] as const;
+/** The ad reporting box's key when the form shows the exact notice of that version. */
+function reportingKey(notice:unknown, version:string) {
+  if (version === META_CHOICES.version) return metaChoiceKeys(notice)?.ads;
+  const result = disclosure.safeParse(notice);
+  return result.success ? result.data.checkboxes[0].key : undefined;
+}
 type Registration = {form:string; from:string; key:string; version:string};
 type Result = "verified" | "registration" | "unavailable" | "ownership" | "date" | "disclosure";
 
@@ -29,8 +38,8 @@ export function createFormCheck(token:string, read:typeof fetch = fetch) {
   return async function check(reg:Registration):Promise<Result> {
     const from = Date.parse(reg.from);
     if (!numericId.safeParse(reg.form).success || !Number.isFinite(from) || from > Date.now() ||
-        reg.version !== "liberty-meta-measurement-v1" || !reg.key || !token.trim()) return "registration";
-    const cacheKey = JSON.stringify([reg.form,reg.from,reg.key]);
+        !permissionVersions.some(version => version === reg.version) || !reg.key || !token.trim()) return "registration";
+    const cacheKey = JSON.stringify([reg.form,reg.from,reg.key,reg.version]);
     const prior = cache.get(cacheKey);
     if (prior) return prior;
     let result:Result = "unavailable";
@@ -42,10 +51,9 @@ export function createFormCheck(token:string, read:typeof fetch = fetch) {
       if (res.ok) {
         const data = await res.json();
         const form = metadata.safeParse(data);
-        const notice = disclosure.safeParse(data?.legal_content?.custom_disclaimer);
         if (!form.success || form.data.id !== reg.form) result = "ownership";
         else if (!(form.data.created_time >= earliest && form.data.created_time <= from)) result = "date";
-        else if (!notice.success || notice.data.checkboxes[0].key !== reg.key) result = "disclosure";
+        else if (reportingKey(data?.legal_content?.custom_disclaimer,reg.version) !== reg.key) result = "disclosure";
         else result = "verified";
       }
     } catch { /* Keep this form private and continue the scan. */ }

@@ -78,7 +78,7 @@ export async function putProtectedObject(input: {
   fileName: string;
   tenantScope: string;
   validationState?: "pending" | "validated" | "rejected";
-}): Promise<ProtectedObjectMetadata> {
+}, executor: Pick<typeof db, "insert"> = db): Promise<ProtectedObjectMetadata> {
   if (!Buffer.isBuffer(input.bytes) || input.bytes.length === 0) {
     throw new Error("PROTECTED_OBJECT_EMPTY");
   }
@@ -86,7 +86,7 @@ export async function putProtectedObject(input: {
   if (!input.tenantScope.trim()) throw new Error("PROTECTED_OBJECT_TENANT_SCOPE_REQUIRED");
   const checksumSha256 = createHash("sha256").update(input.bytes).digest("hex");
   const environmentScope = process.env.NODE_ENV || "development";
-  const [row] = await db.insert(protectedObjects).values({
+  const [row] = await executor.insert(protectedObjects).values({
     encryptedBytes: encrypt(input.bytes),
     checksumSha256,
     sizeBytes: input.bytes.length,

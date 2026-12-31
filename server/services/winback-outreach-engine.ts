@@ -176,8 +176,13 @@ export async function runWinbackOutreachEngine(): Promise<{
 
       const appUrl = process.env.APP_URL || "https://libertybancard.com";
       const { generateUnsubscribeToken } = await import("./unsubscribe-token");
-      const unsubUrl = `${appUrl}/unsubscribe?t=${encodeURIComponent(generateUnsubscribeToken(row.contact_id))}`;
+      const unsubUrl = `${appUrl}/unsubscribe?t=${encodeURIComponent(generateUnsubscribeToken(row.contact_id, row.email))}`;
       const unsubMailto = `unsubscribe@libertybancard.com?subject=unsubscribe&body=${encodeURIComponent(row.email)}`;
+
+      const { reserveMarketingTouch, settleMarketingTouch } = await import("./marketing-touch-limit");
+      const touchKey = `winback:${row.nba_id}:${new Date().toISOString().slice(0, 10)}`;
+      const touch = await reserveMarketingTouch({ contactId: row.contact_id, channel: "email", key: touchKey, to: row.email, subject: "Let's reconnect — Liberty Bancard" });
+      if (!touch.allowed) { suppressed++; continue; }
 
       const result = await sendSmtpEmail({
         to: row.email,
@@ -194,10 +199,13 @@ export async function runWinbackOutreachEngine(): Promise<{
       });
 
       if (!result.success) {
+        if (result.outcome === "unsent") await settleMarketingTouch(touchKey, "not_sent");
         console.warn(`[WinbackEngine] Email send failed for contact #${row.contact_id}: ${result.error}`);
         errors++;
         continue;
       }
+
+      await settleMarketingTouch(touchKey, "sent", { providerMessageId: result.messageId, fromAddress: result.fromAddress });
 
       // 5. Mark NBA as AUTO_EXECUTED
       await NBAService.executeNBA(row.contact_id, "AUTO_EXECUTED");

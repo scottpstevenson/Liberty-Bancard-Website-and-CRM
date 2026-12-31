@@ -1,6 +1,7 @@
 import { detectColumnMap } from "../services/statement-columns";
 import { createHash } from "node:crypto";
 import type { Express } from "express";
+import { z } from "zod";
 import { isAuthenticated, isDashboardUser, requireRole } from "../replit_integrations/auth";
 import { storage } from "../storage";
 import { db } from "../db";
@@ -20,6 +21,17 @@ import {projectPayoutLedger} from "../services/payout-ledger-projection";
 /** Postgres 42P10: the unique rule named by ON CONFLICT is not in this database (see migration 0476). */
 function missingUniqueRule(err: any): boolean {
   return (err?.code ?? err?.cause?.code) === "42P10";
+}
+const OWN_PAYOUT = { code: "OWN_PAYOUT", message: "You cannot approve or pay your own payout. Ask another admin or manager to do it." };
+/** Yours as the agent, as the named partner user, or through a partner organization that carries your email. */
+async function isOwnPayout(payout: { agentUserId: string; partnerUserId: string | null; partnerOrgId: number | null }, user: { id: string; email?: string | null }) {
+  if (payout.agentUserId === user.id || payout.partnerUserId === user.id) return true;
+  const email = user.email?.trim().toLowerCase();
+  if (!payout.partnerOrgId || !email) return false;
+  const found = await db.execute(sql`SELECT 1 FROM partner_organizations o WHERE o.id=${payout.partnerOrgId} AND (lower(btrim(o.email))=${email}
+    OR EXISTS(SELECT 1 FROM partner_org_users u WHERE u.partner_org_id=o.id AND lower(btrim(u.email))=${email})
+    OR EXISTS(SELECT 1 FROM partners p WHERE p.id=o.partner_id AND lower(btrim(p.email))=${email}))`);
+  return found.rows.length > 0;
 }
 const MISSING_RULE = { code: "DATABASE_RULE_MISSING", message: "Something is missing on our side, so nothing was saved. Tell an admin that the statement and payout rules need checking." };
 
@@ -964,8 +976,10 @@ export function registerResidualsRoutes(app: Express) {
       // Verify row exists first so we can distinguish 404 from 409.
       const payout = await storage.getAgentPayout(id);
       if (!payout) return res.status(404).json({ message: "Payout not found" });
+      const actorId = (req.user as any).id as string;
+      if (await isOwnPayout(payout, req.user as any)) return res.status(403).json(OWN_PAYOUT);
       // Atomic conditional update: only succeeds if status is still 'pending'.
-      const updated = await storage.transitionPayoutStatus(id, "pending", "approved", {});
+      const updated = await storage.transitionPayoutStatus(id, "pending", "approved", {}, actorId);
       if (!updated) {
         return res.status(409).json({
           message: `Cannot approve: payout is already '${payout.status}'. Only pending payouts can be approved.`,
@@ -987,12 +1001,16 @@ export function registerResidualsRoutes(app: Express) {
       const payout = await storage.getAgentPayout(id);
       if (!payout) return res.status(404).json({ message: "Payout not found" });
       // The page sends no body, and an absent body is undefined, not {}.
-      const { notes } = req.body ?? {};
+      const parsed = z.object({ notes: z.string().trim().max(2000).optional() }).safeParse(req.body ?? {});
+      if (!parsed.success) return res.status(400).json({ message: "The note must be text of 2,000 characters or fewer." });
+      const { notes } = parsed.data;
+      const actorId = (req.user as any).id as string;
+      if (await isOwnPayout(payout, req.user as any)) return res.status(403).json(OWN_PAYOUT);
       // Atomic conditional update: only succeeds if status is still 'approved'.
       const updated = await storage.transitionPayoutStatus(id, "approved", "paid", {
         paidAt: new Date(),
         notes: notes || payout.notes || undefined,
-      });
+      }, actorId);
       if (!updated) {
         return res.status(409).json({
           message: `Cannot mark as paid: payout is '${payout.status}'. Only approved payouts can be marked paid.`,

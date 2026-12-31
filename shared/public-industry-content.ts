@@ -27,6 +27,8 @@ export interface IndustryContent {
   name: string;
   heroTitle: string;
   heroSubtitle: string;
+  /** The question button, when this kind of business has its own wording. */
+  inquiryLabel?: string;
   /** Without the brand suffix; each renderer appends it the same way. */
   metaTitle: string;
   metaDescription: string;
@@ -81,9 +83,9 @@ export const INDUSTRY_CONTENT: readonly IndustryContent[] = [
   {
     slug: "retail-payment-processing",
     name: "Retail",
-    heroTitle: "Payment Processing for Retail Businesses",
+    heroTitle: "A payment setup that works for your store.",
     heroSubtitle:
-      "Whether you run one storefront or several, your costs depend on the mix of cards your customers use and the terms of your agreement. Start with your statement.",
+      "Review your fees, card-present checkout and equipment needs before you switch.",
     metaTitle: "Retail Payment Processing",
     metaDescription:
       "Payment processing for retail stores: card mix, equipment terms and multiple locations. Start with a free statement review.",
@@ -104,9 +106,10 @@ export const INDUSTRY_CONTENT: readonly IndustryContent[] = [
   {
     slug: "ecommerce-payment-processing",
     name: "Ecommerce",
-    heroTitle: "Payment Processing for Online Stores",
+    heroTitle: "Clear payment pricing for your online business.",
+    inquiryLabel: "Discuss my online store",
     heroSubtitle:
-      "Online sales add a gateway, card-not-present pricing and disputes to the picture. See which charges come from which provider before you change anything.",
+      "Compare e-commerce processing costs, funding terms and gateway compatibility before you switch. Tell us which store platform you use and we’ll check what is supported.",
     metaTitle: "Ecommerce Payment Processing",
     metaDescription:
       "Payment processing for online stores: gateway charges, card-not-present pricing and platform questions. Start with a free statement review.",
@@ -127,9 +130,10 @@ export const INDUSTRY_CONTENT: readonly IndustryContent[] = [
   {
     slug: "healthcare-payment-processing",
     name: "Healthcare",
-    heroTitle: "Payment Processing for Healthcare Providers",
+    heroTitle: "Simplify the way your practice takes payments.",
+    inquiryLabel: "Talk through my payment setup",
     heroSubtitle:
-      "Front-desk payments, balances after insurance and payment plans each show up differently on a statement. See what you pay today before you compare options.",
+      "Compare the cost of accepting cards and ask about eligible equipment, invoicing and payment options for your practice.",
     metaTitle: "Healthcare Payment Processing",
     metaDescription:
       "Payment processing for healthcare practices: front-desk payments, balances and payment plans. Start with a free statement review.",
@@ -242,9 +246,10 @@ export const INDUSTRY_CONTENT: readonly IndustryContent[] = [
   {
     slug: "dental-payment-processing",
     name: "Dental",
-    heroTitle: "Payment Processing for Dental Practices",
+    heroTitle: "Simplify the way your dental practice takes payments.",
+    inquiryLabel: "Talk through my payment setup",
     heroSubtitle:
-      "Treatment payments, balances after insurance and deposits before larger procedures each affect your statement. See how your current processor charges for them.",
+      "Compare the cost of accepting cards and ask about eligible equipment, invoicing and payment options for your practice.",
     metaTitle: "Dental Practice Payment Processing",
     metaDescription:
       "Payment processing for dental practices: treatment payments, patient balances and payment plans. Start with a free statement review.",
@@ -265,9 +270,10 @@ export const INDUSTRY_CONTENT: readonly IndustryContent[] = [
   {
     slug: "med-spa-payment-processing",
     name: "Med Spa",
-    heroTitle: "Payment Processing for Med Spas",
+    heroTitle: "Simplify the way your med spa takes payments.",
+    inquiryLabel: "Talk through my payment setup",
     heroSubtitle:
-      "Treatment packages, memberships and prepaid sessions make a med spa's payments different from a retail counter. See how they appear on your statement.",
+      "Compare the cost of accepting cards and ask about eligible equipment, invoicing and payment options for your med spa.",
     metaTitle: "Med Spa Payment Processing",
     metaDescription:
       "Payment processing for med spas: treatment packages, memberships and cards on file. Start with a free statement review.",

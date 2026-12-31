@@ -15,6 +15,8 @@ export function getCsrfToken(): string | null {
 async function throwIfResNotOk(res: Response) {
   if (!res.ok) {
     const text = (await res.text()) || res.statusText;
+    // The rule was switched on while this person was signed in: reread the account so the set-up screen opens.
+    if (res.status === 403 && text.includes("TWO_FACTOR_SETUP_REQUIRED")) void queryClient.invalidateQueries({ queryKey: ["/api/auth/user"], exact: true });
     throw new ApiRequestError(res.status, text);
   }
 }

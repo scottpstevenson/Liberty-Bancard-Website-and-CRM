@@ -16,7 +16,7 @@ import { enrollInGhlWorkflow } from "../services/ghl-workflows";
 import { sendMerchantPortalWelcomeEmail } from "../services/merchant-welcome";
 import { parse } from "csv-parse/sync";
 import path from "path";
-import { publicLeadRateLimit, webhookRateLimit } from "../middleware/public-rate-limit";
+import { applicationDraftRateLimit, publicLeadRateLimit, webhookRateLimit } from "../middleware/public-rate-limit";
 import { serverError, safeMessage } from "../utils/server-error";
 import { LifecycleService } from "../services/lifecycle-service";
 
@@ -30,6 +30,8 @@ import {
 } from "../services/merchant-application-service";
 import { ProtectedDataValidationError } from "../services/merchant-protected-data";
 import { startMerchantApplicationOutboxWorker, triggerOutboxTick } from "../services/merchant-application-outbox-worker";
+import { addApplicationDocument, applicationDocumentUrl, attachApplicationDocuments, authorizeApplicationDocuments, createApplicationDocumentLink, listApplicationDocuments } from "../services/merchant-application-documents";
+import { evidenceFileType, merchantFile } from "./documents";
 import { authorizeContactAccess, authorizeDealAccess } from "../services/crm-object-access";
 import { statusesForFilter } from "@shared/merchant-application-status";
 import { isLocalOutboxWorkerSelected } from "../services/background-profile";
@@ -168,7 +170,7 @@ export function registerMerchantsRoutes(app: Express) {
   });
 
   // Autosave non-sensitive draft fields — header-only x-draft-token, strict DTO.
-  app.patch("/api/merchant-applications/:id/autosave", publicLeadRateLimit, async (req, res) => {
+  app.patch("/api/merchant-applications/:id/autosave", applicationDraftRateLimit, async (req, res) => {
     try {
       const appId = Number(req.params.id);
       const draftToken = (req.headers["x-draft-token"] as string) || "";
@@ -181,7 +183,7 @@ export function registerMerchantsRoutes(app: Express) {
   });
 
   // Read draft non-sensitive fields — public, header-only x-draft-token.
-  app.get("/api/merchant-applications/:id/autosave", publicLeadRateLimit, async (req, res) => {
+  app.get("/api/merchant-applications/:id/autosave", applicationDraftRateLimit, async (req, res) => {
     try {
       const appId = Number(req.params.id);
       const draftToken = (req.headers["x-draft-token"] as string) || "";
@@ -200,7 +202,8 @@ export function registerMerchantsRoutes(app: Express) {
       const draftToken = (req.headers["x-draft-token"] as string) || "";
       const idempotencyKey = (req.headers["idempotency-key"] as string) || "";
       if (!draftToken || !idempotencyKey || !Number.isInteger(appId)) return res.status(404).json({ message: "Not found" });
-      res.json(await merchantAppService.getSavedSubmissionReceipt(appId, draftToken, idempotencyKey));
+      const receipt = await merchantAppService.getSavedSubmissionReceipt(appId, draftToken, idempotencyKey);
+      res.json(receipt.saved ? { ...receipt, documentLink: createApplicationDocumentLink(appId) } : receipt);
     } catch (err: any) {
       respondServiceError(res, err);
     }
@@ -239,10 +242,45 @@ export function registerMerchantsRoutes(app: Express) {
       if (!result.replayed) await capture(evidencePool, req, "merchant:" + appId);
       triggerOutboxTick();
       // Return safe ack with a fresh e-sign capability plaintext (once).
-      res.json({ ...result.ack, replayed: result.replayed === true, ...(result.esignCapability ? { esignCapability: result.esignCapability } : {}) });
+      res.json({ ...result.ack, documentLink: createApplicationDocumentLink(appId), replayed: result.replayed === true, ...(result.esignCapability ? { esignCapability: result.esignCapability } : {}) });
     } catch (err: any) {
       respondServiceError(res, err);
     }
+  });
+
+  // === APPLICATION DOCUMENTS ===
+  // Proof is a header, checked before any file bytes are read: the browser's own draft token, or a signed upload link.
+  const applicationFileAccess: RequestHandler = async (req, res, next) => {
+    try {
+      res.setHeader("Cache-Control", "no-store");
+      res.locals.application = await authorizeApplicationDocuments(Number(req.params.id), {
+        draftToken: String(req.headers["x-draft-token"] ?? ""), link: String(req.headers["x-document-link"] ?? ""),
+      });
+      next();
+    } catch (err) { respondServiceError(res, err); }
+  };
+  app.get("/api/merchant-applications/:id/documents", applicationDraftRateLimit, applicationFileAccess, async (_req, res) => {
+    try {
+      const { id, legalBusinessName, dba } = res.locals.application;
+      res.json({ businessName: legalBusinessName || dba || null, documents: await listApplicationDocuments(id) });
+    } catch (err) { respondServiceError(res, err); }
+  });
+  app.post("/api/merchant-applications/:id/documents", applicationDraftRateLimit, applicationFileAccess, merchantFile("PDF, JPG or PNG"), async (req, res) => {
+    try {
+      if (!req.file) return res.status(400).json({ message: "Choose a file first." });
+      const mimeType = evidenceFileType(req.file.buffer);
+      if (!mimeType) return res.status(400).json({ message: "This kind of file cannot be used. Choose a PDF, JPG or PNG." });
+      res.status(201).json({ documents: await addApplicationDocument(res.locals.application, { bytes: req.file.buffer, mimeType, fileName: req.file.originalname }, req.body?.category) });
+    } catch (err) { respondServiceError(res, err); }
+  });
+  /** Staff copy this link and send it themselves. Creating it sends nothing. */
+  app.post("/api/merchant-applications/:id/document-link", isAdminOrManager, async (req, res) => {
+    try {
+      const application = await storage.getMerchantApplication(Number(req.params.id));
+      if (!application || ["declined", "withdrawn"].includes(String(application.status))) return res.status(404).json({ message: "This application is closed or was not found." });
+      await storage.createAuditLog({ userId: (req.user as any)?.id ?? null, action: "merchant_application_document_link_created", entityType: "merchant_application", entityId: application.id, actorType: "user", details: {} });
+      res.json({ url: applicationDocumentUrl(application.id) });
+    } catch (err) { respondServiceError(res, err); }
   });
 
   // === PREFILL TOKENS (dashboard → share application form link) ===
@@ -416,6 +454,8 @@ export function registerMerchantsRoutes(app: Express) {
         body: req.body,
         user: (req.user as any) || {},
       });
+      // Files added before the application had a contact move to it now.
+      if (req.body?.contactId) await attachApplicationDocuments(appId);
       res.json(dto);
     } catch (err: any) {
       respondServiceError(res, err);

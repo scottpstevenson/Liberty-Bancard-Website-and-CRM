@@ -1,3 +1,5 @@
+import { EmailTipsNotice } from "@/components/EmailTipsNotice";
+import { emailTipsPayload } from "@shared/email-tips-notice";
 import { useState } from "react";
 import { CheckCircle } from "lucide-react";
 import { Link } from "wouter";
@@ -45,6 +47,7 @@ export function GeneralInquiryForm({ variant = "general", restaurant = false }: 
     ...personPayload(person),
     intent: quote ? "processing" : intent,
     ...(restaurant ? { note: "Restaurant processing statement review requested." } : note.trim() ? { note: note.trim() } : {}),
+    ...(quote ? emailTipsPayload : {}),
     ...inquiryAttribution(),
   });
 
@@ -118,7 +121,7 @@ export function GeneralInquiryForm({ variant = "general", restaurant = false }: 
         </>
       )}
 
-      <p className="text-xs text-muted-foreground">We use your details to respond to this inquiry. See our <a href="/privacy-policy" className="underline">Privacy Policy</a>.</p>
+      {quote ? <EmailTipsNotice /> : <p className="text-xs text-muted-foreground">We use your details to respond to this inquiry. See our <a href="/privacy-policy" className="underline">Privacy Policy</a>.</p>}
 
       <PublicIntakeNotice
         state={intake.state}

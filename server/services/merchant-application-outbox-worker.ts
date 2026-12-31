@@ -21,6 +21,8 @@ import { merchantApplications, merchantApplicationProtectedOutbox, contacts, aud
 import { storage } from "../storage";
 import { applyEsignDocumentState, applyEsignSendState } from "./merchant-application-service";
 import { createContactLocalFirst } from "./contact-writer";
+import { attachApplicationDocuments } from "./merchant-application-documents";
+import { cleanPartnerCode, settleApplicationPartnerCredit } from "./application-partner-credit";
 import { isLocalOutboxWorkerSelected } from "./background-profile";
 import { isAmbiguousDispatchMessage } from "./ghl-dispatch-recorder";
 
@@ -309,7 +311,7 @@ async function handleContactLink(row: OutboxRow): Promise<void> {
   if (!appRow) throw new Error(`Application #${appId} not found`);
 
   // Already linked (by the applicant flow, a prefill binding or an operator) — idempotent.
-  if (appRow.contactId) return;
+  if (appRow.contactId) { await attachApplicationDocuments(appId); return; }
 
   if (!contactEmail) return; // no email: nothing to link
 
@@ -359,6 +361,13 @@ async function handleContactLink(row: OutboxRow): Promise<void> {
       .set({ contactId: resolvedContactId, updatedAt: new Date() })
       .where(and(eq(merchantApplications.id, appId), sql`${merchantApplications.contactId} IS NULL`));
   });
+  await attachApplicationDocuments(appId);
+}
+
+/** Records which partner, if any, the application is credited to. Local records only; nothing is sent or paid. */
+async function handlePartnerCredit(row: OutboxRow): Promise<void> {
+  const laterCode = cleanPartnerCode(row.payload.laterCode);
+  if (await settleApplicationPartnerCredit(row.applicationId, laterCode) === "waiting") throw new OutboxWaitError("contact_not_linked");
 }
 
 async function handleConsentRecord(row: OutboxRow): Promise<void> {
@@ -825,6 +834,7 @@ async function processRow(row: OutboxRow): Promise<void> {
     case "ghl_sync":           return handleGhlSync(row);
     case "workflow_enroll":    return handleWorkflowEnroll(row);
     case "risk_scan":          return handleRiskScan(row);
+    case "partner_credit":     return handlePartnerCredit(row);
     case "approval_email":     return handleApprovalEmail(row);
     case "deal_stage":         return handleDealStage(row);
     case "lifecycle_approved": return handleLifecycleApproved(row);

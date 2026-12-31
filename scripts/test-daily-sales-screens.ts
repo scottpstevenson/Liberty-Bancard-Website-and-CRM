@@ -39,9 +39,9 @@ assert.equal(pauseNote({ phone: null }), "Texts and emails are paused.", "nobody
 assert.equal(pauseNote({ phone, doNotContact: true }), null);
 assert.equal(pauseNote({ phone, optOutStatus: "opted_out" }), null, "someone who refused everything is not offered a call");
 
-// Contact page: six tabs, five on a phone, and no old link without a tab
+// Contact page: seven tabs, five on a phone, and no old link without a tab
 assert.ok(everyViewHasATab);
-assert.deepEqual(contactTabs(false).map((tab) => tab.label), ["Summary", "Activity", "Deals", "Files", "Support", "Details"]);
+assert.deepEqual(contactTabs(false).map((tab) => tab.label), ["Summary", "Communications", "Activity", "Deals", "Files", "Support", "Details"]);
 assert.equal(contactTabs(true).length, 5);
 assert.deepEqual(new Set(contactTabs(true).flatMap((tab) => tab.views)), new Set(contactTabs(false).flatMap((tab) => tab.views)), "a phone keeps every section");
 assert.deepEqual(contactTabsFor(false, ["overview", "tickets"]).map((tab) => tab.key), ["summary", "support"], "a tab with nothing this account may see is left out");

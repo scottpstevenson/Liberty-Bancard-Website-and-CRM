@@ -219,6 +219,8 @@ export function registerToolkitRoutes(app: Express, readerDependencies?: {
         commercialPurpose: "transactional_response",
         purpose: "manual_inbox_reply",
       });
+      const { recordSend } = await import("../services/communications/send-record");
+      await recordSend({ user: req.user as any, contactId: localContact.id, channel: "sms", body: String(message), source: "text_reply", result: sent });
       if (!sent.success) {
         const reason = String(sent.error ?? "send_failed");
         const status = /^Outbound paused|Pause gate error/i.test(reason) ? 503

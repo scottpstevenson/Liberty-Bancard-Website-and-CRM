@@ -180,21 +180,33 @@ import { coerceDateFields } from "../utils/date-coerce";
   }
 
 
-  async updateReferral(id: number, updates: Partial<InsertReferral>) {
+  /** `actor` is null only for the automatic step that marks a referral converted when its merchant goes live. */
+  async updateReferral(id: number, updates: Partial<InsertReferral>, actor: { id: string; email: string | null } | null) {
     const coercedUpdates = coerceDateFields(
       updates as Record<string, unknown>,
       ["paidAt", "convertedAt"],
     );
     const CONVERTED_STATUSES = ["converted", "qualified", "paid", "closed"];
-    const extraFields: Partial<typeof referrals.$inferInsert> = {};
-    if (updates.status && CONVERTED_STATUSES.includes(updates.status)) {
-      const [current] = await db.select({ convertedAt: referrals.convertedAt }).from(referrals).where(eq(referrals.id, id));
-      if (!current?.convertedAt) {
-        extraFields.convertedAt = new Date();
+    return db.transaction(async tx => {
+      const [current] = await tx.select().from(referrals).where(eq(referrals.id, id)).for("update");
+      if (!current) return undefined;
+      if (current.partnerId && actor?.email) {
+        const [partner] = await tx.select({ email: partners.email }).from(partners).where(eq(partners.id, current.partnerId));
+        if (partner?.email?.trim().toLowerCase() === actor.email.trim().toLowerCase()) return "own_referral" as const;
       }
-    }
-    const [updated] = await db.update(referrals).set({ ...coercedUpdates, ...extraFields, updatedAt: new Date() } as typeof referrals.$inferInsert).where(eq(referrals.id, id)).returning();
-    return updated;
+      const changes: Record<string, unknown> = { ...coercedUpdates };
+      if (updates.status && CONVERTED_STATUSES.includes(updates.status) && !current.convertedAt && changes.convertedAt === undefined) changes.convertedAt = new Date();
+      const [updated] = await tx.update(referrals).set({ ...changes, updatedAt: new Date() } as typeof referrals.$inferInsert).where(eq(referrals.id, id)).returning();
+      const { storage } = await import("../storage");
+      const fields = Object.keys(changes) as Array<keyof typeof updated>;
+      const pick = (row: typeof updated) => Object.fromEntries(fields.map(field => [field, row[field]]));
+      await storage.createAuditLog({
+        userId: actor?.id ?? null, actorId: actor?.id ?? null, actorType: actor ? "user" : "system",
+        action: "referral_updated", entityType: "referral", entityId: id,
+        details: { fields }, beforeState: pick(current), afterState: pick(updated),
+      }, tx);
+      return updated;
+    });
   }
 
 

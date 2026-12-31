@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { EMAIL_TIPS_NOTICE } from "../shared/email-tips-notice";
 import { mkdir, writeFile } from "node:fs/promises";
 import { randomInt, randomUUID } from "node:crypto";
 import { stage3BHttpFixture } from "./fixtures/stage3-b-http";
@@ -415,6 +416,8 @@ try {
     SELECT DISTINCT r.id FROM inbound_requests r
     JOIN contact_source_events e ON e.event_key = 'form:' || r.source_type || ':' || r.id
     JOIN contacts c ON c.id = e.contact_id WHERE lower(c.email) = lower($1)`, [address]);
+  const noticesFor = async (address: string) => q(`SELECT a.id FROM audit_logs a JOIN contacts c ON c.id=a.entity_id
+    WHERE a.entity_type='contact' AND a.action='email_tips_notice_shown' AND lower(c.email)=lower($1)`, [address]);
   const fillEstimate = async (address: string) => {
     await setv(tid("input-contact-name"), "Browser Consent"); await setv(tid("input-business-name"), "Consent Biz");
     await setv(tid("input-email"), address); await setv(tid("input-phone"), phoneOf());
@@ -425,35 +428,22 @@ try {
 
   for (const [width, label] of [[1280, "desktop"], [390, "mobile"]] as const) {
     await prime(width, "light");
-    // Estimate: optional box unchecked records nothing.
+    // Estimate: the form says what it will send. Being told is kept, and is never recorded as a yes.
     await b.navigate("/estimate"); await b.evaluate("sessionStorage.clear()"); await b.navigate("/estimate");
-    await until(has("checkbox-email-marketing-consent"), `estimate email box (${label})`);
-    const wording = await b.evaluate(`document.querySelector('[data-testid="container-email-marketing-consent"]').innerText`) as string;
-    check(/email/i.test(wording) && !/text message|sms/i.test(wording), `Estimate ${label}: the email box names email only, not texts`);
-    check(/optional/i.test(wording), `Estimate ${label}: the email box is labelled optional`);
-    check(await b.evaluate(`document.querySelector('[data-testid="checkbox-email-marketing-consent"]').getAttribute('aria-checked')`) === "false", `Estimate ${label}: the email box starts unchecked`);
-    const unchecked = emailOf();
-    await fillEstimate(unchecked);
+    await until(has("text-email-tips-notice"), `estimate tips line (${label})`);
+    check((await textOf("text-email-tips-notice")).startsWith(EMAIL_TIPS_NOTICE.text), `Estimate ${label}: the tips line shows the recorded words`);
+    check(await count(tid("checkbox-email-marketing-consent")) === 0, `Estimate ${label}: no email box contradicts the line`);
+    const told = emailOf();
+    await fillEstimate(told);
     await scrollClick(tid("button-estimate-submit"));
-    await until(`location.pathname==='/thanks-estimate'`, `estimate saved (${label}, unchecked)`);
-    check((await requestsFor(unchecked)).length === 1, `Estimate ${label}: the request was saved`);
-    check((await consentFor(unchecked)).length === 0, `Estimate ${label}: an unchecked box wrote no email consent event`);
-
-    // Estimate: checked box records one canonical consent event and the page does not claim a send.
-    await b.navigate("/estimate"); await b.evaluate("sessionStorage.clear()"); await b.navigate("/estimate");
-    await until(has("checkbox-email-marketing-consent"), `estimate email box again (${label})`);
-    const granted = emailOf();
-    await fillEstimate(granted);
-    await scrollClick(tid("checkbox-email-marketing-consent"));
-    check(await b.evaluate(`document.querySelector('[data-testid="checkbox-email-marketing-consent"]').getAttribute('aria-checked')`) === "true", `Estimate ${label}: the box can be checked`);
-    await scrollClick(tid("button-estimate-submit"));
-    await until(`location.pathname==='/thanks-estimate'`, `estimate saved (${label}, checked)`);
-    check((await consentFor(granted)).length === 1, `Estimate ${label}: a checked box wrote exactly one canonical email consent event`);
-    check(!/not recorded|could not record/i.test(String(await b.evaluate("document.body.innerText"))), `Estimate ${label}: no failure notice when consent was recorded`);
+    await until(`location.pathname==='/thanks-estimate'`, `estimate saved (${label})`);
+    check((await requestsFor(told)).length === 1, `Estimate ${label}: the request was saved`);
+    check((await consentFor(told)).length === 0, `Estimate ${label}: no email consent event was written`);
+    check((await noticesFor(told)).length === 1, `Estimate ${label}: the tips line was recorded once`);
     await noOverflow(`estimate ${label}`);
   }
 
-  // Get Started (desktop): checked box.
+  // Get Started (desktop): the same line.
   await prime(1280, "light");
   await b.navigate("/get-started"); await b.evaluate("sessionStorage.clear()"); await b.navigate("/get-started");
   for (const sel of ['[data-testid^="card-goal-"]', '[data-testid^="card-vertical-"]', '[data-testid^="card-volume-"]']) {
@@ -465,14 +455,13 @@ try {
   const gsEmail = emailOf();
   await setv(tid("input-first-name"), "Quiz"); await setv(tid("input-last-name"), "Consent");
   await setv(tid("input-email"), gsEmail); await setv(tid("input-phone"), phoneOf());
-  await until(has("checkbox-email-marketing-consent"), "get started email box");
-  await scrollClick(tid("checkbox-email-marketing-consent"));
+  await until(has("text-email-tips-notice"), "get started tips line");
   await scrollClick(tid("button-submit"));
   await until(has("text-results-heading"), "get started saved");
-  check((await consentFor(gsEmail)).length === 1, "Get Started: a checked box wrote exactly one canonical email consent event");
+  check((await noticesFor(gsEmail)).length === 1 && (await consentFor(gsEmail)).length === 0, "Get Started: the tips line was recorded once and not as a yes");
 
-  // Free Analysis: the optional email box is separate from the call/text sentence; unchecked records nothing, checked records one event.
-  for (const [width, label, tick] of [[390, "mobile", false], [1280, "desktop", true]] as const) {
+  // Free Analysis: the tips line is separate from the call and text sentence.
+  for (const [width, label] of [[390, "mobile"], [1280, "desktop"]] as const) {
     await prime(width, "light");
     await b.navigate("/free-analysis"); await b.evaluate("sessionStorage.clear()"); await b.navigate("/free-analysis");
     for (const sel of ['[data-testid^="card-industry-"]', '[data-testid^="card-volume-"]', '[data-testid^="card-processor-"]', '[data-testid^="card-pain-"]']) {
@@ -482,21 +471,15 @@ try {
     const faEmail = emailOf();
     await setv(tid("input-first-name"), "Free"); await setv(tid("input-last-name"), "Analysis");
     await setv(tid("input-email"), faEmail); await setv(tid("input-phone"), phoneOf());
-    await until(has("checkbox-email-marketing-consent"), `free analysis email box (${label})`);
-    const faWording = await b.evaluate(`document.querySelector('[data-testid="container-email-marketing-consent"]').innerText`) as string;
-    check(/email/i.test(faWording) && !/text message|sms/i.test(faWording) && /optional/i.test(faWording), `Free Analysis ${label}: the email box names email only and is labelled optional`);
+    await until(has("text-email-tips-notice"), `free analysis tips line (${label})`);
     const phoneSentence = String(await b.evaluate(`document.querySelector('label[for="consent"]').innerText`));
     check(/calls and texts/i.test(phoneSentence) && !/email/i.test(phoneSentence), `Free Analysis ${label}: the call and text sentence no longer claims email marketing`);
-    check(await b.evaluate(`document.querySelector('[data-testid="checkbox-email-marketing-consent"]').getAttribute('aria-checked')`) === "false", `Free Analysis ${label}: the email box starts unchecked`);
-    if (tick) await scrollClick(tid("checkbox-email-marketing-consent"));
     const faRequestsBefore = Number((await q(`SELECT count(*)::int n FROM inbound_requests WHERE source_type='free_analysis'`))[0].n);
     await scrollClick(tid("button-submit"));
     await until(has("text-results-heading"), `free analysis saved (${label})`);
     check(Number((await q(`SELECT count(*)::int n FROM inbound_requests WHERE source_type='free_analysis'`))[0].n) === faRequestsBefore + 1, `Free Analysis ${label}: exactly one request was recorded`);
     check((await q(`SELECT id FROM contacts WHERE lower(email)=lower($1)`, [faEmail])).length === 1, `Free Analysis ${label}: the contact was saved`);
-    const faConsent = await q(`SELECT l.id FROM consent_audit_logs l JOIN contacts c ON c.id = l.contact_id
-      WHERE lower(c.email) = lower($1) AND l.event_namespace='public_form' AND l.event_key LIKE 'website_email:%' AND l.record_kind='canonical_fact'`, [faEmail]);
-    check(faConsent.length === (tick ? 1 : 0), `Free Analysis ${label}: ${tick ? "a checked box wrote exactly one canonical email consent event" : "an unchecked box wrote no email consent event"}`);
+    check((await noticesFor(faEmail)).length === 1 && (await consentFor(faEmail)).length === 0, `Free Analysis ${label}: the tips line was recorded once and not as a yes`);
     await noOverflow(`free analysis ${label}`);
   }
 

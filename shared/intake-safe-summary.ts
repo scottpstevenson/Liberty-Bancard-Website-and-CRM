@@ -23,7 +23,7 @@ export function safeSubmittedIntakeContext(raw:unknown):Record<string,string>{
   businessName:pick('businessName','legalBusinessName','companyName','company'),email:pick('email','contactEmail','ownerEmail','businessEmail'),
   role:pick('role','profession','title'),phone:pick('submittedPhone','phone','mobile','contactPhone','ownerPhone','businessPhone'),
   dba:pick('dba','doingBusinessAs'),location:pick('location','businessAddress')??[pick('businessCity','city'),pick('businessState','state')].filter(Boolean).join(', '),
-  topic:pick('topic','issueType','softwareName'),intent:pick('intent'),businessType:pick('businessType','terminalIndustry','vertical','industry'),
+  topic:pick('topic','issueType','softwareName'),intent:pick('intent'),goal:pick('goal'),businessType:pick('businessType','terminalIndustry','vertical','industry'),
   currentProvider:pick('currentProvider','currentProcessor'),volumeBand:pick('volumeBand'),
   statedMonthlyVolume:pick('statedMonthlyVolume','estimatedMonthlyVolume','monthlyVolume','volume'),averageTicket:pick('averageTicket','estimatedAvgTicket','avgTicket'),
   acceptingCards:pick('acceptingCards'),currentlyLeasing:pick('currentlyLeasing'),equipment:pick('equipment','terminalType','equipmentType')??equipment,

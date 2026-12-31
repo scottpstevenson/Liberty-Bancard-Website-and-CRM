@@ -15,7 +15,8 @@ import { isGhlConfigured as defaultIsGhlConfigured, sendGhlInternalNotification 
 import { getEmailSignatureHtml } from "../../services/email-signatures";
 import { sendSmtpEmail, isSmtpConfigured } from "../../services/smtp-email";
 import { db } from "../../db";
-import { systemSettings, users, userSessions } from "@shared/schema";
+import { mustSetUpTwoFactor, twoFactorGate } from "../../middleware/two-factor-gate";
+import { users, userSessions } from "@shared/schema";
 import { eq } from "drizzle-orm";
 import { csrfProtection } from "../../middleware/csrf";
 import { merchantAuthRateLimit, verifyEmailRateLimit } from "../../middleware/public-rate-limit";
@@ -169,15 +170,6 @@ export function getSession() {
   });
 }
 
-async function isMfaRequiredGlobally(): Promise<boolean> {
-  try {
-    const [setting] = await db.select().from(systemSettings).where(eq(systemSettings.key, "mfa_required"));
-    return setting?.value === true;
-  } catch {
-    return false;
-  }
-}
-
 async function seedAdminUser() {
   const adminEmail = process.env.ADMIN_SEED_EMAIL;
   const adminPassword = process.env.ADMIN_SEED_PASSWORD;
@@ -310,6 +302,7 @@ export async function setupAuth(app: Express, dependencies: {
     next();
   }));
   app.use(csrfProtection);
+  app.use(twoFactorGate);
 
   passport.use(
     new LocalStrategy(
@@ -360,7 +353,7 @@ export async function setupAuth(app: Express, dependencies: {
       if (!user) return res.status(401).json({ message: info?.message || "Invalid credentials" });
 
       try {
-        const globalMfaRequired = await isMfaRequiredGlobally();
+        const setupRequired = await mustSetUpTwoFactor(user);
 
         if (user.totpEnabled) {
           const trustedDeviceCookie = req.cookies?.trusted_device_token;
@@ -387,7 +380,7 @@ export async function setupAuth(app: Express, dependencies: {
           return res.status(200).json({ mfa_required: true });
         }
 
-        if (globalMfaRequired && !user.totpEnabled) {
+        if (setupRequired) {
           // Regenerate session to prevent session fixation before logging in
           req.session.regenerate((regenErr) => {
             if (regenErr) return res.status(500).json({ message: "Login failed" });
@@ -395,7 +388,7 @@ export async function setupAuth(app: Express, dependencies: {
               if (loginErr) return res.status(500).json({ message: "Login failed" });
               if (!await registerLoginSession(req, user.id, user.role || "merchant")) return res.status(503).json({ message: "Sign-in state changed or is unavailable; retry." });
               const safeUser = publicUser(user);
-              return res.json({ ...safeUser, mfa_enrollment_required: true });
+              return res.json({ ...safeUser, twoFactorSetupRequired: true });
             });
           });
           return;

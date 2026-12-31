@@ -39,6 +39,10 @@ export function HomeFinal() {
               <Link href={review.href}>{review.label}</Link>
             </Button>
           </div>
+          <p className="public-body mt-6 max-w-xl text-white/90" data-testid="text-final-application">
+            <strong className="text-white">{HOME_FINAL.application.heading}</strong> {HOME_FINAL.application.body}{" "}
+            <Link href={HOME_FINAL.application.href} className="font-semibold text-white underline underline-offset-4 hover:no-underline" data-testid="link-final-application">{HOME_FINAL.application.label}</Link>
+          </p>
           <ul className="public-small mt-5 grid gap-1 text-white/90" aria-label="Other ways to reach Liberty" data-testid="list-final-channels">
             <li>
               <a href={phone.href} className="public-tap inline-flex items-center gap-2 underline underline-offset-4 hover:no-underline" data-testid="link-final-phone" onClick={() => trackPhoneCallClick({ sourcePage: "/" })}>

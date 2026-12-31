@@ -54,6 +54,8 @@ export function registerIntegrationsRoutes(app: Express) {
       if (!recipient) return;
       const { channelOrchestrator } = await import("../services/transports/index");
       const result = await channelOrchestrator.sendEmail({ contactId: recipient.contactId, dealId, subject, body });
+      const { recordSend } = await import("../services/communications/send-record");
+      await recordSend({ user: req.user as any, contactId: recipient.contactId, dealId, channel: "email", subject, body, source: "staff_email", result });
       res.json(result);
     } catch (err: any) {
       serverError(res, err);
@@ -68,6 +70,8 @@ export function registerIntegrationsRoutes(app: Express) {
       if (!recipient) return;
       const { channelOrchestrator } = await import("../services/transports/index");
       const result = await channelOrchestrator.sendSms({ contactId: recipient.contactId, dealId, body });
+      const { recordSend } = await import("../services/communications/send-record");
+      await recordSend({ user: req.user as any, contactId: recipient.contactId, dealId, channel: "sms", body, source: "staff_text", result });
       res.json(result);
     } catch (err: any) {
       serverError(res, err);
@@ -94,7 +98,7 @@ export function registerIntegrationsRoutes(app: Express) {
       if (!decision.allowed) {
         return res.status(403).json({ message: decision.reason, code: "CONTACTABILITY_BLOCKED" });
       }
-      const result = await sendTemplatedMessage({ templateId, contactId: recipient.contactId, dealId, extraData });
+      const result = await sendTemplatedMessage({ templateId, contactId: recipient.contactId, dealId, extraData, user: req.user as any });
       res.json(result);
     } catch (err: any) {
       serverError(res, err);
@@ -516,6 +520,8 @@ export function registerIntegrationsRoutes(app: Express) {
         subject: subject || "Test Email from Liberty Bancard CRM",
         body: body || "<p>This is a test email sent through the GHL integration to verify connectivity.</p>",
       });
+      const { recordSend } = await import("../services/communications/send-record");
+      await recordSend({ user: req.user as any, contactId: recipient.contactId, channel: "email", subject: subject || "Test Email from Liberty Bancard CRM", body, source: "staff_test_email", result });
       res.json(result);
     } catch (err: any) {
       serverError(res, err);
@@ -603,6 +609,8 @@ export function registerIntegrationsRoutes(app: Express) {
                 subject: subject || "Message from Liberty Bancard",
                 body: personalizedMsg,
               });
+              const { recordSend } = await import("../services/communications/send-record");
+              await recordSend({ user: req.user as any, contactId: authorizedContactId, channel: "email", subject: subject || "Message from Liberty Bancard", body: personalizedMsg, source: "staff_message", result });
               auditOutcome = result.success ? "sent" : result.skipped ? "skipped" : "failed";
               auditProvider = result.provider;
               auditError = result.skipReason || result.error;
@@ -618,6 +626,8 @@ export function registerIntegrationsRoutes(app: Express) {
             if (isGhlConfigured() && contact.phone) {
               const { channelOrchestrator } = await import("../services/transports/index");
               const result = await channelOrchestrator.sendSms({ contactId: authorizedContactId, body: personalizedMsg });
+              const { recordSend } = await import("../services/communications/send-record");
+              await recordSend({ user: req.user as any, contactId: authorizedContactId, channel: "sms", body: personalizedMsg, source: "staff_message", result });
               auditOutcome = result.success ? "sent" : result.skipped ? "skipped" : "failed";
               auditProvider = result.provider;
               auditError = result.skipReason || result.error;

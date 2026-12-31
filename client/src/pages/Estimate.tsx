@@ -13,7 +13,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { PewcCheckbox } from "@/components/PewcCheckbox";
-import { EmailMarketingCheckbox, emailConsentNotice, emailConsentPayload } from "@/components/EmailMarketingCheckbox";
+import { EmailTipsNotice } from "@/components/EmailTipsNotice";
+import { emailTipsPayload } from "@shared/email-tips-notice";
 import {
   Select,
   SelectContent,
@@ -29,7 +30,7 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
-import { useToast } from "@/hooks/use-toast";
+import { ESTIMATE_COPY, effectiveRate, type EffectiveRate } from "@shared/effective-rate";
 import { usePublicIntake } from "@/hooks/use-public-intake";
 import { SavedIntakeConfirmation } from "@/components/intake/SavedIntakeConfirmation";
 import { PublicIntakeNotice } from "@/components/PublicIntakeNotice";
@@ -50,7 +51,6 @@ const estimateSchema = z.object({
   currentProvider: z.string().optional(),
   notes: z.string().optional(),
   pewcConsent: z.boolean().optional().default(false),
-  emailMarketing: z.boolean().optional().default(false),
 });
 
 type EstimateFormData = z.infer<typeof estimateSchema>;
@@ -64,9 +64,27 @@ const verticals = [
   "Other",
 ];
 
+function RateResult({ result }: { result: EffectiveRate }) {
+  return (
+    <div className="rounded-md border border-border bg-muted/50 p-4" aria-live="polite" data-testid="estimate-result">
+      {result.kind === "rate" ? (
+        <>
+          <p className="text-sm text-muted-foreground">Your effective rate</p>
+          <p className="text-3xl font-bold text-foreground" data-testid="text-estimate-rate">{result.percent}</p>
+          <p className="mt-1 text-sm text-foreground" data-testid="text-estimate-math">{result.fees} in fees ÷ {result.sales} in card sales = {result.percent}</p>
+        </>
+      ) : (
+        <p className="text-sm font-medium text-foreground" data-testid="text-estimate-prompt">
+          {result.kind === "check" ? "Check the two numbers. Card sales should be much larger than the fees, and both should cover the same month." : ESTIMATE_COPY.formula}
+        </p>
+      )}
+      <p className="mt-2 text-xs text-muted-foreground">{ESTIMATE_COPY.assumptions} {ESTIMATE_COPY.terms}</p>
+    </div>
+  );
+}
+
 export default function Estimate() {
   const [, setLocation] = useLocation();
-  const { toast } = useToast();
   const containerRef = useScrollReveal();
 
   const form = useForm<z.input<typeof estimateSchema>, unknown, EstimateFormData>({
@@ -82,12 +100,12 @@ export default function Estimate() {
       currentProvider: "",
       notes: "",
       pewcConsent: false,
-      emailMarketing: false,
     },
   });
 
   const [submitError, setSubmitError] = useState<string | null>(null);
   const intake = usePublicIntake("estimate", "/api/public/estimate");
+  const rate = effectiveRate(form.watch("monthlyVolume") ?? "", form.watch("totalFees") ?? "");
 
   const buildPayload = (data: EstimateFormData) => {
     const refCode = localStorage.getItem("lb_ref_code") || undefined;
@@ -102,7 +120,7 @@ export default function Estimate() {
       currentProvider: data.currentProvider || undefined,
       notes: data.notes || undefined,
       pewcConsent: data.pewcConsent ?? false,
-      ...emailConsentPayload("estimate_form", data.emailMarketing === true),
+      ...emailTipsPayload,
       referralCode: refCode,
       ...getStoredUTMParams(),
     };
@@ -116,8 +134,6 @@ export default function Estimate() {
     if (outcome.kind === "saved") {
       // Recorded once per saved request: a replay of the same confirmed request is not a second conversion.
       if (outcome.fresh !== false) {
-        const consentNotice = emailConsentNotice(outcome.emailConsent, data.emailMarketing === true);
-        if (consentNotice) toast({ title: "Request saved", description: consentNotice });
         trackEstimateRequest();
         trackFormSubmission("estimate_request");
         trackConversionV2("estimate_request", undefined, outcome.receipt, outcome.metaLeadTicket, outcome.pendingReview || !outcome.metaLeadEligible);
@@ -145,13 +161,13 @@ export default function Estimate() {
               className="public-h1 public-h1--page reveal font-display font-bold text-white mb-6"
               data-testid="text-estimate-heading"
             >
-              Get a Fast <span className="text-sky-400">Effective Rate</span> Estimate
+              {ESTIMATE_COPY.h1}
             </h1>
             <p
               className="reveal reveal-delay-1 text-lg text-white/70 leading-relaxed mb-6"
               data-testid="text-estimate-subheadline"
             >
-              Share monthly volume and total fees. We'll estimate your effective rate and recommend next steps. For a definitive comparison, upload a statement anytime.
+              {ESTIMATE_COPY.intro}
             </p>
             <Link
               href="/upload-statement"
@@ -168,7 +184,7 @@ export default function Estimate() {
             <Card data-testid="card-estimate-form">
               <CardHeader>
                 <CardTitle data-testid="text-estimate-form-title">
-                  Get My Estimate
+                  Your effective rate
                 </CardTitle>
               </CardHeader>
               <CardContent>
@@ -177,7 +193,7 @@ export default function Estimate() {
                     receipt={intake.state.receipt}
                     pendingReview={intake.state.pendingReview}
                     testIdPrefix="estimate"
-                    startLabel="Request another estimate"
+                    startLabel="Start another rate review"
                     onStartNew={() => { form.reset(); setSubmitError(null); intake.acknowledgeSaved(); }}
                   />
                 ) : (
@@ -187,6 +203,54 @@ export default function Estimate() {
                     className="space-y-6"
                     data-testid="form-estimate"
                   >
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <FormField
+                        control={form.control}
+                        name="monthlyVolume"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Card sales for one month ($)</FormLabel>
+                            <FormControl>
+                              <Input
+                                type="number"
+                                inputMode="decimal"
+                                min="0"
+                                step="any"
+                                placeholder="e.g. 18000"
+                                data-testid="input-monthly-volume"
+                                {...field}
+                              />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+
+                      <FormField
+                        control={form.control}
+                        name="totalFees"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Total fees for that month ($)</FormLabel>
+                            <FormControl>
+                              <Input
+                                type="number"
+                                inputMode="decimal"
+                                min="0"
+                                step="any"
+                                placeholder="e.g. 450"
+                                data-testid="input-total-fees"
+                                {...field}
+                              />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                    </div>
+
+                    <RateResult result={rate} />
+
                     <FormField
                       control={form.control}
                       name="contactName"
@@ -291,46 +355,6 @@ export default function Estimate() {
                       )}
                     />
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      <FormField
-                        control={form.control}
-                        name="monthlyVolume"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>Monthly Processing Volume ($)</FormLabel>
-                            <FormControl>
-                              <Input
-                                type="number"
-                                placeholder="e.g. 18000"
-                                data-testid="input-monthly-volume"
-                                {...field}
-                              />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-
-                      <FormField
-                        control={form.control}
-                        name="totalFees"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>Total Processing Fees ($)</FormLabel>
-                            <FormControl>
-                              <Input
-                                type="number"
-                                placeholder="e.g. 450"
-                                data-testid="input-total-fees"
-                                {...field}
-                              />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                    </div>
-
                     <FormField
                       control={form.control}
                       name="currentProvider"
@@ -374,11 +398,7 @@ export default function Estimate() {
                       onCheckedChange={(val) => form.setValue("pewcConsent", val)}
                     />
 
-                    <EmailMarketingCheckbox
-                      surface="estimate_form"
-                      checked={form.watch("emailMarketing") ?? false}
-                      onCheckedChange={(val) => form.setValue("emailMarketing", val)}
-                    />
+                    <EmailTipsNotice />
 
                     {submitError && (
                       <div className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 px-4 py-3" data-testid="alert-submit-error" role="alert">
@@ -410,7 +430,7 @@ export default function Estimate() {
                           Submitting...
                         </>
                       ) : (
-                        "Get My Estimate"
+                        ESTIMATE_COPY.submit
                       )}
                     </Button>
                   </form>

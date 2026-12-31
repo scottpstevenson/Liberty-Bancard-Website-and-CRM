@@ -313,6 +313,7 @@ export const MANDATORY_SUITES: Suite[] = [
   {name:"Stage 3 D-V Landmarks Browser",script:"scripts/test-stage3-d-v-landmarks-browser.ts",timeoutSecs:300,requiresDisposableTestDatabase:true},
   {name:"Stage 3 D-V Partner Response",script:"scripts/test-stage3-d-v-partner-response.ts",timeoutSecs:300,requiresDisposableTestDatabase:true},
   {name:"DB Transaction BEGIN Failure Releases Client",script:"scripts/test-db-transaction-begin-release.ts",timeoutSecs:60,requiresDisposableTestDatabase:true},
+  {name:"Lead follow-up on a disposable database",script:"scripts/test-lead-followup.ts",timeoutSecs:300,requiresDisposableTestDatabase:true},
   {name:"Stage 3 D-V Mailbox Protocol and Stats Parity",script:"scripts/test-stage3-d-v-mailbox-and-stats.ts",timeoutSecs:300,requiresDisposableTestDatabase:true},
   {name:"Stage 3 D-V Partner Browser",script:"scripts/test-stage3-d-v-partner-browser.ts",timeoutSecs:300,requiresDisposableTestDatabase:true},
   {name:"Partner application browser (journey, keyboard, zoom, motion, analytics, CRM review)",script:"scripts/test-partner-application-browser.ts",timeoutSecs:600,requiresDisposableTestDatabase:true},
@@ -562,6 +563,10 @@ export const MANDATORY_SUITES: Suite[] = [
   {name:"Stage 3 B Fake Invitation Handlers",script:"scripts/test-stage3-b-invitations.ts",timeoutSecs:180},
   {name:"Stage 3 B Registered Intake and Routing",script:"scripts/test-stage3-b-intake.ts",timeoutSecs:180},
   {name:"Stage 3 B Protected Browser Proof",script:"scripts/test-stage3-b-browser.ts",timeoutSecs:180,explicitDisposableOptIn:true},
+  {name:"Staff Security Controls",script:"scripts/test-staff-security-controls.ts",timeoutSecs:180,requiresDisposableTestDatabase:true},
+  {name:"Communications Timeline And Scorecard",script:"scripts/test-communications-timeline.ts",timeoutSecs:180,requiresDisposableTestDatabase:true},
+  {name:"Email Preferences And Education Drafts",script:"scripts/test-email-preferences.ts",timeoutSecs:180,requiresDisposableTestDatabase:true},
+  {name:"Marketing Touch Limit",script:"scripts/test-marketing-touch-limit.ts",timeoutSecs:120,requiresDisposableTestDatabase:true},
   {name:"Stage 3 B Fake Auth Continuations",script:"scripts/test-stage3-b-auth-continuations.ts",timeoutSecs:180},
   { name: "Stage 3 B Registered Draft and Knowledge Handlers", script: "scripts/test-stage3-b-drafts.ts", timeoutSecs: 180 },
   { name: "Stage 3 B Recoverable Account Authority", script: "scripts/test-stage3-b-accounts.ts", timeoutSecs: 180 },
@@ -998,6 +1003,16 @@ export const MANDATORY_SUITES: Suite[] = [
   {
     name: "Website email lifecycle pure contract (consent, frozen policy, scoped authority, sender, MIME, outcomes, mailbox, stop)",
     script: "scripts/test-website-email-contracts.ts",
+    timeoutSecs: 60,
+  },
+  {
+    name: "Facebook and Instagram form permissions (texts and ad reporting read separately)",
+    script: "scripts/test-meta-direct-form.ts",
+    timeoutSecs: 60,
+  },
+  {
+    name: "Lead follow-up wording and timing contract",
+    script: "scripts/test-lead-followup-contracts.ts",
     timeoutSecs: 60,
   },
   {
@@ -2125,6 +2140,7 @@ async function main() {
     "server/services/merchant-portal-invite.ts",
     "server/services/merchant-welcome.ts",        // Onboarding welcome (triggered by rep action)
     "server/services/team-intake-alerts.ts",      // Fixed Scott-only durable lease; canonical SMTP revalidates purpose, claim and pause epoch; certified while paused.
+    "server/services/lead-followup.ts",           // Replies to a request the person made; off by default. Every email goes through authorizeLeadFollowupSend, which rechecks the claim, step and pause epoch; certified while paused.
     "server/services/partner-notifications.ts",   // Partner alerts (transactional)
     "server/services/partner-welcome.ts",
     "server/services/nps-email.ts",               // NPS survey (lifecycle, not cold outreach)

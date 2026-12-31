@@ -241,11 +241,11 @@
         {
           "type": "send_ghl_email",
           "subject": "Welcome to Liberty Bancard - Your Application & Next Steps",
-          "body": "<p>Hi {{contact.firstName}},</p><p>Welcome aboard! We're excited to get {{contact.companyName}} set up with better processing.</p><p><strong>Step 1: Complete Your Application</strong></p><p>Complete your merchant application through the secure application page. Click below to get started:</p><p><a href='https://libertybancard.com/merchant-application' style='display:inline-block;padding:12px 24px;background:#2563eb;color:white;text-decoration:none;border-radius:6px;font-weight:bold;'>Start Your Application</a></p><p><strong>Step 2: Upload Required Documents</strong></p><p>To complete underwriting, we'll need:</p><ul><li>Most recent processing statement</li><li>Voided check or bank letter</li><li>Government-issued photo ID</li></ul><p>Your representative will share a secure link for documents.</p><p><strong>What Happens Next:</strong></p><ol><li>Complete the secure application</li><li>Upload required documents</li><li>Underwriting review; timing depends on the application and required documents</li><li>Terminal setup and configuration (if applicable)</li><li>Go-live and first batch!</li></ol><p>You'll have a dedicated point of contact throughout. We'll keep you updated at every step.</p><p>Best,<br/>Liberty Bancard Team</p>"
+          "body": "<p>Hi {{contact.firstName}},</p><p>Welcome aboard! We're excited to get {{contact.companyName}} set up with better processing.</p><p><strong>Step 1: Complete Your Application</strong></p><p>Complete your merchant application through the secure application page. Click below to get started:</p><p><a href='https://libertybancard.com/merchant-application' style='display:inline-block;padding:12px 24px;background:#2563eb;color:white;text-decoration:none;border-radius:6px;font-weight:bold;'>Start Your Application</a></p><p><strong>Step 2: Upload Required Documents</strong></p><p>To complete underwriting, we'll need:</p><ul><li>Most recent processing statement</li><li>Voided check or bank letter</li><li>Government-issued photo ID</li></ul><p>Add these inside your application, or ask us for a secure upload link. Please do not send documents, bank details or ID by email or text.</p><p><strong>What Happens Next:</strong></p><ol><li>Complete the secure application</li><li>Upload required documents</li><li>Underwriting review; timing depends on the application and required documents</li><li>Terminal setup and configuration (if applicable)</li><li>Go-live and first batch!</li></ol><p>You'll have a dedicated point of contact throughout. We'll keep you updated at every step.</p><p>Best,<br/>Liberty Bancard Team</p>"
         },
         {
           "type": "send_ghl_sms",
-          "body": "Welcome to Liberty Bancard, {{contact.firstName}}! Your application is ready at libertybancard.com/merchant-application - takes about 5 min. We'll also need your processing statement, voided check, and photo ID. Questions? Just reply here."
+          "body": "Welcome to Liberty Bancard, {{contact.firstName}}! Your application is ready at libertybancard.com/merchant-application. Add your processing statement, voided check and photo ID there. Please don't text or email documents. Questions? Just reply here."
         },
         {
           "type": "update_contact_tags",
@@ -271,7 +271,7 @@
         {
           "type": "send_ghl_email",
           "subject": "Your Liberty Bancard Application is Waiting",
-          "body": "<p>Hi {{contact.firstName}},</p><p>We noticed you haven't completed your merchant application yet. Your representative can help you finish the required details.</p><p><a href='https://libertybancard.com/merchant-application' style='display:inline-block;padding:12px 24px;background:#2563eb;color:white;text-decoration:none;border-radius:6px;font-weight:bold;'>Complete Your Application</a></p><p>Once submitted, we can begin underwriting and get you set up quickly.</p><p>Need help? Just reply to this email or call us at 954-266-8214.</p><p>Best,<br/>Liberty Bancard Team</p>"
+          "body": "<p>Hi {{contact.firstName}},</p><p>We noticed you haven't completed your merchant application yet. Your representative can help you finish the required details.</p><p><a href='https://libertybancard.com/merchant-application' style='display:inline-block;padding:12px 24px;background:#2563eb;color:white;text-decoration:none;border-radius:6px;font-weight:bold;'>Complete Your Application</a></p><p>Once submitted, we can begin underwriting.</p><p>Need help? Just reply to this email or call us at 954-266-8214.</p><p>Best,<br/>Liberty Bancard Team</p>"
         },
         {
           "type": "send_ghl_sms",
@@ -294,11 +294,11 @@
         {
           "type": "send_ghl_email",
           "subject": "Don't Miss Out - Complete Your Application",
-          "body": "<p>Hi {{contact.firstName}},</p><p>Just a friendly follow-up - your merchant application for {{contact.companyName}} is still incomplete.</p><p>We're ready to get you set up with better processing rates as soon as you're done. The application takes about 5 minutes:</p><p><a href='https://libertybancard.com/merchant-application' style='display:inline-block;padding:12px 24px;background:#2563eb;color:white;text-decoration:none;border-radius:6px;font-weight:bold;'>Complete Your Application</a></p><p>If you're running into any issues or have questions about the process, we're here to help. Reply to this email or give us a call.</p><p>Best,<br/>Liberty Bancard Team</p>"
+          "body": "<p>Hi {{contact.firstName}},</p><p>Just a friendly follow-up - your merchant application for {{contact.companyName}} is still incomplete.</p><p>You can pick up where you left off on the device you started with:</p><p><a href='https://libertybancard.com/merchant-application' style='display:inline-block;padding:12px 24px;background:#2563eb;color:white;text-decoration:none;border-radius:6px;font-weight:bold;'>Complete Your Application</a></p><p>If you're running into any issues or have questions about the process, we're here to help. Reply to this email or give us a call.</p><p>Best,<br/>Liberty Bancard Team</p>"
         },
         {
           "type": "send_ghl_sms",
-          "body": "Hi {{contact.firstName}}, your Liberty Bancard application is still waiting. Complete it in 5 min at libertybancard.com/merchant-application. Questions? Call 954-266-8214 - we're happy to walk you through it!"
+          "body": "Hi {{contact.firstName}}, your Liberty Bancard application is still waiting. Finish it at libertybancard.com/merchant-application. Questions? Call 954-266-8214 - we're happy to walk you through it!"
         },
         {
           "type": "create_task",
@@ -564,7 +564,7 @@
       "category": "onboarding",
       "channel": "email",
       "subject": "Welcome to Liberty Bancard - Let's Get Started",
-      "body": "<p>Hi {{contact.firstName}},</p>\n<p>Welcome to Liberty Bancard! We're excited to get {{contact.companyName}} set up.</p>\n<p><strong>Your onboarding checklist:</strong></p>\n<ol>\n<li><a href=\"https://libertybancard.com/merchant-application\">Complete the secure merchant application</a></li>\n<li>Ask your representative for a secure upload link for any required bank documents</li>\n<li>Confirm terminal/equipment needs</li>\n</ol>\n<p>We'll keep you updated through every step. Questions? Reply to this email anytime.</p>\n<p>Best,<br/>Liberty Bancard Team</p>",
+      "body": "<p>Hi {{contact.firstName}},</p>\n<p>Welcome to Liberty Bancard! We're excited to get {{contact.companyName}} set up.</p>\n<p><strong>Your onboarding checklist:</strong></p>\n<ol>\n<li><a href=\"https://libertybancard.com/merchant-application\">Complete the secure merchant application</a></li>\n<li>Add your documents inside the application, or ask us for a secure upload link. Please do not send documents, bank details or ID by email or text.</li>\n<li>Confirm terminal/equipment needs</li>\n</ol>\n<p>We'll keep you updated through every step. Questions? Reply to this email anytime.</p>\n<p>Best,<br/>Liberty Bancard Team</p>",
       "mergeFields": [
         "contact.firstName",
         "contact.companyName"

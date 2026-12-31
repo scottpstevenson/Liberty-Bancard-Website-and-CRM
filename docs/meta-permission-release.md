@@ -24,6 +24,10 @@ With your permission, Liberty Bancard may share your Meta lead ID, whether we sp
 
 This release replaces the former manual approval and single-event reporting paths in the December 26 design. There is no data migration. To stop delivery set META_CRM_SEND_ENABLED=false. Keep identity, suppression, pause, release and evidence checks intact.
 
+## Forms that also ask about texts
+
+A form can carry a second optional box for automated texts. Meta gives a form one title and one block of text for all its boxes, so the exact combined words live in `shared/meta-text-permission.ts` (`META_CHOICES`). Register such a form in META_CRM_PERMISSION_FORMS with version `liberty-meta-choices-v1` and the key of the ad reporting box, and list its ID in LIBERTY_META_TEXT_FORMS. Each box is read on its own: a missing or unreadable answer to one is never a yes and does not change the other. Forms with only the ad reporting box keep version `liberty-meta-measurement-v1`, and a second answer on them is still rejected. The release check below covers only the Volume v3 forms.
+
 ## Read-only release check
 
 Run `node_modules/.bin/tsx scripts/verify-meta-direct.ts` in the deployment environment. The check uses the same form verifier as the worker and reads one existing lead to verify access. It prints only validation results and counts. Success does not prove an opt-in, a configured registry or conversion delivery. Zero matching responses means activation still needs evidence.

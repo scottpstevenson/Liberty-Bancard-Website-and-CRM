@@ -345,16 +345,29 @@ const payoutCurrency = (month: unknown) => sql<string | null>`(SELECT CASE WHEN 
     fromStatus: string,
     toStatus: string,
     extra: { paidAt?: Date; notes?: string },
+    actorId?: string,
   ) {
     const { agentPayouts } = await import("@shared/schema");
     const setClause: Record<string, unknown> = { status: toStatus, updatedAt: new Date() };
     if (extra.paidAt !== undefined) setClause.paidAt = extra.paidAt;
     if (extra.notes !== undefined) setClause.notes = extra.notes;
-    const [row] = await db.update(agentPayouts)
-      .set(setClause as any)
-      .where(and(eq(agentPayouts.id, id), eq(agentPayouts.status, fromStatus)))
-      .returning();
-    return row ?? null;
+    // The decision and its audit entry save together or not at all.
+    return db.transaction(async tx => {
+      const [row] = await tx.update(agentPayouts)
+        .set(setClause as any)
+        .where(and(eq(agentPayouts.id, id), eq(agentPayouts.status, fromStatus)))
+        .returning();
+      if (row && actorId) {
+        const { storage } = await import("../storage");
+        await storage.createAuditLog({
+          userId: actorId, actorId, actorType: "user",
+          action: `payout_${toStatus}`, entityType: "agent_payout", entityId: id,
+          details: { payeeUserId: row.agentUserId, periodMonth: row.periodMonth, agentShare: row.agentShare, partnerShare: row.partnerShare },
+          beforeState: { status: fromStatus }, afterState: { status: toStatus, paidAt: row.paidAt },
+        }, tx);
+      }
+      return row ?? null;
+    });
   }
 
   async generatePayoutsForMonth(month: string) {

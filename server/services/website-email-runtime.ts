@@ -15,6 +15,7 @@ import { lockContactMailboxes } from "./contact-mailbox-identity";
 import { communicationContactLockKey } from "./communication-contact-lock";
 import { recordOutboundSendInTx } from "./communication-events";
 import { NON_COLD_GMAIL_SENDER_CATEGORY, resolvePolicy } from "./sender-policy";
+import { checkMarketingTouchInTx } from "./marketing-touch-limit";
 import { releaseWarmCapacity, reserveWarmCapacity } from "./website-email-capacity";
 import {
   PROGRAM_PURPOSE,
@@ -218,7 +219,7 @@ export async function settleUnsentInTx(tx: Exec, receiptId: number, countsAgains
 
 type FenceResult =
   | { ok: true; receiptId: number; rfcMessageId: string; idempotencyKey: string; to: string; fromAddress: string }
-  | { ok: false; kind: "defer" | "revoked" | "skip"; reason: string };
+  | { ok: false; kind: "defer" | "revoked" | "skip"; reason: string; until?: Date };
 
 async function fenceAndReserve(input: {
   admission: AdmissionRow; stepIndex: number; enrollmentId: number; now: Date;
@@ -261,6 +262,12 @@ async function fenceAndReserve(input: {
     if (stop.stop) {
       await revokeAdmissionInTx(tx, live.id, stop.reason);
       return { ok: false, kind: "revoked", reason: stop.reason };
+    }
+
+    // One marketing message a day and three in seven days per person, counted together with every other sender.
+    if (live.program === "nurture") {
+      const touch = await checkMarketingTouchInTx(tx, { contactId: live.contactId, exceptKey: idempotencyKey, now });
+      if (!touch.allowed) return { ok: false, kind: "defer", reason: `MARKETING_${touch.reason}`, until: touch.nextEligibleAt };
     }
 
     const config = ctx.config!;
@@ -369,7 +376,7 @@ async function processOne(enrollmentId: number, deps: WarmRuntimeDeps, tally: Wa
 
   const fence = await fenceAndReserve({ admission, stepIndex, enrollmentId, now });
   if (!fence.ok) {
-    if (fence.kind === "defer") await handleRefusal(enrollmentId, admission.id, fence.reason, true, now, tally, fence.reason === "WARM_DAILY_LIMIT" ? nextUtcDayMs(now) : WARM_DEFER_MS);
+    if (fence.kind === "defer") await handleRefusal(enrollmentId, admission.id, fence.reason, true, now, tally, fence.until ? Math.max(WARM_DEFER_MS, fence.until.getTime() - now.getTime()) : fence.reason === "WARM_DAILY_LIMIT" ? nextUtcDayMs(now) : WARM_DEFER_MS);
     else if (fence.kind === "revoked") tally.revoked++;
     else tally.skipped++;
     return;
@@ -377,7 +384,7 @@ async function processOne(enrollmentId: number, deps: WarmRuntimeDeps, tally: Wa
 
   const { generateUnsubscribeToken } = await import("./unsubscribe-token");
   const { getCanonicalUrl } = await import("../lib/canonical-url");
-  const unsubscribeUrl = `${getCanonicalUrl()}/unsubscribe?t=${encodeURIComponent(generateUnsubscribeToken(admission.contactId))}`;
+  const unsubscribeUrl = `${getCanonicalUrl()}/unsubscribe?t=${encodeURIComponent(generateUnsubscribeToken(admission.contactId, fence.to))}`;
 
   let result: Awaited<ReturnType<WarmRuntimeDeps["sendGmail"]>>;
   try {

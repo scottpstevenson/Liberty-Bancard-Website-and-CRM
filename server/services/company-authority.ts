@@ -8,6 +8,7 @@ import type {InsertCompany} from "@shared/schema";
 import {canAccessOwner} from "./crm-object-access";
 import {workPrincipalFields,WorkCommandError,type WorkActor} from "./work-item-command";
 import {auditChange} from "./audit-change";
+import {communicationVisibilityPredicate} from "./communications/message-visibility";
 type Tx=Parameters<Parameters<typeof db.transaction>[0]>[0];
 const unavailable=()=>new WorkCommandError("Company context unavailable",404);
 export async function pinActor(tx:Tx,actor:WorkActor) {
@@ -100,6 +101,7 @@ export async function readCompanyWork(actor:WorkActor,id:number){
       FROM communication_events e LEFT JOIN contacts c ON c.id=e.contact_id AND c.id IN (${linkedPeople})
       WHERE (e.deal_id IN (SELECT deals.id FROM deals WHERE ${linkedDeals}) OR (e.deal_id IS NULL AND e.contact_id IN (${linkedPeople})))
         AND (e.direction='inbound' OR (e.direction='outbound' AND e.status IN ('sent','delivered','opened','clicked','replied','answered','completed')))
+        AND ${communicationVisibilityPredicate(sql`e`,principal.id)}
       ORDER BY e.created_at DESC,e.id DESC LIMIT 5`)).rows.map((row:any)=>({...row,occurredAt:new Date(row.occurredAt).toISOString()}));
     return {opportunities,work,service,conversations};
   });

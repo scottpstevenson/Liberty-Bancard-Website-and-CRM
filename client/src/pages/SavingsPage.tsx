@@ -292,7 +292,7 @@ function SavingsResults() {
           >
             <h2 className="text-lg font-bold text-emerald-700 dark:text-emerald-400">Know another business owner?</h2>
             <p className="text-muted-foreground text-sm">
-              You earn <strong className="text-foreground">$100</strong> when they sign up. Send them your referral link.
+              Send them this link so they can ask for their own free statement review.
             </p>
             <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center">
               <code

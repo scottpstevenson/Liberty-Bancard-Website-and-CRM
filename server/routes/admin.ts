@@ -364,11 +364,23 @@ export function registerAdminRoutes(app: Express) {
     try {
       const { mfaRequired } = req.body;
       if (typeof mfaRequired !== 'boolean') return res.status(400).json({ message: "mfaRequired must be a boolean" });
+      const actor = req.user as any;
+      // Whoever turns this on must already have it working, so at least one administrator can always get in.
+      if (mfaRequired && !actor.totpEnabled)
+        return res.status(409).json({ message: "Set up two-factor on your own account first, under Security. Then you can require it for staff." });
       const { systemSettings } = await import("@shared/schema");
       const { eq: eqOp } = await import("drizzle-orm");
-      await db.insert(systemSettings).values({ key: "mfa_required", value: mfaRequired }).onConflictDoUpdate({
-        target: systemSettings.key,
-        set: { value: mfaRequired, updatedAt: new Date() },
+      await db.transaction(async tx => {
+        const [before] = await tx.select().from(systemSettings).where(eqOp(systemSettings.key, "mfa_required")).for("update");
+        await tx.insert(systemSettings).values({ key: "mfa_required", value: mfaRequired }).onConflictDoUpdate({
+          target: systemSettings.key,
+          set: { value: mfaRequired, updatedAt: new Date() },
+        });
+        await storage.createAuditLog({
+          userId: actor.id, actorId: actor.id, actorType: "user",
+          action: "two_factor_requirement_changed", entityType: "system_setting", entityKey: "mfa_required",
+          beforeState: { mfaRequired: before?.value === true }, afterState: { mfaRequired },
+        }, tx);
       });
       res.json({ mfaRequired });
     } catch (err: any) {
@@ -3725,7 +3737,7 @@ export function registerAdminRoutes(app: Express) {
         { id: "gmail_oauth", label: "Gmail OAuth connected", pass: gmailConnected, detail: gmailConnected ? `Connected: ${gmailEmail ?? "email not retrieved"}` : "OAuth not completed", ownerAction: !gmailConnected ? "Complete Gmail OAuth on Outbound Readiness page" : undefined },
         { id: "queues", label: "All queues registered", pass: queueMetrics.length >= 8, detail: `${queueMetrics.length} queues registered` },
         { id: "dlq_clean", label: "Dead letter queue empty", pass: !dlqUnreadable && dlqCount === 0, detail: dlqUnreadable ? "Dead-letter count unavailable: at least one queue could not be read" : dlqCount > 0 ? `${dlqCount} failed jobs in DLQ — investigate before launch` : "No failed jobs" },
-        { id: "backups", label: "Backup artifact exists", pass: backups.length > 0, detail: backups.length > 0 ? `${backups.length} backup(s) — latest: ${backups[0]?.name}` : "No backups yet — run a manual backup", ownerAction: backups.length === 0 ? "Trigger POST /api/admin/backups/run to create first backup" : undefined },
+        { id: "backups", label: "Backup artifact exists", pass: Date.now() - new Date(backups[0]?.createdAt ?? 0).getTime() < 26 * 3600000, detail: backups.length > 0 ? `${backups.length} backup(s) — latest: ${backups[0]?.name}` : "No backups yet — run a manual backup", ownerAction: backups.length === 0 ? "Trigger POST /api/admin/backups/run to create first backup" : undefined },
         { id: "no_critical_alerts", label: "No unacknowledged critical alerts", pass: criticalAlerts.length === 0, detail: criticalAlerts.length > 0 ? `${criticalAlerts.length} critical alert(s) need acknowledgement` : "Clean" },
         { id: "app_url_secret", label: "APP_URL secret set", pass: !!process.env.APP_URL, detail: process.env.APP_URL ? "Set" : "Not set — email links may point to wrong host", ownerAction: !process.env.APP_URL ? "Set APP_URL=https://<your-deployment-domain> in Replit Secrets" : undefined },
         { id: "ai_key", label: "AI / OpenAI key set", pass: !!process.env.AI_INTEGRATIONS_OPENAI_API_KEY, detail: process.env.AI_INTEGRATIONS_OPENAI_API_KEY ? "Set" : "Not set — AI enrichment, intent classification, proposals will fail", ownerAction: !process.env.AI_INTEGRATIONS_OPENAI_API_KEY ? "Set AI_INTEGRATIONS_OPENAI_API_KEY in Replit Secrets" : undefined },
@@ -5054,7 +5066,7 @@ export function registerAdminRoutes(app: Express) {
           const latestMs = new Date(latestBackup).getTime();
           const ageMs = now - latestMs;
           const ageHours = Math.round(ageMs / 3600000);
-          backupStatus = "ok";
+          if (ageHours <= 26) backupStatus = "ok";
           backupDetail = `last backup: ${ageHours}h ago`;
         }
       } catch {}
@@ -5433,7 +5445,7 @@ export function registerAdminRoutes(app: Express) {
   // Returns pipeline health metrics for the Speed-to-Lead dashboard widget.
   // Fields:
   //   leadsCreatedToday         — contacts created since midnight UTC
-  //   medianMinutesToFirstNba   — median(nba.generated_at - contact.created_at) for today's leads
+  //   medianMinutesToFirstReply — usual time from a sales request to the first reply from a person, last 30 days
   //   overdueHighScoreCount     — contacts with next_sla_due_at < NOW() and score >= threshold
   //   overdueLeads              — top 25 overdue leads (details for the table)
   //   stalledLeadsCount         — high-score contacts (last 24h) with no NBA row yet
@@ -5613,22 +5625,9 @@ export function registerAdminRoutes(app: Express) {
       );
       const leadsCreatedToday = parseInt(todayCountResult.rows[0]?.count ?? "0", 10);
 
-      // Median minutes from contact creation to first NBA generation (today's leads only)
-      const medianResult = await pgPool.query<{ median_mins: string | null }>(
-        `SELECT PERCENTILE_CONT(0.5) WITHIN GROUP (
-           ORDER BY EXTRACT(EPOCH FROM (n.generated_at - c.created_at)) / 60
-         ) AS median_mins
-         FROM contact_nba n
-         JOIN contacts c ON c.id = n.contact_id
-         WHERE c.created_at >= CURRENT_DATE
-           AND c.archived_at IS NULL
-           AND n.generated_at IS NOT NULL`,
-      );
-      const medianMinutesToFirstNba =
-        medianResult.rows[0]?.median_mins !== null &&
-        medianResult.rows[0]?.median_mins !== undefined
-          ? Math.round(parseFloat(medianResult.rows[0].median_mins))
-          : null;
+      // Same definition as the Reports scorecard: a person's reply, not the CRM working out a next step.
+      const { readLeadScorecard } = await import("../services/lead-scorecard");
+      const medianMinutesToFirstReply = (await readLeadScorecard(30)).steps.find(step => step.key === "replied")?.medianMinutes ?? null;
 
       // Overdue high-score leads (next_sla_due_at < NOW())
       const overdueResult = await pgPool.query<{
@@ -5678,7 +5677,7 @@ export function registerAdminRoutes(app: Express) {
 
       res.json({
         leadsCreatedToday,
-        medianMinutesToFirstNba,
+        medianMinutesToFirstReply,
         overdueHighScoreCount,
         overdueLeads,
         stalledLeadsCount,

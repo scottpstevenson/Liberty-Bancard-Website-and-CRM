@@ -9,6 +9,7 @@ import { HelmetProvider } from 'react-helmet-async';
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider } from "@/components/ThemeProvider";
+import { RequiredTwoFactorSetup, useRequiredTwoFactorSetup } from "@/components/auth/RequiredTwoFactorSetup";
 import { useAuth } from "@/hooks/use-auth";
 import { Loader2 } from "lucide-react";
 import { StickyMobileCTA } from "@/components/StickyMobileCTA";
@@ -94,6 +95,7 @@ const ThanksStatement = lazy(() => import("@/pages/ThanksStatement"));
 const ThanksEstimate = lazy(() => import("@/pages/ThanksEstimate"));
 const ThanksCall = lazy(() => import("@/pages/ThanksCall"));
 const ThanksSupport = lazy(() => import("@/pages/ThanksSupport"));
+const ApplicationDocumentsPage = lazy(() => import("@/pages/ApplicationDocumentsPage"));
 const ThanksApplication = lazy(() => import("@/pages/ThanksApplication"));
 const ProposalViewer = lazy(() => import("@/pages/ProposalViewer"));
 const CoBrandedProposalViewer = lazy(() => import("@/pages/CoBrandedProposalViewer"));
@@ -228,6 +230,7 @@ const CanonicalEnrichment = lazy(() => import("@/pages/dashboard/CanonicalEnrich
 
 function AgentRoute({ component: Component }: { component: React.ComponentType }) {
   const { user, isLoading } = useAuth();
+  const setUpTwoFactor = useRequiredTwoFactorSetup(user);
   const [, setLocation] = useLocation();
 
   useEffect(() => {
@@ -238,6 +241,8 @@ function AgentRoute({ component: Component }: { component: React.ComponentType }
       setLocation("/dashboard");
     }
   }, [isLoading, user, setLocation]);
+
+  if (setUpTwoFactor) return <RequiredTwoFactorSetup />;
 
   if (isLoading) {
     return (
@@ -258,6 +263,7 @@ function AgentRoute({ component: Component }: { component: React.ComponentType }
 
 function ProtectedRoute({ component: Component, allowedRoles }: { component: React.ComponentType; allowedRoles?: string[] }) {
   const { user, isLoading } = useAuth();
+  const setUpTwoFactor = useRequiredTwoFactorSetup(user);
   const [location, setLocation] = useLocation();
 
   useEffect(() => {
@@ -265,6 +271,8 @@ function ProtectedRoute({ component: Component, allowedRoles }: { component: Rea
       setLocation("/dashboard/my-day");
     }
   }, [isLoading, user, location, setLocation]);
+
+  if (setUpTwoFactor) return <RequiredTwoFactorSetup />;
 
   if (isLoading) {
     return (
@@ -462,6 +470,7 @@ function Router() {
         <Route path="/thanks-estimate" component={ThanksEstimate} />
         <Route path="/thanks-call" component={ThanksCall} />
         <Route path="/thanks-support" component={ThanksSupport} />
+        <Route path="/application-documents" component={ApplicationDocumentsPage} />
         <Route path="/thanks/application" component={ThanksApplication} />
         {/* /thanks-application is 301-redirected server-side to /thanks/application (Task #178) */}
         <Route path="/merchant-application" component={MerchantApplication} />
@@ -1090,6 +1099,7 @@ const NON_MARKETING_PREFIXES = [
   "/partner-login",
   "/partner-org/",
   "/merchant-application",
+  "/application-documents",
   "/nps/",
   "/login",
   "/forgot-password",

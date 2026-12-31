@@ -10,7 +10,7 @@ import type { Express } from "express";
 import { storage } from "../storage";
 import { z } from "zod";
 import { and, desc, isNull, sql } from "drizzle-orm";
-import { verifyUnsubscribeToken, verifySeedUnsubscribeToken } from "../services/unsubscribe-token";
+import { unsubscribeTokenIsFor, verifyUnsubscribeToken, verifySeedUnsubscribeToken } from "../services/unsubscribe-token";
 import { sendGhlEmail, sendGhlSms } from "../services/ghl";
 import { generateDealBlueprint } from "../services/deal-blueprint";
 import { ingestBusinessFromContact } from "../services/sdr/dedupe";
@@ -25,6 +25,7 @@ import { normalizePhoneE164 } from "../services/sdr/dedupe";
 import { retainStatementAndTryEnqueue } from "../services/statement-command-worker";
 import { inspectStatementFile, STATEMENT_MAX_BYTES } from "../services/statement-upload-file";
 import { STATEMENT_UPLOAD_LIMITS } from "../../shared/statement-upload-limits";
+import { campaignLinkValue, publicTrackingContext } from "../../shared/public-tracking-context";
 import { ensureStatementOccurrenceNotification, inboundReviewLink } from "../services/statement-review-notification";
 import { parseStatementFields, computeStatementFingerprintV2 } from "../services/public-statement-fields";
 import {
@@ -41,6 +42,7 @@ import { resolvePublicInboundSource, runInquiryIntake } from "./public-inquiry";
 import { runSupportIntake } from "./public-support";
 import { publicLeadRateLimit } from "../middleware/public-rate-limit";
 import { recordPewcDecision } from "../services/consent-evidence";
+import { recordEmailTipsNotice } from "../services/email-tips-notice";
 import { recordWebsiteEmailConsent, validateWebsiteEmailConsent } from "../services/website-email-consent";
 import { applyConsentCommand } from "../services/consent-authority";
 // StatementChainTracker removed — not exported from statement-upload-chain
@@ -195,6 +197,7 @@ export function registerPublicRoutes(app: Express) {
       try { await (await import('../services/google-offline-conversions')).captureOfflineAttribution(requestId,refs.contactId,req.body??{}); }
       catch { console.error('[Google offline] Accepted-intake attribution capture unavailable'); }
     }
+    if (refs.contactId) await recordEmailTipsNotice({ contactId: refs.contactId, requestId, body: req.body, fromMeta: req.path === nativePath });
     const request = await orchestrateInboundRequest({ requestId, ...refs });
     if (refs.contactId && req.path !== nativePath && !req.inboundRecovery) await capture(evidencePool, req, requestId);
     return { success: true, requestReceipt: request.id, status: request.lifecycleState };
@@ -343,7 +346,7 @@ Current Provider: ${contact.currentProvider || "Unknown"}`
         const savingsEst = Math.round(currentMonthlyFees * 0.25);
         proposalData = {
           subject: `Your Statement Review Is Underway — ${meta.businessName || "Your Business"}`,
-          body: `Hi ${merchantName},\n\nThank you for uploading your processing statement. Our team is reviewing it now.\n\nBased on your industry and estimated volume ($${volume.toLocaleString()}/month), merchants like you typically save $${savingsEst}-$${savingsEst * 2}/month by switching to transparent interchange-plus pricing.\n\nWe'll have your full line-by-line breakdown ready within one business day. In the meantime, feel free to call or text us at 954-266-8214 with any questions.\n\nBest,\nLiberty Bancard Team\n\nDisclaimer: This is a preliminary estimate. Actual savings depend on full statement review. Eligibility, underwriting, card brand rules, and applicable laws apply.`,
+          body: `Hi ${merchantName},\n\nThank you for uploading your processing statement. Our team is reviewing it now.\n\nWe will compare what you pay now with the options available to your business, then contact you with what we found. You can call or text us at 954-266-8214 with any questions.\n\nBest,\nLiberty Bancard Team\n\nAny savings depend on the full statement review. Eligibility, underwriting, card brand rules, and applicable laws apply.`,
           estimatedSavingsRange: `$${savingsEst}-$${savingsEst * 2}/month`,
           recommendedProgram: "Interchange Plus",
         };
@@ -778,6 +781,8 @@ Current Provider: ${contact.currentProvider || "Unknown"}`
         status: deferred ? "review_required" : accepted.status,
         reference: inboundShortRef(submissionId),
         statementProcessing: deferred ? "deferred" : "queued",
+        // Counts as an ad conversion only when it is not a staff test or awaiting review. No Meta ticket: Meta stays off this page.
+        leadEligible: !deferred && (await websiteMeasurement(accepted)).metaLeadEligible === true,
       };
       // Required inbound orchestration is now durable. Optional route-local
       // records below cannot rewrite the canonical request lifecycle.
@@ -894,6 +899,7 @@ Current Provider: ${contact.currentProvider || "Unknown"}`
         pewcConsent: z.boolean().optional(),
         emailMarketingOptIn: z.boolean().optional(),
         emailDisclosureId: z.string().max(80).optional(),
+        emailNoticeId: z.string().max(80).optional(),
         referralCode: z.string().max(120).optional(),
         utmSource: z.string().max(200).optional(),
         utmMedium: z.string().max(200).optional(),
@@ -1117,6 +1123,7 @@ Current Provider: ${contact.currentProvider || "Unknown"}`
         pewcConsent: z.boolean().optional(),
         emailMarketingOptIn: z.boolean().optional(),
         emailDisclosureId: z.string().max(80).optional(),
+        emailNoticeId: z.string().max(80).optional(),
         referralCode: z.string().max(120).optional(),
         promoCode: z.string().max(120).optional(),
         utmSource: z.string().max(200).optional(),
@@ -1578,7 +1585,7 @@ Current Provider: ${contact.currentProvider || "Unknown"}`
       };
       const accepted = await acceptInbound(req, { contactId: contact.id, dealId: deal.id });
       runPostAcceptEffects();
-      res.status(201).json(accepted);
+      res.status(201).json({ ...accepted, ...await websiteMeasurement(accepted) });
     } catch (err: any) {
       await respondInboundFailure(req, res, err);
     }
@@ -1978,14 +1985,17 @@ Current Provider: ${contact.currentProvider || "Unknown"}`
       const method = req.body?.confirm === "yes" ? "confirmed_on_page" : "mail_app_button";
 
     try {
+      const contact = await storage.getContact(contactId);
+      // The way back is offered only on a link made for the address we hold now.
+      const undo = unsubscribeTokenIsFor(token, contact?.email)
+        ? `<a href='/email-preferences?t=${encodeURIComponent(token)}' style='color:#0a1f5c;'>Change your email choices</a>, or reply` : "Reply";
       const UNSUB_PAGE =
         "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><title>Unsubscribed</title></head><body style='font-family:Arial,sans-serif;max-width:600px;margin:60px auto;padding:0 16px;text-align:center;'>" +
         "<h2 style='color:#333;'>You have been unsubscribed.</h2>" +
         "<p style='color:#666;'>You will no longer receive marketing emails from Liberty Bancard.</p>" +
-        "<p style='color:#999;font-size:12px;'>If you unsubscribed by mistake or have questions, reply to any email we sent you.</p>" +
+        "<p style='color:#666;font-size:14px;'>Unsubscribed by mistake? " + `${undo} to any email we sent you.</p>` +
         "</body></html>";
 
-      const contact = await storage.getContact(contactId);
       if (!contact) {
         return res.send(UNSUB_PAGE);
       }
@@ -2108,7 +2118,18 @@ Current Provider: ${contact.currentProvider || "Unknown"}`
       res.set("Referrer-Policy","no-referrer");
       return res.type("html").send(`<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>Liberty Bancard | Book a call</title></head><body><a id="schedule" href="${url}">Continue to Liberty Bancard scheduling</a><script src="/sfp-booking.js"></script></body></html>`);
     }
-    return res.redirect(302, target.widgetUrl);
+    // Keep where the visitor came from. Only known campaign fields with a safe shape are passed on, never anything else.
+    const next=new URL(target.widgetUrl);
+    const text=(key:string)=>typeof q[key]==="string" ? q[key] as string : "";
+    for(const key of ["utm_source","utm_medium","utm_campaign","utm_content","utm_term"]){
+      const value=campaignLinkValue(key,text(key),text("utm_source"),text("utm_medium"));
+      if(value) next.searchParams.set(key,value);
+    }
+    for(const key of ["gclid","gbraid","wbraid"]) if(/^[A-Za-z0-9_-]{1,500}$/.test(text(key))) next.searchParams.set(key,text(key));
+    if(/^btk_[a-z0-9_]{1,40}$/.test(text("btk"))) next.searchParams.set("btk",text("btk"));
+    if(/^[a-z0-9_-]{1,60}$/i.test(text("cta_loc"))) next.searchParams.set("cta_loc",text("cta_loc"));
+    if(publicTrackingContext(text("landing_page"))) next.searchParams.set("landing_page",text("landing_page"));
+    return res.redirect(302, next.href);
   });
 
 }

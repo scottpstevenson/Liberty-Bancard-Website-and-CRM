@@ -152,6 +152,8 @@ export async function recordOutboundSend(opts: {
   sequenceStepId?: number | null;
   ghlMessageId?: string | null;
   externalMessageId?: string | null;
+  /** The staff member who wrote or pressed send. Leave out only for messages the system sends by itself. */
+  actorUserId?: string | null;
   metadata?: Record<string, unknown>;
 }): Promise<number | null> {
   return recordCommunicationEvent({
@@ -163,12 +165,12 @@ export async function recordOutboundSend(opts: {
     subject: opts.subject ?? null,
     body: opts.body ?? null,
     status: opts.status ?? "sent",
-    sentBy: "automation",
+    sentBy: opts.actorUserId ? "human" : "automation",
     sequenceId: opts.sequenceId ?? null,
     sequenceStepId: opts.sequenceStepId ?? null,
     ghlMessageId: opts.ghlMessageId ?? null,
     externalMessageId: opts.externalMessageId ?? null,
-    metadata: opts.metadata ?? null,
+    metadata: opts.actorUserId ? { ...opts.metadata, sentByUserId: opts.actorUserId } : opts.metadata ?? null,
   });
 }
 

@@ -15,6 +15,21 @@ const CAMPAIGN_KEYS = [
 ] as const;
 const GOOGLE_ADS_NUMERIC_ID = /^[0-9]{1,24}$/;
 const GOOGLE_CLICK_ID = /^[A-Za-z0-9_-]{1,500}$/;
+// Meta fills campaign, ad set and ad IDs in as 14 to 24 digits. Shorter runs stay out: they could be a phone number.
+const META_ADS_NUMERIC_ID = /^[0-9]{14,24}$/;
+const META_SOURCES = new Set(["meta", "facebook", "fb", "instagram", "ig"]);
+
+/** A campaign value from a link. A bare number is kept only where that ad platform puts its own campaign and ad IDs. */
+export function campaignLinkValue(key: string, value: unknown, source: unknown, medium: unknown): string | undefined {
+  const idField = key === "utm_campaign" || key === "utm_content" || key === "utm_term" || key === "utm_id";
+  if (idField && typeof source === "string" && META_SOURCES.has(source.toLowerCase()) && typeof value === "string" && META_ADS_NUMERIC_ID.test(value)) return value;
+  return safeCampaignValue(value, source === "google" && medium === "cpc" && idField && key !== "utm_term");
+}
+
+/** A plain in-page anchor such as #inquiry. Anything carrying a value, a digit or a token is not one. */
+export function isPlainAnchor(hash = ""): boolean {
+  return hash === "" || (hash.length <= 41 && /^#[a-z]+(?:-[a-z]+)*$/.test(hash));
+}
 // Campaigns use machine-readable labels; free text, addresses, tokens and arbitrary queries are not attribution.
 export function safeCampaignValue(value: unknown, allowGoogleAdsId = false): string | undefined {
   if (allowGoogleAdsId && typeof value === "string" && GOOGLE_ADS_NUMERIC_ID.test(value)) return value;
@@ -45,7 +60,7 @@ export function publicTrackingContext(
     clean = new URLSearchParams();
   const isGoogleAds = params.get("utm_source") === "google" && params.get("utm_medium") === "cpc";
   for (const key of CAMPAIGN_KEYS) {
-    const value = safeCampaignValue(params.get(key), isGoogleAds && (key === "utm_campaign" || key === "utm_content"));
+    const value = campaignLinkValue(key, params.get(key), params.get("utm_source"), params.get("utm_medium"));
     if (value) clean.set(key, value);
   }
   const campaignId = clean.get("utm_campaign");

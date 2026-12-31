@@ -48,6 +48,7 @@ import { canonicalRecoverableImportAccountingSql } from "../services/canonical-i
 import { recordContactBusinessLinkCandidate } from "../services/commercial-link-authority";
 import { importDispositionCompatibility } from "@shared/import-disposition-summary";
 import { claimInboundRequest, orchestrateInboundRequest, setInboundRequestLifecycle } from "../services/inbound-request-authority";
+import { recordEmailTipsNotice } from "../services/email-tips-notice";
 import { recordWebsiteEmailConsent, validateWebsiteEmailConsent } from "../services/website-email-consent";
 import { partnerMayHoldCredential } from "../services/partner-account";
 
@@ -771,6 +772,7 @@ Guidelines:
           evidence: { submissionId, formType: "free_analysis" },
         });
       }
+      await recordEmailTipsNotice({ contactId: contact.id, requestId: submissionId, body: req.body });
       const freeAnalysisEmailConsentState = await recordWebsiteEmailConsent({
         surface: "free_analysis", requestId: submissionId, contactId: contact.id, submission: freeAnalysisEmailConsent,
         ipAddress: req.ip || req.socket.remoteAddress || "unknown", userAgent: req.headers["user-agent"] || "unknown",

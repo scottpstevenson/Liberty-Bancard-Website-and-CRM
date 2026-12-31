@@ -6,7 +6,7 @@ import { getCompareHtml } from "../ssr/compare";
 import { getLocationHtml, getCityHubHtml } from "../ssr/locations";
 import { getAreasServedHtml } from "../ssr/areas-served";
 import { getHomeHtml } from "../ssr/home";
-import { getPublicNotFoundHtml } from "../ssr/not-found";
+import { sendPublicNotFound } from "../ssr/not-found";
 import { getIndustriesHubHtml } from "../ssr/industries-hub";
 import { getOverviewPageHtml } from "../ssr/overview-pages";
 import { getAboutContactHtml } from "../ssr/about-contact";
@@ -79,18 +79,6 @@ async function getAllBlogPosts(): Promise<BlogPost[]> {
   blogPostsCache = [...posts.values()];
   dbCacheTime = now;
   return blogPostsCache;
-}
-
-/**
- * Unknown dynamic public URL: send the branded not-found document with a real 404 status. Never a 200 soft 404, never an
- * empty body, never a redirect to an unrelated page, and the requested path is not echoed into the markup.
- */
-function sendPublicNotFound(res: Response): void {
-  res.status(404);
-  res.setHeader("Content-Type", "text/html; charset=utf-8");
-  res.setHeader("Cache-Control", "no-store");
-  res.setHeader("X-Robots-Tag", "noindex, follow");
-  res.send(getPublicNotFoundHtml());
 }
 
 const baseUrl = "https://libertybancard.com";

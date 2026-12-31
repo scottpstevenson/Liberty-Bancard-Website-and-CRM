@@ -1681,6 +1681,8 @@ export async function sendTemplatedMessage(params: {
   boundPhone?: string | null;
   /** SMS only: why this template is being sent. */
   purpose?: string;
+  /** The staff member sending it; left out for workflow sends. */
+  user?: { id?: string | null } | null;
 }): Promise<{ success: boolean; error?: string }> {
   const template = await storage.getMessageTemplate(params.templateId);
   if (!template) return { success: false, error: "Template not found" };
@@ -1731,16 +1733,19 @@ export async function sendTemplatedMessage(params: {
     throw err;
   }
 
+  const { recordSend } = await import("./communications/send-record");
   if (template.channel === "email") {
-    return sendGhlEmail({
+    const result = await sendGhlEmail({
       contactId: params.contactId,
       dealId: params.dealId,
       subject: resolvedSubject || "Liberty Bancard",
       body: resolvedBody,
       templateId: template.id,
     });
+    await recordSend({ user: params.user, contactId: params.contactId, dealId: params.dealId, channel: "email", subject: resolvedSubject, body: resolvedBody, source: "template", result });
+    return result;
   } else if (template.channel === "sms") {
-    return sendGhlSms({
+    const result = await sendGhlSms({
       contactId: params.contactId,
       dealId: params.dealId,
       body: resolvedBody,
@@ -1748,6 +1753,8 @@ export async function sendTemplatedMessage(params: {
       purpose: params.purpose ?? "message_template",
       boundPhone: params.boundPhone,
     });
+    await recordSend({ user: params.user, contactId: params.contactId, dealId: params.dealId, channel: "sms", body: resolvedBody, source: "template", result });
+    return result;
   }
 
   return { success: false, error: `Unknown channel: ${template.channel}` };
@@ -1882,17 +1889,10 @@ export async function handleGhlWebhook(payload: any): Promise<void> {
     return;
   }
 
-  if (deliveryStatus && contactId) {
-    const { resolveInboundIdentity } = await import("./ghl-inbound-identity");
-    const deliveryIdentity = await resolveInboundIdentity(contactId);
-    const contact = deliveryIdentity.state === "resolved" ? deliveryIdentity.contact : null;
-    if (contact) {
-      const recentLogs = await storage.getGhlActivityLogs(contact.id);
-      const matchingLog = recentLogs.find(l => l.ghlMessageId === messageId);
-      if (matchingLog) {
-        console.log(`[GHL Webhook] Delivery status update: ${deliveryStatus} for message ${messageId}`);
-      }
-    }
+  // A report about a message we sent. It changes only the message with that provider id.
+  if (deliveryStatus && messageId && direction !== "inbound") {
+    const { applyDeliveryResult } = await import("./communications/delivery-result");
+    await applyDeliveryResult({ messageId, status: deliveryStatus });
   }
 
   if (direction === "inbound") {

@@ -28,9 +28,9 @@ export const FST_SERVICE_DESCRIPTION = claimText("equipment.options.summary", "s
 
 export const FST_HERO = {
   badge: "LIBERTY BANCARD EQUIPMENT PROGRAM",
-  heading: "Do you qualify for free terminal placement?",
-  sub: `Accept tap, chip and mobile wallet payments at your counter. Check which terminal fits your business and what processing would cost.`,
-  primaryCta: "Check eligibility",
+  heading: "Accept payments with equipment that actually fits your business.",
+  sub: "Whether you run a busy counter, a mobile service business or a store with an existing POS, we’ll help you choose compatible payment equipment.",
+  primaryCta: "Check my equipment options",
   secondaryCta: "Book a review call",
   /** Shown beside the primary action, at readable size. Matches the approved footer disclosure's account requirement. */
   offerNote: "Requires approval and active Liberty processing. Fees, minimums and equipment return terms apply.",
@@ -69,15 +69,14 @@ export const FST_TRUST_STRIP: readonly string[] = [
   "Account approval, equipment availability and shipping are separate",
 ];
 
-export const FST_FEATURES_HEADING = "What to Look For in a Smart Terminal";
+export const FST_FEATURES_HEADING = "Equipment for the way you take payments";
 export const FST_FEATURES_INTRO =
   "Features depend on the model and configuration confirmed during review. Equipment terms are set by your written agreement.";
 
 export const FST_FEATURES: readonly { label: string; desc: string }[] = [
-  { label: "Tap, chip & swipe", desc: "Accepts tap, chip and swipe payments" },
-  { label: "Pricing-program ready", desc: "Can be configured for cash discount or standard processing where the program applies" },
-  { label: "Guided setup", desc: "Configured for your business and supported by our team" },
-  { label: "Clear receipts", desc: "Receipts can show the disclosures your pricing program requires" },
+  { label: "Countertop", desc: "Checkout at the register." },
+  { label: "Mobile", desc: "Payments where the customer is, subject to connectivity." },
+  { label: "Existing POS", desc: "Check compatibility before switching." },
 ];
 
 export const FST_ELIGIBILITY = {
@@ -116,6 +115,14 @@ export const FST_FINAL = {
 } as const;
 
 export const fstFaqItems: { question: string; answer: string }[] = [
+  {
+    question: "Can I keep my current POS?",
+    answer: "It depends on your model, software and processor. We’ll check before changing anything.",
+  },
+  {
+    question: "Is a terminal really free?",
+    answer: "Eligibility, ownership, returns and any other charges are explained in the written offer.",
+  },
   {
     question: "What does the terminal cost?",
     answer: `${claimText("equipment.options.summary", "faq")} ${claimText("equipment.agreement.summary", "faq")}`,

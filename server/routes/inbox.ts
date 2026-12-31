@@ -1123,7 +1123,8 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
           body: replyBody,
           // recordOutboundSend status enum has no "not_configured" — map to "skipped"
           status: deliveryOutcome === "blocked" ? "blocked" : deliveryOutcome === "not_configured" ? "skipped" : "failed",
-          metadata: { repliedBy: userId, deliveryOutcome, error: deliveryError },
+          actorUserId: userId,
+        metadata: { repliedBy: userId, deliveryOutcome, error: deliveryError },
         }).catch(() => {});
         await storage.createAuditLog({
           action: "inbox_email_reply_failed",
@@ -1143,6 +1144,7 @@ export function registerInboxRoutes(app: Express, readerDependencies?: {
         subject: subject || null,
         body: replyBody,
         status: "sent",
+        actorUserId: userId,
         metadata: { repliedBy: userId },
       });
 

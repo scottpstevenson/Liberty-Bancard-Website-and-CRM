@@ -1,13 +1,12 @@
 import type { Pool } from "pg";
 import { z } from "zod";
 
-import { createFormCheck, libertyPage as page } from "./meta-direct-form";
-const version = "liberty-meta-measurement-v1";
+import { createFormCheck, libertyPage as page, permissionVersions } from "./meta-direct-form";
 const actor = "system:meta-form-permission";
 const digits = z.string().regex(/^\d{6,24}$/);
 const config = z.array(z.object({
   form:digits, key:z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/),
-  from:z.string().datetime(), version:z.literal(version),
+  from:z.string().datetime(), version:z.enum(permissionVersions),
 }).strict()).max(50);
 // Meta's Retrieving Leads example uses "1" and "" for custom disclaimer
 // answers. Accept only explicit encodings, never JavaScript truthiness.
@@ -15,7 +14,7 @@ const checkedAnswer = z.union([z.boolean(), z.literal("1"), z.literal("")])
   .transform(answer => answer === true || answer === "1");
 const response = z.object({
   id:digits, form_id:digits, page_id:z.literal(page).optional(), created_time:z.string(),
-  custom_disclaimer_responses:z.tuple([z.object({checkbox_key:z.string(),is_checked:checkedAnswer})]),
+  custom_disclaimer_responses:z.array(z.object({checkbox_key:z.string(),is_checked:z.unknown()})).min(1).max(2),
   field_data:z.array(z.object({name:z.string(),values:z.array(z.string())})),
 });
 type Registration = z.infer<typeof config>[number];
@@ -45,17 +44,21 @@ export function permissionReceipt(target:Target, data:unknown, registration:Regi
   const phone=normalizedPhone(target.phone);
   if(!target.email || field("email").toLowerCase()!==target.email.trim().toLowerCase() ||
     !/^\d{10}$/.test(phone) || normalizedPhone(field("phone_number"))!==phone) return;
-  const [answer]=row.custom_disclaimer_responses;
-  if(answer.checkbox_key!==registration.key) return;
-  return {page,form:row.form_id,lead:row.id,version,key:registration.key,
-    from:registration.from,submitted:new Date(created).toISOString(),checked:answer.is_checked};
+  // The texts box on a combined form is a separate permission. Read only the ad reporting answer.
+  const answers=row.custom_disclaimer_responses;
+  if(answers.length>1 && registration.version==="liberty-meta-measurement-v1") return;
+  const own=answers.filter(answer=>answer.checkbox_key===registration.key);
+  const checked=checkedAnswer.safeParse(own[0]?.is_checked);
+  if(own.length!==1 || !checked.success) return;
+  return {page,form:row.form_id,lead:row.id,version:registration.version,key:registration.key,
+    from:registration.from,submitted:new Date(created).toISOString(),checked:checked.data};
 }
 
 export function validReceipt(proof:any, note:unknown, received:Date) {
-  if(!proof || proof.page!==page || proof.version!==version || proof.checked!==true ||
+  if(!proof || proof.page!==page || proof.checked!==true ||
      typeof note!=="string" || !note.endsWith("Meta lead "+proof.lead+" / form "+proof.form)) return false;
   const at=Date.parse(proof.submitted);
-  return forms().some(f=>f.form===proof.form && f.key===proof.key && f.from===proof.from &&
+  return forms().some(f=>f.form===proof.form && f.key===proof.key && f.from===proof.from && f.version===proof.version &&
     at>=Date.parse(f.from) && at<=+received && +received-at<=86400000);
 }
 

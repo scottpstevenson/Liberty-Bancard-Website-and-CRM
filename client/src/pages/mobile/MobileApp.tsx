@@ -7,6 +7,7 @@ import { decodeTaskRows } from "@/lib/task-source";
 import type { Task } from "@shared/schema";
 import { Switch, Route, useLocation, Redirect } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
+import { RequiredTwoFactorSetup, useRequiredTwoFactorSetup } from "@/components/auth/RequiredTwoFactorSetup";
 import { CheckSquare, Home, LayoutList, Loader2, MessageSquare, MoreHorizontal, WifiOff } from "lucide-react";
 import { useOfflineQueue } from "@/hooks/use-offline-queue";
 import MobileLogin from "./MobileLogin";
@@ -124,6 +125,7 @@ function AvatarOverlay() {
 
 function MobileShell() {
   const { user, isLoading } = useAuth();
+  const setUpTwoFactor = useRequiredTwoFactorSetup(user);
   const [, setLocation] = useLocation();
 
   useEffect(() => {
@@ -132,6 +134,7 @@ function MobileShell() {
     }
   }, [isLoading, user, setLocation]);
 
+  if (setUpTwoFactor) return <RequiredTwoFactorSetup />;
   if (isLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">

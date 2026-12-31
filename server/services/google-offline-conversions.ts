@@ -69,7 +69,7 @@ export async function captureOfflineAttribution(
     const result = await client.query(
       `INSERT INTO ads_attribution_snapshots(request_id,contact_id,click_ids_ciphertext,consent_version,revoke_hash)
       SELECT id,$2,$3,$4,$5 FROM inbound_requests WHERE id=$1 AND source_class='sales_request' AND (contact_id IS NULL OR contact_id=$2)
-      AND source_type IN ('statement_upload','estimate_form','get_started_form','equipment_inquiry','general_inquiry')
+      AND source_type IN ('statement_upload','estimate_form','get_started_form','equipment_inquiry','general_inquiry','callback_form')
       AND NOT EXISTS(SELECT 1 FROM ads_measurement_revocations WHERE revoke_hash=$5)
       ON CONFLICT(request_id) DO NOTHING RETURNING request_id`,
       [

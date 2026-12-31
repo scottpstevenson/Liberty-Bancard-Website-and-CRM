@@ -120,11 +120,14 @@ for (const file of enrollmentMutationInventory) {
     const visit=(node:ts.Node)=>{if(ts.isIfStatement(node)&&node.expression.getText(ast)==='input.workerOnce')once.push(node);ts.forEachChild(node,visit);};visit(ast);
     assert.equal(once.length,1,'one worker-once admission branch');
     const admission=once[0].thenStatement.getText(ast);
-    assert.match(admission,/throw new SeedTestError\("STAFF_ALREADY_ENROLLED", 409\)/);
-    assert.match(admission,/prior\.rows\.every\(r => r\.eligible\)[\s\S]*live\.maxMessages === 1 && live\.sentCount === 0/);
-    assert.match(admission,/prior\.rows\.length === 1 && retestOrigins\.has\(previous\.occurrence\)/);
-    assert.match(admission,/prior\.rows\.length === 2 && releaseChecks\.has\(previous\.occurrence\)/);
-    assert.match(admission,/STAFF_RETEST_REQUIRES_PAUSE/);
+    // Exact prior history only: none for the company mailbox, or the four recorded runs for a staff mailbox.
+    assert.match(admission,/const expected = auth\.mailboxHash===corporateHash \? prior\.rows\.length===0 :\s+prior\.rows\.length===4 && releaseChecks\.get\(previous\.occurrence\)===prior\.rows\[1\]\.occurrence\s+&& startTlsChecks\.get\(prior\.rows\[1\]\.occurrence\)===prior\.rows\[2\]\.occurrence;/);
+    assert.match(admission,/if\(!expected \|\| !prior\.rows\.every\(r=>r\.eligible\) \|\| live\.maxMessages!==1 \|\| live\.sentCount!==0 \|\|[\s\S]*?\?\.port!==587\)\s+throw new SeedTestError\("STAFF_DIRECT_HISTORY_OR_ROUTE",409\)/);
+    // Cold email must be paused with no active prospects and the reviewed caps unchanged.
+    assert.match(admission,/key='coldEmailChannelPaused' AND value='true'::jsonb FOR SHARE/);
+    assert.match(admission,/if\(!paused\.rowCount \|\| health\.active_prospects!==0 \|\| Number\(health\.account_cap\)!==200 \|\| health\.sender_cap!==30\)\s+throw new SeedTestError\("STAFF_DIRECT_PAUSE_OR_CAP",409\)/);
+    // One permanent reservation per mailbox: a second send is refused.
+    assert.match(admission,/VALUES\(\$1,to_jsonb\(\$2::text\),now\(\)\) ON CONFLICT DO NOTHING RETURNING key`,\s+\["sfp_direct_staff_1226:"\+auth\.mailboxHash,occurrenceId\]\);\s+if\(!reserved\.rowCount \|\|[^;]*throw new SeedTestError\("STAFF_ALREADY_SENT_OR_WAIT",409\)/);
     assert.match(admission,/INSERT INTO sequence_enrollments\(sequence_id,status,current_step,next_action_at,metadata\)\s+SELECT \$1,'staff_once',0,NULL,\$2::jsonb WHERE NOT EXISTS \(SELECT 1 FROM contacts WHERE lower\(trim\(email\)\)=\$3\)\s+RETURNING id/);
     assert.doesNotMatch(source, /UPDATE\s+sequence_enrollments/i);
     const worker = read("server/services/sequence-worker.ts");

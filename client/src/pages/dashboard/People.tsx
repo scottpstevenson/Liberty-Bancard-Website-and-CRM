@@ -101,9 +101,9 @@ function RequireTwoFactor() {
   });
   return <section className="flex flex-wrap items-center gap-3 rounded-md border px-3 py-2 text-sm" data-testid="card-mfa-enforcement">
     <Switch id="require-mfa" checked={data?.mfaRequired ?? false} onCheckedChange={checked => { save.reset(); setNext(checked); }} disabled={!data || save.isPending} data-testid="switch-require-mfa" />
-    <Label htmlFor="require-mfa" className="cursor-pointer font-normal">Require two-factor sign-in for everyone</Label>
-    <span className="text-muted-foreground">{!data ? "Loading…" : data.mfaRequired ? "On. Anyone without it sets it up at their next sign-in." : "Off. Each person decides."}</span>
-    <ConfirmDialog open={next !== null} title={next ? "Require two-factor sign-in for everyone" : "Make two-factor sign-in optional"} description={next ? "Anyone without it must set it up at their next sign-in before they can work. Make sure they know first." : "People can then sign in with a password only. Accounts that already use two-factor keep it."}
+    <Label htmlFor="require-mfa" className="cursor-pointer font-normal">Require two-factor sign-in for staff</Label>
+    <span className="text-muted-foreground">{!data ? "Loading…" : data.mfaRequired ? "On. Staff without it must set it up before they can work." : "Off. Each person decides."}</span>
+    <ConfirmDialog open={next !== null} title={next ? "Require two-factor sign-in for staff" : "Make two-factor sign-in optional"} description={next ? "Admins, managers and agents without it must set it up straight away, even if they are signed in now. Make sure they know first." : "People can then sign in with a password only. Accounts that already use two-factor keep it."}
       confirmLabel={next ? "Require it" : "Make it optional"} destructive={next === false} busy={save.isPending} problem={save.error ? requestProblem(save.error, "The setting was not saved. Check your connection, then try again.") : undefined} onClose={() => setNext(null)} onConfirm={() => next !== null && save.mutate(next)} testId="dialog-mfa-required" />
   </section>;
 }

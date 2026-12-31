@@ -1,7 +1,7 @@
 import { discoverySource } from "@shared/discovery-source";
 import { awaitingPolicy, blocked, defaultMeasurement } from "./measurement-mode";
 import { adsMeasurementKey } from "./ads-measurement-consent";
-import { publicTrackingContext, safeCampaignValue } from "@shared/public-tracking-context";
+import { campaignLinkValue, publicTrackingContext } from "@shared/public-tracking-context";
 
 const UTM_STORAGE_KEY = "lb_utm_params";
 const LANDING_PAGE_KEY = "lb_landing_page";
@@ -45,10 +45,9 @@ function remove(key: string) { try { sessionStorage.removeItem(key); } catch { /
 const FIRST_TOUCH_KEY = "lb_first_utm_params";
 
 function readCampaignFields(get: (query: string, field: string) => unknown): UTMParams {
-  const isGoogleAds = get("utm_source", "utmSource") === "google" && get("utm_medium", "utmMedium") === "cpc";
   const fields: UTMParams = {};
   for (const [query, field] of CAMPAIGN_FIELDS) {
-    const value = safeCampaignValue(get(query, field), isGoogleAds && (field === "utmCampaign" || field === "utmContent"));
+    const value = campaignLinkValue(query, get(query, field), get("utm_source", "utmSource"), get("utm_medium", "utmMedium"));
     if (value) fields[field] = value;
   }
   return fields;
@@ -179,7 +178,7 @@ export function buildAttributedBookingUrl(baseUrl: string, context: BookingUrlCo
     if (utm.utmCampaign) url.searchParams.set("utm_campaign", utm.utmCampaign);
     if (utm.utmContent) url.searchParams.set("utm_content", utm.utmContent);
     if (utm.utmTerm) url.searchParams.set("utm_term", utm.utmTerm);
-    if (utm.gclid) url.searchParams.set("gclid", utm.gclid);
+    for (const key of ["gclid", "gbraid", "wbraid"] as const) if (utm[key]) url.searchParams.set(key, utm[key]);
     if (utm.landingPage) url.searchParams.set("landing_page", utm.landingPage);
     if (context.ctaLocation) url.searchParams.set("cta_loc", context.ctaLocation);
 

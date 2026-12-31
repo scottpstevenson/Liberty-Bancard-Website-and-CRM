@@ -53,6 +53,28 @@ const REVIEWED_SQL_RESOURCES: Record<string, string> = {
   "docs/certification/canonical-enrichment-native-before.sql": "b6042155865a5db03a50fa984e35876a7c9553d5",
   "docs/certification/canonical-enrichment-native-console.sql": "883c4b565adced5fc8abc344b6c9876b164f6a48",
   "docs/certification/canonical-enrichment-native-verify.sql": "343395c0873e2e23ba5ea36d9a8c4e4f00c0d6e8",
+  // December 2026 database reconciliation. Reviewed 2026-12-30: guarded repair and check statements, schema contracts
+  // and migration hashes. No customer rows, contact details or credentials; the one address is the company mailbox.
+  "scripts/db-reconcile/analytics-index.sql": "99f32879587f027f4c8b60a7881f646a42af2d67",
+  "scripts/db-reconcile/covering-index.sql": "05d2f5c7dc1ac6886bb8b5c760b199498d0db8d6",
+  "scripts/db-reconcile/current-effects.sql": "5cd9ce6df6a2bea82197270fa8dc0abad50c78e9",
+  "scripts/db-reconcile/development-1228.sql": "f805b134fbadf3fa66fb60d05e2792a8d8e4d4be",
+  "scripts/db-reconcile/history/catalog-contracts.sql": "3666f727cbb86c494c55cf510b2340c220520134",
+  "scripts/db-reconcile/history/data-checks.sql": "d05a6183f5edd10ff0ba6c1de05cdcb3233a6746",
+  "scripts/db-reconcile/history/expected-ledger.sql": "c1acbd87a6f866506562750dd154742e9022d61d",
+  "scripts/db-reconcile/history/repair.sql": "81add84fa7ecea7b9c350c6882dec093c7f6caf0",
+  "scripts/db-reconcile/history/verify.sql": "57e7467598a386b967a5ab913e5a58b50b2deac9",
+  "scripts/db-reconcile/hold.sql": "a1e2d746dec5e7bbf83bb29a495cd6959ff4a070",
+  "scripts/db-reconcile/legacy-hold.sql": "a63ff216ae15b8c4d6b9bee24359f6efae2371b9",
+  "scripts/db-reconcile/metadata.sql": "b9c98f55ce27855805081ba9f578a847b09534a5",
+  "scripts/db-reconcile/native/repair.sql": "b097b22ce99e0cab211fc7dd0b9ab12baa350a90",
+  "scripts/db-reconcile/native/row-checks.sql": "9b3d4874ad34b88bfdcec1c62d71d81debbf9db1",
+  "scripts/db-reconcile/native/runtime-checks.sql": "937d55fecccde195fa8438d4bf36eb02a5e35442",
+  "scripts/db-reconcile/reader.sql": "a99e7e6f8117a7f9693cf6265cc3136c6b387bb5",
+  "scripts/db-reconcile/recipient-rule.sql": "21866fa730d50276d7cca850965a627329a4f69e",
+  "scripts/db-reconcile/rehearse.sql": "efba459c1b245e491265484c96142fddd65e58c0",
+  "scripts/db-reconcile/structures/repair.sql": "ba562c76b0558ae9108fa92f46f01ddf8905c080",
+  "scripts/db-reconcile/test-effects.sql": "03f68f3fcadced1eed55637ad36328721b8ef8a1",
 };
 export function isReviewedSqlResource(path: string, blobSha: string): boolean {
   const expected = REVIEWED_SQL_RESOURCES[normalizeRepoPath(path)];
@@ -230,7 +252,8 @@ export function scanTree(repoDir: string): Finding[] {
     month: "2-digit",
     day: "2-digit",
   }).format(new Date());
-  const expired = !!manifest && isRatchetExpired(expiry, today);
+  // The date limits how long listed files may stay. With none listed there is nothing to expire, and new ones are refused anyway.
+  const expired = !!manifest && manifest.entries.length > 0 && isRatchetExpired(expiry, today);
   if (expired) {
     findings.push({ path: PASTED_DEBT_MANIFEST_PATH, reason: "GENERATED_TEXT_DEBT_RATCHET_EXPIRED" });
   }

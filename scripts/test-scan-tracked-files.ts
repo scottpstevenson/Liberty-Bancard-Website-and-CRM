@@ -181,6 +181,14 @@ try {
   check("expired ratchet fails closed", scanTree(debtRepo).some((f) =>
     f.reason === "GENERATED_TEXT_DEBT_RATCHET_EXPIRED"));
 
+  writeDebtManifest(debtRepo, [], "2000-01-01");
+  commitAll(debtRepo, "nothing listed");
+  const nothingListed = scanTree(debtRepo);
+  check("a past date with nothing listed is not a failure", !nothingListed.some((f) =>
+    f.reason === "GENERATED_TEXT_DEBT_RATCHET_EXPIRED"));
+  check("an unlisted pasted file is still refused after that date", nothingListed.some((f) =>
+    f.path === "attached_assets/nested/pAsTeD-copy.TxT" && f.reason === "GENERATED_TEXT_NEW_PROHIBITED"));
+
   writeFixture(debtRepo, "scripts/tracked-pasted-text-debt-manifest.json", "{malformed");
   commitAll(debtRepo, "malformed manifest");
   check("malformed manifest fails closed", scanTree(debtRepo).some((f) =>

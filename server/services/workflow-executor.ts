@@ -45,12 +45,17 @@ async function canSendWorkflowSms(contactId: number, purpose: string): Promise<{
 
 export async function sendWorkflowEmail(params: { contactId: number; dealId?: number; subject: string; body: string }) {
   const { channelOrchestrator } = await import("./transports/index");
-  return channelOrchestrator.sendEmail(params);
+  const result = await channelOrchestrator.sendEmail(params);
+  const { recordSend } = await import("./communications/send-record");
+  await recordSend({ ...params, channel: "email", source: "workflow", result });
+  return result;
 }
 
 export async function sendWorkflowSms(params: { contactId: number; dealId?: number; body: string; boundPhone?: string | null }) {
   const { channelOrchestrator } = await import("./transports/index");
   const result = await channelOrchestrator.sendSms({ ...params, purpose: "workflow_sms" });
+  const { recordSend } = await import("./communications/send-record");
+  await recordSend({ ...params, channel: "sms", source: "workflow", result });
   // A fence refusal carries its reason in skipReason; without mapping it the receipt and step log lose why nothing went out.
   return result.success ? result : { ...result, error: result.error ?? result.skipReason ?? "sms_not_sent" };
 }

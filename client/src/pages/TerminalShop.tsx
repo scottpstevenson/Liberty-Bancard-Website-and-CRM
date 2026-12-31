@@ -433,7 +433,7 @@ export default function TerminalShop() {
                 <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4 mb-2">
                   <div>
                     <h1 className="public-h1 public-h1--page font-display font-bold text-foreground mb-2" data-testid="text-shop-heading">
-                      Payment Terminals & Equipment
+                      Find the right terminal for your business.
                     </h1>
                     <p className="text-muted-foreground max-w-2xl" data-testid="text-shop-subheading">
                       Choose a terminal for your business. Availability, price and equipment terms are confirmed before your order is final.
