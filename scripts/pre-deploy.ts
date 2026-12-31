@@ -1006,6 +1006,11 @@ export const MANDATORY_SUITES: Suite[] = [
     timeoutSecs: 60,
   },
   {
+    name: "Facebook and Instagram form permissions (texts and ad reporting read separately)",
+    script: "scripts/test-meta-direct-form.ts",
+    timeoutSecs: 60,
+  },
+  {
     name: "Lead follow-up wording and timing contract",
     script: "scripts/test-lead-followup-contracts.ts",
     timeoutSecs: 60,
