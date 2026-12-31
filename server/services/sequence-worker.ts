@@ -1856,7 +1856,7 @@ export async function processSequenceEnrollments(
                     throw new Error(`Email blocked by contactability: ${directProviderDecision.reason}`);
                   }
                   const appUrlForToken = getCanonicalUrl();
-                  const token = generateUnsubscribeToken(enrollment.contactId);
+                  const token = generateUnsubscribeToken(enrollment.contactId, deliveryEmailTo);
                   const unsubscribeUrl = `${appUrlForToken}/unsubscribe?t=${encodeURIComponent(token)}`;
                   if (!await authorizeClaimedEmailDispatch()) { processed++; continue; }
                   const result = await sendGmailEmail({
@@ -1893,7 +1893,7 @@ export async function processSequenceEnrollments(
                     throw new Error(`Email blocked by contactability: ${directProviderDecision.reason}`);
                   }
                   const appUrlForToken = getCanonicalUrl();
-                  const token = generateUnsubscribeToken(enrollment.contactId);
+                  const token = generateUnsubscribeToken(enrollment.contactId, deliveryEmailTo);
                   const unsubscribeUrl = `${appUrlForToken}/unsubscribe?t=${encodeURIComponent(token)}`;
                   if (canonicalCapacityPath) {
                     // Check once per mailbox per tick. A busy clock leaves the same step due,

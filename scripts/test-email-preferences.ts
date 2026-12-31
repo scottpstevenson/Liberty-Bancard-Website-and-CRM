@@ -26,7 +26,8 @@ try {
   const tag = randomUUID().slice(0, 8);
   const person = async (name: string) => (await sql(`INSERT INTO contacts(phone,first_name,last_name,email,assigned_to,ghl_contact_id,record_class) VALUES('8135550100',$1,'Fixture',$2,$3,$4,'production') RETURNING id`,
     [name, `${name}-${tag}@example.test`.toLowerCase(), h.email("agent"), `ghl-${name}-${tag}`]))[0].id as number;
-  const id = await person("Ana"), token = generateUnsubscribeToken(id), at = (path: string) => `/${path}?t=${encodeURIComponent(token)}`;
+  const id = await person("Ana"), linkFor = (email?: string) => (path: string) => `/${path}?t=${encodeURIComponent(generateUnsubscribeToken(id, email))}`;
+  const token = generateUnsubscribeToken(id, `ana-${tag}@example.test`), at = (path: string) => `/${path}?t=${encodeURIComponent(token)}`;
   const events = async () => (await sql("SELECT action,source,evidence FROM consent_audit_logs WHERE contact_id=$1 AND record_kind='canonical_fact' ORDER BY id", [id]));
 
   // Looking changes nothing, a missing tick changes nothing, a wrong link does nothing.
@@ -52,9 +53,19 @@ try {
   const oldMail = `ana-${tag}@example.test`, newMail = `ana-new-${tag}@example.test`;
   await move(id, newMail); assert.equal(await readEmailPreference(id), "off", "a yes does not follow a changed address"); assert.deepEqual(await educationHold(id), { reason: "no_opt_in", stop: true });
   await move(id, ` ANA-${tag}@example.test`); assert.equal(await readEmailPreference(id), "on", "capitals and spaces are the same address");
-  await move(id, newMail); assert.equal((await visit("POST", at("email-preferences"), { tips: "yes" })).status, 200);
+  await move(id, newMail);
+  // The old address's link, or one that names no address, cannot sign the new address up. Its own link can.
+  for (const link of [at, linkFor()]) {
+    const before = (await events()).length;
+    assert.equal((await visit("POST", link("email-preferences"), { tips: "yes" })).status, 400);
+    assert.equal(await readEmailPreference(id), "off", "an old link cannot say yes for a new address"); assert.equal((await events()).length, before);
+    assert.ok(!(await visit("GET", link("email-preferences"))).body.includes("name='tips'"), "and is not offered the box");
+  }
+  assert.equal((await visit("POST", linkFor(newMail)("email-preferences"), { tips: "yes" })).status, 200);
   assert.equal(await readEmailPreference(id), "on", "the new address can say yes for itself"); assert.equal(await educationHold(id), null);
-  await visit("POST", at("unsubscribe"), { confirm: "yes" }); await move(id, oldMail);
+  const gone = await visit("POST", at("unsubscribe"), { confirm: "yes" });
+  assert.equal(gone.status, 200, "an old link still stops emails"); assert.ok(!gone.body.includes("/email-preferences"), "but does not offer the way back");
+  assert.equal(await readEmailPreference(id), "off"); await move(id, oldMail);
   assert.equal(await readEmailPreference(id), "off", "changing the address never undoes a stop");
   await visit("POST", at("email-preferences"), { tips: "yes" }); assert.equal(await readEmailPreference(id), "on");
 
@@ -105,8 +116,8 @@ try {
 
   // A do-not-contact mark is not something this page can lift.
   const stopped = await person("Ben"); await sql("UPDATE contacts SET do_not_contact=true WHERE id=$1", [stopped]);
-  await visit("POST", `/email-preferences?t=${encodeURIComponent(generateUnsubscribeToken(stopped))}`, { tips: "yes" });
-  assert.equal(await readEmailPreference(stopped), "blocked"); assert.ok(!preferencesPage("blocked", "x").includes("<form"));
+  await visit("POST", `/email-preferences?t=${encodeURIComponent(generateUnsubscribeToken(stopped, `ben-${tag}@example.test`))}`, { tips: "yes" });
+  assert.equal(await readEmailPreference(stopped), "blocked"); assert.ok(!preferencesPage("blocked", "x", { canSignUp: true }).includes("<form"));
 
   // A booked call waits; an existing merchant is out.
   await sql(`INSERT INTO ghl_appointment_state(appointment_id,ghl_contact_id,status,start_time,last_event_at) VALUES($1,$2,'booked',now()+interval '1 day',now())`, [`e-${tag}`, `ghl-Ana-${tag}`]);

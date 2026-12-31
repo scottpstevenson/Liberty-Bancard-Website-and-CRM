@@ -25,10 +25,29 @@ export function getUnsubscribeTokenSecret(): string {
   );
 }
 
-export function generateUnsubscribeToken(contactId: number): string {
+function signTokenAddress(contactId: number, occurrenceId: string, email: string, secret: string): string {
+  return crypto.createHmac("sha256", secret)
+    .update(`email_address:${contactId}:${occurrenceId}:${email.trim().toLowerCase()}`)
+    .digest("hex");
+}
+
+/**
+ * Give `email` when it is known: the link then also proves which address it was made for. Stopping works with any valid
+ * link, but only a link made for the address we hold now can sign that address up.
+ */
+export function generateUnsubscribeToken(contactId: number, email?: string | null): string {
   const secret = getUnsubscribeTokenSecret();
   const occurrenceId = crypto.randomUUID();
-  return `${contactId}.${occurrenceId}.${signUnsubscribeToken(contactId, occurrenceId, secret)}`;
+  const token = `${contactId}.${occurrenceId}.${signUnsubscribeToken(contactId, occurrenceId, secret)}`;
+  return email?.trim() ? `${token}.${signTokenAddress(contactId, occurrenceId, email, secret)}` : token;
+}
+
+/** Whether a valid link was made for this address. A link without an address was made for none. */
+export function unsubscribeTokenIsFor(token: string, email: string | null | undefined): boolean {
+  const link = verifyUnsubscribeToken(token), supplied = token.split(".")[3];
+  if (!link.valid || !supplied || !email?.trim()) return false;
+  const expected = signTokenAddress(link.contactId, link.occurrenceId, email, getUnsubscribeTokenSecret());
+  return crypto.timingSafeEqual(Buffer.from(supplied, "hex"), Buffer.from(expected, "hex"));
 }
 
 export function verifyUnsubscribeToken(token: string): { valid: true; contactId: number; occurrenceId: string } | { valid: false } {
@@ -37,9 +56,10 @@ export function verifyUnsubscribeToken(token: string): { valid: true; contactId:
 
     const segments = token.split(".");
 
-    if (segments.length !== 2 && segments.length !== 3) return { valid: false };
+    if (segments.length < 2 || segments.length > 4) return { valid: false };
 
-    const [idPart, secondPart, thirdPart] = segments;
+    const [idPart, secondPart, thirdPart, addressPart] = segments;
+    if (addressPart !== undefined && !HMAC_HEX_RE.test(addressPart)) return { valid: false };
     const isLegacy = segments.length === 2;
     const occurrenceId = isLegacy ? crypto.randomUUID() : secondPart;
     const suppliedHmac = isLegacy ? secondPart : thirdPart;

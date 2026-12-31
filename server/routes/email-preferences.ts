@@ -3,7 +3,7 @@ import { isDashboardUser } from "../replit_integrations/auth";
 import { authorizeContactAccess } from "../services/crm-object-access";
 import { verifyUnsubscribeToken } from "../services/unsubscribe-token";
 import { auditChange } from "../services/audit-change";
-import { emailPreferencesUrl, failedPreferencesPage, invalidPreferencesPage, preferencesPage, readEmailPreference, recordEmailOptIn } from "../services/email-preferences";
+import { emailPreferencesUrl, linkAddress, failedPreferencesPage, invalidPreferencesPage, preferencesPage, readEmailPreference, recordEmailOptIn } from "../services/email-preferences";
 import { serverError } from "../utils/server-error";
 
 /** Opening the link only shows the current choice. A yes needs the box ticked and the button pressed. */
@@ -15,10 +15,11 @@ export function registerEmailPreferencesRoutes(app: Express) {
     const link = verifyUnsubscribeToken(token);
     if (!link.valid) return res.status(400).send(invalidPreferencesPage());
     try {
-      if (req.method !== "POST") return res.send(preferencesPage(await readEmailPreference(link.contactId), token));
-      if (req.body?.tips !== "yes") return res.status(400).send(preferencesPage(await readEmailPreference(link.contactId), token, { missed: true }));
-      const state = await recordEmailOptIn({ contactId: link.contactId, occurrenceId: link.occurrenceId, ipAddress: req.ip ?? null, userAgent: req.get("user-agent") ?? null });
-      return res.send(preferencesPage(state, token, { saved: true }));
+      const email = await linkAddress(link.contactId, token);
+      if (req.method !== "POST") return res.send(preferencesPage(await readEmailPreference(link.contactId), token, { canSignUp: !!email }));
+      if (!email || req.body?.tips !== "yes") return res.status(400).send(preferencesPage(await readEmailPreference(link.contactId), token, { canSignUp: !!email, missed: true }));
+      const state = await recordEmailOptIn({ contactId: link.contactId, email, occurrenceId: link.occurrenceId, ipAddress: req.ip ?? null, userAgent: req.get("user-agent") ?? null });
+      return res.send(preferencesPage(state, token, { canSignUp: true, saved: true }));
     } catch (error) {
       console.error("[email-preferences] choice not saved:", (error as Error)?.message);
       return res.status(500).send(failedPreferencesPage());
@@ -31,7 +32,7 @@ export function registerEmailPreferencesRoutes(app: Express) {
       const contact = await authorizeContactAccess(req, res, Number(req.params.id));
       if (!contact || !("email" in contact)) return;
       if (!contact.email) return res.status(409).json({ message: "Add an email address first." });
-      const url = emailPreferencesUrl(contact.id);
+      const url = emailPreferencesUrl(contact.id, contact.email);
       await auditChange({ userId: req.user.id, actorType: "user", action: "email_preferences_link_created", entityType: "contact", entityId: contact.id });
       res.set("Cache-Control", "private, no-store").json({ url });
     } catch (error) { serverError(res, error as Error); }

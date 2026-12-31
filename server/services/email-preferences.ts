@@ -3,8 +3,8 @@ import { and, desc, eq } from "drizzle-orm";
 import { db } from "../db";
 import { consentAuditLogs, contacts } from "@shared/schema";
 import { applyConsentCommand } from "./consent-authority";
-import { generateUnsubscribeToken } from "./unsubscribe-token";
-import { EMAIL_TIPS_ACTION } from "./email-tips-notice";
+import { generateUnsubscribeToken, unsubscribeTokenIsFor } from "./unsubscribe-token";
+import { EMAIL_TIPS_ACTION, tipsAddressHash } from "./email-tips-notice";
 
 /**
  * The email choice a person makes for themselves, later than the form they first filled in. It uses the same signed
@@ -45,8 +45,14 @@ export async function readEmailPreference(contactId: number): Promise<EmailPrefe
   return row.permission === "permitted" || ((!row.permission || row.permission === "unknown") && row.told) ? "on" : "off";
 }
 
-/** Records a yes from the person holding the signed link. Repeating it changes nothing. */
-export async function recordEmailOptIn(input: { contactId: number; occurrenceId: string; ipAddress: string | null; userAgent: string | null }): Promise<EmailPreference> {
+/** The contact's address when this link was made for it, otherwise null. An older address's link can stop emails but not start them. */
+export async function linkAddress(contactId: number, token: string): Promise<string | null> {
+  const [row] = await db.select({ email: contacts.email }).from(contacts).where(eq(contacts.id, contactId)).limit(1);
+  return row?.email && unsubscribeTokenIsFor(token, row.email) ? row.email : null;
+}
+
+/** Records a yes from the person holding the signed link, for the address that link proved. Repeating it changes nothing. */
+export async function recordEmailOptIn(input: { contactId: number; email: string; occurrenceId: string; ipAddress: string | null; userAgent: string | null }): Promise<EmailPreference> {
   const before = await readEmailPreference(input.contactId);
   if (before !== "off") return before;
   const [last] = await db.select({ id: consentAuditLogs.id }).from(consentAuditLogs)
@@ -55,7 +61,7 @@ export async function recordEmailOptIn(input: { contactId: number; occurrenceId:
     subject: { type: "contact", id: input.contactId }, kind: "opt_in", channel: "email", purpose: "outreach",
     eventNamespace: "email_preferences", eventKey: `contact:${input.contactId}:occurrence:${input.occurrenceId}:after:${last?.id ?? 0}`,
     source: "email_preferences_page", ipAddress: input.ipAddress, userAgent: input.userAgent,
-    evidence: { tokenVerified: true, disclosureId: PREFERENCE_DISCLOSURE.id, disclosureVersion: PREFERENCE_DISCLOSURE.version,
+    evidence: { tokenVerified: true, addressHash: tipsAddressHash(input.email), disclosureId: PREFERENCE_DISCLOSURE.id, disclosureVersion: PREFERENCE_DISCLOSURE.version,
       disclosureHash: DISCLOSURE_HASH, disclosureText: PREFERENCE_DISCLOSURE.text, emailMarketing: true },
   });
   // Unsubscribing also marks the contact's overall tier; a new yes to email returns it to the starting tier, never higher.
@@ -64,9 +70,9 @@ export async function recordEmailOptIn(input: { contactId: number; occurrenceId:
   return readEmailPreference(input.contactId);
 }
 
-export function emailPreferencesUrl(contactId: number): string {
+export function emailPreferencesUrl(contactId: number, email: string): string {
   const base = new URL(process.env.APP_URL?.trim() || "https://libertybancard.com");
-  return `${base.origin}/email-preferences?t=${encodeURIComponent(generateUnsubscribeToken(contactId))}`;
+  return `${base.origin}/email-preferences?t=${encodeURIComponent(generateUnsubscribeToken(contactId, email))}`;
 }
 
 const page = (title: string, body: string) =>
@@ -79,7 +85,7 @@ const page = (title: string, body: string) =>
 export const invalidPreferencesPage = () => page("This link is not valid", "<p>Please reply to any email we sent you and tell us what you would like to receive.</p>");
 export const failedPreferencesPage = () => page("Your choice was not saved", "<p>Something went wrong on our side. Please try again, or reply to any email we sent you.</p>");
 
-export function preferencesPage(state: EmailPreference, token: string, options: { saved?: boolean; missed?: boolean } = {}): string {
+export function preferencesPage(state: EmailPreference, token: string, options: { canSignUp: boolean; saved?: boolean; missed?: boolean }): string {
   const t = encodeURIComponent(token);
   const service = "<p>We will still write to you about a request, a call or an application you have with us.</p>";
   if (state === "blocked" || state === "unknown_contact") return page("Your marketing emails are off",
@@ -87,6 +93,8 @@ export function preferencesPage(state: EmailPreference, token: string, options: 
   if (state === "on") return page(options.saved ? "You're on the list" : "Your email choices",
     `<p>You are getting occasional card-processing tips from Liberty Bancard.</p>${service}` +
     `<form method='post' action='/unsubscribe?t=${t}'><input type='hidden' name='confirm' value='yes'><button type='submit' class='quiet'>Stop marketing emails</button></form>`);
+  if (!options.canSignUp) return page("Your email choices",
+    `<p>You are not getting marketing emails from Liberty Bancard.</p>${service}<p>This link cannot sign up your current email address. To get our tips, reply to any email we sent you and tell us.</p>`);
   return page("Your email choices",
     `<p>You are not getting marketing emails from Liberty Bancard.</p>${service}` +
     (options.missed ? "<p role='alert' style='color:#a11'>Check the box first if you would like our tips.</p>" : "") +

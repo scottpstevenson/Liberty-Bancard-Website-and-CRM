@@ -384,7 +384,7 @@ async function processOne(enrollmentId: number, deps: WarmRuntimeDeps, tally: Wa
 
   const { generateUnsubscribeToken } = await import("./unsubscribe-token");
   const { getCanonicalUrl } = await import("../lib/canonical-url");
-  const unsubscribeUrl = `${getCanonicalUrl()}/unsubscribe?t=${encodeURIComponent(generateUnsubscribeToken(admission.contactId))}`;
+  const unsubscribeUrl = `${getCanonicalUrl()}/unsubscribe?t=${encodeURIComponent(generateUnsubscribeToken(admission.contactId, fence.to))}`;
 
   let result: Awaited<ReturnType<WarmRuntimeDeps["sendGmail"]>>;
   try {
