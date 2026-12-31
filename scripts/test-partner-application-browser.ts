@@ -57,6 +57,7 @@ async function startFixture() {
       const { registerPartnerProgramRoutes } = await import("../server/routes/partner-program.ts");
       registerPartnersRoutes(app); registerPartnerProgramRoutes(app);
       app.use("/api", (_req, res) => res.status(501).json({ message: "Unregistered isolated service" }));
+      app.get("/sfp-statement.js", (_req, res) => { res.type("application/javascript").send(""); });
       const { static: serveStatic } = await import("express");
       app.use(serveStatic(fixtureBuild));
       app.use((_req, res) => res.sendFile("index.html", { root: fixtureBuild }));

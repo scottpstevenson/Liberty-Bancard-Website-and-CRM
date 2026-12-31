@@ -1,3 +1,4 @@
+import { leadCounts } from "@/lib/public-intake";
 import { useState, useRef } from "react";
 import { SEO } from "@/components/SEO";
 import { Navbar } from "@/components/Navbar";
@@ -222,7 +223,7 @@ function GetStartedQuiz() {
       if (outcome.fresh !== false) {
         trackQuizComplete();
         trackFormSubmission("get_started_submission");
-        trackConversion("get_started_submission", undefined, outcome.receipt, outcome.metaLeadTicket, outcome.pendingReview || !outcome.metaLeadEligible);
+        trackConversion("get_started_submission", undefined, outcome.receipt, outcome.metaLeadTicket, leadCounts(outcome));
       }
       setSubmitted(true);
     } else if (outcome.kind === "rejected") {

@@ -196,12 +196,14 @@ async function runTests() {
   const count = await loadTracking("countable", "/about-contact#inquiry");
   count.tracking.applyConsentPreferences({ analytics: true, marketing: true, adsWebsiteMeasurement: true });
   const fired = () => [count.gtagCalls.filter(x=>x[1]==="generate_lead").length, count.gtagCalls.filter(x=>x[1]==="conversion").length, count.fbqCalls.filter(x=>x[1]==="Lead").length].join();
-  for (const type of ["general_inquiry_submission", "callback_request", "statement_upload"]) count.tracking.trackConversion(type, undefined, "held-" + type, undefined, true);
-  assert(fired() === "0,0,0", "A staff test or a request awaiting review counts nowhere");
+  for (const type of ["general_inquiry_submission", "callback_request", "statement_upload"]) count.tracking.trackConversion(type, undefined, "held-" + type, undefined, "none");
+  assert(fired() === "0,0,0", "A staff test counts nowhere");
+  count.tracking.trackConversion("estimate_request", undefined, "new-lead-1", undefined, "google");
+  assert(fired() === "1,1,0", "A new lead waiting for review counts for Google and not yet for Meta");
   count.tracking.trackConversion("callback_request", undefined, "callback-1");
-  assert(fired() === "1,1,1", "A callback request counts once in GA4, Google Ads and Meta");
+  assert(fired() === "2,2,1", "A callback request counts once in GA4, Google Ads and Meta");
   count.tracking.trackConversion("statement_upload", undefined, "statement-1");
-  assert(fired() === "2,2,1", "A statement counts for Google and never for Meta");
+  assert(fired() === "3,3,1", "A statement counts for Google and never for Meta");
 
   const fl = await loadTracking("florida", "/payment-processing?gclid=Fixture_123");
   const mode = fl.tracking.applyVisitorMode("opt-out");

@@ -1,3 +1,4 @@
+import { leadCounts } from "@/lib/public-intake";
 import { EmailTipsNotice } from "@/components/EmailTipsNotice";
 import { emailTipsPayload } from "@shared/email-tips-notice";
 import { useState } from "react";
@@ -90,7 +91,7 @@ export function TerminalInquiryForm({ offer, industry, landing = false }: { land
       // Conversion fires only after a confirmed save, never for a pending, unreadable or failed response, and once per saved request.
       if (outcome.fresh !== false) {
         trackFormSubmission("terminal_inquiry_submission");
-        trackConversion("terminal_inquiry_submission", undefined, outcome.receipt, outcome.metaLeadTicket, outcome.pendingReview || !outcome.metaLeadEligible);
+        trackConversion("terminal_inquiry_submission", undefined, outcome.receipt, outcome.metaLeadTicket, leadCounts(outcome));
       }
     } else if (outcome.kind === "rejected") {
       if (outcome.fieldErrors) {

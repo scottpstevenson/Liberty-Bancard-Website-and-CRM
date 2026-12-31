@@ -60,7 +60,7 @@ try {
   const database = drizzle(pool);
   await pool.query(`
     CREATE TABLE inbound_requests(id uuid, contact_id int, attribution_refs jsonb, lifecycle_state text, caller_scope text);
-    CREATE TABLE contacts(id int, archived_at timestamp, record_class text);
+    CREATE TABLE contacts(id int, archived_at timestamp, record_class text, email text);
     CREATE TABLE staff_test_records(source_kind text, source_id text);
     CREATE TABLE tasks(id int, source text);
     CREATE TABLE inbound_request_work_links(request_id uuid,task_id int);
@@ -76,8 +76,15 @@ try {
   await pool.query("DELETE FROM staff_test_records; UPDATE inbound_requests SET caller_scope='provider:liberty-meta'");
   assert.deepEqual(await websiteMeasurement(saved,database),{});
   await pool.query("UPDATE inbound_requests SET caller_scope='public:fixture',lifecycle_state='review_required'");
-  assert.deepEqual(await websiteMeasurement(saved,database),{});
-  console.log("PASS intake evidence excludes staff tests, native forms and pending review");
+  assert.deepEqual(await websiteMeasurement(saved,database),{leadCountable:true});
+  assert.deepEqual(await websiteMeasurement({...saved,status:"review_required"},database),{leadCountable:true});
+  await pool.query("INSERT INTO staff_test_records VALUES('forms',$1)",[requestReceipt]);
+  assert.deepEqual(await websiteMeasurement({...saved,status:"review_required"},database),{});
+  await pool.query("DELETE FROM staff_test_records");
+  await pool.query("UPDATE contacts SET email='Staff@LibertyBancard.com'");
+  assert.deepEqual(await websiteMeasurement({...saved,status:"review_required"},database),{});
+  await pool.query("UPDATE contacts SET email=NULL");
+  console.log("PASS a new lead under review counts for Google, not Meta; staff tests and native forms count nowhere");
   const post = async (body: object) =>
     (
       await http(

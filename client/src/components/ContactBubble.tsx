@@ -1,3 +1,4 @@
+import { leadCounts } from "@/lib/public-intake";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -29,7 +30,7 @@ export function ContactBubble() {
     // Only a confirmed save shows success; a recoverable (202), unreadable or failed response keeps the same intent/key.
     const outcome = await intake.submit({ name, phone, bestTime: "ASAP", ...getStoredUTMParams() });
     if (outcome.kind === "saved" && outcome.fresh !== false) {
-      trackConversion("callback_request", undefined, outcome.receipt, outcome.metaLeadTicket, outcome.pendingReview || !outcome.metaLeadEligible);
+      trackConversion("callback_request", undefined, outcome.receipt, outcome.metaLeadTicket, leadCounts(outcome));
     }
     if (outcome.kind === "rejected") {
       toast({ title: "Something went wrong", description: "Please try calling us at 786-375-9726.", variant: "destructive" });

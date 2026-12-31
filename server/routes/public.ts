@@ -142,11 +142,13 @@ export function registerPublicRoutes(app: Express) {
             return next();
           }
         }
+        const { leadCountable } = await websiteMeasurement({ success: true, requestReceipt: claim.request.id, status: claim.request.lifecycleState });
         return res.status(200).json({
           success: true,
           replayed: true,
           requestReceipt: claim.request.id,
           status: claim.request.lifecycleState,
+          ...(leadCountable ? { leadCountable } : {}),
           recoverable: claim.request.lifecycleState === "review_required" && claim.request.terminalReason === INBOUND_HANDOFF_RECOVERABLE,
         });
       }
@@ -547,7 +549,8 @@ Current Provider: ${contact.currentProvider || "Unknown"}`
           status,
           reference: inboundShortRef(inboundClaim.request.id),
           ...(["review_required", "processing", "accepted", "completed"].includes(status)
-            ? { statementProcessing: replayDeferred ? "deferred" : "queued" }
+            ? { statementProcessing: replayDeferred ? "deferred" : "queued",
+                leadEligible: (await websiteMeasurement({ success: true, requestReceipt: inboundClaim.request.id, status })).leadCountable === true }
             : {}),
         });
       }
@@ -781,8 +784,8 @@ Current Provider: ${contact.currentProvider || "Unknown"}`
         status: deferred ? "review_required" : accepted.status,
         reference: inboundShortRef(submissionId),
         statementProcessing: deferred ? "deferred" : "queued",
-        // Counts as an ad conversion only when it is not a staff test or awaiting review. No Meta ticket: Meta stays off this page.
-        leadEligible: !deferred && (await websiteMeasurement(accepted)).metaLeadEligible === true,
+        // Counts for Google unless it is a staff test. No Meta ticket: Meta stays off this page.
+        leadEligible: (await websiteMeasurement(accepted)).leadCountable === true,
       };
       // Required inbound orchestration is now durable. Optional route-local
       // records below cannot rewrite the canonical request lifecycle.
