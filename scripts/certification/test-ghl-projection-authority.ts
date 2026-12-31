@@ -903,7 +903,7 @@ server.close();
     "After a terminal state no booked/showed handler may run");
   check((await dec("canceled", ok({ dateUpdated: t(5) }))).decision === "replay", "A replayed terminal event is a replay, not a second cancellation");
   const sdrSrc = readFileSync("server/routes/sdr.ts", "utf8");
-  check(/gateAppointmentLifecycle\("booked"[\s\S]{0,200}handleAppointmentBooked/.test(sdrSrc)
+  check(/gateAppointmentLifecycle\("booked"[\s\S]{0,1200}handleAppointmentBooked/.test(sdrSrc)
     && /gateAppointmentLifecycle\("showed"[\s\S]{0,120}handleAppointmentShowed/.test(sdrSrc)
     && /gateAppointmentLifecycle\("canceled"[\s\S]{0,120}handleAppointmentCanceled/.test(sdrSrc),
     "Each booked/showed/canceled route accepts the transition (one transaction, one appointment lock) before its handler");

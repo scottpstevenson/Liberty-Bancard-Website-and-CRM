@@ -37,13 +37,18 @@ export const leadFollowupInputSchema = z.object({
   staffedEndHour: z.number().min(0.5).max(24).multipleOf(0.5, HALF_HOURS),
   responseMinutes: z.number().int().min(5).max(480),
   backupUserId: z.string().trim().min(1).nullable(),
-}).strict().refine((s) => s.staffedEndHour > s.staffedStartHour, "The day must end after it starts.");
+  /** Follow up with one chosen person only. Everyone else is treated as if follow-up were off. */
+  testOnly: z.boolean().default(false),
+  testEmail: z.string().trim().toLowerCase().email("Enter a full email address for the test.").nullable().default(null),
+  testPhone: z.string().trim().refine((p) => /^1?\d{10}$/.test(p.replace(/\D/g, "")), "Enter a 10-digit US phone number for the test.").nullable().default(null),
+}).strict().refine((s) => s.staffedEndHour > s.staffedStartHour, "The day must end after it starts.")
+  .refine((s) => !s.testOnly || (!!s.testEmail && !!s.testPhone), "Enter the email address and phone number to test with.");
 export type LeadFollowupInput = z.infer<typeof leadFollowupInputSchema>;
 export type LeadFollowupSettings = LeadFollowupInput & { enabledAt: string | null };
 
 export const LEAD_FOLLOWUP_DEFAULTS: LeadFollowupSettings = Object.freeze({
   enabled: false, textsEnabled: false, senderFirstName: "Scott", staffedDays: [1, 2, 3, 4, 5], staffedStartHour: 8,
-  staffedEndHour: 17, responseMinutes: 15, backupUserId: null, enabledAt: null,
+  staffedEndHour: 17, responseMinutes: 15, backupUserId: null, testOnly: false, testEmail: null, testPhone: null, enabledAt: null,
 });
 
 /** Anything incomplete or unreadable is "off"; a damaged setting can never start sending. */
@@ -56,6 +61,13 @@ export function parseLeadFollowupSettings(raw: unknown): LeadFollowupSettings {
   if (!parsed.success) return LEAD_FOLLOWUP_DEFAULTS;
   const since = typeof enabledAt === "string" && Number.isFinite(Date.parse(enabledAt)) ? enabledAt : null;
   return { ...parsed.data, enabled: parsed.data.enabled && since !== null, enabledAt: since };
+}
+
+const lastTen = (p: string | null | undefined) => (p ?? "").replace(/\D/g, "").slice(-10);
+/** Whether follow-up covers this person. In a test both the email address and the phone number must match. */
+export function coversLead(s: LeadFollowupSettings, p: { email: string | null | undefined; phone: string | null | undefined }): boolean {
+  if (!s.testOnly) return true;
+  return !!s.testEmail && p.email?.trim().toLowerCase() === s.testEmail && lastTen(s.testPhone).length === 10 && lastTen(p.phone) === lastTen(s.testPhone);
 }
 
 // ── Clock ────────────────────────────────────────────────────────────────────

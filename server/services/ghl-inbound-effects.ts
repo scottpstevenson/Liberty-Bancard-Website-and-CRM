@@ -83,3 +83,42 @@ export async function recordCanonicalInboundMessageEventOnce(input: InboundCanon
   });
   return outcome === "replay" ? "replay" : "applied";
 }
+
+/**
+ * A STOP from an inbound message, the same for every webhook entrance. One message counts once. A message that arrives
+ * with no id looks the same as an earlier identical one, so if the person said yes in between, it is a new STOP.
+ */
+export async function applyInboundStop(input: { contactId: number; channel: "sms" | "email"; payload: unknown; entrance?: string }): Promise<void> {
+  const { applyConsentCommand } = await import("./consent-authority");
+  const { pool } = await import("../db");
+  const p = (input.payload && typeof input.payload === "object" ? input.payload : {}) as Record<string, unknown>;
+  const identity = canonicalInboundMessageIdentity(p);
+  const inboundOccurrenceId = String(p.id ?? p.messageId ?? identity.key);
+  for (const withdrawalChannel of input.channel === "sms" ? ["sms", "automated_phone"] as const : ["email"] as const) {
+    const eventKey = `${input.contactId}:${input.channel}:${inboundOccurrenceId}:${withdrawalChannel}`;
+    const withdraw = (key: string) => applyConsentCommand({
+      subject: { type: "contact", id: input.contactId }, kind: "opt_out", channel: withdrawalChannel, purpose: "outreach",
+      eventNamespace: "ghl_inbound_message", eventKey: key, source: "ghl_inbound_message",
+      evidence: { channel: input.channel, withdrawalChannel, messageId: p.id ?? p.messageId ?? null, inboundOccurrenceId, ...(input.entrance ? { entrance: input.entrance } : {}) },
+    });
+    const result = await withdraw(eventKey);
+    if (!result.duplicate || identity.basis !== "payload_fingerprint") continue;
+    const { rows: [yes] } = await pool.query(`SELECT source_event_id FROM consent_subject_channel_states
+      WHERE subject_id=$1 AND channel=$2 AND purpose='outreach' AND permission_state='permitted'`, [result.subjectId, withdrawalChannel]);
+    if (yes) await withdraw(`${eventKey}:after:${yes.source_event_id}`);
+  }
+}
+
+/** The receipt check answers an identical message before any handler runs. A STOP in it must still hold. */
+export async function honorRepeatedStop(payload: unknown): Promise<void> {
+  const p = (payload && typeof payload === "object" ? payload : {}) as Record<string, any>;
+  const text = p.body ?? p.message;
+  if (p.direction !== "inbound" || typeof text !== "string" || canonicalInboundMessageIdentity(p).basis !== "payload_fingerprint") return;
+  const { isOptOutMessage } = await import("./communications/opt-out-text");
+  if (!isOptOutMessage(text)) return;
+  const { normalizeGhlInboundChannel } = await import("./ghl");
+  const channel = normalizeGhlInboundChannel(p.messageType ?? p.channel ?? p.type);
+  const { resolveInboundIdentity } = await import("./ghl-inbound-identity");
+  const identity = await resolveInboundIdentity(p.contactId);
+  if (channel && identity.state === "resolved") await applyInboundStop({ contactId: identity.contact.id, channel, payload });
+}

@@ -13,7 +13,7 @@ import { sql } from "drizzle-orm";
 import { safeSubmittedIntakeContext } from "@shared/intake-safe-summary";
 import {
   LEAD_FOLLOWUP_OWNER_KIND, LEAD_FOLLOWUP_SETTINGS_KEY, LEAD_FOLLOWUP_SOURCES, LEAD_FOLLOWUP_STEPS, alertMessage, alertsDue,
-  firstEmail, isLeadFollowupSource, leadAnswers, nextStep, parseLeadFollowupSettings, stepMessage,
+  firstEmail, isLeadFollowupSource, leadAnswers, nextStep, parseLeadFollowupSettings, stepMessage, coversLead,
   type LeadChannel, type LeadDecision, type LeadFacts, type LeadFollowupInput, type LeadFollowupSettings, type LeadMessage,
   type LeadMessageInput, type LeadStepKey,
 } from "@shared/lead-followup";
@@ -52,11 +52,13 @@ export async function saveLeadFollowupSettings(input: LeadFollowupInput, actor: 
   if (input.backupUserId && (await reviewerState(input.backupUserId)) !== "ok") throw new Error("INVALID_BACKUP_PERSON");
   const before = await getLeadFollowupSettings();
   // Turning it on starts from now. People who wrote in earlier never get a surprise message.
-  const enabledAt = input.enabled ? (before.enabled ? before.enabledAt : new Date().toISOString()) : null;
+  // The same goes for ending or changing a test: people who wrote in during it are not picked up afterwards.
+  const sameScope = before.testOnly === input.testOnly && (!input.testOnly || (before.testEmail === input.testEmail && before.testPhone === input.testPhone));
+  const enabledAt = input.enabled ? (before.enabled && sameScope ? before.enabledAt : new Date().toISOString()) : null;
   await storage.setSystemSetting(LEAD_FOLLOWUP_SETTINGS_KEY, { ...input, enabledAt });
   await storage.createAuditLog({
     action: "lead_followup_settings_saved", entityType: "system_setting", entityId: 0,
-    details: { actor, enabled: input.enabled, textsEnabled: input.textsEnabled, responseMinutes: input.responseMinutes, backupSet: !!input.backupUserId },
+    details: { actor, enabled: input.enabled, testOnly: input.testOnly, textsEnabled: input.textsEnabled, responseMinutes: input.responseMinutes, backupSet: !!input.backupUserId },
   } as never);
   return getLeadFollowupSettings();
 }
@@ -155,6 +157,7 @@ export async function readLeads(settings: LeadFollowupSettings, opts: { requestI
     LEFT JOIN LATERAL (SELECT a.state,a.settled_at FROM inbound_acknowledgements a WHERE a.request_id=r.id ORDER BY a.created_at DESC LIMIT 1) ack ON true
     WHERE r.source_class='sales_request' AND (r.source_category||'|'||r.source_type) IN (${sourceList})
       AND r.source_received_at>=${settings.enabledAt ?? now.toISOString()}::timestamptz
+      AND ${settings.testOnly ? sql`lower(btrim(r.submitted_email))=${settings.testEmail} AND right(regexp_replace(coalesce(c.phone,''),'\\D','','g'),10)=${(settings.testPhone ?? "").replace(/\D/g, "").slice(-10)}` : sql`true`}
       AND ${opts.requestId ? sql`r.id=${opts.requestId}::uuid` : sql`r.source_received_at>${now.toISOString()}::timestamptz-make_interval(days=>${opts.days ?? SERIES_DAYS})`}
       AND ${opts.after ? sql`(r.source_received_at,r.id)>(${opts.after.at}::timestamptz,${opts.after.id}::uuid)` : sql`true`}
     ORDER BY r.source_received_at,r.id LIMIT ${PAGE_SIZE}`));
@@ -240,11 +243,11 @@ export function letterHtml(body: string): string {
 /** The personal first email for a new lead, or null when the ordinary receipt should be used. */
 export async function personalFirstEmail(i: {
   sourceCategory: string; sourceType: string; sourceClass: string; sourceReceivedAt: Date; firstName: string | null; businessName: string | null;
-  attributionRefs: unknown; statementReceived: boolean;
+  attributionRefs: unknown; statementReceived: boolean; email: string; phone: string | null;
 }): Promise<{ subject: string; html: string; text: string; version: string } | null> {
   const settings = await getLeadFollowupSettings();
   if (!settings.enabled || !settings.enabledAt || i.sourceClass !== "sales_request" || !isLeadFollowupSource(i.sourceCategory, i.sourceType)
-    || i.sourceReceivedAt.getTime() < Date.parse(settings.enabledAt)) return null;
+    || i.sourceReceivedAt.getTime() < Date.parse(settings.enabledAt) || !coversLead(settings, i)) return null;
   const context = safeSubmittedIntakeContext(i.attributionRefs);
   const m = firstEmail({ sourceType: i.sourceType, intent: context.intent ?? null, firstName: i.firstName,
     businessName: i.businessName ?? context.businessName ?? null, statementReceived: i.statementReceived, senderFirstName: settings.senderFirstName, answers: leadAnswers(context, i.attributionRefs) });
@@ -458,8 +461,11 @@ export async function runLeadFollowupPass(overrides: Partial<LeadFollowupDeps> =
  */
 export async function noteLeadMail(i: { messageId: string; rfcId: string | null; at: Date | null; to: string[]; classification: MailboxClassification }): Promise<void> {
   const { classification: c } = i;
-  if (!i.at || c.kind === "auto_reply" || !(await getLeadFollowupSettings()).enabled) return;
-  const [channel, addresses] = c.fromSentFolder ? ["staff_reply", i.to] : c.kind === "bounce" ? ["stop", c.failedRecipients] : ["reply", c.fromAddress ? [c.fromAddress] : []];
+  if (!i.at || c.kind === "auto_reply") return;
+  const settings = await getLeadFollowupSettings();
+  if (!settings.enabled) return;
+  const [channel, seen] = c.fromSentFolder ? ["staff_reply", i.to] : c.kind === "bounce" ? ["stop", c.failedRecipients] : ["reply", c.fromAddress ? [c.fromAddress] : []];
+  const addresses = settings.testOnly ? seen.filter((a) => a.trim().toLowerCase() === settings.testEmail) : seen;
   if (!addresses.length) return;
   await pool.query(`INSERT INTO followup_effect_receipts (effect_key, owner_kind, owner_id, channel, state, detail, created_at, settled_at)
     SELECT 'lead_followup:'||r.id||':mail:'||$1, $2, r.id::text, $3, 'accepted', $4, $5, now() FROM inbound_requests r

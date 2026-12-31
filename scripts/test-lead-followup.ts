@@ -92,11 +92,41 @@ try {
   eq((await receipts(quiet.requestId)).length, 0, "nothing written while off");
 
   // ── Settings ──────────────────────────────────────────────────────────────
-  const input = { enabled: true, textsEnabled: false, senderFirstName: "Scott", staffedDays: [0, 1, 2, 3, 4, 5, 6], staffedStartHour: 0, staffedEndHour: 24, responseMinutes: 15, backupUserId: backup };
+  const input = { testOnly: false, testEmail: null, testPhone: null, enabled: true, textsEnabled: false, senderFirstName: "Scott", staffedDays: [0, 1, 2, 3, 4, 5, 6], staffedStartHour: 0, staffedEndHour: 24, responseMinutes: 15, backupUserId: backup };
   await assert.rejects(lead.saveLeadFollowupSettings({ ...input, backupUserId: agent }, "t"), /INVALID_BACKUP_PERSON/); checks++;
   const saved = await lead.saveLeadFollowupSettings(input, "t");
   ok(saved.enabled && Math.abs(Date.parse(saved.enabledAt!) - Date.now()) < 5000, "it starts from now");
   eq(await next(quiet.requestId).catch(() => "not_in_scope"), "not_in_scope", "earlier leads never enter");
+  await storage.setSystemSetting(shared.LEAD_FOLLOWUP_SETTINGS_KEY, { ...input, enabledAt: ago(40).toISOString() });
+  await cleanup();
+
+  // ── Test on one person only ───────────────────────────────────────────────
+  const tester = await makeLead(0, { first: "none", phone: "+13055550150" }), stranger = await makeLead(0, { first: "none" });
+  const testing = { ...input, testOnly: true, testEmail: tester.email, testPhone: "(305) 555-0150" };
+  const setTest = (extra: object = {}) => storage.setSystemSetting(shared.LEAD_FOLLOWUP_SETTINGS_KEY, { ...testing, enabledAt: ago(40).toISOString(), ...extra });
+  await setTest({ testPhone: null });
+  eq((await lead.getLeadFollowupSettings()).enabled, false, "a test with no phone number is off");
+  await setTest();
+  eq((await ack.prepareAcknowledgement(tester.effectId))?.presentationVersion, lead.LEAD_FIRST_EMAIL_VERSION, "the test person gets the personal email");
+  ok((await ack.prepareAcknowledgement(stranger.effectId))?.presentationVersion !== lead.LEAD_FIRST_EMAIL_VERSION, "everyone else keeps the usual confirmation");
+  const covered = async () => (await lead.readLeads(await lead.getLeadFollowupSettings(), { now: new Date() })).map((l) => l.requestId);
+  eq(await covered(), [tester.requestId], "only the test person is followed up");
+  await q(`UPDATE contacts SET phone='+13055550151' WHERE id=$1`, [tester.contactId]);
+  eq(await covered(), [], "the right email with another phone number is not the test person");
+  await q(`UPDATE contacts SET phone='+13055550150' WHERE id=$1`, [tester.contactId]);
+  const strangerDue = await makeLead(1.1), strangerWaiting = await makeLead(1.1, { source: "callback_form" });
+  await settle(strangerDue.requestId, "text1");
+  const testPass = await lead.runLeadFollowupPass();
+  eq([testPass.sent, testPass.alerts, mail.length], [0, 0, 0], "a test sends nothing to other leads and raises no alert about them");
+  eq((await receipts(strangerDue.requestId)).length + (await receipts(strangerWaiting.requestId)).length, 1, "and records nothing for them");
+  await setTest({ testEmail: strangerDue.email, testPhone: (await q(`SELECT phone FROM contacts WHERE id=$1`, [strangerDue.contactId]))[0].phone });
+  eq((await next(strangerDue.requestId)).kind, "wait", "the same person is covered once chosen");
+  await setTest();
+  const opened = await lead.saveLeadFollowupSettings({ ...testing, testOnly: false }, "t");
+  ok(Math.abs(Date.parse(opened.enabledAt!) - Date.now()) < 5000, "ending the test starts everyone from now");
+  eq(await covered(), [], "people who wrote in during the test get no surprise message");
+  const again = await lead.saveLeadFollowupSettings({ ...testing, testOnly: false, responseMinutes: 20 }, "t");
+  eq(again.enabledAt, opened.enabledAt, "an ordinary change keeps the start");
   await storage.setSystemSetting(shared.LEAD_FOLLOWUP_SETTINGS_KEY, { ...input, enabledAt: ago(40).toISOString() });
   await cleanup();
 
@@ -233,6 +263,15 @@ try {
   const real = await import("../server/services/lead-followup-sms");
   const [row] = await lead.readLeads(await lead.getLeadFollowupSettings(), { requestId: t.requestId, now: noon });
   eq(await real.sendLeadText({ lead: row, body: "x", stillDue: async () => true }), { success: false, error: "texting_not_connected" }, "the real text sender refuses without a connection");
+  const { db } = await import("../server/db");
+  const { mayExportContact } = await import("../server/services/ghl-projection-authority");
+  await q(`INSERT INTO contact_source_events(contact_id,event_key,source_category,source_type,actor_type) VALUES($1,$2,'website_form','estimate_form','public')`, [t.contactId, `form:estimate_form:${t.requestId}`]);
+  eq(await mayExportContact(db, t.contactId), true, "an ordinary new lead may be created in HighLevel");
+  await q(`UPDATE contacts SET record_class='test' WHERE id=$1`, [t.contactId]);
+  eq(await mayExportContact(db, t.contactId), false, "a test record may not");
+  await q(`UPDATE contacts SET record_class='unknown' WHERE id=$1`, [t.contactId]);
+  await q(`INSERT INTO contact_provider_projections(contact_id,provider,projection_key,state,terminal_reason) VALUES($1,'ghl',$2,'terminal','pipeline_local_only')`, [t.contactId, `contact:${t.contactId}`]);
+  eq(await mayExportContact(db, t.contactId), false, "nor may someone marked to stay out of HighLevel");
   await cleanup();
 
   // ── Uncertain sends ───────────────────────────────────────────────────────

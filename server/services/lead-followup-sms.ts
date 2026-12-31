@@ -3,6 +3,7 @@
  * this file only proves that the text may go to this number right now, then hands it over once.
  */
 import { randomUUID } from "node:crypto";
+import { db } from "../db";
 import { storage } from "../storage";
 import { authorizeCommercialUse } from "./commercial-resolution";
 import { normalizeConsentPhone } from "./consent-authority";
@@ -61,8 +62,14 @@ export async function sendLeadText(i: { lead: LeadRecord; body: string; stillDue
     if (!ghlContactId) {
       const contact = await storage.getContact(lead.contactId);
       if (!contact) return refuse("contact_missing");
-      const { upsertGhlContact } = await import("./ghl");
-      ghlContactId = contact.ghlContactId || await upsertGhlContact(contact);
+      ghlContactId = contact.ghlContactId;
+      if (!ghlContactId) {
+        // The same rule as every other contact copied to HighLevel: someone marked to stay out is not created there for a text.
+        const { mayExportContact } = await import("./ghl-projection-authority");
+        if (!await mayExportContact(db, lead.contactId)) return refuse("contact_kept_out_of_highlevel");
+        const { upsertGhlContact } = await import("./ghl");
+        ghlContactId = await upsertGhlContact(contact);
+      }
     }
     if (!await providerAllows(c, ghlContactId, first.phone)) return refuse("provider_number_mismatch");
     // Last look before sending: a STOP, a reply, a booking or the off switch may have arrived in the meantime.

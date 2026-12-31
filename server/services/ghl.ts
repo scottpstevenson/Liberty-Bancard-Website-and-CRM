@@ -2004,20 +2004,8 @@ export async function handleGhlWebhook(payload: any): Promise<void> {
       });
 
       if (messageClassification.intent === "unsubscribe") {
-        const inboundOccurrenceId = String(payload.id ?? payload.messageId ?? messageIdentity.key);
-        const withdrawalChannels = channel === "sms"
-          ? ["sms", "automated_phone"] as const
-          : ["email"] as const;
-        await Promise.all(withdrawalChannels.map((withdrawalChannel) => applyConsentCommand({
-          subject: { type: "contact", id: contact.id },
-          kind: "opt_out",
-          channel: withdrawalChannel,
-          purpose: "outreach",
-          eventNamespace: "ghl_inbound_message",
-          eventKey: `${contact.id}:${channel}:${inboundOccurrenceId}:${withdrawalChannel}`,
-          source: "ghl_inbound_message",
-          evidence: { channel, withdrawalChannel, messageId: payload.id ?? payload.messageId ?? null, inboundOccurrenceId },
-        })));
+        const { applyInboundStop } = await import("./ghl-inbound-effects");
+        await applyInboundStop({ contactId: contact.id, channel, payload });
         await effectOnce("unsubscribe_audit", async (tx) => {
           await storage.createAuditLog({
             action: "contact_unsubscribed",
