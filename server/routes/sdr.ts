@@ -781,6 +781,11 @@ export function registerSdrRoutes(app: Express) {
 
       const payload = req.body as Record<string, unknown>;
       const inbound = payload.direction === "inbound";
+      // A message with no id is refused below. A STOP in it must still hold.
+      if (inbound) {
+        const { honorRepeatedStop } = await import("../services/ghl-inbound-effects");
+        await honorRepeatedStop(payload);
+      }
       const occurrence = inbound
         ? await claimExplicitGhlOccurrence("inbound_message", payload, payload.messageId ?? payload.eventId)
         : null;

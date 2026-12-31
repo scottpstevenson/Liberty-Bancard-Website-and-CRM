@@ -144,7 +144,8 @@ export async function handleMessageReceived(rawPayload: unknown): Promise<void> 
 
   const merchant = await findMerchantByGhlId(ghlContactId);
 
-  const channel = payload.type === "SMS" ? "sms" : payload.type === "Email" ? "email" : "chat";
+  const { normalizeGhlInboundChannel } = await import("../ghl");
+  const channel = normalizeGhlInboundChannel(payload.messageType ?? payload.channel ?? payload.type) ?? "chat";
 
   await runReceiptTxStep("message_received:event", async tx => {
     await tx.insert(sdrLeadEvents).values({
