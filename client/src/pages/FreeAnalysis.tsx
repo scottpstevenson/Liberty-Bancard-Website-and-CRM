@@ -340,7 +340,7 @@ export default function FreeAnalysis() {
       // No financial value is sent: the quiz computes none.
       trackQuizComplete();
       trackFormSubmission("free_analysis_quiz");
-      if ((await savedResponse).status === 201) trackConversion("free_analysis_quiz", undefined, submissionIdempotencyKey.current ?? undefined, saved?.ticket, !saved);
+      if ((await savedResponse).status === 201) trackConversion("free_analysis_quiz", undefined, submissionIdempotencyKey.current ?? undefined, saved?.ticket, saved?.counts ?? "none");
     } catch (error: any) {
       setSubmitError(getFormErrorMessage(error));
     } finally {

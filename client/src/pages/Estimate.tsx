@@ -1,3 +1,4 @@
+import { leadCounts } from "@/lib/public-intake";
 import { SEO } from "@/components/SEO";
 import { useLocation, Link } from "wouter";
 import { z } from "zod";
@@ -136,7 +137,7 @@ export default function Estimate() {
       if (outcome.fresh !== false) {
         trackEstimateRequest();
         trackFormSubmission("estimate_request");
-        trackConversionV2("estimate_request", undefined, outcome.receipt, outcome.metaLeadTicket, outcome.pendingReview || !outcome.metaLeadEligible);
+        trackConversionV2("estimate_request", undefined, outcome.receipt, outcome.metaLeadTicket, leadCounts(outcome));
       }
       setLocation("/thanks-estimate");
     } else if (outcome.kind === "rejected") {

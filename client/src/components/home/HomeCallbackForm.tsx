@@ -1,3 +1,4 @@
+import { leadCounts } from "@/lib/public-intake";
 import { useState } from "react";
 import { CheckCircle, Loader2, Phone } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -33,7 +34,7 @@ export function HomeCallbackForm() {
       name: cbName, phone: cbPhone, bestTime: cbBestTime, pewcConsent: cbPewcConsent, ...getStoredUTMParams(),
     });
     if (outcome.kind === "saved" && outcome.fresh !== false) {
-      trackConversion("callback_request", undefined, outcome.receipt, outcome.metaLeadTicket, outcome.pendingReview || !outcome.metaLeadEligible);
+      trackConversion("callback_request", undefined, outcome.receipt, outcome.metaLeadTicket, leadCounts(outcome));
     }
     if (outcome.kind === "rejected") {
       toast({ title: "Something went wrong", description: outcome.message || `Please try again or call us at ${PHONE_NUMBER}.`, variant: "destructive" });

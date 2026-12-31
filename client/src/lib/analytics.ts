@@ -53,5 +53,5 @@ export interface ConversionParams {
 /** Compatibility adapter: all callers use the same consent and dispatch owner. Arbitrary form values never reach pixels. */
 export function trackConversion(name: string, params: ConversionParams = {}): void {
   trackAcceptedConversion(name, typeof params.value === "number" ? params.value : undefined,
-    typeof params.receipt === "string" ? params.receipt : undefined, undefined, params.notCountable === true);
+    typeof params.receipt === "string" ? params.receipt : undefined, undefined, params.notCountable === true ? "none" : "all");
 }

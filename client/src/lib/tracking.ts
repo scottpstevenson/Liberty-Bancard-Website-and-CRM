@@ -435,8 +435,9 @@ export function trackPageView(_path?: string) {
 /** One conversion owner. The receipt is used locally for replay suppression, never included in event payloads. */
 const conversionOccurrences = new Set<string>();
 const LEAD_FORMS = new Set(["general_inquiry_submission", "terminal_inquiry_submission", "get_started_submission", "free_analysis_quiz", "estimate_request", "statement_upload", "merchant_application", "callback_request"]);
-/** `notCountable` is a staff test, or a request a person still has to review. No ad platform or lead count hears about it. */
-export function trackConversion(type: string, value?: number, receipt?: string, ticket?: string, notCountable = false): void {
+/** `none` is a staff test: no ad platform or lead count hears about it. `google` leaves out Meta, for a lead still waiting for review. */
+export type LeadCounts = "all" | "google" | "none";
+export function trackConversion(type: string, value?: number, receipt?: string, ticket?: string, counts: LeadCounts = "all"): void {
   if (typeof window === "undefined" || !currentContext() || (!analyticsConsent && !marketingConsent)) return;
   const occurrence = receipt ? `${type}:${receipt}` : null;
   if (occurrence && conversionOccurrences.has(occurrence)) return;
@@ -446,7 +447,7 @@ export function trackConversion(type: string, value?: number, receipt?: string, 
     if (conversionOccurrences.size > 1000) conversionOccurrences.delete(conversionOccurrences.values().next().value!);
   }
   const isLead = LEAD_FORMS.has(type);
-  if (isLead && (!receipt || notCountable)) return;
+  if (isLead && (!receipt || counts === "none")) return;
   if (GA_ID && analyticsConsent) gtagEvent("event", isLead ? "generate_lead" : "form_submission", {
     form_name: type, event_category: "conversion", journey_stage: "lead", outcome: "accepted",
   });
@@ -455,7 +456,7 @@ export function trackConversion(type: string, value?: number, receipt?: string, 
     ensureGtag();
     window.gtag?.("event", "conversion", { send_to: ADS_DESTINATION, ...gaEventContext(), page_referrer: safeReferrer(document.referrer || "") });
   }
-  if (isLead && FB_PIXEL_ID && marketingConsent &&
+  if (isLead && counts === "all" && FB_PIXEL_ID && marketingConsent &&
       type !== "statement_upload" && type !== "merchant_application") pairedMeta("Lead", {}, ticket);
 }
 

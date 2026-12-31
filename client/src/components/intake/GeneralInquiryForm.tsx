@@ -1,3 +1,4 @@
+import { leadCounts } from "@/lib/public-intake";
 import { EmailTipsNotice } from "@/components/EmailTipsNotice";
 import { emailTipsPayload } from "@shared/email-tips-notice";
 import { useState } from "react";
@@ -65,7 +66,7 @@ export function GeneralInquiryForm({ variant = "general", restaurant = false }: 
       // Once per saved request: a replay of the same confirmed request is not a second conversion.
       if (outcome.fresh !== false) {
         trackFormSubmission("general_inquiry_submission");
-        trackConversion("general_inquiry_submission", undefined, outcome.receipt, outcome.metaLeadTicket, outcome.pendingReview || !outcome.metaLeadEligible);
+        trackConversion("general_inquiry_submission", undefined, outcome.receipt, outcome.metaLeadTicket, leadCounts(outcome));
       }
     } else if (outcome.kind === "rejected") {
       if (outcome.fieldErrors) {

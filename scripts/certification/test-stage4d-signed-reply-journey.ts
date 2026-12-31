@@ -236,6 +236,25 @@ try {
     check(third.status === 200 && await inboundEvents(c.id, msg) === 1, `${label}: a further redelivery after recovery is inert`);
   }
 
+  // 8. A STOP holds in every shape a message can arrive in, including one with no id, and again after a new yes.
+  {
+    const { applyConsentCommand } = await import("../../server/services/consent-authority");
+    for (const [label, extra] of [["no-id", { messageId: undefined }], ["native-type", { type: "InboundMessage", messageType: "SMS" }], ["no-id-native-type", { messageId: undefined, type: "InboundMessage", messageType: "SMS" }]] as const) {
+      const c = await contact(`stop-${label}`);
+      const sayYes = (n: number) => applyConsentCommand({ subject: { type: "contact", id: c.id }, kind: "opt_in", channel: "sms", purpose: "outreach",
+        eventNamespace: "stage4d_test", eventKey: `${c.id}:yes:${n}`, source: "stage4d_test", evidence: { test: true } });
+      for (const n of [1, 2]) {
+        await sayYes(n);
+        assert.deepEqual(await optOutState(c.id, "sms"), ["permitted"]);
+        await post(SPECIAL, reply(c, `m-stop-${label}-${n}-${tag}`, { body: "STOP", ...extra }));
+        check((await optOutState(c.id, "sms")).join() === "withdrawn", `${label}: STOP number ${n} through the specialized entrance stops texts`);
+      }
+    }
+    const call = await contact("stop-call");
+    await post(SPECIAL, reply(call, `m-stop-call-${tag}`, { type: "InboundMessage", messageType: "CALL", body: "STOP" }));
+    check((await optOutState(call.id, "sms")).length === 0, "call content through the specialized entrance is not a STOP");
+  }
+
   check(h.externalCalls() === 0, "no provider egress occurred during the journey");
   console.log(`\nStage 4D signed reply journey: ${checks} checks passed.`);
 } finally {
