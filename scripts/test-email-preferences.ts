@@ -47,6 +47,30 @@ try {
   assert.equal(await readEmailPreference(id), "on"); assert.equal((await events()).length, 3);
   assert.equal((await sql("SELECT consent_tier FROM contacts WHERE id=$1", [id]))[0].consent_tier, "cold_no_consent");
 
+  // A yes belongs to the address that gave it. A new address needs its own, and a stop still follows the person.
+  const move = (contactId: number, email: string) => sql("UPDATE contacts SET email=$2 WHERE id=$1", [contactId, email]);
+  const oldMail = `ana-${tag}@example.test`, newMail = `ana-new-${tag}@example.test`;
+  await move(id, newMail); assert.equal(await readEmailPreference(id), "off", "a yes does not follow a changed address"); assert.deepEqual(await educationHold(id), { reason: "no_opt_in", stop: true });
+  await move(id, ` ANA-${tag}@example.test`); assert.equal(await readEmailPreference(id), "on", "capitals and spaces are the same address");
+  await move(id, newMail); assert.equal((await visit("POST", at("email-preferences"), { tips: "yes" })).status, 200);
+  assert.equal(await readEmailPreference(id), "on", "the new address can say yes for itself"); assert.equal(await educationHold(id), null);
+  await visit("POST", at("unsubscribe"), { confirm: "yes" }); await move(id, oldMail);
+  assert.equal(await readEmailPreference(id), "off", "changing the address never undoes a stop");
+  await visit("POST", at("email-preferences"), { tips: "yes" }); assert.equal(await readEmailPreference(id), "on");
+
+  // The box on a website form works the same way, including a yes saved before the address was kept with it.
+  const boxed = await person("Fay"), request = randomUUID();
+  await sql(`INSERT INTO inbound_requests(id,idempotency_key,occurrence_key,request_fingerprint,source_category,source_type,source_class,caller_scope,actor_type,manifest_version,manifest_hash,lifecycle_state,contact_id,submitted_email)
+    VALUES($1::uuid,$1::text,$1::text,repeat('b',64),'website_form','estimate_form','sales_request','public','visitor','1',repeat('a',64),'accepted',$2,$3)`, [request, boxed, `fay-${tag}@example.test`]);
+  const { applyConsentCommand } = await import("../server/services/consent-authority");
+  await applyConsentCommand({ subject: { type: "contact", id: boxed }, kind: "opt_in", channel: "email", eventNamespace: "website_email", eventKey: `test:${request}`, source: "website_estimate_form", evidence: { requestId: request } });
+  for (const saved of ["with its address", "before addresses were kept"]) {
+    assert.equal(await readEmailPreference(boxed), "on", saved);
+    await move(boxed, `fay-new-${tag}@example.test`); assert.equal(await readEmailPreference(boxed), "off", saved);
+    await move(boxed, `fay-${tag}@example.test`);
+    await sql("UPDATE consent_subject_channel_states SET evidence=evidence-'addressHash' WHERE subject_id=(SELECT id FROM consent_subjects WHERE subject_type='contact' AND subject_record_id=$1)", [boxed]);
+  }
+
   // A quote form that said "we'll send tips" is enough. A form without the line is not, and stopping wins over a later form.
   const { EMAIL_TIPS_NOTICE, META_EMAIL_TIPS_NOTICE } = await import("../shared/email-tips-notice");
   const { recordEmailTipsNotice, emailTipsNoticeFor } = await import("../server/services/email-tips-notice");

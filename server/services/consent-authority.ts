@@ -470,6 +470,10 @@ export async function applyConsentCommand(command: ConsentCommand,context?:{
       };
     }
     if (command.kind === "pewc_opt_in") validatePewc(subject, command.evidence);
+    // A yes to email belongs to the address held at that moment, never to a later one.
+    if (command.kind === "opt_in" && command.channel === "email" && subject.normalized_email) {
+      command = { ...command, evidence: { ...command.evidence, addressHash: crypto.createHash("sha256").update(subject.normalized_email).digest("hex") } };
+    }
 
     const purpose = command.purpose ?? DEFAULT_CONSENT_PURPOSE;
     const channel = command.kind === "global_dnc" ? null : commandChannel(command);
